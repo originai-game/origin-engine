@@ -17,29 +17,33 @@ function tierTone(tier: string): BadgeTone {
 }
 
 export interface RhythmSongPlateProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The song's title. */
   title: string;
   /** The artist as the game words it; empty hides it. */
   artist: string;
-  /** The tempo as the game words it (174, 90–180); empty hides it. */
+  /** The tempo as the game words it (174, 90–180), read with BPM after it; empty hides it. */
   bpm: string;
   /** The cover art texture (og.load.texture); 0 shows the music glyph in its place. */
   jacket: Texture | 0;
-  /** The chart's family (easy, normal, hard, expert, master, special): the colour of its chip, on data-tier, never alone. */
+  /** The chart's family (easy, normal, hard, expert, master, special): the colour of its chip, never alone; normal or any other word takes the info colour. */
   tier: string;
   /** The chart's name as the game words it (Expert); empty hides the chip. */
   chart: string;
-  /** The chart's level, beside its name; 0 hides it. */
+  /** The chart's level number, beside its name; 0 or less hides it. */
   rating: number;
-  /** The modifiers in play, keyed rows of { id, label } in the game's order, each on a tag (×1.0, Mirror). */
+  /** The modifiers in play, keyed rows of { id, label } in the game's order, each on a tag (×1.0, Mirror). Empty shows none. */
   modifiers: ReadonlyArray<{ id: string; label: string }>;
 }
 
 /**
- * The song in play, at the screen's top corner: the jacket with a lit
+ * The song the player is playing: its title, artist, tempo and cover art,
+ * the chart and level, and the modifiers in play. At the screen's top corner: the jacket with a lit
  * edge, the title, the artist and tempo, the chart's chip in its tier's
  * colour with its level, and the modifiers in play. Read only.
+ *
+ * Also known as: now playing, song info, track info, song banner, song title card, jacket.
  */
 export function RhythmSongPlate(props: RhythmSongPlateProps) {
   const slot = useDockedHudSlot();

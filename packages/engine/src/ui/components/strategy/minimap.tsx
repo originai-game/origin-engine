@@ -7,24 +7,25 @@ import "./strategy.en.strings.ts";
 export interface StrategyMinimapProps {
   /** A stable probe target, `#id`, for this minimap. */
   id?: string | undefined;
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The whole map's picture (og.load.texture), drawn square; 0 draws the dark well alone. */
   map: Texture | 0;
-  /** What the minimap shows, keyed rows of { id, kind, x, y, base, label }: kind own, ally, foe or neutral (a resource, a relic; on data-kind, each its colour, a neutral a diamond); x and y on the map, 0 to 1; base marks a building or a town, drawn larger (data-base); label names it for a reader. */
+  /** What the minimap shows, keyed rows of { id, kind, x, y, base, label }: kind own, ally, foe or neutral (a resource, a relic; on data-kind, each its colour, a neutral a diamond); x and y on the map as 0..1 fractions from the left and top, clamped; base marks a building or a town, drawn larger (data-base); label names it for a reader. */
   dots?: ReadonlyArray<{ id: string; kind: string; x: number; y: number; base: boolean; label: string }>;
-  /** The camera's view on the map: its left edge, 0 to 1. */
+  /** The camera's view on the map: its left edge as a 0..1 fraction of the map, clamped. */
   viewX: number;
-  /** The camera's view: its top edge, 0 to 1. */
+  /** The camera's view: its top edge as a 0..1 fraction of the map, clamped. */
   viewY: number;
-  /** The camera's view: its width, 0 to 1; 0 hides the frame. */
+  /** The camera's view: its width as a 0..1 fraction of the map, clamped; 0 or less hides the frame. */
   viewWidth: number;
-  /** The camera's view: its height, 0 to 1. */
+  /** The camera's view: its height as a 0..1 fraction of the map, clamped. */
   viewHeight: number;
-  /** Alerts on the map, keyed rows of { id, x, y, label }: a red ring round the place (x and y, 0 to 1); label names it for a reader. */
+  /** Alerts on the map, keyed rows of { id, x, y, label }: a red ring round the place (x and y as 0..1 fractions, clamped); label names it for a reader. */
   pings?: ReadonlyArray<{ id: string; x: number; y: number; label: string }>;
-  /** A click, drag or semantic navigate requests this normalized map point (0 to 1). */
+  /** Fires with the event and the map point ({ x, y }, 0..1 fractions) on a press, on each move while dragging, and on the semantic navigate action; without it the map ignores the pointer. */
   onNavigate?: ((e: UiEvent, at: { x: number; y: number }) => void) | undefined;
-  /** A long press or semantic ping requests a ping at this normalized map point (0 to 1). */
+  /** Fires with the event and the map point ({ x, y }, 0..1 fractions) on a long press (which also ends a drag) and on the semantic ping action. */
   onPing?: ((e: UiEvent, at: { x: number; y: number }) => void) | undefined;
 }
 
@@ -51,11 +52,15 @@ const MinimapPrimitive = definePrimitive({
 });
 
 /**
- * A square map on the pack's plate: named unit/building dots, a camera
+ * Where the player's, allied and enemy units and buildings are, where the
+ * camera looks and where alerts are; pressing moves the camera, a long
+ * press pings. A square map on the pack's plate: named unit/building dots, a camera
  * rectangle and alert rings. Click/drag navigates; a long press pings.
  * The probe's `navigate` and `ping` take `"x y"` normalized map coordinates,
  * clamped to 0..1; only actions with callbacks are published. The game
  * owns camera and ping state. Its semantic group keeps markers readable.
+ *
+ * Also known as: radar, overview map, mini map, tactical map, map overlay.
  */
 export function StrategyMinimap(props: StrategyMinimapProps) {
   const dock = useDockedHudSlot();

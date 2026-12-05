@@ -3,22 +3,23 @@ import { Spinner } from "./spinner";
 import "./pips.en.strings.ts";
 
 export interface PipsProps {
-  /** The resource's name; empty uses Resource (hidden visually in compact `value`/`max` shorthand when omitted). */
+  /** The resource's name; empty uses Resource (hidden visually in compact `value`/`max` shorthand when omitted). Also each unit's accessible name when it has none. */
   label?: string;
   /** The atlas icon for a unit: heart, bullet, bolt or a game's own icon. Default "heart". */
   icon?: string;
   /** Keyed units { id, value, label }: value is the filled fraction, 0 to 1; label names the unit for accessibility. */
   items?: ReadonlyArray<{ id: string; value: number; label?: string }>;
-  /** Shorthand filled count (used when `items` is omitted alongside `max`). */
+  /** Shorthand filled count (used when `items` is omitted alongside `max`); a fraction part-fills the next pip (2.5: two full, one half). Default 0. */
   value?: number;
-  /** Shorthand total pip count (used when `items` is omitted). */
+  /** Shorthand total pip count (used when `items` is omitted), rounded down; zero or less shows No units. Default 0. */
   max?: number;
   /** Waiting for resource data; units are replaced by Loading. Default false. */
   loading?: boolean;
-  /** The resource is unavailable; its values remain readable. Default false. */
+  /** The resource is unavailable; its values remain readable and an Unavailable tag follows them. Default false. */
   disabled?: boolean;
-  /** The full units' colour: empty is the style's pip colour; success, warn, danger, info or primary names another. */
+  /** The full units' colour: empty is the style's pip colour; success, warn, info or primary names another; any other word (danger included) is the style's pip colour. */
   tone?: string;
+  /** Caller classes, applied last to the root. */
   class?: string;
 }
 
@@ -30,9 +31,13 @@ const FILL: Record<string, string> = {
 };
 
 /**
+ * A small count of whole units the player has, such as lives, hearts, ammo or
+ * action points, from `items` or `value` of `max`, each unit full, part or empty.
  * A counted resource on one line: optional label, then one icon per unit,
  * each beating when the game fills it and shaking when it empties.
  * Supports keyed `items` or compact `value`/`max` shorthand.
+ *
+ * Also known as: lives, hearts, health hearts, ammo pips, charges, action points, segment counter.
  */
 export function Pips(props: PipsProps) {
   const units = () => {

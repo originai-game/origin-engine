@@ -2,20 +2,23 @@ import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatNumb
 import "./puzzle.en.strings.ts";
 
 export interface PuzzleLevelPathProps {
+  /** Classes after the map's own (a placement, a size): it fills the space it is given by default. */
   class?: string;
-  /** The chapters in path order, keyed rows of { id, label, earned, total }: earned and total the chapter's stars as the game counts them. */
+  /** The chapters in path order, keyed rows of { id, label, earned, total }: earned and total the chapter's stars as the game counts them (the bar fills earned / total; total 0 leaves it empty). Empty or omitted says No levels yet. */
   chapters?: ReadonlyArray<{ id: string; label: string; earned: number; total: number }>;
-  /** The levels in path order, keyed rows of { id, chapter, number, state, stars, maxStars, x }: chapter a chapter's id; state locked, open, current or done; stars earned (0 to 3) of maxStars (1 to 3); x the node's place across the path, 0 (start) to 1 (end), as the game lays the path out. */
+  /** The levels in path order, keyed rows of { id, chapter, number, state, stars, maxStars, x }: chapter a chapter's id; state locked, open, current or done; stars earned (0 to 3) of maxStars (1 to 3); x the node's place across the path, 0 (start) to 1 (end), as the game lays the path out. A level whose chapter is no chapter's id is not drawn. Empty or omitted says No levels yet. */
   levels?: ReadonlyArray<{ id: string; chapter: string; number: number; state: string; stars: number; maxStars: number; x: number }>;
-  /** The level the player has picked (its details shown elsewhere); empty is none. */
+  /** The id of the level the player has picked (its details shown elsewhere), ringed and tagged Selected unless it is the current one; empty is none. */
   selected: string;
-  /** The choose event, with the row's key where it comes from a row. */
+  /** Fires when the player presses a level that is not locked (tap, Enter, pad A); key is the level's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** The details event, with the row's key where it comes from a row. */
+  /** Fires on X or pad Y on the focused level, or an agent's details on an unlocked one; key is the level's id. */
   onDetails?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * The level map of a puzzle game: its chapters and levels along a road, which
+ * are locked, open, next to play or done with their stars, to pick one to play.
  * A scrolling level map over the game's own map art, which the component
  * leaves at full brightness: chapters in order, each under a ribbon banner
  * with its name, its stars and a gold bar of them, then its levels as discs on
@@ -29,6 +32,8 @@ export interface PuzzleLevelPathProps {
  * X or pad Y on the focused disc, details. The game decides what is open
  * and counts the stars. The path opens scrolled to the level to play,
  * each chapter's header held at the top while its levels scroll under it.
+ *
+ * Also known as: level map, world map, saga map, level select, stage select, overworld.
  */
 export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
   return (

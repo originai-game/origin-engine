@@ -4,38 +4,40 @@ import { InputGlyph } from "../../controls/input-glyph";
 import "./rhythm.en.strings.ts";
 
 export interface RhythmResultsProps {
-  /** Classes after the screen's own. */
+  /** Caller classes, applied last to the root (after the screen's own). */
   class?: string | undefined;
   /** The song's title as the heading; empty takes the kit's (Results). */
   song: string;
   /** The grade the game awarded (S, AA, C), as the huge letter; empty hides it. */
   grade: string;
-  /** The game's verdict: Cleared, or Failed (data-cleared). */
+  /** The game's verdict: true reads Cleared with the reward sound, false Failed with the error sound (data-cleared). */
   cleared: boolean;
-  /** The run's score as the game counts it, rolling up to it with grouping. */
+  /** The run's score as the game counts it, in points, rolling up to it with grouping. */
   score: number;
-  /** The player's best before this run (Best …); 0 hides it. */
+  /** The player's best score before this run, in points (Best …); 0 or less hides it. */
   previous: number;
   /** The game says this run beat the best: New best stamps by the score. */
   newBest: boolean;
-  /** The longest combo of the run. */
+  /** The longest combo of the run, a count of notes. */
   maxCombo: number;
   /** The accuracy as the game words it (97.42%); empty hides it. */
   accuracy: string;
-  /** A run mark the game awarded: fullCombo (Full combo), allPerfect (All perfect), or empty for none; on data-mark. */
+  /** A run mark the game awarded: fullCombo (Full combo), allPerfect (All perfect), or empty for none; any other non-empty word reads Full combo; on data-mark. */
   mark: string;
-  /** The judgement tally in the game's order, keyed rows of { id, judgement, label, count }: judgement the kind (perfect, great, good, bad, miss; colours its bar), label its word as the game names it, count how many. Each bar is drawn as the count's share of the tally. */
+  /** The judgement tally in the game's order, keyed rows of { id, judgement, label, count }: judgement the kind (perfect, great, good, bad, miss; colours its bar), label its word as the game names it, count how many (a negative count counts as 0). Each bar is drawn as the count's share of the tally. Empty reads No notes judged. */
   counts: ReadonlyArray<{ id: string; judgement: string; label: string; count: number }>;
-  /** Retry is offered (false: disabled). */
+  /** Retry is offered; false disables Retry. */
   canRetry: boolean;
-  /** Retry; silent when the game refuses it. */
+  /** Fires with the event when Retry is pressed; silent when canRetry is false. */
   onRetry?: (e: UiEvent) => void;
-  /** Next; also Escape and the back action (pad B). */
+  /** Fires with the event when Next is pressed, on Escape, or on the back action (pad B). */
   onNext?: (e: UiEvent) => void;
 }
 
 /**
- * After the song, as a ceremony: the grade as a huge letter stamped into a
+ * The player's result for a song: the grade, cleared or failed, score
+ * against their best, max combo, accuracy and the count of each judgement,
+ * with Retry and Next. After the song, as a ceremony: the grade as a huge letter stamped into a
  * glowing ring (gold for a clear, red for a fail) with Cleared or Failed
  * and Full combo or All perfect under it; beside it the song, the score in
  * display figures rolling up to the run's total with New best stamped by
@@ -44,6 +46,8 @@ export interface RhythmResultsProps {
  * its share with its count. Retry (steel, disabled when the game refuses
  * it) and Next (gold; also Escape and pad B) report once. The game
  * computes every figure, grade and verdict.
+ *
+ * Also known as: song results, results screen, score screen, grade screen, song clear, evaluation screen, stage clear.
  */
 export function RhythmResults(props: RhythmResultsProps) {
   const total = () => (props.counts ?? []).reduce((n, c) => n + Math.max(c.count, 0), 0);

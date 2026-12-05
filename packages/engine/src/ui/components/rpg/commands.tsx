@@ -5,18 +5,24 @@ import { For, Icon, packClass, Show, Text, View, t, type UiEvent } from "@origin
 import "./rpg.en.strings.ts";
 
 export interface RpgCommandsProps {
+  /** Classes after its own on the root (a placement, a width). */
   class?: string;
-  /** The commands in order, keyed rows of { id, label, icon, enabled }: label as the game words it (Attack, Skills, Spells, Items, Defend, Flee). */
+  /** The commands in order, keyed rows of { id, label, icon, enabled }: label as the game words it (Attack, Skills, Spells, Items, Defend, Flee); icon an atlas icon over the label; enabled false greys the plate and it cannot be pressed. */
   commands?: ReadonlyArray<{ id: string; label: string; icon: string; enabled: boolean }>;
-  /** The command the focus rests on; it takes the primary plate. */
+  /** The id of the command the focus rests on; it takes the primary plate. Empty is none. */
   selected: string;
-  /** The choose event, with the command's key. */
+  /** The choose event, fired when the player presses a command, with the command's key. */
   onChoose?: (e: UiEvent, id: string) => void;
 }
 
 /**
- * A turn's commands as a row of plates, each an icon over its label; the
- * selected one is the primary plate. Reports choose (a command's key).
+ * A turn-based battle's command menu: the actions the player can take this
+ * turn (Attack, Skills, Flee), one of them selected; the player picks one.
+ * A row of plates, each an icon over its label; the selected one is the
+ * primary plate. Narrow, the row wraps into a grid of three. Reports choose
+ * (a command's key).
+ *
+ * Also known as: battle menu, command menu, action menu, fight menu, turn menu, jrpg commands.
  */
 export function RpgCommands(props: RpgCommandsProps) {
   const dock = useDockedHudSlot();

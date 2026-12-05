@@ -4,36 +4,55 @@ import { MapRenderer } from "./map-renderer";
 import "./minimap-view.en.strings.ts";
 
 export interface MinimapViewMarker {
+  /** Its key: a marker keeps its node while it stays in the list. */
   id: string;
-  /** ally, enemy, objective, ping, loot or poi. */
+  /** ally, enemy, objective, ping, loot or poi: its glyph and colour; empty is a plain dot. */
   kind?: string;
   /** Full-map coordinates, x right and y down, 0 to 1. */
   x: number;
+  /** Full-map coordinate down the map, 0 (top) to 1. */
   y: number;
+  /** Its accessible name. */
   label?: string;
-  /** Keep out-of-view markers on the rim, dimmed with a bearing tick. */
+  /** Keep out-of-view markers on the rim, dimmed with a bearing tick; unpinned ones out of view are not drawn. Default false. */
   pinned?: boolean;
+  /** above or below draws an elevation chevron beside it; empty or anything else none. */
   elevation?: string;
 }
 
 export interface MinimapViewProps {
+  /** The whole map's picture; 0 or omitted draws a grid. */
   texture?: Texture | 0;
+  /** The player's position across the full map, 0 to 1: the view's centre. Default 0.5. */
   centerX?: number;
+  /** The player's position down the full map, 0 to 1: the view's centre. Default 0.5. */
   centerY?: number;
   /** Fraction of the map shown across, clamped to 0.01..1. Default 0.3. */
   zoom?: number;
-  /** Degrees clockwise from north. */
+  /** The player's facing, degrees clockwise from north. Default 0. */
   heading?: number;
-  /** Player-up; otherwise north-up. */
+  /** Player-up: the map turns and the player's arrow points up; otherwise north-up and the arrow turns. Default false. */
   rotate?: boolean;
+  /** A square map; otherwise round. Default false. */
   square?: boolean;
+  /** Its markers, keyed rows in full-map coordinates. Default none. */
   markers?: ReadonlyArray<MinimapViewMarker>;
+  /** The zone's name, a tag under the map and its accessible name; empty uses Minimap and shows no tag. */
   zone?: string;
+  /** Fires when the player presses the map with the press event only, no map position; when omitted the map is not pressable. */
   onPick?: (e: UiEvent) => void;
+  /** Caller classes, applied last to the root. */
   class?: string;
 }
 
-/** A round or square player-centred map, with pinning, elevation and optional picking. */
+/**
+ * Shows the player where they are and what is around them, from their
+ * position and `heading` on the map and `markers` for allies, enemies and
+ * objectives. A round or square player-centred map, with pinning, elevation
+ * and optional picking.
+ *
+ * Also known as: minimap, radar, mini map, player map, local map, rotating minimap.
+ */
 export function MinimapView(props: MinimapViewProps) {
   const zoom = () => Math.min(Math.max(props.zoom ?? 0.3, 0.01), 1);
   const cx = () => props.centerX ?? 0.5;

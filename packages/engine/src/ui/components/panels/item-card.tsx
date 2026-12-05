@@ -19,36 +19,38 @@ export interface RpgItemCardProps {
   icon: string;
   /** A painted picture of the item (og.load.texture) shown large in place of its icon; 0 shows the icon. */
   art: Texture | 0;
-  /** common, uncommon, rare, epic, legendary or mythic; the name and the art take its ink. */
+  /** common, uncommon, rare, epic, legendary or mythic; the name and the art take its ink. Empty is common. */
   rarity: string;
   /** The rarity and kind line as the game words it (Legendary · Longsword), a kicker over the name in the rarity's ink. */
   kind: string;
   /** A line under the name as the game words it (One-handed · Item level 60); empty hides it. */
   line?: string;
-  /** The headline figure, zero or one row of { id, icon, label, value, delta, trend, current }: trend is up, down or none; delta and current are text, empty hides them. */
+  /** The headline figure, zero or one row of { id, icon, label, value, delta, trend, current }: value is this item's figure, current the equipped one's; trend is up, down or none; delta and current are text, empty hides them. */
   lead: ReadonlyArray<{ id: string; icon: string; label: string; value: string; delta: string; trend: string; current: string }>;
-  /** The other figures, keyed rows of { id, icon, label, value, delta, trend, current }. */
+  /** The other figures, keyed rows of { id, icon, label, value, delta, trend, current } as in `lead`; empty hides the table. Narrow, the current column is dropped. */
   stats: ReadonlyArray<{ id: string; icon: string; label: string; value: string; delta: string; trend: string; current: string }>;
-  /** The flavour text; empty hides it. */
+  /** The flavour text; empty hides it. Hidden on narrow cards. */
   lore: string;
   /** The main button's text (Equip, Use); empty hides it. */
   primary: string;
   /** The second button's text (Drop, Sell); empty hides it. */
   secondary: string;
-  /** The main button is enabled. */
+  /** The main button is enabled; omitted counts as false (disabled). */
   canPrimary?: boolean;
-  /** The second button is enabled. */
+  /** The second button is enabled; omitted counts as false (disabled). */
   canSecondary?: boolean;
   /** Why the main button is refused, as the game words it (Requires level 40); shown in red over the buttons while canPrimary is false. */
   reason?: string;
-  /** The discard event, with the row's key where it comes from a row. */
+  /** The second button pressed: the event only, no key. */
   onDiscard?: (e: UiEvent, key?: string) => void;
-  /** The equip event, with the row's key where it comes from a row. */
+  /** The main button pressed, or the `details` action (X, pad Y) anywhere on the card: the event only, no key. */
   onEquip?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * One item in detail: its art large over a glow of its rarity, the rarity
+ * One item in detail for the player to weigh up: name, rarity, figures
+ * compared with what is equipped, lore, and up to two actions (equip, drop).
+ * Its art large over a glow of its rarity, the rarity
  * and kind as a kicker in the rarity's ink over the name, the headline
  * figure large with its change against what is equipped, the other figures
  * as rows (this, change, now), the lore under a rule of the rarity, and up
@@ -63,6 +65,8 @@ export interface RpgItemCardProps {
  * Dropped against the .svelte: the art's drop-shadow filter and the hero
  * glow's radial shape (a linear wash stands in; filters and radial
  * gradients have no surface here).
+ *
+ * Also known as: item tooltip, item details, item inspector, loot card, gear comparison, equipment card, item info.
  */
 export function RpgItemCard(props: RpgItemCardProps) {
   const tier = () => props.rarity || "common";

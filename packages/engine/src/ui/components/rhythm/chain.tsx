@@ -4,20 +4,25 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudCounter, HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RhythmChainProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The score multiplier as the game words it (×4); empty hides the chain. */
   multiplier: string;
-  /** How many of the steps to the next multiplier are lit. */
+  /** How many of the steps to the next multiplier are lit, a count; 0 or less lights none. */
   step: number;
-  /** The steps to the next multiplier; 0 hides the strip (at its top multiplier). Default 8. */
+  /** The count of steps to the next multiplier; 0 or less hides the strip (at its top multiplier). Default 8. */
   steps?: number;
-  /** Changes when the multiplier rises: the plate pops again. */
+  /** Changes when the multiplier rises: the plate pops again (a new multiplier pops it too). */
   hit: number;
 }
 
 /**
- * The score chain: a lit plate with the multiplier, and beside it the
- * steps to the next one as leaning pips. The game counts both; read only.
+ * The player's score multiplier and how close they are to the next one,
+ * from `multiplier`, `step` and `steps`. A lit plate with the multiplier,
+ * and beside it the steps to the next one as leaning pips. The game counts
+ * both; read only.
+ *
+ * Also known as: multiplier, score multiplier, combo multiplier, streak meter, chain meter, groove meter.
  */
 export function RhythmChain(props: RhythmChainProps) {
   const slot = useDockedHudSlot();

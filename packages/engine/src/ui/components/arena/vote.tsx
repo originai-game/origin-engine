@@ -6,6 +6,7 @@ import { Spinner } from "../base/spinner";
 import "./vote.en.strings.ts";
 
 export interface VoteOption {
+  /** Its stable key, reported back with choose. */
   id: string;
   /** What the map or mode is called. */
   name: string;
@@ -13,23 +14,24 @@ export interface VoteOption {
   image?: Texture | 0;
   /** An icon of the style's atlas, shown while no image is set; empty is none. */
   icon?: string;
-  /** A line about it (Close quarters · 2 v 2). */
+  /** A line about it (Close quarters · 2 v 2); empty hides it. */
   detail?: string;
-  /** The votes so far; the game counts them. */
+  /** The votes so far, a count; the game counts them. Default 0. */
   votes?: number;
   /** Its share of the votes cast, 0 to 1, as the game counts it (the card's fill bar); negative hides the bar. */
   share?: number;
-  /** It cannot be chosen. */
+  /** It cannot be chosen: the card is marked refused and disabled. Default false. */
   disabled?: boolean;
-  /** Why it cannot be chosen (Not installed). */
+  /** Why it cannot be chosen (Not installed), with a lock, shown only while disabled; empty hides it. */
   reason?: string;
 }
 
 export interface ArenaVoteProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** Heading; empty uses Map vote. */
   title?: string;
-  /** Voting rules or a disabled reason, supplied by the game. */
+  /** Voting rules or a disabled reason, supplied by the game; empty hides it. */
   detail?: string;
   /** Game-owned time remaining (18); empty hides it. Hidden once closed. */
   timeText?: string;
@@ -41,15 +43,17 @@ export interface ArenaVoteProps {
   winner?: string;
   /** Whether the local player can vote or change a vote. Default true. */
   canVote?: boolean;
-  /** Voting is over; cards remain readable but disabled. */
+  /** Voting is over; cards remain readable but disabled, and Voting ended replaces the time. Default false. */
   closed?: boolean;
-  /** Waiting for options; hides stale cards and disables voting. */
+  /** Waiting for options; hides stale cards and disables voting. Default false. */
   loading?: boolean;
-  /** Choose an option. */
+  /** Fires when the player presses an option's card, with the event and its id; disabled while they cannot vote, once closed, or for a refused option. */
   onChoose?: (e: UiEvent, id: string) => void;
 }
 
 /**
+ * Lets players vote for the next map or mode and see the tally, from
+ * `options` with their votes and share, the player's vote and the winner.
  * A map or mode vote as a row of big map cards: each card's art (or icon)
  * with its name and line on a plate, the live vote count in a big figure
  * that rolls and beats as the game's tally changes, and a bar of its share.
@@ -57,6 +61,8 @@ export interface ArenaVoteProps {
  * the game closes the vote, a refused card shows why. A countdown beats
  * as the game's time ticks. It reports onChoose with the option's id; the
  * game counts the votes and names the winner.
+ *
+ * Also known as: map vote, mode vote, next map, map select, poll, vote screen.
  */
 export function ArenaVote(props: ArenaVoteProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("vote.title");

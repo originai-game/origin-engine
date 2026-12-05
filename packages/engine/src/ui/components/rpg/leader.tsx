@@ -6,16 +6,17 @@ import { HudPortrait } from "../hud/portrait";
 import "./rpg.en.strings.ts";
 
 export interface RpgLeaderProps {
+  /** Classes after its own on the root (a placement, a width). */
   class?: string;
   /** The leader's name; empty hides it. */
   name: string;
-  /** The level beside the name; 0 hides it. */
+  /** The level beside the name (Lv 42); 0 or less hides it. */
   level: number;
   /** A head-and-shoulders texture (og.load.texture); 0 draws the person glyph. */
   portrait: Texture | 0;
-  /** Health now, shown as a figure over its most and as the fat bar. */
+  /** Health now, shown as a figure over its most and as the fat bar; a negative figure reads 0. */
   health: number;
-  /** Most health. */
+  /** Most health; 0 hides the figure and leaves the bar empty. */
   healthMax: number;
   /** Health before the latest loss: a warm ghost behind the fill that drains after it (at or under health: none). */
   ghost: number;
@@ -29,16 +30,20 @@ export interface RpgLeaderProps {
   staminaMax: number;
   /** Stamina per cell of the stamina bar (one dodge's cost); 0 draws it whole. Default 0. */
   segment?: number;
-  /** The share of health under which it is low: the fill turns to danger and the bar's rim glows (0.25). Default 0.25. */
+  /** The share of health, 0 to 1, at or under which it is low: the fill turns to danger and the bar's rim glows (0.25). Default 0.25. */
   low?: number;
 }
 
 /**
- * The party leader's vitals at the screen's top corner, built from the RPG
- * HUD's blocks: a portrait in a large octagon, the name and level, health
- * as a figure over its most, and three bars: a fat health bar that leaves
- * a warm ghost when it drops and turns to danger when low, a mana bar and
- * a stamina bar cut into cells. Read only.
+ * The party leader's health, mana and stamina, with name, level and
+ * portrait, and the health just lost to the latest hit. The leader's vitals
+ * at the screen's top corner, built from the RPG HUD's blocks: a portrait
+ * in a large octagon, the name and level, health as a figure over its
+ * most, and three bars: a fat health bar that leaves a warm ghost when it
+ * drops and turns to danger when low, a mana bar and a stamina bar cut
+ * into cells. Read only.
+ *
+ * Also known as: player frame, unit frame, health bar, hp mp bars, stamina bar, player vitals.
  */
 
 export function RpgLeader(props: RpgLeaderProps) {

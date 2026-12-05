@@ -5,28 +5,32 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudPlate } from "../hud/hud-plate";
 
 export interface RacingBoostProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The meter's name as the game words it (Nitro, ERS, Boost); empty takes the kit's (Boost). */
+  /** The meter's name as the game words it (Nitro, ERS, Boost); empty or absent takes the kit's (Boost). */
   label?: string;
   /** The meter's picture (og.load.texture) in a cut tile before it; 0 hides it. */
   icon: Texture | 0;
   /** The input that fires it as the game names it (Shift), on a key cap after the label; empty for none; hidden under a touch screen. */
   key: string;
-  /** What is left now. */
+  /** What is left now, in the same unit as max; 0 or less shows an empty bar, max or more a full one. */
   value: number;
-  /** The most there can be. Default 1. */
+  /** The most there can be, in the game's unit. Default 1; 0 or less shows an empty bar. */
   max?: number;
-  /** The cells the bar is cut into (5); 1 draws one bar. Default 5. */
+  /** The count of cells the bar is cut into, rounded down; 1 or less draws one bar. Default 5. */
   cells?: number;
   /** It is firing now: the fill glows (data-firing). */
   firing: boolean;
 }
 
 /**
- * A boost meter (nitro, ERS) beside the tachometer: its picture in a cut
- * tile, the name with the key that fires it, and a leaning bar cut into
- * cells, glowing while it fires. The game owns the store and when it
- * fires; read only.
+ * How much boost (nitro, ERS) the player has left from `value` and `max`,
+ * the key that fires it, and whether it is firing now. Beside the
+ * tachometer: its picture in a cut tile, the name with the key, and a
+ * leaning bar cut into cells, glowing while it fires. The game owns the
+ * store and when it fires; read only.
+ *
+ * Also known as: nitro meter, nos gauge, ers meter, turbo bar, boost gauge, energy meter.
  */
 export function RacingBoost(props: RacingBoostProps) {
   const slot = useDockedHudSlot();

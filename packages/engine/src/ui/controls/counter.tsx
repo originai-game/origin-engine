@@ -5,7 +5,7 @@ export interface CounterProps {
   value: number;
   /** How it writes the number: grouped (1,234, the default), compact (1.2K) or percent (0 to 1). */
   format?: "grouped" | "compact" | "percent" | undefined;
-  /** Digits after the point. */
+  /** Digits after the point, for `grouped` and `percent`; `compact` ignores it. Default 0. */
   decimals?: number | undefined;
   /** Optional leading text prefix (e.g. `"$"`, `"×"`). */
   prefix?: string | undefined;
@@ -13,21 +13,25 @@ export interface CounterProps {
   suffix?: string | undefined;
   /** Optional leading atlas icon name (e.g. `"coin"`, `"gem"`, `"star"`). */
   icon?: string | undefined;
-  /** Float a transient `+N` / `-N` delta readout above the counter whenever `value` changes. */
+  /** Float a transient `+N` / `-N` delta readout above the counter for 1.1 s of world time whenever `value` changes. Default false. */
   showDelta?: boolean | undefined;
-  /** Optional explicit delta preview (or game-pushed delta) when `showDelta` is set. */
+  /** Optional explicit delta preview (or game-pushed delta) when `showDelta` is set: while it is non-zero it is shown, steadily, instead of the change in `value`; 0 or absent shows the live change. */
   delta?: number | undefined;
-  /** Where its first count starts (a score counting up as its screen opens); rolls on the next tick. */
+  /** Where its first count starts (a score counting up as its screen opens); rolls on the next tick. A number or numeric text; empty or absent starts at `value`. */
   from?: number | string | undefined;
-  /** How long a count takes, in ms or CSS time; overrides Count.roll's duration. */
+  /** How long a count takes: a number is milliseconds, text is a CSS time (`"0.6s"`); overrides Count.roll's duration. Empty or absent: the pack's. */
   duration?: number | string | undefined;
+  /** Classes after its own (its type size and weight). */
   class?: string | undefined;
 }
 
 /**
+ * Shows the player a number from `value` (a score, gold, a timer's figure) that rolls to each new value, with an optional icon, prefix, suffix and `+N` change.
  * A number that rolls to its value as it changes (`Count.roll`). Supports
  * `prefix`, `suffix`, optional leading `icon`, and a floating `+N`/`-N`
  * delta indicator (`showDelta`) paced on the deterministic world clock.
+ *
+ * Also known as: score, currency display, gold counter, coin count, number ticker, odometer, points.
  */
 export function Counter(props: CounterProps) {
   const clock = useClock();

@@ -4,39 +4,42 @@ import { Toolbar } from "../../controls/toolbar";
 import "./idle.en.strings.ts";
 
 export interface IdlePrestigeProps {
+  /** Classes after the panel's own (a placement, a width): a pane as tall as its contents by default. */
   class?: string;
   /** The panel's heading; empty takes the group's (Prestige). */
   title: string;
-  /** The prestige currency's name (Souls). */
+  /** The prestige currency's name (Souls), in Souls held and the reset's question. */
   currency: string;
-  /** The prestige currency's icon. */
+  /** The prestige currency's icon, on the emblem and the Prestige button. */
   icon: string;
   /** How much of it the player holds now, as the game formats it. */
   held: string;
   /** How much a reset now would give, as the game formats it. */
   gain: string;
-  /** What changes, keyed rows of { id, icon, label, now, after }: now the value before the reset and after the value it would be after, both as the game words them. */
+  /** What changes, keyed rows of { id, icon, label, now, after }: now the value before the reset and after the value it would be after, both as the game words them. Empty or omitted hides the list. */
   rows?: ReadonlyArray<{ id: string; icon: string; label: string; now: string; after: string }>;
-  /** What a reset needs, as the game words it (Reach 1M gold); empty hides it. */
+  /** What a reset needs, as the game words it (Reach 1M gold); empty hides it with its bar. */
   requirement: string;
-  /** Toward the requirement, 0 to 1, for its bar; negative hides the bar. Default -1. */
+  /** Toward the requirement, a 0..1 fraction (clamped), for its bar; negative hides the bar. Default -1. */
   progress?: number;
   /** That progress in words (640K / 1M); empty shows the percent. */
   progressText: string;
-  /** The requirement is met: Prestige is enabled and the requirement reads Ready (else Not yet). */
+  /** The requirement is met: Prestige is enabled and the requirement reads Ready (else Not yet); default false. */
   met?: boolean;
-  /** The game is asking the player to confirm (set after request): Reset and Cancel stand in for Prestige. */
+  /** The game is asking the player to confirm (set after request): Reset and Cancel stand in for Prestige; default false. */
   confirming?: boolean;
-  /** The cancel event, with the row's key where it comes from a row. */
+  /** Fires while confirming when the player presses Cancel, or Back (Escape, pad B) with focus in the question; no key. */
   onCancel?: (e: UiEvent, key?: string) => void;
-  /** The confirm event, with the row's key where it comes from a row. */
+  /** Fires while confirming when the player presses Reset: the game resets; no key. */
   onConfirm?: (e: UiEvent, key?: string) => void;
-  /** The request event, with the row's key where it comes from a row. */
+  /** Fires when the player presses Prestige (enabled while met): the game sets confirming; no key. */
   onRequest?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * The prestige screen of an idle game, dramatic: a purple burst behind a
+ * Offers the player an idle game's prestige reset: the currency held, what a
+ * reset now would give, the bonuses it changes and what it needs, then a
+ * confirm step. The prestige screen of an idle game, dramatic: a purple burst behind a
  * huge glowing emblem of the currency, what the player holds beside what a
  * reset would give (big, in the epic purple, rolling up), each changed
  * bonus as a card reading now → after, the requirement with a thick bar
@@ -45,6 +48,8 @@ export interface IdlePrestigeProps {
  * shaking in a warning frame: Cancel (cancel, or Escape and pad B) first so
  * no key resets by accident, then Reset (confirm, a danger plate). The game
  * decides whether a reset is allowed and what it gives.
+ *
+ * Also known as: rebirth, ascension, soft reset, transcend, reincarnation, reset bonus.
  */
 export function IdlePrestige(props: IdlePrestigeProps) {
   const share = () => Math.min(Math.max(props.progress ?? 0, 0), 1);

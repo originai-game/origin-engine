@@ -5,20 +5,21 @@ import { HudBar } from "../hud/bar";
 import "./rpg.en.strings.ts";
 
 export interface RpgEnemyInfoProps {
+  /** Classes after its own on the bar's root (a placement, a width). */
   class?: string;
-  /** The enemy's name. */
+  /** The enemy's name, beside its level; also the bar's label. */
   name: string;
-  /** Its portrait (og.load.texture); 0 draws a foe emblem fallback. */
+  /** Its portrait (og.load.texture); 0 draws a foe emblem fallback (the icon). */
   portrait: Texture | 0;
   /** Optional fallback atlas icon when portrait is 0 (default "skull"). */
   icon?: string;
-  /** Its level. */
+  /** Its level: on a badge at the portrait's corner and as Level n beside the name. */
   level: number;
-  /** Health now. */
+  /** Health now: the bar and the percent figure over it. */
   health: number;
-  /** Most health. */
+  /** Most health; 0 reads 0%. */
   healthMax: number;
-  /** Status effects and traits, keyed rows of { id, icon, label, tone }: tone harm (a debuff on it), boon (a buff), weak (vulnerable to) or strong (resistant to). */
+  /** Status effects and traits as chips under the bar, keyed rows of { id, icon, label, tone }: icon an atlas icon; label as the game words it (Stunned (1), Fire Weak); tone harm (a debuff on it), boon (a buff), weak (vulnerable to) or strong (resistant to), any other a plain chip. Empty hides the row. */
   effects?: ReadonlyArray<{ id: string; icon: string; label: string; tone: string }>;
 }
 
@@ -31,10 +32,14 @@ function effectToneClass(tone: string): string {
 }
 
 /**
- * Compact horizontal top target bar: portrait/crest with level badge on the
- * left, target name + crimson HP bar + inline colour-coded trait/status
- * chips on the right. Replaces the tall vertical prose card so gameplay stays
+ * The enemy the player is fighting or targeting: its name, level, health,
+ * and its status effects and weaknesses. A compact horizontal top target
+ * bar: portrait/crest with level badge on the left, target name + crimson
+ * HP bar with its percent + inline colour-coded trait/status chips on the
+ * right. Replaces the tall vertical prose card so gameplay stays
  * unobstructed. Read only.
+ *
+ * Also known as: target frame, target bar, enemy health bar, enemy nameplate, foe info, monster info.
  */
 export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
   const dock = useDockedHudSlot();

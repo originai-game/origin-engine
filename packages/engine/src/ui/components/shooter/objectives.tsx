@@ -3,20 +3,32 @@ import { ObjectiveList } from "../hud/objective-list";
 import "./shooter.en.strings.ts";
 
 export interface ShooterGoal {
+  /** The objective's key. */
   id: string;
+  /** The objective as the game words it (Secure the relay tower). */
   text: string;
+  /** A short figure on a badge after the text, as the game words it (2 / 3, 0:45); empty hides it. */
   tag?: string;
-  /** The game explicitly chooses the current objective. */
+  /** The game explicitly chooses the current objective: it is marked, and a compact HUD shows only the current ones. */
   current?: boolean;
 }
 
 export interface ShooterObjectivesProps {
+  /** The heading over the list (hidden on a compact HUD); empty takes the kit's Objective. */
   label?: string;
+  /** The objectives in the game's order; empty hides the whole list. */
   goals?: ReadonlyArray<ShooterGoal>;
+  /** Classes after its own on the list's root (a placement, a width). */
   class?: string | undefined;
 }
 
-/** Shooter objective adapter; tags and the game's explicit current flags are preserved. */
+/**
+ * The player's objectives in the match, with a figure or timer for each
+ * and the one in play marked. Shooter objective adapter; tags and the
+ * game's explicit current flags are preserved.
+ *
+ * Also known as: mission objectives, objective tracker, goals, tasks, mission tracker, match objectives.
+ */
 export function ShooterObjectives(props: ShooterObjectivesProps) {
   return <ObjectiveList appearance="shooter" heading={props.label || t("shooter.objective.label")} items={props.goals ?? []} class={props.class} />;
 }

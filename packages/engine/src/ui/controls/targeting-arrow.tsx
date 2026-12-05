@@ -9,21 +9,21 @@ export interface TargetingArrowProps {
   to: readonly [number, number];
   /** Semantic color tone (default `"accent"`; use `"danger"` for hostile lock-on). */
   tone?: TargetingArrowTone | undefined;
-  /** Target lock-on emphasis: thickens curve, lights arrowhead, and pulses the target reticle. */
+  /** Target lock-on emphasis: thickens curve, lights arrowhead, and pulses the target reticle. Default false. */
   locked?: boolean | undefined;
-  /** Upward curve arch factor (default `0.45`; `0` draws a straight line). */
+  /** Upward curve arch factor, a fraction of the from–to distance (default `0.45`; `0` draws a straight line; any other value lifts at least 40 px). */
   arc?: number | undefined;
   /** Cubic-Bezier tessellation segments (default `24`, clamped `8..48`). */
   segments?: number | undefined;
-  /** Arrowhead length in CSS px (default `16`). */
+  /** Arrowhead length in CSS px (default `15`, `18` when `locked`), at most 45% of the from–to distance. */
   headSize?: number | undefined;
   /** Draw a target ring around `to` (defaults to `true` when `locked`, else `false`). */
   reticle?: boolean | undefined;
-  /** Toggle visibility cleanly without unmounting caller state (default `true`). */
+  /** Toggle visibility cleanly without unmounting caller state (default `true`). Points under 4 px apart draw nothing either way. */
   active?: boolean | undefined;
-  /** Optional floating target readout pill near the arrowhead (e.g. `"12 DMG"`, `"BURN"`). */
+  /** Optional floating target readout pill near the arrowhead (e.g. `"12 DMG"`, `"BURN"`); empty: none. */
   label?: string | undefined;
-  /** Optional container classes (defaults to `"absolute inset-0"` overlay). */
+  /** Optional container classes, replacing the default `"absolute inset-0"` overlay; `from` and `to` are measured from its box. */
   class?: string | undefined;
 }
 
@@ -135,9 +135,12 @@ function buildArrowGeometry(
 }
 
 /**
+ * Shows the player what they are aiming at while dragging a card or choosing a target: a curved arrow from `from` to `to`, with an optional reticle and readout.
  * Smooth cubic-Bezier targeting arrow tessellated via `<Line>` with a crisp
  * directional arrowhead, soft outer glow shaft, origin pip, and optional
  * lock-on target reticle + damage badge for card targeting and drag feedback.
+ *
+ * Also known as: aim arrow, target line, card targeting arrow, drag arrow, attack arrow, pointer arrow.
  */
 export function TargetingArrow(props: TargetingArrowProps): UiChild {
   const tone = () => props.tone ?? "accent";

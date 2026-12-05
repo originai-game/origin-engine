@@ -6,16 +6,17 @@ import { Toolbar } from "../../controls/toolbar";
 import "./racing.en.strings.ts";
 
 export interface GarageVehicle {
+  /** The car's stable key: what shown and chosen name, and what the callbacks pass. */
   id: string;
   /** The car's name. */
   title: string;
   /** Its class line (Class B · Rear drive). */
   body: string;
-  /** Its picture (og.load.texture; 0 shows the silhouette glyph on the showroom floor). */
+  /** Its picture (og.load.texture); 0 shows a flag glyph (a lock when locked) on the showroom floor. */
   image: Texture | 0;
-  /** The player has it. */
+  /** The player has it: its tile reads Owned and the action is Drive. */
   owned: boolean;
-  /** It cannot be had yet. */
+  /** It cannot be had yet: its picture dims, its tile reads Locked and the action is a disabled Locked with price as the reason. */
   locked: boolean;
   /** The game allows buying it now (false disables Buy and names it Too costly). */
   affordable: boolean;
@@ -24,69 +25,73 @@ export interface GarageVehicle {
 }
 
 export interface GarageStat {
+  /** The rating's stable key. */
   id: string;
   /** The rating as the game words it (Speed). */
   label: string;
-  /** The rating now; value over max fills the bar. */
+  /** The rating now, in the game's unit; value over max fills the bar, clamped to empty and full. */
   value: number;
+  /** The rating that fills the bar, in the same unit as value. */
   max: number;
   /** The figure beside the bar (8.4). */
   text: string;
   /** The rating once the part in view is fitted, as the game computes it; equal to value (or absent) shows no delta. */
   next?: number;
-  /** The delta as the game words it (+0.6, −0.2); empty hides it. */
+  /** The delta as the game words it (+0.6, −0.2); empty or absent hides it, as does next equal to value. */
   deltaText?: string;
 }
 
 export interface GaragePart {
+  /** The part's stable key: what part names and what onPart passes. */
   id: string;
   /** The part's name (Turbo, Slicks). */
   name: string;
-  /** An icon of the style's atlas. */
+  /** An icon of the style's atlas. Default gear; a locked part shows a lock. */
   icon?: string;
-  /** Its level or stage as the game words it (Stage 2); empty hides it. */
+  /** Its level or stage as the game words it (Stage 2), shown when it is not fitted and has no cost; empty hides it. */
   level?: string;
-  /** common, uncommon, rare, epic, legendary or mythic: its rim. */
+  /** common, uncommon, rare, epic, legendary or mythic: its rim. Default common, as for any other word. */
   rarity?: string;
-  /** It is fitted. */
+  /** It is fitted: Fitted replaces its cost and level. Default false. */
   fitted?: boolean;
-  /** It cannot be fitted yet. */
+  /** It cannot be fitted yet: a lock icon and the tile cannot be picked. Default false. */
   locked?: boolean;
-  /** Its cost as the game words it (2,400 cr); empty hides it. */
+  /** Its cost as the game words it (2,400 cr), shown when it is not fitted; empty hides it. */
   cost?: string;
 }
 
 export interface RacingGarageProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The page's heading; empty takes the kit's (Garage). */
+  /** The page's heading; empty or absent takes the kit's (Garage). */
   title?: string;
-  /** The cars in the game's order. */
+  /** The cars in the game's order, along the foot as tiles; empty shows No vehicles yet with Back. Default none. */
   vehicles?: ReadonlyArray<GarageVehicle>;
   /** The car in view (its tile selected, its stats shown, the action for it); empty is none. */
   shown: string;
-  /** The shown car's place in vehicles, from 0, read out as n of N beside the arrows (the game keeps it with shown). */
+  /** The shown car's place in vehicles, from 0, read out as n of N beside the arrows (shown only with two or more cars); the game keeps it with shown. */
   index: number;
   /** The car the player drives now (Driving); empty is none. */
   chosen: string;
-  /** The shown car's ratings, with the delta of the part in view when the game gives one. */
+  /** The shown car's ratings as bars, with the delta of the part in view when the game gives one. Default none. */
   stats?: ReadonlyArray<GarageStat>;
   /** The shown car's upgrade parts in the game's order; empty hides the parts. */
   parts?: ReadonlyArray<GaragePart>;
   /** The part in view (its tile selected, its deltas on the bars); empty is none. */
   part?: string;
-  /** Previous car. */
+  /** Fires with the event when the previous-car arrow is pressed or on the tabPrev action; the game steps shown and index. */
   onTabPrev?: (e: UiEvent) => void;
-  /** Next car. */
+  /** Fires with the event when the next-car arrow is pressed or on the tabNext action; the game steps shown and index. */
   onTabNext?: (e: UiEvent) => void;
-  /** Back. */
+  /** Fires with the event when Back is pressed or on the back action. */
   onBack?: (e: UiEvent) => void;
-  /** Choose a car from its tile. */
+  /** Fires with the event and the car's id when its tile in the strip is pressed; the game sets shown. */
   onChoose?: (e: UiEvent, id: string) => void;
-  /** Look at a part (its deltas show on the bars). */
+  /** Fires with the event and the part's id when an unlocked part tile is pressed; the game sets part and the stats' next. */
   onPart?: (e: UiEvent, id: string) => void;
-  /** Drive the shown car. */
+  /** Fires with the event and the shown car's id when Drive is pressed or on the details action, for an owned car that is not chosen. */
   onSelect?: (e: UiEvent, id: string) => void;
-  /** Buy the shown car. */
+  /** Fires with the event and the shown car's id when Buy is pressed, for an unowned, unlocked, affordable car. */
   onBuy?: (e: UiEvent, id: string) => void;
 }
 
@@ -95,7 +100,9 @@ const keyCap = `@Layout.content pointer-coarse:hidden ${packClass("RacingGarage"
 const pct = (v: number, max: number) => `${Math.min(Math.max(v / Math.max(max, 1e-9), 0), 1) * 100}%`;
 
 /**
- * A car showroom: the shown car large on a lit floor (its picture, or its
+ * A car showroom where the player picks, buys and upgrades cars: their
+ * ratings, a part's gain, and whether each is owned, locked or priced, from
+ * `vehicles`, `stats` and `parts`. The shown car large on a lit floor (its picture, or its
  * silhouette) with its name in big italic capitals, its class and arrows
  * to step the cars (tabPrev/tabNext too); beside it the ratings as thick
  * bars that show the part in view's gain or loss as a green or red
@@ -104,6 +111,8 @@ const pct = (v: number, max: number) => `${Math.min(Math.max(v / Math.max(max, 1
  * and one big gold action: Drive when owned, Buy with its price, a
  * disabled Locked with the reason, Driving when it is already the
  * player's car. The game owns prices, unlocking, parts and every rating.
+ *
+ * Also known as: car select, vehicle select, car dealership, upgrade shop, tuning menu, showroom, car customisation.
  */
 export function RacingGarage(props: RacingGarageProps) {
   const heading = () => ((props.title ?? "") !== "" ? (props.title ?? "") : t("racing.garage.title"));

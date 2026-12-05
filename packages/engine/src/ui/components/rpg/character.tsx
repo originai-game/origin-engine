@@ -5,14 +5,20 @@ import "./rpg.en.strings.ts";
 import "../panels/economy.en.strings.ts";
 
 export interface RpgCharacterSlot {
+  /** The slot's key, reported back with choose and unequip. */
   id: string;
+  /** The column it stands in: start or end (mirrored right to left); any other value leaves the slot out. */
   side: string;
+  /** The slot's name as the game words it (Weapon): the tile's label, and beside the tile unless the place is narrow. */
   label: string;
+  /** The equipped item's atlas icon; empty is an empty slot (a plus in a recessed tile, Empty under the label). */
   icon: string;
+  /** The equipped item's rarity: common, uncommon, rare, epic, legendary or mythic (the tile's rim and the word under the label); another word rims as common with no word. */
   rarity: string;
 }
 
 export interface RpgCharacterProps {
+  /** Classes after its own on the sheet's root (a placement, a size). */
   class?: string;
   /** A heading band over the figure (Equipment); empty shows the name header instead. */
   title: string;
@@ -22,7 +28,7 @@ export interface RpgCharacterProps {
   line: string;
   /** A head-and-shoulders texture (og.load.texture); 0 hides it. */
   portrait: Texture | 0;
-  /** A full-figure texture shown between the slot columns; 0 leaves the ground. */
+  /** A full-figure texture shown between the slot columns, on the ground; 0 draws a large person glyph there instead. */
   figure: Texture | 0;
   /** The equipment slots, keyed rows of { id, side, label, icon, rarity }: side is start or end (the column it stands in, mirrored right to left); an empty icon is an empty slot showing its label. */
   slots?: ReadonlyArray<RpgCharacterSlot>;
@@ -89,10 +95,14 @@ function EquipmentColumn(props: {
 }
 
 /**
- * A character sheet: a portrait with name and class, two columns of
- * equipment GameTiles either side of the character preview frame, and
- * the attributes beneath as a grid of icon cells with big figures. Reports choose (a slot's key) and
+ * The player's character sheet: name and class, the gear in each equipment
+ * slot and the attributes; the player picks a slot or unequips it. A
+ * portrait with name and class, two columns of equipment GameTiles either
+ * side of the character preview frame, and the attributes beneath as a
+ * grid of icon cells with big figures. Reports choose (a slot's key) and
  * unequip (details action on the focused slot, its key).
+ *
+ * Also known as: equipment screen, paper doll, gear screen, character screen, hero sheet, equipped items.
  */
 export function RpgCharacter(props: RpgCharacterProps) {
   return (

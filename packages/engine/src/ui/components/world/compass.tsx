@@ -3,28 +3,30 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./compass.en.strings.ts";
 
 export interface CompassPoi {
+  /** Its key: a point keeps its mark while it stays in the list. */
   id: string;
-  /** In radians clockwise from north (0 to 2π). */
+  /** In radians clockwise from north (0 to 2π); drawn only within 60 degrees either side of the heading. */
   bearing: number;
-  /** In m (negative: none). */
+  /** In m, shown rounded to a whole number under the mark (negative: none). Default none. */
   distance?: number;
-  /** objective, ping, enemy, ally, loot or poi. */
+  /** objective, ping, enemy, ally, loot or poi: the colour of its icon or pip; empty is the plain one. */
   kind?: string;
   /** An icon of the atlas; empty draws a diamond. */
   icon?: string;
-  /** For a reader. */
+  /** Its accessible name, for a reader. */
   label?: string;
-  /** Optional relative vertical elevation indicator: above, below, or level. */
+  /** Optional relative vertical elevation indicator: above or below draws a chevron on that side of the mark; level or empty draws none. */
   elevation?: "above" | "below" | "level";
 }
 
 export interface CompassProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The player's heading in radians clockwise from north, 0 to 2π. */
+  /** The player's heading in radians clockwise from north, 0 to 2π; not a finite number reads as 0. Default 0. */
   heading?: number;
-  /** Its points. */
+  /** Its points of interest, keyed rows; those outside the window are not drawn. Default none. */
   pois?: ReadonlyArray<CompassPoi>;
-  /** The distance's unit (m). */
+  /** The distance's unit (m), written straight after the number; default none. */
   units?: string;
 }
 
@@ -71,6 +73,8 @@ function edgeFade(pct: number): number {
 }
 
 /**
+ * Which way the player faces and where points of interest lie, from `heading`
+ * and `pois` with their bearing, kind and distance, on a strip across the screen.
  * A game compass strip over the top of the scene: a smoke band fading out
  * at both ends with lit edges, ticks every 15 degrees (tall each 45),
  * big outlined cardinal letters (north in the HUD's accent), the heading in
@@ -78,6 +82,8 @@ function edgeFade(pct: number): number {
  * interest as icons or pips in their kind's colour with elevation chevrons
  * and distances. Every mark fades softly toward the ends. It draws only the
  * marks inside its 120 degree window. Read only.
+ *
+ * Also known as: compass bar, heading strip, compass ribbon, bearing indicator, objective marker bar, navigation bar.
  */
 export function Compass(props: CompassProps) {
   const dock = useDockedHudSlot();

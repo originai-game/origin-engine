@@ -9,31 +9,31 @@ import "./creator-tools.en.strings.ts";
 export interface CreatorToolsScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** select, move, rotate or scale. */
+  /** The tool lit in the toolbar: select, move, rotate or scale. */
   tool: string;
-  /** The world is playing. */
+  /** The world is playing: Play shows pressed; default false. */
   playing?: boolean;
-  /** The selected object's name (empty: none). */
+  /** The selected object's name, the inspector's title (empty: none). */
   selected: string;
-  /** On a phone, the open panel: hierarchy, inspector or catalogue. */
+  /** On a phone, the open panel: hierarchy, inspector or catalogue (the others are hidden there; on a larger screen all show). */
   panel: string;
-  /** Unsaved changes. */
+  /** Unsaved changes: Save takes presses; default false (Save disabled). */
   dirty?: boolean;
-  /** Content the caller supplies (was the cataloguePanelCatalogue snippet). */
+  /** The catalogue panel's body (what can be placed); absent: empty. */
   cataloguePanelCatalogue?: (() => JSX.Element) | undefined;
-  /** Content the caller supplies (was the scrollInspector snippet). */
+  /** The inspector panel's body, scrolling (the selected object's fields); absent: empty. */
   scrollInspector?: (() => JSX.Element) | undefined;
-  /** Content the caller supplies (was the treePanelHierarchy snippet). */
+  /** The hierarchy panel's body (the scene's object tree); absent: empty. */
   treePanelHierarchy?: (() => JSX.Element) | undefined;
-  /** Content the caller supplies (was the view snippet). */
+  /** The viewport area between the panels (a scene view or its overlay); absent: empty. */
   view?: (() => JSX.Element) | undefined;
-  /** The play event, with the row's key where it comes from a row. */
+  /** Fires on Play; the key is never given. */
   onPlay?: (e: UiEvent, key?: string) => void;
-  /** The redo event, with the row's key where it comes from a row. */
+  /** Fires on Redo; the key is never given. */
   onRedo?: (e: UiEvent, key?: string) => void;
-  /** The save event, with the row's key where it comes from a row. */
+  /** Fires on Save, which takes presses only while `dirty`; the key is never given. */
   onSave?: (e: UiEvent, key?: string) => void;
-  /** The undo event, with the row's key where it comes from a row. */
+  /** Fires on Undo; the key is never given. */
   onUndo?: (e: UiEvent, key?: string) => void;
   /** A tool pressed, with its key (select, move, rotate or scale): the game sets `tool`. */
   onTool?: (e: UiEvent, key?: string) => void;
@@ -42,10 +42,14 @@ export interface CreatorToolsScreenProps {
 }
 
 /**
+ * An in-game level editor's frame where the player picks a tool, undoes,
+ * plays and saves: given the tool, selection, open panel and the panels' contents.
  * The creator's tools on the HUD's smoked glass: the four tools a
  * segmented switch lit in the accent, the panels plates with tracked
  * capital titles. On a phone the panel tabs wrap above the chosen panel,
  * leaving the scene visible above it.
+ *
+ * Also known as: level editor, map editor, scene editor, creative mode, build mode, sandbox editor, user generated content tools.
  */
 export function CreatorToolsScreen(props: CreatorToolsScreenProps) {
   return (

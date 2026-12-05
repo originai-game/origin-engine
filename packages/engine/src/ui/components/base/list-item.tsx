@@ -5,20 +5,21 @@ import { Spinner } from "./spinner";
 import "./states.en.strings.ts";
 
 export interface ListItemProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The entry's name, in the display face. */
+  /** The entry's name, in the display face; also its accessible name. */
   title?: string;
-  /** Optional secondary text, wrapping below the title. */
+  /** Optional secondary text, wrapping below the title; empty omits it. */
   subtitle?: string;
-  /** Optional icon in the entry's portrait socket, used when image is zero. */
+  /** Optional icon in the entry's portrait socket, used when image is zero; with neither there is no socket. */
   icon?: string;
-  /** Optional loaded portrait or item texture. */
+  /** Optional loaded portrait or item texture; 0 uses the icon. */
   image?: Texture | 0 | undefined;
-  /** common, uncommon, rare, epic, legendary or mythic: the socket's frame and the entry's edge light; empty is plain. */
+  /** common, uncommon, rare, epic, legendary or mythic: the socket's frame and the entry's edge light; empty or any other word is plain. */
   rarity?: string;
-  /** The game's formatted figure, large at the entry's end. */
+  /** The game's formatted figure, large at the entry's end; empty omits it. */
   value?: string;
-  /** Optional tag on the socket's corner, such as New or 3. */
+  /** Optional tag beside the figure, such as New or 3; empty omits it. */
   badge?: string;
   /** Chosen by the game: a lit edge, a check and aria-pressed. Default false. */
   selected?: boolean;
@@ -26,18 +27,22 @@ export interface ListItemProps {
   disabled?: boolean;
   /** Refreshing this entry; prevents choosing and shows the loader without hiding its content. Default false. */
   loading?: boolean;
-  /** The choose event, with the row's key where it comes from a row. */
+  /** Fires when the player presses the entry, with the press event (no key is passed). */
   onChoose?: (e: UiEvent, key?: string) => void;
 }
 
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
 
 /**
+ * One choosable entry in a list, such as an item, quest, server or friend:
+ * its `title`, subtitle, art, rarity and a figure such as a price or count.
  * One entry of a game list: a bevelled plate with a rarity-framed portrait
- * socket at its start (a tag on its corner), the name in the display face
- * over its subtitle, and a large figure at its end. Selected lights the
+ * socket at its start, the name in the display face over its subtitle,
+ * then a tag and a large figure at its end. Selected lights the
  * plate's edge in gold with a check; loading shows the loader in place of
- * the figure's mark.
+ * the check.
+ *
+ * Also known as: list row, menu row, table row, entry, list entry, selectable row.
  */
 export function ListItem(props: ListItemProps) {
   const tier = () => (props.rarity && RARITIES.has(props.rarity) ? props.rarity : undefined);

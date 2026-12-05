@@ -4,12 +4,13 @@ import { For, formatNumber, Icon, Image, packClass, Scroll, Show, t, Text, View,
 import "./strategy.en.strings.ts";
 
 export interface StrategySelectionProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The selected unit's or building's name, or the focused subgroup's (Men-at-Arms); empty shows Nothing selected. */
   name: string;
-  /** How many of it are selected (×12, shown above 1). */
+  /** How many of it are selected, a count (×12, shown above 1). */
   count: number;
-  /** unit or building (data-kind on the frame). */
+  /** unit or building (data-kind on the frame); any other word sets neither. */
   kind: string;
   /** Its class line as the game words it (Heavy infantry · Veteran II), under the name; empty none. */
   line: string;
@@ -19,27 +20,31 @@ export interface StrategySelectionProps {
   portrait: Texture | 0;
   /** An icon of the atlas drawn when portrait is 0. */
   icon: string;
-  /** Its health now (the subgroup's together), under the portrait as a bar and in figures. */
+  /** Its health now in the game's points (the subgroup's together), under the portrait as a bar and in figures; at or under 60% of healthMax the bar reads hurt, at or under 30% low. */
   health: number;
-  /** Its whole health; 0 hides the bar and the figures. Default 1. */
+  /** Its whole health in the same points; 0 or less hides the bar and the figures. Default 1. */
   healthMax?: number;
-  /** Its stats on tags, keyed rows of { id, label, value }: label short as the game words it (ATK), value its figure (12). */
+  /** Its stats on tags, keyed rows of { id, label, value }: label short as the game words it (ATK), value its figure (12). Empty or absent shows none. */
   stats?: ReadonlyArray<{ id: string; label: string; value: string }>;
-  /** Each unit or subgroup selected, as cards in the game's order (shown when there are two or more; two rows, then they scroll), keyed rows of { id, name, kind, portrait, icon, count, health, healthMax }: portrait a texture, 0 draws icon from the atlas; count shown above 1 on a tag; health over healthMax a bar on the card, green, gold when hurt and red when low (data-tone). */
+  /** Each unit or subgroup selected, as cards in the game's order (shown when there are two or more; two rows, then they scroll), keyed rows of { id, name, kind, portrait, icon, count, health, healthMax }: portrait a texture, 0 draws icon from the atlas; count shown above 1 on a tag; health over healthMax a bar on the card, green, gold when hurt (60% or less) and red when low (30% or less), empty when healthMax is 0. A phone shows the first four and a +n tag. */
   units?: ReadonlyArray<{ id: string; name: string; kind: string; portrait: Texture | 0; icon: string; count: number; health: number; healthMax: number }>;
-  /** The card whose unit or subgroup the panel shows (its edge lit, aria-selected); empty none. */
+  /** The id of the card whose unit or subgroup the panel shows (its edge lit, aria-selected); empty none. */
   focused: string;
-  /** Choose a card (its key: show that unit or subgroup). */
+  /** Fires with the event and the card's id when a card is pressed; the game then shows that unit or subgroup. */
   onChoose?: (e: UiEvent, id: string) => void;
 }
 
 /**
- * The selection panel at the foot: the portrait in a tile with a lit edge,
+ * What the player has selected: its name, portrait, health, what it is
+ * doing and its stats, and each unit or subgroup selected with its health,
+ * from `name`, `stats` and `units`. At the foot: the portrait in a tile with a lit edge,
  * its health as a bar and in figures under it; the name large with how
  * many are selected, its class line in small capitals, what it is doing
  * and its stats on tags; and every unit selected as a card with its health,
- * the focused one lit. Reports choose (a card's key: show that unit or
+ * the focused one lit. Reports choose (a card's id: show that unit or
  * subgroup). The game owns every figure and what the panel shows.
+ *
+ * Also known as: selection panel, unit info, unit portrait, selected units, unit card, building info, info panel.
  */
 export function StrategySelection(props: StrategySelectionProps) {
   const dock = useDockedHudSlot();

@@ -6,20 +6,21 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./spectator.en.strings.ts";
 
 export interface SpectatorTarget {
+  /** Their stable key, reported back with follow. */
   id: string;
   /** What a reader calls them. */
   name: string;
   /** Their side as the game words it; empty hides it. */
   team?: string;
-  /** a or b colours their chip and the followed plate; empty for none. */
+  /** a or b colours their chip and the followed plate; empty (or any other word) for none. */
   side?: string;
-  /** Their portrait texture (0 shows the icon). */
+  /** Their portrait texture on the followed plate (0 shows the icon); chips always show the icon. */
   portrait?: Texture | 0;
-  /** An icon shown while no portrait is set. */
+  /** An icon shown while no portrait is set; empty takes a person. */
   icon?: string;
-  /** A line about them (Alive, Respawning · 4s, Disconnected). */
+  /** A line about them (Alive, Respawning · 4s, Disconnected); empty hides it. */
   detail?: string;
-  /** The game decides which subjects can be followed. */
+  /** Their chip cannot be pressed; the game decides which subjects can be followed. Default false. */
   disabled?: boolean;
 }
 
@@ -28,13 +29,13 @@ export interface ArenaSpectatorProps {
   class?: string;
   /** Heading; empty uses Spectating. */
   title?: string;
-  /** Match status, broadcast delay or disabled reason, as the game words it. */
+  /** Match status, broadcast delay or disabled reason, as the game words it; empty hides it. */
   detail?: string;
   /** The subjects the game offers. follow reports their stable id. */
   targets?: ReadonlyArray<SpectatorTarget>;
   /** The followed subject id. Empty means no chosen subject; freeCamera takes precedence over its selected state. */
   selected?: string;
-  /** Free camera active; choosing a subject only reports follow, leaving the game to change camera mode. */
+  /** Free camera active; choosing a subject only reports follow, leaving the game to change camera mode. Default false. */
   freeCamera?: boolean;
   /** Show and enable the free camera action; false omits it. Default true. */
   canFree?: boolean;
@@ -42,17 +43,17 @@ export interface ArenaSpectatorProps {
   canCycle?: boolean;
   /** Enable Leave; false keeps the exit visible but disabled. Default true. */
   canLeave?: boolean;
-  /** Waiting for subjects; hides stale chips and disables camera actions, but not Leave. */
+  /** Waiting for subjects; hides stale chips and disables camera actions, but not Leave. Default false. */
   loading?: boolean;
-  /** Follow a subject. */
+  /** Fires when the player presses a subject's chip, with the event and its id. */
   onFollow?: (e: UiEvent, id: string) => void;
-  /** Previous subject. */
+  /** Fires when the player presses the previous arrow or uses tabPrev, with the event; only while cycling is enabled and there are subjects. */
   onPrevious?: (e: UiEvent) => void;
-  /** Next subject. */
+  /** Fires when the player presses the next arrow or uses tabNext, with the event; only while cycling is enabled and there are subjects. */
   onNext?: (e: UiEvent) => void;
-  /** Free camera. */
+  /** Fires when the player presses Free camera, with the event. */
   onFree?: (e: UiEvent) => void;
-  /** Leave. */
+  /** Fires when the player presses Leave, with the event. */
   onLeave?: (e: UiEvent) => void;
 }
 
@@ -61,11 +62,15 @@ function side(s: string | undefined): "a" | "b" | "none" {
 }
 
 /**
+ * Lets someone watching a match choose whom to follow or switch to a free
+ * camera, from `targets` and the `selected` one, with previous, next and Leave.
  * A spectator's broadcast bar along the foot of the match: a LIVE tag with
  * the mode and the game's status line, the followed player large on a
  * lower-third plate (portrait, name, team, state) between previous and
  * next arrows (tabPrev/tabNext too), a strip of player chips to jump to,
  * and Free camera and Leave. It reports intents; the game moves the camera.
+ *
+ * Also known as: spectator hud, spectate mode, observer bar, follow camera, broadcast bar, killcam selector.
  */
 export function ArenaSpectator(props: ArenaSpectatorProps) {
   const slot = useDockedHudSlot();

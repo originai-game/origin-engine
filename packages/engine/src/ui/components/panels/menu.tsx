@@ -15,14 +15,16 @@ export interface MenuProps {
   submenu: string;
   /** What a screen reader calls it; empty is Menu. */
   label: string;
-  /** The back event, with the row's key where it comes from a row. */
+  /** The back row pressed (shown only inside a submenu): the event only, no key. */
   onBack?: (e: UiEvent, key?: string) => void;
-  /** The choose event, with the row's key where it comes from a row. */
+  /** An item, check or radio row pressed (not disabled ones, headers or separators; entries with `more` too): the event and the entry's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * A menu: a dense smoked plate with a lit top edge, its rows dim type that
+ * A list of commands the player can choose from, with checks, radio choices,
+ * shortcuts and submenus, given as `entries` and the open `submenu`. A dense
+ * smoked plate with a lit top edge, its rows dim type that
  * wash in the accent from a lit leading edge under the pointer, the keys
  * or the focus, a shortcut on a dark key chip, a check drawn in the
  * accent, the chosen radio a lit diamond, a destructive command in the
@@ -32,6 +34,8 @@ export interface MenuProps {
  *
  * Dropped against the .svelte: the CJK heading size (a lang has no class
  * variant here; the engine's text scale carries it).
+ *
+ * Also known as: context menu, dropdown menu, popup menu, action menu, right-click menu, command list, options menu.
  */
 export function Menu(props: MenuProps) {
   return (

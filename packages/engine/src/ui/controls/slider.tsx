@@ -3,12 +3,15 @@ import { For, Show, Text, View, createChange, createDetails, createRange, define
 export interface SliderOptions {
   /** The value, from `min` to `max`. Given, the game owns it: a press, a drag or a key reports the next one with `onValueChange`. Left out, the slider keeps its own, from `defaultValue`. */
   value?: number | undefined;
+  /** Its first value when the slider keeps its own (no `value`). Default `min`. */
   defaultValue?: number | undefined;
-  /** The range; default 0 to 100. */
+  /** The low end of the range; default 0. */
   min?: number | undefined;
+  /** The high end of the range; default 100. */
   max?: number | undefined;
-  /** What the value snaps to, and what one arrow key moves it by; default 1. */
+  /** What the value snaps to, and what one arrow key moves it by; default 1, as is anything not above 0. */
   step?: number | undefined;
+  /** It cannot be changed, and its track and thumb take `disabled:` styles. Default false. */
   disabled?: boolean | undefined;
   /** The value it asks for, snapped to the step, as often as it changes during a drag. */
   onValueChange?: ((value: number, details: ChangeDetails) => void) | undefined;
@@ -74,17 +77,17 @@ export interface SliderProps extends SliderOptions {
   id?: string | undefined;
   /** What a screen reader calls it ("Music volume"). */
   label?: string | undefined;
-  /** The value as words for screen readers ("80%"); the readout shows it too. */
+  /** The value as words for screen readers ("80%"); the readout shows it too, over `formatValue`. Empty or absent: the number. */
   valueText?: string | undefined;
-  /** How many segments notches cut the track into: by default one per step when there are 20 or fewer, else ten; `0` for a plain track. */
+  /** How many segments notches cut the track into, at most 40: by default one per step when there are 2 to 20 steps, else ten; `0` or `1` for a plain track. */
   segments?: number | undefined;
   /** Draw a centre notch (`true` uses `0` when `min < 0 < max`, else the midpoint; or an explicit origin) and fill from it: a bias, a balance. */
   centerMark?: boolean | number | undefined;
   /** Where the value shows: `inline` (the default) a big figure after the track, `bubble` over the thumb while it is dragged or focused, `none` when the document shows it. */
   readout?: "inline" | "bubble" | "none" | undefined;
-  /** How the readout writes the value, when `valueText` does not say it. */
+  /** How the readout writes the value, when `valueText` does not say it; default grouped digits (1,234). */
   formatValue?: ((value: number) => string) | undefined;
-  /** Classes of the document that uses it, after its own. */
+  /** Classes of the document that uses it, after its own; given, they replace its default `w-full`. */
   class?: string | undefined;
 }
 
@@ -100,11 +103,14 @@ function segmentFractions(segments: number | undefined, min: number, max: number
 }
 
 /**
+ * Lets the player set a number within a range (a volume, a field of view, a balance) by dragging along a track or stepping it, holding the chosen value.
  * A value picked along a track, as a game's options screen draws it: a
  * thick recessed track cut into segments, lit from its start (or from its
  * `centerMark`) to an upright plate thumb with a grip, and the value as a
  * big figure beside it (`readout`). Hold-accelerated keys and d-pad step
  * it; it fills its width, inset so the thumb never clips.
+ *
+ * Also known as: range slider, volume slider, scrubber, track bar, fader, setting slider.
  */
 export function Slider(props: SliderProps): UiChild {
   const inst = SliderPrimitive.use(() => props);

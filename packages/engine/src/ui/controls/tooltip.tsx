@@ -6,17 +6,19 @@ export interface TooltipOptions {
   placement?: Placement | undefined;
   /** Shown whatever the pointer does (a tutorial hint); otherwise follows hover & keyboard focus. */
   open?: boolean | undefined;
+  /** Whether it starts shown when it keeps its own (no `open`). Default false. */
   defaultOpen?: boolean | undefined;
-  /** Hover open delay in seconds (default 0.4). */
+  /** Hover open delay in seconds of world time (default 0.4). */
   delay?: number | undefined;
-  /** Hover close delay in seconds (default 0.1). */
+  /** Hover close delay in seconds of world time (default 0.1; 0.25 when `interactive`). */
   closeDelay?: number | undefined;
   /** Render a directional arrow/beak via `Tooltip.arrow` (default true). */
   arrow?: boolean | undefined;
-  /** Keep pointer events active inside the bubble so nested keyword links, buttons, or scrolling work. */
+  /** Keep pointer events active inside the bubble so nested keyword links, buttons, or scrolling work. Default false. */
   interactive?: boolean | undefined;
-  /** Pin the tooltip open for inspection (implies interactive; dismissed via Escape or outside press). */
+  /** Pin the tooltip open for inspection (implies interactive; hover and focus leaving do not close it; dismissed via Escape, `back` or outside press). Default false. */
   pinned?: boolean | undefined;
+  /** It asks to show or hide: the next value, and why (hover, focus, Escape, a press outside). */
   onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
 }
 
@@ -106,20 +108,23 @@ export interface TooltipProps extends TooltipOptions {
   text?: string | undefined;
   /** Rich TSX tooltip content (takes precedence over `text` when provided). */
   content?: UiChild | (() => UiChild) | undefined;
-  /** Optional side-by-side comparison card (e.g. currently equipped item beside the hovered item). */
+  /** Optional side-by-side comparison card after the main one (e.g. currently equipped item beside the hovered item); content or a function returning it. */
   compare?: UiChild | (() => UiChild) | undefined;
   /** A stable id: the probe's `#id`. */
   id?: string | undefined;
   /** Classes after the trigger wrapper's own, on its root. Restyle the bubble through Tooltip.frame. */
   class?: string | undefined;
-  /** The trigger. */
+  /** The trigger: what the player hovers or focuses to see the tooltip. */
   children?: any;
 }
 
 /**
+ * Explains to the player what something is while they hover or focus it (an ability, an item, a stat), given plain text or rich content, optionally beside a comparison.
  * A floating hint rendered on the `tooltip` portal layer via `createPopup`,
  * supporting hover delays, auto-flip placements, interactive/pinned inspection,
  * dual-card side-by-side `compare` slot, rich TSX content, and a pack-styled arrow.
+ *
+ * Also known as: hover tip, hint, info popup, item tooltip, comparison tooltip, flyout, help bubble.
  */
 export function Tooltip(props: TooltipProps): UiChild {
   const inst = TooltipPrimitive.use(() => props);

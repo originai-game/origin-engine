@@ -5,34 +5,35 @@ import { Button } from "../controls/button";
 import "./tutorial.en.strings.ts";
 
 export interface TutorialScreenProps {
+  /** Classes after the screen's own frame, on its root (which fills the layer). */
   class?: string | undefined;
   /** The step's title. */
   title: string;
-  /** What to do. */
+  /** What to do, under the title. */
   text: string;
-  /** The step, from 1. */
+  /** The step, from 1: the count reads step of steps and that many pips are lit. */
   step: number;
-  /** Steps in the lesson. */
+  /** Steps in the lesson, a count; more than 1 draws a pip per step. */
   steps: number;
-  /** The step waits for the player to act (Next hidden). */
+  /** The step waits for the player to act (Next hidden); default false. */
   waits?: boolean;
   /** The card's preferred start edge in the safe content area, CSS px (the right, right to left); the drawn card clamps inside the safe viewport. */
   x: number;
   /** The card's preferred top in the safe content area, CSS px; clamped with its start edge. */
   y: number;
-  /** The step's art (0: none). */
+  /** The step's art (og.load.texture), over the title; 0: none. */
   texture: Texture | 0;
   /** An icon on the step's badge (dodge, map); default info. */
   icon?: string;
   /** The `name` of the element the step points at, anywhere in the UI (name a `View` around an `Icon`): the rest of the screen dims and takes every press, the element stays lit and takes its own, and the card stands under it in place of x and y. Empty: nothing is dimmed and the card stands at x and y. While no element of that name shows, nothing is dimmed and the card stands at x and y. */
   target?: string;
-  /** Content the caller supplies (was the highlight snippet). */
+  /** Content drawn over the whole screen, under the spotlight and card; absent: none. */
   highlight?: (() => JSX.Element) | undefined;
-  /** Content the caller supplies (was the hint snippet). */
+  /** Content on the card under the words, above Skip and Next; absent: none. */
   hint?: (() => JSX.Element) | undefined;
-  /** The next event, with the row's key where it comes from a row. */
+  /** Fires on Next (the `confirm` action), shown only while the step does not wait; the key is never given. */
   onNext?: (e: UiEvent, key?: string) => void;
-  /** The skip event, with the row's key where it comes from a row. */
+  /** Fires on Skip (the `back` action); the key is never given. */
   onSkip?: (e: UiEvent, key?: string) => void;
 }
 
@@ -114,11 +115,15 @@ function StepCard(props: TutorialScreenProps) {
 }
 
 /**
+ * Teaches the player one step at a time and lets them go on or skip: given
+ * the step's title, words, art, place in the lesson and an element to spotlight.
  * A tutorial step: a single card with the step's title, what to do, its art
  * and progress, and Next (hidden while the step waits for the player) and
  * Skip. Given a target that shows, a translucent spotlight scrim dims around
  * that element while keeping the scene visible, and the card anchors cleanly
  * offset below it without duplicating the card subtree.
+ *
+ * Also known as: onboarding, tutorial popup, coach mark, spotlight hint, guided tour, how to play, first time user experience.
  */
 export function TutorialScreen(props: TutorialScreenProps) {
   return (

@@ -5,32 +5,38 @@ import "./touch-controls.en.strings.ts";
 
 /** One action button of the cluster, as ActionButton takes it. */
 export interface TouchAction {
+  /** A stable key; with the controls' id, the button's target is #<controls id>-action-<this id>. */
   id: string;
+  /** The og-input action it feeds while a touch holds it (fire). */
   action: string;
   /** Its accessible name; the icon is its face. */
   label: string;
+  /** An icon of the atlas on its face. */
   icon: string;
-  /** primary (the large button in the corner), skill (the arc round it, the default) or quick (jump, dodge, sprint: the outer arc). */
+  /** primary (the large button in the corner; only the first primary is drawn), skill (the arc round it, the default) or quick (jump, dodge, sprint: the outer arc). */
   role?: TouchButtonRole;
   /** A two-axis action its drag aims; empty taps only. */
   aim?: string;
-  /** Seconds of cooldown left and the whole cooldown. */
+  /** Seconds of cooldown left; 0 is ready. */
   cooldown?: number;
+  /** The whole cooldown in seconds: the sweep shows cooldown over it. Default 1. */
   cooldownMax?: number;
-  /** Charges ready and held; a badge when maxCharges is over 1. */
+  /** Charges ready, in a corner badge when maxCharges is over 1. */
   charges?: number;
+  /** Charges it holds; 0 or 1 shows no badge. */
   maxCharges?: number;
   /** An ultimate's energy, 0 to 1; negative is none. Default -1. */
   charge?: number;
+  /** It feeds nothing and shows faded. */
   disabled?: boolean;
 }
 
 export interface TouchControlsProps {
-  /** Semantic scope. Child targets are #id-move, #id-look, #id-action-key and #id-cancel. */
+  /** Semantic scope. Child targets are #id-move, #id-look, #id-action-key (key: the action row's id) and #id-cancel; unset gives them none. */
   id?: string | undefined;
   /** The two-axis og-input action the stick feeds (move); empty leaves the stick out. */
   move?: string;
-  /** A d-pad in the stick's place: eight ways, each axis -1, 0 or 1. */
+  /** A d-pad in the stick's place: eight ways, each axis -1, 0 or 1. Default false. */
   pad?: boolean;
   /** The two-axis action the other side feeds (look); empty leaves it out. A stick there floats where the thumb lands and shows only while held. */
   look?: string;
@@ -38,7 +44,7 @@ export interface TouchControlsProps {
   fixedStick?: boolean;
   /** Use a drag pad for look instead of a stick: the drag over the other side of the screen in CSS px per fixed tick, x right and y up; holding still reads zero. A drag that starts on a button is the button's. */
   lookPad?: boolean;
-  /** The sticks' dead zone as a part of their ring's radius, up to 0.95; 0 is the engine's 0.15. */
+  /** The sticks' dead zone as a part of their ring's radius, up to 0.95; 0 or unset is the engine's 0.15. Also passed to the buttons' aim. */
   deadZone?: number;
   /** The cluster's buttons: keyed rows of { id, action, label, icon, role, aim, cooldown, cooldownMax, charges, maxCharges, charge, disabled }, each as ActionButton takes them. The first primary sits in the corner; skills fill the arc round it and quick moves the outer arc, each in order from the stick's side. */
   actions?: ReadonlyArray<TouchAction>;
@@ -108,8 +114,10 @@ function Pad(props: { id?: string | undefined; action: string; disabled: boolean
 }
 
 /**
- * The on-screen controls of a game played with thumbs, after Honor of
- * Kings and Genshin Impact. One side holds the move stick, floating where
+ * On-screen thumb controls for a phone or tablet: a move stick or d-pad,
+ * a look area and a cluster of action buttons, each feeding an og-input
+ * action. Laid out after Honor of Kings and Genshin Impact: one side holds
+ * the move stick, floating where
  * the thumb lands (or a d-pad); the other the action cluster: the main
  * action large in the corner, skills on an arc round it and quick moves
  * (jump, dodge, sprint) on an outer arc, each an icon on a translucent
@@ -126,6 +134,8 @@ function Pad(props: { id?: string | undefined; action: string; disabled: boolean
  * whole HUD. Sizes are the theme's touch steps (`size-touch-*`, points,
  * one set for a phone held upright), places and art the pack's Touch
  * slots, drawn over the scene.
+ *
+ * Also known as: virtual joystick, on-screen joystick, virtual gamepad, mobile controls, thumbstick, d-pad, action buttons.
  */
 export function TouchControls(props: TouchControlsProps) {
   const inStage = useHudStage();

@@ -7,6 +7,7 @@ import "./strategy.en.strings.ts";
 export type TowerTargetPriority = "first" | "last" | "strong" | "close";
 
 export interface StrategyTowerProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The tower's name; empty takes the kit's (Tower). */
   name: string;
@@ -14,27 +15,27 @@ export interface StrategyTowerProps {
   icon: string;
   /** A texture of the tower (og.load.texture); 0 draws icon. */
   portrait: Texture | 0;
-  /** The tower's level as the game counts it; 0 hides it. */
+  /** The tower's level as the game counts it, on a crest beside the name; 0 or less hides the crest. */
   level: number;
-  /** The highest level, drawn as pips under the portrait (lit up to level); 0 or omitted shows the level as a badge only. */
+  /** The highest level, drawn as pips under the portrait (lit up to level, at most 10 drawn); 0 or omitted shows the level as a badge only. */
   levelMax?: number;
-  /** Current target priority mode ("first" | "last" | "strong" | "close"); omitted hides the targeting chips. */
+  /** The current target priority: first, last, strong or close, or a targetOptions id; empty or omitted hides the targeting chips. */
   targetPriority?: TowerTargetPriority | string;
-  /** Optional custom target priority options (defaults to First / Last / Strong / Close). */
+  /** Custom target priority chips, rows of { id, label }: label as the game words it, empty takes the kit's word for a default id. Empty or omitted gives First, Last, Strong and Close. */
   targetOptions?: ReadonlyArray<{ id: string; label?: string }>;
   /** Its current stats, keyed rows of { id, label, value, next }: value as the game words it (42); next the value after the upgrade in focus (51), shown after an arrow, empty none. */
   stats?: ReadonlyArray<{ id: string; label: string; value: string; next: string }>;
-  /** Upgrade paths as tiles, keyed rows of { id, name, icon, detail, tier, tiers, cost, state, reason }: tier of tiers bought (pips); cost the next tier's price as the game words it (250 gold) on the tile's buy plate; state affordable, unaffordable, locked or maxed (only affordable can be bought); reason why it is locked, shown on the tile. */
+  /** Upgrade paths as tiles, keyed rows of { id, name, icon, detail, tier, tiers, cost, state, reason }: name and detail as the game words them, detail empty none; icon an icon of the atlas (a lock while locked); tier of tiers bought (pips, at most 10 drawn); cost the next tier's price as the game words it (250 gold) on the tile's buy plate; state affordable, unaffordable (Too costly), locked or maxed (a Maxed crest; only affordable can be bought; any other word shows like locked without the lock); reason why it is locked, shown on the tile, empty reads Locked. Empty shows No upgrades. */
   paths?: ReadonlyArray<{ id: string; name: string; icon: string; detail: string; tier: number; tiers: number; cost: string; state: string; reason: string }>;
-  /** What selling returns, as the game words it (+180 gold), on the Sell button. */
+  /** What selling returns, as the game words it (+180 gold), on the Sell button; empty shows Sell alone. */
   sellText: string;
-  /** The game allows selling now; false disables Sell. */
+  /** The game allows selling now; false disables Sell. Default false. */
   canSell?: boolean;
-  /** Target priority changed. */
+  /** Fires with the event and the chosen priority's id when a targeting chip is pressed. */
   onTargetPriority?: (e: UiEvent, priority: string) => void;
-  /** Upgrade. */
+  /** Fires with the event and the path's id when an affordable path's buy plate is pressed. */
   onUpgrade?: (e: UiEvent, id: string) => void;
-  /** Sell. */
+  /** Fires with the event when Sell is pressed, only while canSell. */
   onSell?: (e: UiEvent) => void;
 }
 
@@ -48,7 +49,9 @@ const DEFAULT_PRIORITIES: ReadonlyArray<{ id: TowerTargetPriority; key: string }
 const range = (n: number) => Array.from({ length: Math.max(0, Math.min(n, 10)) }, (_, i) => i);
 
 /**
- * A tower-defense tower card: a big portrait plate with level pips and the
+ * One tower the player has built: its level, stats, target priority,
+ * upgrade paths with their costs and its sell value, to upgrade, retarget or
+ * sell it. A tower-defense tower card: a big portrait plate with level pips and the
  * level crest beside the tower's name, targeting chips (First, Last,
  * Strong, Close), its stats as cells with the upgrade's figures after an
  * arrow in the success colour, the upgrade paths as tiles (a glyph plate,
@@ -56,6 +59,8 @@ const range = (n: number) => Array.from({ length: Math.max(0, Math.min(n, 10)) }
  * steel and red-priced when short, a lock and reason when locked, a gold
  * Maxed crest when full) and Sell as a danger plate with the refund.
  * Reports upgrade, targetPriority and sell.
+ *
+ * Also known as: tower upgrade, turret panel, tower info, upgrade menu, targeting priority, sell tower, tower defense.
  */
 export function StrategyTower(props: StrategyTowerProps) {
   const heading = () => (props.name !== "" ? props.name : t("strategy.tower.name"));

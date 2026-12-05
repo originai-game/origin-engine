@@ -7,16 +7,27 @@ import { EmptyState } from "../base/empty-state";
 import { GameTile } from "../base/game-tile";
 import "./backpack.en.strings.ts";
 
+/** One item in the bag. */
 export interface RpgBackpackItem {
+  /** Stable key; `selected`, `onChoose` and `onMove` name the item by it. */
   id: string;
+  /** Display name, read out as the tile's label. */
   name: string;
+  /** Atlas icon shown when there is no `texture`. */
   icon: string;
+  /** Item art drawn in place of the icon; absent or 0 shows the icon. */
   texture?: Texture | 0;
+  /** Stack size; shown on the tile only above 1. */
   count: number;
+  /** Rarity frame: common, uncommon, rare, epic, legendary or mythic; empty or unknown is common. */
   rarity: string;
+  /** Worn by the character: shows the equipped mark on the tile. */
   equipped: boolean;
+  /** Newly picked up: shows a "new" dot on the tile. */
   fresh: boolean;
+  /** Cannot be picked or moved: the tile is disabled, shows a lock and cannot be dragged. */
   locked: boolean;
+  /** Broken: shows a "Broken" banner across the tile's foot. */
   broken: boolean;
 }
 
@@ -27,7 +38,7 @@ export interface RpgBackpackProps {
   title: string;
   /** A small line over the title naming the screen (Inventory); empty hides it. */
   kicker: string;
-  /** The categories, a keyed collection of { id, label, count }. */
+  /** The category tabs, each { id, label, count }; a count above 0 is shown beside its label. Empty hides the tab row. */
   tabs: ReadonlyArray<{ id: string; label: string; count: number }>;
   /** The id of the category shown. */
   tab: string;
@@ -39,27 +50,31 @@ export interface RpgBackpackProps {
   capacity: string;
   /** The load as the game words it (92.4 / 120); empty hides it. */
   weight: string;
-  /** The load from 0 to 1 for its bar; above 1 is overburdened. */
+  /** The load as a 0..1 fraction of the limit, filling the weight bar; above 1 fills it and shows the overburdened warning. Only shown with `weight`. */
   load: number;
   /** The purse as the game formats it; empty hides it. */
   gold: string;
-  /** The choose event, with the row's key where it comes from a row. */
+  /** An item tile pressed: the event and the item's id. Locked items cannot be pressed. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** The choosetab event, with the row's key where it comes from a row. */
+  /** A category tab picked: the event and the tab's id. */
   onChoosetab?: (e: UiEvent, key?: string) => void;
-  /** The tabNext event, with the row's key where it comes from a row. */
+  /** The next-category bumper pressed or the `tabNext` action: the event only, no key. */
   onTabNext?: (e: UiEvent, key?: string) => void;
-  /** The tabPrev event, with the row's key where it comes from a row. */
+  /** The previous-category bumper pressed or the `tabPrev` action: the event only, no key. */
   onTabPrev?: (e: UiEvent, key?: string) => void;
-  /** A tile dropped on another: the dragged item's key and the target's. */
+  /** A tile dropped on another: the dragged item's id and the target's. Not fired when dropped on itself; locked items cannot be dragged. */
   onMove?: (e: UiEvent, move: { dragged: string; target: string }) => void;
 }
 
 /**
- * A bag of items: header with kicker, title and purse, category tabs,
- * evenly padded GameTile grid (multiples of 12 across 6/4/3-column layouts
- * so rows never end jagged), crisp RPG `E` equipped badges, non-truncating
- * `BROKEN` banners, and a weight meter footer.
+ * The player's bag: the items they carry, by category, with stack counts,
+ * what is equipped, new, locked or broken, how full it is, its weight and the
+ * purse. Header with kicker, title and purse, category tabs, a GameTile grid
+ * padded with empty slots (to 18 below 18 items, else to a multiple of 6) on
+ * 6/4/3-column layouts, `E` equipped badges, non-truncating `BROKEN` banners,
+ * and a weight meter footer. Tiles can be dragged onto one another.
+ *
+ * Also known as: inventory, bag, stash, item grid, storage, chest, satchel.
  */
 export function RpgBackpack(props: RpgBackpackProps) {
   const world = useWorld();

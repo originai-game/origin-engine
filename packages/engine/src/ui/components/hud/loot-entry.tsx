@@ -5,6 +5,7 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudPlate } from "./hud-plate";
 
 export interface HudLootEntryProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The item's name (Ember Blade). */
   name: string;
@@ -12,11 +13,11 @@ export interface HudLootEntryProps {
   icon?: Texture | 0;
   /** An icon of the atlas, drawn when there is no art; empty is none. */
   glyph?: string;
-  /** common, uncommon, rare, epic or legendary: the edge's colour (on data-rarity); an epic or legendary item's name is inked too. */
+  /** common (the default), uncommon, rare, epic, legendary or mythic: the edge's colour (on data-rarity); an epic, legendary or mythic item's name is inked too and its row plays the unlock sound, any other the reward sound. */
   rarity?: string;
   /** The rarity as the game words it (Epic), on a tag; empty is none. */
   label?: string;
-  /** The count gained, written ×3 (or +1,240 when currency is true); 0 hides it. */
+  /** The count gained, written ×3 (or +1,240 when currency is true); 0 or less hides it. */
   quantity?: number;
   /** The quantity is money (gold): written as a gain. */
   currency?: boolean;
@@ -25,11 +26,14 @@ export interface HudLootEntryProps {
 }
 
 /**
- * One row of a HUD's loot feed, a block a feed is built from: an icon,
- * the item's name, its rarity on a tag and the count gained, on a compact
+ * One item the player just looted: its art, name, rarity and the count or
+ * money gained, as one row of a loot feed. A block a feed is built from:
+ * the icon, the name, the rarity on a tag and the count, on a compact
  * translucent capsule (HudPlate ribbon) whose start mark is tinted by
  * rarity; a fading row dims. Read only. The art's cut corner
  * (corner-shape) has no TSX surface: a rounded one stands in.
+ *
+ * Also known as: loot toast, loot notification, item pickup, drop notification, item acquired, loot row.
  */
 export function HudLootEntry(props: HudLootEntryProps) {
   const slot = useDockedHudSlot();

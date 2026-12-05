@@ -6,34 +6,37 @@ import "./card.en.strings.ts";
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
 
 export interface CardDeckListProps {
+  /** Classes after the list's own (a placement, a size): it fills the space it is given by default. */
   class?: string;
-  /** The deck's name as the player named it. */
+  /** The deck's name as the player named it; also what a screen reader calls the list. */
   title: string;
-  /** The deck's cards in the game's order (by cost, then name), keyed { id, name, cost, type, rarity, copies, canAdd, canRemove }: copies the game's count; canAdd and canRemove the game's answers. */
+  /** The deck's cards in the game's order (by cost, then name), keyed { id, name, cost, type, rarity, copies, canAdd, canRemove }: copies the game's count; canAdd and canRemove the game's answers, enabling the plus and the minus; type reaches the strip as data-type; rarity colours its edge (any other word is common). Empty says Your deck is empty. */
   entries: ReadonlyArray<{ id: string; name: string; cost: string; type: string; rarity: string; copies: number; canAdd: boolean; canRemove: boolean }>;
-  /** How many cards the deck holds (the game's count). */
+  /** How many cards the deck holds (the game's count), shown as total / limit. */
   total: number;
-  /** The size the game requires or allows; 0 hides the size line. total above limit reaches the size as data-over. */
+  /** The size the game requires or allows, a count; 0 hides the size line and its meter. total above limit reaches the size as data-over (below it, data-under) and shakes the figure. */
   limit: number;
-  /** The mana curve as the game counts it: keyed { id, label, count, share } columns (label the cost, 0…7+; share the bar's height 0 to 1). Empty hides it. */
+  /** The mana curve as the game counts it: keyed { id, label, count, share } columns (label the cost, 0…7+; share the bar's height, a 0..1 fraction, clamped). Empty or omitted (the default) hides it. */
   curve?: ReadonlyArray<{ id: string; label: string; count: number; share: number }>;
-  /** The entry shown in detail; empty is none. */
+  /** The id of the entry shown in detail, drawn selected; empty is none. */
   selected: string;
   /** The main button's text (Save deck, Done); empty hides it. */
   confirmLabel: string;
-  /** The main button is enabled (the game's verdict on the deck). */
+  /** The main button is enabled (the game's verdict on the deck); default false. */
   canConfirm?: boolean;
-  /** The add event, with the entry's key. */
+  /** Fires when the player presses a strip's plus (enabled while canAdd); key is the entry's id. */
   onAdd?: (e: UiEvent, key?: string) => void;
-  /** The choose event, with the entry's key. */
+  /** Fires when the player presses a strip's name (tap, Enter, pad A); key is the entry's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** The confirm event. */
+  /** Fires when the player presses the main button (enabled while canConfirm); no key. */
   onConfirm?: (e: UiEvent, key?: string) => void;
-  /** The remove event, with the entry's key. */
+  /** Fires when the player presses a strip's minus, or X or pad Y in a strip, while its canRemove holds; key is the entry's id. */
   onRemove?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Shows the deck the player is building: its cards with their copies, its size
+ * against the game's limit and its mana curve, with add, remove and save.
  * The deck being built: its name over the size against the game's limit
  * (big figures, red when over) and the mana curve as bars the game
  * counts; then a stack of card strips entering in turn, each the card's
@@ -41,6 +44,8 @@ export interface CardDeckListProps {
  * rarity edge, its copies large, and a minus and a plus. The gold confirm
  * keeps the foot. The game counts, sorts and rules; the list reports
  * choose, add, remove (X or pad Y in a strip is its minus) and confirm.
+ *
+ * Also known as: decklist, deck editor, deck builder, card list, mana curve, loadout list.
  */
 export function CardDeckList(props: CardDeckListProps) {
   const fill = () => (props.limit ? Math.min(props.total / props.limit, 1) : 0);

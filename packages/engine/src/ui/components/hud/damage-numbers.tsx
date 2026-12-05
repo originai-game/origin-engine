@@ -3,16 +3,17 @@ import type { Entity } from "@origingame/engine";
 import "./damage-numbers.en.strings.ts";
 
 export interface DamageHit {
+  /** Unique per hit: a new id spawns a number. */
   id: string;
   /** The unit hit, by its bits (0: at, a world point x y z). */
   entity: number;
-  /** A world point x y z without an entity. */
+  /** A world point `x y z` in world metres, used when entity is 0; missing or unreadable parts are 0. */
   at: string;
-  /** The damage, shown as the number. */
+  /** The damage, shown as the number (a heal's with +, a crit's with !; ignored for a miss, which reads Miss). */
   amount: number;
   /** The number's ink as #rrggbb (empty: its kind's). */
   color?: string;
-  /** normal (empty), crit (much larger, gold, tilted), heal (green, +), shield, weak (amber) or miss: the pack's look for each (Damage.number.*). */
+  /** normal (empty), crit (much larger, gold, tilted), heal (green, +), shield, weak (amber) or miss: the pack's look for each (Damage.number.*); any other value is normal. */
   kind?: string;
 }
 
@@ -91,19 +92,11 @@ export function stepDamageNumbers(list: readonly FloatingNumber[], ticks = 1): F
 export interface DamageNumbersProps {
   /** Classes appended to each world-anchored number; there is no layout wrapper. */
   class?: string;
-  /** The hits: each { id, entity, at, amount, color } kept for the rise's length, id unique per hit, entity the unit by its bits (0: at, a world point x y z), color #rrggbb (empty is white). Each new row spawns one number on the GPU that rises and fades. */
+  /** The hits: each { id, entity, at, amount, color } kept for the rise's length, id unique per hit, entity the unit by its bits (0: at, a world point x y z), color #rrggbb (empty is its kind's ink), kind its look. Each new row spawns one number on the GPU that rises and fades. */
   hits?: ReadonlyArray<DamageHit>;
 }
 
-/**
- * Damage numbers over the scene: one Text node per hit and no wrapper, so
- * a battle's thousand numbers stay cheap. Each is anchored at the unit (or
- * the world point), in heavy condensed figures inside a thick dark outline
- * and drop shadow that read on a bright sky; it pops in past full size,
- * then rises and fades (the pack's `Damage.number`, `animate-float`).
- * Crits are much larger, gold, tilted and marked with a bang; heals are
- * green with a plus; weak hits amber; misses small and quiet. Read only.
- */
+/** The kinds the pack dresses (Damage.number.*). */
 const KINDS = ["crit", "heal", "shield", "weak", "miss"];
 
 function parsePoint(at: string): [number, number, number] {
@@ -123,6 +116,19 @@ function formatHit(hit: DamageHit): string {
   return num;
 }
 
+/**
+ * Shows the player the damage, heals, crits and misses each hit dealt, as
+ * numbers rising from the unit or world point hit, from the game's list of
+ * hits. Damage numbers over the scene: one Text node per hit and no wrapper, so
+ * a battle's thousand numbers stay cheap. Each is anchored at the unit (or
+ * the world point), in heavy condensed figures inside a thick dark outline
+ * and drop shadow that read on a bright sky; it pops in past full size,
+ * then rises and fades (the pack's `Damage.number`, `animate-float`).
+ * Crits are much larger, gold, tilted and marked with a bang; heals are
+ * green with a plus; weak hits amber; misses small and quiet. Read only.
+ *
+ * Also known as: floating damage, damage popups, floating text, combat text, hit numbers, damage text, scrolling combat text.
+ */
 export function DamageNumbers(props: DamageNumbersProps) {
   return (
     <For each={props.hits ?? []} key={(h) => h.id}>

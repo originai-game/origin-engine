@@ -4,13 +4,17 @@ import { Button } from "./button";
 export interface NumberInputOptions {
   /** The number. Given, the game owns it: a step, key, or typed commit reports the next one with `onValueChange`. Left out, the input keeps its own, from `defaultValue`. */
   value?: number | undefined;
+  /** Its first number when the input keeps its own (no `value`). Default `min`, else 0. */
   defaultValue?: number | undefined;
-  /** The bounds a step or commit holds it to; none by default. */
+  /** The least a step or commit holds it to; none by default. */
   min?: number | undefined;
+  /** The most a step or commit holds it to; none by default. */
   max?: number | undefined;
-  /** What one step moves it by; default 1. */
+  /** What one step moves it by (PageUp and PageDown move ten); default 1, as is anything not above 0. Typed numbers are not snapped to it. */
   step?: number | undefined;
+  /** It cannot be stepped, typed in or focused, and `disabled:` styles apply. Default false. */
   disabled?: boolean | undefined;
+  /** The player stepped, typed and committed, or jumped to a new number: that number, held within `min` and `max`, and why. */
   onValueChange?: ((value: number, details: ChangeDetails) => void) | undefined;
 }
 
@@ -136,16 +140,19 @@ export interface NumberInputProps extends NumberInputOptions {
   id?: string | undefined;
   /** What a screen reader calls it ("Quantity"). */
   label?: string | undefined;
-  /** Show compact `Min` / `Half` / `Max` quick-jump buttons for RPG crafting and shop stack selection. */
+  /** Show compact `Min` / `Half` / `Max` quick-jump buttons for RPG crafting and shop stack selection; each needs its bound (`Half` both), and none show without one. Default false. */
   quick?: boolean | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
 }
 
 /**
+ * Lets the player choose an amount (how many to buy, craft or drop) with minus and plus buttons or by typing it, holding a number between `min` and `max`.
  * A number stepped up and down or typed directly via `<Input inputMode="decimal">`
  * with Enter/blur clamping, repeating stepper buttons, and optional `Min`/`Half`/`Max`
  * quick-jump controls (`quick`).
+ *
+ * Also known as: stepper, quantity picker, spinner, amount selector, spin box, counter input, plus minus.
  */
 export function NumberInput(props: NumberInputProps): UiChild {
   const inst = NumberInputPrimitive.use(() => props);

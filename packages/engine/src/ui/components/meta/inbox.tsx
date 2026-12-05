@@ -11,43 +11,47 @@ const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "my
 export interface InboxProps {
   /** Caller classes, applied last to the root. */
   class?: string;
-  /** Heading; empty uses Inbox. */
+  /** Heading; empty or omitted uses Inbox. */
   title?: string;
-  /** The game's count or capacity wording, such as 2 unread · 8 / 50. */
+  /** The game's count or capacity wording, such as 2 unread · 8 / 50; empty or omitted hides it. */
   summary?: string;
-  /** Keyed { id, subject, sender, date, preview, body, unread, hasAttachments, claimable, claimed, expired, canDelete } letters. Text is plain, not HTML. The game updates read/claim/delete facts after intents. Default []. */
+  /** Keyed { id, subject, sender, date, preview, body, unread, hasAttachments, claimable, claimed, expired, canDelete } letters. Text is plain, not HTML. The game updates read/claim/delete facts after intents. subject, sender and date head the letter; body shows while it is open; unread seals it; hasAttachments gives it a gift mark and shows its attachments; claimable enables Claim and tags the letter Ready to claim; claimed or expired stamps it Claimed or Attachments expired in place of Claim; canDelete offers Delete. Empty says Your inbox is empty. Default []. */
   messages?: ReadonlyArray<{ id: string; subject: string; sender: string; date: string; preview: string; body: string; unread: boolean; hasAttachments: boolean; claimable: boolean; claimed: boolean; expired: boolean; canDelete: boolean }>;
-  /** Keyed { id, message, name, icon, amount, rarity } rewards; message is the owning letter's id; rarity frames the item tile (empty is common). Default []. */
+  /** Keyed { id, message, name, icon, amount, rarity } rewards; message is the owning letter's id; rarity frames the item tile: common, uncommon, rare, epic, legendary or mythic (empty or any other word is common); amount on the tile's corner, empty hides it. Default []. */
   attachments?: ReadonlyArray<{ id: string; message: string; name: string; icon: string; amount: string; rarity?: string }>;
-  /** Selected letter id, owned by the game; empty shows a choose-a-letter prompt. */
+  /** Selected letter id, owned by the game: that letter is open beside the list; empty or omitted shows a choose-a-letter prompt. */
   selected?: string;
-  /** How many letters hold rewards to claim, as the game counts them; above 0 shows Claim all. Default 0. */
+  /** How many letters hold rewards to claim, as the game counts them; above 0 shows Claim all (not while loading or with an error). Default 0. */
   claimableCount?: number;
-  /** Loading letters; no actions are available. Default false. */
+  /** Loading letters: a spinner stands in and no actions are available. Default false. */
   loading?: boolean;
-  /** A claim/delete operation is pending; prevent duplicate mutations. Default false. */
+  /** A claim/delete operation is pending: the letters, Claim, Claim all and Delete are disabled so nothing is sent twice. Default false. */
   busy?: boolean;
-  /** Loading failed; show recovery advice and retry. */
+  /** Loading failed: non-empty shows it as recovery advice with Retry in place of the letters; empty or omitted is no error. */
   error?: string;
-  /** The choose event, with the letter's key. */
+  /** Fires when the player presses a letter in the list; key is the letter's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** The claim event, with the letter's key. */
+  /** Fires when the player presses Claim on the open letter (enabled while claimable and not busy); key is the letter's id. */
   onClaim?: (e: UiEvent, key?: string) => void;
-  /** Claim every letter's rewards at once. */
+  /** Fires when the player presses Claim all, to claim every letter's rewards at once. */
   onClaimAll?: (e: UiEvent) => void;
-  /** The delete event, with the letter's key. */
+  /** Fires when the player presses Delete on the open letter (shown while canDelete); key is the letter's id. */
   onDelete?: (e: UiEvent, key?: string) => void;
-  /** The retry event, after an error. */
+  /** Fires when the player presses Retry under the error; no key. */
   onRetry?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * The player's mailbox: letters from the game and others, some carrying
+ * rewards, to read, claim one by one or all at once, and delete.
  * A mailbox of letters and rewards: a big gold Claim all leads the header;
  * the letters stack as envelope cards (sealed and gold-edged while
  * unread, a gift mark when they carry rewards, the subject in the display
  * face); the open letter is a parchment card with its sender, body and its
  * attachments as large rarity-framed item tiles over a gold Claim, which
  * stamps Claimed once the game grants it.
+ *
+ * Also known as: mailbox, mail, messages, gift box, letters, reward mail.
  */
 export function Inbox(props: InboxProps) {
   const messages = () => props.messages ?? [];

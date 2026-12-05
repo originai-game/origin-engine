@@ -7,41 +7,42 @@ import { CardFace } from "./face";
 import "./card.en.strings.ts";
 
 export interface CardHandTargeting {
-  /** Card id currently aiming (defaults to `selected`). */
+  /** The id of the card aiming, whose type picks the default tone; default `selected`. */
   cardId?: string | undefined;
-  /** Optional origin `[x, y]` in `CardHand` CSS px. */
+  /** Where the arrow starts, `[x, y]` in CSS pixels from the hand's top-left; default the hand's middle, 64 px above its foot (never above 48 px from its top). */
   from?: readonly [number, number] | undefined;
-  /** Target point `[x, y]` in `CardHand` CSS px. */
+  /** Where the arrow points (the target), `[x, y]` in CSS pixels from the hand's top-left. */
   to: readonly [number, number];
-  /** Target lock-on emphasis. */
+  /** Locked on: a thicker curve, a lit arrowhead and a pulsing ring round the target; default false. */
   locked?: boolean | undefined;
-  /** Semantic arrow tone (defaults from card type). */
+  /** The arrow's tone (accent, danger, warn, success, gold, info); default from the aiming card's type: attack danger, power gold, any other accent. */
   tone?: TargetingArrowTone | undefined;
-  /** Optional floating target readout pill near the arrowhead. */
+  /** A readout on a pill near the arrowhead (6 DMG, BURN); omitted is none. */
   label?: string | undefined;
 }
 
 export interface CardHandProps {
+  /** Classes after the hand's own (a placement, a size): it fills the space it is given by default. */
   class?: string;
-  /** The hand in the game's order, keyed rows of { id, name, cost, icon, art, type, typeLabel, rarity, text, playable, reason, at }: playable is the game's answer (cost, targets, rules), never the hand's; reason the game's words for an unplayable card (No energy), empty Cannot be played; at is the card's place across a fanned hand from -1 (first) to 1 (last), 0 the middle, which the game derives from the order. */
+  /** The hand in the game's order, keyed rows of { id, name, cost, icon, art, type, typeLabel, rarity, text, playable, reason, at }: playable is the game's answer (cost, targets, rules), never the hand's; reason the game's words for an unplayable card (No energy), empty Cannot be played; at is the card's place across a fanned hand from -1 (first) to 1 (last), 0 the middle, which the game derives from the order. Empty says No cards in hand. */
   cards: ReadonlyArray<{ id: string; name: string; cost: string; icon: string; art: Texture | 0; type: string; typeLabel: string; rarity: string; text: string; playable: boolean; at: number; reason?: string }>;
-  /** The id of the card the player picked up (it rises crisply with an integrated quick-play crest); empty is none. */
+  /** The id of the card the player picked up: it rises level and a little larger, with a Play crest over it while playable; empty is none. */
   selected: string;
-  /** How far a fanned hand turns its end cards, in degrees (the game's choice, 0 a flat row). */
+  /** How far a fanned hand turns its end cards, in degrees (the game's choice): each card turns at × fan and sinks along an arc; 0 is a flat, level row. */
   fan: number;
   /** What a screen reader calls the hand; empty is Hand. */
   label: string;
-  /** Optional game-controlled targeting arrow state (also shown live while dragging a playable card). */
+  /** The game's own aiming arrow from the hand to a target; omitted (the default) draws one only while a playable card is dragged, from where it was picked up to the pointer, labelled with its name. */
   targeting?: CardHandTargeting | undefined;
-  /** The play event, with the row's key where it comes from a row. */
+  /** Fires when the player plays a playable card: a tap on it while selected, its Play crest, a swipe up, X or pad Y on it, or a drop on a drop target (the event's value then names the target); key is the card's id. */
   onPlay?: (e: UiEvent, key?: string) => void;
-  /** The select event, with the row's key where it comes from a row. */
+  /** Fires when the player taps a card that is not both selected and playable, or picks one up to drag; key is the card's id. */
   onSelect?: (e: UiEvent, key?: string) => void;
-  /** Optional drag-to-play start callback (fires when a playable card is picked up for dragging). */
+  /** Fires when a playable card is picked up for dragging (a press moved past the slop, or confirm on it while focused), just after select; key is the card's id. */
   onDragStart?: (e: UiEvent, key?: string) => void;
-  /** Optional drag-to-play move callback (fires as the dragged card moves over drop targets). */
+  /** Fires as a picked-up card moves; key is the card's id, the event's value the drop target under it, "" over none. */
   onDragMove?: (e: UiEvent, key?: string) => void;
-  /** Optional drag-to-play end callback (fires when dropped or cancelled). */
+  /** Fires when a picked-up card is put down, before any play; key is the card's id, the event's value the drop target's id, "" when cancelled (no play follows). */
   onDragEnd?: (e: UiEvent, key?: string) => void;
 }
 
@@ -61,11 +62,15 @@ function overlapClass(count: number): string {
 }
 
 /**
+ * The player's hand of cards from the game's rows, played by a tap, a swipe up
+ * or a drag onto a target, with the game saying which can be played and why not.
  * The player's hand: Slay-the-Spire / Balatro parabolic fan with arc drop
  * (`at * at`), dynamic overlap compression on large hands, crisp raised
  * selection with an integrated top quick-play crest (no dangling web Play
  * button below the hand), and native drag/swipe-to-play with a curved
  * `TargetingArrow`.
+ *
+ * Also known as: hand of cards, fanned hand, card fan, held cards, card tray, spell hand.
  */
 export function CardHand(props: CardHandProps) {
   const slot = useDockedHudSlot();

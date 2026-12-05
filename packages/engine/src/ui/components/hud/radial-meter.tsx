@@ -2,12 +2,13 @@ import { Show, View, packClass, t } from "@origingame/engine/ui";
 import "./radial-meter.en.strings.ts";
 
 export interface RadialMeterProps {
+  /** Caller classes, applied last to the root: its size scales all the rings together. */
   class?: string;
-  /** The value in wheels: 1 is one full wheel, up to 3. */
+  /** The value in wheels: 1 is one full wheel, up to 3. Default 0. */
   value?: number;
-  /** Wheels (an extended stamina's second and third ring), 1 to 3. Default 1. */
+  /** Wheels (an extended stamina's second and third ring), 1 to 3; others are held to that range. Default 1. */
   wheels?: number;
-  /** Ran out: red until full again. */
+  /** Ran out: the rings show red; the game sets it and clears it once full again. */
   exhausted?: boolean;
   /** Faded out (the game hides it once it has been full a while). */
   hidden?: boolean;
@@ -15,14 +16,6 @@ export interface RadialMeterProps {
   name?: string;
 }
 
-/**
- * Stamina's wheels beside the scene: up to three concentric rings, each
- * emptying as its wheel is spent, red once the meter has run out and gone
- * when the game hides it. The style draws SVG ring arcs; here each wheel
- * is the pack's ring art, inset so its width matches the arc's, emptying
- * with its wipe. The wheels are nested largest first in one --size-lg box,
- * so a caller's root size scales all three rings together.
- */
 function clamp01(v: number): number {
   return Math.min(Math.max(v, 0), 1);
 }
@@ -38,8 +31,16 @@ function RadialMeterWheel(props: { size: string; inset: string; fill: number; ex
 }
 
 /**
- * A stamina wheel: up to three rings that drain and fill, red once
- * exhausted until full again, faded out when the game hides it. Read only.
+ * The player's stamina as up to three concentric wheels that drain as it
+ * is spent and refill, red once exhausted, faded out when the game hides
+ * it. Beside the scene, each ring empties as its wheel is spent, red once
+ * the meter has run out until full again, and gone when the game hides
+ * it. The style draws SVG ring arcs; here each wheel is the pack's ring
+ * art, inset so its width matches the arc's, emptying with its wipe. The
+ * wheels are nested largest first in one --size-lg box, so a caller's
+ * root size scales all three rings together. Read only.
+ *
+ * Also known as: stamina wheel, stamina ring, endurance meter, sprint meter, circular gauge, ring gauge.
  */
 export function RadialMeter(props: RadialMeterProps) {
   const value = () => props.value ?? 0;

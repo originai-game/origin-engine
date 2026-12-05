@@ -9,19 +9,20 @@ export interface SubtitleCaption {
   text: string;
   /** Optional speaker name (WebVTT `<v Speaker>` or caption track `speaker`). */
   speaker?: string | undefined;
-  /** Optional rich inline style spans (`strong`, `emphasis`, `color`). */
+  /** Rich inline style spans over the text: `strong`/`b` bold, `emphasis`/`em`/`i` italic, a `color` property tints; absent: plain. */
   spans?: readonly TextSpan[] | undefined;
-  /** Placement hint: `"bottom"` (default) or `"top"` (`{\an8}` or WebVTT `line:0`). */
+  /** Placement hint: `"top"` (`{\an8}` or WebVTT `line:0`) draws at the top; anything else, the default, at the bottom. */
   position?: string | undefined;
 }
 
 export interface SubtitlesProps {
+  /** Classes after the overlay's own, on its root (which fills the layer). */
   class?: string | undefined;
-  /** The game's own lines, oldest first, each { id, speaker, text }; the game drops a line when it is done. */
+  /** The game's own lines, oldest first, each { id, speaker (empty: none), text, spans? }; all but the newest are drawn smaller; the game drops a line when it is done. */
   lines?: ReadonlyArray<{ id: string; speaker: string; text: string; spans?: readonly TextSpan[] | undefined }> | undefined;
   /** The captions the timelines are saying (og.timeline.captions(world), set each tick), after the game's lines: a film segment's SRT/WebVTT track, a cutscene's caption track. */
   captions?: ReadonlyArray<SubtitleCaption> | undefined;
-  /** Lift bottom captions clear of a docked choice bar (FlowScreen sets this while a choice window is open). */
+  /** Lift bottom captions clear of a docked choice bar (FlowScreen sets this while a choice window is open); default false. */
   raised?: boolean | undefined;
 }
 
@@ -112,11 +113,16 @@ function renderEntries(entries: () => Entry[]) {
 }
 
 /**
+ * Shows the player what is being said, with who says it: given the game's own
+ * dialogue lines and the captions of the timelines playing.
  * The latest lines at the foot (or top, for `position: "top"` WebVTT cues) of
  * the screen, centred in HUD type on the theme's plate: the speaker in gold
  * small capitals over the words, with rich inline spans. Only older
  * history entries in `lines` step back smaller; simultaneous caption tracks
- * (such as bilingual subtitles) draw at full legibility together.
+ * (such as bilingual subtitles) draw at full legibility together. With
+ * no lines and no captions nothing is drawn.
+ *
+ * Also known as: captions, closed captions, dialogue text, speaker lines, subs, cc.
  */
 export function Subtitles(props: SubtitlesProps) {
   const bottom = createMemo((): Entry[] => {

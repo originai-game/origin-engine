@@ -8,24 +8,28 @@ export interface DailyRewardsProps {
   class?: string;
   /** The calendar's heading; empty takes the group's (Daily rewards). */
   title: string;
-  /** When the next day's reward opens, as the game words it; empty hides it. */
+  /** When the next day's reward opens, as the game words it (Next reward in 9h 40m); empty hides it. The game counts it down. */
   refresh: string;
-  /** The calendar's days in order: { id, label, icon, amount, state, milestone }; state claimed, missed, today or upcoming; milestone a grand prize. */
+  /** The calendar's days in order: { id, label, icon, amount, state, milestone }; label the day's name (Day 4); amount the reward as the game words it (×300) under its icon; state claimed, missed, today or upcoming (any other word draws as upcoming); milestone a grand prize under a Grand Prize banner. More than ten days scroll. */
   days: ReadonlyArray<{ id: string; label: string; icon: string; amount: string; state: string; milestone: boolean }>;
-  /** Today's reward is waiting: today's tile carries a gold Claim; otherwise nothing is claimable. */
+  /** Today's reward is waiting: today's tile carries a gold Claim; otherwise nothing is claimable. Default false. */
   canClaim?: boolean;
-  /** Its place is narrow: the tiles shrink and today's stops spanning two columns. The place decides, not the screen. */
+  /** Its place is narrow: the tiles shrink and today's stops spanning two columns. The place decides, not the screen. Default false. */
   compact?: boolean;
-  /** The claim event, with today's key. */
+  /** Fires when the player presses Claim on today's tile (shown while canClaim); key is today's id. */
   onClaim?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * A login reward calendar: each day's reward and whether it was claimed, missed
+ * or is still to come, with today's reward to claim.
  * A login calendar with a claim moment: today's tile is twice the size,
  * lit gold with a breathing aura, its reward icon large over a big amount
  * and a gold Claim; claimed days wear a green stamp over their dimmed
  * reward; missed days a red cross; a grand prize is framed in epic light
  * with its own banner. The game owns the days and what a claim grants.
+ *
+ * Also known as: login calendar, daily login, login rewards, daily bonus, sign-in rewards, streak rewards.
  */
 export function DailyRewards(props: DailyRewardsProps) {
   const title = () => (props.title !== "" ? props.title : t("general.rewards.name"));

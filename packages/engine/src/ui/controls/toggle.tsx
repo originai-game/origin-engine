@@ -19,14 +19,18 @@ export interface ToggleGroupProps extends HostProps {
   label?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
+  /** Its `Toggle`s. */
   children?: any;
 }
 
 /**
+ * Lets the player switch several options on or off side by side (map filters, view options), given its `Toggle`s, each holding its own value.
  * A row of `Toggle`s (NSH base's `ToggleGroup`); one pressed at a time is
  * a `SegmentedControl`. One stop of Tab, at its first pressed toggle; the
  * arrows move among its toggles without pressing them (WAI-ARIA's
  * toolbar). The pack draws its well (`ToggleGroup.frame`).
+ *
+ * Also known as: filter toggles, toggle buttons, multi select buttons, chip group, button group, filter bar.
  */
 export function ToggleGroup(props: ToggleGroupProps): UiChild {
   return <ToggleGroupPrimitive.Root {...props} />;
@@ -35,8 +39,11 @@ export function ToggleGroup(props: ToggleGroupProps): UiChild {
 export interface ToggleOptions {
   /** On or off. Given, the game owns it: a press reports the next value with `onPressedChange`. Left out, the toggle keeps its own, from `defaultPressed`. */
   pressed?: boolean | undefined;
+  /** Its first value when the toggle keeps its own (no `pressed`). Default false. */
   defaultPressed?: boolean | undefined;
+  /** It cannot be used: presses and the focus pass it by, and `disabled:` styles apply. Default false. */
   disabled?: boolean | undefined;
+  /** A press asks for the other value: the value it asks for, and why. Not called while disabled. */
   onPressedChange?: ((pressed: boolean, details: ChangeDetails) => void) | undefined;
 }
 
@@ -75,13 +82,17 @@ export interface ToggleProps extends ToggleOptions, Omit<HostProps, keyof Toggle
   label?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
+  /** Its words or icon. */
   children?: any;
 }
 
 /**
+ * Lets the player turn one option on or off by pressing a button that stays lit while on (Auto x2, a map filter), holding a boolean.
  * A button that is on or off, alone or in a `ToggleGroup`: a steel plate
  * that lights gold while on (`Toggle.item`, `aria-pressed:`), and sinks
  * when pressed.
+ *
+ * Also known as: toggle button, latch button, on off button, sticky button, filter chip.
  */
 export function Toggle(props: ToggleProps): UiChild {
   return <TogglePrimitive.Root {...props} />;

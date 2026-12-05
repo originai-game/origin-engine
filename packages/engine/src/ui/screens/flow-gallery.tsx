@@ -13,18 +13,22 @@ export interface FlowGalleryScreenProps {
   class?: string | undefined;
   /** The endings, in order (og.flow.load's endings): keyed rows of { id, title, thumb (texture: the ending segment's poster), locked (not reached in any playthrough: its title stays hidden) }. */
   endings: ReadonlyArray<{ id: string; title: string; thumb: Texture | 0; locked: boolean }>;
-  /** The ending selected now (its key). */
+  /** The `id` of the ending selected now, marked on its card. */
   selected: string;
-  /** The back event, with the row's key where it comes from a row. */
+  /** Fires on the Back hint or the `back` action; the key is never given. */
   onBack?: (e: UiEvent, key?: string) => void;
-  /** The select event, with the row's key where it comes from a row. */
+  /** Fires when an unlocked ending's card is pressed, with its `id` as the key. */
   onSelect?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Lets the player rewatch the endings they have reached: given the endings in
+ * order with their posters, which are still locked, and the selection.
  * An endings gallery: the endings reached and locked, with their
  * thumbnails, the selected one shown, and Back. It reports onSelect with
  * the ending's key.
+ *
+ * Also known as: endings, ending list, unlocked endings, extras gallery, cinematic gallery, replay ending.
  */
 export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
   return (

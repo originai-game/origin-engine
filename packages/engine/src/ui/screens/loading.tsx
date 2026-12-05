@@ -12,32 +12,36 @@ export interface LoadingScreenProps {
   class?: string | undefined;
   /** What it stands on: the key art's texture (og.load.texture), 0 for the pack's designed ground, or "scene" for the running scene (a level streaming in behind it). */
   keyArt: Texture | 0 | "scene";
-  /** Where the player is going. */
+  /** Where the player is going, the heading under an "entering" eyebrow. */
   place: string;
-  /** A tip or a line of lore. */
+  /** A tip or a line of lore, on the plate. */
   tip: string;
-  /** 0 to 1. */
+  /** Load progress, a 0..1 fraction (clamped) shown as a bar and a percentage. */
   progress: number;
-  /** Loading is done. */
+  /** Loading is done: the spinner and status go; default false. */
   ready?: boolean;
-  /** The game waits for a press once ready. */
+  /** The game waits for a press once ready: Continue replaces the percentage; default false. */
   waits?: boolean;
   /** What the wait is for, beside the figure while it is not ready (Waiting for the server); empty: none. */
   status?: string;
-  /** Content the caller supplies (was the lore snippet). */
+  /** Content under the tip, small (hidden on a landscape phone); absent: none. */
   lore?: (() => JSX.Element) | undefined;
-  /** The continue event, with the row's key where it comes from a row. */
+  /** Fires on Continue or the `confirm` action, only once `ready` and `waits`; the key is never given. */
   onContinue?: (e: UiEvent, key?: string) => void;
-  /** The nextTip event, with the row's key where it comes from a row. */
+  /** Fires on a press on the tip plate, Next tip or the `tabNext` action; the key is never given. Absent: no Next tip. */
   onNextTip?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Covers a level load and tells the player where they are going: given the
+ * place, a tip, progress, and whether to wait for a press once ready.
  * The key art fills the screen. At its foot, over a shade that grows with
  * the words: where the player is going (an eyebrow and the place), the tip
  * on a plate, and the progress bar with a spinner and the figure; once
  * ready, Continue (or nothing, when the game does not wait). Pressing the
  * tip area, Next tip, or the `tabNext` (`Tab`) action advances to the next tip.
+ *
+ * Also known as: load screen, loading tips, level loading, transition screen, progress screen, travel screen.
  */
 export function LoadingScreen(props: LoadingScreenProps) {
   const percent = () => (props.progress <= 0 ? 0 : props.progress >= 1 ? 1 : props.progress) * 100;

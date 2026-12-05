@@ -3,6 +3,7 @@ import "./perf-readout.en.strings.ts";
 import { HudDivider, HudLabel, HudPlate } from "./hud-plate";
 
 export interface PerfReadoutProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** Frames per second; negative means unavailable, zero is a real reading. */
   fps?: number;
@@ -10,19 +11,23 @@ export interface PerfReadoutProps {
   frameMs?: number;
   /** Round-trip milliseconds; negative means unavailable. */
   ping?: number;
-  /** Packet loss as a fraction, 0 to 1; negative means unavailable. */
+  /** Packet loss as a fraction, 0 to 1, written as a whole percent (above 1 reads 100%); negative means unavailable. */
   loss?: number;
-  /** offline, connecting, online or degraded. The game supplies connection state and thresholds; the document samples no clocks or network. */
+  /** offline (the default, and any other value), connecting, online or degraded. The game supplies connection state and thresholds; the document samples no clocks or network. */
   status?: string;
 }
 
 /**
- * A HUD plate of how the game runs: a lit dot and the connection state in
+ * How the game is running and connected: frame rate, frame time, ping,
+ * packet loss and the connection state, all supplied by the game.
+ * A HUD plate: a lit dot and the connection state in
  * its tone's colour, the plate's edge lit to match, then four metrics —
  * frames, frame time, ping and packet loss — each its caption over its
  * large figure, split by hairlines, Unavailable where the game has no
  * reading. The game supplies every value and threshold; the document
  * samples no clocks or network. Read only.
+ *
+ * Also known as: fps counter, net graph, performance overlay, ping display, latency meter, connection status, debug stats.
  */
 export function PerfReadout(props: PerfReadoutProps) {
   const status = () => props.status ?? "offline";

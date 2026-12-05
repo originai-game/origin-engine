@@ -3,14 +3,16 @@ import { For, Show, Text, View, formatNumber, t, packClass } from "@origingame/e
 import "./shooter.en.strings.ts";
 
 export interface DamageHit {
+  /** The hit's key; a new key is a new row. */
   id: string;
-  /** The damage dealt. */
+  /** The damage dealt, the figure. */
   amount: number;
-  /** normal, headshot, shield (it struck a shield) or kill. */
+  /** normal, headshot, shield (it struck a shield) or kill; on the newest hit, headshot and kill put their word (Headshot, Kill) over the figure. Any other value or absent is normal. */
   kind?: string;
 }
 
 export interface ShooterDamageProps {
+  /** Classes after its own on the column (a placement). */
   class?: string;
   /**
    * The player's latest hits, newest first. The newest stands largest beside
@@ -22,10 +24,13 @@ export interface ShooterDamageProps {
 }
 
 /**
- * Damage the player deals, beside the reticle: the newest hit's figure
- * largest with its word (Headshot) over it, the older ones stepping down and
- * away from the aim. Read only. The rows' pop-in and fade-out transitions
- * have no TSX surface and are dropped.
+ * The damage the player just dealt, newest first, with headshots and kills
+ * called out. Beside the reticle: the newest hit's figure largest with its
+ * word (Headshot) over it, the older ones stepping down and away from the
+ * aim. Read only. The rows' pop-in and fade-out transitions have no TSX
+ * surface and are dropped.
+ *
+ * Also known as: damage numbers, hit numbers, floating damage, damage popups, combat text, hit feedback.
  */
 export function ShooterDamage(props: ShooterDamageProps) {
   const dock = useDockedHudSlot();

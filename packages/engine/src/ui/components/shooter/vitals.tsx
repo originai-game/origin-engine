@@ -4,24 +4,37 @@ import { VitalsPanel } from "../hud/vitals-panel";
 import "./shooter.en.strings.ts";
 
 export interface ShooterVitalsProps {
+  /** The player's name, over the bars; empty or absent hides it. */
   name?: string;
+  /** The level, as Lv n beside the name; 0 or less hides it. */
   level?: number;
+  /** A portrait texture (og.load.texture); 0 or absent draws the person glyph. */
   portrait?: Texture | 0;
+  /** Health now: the bar and its figure over its most, above the bar. */
   health: number;
+  /** Most health, the bar's scale. Default 100. */
   healthMax?: number;
   /** Health before the latest loss, held behind the fill. */
   ghost?: number;
+  /** Shield now, on its own bar under the health bar. */
   shield?: number;
-  /** Zero hides the separate shield track. */
+  /** Most shield. Zero hides the separate shield track. */
   shieldMax?: number;
   /** Shield per cell. Default 25. */
   segment?: number;
-  /** Health fraction at or below which danger is shown. Default 0.3. */
+  /** Health fraction at or below which danger is shown (the bar and the plate's edge). Default 0.3. */
   low?: number;
+  /** Classes after its own on the panel's root (a placement, a width). */
   class?: string | undefined;
 }
 
-/** Shooter vitals, rendered by the shared VitalsPanel and HudBar. */
+/**
+ * The player's health and shield, with name, level and portrait, and the
+ * health just lost to the latest hit. Shooter vitals, rendered by the
+ * shared VitalsPanel and HudBar.
+ *
+ * Also known as: health bar, shield bar, hp bar, armour bar, player status, unit frame.
+ */
 export function ShooterVitals(props: ShooterVitalsProps) {
   const max = () => props.healthMax ?? 100;
   return (

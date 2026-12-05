@@ -4,32 +4,33 @@ import { HudPlate } from "../hud/hud-plate";
 import "./world.en.strings.ts";
 
 export interface SpeechBubbleProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** Who speaks, by its bits (0: use at). */
+  /** Who speaks, by its bits (0: use at). Default 0. */
   entity?: number;
-  /** A world point it speaks from without an entity (x y z). */
+  /** A world point it speaks from without an entity (x y z), in world units; a missing or unreadable part is 0. Default "0 0 0". */
   at?: string;
-  /** World units above the point (over the head). */
+  /** World units above the point (over the head). Default 0. */
   height?: number;
   /** Who speaks, over the line in their reaction's ink; empty is none. */
   speaker?: string;
-  /** The speaker's colour: friendly (empty), hostile, neutral or player. */
+  /** The speaker's colour: friendly (empty or any other word), hostile, neutral or player. */
   reaction?: string;
   /** The line; it wraps at 27 characters. */
   text: string;
-  /** A shout: a warm rim and a bolder line. */
+  /** A shout: a warm rim and a bolder line. Default false. */
   shout?: boolean;
-  /** How much of the line's time is left, 0 to 1, a thin line along the bubble's foot; negative draws none. The game times the line out and removes the bubble. */
+  /** How much of the line's time is left, 0 to 1, a thin line along the bubble's foot; negative or omitted draws none. The game times the line out and removes the bubble. */
   left?: number;
-  /** Maximum world distance before hiding. */
+  /** Hidden beyond this distance from the camera, in world units; zero or omitted is unlimited. */
   maxDistance?: number;
-  /** Distance at which the bubble is drawn at scale 1. */
+  /** Distance in world units at which the bubble is drawn at scale 1 (nearer is larger); zero or omitted turns distance scaling off. */
   scaleAt?: number;
-  /** Minimum world-distance scale. */
+  /** Minimum world-distance scale when `scaleAt` is set. Default 0.5. */
   scaleMin?: number;
-  /** Maximum world-distance scale. */
+  /** Maximum world-distance scale when `scaleAt` is set. Default 1.5. */
   scaleMax?: number;
-  /** Behaviour when behind world geometry. */
+  /** Behaviour when behind world geometry: fade draws it faint, hide hides it, none (default) leaves it. */
   occlusion?: "fade" | "hide" | "none";
 }
 
@@ -43,9 +44,13 @@ function parsePoint(at?: string): [number, number, number] {
 }
 
 /**
+ * Shows what a character says in the world, over their head, from `text` and
+ * the `speaker`'s name, with a shout style and the time the line has left.
  * A line spoken over a head: a frosted glass plate, the speaker in their
  * colour, the line wrapping cleanly and a thin line of the time left.
  * Bubbles stack clear of each other (the anchor's declutter).
+ *
+ * Also known as: chat bubble, dialogue bubble, speech balloon, bark, overhead text, npc chatter.
  */
 export function SpeechBubble(props: SpeechBubbleProps) {
   const reaction = () => ((props.reaction ?? "") == "" ? "friendly" : (props.reaction ?? ""));

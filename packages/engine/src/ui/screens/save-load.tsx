@@ -11,29 +11,31 @@ import "./save-load.en.strings.ts";
 export interface SaveLoadScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** save or load: the title and the main action. */
+  /** save or load: the title and the main action; anything but save loads. */
   mode: string;
-  /** The saves: { title, place, played (seconds), date (text), auto (bool), empty (bool), thumb (texture) }. */
+  /** The saves in order: { id, title, place (empty: none), played (seconds), date (text; empty: none), auto (bool: an Auto badge), empty (bool: a free slot), thumb (texture; 0: an icon) }. */
   slots: ReadonlyArray<{ auto: boolean; date: string; empty: boolean; id: string; place: string; played: number; thumb: Texture | 0; title: string }>;
-  /** The slot the cursor is on: the game holds it (each `onSelect` writes it back). */
+  /** The `id` of the slot the cursor is on: the game holds it (each `onSelect` writes it back); it has first focus and its details show beside the list. */
   selected: string;
-  /** Content the caller supplies (was the preview snippet). */
+  /** Content under the current slot's picture and details (hidden on a narrow screen); absent: none. */
   preview?: (() => JSX.Element) | undefined;
-  /** The back event, with the row's key where it comes from a row. */
+  /** Fires on the Back hint or the `back` action; the key is never given. */
   onBack?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Delete the current filled slot (the footer's hint), with its key. */
+  /** Fires on the Delete hint or the `details` action while a filled slot is current, with its key. Absent: no hint. */
   onDelete?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Confirm on a filled slot while loading, with its key. */
+  /** Fires on confirm or a press on a filled slot while loading, with its key; an empty slot does nothing. */
   onLoad?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Confirm on an empty slot while saving, with its key; left out, `onSave` gets it. */
+  /** Fires on confirm or a press on an empty slot while saving, with its key; left out, `onSave` gets it. */
   onNewSlot?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Confirm on a slot while saving, with its key. */
+  /** Fires on confirm or a press on a slot while saving, with its key (the game confirms an overwrite). */
   onSave?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The cursor moved to a slot, with its key. */
+  /** Fires when the cursor moves to another slot (focus or press), with its key. */
   onSelect?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Lets the player save to, load or delete a save slot: given the mode, the
+ * slots with their place, time played and date, and the slot under the cursor.
  * Saving or loading: the slots as rows on the stage, each with its
  * thumbnail, title, place, time played and date (autosaves marked, an empty
  * slot offered for a new save), and the current slot's picture and details
@@ -43,6 +45,8 @@ export interface SaveLoadScreenProps {
  * `onSave`). Delete is the footer's hint on `details` while a filled slot
  * is current. No button is drawn: every action is the cursor's row or a
  * footer hint. The game writes the saves, and confirms an overwrite.
+ *
+ * Also known as: save game, load game, save slots, save menu, load menu, continue game, save files.
  */
 export function SaveLoadScreen(props: SaveLoadScreenProps) {
   const current = () => props.slots.find((s) => s.id === props.selected);

@@ -12,21 +12,25 @@ export interface DailyQuestsProps {
   title: string;
   /** When the quests refresh, as the game words it (Resets in 4h 12m); empty hides it. The game counts it down. */
   refresh: string;
-  /** Today's quests in the game's order: keyed { id, name, icon, progress, progressText, reward, rewardIcon, state }: progress 0 to 1 and progressText (3 / 5); reward the prize in words (50) with its icon; state active, done (its reward waiting) or claimed. */
+  /** Today's quests in the game's order: keyed { id, name, icon, progress, progressText, reward, rewardIcon, state }: progress 0 to 1 and progressText (3 / 5); reward the prize in words (50) with its icon; state active, done (its reward waiting) or claimed (any other word reads as active). progress is clamped. Empty says No quests today. */
   quests: ReadonlyArray<{ id: string; name: string; icon: string; progress: number; progressText: string; reward: string; rewardIcon: string; state: string }>;
-  /** Today's quests are on their way: the loader stands in. */
+  /** Today's quests are on their way: the loader stands in; default false. */
   loading?: boolean;
-  /** The claim event, with the quest's key. */
+  /** Fires when the player presses Claim on a done quest; key is the quest's id. */
   onClaim?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * The player's daily quests: each one's task and progress, its reward and
+ * whether it waits to be claimed, with when the quests refresh.
  * A quest board: the title with the reset clock, then one bevelled quest
  * plate per quest entering in turn: its icon on an octagon socket, the
  * name in the display face over a thick bar with the count large beside
  * it, and the prize as a reward tile with a big amount. A done quest
  * lights gold, its tile glows and a gold Claim stands beside it; a claimed
  * one dims under a stamp. The game owns progress, rewards and the clock.
+ *
+ * Also known as: daily missions, daily challenges, dailies, quest board, daily tasks, objectives.
  */
 export function DailyQuests(props: DailyQuestsProps) {
   const title = () => (props.title !== "" ? props.title : t("general.quests.name"));

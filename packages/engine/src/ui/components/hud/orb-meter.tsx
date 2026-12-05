@@ -2,14 +2,15 @@ import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine
 import "./orb-meter.en.strings.ts";
 
 export interface OrbMeterProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The value. */
+  /** The value, in max's units; the liquid stands to value / max, held to 0..1. */
   value: number;
-  /** Its maximum. Default 1. */
+  /** Its maximum. Default 1; 0 or less leaves the orb empty. */
   max?: number;
-  /** Its liquid's colour: health or mana. */
+  /** Its liquid's colour: health (the default) or mana; any other value reads as health. */
   kind?: string;
-  /** The value in the middle. */
+  /** Show the value, as a grouped number, in the middle. Default false. */
   showValue?: boolean;
   /** A caption under it; empty is none. */
   label?: string;
@@ -18,6 +19,8 @@ export interface OrbMeterProps {
 }
 
 /**
+ * A health or mana pool as a round orb that fills to `value` of `max`,
+ * with the figure in the middle and an optional caption under it.
  * A glass vessel in a bezel, over the scene: a bezel with its light and
  * shade, a socket, a dark well in its liquid's hue with the liquid
  * standing to the value, a surface line, a gleam blob riding the surface
@@ -25,6 +28,8 @@ export interface OrbMeterProps {
  * ornament have no TSX surface: the liquid is a flat fill with a surface
  * line, the glare a white blob, the ornament dropped (the default pack
  * draws none).
+ *
+ * Also known as: health orb, mana orb, health globe, mana globe, life orb, resource orb.
  */
 export function OrbMeter(props: OrbMeterProps) {
   const max = () => Math.max(props.max ?? 1, 0);

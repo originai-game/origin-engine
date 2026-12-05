@@ -5,10 +5,15 @@ import { InputGlyph } from "./input-glyph";
 import "./viewport-3d.en.strings.ts";
 
 export interface Viewport3DOrbitState {
+  /** The horizontal orbit angle now, in degrees, wrapped to 0..360. */
   yaw: number;
+  /** The vertical pitch now, in degrees, held within `minPitch` and `maxPitch`. */
   pitch: number;
+  /** The zoom factor now (1 is the default framing), held within `minZoom` and `maxZoom`. */
   zoom: number;
+  /** The yaw this change asked for, in degrees (0 for a zoom or a reset). */
   deltaYaw: number;
+  /** The pitch this change asked for, in degrees, before the clamp (0 for a zoom or a reset). */
   deltaPitch: number;
 }
 
@@ -21,21 +26,23 @@ export interface Viewport3DProps {
   pitch?: number | undefined;
   /** Controlled zoom factor (default `1`). */
   zoom?: number | undefined;
-  /** Pitch clamp bounds in degrees (default `-35` to `55`). */
+  /** The lower pitch clamp bound in degrees (default `-35`; with `maxPitch`, `-35` to `55`). */
   minPitch?: number | undefined;
+  /** The upper pitch clamp bound in degrees (default `55`). */
   maxPitch?: number | undefined;
-  /** Zoom clamp bounds (default `0.6` to `2.2`). */
+  /** The lower zoom clamp bound, a factor (default `0.6`; with `maxZoom`, `0.6` to `2.2`). */
   minZoom?: number | undefined;
+  /** The upper zoom clamp bound, a factor (default `2.2`). */
   maxZoom?: number | undefined;
   /** Pointer drag sensitivity in degrees per CSS px (default `0.45`). */
   sensitivity?: number | undefined;
-  /** Optional idle turntable spin speed in degrees/sec on the deterministic world clock (pauses while dragging). */
+  /** Optional idle turntable spin speed in degrees/sec on the deterministic world clock (pauses while dragging); 0 or absent: no spin, negative spins the other way. */
   autoRotate?: number | undefined;
-  /** Fires whenever pointer drag, keyboard arrows, pinch, wheel, or autoRotate updates the orbit. */
+  /** Fires whenever pointer drag, keyboard arrows (Left/Right 12°, Up/Down 8°), the `rotate` action (24°), `+`/`-`, pinch, wheel, a reset, or autoRotate updates the orbit: the new state, and the event when there was one. The game turns its render target's camera by it. */
   onOrbit?: ((state: Viewport3DOrbitState, event?: UiEvent) => void) | undefined;
-  /** Fires when wheel or pinch changes zoom. */
+  /** Fires when wheel, pinch or `+`/`-` changes zoom: the new factor, clamped, and the event. */
   onZoom?: ((zoom: number, event?: UiEvent) => void) | undefined;
-  /** Fires when the reset camera button or `R` key resets the turntable. */
+  /** Fires when the reset camera button (shown once the view has moved) or `R` key resets the turntable to yaw 0, pitch 12, zoom 1; with the event. */
   onReset?: ((event?: UiEvent) => void) | undefined;
   /** Draw a studio vignette & floor pedestal halo around the stage (default `true`). */
   vignette?: boolean | undefined;
@@ -49,17 +56,21 @@ export interface Viewport3DProps {
   placeholderLabel?: string | undefined;
   /** Optional foreground HUD overlay (character nameplate, skin selector, rarity badge). */
   overlay?: UiChild | (() => UiChild) | undefined;
-  /** Accessible label for the turntable viewport. */
+  /** Accessible label for the turntable viewport (default "3D model turntable", in the player's language). */
   label?: string | undefined;
+  /** Classes after its own, replacing its default size `w-pane-sm h-6xl`. */
   class?: string | undefined;
 }
 
 const wrapYaw = (deg: number) => ((deg % 360) + 360) % 360;
 
 /**
+ * Lets the player turn and zoom a 3D preview (a character, a skin, a weapon) by dragging, pinching or the keys, given the rendered texture; reports yaw, pitch and zoom.
  * Drop-in 3D turntable preview control displaying an `og.render.renderTarget`
  * `Texture` with pointer drag orbit, wheel/pinch zoom, keyboard/gamepad rotation,
  * studio vignette framing, and turntable affordance hints.
+ *
+ * Also known as: turntable, model viewer, character preview, 3d preview, inspect view, orbit viewer, skin preview.
  */
 export function Viewport3D(props: Viewport3DProps): UiChild {
   const clock = useClock();

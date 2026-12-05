@@ -8,9 +8,9 @@ import "./arena.en.strings.ts";
 export interface DraftSlot {
   /** The slot's key. */
   id: string;
-  /** a or b. */
+  /** a or b: the column it stands in; any other value is not shown. */
   team?: string;
-  /** ban or pick. */
+  /** ban or pick; any other value is not shown. */
   kind?: string;
   /** The character placed (empty: the slot is open). */
   name?: string;
@@ -18,11 +18,11 @@ export interface DraftSlot {
   portrait?: Texture | 0;
   /** An icon name, shown while no portrait is set. */
   icon?: string;
-  /** Who the pick belongs to (empty hides). */
+  /** Who the pick belongs to (empty hides); a ban shows no player. */
   player?: string;
-  /** The slot being filled now (Banning, Picking). */
+  /** The slot being filled now (Banning, Picking). Default false. */
   active?: boolean;
-  /** The local player's pick. */
+  /** The local player's pick, marked when it is not the active slot. Default false. */
   local?: boolean;
 }
 
@@ -33,17 +33,18 @@ export interface DraftHero {
   name: string;
   /** The character's portrait texture (0 shows the icon). */
   portrait?: Texture | 0;
-  /** An icon name, shown while no portrait is set. */
+  /** An icon name, shown while no portrait is set. Default "person". */
   icon?: string;
-  /** open, banned, picked (by either team) or locked (not owned): the game's verdict. */
+  /** open, banned, picked (by either team) or locked (not owned): the game's verdict; empty or any other word is open. */
   state?: string;
 }
 
 export interface ArenaDraftProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The draft's heading; empty takes the kit's (Draft). */
   title?: string;
-  /** The phase the game is in: ban, pick or done (each named in words in the band). */
+  /** The phase the game is in: ban, pick or done (each named in words in the band); done disables the grid and hides Lock in; empty names none. */
   phase?: string;
   /** The team choosing now: a, b, or empty for neither (its column is lit and named in the band). */
   active?: string;
@@ -59,13 +60,13 @@ export interface ArenaDraftProps {
   selected?: string;
   /** Seconds left in the turn as the game counts them (a HudTimer); negative hides it. Default -1. */
   timeLeft?: number;
-  /** The turn's whole time, for the timer's ring (0: no ring). */
+  /** The turn's whole time in seconds, for the timer's ring (0: no ring). Default 0. */
   timeTotal?: number;
-  /** Lock in is offered (false: disabled; the game decides when the local player may lock in). */
+  /** Lock in is offered (false: disabled; the game decides when the local player may lock in). Default false. */
   canConfirm?: boolean;
-  /** Choose a champion from the grid (an open one). */
+  /** Fires when the player presses an open champion in the grid, with the event and the champion's id; taken ones, and all in a done draft, are disabled. */
   onChoose?: (e: UiEvent, id: string) => void;
-  /** Lock in. */
+  /** Fires when the player presses Lock in or uses the details action (X, pad Y), with the event; only while canConfirm and not done. */
   onConfirm?: (e: UiEvent) => void;
 }
 
@@ -148,6 +149,8 @@ function Team(props: { team: "a" | "b"; name: string; active: boolean; slots: Re
 }
 
 /**
+ * Lets players ban and pick characters before a match, team by team, from
+ * `slots` for both teams, a `pool` of characters, the `phase` and the turn's time.
  * A ban-and-pick draft as a game shows it: the band over the top names the
  * phase and the team to choose with the turn's countdown (HudTimer); the
  * two teams' pick slots stand either side (portrait, champion, player, the
@@ -156,6 +159,8 @@ function Team(props: { team: "a" | "b"; name: string; active: boolean; slots: Re
  * portraits, banned ones struck, picked and locked ones dimmed, the
  * hovered one ringed. A big gold Lock in (also the details action, X or
  * pad Y). The draft decides no turn, legality or timing.
+ *
+ * Also known as: hero draft, champion select, pick ban, ban phase, character draft, draft phase, moba draft.
  */
 export function ArenaDraft(props: ArenaDraftProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("arena.draft.title");

@@ -4,21 +4,34 @@ import { HudPlate } from "../hud/hud-plate";
 import "./racing.en.strings.ts";
 
 export interface RacingTrackMapProps {
-  /** Absolute SVG M/L/C/Z path in the track's 260 by 220 box. */
+  /** The circuit as an absolute SVG M/L/C/Z path in the track's 260 by 220 box; empty also leaves out the start line. */
   path: string;
-  /** Driven section in the same box. */
+  /** The section the player has driven, a path in the same box, drawn over the circuit; empty draws none. */
   driven: string;
+  /** The start line's centre across the 260 by 220 box, in its units from the left. */
   startX: number;
+  /** The start line's centre down the 260 by 220 box, in its units from the top. */
   startY: number;
+  /** The start line's turn in degrees clockwise; 0 lays it level. */
   startAngle: number;
-  /** Positions in the same 260 by 220 box, heading clockwise from up; the player's arrow draws over the cars. */
+  /** The cars, keyed rows of { id, x, y, heading, color, player, name }: x and y in the same 260 by 220 box; heading in degrees clockwise from up, turning the player's arrow only; color a CSS colour on a rival's dot (empty: the pack's); player marks the player's arrow, drawn over the cars; name read out for the marker. Default none. */
   cars?: ReadonlyArray<{ id: string; x: number; y: number; heading: number; color: string; player: boolean; name: string }>;
+  /** The circuit's name as the game words it, as the map's caption; empty hides the caption and reads Track map. */
   name: string;
+  /** The lap length as the game words it (4.8 km), beside the name; empty hides it. */
   length: string;
+  /** Caller classes, applied last to the map inside the plate. */
   class?: string;
 }
 
-/** Circuit band, driven line, start line and cars on a light glass plate (HudPlate tactical); geometry remains in the game's coordinate box. */
+/**
+ * Where the player and their rivals are on the circuit, and how much of the
+ * lap they have driven, from `path`, `driven` and `cars`. Circuit band,
+ * driven line, start line and cars on a light glass plate (HudPlate
+ * tactical); geometry remains in the game's coordinate box.
+ *
+ * Also known as: minimap, circuit map, course map, race map, track overview, mini map.
+ */
 export function RacingTrackMap(props: RacingTrackMapProps) {
   return <HudPlate variant="tactical" compact class="items-center"><MapRenderer slot="track-map" label={props.name || t("racing.map.name")}
     track={{ path: props.path, driven: props.driven }} caption={props.name} detail={props.length}

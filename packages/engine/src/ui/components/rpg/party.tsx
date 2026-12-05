@@ -5,45 +5,60 @@ import { HudBar } from "../hud/bar";
 import "./rpg.en.strings.ts";
 
 export interface RpgPartyMember {
+  /** The member's key, reported back with choose. */
   id: string;
+  /** The member's name, beside the portrait; also the row's label. */
   name: string;
+  /** A portrait texture (og.load.texture); 0 draws the icon in its place. */
   portrait: Texture | 0;
-  /** Optional fallback atlas icon when portrait is 0. */
+  /** Optional fallback atlas icon when portrait is 0 (default "person"; a skull while down). */
   icon?: string;
+  /** The level, on a seal at the portrait's corner (a skull there while down). */
   level: number;
+  /** Health now, the figure inside the health bar. */
   health: number;
+  /** Most health; at or under a quarter of it the bar turns to danger (never while down or when 0). */
   healthMax: number;
-  /** Optional shield overlay stacked on the HP bar. */
+  /** Optional shield overlay stacked on the HP bar after the fill; 0 or absent draws none. */
   shield?: number;
+  /** Most shield, the overlay's scale; default healthMax. */
   shieldMax?: number;
+  /** Mana now. */
   mana: number;
+  /** Most mana; 0 hides the mana bar. */
   manaMax: number;
-  /** Optional ultimate energy charge, 0 to 1 (glows gold when ready at 1). */
+  /** Optional ultimate energy charge, 0 to 1 (glows gold when ready at 1, never while down); absent hides the indicator. */
   ult?: number;
   /** Optional icon inside the ultimate charge indicator (default "bolt"). */
   ultIcon?: string;
-  /** Optional compact active buffs on this party member. */
+  /** Optional compact active buffs on this party member, keyed rows of { id, icon, stacks }: icon an atlas icon; stacks over 1 on a tag. The first four show; none while down. */
   buffs?: ReadonlyArray<{ id: string; icon: string; stacks?: number }>;
+  /** Out of the fight: the row dims, a skull replaces the level and the portrait glyph, and the buffs hide. */
   down: boolean;
 }
 
 export interface RpgPartyProps {
+  /** Classes after its own on the root (a placement, a width). */
   class?: string;
-  /** Keyed party member rows. */
+  /** Keyed party member rows, in the game's order; empty shows a No companions note. */
   members?: ReadonlyArray<RpgPartyMember>;
-  /** The member chosen; empty is none. */
+  /** The member chosen (ringed with an accent edge); empty is none. */
   selected: string;
-  /** Compact density for tight HUD docks. */
+  /** Compact density for tight HUD docks: smaller portraits. */
   dense: boolean;
-  /** Choose (a member's key). */
+  /** Choose: fires when the player presses a member's row, with the member's key. */
   onChoose?: (e: UiEvent, id: string) => void;
 }
 
 /**
- * Compact commercial portrait-led RPG party strips: portrait bust with level
+ * The player's party, member by member: health, shield, mana, level, buffs,
+ * ultimate charge and who is down; the player picks a member. Compact
+ * commercial portrait-led RPG party strips: portrait bust with level
  * seal, name + compact buff icons, stacked HP/shield & MP bars, and optional
  * radial ultimate-charge badge. Eliminates tall empty card bloat so the
  * party sits cleanly at the edge of gameplay. Reports choose (a member's key).
+ *
+ * Also known as: party frames, party list, team roster, raid frames, group frames, party members.
  */
 export function RpgParty(props: RpgPartyProps) {
   return (

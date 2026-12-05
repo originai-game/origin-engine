@@ -5,8 +5,9 @@ import { HudDivider, HudPlate } from "../hud/hud-plate";
 import "./arena.en.strings.ts";
 
 export interface ArenaRoundHudProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The round being played, as the game counts it. */
+  /** The round being played, as the game counts it (a count); a new value stamps it in. Default 0. */
   round?: number;
   /** How many rounds the match has (Round 3 of 7); 0 hides the total. */
   rounds?: number;
@@ -14,25 +15,35 @@ export interface ArenaRoundHudProps {
   nameA?: string;
   /** The second team's name; empty takes the kit's (Red team). */
   nameB?: string;
-  /** The first team's score (rounds won) as the game counts it. */
+  /** The first team's score (rounds won) as the game counts it; a change beats. Default 0. */
   scoreA?: number;
-  /** The second team's score as the game counts it. */
+  /** The second team's score as the game counts it; a change beats. Default 0. */
   scoreB?: number;
   /** The local player's team, a or b (its plate is marked You); empty is a spectator. */
   localTeam?: string;
   /** Seconds left in the round as the game counts them (a HudTimer); negative hides it. Default -1. */
   timeLeft?: number;
-  /** The round's whole time, for the timer's ring (0: no ring). */
+  /** The round's whole time in seconds, for the timer's ring (0: no ring). Default 0. */
   timeTotal?: number;
-  /** The round's end as the game decided it, for the local side: won, lost, draw, or none (no banner). Default none. */
+  /** The round's end as the game decided it, for the local side: won, lost, draw, or none (no banner; also empty or any other word). Default none. */
   outcome?: string;
-  /** The banner's id: a new value replays its entrance. */
+  /** The banner's id: a new value replays its entrance. Default 0. */
   at?: number;
   /** A line under the banner as the game words it (Flawless, Match point); empty hides it. */
   detail?: string;
 }
 
+const NAME = `@Layout.text max-w-full ${packClass("ArenaRoundHud", "name")} whitespace-nowrap truncate`;
+const SCORE = `@Layout.content min-w-icon-lg text-center ${packClass("ArenaRoundHud", "score")} whitespace-nowrap`;
+const YOU = `@Layout.content py-0.5 px-1.5 ${packClass("ArenaRoundHud", "you")} whitespace-nowrap`;
+const TEAM = "@Layout.text flex-col gap-y-1 min-w-4xl max-w-pane-xs group-data-compact/round-hud:min-w-xxl";
+const BAR = `self-stretch h-meter-lg group-data-compact/round-hud:h-meter ${packClass("ArenaRoundHud", "bar")}`;
+
 /**
+ * The score of a two-team match, the round being played and its time left,
+ * from `scoreA`, `scoreB`, `round` and `timeLeft`, with a won or lost callout
+ * on `outcome`.
+ *
  * The round HUD along the top of a match: one compact strip centred on
  * the screen (HudPlate ribbon), each team's name small over its score set
  * large in its team ink with a lit bar under it, the round and its timer
@@ -43,17 +54,8 @@ export interface ArenaRoundHudProps {
  * replayed for a new id. The game counts the score and the time and
  * decides the outcome; read only. The team inks are the default blue and
  * red (the game's seed-team colours have no class surface).
- */
-const NAME = `@Layout.text max-w-full ${packClass("ArenaRoundHud", "name")} whitespace-nowrap truncate`;
-const SCORE = `@Layout.content min-w-icon-lg text-center ${packClass("ArenaRoundHud", "score")} whitespace-nowrap`;
-const YOU = `@Layout.content py-0.5 px-1.5 ${packClass("ArenaRoundHud", "you")} whitespace-nowrap`;
-const TEAM = "@Layout.text flex-col gap-y-1 min-w-4xl max-w-pane-xs group-data-compact/round-hud:min-w-xxl";
-const BAR = `self-stretch h-meter-lg group-data-compact/round-hud:h-meter ${packClass("ArenaRoundHud", "bar")}`;
-
-/**
- * The round's HUD for two teams: each team's name and score (the local
- * team's marked You), the round and its total, the round's timer, and a
- * callout when the game decides the round's outcome. Read only.
+ *
+ * Also known as: round counter, team score hud, match score, score header, round timer, versus score bar.
  */
 export function ArenaRoundHud(props: ArenaRoundHudProps) {
   const slot = useDockedHudSlot();

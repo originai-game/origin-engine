@@ -6,87 +6,93 @@ import { EmptyState } from "../base/empty-state";
 import "./shooter.en.strings.ts";
 
 export interface LoadoutCategory {
+  /** The category's key, named by each slot's category; primary, secondary, melee and utility have kit labels. */
   id: string;
-  /** An empty label takes the kit's string for the id (shooter.loadout.category.<id>). */
+  /** The category's heading as the game words it. An empty label takes the kit's string for the id (shooter.loadout.category.<id>). */
   label?: string;
 }
 
 export interface LoadoutWeaponStat {
+  /** The stat's key. */
   id: string;
+  /** The stat's name (Damage), before its bar. */
   label: string;
   /** The stat now, 0 to max; fills the bar. */
   value: number;
   /** The bar's scale. Default 100. */
   max?: number;
-  /** The figure shown (42 dmg); empty shows the value. */
+  /** The figure shown (42 dmg); absent shows the value (an empty string shows nothing). */
   display?: string;
   /** The equipped weapon's value in the same slot, as the game gives it: the bar shows the gain or loss against it. Absent shows none. */
   compare?: number;
-  /** The difference as the game words it (+8, −12); empty hides it. */
+  /** The difference as the game words it (+8, −12); empty hides it, as does a compare equal to the value. */
   deltaText?: string;
 }
 
 export interface LoadoutAttachment {
+  /** The point's key, reported back with attachment. */
   id: string;
   /** The attachment point's name (Optic, Barrel, Magazine). */
   slot: string;
-  /** What is fitted; empty is an empty point. */
+  /** What is fitted; empty is an empty point (a plus). */
   name?: string;
-  /** An icon of the style's atlas. */
+  /** An icon of the style's atlas for what is fitted (default gear). */
   icon?: string;
-  /** The point is not available yet. */
+  /** The point is not available yet: a lock, and it cannot be pressed. A locked weapon locks all its points. */
   locked?: boolean;
 }
 
 export interface LoadoutSlot {
+  /** The weapon's key, reported back with select, attachment and equip. */
   id: string;
-  /** A category's id. */
+  /** A category's id; a slot whose category is not listed is not shown. */
   category: string;
   /** What it is. */
   name: string;
   /** Its art (og.load.texture; 0 shows the icon large). */
   image?: Texture | 0;
-  /** An icon of the style's atlas. */
+  /** An icon of the style's atlas (default sword; a lock while locked). */
   icon?: string;
-  /** common, uncommon, rare, epic, legendary or mythic: its rim and glow. */
+  /** common, uncommon, rare, epic, legendary or mythic: its rim and glow, and a rarity tag on the weapon in view; any other word rims as common, empty shows no tag. */
   rarity?: string;
   /** A short line under the name (ammunition, class). */
   detail?: string;
-  /** Its stats, compared by the game against the equipped one. */
+  /** Its stats, compared by the game against the equipped one: a bar each on the weapon in view. */
   stats?: ReadonlyArray<LoadoutWeaponStat>;
   /** Its attachment points; empty hides them. */
   attachments?: ReadonlyArray<LoadoutAttachment>;
-  /** It is carried now. */
+  /** It is carried now: an Equipped tag, and Equip reads Equipped and is disabled. */
   equipped?: boolean;
-  /** It cannot be chosen yet (shown with its cost or reason). */
+  /** It cannot be chosen yet (veiled, its art a lock, shown with its cost); Equip is disabled. */
   locked?: boolean;
-  /** Its cost text; empty is none. */
+  /** Its cost text, with a coin on the card's corner; empty is none. */
   cost?: string;
 }
 
 export interface LoadoutProps {
+  /** Classes after its own on the page's root (a placement, a size). */
   class?: string;
   /** The page's heading; empty takes the kit's (Loadout). */
   title?: string;
   /** Buy-phase credits as the game words them; empty hides the wallet. */
   credits?: string;
-  /** A second economy line (Min next round: 2,400); empty hides it. */
+  /** A second economy line (Min next round: 2,400), in the wallet; empty hides it. */
   minNextRound?: string;
-  /** The slot groups in order. */
+  /** The slot groups in order, each a heading over the slots whose category is its id. */
   categories?: ReadonlyArray<LoadoutCategory>;
-  /** What can be carried. */
+  /** What can be carried; empty shows a No items note. */
   slots?: ReadonlyArray<LoadoutSlot>;
-  /** The weapon in view (its card selected, its details beside the cards); empty: none. */
+  /** The weapon in view (its card selected, its details beside the cards); empty: none, and no Equip button. */
   selected?: string;
   /** Equip is offered for the weapon in view (false: disabled; the game decides affordability). Default true. */
   canEquip?: boolean;
-  /** Choose a weapon. */
+  /** Choose a weapon: fires when the player presses a card that is not locked, with its key. */
   onSelect?: (e: UiEvent, id: string) => void;
-  /** Choose one of the weapon in view's attachment points. */
+  /** Choose one of the weapon in view's attachment points: fires with the weapon's key and the point's key. */
   onAttachment?: (e: UiEvent, weapon: string, id: string) => void;
-  /** Equip. */
+  /** Equip: fires on the Equip button or the details action, with the selected weapon's key, only while equipping is allowed. */
   onEquip?: (e: UiEvent, id: string) => void;
-  /** Back. */
+  /** Back: fires on the Back button or the back action. */
   onBack?: (e: UiEvent) => void;
 }
 
@@ -104,13 +110,17 @@ function Art(props: { slot: LoadoutSlot; iconClass: string }) {
 }
 
 /**
- * A shooter's loadout: the wallet up top, the weapons as cards grouped by
- * category (big weapon art on a rarity-rimmed card, name, ammunition line,
- * cost, Equipped tag, a locked card veiled), and beside them the weapon in
- * view large: its art, rarity, stat bars showing the game's gain or loss
- * against the equipped weapon, its attachment slots, and a big gold Equip
- * (also the details action, X or pad Y). The game owns prices, stats and
- * comparisons.
+ * The player's weapons to carry: each by category with its cost and rarity,
+ * the one in view's stats against the equipped one and its attachments; the
+ * player equips one. A shooter's loadout: the wallet up top, the weapons as
+ * cards grouped by category (big weapon art on a rarity-rimmed card, name,
+ * ammunition line, cost, Equipped tag, a locked card veiled), and beside
+ * them the weapon in view large: its art, rarity, stat bars showing the
+ * game's gain or loss against the equipped weapon, its attachment slots, and
+ * a big gold Equip (also the details action, X or pad Y). The game owns
+ * prices, stats and comparisons.
+ *
+ * Also known as: armory, weapon select, buy menu, gunsmith, arsenal, class setup.
  */
 export function Loadout(props: LoadoutProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("shooter.loadout.title");

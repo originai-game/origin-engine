@@ -12,18 +12,22 @@ export interface FlowChaptersScreenProps {
   class?: string | undefined;
   /** The chapters, in order (og.flow.load's chapters): keyed rows of { id, title, thumb (texture: the chapter's save's poster), locked (not reached yet: no save to play from) }. */
   chapters: ReadonlyArray<{ id: string; title: string; thumb: Texture | 0; locked: boolean }>;
-  /** The chapter selected now (its key). */
+  /** The `id` of the chapter selected now, marked on its card. */
   selected: string;
-  /** The back event, with the row's key where it comes from a row. */
+  /** Fires on the Back hint or the `back` action; the key is never given. */
   onBack?: (e: UiEvent, key?: string) => void;
-  /** The select event, with the row's key where it comes from a row. */
+  /** Fires when an unlocked chapter's card is pressed, with its `id` as the key. */
   onSelect?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Lets the player replay the story from a chapter they have reached: given
+ * the chapters in order with their posters, which are locked, and the selection.
  * A chapter select: the story's chapters in order with their thumbnails,
  * the selected one shown, and Back. It reports onSelect with the chapter's
  * key.
+ *
+ * Also known as: chapter select, scene select, level select, episode select, story chapters, replay chapter.
  */
 export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
   return (
@@ -81,9 +85,13 @@ export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
 const SKIES = ["dawn", "dusk", "night", "ember"] as const;
 
 /**
+ * Stands in for a chapter or ending card's poster where the game has none:
+ * given the card's place in the list (`index`, from 0) and its mark as children.
  * A chapter or ending card's stand-in picture where the game has no poster:
  * a painted sky in one of four tones by its place in the list, a low sun, a
  * horizon band and a gold hex crest carrying the card's mark.
+ *
+ * Also known as: placeholder art, poster placeholder, card thumbnail, fallback thumbnail, missing poster.
  */
 export function FlowCardArt(props: { index: number; children?: JSX.Element }) {
   return (

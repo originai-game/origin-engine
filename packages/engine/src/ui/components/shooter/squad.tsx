@@ -5,6 +5,7 @@ import { HudPlate } from "../hud/hud-plate";
 import "./shooter.en.strings.ts";
 
 export interface SquadMember {
+  /** The squadmate's key. */
   id: string;
   /** What a reader calls them. */
   name: string;
@@ -12,36 +13,41 @@ export interface SquadMember {
   portrait?: Texture | 0;
   /** The state as the game words it (Reviving), empty for none. */
   status?: string;
-  /** ok, down, reviving or out. */
+  /** ok, down, reviving or out: down and out tint the plate danger, light its edge and grey the portrait and bars (out also dims the portrait's art); reviving lights the edge. Any other value or absent is ok. */
   state?: string;
-  /** Shield now. */
+  /** Shield now. Default 0. */
   shield?: number;
   /** Most shield; 0 hides the shield bar. */
   shieldMax?: number;
-  /** Health now. */
+  /** Health now. Default 0. */
   health?: number;
-  /** Most health. */
+  /** Most health, the bar's scale. Default 1. */
   healthMax?: number;
-  /** The health before the latest loss. */
+  /** The health before the latest loss, a trail behind the fill; at or under health shows none. */
   ghost?: number;
 }
 
 export interface ShooterSquadProps {
+  /** Classes after its own on the list's root (a placement, a width). */
   class?: string;
   /** The player's squadmates in the game's order. The game owns every value and state; read only. */
   members?: ReadonlyArray<SquadMember>;
-  /** Shield per cell of each shield bar (25). */
+  /** Shield per cell of each shield bar. Default 25; 0 or less draws the bar whole. */
   segment?: number;
 }
 
 /**
- * The squad at the screen's top corner: each squadmate on a compact
- * portrait-led plate (HudPlate emblem, its start edge lit while reviving or
- * down): the portrait, the name and a state in words, a thin shield bar cut into cells
- * over a thin health bar with its ghost. The game owns every value and
- * state; read only. Approximations: the portrait's octagon cut is rounded,
- * the out state's grey-out is opacity, the cells' mask is hairline
- * dividers, and a phone's side-by-side reflow keeps the plate's stack.
+ * The player's squadmates and how each is faring: name, state (down,
+ * reviving), shield and health. The squad at the screen's top corner: each
+ * squadmate on a compact portrait-led plate (HudPlate emblem, its start edge
+ * lit while reviving or down): the portrait, the name and a state in words,
+ * a thin shield bar cut into cells over a thin health bar with its ghost.
+ * The game owns every value and state; read only. Approximations: the
+ * portrait's octagon cut is rounded, the out state's grey-out is opacity,
+ * the cells' mask is hairline dividers, and a phone's side-by-side reflow
+ * keeps the plate's stack.
+ *
+ * Also known as: team frames, squad list, teammates, party frames, fireteam, squad status.
  */
 export function ShooterSquad(props: ShooterSquadProps) {
   const dock = useDockedHudSlot();

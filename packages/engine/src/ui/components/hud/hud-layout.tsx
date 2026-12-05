@@ -110,13 +110,17 @@ export interface HudPlaceProps {
   region: HudRegion;
   /** Classes after its own. */
   class?: string | undefined;
+  /** The HUD element placed in the region. */
   children?: any;
 }
 
 /**
- * One HUD element anchored at its region's semantic `zone` (`top-start`,
+ * Places one HUD element where the player put it in the HUD editor, from
+ * its saved region. One HUD element anchored at its region's semantic `zone` (`top-start`,
  * `bottom-center`, …) plus `(offsetX, offsetY)` in CSS px, at its `scale` and
  * `opacity`, absent while `hidden`. Dressed by `HudLayout.region`.
+ *
+ * Also known as: hud anchor, hud slot, anchored element, hud region, placed widget.
  */
 export function HudPlace(props: HudPlaceProps) {
   return (
@@ -134,10 +138,14 @@ export function HudPlace(props: HudPlaceProps) {
 }
 
 /**
+ * Lays out the whole in-play HUD where the player arranged it, from the
+ * regions saved by the HUD editor and a function that draws each element.
  * The gameplay HUD laid out from the anchor-based regions a player saved in the
  * HudEditorScreen. Outside HudStage it supplies the editor's HUD safe band;
  * inside HudStage it reuses that band, so every region keeps its corner or edge across
  * desktop, ultrawide and 9:16 portrait viewports.
+ *
+ * Also known as: custom hud, hud editor layout, movable hud, hud arrangement, hud customisation, player hud layout.
  */
 export function HudLayout(props: HudLayoutProps) {
   const staged = useHudStage();

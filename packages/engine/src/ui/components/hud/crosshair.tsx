@@ -2,27 +2,32 @@ import { Show, View, packClass, t } from "@origingame/engine/ui";
 import "./crosshair.en.strings.ts";
 
 export interface CrosshairProps {
+  /** Extra classes on the reticle, after its own (a placement). */
   class?: string;
-  /** The weapon's current spread, 0 (settled) to 1 (widest): the arms move out from the centre. */
+  /** The weapon's current spread, 0 (settled) to 1 (widest), clamped: the arms (or the ring) move out from the centre. */
   spread: number;
-  /** The last hit to confirm: none, hit, headshot, kill or shieldBreak. The game clears it to none when its mark should go. Default none. */
+  /** The last hit to confirm: none, hit, headshot, kill or shieldBreak. The game clears it to none when its mark should go; any other value shows plain ticks. Default none. */
   hit?: string | undefined;
-  /** The id of that hit (its tick): a new id plays the mark again. */
+  /** The id of that hit (its tick): a new id plays the mark again. Default 0. */
   hitAt?: number | undefined;
-  /** The aim rests on an enemy: the reticle takes the target ink. */
+  /** The aim rests on an enemy: the reticle takes the target ink. Default false. */
   aimed?: boolean | undefined;
-  /** cross (four arms and a dot), dot, or circle (a ring and a dot). Default cross. */
+  /** cross (four arms and a dot), dot (the dot alone), or circle (a ring and a dot). Default cross. */
   shape?: string | undefined;
-  /** Optional reload progress (0 to 1); draws a subtle progress ring around the reticle while reloading. */
+  /** Optional reload progress (0 to 1); draws a subtle progress ring around the reticle while reloading; 0, 1 or absent draws none. */
   reload?: number | undefined;
 }
 
 /**
- * The reticle: four arms and a dot (or a ring and a dot), opening with
+ * Shows the player where they aim, how far shots spread, when the aim is on
+ * an enemy, reload progress and which hits landed (headshot, kill, shield
+ * break). The reticle: four arms and a dot (or a ring and a dot), opening with
  * the weapon's spread, the target's ink when the aim rests on an enemy,
  * an optional reload progress ring, and four symmetric diagonal ticks
  * confirming the last hit (red with a glow for a headshot and a kill,
  * the shield's blue for a broken one).
+ *
+ * Also known as: reticle, aim point, hit marker, hitmarker, cursor, sight, aiming reticle.
  */
 export function Crosshair(props: CrosshairProps) {
   const gap = () => 0.571 + Math.min(Math.max(props.spread, 0), 1) * 2.286;

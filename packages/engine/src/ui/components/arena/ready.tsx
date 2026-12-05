@@ -6,18 +6,19 @@ import { ArenaPlayerCard } from "./player-card";
 import "./ready.en.strings.ts";
 
 export interface ReadyPlayer {
+  /** The player's key: a card keeps its node while it stays in the list. */
   id: string;
   /** What a reader calls them. */
   name: string;
-  /** ready, declined, offline, or pending (empty). Order belongs to the game. */
+  /** ready, declined, offline, or pending (empty or any other word), each in words on the card. Order belongs to the game. */
   state?: string;
   /** The player's portrait texture (0 shows the icon). */
   portrait?: Texture | 0;
-  /** An icon shown while no portrait is set. */
+  /** An icon shown while no portrait is set; empty takes a person. */
   icon?: string;
   /** The player's side: a or b colours the portrait rim; empty for none. */
   team?: string;
-  /** The local player's card. */
+  /** The local player's card, lit and tagged You. Default false. */
   local?: boolean;
 }
 
@@ -30,30 +31,34 @@ export interface ArenaReadyProps {
   detail?: string;
   /** Game-owned time remaining (12); empty hides it. This component never starts or expires a timer. */
   timeText?: string;
-  /** The players asked. */
+  /** The players asked, as upright cards; none shows No players yet and disables both actions. */
   players?: ReadonlyArray<ReadyPlayer>;
   /** Local response: ready, declined or pending (empty). Both buttons remain available to change a response while canRespond. */
   response?: string;
   /** The game allows a local response. False disables both actions. Default true. */
   canRespond?: boolean;
-  /** The check has ended; no more responses. timeText is hidden. */
+  /** The check has ended; no more responses. timeText is hidden and Ready check ended shows. Default false. */
   closed?: boolean;
-  /** Waiting for participants; stale cards are hidden and responses disabled. */
+  /** Waiting for participants; stale cards are hidden and responses disabled. Default false. */
   loading?: boolean;
-  /** Accept. */
+  /** Fires when the player presses Ready, with the event; disabled while the player cannot respond. */
   onAccept?: (e: UiEvent) => void;
-  /** Decline. */
+  /** Fires when the player presses Decline, with the event; disabled while the player cannot respond. */
   onDecline?: (e: UiEvent) => void;
 }
 
 const ACTION = "@Layout.content min-w-6xl min-h-header max-w-full @max-reflow/ready-body:@Layout.action @max-reflow/ready-body:min-w-0";
 
 /**
+ * Asks every player to accept a found match before it starts, from `players`
+ * and their answers and the game's time left, with Ready and Decline.
  * A ready check as a match-found moment: the heading and line over a big
  * countdown (it beats as the game's time ticks), the players as upright
  * portrait cards whose lights pop when the game turns them ready, and a
  * big gold Ready beside Decline. It never starts or expires a timer; the
  * game closes the check and owns every answer.
+ *
+ * Also known as: ready check, match found, accept match, queue pop, match accept, confirm match.
  */
 export function ArenaReady(props: ArenaReadyProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("ready.title");

@@ -7,40 +7,42 @@ import { Button } from "../../controls/button";
 import "./rhythm.en.strings.ts";
 
 export interface RhythmSongChart {
+  /** The chart's stable key: what chart names and what onChart passes. */
   id: string;
   /** The chart's name as the game words it (Easy, Hard, Expert). */
   label: string;
   /** Its level as the game words it (7, 12+). */
   level: string;
-  /** easy, normal, hard, expert or master: the chip's colour. */
+  /** easy, normal, hard, expert or master: the chip's colour; any other word takes the plain chip. */
   kind: string;
-  /** The chart cannot be played yet: its chip is greyed with a lock. */
+  /** The chart cannot be played yet: its chip is greyed with a lock in place of its level and cannot be chosen. Default false. */
   locked?: boolean;
 }
 
 export interface RhythmSongSelectProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The page's heading (a pack or folder name); empty takes the kit's (Songs). */
   title: string;
-  /** The songs in the game's order, keyed rows of { id, title, artist, bpm, length, jacket, locked, fresh, cleared, best, grade, charts }: bpm and length as the game words them (128, 90–180; 2:14); jacket the cover art texture (og.load.texture, 0 draws a music glyph on a lit ground); locked the song cannot be played yet (disabled); fresh newly added (New); cleared the player has cleared it; best the player's best score as the game words it (948,220), empty none; grade the best grade (S, AA), empty none; charts its difficulties as chips. */
+  /** The songs in the game's order, keyed rows of { id, title, artist, bpm, length, jacket, locked, fresh, cleared, best, grade, charts }: bpm and length as the game words them (128, 90–180; 2:14); jacket the cover art texture (og.load.texture, 0 draws a music glyph on a lit ground); locked the song cannot be played yet (disabled); fresh newly added (New); cleared the player has cleared it (Cleared, shown only on the best plate, so only with a best or a grade); best the player's best score as the game words it (948,220), empty none; grade the best grade (S, AA), empty none; charts its difficulties as chips, none when absent. Empty shows No songs yet. */
   songs: ReadonlyArray<{ id: string; title: string; artist: string; bpm: string; length: string; jacket: Texture | 0; locked: boolean; fresh: boolean; cleared: boolean; best?: string; grade?: string; charts?: ReadonlyArray<RhythmSongChart> }>;
-  /** The song in focus as the game holds it (its card lifted, its hero shown); empty is none. */
+  /** The id of the song in focus as the game holds it (its card lifted, its hero shown); empty or an unknown id shows Choose a song. */
   selected: string;
-  /** The chart chosen for the selected song (its chip lit); empty is none. */
+  /** The id of the chart chosen for the selected song (its chip lit); empty or absent is none. */
   chart?: string;
-  /** The song whose preview the game is playing (Previewing); empty is none. */
+  /** The id of the song whose preview the game is playing (Previewing, with playing bars on its card); empty is none. */
   previewing: string;
-  /** The list's state: empty when the songs are there, loading while the game fetches them, error when it could not. */
+  /** The list's state: empty when the songs are there, loading while the game fetches them (a spinner), error when it could not (an error with Retry); any other word reads as empty. */
   status: string;
-  /** Choose the song; its key. A locked song is disabled and reports nothing. */
+  /** Fires with the event and the song's id when its card is pressed; a locked song is disabled and reports nothing. */
   onChoose?: (e: UiEvent, key: string) => void;
-  /** Choose a chart of the selected song: the song's key and the chart's. */
+  /** Fires with the event, the selected song's id and the chart's id when a chart chip is pressed; a locked chart or song reports nothing. */
   onChart?: (e: UiEvent, key: string, chart: string) => void;
-  /** Play the selected song (the gold plate); its key. Without it the plate is hidden. */
+  /** Fires with the event and the selected song's id when Play (the gold plate) is pressed; disabled for a locked song. Without it the plate is hidden. */
   onPlay?: (e: UiEvent, key: string) => void;
-  /** Preview; the details action (X, pad Y) on a focused card, with its key, and the Preview button with the selected song's key. */
+  /** Fires with the event and a song's id: on the details action (X, pad Y) on a focused card with that card's id, and on the Preview button (disabled for a locked song) with the selected song's id. */
   onPreview?: (e: UiEvent, key: string) => void;
-  /** Retry; offered only while status is error. */
+  /** Fires with the event when Retry is pressed; offered only while status is error. */
   onRetry?: (e: UiEvent) => void;
 }
 
@@ -65,7 +67,9 @@ function PlayingBars() {
 }
 
 /**
- * Choosing a song, like a music game's select screen: on the start side a
+ * Lets the player browse songs, preview one, pick a chart and play it,
+ * showing each song's artist, tempo, length, best score and grade, and
+ * whether it is new or locked, from `songs`. Like a music game's select screen: on the start side a
  * column of album cards (big jacket art, title, artist, the best grade on
  * a crest, New and a lock in words), the selected one lifted and lit; on
  * the end side the selected song's hero: its jacket huge in a glowing
@@ -76,6 +80,8 @@ function PlayingBars() {
  * or chart reports nothing. The game owns unlocking, the selection, the
  * preview audio and the loading; status shows its loading and error
  * states, and the error state offers Retry (retry).
+ *
+ * Also known as: music select, track list, song list, song wheel, level select, setlist.
  */
 export function RhythmSongSelect(props: RhythmSongSelectProps) {
   const heading = () => props.title !== "" ? props.title : t("rhythm.songs.title");

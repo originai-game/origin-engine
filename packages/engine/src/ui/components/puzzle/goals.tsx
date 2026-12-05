@@ -4,26 +4,29 @@ import { HudCounter, HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./puzzle.en.strings.ts";
 
 export interface PuzzleGoalsProps {
+  /** Classes after the plate's own (a placement, a width): it spans the width it is given by default. */
   class?: string;
-  /** The level's goals in order, keyed rows of { id, icon, label, left, done }: left how many are still to clear, as the game counts them; done the goal is met (a check replaces the count). */
+  /** The level's goals in order, keyed rows of { id, icon, label, left, done }: left how many are still to clear, as the game counts them; done the goal is met (a check replaces the count). Empty or omitted says Reach the target score. */
   goals?: ReadonlyArray<{ id: string; icon: string; label: string; left: number; done: boolean }>;
-  /** What limits the level: moves (a move count) or time (a countdown). */
+  /** What limits the level: moves (a move count) or time (a countdown); any other word reads as moves. */
   counter: string;
-  /** Moves left, when counter is moves. */
+  /** Moves left, a count, shown when counter is moves. */
   moves: number;
-  /** Seconds left, when counter is time. */
+  /** Seconds left, shown as a duration when counter is time. */
   seconds: number;
-  /** The game says the moves or time are running low: the counter warns, in words as well as its dress. */
+  /** The game says the moves or time are running low: the counter warns, in words (Running low) as well as its dress; default false. */
   low?: boolean;
   /** The score so far, as the game counts it. */
   score: number;
-  /** The score toward the level's top star, 0 to 1, for the bar under it; negative hides the bar. Default -1. */
+  /** The score toward the level's top star, a 0..1 fraction (clamped), for the bar under it; negative hides the bar and its stars. Default -1. */
   progress?: number;
-  /** The star marks on that bar, keyed rows of { id, at }: at where the star sits along the bar, 0 to 1; a star at or under progress is lit. */
+  /** The star marks on that bar, keyed rows of { id, at }: at where the star sits along the bar, a 0..1 fraction; a star at or under progress is lit. Default none. */
   stars?: ReadonlyArray<{ id: string; at: number }>;
 }
 
 /**
+ * A puzzle level's goals and limits during play: the moves or time left, what
+ * is still to clear of each goal, and the score toward the level's stars.
  * The in-level HUD: what limits the level (moves or time left) in a cut
  * well, amber with a tag in words when the game says it runs low; the goals
  * as big icon tiles with what is left of each on a counter at the corner
@@ -31,6 +34,8 @@ export interface PuzzleGoalsProps {
  * to its progress. It draws what the game counts; it decides nothing. Where
  * it is given less than a phone's width (its own, not the screen's) the
  * moves and the score share the top line and the goals wrap under them.
+ *
+ * Also known as: level objectives, moves counter, match-3 hud, targets, collect goals, score bar.
  */
 export function PuzzleGoals(props: PuzzleGoalsProps) {
   const slot = useDockedHudSlot();

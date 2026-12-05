@@ -4,10 +4,11 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RacingCarProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The tyres in the game's order (front left, front right, rear left, rear right), keyed rows of { id, label, text, state }: label and text as the game words them (FL, 92); state good, worn or bad, a green, gold or red ink on the tag. Two to a line. Empty hides the tyres. */
+  /** The tyres in the game's order (front left, front right, rear left, rear right), keyed rows of { id, label, text, state }: label and text as the game words them (FL, 92); state good, worn or bad, a green, gold or red ink on the tag (any other word, no ink). Two to a line. Empty hides the tyres. */
   tyres?: ReadonlyArray<{ id: string; label: string; text: string; state: string }>;
-  /** The fuel left, 0 to 1; negative hides the fuel. Default -1. */
+  /** The fuel left as a 0..1 fraction (above 1 shows full); negative hides the fuel. Default -1. */
   fuel?: number;
   /** The fuel as the game words it (18 L · 4 laps), after the bar; empty for none. */
   fuelText: string;
@@ -18,10 +19,14 @@ export interface RacingCarProps {
 }
 
 /**
- * The car's condition at the bottom left: the tyres as tags two to a line,
+ * The player's car condition: each tyre's wear, the fuel left and whether
+ * the team calls them into the pits, from `tyres`, `fuel` and `pit`. At the
+ * bottom left: the tyres as tags two to a line,
  * each worded and inked by its wear, the fuel as a thin bar with the
  * game's words after it (danger and Fuel low when it runs low), and Box
  * this lap when the team calls the car in. Read only.
+ *
+ * Also known as: tyre wear, tire wear, fuel gauge, car damage, pit call, car status.
  */
 export function RacingCar(props: RacingCarProps) {
   const slot = useDockedHudSlot();

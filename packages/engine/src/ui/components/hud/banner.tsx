@@ -10,10 +10,14 @@ export interface BannerProps {
 }
 
 /**
- * A call across the scene with no plate: the headline in large HUD type
+ * Announces one big moment to the player (Level up!, Wave cleared) as a
+ * headline with a line under it, from a title and subtitle. A call across
+ * the scene with no plate: the headline in large HUD type
  * (white, one stroke under the fill and a soft shadow), a lit gold rule
  * under it and the line beneath in quieter HUD type. It rises in with the
  * reward sound; under reduced motion it fades in place.
+ *
+ * Also known as: announcement, splash text, level up text, title card, callout, big message, stage clear.
  */
 export function Banner(props: BannerProps) {
   return (

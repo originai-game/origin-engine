@@ -9,42 +9,33 @@ export interface VersusFighter {
   name: string;
   /** The fighter's portrait texture (0 shows the icon). */
   portrait?: Texture | 0;
-  /** An icon name, shown while no portrait is set. */
+  /** An icon name, shown while no portrait is set; empty: none. */
   icon?: string;
   /** The champion's name (empty hides). */
   character?: string;
   /** The rank as the game words it (Gold II, 1840 SR; empty hides). */
   rank?: string;
-  /** Marks the local player (You). */
+  /** Marks the local player (You): the card is lit. Default false. */
   local?: boolean;
 }
 
 export interface ArenaVersusProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The first side's team name; empty takes the kit's (Blue team). */
   nameA?: string;
   /** The second side's team name; empty takes the kit's (Red team). */
   nameB?: string;
-  /** The first side's fighters in the game's order. */
+  /** The first side's fighters in the game's order. An empty side reads Waiting for opponents. */
   sideA?: ReadonlyArray<VersusFighter>;
   /** The second side's fighters, keyed as sideA. An empty side reads Waiting for opponents. */
   sideB?: ReadonlyArray<VersusFighter>;
-  /** The reveal's id: a new value replays the sides' entrance. */
+  /** The reveal's id: a new value replays the sides' entrance. Default 0. */
   at?: number;
-  /** Its place is narrow (under about 300 px): the cards and portraits tighten. The place decides, not the screen. */
+  /** Its place is narrow (under about 300 px): the cards and portraits tighten. The place decides, not the screen. Default false. */
   compact?: boolean;
 }
 
-/**
- * The match reveal: the two sides facing each other across a VS seal, each
- * fighter a card with a large portrait (or icon) in its team's rim, name,
- * champion and rank as the game words it; the local player's card is lit
- * and tagged You. A side the game has not filled reads Waiting for
- * opponents. A new reveal id (at) replays it: the cards enter one after
- * another, the team names nudge in and the seal stamps down with a sound;
- * reduced motion keeps only the fades. A phone stacks the sides with the
- * seal between them. Read only.
- */
 const PORTRAIT = "@Layout.content size-art p-1 group-data-compact/versus:size-xl";
 const NAME = `@Layout.text text-start ${packClass("ArenaVersus", "name")}`;
 const CAPTION = `@Layout.text text-start ${packClass("ArenaVersus", "caption")}`;
@@ -102,9 +93,20 @@ function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: Re
 }
 
 /**
- * A versus reveal: each side's team name and fighters facing each other,
- * replayed when its id changes. An empty side reads Waiting for opponents.
- * Read only.
+ * Reveals who is fighting whom before a match, from the fighters of
+ * `sideA` and `sideB` with their names, characters and ranks, replayed for a
+ * new `at`.
+ *
+ * The match reveal: the two sides facing each other across a VS seal, each
+ * fighter a card with a large portrait (or icon) in its team's rim, name,
+ * champion and rank as the game words it; the local player's card is lit
+ * and tagged You. A side the game has not filled reads Waiting for
+ * opponents. A new reveal id (at) replays it: the cards enter one after
+ * another, the team names nudge in and the seal stamps down with a sound;
+ * reduced motion keeps only the fades. A phone stacks the sides with the
+ * seal between them. Read only.
+ *
+ * Also known as: versus screen, vs screen, match intro, loading versus, face off, matchup reveal.
  */
 export function ArenaVersus(props: ArenaVersusProps) {
   return (

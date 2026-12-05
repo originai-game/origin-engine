@@ -4,14 +4,15 @@ import "./overlay-bar.en.strings.ts";
 import { Button } from "../../controls/button";
 
 export interface OverlayBarOverlay {
+  /** A stable key; what selected and onChoose name. */
   id: string;
   /** Its name (Heat). */
   name: string;
-  /** An icon name shown when there is no image. */
+  /** An icon name shown when there is no image; empty is none. */
   icon?: string;
-  /** A texture handle (0: none). */
+  /** A texture handle (0: none), drawn on its button in place of the icon. */
   image?: Texture | 0;
-  /** The legend's gradient stops low to high (#2b6cb0, #f6e05e, #e53e3e). */
+  /** The legend's gradient stops low to high, CSS colours separated by commas (#2b6cb0, #f6e05e, #e53e3e). */
   ramp?: string;
   /** The word at the ramp's low end. */
   low?: string;
@@ -20,24 +21,29 @@ export interface OverlayBarOverlay {
 }
 
 export interface OverlayBarProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The map overlays, keyed rows. */
+  /** The map overlays, keyed rows, one button each in order. */
   overlays?: ReadonlyArray<OverlayBarOverlay>;
   /** The id of the overlay shown (its legend over the bar, its button lit and named); empty is none. */
   selected?: string;
   /** What a screen reader calls the bar; empty is Overlays. */
   label?: string;
-  /** Show an overlay. */
+  /** Fires when the player presses an overlay's button (the selected one too), with the press event and that overlay's id; the game sets selected. */
   onChoose?: (e: UiEvent, id: string) => void;
 }
 
 /**
- * A map's overlays over the scene: a legend for the selected overlay (its
+ * The map overlays the player can switch between (heat, water, crime),
+ * one button each, with the shown overlay's legend from low to high.
+ * Over the scene: a legend for the selected overlay (its
  * name, its ramp low to high and the words at its ends) over a bar of
  * buttons, one per overlay, its picture or icon beside its name; the bar
  * scrolls along when the buttons run over. Read only; the buttons report
  * their choice. The buttons' pressed state is worded, as the style words
  * it; a pack's picture fills the button's face.
+ *
+ * Also known as: map overlay, data layer, view mode, map legend, info layer, map lens, heat map toggle.
  */
 export function OverlayBar(props: OverlayBarProps) {
   return (

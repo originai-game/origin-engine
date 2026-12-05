@@ -11,30 +11,33 @@ const TRACK_SIZE: Record<ProgressSize, string> = {
 export interface ProgressProps {
   /** How far the work is, as a percentage from 0 to 100 (clamped): NSH base's and gpui-base's range. */
   value: number;
-  /** The extent is unknown (connecting, preparing): screen readers hear no value, and an animated sliding bar sweeps across the track. */
+  /** The extent is unknown (connecting, preparing): `value` is ignored, screen readers hear no value, and an animated sliding bar sweeps across the track. Default false. */
   indeterminate?: boolean | undefined;
   /** Track height step: `"sm"`, `"md"` (default), or `"lg"`. */
   size?: ProgressSize | undefined;
-  /** Show a delayed damage-drain ghost trail behind the fill (lags only on decrease; snaps cleanly on increase/heal). */
+  /** Show a delayed damage-drain ghost trail behind the fill (lags only on decrease: holds 0.3 s of world time, then drains; snaps cleanly on increase/heal). Default false. */
   trail?: boolean | undefined;
-  /** Explicit trail percentage (0..100) for damage preview or static display when `trail` is enabled. */
+  /** Explicit trail percentage (0..100, clamped) for damage preview or static display when `trail` is enabled: it replaces the drain, and shows only while above `value`. */
   trailValue?: number | undefined;
-  /** Optional segment notch count (e.g. `4` or `5` divides the track with crisp tick notches). */
+  /** Optional segment count (e.g. `4` or `5` divides the track with crisp tick notches), at most 20; below 2: no notches. */
   segments?: number | undefined;
-  /** Low-value critical threshold (0..100): pulses urgently with `data-critical` when `0 < value <= critical`. */
+  /** Low-value critical threshold (0..100): pulses urgently with `data-critical` when `0 < value <= critical`. Absent: never. */
   critical?: number | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
-  /** What screen readers say is in progress. */
+  /** What screen readers say is in progress; none when absent. */
   label?: string | undefined;
 }
 
 const clampPct = (v: number) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 100) : 0);
 
 /**
+ * Shows the player how far something has got (a download, a chapter, a boss's health) as a filled bar from `value` out of 100, or a sweep while unknown.
  * A linear progress bar (`Progress`): supports `sm`/`md`/`lg` thickness,
  * delayed decrease-only damage `trail`, `segments` tick notches, low-value
  * `critical` pulse state, and a smooth sliding shimmer sweep while `indeterminate`.
+ *
+ * Also known as: progress bar, loading bar, meter, completion bar, xp bar, gauge, percentage bar.
  */
 export function Progress(props: ProgressProps) {
   const size = () => props.size ?? "md";

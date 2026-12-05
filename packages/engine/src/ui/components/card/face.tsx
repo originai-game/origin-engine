@@ -4,8 +4,9 @@ import { RichText, type RichSpan } from "../../controls/rich-text";
 import "./card.en.strings.ts";
 
 export interface CardFaceProps {
+  /** Classes after the face's own (a width, an aspect ratio): the face fills its parent by default. */
   class?: string;
-  /** The card's name as the game words it (an upgraded card's name included). */
+  /** The card's name as the game words it (an upgraded card's name included); clamped to two lines, one at medium and smaller. */
   name: string;
   /** Its cost as the game words it (2, X, 0); empty hides the cost gem (a relic, an unplayable curse). */
   cost: string;
@@ -13,23 +14,23 @@ export interface CardFaceProps {
   icon: string;
   /** A painted picture (og.load.texture) filling the art window; 0 shows the icon. */
   art: Texture | 0;
-  /** The card's type for the pack's frame (attack, skill, power, curse, status, or the game's own word); it reaches the frame as data-type. */
+  /** The card's type for the pack's frame: attack, skill, power, curse, status and relic reach the frame as data-type-attack and so on; any other word draws the plain frame. */
   type: string;
-  /** The type line as the game words it (Attack, Skill · Rare); empty hides it. */
+  /** The type line as the game words it (Attack, Skill · Rare); empty hides it, and so does size tiny. */
   typeLabel: string;
-  /** common, uncommon, rare, epic, legendary or mythic; rare and above draw the ornate card frame. */
+  /** common, uncommon, rare, epic, legendary or mythic (any other word is common); rare and above draw the ornate card frame. */
   rarity: string;
-  /** The rules text as the game words it, every number already computed; renders inline numeric highlights at any length, safely line-clamped inside the card. */
+  /** The rules text as the game words it, every number already computed; its numbers (+2, 1.5, 30%) are highlighted inline, clamped to four lines (three, two, one at medium, small, tiny); empty with no spans hides the rules box. */
   text: string;
-  /** Optional rich rules spans (takes precedence over plain text when provided). */
+  /** Rich rules spans drawn instead of text when there is at least one; default none. */
   spans?: ReadonlyArray<RichSpan> | undefined;
-  /** Dims the art region and tints the cost gem red while keeping the card plate and text legible. */
+  /** Dims the art region and tints the cost gem red while keeping the card plate and text legible; default false (a non-empty lockReason dims it too). */
   dim?: boolean;
-  /** Optional playable highlight rim (subtle luminous accent glow on playable hand cards). */
+  /** Rims the card in the accent colour, marking a playable card in hand; default false. */
   playable?: boolean;
-  /** Optional lock/unplayable reason (announced for accessibility and shown as an unobtrusive corner lock emblem rather than an art-blocking banner). */
+  /** Why the card cannot be played, in the game's words: non-empty shows a lock emblem at the art's corner that announces it, and dims the card as dim does; empty or omitted is none. */
   lockReason?: string | undefined;
-  /** How short its place is: empty is full height; medium, small and tiny clamp the rules text to 3, 2 and 1 lines (tiny also drops the type line). */
+  /** How short its place is: empty (the default) or any other word is full height; medium, small and tiny clamp the rules text to 3, 2 and 1 lines and the name to one (tiny also drops the type line). */
   size?: string;
 }
 
@@ -60,11 +61,15 @@ function splitNumericRuns(text: string): InlineRun[] {
 }
 
 /**
- * One card's face: the cost gem (tinted red when unplayable/unaffordable),
+ * One card face up, as the game describes it: its name, cost, art, type line,
+ * rarity and rules text, dimmed when the game says it cannot be played. It
+ * draws the cost gem (tinted red when unplayable/unaffordable),
  * the art window over its rarity's glow (subtly dimmed with an unobtrusive
  * corner lock emblem when locked, never stamped with an art-blocking banner),
  * the name on its header plate, the type line, and Parley inline rich rules
  * text with numeric highlighting safely line-clamped at any length.
+ *
+ * Also known as: playing card, card front, card template, spell card, card frame, card render.
  */
 export function CardFace(props: CardFaceProps) {
   const rarity = () => (RARITIES.has(props.rarity) ? props.rarity : "common");

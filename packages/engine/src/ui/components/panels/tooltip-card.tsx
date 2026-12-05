@@ -20,7 +20,7 @@ export interface TooltipCardProps {
   title: string;
   /** A line under it (Legendary sword, Passive); empty: none. */
   subtitle: string;
-  /** none, common, uncommon, rare, epic, legendary or mythic: the title's and frame's colour and its pips (one to six, so no tier is told by colour alone). */
+  /** none, common, uncommon, rare, epic, legendary or mythic: the title's and frame's colour and its pips (one to six, so no tier is told by colour alone). Pips show only with a `subtitle`; empty draws none. */
   rarity: string;
   /** An icon beside the title when there is no image; empty: none. */
   icon: string;
@@ -28,11 +28,11 @@ export interface TooltipCardProps {
   image: Texture | 0;
   /** The body text; empty: none. */
   body: string;
-  /** Keyed { id, label, value, delta, deltaText, better, change? } comparison facts supplied by the game. Signed delta and its arrow describe the numeric direction; better true means lower is better, flipping the colours. Optional change is added or removed; absent means both items have the stat. Added shows value without delta; removed shows the compared value muted. Presence is translated and exposed as data-change, never inferred from strings. */
+  /** Keyed { id, label, value, delta, deltaText, better, change? } comparison facts supplied by the game. Signed delta and its arrow describe the numeric direction (0 or absent hides the delta; deltaText is the words shown); better true means lower is better, flipping the colours. Optional change is added or removed; absent means both items have the stat. Added shows value without delta; removed shows the compared value muted. Presence is translated and exposed as data-change, never inferred from strings. Empty hides the rows. */
   stats: ReadonlyArray<{ id: string; label: string; value: string; delta?: number; deltaText?: string; better?: boolean; change?: string }>;
   /** The heading over a second card of what is equipped (Equipped); empty draws no second card. */
   compareTitle: string;
-  /** The equipped item's stat rows, { id, label, value }. */
+  /** The equipped item's stat rows, { id, label, value }; only shown with a `compareTitle`. */
   compareStats: ReadonlyArray<{ id: string; label: string; value: string }>;
   /** A last line (Sell for 120, a flavour quote) in the muted ink; empty: none. */
   footer: string;
@@ -41,7 +41,9 @@ export interface TooltipCardProps {
 }
 
 /**
- * An item's tooltip card: a dense smoked plate lit along its top in its
+ * What the player sees on hovering an item or ability: its name, rarity,
+ * stats compared with what is equipped, description, price line and action
+ * hints. A tooltip card: a dense smoked plate lit along its top in its
  * rarity's colour, its icon in an octagon socket of that colour, the title and the
  * one-to-six rarity pips, its stats (label, figure, a signed delta in the
  * better green or the worse red with its triangle, an added or removed
@@ -49,7 +51,8 @@ export interface TooltipCardProps {
  * key caps; what is equipped stands beside it on a plainer plate, and
  * under it on a narrow screen. A long name or stat wraps between words.
  * Read only.
-
+ *
+ * Also known as: item tooltip, hover card, item comparison, stat tooltip, ability tooltip, popover, item info.
  */
 export function TooltipCard(props: TooltipCardProps) {
   const tier = () => props.rarity;

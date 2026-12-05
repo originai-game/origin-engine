@@ -5,38 +5,55 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./stat-bar.en.strings.ts";
 
 export interface StatBarProps {
+  /** The current amount (72 health), in max's units; the fill is value / max, held to 0..1. */
   value: number;
+  /** Its most. Default 1; 0 or less draws an empty bar. */
   max?: number;
+  /** The stat: health (the default), mana, stamina, shield or xp, which sets the fill's colour; only health turns to warn under low and to danger under critical. */
   kind?: string;
   /** Value per block; zero leaves one continuous track. */
   segment?: number;
+  /** Shield points, drawn after the fill as a share of shieldMax; 0 is none. */
   shield?: number;
+  /** The shield's full amount; 0 or unset draws no shield. */
   shieldMax?: number;
-  /** Additional healing, previewed past the fill. */
+  /** Additional healing in value's units, previewed past the fill; 0 is none. */
   heal?: number;
-  /** Absolute recoverable value, behind the fill. */
+  /** Absolute recoverable value, behind the fill; drawn only when above value. */
   recoverable?: number;
+  /** The value before the last hit, in value's units: the trailing chunk from value up to it, which drains; unset, the chunk trails the value's own drops. */
   ghost?: number;
+  /** A short name before the bar (HP); empty is none. */
   label?: string;
+  /** An icon of the atlas before the label; empty is none. */
   icon?: string;
+  /** Show the figure (value / max, or valueText). Default false. */
   showValue?: boolean;
+  /** Put the figure inside the bar at its end instead of large after it. Default false. */
   valueInside?: boolean;
+  /** The figure in words; empty is value / max. */
   valueText?: string;
-  /** Health warning threshold. Default 0.3. */
+  /** Health warning threshold, a fraction of max. Default 0.3. */
   low?: number;
-  /** Health critical threshold. Default 0.15. */
+  /** Health critical threshold, a fraction of max. Default 0.15. */
   critical?: number;
+  /** No plate: the icon, label, bar and figure sit straight on the scene. */
   bare?: boolean;
+  /** What a screen reader calls the bar; empty is the label, else Health (whatever the kind). */
   name?: string;
   /** Extra classes, last on the root. */
   class?: string | undefined;
 }
 
 /**
- * A labelled stat on a tactical HUD plate (bare: none), as wide as its
- * contents: its icon, short name, a segmented bar of a readable width with
- * the trailing chunk of a hit, and its figure large after it, popping as it
- * changes. All track geometry is HudBar's.
+ * One stat as a labelled bar with its figure: health, mana or stamina from
+ * `value` and `max`, with an optional shield, pending heal and the
+ * trailing chunk of a hit. On a tactical HUD plate (bare: none), as wide
+ * as its contents: its icon, short name, a segmented bar of a readable
+ * width, and its figure large after it, popping as it changes. All track
+ * geometry is HudBar's.
+ *
+ * Also known as: health bar, hp bar, life bar, mana bar, stamina bar, resource bar.
  */
 export function StatBar(props: StatBarProps) {
   const slot = useDockedHudSlot();

@@ -6,9 +6,11 @@ import { popupBounds } from "./popup-bounds";
 export interface PopoverOptions {
   /** Shown or not. Given, the game owns it: a press on the trigger reports `onOpenChange` with the next value, a press outside and `back` with false. Left out, the popover keeps its own. */
   open?: boolean | undefined;
+  /** Whether it starts open when the popover keeps its own (no `open`). Default false. */
   defaultOpen?: boolean | undefined;
   /** Where it stands by its trigger (default `"bottom-start"`). */
   placement?: Placement | undefined;
+  /** It asks to open or close: the next value, and why (a trigger press, a press outside, `back`). */
   onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
 }
 
@@ -61,12 +63,16 @@ export interface PopoverProps extends PopoverOptions {
   class?: string | undefined;
   /** What opens it: a control its presses go to. */
   trigger?: any;
+  /** What it shows while open, in a scrolling column. */
   children?: any;
 }
 
 /**
+ * Shows the player a small panel of extra content or controls (a filter, a quick detail) beside the control they pressed to open it, until they press outside.
  * Content by its trigger (NSH base's `Popover`: a filter, a quick detail),
  * mounted into a conditional popover `<Portal>` only while open.
+ *
+ * Also known as: popup, flyout, dropdown panel, popout, callout, bubble.
  */
 export function Popover(props: PopoverProps): UiChild {
   const inst = PopoverPrimitive.use(() => props);

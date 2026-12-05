@@ -5,12 +5,13 @@ import { HudBar } from "../hud/bar";
 import "./world.en.strings.ts";
 
 export interface NameplateProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The unit it sits over, by its bits (0: use at). */
+  /** The unit it sits over, by its bits (0: use at). Default 0. */
   entity?: number;
-  /** A world point it sits over without an entity (x y z). */
+  /** A world point it sits over without an entity (x y z), in world units; a missing or unreadable part is 0. Default "0 0 0". */
   at?: string;
-  /** World units above the point (its head). */
+  /** World units above the point (its head). Default 0. */
   height?: number;
   /** The name, in the reaction's ink; a long one scrolls on one line. */
   name: string;
@@ -18,15 +19,15 @@ export interface NameplateProps {
   title?: string;
   /** Its level on a chip as the game words it (32); empty is none, a boss's empty level draws a skull. */
   level?: string;
-  /** Its colour: neutral (empty), friendly, hostile or player. */
+  /** Its colour: neutral (empty), friendly, hostile or player; the health bar takes it too (hostile red, neutral amber, a player's in the mana style). */
   reaction?: string;
   /** Health 0 to 1 for a skewed bar cut in quarters under the name; negative draws none (a friendly NPC that cannot be hurt). When it drops, a cream ghost of what was lost holds 400 ms and drains in 300 ms. At 0.25 or less the rim turns danger and breathes, and the percent shows. */
   health?: number;
-  /** An absorb after the health, 0 to 1, in cyan. */
+  /** An absorb after the health, 0 to 1, in cyan; 0 or omitted: none. */
   shield?: number;
   /** The spell it is casting; empty is nothing. A boss or a caster sits above the interaction prompt when plates overlap. */
   castName?: string;
-  /** How far the cast is, 0 to 1 (the game's progress, read every tick). */
+  /** How far the cast is, 0 to 1 (the game's progress, read every tick); interrupted fills it. Default 0. */
   castProgress?: number;
   /** The cast's time left as the game words it (1.2); empty is none. */
   castTime?: string;
@@ -34,27 +35,27 @@ export interface NameplateProps {
   castState?: string;
   /** A class, quest or role icon before the name; empty is none. */
   icon?: string;
-  /** An elite: a gold level chip, gold wings at the bar's ends and a gold rim. */
+  /** An elite: a gold level chip, gold wings at the bar's ends and a gold rim. Default false. */
   elite?: boolean;
-  /** A boss: as an elite, with its name in tracked capitals, a longer bar and the percent. */
+  /** A boss: as an elite, with its name in tracked capitals, a longer bar and the percent. Default false. */
   boss?: boolean;
-  /** The player's target: 1.14 times larger, its name and rim white, white brackets that close in 120 ms; drawn over the rest. */
+  /** The player's target: 1.14 times larger, its name and rim white, white brackets that close in 120 ms; drawn over the rest. Default false. */
   targeted?: boolean;
-  /** Dead: the name greys and the bars go. */
+  /** Dead: the name greys and the bars and cast go. Default false. */
   dead?: boolean;
-  /** Dead with loot: Lootable in gold under the name. */
+  /** Dead with loot: Lootable in gold under the name; ignored while alive. Default false. */
   lootable?: boolean;
-  /** Far or crowded: only the bar (no name, title or cast). */
+  /** Far or crowded: only the bar (no name, title or cast). Default false. */
   compact?: boolean;
-  /** Hidden past this many world units (80). */
+  /** Hidden past this many world units from the camera (80 suits most games); zero or omitted is unlimited. */
   maxDistance?: number;
-  /** Distance at which the nameplate is drawn at scale 1. */
+  /** Distance in world units at which the nameplate is drawn at scale 1 (nearer is larger); zero or omitted turns distance scaling off. */
   scaleAt?: number;
-  /** Minimum world-distance scale. */
+  /** Minimum world-distance scale when `scaleAt` is set. Default 0.5. */
   scaleMin?: number;
-  /** Maximum world-distance scale. */
+  /** Maximum world-distance scale when `scaleAt` is set. Default 1.5. */
   scaleMax?: number;
-  /** Behaviour when behind world geometry. Default "fade". */
+  /** Behaviour when behind world geometry: fade draws it faint, hide hides it, none leaves it. Default "fade". */
   occlusion?: "fade" | "hide" | "none";
 }
 
@@ -68,11 +69,15 @@ function parsePoint(at?: string): [number, number, number] {
 }
 
 /**
+ * Names a character or creature over its head and shows its health, level
+ * and the spell it is casting, from `name`, `health`, `level` and `castName`.
  * A unit's plate over its head: the level chip and the name in its
  * reaction's ink, its title in small capitals, its health as a bar cut in
  * quarters (a bright ghost of a hit, the shield after the fill) and the
  * cast row (the spell and its time over a thin bar), frameless over the
  * scene in large outlined type that reads at a distance (`Hud.text`).
+ *
+ * Also known as: name tag, enemy health bar, unit frame, overhead name, mob plate, cast bar, floating health bar.
  */
 export function Nameplate(props: NameplateProps) {
   const reaction = () => ((props.reaction ?? "") == "" ? "neutral" : (props.reaction ?? ""));

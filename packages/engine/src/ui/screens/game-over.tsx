@@ -6,54 +6,62 @@ import { ScreenStage } from "../layout/screen-stage";
 import "./game-over.en.strings.ts";
 
 export interface GameOverStat {
+  /** Stable key of the tile. */
   id: string;
+  /** What the figure counts (Survived, Enemies felled), under it. */
   label: string;
   /** The figure, game-formatted. */
   value: string;
+  /** Atlas icon over the figure; empty or absent: none. */
   icon?: string;
 }
 
 export interface GameOverScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** The defeat's line. */
+  /** The defeat's line (You died), stamped in large. */
   title: string;
-  /** The run's score. */
+  /** The run's score; above 0 and at least `best`, the best reads New best. */
   score: number;
-  /** The best score. */
+  /** The best score, beside the run's. */
   best: number;
-  /** A revive is offered. */
+  /** A revive is offered: its panel shows, Revive takes the focus and Retry is no longer the main action; default false. */
   offer?: boolean;
-  /** The revive's price, as text (50 gems, Watch an ad). */
+  /** The revive's price, as text in the Revive button (50 gems, Watch an ad). */
   price: string;
-  /** Seconds the offer stays. */
+  /** Seconds the offer stays, rounded up in the ring's label; the ring empties as it falls. */
   left: number;
-  /** Total duration of the revive countdown in seconds (defaults to `Math.max(10, left)`). */
+  /** Total duration of the revive countdown in seconds, the ring's full span; absent, 0 or negative: `Math.max(10, left)`. */
   maxLeft?: number | undefined;
-  /** A checkpoint exists. */
+  /** A checkpoint exists: Checkpoint shows when `onCheckpoint` is given; default false. */
   checkpoint?: boolean;
-  /** Content the caller supplies (was the offerArt snippet). */
+  /** Content in the revive panel above its buttons (only while `offer`); absent: none. */
   offerArt?: (() => JSX.Element) | undefined;
-  /** The run's figures as tiles under the score (Time, Kills, Wave), each game-formatted. */
+  /** The run's figures as tiles under the score (Time, Kills, Wave), each game-formatted; empty or absent: none. */
   stats?: ReadonlyArray<GameOverStat> | undefined;
-  /** The checkpoint event, with the row's key where it comes from a row. */
+  /** Fires on Checkpoint (shown only with `checkpoint`); the key is never given. */
   onCheckpoint?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The decline event, with the row's key where it comes from a row. */
+  /** Fires on the revive panel's decline; the key is never given. Absent: no decline. */
   onDecline?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The quit event, with the row's key where it comes from a row. */
+  /** Fires on Quit; the key is never given. Absent: no Quit. */
   onQuit?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The retry event, with the row's key where it comes from a row. */
+  /** Fires on Retry (or the `confirm` action when no revive is offered); the key is never given. Absent: no Retry. */
   onRetry?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The revive event, with the row's key where it comes from a row. */
+  /** Fires on Revive in the offer panel; the key is never given. Absent: no Revive button. */
   onRevive?: ((e: UiEvent, key?: string) => void) | undefined;
 }
 
 /**
+ * Tells the player the run is lost and lets them revive, retry, go back to a
+ * checkpoint or quit: given the score, best, run stats and any revive offer.
  * A defeat screen: the title huge in the defeat colour between red rules,
  * stamped in with a sound; the run's score rolling up with the best beside
  * it; the run's stats as tiles rising one after another; then a revive
  * offer with its countdown ring when the game makes one, and Retry as the
- * gold main action with Checkpoint and Quit beneath.
+ * gold main action with Checkpoint and Quit beneath. A button shows only
+ * when its handler is given.
+ *
+ * Also known as: death screen, defeat screen, you died, continue screen, retry screen, fail screen, lose screen.
  */
 export function GameOverScreen(props: GameOverScreenProps) {
   const secondsLeft = () => Math.max(0, Math.ceil(props.left));

@@ -19,12 +19,15 @@ function rarityLabel(tier: string): string {
 }
 
 export interface RevealReward {
+  /** The reward's key, reported with inspect; a new key pops in with its burst and sound. */
   id: string;
+  /** Its name on the card, clamped to three lines. */
   name: string;
+  /** Its icon, large on the card. */
   icon: string;
   /** The game's formatted amount (×3, 1,250); empty hides it. */
   amount: string;
-  /** common, uncommon, rare, epic, legendary or mythic: its frame, glow and burst. */
+  /** common, uncommon, rare, epic, legendary or mythic (any other word is common): its frame, glow, burst and the word on the card. */
   rarity: string;
   /** New to the player: a gold New banner. */
   fresh: boolean;
@@ -33,50 +36,52 @@ export interface RevealReward {
 export interface RevealProps {
   /** Caller classes, applied last to the root. */
   class?: string;
-  /** Heading; empty uses Rewards. */
+  /** Heading; empty or omitted uses Rewards. */
   title?: string;
-  /** A line over the title naming where the rewards come from (Expedition rewards); empty hides it. */
+  /** A line over the title naming where the rewards come from (Expedition rewards); empty or omitted hides it. */
   kicker?: string;
-  /** A line under the sealed prize (Open the chest to see what your party recovered); empty hides it. */
+  /** A line under the sealed prize (Open the chest to see what your party recovered); empty or omitted hides it. */
   body?: string;
-  /** The sealed prize's icon (chest, crate, gift, lootBag); empty uses the chest. */
+  /** The sealed prize's icon (chest, crate, gift, lootBag); empty or omitted uses the chest. */
   icon?: string;
-  /** The prize's rarity: the medallion's frame and the colour of its light; empty is legendary. */
+  /** The prize's rarity (common, uncommon, rare, epic, legendary, mythic): the medallion's frame and the colour of its light; empty, omitted or any other word is legendary. */
   rarity?: string;
   /**
    * The stage, which the game drives: sealed (the prize waits, Open), loading
    * (the game is fetching it), opening (the prize charges and bursts) or
    * revealed (the rewards the game passes arrive one after another). No roll,
-   * timer or reward runs here. Default "sealed".
+   * timer or reward runs here. Any other word shows the prize with no button. Default "sealed".
    */
   state?: string;
-  /** The rewards the game has revealed so far, in the order they arrive; a reward the game appends pops in with its burst and sound. Default []. */
+  /** The rewards the game has revealed so far, in the order they arrive; a reward the game appends pops in with its burst and sound. More than six scroll; none once revealed says No rewards this time. Default []. */
   rewards?: ReadonlyArray<RevealReward>;
-  /** The total as the game words it (Total value 3,400 gold); empty hides it. */
+  /** The total as the game words it (Total value 3,400 gold), under the rewards once revealed; empty or omitted hides it. */
   total?: string;
   /** Offer Reveal all while opening or while rewards still arrive; the game decides what skipping does. Default true. */
   canSkip?: boolean;
-  /** Every reward is out: Continue shows. Default true once revealed. */
+  /** Every reward is out: Continue shows and Reveal all goes; it counts only once state is revealed. Default true. */
   complete?: boolean;
-  /** Continue wording (Claim, Continue); empty uses Continue. */
+  /** Continue wording (Claim, Continue); empty or omitted uses Continue. */
   continueLabel?: string;
   /** Prevent opening, skipping, inspecting and continuing. Default false. */
   disabled?: boolean;
-  /** A failed reveal with retry; rewards stay hidden until the game resolves it. */
+  /** A failed reveal: non-empty shows it with Retry in place of the stage and its buttons; rewards stay hidden until the game resolves it. Empty or omitted is no error. */
   error?: string;
-  /** The continue event. */
+  /** Fires when the player presses Continue (shown once revealed and complete); no key. */
   onContinue?: (e: UiEvent, key?: string) => void;
-  /** A reward was pressed, with its key. */
+  /** Fires when the player presses a revealed reward's card; key is the reward's id. */
   onInspect?: (e: UiEvent, key?: string) => void;
-  /** The open event. */
+  /** Fires when the player presses Open while the state is sealed; no key: the game moves the state on. */
   onOpen?: (e: UiEvent, key?: string) => void;
-  /** The skip event. */
+  /** Fires when the player presses Reveal all (shown with canSkip while opening, or revealed but not complete); no key. */
   onSkip?: (e: UiEvent, key?: string) => void;
-  /** The retry event, after an error. */
+  /** Fires when the player presses Retry under the error; no key. */
   onRetry?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Shows the player what they won from a chest, crate or gift as the game
+ * reveals it: the sealed prize to open, then each reward with its rarity.
  * A reward ceremony on a dark stage that reads over any theme: the sealed
  * prize as a large medallion centre-stage over a radial glow and turning
  * rays, breathing while it waits for a gold Open; a charge and burst while
@@ -85,6 +90,8 @@ export interface RevealProps {
  * sound and a pop for each), the game's total under them and a gold
  * Continue. The game drives every stage through `state` and `rewards`;
  * the component decides no contents.
+ *
+ * Also known as: loot box, chest opening, gacha pull, unboxing, loot drop, reward ceremony.
  */
 export function Reveal(props: RevealProps) {
   const state = () => props.state ?? "sealed";

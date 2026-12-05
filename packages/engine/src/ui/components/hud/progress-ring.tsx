@@ -2,10 +2,11 @@ import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine
 import "./progress-ring.en.strings.ts";
 
 export interface ProgressRingProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** Done, 0 to 1. */
+  /** Done, 0 to 1; the ring and the percent hold it to that range. */
   value: number;
-  /** Working with no known value: the arc turns (indeterminate). */
+  /** Working with no known value: the arc turns (indeterminate). Default false. */
   spinning?: boolean;
   /** Text in the middle; empty is the percent (none while spinning). */
   label?: string;
@@ -16,10 +17,12 @@ export interface ProgressRingProps {
 }
 
 /**
- * A ring that fills with its value, its percent (or the label's words) in
- * the middle; with no known value the ring turns instead. Its side,
- * track, fill, spin and label are the Ring component's pack slots. Read
- * only.
+ * How far along a task is, as a ring that fills to `value` (0 to 1)
+ * around its percent or a short label, or turns while the amount is
+ * unknown. Its side, track, fill, spin and label are the Ring component's
+ * pack slots. Read only.
+ *
+ * Also known as: circular progress, progress circle, loading ring, spinner, radial progress, donut progress.
  */
 export function ProgressRing(props: ProgressRingProps) {
   const share = () => Math.min(Math.max(props.value, 0), 1);

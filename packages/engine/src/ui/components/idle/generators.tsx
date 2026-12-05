@@ -5,54 +5,66 @@ import { EmptyState } from "../base/empty-state";
 import "./idle.en.strings.ts";
 
 export interface IdleGeneratorItem {
+  /** The generator's key, reported with choose and buy and matched against selected. */
   id: string;
+  /** Its icon on the plate; a locked one shows a lock instead. */
   icon: string;
+  /** Its name as the game words it. */
   name: string;
+  /** How many the player owns, a count; above 0 shows ×N (compacted: ×1.2K) beside the name unless locked. */
   owned: number;
   /** Its yield as the game words it (+48/s); for a locked one, what unlocks it (Reach 1M gold). */
   rate: string;
-  /** The running cycle, 0 to 1; negative hides the bar. */
+  /** The running cycle, a 0..1 fraction (clamped); negative hides the bar, as does locked. */
   cycle: number;
+  /** Time left in the cycle as the game words it (0.4s); empty shows the cycle's percent. */
   cycleText: string;
+  /** Its level; above 0 shows Lv N on a crest under the icon, 0 hides it. */
   level: number;
+  /** A boost tag as the game words it (×2); empty hides it. */
   boost: string;
+  /** It runs by itself: shows an Auto tag. */
   auto: boolean;
+  /** Not yet available: greyed with a lock and disabled, rate read as what unlocks it, with no bar, tags or buy plate. */
   locked: boolean;
-  /** The price of the chosen buy amount, as the game words it (2.4K); empty or omitted shows Buy. */
+  /** The price of the chosen buy amount, as the game words it (2.4K); empty or omitted hides the cost, and the buy plate too when there is no onBuy. */
   cost?: string;
-  /** The currency's glyph beside the cost. */
+  /** The currency's glyph beside the cost; empty or omitted is none. */
   costIcon?: string;
-  /** The player can afford it (default true): the buy plate is gold, otherwise steel with the cost in danger. */
+  /** The player can afford it (default true): the buy plate is gold, otherwise steel and disabled with the cost in danger. */
   affordable?: boolean;
-  /** How many the buy plate buys (×10, ×24), over the cost. */
+  /** How many the buy plate buys (×10, ×24), over the cost; empty or omitted reads Buy. */
   buyCount?: string;
-  /** Progress to the generator's next milestone, 0 to 1 (a gold bar under the card); negative or omitted hides it. */
+  /** Progress to the generator's next milestone, a 0..1 fraction, clamped (a gold bar under the card); negative or omitted hides it. */
   next?: number;
-  /** The next milestone as the game words it (50 → ×2 speed). */
+  /** The next milestone as the game words it (50 → ×2 speed), under its bar; empty or omitted hides the line. */
   nextText?: string;
 }
 
 export interface IdleGeneratorsProps {
+  /** Classes after the panel's own (a placement, a size): it fills the space it is given by default. */
   class?: string;
   /** The heading; empty takes the group's (Generators). */
   title: string;
-  /** The producers in the game's order, one card each. */
+  /** The producers in the game's order, one card each; empty or omitted says Nothing to build yet. */
   generators?: ReadonlyArray<IdleGeneratorItem>;
-  /** The generator the player last chose, selected; empty is none. */
+  /** The id of the generator the player last chose, drawn selected; empty is none. */
   selected: string;
-  /** Bulk buy amounts as chips in the header (×1, ×10, MAX); empty hides them. */
+  /** Bulk buy amounts as chips in the header, keyed { id, label }: label wins, else the key max reads MAX and any other key ×key (×1, ×10); empty or omitted hides them. */
   amounts?: ReadonlyArray<{ id: string; label?: string }>;
-  /** Selected buy amount id. */
+  /** The id of the chosen buy amount; default the first amount's id, else 1. */
   amount?: string;
-  /** The choose event, with the generator's key. */
+  /** Fires when the player presses a generator's card (a locked one is disabled), and on its buy plate when there is no onBuy; key is the generator's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** The buy event, with the generator's key. */
+  /** Fires when the player presses the buy plate of an unlocked generator they can afford; key is the generator's id. */
   onBuy?: (e: UiEvent, key?: string) => void;
-  /** Buy-amount chip event (`1`, `10`, `max`, ...). */
+  /** Fires when the player presses a buy-amount chip, the current one included (focusing one does not); key is the amount's id (`1`, `10`, `max`). */
   onChooseamount?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * An idle game's producers, each with how many are owned, its yield, its
+ * running cycle and next milestone, and a button to buy more of it.
  * An idle game's generators as a grid of cards: each a big icon plate with
  * its level on a crest, its name and how many are owned, its yield in big
  * gold figures, the running cycle bar with time left, Auto and boost tags,
@@ -61,6 +73,8 @@ export interface IdleGeneratorsProps {
  * not). A locked card is greyed with a lock and what unlocks it. The buy
  * amounts are chips in the header. Reports choose, buy and chooseamount;
  * the game counts and prices everything.
+ *
+ * Also known as: producers, buildings, factories, income sources, auto-producers, clicker upgrades.
  */
 export function IdleGenerators(props: IdleGeneratorsProps) {
   const heading = () => props.title !== "" ? props.title : t("idle.generators.name");

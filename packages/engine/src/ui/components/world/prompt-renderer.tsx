@@ -6,23 +6,42 @@ import { HudGround } from "../hud/hud-plate";
 import "./world.en.strings.ts";
 
 export interface PromptRendererProps {
+  /** Caller classes, applied last to the root. */
   class?: string | undefined;
+  /** Host props spread on the root (an anchor, lift, clamp); its `onPress` becomes a press target over the whole prompt instead. */
   root?: HostProps | undefined;
+  /** The verb (Open, Talk); empty draws nothing at all. */
   text: string;
+  /** The object's name under the verb; empty omits it. */
   name?: string | undefined;
+  /** The key cap's words; over 3 characters it is a wide cap. Empty uses action. */
   keyLabel?: string | undefined;
+  /** The input action whose device glyph shows when keyLabel is empty. */
   action?: string | undefined;
+  /** Draws a short key as a gamepad face button. Default false. */
   pad?: boolean | undefined;
+  /** The key is held: the cap lights (as it does at progress 1). Default false. */
   pressed?: boolean | undefined;
-  /** Presentation progress only, not Button's hold-to-confirm duration. */
+  /** Hold progress, 0..1, as a ring round the cap; negative or omitted hides it. Presentation progress only, not Button's hold-to-confirm duration. */
   progress?: number | undefined;
+  /** Unavailable: the cap greys, the reason shows and the press target is disabled. Default false. */
   disabled?: boolean | undefined;
+  /** Why it is unavailable, shown while disabled; empty omits it. */
   reason?: string | undefined;
+  /** It stands in the world: the reason carries a lock icon. Default false. */
   world?: boolean | undefined;
+  /** Classes on the key cap's box. */
   glyphClass?: string | undefined;
 }
 
-/** One prompt geometry for world anchors and docked HUDs. The game owns input, availability and hold progress. */
+/**
+ * Shows the player which key or button does what to an object, from `text`,
+ * the key or action, `name`, hold progress and a disabled reason, in the
+ * world or docked in the HUD. One prompt geometry for world anchors and
+ * docked HUDs. The game owns input, availability and hold progress.
+ *
+ * Also known as: button prompt, key prompt, input prompt, interact prompt, control hint.
+ */
 export function PromptRenderer(props: PromptRendererProps) {
   const dock = useDockedHudSlot();
   const fallback = useHudSlot("interaction");

@@ -3,31 +3,36 @@ import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmGaugeProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** What it measures: life (the run fails at empty) or fever (a charge the player spends when full); on data-kind. Default "life". */
+  /** What it measures: life (the run fails at empty) or fever (a charge the player spends when full), on data-kind; any other word reads as life. Default "life". */
   kind?: string;
-  /** How full, 0 to 1. */
+  /** How full as a 0..1 fraction, clamped, and shown as a percentage on its cap. */
   value: number;
-  /** The screen edge it stands at, start or end: it leans toward the play field. Default "start". */
+  /** The screen edge it stands at, start or end (any other word reads as start): it leans toward the play field. Default "start". */
   side?: string;
   /** The game says life is low: the gauge turns to danger, its rim pulses and Danger shows under it. */
   danger: boolean;
-  /** The game says the run is failed (life gone): Failed shows under it. */
+  /** The game says the run is failed (life gone): Failed shows under it in place of Danger. */
   failed: boolean;
   /** The game says the charge is ready to spend: the gauge glows and Ready shows. */
   ready: boolean;
-  /** The input that spends it as the game names it (Space, RB); empty hides the key cap. */
+  /** The input that spends it as the game names it (Space, RB), on a key cap under it whatever the kind; empty hides the key cap. */
   key: string;
 }
 
 /**
- * A tall gauge at a screen edge: its fill in figures on a cap at the top,
+ * The player's life in a run, or the fever charge they can spend, from
+ * `value`, with the game's danger, failed and ready verdicts. A tall gauge
+ * at a screen edge: its fill in figures on a cap at the top,
  * a bevelled housing cut into ten cells with a glowing line riding the
  * fill's edge, and an octagon emblem with the gauge's name at its foot:
  * the run's life (green; danger red with a glowing rim, Danger pulsing and
  * Failed in words) or its fever charge (pink; Ready and the key that spends
  * it). Its height is the space the page gives it. The game owns the value
  * and every verdict; read only.
+ *
+ * Also known as: life gauge, health bar, groove gauge, fever meter, clear gauge, power meter, overdrive meter.
  */
 export function RhythmGauge(props: RhythmGaugeProps) {
   const slot = useDockedHudSlot();

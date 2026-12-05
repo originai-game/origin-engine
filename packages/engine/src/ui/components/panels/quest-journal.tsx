@@ -8,32 +8,47 @@ import { RpgQuestDetail } from "../rpg/quest-detail";
 import { RpgQuestLog } from "./quest-log";
 import "./quest-journal.en.strings.ts";
 
+/** One group of quests, also a filter tab. */
 export interface QuestJournalGroup {
+  /** Stable key, matched against each quest's `group`; do not use `"all"`, the built-in first tab. */
   id: string;
+  /** Group heading and tab text (Main story, Side quests). */
   label: string;
+  /** The group of finished quests: shown struck and quiet, counted as completed, and by default its quests cannot be tracked or located. */
   done: boolean;
 }
 
+/** One quest in the journal. */
 export interface QuestJournalEntry {
+  /** Stable key; `selected` and the callbacks name the quest by it. */
   id: string;
+  /** The id of its group; a quest whose group is not in `groups` is left out of the list. */
   group: string;
+  /** The quest's name. */
   name: string;
+  /** The HUD follows this quest: marked in the list; its detail's main button reads Stop tracking. */
   tracked: boolean;
+  /** An update the player has not read: a "New" badge in the list (not in a done group). */
   fresh: boolean;
   /** The quest's type glyph on its log medallion (crown, sword, map). */
   icon?: string;
   /** The region or level line under the name in the log. */
   detail?: string;
-  /** Progress through the quest, 0 to 1, as the game counts it. */
+  /** Progress through the quest, a 0..1 fraction (clamped), as the game counts it; omitted (or in a done group) draws no bar. */
   progress?: number;
-  /** Quest category label displayed over the detail title (e.g. "Main quest"). */
+  /** Quest category label displayed over the detail title (e.g. "Main quest"); omitted uses its group's label. */
   label?: string;
   /** Narrative summary for the detail pane. */
   summary: string;
+  /** The checklist, keyed rows of { id, text, done, optional, step }: step 0 is a stage, 1 a task under it; done ticks its box; optional tags it. Omitted shows none. */
   objectives?: ReadonlyArray<{ id: string; text: string; done: boolean; optional: boolean; step: number }>;
+  /** The rewards as item tiles, keyed rows of { id, icon, label, detail }: icon an atlas icon, label its name; detail is not shown by the detail pane. Omitted shows none. */
   rewards?: ReadonlyArray<{ id: string; icon: string; label: string; detail: string }>;
+  /** Show the Track / Stop tracking button; default true, false in a done group. */
   canTrack?: boolean;
+  /** Show the Show on map button; default true, false in a done group. */
   canLocate?: boolean;
+  /** Art for the detail's top band (og.load.texture); 0 or omitted draws a lit gradient. */
   scenery?: Texture | 0;
 }
 
@@ -42,23 +57,31 @@ export interface QuestJournalProps {
   class?: string;
   /** Journal heading (default "Quest journal"). */
   title?: string;
-  /** Quest groups in order (Main, Side, Completed). */
+  /** Quest groups in order (Main, Side, Completed); each is also a filter tab after a built-in "All" tab. */
   groups: ReadonlyArray<QuestJournalGroup>;
   /** All quests in the journal. */
   quests: ReadonlyArray<QuestJournalEntry>;
-  /** Controlled selected quest id. */
+  /** Controlled selected quest id; omitted, the journal tracks it itself. An id not under the current filter falls back to its first quest. */
   selected?: string;
-  /** Controlled active group filter id (`"all"` or a group id). */
+  /** Controlled active group filter id (`"all"` or a group id); omitted, the journal tracks it itself from `"all"`. */
   filter?: string;
+  /** A quest row pressed: the event and the quest's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
+  /** Track / Stop tracking pressed in the detail, or the `details` action on a row: the event and the quest's id; the game flips `tracked`. */
   onTrack?: (e: UiEvent, key?: string) => void;
+  /** Show on map pressed in the detail: the event and the quest's id. */
   onLocate?: (e: UiEvent, key?: string) => void;
+  /** A filter tab picked: the event and the group id (`"all"` for the All tab). */
   onFilter?: (e: UiEvent, groupId: string) => void;
 }
 
 /**
- * Unified commercial Quest Journal combining a filterable `RpgQuestLog` on the
- * start side with the full `RpgQuestDetail` stage on the end side.
+ * The player's quests by group, how many are active and completed, and the
+ * selected quest's story, objectives and rewards, with track and show on map.
+ * A filterable `RpgQuestLog` on the start side with the full `RpgQuestDetail`
+ * stage on the end side, under a heading with active and completed counts.
+ *
+ * Also known as: quest log, journal, mission log, task list, objectives screen, quest book, missions menu.
  */
 export function QuestJournal(props: QuestJournalProps) {
   const world = useWorld();

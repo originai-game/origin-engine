@@ -4,35 +4,40 @@ import "./pickup-feed.en.strings.ts";
 import { HudLabel, HudPlate } from "./hud-plate";
 
 export interface PickupFeedItem {
+  /** A stable key for the entry. */
   id: string;
   /** Its name (Iron ore). */
   name: string;
   /** An icon of the atlas; empty is none. */
   icon?: string;
-  /** A signed change. */
+  /** A signed change, written +12 or -40 (0 when unset); a negative one is marked as a loss and plays the purchase sound, any other the reward sound. */
   quantity?: number;
   /** Its caption (Crafting material); empty is none. */
   detail?: string;
 }
 
 export interface PickupFeedProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The feed heading; empty uses Pickups. */
+  /** The feed heading, also its accessible name; empty uses Pickups. */
   label?: string;
-  /** Keyed entries. The game owns ordering, expiry and retention; quantity is a signed change. No timers run in this document. */
+  /** Keyed entries, in the order shown. The game owns ordering, expiry and retention; quantity is a signed change. No timers run in this document. Empty shows No pickups. */
   items?: ReadonlyArray<PickupFeedItem>;
-  /** Waiting for pickup data; stale entries are hidden. */
+  /** Waiting for pickup data: a spinner and Loading in place of the entries, so stale entries are hidden. */
   loading?: boolean;
   /** Hide the plate completely when there are no pickups and not loading. Default false. */
   hideWhenEmpty?: boolean;
 }
 
 /**
- * What the player just picked up, straight over the scene: its heading as
- * a caption, then its entries, each a compact translucent capsule (HudPlate
- * ribbon) with a start mark in its trend's colour: its icon, name and
- * caption and the signed change. The game owns ordering, expiry and
- * retention, and the empty state says so. Read only.
+ * What the player just picked up or spent: a feed of items, each with its
+ * icon, name, caption and signed quantity, under a heading. Straight over
+ * the scene: the heading as a caption, then the entries, each a compact
+ * translucent capsule (HudPlate ribbon) with a start mark in its trend's
+ * colour. The game owns ordering, expiry and retention, and the empty
+ * state says so. Read only.
+ *
+ * Also known as: item feed, loot feed, pickup log, inventory toast, resource gain, item notification.
  */
 export function PickupFeed(props: PickupFeedProps) {
   const hidden = () => (props.hideWhenEmpty ?? false) && !(props.loading ?? false) && (props.items ?? []).length === 0;

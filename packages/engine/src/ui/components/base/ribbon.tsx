@@ -1,21 +1,26 @@
 import { Text, View, packClass } from "@origingame/engine/ui";
 
 export interface RibbonProps {
+  /** Caller classes, applied last to the root (a placement in the card's corner). */
   class?: string;
-  /** The ribbon's words (NEW, SALE). */
+  /** The ribbon's words (NEW, SALE); also what a screen reader announces. */
   text: string;
-  /** Where it sits: topRight (empty), topLeft, bottomRight, bottomLeft or center (a stamp). */
+  /** Where it sits: topRight (empty or any other word), topLeft, bottomRight, bottomLeft or center (a stamp, with the stamp entrance instead of the corner one). */
   corner: string;
-  /** Its tone: primary (empty), success, warn, danger or info. */
+  /** Its tone: primary (empty), success, warn, danger or info; any other word sets no tone. */
   tone: string;
 }
 
 /**
+ * A short tag such as NEW, SALE or −50% across a corner of a card or offer,
+ * or stamped across its middle (SOLD OUT), from `text`, `corner` and `tone`.
  * A strip across a corner of whatever it lies over (or a stamp across
  * its middle). Its box only holds and cuts the strip: it draws nothing
  * of its own, so the card under it shows. A game puts the box in the
  * corner it names of a positioned card that clips (`overflow: hidden`),
  * and the card's own corner cuts the strip's ends.
+ *
+ * Also known as: corner ribbon, sash, banner tag, sale tag, new badge, stamp, corner banner.
  */
 export function Ribbon(props: RibbonProps) {
   return (

@@ -6,51 +6,82 @@ import "./minimap-view.en.strings.ts";
 
 /** Internal map coordinates are fractions of the displayed region, x right and y down, never logical UI offsets. */
 export interface MapGlyph {
+  /** Its key: a marker keeps its node while it stays in the list. */
   id: string;
+  /** Across the displayed region, 0 (left) to 1; 0.5 is the centre. */
   x: number;
+  /** Down the displayed region, 0 (top) to 1; 0.5 is the centre. */
   y: number;
+  /** ally, own, enemy (or foe), boss, objective, loot, poi, neutral, player, ping, alert, car, arrow or start: its glyph's shape, size and colour; empty or another word is a plain dot. */
   kind?: string | undefined;
+  /** Its accessible name. */
   label?: string | undefined;
+  /** Beyond the rim it stays on the rim with a bearing tick, and is never dropped by clipOutside. Default false. */
   pinned?: boolean | undefined;
+  /** above or below draws an elevation chevron beside it; any other value none. */
   elevation?: string | undefined;
+  /** A base: a larger dot. Default false. */
   base?: boolean | undefined;
+  /** Rotation of its glyph, degrees clockwise; omitted: unrotated. */
   heading?: number | undefined;
+  /** A CSS colour filling its glyph over the pack's; empty: the pack's. */
   color?: string | undefined;
+  /** Classes on its glyph. */
   class?: string | undefined;
 }
 
 export interface MapRendererProps {
+  /** Caller classes, applied last to the root. */
   class?: string | undefined;
   /** A fixed width in px over the slot's size role, compact or not (a game's own minimap size). */
   width?: number | undefined;
+  /** The HUD slot whose compact state it follows. Default "minimap". */
   slot?: string | undefined;
+  /** The map's accessible name, also the press target's when pickLabel is empty; empty: not a named group. */
   label: string;
+  /** The map picture; 0 or omitted draws a grid instead (none on a track). */
   texture?: Texture | 0 | undefined;
-  /** Texture crop; markers are already projected into this region by the semantic adapter. */
+  /** Texture crop, fractions of the texture (x, y, width, height); markers are already projected into this region by the semantic adapter. Default the whole texture. */
   region?: { x: number; y: number; width: number; height: number } | undefined;
+  /** Its markers, keyed rows positioned in the displayed region. Default none. */
   markers?: readonly MapGlyph[] | undefined;
+  /** A round map; otherwise square. Default false. */
   round?: boolean | undefined;
-  /** Rotation of the map and its markers, degrees clockwise. */
+  /** Rotation of the map and its markers, degrees clockwise. Default 0. */
   rotation?: number | undefined;
-  /** Pin along a circle even for a rotating square map. */
+  /** Pin along a circle even for a rotating square map. Default false. */
   circularPins?: boolean | undefined;
-  /** Drop unpinned marker centres outside the glass, and inset near-rim centres. */
+  /** Drop unpinned marker centres outside the glass (more than half the map from its centre). Default false. */
   clipOutside?: boolean | undefined;
+  /** Inset near-rim centres: unpinned markers beyond the rim are drawn on it, without a bearing tick. Default false. */
   insetMarkers?: boolean | undefined;
+  /** How far from the centre pinned markers stand at most, a fraction of the map's size (0.5 is its edge). Default 0.44. */
   rim?: number | undefined;
+  /** Grid lines each way when there is no texture, a count. Default 5. */
   grid?: number | undefined;
+  /** A radar sweep and two range rings, with a vignette and glare. Default false. */
   radar?: boolean | undefined;
+  /** A bezel round the glass, with a vignette and glare. Default false. */
   bezel?: boolean | undefined;
+  /** A view cone from the centre, turned by playerHeading. Default false. */
   cone?: boolean | undefined;
+  /** The player's arrow at the centre, degrees clockwise from up; omitted: no arrow. */
   playerHeading?: number | undefined;
+  /** The north badge's text, turning with the map; empty: none. */
   north?: string | undefined;
+  /** A zone tag under the map; empty: none. */
   caption?: string | undefined;
+  /** A short chip beside the caption (a distance, a time); empty: none. */
   detail?: string | undefined;
+  /** The detail chip's accessible name. */
   detailLabel?: string | undefined;
+  /** The camera's view as a rectangle, fractions of the displayed region (x, y, width, height); omitted: none. */
   viewport?: { x: number; y: number; width: number; height: number } | undefined;
+  /** The press target's accessible name; empty uses label. */
   pickLabel?: string | undefined;
+  /** Fires when the player presses the map, with the press event only (no map position); when omitted the map is not pressable. */
   onPick?: ((e: UiEvent) => void) | undefined;
-  /** Racing paths remain in their author-supplied 260 by 220 coordinate box. */
+  /** A racing track: `path` the course and `driven` the part already driven, as absolute M, L, C and Z paths. Racing paths remain in their author-supplied 260 by 220 coordinate box. */
   track?: { path: string; driven: string } | undefined;
 }
 
@@ -126,7 +157,14 @@ function MapMarker(props: { marker: MapGlyph; round: boolean; rim: number; clipO
   );
 }
 
-/** The single map surface: crop, projection, pinning, paths, overlays and hit target. Semantic adapters supply facts only. */
+/**
+ * Draws a map of the play area with markers on it, from a `texture` crop and
+ * `markers` placed in it, with the player's arrow, a north badge and a zone name.
+ * The single map surface: crop, projection, pinning, paths, overlays and hit
+ * target. Semantic adapters supply facts only.
+ *
+ * Also known as: map, minimap, radar, world map, track map, map widget.
+ */
 export function MapRenderer(props: MapRendererProps) {
   const dock = useDockedHudSlot();
   const fallback = useHudSlot(() => props.slot ?? "minimap");

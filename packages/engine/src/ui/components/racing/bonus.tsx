@@ -4,24 +4,28 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RacingBonusProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** A meter's name as the game words it (Slipstream, Drafting), over a bar in the HUD's accent; empty hides the meter. */
   meter: string;
-  /** The meter's share, 0 to 1. */
+  /** The meter's fill as a 0..1 fraction; values outside are clamped. */
   value: number;
   /** The points being earned now as the game words them (+2,450), large and slanted; empty hides them. */
   points: string;
   /** What earns them as the game words it (Drift · Near miss ×3), in gold under the points; empty hides it. */
   detail: string;
-  /** The chain's id: a new value replays the points' entrance. */
+  /** The chain's id: a new value replays the points' entrance; -1 hides the points. */
   at: number;
 }
 
 /**
- * Feedback above the road at the top centre: a meter (the slipstream) as
- * a word over a bar in the HUD's accent, and the points a drift or a
- * chain earns, large and slanted, with what earns them in gold under it.
- * The game decides the meter and every figure; read only.
+ * The bonus the player is earning: a named meter such as the slipstream,
+ * filled from `value`, and the points a drift or a chain earns now with what
+ * earns them. Above the road at the top centre: the meter as a word over a
+ * bar in the HUD's accent, the points large and slanted, their reason in
+ * gold under them. The game decides the meter and every figure; read only.
+ *
+ * Also known as: drift score, combo points, style points, slipstream meter, draft meter, trick score.
  */
 export function RacingBonus(props: RacingBonusProps) {
   const slot = useDockedHudSlot();

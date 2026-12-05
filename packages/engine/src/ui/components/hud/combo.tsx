@@ -4,14 +4,15 @@ import { HudLabel } from "./hud-plate";
 import "./combo.en.strings.ts";
 
 export interface ComboProps {
+  /** Extra classes on the readout, after its own. */
   class?: string;
   /** The game's combo count, shown at zero too. Default 0. */
   count?: number;
-  /** The game's multiplier; it is not derived from count. Default 1. */
+  /** The game's multiplier, shown as ×2.5 beside the count; it is not derived from count. Default 1. */
   multiplier?: number;
-  /** Remaining window, 0 to 1; negative hides the timer. The game advances it. Default -1. */
+  /** Remaining window, a 0..1 fraction on a small bar; negative hides the timer. The game advances it. Default -1. */
   remaining?: number;
-  /** idle, active or broken; zero remaining does not determine gameplay results. Default idle. */
+  /** idle, active (the count beats on each change) or broken (Chain broken, shaking); zero remaining does not determine gameplay results. Default idle. */
   state?: string;
   /** A custom heading; empty uses Combo. Default "". */
   label?: string;
@@ -20,12 +21,16 @@ export interface ComboProps {
 }
 
 /**
- * The combo readout, frameless over a soft shade (HudPlate minimal): the
+ * Shows the player's running combo: the hit count, the score multiplier,
+ * the time left to extend the chain and when it breaks. The combo readout,
+ * frameless over a soft shade (HudPlate minimal): the
  * heading as a caption, the count as a huge slanted figure lit with a
  * gradient while the chain runs, its multiplier beside it, a broken-chain
  * cue in danger when broken, and the window's progress while it runs. A
  * status: its changes announce. Read only; the game owns the count and the
  * window.
+ *
+ * Also known as: combo counter, hit counter, chain counter, streak, multiplier, combo meter.
  */
 export function Combo(props: ComboProps) {
   const state = () => props.state ?? "idle";

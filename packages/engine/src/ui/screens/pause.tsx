@@ -6,13 +6,18 @@ import { ScreenStage } from "../layout/screen-stage";
 import "./pause.en.strings.ts";
 
 export interface PauseObjectiveStep {
+  /** Stable key of the step in the list. */
   id: string;
+  /** The step's words. */
   text: string;
+  /** Completed: a check and the words struck through; default false (a star). */
   done?: boolean;
 }
 
 export interface PauseControlHint {
+  /** The input action whose bound glyph is shown (jump, interact). */
   action: string;
+  /** What the action does, beside its glyph. */
   label: string;
 }
 
@@ -21,43 +26,49 @@ export interface PauseScreenProps {
   class?: string | undefined;
   /** The current objective (empty: none). */
   objective: string;
-  /** Optional list of active quest/objective steps shown in the right-hand summary panel. */
+  /** The objective's steps, as lines under it in the summary panel; empty or absent: none. */
   objectives?: ReadonlyArray<PauseObjectiveStep> | undefined;
   /** The game's own controls, shown beside the menu as glyph and word; left out, none (the footer's hints say how to choose and resume). */
   controls?: ReadonlyArray<PauseControlHint> | undefined;
-  /** Seconds played this run. */
+  /** Time played this run, in seconds, under the objective; 0 or less: hidden. */
   played: number;
-  /** Saving is allowed here. */
+  /** Saving is allowed here; otherwise Save is shown disabled. Default false. */
   canSave?: boolean;
-  /** The game's own rows (Restart stage). */
+  /** The game's own rows (Restart stage), placed among the built-in ones; absent: none. */
   rows?: ReadonlyArray<PauseRow>;
-  /** A row of the game's (props.rows) pressed, with its key. */
+  /** Fires when one of the game's own rows (`rows`) is pressed, with its `key`. */
   onRow?: ((e: UiEvent, key: string) => void) | undefined;
-  /** Content the caller supplies (overrides default structured right-hand summary panel). */
+  /** Content that replaces the summary panel (objective, steps, time played, controls); absent: that panel. */
   side?: (() => JSX.Element) | undefined;
-  /** The controls event. */
+  /** Fires on Controls; the key is never given. Absent: no Controls row. */
   onControls?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The load event. */
+  /** Fires on Load; the key is never given. Absent: no Load row. */
   onLoad?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The quit event. */
+  /** Fires on Quit (the game), a danger row after the separator; the key is never given. Absent: no Quit row. */
   onQuit?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The quitToMenu event. */
+  /** Fires on Quit to menu, after the separator; the key is never given. Absent: no row. */
   onQuitToMenu?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The resume event. */
+  /** Fires on Resume or the `back` action; the key is never given. Absent: no Resume row. */
   onResume?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The save event. */
+  /** Fires on Save; the key is never given. Absent: no Save row. */
   onSave?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The settings event. */
+  /** Fires on Settings; the key is never given. Absent: no Settings row. */
   onSettings?: ((e: UiEvent, key?: string) => void) | undefined;
 }
 
 /** A row of the pause menu: a game's own (PauseScreenProps.rows), drawn as the built-in ones are. */
 export interface PauseRow {
+  /** Stable key, given to `onRow` when the row is pressed. */
   key: string;
+  /** The row's words. */
   label: string;
+  /** Key of the row in the same group it follows (resume, settings, controls, save, load; quitToMenu, quit, or one of the game's); empty, absent or not found: the group's end. */
   after?: string;
+  /** In the lesser group after the separator, with Quit to menu and Quit; default false. */
   minor?: boolean;
+  /** Drawn as a destructive choice; default false. */
   danger?: boolean;
+  /** Shown but not pressable; default false. */
   disabled?: boolean;
 }
 
@@ -89,9 +100,16 @@ function pauseRows(props: PauseScreenProps): Entry[] {
 }
 
 /**
+ * Stops play and lets the player resume, change settings, save, load or quit:
+ * given the objective and its steps, time played, controls and the game's own rows.
  * Commercial pause menu: left menu rail paired with a structured right-hand
  * summary panel (active quest objectives, session duration, and quick controls
  * reference) so the right side of the viewport carries clear, actionable game context.
+ * A built-in row shows only when its handler is given; Resume has first focus.
+ * On a narrow screen the summary panel is hidden and the objective and time
+ * played sit on a plate above the menu.
+ *
+ * Also known as: pause menu, escape menu, in-game menu, game paused, options overlay, esc menu.
  */
 export function PauseScreen(props: PauseScreenProps) {
   const controlHints = () => props.controls ?? [];

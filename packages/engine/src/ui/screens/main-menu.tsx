@@ -9,17 +9,22 @@ import { ScreenStage } from "../layout/screen-stage";
 import "./main-menu.en.strings.ts";
 
 export interface MainMenuPlayer {
+  /** The player's name, beside the portrait and its accessible name. */
   name: string;
+  /** The level as the game words it (Lv. 24), under the name; empty or absent: none. */
   level?: string;
+  /** A loaded portrait texture (og.load.texture); 0 or absent: the fallback icon. */
   avatar?: Texture | 0;
+  /** Atlas icon shown when there is no portrait; default "person". */
   icon?: string;
+  /** Wallet chips, keyed rows of { id, icon (atlas name), amount (preformatted), label (accessible name; default the amount) }; empty or absent: none. */
   currencies?: ReadonlyArray<{ id: string; icon: string; amount: string; label?: string }>;
 }
 
 export interface MainMenuScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** A save exists: Continue shows and takes the focus. */
+  /** A save exists: Continue shows (when `onContinue` is given) and takes the focus; default false. */
   canContinue?: boolean;
   /** Under Continue: where the last save stands (chapter, time played). */
   saveLine: string;
@@ -27,17 +32,17 @@ export interface MainMenuScreenProps {
   version: string;
   /** A line for the news card (empty: no card). */
   news: string;
-  /** Optional badge on the news banner (e.g. "EVENT", "PATCH 2.0"). */
+  /** Badge beside the news eyebrow (e.g. "EVENT", "PATCH 2.0"); empty or absent: none. */
   newsBadge?: string | undefined;
-  /** Optional thumbnail texture for the news banner. */
+  /** Thumbnail texture for the news card (og.load.texture); 0 or absent: `newsIcon`. */
   newsImage?: Texture | 0 | undefined;
-  /** Optional atlas icon fallback for the news banner thumbnail. */
+  /** Atlas icon in the news thumbnail when there is no `newsImage`; default "star". */
   newsIcon?: string | undefined;
-  /** Total news carousel dots to display (default 3 when news is shown). */
+  /** Count of news carousel dots, a count; default 3; 1 or fewer: no dots. */
   newsSlides?: number | undefined;
-  /** Active news slide index (0-based, default 0). */
+  /** The lit dot, a 0-based index clamped to the dots; default 0. */
   newsIndex?: number | undefined;
-  /** Optional top-right player identity strip (avatar, level, currencies). */
+  /** The player identity strip at the top right (portrait, name, level, currencies); absent: none. */
   player?: MainMenuPlayer | undefined;
   /** What the menu stands on: the key art's texture (og.load.texture), 0 for the pack's designed backdrop (Screen.backdrop), or "scene" for the running scene. */
   keyArt: Texture | 0 | "scene";
@@ -45,32 +50,38 @@ export interface MainMenuScreenProps {
   logo: Texture | 0;
   /** The game's name, set as a wordmark where there is no logo (empty: the logo slot's placeholder). */
   name: string;
-  /** Content the caller supplies (was the background snippet). */
+  /** Content drawn over the key art, behind the menu; absent: none. */
   background?: (() => JSX.Element) | undefined;
-  /** Content the caller supplies (was the extra snippet). */
+  /** Content at the end of the menu list, after Quit; absent: none. */
   extra?: (() => JSX.Element) | undefined;
-  /** The continue event, with the row's key where it comes from a row. */
+  /** Fires on Continue; the key is never given. Continue shows only with this and `canContinue`. */
   onContinue?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The credits event, with the row's key where it comes from a row. */
+  /** Fires on Credits; the key is never given. Absent: no Credits entry. */
   onCredits?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The modes event, with the row's key where it comes from a row. */
+  /** Fires on the game modes entry; the key is never given. Absent: no entry. */
   onModes?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The newGame event, with the row's key where it comes from a row. */
+  /** Fires on New Game; the key is never given. Absent: no New Game entry. */
   onNewGame?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The news event, with the row's key where it comes from a row. */
+  /** Fires on a press on the news card; the key is never given. Absent: the card is not pressable. */
   onNews?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The quit event, with the row's key where it comes from a row. */
+  /** Fires on Quit; the key is never given. Absent: no Quit entry. */
   onQuit?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The settings event, with the row's key where it comes from a row. */
+  /** Fires on Settings; the key is never given. Absent: no Settings entry. */
   onSettings?: ((e: UiEvent, key?: string) => void) | undefined;
 }
 
 /**
+ * The hub where the player continues, starts a new game, opens modes,
+ * settings or credits, or quits: given the save line, news, player identity
+ * and which entries exist.
  * The main menu: the game's name or logo over one list of entries, the
  * first (Continue with its save's line, else New Game) holding the focus.
  * Every entry is a line of the pack's menu type under one gliding cursor:
  * none is a button. Optional top-right player identity strip (avatar,
- * level, currencies) and a news banner beside the list.
+ * level, currencies) and a news banner beside the list. An entry shows
+ * only when its handler is given.
+ *
+ * Also known as: start menu, home screen, front end menu, lobby menu, game menu, landing menu.
  */
 export function MainMenuScreen(props: MainMenuScreenProps) {
   const heroIsContinue = () => Boolean(props.canContinue && props.onContinue);

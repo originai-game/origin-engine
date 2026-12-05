@@ -4,11 +4,11 @@ import { Dialog } from "../controls/dialog";
 import "./confirm.en.strings.ts";
 
 export interface ConfirmProps {
-  /** Shown; the game writes it false to close (onCancel does on a dismissal). */
+  /** Shown; default false. The game writes it false to close it (onCancel fires on a dismissal). */
   open?: boolean;
   /** Its question, the dialog's heading and accessible name. */
   title: string;
-  /** What follows from it; empty: none. */
+  /** What follows from it, under the heading; empty: none. */
   body: string;
   /** The confirming button's words (Quit, Delete). */
   confirm: string;
@@ -18,17 +18,22 @@ export interface ConfirmProps {
   danger?: boolean;
   /** Classes after the dialog layer's own, on its root. */
   class?: string | undefined;
-  /** The cancel event, with the row's key where it comes from a row. */
+  /** Fires on Cancel, its close button, Escape, `back` or a press on the scrim; the key is never given. */
   onCancel?: (e: UiEvent, key?: string) => void;
-  /** The confirm event, with the row's key where it comes from a row. */
+  /** Fires when Confirm is pressed; the key is never given. */
   onConfirm?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * A confirmation dialog on its own panel over the pack's scrim, which dims
- * the screen while the panel pops in: the question as its heading, what
- * follows from it, and Cancel and Confirm (the danger variant when
- * confirming destroys something). The game closes it.
+ * Asks the player to confirm or cancel one action, such as quitting or
+ * deleting a save: given the question, what follows from it and the two
+ * buttons' words. A dialog on its own panel over the pack's scrim, which
+ * dims the screen while the panel pops in: the question as its heading,
+ * what follows from it, and Cancel and Confirm (the danger variant, with a
+ * cannot-be-undone warning, when confirming destroys something). Cancel
+ * has first focus. The game closes it.
+ *
+ * Also known as: confirmation dialog, are you sure prompt, yes no prompt, alert dialog, quit prompt, delete prompt.
  */
 export function Confirm(props: ConfirmProps) {
   const cancel = (e: UiEvent) => props.onCancel?.(e);

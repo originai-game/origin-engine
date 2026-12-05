@@ -3,14 +3,15 @@ import { For, Show, Text, View, t, packClass } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgLockOnProps {
+  /** Classes after its own on the root (the page's placement over the target). */
   class?: string;
   /** The locked target's name, on the plate under the reticle; empty hides everything (nothing is locked). */
   target: string;
   /** The target's level or rank as the game words it (Lv 34 · Elite), before the name; empty hides it. */
   level: string;
-  /** The target's health as a share, 0 to 1, as the bar under the name; negative hides the bar. */
+  /** The target's health as a share, 0 to 1 (clamped), as the bar under the name; negative hides the bar. */
   health: number;
-  /** A counter the game bumps when the lock moves to a new target or the target is hit: the reticle snaps. */
+  /** A counter the game bumps when the lock moves to a new target or the target is hit: the reticle snaps. A new target snaps it too. Default 0. */
   pulse?: number;
 }
 
@@ -22,11 +23,14 @@ const CORNERS = [
 ];
 
 /**
- * The lock-on target reticle the page centres on the locked target: four
- * lit corner brackets round a turning ring of arcs and a centre diamond,
- * snapping in when the lock lands, and under it a plate with the target's
- * level, name and health bar. The game decides what is locked, where it
- * stands on screen and its health; read only.
+ * The target the player has locked on to: its name, level or rank and
+ * health, under a reticle the page centres on it. Four lit corner brackets
+ * round a turning ring of arcs and a centre diamond, snapping in when the
+ * lock lands, and under it a plate with the target's level, name and health
+ * bar. The game decides what is locked, where it stands on screen and its
+ * health; read only.
+ *
+ * Also known as: target lock, lock-on reticle, targeting reticle, target marker, z-targeting, soft lock.
  */
 export function RpgLockOn(props: RpgLockOnProps) {
   const dock = useDockedHudSlot();

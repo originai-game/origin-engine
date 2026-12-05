@@ -4,43 +4,46 @@ import { Button } from "../../controls/button";
 import "./world.en.strings.ts";
 
 export interface LootTier {
+  /** Its key: a dot keeps its node while it stays in the list. */
   id: string;
+  /** The folded item's tier: uncommon, rare, epic, legendary or mythic colours its dot; empty or any other word is common. */
   rarity?: string;
 }
 
 export interface LootLabelProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The item, by its bits (0: use at). */
+  /** The item, by its bits (0: use at). Default 0. */
   entity?: number;
-  /** A world point it lies at without an entity (x y z). */
+  /** A world point it lies at without an entity (x y z), in world units; a missing or unreadable part is 0. Default "0 0 0". */
   at?: string;
-  /** World units above it the label stands. */
+  /** World units above it the label stands. Default 0. */
   height?: number;
   /** The item's name, in its tier's ink; a long one scrolls on one line. */
   name?: string;
   /** Optional atlas icon for the item (defaults to a rarity-appropriate crest icon). */
   icon?: string;
-  /** A stack's size, shown as ×n from 2. */
+  /** A stack's size, a count, shown as ×n from 2. Default 0. */
   count?: number;
-  /** Its tier: common (empty), uncommon, rare, epic, legendary or mythic: drives crest, border glow, and vertical light pillar. */
+  /** Its tier: common (empty), uncommon, rare, epic, legendary or mythic: drives crest, border glow, and vertical light pillar (rare and up); any other word is drawn as common. */
   rarity?: string;
-  /** Aimed at or under the pointer (the chip takes :hover too): it lifts 1.06 times, its rim goes all round and the pick-up key shows. */
+  /** Aimed at or under the pointer (the chip takes :hover too): it lifts 1.06 times, its rim goes all round and the pick-up key shows. Default false. */
   hovered?: boolean;
   /** The input action whose bound key shows on a hovered chip (og.input.defineAction); empty shows none. */
   action?: string;
-  /** A chip standing for this many more items the game folded into one (+n), with a dot per tier in tiers; 0 is an item's own chip. */
+  /** A chip standing for this many more items the game folded into one (+n), with a dot per tier in tiers; 0 is an item's own chip, and a +n chip has no beam. Default 0. */
   more?: number;
   /** The folded items' tiers, keyed rows of { id, rarity }, a dot each on a +n chip. */
   tiers?: ReadonlyArray<LootTier>;
-  /** The chip is pressed: the game owns what is picked up. */
+  /** Fires when the player presses the chip, with the press event: the game owns what is picked up. */
   onPick?: (e: UiEvent) => void;
-  /** Maximum world distance before hiding. */
+  /** Hidden beyond this distance from the camera, in world units; zero or omitted is unlimited. */
   maxDistance?: number;
-  /** Distance at which the label is drawn at scale 1. */
+  /** Distance in world units at which the label is drawn at scale 1 (nearer is larger); zero or omitted turns distance scaling off. */
   scaleAt?: number;
-  /** Minimum world-distance scale. */
+  /** Minimum world-distance scale when `scaleAt` is set. Default 0.5. */
   scaleMin?: number;
-  /** Maximum world-distance scale. */
+  /** Maximum world-distance scale when `scaleAt` is set. Default 1.5. */
   scaleMax?: number;
 }
 
@@ -91,11 +94,15 @@ function crestDotClass(rarity: string): string {
 }
 
 /**
+ * Names an item lying in the world and lets the player pick it up: its `name`,
+ * tier, icon and stack count, or a +n chip for several folded into one.
  * An item on the ground: a chip in large type in its tier's ink with the
  * item's icon, a lit tier bar down its edge, a glow round epic and better and
  * a shimmer across legendary and mythic, over a tall beam of light and a
  * ground flare for rare, epic, legendary and mythic drops. Reports
  * pick; the game owns what is picked up.
+ *
+ * Also known as: loot tag, item label, drop label, ground item name, loot beam, item nameplate, pickup label.
  */
 export function LootLabel(props: LootLabelProps) {
   const rarity = () => ((props.rarity ?? "") == "" ? "common" : (props.rarity ?? ""));

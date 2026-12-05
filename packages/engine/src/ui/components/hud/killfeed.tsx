@@ -3,15 +3,17 @@ import "./killfeed.en.strings.ts";
 import { HudPlate } from "./hud-plate";
 
 export interface KillfeedRow {
+  /** A stable key for the row, unique in the feed. */
   id: string;
   /** The killer's name. */
   killer: string;
   /** The victim's name. */
   victim: string;
-  /** The weapon's name. */
+  /** The weapon's name, written after its glyph; empty is none. */
   weapon?: string;
-  /** The weapon's class (rifle, smg, pistol, shotgun, sniper, launcher or melee); its glyph is drawn from it, empty for the weapon's name in words. */
+  /** The weapon's class, drawn as a glyph before its name: rifle, smg, pistol, shotgun or sniper (a crosshair), launcher (a bomb) or melee (a sword); empty or any other value draws no glyph, leaving the weapon's name in words. */
   kind?: string;
+  /** A headshot: an HS tag after the victim. */
   headshot?: boolean;
   /** The player took part (the row's edge is lit and the player's name takes the HUD's accent). */
   self?: boolean;
@@ -20,6 +22,7 @@ export interface KillfeedRow {
 }
 
 export interface KillfeedProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The eliminations to show, newest first. The game trims old rows (a phone shows the two newest upright, three on its side); a new row slides in and an old one stays whole until it fades out over its last 300 ms. */
   rows?: ReadonlyArray<KillfeedRow>;
@@ -36,11 +39,14 @@ const KIND_ICON: Record<string, string> = {
 };
 
 /**
- * Eliminations at the screen's top corner, newest first: each row the
- * killer, the weapon icon and name, and the victim, a headshot tag, names
- * in their side's colour, each row its own compact translucent capsule
- * (HudPlate ribbon) with a start mark in the killer's side's colour (the
- * HUD's accent for the player's own rows). Read only.
+ * Who eliminated whom and with what: a feed of kill rows (killer, weapon,
+ * victim, headshot), newest first. At the screen's top corner: each row
+ * the killer, the weapon icon and name, and the victim, a headshot tag,
+ * names in their side's colour, each row its own compact translucent
+ * capsule (HudPlate ribbon) with a start mark in the killer's side's
+ * colour (the HUD's accent for the player's own rows). Read only.
+ *
+ * Also known as: kill log, elimination feed, frag feed, death feed, kill ticker.
  */
 export function Killfeed(props: KillfeedProps) {
   return (

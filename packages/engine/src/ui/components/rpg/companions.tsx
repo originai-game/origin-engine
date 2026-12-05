@@ -7,19 +7,17 @@ import { HudPlate } from "../hud/hud-plate";
 import "./rpg.en.strings.ts";
 
 export interface RpgCompanionsProps {
+  /** Classes after its own on the plate that holds the list (a placement, a width). */
   class?: string;
-  /** The leader's companions in the game's order, keyed rows of { id, name, portrait, health, healthMax, ghost, mana, manaMax, key, fallen }: portrait a texture (0: the person glyph); ghost the health before the latest loss; manaMax 0 hides the mana bar; key the input that switches to them as the game names it (2), on a key cap at the plate's end, empty for none; fallen out of the fight (on data-fallen: the plate dims, the portrait greys and a Fallen tag stands beside the name). */
+  /** The leader's companions in the game's order, keyed rows of { id, name, portrait, health, healthMax, ghost, mana, manaMax, key, fallen }: portrait a texture (0: the person glyph); ghost the health before the latest loss; manaMax 0 hides the mana bar (as does fallen); key the input that switches to them as the game names it (2), on a key cap at the plate's end (hidden under a touch screen), empty for none; fallen out of the fight (on data-fallen: the plate dims, the portrait greys and a Fallen tag stands beside the name). */
   members?: ReadonlyArray<{ id: string; name: string; portrait: Texture | 0; health: number; healthMax: number; ghost: number; mana: number; manaMax: number; key: string; fallen: boolean }>;
-  /** The share of health under which a companion is low: the fill turns to danger and the rim glows (0.25). */
+  /** The share of health, 0 to 1, at or under which a companion is low: the fill turns to danger and the rim glows. A fallen companion or a healthMax of 0 is never low. Default 0.25. */
   low?: number;
 }
 
 /**
- * The leader's companions under the leader's vitals: each a small octagon
- * portrait, the name over a thick health bar with its ghost and a
- * thinner mana bar, and the key that switches to them on a cap at the
- * plate's end. A fallen companion's plate dims with a Fallen tag. The
- * game owns every value and state; read only.
+ * Whether a companion is low: not fallen, with a most health above 0 and
+ * health at or under the low share of it.
  */
 
 function isLow(props: RpgCompanionsProps, m: { fallen: boolean; health: number; healthMax: number }) {
@@ -27,8 +25,15 @@ function isLow(props: RpgCompanionsProps, m: { fallen: boolean; health: number; 
 }
 
 /**
- * The leader's companions as small portraits with health bars, a companion
- * under the low share turning to danger. Read only.
+ * The leader's companions and how each is faring: health, mana, who has
+ * fallen and the key that switches to them, from one row per companion.
+ * Under the leader's vitals, each a small octagon portrait, the name over a
+ * thick health bar with its ghost and a thinner mana bar, and the key on a
+ * cap at the plate's end. A companion under the low share turns to danger;
+ * a fallen companion's plate dims with a Fallen tag. The game owns every
+ * value and state; read only.
+ *
+ * Also known as: party frames, follower list, ally frames, teammates, party hud, companion bars.
  */
 export function RpgCompanions(props: RpgCompanionsProps) {
   const dock = useDockedHudSlot();

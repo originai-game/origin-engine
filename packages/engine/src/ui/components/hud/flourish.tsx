@@ -6,7 +6,7 @@ export interface FlourishProps {
   kind: "reward" | "levelUp" | "purchase" | "reveal" | "collect" | "highlight";
   /** Its plays, each { id } (the tick it fired, as text): a new id plays it again; a kept one plays once. highlight needs none. */
   shots?: ReadonlyArray<{ id: string }>;
-  /** reveal: the rarity whose colour and tier it takes (common, uncommon, rare, epic, legendary, mythic); empty is legendary. */
+  /** reveal: the rarity whose colour and tier it takes (common, uncommon, rare, epic, legendary, mythic); empty or any other value is legendary. */
   rarity?: string | undefined;
   /** collect: where the coins start, px from its centre ([x, y], y down); default [0, 240], below it. */
   from?: readonly [number, number];
@@ -33,7 +33,10 @@ const FIRST = FLIGHT, LANDED = 0.35 + FLIGHT;
 const BURST = 0.24;
 
 /**
- * A flourish around what it decorates, the engine's UI effect presets: a
+ * Celebrates what the player just earned, bought, revealed or collected
+ * with an effect round what it decorates, or calls for a press; each new
+ * shot id plays it once. A flourish around what it
+ * decorates, the engine's UI effect presets: a
  * reward's flash, rays, ring and stars; a level-up's column of light,
  * screen wash and rising stars; a purchase's fountain of spinning coins
  * catching the light while the price pops; a rarity reveal that draws a
@@ -47,6 +50,8 @@ const BURST = 0.24;
  * while it shows, silent). Flourish slots select all fourteen pack-owned
  * emitters, target ground, pose, aura and perimeter sheen. Packs replace
  * silhouettes and motion, not just tint. Reduced motion draws no particles.
+ *
+ * Also known as: reward effect, loot reveal, gacha reveal, coin burst, purchase effect, glow highlight, ui particles, juice.
  */
 export function Flourish(props: FlourishProps) {
   const kind = () => props.kind ?? "reward";

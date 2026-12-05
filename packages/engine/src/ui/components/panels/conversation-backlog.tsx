@@ -18,23 +18,27 @@ export interface RpgConversationBacklogProps {
   hasOlder?: boolean;
   /** History is loading; earlier-line and replay actions are disabled, close remains available. Default false. */
   loading?: boolean;
-  /** The close event, with the row's key where it comes from a row. */
+  /** The close button pressed or the `back` action: the event only, no key. Available while loading. */
   onClose?: (e: UiEvent, key?: string) => void;
-  /** The older event, with the row's key where it comes from a row. */
+  /** The "load earlier lines" button pressed (shown with `hasOlder`, disabled while loading): the event only, no key. */
   onOlder?: (e: UiEvent, key?: string) => void;
-  /** The replay event, with the row's key where it comes from a row. */
+  /** A line's Replay button pressed (shown when it `canReplay` and is not playing; disabled while loading): the event and the line's id. */
   onReplay?: (e: UiEvent, key?: string) => void;
-  /** The stop event, with the row's key where it comes from a row. */
+  /** The playing line's Stop button pressed: the event and the line's id. */
   onStop?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * The conversation's history as a scrolling log: each line a plate with the
+ * The lines already spoken in a conversation, for the player to read back and
+ * replay voiced ones: the game gives the history, which line is playing and
+ * whether older lines exist. A scrolling log: each line a plate with the
  * speaker's name in gold display type beside a portrait mark, the line in
  * large type, narration quiet and in italics; the line replaying lit gold
  * with a pulsing bar and Stop, a replayable one offering Replay. Load
  * earlier lines heads the log. Reports close, older, replay and stop (an
  * entry's key) and answers back.
+ *
+ * Also known as: dialogue log, backlog, chat history, message log, transcript, text history.
  */
 export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
   return (

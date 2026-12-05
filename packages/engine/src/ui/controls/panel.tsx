@@ -4,19 +4,19 @@ import { Stack } from "../layout/flow";
 export type PanelVariant = "default" | "tight" | "flush" | "plate";
 
 export interface PanelProps {
-  /** Surface density & chrome: `"default"` (`Panel.frame`), `"tight"` (`Panel.frame.tight`), `"flush"` (`Panel.frame.flush`), or `"plate"` (`Panel.frame.plate`). */
+  /** Surface density & chrome: `"default"` (the default, `Panel.frame`), `"tight"` (`Panel.frame.tight`), `"flush"` (`Panel.frame.flush`), or `"plate"` (`Panel.frame.plate`). */
   variant?: PanelVariant | undefined;
   /** Its heading (Settings, Inventory); empty: none. */
   title?: string | undefined;
-  /** Supporting line under the heading. */
+  /** Supporting line under the heading; empty: none. */
   subtitle?: string | undefined;
   /** Optional leading atlas icon beside the heading. */
   icon?: string | undefined;
-  /** Trailing action controls in the panel header (buttons, badges, filters). */
+  /** Trailing action controls in the panel header (buttons, badges, filters); content or a function returning it. */
   headerActions?: UiChild | (() => UiChild) | undefined;
-  /** Pinned footer row below the panel body. */
+  /** Pinned footer row below the panel body, its controls at the end; content or a function returning it. Absent: none. */
   footer?: UiChild | (() => UiChild) | undefined;
-  /** Make the panel body scrollable while keeping header and footer pinned. */
+  /** Make the panel body scrollable while keeping header and footer pinned. Default false. */
   scroll?: boolean | undefined;
   /** Classes of the document that uses it (a width, a placement), after its own. */
   class?: string | undefined;
@@ -44,9 +44,12 @@ function renderSlot(slot: UiChild | (() => UiChild) | undefined): UiChild {
 }
 
 /**
+ * Groups related content for the player on one surface (an inventory, settings, a quest) under an optional heading, with header actions and a pinned footer.
  * Panel v2: pack-dressed surface (`default`, `tight`, `flush`, `plate`) with
  * optional structured header (`icon`, `title`, `subtitle`, `headerActions`),
  * optional scrollable body (`scroll`), and optional pinned `footer`.
+ *
+ * Also known as: card, window, pane, box, container, frame, section.
  */
 export function Panel(props: PanelProps): UiChild {
   const hasHeader = () => Boolean(props.title || props.subtitle || props.icon || props.headerActions !== undefined);

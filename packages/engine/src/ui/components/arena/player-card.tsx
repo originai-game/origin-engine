@@ -10,34 +10,38 @@ export interface ArenaPlayerCardProps {
   name?: string | undefined;
   /** The player's portrait texture (0 shows the icon). */
   portrait?: Texture | 0;
-  /** An icon shown while no portrait is set. */
+  /** An icon shown while no portrait is set; empty takes a person. */
   icon?: string;
   /** The rank as the game words it (Gold II, 1840 SR); empty hides the emblem. */
   rank?: string;
   /** The rank emblem's icon; empty takes a star. */
   rankIcon?: string;
-  /** The player's side: a, b, or empty for none (its colour on the portrait rim). */
+  /** The player's side: a, b, or empty (or any other word) for none (its colour on the portrait rim). */
   team?: string;
-  /** ready, waiting, declined, offline, or open (an empty seat, a searching plate). */
+  /** ready, waiting (default), declined, offline, or open (an empty seat, a searching plate): the light's and the word's colour. */
   state?: string;
   /** The state in words (Ready, Not ready, Waiting); empty hides the word, the light stays. */
   stateText?: string;
-  /** The player hosts. */
+  /** The player hosts: a Host tag with a crown. Default false. */
   host?: boolean;
-  /** The local player's card, lit. */
+  /** The local player's card, lit and tagged You. Default false. */
   local?: boolean;
-  /** A portrait-led upright card (ready checks, player strips) instead of the wide seat. */
+  /** A portrait-led upright card (ready checks, player strips) instead of the wide seat. Default false. */
   compact?: boolean;
-  /** An open seat offers Invite. */
+  /** Fires when the player presses Invite, with the event; an open seat offers Invite only when this is given. */
   onInvite?: ((e: UiEvent) => void) | undefined;
 }
 
 /**
+ * One player in a lobby, ready check or team list: their `name`, portrait,
+ * rank, team and whether they are ready, or an open seat to invite someone to.
  * A player's seat card: the portrait in its team's rim, the name, the rank
  * on a hex emblem, Host and You tags, and a ready light that pops when the
  * game turns it ready. An open seat is a dim searching plate that offers
  * Invite when the game allows it. The game owns every state; read only
  * apart from Invite.
+ *
+ * Also known as: player slot, seat card, lobby card, party member, player tile, teammate card.
  */
 export function ArenaPlayerCard(props: ArenaPlayerCardProps) {
   const open = () => props.state == "open";

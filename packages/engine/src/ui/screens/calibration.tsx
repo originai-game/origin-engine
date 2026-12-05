@@ -10,15 +10,15 @@ import "./calibration.en.strings.ts";
 export interface CalibrationScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** brightness, offset or controller. */
+  /** The step shown: brightness, offset or controller (its primary button reads Done instead of Next). */
   step: string;
-  /** The gamma's adjustment, 0 to 1 (two-way). */
+  /** The gamma's adjustment, a 0..1 fraction shown as a percentage (two-way). */
   brightness: number;
-  /** The audio offset in ms, -200 to 200 (two-way). */
+  /** The audio offset in milliseconds, -200 to 200 in steps of 1 (two-way). */
   offset: number;
-  /** Taps measured so far. */
+  /** Taps measured so far, a count on a badge; each change pulses the beat. */
   taps: number;
-  /** The sticks' dead zone, 0 to 0.5 (two-way). */
+  /** The sticks' dead zone, a 0..0.5 fraction of the stick's travel shown as a percentage (two-way). */
   deadZone: number;
   /** The brightness slider stepped (onBrightness), the value clamped to 0 to 1. */
   onBrightness?: (e: UiEvent, value: number) => void;
@@ -26,17 +26,17 @@ export interface CalibrationScreenProps {
   onOffset?: (e: UiEvent, value: number) => void;
   /** The dead-zone slider stepped (onDeadZone), the value clamped to 0 to 0.5. */
   onDeadZone?: (e: UiEvent, value: number) => void;
-  /** Content the caller supplies (was the test snippet). */
+  /** Content in the test area, replacing the step's built-in test pattern; absent: that pattern. */
   test?: (() => JSX.Element) | undefined;
-  /** The back event, with the row's key where it comes from a row. */
+  /** Fires on Back or the `back` action; the key is never given. */
   onBack?: (e: UiEvent, key?: string) => void;
-  /** The done event, with the row's key where it comes from a row. */
+  /** Fires on Done, shown on the controller step; the key is never given. */
   onDone?: (e: UiEvent, key?: string) => void;
-  /** The measure event, with the row's key where it comes from a row. */
+  /** Fires on the offset step's Start the beat button; the key is never given. */
   onMeasure?: (e: UiEvent, key?: string) => void;
-  /** The next event, with the row's key where it comes from a row. */
+  /** Fires on Next, shown on every step but controller; the key is never given. */
   onNext?: (e: UiEvent, key?: string) => void;
-  /** The tap event, with the row's key where it comes from a row. */
+  /** Fires on the offset step's Tap button, each tap in time with the beat; the key is never given. */
   onTap?: (e: UiEvent, key?: string) => void;
 }
 
@@ -60,10 +60,14 @@ function StepPill(props: { index: number; label: string; active: boolean; done: 
 }
 
 /**
+ * Walks the player through setting brightness, audio offset and stick dead
+ * zone: given the step, the three values and the taps measured so far.
  * Calibration in three steps: brightness (gamma), the audio offset measured
  * from taps, and the controller's dead zone, each with its themed Slider,
  * visual test pattern fallback, and step progress. The game owns the values
  * and writes them back from the events.
+ *
+ * Also known as: brightness calibration, gamma setup, audio latency, input lag test, dead zone setup, first run setup, display calibration.
  */
 export function CalibrationScreen(props: CalibrationScreenProps) {
   return (

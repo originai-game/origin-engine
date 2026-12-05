@@ -3,34 +3,40 @@ import "./star-bar.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface StarBarStar {
+  /** A stable key for the star. */
   id: string;
-  /** Where it sits on the track, a fraction of max (0 to 1). */
+  /** Where it sits on the track, a fraction of max (0 to 1); it lights once the score reaches at × max. */
   at: number;
 }
 
 export interface StarBarProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The score. */
+  /** The score, in max's units. Default 0. */
   value?: number;
   /** The bar's full score (its last threshold). Default 1. */
   max?: number;
   /** The thresholds: lit once the score reaches each. */
   stars?: ReadonlyArray<StarBarStar>;
-  /** A caption over the score; empty is none. */
+  /** A caption over the score (not shown when compact), also its accessible name; empty is none (a screen reader then calls it Score). */
   label?: string;
-  /** The score in words instead of the grouped number. */
+  /** The score in words instead of the grouped number; empty is the number. */
   valueText?: string;
-  /** One row: the score beside a shorter bar. */
+  /** One row: the score beside a shorter bar. Default: the docked HUD slot's compact state, else false. */
   compact?: boolean;
 }
 
 /**
- * A score against its thresholds: the figure over a track that fills in
- * the style's gold, each threshold a star set on the track where it falls,
- * lit once the score reaches it. The stars are the style's rating stars,
+ * A score against star thresholds, as in a level's one-to-three-star
+ * rating: the figure over a track that fills, each star lit once the
+ * score reaches it. The track fills in
+ * the style's gold, each threshold a star set on the track where it falls.
+ * The stars are the style's rating stars,
  * the same as a level's or a results screen's. The style draws SVG stars;
  * here each is the atlas star icon in a seat, which keeps their shape and
  * colour but not the style's glow.
+ *
+ * Also known as: star rating, score bar, star meter, star thresholds, level rating, three-star rating.
  */
 export function StarBar(props: StarBarProps) {
   const slot = useDockedHudSlot();

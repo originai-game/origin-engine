@@ -3,18 +3,22 @@ import { HudPlate } from "./hud-plate";
 import { InputGlyph } from "../../controls/input-glyph";
 
 export interface HudHintProps {
+  /** Extra classes on the ribbon, after its own. */
   class?: string;
   /** The input as the game names it (Tab, Space), on a key cap; empty is none. */
   key?: string;
-  /** What it does (Target). */
+  /** What it does (Target); absent leaves the words empty. */
   label?: string;
 }
 
 /**
- * One input hint of a HUD, a block a hint row is built from: a large key
+ * Tells the player which key does what right now (Tab: Target), from a key
+ * name and a label. One input hint of a HUD, a block a hint row is built from: a large key
  * cap and what it does in large display type on a HUD ribbon over the scene.
  * Read only; hidden under a touch screen, where the controls on screen say
  * it. No strings of its own.
+ *
+ * Also known as: key prompt, button prompt, input hint, interact prompt, control hint, press key prompt.
  */
 export function HudHint(props: HudHintProps) {
   return (

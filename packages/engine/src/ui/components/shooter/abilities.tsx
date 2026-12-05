@@ -5,6 +5,7 @@ import { SlotFaceContent } from "../hud/slot-base";
 import "./shooter.en.strings.ts";
 
 export interface AbilitySlotData {
+  /** The slot's key. */
   id: string;
   /** What a reader calls it (Phase dash). */
   name: string;
@@ -12,38 +13,43 @@ export interface AbilitySlotData {
   icon?: Texture | 0;
   /** An icon of the atlas, drawn when there is no art; empty is none. */
   glyph?: string;
-  /** The input as the game names it (Q), on a key cap under the slot; empty is none. */
+  /** The input as the game names it (Q), on a key cap under the slot (hidden under a touch screen); empty is none. */
   key?: string;
-  /** The share of its cooldown still to run, 0 to 1: a dark sweep over the art. */
+  /** The share of its cooldown still to run, 0 to 1: a dark sweep over the art; 0 or absent is none. */
   cooldown?: number;
-  /** The seconds left as the game words it (6); shown over the sweep. */
+  /** The seconds left as the game words it (6); shown over the sweep while cooling. */
   time?: string;
-  /** The charges or items held, on a tag (×2; 0 hides it). */
+  /** The charges or items held, a count on a tag (×2; 0 hides it). */
   count?: number;
-  /** Lit (a lit edge and glow). */
+  /** Lit (a lit edge and glow); an ultimate at full charge is lit without it. Default false. */
   ready?: boolean;
-  /** Greyed. */
+  /** Greyed (the art dims). Default false. */
   disabled?: boolean;
-  /** The ultimate: larger, in a ring that fills with its charge. */
+  /** The ultimate: larger, in a ring that fills with its charge. Default false. */
   ultimate?: boolean;
-  /** The ultimate's charge, 0 to 1; its share in figures until it is ready. */
+  /** The ultimate's charge, 0 to 1 (clamped); its share in figures until it is ready, then a Ready tag (both hidden while cooling). Unused unless ultimate. */
   charge?: number;
 }
 
 export interface ShooterAbilitiesProps {
+  /** Classes after its own on the bar's root (a placement). */
   class?: string;
-  /** The abilities and items on the bar in the game's order. The game owns every cooldown and charge; read only. */
+  /** The abilities and items on the bar in the game's order; empty draws no tray. The game owns every cooldown and charge; read only. */
   slots?: ReadonlyArray<AbilitySlotData>;
 }
 
 /**
- * The ability bar at the foot of the screen, standing on the pack's low
- * tray (Hud.tray): each ability in an octagon
- * with a lit edge, its cooldown a dark sweep over the art with the seconds
- * left, its charges on a tag and its key cap under it; the ultimate in a
- * larger hexagon inside a ring that fills with its charge. The game owns
- * every cooldown and charge; read only. Every part is an Ability pack slot
- * (listed below), so a theme sets its size, shape, ring, glow, sweep and type.
+ * The player's abilities and ultimate: each one's cooldown, charges and key,
+ * and how charged the ultimate is. The ability bar at the foot of the
+ * screen, standing on the pack's low tray (Hud.tray): each ability in an
+ * octagon with a lit edge, its cooldown a dark sweep over the art with the
+ * seconds left, its charges on a tag and its key cap under it; the ultimate
+ * in a larger hexagon inside a ring that fills with its charge. The game
+ * owns every cooldown and charge; read only. Every part is an Ability pack
+ * slot (listed below), so a theme sets its size, shape, ring, glow, sweep
+ * and type.
+ *
+ * Also known as: ability bar, skill bar, cooldowns, hotbar, ultimate meter, hero abilities.
  */
 export function ShooterAbilities(props: ShooterAbilitiesProps) {
   const dock = useDockedHudSlot();

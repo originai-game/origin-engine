@@ -8,11 +8,13 @@ export type TabsOrientation = "horizontal" | "vertical";
 export interface TabsOptions {
   /** The selected tab's value. Given, the game owns it: a press, or the arrows reaching a tab, reports it with `onValueChange`. Left out, the tabs keep their own, from `defaultValue`. */
   value?: string | undefined;
+  /** The tab selected first when the tabs keep their own (no `value`). Default none selected. */
   defaultValue?: string | undefined;
   /** `"bar"` (the default: a game tab bar, a lit plate behind the selected tab), `"underline"` (a lighter row inside a panel, a bar under the selected tab) or `"pills"` (filter chips). */
   variant?: TabsVariant | undefined;
   /** Strip direction: `"horizontal"` (default) or `"vertical"`. */
   orientation?: TabsOrientation | undefined;
+  /** The player selected a tab (a press, the arrows reaching it, or `tabPrev` / `tabNext`, which skip disabled tabs and wrap): its value, and why. */
   onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
 }
 
@@ -131,7 +133,7 @@ export interface TabsProps extends TabsOptions, HostProps {
   id?: string | undefined;
   /** What screen readers call the list ("Sections"). */
   label?: string | undefined;
-  /** Wrap horizontal tabs in a smooth single-row `<Scroll>` strip (default true for horizontal). */
+  /** Wrap horizontal tabs in a smooth single-row `<Scroll>` strip (default true; vertical tabs never scroll). */
   scrollable?: boolean | undefined;
   /** The shoulder-button caps (`tabPrev` / `tabNext`: Q / E, LB / RB) at each end of a horizontal strip; default on for the `bar` variant. */
   bumpers?: boolean | undefined;
@@ -148,12 +150,15 @@ export interface TabsProps extends TabsOptions, HostProps {
 }
 
 /**
+ * Lets the player switch between sections of a screen (inventory, quests, settings), holding the selected tab's value; Q / E or the shoulder buttons step through them.
  * A game tab bar around `Tab`s: big display words on a plate, the lit
  * plate gliding behind the selected tab, and the shoulder-button caps
  * (Q / E, LB / RB) at each end, which `tabPrev` / `tabNext` answer across
  * the bar and its `panels`. One row that scrolls when it overflows; also
  * `underline` (a lighter row inside a panel), `pills` (filter chips) and
  * `vertical`.
+ *
+ * Also known as: tab bar, tab strip, section tabs, category tabs, filter chips, navigation tabs, bumper tabs.
  */
 export function Tabs(props: TabsProps): UiChild {
   const isScrollable = () => (props.orientation ?? "horizontal") === "horizontal" && props.scrollable !== false;
@@ -224,23 +229,29 @@ export function Tabs(props: TabsProps): UiChild {
 export interface TabProps extends HostProps {
   /** Its value, unique in its list. */
   value: string;
+  /** It cannot be selected: it refuses presses, and `tabPrev` / `tabNext` skip it. Default false. */
   disabled?: boolean | undefined;
-  /** Optional count or short badge pill shown inside the tab (`Tab.count`). */
+  /** Optional count or short badge pill shown inside the tab (`Tab.count`); empty: none, while 0 shows. */
   badge?: string | number | undefined;
-  /** Unread/new notification indicator dot. */
+  /** Unread/new notification indicator dot. Default false. */
   dot?: boolean | undefined;
   /** What a screen reader calls it when its children have no text that says it (an icon). */
   label?: string | undefined;
+  /** What the tab holds, read by a screen reader after its name. */
   description?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
+  /** Its words (and any icon), before its badge and dot. */
   children?: any;
 }
 
 /**
+ * One section the player can switch to in a `Tabs` bar, given its value and words, with an optional count and a dot for something new.
  * One tab of a `Tabs` bar: the pack dresses it (`Tab.item`, `.underline`,
  * `.pills`), the lit mark behind it while selected (`Tab.mark`, sliding by
  * `Tab.indicator`), its count (`Tab.count`) and its new-things dot (`Tab.dot`).
+ *
+ * Also known as: tab button, tab item, section tab, category tab, filter chip.
  */
 export function Tab(props: TabProps): UiChild {
   return (

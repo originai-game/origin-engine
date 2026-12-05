@@ -4,46 +4,51 @@ import { For, Icon, Image, packClass, Scroll, Show, t, Text, View, type UiEvent 
 import "./rpg.en.strings.ts";
 
 export interface RpgQuestDetailProps {
+  /** Classes after its own on the card (a placement, a size). */
   class?: string;
-  /** The quest's name, on the art band. */
+  /** The quest's name, on the art band; also the card's label. */
   name: string;
-  /** Its story so far, as the game writes it. */
+  /** Its story so far, as the game writes it; empty hides it. */
   summary: string;
   /** The checklist, keyed rows of { id, text, done, optional, step, progress }: step 0 is a stage, 1 a task under it; done ticks its box; optional tags it; progress a count as the game words it (1 / 3), empty hides it. */
   objectives?: ReadonlyArray<{ id: string; text: string; done: boolean; optional: boolean; step: number; progress?: string }>;
-  /** The rewards as item tiles, keyed rows of { id, icon, label, amount, rarity }: amount the figure on the tile (1,200), empty hides it; rarity common, uncommon, rare, epic or legendary (the tile's rim). */
+  /** The rewards as item tiles, keyed rows of { id, icon, label, amount, rarity }: amount the figure on the tile (1,200), empty hides it; rarity common, uncommon, rare, epic or legendary (the tile's rim), empty or absent common. Empty hides the rewards. */
   rewards?: ReadonlyArray<{ id: string; icon: string; label: string; amount?: string; rarity?: string }>;
   /** What kind of quest it is, as the game words it (Main quest), on a gold tag over the name; empty hides it. */
   label: string;
   /** Who gives it and where, as the game words it (Abbot Hale · Caer Velin); empty hides it. */
   giver?: string;
-  /** The quest is offered, not yet taken: the main action reads Accept and reports accept. */
+  /** The quest is offered, not yet taken: the main action reads Accept and reports accept. Default false. */
   offered?: boolean;
-  /** The HUD follows this quest: the main action reads Stop tracking on a steel plate. */
+  /** The HUD follows this quest: the main action reads Stop tracking on a steel plate (unless offered). */
   tracked: boolean;
   /** Show the main action (Accept, Track or Stop tracking). */
   canTrack: boolean;
   /** Show the Show on map action, which reports locate. */
   canLocate: boolean;
-  /** Art for the band at the top (og.load.texture); 0 draws a lit gradient. */
+  /** Art for the band at the top (og.load.texture); 0 draws a lit gradient with a glyph (a flag when offered, a crown otherwise). */
   scenery: Texture | 0;
-  /** Track or Stop tracking. */
+  /** Track or Stop tracking: fires when the player presses the main action of a quest not offered. */
   onTrack?: (e: UiEvent) => void;
-  /** Accept the offered quest. */
+  /** Accept the offered quest: fires when the player presses the main action while offered. */
   onAccept?: (e: UiEvent) => void;
-  /** Show on map. */
+  /** Show on map: fires when the player presses Show on map. */
   onLocate?: (e: UiEvent) => void;
 }
 
 /**
- * One quest as a card: an art band with its kind on a gold tag, its name
- * and who gives it; under it the story so far and the objectives as a
- * checklist (a ticked box when done, the first open stage lit gold, tasks
- * indented under their stage, a count at the end); beside it the rewards
- * as item tiles with their figures and rarity rims, and at its foot Show
- * on map (steel) and the one gold action: Accept for an offered quest,
- * Track, or Stop tracking (steel) once tracked. Reports accept, track and
- * locate. Narrow, the rewards fall under the checklist.
+ * One quest in full: its name, giver, story so far, objectives checklist and
+ * rewards; the player accepts, tracks or locates it. As a card: an art band
+ * with its kind on a gold tag, its name and who gives it; under it the story
+ * so far and the objectives as a checklist (a ticked box when done, the
+ * first open stage lit gold, tasks indented under their stage, a count at
+ * the end); beside it the rewards as item tiles with their figures and
+ * rarity rims, and at its foot Show on map (steel) and the one gold action:
+ * Accept for an offered quest, Track, or Stop tracking (steel) once tracked.
+ * Reports accept, track and locate. Narrow, the rewards fall under the
+ * checklist.
+ *
+ * Also known as: quest log, quest journal, mission details, quest info, quest window, objectives.
  */
 export function RpgQuestDetail(props: RpgQuestDetailProps) {
   const firstStage = () => (props.objectives ?? []).findIndex((o) => o.step === 0 && !o.done);

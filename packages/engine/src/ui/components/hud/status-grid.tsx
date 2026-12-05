@@ -2,42 +2,35 @@ import { For, Icon, Show, Text, View, formatDuration, formatNumber, packClass, t
 import "./status-grid.en.strings.ts";
 
 export interface StatusGridEffect {
+  /** A stable key for the tile. */
   id: string;
   /** An icon of the atlas. */
   icon: string;
   /** What a reader calls it (Haste). */
   name: string;
-  /** How many are stacked; 1 is plain. */
+  /** How many are stacked, written ×n at the tile's corner past 1; 1 or less is plain. */
   stacks?: number;
-  /** Seconds left (0 lasts until removed). */
+  /** Seconds left, written under the tile (to a tenth under 10 s); 0 shows no time (it lasts until removed). */
   remaining?: number;
-  /** Seconds it runs (0 lasts until removed; past it, an extended effect, sweeps nothing). */
+  /** Seconds it runs, against which remaining sweeps the tile (0 lasts until removed; past it, an extended effect, sweeps nothing). */
   duration?: number;
-  /** In its last five seconds. */
+  /** In its last seconds, as the game decides (five, say): its time is highlighted and the tile pulses. */
   expiring?: boolean;
-  /** magic, curse, poison, disease or bleed (debuffs only). */
+  /** magic, curse, poison, disease or bleed (debuffs only): the tile's rim; empty or another value is the plain debuff rim. */
   type?: string;
 }
 
 export interface StatusGridProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The buffs, in the game's order. */
   buffs?: ReadonlyArray<StatusGridEffect>;
   /** The debuffs, in their own row and bordered by type. */
   debuffs?: ReadonlyArray<StatusGridEffect>;
-  /** Effects past the shown ones, folded into a +n tile (0: none). */
+  /** Effects past the shown ones, folded into a +n tile at the end of the buffs' row (0: none). */
   more?: number;
 }
 
-/**
- * The effects on the hero, drawn over the scene: their icons in tiles,
- * buffs and debuffs in their own rows, a debuff rimmed by its type, each
- * with its stacks and the time left, expiring ones pulsing and a tile's
- * time sweeping as it runs out. The style wipes the time round the tile
- * (an SVG ring); here it is the pack's tile sweep, the time already run
- * darkened clockwise. The type notch is dropped (the rim carries the
- * type).
- */
 // A debuff's edge by its type, as a theme role.
 const EDGES: Record<string, string> = {
   magic: packClass("StatusGrid", "edge", "magic"),
@@ -90,9 +83,17 @@ function EffectTile(props: { effect: StatusGridEffect; debuff: boolean }) {
 }
 
 /**
- * Frameless floating buff & debuff status tiles directly over the scene:
- * buffs and debuffs in clean rows, type-coloured rims, corner-pinned stack
- * counts, and crisp outlined timers beneath each tile. Read only.
+ * The buffs and debuffs on a character: one tile each with its icon,
+ * stacks and time left, debuffs in their own row rimmed by their type.
+ * Frameless floating tiles directly over the scene: buffs and debuffs in
+ * clean rows, type-coloured rims, corner-pinned stack counts, and crisp
+ * outlined timers beneath each tile, expiring ones pulsing and a tile's
+ * time sweeping as it runs out. The style wipes the time round the tile
+ * (an SVG ring); here it is the pack's tile sweep, the time already run
+ * darkened clockwise. The type notch is dropped (the rim carries the
+ * type). Read only.
+ *
+ * Also known as: buff bar, debuff bar, status effects, auras, effect icons, conditions, buff icons.
  */
 export function StatusGrid(props: StatusGridProps) {
   const buffs = () => props.buffs ?? [];

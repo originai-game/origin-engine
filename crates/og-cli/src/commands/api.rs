@@ -517,6 +517,8 @@ fn api_check(root: &Path, include_examples: bool) -> ExitCode {
         og_idl::read(&root.join(og_idl::IDL_PATH)).map_err(|e| e.to_string())?;
         ui_declarations(root)?;
         author_declarations()?;
+        crate::ui_components::entries(root)?;
+        crate::ui_components::behaviors(root)?;
         if include_examples {
             examples(root)?;
         }
@@ -528,7 +530,7 @@ fn api_check(root: &Path, include_examples: bool) -> ExitCode {
             ExitCode::FAILURE
         }
         Ok(()) => {
-            println!("og api check: IDL and author declarations validated.");
+            println!("og api check: IDL, author declarations and UI component docs validated.");
             ExitCode::SUCCESS
         }
     }

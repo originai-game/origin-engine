@@ -4,21 +4,26 @@ import { HudCounter, HudPlate } from "../hud/hud-plate";
 import "./rpg.en.strings.ts";
 
 export interface RpgComboProps {
+  /** Classes after its own on the root (a placement). */
   class?: string;
-  /** The hits in the chain; 0 hides the counter. */
+  /** The hits in the chain, a count; 0 or less hides the counter. */
   count: number;
   /** The word after the figure as the game words it; empty takes the component's Hits. */
   word: string;
-  /** The share of the chain's window still to run, 0 to 1 (the decay bar); negative hides the bar. */
+  /** The share of the chain's window still to run, 0 to 1 (the decay bar); 1 or more is full; negative or absent hides the bar. */
   remaining?: number;
-  /** The damage multiplier the chain gives (Damage ×1.6); 0 or 1 hides it. */
+  /** The damage multiplier the chain gives (Damage ×1.6); 1 or less hides it. Default 0. */
   multiplier?: number;
 }
 
 /**
- * The combo counter beside the fight: the hits as a large slanted figure
- * with its word, the window still to run as a decay bar under it and the
- * damage multiplier the chain gives. The game owns the chain; read only.
+ * The player's current hit chain: the hit count from `count`, the time left
+ * before the chain breaks and the damage multiplier it gives. The combo
+ * counter beside the fight: the hits as a large slanted figure with its
+ * word, the window still to run as a decay bar under it and the multiplier.
+ * The game owns the chain; read only.
+ *
+ * Also known as: combo meter, hit counter, chain counter, combo streak, hit combo, combo multiplier.
  */
 export function RpgCombo(props: RpgComboProps) {
   const dock = useDockedHudSlot();

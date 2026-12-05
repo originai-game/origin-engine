@@ -3,41 +3,52 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./bar.en.strings.ts";
 
 export interface HudBarProps {
+  /** The amount now, filled as a share of max (clamped to the track). */
   value: number;
   /** Its most; zero draws an empty bar. Default 1. */
   max?: number | undefined;
-  /** Fill role: health, mana, stamina, shield or xp. */
+  /** Fill role: health, mana, stamina, shield or xp; it sets the fill's tone and the default name. Default health. */
   kind?: string | undefined;
+  /** Where the trailing chunk of a hit reaches, in value's units: drawn from the fill to it, easing as it moves; absent, the trail follows value, lagging when it falls. */
   ghost?: number | undefined;
-  /** Value per cell; zero leaves the track whole. */
+  /** Value per cell, a notch every `segment`; zero or absent leaves the track whole. */
   segment?: number | undefined;
-  /** Explicit danger treatment, chosen by the game or semantic adapter. */
+  /** Explicit danger treatment, chosen by the game or semantic adapter; it overrides tone. Default false. */
   low?: boolean | undefined;
-  /** An explicit Bar.tone variant (for example warn). */
+  /** An explicit Bar.tone variant (for example warn, boss); absent uses the kind's (none for health). */
   tone?: string | undefined;
+  /** Show the figure inside the track (popping as value changes); it also thickens the track. Default false. */
   showValue?: boolean | undefined;
   /** Thick track without requiring an in-track figure. showValue also requests thickness. */
   thick?: boolean | undefined;
+  /** The figure's text and what a screen reader reads; absent is `value / max`. */
   valueText?: string | undefined;
   /** Value labels normally sit in the centre; StatBar puts them at the end. */
   valueAtEnd?: boolean | undefined;
+  /** What a screen reader calls the bar; empty or absent uses the kind's (Health, Mana, Stamina, Shield, Experience). */
   name?: string | undefined;
-  /** Additional healing, shown past the fill. */
+  /** Additional healing on its way, shown past the fill, in value's units; 0 hides it. */
   heal?: number | undefined;
-  /** Absolute recoverable value, behind the fill. */
+  /** Absolute recoverable value (the most a regeneration could restore), behind the fill; shown only when over value. */
   recoverable?: number | undefined;
+  /** Shield points, drawn after the fill as a share of shieldMax (sliding back so the pair fits the track); 0 hides it. */
   shield?: number | undefined;
+  /** The shield's most, which a full-width shield stands for; 0 or absent hides the shield. */
   shieldMax?: number | undefined;
   /** Extra classes, last on the meter root. */
   class?: string | undefined;
 }
 
 /**
- * The single HUD value-track renderer: a slanted well of its own width
+ * One resource as a bar: health, mana, stamina, shield or experience from
+ * `value` and `max`, with the chunk a hit took, a shield, a pending heal and
+ * an optional figure. The single HUD value-track renderer: a slanted well of its own width
  * (`Bar.size`, a pane wide at most), the fill in
  * its kind's colour, a bright trailing chunk of what a hit just took that
  * holds and drains, segment notches, a shield after the fill and the figure
  * riding inside, popping as it changes.
+ *
+ * Also known as: health bar, hp bar, mana bar, resource bar, progress meter, life bar, xp bar, stamina bar.
  */
 export function HudBar(props: HudBarProps) {
   const slot = useDockedHudSlot();

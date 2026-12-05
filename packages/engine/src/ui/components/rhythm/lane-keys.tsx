@@ -3,16 +3,20 @@ import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmLaneKeysProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The lanes left to right, keyed rows of { id, key, held }: key the input that plays the lane as the game names it (S, LB); held the player holds it now (the cap lights). */
+  /** The lanes left to right, keyed rows of { id, key, held }: key the input that plays the lane as the game names it (S, LB); held the player holds it now (the cap sinks and lights, with a beat cue each time it changes). Empty draws no caps. */
   lanes: ReadonlyArray<{ id: string; key: string; held: boolean }>;
 }
 
 /**
- * The lanes' keycaps under the judgement line: one big bevelled cap per
+ * Which key plays each lane and which lanes the player is holding now,
+ * from `lanes`. The lanes' keycaps under the judgement line: one big bevelled cap per
  * lane spread across the field's width, each sinking and glowing in the
  * HUD's accent while the player holds it, with a lit beam rising from it.
  * The game reads input and names the keys; read only.
+ *
+ * Also known as: key display, input display, keycaps, receptors, note lanes, key overlay.
  */
 export function RhythmLaneKeys(props: RhythmLaneKeysProps) {
   const slot = useDockedHudSlot();

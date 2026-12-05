@@ -7,14 +7,21 @@ import { Flourish } from "../hud/flourish";
 import "./meta.en.strings.ts";
 
 export interface PassReward {
+  /** The reward's key, reported with claim. */
   id: string;
+  /** The tier it belongs to, as the game labels it (1, 50): rewards of one tier share a column, in order of first appearance; the column whose tier equals level is the current one. */
   tier: string;
+  /** On the premium lane, sealed with a lock until premiumUnlocked; false is the free lane. A tier holds one reward per lane; a second is ignored. */
   premium: boolean;
+  /** Its name, under its tile and in the preview. */
   name: string;
+  /** Its icon, large on its tile and in the preview. */
   icon: string;
+  /** Its amount as the game words it (×5, 500, Look), on the tile's corner; empty hides it. */
   amount: string;
+  /** A line about it in the preview; empty hides it. */
   detail: string;
-  /** locked, available or claimed, as the game decides. */
+  /** locked, available or claimed, as the game decides; available can be claimed on the free lane or with premiumUnlocked, and any other word reads as locked. A tier is reached (its rail lit) when either of its rewards is not locked. */
   state: string;
 }
 
@@ -96,41 +103,43 @@ function RewardTile(p: {
 export interface PassTrackProps {
   /** Caller classes, applied last to the root. */
   class?: string;
-  /** Heading; empty uses Season pass. */
+  /** Heading; empty or omitted uses Season pass. */
   title?: string;
-  /** The game's season name, a line over the title. */
+  /** The game's season name, a line beside the title; empty or omitted hides it. */
   season?: string;
-  /** The game's already formatted time remaining, beside the season; no clock runs here. */
+  /** The game's already formatted time remaining, beside the season; no clock runs here. Empty or omitted hides it. */
   refresh?: string;
   /** The player's pass level as the game words it, on a large hex badge; a tier whose label equals it is the current one. Empty hides it. */
   level?: string;
-  /** Progress to the next tier, 0 to 1, supplied by the game. Default 0. */
+  /** Progress to the next tier, a 0..1 fraction (clamped), supplied by the game. Default 0. */
   progress?: number;
   /** Progress words, such as 240 / 500 XP; empty uses a percent. */
   progressText?: string;
   /** The game owns the premium entitlement. Without it every premium reward is sealed. Default false. */
   premiumUnlocked?: boolean;
-  /** The upgrade action's words while premium is sealed (Get premium); no purchase logic. */
+  /** The upgrade action's words while premium is sealed (Get premium), on a button in the header and in a sealed reward's preview; no purchase logic. Empty or omitted hides it. */
   upgradeLabel?: string;
-  /** Keyed rewards in the game's order. Default []. */
+  /** Keyed rewards in the game's order. Empty says No active season. Default []. */
   rewards?: ReadonlyArray<PassReward>;
-  /** Loading the track; no reward action is available. Default false. */
+  /** Loading the track: a spinner stands in and no reward action is available. Default false. */
   loading?: boolean;
-  /** A failure explanation with retry; empty is no error. */
+  /** A failure explanation, shown with Retry in place of the track; empty or omitted is no error. */
   error?: string;
-  /** Prevent claims and upgrades while the game processes an operation. Default false. */
+  /** Disables Claim, Claim all and the upgrade while the game processes an operation. Default false. */
   disabled?: boolean;
-  /** The claim event, with the reward's key. */
+  /** Fires when the player presses Claim on a tile or in the preview, for an available reward on the free lane or with premiumUnlocked; key is the reward's id. Without onClaimAll, Claim all fires it once per such reward. */
   onClaim?: (e: UiEvent, key?: string) => void;
-  /** Claim every available reward at once; without it, Claim all reports claim for each. */
+  /** Fires when the player presses Claim all (shown while any reward can be claimed), to claim every one at once; without it, Claim all reports claim for each. */
   onClaimAll?: (e: UiEvent) => void;
-  /** The upgrade event. */
+  /** Fires when the player presses the upgrade button (upgradeLabel), in the header or a sealed reward's preview; no key. */
   onUpgrade?: (e: UiEvent, key?: string) => void;
-  /** The retry event, after an error. */
+  /** Fires when the player presses Retry under the error; no key. */
   onRetry?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * The player's season pass: their pass level and progress to the next tier,
+ * each tier's free and premium rewards to claim, and the premium upgrade.
  * A season pass: the level on a large gold hex beside the XP bar and the
  * season's clock, then one horizontal track of tiers: a gold premium lane
  * (gilded, crowned, sealed with locks until the game unlocks it) over a
@@ -139,6 +148,8 @@ export interface PassTrackProps {
  * its amount big; a ready one carries a gold Claim, a claimed one wears a
  * stamp. A preview of the chosen reward sits at the end with the gold
  * Claim or Get premium; Claim all leads the header.
+ *
+ * Also known as: battle pass, reward track, tier rewards, premium pass, progression track, seasonal rewards.
  */
 export function PassTrack(props: PassTrackProps) {
   const selectedId = createSignal("");

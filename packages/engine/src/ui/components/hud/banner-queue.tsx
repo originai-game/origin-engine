@@ -9,17 +9,17 @@ export interface BannerItem {
   id: string;
   /** A texture (og.load.texture); 0 or absent draws `glyph` instead. */
   icon?: Texture | 0;
-  /** An icon name, in art's place. */
+  /** An icon of the atlas, drawn when `icon` is 0 or absent; with neither, the banner keeps an empty socket. */
   glyph?: string;
-  /** The small line above the title (Achievement unlocked, New quest). */
+  /** The small line above the title (Achievement unlocked, New quest); empty hides it. */
   kicker?: string;
   /** The banner's headline. */
   title: string;
   /** A line under the title; empty hides it. */
   subtitle?: string;
-  /** The kicker's and icon's colour. */
+  /** The kicker's and icon's colour: neutral, accent, success, warn, danger, epic or legendary. Default accent. */
   tone?: BannerTone;
-  /** Set while the banner plays its exit, before the game removes it. */
+  /** Set while the banner plays its exit, before the game removes it. Default false. */
   leaving?: boolean;
 }
 
@@ -33,11 +33,14 @@ export interface BannerQueueProps {
 }
 
 /**
- * A stack of non-blocking banners at the top centre of the screen
- * (achievements, milestones, a quest unlocked). Each keyed item enters with
+ * Announces achievements, level-ups, new quests and rare drops to the
+ * player as a queue of banners, from the game's list of items. A stack of
+ * non-blocking banners at the top centre of the screen. Each keyed item enters with
  * the unlock cue and plays its exit while `leaving`; the game decides when
  * each one arrives and goes. The stack never takes input. Each banner is
  * dressed by the shared `Notification` pack slots' banner presentation.
+ *
+ * Also known as: achievement popup, achievement toast, unlock banner, notification queue, quest banner, level up banner, toast stack.
  */
 export function BannerQueue(props: BannerQueueProps) {
   return (

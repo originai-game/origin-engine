@@ -3,32 +3,37 @@ import { Spinner } from "./spinner";
 import "./currency.en.strings.ts";
 
 export interface CurrencyProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** Resource name; empty uses Currency. It is the accessible name and a small line over the amount. */
   name: string;
   /** Atlas icon; empty omits it. */
   icon: string;
-  /** Amount held; zero remains visible. Ignored when valueText is supplied. */
+  /** Amount held, a count shown compact (12.5K); zero remains visible. Ignored when valueText is supplied. */
   amount: number;
   /** Game-formatted amount; empty uses the compact amount. */
   valueText: string;
-  /** Game-formatted capacity; empty omits it. The game decides whether the store is full. */
+  /** Game-formatted capacity, shown after a slash; empty omits it. The game decides whether the store is full. */
   limit: string;
-  /** Optional income or drain, including its sign and unit. */
+  /** Optional income or drain, including its sign and unit (+48/s); empty omits it. */
   rate: string;
-  /** At capacity; reads Full in words. */
+  /** At capacity; reads Full in words. Default false. */
   full?: boolean;
-  /** Awaiting the amount; hides stale figures and reads Loading. */
+  /** Awaiting the amount; hides stale figures and reads Loading. Default false. */
   loading?: boolean;
-  /** The balance could not be read; hides stale figures and reads Unavailable. */
+  /** The balance could not be read; hides stale figures and reads Unavailable. Default false. */
   unavailable?: boolean;
 }
 
 /**
+ * How much of one resource the player holds, such as gold, gems or energy:
+ * its `name` and `amount`, with an optional capacity, income rate and Full.
  * A readout, not a button: the resource's icon on a coin socket that
  * overlaps the plate's start, its name over a large rolling amount (it
  * pops when the game changes it), then its capacity, its rate and Full.
  * It is as wide as what it holds and never sends an intent.
+ *
+ * Also known as: resource counter, gold counter, coins display, wallet, balance, money display, gem counter.
  */
 export function Currency(props: CurrencyProps) {
   const figure = () => props.valueText || formatCompact(props.amount);

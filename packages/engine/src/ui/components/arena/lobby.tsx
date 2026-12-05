@@ -9,7 +9,7 @@ import "./arena.en.strings.ts";
 export interface LobbySlot {
   /** The seat's key, reported back with invite. */
   id: string;
-  /** The seat's side: a or b puts it in that team's column; empty seats every seat in one roster. */
+  /** The seat's side: a or b puts it in that team's column; empty seats every seat in one roster. Once any seat has a team, a seat without a or b is not shown. */
   team?: string;
   /** The seat's player; empty when open. */
   name?: string;
@@ -21,13 +21,13 @@ export interface LobbySlot {
   rank?: string;
   /** The rank emblem's icon; empty takes a star. */
   rankIcon?: string;
-  /** The seat is free: a searching plate. */
+  /** The seat is free: a searching plate. Default false. */
   open?: boolean;
-  /** The seat's player hosts. */
+  /** The seat's player hosts. Default false. */
   host?: boolean;
-  /** The seat's player is ready (its light turns on and pops). */
+  /** The seat's player is ready (its light turns on and pops); otherwise it reads Not ready. Default false. */
   ready?: boolean;
-  /** The seat is the local player's. */
+  /** The seat is the local player's: lit and tagged You. Default false. */
   local?: boolean;
 }
 
@@ -46,23 +46,23 @@ export interface ArenaLobbyProps {
   countdown?: string;
   /** The lobby's seats in the game's order. */
   slots?: ReadonlyArray<LobbySlot>;
-  /** Open seats offer Invite (false: they only search). */
+  /** Open seats offer Invite (false: they only search). Default false. */
   canInvite?: boolean;
-  /** The local player is ready: the button reads Cancel ready (unready) instead of Ready up (ready). */
+  /** The local player is ready: the button reads Cancel ready (unready) instead of Ready up (ready). Default false. */
   isReady?: boolean;
-  /** The ready button is offered (false: disabled). */
+  /** The ready button is offered (false: disabled). Default false. */
   canReady?: boolean;
-  /** The local player hosts: Start match is shown. */
+  /** The local player hosts: Start match is shown. Default false. */
   isHost?: boolean;
-  /** Start match is offered (false: disabled; the game decides when the match can start). */
+  /** Start match is offered (false: disabled; the game decides when the match can start). Default false. */
   canStart?: boolean;
-  /** Invite to an open seat. */
+  /** Fires when the player presses Invite on an open seat, with the event and the seat's id. */
   onInvite?: (e: UiEvent, id: string) => void;
-  /** Ready up. */
+  /** Fires when the player presses Ready up (or uses the details action) while not ready and canReady, with the event. */
   onReady?: (e: UiEvent) => void;
-  /** Cancel ready. */
+  /** Fires when the player presses Cancel ready (or uses the details action) while ready and canReady, with the event. */
   onUnready?: (e: UiEvent) => void;
-  /** The host starts the match. */
+  /** Fires when the host presses Start match while canStart, with the event. */
   onStart?: (e: UiEvent) => void;
 }
 
@@ -100,6 +100,8 @@ function Column(props: { team: "a" | "b" | "none"; name: string; slots: Readonly
 }
 
 /**
+ * Shows who has joined a match and who is ready before it starts, from the
+ * seats in `slots` by team, and lets the player ready up, invite and, as host, start.
  * A match lobby laid out like a game's: the match's name and line, a big
  * countdown when the game runs one, the seats as player cards in team
  * columns facing across a VS (or one roster when the seats have no team),
@@ -108,6 +110,8 @@ function Column(props: { team: "a" | "b" | "none"; name: string; slots: Readonly
  * offering Invite. Big Ready up or Cancel ready (also the details action,
  * X or pad Y) and, for the host, a gold Start match. The game decides who
  * is ready and when the match can start.
+ *
+ * Also known as: pregame lobby, match lobby, party lobby, waiting room, team lobby, game room.
  */
 export function ArenaLobby(props: ArenaLobbyProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("arena.lobby.title");

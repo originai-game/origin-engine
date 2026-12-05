@@ -3,6 +3,7 @@ import { GameTile } from "./game-tile";
 import "./item-slot.en.strings.ts";
 
 export interface ItemSlotProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The item name, also its accessible name and tooltip. Empty slots use the localized empty-slot name. */
   name?: string;
@@ -10,11 +11,11 @@ export interface ItemSlotProps {
   icon?: string;
   /** The quantity; a badge appears above 1. Default 1. */
   count?: number;
-  /** The item's rarity: common, uncommon, rare, epic, legendary or mythic. Default "common". */
+  /** The item's rarity: common, uncommon, rare, epic, legendary or mythic; any other word frames as common. Default "common". */
   rarity?: string;
   /** Seconds remaining, supplied by the game. A cooling item can still be selected for inspection. Default 0. */
   cooldown?: number;
-  /** The cooldown's full duration; the overlay shows the remaining fraction. Default 1. */
+  /** The cooldown's full duration in seconds; the overlay shows the remaining fraction. Default 1. */
   cooldownMax?: number;
   /** A shortcut label; empty hides it. */
   keyLabel?: string;
@@ -30,13 +31,17 @@ export interface ItemSlotProps {
   empty?: boolean;
   /** Show the wrapping item name below the slot. Default false. */
   showName?: boolean;
-  /** The choose event, with the row's key where it comes from a row. */
+  /** Fires when the player presses the slot, with the press event (no key is passed). */
   onChoose?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * One inventory or equipment slot the player can choose: the item's `name`,
+ * icon, count, rarity and cooldown, or an empty, locked or loading slot.
  * Inventory/equipment slot composing `<GameTile>` with localized accessible
  * state labels, native radial cooldown wipe, and theme-coherent rarity framing.
+ *
+ * Also known as: inventory slot, bag slot, equipment slot, item cell, backpack slot, gear slot.
  */
 export function ItemSlot(props: ItemSlotProps) {
   const empty = () => props.empty ?? false;

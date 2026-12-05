@@ -3,8 +3,9 @@ import { For, Icon, Image, packClass, Scroll, Show, Text, View } from "@originga
 import "./rpg.en.strings.ts";
 
 export interface RpgStatsProps {
+  /** Classes after its own on the sheet (a placement, a size). */
   class?: string;
-  /** The sheet's heading (Stats). */
+  /** The sheet's heading (Stats); also its label. */
   title: string;
   /** The character's name, under the portrait. */
   name: string;
@@ -16,21 +17,25 @@ export interface RpgStatsProps {
   glyph?: string;
   /** Unspent points as the game words it (3 points to spend), lit gold on the portrait's foot; empty hides it. */
   points: string;
-  /** The primary attributes as medallions, keyed rows of { id, icon, label, value, bonus }: value the big figure; bonus what gear or effects add (+4), empty hides it; tone down inks the bonus in danger (a penalty). */
+  /** The primary attributes as medallions, keyed rows of { id, icon, label, value, bonus, tone }: icon an atlas icon in the medallion; value the big figure; bonus what gear or effects add (+4), empty hides it; tone down inks the bonus in danger (a penalty), any other value or absent leaves it as a gain. Empty hides the medallions. */
   attributes?: ReadonlyArray<{ id: string; icon: string; label: string; value: string; bonus: string; tone?: string }>;
   /** The derived-stat sections in order, keyed rows of { id, label } (Offense, Defense, Resistances). */
   groups?: ReadonlyArray<{ id: string; label: string }>;
-  /** The derived stats, keyed rows of { id, group, icon, label, value, tone }: group a section's id; value as the game words it; tone up (raised, success) or down (lowered, danger), empty for neither. */
+  /** The derived stats, keyed rows of { id, group, icon, label, value, tone }: group a section's id (a row whose group is not listed is not shown); value as the game words it; tone up (raised, success) or down (lowered, danger), empty for neither. */
   rows?: ReadonlyArray<{ id: string; group: string; icon: string; label: string; value: string; tone: string }>;
 }
 
 /**
- * A character stats sheet that fills its frame: the portrait standing in a
- * lit well with the name, class line and unspent points under it; the
- * primary attributes as octagonal medallions with big figures; and the
- * derived stats in titled sections of icon cells, raised ones in the
- * success colour and lowered ones in danger. Read only; the stat sections
- * scroll inside the frame's height.
+ * A character's stats in full: primary attributes with their bonuses,
+ * derived stats in sections marked raised or lowered, and the name, class
+ * line and unspent points. A character stats sheet that fills its frame: the
+ * portrait standing in a lit well with the name, class line and unspent
+ * points under it; the primary attributes as octagonal medallions with big
+ * figures; and the derived stats in titled sections of icon cells, raised
+ * ones in the success colour and lowered ones in danger. Read only; the stat
+ * sections scroll inside the frame's height.
+ *
+ * Also known as: stat sheet, attributes screen, character stats, derived stats, stat screen, stat points.
  */
 export function RpgStats(props: RpgStatsProps) {
   return (

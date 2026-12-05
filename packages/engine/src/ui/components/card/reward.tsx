@@ -6,24 +6,27 @@ import { CardFace } from "./face";
 import "./card.en.strings.ts";
 
 export interface CardRewardProps {
+  /** Classes after the screen's own (a placement, a size): it fills the space it is given by default. */
   class?: string;
-  /** The heading as the game words it (Choose a reward, Treasure). */
+  /** The heading as the game words it (Choose a reward, Treasure); also what a screen reader calls it. */
   title: string;
-  /** A small line over the title naming the moment (Victory · Floor 7); empty hides it. */
+  /** A small line over the title naming the moment (Victory · Floor 7); empty or omitted (the default) hides it. */
   kicker?: string;
-  /** The offers the game rolled, keyed rows of { id, relic, name, cost, icon, art, type, typeLabel, rarity, text, enabled }: relic true draws a relic (its icon, typeLabel or Relic, name and text) instead of a card; enabled false when the game will not let it be taken. */
+  /** The offers the game rolled, keyed rows of { id, relic, name, cost, icon, art, type, typeLabel, rarity, text, enabled }: relic true draws a relic (its icon, typeLabel or Relic, name and text) instead of a card; the other fields draw a card face as CardFace does; enabled false when the game will not let it be taken (disabled and dimmed). Empty says Nothing to choose. */
   choices: ReadonlyArray<{ id: string; relic: boolean; name: string; cost: string; icon: string; art: Texture | 0; type: string; typeLabel: string; rarity: string; text: string; enabled: boolean }>;
-  /** The offer the player is looking at (focused or tapped once); empty is none. */
+  /** The id of the offer the player is looking at (focused or tapped once), framed in brackets; empty is none. */
   selected: string;
   /** The skip button's text (Skip, Take nothing); empty hides it (Back still reports skip; a game that offers none ignores it). */
   skipLabel: string;
-  /** The pick event, with the row's key where it comes from a row. */
+  /** Fires when the player takes an offer the game allows (tap, Enter, pad A); key is the offer's id. */
   onPick?: (e: UiEvent, key?: string) => void;
-  /** The skip event, with the row's key where it comes from a row. */
+  /** Fires on the skip button, or on Back (Escape, pad B) while focus is in the screen; no key. */
   onSkip?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Lets the player take one of the cards or relics the game rolled as a reward,
+ * or skip.
  * Pick one of the game's offers: cards drawn as cards, relics as a gold
  * plate with their mark, kind, name and text, and a skip button. The game
  * rolls the offers and applies the pick; the screen reports pick (an
@@ -32,6 +35,8 @@ export interface CardRewardProps {
  * looking at wears brackets. The offers share one row while it fits; a
  * phone shows one at nearly full width, so its text stays whole, with the
  * next one peeking at the faded edge, and scrolls sideways.
+ *
+ * Also known as: card draft, card pick, loot choice, reward screen, relic choice, choose one.
  */
 export function CardReward(props: CardRewardProps) {
   return (

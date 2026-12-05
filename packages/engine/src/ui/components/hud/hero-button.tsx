@@ -3,34 +3,39 @@ import { Button } from "../../controls/button";
 import { InputGlyph } from "../../controls/input-glyph";
 
 export interface HeroButtonProps {
+  /** Extra classes on the button, after its own. */
   class?: string;
   /** Its words (End turn). */
   label: string;
-  /** A short line under the words (2 actions left); empty is none. */
+  /** A short line under the words (2 actions left), also its description for a screen reader; empty is none. */
   detail?: string;
   /** primary (empty, the gold plate), premium, secondary or danger. */
   tone?: string;
-  /** Shown but inert (Waiting). */
+  /** Shown but inert (Waiting): no press, never ready. Default false. */
   disabled?: boolean;
   /** A keycap before the words (E); empty is none. */
   key?: string;
   /** An og-input action whose bound glyph is the keycap; wins over key. */
   action?: string;
-  /** A charge filling along its foot, 0 to 1 (a super, a focus); full lights it like ready. Negative is none. Default -1. */
+  /** A charge filling along its foot, a 0..1 fraction (a super, a focus); 1 or more lights it like ready. Negative is none. Default -1. */
   charge?: number;
-  /** The game says it is the moment to press it (your turn, a super ready): it glows, breathes and a sheen sweeps it. */
+  /** The game says it is the moment to press it (your turn, a super ready): it glows, breathes and a sheen sweeps it. Default false. */
   ready?: boolean;
-  /** Press. */
+  /** Fires when it is pressed (never while disabled); each press also kicks it. */
   onPress?: (e: UiEvent) => void;
 }
 
 /**
- * A hero action's button: a big cut plate (primary's gold, premium's
+ * The screen's one big action the player takes next (End turn, Fight,
+ * Ultimate), with its key, a line under it, a charge and when it is ready;
+ * reports a press. A hero action's button: a big cut plate (primary's gold, premium's
  * richer gold, secondary's steel, danger's crimson) with a keycap and its
  * words in large condensed capitals, an optional line under them, and a
  * charge filling along its foot. Ready (the game says so, or its charge is
  * full) it glows, breathes and a sheen sweeps across it; a press kicks it.
  * Its face, words and charge are the Hero component's pack slots.
+ *
+ * Also known as: call to action, cta button, end turn button, main action button, big button, primary button.
  */
 export function HeroButton(props: HeroButtonProps) {
   const tone = () => props.tone ?? "";

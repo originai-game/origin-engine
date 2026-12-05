@@ -9,16 +9,17 @@ import { HudPlate } from "../hud/hud-plate";
 import "./shooter.en.strings.ts";
 
 export interface CombatHudProps {
+  /** Classes after its own on the HUD stage. */
   class?: string;
-  /** Health now. */
+  /** Health now; the bar is cut into cells of 25, low at 30 % and critical at 15 % of the most. Default 0. */
   health?: number;
   /** Most health. Default 1. */
   healthMax?: number;
-  /** Shield now, a strip over the health bar. */
+  /** Shield now, a strip over the health bar. Default 0. */
   shield?: number;
-  /** Most shield; 0 hides the strip. */
+  /** Most shield; 0 hides the strip. Default 0. */
   shieldMax?: number;
-  /** Crosshair spread, 0 to 1 (Crosshair). */
+  /** Crosshair spread, 0 (settled) to 1 (widest) (Crosshair). Default 0. */
   spread?: number;
   /** Crosshair hit mark: none, hit, headshot, kill or shieldBreak. Default none. */
   hit?: string;
@@ -28,30 +29,34 @@ export interface CombatHudProps {
   aimed?: boolean;
   /** Crosshair shape: cross, dot or circle. Default cross. */
   shape?: string;
-  /** Weapon name (AmmoCounter). */
+  /** Weapon name (AmmoCounter). Default empty. */
   weapon?: string;
   /** Fire mode: auto, burst or single. Default auto. */
   mode?: string;
-  /** Rounds in the magazine. */
+  /** Rounds in the magazine, a count; low at a quarter of capacity. Default 0. */
   magazine?: number;
-  /** Magazine size. */
+  /** Magazine size, a count. Default 0. */
   capacity?: number;
-  /** Rounds in reserve. */
+  /** Rounds in reserve, a count. Default 0. */
   reserve?: number;
   /** Reload progress 0 to 1; negative when not reloading. Default -1. */
   reloading?: number;
-  /** Incoming hits (DamageDirection). */
+  /** Incoming hits, each a wedge round the reticle pointing where it came from (DamageDirection). */
   hits?: ReadonlyArray<DamageDirectionHit>;
   /** Killfeed rows, newest first (Killfeed). */
   feed?: ReadonlyArray<KillfeedRow>;
 }
 
 /**
- * The shooter's whole HUD: the reticle and incoming hit directions centred
- * over the playfield, with `feed` (Killfeed), `vitals` (StatBar) and `ammo`
+ * A shooter's whole HUD in one: health and shield, ammunition and fire mode,
+ * the crosshair with its hit marks, where incoming damage comes from and the
+ * killfeed. The reticle and incoming hit directions centred over the
+ * playfield, with `feed` (Killfeed), `vitals` (StatBar) and `ammo`
  * (AmmoCounter) docked through `<HudStage>` and `<HudDock>` so themes and
  * `file.layout` assets arrange corners, insets and compact reflow per
  * breakpoint.
+ *
+ * Also known as: fps hud, shooter hud, heads-up display, combat overlay, crosshair and ammo, battle hud.
  */
 export function CombatHud(props: CombatHudProps) {
   return (

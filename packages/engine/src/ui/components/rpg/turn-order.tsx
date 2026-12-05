@@ -5,23 +5,30 @@ import { HudCounter } from "../hud/hud-plate";
 import "./rpg.en.strings.ts";
 
 export interface RpgTurnEntry {
+  /** The turn's key; a combatant acting twice needs two keys. */
   id: string;
+  /** The combatant's name, read for its portrait. */
   name: string;
+  /** A portrait texture (og.load.texture); 0 draws the icon tinted by side. */
   portrait: Texture | 0;
   /** Optional fallback atlas icon when portrait is 0 (defaults to shield for ally, skull for enemy, star for neutral). */
   icon?: string;
+  /** ally, enemy or neutral (any other value): the portrait's rim and tint. */
   side: string;
+  /** Its turn now: a larger portrait in a gold ring, lifted. */
   acting: boolean;
+  /** Out of the fight: its portrait dims and greys. */
   down: boolean;
-  /** Optional Action Value (AV) countdown to next turn (e.g. 0, 14, 38). */
+  /** Optional Action Value (AV) countdown to next turn (e.g. 0, 14, 38), under the portrait; absent hides it. */
   av?: number;
-  /** Render a round-boundary divider after this turn entry. */
+  /** Render a round-boundary divider (Next) after this turn entry. Default false. */
   roundDividerAfter?: boolean;
 }
 
 export interface RpgTurnOrderProps {
+  /** Classes after its own on the root (a placement, a width). */
   class?: string;
-  /** The round, on the plate under the portraits. */
+  /** The round, on the plate under the portraits (Round 3). */
   round: number;
   /** Keyed rows in the order they act: side ally, enemy or neutral; acting the one whose turn it is; portrait a texture, 0 draws a role icon fallback; optional av (Action Value) & roundDividerAfter. */
   turns?: ReadonlyArray<RpgTurnEntry>;
@@ -35,10 +42,14 @@ function fallbackIcon(side: string, icon?: string): string {
 }
 
 /**
- * The initiative timeline: portraits in acting order, the active combatant
- * highlighted with a crisp ring, flanked by real ornamental end rules, with
- * optional Action Value (AV) readouts and round boundary dividers. When
- * portrait is 0, draws a tinted faction icon so no hollow boxes appear.
+ * Who acts when in a turn-based battle: the combatants in acting order,
+ * whose turn it is, who is down and the round. The initiative timeline:
+ * portraits in acting order, the active combatant highlighted with a
+ * crisp ring, flanked by real ornamental end rules, with optional Action
+ * Value (AV) readouts and round boundary dividers. When portrait is 0,
+ * draws a tinted faction icon so no hollow boxes appear. Read only.
+ *
+ * Also known as: initiative order, turn queue, turn timeline, action order, atb gauge, turn tracker.
  */
 export function RpgTurnOrder(props: RpgTurnOrderProps) {
   const dock = useDockedHudSlot();

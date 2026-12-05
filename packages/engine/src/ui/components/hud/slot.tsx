@@ -10,9 +10,9 @@ export interface HudSlotProps {
   icon?: Texture | 0;
   /** An icon of the atlas, drawn when there is no art; empty is none. */
   glyph?: string;
-  /** The input as the game names it (1, Q), on a key cap under the slot; empty is none. */
+  /** The input as the game names it (1, Q), on a key cap under the slot, hidden on touch screens; empty is none. */
   key?: string;
-  /** skill, item (a smaller consumable with its count on a tag) or ultimate (larger, inside a gold ring that fills with its charge). */
+  /** skill (the default), item (a smaller consumable with its count on a tag) or ultimate (larger, inside a gold ring that fills with its charge). */
   kind?: string;
   /** The share of its cooldown still to run, 0 to 1: a translucent dark sweep; 0 is none. */
   cooldown?: number;
@@ -20,7 +20,7 @@ export interface HudSlotProps {
   time?: string;
   /** How many are left, on a tag at the slot's corner; 0 shows none. */
   count?: number;
-  /** Resource cost (e.g. "45"); tinted red when unaffordable instead of stamping text across the icon. */
+  /** Resource cost as the game words it (e.g. "45"), on a chip at the top-start corner; tinted red when unaffordable instead of stamping text across the icon; empty is none. */
   cost?: string | undefined;
   /** Ready and worth pressing now: a lit edge and a glow (an ultimate at full charge has them without it). */
   ready?: boolean | undefined;
@@ -28,26 +28,30 @@ export interface HudSlotProps {
   unaffordable?: boolean | undefined;
   /** Temporarily disabled (cannot be activated). */
   disabled?: boolean | undefined;
-  /** Why it cannot be used (No mana), announced for accessibility; empty is none. */
+  /** Why it cannot be used (No mana), announced with its name for accessibility while unaffordable; empty is none. */
   reason?: string | undefined;
   /** Charges held, tucked inside the slot's top-end corner. */
   charges?: number | undefined;
-  /** Charges it holds; 0 draws no charge indicator. */
+  /** Charges it holds: pips up to 4, a number past that; 0 draws no charge indicator. */
   chargesMax?: number | undefined;
-  /** An ultimate's charge, 0 to 1: its ring's lit arc and, under 1, the percent on it. */
+  /** An ultimate's charge, 0 to 1: its ring's lit arc and, under 1, the percent on it; at 1 it is ready. */
   charge?: number | undefined;
-  /** Optional activation handler; when provided, the slot becomes interactive (button role, focusable, pressable). */
+  /** Fires with the press event when the player activates the slot; when provided, the slot becomes interactive (button role, focusable, pressable unless disabled). */
   onUse?: ((e: UiEvent) => void) | undefined;
   /** Extra classes for the root. */
   class?: string | undefined;
 }
 
 /**
+ * One ability, item or ultimate on the player's hotbar: its icon, input
+ * key, cooldown, cost, charges, stack count and an ultimate's charge.
  * One slot of a HUD's skill bar: supports both read-only and interactive
  * (`onUse`) modes, distinct sizing hierarchy (`item < skill < ultimate`),
  * translucent cooldown sweep so the icon stays recognizable beneath the
  * countdown number, dimmed icon + crisp red cost/shortage pill (never
  * stamping multi-line text across the icon), and corner-tucked charge pips.
+ *
+ * Also known as: ability slot, skill slot, hotbar slot, action slot, item slot, quickslot, spell button.
  */
 export function HudSlot(props: HudSlotProps) {
   const cooldown = () => Math.min(Math.max(props.cooldown ?? 0, 0), 1);

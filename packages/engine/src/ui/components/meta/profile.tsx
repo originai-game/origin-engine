@@ -14,47 +14,51 @@ export interface ProfileProps {
   name: string;
   /** Stable player handle or discriminator, as the game words it; empty hides it. */
   handle: string;
-  /** Loaded portrait texture; zero uses the base Avatar fallback. */
+  /** Loaded portrait texture (og.load.texture); zero uses the base Avatar fallback icon. */
   portrait: Texture | 0;
   /** Level on the portrait's hex badge; zero hides it. */
   level: number;
-  /** Presence: online, away, busy or offline; empty hides it. */
+  /** Presence: online, away, busy or offline (any other word reads offline), a light on the portrait's rim; empty hides it. */
   status: string;
-  /** The frame the game awarded round the portrait (gold, epic, legendary, mythic); empty is plain. */
+  /** The frame the game awarded round the portrait (gold, epic, legendary, mythic); empty or omitted is plain. */
   frame?: string;
   /** Game-formatted rank or title (Gold II); empty hides the rank emblem. */
   rank: string;
-  /** The rank emblem's icon (rank, medal, crown, trophy); empty uses rank. */
+  /** The rank emblem's icon (rank, medal, crown, trophy); empty or omitted uses rank. */
   rankIcon?: string;
-  /** A line under the rank (Season 4 · Top 8%); empty hides it. */
+  /** A line under the rank (Season 4 · Top 8%); empty or omitted hides it. */
   rankDetail?: string;
   /** Player biography or activity; wraps, empty hides it. */
   bio: string;
-  /** Keyed { id, label, value, detail, icon } readouts. The game formats every value and decides the order; icon an atlas icon (empty none). */
+  /** Keyed { id, label, value, detail, icon } readouts. The game formats every value and decides the order; value large, popping as it changes; detail a line under it (empty hides it); icon an atlas icon beside the label (empty none). Empty says No stats yet. */
   stats: ReadonlyArray<{ id: string; label: string; value: string; detail: string; icon?: string }>;
-  /** Keyed { id, label, disabled, reason, pending, primary } actions (friend, invite, report). primary marks the one gold action; pending disables it and reads Sending. The game owns permissions and effects. */
+  /** Keyed { id, label, disabled, reason, pending, primary } actions (friend, invite, report). primary marks the one gold action; pending disables it and reads Sending; disabled disables it; reason the game's words under it, and its description (empty none). Empty hides the actions. The game owns permissions and effects. */
   actions: ReadonlyArray<{ id: string; label: string; disabled: boolean; reason: string; pending: boolean; primary?: boolean }>;
-  /** Hide statistics and show Stats are private; no private values are mounted. */
+  /** Hide statistics and show Stats are private; no private values are mounted. Default false. */
   privateStats?: boolean;
-  /** Loading profile data; hides stale identity, statistics and actions behind the loader. */
+  /** Loading profile data; hides stale identity, statistics and actions behind the loader. Default false. */
   loading?: boolean;
   /** Error message; hides stale data and offers retry. Empty means no error. */
   error: string;
-  /** No profile found; hides stale identity, statistics and actions. */
+  /** No profile found: says so and hides stale identity, statistics and actions. Default false. */
   empty?: boolean;
-  /** The action event, with the action's key. */
+  /** Fires when the player presses an action that is neither disabled nor pending; key is the action's id. */
   onAction?: (e: UiEvent, key?: string) => void;
-  /** The retry event. */
+  /** Fires when the player presses Retry under the error; no key. */
   onRetry?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * A player's profile: their name, portrait, level, presence, rank, bio and
+ * stats, with the game's actions on them (add friend, invite, report).
  * A player card: a banner, which takes the room the stats leave, with the hero portrait in its awarded frame (the
  * level on a hex badge, a status light), the name huge in the display face
  * over the handle and bio, and the rank emblem on an octagon with its
  * title; under it the stats as tiles with big figures that pop when the
  * game changes them, and the actions as plates (one gold). Private stats,
  * loading, an error and no profile each have their state.
+ *
+ * Also known as: player card, user card, account page, player stats, career stats, player info.
  */
 export function Profile(props: ProfileProps) {
   return (

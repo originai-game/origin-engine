@@ -5,44 +5,70 @@ import { Inline } from "../../layout/flow";
 import "./ability-bar.en.strings.ts";
 
 export interface AbilityBarSlot {
+  /** The slot's key, handed back to `onUse`. */
   id: string;
+  /** An icon of the atlas on its face. */
   icon: string;
+  /** Texture artwork drawn instead of the icon; 0 or absent uses the icon. */
   image?: Texture | 0 | undefined;
+  /** Its size in the strip: item (compact), skill or ultimate (largest). Absent: ultimate when `ultimate` is 0 or more, item when it has a count, no cost and at most one charge, else skill. */
   kind?: "item" | "skill" | "ultimate" | undefined;
+  /** What a screen reader calls it (Fireball). */
   name: string;
+  /** The og-input action whose glyph its key cap shows on the device used last; empty is none. */
   action: string;
+  /** A label for the key cap instead of the action's glyph (Q, LB); empty shows the action's. */
   hotkey: string;
+  /** Seconds of cooldown left; 0 is ready. */
   cooldown: number;
+  /** The cooldown's whole length in seconds; the sweep shows cooldown over it; 0 or less draws a full sweep while cooling. */
   cooldownMax: number;
+  /** Its cost (40), in the face's top-start corner while ready and not an ultimate; empty is none. */
   cost: string;
+  /** Not enough resource: the icon dims and the cost turns to a shortage chip. */
   unaffordable: boolean;
+  /** Not learnt yet: a lock over dark art; it cannot be used. */
   locked: boolean;
+  /** Toggled on or channelling: a lit edge (a lit ring on an ultimate). */
   active: boolean;
+  /** How many are left (potions, scrolls), in the bottom-end corner; 0 shows none. Default 0. */
   count?: number;
+  /** Charges ready, shown when maxCharges is over 1. Default 0. */
   charges?: number;
+  /** Charges it holds: pips up to 4, a figure past that; 0 or 1 shows none. Default 0. */
   maxCharges?: number;
+  /** Ranks learnt, as lit pips under it. Default 0. */
   level?: number;
+  /** Ranks it has; 0 draws no pips. Default 0. */
   maxLevel?: number;
+  /** An ultimate's charge, a 0..1 fraction filling a ring round it with a percent; negative is a plain slot. Default -1. */
   ultimate?: number;
+  /** The target is out of range: the icon dims under a danger wash. Default false. */
   outOfRange?: boolean;
+  /** Cannot be used now: the art washes out under a slash. Default false. */
   disabled?: boolean;
 }
 
 export interface AbilityBarProps {
+  /** Extra classes on the strip, after its own. */
   class?: string;
-  /** The slots, in order; passes full AbilitySlot props including charges, levels, ultimate charge, outOfRange, and disabled. */
+  /** The slots, in order; each passes its AbilitySlot props straight through. */
   slots: ReadonlyArray<AbilityBarSlot>;
   /** The slots run top to bottom; false is a row. */
   column?: boolean;
-  /** Use. */
+  /** Fires when a slot is pressed (not while it is locked or disabled; cooling, unaffordable and out of range still fire), with the slot's `id`; the game decides whether it casts. */
   onUse?: (e: UiEvent, id: string) => void;
 }
 
 /**
- * A strip of AbilitySlot blocks standing on the HUD's low tray (Hud.tray):
- * preserves the item < skill < ultimate sizing hierarchy and passes every
- * AbilitySlot prop (charges, maxCharges, level, maxLevel, ultimate,
- * outOfRange, disabled) straight through.
+ * The player's hotbar of skills, items and an ultimate, each with its key,
+ * cooldown, charges, cost and ranks, from a list of slots; reports which one
+ * the player uses. A strip of AbilitySlot blocks standing on the HUD's low
+ * tray (Hud.tray): preserves the item < skill < ultimate sizing hierarchy
+ * and passes every AbilitySlot prop (charges, maxCharges, level, maxLevel,
+ * ultimate, outOfRange, disabled) straight through.
+ *
+ * Also known as: hotbar, action bar, skill bar, spell bar, quick slots, ability tray, moba skill bar.
  */
 export function AbilityBar(props: AbilityBarProps) {
   return (

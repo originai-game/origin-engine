@@ -22,22 +22,31 @@ const RARITY_RANK: Record<string, number> = {
 
 export type InventorySortKey = "rarity" | "name" | "recent";
 
+/** One item in the inventory: a backpack item with its category, detail card and comparison. */
 export interface InventoryItem extends RpgBackpackItem {
-  /** Category tab id (e.g. "gear", "armour", "use", "mat"). */
+  /** Category tab id (e.g. "gear", "armour", "use", "mat"); omitted shows the item under every tab. */
   category?: string;
-  /** Optional item card detail data for the right-hand inspector pane. */
+  /** Optional item card detail data for the right-hand inspector pane; each field left out comes from the item (name, icon, texture, rarity; kind falls back to the rarity; buttons Equip or Unequip and Drop). */
   card?: Partial<Omit<RpgItemCardProps, "class" | "onEquip" | "onDiscard">>;
-  /** Name of the currently equipped item in the same slot (shown when comparing). */
+  /** Name of the currently equipped item in the same slot; with `compare` on and the item not equipped it shows the comparison banner and the card's deltas, else the deltas are hidden. */
   compareName?: string;
 }
 
+/** One equipped slot in the loadout strip. */
 export interface InventoryLoadoutSlot {
+  /** Stable key. */
   id: string;
+  /** The slot's name (Weapon, Ring), read out when `name` is empty. */
   slotLabel: string;
+  /** The equipped item's id in `items`; pressing the slot selects it. Omitted, the slot does nothing when pressed. */
   itemId?: string;
+  /** Atlas icon of the equipped item; with no icon and no texture the slot shows empty. */
   icon?: string;
+  /** The equipped item's name, read out as the slot's label. */
   name?: string;
+  /** Rarity frame: common, uncommon, rare, epic, legendary or mythic; unknown is common. */
   rarity?: string;
+  /** Item art drawn in place of the icon; absent or 0 shows the icon. */
   texture?: Texture | 0;
 }
 
@@ -46,45 +55,59 @@ export interface InventoryPanelProps {
   class?: string;
   /** Heading for the backpack grid (default "Inventory"). */
   title?: string;
-  /** Small uppercase kicker above the heading. */
+  /** Small kicker above the heading; omitted or empty hides it. */
   kicker?: string;
-  /** Category tabs for filtering the backpack grid. */
+  /** Category tabs for filtering the backpack grid, each { id, label, count }; an id of `"all"` shows every item. Empty hides the tab row. */
   tabs: ReadonlyArray<{ id: string; label: string; count: number }>;
-  /** Controlled active tab id (uncontrolled fallback works out of the box). */
+  /** Controlled active tab id; omitted, the panel tracks it itself from the first tab (or `"all"`). */
   tab?: string;
   /** Items in the backpack with optional rich `card` metadata for inspection/compare. */
   items: ReadonlyArray<InventoryItem>;
-  /** Compact equipped loadout summary strip above the grid. */
+  /** Compact equipped loadout summary strip above the grid; omitted or empty hides it. */
   loadout?: ReadonlyArray<InventoryLoadoutSlot>;
-  /** Controlled selected item id. */
+  /** Controlled selected item id; omitted, the panel tracks it itself. An unknown id falls back to the first shown item. */
   selected?: string;
-  /** Controlled sort mode (`"rarity" | "name" | "recent"`). */
+  /** Controlled sort mode: `"rarity"` (mythic first, the default), `"name"` (alphabetical) or `"recent"` (the order of `items`). */
   sort?: InventorySortKey;
-  /** Controlled compare-against-equipped toggle. */
+  /** Controlled compare-against-equipped toggle; omitted, the panel tracks it itself, starting on. */
   compare?: boolean;
-  /** Capacity readout (`"12 / 36 slots"`). */
+  /** Capacity readout (`"12 / 36 slots"`); omitted or empty hides it. */
   capacity?: string;
-  /** Carry weight readout (`"92.4 / 120"`). */
+  /** Carry weight readout (`"92.4 / 120"`); omitted or empty hides the weight footer. */
   weight?: string;
-  /** Carry weight fraction (0..1; >1 overburdened). */
+  /** Carry weight as a 0..1 fraction of the limit; above 1 is overburdened. Default 0. */
   load?: number;
-  /** Gold / purse display string. */
+  /** Gold / purse display string; omitted or empty hides it. */
   gold?: string;
+  /** An item tile, or a loadout slot with an `itemId`, pressed: the event and the item's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
+  /** A category picked, by its tab or by the panel's own previous/next cycling: the event and the tab's id. */
   onChoosetab?: (e: UiEvent, key?: string) => void;
+  /** The previous-category bumper or `tabPrev` action: the event only. Omitted, the panel steps to the previous tab itself (wrapping) and reports `onChoosetab`. */
   onTabPrev?: (e: UiEvent, key?: string) => void;
+  /** The next-category bumper or `tabNext` action: the event only. Omitted, the panel steps to the next tab itself (wrapping) and reports `onChoosetab`. */
   onTabNext?: (e: UiEvent, key?: string) => void;
+  /** A sort mode picked: the event and the mode. */
   onSort?: (e: UiEvent, sort: InventorySortKey) => void;
+  /** The compare switch flipped: the event and the new state. */
   onToggleCompare?: (e: UiEvent, compare: boolean) => void;
+  /** The item card's main button (Equip, Unequip, Use) or `details` action: the event and the selected item's id. */
   onEquip?: (e: UiEvent, key?: string) => void;
+  /** The item card's second button (Drop): the event and the selected item's id. */
   onDiscard?: (e: UiEvent, key?: string) => void;
+  /** A backpack tile dropped on another: the dragged item's id and the target's. */
   onMove?: (e: UiEvent, move: { dragged: string; target: string }) => void;
 }
 
 /**
- * Commercial split RPG Inventory panel: equipped loadout quick-strip, sort &
- * compare-equipped toolbar, virtualized `RpgBackpack` grid on the start side,
- * and a live `RpgItemCard` detail & stat-comparison inspector on the end side.
+ * The player's whole inventory: what they carry by category, what they have
+ * equipped, and the selected item's details compared with their gear, with
+ * equip and drop. A split panel: equipped loadout quick-strip, sort &
+ * compare-equipped toolbar, `RpgBackpack` grid on the start side (filtered by
+ * tab and sorted here), and a live `RpgItemCard` detail & stat-comparison
+ * inspector on the end side.
+ *
+ * Also known as: inventory screen, bag, items menu, equipment screen, gear screen, stash, loot management.
  */
 export function InventoryPanel(props: InventoryPanelProps) {
   const world = useWorld();

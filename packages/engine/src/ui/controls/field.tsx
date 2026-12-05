@@ -4,17 +4,21 @@ import { IconButton } from "./icon-button";
 export interface FieldOptions {
   /** The value. Given, the game owns it and writes back each `onValueChange`. Left out, the field keeps its own, from `defaultValue`. */
   value?: string | undefined;
+  /** Its first text when the field keeps its own (no `value`). Default empty. */
   defaultValue?: string | undefined;
   /** What is wrong with the value; non-empty marks the field invalid. */
   error?: string | undefined;
   /** Marks the field invalid without words (the error is shown elsewhere). */
   invalid?: boolean | undefined;
-  /** The most characters it takes; shows a count of them under the field. */
+  /** The most characters it takes (longer text is cut); shows a count of them under the field. 0 or absent: no limit and no count. */
   maxLength?: number | undefined;
+  /** It cannot be focused or edited, and `disabled:` styles apply. Default false. */
   disabled?: boolean | undefined;
+  /** Its text can be read, selected and focused, but not edited. Default false. */
   readOnly?: boolean | undefined;
   /** A mark after the label; the game still checks the value. */
   required?: boolean | undefined;
+  /** The player edited the text (or pressed clear): the new text, cut to `maxLength`, and why. Not called while disabled or read only. */
   onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
   /** Enter in a single-line field, or the semantic submit operation. */
   onSubmit?: ((e: UiEvent) => void) | undefined;
@@ -71,9 +75,11 @@ export const FieldPrimitive = definePrimitive({
 export interface TextFieldProps extends FieldOptions {
   /** The field's visible label, also its name for screen readers. */
   label: string;
+  /** Faint text shown in the field while it is empty (Your name). */
   placeholder?: string | undefined;
   /** A line under the field explaining it; replaced by `error` while there is one. */
   description?: string | undefined;
+  /** The kind of text, handed to the platform's text input (its on-screen keyboard): `text` (the default), `password` (hidden as typed), `number`, `email`, `url`, `tel` or `search`. */
   type?: "text" | "password" | "number" | "email" | "url" | "tel" | "search" | undefined;
   /** Optional leading atlas icon inside the field frame. */
   leadingIcon?: string | undefined;
@@ -83,10 +89,11 @@ export interface TextFieldProps extends FieldOptions {
   prefix?: string | undefined;
   /** Optional trailing text suffix (e.g. `"ms"`, `"gold"`). */
   suffix?: string | undefined;
-  /** Show a clear button when the field has text and is editable. */
+  /** Show a clear button when the field has text and is editable. Default false. */
   clearable?: boolean | undefined;
   /** For `type="password"`, show an eye toggle to reveal/hide the password (default true when `type="password"`). */
   revealPassword?: boolean | undefined;
+  /** It takes the focus once it shows. Default false. */
   autofocus?: boolean | undefined;
   /** A stable id: the probe's `#id`, and with no `value` its own text is checkpointed. */
   id?: string | undefined;
@@ -224,14 +231,22 @@ function FieldShell(props: ShellProps): UiChild {
 }
 
 /**
+ * Lets the player type one line of text (a name, a password, a search), holding it as a string, under a label with an optional hint, error and count.
  * A labelled single-line text field supporting leading/trailing icons,
  * prefix/suffix labels, clearable button, and password reveal toggle.
+ *
+ * Also known as: text input, input box, name entry, search box, password field, edit box.
  */
 export function TextField(props: TextFieldProps): UiChild {
   return <FieldShell {...props} />;
 }
 
-/** A labelled multi-line text field, as TextField, `rows` lines tall at least (`Field.area`). */
+/**
+ * Lets the player type several lines of text (a message, a note, a bio), holding it as a string, under a label with an optional hint, error and count.
+ * A labelled multi-line text field, as TextField, `rows` lines tall at least (`Field.area`).
+ *
+ * Also known as: multiline input, text box, message box, notes field, comment box, chat input.
+ */
 export function TextArea(props: TextAreaProps): UiChild {
   return <FieldShell {...props} multiline />;
 }

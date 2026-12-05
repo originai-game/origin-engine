@@ -9,31 +9,36 @@ import "./title.en.strings.ts";
 export interface TitleScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** The build's version. */
+  /** The build's version, in a chip at the foot's trailing corner; empty: none. */
   version: string;
-  /** The legal line at the foot (copyright, trademarks). */
+  /** The legal line at the foot (copyright, trademarks); empty: none. */
   legal: string;
   /** What the title stands on: the key art's texture (og.load.texture), 0 for the pack's designed ground, or "scene" for the running scene. */
   keyArt: Texture | 0 | "scene";
-  /** The game's logo texture (og.load.texture; 0: the name set as a wordmark). */
+  /** The game's logo texture (og.load.texture); 0: the name set as a wordmark. A logo hides the name. */
   logo: Texture | 0;
   /** The game's name, set as a wordmark where there is no logo (empty: the logo slot's placeholder). */
   name: string;
-  /** Optional subtitle or tagline displayed beneath the title lockup. */
+  /** Subtitle or tagline beneath the title lockup; empty or absent: none. */
   subtitle?: string | undefined;
-  /** Optional crest/emblem above the title lockup (atlas icon name or custom render slot). */
+  /** Crest above the title lockup: an atlas icon name in a hexagon, or a render function drawn as is; absent: none. */
   emblem?: string | (() => JSX.Element) | undefined;
-  /** Content the caller supplies (was the background snippet). */
+  /** Content drawn over the key art and under the shading and title; absent: none. */
   background?: (() => JSX.Element) | undefined;
-  /** The start event, with the row's key where it comes from a row. */
+  /** Fires on a press anywhere on the screen or the `confirm` action; the key is never given. Absent: no press-to-start prompt. */
   onStart?: ((e: UiEvent, key?: string) => void) | undefined;
 }
 
 /**
+ * The first screen of the game, where the player presses to start: given its
+ * key art, logo or name, tagline, crest, legal line and version.
  * Commercial console/PC title screen: stage-safe luminous title lockup over
  * cinematic key art (maintaining high contrast across both dark and light
  * themes), optional crest/emblem + tagline lockup, pulsing press-to-start
- * prompt, and full-width corner-anchored legal & version footer.
+ * prompt (a tap prompt on touch screens), and full-width corner-anchored
+ * legal & version footer.
+ *
+ * Also known as: start screen, press start screen, attract screen, splash title, front screen, title card.
  */
 export function TitleScreen(props: TitleScreenProps) {
   return (

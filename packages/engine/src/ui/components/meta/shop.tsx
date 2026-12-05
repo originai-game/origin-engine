@@ -16,49 +16,54 @@ export interface ShopProps {
   class?: string | undefined;
   /** The shop's heading; empty takes the group's (Shop). */
   title: string;
-  /** A small line over the title naming the place (Store, a merchant's town); empty hides it. */
+  /** A small line over the title naming the place (Store, a merchant's town); empty or omitted hides it. */
   kicker?: string;
-  /** Optional store rotation countdown text (e.g. "Refreshes in 14h 22m"). */
+  /** The store's rotation countdown as the game words it (Refreshes in 14h 22m); the game counts it down. Empty or omitted hides it. */
   refresh?: string;
-  /** The player's balances shown in the band, keyed rows of { id, icon, label, amount }. */
+  /** The player's balances shown in the band, keyed rows of { id, icon, label, amount }: amount as the game formats it, popping as it changes; label the currency's name for a screen reader. Empty hides the wallet. */
   wallet: ReadonlyArray<{ id: string; icon: string; label: string; amount: string }>;
-  /** The categories, keyed rows of { id, label, count }. */
+  /** The categories, keyed rows of { id, label, count }: count above 0 shows beside the label. Empty hides the tab bar. */
   tabs: ReadonlyArray<{ id: string; label: string; count: number }>;
-  /** The category shown. */
+  /** The id of the category shown, its tab chosen; the game passes that category's offers. */
   tab: string;
-  /** The offers in the shown category, in the game's order. */
+  /** The offers in the shown category, in the game's order, keyed rows of { id, name, icon, image, detail, rarity, badge, badgeTone, featured, soldOut, owned, affordable }: image a painted picture (og.load.texture) in place of the icon, 0 or omitted shows the icon; detail a line under the name, empty hides it; rarity common, uncommon, rare, epic, legendary or mythic frames the art (any other word is common); badge a tag as the game words it (−30%, New), empty hides it, badgeTone success green and any other gold; featured spans two columns as a hero banner; soldOut, owned or affordable false refuse Buy and say Sold out, Owned or Not enough. Empty says Nothing for sale here right now. */
   offers: ReadonlyArray<{ id: string; name: string; icon: string; image?: Texture | 0; detail: string; rarity: string; badge: string; badgeTone: string; featured: boolean; soldOut: boolean; owned: boolean; affordable: boolean }>;
-  /** Every offer's price, one row per currency. */
+  /** Every offer's price, one row per currency, keyed rows of { id, offer, icon, label, amount, was, short }: offer the id of the offer it prices; amount as the game formats it beside the currency's icon; was an old price struck before it (empty none); label the currency's name for a screen reader; short marks a currency the player lacks (data-short). */
   prices: ReadonlyArray<{ id: string; offer: string; icon: string; label: string; amount: string; was: string; short: boolean }>;
-  /** The purchases the game completed. Default []. */
+  /** The purchases the game completed, keyed rows of { id, offer }: each new id plays the purchase flourish on that offer's art. Default []. */
   purchases?: ReadonlyArray<{ id: string; offer: string }>;
-  /** The offer the focus rests on; empty is none. */
+  /** The id of the offer the focus rests on, ringed and focused when the shop opens (else the first offer); once the player presses an offer, that one is ringed instead. Empty is none. */
   selected: string;
-  /** The catalogue is on its way: a spinner stands in. */
+  /** The catalogue is on its way: a spinner stands in. Default false. */
   loading?: boolean;
-  /** Why the catalogue could not load, as the game words it; empty is none. Shows a Try again button. */
+  /** Why the catalogue could not load, as the game words it, in place of the offers; empty is none. Shows a Try again button. */
   error: string;
-  /** The buy event, with the row's key where it comes from a row. */
+  /** Fires when the player presses Purchase, or the card of an offer they can buy; key is the offer's id. */
   onBuy?: (e: UiEvent, key?: string) => void;
-  /** Inspect/details event fired when pressing any offer (including owned, sold-out, or unaffordable offers). */
+  /** Fires when the player presses the card of an offer they cannot buy (owned, sold out or unaffordable), or of any offer when there is no onBuy; key is the offer's id. */
   onInspect?: (e: UiEvent, key?: string) => void;
-  /** The choosetab event, with the row's key where it comes from a row. */
+  /** Fires when the player picks a category's tab; key is the category's id. */
   onChoosetab?: (e: UiEvent, key?: string) => void;
-  /** The retry event, with the row's key where it comes from a row. */
+  /** Fires when the player presses Try again under the error; no key. */
   onRetry?: (e: UiEvent, key?: string) => void;
-  /** The tabNext event, with the row's key where it comes from a row. */
+  /** Fires on the next-category glyph beside the tabs, or the next-tab input (E, ], right bumper) while focus is in the tab bar; no key: the game moves tab. */
   onTabNext?: (e: UiEvent, key?: string) => void;
-  /** The tabPrev event, with the row's key where it comes from a row. */
+  /** Fires on the previous-category glyph beside the tabs, or the previous-tab input (Q, [, left bumper) while focus is in the tab bar; no key: the game moves tab. */
   onTabPrev?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * A shop for the player: their balances, the offers of the chosen category with
+ * prices and what refuses a purchase, to buy or inspect, and when stock rotates.
  * A storefront: the title with the rotation clock and the wallet's large
  * rolling balances, category tabs, then a grid of offer cards entering in
  * turn: tall rarity-framed art with the rarity's light, the name in the
  * display face, big prices with their currency icons and a gold Buy;
  * featured offers span two columns as hero banners. Owned, sold-out and
- * unaffordable offers say so; every offer can be pressed to inspect.
+ * unaffordable offers say so; every offer can be pressed: one the player
+ * can buy reports buy, any other inspect.
+ *
+ * Also known as: store, storefront, item shop, merchant, cash shop, marketplace.
  */
 export function Shop(props: ShopProps) {
   const localSelected = createSignal("");

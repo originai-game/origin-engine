@@ -3,37 +3,42 @@ import "./qte-prompt.en.strings.ts";
 import { Progress } from "../../controls/progress";
 
 export interface QtePromptProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The action to attempt; empty uses Respond. */
+  /** The action to attempt (Evade the falling gate), also the accessible name; empty uses Respond. */
   label?: string;
-  /** The displayed input hint, not an input binding; empty hides it. */
+  /** The displayed input hint on the keycap (Space, E), not an input binding; empty shows the action's glyph, or Press with no action. */
   keyLabel?: string;
-  /** An og-input action bound by the game. Pointer, focused keyboard/pad and this action activate the same control. */
+  /** An og-input action bound by the game; empty is none. Pointer, focused keyboard/pad and this action activate the same control; in hold mode only the pointer and focused keyboard/pad do. */
   action?: string;
-  /** press, hold or mash. Hold emits once after holdMs; mash emits one respond per activation. The game counts responses and judges success. */
+  /** press (the default), hold or mash. Hold emits once after holdMs; mash emits one respond per activation. The game counts responses and judges success. */
   mode?: string;
-  /** The minimum hold duration in milliseconds, at least 1. Releasing early cancels without an intent. */
+  /** The minimum hold duration in milliseconds, at least 1. Default 600. Releasing early cancels without an intent. */
   holdMs?: number;
-  /** Time left as a fraction, 0 to 1. The game advances it; no clock runs here and zero does not choose a result. */
+  /** Time left as a fraction, 0 to 1 (default 0): the countdown ring. The game advances it; no clock runs here and zero does not choose a result. */
   remaining?: number;
-  /** Emphasize an active countdown. The game chooses when its time budget becomes urgent. */
+  /** Emphasise an active countdown. The game chooses when its time budget becomes urgent. */
   urgent?: boolean;
-  /** Game-supplied completion fraction, 0 to 1; displayed for mash prompts. */
+  /** Game-supplied completion fraction, 0 to 1 (default 0); displayed for mash prompts. */
   progress?: number;
-  /** active, waiting, success, failure or expired. Only active accepts input; the game owns resolution and expiry. */
+  /** active (the default), waiting, success, failure or expired. Only active accepts input; the others show their verdict. The game owns resolution and expiry. */
   state?: string;
-  /** Temporarily unavailable even while active. */
+  /** Temporarily unavailable even while active: no input, shown as Unavailable. */
   disabled?: boolean;
-  /** Respond; the game owns resolution. */
+  /** Fires with the input event each time the player responds while active and not disabled: a press or the bound action (once per activation in press and mash), or a completed hold. The game owns resolution. */
   onRespond?: (e: UiEvent) => void;
 }
 
 /**
- * Frameless collapsing radial-ring QTE timing prompt centered on the action
+ * A quick-time event: the input to hit (press, hold or mash) and the time
+ * left to do it, with the game's verdict once resolved; it reports each
+ * response. A frameless collapsing radial-ring timing prompt centred on the action
  * keycap: an outer contracting countdown ring around an interactive keycap
  * (press, hold with live fill ring, or mash with completion bar) plus crisp
  * outlined action label over a subtle dark vignette. No web button chrome or
  * percentage prose.
+ *
+ * Also known as: quick time event, button prompt, timing prompt, button mash, reaction prompt, press prompt.
  */
 export function QtePrompt(props: QtePromptProps) {
   const state = () => props.state ?? "active";

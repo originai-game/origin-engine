@@ -4,17 +4,22 @@ import { HudPlate } from "../hud/hud-plate";
 import "./strategy.en.strings.ts";
 
 export interface StrategyAlertsProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The alerts and notices, newest first, keyed rows of { id, kind, text, key, faded }: kind danger (under attack), done (research complete) or info, on data-kind, each with its own mark and edge; text the game's words; key the input that jumps to it as the game names it (Space), on a key cap, empty none, hidden under a touch screen; faded an older notice, set back (data-faded). */
+  /** The alerts and notices, newest first, keyed rows of { id, kind, text, key, faded }: kind danger (under attack; a fresh one shakes and plays the notify sound), done (research complete) or info, on data-kind, each with its own mark and edge; text the game's words; key the input that jumps to it as the game names it (Space), on a key cap, empty none, hidden under a touch screen; faded an older notice, set back (data-faded). Empty or absent shows nothing. */
   alerts?: ReadonlyArray<{ id: string; kind: string; text: string; key: string; faded: boolean }>;
 }
 
 /**
- * Alerts and notices at the top left under the resources: one feed row
+ * Tells the player what needs them: attacks, finished research and other
+ * notices, newest first, each with the key that jumps to it, from `alerts`.
+ * At the top left under the resources: one feed row
  * each, newest first, lit from the edge it hangs on, a mark and an edge in
  * danger, done or info, the game's words and the key that jumps to it; an
  * older notice set back. The game owns which alerts stand and for how
  * long; read only.
+ *
+ * Also known as: notifications, alert feed, event log, attack warning, notice feed, message log.
  */
 export function StrategyAlerts(props: StrategyAlertsProps) {
   const dock = useDockedHudSlot();

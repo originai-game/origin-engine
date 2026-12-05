@@ -4,24 +4,29 @@ import { Button } from "../../controls/button";
 import { SlotFaceContent } from "./slot-base";
 
 export interface CooldownProps {
+  /** Extra classes on the button, after its own. */
   class?: string;
-  /** Seconds left; 0 is ready. */
+  /** Seconds left, over the icon (one decimal under 10 s, a duration from 10 s); 0 or less is ready. */
   remaining: number;
-  /** The whole cooldown in seconds. Default 1. */
+  /** The whole cooldown in seconds; the sweep shows remaining over it; 0 or less draws a full sweep while cooling. Default 1. */
   total?: number;
   /** An icon of the atlas under the sweep. */
   icon: string;
   /** Its accessible name (Dash). */
   label: string;
-  /** Use. */
+  /** Fires when it is pressed while ready; a cooling cell cannot be pressed. */
   onUse?: (e: UiEvent) => void;
 }
 
 /**
+ * One ability or item on cooldown, with the seconds until the player can
+ * use it again, from `remaining` and `total`; reports a press once ready.
  * A scene cell a game lays in a strip: its icon, the share still to run
  * swept dark over it and the seconds over that, nudging when it comes
  * ready. Shares SlotFaceContent so icon dimming and the centered cooldown
  * badge stay consistent across every slot component.
+ *
+ * Also known as: cooldown timer, cooldown icon, recharge timer, skill cooldown, ability timer, cooldown sweep.
  */
 export function Cooldown(props: CooldownProps) {
   const cooling = () => props.remaining > 0;

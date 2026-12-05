@@ -7,48 +7,56 @@ import { Spinner } from "../base/spinner";
 import "./meta.en.strings.ts";
 
 export interface NewsEntry {
+  /** The article's key, reported with choose and open and matched against selected. */
   id: string;
+  /** Its headline: huge on the hero banner, clamped to two lines on a card. */
   title: string;
+  /** When it was posted, as the game words it (16 Nov 2026). */
   date: string;
   /** Game-formatted kind (Patch notes, Event). */
   kind: string;
   /** An atlas icon standing in for the picture (event, sale, megaphone); empty uses the megaphone. */
   icon?: string;
+  /** A line under the title as the game words it; empty hides it. */
   summary: string;
   /** Plain multiline text, never HTML; shown while the article is open. */
   body: string;
-  /** A loaded texture handle or 0. */
+  /** A loaded texture handle (og.load.texture) filling the article's art, or 0 for the icon. */
   image: Texture | 0;
+  /** Not read yet: an unread light on its card (the hero banner shows none). */
   unread: boolean;
+  /** Pinned by the game: a star beside the hero banner's kind (a card shows none). */
   pinned: boolean;
-  /** The article's action (Play the event, Open the shop); empty hides it. */
+  /** The article's action (Play the event, Open the shop), a button under its body while it is open; empty hides it. */
   actionLabel: string;
 }
 
 export interface NewsProps {
   /** Caller classes, applied last to the root. */
   class?: string;
-  /** Heading; empty uses News and updates. */
+  /** Heading; empty or omitted uses News and updates. */
   title?: string;
-  /** Articles in the game's order; the first is the hero banner. Default []. */
+  /** Articles in the game's order; the first is the hero banner. Empty says No updates yet. Default []. */
   entries?: ReadonlyArray<NewsEntry>;
-  /** Open article id, game-owned: its body shows. A press reports choose with that key; the game may clear it to close. */
+  /** Open article id, game-owned: its body shows. A press reports choose with that key; the game may clear it to close. Empty or omitted is none open. */
   selected?: string;
-  /** Loading articles; no article actions are present. Default false. */
+  /** Loading articles: a spinner stands in and no article actions are present. Default false. */
   loading?: boolean;
   /** Disable article presses and actions. Default false. */
   disabled?: boolean;
-  /** Failure explanation with retry; empty is no error. */
+  /** Failure explanation, shown with Retry in place of the articles; empty or omitted is no error. */
   error?: string;
-  /** The choose event, with the article's key. */
+  /** Fires when the player presses the hero banner or an article card (not while disabled); key is the article's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** The open event (the article's action), with its key. */
+  /** Fires when the player presses the open article's action button; key is the article's id. */
   onOpen?: (e: UiEvent, key?: string) => void;
-  /** The retry event, after an error. */
+  /** Fires when the player presses Retry under the error; no key. */
   onRetry?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * The game's news for the player: articles with their kind, date and summary,
+ * the first as a banner, one opened to read with its action.
  * A news hub: the first article as a hero banner (its picture or a large
  * emblem over a radial light, its kind on a ribbon, its title huge in the
  * display face over a shade), and beside it the others as a column of
@@ -56,6 +64,8 @@ export interface NewsProps {
  * unread light and its title; in a narrow container the column moves under
  * the banner. The open article's body and gold action unfold under the
  * banner. The game owns the articles.
+ *
+ * Also known as: news feed, announcements, patch notes, message of the day, event banner, updates.
  */
 export function News(props: NewsProps) {
   const entries = () => props.entries ?? [];

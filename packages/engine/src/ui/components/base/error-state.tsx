@@ -3,32 +3,37 @@ import { Button } from "../../controls/button";
 import "./states.en.strings.ts";
 
 export interface ErrorStateProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** Heading; empty uses Something went wrong. */
   title?: string;
-  /** The game's explanation and recovery advice. */
+  /** The game's explanation and recovery advice; empty omits it. */
   body?: string;
-  /** Optional support reference; never a raw exception or credential. */
+  /** Optional support reference; never a raw exception or credential. Empty omits it. */
   code?: string;
-  /** Retry wording; empty uses Try again. */
+  /** Retry wording; empty uses Try again. While busy the button reads Retrying… instead. */
   retryLabel?: string;
-  /** Offer the retry action. Default true. */
+  /** Offer the retry action; false hides the retry button. Default true. */
   canRetry?: boolean;
   /** Retry is in progress; both actions are disabled and a wait is announced. Default false. */
   busy?: boolean;
-  /** Optional secondary action; empty hides it. */
+  /** Words of the optional secondary (dismiss) button; empty hides it. */
   dismissLabel?: string;
-  /** The dismiss event, with the row's key where it comes from a row. */
+  /** Fires when the player presses the dismiss button, with the press event (no key is passed). */
   onDismiss?: (e: UiEvent, key?: string) => void;
-  /** The retry event, with the row's key where it comes from a row. */
+  /** Fires when the player presses the retry button, with the press event (no key is passed). */
   onRetry?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * A failure the player can act on: a crimson warning medallion that
+ * Tells the player something failed and lets them retry or back out: the
+ * game's `title`, advice and support code, with Try again and an optional
+ * dismiss. A failure the player can act on: a crimson warning medallion that
  * shakes in over a red glow, the heading in the display face, the game's
  * advice and support code, then a gold Try again (busy while it runs)
  * beside a steel secondary action.
+ *
+ * Also known as: error message, error screen, failure state, retry prompt, connection error, load failure.
  */
 export function ErrorState(props: ErrorStateProps) {
   return (

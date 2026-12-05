@@ -7,26 +7,29 @@ export interface HintEntry {
   action?: string | undefined;
   /** What it does here (Select, Apply). */
   label: string;
-  /** Makes the hint a button a mouse or finger presses, doing what its action does (the screen answers the action itself). */
+  /** Makes the hint a button a mouse or finger presses, doing what its action does (the screen answers the action itself); called with the press event. Without it the hint is words only, and hidden on touch. */
   onPress?: ((e: UiEvent) => void) | undefined;
 }
 
 export interface HintBarProps {
   /** The hints, in order. */
   hints: ReadonlyArray<HintEntry>;
-  /** Set as a screen's legend along its footer band (`HintBar.stage`), not on the bar's own plate. */
+  /** Set as a screen's legend along its footer band (`HintBar.stage`), not on the bar's own plate. Default false. */
   stage?: boolean | undefined;
   /** Classes after its own (its placement). */
   class?: string | undefined;
 }
 
 /**
+ * Tells the player which input does what on this screen, given a list of input actions and the words for each (A Select · B Back).
  * The footer of input hints a full-screen built-in shows (A Select · B
  * Back), dressed by `HintBar.frame` and `Hint.item`. A hint with `onPress`
  * is also a button (`HintBar.action`: the same at rest, lit while hovered
  * or pressed) for a mouse or a finger alone: the keys and a pad have the
  * action itself, so it is no stop of theirs. On touch only those stay, without their glyph; a bar with
  * none hides.
+ *
+ * Also known as: button prompts, control hints, input prompts, legend, key hints, footer hints, controls bar.
  */
 export function HintBar(props: HintBarProps) {
   const pressable = () => props.hints.some((h) => h.onPress);

@@ -10,32 +10,50 @@ import { For, Image, packClass, Show, t, Text, View, type UiEvent } from "@origi
 import "./strategy.en.strings.ts";
 
 export interface StrategyCommandItem {
+  /** The command's stable key: what focused names and what onCommand passes. */
   id: string;
+  /** The command's name, for a reader and the info card's title; empty draws an empty cell. */
   name: string;
+  /** The command's picture (og.load.texture); 0 draws glyph. */
   icon: Texture | 0;
+  /** An icon of the atlas, drawn when icon is 0; empty with icon 0 draws no face. */
   glyph: string;
+  /** The hotkey as the game names it (A), on a key cap; empty falls back to action. Hidden under a touch screen. */
   key: string;
+  /** The input action whose bound glyph the cap shows when key is empty (og.input.defineAction); both empty hide the cap. */
   action: string;
+  /** The command can be used; false greys it and it sends nothing. */
   enabled: boolean;
+  /** The player can pay for it; false greys it, it sends nothing, and the cost is tinted in danger. */
   affordable: boolean;
+  /** The price as the game words it (200), on the tile while not cooling down and in the info card; empty none. */
   cost: string;
+  /** The paying resource's picture (og.load.texture) before the cost in the info card; 0 none. */
   costIcon: Texture | 0;
+  /** The share of the cooldown still to run as a 0..1 fraction, a dark sweep over the art; 0 or less is ready. */
   cooldown: number;
+  /** The cooldown's figure as the game words it (18), over the art while cooling down; empty none. */
   time: string;
+  /** A toggle that is on or the order in hand: its edge lit. */
   active: boolean;
+  /** What the command does, in the game's words, on the info card; empty none. */
   detail: string;
+  /** The cooldown's length in the game's words (Cooldown 45 s), on a tag in the info card; empty none. */
   cooldownText: string;
+  /** When it is ready again in the game's words (Ready in 18 s), on a gold tag in the info card; empty none. */
   readyText: string;
+  /** Why it cannot be used now (Need a Blacksmith), on the info card and read with the tile; empty none. */
   reason: string;
 }
 
 export interface StrategyCommandsProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The command card in grid order, four to a row, keyed rows of { id, name, icon, glyph, key, action, enabled, affordable, cost, costIcon, cooldown, time, active, detail, cooldownText, readyText, reason }: name for a reader and the info card's title, empty draws an empty cell; icon the command's picture (og.load.texture), 0 draws glyph (an icon of the atlas); key the hotkey as the game names it (A), or action the input action whose bound glyph the cap shows (og.input.defineAction), both empty hide it, hidden under a touch screen; enabled false greys it and it sends nothing; affordable false greys it and tints cost in danger; cost and costIcon the price as the game words it (200, shown on the tile while ready and in the info card) and the resource's picture; cooldown 0 to 1 still to run, a dark sweep over the art, with time its figure (18); active a toggle that is on or the order in hand, its edge lit; detail, cooldownText and readyText the info card's words (Cooldown 45 s, Ready in 18 s); reason why it cannot be used now (Need a Blacksmith), on the info card. */
   commands?: ReadonlyArray<StrategyCommandItem>;
-  /** The command whose info card stands over the grid (the one under the pointer, as the game decides); empty shows none. A phone shows none. */
+  /** The id of the command whose info card stands over the grid (the one under the pointer, as the game decides); empty shows none and gives each tile a tooltip instead. A phone shows no card. */
   focused: string;
-  /** Command. */
+  /** Fires with the event and the command's id when its tile is pressed, unless it is disabled or unaffordable. */
   onCommand?: (e: UiEvent, id: string) => void;
 }
 
@@ -91,10 +109,13 @@ function CommandDetails(props: { command: StrategyCommandItem }) {
 }
 
 /**
- * The command card at the bottom right: abilities, orders and buildings
- * as unified GameTile cells four to a row on the pack's low HUD tray
- * (`Hud.tray`), with Tooltip inspection and an optional pinned focused
- * info card.
+ * The commands the player can give: abilities, orders and buildings with
+ * their hotkeys, costs, cooldowns and why one cannot be used, from
+ * `commands`. At the bottom right as GameTile cells four to a row on the
+ * pack's low HUD tray (`Hud.tray`), with Tooltip inspection and an optional
+ * pinned focused info card.
+ *
+ * Also known as: command card, ability grid, build menu, action bar, order panel, unit commands, hotkey grid.
  */
 export function StrategyCommands(props: StrategyCommandsProps) {
   const dock = useDockedHudSlot();

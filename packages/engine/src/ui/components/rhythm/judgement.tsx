@@ -4,32 +4,37 @@ import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmJudgementProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The last hit's judgement as the game judged it: perfect, great, good, bad, miss, or none (nothing shown); on data-judgement for the pack, and always a word. Default "none". */
+  /** The last hit's judgement as the game judged it: perfect, great, good, bad, miss, or none (nothing shown); on data-judgement for the pack, and always a word; any other word reads as Miss. Default "none". */
   judgement?: string;
   /** The judgement's word as the game names it (Critical, Marvelous); empty takes the kit's word for judgement. */
   label: string;
-  /** early or late under the word (Early, Late); empty hides it. */
+  /** early or late under the word (Early, Late); any other non-empty word reads Late; empty hides it. */
   timing: string;
   /** The hit's offset as the game words it (+4 ms, −12 ms), beside the timing; empty hides it. */
   offset: string;
-  /** The hit's id: a new value draws the word afresh (each note judged), so the word and the combo pop again. */
+  /** The hit's id: a new value draws the word afresh (each note judged), so the word and the combo pop again; every value of 1 or less counts as the same id. */
   hit: number;
-  /** The running combo as the game counts it; 0 hides it. */
+  /** The running combo as the game counts it, a count of notes; 0 or less hides it unless broken. */
   combo: number;
-  /** The combo just broke: Combo broken shows in its place. */
+  /** The combo just broke: Combo broken shows in its place, and the mark hides. */
   broken: boolean;
-  /** The run is still on course for a mark: fullCombo (Full combo), allPerfect (All perfect), or empty for none; on data-mark. */
+  /** The run is still on course for a mark: fullCombo (Full combo), allPerfect (All perfect), or empty for none; any other non-empty word reads Full combo. Shown only beside a running combo. */
   mark: string;
 }
 
 /**
- * The play field's centre, on a frameless soft shade (HudPlate minimal):
+ * How the player hit the last note and their running combo: the judgement
+ * (perfect to miss), early or late with the offset, and a full-combo mark,
+ * from `judgement` and `combo`. At the play field's centre, on a frameless soft shade (HudPlate minimal):
  * the running combo as the hero figure with its word (Combo broken when it
  * breaks, Full combo or All perfect while the run holds one), and under it the last hit's judgement as a huge slanted
  * word in its own lit gradient, with Early or Late and the offset. A new
  * hit id pops the word and the count again. The game owns timing windows, judging and counting;
  * this only shows what it was told. Read only; not a live region.
+ *
+ * Also known as: hit judgement, timing judgement, combo counter, note feedback, accuracy popup, perfect great miss.
  */
 export function RhythmJudgement(props: RhythmJudgementProps) {
   const slot = useDockedHudSlot();

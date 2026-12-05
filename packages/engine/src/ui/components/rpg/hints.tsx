@@ -3,16 +3,20 @@ import { For, packClass, Show, Text, View, t } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgHintsProps {
+  /** Classes after its own on the row (a placement, a width). */
   class?: string;
-  /** The inputs worth a reminder, keyed rows of { id, key, label }: key the input as the game names it (Tab, Space) on a key cap, label what it does (Target). Under a touch screen the hints are hidden: the controls on screen say it. */
+  /** The inputs worth a reminder, keyed rows of { id, key, label }: key the input as the game names it (Tab, Space) on a key cap, empty for no cap; label what it does (Target). Under a touch screen the hints are hidden: the controls on screen say it. */
   hints?: ReadonlyArray<{ id: string; key: string; label: string }>;
 }
 
 /**
- * Input hints at the screen's foot: a row of key caps, each with what it
- * does in small tracked capitals. The row only spaces them; a game lays
- * a hint out anywhere else itself. Read only; hidden under a touch
- * screen.
+ * Reminds the player which input does what (Tab Target, Space Dodge), from
+ * one row per hint. Input hints at the screen's foot: a row of key caps,
+ * each with what it does in small tracked capitals. The row only spaces
+ * them; a game lays a hint out anywhere else itself. Read only; hidden
+ * under a touch screen.
+ *
+ * Also known as: control hints, key hints, button prompts, input legend, controls bar, keybind hints.
  */
 export function RpgHints(props: RpgHintsProps) {
   const dock = useDockedHudSlot();

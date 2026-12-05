@@ -3,28 +3,36 @@ import { popupBounds } from "./popup-bounds";
 import "./select.en.strings.ts";
 
 export interface SelectOption {
+  /** Its value, which `value` and `onValueChange` name; unique among the options. */
   value: string;
+  /** Its words, in the list and on the trigger while chosen. */
   label: string;
+  /** It cannot be picked, and Left and Right step past it. Default false. */
   disabled?: boolean | undefined;
 }
 
 export interface SelectOptions {
   /** The chosen option's value. Given, the game owns it: a pick reports `onValueChange`. Left out, the select keeps its own, from `defaultValue`. */
   value?: string | undefined;
+  /** Its first choice when it keeps its own (no `value`). Default none with a `placeholder`, else the first option. */
   defaultValue?: string | undefined;
+  /** The options, in list order. */
   options: readonly SelectOption[];
   /** Shown in muted ink when no option is selected. */
   placeholder?: string | undefined;
-  /** Its list is shown. Given, the game owns it: a press on the trigger reports `onOpenChange`, a pick, a press outside or `back` closes it. */
+  /** Its list is shown. Given, the game owns it: a press on the trigger reports `onOpenChange`, a pick, a press outside or `back` closes it. Left out, the select keeps its own, starting closed. */
   open?: boolean | undefined;
+  /** It cannot be opened, stepped or focused, and `disabled:` styles apply. Default false. */
   disabled?: boolean | undefined;
   /** Marks the select invalid (sets `aria-invalid`). */
   invalid?: boolean | undefined;
-  /** Error message shown below the select (also marks invalid). */
+  /** Error message shown below the select (also marks invalid); empty: none. */
   error?: string | undefined;
   /** Match dropdown width to the trigger width (default true). */
   matchTriggerWidth?: boolean | undefined;
+  /** The player picked an option from the list, or stepped to one with Left, Right or an arrow: its value, and why. */
   onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
+  /** The list asks to open or close: the next value, and why (a trigger press, a pick, a press outside, `back`). */
   onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
 }
 
@@ -125,11 +133,14 @@ export interface SelectProps extends SelectOptions {
 }
 
 /**
+ * Lets the player pick one value from a list (a server region, a quality level), stepping it with arrows or opening the whole list; holds the chosen option's value.
  * One value picked from a list, as a console game draws it: a cycler, the
  * value in display words between two arrow plates that step it (Left and
  * Right, the d-pad's too); a press or `confirm` opens the whole list
  * under it, the chosen option lit, in a popover `<Portal>` mounted only
  * while open. Supports `placeholder`, `invalid` and `error`.
+ *
+ * Also known as: dropdown, combo box, picker, drop down list, choice list, list box.
  */
 export function Select(props: SelectProps): UiChild {
   const inst = SelectPrimitive.use(() => props);

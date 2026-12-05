@@ -5,33 +5,51 @@ import { HudBar } from "./bar";
 import { HudLabel, HudPlate } from "./hud-plate";
 
 export interface TrackedObjective {
+  /** A stable key for the row. */
   id: string;
+  /** The objective's words (Light the lamps); also its progress bar's accessible name. */
   text: string;
+  /** The step being worked on (on data-current): it stays shown when the list is compact or narrow. */
   current?: boolean | undefined;
+  /** Completed (on data-done): its progress bar is hidden. */
   done?: boolean | undefined;
+  /** The final step, just completed (on data-closing): it stays shown when the list is compact or narrow. */
   closing?: boolean | undefined;
+  /** A short badge after the words (1 / 3); empty is none. */
   tag?: string | undefined;
+  /** Its progress, 0 to 1, on a bar under the words; unset draws no bar. */
   progress?: number | undefined;
+  /** Cells the progress bar is split into; 1 or fewer leaves one continuous track. */
   steps?: number | undefined;
 }
 
 export interface ObjectiveListProps {
+  /** The caption over the list (Main quest), also its accessible name; hidden when compact or narrow unless keepHeading is set. */
   heading: string;
+  /** A name under the heading (the quest's); empty is none. */
   title?: string | undefined;
+  /** How far to go as the game words it (312 m), on a badge beside the title; shown only with a title; empty is none. */
   distance?: string | undefined;
+  /** The objectives, in order. */
   items: ReadonlyArray<TrackedObjective>;
+  /** quest (a gold edge and heading, a status region), shooter (a group, hidden entirely with no items) or progress (an accent edge, a status region). */
   appearance: "quest" | "shooter" | "progress";
-  /** A quest with no name hides even if its steps are still present. */
+  /** Hide the whole list: a quest with no name hides even if its steps are still present. */
   hidden?: boolean | undefined;
-  /** Progress trackers keep their heading when compact. */
+  /** Keep the heading shown when compact or narrow; progress trackers do. */
   keepHeading?: boolean | undefined;
+  /** Caller classes, applied last to the root. */
   class?: string | undefined;
 }
 
 /**
- * One objective/quest renderer on a tactical HUD plate lit down its start
- * edge (gold for a quest), including compact filtering and optional
- * segmented progress.
+ * A list of objectives or quest steps, the current one marked, each with
+ * an optional badge and progress bar; the shared body of the quest and
+ * objective trackers. On a tactical HUD plate lit down its start edge
+ * (gold for a quest); when compact or narrow only the current and closing
+ * steps show, and optional progress is segmented.
+ *
+ * Also known as: quest log, mission list, task list, quest steps, goals list.
  */
 export function ObjectiveList(props: ObjectiveListProps) {
   const slot = useDockedHudSlot();

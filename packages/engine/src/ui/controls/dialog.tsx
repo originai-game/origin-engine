@@ -17,6 +17,7 @@ export interface DialogOptions {
   open: boolean;
   /** A press on the scrim and `back` close it (default true); a dialog that must be answered sets false. */
   dismissible?: boolean | undefined;
+  /** The player asked to close it: Escape, `back` or a press on the scrim (only while `dismissible`), its close button, or an agent's `close`. The game sets `open` false. */
   onClose?: ((e: UiEvent) => void) | undefined;
 }
 
@@ -54,7 +55,7 @@ export interface DialogProps extends DialogOptions {
   id?: string | undefined;
   /** Optional emblem, crest, or warning medallion rendered above the dialog header. */
   emblem?: UiChild | (() => UiChild) | undefined;
-  /** Its heading, which screen readers name it by. */
+  /** Its heading, which screen readers name it by; empty or absent: none. */
   title?: string | undefined;
   /** What it says under the heading. */
   description?: string | undefined;
@@ -66,9 +67,9 @@ export interface DialogProps extends DialogOptions {
   class?: string | undefined;
   /** Extra classes applied directly to the dialog panel (`Dialog.frame`). */
   panelClass?: string | undefined;
-  /** An explicit alert dialog (for example Confirm). */
+  /** `dialog` or `alertdialog` (for example Confirm). Absent: `alertdialog` when it has buttons and no `children`, else `dialog`. */
   role?: "dialog" | "alertdialog" | undefined;
-  /** Optional hold-to-confirm duration in seconds for a built-in confirm action (`onConfirm`). */
+  /** Optional hold-to-confirm duration in seconds for a built-in confirm button (`onConfirm`); above 0 it adds that button even without `onConfirm`. */
   confirmHold?: number | undefined;
   /** Label for the built-in confirm button when `confirmHold` or `onConfirm` is provided (default `"Confirm"`). */
   confirmLabel?: string | undefined;
@@ -85,9 +86,13 @@ export interface DialogProps extends DialogOptions {
 }
 
 /**
+ * Asks the player to read or answer something before play goes on, given a title, a description, content and buttons; nothing behind it takes input while `open`.
  * A dialog over a translucent blurred scrim, mounted on the `modal` `<Portal>`
  * ONLY while open. Supports an optional top `emblem`, pinned header/actions,
  * `confirmHold` destructive hold-to-confirm button, and integrated `hints` bar.
+ * The built-in confirm button takes the focus when there are no `actions`.
+ *
+ * Also known as: modal, popup, confirm dialog, alert, message box, prompt, window.
  */
 export function Dialog(props: DialogProps): UiChild {
   const canClose = () => props.dismissible !== false && props.showClose !== false;

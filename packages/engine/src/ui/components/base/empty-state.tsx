@@ -3,27 +3,32 @@ import { Button } from "../../controls/button";
 import "./states.en.strings.ts";
 
 export interface EmptyStateProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** Heading; empty uses Nothing here yet. */
   title?: string;
-  /** Why this area is empty. */
+  /** Why this area is empty; empty omits it. */
   body?: string;
-  /** An optional next step, in quieter text. */
+  /** An optional next step, in quieter text; empty omits it. */
   hint?: string;
   /** The emblem's icon; empty hides it. Default "bag". */
   icon?: string;
   /** The optional action's words; empty hides the button. */
   actionLabel?: string;
-  /** The action is unavailable. Default false. */
+  /** The action button is shown but cannot be pressed. Default false. */
   disabled?: boolean;
-  /** The activate event, with the row's key where it comes from a row. */
+  /** Fires when the player presses the action button, with the press event (no key is passed). */
   onActivate?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Tells the player a list or area has nothing in it yet and why, from `title`
+ * and `body`, with an optional hint and one action that fills it.
  * Where content would be: a large emblem on an octagon medallion over a
  * soft glow, the heading in the display face, why the area is empty, and
  * the one gold action that fills it.
+ *
+ * Also known as: empty list, no results, placeholder, zero state, blank slate, nothing found.
  */
 export function EmptyState(props: EmptyStateProps) {
   return (

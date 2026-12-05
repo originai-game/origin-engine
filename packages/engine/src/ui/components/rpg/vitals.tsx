@@ -4,22 +4,35 @@ import { VitalsPanel } from "../hud/vitals-panel";
 import "./rpg.en.strings.ts";
 
 export interface RpgVitalsProps {
+  /** The character's name, over the bars on a large plate; also the panel's label. */
   name: string;
+  /** A portrait texture (og.load.texture); 0 draws the person glyph. */
   portrait: Texture | 0;
-  /** Zero hides the level badge. */
+  /** The level, on a badge under the portrait. Zero hides the level badge. */
   level: number;
+  /** Health now: the health bar and, on a large plate, its figure (now / most) inside it. */
   health: number;
+  /** Most health, the bar's scale; 0 draws an empty bar. */
   healthMax: number;
+  /** Mana now: the mana bar and, on a large plate, its figure beside it. */
   mana: number;
-  /** Zero hides the mana bar. */
+  /** Most mana. Zero hides the mana bar. */
   manaMax: number;
-  /** large includes figures and name; compact is a party row. A compact HUD slot also requests a party row. */
+  /** large includes figures and name; compact (any other value) is a party row. A compact HUD slot also requests a party row. */
   plate: string;
+  /** Out of the fight: the whole panel dims. */
   down: boolean;
+  /** Classes after its own on the panel's root (a placement, a width). */
   class?: string | undefined;
 }
 
-/** Character vitals, rendered by the shared VitalsPanel and HudBar. */
+/**
+ * A character's health and mana with portrait, name and level, as a full
+ * plate or a compact party row. Character vitals, rendered by the shared
+ * VitalsPanel and HudBar.
+ *
+ * Also known as: health bar, unit frame, hp mp bars, player frame, character status, party member frame.
+ */
 export function RpgVitals(props: RpgVitalsProps) {
   return (
     <VitalsPanel

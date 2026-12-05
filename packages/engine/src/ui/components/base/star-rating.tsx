@@ -12,10 +12,13 @@ export interface StarRatingProps {
 }
 
 /**
- * A row of rating stars, each lit once it is earned: a gold star over its
+ * How many stars the player earned, such as a level's 3-star grade, from
+ * `stars` (each lit or not) and a spoken `label`. A row of rating stars, each lit once it is earned: a gold star over its
  * own glow, stamping in one after another (delayed by the star's index);
  * an unearned one is a dark socket. lg is a result's grade with the middle
  * of three raised and larger.
+ *
+ * Also known as: stars, star grade, level rating, three stars, score stars, result stars.
  */
 export function StarRating(props: StarRatingProps) {
   const lg = () => props.size === "lg";

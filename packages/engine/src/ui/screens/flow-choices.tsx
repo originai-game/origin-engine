@@ -18,14 +18,15 @@ export interface VideoBox {
 }
 
 export interface FlowChoicesProps {
+  /** Classes after its own frame, on its root (which fills the layer). */
   class?: string | undefined;
   /** What the flow shows now (og.flow.view's value, set each tick); null or a view without a window/hotspots hides the screen. */
   view: FlowView | null;
-  /** Rendered video rect in normalized surface fractions so hotspots align on any aspect ratio (16:9, 21:9, 9:16). */
+  /** Rendered video rect in normalized surface fractions so hotspots align on any aspect ratio (16:9, 21:9, 9:16); default the whole surface. */
   videoBox?: VideoBox | undefined;
-  /** A choice was taken, by its row or its choice hotspot: pass `index` (ChoiceView.index) to og.flow.choose. */
+  /** Fires when an enabled choice's row or a choice hotspot is pressed while the window is not locked: pass `index` (ChoiceView.index) to og.flow.choose. */
   onChoose?: ((e: UiEvent, index: number) => void) | undefined;
-  /** A non-cutting `inspect` hotspot was pressed: pass `hotspot` id to og.flow.inspect. */
+  /** Fires when a non-cutting `inspect` hotspot is pressed (even while locked): pass the `hotspot` id to og.flow.inspect. */
   onInspect?: ((e: UiEvent, hotspot: string) => void) | undefined;
 }
 
@@ -127,6 +128,8 @@ function buildState(view: FlowView | null, box?: VideoBox) {
 }
 
 /**
+ * Lets the player make a timed choice, press hotspots on the picture or answer
+ * quick-time events in an interactive film: given the flow's current view.
  * An interactive film's choice window, hotspots, and rich QTE prompts over its
  * footage:
  * - Choice & non-cutting inspect hotspots align to `videoBox` (landscape or 9:16 portrait),
@@ -135,6 +138,8 @@ function buildState(view: FlowView | null, box?: VideoBox) {
  * - Choice plates surface `reason`, `visited`, `check`, `defaultChoice`, and all QTE
  *   types (`press`, `hold`, `mash`, `timing` zone bar, `sequence`, `swipe`, `drag`),
  *   styled through the active UI pack's Button, Chip, Plate, Qte, Hold and Flow slots.
+ *
+ * Also known as: dialogue choices, branching choices, decision timer, quick time event, qte prompt, hotspots, timed choice.
  */
 export function FlowChoices(props: FlowChoicesProps) {
   const now = createMemo(() => buildState(props.view, props.videoBox));

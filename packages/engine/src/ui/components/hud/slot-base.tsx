@@ -40,7 +40,7 @@ export interface SlotFaceContentProps {
   costChipClass?: string | undefined;
   /** Current charges held. */
   charges?: number | undefined;
-  /** Maximum charges (>0 shows pips or numeric counter in the top-end corner). */
+  /** Maximum charges (>0 shows pips, or a numeric counter past 4, in the top-end corner). */
   chargesMax?: number | undefined;
   /** Accessible label for the charges meter. */
   chargesLabel?: string | undefined;
@@ -55,6 +55,8 @@ export interface SlotFaceContentProps {
 }
 
 /**
+ * The face of an ability or item slot: its art, cooldown sweep and time,
+ * cost, charges and stack count, for a slot component to frame.
  * Shared internal renderer for ability/item/cooldown slot face layers:
  * - dims underlying icon/image cleanly while cooling (`opacity-faint`) so centered
  *   cooldown numerals never fight with icon strokes;
@@ -62,6 +64,8 @@ export interface SlotFaceContentProps {
  *   cooldown numeral for high contrast on every light and dark theme;
  * - separates cost (top-start), charges (top-end), cooldown (center), and count
  *   (bottom-end) into dedicated non-overlapping flex zones with truncation.
+ *
+ * Also known as: ability icon, item icon, skill icon, hotbar icon, cooldown overlay.
  */
 export function SlotFaceContent(props: SlotFaceContentProps) {
   const cooling = () => props.cooling === true;

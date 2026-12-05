@@ -4,16 +4,17 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RacingBannerProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** What the banner calls: countdown (the count), go, finalLap, finish, call (the game's own words, in text), or none (nothing shown, as for any other word). Default "none". */
   kind?: string;
-  /** The countdown's figure (3, 2, 1); the game steps it. */
+  /** The countdown's figure (3, 2, 1), shown for kind countdown only; the game steps it. */
   figure: number;
   /** The call's words as the game words them for kind call (Final lap next, Sector best); empty shows nothing. */
   text: string;
-  /** The call's id: a new value replays the entrance (each count, the go, the flag). */
+  /** The call's id: a new value replays the entrance (each count, the go, the flag); -1 shows nothing. */
   at: number;
-  /** On the finish banner, the player's place as an ordinal (1st); 0 hides it. */
+  /** On the finish banner, the player's place (1 is first), shown as an English ordinal (1st); 0 or less hides it. */
   place: number;
   /** A line under the call as the game words it (New lap record, Lap 3 of 3); empty hides it. */
   detail: string;
@@ -27,12 +28,16 @@ function ordinal(n: number): string {
 }
 
 /**
- * The race's calls at the top centre: a glass plate with a lit top edge in
+ * The race's big calls to the player: the countdown, go, the final lap, the
+ * finish with their place, or the game's own words, from `kind`, `figure`,
+ * `text` and `place`. At the top centre: a glass plate with a lit top edge in
  * the HUD's accent (HudPlate tactical; the countdown a frameless huge
  * slanted figure, HudPlate minimal), the call in widely set capitals (the
  * count, GO, the final lap, the finish with the player's place, or the
  * game's own words) and a line under it. The game steps the call and its
  * id (at); a new id plays the entrance again. Announced as a status.
+ *
+ * Also known as: race countdown, start countdown, race announcer, finish banner, final lap banner, race callout.
  */
 export function RacingBanner(props: RacingBannerProps) {
   const slot = useDockedHudSlot();

@@ -4,28 +4,32 @@ import "./effect.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface HudEffectProps {
+  /** Extra classes on the root, after its own. */
   class?: string;
-  /** What a reader calls it (Haste). */
+  /** What a reader calls it (Haste), with the label after it when there is one. */
   name: string;
-  /** Its art, a texture (og.load.texture); 0 draws the glyph in its place. */
+  /** Its art, a texture (og.load.texture); 0 or absent draws the glyph in its place. */
   icon?: Texture | 0;
   /** An icon of the atlas, drawn when there is no art; empty is none. */
   glyph?: string;
-  /** The share of its time still to run, 0 to 1: a dark radial sweep over the art; negative is no timer. */
+  /** The share of its time still to run, 0 to 1: a dark radial sweep over the share already run; negative or absent is no timer. */
   remaining?: number;
   /** Its time or stacks as the game words it (0:12, ×3), on a tag under the tile; empty is none. */
   label?: string;
-  /** A debuff (on data-harmful, never colour alone: the edge and the tag's ink both change). */
+  /** A debuff (on data-harmful, never colour alone: the edge and the tag's ink both change). Default false, a buff. */
   harmful?: boolean;
 }
 
 /**
- * One buff or debuff of a HUD, a block an effects row is built from: a
+ * One buff or debuff on the player or a unit, with its time left or stacks,
+ * from its name, art, remaining share and label. A block an effects row is built from: a
  * small tile whose edge is its fill (green for a boon, red for a harm),
  * its art inset inside it, the time already run darkened round the art
  * and its time or stacks on a tag under it. The game owns every timer;
  * read only. The tile's cut corner has no TSX surface: it is a rounded
  * one.
+ *
+ * Also known as: buff icon, debuff icon, status effect, aura icon, status icon, condition icon.
  */
 export function HudEffect(props: HudEffectProps) {
   const slot = useDockedHudSlot();

@@ -6,54 +6,66 @@ import { Tabs, Tab } from "../../controls/tabs";
 import "./card.en.strings.ts";
 
 export interface CardCollectionCard {
+  /** The card's key, reported with add and inspect and matched against selected. */
   id: string;
+  /** The card's name as the game words it; also what a screen reader calls it. */
   name: string;
+  /** Its cost as the game words it (2, X, 0); empty hides the cost gem. */
   cost: string;
+  /** Its art as an icon in the style's or the game's atlas, used when art is 0. */
   icon: string;
+  /** A painted picture (og.load.texture) filling the art window; 0 shows the icon. */
   art: Texture | 0;
+  /** The card's type for the face's frame (attack, skill, power, curse, status, relic or the game's own word). */
   type: string;
+  /** The type line as the game words it (Attack, Skill · Rare); empty hides it. */
   typeLabel: string;
+  /** common, uncommon, rare, epic, legendary or mythic (any other word is common); rare and above draw the ornate frame. */
   rarity: string;
+  /** The rules text as the game words it; a screen reader also reads it as the description of a card that can be added. */
   text: string;
-  /** The game's count of copies owned. */
+  /** The game's count of copies owned; above 0 shows on a medallion at the card's corner. */
   owned: number;
-  /** The game's count of copies in the deck. */
+  /** The game's count of copies in the deck: above 0 reads In deck ×N, 0 Not in deck (shown only while canAdd). */
   inDeck: number;
-  /** The game's answer: may another copy go into the deck (limit, rarity rule, not owned). */
+  /** The game's answer: may another copy go into the deck (limit, rarity rule, not owned); false shows reason under the card in place of the deck count, and a tap reports inspect instead of add. */
   canAdd: boolean;
-  /** Not owned yet. */
+  /** Not owned yet: the card is dimmed behind a lock. */
   locked: boolean;
   /** Why the game will not add it, in its words; empty says Not owned for a locked card, Cannot be added otherwise. */
   reason: string;
 }
 
 export interface CardCollectionProps {
+  /** Classes after the collection's own (a placement, a size): it fills the space it is given by default. */
   class?: string;
   /** The collection's heading (Collection, Library); empty hides it. */
   title: string;
   /** The filters the game offers (classes, costs, types), keyed { id, label, count } (count above 0 shows beside the label); empty hides the tab bar. */
   filters: ReadonlyArray<{ id: string; label: string; count?: number }>;
-  /** The id of the filter applied; the game filters the cards it passes. */
+  /** The id of the filter applied, its tab shown chosen; the game filters the cards it passes. */
   filter: string;
   /** The cards shown, already filtered and sorted by the game. */
   cards: ReadonlyArray<CardCollectionCard>;
-  /** The card shown in detail; empty is none. */
+  /** The id of the card shown in detail, drawn selected; empty is none. */
   selected: string;
   /** What an empty result says; empty is No cards match. */
   empty: string;
-  /** The add event, with the card's key. */
+  /** Fires when the player taps (Enter, pad A) a card the game says can be added; key is the card's id. */
   onAdd?: (e: UiEvent, key?: string) => void;
-  /** The choosefilter event, with the filter's key. */
+  /** Fires when the player presses a filter tab, the current one included (focusing one does not); key is the filter's id. */
   onChoosefilter?: (e: UiEvent, key?: string) => void;
-  /** The inspect event, with the card's key. */
+  /** Fires on X or pad Y over a card, a tap on a card the game will not add, or an agent's inspect; key is the card's id. */
   onInspect?: (e: UiEvent, key?: string) => void;
-  /** The tabNext event. */
+  /** Fires on the next-tab input (E, ], right bumper) while focus is in the filter bar (in a modal, also when nothing nearer the focus takes it); no key: the game moves filter. */
   onTabNext?: (e: UiEvent, key?: string) => void;
-  /** The tabPrev event. */
+  /** Fires on the previous-tab input (Q, [, left bumper) while focus is in the filter bar (in a modal, also when nothing nearer the focus takes it); no key: the game moves filter. */
   onTabPrev?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Lets the player browse the cards they own and add them to a deck: the game's
+ * filtered cards with copies owned and in the deck, and why one cannot be added.
  * A deck builder's card library: the title, the game's filters as tabs on
  * a plate bar (E/Q and the bumpers step them), then a grid of full card
  * faces entering in turn. Each card carries the copies owned on a gold
@@ -61,6 +73,8 @@ export interface CardCollectionProps {
  * it; a card not owned is greyed behind a lock, one the game will not add
  * says why in its words. A tap (Enter, pad A) reports add; X or pad Y, or a
  * tap on a refused card, reports inspect. The game filters, sorts and rules.
+ *
+ * Also known as: card library, card catalogue, deck builder, card binder, card album, owned cards.
  */
 export function CardCollection(props: CardCollectionProps) {
   const label = () => props.title || t("card.collection.cards");

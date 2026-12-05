@@ -3,10 +3,13 @@ import { Text, createChange, createToggle, definePrimitive, type ChangeDetails, 
 export interface CheckboxOptions {
   /** Checked or not. Given, the game owns it: a press reports the next value with `onCheckedChange`, and the checkbox shows what the game passes back. Left out, the checkbox keeps its own, from `defaultChecked`. */
   checked?: boolean | undefined;
+  /** Its first value when the checkbox keeps its own (no `checked`). Default false. */
   defaultChecked?: boolean | undefined;
   /** Neither (a "select all" over a partial selection), over `checked`: screen readers say mixed, and a press asks for checked. */
   indeterminate?: boolean | undefined;
+  /** It cannot be used: presses and the focus pass it by, and `disabled:` styles apply. Default false. */
   disabled?: boolean | undefined;
+  /** It shows its value and takes the focus, but a press does not change it. Default false. */
   readOnly?: boolean | undefined;
   /** Its value fails the game's checks: screen readers say invalid, and `aria-invalid:` styles apply. */
   invalid?: boolean | undefined;
@@ -65,6 +68,7 @@ export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof Ch
   id?: string | undefined;
   /** What a screen reader calls it when its children have no text that says it. */
   label?: string | undefined;
+  /** What it does, read by a screen reader after its name. */
   description?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
@@ -73,10 +77,13 @@ export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof Ch
 }
 
 /**
+ * Lets the player turn one option on or off by pressing it, holding a checked, unchecked or indeterminate value with its label beside the box.
  * A control that is checked, unchecked or indeterminate, sized for a pad
  * and a TV: a chunky recessed socket that lights into a gold plate with a
  * stamped check while checked (`Checkbox.indicator`, `.mark`, `.dash`),
  * then its label; the whole row is the press target.
+ *
+ * Also known as: tick box, check box, checkmark, option toggle, opt in, select all.
  */
 export function Checkbox(props: CheckboxProps): UiChild {
   return (

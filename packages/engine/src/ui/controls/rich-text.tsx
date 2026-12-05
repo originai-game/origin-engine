@@ -7,13 +7,15 @@ export type RichTone = "fg" | "muted" | "accent" | "success" | "warn" | "danger"
 export interface RichSpan {
   /** Its words (empty with `icon` alone). */
   text?: string | undefined;
-  /** Its colour; `fg` (the default) reads in the ground's ink. */
+  /** Its colour: `fg`, `muted`, `accent`, `success`, `warn`, `danger`, `info`, `gold`, or a rarity (`common` … `mythic`); `fg` (the default) reads in the ground's ink, and a keyword defaults to `accent`. */
   tone?: RichTone | undefined;
+  /** Its words in bold. Default false; a keyword is semi-bold unless this is `false`. */
   bold?: boolean | undefined;
+  /** Its words in italics (not a keyword's). Default false. */
   italic?: boolean | undefined;
   /** An atlas icon drawn inline, one em square, before the words. */
   icon?: string | undefined;
-  /** A keyword the game explains: underlined, focusable, and its `gloss` shown in a tooltip on hover or focus. */
+  /** A keyword the game explains: underlined, focusable, and its `gloss` shown in a tooltip on hover or focus. Its words are `text` when given, else the keyword. */
   keyword?: string | undefined;
   /** What the keyword means (Burn: 4 damage a second for 3 s). */
   gloss?: string | undefined;
@@ -24,7 +26,7 @@ export interface RichTextProps {
   spans: ReadonlyArray<RichSpan>;
   /** Classes after its own (type size, alignment). */
   class?: string | undefined;
-  /** A keyword focused or hovered (the game may show a glossary page). */
+  /** A keyword was focused or pressed (the game may show a glossary page): the event and the span's `keyword`. */
   onKeyword?: ((e: UiEvent, keyword: string) => void) | undefined;
 }
 
@@ -64,11 +66,15 @@ function needsSeparator(spans: ReadonlyArray<RichSpan>, index: number): boolean 
 }
 
 /**
+ * Tells the player a rule or description in styled words (a card's text, an item's effect), given runs of coloured words, inline icons and explained keywords.
  * Structured inline text for tooltips, card rules and item descriptions:
  * rendered as a single Parley `<Text>` paragraph with nested `<Text>` spans,
  * inline `<Icon>` boxes, and inline `<Tooltip>` keyword pills (backed by
  * `para.rs` inline `Kind::Box` support) so multi-word runs wrap naturally
- * and punctuation never detaches with a flex gap.
+ * and punctuation never detaches with a flex gap. Runs are joined with a
+ * space, except before punctuation and after an opening bracket or dash.
+ *
+ * Also known as: formatted text, card text, item description, keyword text, tooltip text, styled text, glossary text.
  */
 export function RichText(props: RichTextProps) {
   const keywordChip = (span: () => RichSpan, tone: () => string) => (

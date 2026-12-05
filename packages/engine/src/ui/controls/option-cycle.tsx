@@ -2,7 +2,9 @@ import { For, Icon, Text, View, createChange, definePrimitive, t, type ChangeDet
 import "./option-cycle.en.strings.ts";
 
 export interface OptionCycleOption {
+  /** Its value, which `value` and `onValueChange` name; unique among the options. */
   value: string;
+  /** Its words, shown while it is chosen (High). */
   label: string;
   /** What this option does, on a line under the value while it is chosen (Shadows at full range, 30 fps cap). */
   detail?: string | undefined;
@@ -11,10 +13,13 @@ export interface OptionCycleOption {
 export interface OptionCycleOptions {
   /** The chosen option's value. Given, the game owns it: an arrow, a key or a confirm reports the next one with `onValueChange`. Left out, it keeps its own, from `defaultValue`. */
   value?: string | undefined;
+  /** Its first choice when it keeps its own (no `value`). Default the first option's value; a value no option has shows the first. */
   defaultValue?: string | undefined;
-  /** The options, in the order the arrows step through them (wrapping at the ends). */
+  /** The options, in the order the arrows step through them (wrapping at the ends); fewer than two cannot be stepped. */
   options: readonly OptionCycleOption[];
+  /** It cannot be stepped or focused, and its arrows grey. Default false. */
   disabled?: boolean | undefined;
+  /** The player stepped to another option: its value, and why (a step, a press, an arrow press). */
   onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
 }
 
@@ -117,6 +122,7 @@ export interface OptionCycleProps extends OptionCycleOptions {
 }
 
 /**
+ * Lets the player step through a few named choices for one setting (‹ HIGH ›, a difficulty), holding the chosen option's value; Left and Right step, wrapping.
  * A console game's value picker and the built-in default for a setting
  * with a few named values, `‹ HIGH ›` (the `OptionCyclePrimitive`): the
  * chosen option in big display words between two arrow plates, stepped
@@ -125,6 +131,8 @@ export interface OptionCycleProps extends OptionCycleOptions {
  * chosen option's `detail`. The value pops as it changes. The pack
  * dresses it (`OptionCycle.frame`, `.arrow`, `.value`, `.detail`, `.pips`,
  * `.pip`, `.pip.on`).
+ *
+ * Also known as: option selector, carousel picker, spinner, arrow selector, left right selector, setting cycler, value switcher.
  */
 export function OptionCycle(props: OptionCycleProps): UiChild {
   const inst = OptionCyclePrimitive.use(() => props);

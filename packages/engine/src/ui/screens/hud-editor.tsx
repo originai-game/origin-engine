@@ -10,24 +10,25 @@ import "./hud-editor.en.strings.ts";
 
 /** One editable HUD element's anchor-based placement and presentation inside the HUD safe band. */
 export interface HudRegion {
+  /** Stable key, given to `onSelect`; its probe target is `#<id prop>-region-<id>`. */
   readonly id: string;
   /** Human-readable name shown on the editable tile and in the inspector. */
   readonly label: string;
-  /** Semantic anchor zone inside the HUD safe band (`top-start`, `bottom-center`, …). */
+  /** Semantic anchor zone inside the HUD safe band (`top-start`, `bottom-center`, …); a drag re-anchors to the nearest zone unless it is `floating`. */
   readonly zone: UiHudZone;
   /** Horizontal offset from the anchor zone in CSS px (positive moves right; default 0). */
   readonly offsetX?: number | undefined;
   /** Vertical offset from the anchor zone in CSS px (positive moves down; default 0). */
   readonly offsetY?: number | undefined;
-  /** Optional width fraction of the safe area, 0 to 1. */
+  /** Width as a 0..1 fraction of the safe area (clamped); absent or 0: sized to its content. */
   readonly width?: number | undefined;
-  /** Optional height fraction of the safe area, 0 to 1. */
+  /** Height as a 0..1 fraction of the safe area (clamped); absent or 0: sized to its content. */
   readonly height?: number | undefined;
   /** Display scale factor (default 1, inspector range 0.5 to 1.5). */
   readonly scale?: number | undefined;
   /** Display opacity (default 1, inspector range 0.2 to 1). */
   readonly opacity?: number | undefined;
-  /** When true, the HUD element is hidden in gameplay and shown dimmed in the editor. */
+  /** When true, the HUD element is hidden in gameplay; in the editor its tile shows a dashed outline and a Hidden badge. Default false. */
   readonly hidden?: boolean | undefined;
 }
 
@@ -36,27 +37,27 @@ export interface HudEditorScreenProps {
   id?: string | undefined;
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** The hint at the top shows (false once the player has moved something). */
+  /** The hint at the top shows (false once the player has moved something); default false. */
   showHint?: boolean;
-  /** Editable HUD regions; when provided, renders interactive draggable boxes and an inspector dock. */
+  /** Editable HUD regions; when given (non-empty), renders interactive draggable boxes and an inspector dock with Reset and Done. */
   regions?: ReadonlyArray<HudRegion> | undefined;
-  /** Currently selected region id; omit to let the screen track selection locally. */
+  /** Currently selected region id (empty: none, the dock says so); omit to let the screen track selection locally. */
   selected?: string | undefined;
   /** Draw the safe-area guide frame around the editable stage (default true when regions are given). */
   safeMargin?: boolean | undefined;
   /** Snap step for dragging and keyboard nudging: values >= 1 snap in CSS px; values in (0, 1) snap in normalized fraction; 0 disables snapping. Default 0.025. */
   gridSize?: number | undefined;
-  /** Called when a region is selected (or cleared with ""). */
+  /** Called when a region is pressed or starts a drag, with its id, or with "" when the stage around the regions is pressed. */
   onSelect?: ((e: UiEvent, id: string) => void) | undefined;
-  /** Called whenever a region is dragged, nudged, anchored, positioned semantically, scaled, faded or toggled. The game passes the region back. */
+  /** Called with the changed region whenever one is dragged, nudged (arrow keys, by `gridSize`), anchored (offsets reset to 0), positioned semantically, scaled, faded or toggled. The game passes the region back. */
   onRegionChange?: ((e: UiEvent, region: HudRegion) => void) | undefined;
-  /** Called when the player presses Reset. */
+  /** Called when the player presses Reset in the dock; absent: no Reset. */
   onReset?: ((e: UiEvent) => void) | undefined;
-  /** Called when the player presses Done or the `back` action. */
+  /** Called when the player presses Done in the dock or the `back` action; absent: no Done. */
   onDone?: ((e: UiEvent) => void) | undefined;
-  /** Content the caller supplies (was the editorEditor snippet). */
+  /** Content at the foot under the inspector dock (the game's own editor controls); absent: none. */
   editorEditor?: (() => JSX.Element) | undefined;
-  /** Draws the live HUD element inside each region's tile, so the player places what they will see. */
+  /** Draws the live HUD element inside each region's tile (not pressable), so the player places what they will see; absent: the label alone. */
   renderRegion?: ((region: HudRegion) => JSX.Element) | undefined;
 }
 
@@ -132,10 +133,14 @@ const RegionPrimitive = definePrimitive({
 });
 
 /**
+ * Lets the player move, scale, fade and hide each HUD element and reset the
+ * layout: given the editable regions with their anchor zones and offsets.
  * The HUD editor's frame: a hint at the top until the player moves something,
  * an interactive safe-area stage with anchor-based pointer-draggable and
  * keyboard-nudgeable HUD regions, an inspector dock for anchor zone, scale,
  * opacity and visibility, and any custom editor content the caller supplies.
+ *
+ * Also known as: hud layout editor, customise hud, interface layout, move hud elements, touch controls layout, ui customisation.
  */
 export function HudEditorScreen(props: HudEditorScreenProps) {
   const localSelected = createSignal("");

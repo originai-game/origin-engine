@@ -5,26 +5,29 @@ import { EmptyState } from "../base/empty-state";
 import "./idle.en.strings.ts";
 
 export interface IdleOfflineProps {
+  /** Classes after the popup's own (a placement, a width): a pane at most the medium pane width by default. */
   class?: string;
   /** The heading; empty takes the group's (Welcome back). */
   title: string;
   /** How long the player was away, as the game words it (it wins; empty shows seconds as a duration: 1h 2m). */
   away: string;
-  /** How long the player was away, in seconds, when away is empty. */
+  /** How long the player was away, in seconds, shown as a duration (1h 2m) when away is empty. */
   seconds: number;
-  /** What was gathered while away, keyed rows of { id, icon, name, amount }: amount as the game formats it (+12.4K). The first is the headline reward. */
+  /** What was gathered while away, keyed rows of { id, icon, name, amount }: amount as the game formats it (+12.4K). The first is the headline reward. Empty or omitted says Nothing was gathered while you were away. */
   earned?: ReadonlyArray<{ id: string; icon: string; name: string; amount: string }>;
-  /** The game offers to double the haul (an ad, a gem); false hides Double. */
+  /** The game offers to double the haul (an ad, a gem); false or omitted (the default) hides Double. */
   canDouble?: boolean;
   /** What doubling costs or asks, as the game words it (Watch an ad); empty is none. */
   doubleText: string;
-  /** Collect the haul. */
+  /** Fires when the player presses Collect, to take the haul; no key. */
   onCollect?: (e: UiEvent, key?: string) => void;
-  /** Double the haul. */
+  /** Fires when the player presses Double (shown while canDouble), to double the haul; no key. */
   onDouble?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Welcomes the player back to an idle game: how long they were away and what
+ * was gathered meanwhile, to collect or, when the game offers it, double.
  * The welcome-back reward popup of an idle game: a gold-lit burst behind
  * the heading, how long the player was away, the headline reward huge in
  * its own glowing medallion with its amount rolling up, the rest of the
@@ -32,6 +35,8 @@ export interface IdleOfflineProps {
  * gold Collect plate and, when the game offers it, Double (the warning
  * plate) with what it asks. Sounds a reward on opening. Reports collect
  * and double; the game computes and applies the haul.
+ *
+ * Also known as: offline earnings, offline progress, welcome back, away rewards, idle rewards, offline income.
  */
 export function IdleOffline(props: IdleOfflineProps) {
   const away = () => props.away !== "" ? props.away : formatDuration(props.seconds);

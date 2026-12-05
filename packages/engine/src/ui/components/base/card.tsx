@@ -3,6 +3,7 @@ import { Icon, Image, Show, Text, View, packClass, type UiEvent } from "@origing
 import { Button } from "../../controls/button";
 
 export interface CardProps {
+  /** Caller classes, applied last to the root. */
   class?: string | undefined;
   /** Its heading, set over the foot of its art. */
   title: string;
@@ -12,23 +13,26 @@ export interface CardProps {
   image?: Texture | 0 | undefined;
   /** An atlas icon in the art window when there is no picture; empty: none. */
   icon?: string | undefined;
-  /** common, uncommon, rare, epic, legendary or mythic: its frame and the glow under its art; empty is plain. */
+  /** common, uncommon, rare, epic, legendary or mythic: its frame and the glow under its art; empty or any other word is plain. */
   rarity?: string | undefined;
   /** A tag on a corner banner (New, -20%); empty: none. */
   badge?: string | undefined;
-  /** Content the caller supplies under the body (buttons). */
+  /** Content the caller supplies in a row under the body (buttons); omitted: no row. */
   actions?: (() => JSX.Element) | undefined;
-  /** The open event; when omitted, the card is not a button. */
+  /** Fires when the player presses the card, with the press event (no key); when omitted, the card is not a button. */
   onOpen?: ((e: UiEvent, key?: string) => void) | undefined;
 }
 
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
 
 /**
- * A game card: a tall art window (the picture or a large icon over the
- * rarity's glow), its title in the display face over a shade at the art's
- * foot, a corner banner, a body line and optional actions. It is one
- * button when `onOpen` is given.
+ * One item, offer or unlock shown as a card the player can open: its `title`,
+ * art, `rarity`, a corner tag and a line of text, with optional actions under it.
+ * A tall art window (the picture or a large icon over the rarity's glow), its
+ * title in the display face over a shade at the art's foot, a corner banner,
+ * a body line and optional actions. It is one button when `onOpen` is given.
+ *
+ * Also known as: item card, shop card, offer card, collectible card, reward card, product tile.
  */
 export function Card(props: CardProps) {
   const tier = () => (props.rarity && RARITIES.has(props.rarity) ? props.rarity : undefined);

@@ -10,31 +10,33 @@ export interface ShopConfirmProps {
   class?: string;
   /** The dialog's heading; empty takes the group's (Confirm purchase). */
   title: string;
-  /** The offer's name. */
+  /** The offer's name, clamped to two lines. */
   name: string;
   /** The offer's icon in the style's or the game's atlas. */
   icon: string;
-  /** common, uncommon, rare, epic, legendary or mythic: the art's frame and light; empty is common. */
+  /** common, uncommon, rare, epic, legendary or mythic: the art's frame and light; empty, omitted or any other word is common. */
   rarity?: string;
   /** What the offer gives, as the game words it; empty hides it. */
   detail: string;
-  /** What it costs, one entry per currency: keyed { id, icon, label, amount, was, balance, after, short, missing }: amount and was (struck, empty none), balance the player's now and after what is left, as the game formats them (empty hides them); short marks a currency the player lacks, and missing how much more it takes. */
+  /** What it costs, one entry per currency: keyed { id, icon, label, amount, was, balance, after, short, missing }: amount and was (struck, empty none), balance the player's now and after what is left, as the game formats them (empty hides them); short marks a currency the player lacks (Not enough in place of the balance), and missing how much more it takes (empty hides it). With a single price, Buy shows it too. */
   prices: ReadonlyArray<{ id: string; icon: string; label: string; amount: string; was: string; balance: string; after: string; short: boolean; missing: string }>;
-  /** The game allows the purchase; false disables Buy. */
+  /** The game allows the purchase; false or omitted (the default) disables Buy. */
   canBuy?: boolean;
-  /** Why the purchase is refused when no price says it, as the game words it (Requires level 40); shown over the buttons while canBuy is false. */
+  /** Why the purchase is refused when no price says it, as the game words it (Requires level 40); shown over the buttons while canBuy is false and not busy; empty or omitted hides it. */
   reason?: string;
-  /** The purchase is in flight: Buy is disabled and says it is working. */
+  /** The purchase is in flight: Buy is disabled and says Purchasing. Default false. */
   busy?: boolean;
-  /** Why the last attempt failed, as the game words it; empty is none. */
+  /** Why the last attempt failed, as the game words it, shown as an alert that shakes and sounds; empty is none. */
   error: string;
-  /** The cancel event. */
+  /** Fires when the player presses Cancel, or Back (Escape, pad B) with focus in the dialog; no key. */
   onCancel?: (e: UiEvent, key?: string) => void;
-  /** The confirm event. */
+  /** Fires when the player presses Buy (enabled while canBuy and not busy); no key. */
   onConfirm?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Asks the player to confirm a purchase: what the offer is and gives, and its
+ * price in each currency against their balance now and after, or what they lack.
  * A purchase dialog: the item's art large on a pedestal of its rarity's
  * light, its name in the display face and what it gives; then per
  * currency the price big (a discount's old price struck before it) beside
@@ -44,6 +46,8 @@ export interface ShopConfirmProps {
  * costs; the dialog reports confirm and cancel (Escape, pad B). Enter and
  * pad A press the focused button, Cancel first. It is content: the host
  * that shows it owns modality and focus.
+ *
+ * Also known as: purchase confirmation, buy dialog, checkout, purchase prompt, transaction dialog, confirm purchase.
  */
 export function ShopConfirm(props: ShopConfirmProps) {
   const tier = () => rarityOf(props.rarity);

@@ -9,19 +9,19 @@ import { ScreenStage } from "../layout/screen-stage";
 import "./controls.en.strings.ts";
 
 export interface ControlsBinding {
-  /** The action's stable id (jump, interact). */
+  /** The input action's name (jump, interact): the one a press on its cells captures a new binding for. */
   id: string;
   /** The action as a player reads it (Jump). */
   label: string;
   /** The group it is listed under (Movement, Combat); empty lists it under All only. */
   category?: string;
-  /** The keyboard or mouse binding's words (Space, E, LMB); empty reads Unbound. */
+  /** The keyboard or mouse binding's words (Space, E, LMB); empty: the action's live glyph, or Unbound when it has none. */
   key?: string;
-  /** The gamepad binding's words (A, RB); empty reads Unbound. */
+  /** The gamepad binding's words (A, RB); empty: the action's live glyph, or Unbound when it has none. */
   pad?: string;
-  /** The binding is fixed (pause, the menu key): shown, not offered for rebinding. */
+  /** The binding is fixed (pause, the menu key): shown with a lock, its cells disabled; default false. */
   locked?: boolean;
-  /** Another action uses the same input: the row is marked, the game decides what that means. */
+  /** Another action uses the same input: the row is marked in red with a conflict line, the game decides what that means; default false. */
   conflict?: boolean;
 }
 
@@ -30,34 +30,40 @@ export type ControlsDevice = "key" | "pad";
 export interface ControlsScreenProps {
   /** Classes after the screen's own. */
   class?: string | undefined;
-  /** The bindings, in the order the game lists them. */
+  /** The bindings, in the order the game lists them; their categories, in first-seen order, become the tabs. Empty or absent: an empty state. */
   bindings?: ReadonlyArray<ControlsBinding> | undefined;
   /** The category shown; empty shows all. The game owns it (each `onCategory` writes it back). */
   category?: string | undefined;
-  /** The binding waiting for an input, as `id:key` or `id:pad`: that cell reads Press a key. */
+  /** The binding waiting for an input, as `id:key` or `id:pad`: that cell reads Press a key and its row says it is listening; empty or absent: none. */
   listening?: string | undefined;
-  /** Hide the gamepad column (a keyboard-only game). */
+  /** Hide the gamepad column (a keyboard-only game); default false. */
   hidePad?: boolean | undefined;
-  /** A cell was pressed: the game listens for the next input and writes the binding back. */
+  /** Fires after a cell's capture has applied a new binding to the engine (a conflict first asks Swap or Replace), with the action's id and the cell's device; the game writes `key`/`pad` back. */
   onRebind?: ((e: UiEvent, id: string, device: ControlsDevice) => void) | undefined;
-  /** Clear a binding (the clear button on the cell being rebound). */
+  /** Fires after the hold-to-clear button, on the `listening` cell when it has a binding and is not locked, has cleared that slot, with the action's id and device. Absent: no clear button. */
   onClear?: ((e: UiEvent, id: string, device: ControlsDevice) => void) | undefined;
+  /** Fires when a category tab is picked or `tabPrev`/`tabNext` steps (wrapping through All), with the category; "" is All. */
   onCategory?: ((e: UiEvent, category: string) => void) | undefined;
-  /** Restore the game's default bindings (the footer's hint on `details`). */
+  /** Fires on the Reset hint or the `details` action: the game restores its default bindings. Absent: no hint. */
   onReset?: ((e: UiEvent) => void) | undefined;
+  /** Fires on the Back hint or the `back` action. */
   onBack?: ((e: UiEvent) => void) | undefined;
 }
 
 /**
+ * Lets the player see and rebind every action's keyboard and gamepad input,
+ * group by group: given the bindings, the category shown and the cell listening.
  * The control rebinding screen: every action as a row on the stage with its
  * keyboard and gamepad bindings as keycaps under their device's heading,
  * the cursor's bar behind the row the focus is in, a conflict marked in red
  * on its row, the cell waiting for an input pulsing in the accent, and the
  * categories as tabs the shoulder buttons step (`tabPrev`, `tabNext`).
- * Reset and Back are the footer's hints. Pressing a cell asks the game to
- * listen (`onRebind`); the game captures the next input, resolves any
- * conflict as it chooses and writes the binding back. The screen never
- * decides a binding.
+ * Reset and Back are the footer's hints. Pressing a cell captures the
+ * next input of its device for that action through `og.input` and applies
+ * it (a conflict asks Swap, Replace or Cancel first); `onRebind` then
+ * reports it and the game writes the binding's words back.
+ *
+ * Also known as: key bindings, rebind keys, remap controls, input mapping, keybinds, button mapping, control scheme.
  */
 export function ControlsScreen(props: ControlsScreenProps) {
   const categories = () => {

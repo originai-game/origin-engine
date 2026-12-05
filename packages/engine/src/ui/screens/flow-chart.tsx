@@ -8,12 +8,13 @@ import "./flow-chart.en.strings.ts";
 export interface FlowChartScreenProps {
   /** Stable probe target for the chart's viewport group. */
   id?: string | undefined;
-  /** Zoom bounds; defaults 0.25 and 4. */
+  /** Smallest zoom a request may ask for, a multiplier; default 0.25. */
   minZoom?: number | undefined;
+  /** Largest zoom a request may ask for, a multiplier; default 4. */
   maxZoom?: number | undefined;
   /** One arrow pans this many UI pixels; default 48. */
   panStep?: number | undefined;
-  /** Drag, wheel, pinch, keys and semantic pan/zoom request this game-owned viewport. Pass it back as panX/panY/zoom. */
+  /** Drag, wheel, pinch, keys and semantic pan/zoom request this game-owned viewport. Pass it back as panX/panY/zoom. Absent: the chart cannot be moved. */
   onViewportChange?: ((event: UiEvent, value: ViewportValue) => void) | undefined;
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
@@ -23,30 +24,35 @@ export interface FlowChartScreenProps {
   links: ReadonlyArray<{ id: string; points: readonly number[]; active: boolean }>;
   /** The chart's extent, [0, 0, chart.width, chart.height] from og.flow.chart. */
   view: readonly [number, number, number, number];
-  /** NodeGraph's zoom, kept by the game from onViewportChange. */
+  /** NodeGraph's zoom, a multiplier about the centre (0 reads as 1), kept by the game from onViewportChange. */
   zoom: number;
-  /** NodeGraph's pan across. */
+  /** NodeGraph's pan across, in UI pixels. */
   panX: number;
-  /** NodeGraph's pan down. */
+  /** NodeGraph's pan down, in UI pixels. */
   panY: number;
   /** The node picked (its id); empty is none. */
   selected: string;
   /** What the picked node is, as the game words it (its chapter, or Not seen yet); empty hides the panel. */
   detail: string;
-  /** The picked node can be played from (a chapter the player has saved at). */
+  /** The picked node can be played from (a chapter the player has saved at): Play from here takes presses. */
   canPlay: boolean;
-  /** A node was picked: its id. */
+  /** Fires when a node is pressed, with its id; the game writes `selected` and `detail` back. */
   onPick?: (e: UiEvent, id: string) => void;
-  /** Play from the picked node. */
+  /** Fires on Play from here while `canPlay`: play from the picked node. */
   onPlay?: (e: UiEvent) => void;
+  /** Fires on the Back hint or the `back` action. */
   onBack?: (e: UiEvent) => void;
 }
 
 /**
+ * Maps the story's branches so the player can see what they have seen and
+ * replay from a node: given og.flow.chart's nodes and links, the pick and its detail.
  * The story so far over the dimmed flow: a band with Back and the title,
  * the chart of flow nodes (seen ones done, the one playing current, the
  * rest locked), and the picked node on a plate lit in the accent, its words
  * beside Play from here, which drops under them where the plate is narrow.
+ *
+ * Also known as: story map, branch map, flowchart, story tree, route map, decision tree, scene select.
  */
 export function FlowChartScreen(props: FlowChartScreenProps) {
   return (

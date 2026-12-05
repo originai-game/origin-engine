@@ -4,8 +4,9 @@ import { Icon, Image, packClass, Show, t, Text, View, type UiEvent } from "@orig
 import "./rpg.en.strings.ts";
 
 export interface RpgPlaceCardProps {
+  /** Classes after its own on the card (a placement, a width). */
   class?: string;
-  /** The place's name. */
+  /** The place's name, the card's heading and label. */
   name: string;
   /** The region it lies in, as the game words it (Ashen Vale), on the art band; empty hides it. */
   region: string;
@@ -21,21 +22,25 @@ export interface RpgPlaceCardProps {
   cost: string;
   /** The player has marked it: the flag button is lit and reads Unmark. */
   marked: boolean;
-  /** Fast travel to it is possible: the gold button is enabled. */
+  /** Fast travel to it is possible: the gold button is enabled; false greys it. */
   canTravel: boolean;
-  /** Mark or unmark. */
+  /** Mark or unmark: fires when the player presses the flag button; the game flips marked. */
   onMark?: (e: UiEvent) => void;
-  /** Fast travel. */
+  /** Fast travel: fires when the player presses the enabled travel button. */
   onTravel?: (e: UiEvent) => void;
 }
 
 /**
- * A place picked on the map, as a game card: an art band (its picture, or
+ * A place the player picked on the map: its name, region, suggested level,
+ * a line about it and what fast travel costs; the player marks it or
+ * travels there. As a game card: an art band (its picture, or
  * a lit gradient with a glyph) with its region on a tag and a corner flag
  * when marked; under it its name in display type over a gold rule, its
  * level tag, a line about it, and the actions: a square steel flag button
  * (Mark or Unmark) and the gold Fast travel plate with its cost. Reports
  * mark and travel.
+ *
+ * Also known as: location card, point of interest, map pin details, fast travel, waypoint info, location tooltip.
  */
 export function RpgPlaceCard(props: RpgPlaceCardProps) {
   const markLabel = () => props.marked ? t("rpg.place.unmark") : t("rpg.place.mark");

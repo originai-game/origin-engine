@@ -3,21 +3,26 @@ import "./action-hints.en.strings.ts";
 import { Button } from "../../controls/button";
 
 export interface ActionHintsProps {
+  /** Extra classes on the bar, after its own. */
   class?: string;
-  /** The hints, a keyed collection of { action, hint, hold }: action the og-input action whose glyph its cap shows on the device used last, hint what it does (Buy), hold true when it fires on a hold (its fill grows while the action or a press holds it). */
+  /** The hints, a keyed collection of { action, hint, hold }: action the og-input action whose glyph its cap shows on the device used last, hint what it does (Buy), hold true when it fires on a hold (its fill grows while the action or a press holds it). Default empty: no hints. */
   hints?: ReadonlyArray<{ action: string; hint: string; hold?: boolean }>;
   /** What a screen reader calls the bar; empty is Actions. */
   label?: string;
-  /** Do. */
+  /** Fires when a press hint (hold not true) is pressed, with its action. */
   onPress?: (e: UiEvent, action: string) => void;
-  /** Hold, completing after 0.8 s; the hold hint's fill runs while it holds. */
+  /** Fires when a hold hint's hold completes after 0.8 s, with its action; the hold hint's fill runs while it holds. */
   onHold?: (e: UiEvent, action: string) => void;
 }
 
 /**
- * A bar of input hints: each a key cap showing its action's binding glyph
+ * Tells the player which inputs do what right now (Buy, Back, hold to Sell
+ * all), from a list of actions and hints; reports a press or a completed
+ * hold. A bar of input hints: each a key cap showing its action's binding glyph
  * and what it does, one that fires on a hold keeping the hold and running
  * its fill as it holds.
+ *
+ * Also known as: button prompts, input prompts, control hints, key hints, button legend, footer hints, contextual prompts.
  */
 export function ActionHints(props: ActionHintsProps) {
   return (

@@ -7,62 +7,72 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudLabel } from "./hud-plate";
 
 export interface BossBarPhase {
+  /** The phase's key, matched by the bar's `phase`. */
   id: string;
+  /** Its name, on a badge beside the boss's name while it is the current phase; empty or absent shows no badge. */
   label?: string;
+  /** The phase is over: its diamond shows passed even before health reaches it. Default false. */
   complete?: boolean;
-  /** Optional health fraction (0 to 1) where this phase begins; omitted distributes phases evenly. */
+  /** Optional health fraction (0 to 1) where this phase begins; omitted distributes phases evenly. Ignored on the first phase, which has no diamond. */
   at?: number;
 }
 
 export interface BossBarWeakness {
+  /** The row's key; also the tone's keyword when tone and glyph are empty. */
   id: string;
-  /** For a reader. */
+  /** For a reader (Weak to Fire). */
   name?: string;
   /** A texture (og.load.texture); 0 draws the glyph in its place. */
   icon?: Texture | 0;
-  /** An icon name, in art's place. */
+  /** An icon name, in art's place; also the tone's keyword when tone is empty. */
   glyph?: string;
-  /** Optional colour tone override: fire, frost, shock, poison, arcane, holy, dark. */
+  /** Optional colour tone override, matched by keyword: fire (flame, burn), frost (ice, drop, water), shock (bolt, lightning, light, holy, star), poison (leaf, nature, wind), dark (skull, curse); anything else, arcane included, takes the accent. */
   tone?: string;
 }
 
 export interface BossBarDebuff {
+  /** The row's key; read out when name is absent. */
   id: string;
+  /** An icon of the atlas. */
   icon: string;
+  /** What a screen reader calls it (Burn); absent reads the id. */
   name?: string;
+  /** Stacks applied, shown as ×3 when over 1. */
   stacks?: number;
+  /** Seconds left (one decimal under 10 s, a duration from 10 s); 0 or absent hides the time. */
   remaining?: number;
 }
 
 export interface BossBarProps {
+  /** Extra classes on the root, after its own. */
   class?: string;
-  /** The boss name; empty uses Boss. */
+  /** The boss name, also the region's name; empty uses Boss. */
   name?: string;
   /** The boss's title as the game words it (Warden of the Ninefold Gate), beside the name; empty hides it. */
   epithet?: string;
-  /** Health, clamped to the supplied range for display; its share of max stands in figures at the bar's end. */
+  /** Health, clamped to the supplied range for display; its share of max stands as a percent at the bar's end, and 25 % or less marks the bar critical. Default 0. */
   value?: number;
-  /** Full health; a nonpositive capacity shows no health instead of dividing by zero. */
+  /** Full health; a nonpositive capacity shows no health instead of dividing by zero. Default 1. */
   max?: number;
   /** Health before the latest loss, held as long as the game wants it shown: a light ghost behind the fill, the health just lost. Absent, the ghost rests at the fill and lags it on each loss by itself. */
   ghost?: number;
   /** Keyed phases in the fight's order; the game owns phase progression. A diamond on the bar marks each boundary between phases (the first phase is the bar's right end), dimmed once health has passed it. */
   phases?: ReadonlyArray<BossBarPhase>;
-  /** The current phase's stable id; read out with the health. */
+  /** The current phase's stable id; its label shows on a badge and is read out with the health; empty is none. */
   phase?: string;
   /** The stagger gauge's fill, 0 to 1 (the boss breaks at 1); negative hides the gauge. */
   stagger?: number;
-  /** Cells the stagger gauge is cut into (10). */
+  /** Cells the stagger gauge is cut into; at least 1. Default 10. */
   staggerCells?: number;
-  /** The elements the boss is weak to, keyed rows. */
+  /** The elements the boss is weak to, keyed rows, as crests at the bar's end. Default none. */
   weaknesses?: ReadonlyArray<BossBarWeakness>;
-  /** Optional active debuffs afflicted on the boss, shown in a compact row beneath the gauge. */
+  /** Optional active debuffs afflicted on the boss, shown in a compact row beneath the gauge; empty hides the row. */
   debuffs?: ReadonlyArray<BossBarDebuff>;
-  /** Health remains visible, greyed, and a worded invulnerability state is shown. */
+  /** Health remains visible, greyed, and a worded invulnerability state is shown; ignored once defeated. Default false. */
   invulnerable?: boolean;
-  /** The game has confirmed defeat; this does not follow automatically from zero health. */
+  /** The game has confirmed defeat: Defeated is shown and the ghost hidden; this does not follow automatically from zero health. Default false. */
   defeated?: boolean;
-  /** Waiting for boss data; hides stale health and phases. */
+  /** Waiting for boss data; hides stale health and phases behind a loading spinner. Default false. */
   loading?: boolean;
 }
 
@@ -87,11 +97,15 @@ function weaknessIconClass(w: BossBarWeakness): string {
 }
 
 /**
- * A commanding frameless boss bar across the top of the screen: outlined
+ * Tells the player how much health a boss has left, with its name, current
+ * phase, stagger, weaknesses and debuffs, and whether it is invulnerable or
+ * defeated. A commanding frameless boss bar across the top of the screen: outlined
  * display typography over a focused header scrim, a theme-native crimson
  * health bar with warm damage-drain ghost and phase boundary diamonds, a
  * segmented stagger gauge, opaque colour-coded weakness crests, and an
  * optional debuff row. Read only.
+ *
+ * Also known as: boss health bar, boss hp, enemy health bar, raid boss bar, boss meter, boss frame.
  */
 export function BossBar(props: BossBarProps) {
   const slot = useDockedHudSlot();

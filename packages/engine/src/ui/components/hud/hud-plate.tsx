@@ -17,9 +17,9 @@ export interface HudPlateProps {
    * plate for vitals. Default tactical.
    */
   variant?: HudPlateVariant | undefined;
-  /** A lit edge on one side, or a glow round the plate. Default none. */
+  /** A lit edge on one side (start, end, top), or a glow round the plate; none draws no edge. Default none. */
   accent?: HudPlateAccent | undefined;
-  /** The accent's colour role. Default accent (the HUD's own accent). */
+  /** The accent's colour role: accent, danger, warn, gold, ally or foe; unused while accent is none. Default accent (the HUD's own accent). */
   tone?: HudPlateTone | undefined;
   /**
    * The screen side it is docked on, which the pack's ground fades away from
@@ -27,24 +27,31 @@ export interface HudPlateProps {
    * `*-end` zone is end, a centre column center), else start.
    */
   side?: "start" | "end" | "center" | undefined;
-  /** A tighter room inside; a dock's compact rule sets it too. */
+  /** A tighter room inside; a dock's compact rule sets it too. Default false. */
   compact?: boolean | undefined;
   /** Lays its children in a row (the ribbon's and emblem's default) rather than a column. */
   row?: boolean | undefined;
+  /** The plate's accessibility role (group, status, timer); absent is none. */
   role?: string | undefined;
+  /** What a screen reader calls the plate; absent is none. */
   label?: string | undefined;
   /** Extra classes, last on the plate. */
   class?: string | undefined;
+  /** The readout laid on it: captions, figures, bars. */
   children?: UiChild;
 }
 
 /**
- * The shared ground of an in-play HUD readout: a scene-first sibling of
+ * Holds one in-play HUD readout (ammo, a timer, an objective, vitals) over
+ * the scene on the theme's ground, with an optional lit edge; it lays out
+ * whatever it is given. The shared ground of an in-play HUD readout: a scene-first sibling of
  * Panel. Its room is `Hud.plate.<variant>`; its look is a separate ground
  * layer under the content (`Hud.ground.<variant>`), so a pack can skew it,
  * cut it, fade it into the scene away from the docked edge and trim it with
  * light, while the figures on it stay upright. Every theme dresses every HUD
  * readout this way; the component only lays its content. Read only.
+ *
+ * Also known as: hud panel, hud frame, hud backing, readout panel, hud box, overlay panel.
  */
 export function HudPlate(props: HudPlateProps) {
   const slot = useDockedHudSlot();
@@ -79,10 +86,14 @@ export function HudPlate(props: HudPlateProps) {
 }
 
 /**
- * A HUD readout's ground alone (`Hud.ground.<variant>`), for a part that lays
- * its own room: absolutely under its parent's content, never taking input.
+ * The theme's backing behind a HUD readout that lays out its own room,
+ * without the readout's padding or edge. A HUD readout's ground alone
+ * (`Hud.ground.<variant>`): absolutely under its parent's content, never
+ * taking input.
+ *
+ * Also known as: hud background, readout backdrop, hud shade, hud underlay, backing layer.
  */
-export function HudGround(props: { variant?: HudPlateVariant | undefined; side?: "start" | "end" | "center" | undefined; class?: string | undefined }) {
+export function HudGround(props: { /** minimal, tactical, ribbon or emblem, as HudPlate's. Default tactical. */ variant?: HudPlateVariant | undefined; /** The screen side it fades away from: start, end or center. Default start. */ side?: "start" | "end" | "center" | undefined; /** Extra classes, last on the ground. */ class?: string | undefined }) {
   const variant = (): string => props.variant ?? "tactical";
   return (
     <View
@@ -93,18 +104,33 @@ export function HudGround(props: { variant?: HudPlateVariant | undefined; side?:
   );
 }
 
-/** A HUD readout's small uppercase caption (AMMO, WAVE, LAP). */
-export function HudLabel(props: { class?: string | undefined; children?: UiChild }) {
+/**
+ * Names what a HUD figure counts (AMMO, WAVE, LAP), as the readout's small
+ * uppercase caption.
+ *
+ * Also known as: hud caption, readout label, stat label, hud title, small caps label.
+ */
+export function HudLabel(props: { /** Extra classes, last on the text. */ class?: string | undefined; /** The caption's words. */ children?: UiChild }) {
   return <Text class={`whitespace-nowrap ${packClass("Hud", "label")} ${props.class ?? ""}`}>{props.children}</Text>;
 }
 
-/** A HUD readout's headline figure: tabular, so it never jitters as it counts. */
-export function HudCounter(props: { class?: string | undefined; children?: UiChild }) {
+/**
+ * Shows a HUD readout's main number (score, gold, wave, rounds), in its
+ * headline figure: tabular, so it never jitters as it counts.
+ *
+ * Also known as: hud number, score counter, big number, stat value, readout figure, counter text.
+ */
+export function HudCounter(props: { /** Extra classes, last on the text. */ class?: string | undefined; /** The figure, already formatted (12,480). */ children?: UiChild }) {
   return <Text class={`whitespace-nowrap ${packClass("Hud", "counter")} ${props.class ?? ""}`}>{props.children}</Text>;
 }
 
-/** A hairline between a HUD strip's groups. */
-export function HudDivider(props: { class?: string | undefined }) {
+/**
+ * Separates two groups on a HUD strip (wave from gold, a caption from its
+ * time), as a hairline between them.
+ *
+ * Also known as: separator, hud separator, divider line, hairline, rule.
+ */
+export function HudDivider(props: { /** Extra classes, last on the line (a margin). */ class?: string | undefined }) {
   return <View class={`@Layout.content ${packClass("Hud", "divider")} ${props.class ?? ""}`} />;
 }
 

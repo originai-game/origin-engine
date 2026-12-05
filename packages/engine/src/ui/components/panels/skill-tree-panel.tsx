@@ -4,44 +4,61 @@ import { Tab, Tabs } from "../../controls/tabs";
 import { EmptyState } from "../base/empty-state";
 import "./skill-tree-panel.en.strings.ts";
 
+/** One branch of the tree, also a filter tab. */
 export interface SkillTreeBranch {
+  /** Stable key, matched against each node's `branch`; do not use `"all"`, the built-in first tab. */
   id: string;
+  /** Tab text. */
   label: string;
+  /** Atlas icon before the label; omitted shows none. */
   icon?: string;
-  /** Points spent in the branch, from the game. */
+  /** Points spent in the branch, from the game; shown as spent/total on its tab. */
   spent: number;
   /** Points the branch can take, from the game. */
   total: number;
 }
 
+/** One skill in the tree. */
 export interface SkillTreeNode {
+  /** Stable key; links, `selected` and the callbacks name the node by it. */
   id: string;
-  /** Centre in the tree's view units (`SkillTreePanelProps.view`). */
+  /** Horizontal centre in the tree's view units (`SkillTreePanelProps.view`). */
   x: number;
+  /** Vertical centre in the tree's view units (`SkillTreePanelProps.view`). */
   y: number;
+  /** The skill's name, under its medallion and as the detail card's heading. */
   label: string;
+  /** Atlas icon on the medallion. */
   icon: string;
   /** `locked` (its requirements are not met), `available` (it can be learned now) or `learned` (at least one rank). */
   state: "locked" | "available" | "learned";
   /** The medallion: `round` a passive, `hex` an active skill, `diamond` a keystone. Default `round`. */
   shape?: "round" | "hex" | "diamond";
+  /** The id of its branch; omitted shows the node under every branch. */
   branch?: string;
-  /** A short line under the name in the detail card (`Tier 2 · Active`). */
+  /** A short line under the name in the detail card (`Tier 2 · Active`); omitted hides it. */
   tier?: string;
+  /** Ranks learned, a count. */
   rank: number;
+  /** Ranks it can take, a count; above 1 draws rank pips; reaching it marks the node maxed. */
   maxRank: number;
   /** The next rank's cost in skill points, from the game. */
   cost: number;
-  /** The game's verdict: the next rank can be learned now. */
+  /** The game's verdict: the next rank can be learned now; only `true` enables Learn. Default false. */
   canLearn?: boolean;
-  /** Why it cannot be learned, when the game says so (`Requires Solar Cleave rank 2`). */
+  /** Why it cannot be learned, when the game says so (`Requires Solar Cleave rank 2`), in red over Learn; omitted, empty or maxed hides it. */
   blocked?: string;
+  /** What the skill does, in the detail card. */
   description: string;
+  /** What the next rank adds, as the game words it; omitted, empty or maxed hides it. */
   nextRank?: string;
+  /** Its prerequisites as the game words them, one line each with a lock; empty or omitted hides the list. */
   requires?: ReadonlyArray<string>;
 }
 
+/** One connector between two nodes. */
 export interface SkillTreeLink {
+  /** Stable key. A link is drawn only while both its nodes are shown. */
   id: string;
   /** The parent node's id. */
   from: string;
@@ -56,30 +73,33 @@ export interface SkillTreePanelProps {
   class?: string;
   /** Panel heading (default "Skill tree"). */
   title?: string;
-  /** A line under the heading (the class or discipline). */
+  /** A line under the heading (the class or discipline); omitted or empty hides it. */
   subtitle?: string;
-  /** Unspent skill points. */
+  /** Unspent skill points, a count. */
   availablePoints: number;
-  /** Optional branches with their spent/total points. */
+  /** Optional branches with their spent/total points, as filter tabs after a built-in "All" tab; omitted or empty hides the tabs. */
   branches?: ReadonlyArray<SkillTreeBranch>;
-  /** Controlled active branch filter (`"all"` or a branch id). */
+  /** Controlled active branch filter (`"all"` or a branch id); omitted, the panel tracks it itself from `"all"`. */
   activeBranch?: string;
-  /** The nodes. */
+  /** The nodes; none (under the current branch) shows an empty state. */
   nodes: ReadonlyArray<SkillTreeNode>;
   /** Connectors between nodes, drawn under them. */
   links: ReadonlyArray<SkillTreeLink>;
   /** The tree's coordinate extent `[x, y, width, height]`; the tree stretches it over the whole stage. */
   view: readonly [number, number, number, number];
-  /** Controlled selected node id. */
+  /** Controlled selected node id; omitted, the panel tracks it itself, starting at the first available node. An id not shown falls back to the first shown node. */
   selected?: string;
-  /** Whether Reset is enabled (the game's verdict). */
+  /** Whether Reset is enabled (the game's verdict); only `false` disables it. Default true. */
   canReset?: boolean;
-  /** Formatted respec cost (`"500 Gold"`). */
+  /** Formatted respec cost (`"500 Gold"`), after the Reset label; omitted or empty shows the label alone. */
   resetCost?: string;
+  /** A node pressed: the event and the node's id. */
   onSelect?: (e: UiEvent, nodeId: string) => void;
+  /** A branch tab picked: the event and the branch id (`"all"` for the All tab). */
   onBranch?: (e: UiEvent, branchId: string) => void;
-  /** Learn (or rank up) the node. */
+  /** Learn (or rank up) the node: the detail card's Learn button (when `canLearn` and not maxed), with the event and the node's id. */
   onUnlock?: (e: UiEvent, nodeId: string) => void;
+  /** Reset pressed: the event. The Reset button is only shown when this is given. */
   onReset?: (e: UiEvent) => void;
 }
 
@@ -91,13 +111,17 @@ function stateLabel(node: SkillTreeNode): string {
 }
 
 /**
- * A game skill tree: icon medallions (round passives, hex actives, diamond
+ * The player's skills as a tree to spend points in: which are learned, open
+ * or locked, their ranks, the unspent points, and the chosen skill's details
+ * with Learn. Icon medallions (round passives, hex actives, diamond
  * keystones) with rank pips on a stage that fills the frame, connectors lit
  * where the path is open, learned nodes glowing and available ones pulsing.
  * Beside it a detail card shows the chosen skill large, its next rank, what
  * it needs and a gold Learn with the cost. Every verdict (state, canLearn,
  * cost) comes from the game; the panel reports select, branch, learn and
  * reset.
+ *
+ * Also known as: talent tree, skill screen, perk tree, ability tree, passive tree, upgrade tree, tech tree.
  */
 export function SkillTreePanel(props: SkillTreePanelProps) {
   const world = useWorld();

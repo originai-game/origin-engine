@@ -8,24 +8,28 @@ import "./carousel.en.strings.ts";
 export interface CarouselProps {
   /** Caller classes, applied last to the root. */
   class?: string;
-  /** The pages: each { id, title, body, image }, image a texture handle (0: none). */
+  /** The pages: each { id, title, body, image }, image a texture handle (0: a placeholder crest); an empty title or body is omitted. Empty shows an empty state. */
   pages: ReadonlyArray<{ id: string; title: string; body: string; image: Texture | 0 }>;
-  /** The current page, from 0 (its dot lit). */
+  /** The current page, a 0-based index (its dot lit); truncated and clamped to the pages, non-finite is 0. */
   index: number;
-  /** What a screen reader calls it. */
+  /** What a screen reader calls it; empty falls back to "Carousel". */
   label: string;
-  /** The next event, with the row's key where it comes from a row. */
+  /** The next arrow pressed or the `next` action: the event only, no key. The arrow is disabled with fewer than 2 pages. */
   onNext?: (e: UiEvent, key?: string) => void;
-  /** The prev event, with the row's key where it comes from a row. */
+  /** The previous arrow pressed or the `prev` action: the event only, no key. The arrow is disabled with fewer than 2 pages. */
   onPrev?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * A showcase of pages: the current one large in the middle (its art on a
- * radial glow, the title in display type, its line beneath), its
- * neighbours set back and dimmed on either side, big arrow plates at the
- * edges and a row of pips, the current one long and lit. Reports prev and
- * next; the game owns the index.
+ * Pages the player flips through one at a time, each a picture, title and
+ * line: characters, rewards, tips or a season pass, given as `pages` and the
+ * current `index`. The current page large in the middle (its art on a radial
+ * glow, the title in display type, its line beneath), its neighbours set back
+ * and dimmed on either side (hidden on narrow screens), big arrow plates at
+ * the edges and a row of pips, the current one long and lit. Reports prev and
+ * next; the game owns the index and whether it wraps.
+ *
+ * Also known as: slideshow, gallery, slider, showcase, pager, featured banner, image rotator.
  */
 export function Carousel(props: CarouselProps) {
   const active = () => {

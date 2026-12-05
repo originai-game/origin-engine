@@ -4,31 +4,47 @@ import { MapRenderer } from "./map-renderer";
 import "./world.en.strings.ts";
 
 export interface MinimapMarker {
+  /** Its key: a marker keeps its node while it stays in the list. */
   id: string;
   /** Across the shown region, 0 to 1 (not the full texture). */
   x: number;
   /** Down the shown region, 0 to 1. */
   y: number;
-  /** neutral, info, success, warn, danger or accent. */
+  /** neutral, info, success, warn, danger or accent: the dot's colour. Ignored for the player. */
   tone?: string;
+  /** The player's own mark instead of a dot. Default false. */
   player?: boolean;
 }
 
 export interface MinimapProps {
+  /** The map picture; 0 or omitted draws a grid. */
   texture?: Texture | 0;
-  /** Texture crop edges, normalized, v down. Markers stay relative to the shown region. */
+  /** Texture crop edges, normalized, v down: the left edge, 0 to 1. Markers stay relative to the shown region. Default 0. */
   u0?: number;
+  /** The crop's top edge, 0 to 1. Default 0. */
   v0?: number;
+  /** The crop's right edge, 0 to 1; at or before u0 it shows a sliver. Default 1. */
   u1?: number;
+  /** The crop's bottom edge, 0 to 1; at or above v0 it shows a sliver. Default 1. */
   v1?: number;
   /** Explicit preferred side in px; otherwise the theme's minimap measure. */
   size?: number;
+  /** Its markers, keyed rows positioned in the shown region. Default none. */
   markers?: ReadonlyArray<MinimapMarker>;
+  /** The zone's name, a tag under the map and its accessible name; empty: none. */
   label?: string;
+  /** Caller classes, applied last to the root. */
   class?: string;
 }
 
-/** A texture region (or grid) and region-relative markers in a bezelled rim, with an optional zone label. */
+/**
+ * Shows the player a fixed map of the area with dots for themselves and
+ * others, from a `texture` crop and `markers`, with the zone's name under it.
+ * A texture region (or grid) and region-relative markers in a bezelled rim,
+ * with an optional zone label.
+ *
+ * Also known as: mini map, radar, area map, map corner, overview map.
+ */
 export function Minimap(props: MinimapProps) {
   return <MapRenderer
     label={props.label ?? ""} texture={props.texture} grid={7} caption={props.label} bezel

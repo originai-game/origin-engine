@@ -15,60 +15,77 @@ function ordinal(n: number): string {
 }
 
 export interface LeaderboardRow {
+  /** Stable key, given to `onRow` and matched by `selected`. */
   id: string;
+  /** The player's name. */
   name: string;
+  /** Their place, 1-based: 1 to 3 stand on the podium, above 3 in the list; 0 or less: not shown. */
   rank: number;
+  /** Their score, a number formatted for the locale. */
   score: number;
+  /** Their portrait or emblem (og.load.texture); 0: a person icon (a crown for the champion). */
   texture: Texture | 0;
+  /** This row is the player's own: lit and tagged You. */
   you: boolean;
 }
 
 export interface LeaderboardMe {
+  /** The player's place, 1-based; 0 or less: no pinned row. */
   rank: number;
+  /** The player's name. */
   name: string;
+  /** The player's score. */
   score: number;
 }
 
 export interface LeaderboardLeague {
+  /** The league's name (Gold league). */
   name: string;
+  /** The last rank that is promoted: rows at or above it are in the promotion zone; 0: none. */
   promote: number;
+  /** The first rank that is demoted: rows at or below it are in the demotion zone; 0: none. */
   demote: number;
+  /** Seconds until the league's period ends. */
   ends: number;
 }
 
 export interface LeaderboardScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** global, friends or league. */
+  /** The tab shown: global, friends or league (league adds its banner and zones). */
   tab: string;
-  /** The period, as text (This week). */
+  /** The period, as text on a button in the header (This week); empty: no button. */
   period: string;
-  /** The top rows: { rank, name, score, you (bool), texture }. */
+  /** The rows the game has loaded: { id, rank, name, score, you (bool), texture }; empty with no `board`: an empty state. */
   rows: ReadonlyArray<LeaderboardRow>;
-  /** The stable collection key selected now. */
+  /** The `id` of the row drawn selected; empty: none. */
   selected: string;
-  /** The player's row: { rank, name, score }. */
+  /** The player's row, pinned at the foot: { rank, name, score }. */
   me: LeaderboardMe;
-  /** The league: { name, promote (rank), demote (rank), ends (seconds) }. */
+  /** The league, shown on the league tab: { name, promote (rank), demote (rank), ends (seconds) }. */
   league: LeaderboardLeague;
-  /** Content the caller supplies (was the board snippet). */
+  /** Content at the top of the scrolling list, above the ranked rows; absent: none. */
   board?: (() => JSX.Element) | undefined;
-  /** The back event, with the row's key where it comes from a row. */
+  /** Fires on the Back hint or the `back` action; the key is never given. */
   onBack?: (e: UiEvent, key?: string) => void;
-  /** The period event, with the row's key where it comes from a row. */
+  /** Fires on the period button, for the game to change `period`; the key is never given. */
   onPeriod?: (e: UiEvent, key?: string) => void;
-  /** The row event, with the row's key where it comes from a row. */
+  /** Fires when a podium place or a row is pressed, with its `id`. */
   onRow?: (e: UiEvent, key?: string) => void;
   /** A tab pressed, with its key (global, friends or league): the game sets `tab`. */
   onTab?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Ranks players by score and lets the player switch between global, friends
+ * and league boards and pick a player: given the rows, their own and the league.
  * A leaderboard: global, friends and league tabs; the top three on a podium
  * (the champion raised in the middle, gold, silver and bronze medallions,
  * portraits and big scores); the rest as a ranked list with the player's own
  * row lit and the league's promotion and demotion lines; and the player's
  * row pinned at the foot. The game owns the rows and the ranks.
+ *
+ * Also known as: high scores, rankings, ladder, scoreboard, top players, league table, hall of fame.
  */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
   const podium = () => props.rows.filter((r) => r.rank >= 1 && r.rank <= 3);

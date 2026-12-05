@@ -5,24 +5,29 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RacingStandingsProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The tower's name for a reader; empty takes the kit's (Standings). Not drawn. */
   title: string;
   /** The running order as the game ranks it, keyed rows of { id, position, name, gap, color, player, state }: position the place shown in its box; gap the interval as the game words it (+1.204, +1 lap; the leader's empty gap reads Leader); color the car's or team's colour as a CSS colour, on a stripe beside the name (empty: a neutral stripe); player marks the local player's row (lit in the HUD's accent, aria-current); state racing, pitting, retired or finished, each a word on a tag (Pit, DNF, Fin), a retired row dimmed. */
   rows?: ReadonlyArray<{ id: string; position: number; name: string; gap: string; color: string; player: boolean; state: string }>;
-  /** How short its place is: empty shows every row; short keeps the leader and the rows beside the player; shorter the leader and the player. */
+  /** How short its place is (the game sets it, as for a phone): empty shows every row; short keeps the leader, the player and the rows either side of the player; shorter the leader and the player; any other word shows every row. */
   room: string;
-  /** A row is the player's. On a phone the tower keeps that row and the rows beside it, or the first three when false. */
+  /** A row is the player's. The tower does not read it: room alone decides which rows stay. */
   hasPlayer: boolean;
 }
 
 /**
- * The position tower at the left edge: one leaning glass row per car in
+ * The race's running order for the player: each car's place, colour, name,
+ * gap to the car ahead and pit or retirement state, from `rows`. A position
+ * tower at the left edge: one leaning glass row per car in
  * the order the game ranks them, the place in a box, the car's colour on a
  * stripe, the name and the gap (Leader for the leader). The player's row
  * is lit in the HUD's accent; pitting, retired and finished cars carry a
- * word on a tag. On a phone it collapses to the leader and the rows
- * either side of the player. Read only.
+ * word on a tag. With room short (as on a phone) it collapses to the
+ * leader and the rows either side of the player. Read only.
+ *
+ * Also known as: position tower, leaderboard, race order, timing tower, running order, race positions.
  */
 export function RacingStandings(props: RacingStandingsProps) {
   const slot = useDockedHudSlot();

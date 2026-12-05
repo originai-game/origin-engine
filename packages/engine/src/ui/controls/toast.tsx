@@ -15,19 +15,20 @@ export interface ToastItem {
   kicker?: string | undefined;
   /** A second, quieter line. */
   description?: string | undefined;
-  /** Its colour: the medallion's ink and the banner's rim. `legendary` is a reward's gold. */
+  /** Its colour, the medallion's ink and the banner's rim: `neutral`, `info` (the default), `success`, `warn`, `danger` or `legendary` (a reward's gold). */
   tone?: ToastTone | undefined;
   /** The atlas icon in its medallion; by default the tone's (check, alert, star …). */
   glyph?: string | undefined;
-  /** A picture in its medallion instead of the glyph (an achievement's art, a friend's portrait). */
+  /** A picture in its medallion instead of the glyph (an achievement's art, a friend's portrait); 0 or absent: the glyph. */
   icon?: Texture | 0 | undefined;
-  /** It is leaving: it slides back out. */
+  /** It is leaving: it slides back out. Default false. */
   leaving?: boolean | undefined;
 }
 
 export interface ToastStackOptions {
   /** The notifications shown, newest last. The game owns the list and its timing (`createToastQueue` keeps both by the world's clock): it drops one after its time, or when `onDismiss` reports a swipe or a press on it. */
   toasts: readonly ToastItem[];
+  /** The player swiped a notification away (any way but down): the event and its id; the game drops it from `toasts`. */
   onDismiss?: ((e: UiEvent, id: string) => void) | undefined;
 }
 
@@ -39,6 +40,7 @@ export interface ToastStackProps extends ToastStackOptions {
 const GLYPH: Record<ToastTone, string> = { neutral: "star", info: "star", success: "check", warn: "bolt", danger: "close", legendary: "trophy" };
 
 /**
+ * Tells the player that something happened (an achievement, a friend online, a save, a lost connection) with banners that slide in, given the list the game keeps.
  * A game's notification banners (`ToastStack`), stacked at the top trailing
  * corner: each a bevelled plate led by an octagon medallion in its tone
  * (its glyph or picture), a display kicker, its title and a line, sliding
@@ -46,6 +48,8 @@ const GLYPH: Record<ToastTone, string> = { neutral: "star", info: "star", succes
  * (`Notification.frame.toast`, `.socket.toast`, `.title.toast`). A game
  * puts it on the `toast` layer and owns the timing; a sideways or upward
  * swipe and the dismiss button report the id to `onDismiss`.
+ *
+ * Also known as: toasts, notifications, snackbar, achievement popup, alerts, notification banner.
  */
 export function ToastStack(props: ToastStackProps): UiChild {
   return (

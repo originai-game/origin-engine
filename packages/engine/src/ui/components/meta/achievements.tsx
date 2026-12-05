@@ -10,15 +10,17 @@ export interface AchievementsProps {
   title: string;
   /** The overall count as the game words it (34 / 120); empty hides it with its ring. */
   summary: string;
-  /** The overall share unlocked, 0 to 1, for the summary ring. */
+  /** The overall share unlocked, a 0..1 fraction (clamped), for the summary ring (shown only with summary). */
   done: number;
   /**
    * The achievements in the game's order: { id, name, about, icon, state, progress, progressText, date, hidden, rarity, tier, claimable, claimed }.
    * state locked, progress or unlocked; progress 0 to 1 fills the medal's ring; rarity the share of players who hold it as the game words it (1.2%);
-   * tier common, rare, epic or legendary frames the medal; hidden keeps a locked one secret.
+   * tier common, rare, epic or legendary frames the medal (any other word is common); hidden keeps a locked one secret.
+   * about says what earns it; progressText (64 / 100) shows while in progress; date the unlock date as the game words it (empty says Unlocked);
+   * claimable and not claimed shows Claim; claimed wears a Claimed stamp. Empty says No achievements yet.
    */
   achievements: ReadonlyArray<{ id: string; name: string; about: string; icon: string; state: string; progress: number; progressText: string; date: string; hidden: boolean; rarity: string; tier: string; claimable: boolean; claimed: boolean }>;
-  /** The claim event, with the achievement's key. */
+  /** Fires when the player presses Claim on an achievement that is claimable and not yet claimed; key is the achievement's id. */
   onClaim?: (e: UiEvent, key?: string) => void;
 }
 
@@ -32,6 +34,8 @@ function tierLabel(tier: string): string {
 const TIERS = new Set(["common", "rare", "epic", "legendary"]);
 
 /**
+ * The player's achievements: each one's name, what earns it, its progress or
+ * unlock date, its tier and how rare it is among players, with rewards to claim.
  * A trophy room: the overall count large beside a gold ring, then a grid of
  * medal cards entering one after another. Each card is a medal (its icon on
  * an octagon in its tier's frame) inside a progress ring that fills as the
@@ -39,6 +43,8 @@ const TIERS = new Set(["common", "rare", "epic", "legendary"]);
  * unlock date, and the share of players who hold it on a tier-coloured
  * plate. A claimable medal glows and carries a gold Claim; a claimed one
  * wears a stamp; a locked one is greyed, a hidden one a lock.
+ *
+ * Also known as: trophies, trophy room, badges, accomplishments, feats, medals.
  */
 export function Achievements(props: AchievementsProps) {
   const title = () => (props.title !== "" ? props.title : t("general.achievements.name"));

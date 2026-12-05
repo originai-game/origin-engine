@@ -12,21 +12,21 @@ export interface ActionButtonProps {
   label: string;
   /** An icon of the atlas on its face. */
   icon: string;
-  /** Its role: primary, skill (the default) or quick. */
+  /** Its role, which sets its size: primary, skill (the default) or quick. */
   role?: TouchButtonRole | undefined;
   /** A two-axis og-input action its drag aims while it is held (a skill shot), from its centre out to its aim ring, y up; empty taps only. Let go over the cancel target, its action releases cancelled (`ActionState.cancelled`). */
   aim?: string | undefined;
   /** The aim's dead zone, a part of the aim ring's radius up to 0.95; 0 is the engine's 0.15. */
   deadZone?: number | undefined;
-  /** Seconds of cooldown left; 0 is ready. */
+  /** Seconds of cooldown left, over the face (one decimal under 10 s, a duration from 10 s); 0 is ready. Default 0. */
   cooldown?: number | undefined;
-  /** The whole cooldown in seconds: the sweep shows cooldown over it. Default 1. */
+  /** The whole cooldown in seconds: the sweep shows cooldown over it; 0 or less draws a full sweep while cooling. Default 1. */
   cooldownMax?: number | undefined;
-  /** Charges ready, in a corner badge when maxCharges is over 1. */
+  /** Charges ready, in a corner badge when maxCharges is over 1. Default 0. */
   charges?: number | undefined;
-  /** Charges it holds; 0 or 1 shows no badge. */
+  /** Charges it holds; 0 or 1 shows no badge. Default 0. */
   maxCharges?: number | undefined;
-  /** An ultimate's energy round its rim, 0 to 1; negative is none. Default -1. */
+  /** An ultimate's energy round its rim, a 0..1 fraction (lit and breathing at 1 while ready); negative is none. Default -1. */
   charge?: number | undefined;
   /** It feeds nothing and shows faded. */
   disabled?: boolean | undefined;
@@ -41,7 +41,9 @@ const BOX: Record<TouchButtonRole, string> = {
 };
 
 /**
- * A touch disc: an action a thumb holds, its icon on a translucent face
+ * An on-screen touch button that feeds an og-input action while a thumb
+ * holds it, and can aim a skill shot; shows its cooldown, charges and an
+ * ultimate's energy. A touch disc: its icon on a translucent face
  * that lights and sinks under the thumb. A skill shows its cooldown as a
  * dark share swept round the face with the seconds over it, its charges
  * in a corner, an ultimate's energy filling a ring round its rim (lit
@@ -50,6 +52,8 @@ const BOX: Record<TouchButtonRole, string> = {
  * disc's box is a control zone of its og-input action (touchButton) and
  * of its aim (touchAim); it has no press handler. Sizes, art and motion
  * are the pack's Touch slots.
+ *
+ * Also known as: touch button, virtual button, mobile button, fire button, attack button, skill button, on-screen button.
  */
 export function ActionButton(props: ActionButtonProps) {
   const role = (): TouchButtonRole => props.role ?? "skill";

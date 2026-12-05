@@ -5,27 +5,36 @@ import "./shooter.en.strings.ts";
 import "../world/compass.en.strings.ts";
 
 export interface RadarBlip {
+  /** The blip's key. */
   id: string;
-  /** ally, foe or objective. */
+  /** ally, foe or objective (the map also draws enemy, boss, loot, poi, neutral, ping and alert); any other value or absent is a plain dot. */
   kind?: string;
-  /** Full-map coordinates, normalized, x right and y down. */
+  /** Full-map coordinates, normalized, x right and y down: this is the position across, 0 to 1. */
   x: number;
+  /** Full-map position down, normalized 0 to 1, y down. */
   y: number;
+  /** What a reader calls it (Bravo, Relay); empty or absent is unnamed. */
   label?: string;
+  /** Out of range, it rides the radar's inner rim pointing its way; unpinned blips out of range are cut off by the glass. Default false. */
   pinned?: boolean;
 }
 
 export interface ShooterRadarProps {
+  /** The full map's texture (og.load.texture), cropped round the player; 0 or absent draws a grid. */
   map?: Texture | 0;
+  /** Full-map player position across, normalized 0 to 1, x right; the radar's centre. Default 0.5. */
   centerX?: number;
+  /** Full-map player position down, normalized 0 to 1, y down. Default 0.5. */
   centerY?: number;
   /** Fraction of the map shown across; default 0.4, nonpositive means 1. */
   zoom?: number;
-  /** Degrees clockwise from north; north stays up. */
+  /** The player's facing in degrees clockwise from north, the arrow and view cone at the centre; north stays up. Default 0. */
   heading?: number;
-  /** Optional tactical zone / callout caption shown beneath the radar (e.g. "B Site · Relay Tower"). */
+  /** Optional tactical zone / callout caption shown beneath the radar (e.g. "B Site · Relay Tower"); empty hides it. */
   callout?: string;
+  /** The blips to show, in full-map coordinates. */
   blips?: ReadonlyArray<RadarBlip>;
+  /** Classes after its own on the map inside the radar (a width). */
   class?: string;
 }
 
@@ -34,9 +43,13 @@ const TICKS = Array.from({ length: 24 }, (_, k) => k * 15);
 const CARDINAL = `absolute ${packClass("ShooterRadar", "cardinal")} whitespace-nowrap`;
 
 /**
- * North-up tactical radar: the map (or crisp tactical coordinate grid when
+ * Where squadmates, enemies and objectives are round the player: a radar
+ * centred on the player's position, showing their facing. North-up
+ * tactical radar: the map (or crisp tactical coordinate grid when
  * texture === 0) with FOV cone, range rings, sweep, pinned squad/objective
  * markers, bearing ticks, and optional zone callout caption. Read only.
+ *
+ * Also known as: minimap, mini map, tactical map, motion tracker, compass radar, scanner.
  */
 export function ShooterRadar(props: ShooterRadarProps) {
   const zoom = () => (props.zoom ?? 0.4) > 0 ? props.zoom ?? 0.4 : 1;

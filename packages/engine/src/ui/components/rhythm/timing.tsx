@@ -4,19 +4,24 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RhythmTimingProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The judgement tally so far in the game's order, keyed rows of { id, judgement, label, count }: judgement the kind (perfect, great, good, bad, miss; its colour, on data-judgement), label its word as the game names it, count how many. */
+  /** The judgement tally so far in the game's order, keyed rows of { id, judgement, label, count }: judgement the kind (perfect, great, good, bad, miss; its colour, on data-judgement), label its word as the game names it, count how many. Empty hides the tiles. */
   counts: ReadonlyArray<{ id: string; judgement: string; label: string; count: number }>;
-  /** The latest hits on the timing scale, keyed rows of { id, judgement, offset, age }: offset from −1 (earliest the game judges) through 0 (on the beat) to 1 (latest); age from 0 (this hit) to 1 (about to drop), which fades it. The game keeps the list short (eight or so). */
+  /** The latest hits on the timing scale, keyed rows of { id, judgement, offset, age }: offset a fraction from −1 (earliest the game judges) through 0 (on the beat) to 1 (latest), clamped; age a fraction from 0 (this hit) to 1 (about to drop), clamped, which fades it to a fifth. The game keeps the list short (eight or so). */
   hits: ReadonlyArray<{ id: string; judgement: string; offset: number; age: number }>;
 }
 
 /**
- * How the run is being judged, at a corner of the field: the tally so far
+ * How the player is hitting the notes: the count of each judgement so far
+ * and where their latest hits fell, early or late, on a timing scale. At a
+ * corner of the field: the tally so far
  * as a tile per judgement, its count big in its colour, and under it the
  * timing scale from Early
  * to Late with the beat at its centre and the latest hits as ticks, the
  * newest brightest. The game judges and counts; read only.
+ *
+ * Also known as: timing meter, hit error bar, accuracy meter, judgement tally, offset meter, unstable rate bar.
  */
 export function RhythmTiming(props: RhythmTimingProps) {
   const slot = useDockedHudSlot();

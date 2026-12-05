@@ -3,13 +3,13 @@ import { For, Scroll, Text, View, createMemo, createVirtualizer, formatNumber, p
 export interface ListProps<T> {
   /** The items, in order: thousands cost what the rows in view cost. */
   each: readonly T[];
-  /** Each row's height, CSS px: every row is this tall (a leaderboard's, an inventory's rows). */
+  /** Each row's height, CSS px: every row is this tall (a leaderboard's, an inventory's rows); below 1 counts as 1. */
   itemSize: number;
-  /** Rows made beyond each end of the view, so a fast scroll shows no gap (default 4). */
+  /** Rows made beyond each end of the view, so a fast scroll shows no gap (default 4; below 0 counts as 0). */
   overscan?: number | undefined;
-  /** A row's key, kept while it stays in view (default: an object's `id`, else the item). */
+  /** A row's key, kept while it stays in view (default: an object's `id`, else its index for an object without one, else the item). */
   key?: ((item: T) => unknown) | undefined;
-  /** What screen readers call it. */
+  /** What screen readers call it; none when absent. */
   label?: string | undefined;
   /** Classes of the document that uses it, on its scroll view: it fills what its parent gives it. */
   class?: string | undefined;
@@ -20,12 +20,15 @@ export interface ListProps<T> {
 interface Placed<T> { item: T; at: number }
 
 /**
+ * Lets the player scroll through a long list of equal-height rows (a leaderboard, an inventory, a friends list), given the items and how to draw one row.
  * A long list that makes only the rows near its view (NSH's `List`): a
  * scroll view as tall as every row, whose rows in view, and `overscan`
  * more each way, exist and stand at their place; as it scrolls, rows that
  * leave the view go and those that come in are made. Its scroll view
  * draws its own bar (`Scrollbar.*`), and the keys scroll a focused row
  * into view as anywhere.
+ *
+ * Also known as: virtual list, virtualized list, scroll list, leaderboard list, recycler view, long list, infinite scroll.
  */
 export function List<T>(props: ListProps<T>) {
   const virtual = createVirtualizer({ count: () => props.each.length, get size() { return Math.max(1, props.itemSize); }, get overscan() { return Math.max(0, props.overscan ?? 4); } });
@@ -61,13 +64,14 @@ export interface ListWindowProps<T> {
   each: readonly T[];
   /** The list's `createVirtualizer`, fed the `onScroll` of the scroll view the items are in. */
   virtual: Virtualizer;
-  /** An item's key, kept while it stays in view (default: an object's `id`, else the item). */
+  /** An item's key, kept while it stays in view (default: an object's `id`, else its index for an object without one, else the item). */
   key?: ((item: T) => unknown) | undefined;
   /** One item, its index in `each`, and the `onLayout` its root takes so its row is measured. */
   children: (item: () => T, index: () => number, measure: (e: UiEvent) => void) => any;
 }
 
 /**
+ * Lets the player scroll through thousands of items in a container the game lays out (a column, a grid of cards), given the items and the list's virtualizer.
  * The items of a long list that are near its view, in place of a `For`
  * inside the list's own container (a column, or a grid whose cells its
  * classes size): the items before and after them are a space of their
@@ -76,6 +80,8 @@ export interface ListWindowProps<T> {
  * the `virtual`'s `size` is only a first estimate. The container is in the
  * scroll view whose `onScroll` is `virtual.onScroll`; when it is not the
  * scrolled content's first thing, it takes `onLayout={virtual.offset("list")}`.
+ *
+ * Also known as: virtual grid, windowed list, virtualized grid, lazy list, infinite scroll, recycler.
  */
 export function ListWindow<T>(props: ListWindowProps<T>) {
   const rows = createMemo<Placed<T>[]>(() => {

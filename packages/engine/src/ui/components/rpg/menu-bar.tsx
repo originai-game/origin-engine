@@ -5,30 +5,35 @@ import { Tab, Tabs } from "../../controls/tabs";
 import "./rpg.en.strings.ts";
 
 export interface RpgMenuBarProps {
+  /** Classes after its own on the bar (a placement). */
   class?: string;
-  /** The menu's screens, keyed rows of { id, label, icon, alert }: label as the game words it (Character, Inventory, Skills, Quests, Map); icon its glyph; alert something new waits there (a lit dot). */
+  /** The menu's screens, keyed rows of { id, label, icon, alert }: label as the game words it (Character, Inventory, Skills, Quests, Map); icon its glyph; alert something new waits there (a lit dot), default false. */
   tabs?: ReadonlyArray<{ id: string; label: string; icon: string; alert?: boolean }>;
-  /** The screen shown. */
+  /** The id of the screen shown; its tab is lit. */
   tab: string;
-  /** A figure at the bar's end as the game words it (12,480 gold), with a coin; empty hides it. */
+  /** A figure at the bar's end as the game words it (12,480 gold), with a coin; empty or absent hides it, as does a narrow bar. */
   purse?: string;
-  /** Choose a screen (its key). */
+  /** Choose a screen: fires when the player picks a tab, with its key. */
   onChoose?: (e: UiEvent, id: string) => void;
-  /** Previous screen. */
+  /** Previous screen: fires on the tabPrev input action (a shoulder). */
   onTabPrev?: (e: UiEvent) => void;
-  /** Next screen. */
+  /** Next screen: fires on the tabNext input action (a shoulder). */
   onTabNext?: (e: UiEvent) => void;
-  /** Close (the button, Escape or B). */
+  /** Close (the button, Escape or B: the back input action). */
   onClose?: (e: UiEvent) => void;
 }
 
 /**
- * The game menu's top bar: a full-width band of big icon tabs between the
- * previous and next shoulder glyphs, the shown screen lit with an accent
- * underline and glow, a dot on a tab with something new, the purse at the
- * end and a close button. Narrow, the tabs keep their icons only. Reports
- * choose (a screen's key), tabPrev, tabNext and close (the button, or the
- * tabPrev, tabNext and back input actions).
+ * The game menu's screens (Character, Inventory, Map) with the one shown,
+ * new things waiting and the player's gold; the player switches screens or
+ * closes the menu. The game menu's top bar: a full-width band of big icon
+ * tabs between the previous and next shoulder glyphs, the shown screen lit
+ * with an accent underline and glow, a dot on a tab with something new, the
+ * purse at the end and a close button. Narrow, the tabs keep their icons
+ * only. Reports choose (a screen's key), tabPrev, tabNext and close (the
+ * button, or the tabPrev, tabNext and back input actions).
+ *
+ * Also known as: menu tabs, pause menu tabs, game menu header, tab bar, inventory tabs, menu navigation.
  */
 export function RpgMenuBar(props: RpgMenuBarProps) {
   return (

@@ -2,26 +2,32 @@ import { For, View, packClass, t } from "@origingame/engine/ui";
 import "./damage-direction.en.strings.ts";
 
 export interface DamageDirectionHit {
+  /** The hit's key: a new id adds a crescent, a removed one clears it. */
   id: string;
   /** In radians from straight ahead, clockwise, relative to the view. */
   angle: number;
-  /** 0 to 1: the wedge's opacity and sweep width. */
+  /** 0 to 1, clamped: the wedge's opacity (55 % to full) and sweep width (8 % to 16 % of the ring). Default 0. */
   strength?: number;
-  /** normal, shield (the shield took it) or critical. */
+  /** normal, shield (the shield took it) or critical; any other value or absent is normal. */
   kind?: string;
 }
 
 export interface DamageDirectionProps {
+  /** Extra classes on the full-size layer, after its own. */
   class?: string;
-  /** Recent hits. The game removes a hit when its mark should go. */
+  /** Recent hits. The game removes a hit when its mark should go. Default none. */
   hits?: ReadonlyArray<DamageDirectionHit>;
 }
 
 /**
- * Damage direction round the view's centre: each recent hit a clean
+ * Shows the player which way recent hits came from, and how hard, as marks
+ * round the view's centre, from the game's list of hits. Damage direction
+ * round the view's centre: each recent hit a clean
  * crescent, a thick segment of the ring (`Hit.ring`) centred on where the
  * hit came from, wider and more opaque the stronger it was; a shield's in
  * the ally colour, a critical's thicker and brighter. Read only.
+ *
+ * Also known as: damage indicator, hit direction, directional damage, damage arc, threat indicator, hit indicator.
  */
 export function DamageDirection(props: DamageDirectionProps) {
   return (

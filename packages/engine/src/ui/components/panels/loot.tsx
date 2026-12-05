@@ -26,23 +26,26 @@ export interface RpgLootProps {
   busy?: boolean;
   /** The game's collection failure, such as a full inventory; empty hides it. */
   error?: string;
-  /** The close event, with the row's key where it comes from a row. */
+  /** Close pressed, or the `back` action (Escape, pad B) anywhere in the panel: the event only, no key. */
   onClose?: (e: UiEvent, key?: string) => void;
-  /** The take event, with the row's key where it comes from a row. */
+  /** An item row pressed (not when unavailable, loading or busy): the event and the item's id. */
   onTake?: (e: UiEvent, key?: string) => void;
-  /** The takeAll event, with the row's key where it comes from a row. */
+  /** Take all pressed, or the `details` action: the event only, no key. Only when there are items, `canTakeAll` is true and it is neither loading nor busy. */
   onTakeAll?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * What a chest, a body or a reward holds: a band with the source's name and
+ * What a chest, a body or a reward holds for the player to take: each item
+ * with its count and rarity, why it cannot be taken, and Take all. A band
+ * with the source's name and
  * how many things it holds; each item a plate that is itself the Take
  * press (its icon on a rarity-framed tile with the stack count, the name in
  * the rarity's colour over what it is or, when the game refuses it, why);
  * and Close beside a gold Take all. The game decides what can be taken; the
  * panel reports take (an item's key), takeAll and close (Close, or Escape
  * and pad B anywhere in it). The rows scroll inside the height given.
-
+ *
+ * Also known as: loot window, chest contents, pickup list, rewards, spoils, drops, container.
  */
 export function RpgLoot(props: RpgLootProps) {
   const items = () => props.items ?? [];

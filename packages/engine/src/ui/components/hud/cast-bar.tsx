@@ -8,31 +8,35 @@ export interface CastBarProps {
   name?: string | undefined;
   /** A texture (og.load.texture); 0 or absent draws `glyph` instead. */
   icon?: Texture | 0 | undefined;
-  /** An icon name, in art's place. */
+  /** An icon of the atlas, drawn when `icon` is 0 or absent; with neither, no icon. */
   glyph?: string | undefined;
-  /** Seconds elapsed since the cast began, as the game counts them. */
+  /** Seconds elapsed since the cast began, as the game counts them. Default 0. */
   elapsed?: number | undefined;
   /** The cast's full length in seconds; nonpositive shows an empty bar. */
   duration?: number | undefined;
-  /** A channel: the fill drains from full instead of filling. */
+  /** A channel: the fill drains from full instead of filling. Default false. */
   channel?: boolean | undefined;
-  /** The cast cannot be interrupted: the fill turns neutral and a shield marks it. */
+  /** The cast cannot be interrupted: the fill turns neutral and a shield marks it. Default false. */
   locked?: boolean | undefined;
-  /** The cast was broken off: the fill turns danger and Interrupted replaces the time. */
+  /** The cast was broken off: the fill turns danger and Interrupted replaces the time. Default false. */
   interrupted?: boolean | undefined;
-  /** Hide the remaining time. */
+  /** Hide the remaining time (screen readers still hear it). Default false. */
   hideTime?: boolean | undefined;
   /** Classes after its own (a width, a placement). */
   class?: string | undefined;
 }
 
 /**
- * A cast or channel bar: icon, name and remaining time over a track whose
+ * Shows the player a spell, revive or other timed action in progress: its
+ * name, icon and time left, from `elapsed` and `duration`. A cast or
+ * channel bar: icon, name and remaining time over a track whose
  * fill follows `elapsed / duration` (drains for a channel). The game owns
  * the timing and the states; the bar shows `locked` and `interrupted`
  * through `data-locked` and `data-interrupted`. The remaining time reads
  * tenths under ten seconds. On a tactical HUD plate (HudPlate), dressed by
  * `CastBar.frame`, `CastBar.track` and `CastBar.fill`.
+ *
+ * Also known as: casting bar, channel bar, spell bar, progress bar, interaction timer, revive bar, action timer.
  */
 export function CastBar(props: CastBarProps) {
   const duration = () => Math.max(props.duration ?? 0, 0);

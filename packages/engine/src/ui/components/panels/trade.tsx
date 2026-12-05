@@ -7,30 +7,37 @@ import "./economy.en.strings.ts";
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
 const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
 
+/** One item on the table. */
 export interface TradeItem {
+  /** Stable key; `onRemove` names the item by it. */
   id: string;
+  /** Item name, read out with its count. */
   name: string;
+  /** Atlas icon on the tile. */
   icon: string;
+  /** Rarity frame: common, uncommon, rare, epic, legendary or mythic; omitted or unknown is common. */
   rarity?: string;
-  /** Stack count; above 1 shows on the tile. */
+  /** Stack count; above 1 shows on the tile. Default 1. */
   count?: number;
 }
 
+/** One trader's half of the trade. */
 export interface TradeSide {
   /** The trader's name. */
   name: string;
-  /** A line under the name (level, title). */
+  /** A line under the name (level, title); omitted or empty hides it. */
   subtitle?: string;
   /** Portrait (og.load.texture); 0 or omitted shows `icon`. */
   portrait?: Texture | 0;
+  /** Atlas icon shown when there is no portrait; default `"person"`. */
   icon?: string;
-  /** What this side puts on the table. */
+  /** What this side puts on the table, filling the grid before the empty slots. */
   items: ReadonlyArray<TradeItem>;
-  /** The gold this side offers, game-formatted; empty hides it. */
+  /** The gold this side offers, game-formatted; empty or omitted shows 0. */
   gold?: string;
-  /** The side has locked its offer (it can no longer change). */
+  /** The side has locked its offer (it can no longer change): its frame reads Locked, and on the player's side items cannot be removed or added. */
   locked: boolean;
-  /** The side has accepted the locked trade. */
+  /** The side has accepted the locked trade: its frame reads Accepted (over Locked); on the player's side Lock and Accept are disabled. */
   accepted: boolean;
 }
 
@@ -43,33 +50,39 @@ export interface RpgTradeProps {
   you: TradeSide;
   /** The other side, drawn on the right, facing the player. */
   them: TradeSide;
-  /** Slots in each offer grid. Default 8. */
+  /** Slots in each offer grid (four across), a count; items beyond it still show. Default 8. */
   slots?: number;
-  /** The game's verdict: both offers are locked and the player may accept. */
+  /** The game's verdict: both offers are locked and the player may accept; only `true` enables Accept. Default false. */
   canAccept?: boolean;
-  /** A trade is being completed. */
+  /** A trade is being completed: a spinner on the exchange mark, Cancel and Lock disabled, Accept busy. Default false. */
   busy?: boolean;
-  /** The game's failure or warning (`Your bags are full`). */
+  /** The game's failure or warning (`Your bags are full`), shown as an alert; empty or omitted hides it. */
   error?: string;
-  /** Changes replay the stamp when the trade completes. */
+  /** Counter whose changes replay the exchange stamp (with the purchase sound when above 0); bump it when the trade completes. */
   completed?: number;
-  /** An item of the player's offer pressed (the game takes it back). */
+  /** An item of the player's offer pressed while unlocked and not busy (the game takes it back): the event and the item's id. */
   onRemove?: (e: UiEvent, key?: string) => void;
-  /** An empty slot of the player's offer pressed (the game opens the bag). */
+  /** The first empty slot of the player's offer (a plus) pressed while unlocked (the game opens the bag): the event. No empty slot, no add. */
   onAdd?: (e: UiEvent) => void;
-  /** Lock or unlock the player's offer. */
+  /** Lock or unlock the player's offer: the Lock / Unlock button (disabled while busy or once accepted), with the event. */
   onLock?: (e: UiEvent) => void;
+  /** Accept pressed (when `canAccept` and the player has not accepted yet): the event. */
   onAccept?: (e: UiEvent) => void;
+  /** Cancel pressed (not while busy), or the `back` action anywhere in the window (even while busy): the event. */
   onCancel?: (e: UiEvent) => void;
 }
 
 /**
- * A trade window: the player's offer and the other trader's face each other
+ * A trade between the player and another trader: what each side offers in
+ * items and gold, whether each has locked or accepted, with Lock, Accept and
+ * Cancel. A trade window: the player's offer and the other trader's face each other
  * across a central exchange mark, each a portrait header, a grid of item
  * tiles in their rarity frames and the gold offered. Each side shows its
  * state (open, locked, accepted) on its frame; the foot has Lock, a gold
  * Accept and Cancel. The game decides every state; the panel reports
  * add, remove, lock, accept and cancel.
+ *
+ * Also known as: trade window, exchange, barter, player trade, swap screen, trading post, deal.
  */
 export function RpgTrade(props: RpgTradeProps) {
   const slots = () => props.slots ?? 8;

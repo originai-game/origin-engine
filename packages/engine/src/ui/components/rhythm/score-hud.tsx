@@ -4,24 +4,29 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudCounter, HudLabel } from "../hud/hud-plate";
 
 export interface RhythmScoreHudProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The score as the game counts it, shown with grouping. */
+  /** The score as the game counts it, in points, shown with grouping. */
   score: number;
   /** The accuracy as the game words it (98.42%); empty hides it. */
   accuracy: string;
   /** The grade the run is on course for as the game names it (S, AA); empty hides it. */
   grade: string;
-  /** The player's best on this chart; 0 hides it. Ahead or behind it shows as a signed gap beside it (on data-trend). Default 0. */
+  /** The player's best score on this chart, in points; 0 or less hides it. Ahead (or level) or behind it shows as a signed gap beside it (on data-trend-up or data-trend-down). Default 0. */
   best?: number;
 }
 
 /**
- * The run's figures over the play field, set against the screen's end on a
+ * The player's running score, accuracy, the grade they are on course for
+ * and the gap to their best, from `score`, `accuracy`, `grade` and `best`.
+ * Over the play field, set against the screen's end on a
  * frameless soft shade (HudPlate minimal):
  * the score as the hero figure, the accuracy with the grade it is on course
  * for, and the player's best with the gap to it. The game owns every
  * figure; read only. Pair it with RhythmGauge for life and fever and
  * RhythmSongProgress for the song's progress.
+ *
+ * Also known as: score display, score counter, accuracy display, rank display, run status, points hud.
  */
 export function RhythmScoreHud(props: RhythmScoreHudProps) {
   const slot = useDockedHudSlot();

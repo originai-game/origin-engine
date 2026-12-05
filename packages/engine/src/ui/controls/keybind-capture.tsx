@@ -22,44 +22,50 @@ export interface KeybindCaptureProps {
   action: string;
   /** Binding slot index (default `0`). */
   slot?: number | undefined;
-  /** Optional composite part (`"up"`, `"down"`, `"left"`, `"right"`, `"negative"`, `"positive"`). */
+  /** Optional composite part (`"up"`, `"down"`, `"left"`, `"right"`, `"negative"`, `"positive"`); absent: the whole binding. */
   part?: string | undefined;
-  /** Which devices capture accepts (default `"any"`). */
+  /** Which devices capture accepts: `"any"` (the default), `"keyboardMouse"` or `"gamepad"`. */
   accept?: CaptureAccept | undefined;
   /**
-   * Automatic conflict resolution policy (`"swap"`, `"replace"`, `"allow"`).
-   * When omitted, any detected conflict opens an inline Swap / Replace / Cancel prompt.
+   * Automatic conflict resolution policy (`"swap"`, `"replace"`, `"allow"`;
+   * `"refuse"` cancels a capture that conflicts). When omitted, any detected
+   * conflict opens an inline Swap / Replace / Cancel prompt.
    */
   policy?: ConflictPolicy | undefined;
   /** Accessible label for the binding control (defaults to `action`). */
   label?: string | undefined;
-  /** Optional static key cap text when previewing without a live action binding. */
+  /** Optional static key cap text when previewing without a live action binding; given, it is shown instead of the action's binding, even after a rebind. */
   keyLabel?: string | undefined;
   /** Show a hold-to-unbind button beside the binding cap (default `true`). */
   allowUnbind?: boolean | undefined;
   /** Seconds to hold the unbind button before clearing the slot (default `0.8`). */
   unbindHold?: number | undefined;
-  /** Auto-cancel listening timeout in ms (0: never). */
+  /** Auto-cancel listening timeout in ms (0, the default: never). */
   timeoutMs?: number | undefined;
+  /** It cannot be used: the binding cap refuses presses and the unbind button is hidden. Default false. */
   disabled?: boolean | undefined;
-  /** Optional gallery/preview state override (`"idle"`, `"listening"`, `"conflict"`, `"unbound"`). */
+  /** Optional gallery/preview state override (`"idle"`, `"listening"`, `"conflict"`, `"unbound"`): given, it is shown whatever the live capture is doing. */
   previewState?: KeybindCaptureState | undefined;
-  /** Optional conflict details used when `previewState === "conflict"`. */
+  /** Optional conflict details used when `previewState === "conflict"`: `control` the contested key's text (C), `action` the action that holds it (Crouch). Default C and Crouch. */
   previewConflict?: { control: string; action: string } | undefined;
-  /** Fires after a new binding is applied via `og.input.applyCapture`. */
+  /** Fires after a new binding is applied via `og.input.applyCapture`: the control now bound, the conflicts it had (empty when none), and the press that began or resolved it. */
   onRebind?: ((control: string, conflicts: readonly BindingConflict[], event?: UiEvent) => void) | undefined;
-  /** Fires after hold-to-unbind clears the slot. */
+  /** Fires after hold-to-unbind clears the slot, with the press event. */
   onUnbind?: ((event?: UiEvent) => void) | undefined;
-  /** Fires when capture is cancelled (Escape, `pad.back`, timeout, or conflict cancel). */
+  /** Fires when capture is cancelled (Escape, `pad.back`, timeout, a press on the listening button, conflict cancel, or a refused binding), with the press event when there was one. */
   onCancel?: ((event?: UiEvent) => void) | undefined;
+  /** Classes after its own (its placement). */
   class?: string | undefined;
 }
 
 /**
+ * Lets the player rebind one input action by pressing its key cap and then the new key or button; shows the current binding, and offers swap or replace on a clash.
  * Commercial keybind capture control wrapping `og.input.startCapture` /
  * `og.input.capture` / `og.input.applyCapture`: supports active listening
  * state, Escape/`pad.back` cancellation, inline conflict Swap/Replace prompt,
  * and hold-to-unbind clearing.
+ *
+ * Also known as: key rebinding, remap controls, key binding, controls settings, press any key, input remapping, hotkey picker.
  */
 export function KeybindCapture(props: KeybindCaptureProps): UiChild {
   const world = useWorld();

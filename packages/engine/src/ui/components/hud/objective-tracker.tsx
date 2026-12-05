@@ -1,14 +1,21 @@
 import { ObjectiveList } from "./objective-list";
 
 export interface ObjectiveTrackerProps {
-  /** The quest or chapter. */
+  /** The quest or chapter, as the heading; kept even when compact. */
   title: string;
-  /** Progress is 0–1; steps above one divides the track into that many cells. */
+  /** The objectives in order, each { id, label, progress, done, steps }: id a stable key, label its words, progress 0–1 on a bar (hidden once done), steps above one divides the track into that many cells. The first not done is current. */
   objectives: ReadonlyArray<{ id: string; label: string; progress: number; done: boolean; steps: number }>;
+  /** Caller classes, applied last to the root. */
   class?: string | undefined;
 }
 
-/** Progress objectives; compact slots show the current step and the final completed step. */
+/**
+ * The player's objectives for a quest or chapter, each with its progress
+ * bar, the first unfinished one current. Compact slots show the current
+ * step and the final step once it is completed.
+ *
+ * Also known as: mission tracker, goal tracker, task tracker, objectives hud, progress tracker, mission objectives.
+ */
 export function ObjectiveTracker(props: ObjectiveTrackerProps) {
   const firstUndone = () => props.objectives.findIndex((o) => !o.done);
   return (

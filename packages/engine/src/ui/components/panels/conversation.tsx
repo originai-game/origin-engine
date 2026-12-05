@@ -6,16 +6,21 @@ import { InputGlyph } from "../../controls/input-glyph";
 import { Toolbar } from "../../controls/toolbar";
 import "./conversation.en.strings.ts";
 
+/** One reply the player can give. */
 export interface ConversationReply {
+  /** Stable key; `selected` and `onReply` name the reply by it. */
   id: string;
+  /** The figure shown before the reply (1, 2, 3). */
   number: number;
+  /** What the player says. */
   text: string;
+  /** Already chosen before: marked with a check and greyed; still pressable. */
   used: boolean;
-  /** Optional icon leading the reply (e.g. sword, star, key for skill checks). */
+  /** Optional atlas icon leading the reply (e.g. sword, star, key for skill checks); omitted shows none. */
   icon?: string;
-  /** Optional check/tag label (e.g. "Persuade 85%", "Quest"). */
+  /** Optional check/tag label (e.g. "Persuade 85%", "Quest"); omitted or empty shows no badge. */
   tag?: string;
-  /** Optional tone for the check/tag badge. */
+  /** Tone of the check/tag badge: neutral, accent (default), success, warn, danger, info, gold, silver, bronze, epic, legendary or mythic. */
   tagTone?: BadgeTone;
 }
 
@@ -24,15 +29,15 @@ export interface RpgConversationProps {
   class?: string;
   /** The speaker's name; empty is narration. */
   speaker: string;
-  /** The speaker's portrait (og.load.texture); 0 hides it. */
+  /** The speaker's portrait (og.load.texture); 0 hides it. Hidden on narrow screens. */
   portrait: Texture | 0;
   /** What is said now. */
   line: string;
   /** Characters of the line shown per second, by the world's tick, starting again with each new line; 0 (and when left out) shows the line at once, and setting 0 finishes a line early. A screen reader always reads the whole line. */
   rate?: number;
-  /** The player's replies, keyed rows of { id, number, text, used, icon?, tag?, tagTone? }: number the figure before it; used greys a reply already chosen. Empty shows a Continue cue. */
+  /** The player's replies, keyed rows of { id, number, text, used, icon?, tag?, tagTone? }: number the figure before it; used greys a reply already chosen. Empty shows a Continue cue instead. */
   replies: ReadonlyArray<ConversationReply>;
-  /** The reply the focus rests on; empty is none. */
+  /** The id of the reply shown as selected; empty is none. */
   selected: string;
   /** Shows optional History, Skip and Auto buttons; hidden in existing compact layouts. Default false. */
   showControls?: boolean;
@@ -44,27 +49,31 @@ export interface RpgConversationProps {
   canAuto?: boolean;
   /** The game's automatic-advance setting; toggleAuto requests a change without advancing dialogue. Default false. */
   auto?: boolean;
-  /** The backlog event, with the row's key where it comes from a row. */
+  /** The History button pressed (with `showControls`; disabled unless `canBacklog`): the event only, no key. */
   onBacklog?: (e: UiEvent, key?: string) => void;
-  /** The next event, with the row's key where it comes from a row. */
+  /** The box, Continue cue or `confirm` action pressed once the line is whole and there are no replies: the event only, no key. While the line is still typing, the press finishes it instead. */
   onNext?: (e: UiEvent, key?: string) => void;
-  /** The reply event, with the row's key where it comes from a row. */
+  /** A reply pressed (used ones too): the event and the reply's id. */
   onReply?: (e: UiEvent, key?: string) => void;
-  /** The skip event, with the row's key where it comes from a row. */
+  /** The Skip button pressed (with `showControls`; disabled unless `canSkip`): the event only, no key. */
   onSkip?: (e: UiEvent, key?: string) => void;
-  /** The toggleAuto event, with the row's key where it comes from a row. */
+  /** The Auto button pressed (with `showControls`; disabled unless `canAuto`): the event only, no key. */
   onToggleAuto?: (e: UiEvent, key?: string) => void;
-  /** The revealed event: the line is whole, once per line that was revealed at a rate. */
+  /** The line is whole, typed out or finished early by a press: once per line, only when `rate` is above 0. */
   onRevealed?: (e: UiEvent) => void;
 }
 
 /**
- * A game dialogue box docked at the foot of the screen: a portrait bust
+ * What a character says to the player now and the replies they can choose:
+ * the speaker, their portrait, the line (optionally typed out) and numbered
+ * replies. A dialogue box docked at the foot of the screen: a portrait bust
  * breaking out of the box, the speaker's name plate on its edge, the line in
  * large type (typed out at `rate`), a pulsing continue arrow, and the
  * player's replies as numbered plates above it with optional icon and
  * check tags. Pressing the box finishes the line, then asks for the next;
  * the game decides what each reply does.
+ *
+ * Also known as: dialogue box, dialog box, npc talk, speech box, visual novel text box, dialogue choices, chat bubble.
  */
 export function RpgConversation(props: RpgConversationProps) {
   const clock = useClock();

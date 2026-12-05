@@ -3,34 +3,38 @@ import type { Entity } from "@origingame/engine";
 import "./world.en.strings.ts";
 
 export interface OverheadBar {
+  /** Its key: a bar keeps its node while it stays in the list. */
   id: string;
   /** The unit, by its bits (0: at, a world point x y z). */
   entity: number;
-  /** A world point x y z without an entity. */
+  /** A world point x y z without an entity, in world units; a missing or unreadable part is 0. */
   at: string;
-  /** Its health out of max. */
+  /** Its health out of max, in the game's own units. */
   value: number;
+  /** Full health, in the same units as value; zero or less draws the bar empty. */
   max: number;
-  /** Whose it is: own (green), ally (blue), enemy (red) or neutral (yellow). */
+  /** Whose it is: own (green, also empty or any other word), ally (blue), enemy (red) or neutral (yellow). */
   side?: string;
-  /** A thin resource line under the health (mana, energy). */
+  /** A thin resource line under the health (mana, energy), out of resourceMax. Default 0. */
   resource?: number;
+  /** The resource's full amount; 0 or omitted draws no resource line. */
   resourceMax?: number;
 }
 
 export interface OverheadBarsProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The units' bars, keyed rows of { id, entity, at, value, max, side, resource, resourceMax }: entity the unit by its bits (0: at, a world point x y z); value its health out of max; side whose it is, own (green), ally (blue), enemy (red) or neutral (yellow); resource out of resourceMax a thin line under the health (mana, energy), resourceMax 0 draws none. */
   bars?: ReadonlyArray<OverheadBar>;
-  /** World units over each unit's point (its head). */
+  /** World units over each unit's point (its head). Default 0. */
   height?: number;
-  /** Distance at which bars are drawn at scale 1. */
+  /** Distance in world units at which bars are drawn at scale 1 (nearer is larger); zero or omitted turns distance scaling off. */
   scaleAt?: number;
-  /** Minimum world-distance scale. */
+  /** Minimum world-distance scale when `scaleAt` is set. Default 0.5. */
   scaleMin?: number;
-  /** Maximum world-distance scale. */
+  /** Maximum world-distance scale when `scaleAt` is set. Default 1.5. */
   scaleMax?: number;
-  /** Maximum world distance before hiding. */
+  /** Hidden beyond this distance from the camera, in world units; zero or omitted is unlimited. */
   maxDistance?: number;
 }
 
@@ -44,10 +48,14 @@ function parsePoint(at: string): [number, number, number] {
 }
 
 /**
+ * Shows the health of many units at once, each over its head, from `bars`
+ * giving each unit's health, side and an optional mana or energy line.
  * A health bar over every unit: a thick dark-rimmed well cut in quarters,
  * the fill in the side's colour with a draining trail ghost, and an
- * optional resource line under it, grouped under one world anchor.
- * Read only.
+ * optional resource line under it, each anchored over its own unit and
+ * grouped in one list. Read only.
+ *
+ * Also known as: health bars, unit health bars, floating health bars, hp bars, squad bars, overhead health.
  */
 export function OverheadBars(props: OverheadBarsProps) {
   const height = () => props.height ?? 0;

@@ -4,27 +4,32 @@ import { HudDivider, HudPlate } from "../hud/hud-plate";
 import "./shooter.en.strings.ts";
 
 export interface ShooterRoundProps {
+  /** Classes after its own on the strip's root (a placement). */
   class?: string;
-  /** The round in play; 0 hides the word. */
+  /** The round in play (Round 3); 0 or less hides the word. Default 0. */
   round?: number;
   /** The round's time left as the game words it (1:42); empty hides it. */
   clock?: string;
-  /** The player's side's score. */
+  /** The player's side's score, a count. Default 0. */
   ours?: number;
-  /** The other side's score; negative hides the score. */
+  /** The other side's score; negative hides the score (both sides'). Default -1. */
   theirs?: number;
-  /** The game says time is short: the plate's lit edge and the clock turn to danger. */
+  /** The game says time is short: the plate's lit edge and the clock turn to danger. Default false. */
   urgent?: boolean;
 }
 
 const SCORE = `min-w-xl text-center whitespace-nowrap ${packClass("ShooterRound", "score")}`;
 
 /**
- * The competitive score strip at the top centre: the player's side's score
- * in its blue, the round and its time left in the middle, the other side's
- * score in its red, on one compact ribbon as wide as its figures and lit
- * along its top (danger, with the clock, when the game says time is short).
- * The game owns the clock and the score; read only.
+ * The match's round, the time left in it and both sides' scores, from
+ * `round`, `clock`, `ours` and `theirs`. The competitive score strip at the
+ * top centre: the player's side's score in its blue, the round and its time
+ * left in the middle, the other side's score in its red, on one compact
+ * ribbon as wide as its figures and lit along its top (danger, with the
+ * clock, when the game says time is short). The game owns the clock and the
+ * score; read only.
+ *
+ * Also known as: scoreboard strip, round timer, match timer, team score, score bar, round counter.
  */
 export function ShooterRound(props: ShooterRoundProps) {
   const dock = useDockedHudSlot();

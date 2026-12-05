@@ -10,29 +10,33 @@ import "./mode-select.en.strings.ts";
 export interface ModeSelectScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** The modes: { name, line, tag, locked, reason, texture, icon }; without a texture the card shows `icon` on a lit medallion. */
+  /** The modes as cards: { id, name, line, tag (a badge; empty: none), locked (bool), reason (why locked; empty: none), texture, icon }; without a texture the card shows `icon` on a lit medallion (locked: a lock; absent: map, sword, trophy, star, flag by position). */
   modes: ReadonlyArray<{ id: string; line: string; locked: boolean; name: string; reason: string; tag: string; texture: Texture | 0; icon?: string }>;
-  /** The stable collection key selected now. */
+  /** The `id` of the mode ringed as selected; Play is disabled while that mode is locked. */
   selected: string;
   /** What the screen stands on, under its veil: the key art's texture (og.load.texture), "scene" for the running scene under the pack's grade, or 0 for whatever is under the screen, veiled. */
   keyArt: Texture | 0 | "scene";
-  /** Content the caller supplies (was the detail snippet). */
+  /** Content under the cards, for the selected mode's detail; absent: none. */
   detail?: (() => JSX.Element) | undefined;
-  /** The back event, with the row's key where it comes from a row. */
+  /** Fires on the Back hint or the `back` action; the key is never given. */
   onBack?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The play event, with the row's key where it comes from a row. */
+  /** Fires on Play or the `confirm` action while the selected mode is not locked; the key is never given. Absent: no Play. */
   onPlay?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The select event, with the row's key where it comes from a row. */
+  /** Fires when a mode card is pressed, with the mode's `id`. */
   onSelect?: (e: UiEvent, key?: string) => void;
 }
 
 const FALLBACK_ICONS = ["map", "sword", "trophy", "star", "flag"] as const;
 
 /**
+ * Lets the player pick a game mode and play it: given the modes with their
+ * pictures, lines, tags and lock reasons, and the mode selected.
  * A mode select: the modes as tall cards with their picture (or a lit icon
  * medallion on a coloured glow), name, line and tag, a locked mode's
  * reason, the selected one ringed in gold, its detail, and a gold Play. It reports
  * onSelect and onPlay; the game decides what is locked.
+ *
+ * Also known as: game modes, play menu, mode picker, playlist select, match type select, mode cards.
  */
 export function ModeSelectScreen(props: ModeSelectScreenProps) {
   const selectedMode = () => props.modes.find((m) => m.id === props.selected);

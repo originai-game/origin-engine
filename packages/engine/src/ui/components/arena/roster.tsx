@@ -13,44 +13,45 @@ export interface RosterCharacter {
   portrait?: Texture | 0;
   /** An icon name, shown while no portrait is set. */
   icon?: string;
-  /** A key for the pack (tank, damage, support…). */
+  /** A key for the pack (tank, damage, support…); not read by this component, which shows roleLabel. */
   role?: string;
-  /** The role's word. */
+  /** The role's word, under the name and in the showcase; empty: none. */
   roleLabel?: string;
-  /** The player cannot pick it yet. */
+  /** The player cannot pick it yet: Locked over a dimmed tile, and it cannot be chosen. Default false. */
   locked?: boolean;
-  /** Who already holds it (empty: free). */
+  /** Who already holds it (empty: free): Taken by … over a dimmed tile, and it cannot be chosen. */
   takenBy?: string;
 }
 
 export interface RosterPlayer {
   /** The player's key. */
   id: string;
-  /** 1 to 4, the mark P1…P4. */
+  /** 1 to 4, the mark P1…P4 on the tile they stand on. Default 0. */
   slot?: number;
-  /** The player's name; empty shows P1…P4 on their card. */
+  /** The player's name; empty shows Player 1…Player 4 on their card. */
   name?: string;
-  /** The character id the player is on (empty: none). */
+  /** The character id the player is on (empty: none): their mark on its tile, its portrait and name on their card. */
   at?: string;
-  /** The player has locked in (their light turns on and pops). */
+  /** The player has locked in (their light turns on and pops). Default false. */
   ready?: boolean;
-  /** The local player's card. */
+  /** The local player's card, lit and tagged You. Default false. */
   local?: boolean;
 }
 
 export interface ArenaRosterProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The screen's heading; empty takes the kit's (Choose your champion). */
   title?: string;
-  /** The roster in the game's order. */
+  /** The roster in the game's order; none shows No characters available. */
   characters?: ReadonlyArray<RosterCharacter>;
   /** The local player's character (selected, shown large beside the grid); empty is none. */
   selected?: string;
-  /** Who is choosing, as player cards under the grid. */
+  /** Who is choosing, as player cards under the grid; none hides the row. */
   players?: ReadonlyArray<RosterPlayer>;
-  /** Its place is narrow (under about 380 px): the showcase hides and the tiles tighten. The place decides, not the screen. */
+  /** Its place is narrow (under about 380 px): the showcase hides and the tiles tighten. The place decides, not the screen. Default false. */
   compact?: boolean;
-  /** The local player chooses a character. */
+  /** Fires when the player presses a character's tile, with the event and its id; locked and taken tiles are disabled. */
   onChoose?: (e: UiEvent, id: string) => void;
 }
 
@@ -67,12 +68,16 @@ function Face(props: { c: () => RosterCharacter | undefined; imageClass: string;
 }
 
 /**
+ * Lets each player choose a character before a match, from the `characters`
+ * on offer and the `players` choosing, with locked and taken ones marked.
  * A character select: the roster as a grid of portrait tiles (the role in
  * words, the P1…P4 marks of whoever stands on it, Locked or Taken by …
  * on one that cannot be picked), the local player's choice large beside
  * it with its name and role, and the players choosing as cards whose
  * lights pop as they lock in. A tile reports choose with its key; the game
  * decides what can be picked.
+ *
+ * Also known as: character select, hero select, champion select, fighter select, class select, roster screen.
  */
 export function ArenaRoster(props: ArenaRosterProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("arena.roster.title");

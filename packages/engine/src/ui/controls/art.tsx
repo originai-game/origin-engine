@@ -6,11 +6,18 @@ export interface ArtProps {
   kind: string;
   /** The loaded texture; 0 is none yet. */
   src: Texture | 0;
+  /** Classes after its own (`object-cover`): its size and placement. */
   class?: string | undefined;
+  /** What a screen reader says for the picture; none when absent. */
   label?: string | undefined;
 }
 
-/** A slot of generated art: an image that covers its box, cropped about its centre. */
+/**
+ * Shows the player a piece of the game's generated art (key art, a logo, a level thumbnail), given its slot's kind and the loaded texture.
+ * An image that covers its box, cropped about its centre.
+ *
+ * Also known as: image, picture, key art, splash art, thumbnail, illustration, cover art.
+ */
 export function Art(props: ArtProps) {
   return <Image src={props.src} label={props.label} data-art={props.kind} class={`object-cover ${props.class ?? ""}`} />;
 }

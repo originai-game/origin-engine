@@ -8,43 +8,64 @@ import { AdaptiveSplit } from "../../layout/adaptive-split";
 import { GameTile } from "../base/game-tile";
 import "./character-sheet.en.strings.ts";
 
+/** One equipment slot on the paperdoll. */
 export interface PaperdollSlot {
+  /** Stable key, passed to the slot callbacks; without `emptyIcon` its words (weapon, shield, helm, armor, glove, boot, ring, amulet…) pick the empty slot's silhouette. */
   id: string;
   /** Slot label (e.g. "Weapon", "Shield", "Helm", "Armor"). */
   label: string;
   /** Column placement flanking the character stage: `"left"` or `"right"`. */
   side: "left" | "right";
-  /** Optional silhouette atlas icon displayed faintly when the slot is empty. */
+  /** Silhouette atlas icon shown faintly when the slot is empty; default guessed from `id` (star when nothing matches). */
   emptyIcon?: string;
   /** Currently equipped item; omitted or undefined renders an empty recessed slot. */
   item?: {
+    /** The item's id. */
     id: string;
+    /** Item name: the tile's label and the selected-slot panel's heading. */
     name: string;
+    /** Atlas icon shown when there is no `texture`. */
     icon: string;
+    /** Item art drawn in place of the icon; absent or 0 shows the icon. */
     texture?: Texture | 0;
+    /** Rarity frame: common, uncommon, rare, epic, legendary or mythic; unknown is common. */
     rarity: string;
+    /** Item level as the game words it (iLvl 60), a badge in the selected-slot panel; omitted hides it. */
     level?: string;
+    /** One-line stat summary in the selected-slot panel (clamped to 2 lines); omitted hides it. */
     summary?: string;
   };
 }
 
+/** One attribute row in the summary. */
 export interface CharacterStat {
+  /** Stable key. */
   id: string;
+  /** Attribute name (Max Health, Crit Chance). */
   label: string;
+  /** The value as the game formats it (3,420, 34%). */
   value: string;
+  /** Atlas icon before the label; omitted shows none. */
   icon?: string;
   /** Optional bonus value from gear (e.g. `"+42"`). */
   bonus?: string;
-  /** Optional fill percentage (0..100) to render a compact stat bar. */
+  /** Optional fill percentage (0..100, clamped) to render a compact stat bar; omitted shows no bar. */
   bar?: number;
+  /** Colour of the value and bar: neutral (default), gold, accent, success or danger. */
   tone?: "neutral" | "gold" | "accent" | "success" | "danger";
 }
 
+/** One equipment set bonus. */
 export interface CharacterSetBonus {
+  /** Stable key. */
   id: string;
+  /** The set's name. */
   name: string;
+  /** Pieces worn as the game words it (2 / 4), shown as a badge. */
   pieces: string;
+  /** What the bonus does, one sentence. */
   effect: string;
+  /** In effect: the name and badge are lit; false dims them. */
   active: boolean;
 }
 
@@ -55,31 +76,35 @@ export interface CharacterSheetProps {
   name: string;
   /** Character class, archetype, or title (e.g. "Dawnblade Vanguard"). */
   subtitle?: string;
-  /** Character level. */
+  /** Character level, shown as a level badge beside the name. */
   level: number;
-  /** Overall gear / combat power score (e.g. "2,840"). */
+  /** Overall gear / combat power score (e.g. "2,840"); omitted or empty hides the badge. */
   power?: string;
-  /** Progress to next level (0..1). */
+  /** Progress to the next level, a 0..1 fraction (clamped); omitted hides the XP bar. */
   xpProgress?: number;
-  /** Optional XP readout string (e.g. "4,200 / 6,000 XP"). */
+  /** Optional XP readout string over the XP bar (e.g. "4,200 / 6,000 XP"); only shown with `xpProgress`. */
   xpText?: string;
-  /** Character portrait texture (og.load.texture); 0 shows class crest fallback. */
+  /** Character portrait or render-target texture on the centre stage; 0 or omitted shows the `crestIcon` on a pedestal. Ignored when `viewport` is given. */
   portrait?: Texture | 0;
-  /** Fallback crest icon when `portrait` is 0 (default `"shield"`). */
+  /** Crest icon beside the name and on the stage when `portrait` is 0 (default `"shield"`; empty is also `"shield"`). */
   crestIcon?: string;
-  /** Optional custom 3D turntable / CameraView render slot replacing the portrait stage. */
+  /** Optional custom 3D turntable / CameraView render slot replacing the portrait stage (and with it `onRotate`). */
   viewport?: (() => UiChild) | undefined;
-  /** Paperdoll equipment slots flanking the center stage. */
+  /** Paperdoll equipment slots flanking the center stage, each on its `side`; the stage shows filled / total. */
   slots: ReadonlyArray<PaperdollSlot>;
-  /** Controlled selected slot id. */
+  /** Controlled selected slot id; omitted, the sheet tracks it itself, starting at the first filled slot (else the first slot). */
   selectedSlot?: string;
-  /** Live combat & attribute stats shown on the summary panel. */
+  /** Live combat & attribute stats shown on the summary panel, in order. */
   stats: ReadonlyArray<CharacterStat>;
-  /** Optional active equipment set bonuses. */
+  /** Optional equipment set bonuses, active or not; omitted or empty hides the section. */
   setBonuses?: ReadonlyArray<CharacterSetBonus>;
+  /** A slot tile pressed: the event and the slot's id. */
   onSelectSlot?: (e: UiEvent, slotId: string) => void;
+  /** The selected slot's Swap button pressed (shown for empty slots too): the event and the slot's id. */
   onSwapSlot?: (e: UiEvent, slotId: string) => void;
+  /** The selected slot's Unequip button pressed (only shown when it holds an item): the event and the slot's id. */
   onUnequipSlot?: (e: UiEvent, slotId: string) => void;
+  /** The built-in stage turned by drag, arrow keys or the rotate action: the event and which way, `"left"` or `"right"`; fires on each step. Not fired with `viewport`. */
   onRotate?: (e: UiEvent, direction: "left" | "right") => void;
 }
 
@@ -113,10 +138,13 @@ function defaultSlotIcon(slotId: string): string {
 }
 
 /**
- * Commercial RPG Character Sheet: equipment paperdoll slots flanking a
- * live `Viewport3D` character turntable stage with warm lit pedestal backdrop,
- * paired with a live combat attribute summary, set bonuses, and selected slot
- * quick-actions.
+ * The player character's sheet: name, level, XP and power, the gear in each
+ * equipment slot, their attributes and set bonuses, with swap and unequip on
+ * the selected slot. Equipment paperdoll slots flank a live `Viewport3D`
+ * character turntable stage with a lit pedestal backdrop, paired with the
+ * attribute summary, set bonuses and the selected slot's quick-actions.
+ *
+ * Also known as: paperdoll, equipment screen, gear screen, character screen, stats screen, hero panel, loadout.
  */
 export function CharacterSheet(props: CharacterSheetProps) {
   const localSlot = createSignal(props.selectedSlot ?? props.slots.find((s) => s.item)?.id ?? props.slots[0]?.id ?? "");

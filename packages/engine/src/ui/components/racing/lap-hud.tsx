@@ -5,16 +5,17 @@ import { HudCounter, HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./racing.en.strings.ts";
 
 export interface RacingLapHudProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The lap the player is on, from 1; 0 before the start shows a dash. */
+  /** The lap the player is on, from 1; 0 before the start shows a dash (with laps also 0, the lap row hides). */
   lap: number;
   /** Laps in the race; 0 hides the lap's total (an open session). */
   laps: number;
-  /** The player's place, from 1; 0 shows a dash. */
+  /** The player's place, from 1; 0 or less shows a dash. */
   position: number;
-  /** Cars in the race; 0 hides the place. */
+  /** The count of cars in the race, shown as the field size under the place; 0 or less hides the place. */
   racers: number;
-  /** Places gained since the start as the game counts them: positive reads Up n places, negative Down n places (on data-trend), 0 hides it. */
+  /** Places gained since the start as the game counts them: positive reads Up n places, negative Down n places (on data-trend-down), 0 hides it. */
   gained: number;
   /** The lap time running now, as the game formats it (1:24.618); empty shows the blank time. */
   current: string;
@@ -22,11 +23,11 @@ export interface RacingLapHudProps {
   best: string;
   /** The last lap, formatted; empty shows the blank time. */
   last: string;
-  /** The split's name as the game words it (Sector 2); shown beside the delta. */
+  /** The split's name as the game words it (Sector 2), shown beside the delta; empty reads Split. */
   sector: string;
   /** The split delta as the game words it (−0.412, +1.204), on a green tag ahead and a red one behind; empty hides the row. */
   split: string;
-  /** ahead, behind or even: the delta's sense, on data-state and read with it. Default "even". */
+  /** ahead (a green tag), behind (a red tag) or even (a plain tag): the delta's sense, read with it; any other word reads as even. Default "even". */
   splitState?: string;
   /** The last lap was a new best: a Best lap tag stands on the last row. */
   freshBest: boolean;
@@ -34,7 +35,7 @@ export interface RacingLapHudProps {
   finalLap: boolean;
   /** Seconds left to the next checkpoint or the session's end (HudTimer); negative hides it. Default -1. */
   timeLeft?: number;
-  /** The checkpoint's whole time, for the timer's ring; 0 draws none. */
+  /** The checkpoint's whole time in seconds, for the timer's ring; 0 or less draws none. */
   timeTotal: number;
   /** Seconds left when the timer turns warn (HudTimer's warnAt); 10 when left out. Default 10. */
   warnAt?: number;
@@ -43,12 +44,16 @@ export interface RacingLapHudProps {
 const CAPTION = `@Layout.text ${packClass("RacingLapHud", "caption")} truncate whitespace-nowrap overflow-hidden`;
 
 /**
- * The race's place and clock at the top left: the place huge and slanted
+ * The player's place in the race, the lap they are on, and their running,
+ * last and best lap times with the split delta, all as the game gives them.
+ * At the top left: the place huge and slanted
  * over a small field size on a glass plate lit down its start (HudPlate
  * tactical), the lap and the lap time running beside it and the places
  * gained under them; below, a compact plate with the last and best laps
  * and the split delta on a green or red tag. Every figure and time comes
  * from the game, formatted; read only.
+ *
+ * Also known as: lap counter, lap timer, race position, place indicator, split time, sector time, race hud.
  */
 export function RacingLapHud(props: RacingLapHudProps) {
   const slot = useDockedHudSlot();

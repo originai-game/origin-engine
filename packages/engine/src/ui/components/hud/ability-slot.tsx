@@ -5,26 +5,27 @@ import { Button } from "../../controls/button";
 import { SlotFaceContent } from "./slot-base";
 
 export interface AbilitySlotProps {
+  /** Extra classes on the root, after its own. */
   class?: string;
   /** An icon of the atlas, drawn large on a gradient. */
   icon: string;
-  /** Optional texture artwork drawn instead of the atlas icon. */
+  /** Optional texture artwork drawn instead of the atlas icon; 0 or absent uses the icon; hidden while locked. */
   image?: Texture | 0 | undefined;
-  /** Slot sizing hierarchy: item (compact), skill (default), or ultimate (hero). */
+  /** Slot sizing hierarchy: item (compact), skill, or ultimate (hero, with the charge ring). Absent: ultimate when `ultimate` is 0 or more, item when it has a count, no cost and at most one charge, else skill. */
   kind?: "item" | "skill" | "ultimate" | undefined;
-  /** What a screen reader calls it (Fireball). */
+  /** What a screen reader calls it (Fireball); never drawn. */
   name: string;
   /** The action whose glyph the hotkey cap shows on the device used last (it follows a rebinding); empty is none. */
   action: string;
   /** A label for the cap instead of the action's glyph (Q, LB); empty shows the action's. */
   hotkey: string;
-  /** Seconds of cooldown left; 0 is ready. */
+  /** Seconds of cooldown left, over the face (one decimal under 10 s, a duration from 10 s); 0 is ready. */
   cooldown: number;
-  /** The cooldown's length; the sweep shows cooldown over it. Default 1. */
+  /** The cooldown's whole length in seconds; the sweep shows cooldown over it; 0 or less draws a full sweep while cooling. Default 1. */
   cooldownMax?: number;
-  /** Charges ready, tucked cleanly inside the slot's top-end corner when maxCharges is over 1. */
+  /** Charges ready, tucked cleanly inside the slot's top-end corner when maxCharges is over 1 and it is not locked. */
   charges: number;
-  /** Charges it holds; 0 or 1 is none. */
+  /** Charges it holds: pips up to 4, a figure past that; 0 or 1 is none. */
   maxCharges: number;
   /** How many are left (a quick item: potions, scrolls), at the bottom's end; 0 shows none. */
   count: number;
@@ -32,32 +33,36 @@ export interface AbilitySlotProps {
   cost: string;
   /** Not enough resource: dimmed icon with crisp red cost/shortage indicator. */
   unaffordable?: boolean;
-  /** The target is out of range: dimmed icon with red range wash. */
+  /** The target is out of range: dimmed icon with red range wash; it can still be pressed. Default false. */
   outOfRange?: boolean;
-  /** Toggled on or channelling: a breathing glow and a primary edge. */
+  /** Toggled on or channelling: a breathing glow and a primary edge (a lit ring on an ultimate). Default false. */
   active?: boolean;
-  /** Not learnt yet: dark art under a lock. */
+  /** Not learnt yet: dark art under a lock; it cannot be pressed. Default false. */
   locked?: boolean;
-  /** Cannot be used now: the art washed out under a red slash. */
+  /** Cannot be used now: the art washed out under a red slash; it cannot be pressed. Default false. */
   disabled?: boolean;
-  /** An ultimate's charge 0 to 1: larger, a gold ring filling round it and a percent; negative is a plain slot. Default -1. */
+  /** An ultimate's charge, a 0..1 fraction: larger, a gold ring filling round it and a percent (Ready at 1); negative is a plain slot (kind ultimate still draws the ring, empty). Default -1. */
   ultimate?: number;
-  /** Ranks learnt (pips right under it). */
+  /** Ranks learnt (lit pips right under it), out of maxLevel. */
   level: number;
-  /** It fills the place it is given (a strip's), rather than standing at the theme's ability size. */
+  /** It fills the place it is given (a strip's), rather than standing at the theme's ability size. Default false. */
   fit?: boolean;
   /** Ranks it has; 0 draws no pips. */
   maxLevel: number;
-  /** Use. */
+  /** Fires when it is pressed, unless locked or disabled (cooling, unaffordable and out of range still fire). */
   onUse?: (e: UiEvent) => void;
 }
 
 /**
- * Unified commercial ability/item slot: differentiates sizing hierarchy
+ * One skill, item or ultimate the player can use, with its key, cooldown,
+ * charges, cost, ranks and ultimate charge; reports a press. A unified
+ * ability/item slot: differentiates sizing hierarchy
  * (`item < skill < ultimate`), keeps cooldown sweep translucent so icons stay
  * recognizable beneath the countdown number, uses crisp dimmed-icon + red cost
  * indicator for unaffordable skills, and tucks charge pips cleanly inside the
  * slot's top-end corner. Reports onUse; the game decides whether it fires.
+ *
+ * Also known as: skill slot, spell slot, hotbar slot, ability icon, item slot, skill button, ultimate.
  */
 export function AbilitySlot(props: AbilitySlotProps) {
   const ult = () => (props.ultimate ?? -1) >= 0 || props.kind === "ultimate";

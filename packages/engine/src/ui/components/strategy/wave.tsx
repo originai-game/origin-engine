@@ -6,42 +6,47 @@ import { HudCounter, HudPlate } from "../hud/hud-plate";
 import "./strategy.en.strings.ts";
 
 export interface StrategyWaveProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The wave on now or coming, from 1. */
   wave: number;
-  /** Waves in the level; 0 is an endless run (no total shown). */
+  /** The count of waves in the level, read as Wave n of N; 0 is an endless run (no total shown). */
   waves: number;
   /** The wave's name as the game words it (Siege), after its number; empty none. */
   name: string;
   /** The wave's picture (og.load.texture) in a cut tile before it; 0 hides it. */
   icon: Texture | 0;
-  /** countdown (the wave is coming), active (a wave is on) or done (every wave cleared), as the game says: data-phase; active and done stand as words in place of the countdown. */
+  /** countdown (the wave is coming), active (a wave is on) or done (every wave cleared), as the game says: data-phase; active and done stand as words in place of the countdown (Under attack, All waves cleared); countdown with no next, or any other word, reads Get ready. Done also hides the enemies and Call early. */
   phase: string;
   /** Seconds to the wave while it is coming, shown as a countdown (0:42); negative hides it. Default -1. */
   next?: number;
-  /** The whole wait: the bar beside the countdown shows the share still to run; 0 draws no bar. */
+  /** The whole wait in seconds: the bar beside the countdown shows the share of it still to run; 0 or less draws no bar. */
   nextTotal: number;
-  /** Seconds left when the countdown is near (data-near on the frame); 5 when left out. Default 5. */
+  /** Seconds left when the countdown is near (data-near on the frame). Default 5. */
   warnAt?: number;
   /** The coming or current wave is the last: the Final wave badge (data-final). */
   finalWave: boolean;
-  /** The wave's enemies by kind, under the plate, keyed rows of { id, name, icon, count, boss, scouted }: icon an icon of the atlas; count shown as ×n; boss marks it with a Boss badge (data-boss); scouted false hides name and count behind Not yet scouted. Empty shows none. */
+  /** The wave's enemies by kind, under the plate, keyed rows of { id, name, icon, count, boss, scouted }: name as the game words it; icon an icon of the atlas; count how many, shown as ×n; boss marks it with a Boss badge (data-boss); scouted false hides name and count behind Not yet scouted. Empty shows none. */
   enemies?: ReadonlyArray<{ id: string; name: string; icon: string; count: number; boss: boolean; scouted: boolean }>;
   /** The game allows calling the wave now; false hides Call early. */
   canCallEarly: boolean;
   /** What calling early pays, as the game words it (+40 gold), on the button in gold; empty none. */
   reward: string;
-  /** Call the wave early. */
+  /** Fires with the event when Call early is pressed, to send the wave now. */
   onCallEarly?: (e: UiEvent) => void;
 }
 
 /**
- * The wave readout at the top right: a plate whose edge is lit in danger
+ * Which wave of enemies is coming or under way, the time until it arrives,
+ * its enemies by kind, and Call early with its reward, from `wave`, `phase`,
+ * `next` and `enemies`. At the top right: a plate whose edge is lit in danger
  * while a wave comes or fights, its picture, Wave n (of N) and its name in
  * red capitals, the countdown with a bar of the wait still to run, or
  * Under attack or All waves cleared; the wave's enemies by kind under it,
  * and Call early with what it pays. Reports callEarly; the game owns the
  * timing, the wave's makeup and the reward.
+ *
+ * Also known as: wave counter, wave timer, next wave, incoming enemies, call wave early, wave preview, tower defense waves.
  */
 export function StrategyWave(props: StrategyWaveProps) {
   const dock = useDockedHudSlot();

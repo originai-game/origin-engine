@@ -3,18 +3,22 @@ import { packClass, Show, Text, View, formatNumber, t } from "@origingame/engine
 import "./rpg.en.strings.ts";
 
 export interface RpgExperienceProps {
+  /** Classes after its own on the bar's root (a placement, a width). */
   class?: string;
-  /** The level now; 0 hides the caption's level. */
+  /** The level now, on the crest at the bar's start; 0 or less hides the crest and the caption's level. */
   level: number;
-  /** The share of the way to the next level, 0 to 1. */
+  /** The share of the way to the next level, 0 to 1 (clamped): the fill and the percent at the bar's end. */
   value: number;
 }
 
 /**
- * The experience bar across the screen's foot: the level on an octagon
- * crest at its start, a thick ticked violet bar lit to the share of the
- * way to the next level, and that share in figures at its end, inset from
- * the screen's edge as the HUD is. Read only.
+ * The player's level and how far they are toward the next one, from `level`
+ * and `value`. The experience bar across the screen's foot: the level on an
+ * octagon crest at its start, a thick ticked violet bar lit to the share of
+ * the way to the next level, and that share in figures at its end, inset
+ * from the screen's edge as the HUD is. Read only.
+ *
+ * Also known as: xp bar, exp bar, level bar, level progress, experience meter, progress to next level.
  */
 export function RpgExperience(props: RpgExperienceProps) {
   const dock = useDockedHudSlot();

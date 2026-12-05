@@ -4,24 +4,29 @@ import { EmptyState } from "../base/empty-state";
 import "./rhythm.en.strings.ts";
 
 export interface RhythmDifficultyProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The heading (the song's title); empty takes the kit's (Difficulty). */
   title: string;
-  /** The song's charts in the game's order, keyed rows of { id, tier, label, rating, grade, score, locked }: tier the chart's family (easy, normal, hard, expert, master, special; on data-tier for the pack's colour, never alone); label its name as the game words it (Hard); rating its level number; grade the player's best grade on it (S, AA; empty unplayed); score the best score as the game formats it (981,200; empty Not played); locked it cannot be played yet (disabled). */
+  /** The song's charts in the game's order, keyed rows of { id, tier, label, rating, grade, score, locked }: tier the chart's family (easy, normal, hard, expert, master, special; on data-tier for the pack's colour, never alone; normal or any other word takes the plain colour); label its name as the game words it (Hard); rating its level number, read as Lv 9; grade the player's best grade on it (S, AA; empty unplayed); score the best score as the game formats it (981,200; empty Not played); locked it cannot be played yet (disabled, a Locked tag). Empty shows No charts for this song. */
   levels: ReadonlyArray<{ id: string; tier: string; label: string; rating: number; grade: string; score: string; locked: boolean }>;
-  /** The chart the game holds as chosen (selected, named Selected); empty is none. */
+  /** The id of the chart the game holds as chosen (selected, raised, named Selected); empty is none. */
   selected: string;
-  /** Choose the chart; the tile's key. A locked chart is disabled and reports nothing. */
+  /** Fires with the event and the chart's id when its tile is pressed; a locked chart is disabled and reports nothing. */
   onChoose?: (e: UiEvent, key: string) => void;
 }
 
 /**
- * Choosing a chart: one leaning tile per difficulty with its tier's colour
+ * Lets the player pick a song's difficulty, showing each chart's level,
+ * their best grade and score on it and whether it is locked, from `levels`.
+ * One leaning tile per difficulty with its tier's colour
  * along its top, the tier's name, its level as a large figure, the
  * player's best grade on a tag beside the best score, and Locked or
  * Selected in words. A tile reports choose with its key; a locked chart is
  * disabled and reports nothing. The game owns the charts, unlocking,
  * grades and scores.
+ *
+ * Also known as: difficulty select, chart select, difficulty picker, level select, song difficulty, mode select.
  */
 export function RhythmDifficulty(props: RhythmDifficultyProps) {
   return (

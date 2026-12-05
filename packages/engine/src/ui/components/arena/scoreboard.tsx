@@ -6,33 +6,34 @@ import "./arena.en.strings.ts";
 export interface ScoreboardRow {
   /** The player's key. */
   id: string;
-  /** a or b. */
+  /** a or b: the band it stands in; any other value is not shown. */
   team?: string;
-  /** What a reader calls them. */
+  /** What a reader calls them; also drawn on the row. */
   name?: string;
   /** The player's portrait texture (0 shows the icon). */
   portrait?: Texture | 0;
-  /** The player's (or their champion's) icon, shown while no portrait is set. */
+  /** The player's (or their champion's) icon, shown while no portrait is set; empty takes a person. */
   icon?: string;
-  /** Kills as the game counts them. */
+  /** Kills as the game counts them. Default 0. */
   kills?: number;
-  /** Deaths as the game counts them. */
+  /** Deaths as the game counts them. Default 0. */
   deaths?: number;
-  /** Assists as the game counts them. */
+  /** Assists as the game counts them. Default 0. */
   assists?: number;
-  /** The score as the game counts it. */
+  /** The score as the game counts it, rolling as it changes. Default 0. */
   score?: number;
-  /** The local player's row (lit, tagged You). */
+  /** The local player's row (lit, tagged You). Default false. */
   local?: boolean;
-  /** The row is dimmed and named Disconnected. */
+  /** The row is dimmed and named Disconnected (over You). Default false. */
   disconnected?: boolean;
 }
 
 export interface ArenaScoreboardProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The board's heading; empty takes the kit's (Scoreboard). */
   title?: string;
-  /** What each row shows: kda (kills, deaths, assists and score) or score (score only). */
+  /** What each row shows: kda (kills, deaths, assists and score; the default) or score (score only; also any other word). */
   columns?: string;
   /** The first team's name; empty takes the kit's (Blue team). */
   nameA?: string;
@@ -42,9 +43,9 @@ export interface ArenaScoreboardProps {
   scoreA?: string;
   /** The second team's score as the game words it; empty hides it. */
   scoreB?: string;
-  /** Every player in the game's order. */
+  /** Every player in the game's order, split into bands by team; none shows an empty board. */
   rows?: ReadonlyArray<ScoreboardRow>;
-  /** The two teams stand side by side; otherwise one band above the other. */
+  /** The two teams stand side by side where the panel is wide enough; otherwise one band above the other. Default false. */
   split?: boolean;
 }
 
@@ -102,12 +103,16 @@ function Band(props: { team: "a" | "b"; name: string; score: string; kda: boolea
 }
 
 /**
+ * How every player in a two-team match is doing, from `rows` with each
+ * player's kills, deaths, assists and score, under each team's name and score.
  * A two-team scoreboard as a band per team: the team's score set huge in
  * its colour beside its name, then a strip per player with portrait, name,
  * big kills, deaths and assists (or score alone) and the score, rolling as
  * the game's figures change; the local player's strip lit and tagged You,
  * a disconnected one dimmed. Side by side or one above the other; narrow
  * bands keep the score and drop K/D/A. Read only; the game orders the rows.
+ *
+ * Also known as: score table, kda table, leaderboard, match stats, tab scoreboard, team stats.
  */
 export function ArenaScoreboard(props: ArenaScoreboardProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("arena.score.title");

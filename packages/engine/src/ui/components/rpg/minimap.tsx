@@ -4,22 +4,34 @@ import { MapRenderer } from "../world/map-renderer";
 import "./rpg.en.strings.ts";
 
 export interface RpgMinimapProps {
+  /** The full map's texture (og.load.texture), cropped round the player; 0 draws a plain grid in its place. */
   map: Texture | 0;
-  /** Full-map player position, normalized, x right and y down. */
+  /** Full-map player position across, normalized 0 to 1, x right; the dial's centre. Default 0.5. */
   centerX?: number;
+  /** Full-map player position down, normalized 0 to 1, y down. Default 0.5. */
   centerY?: number;
   /** Fraction of the map shown across; default 0.5, nonpositive means 1. */
   zoom?: number;
-  /** Degrees clockwise from north; north stays up. */
+  /** The player's facing in degrees clockwise from north, the arrow at the centre; north stays up. */
   heading: number;
-  /** Full-map coordinates; pinned blips ride the inner rim when out of range. */
+  /** Full-map coordinates, keyed rows of { id, kind, x, y, label, pinned }: kind ally, foe (or enemy), boss, objective, loot, poi, neutral, ping or alert (its shape; any other a plain dot); x and y 0 to 1 across and down the full map; label what a reader calls it; pinned blips ride the inner rim, pointing their way, when out of range (unpinned ones are cut off by the dial). */
   blips?: ReadonlyArray<{ id: string; kind: string; x: number; y: number; label: string; pinned?: boolean }>;
+  /** The place's name (Ashen Vale), on a tag under the dial and as its label; empty hides the tag. */
   place: string;
+  /** The time of day as the game words it (21:40), on a chip beside the place; empty hides it. */
   clock: string;
+  /** Classes after its own on the map's root (a width). */
   class?: string;
 }
 
-/** North-up RPG minimap in a bezelled dial, larger than the generic map, with ally/foe/boss/objective shapes, place and clock. */
+/**
+ * Where the player is and what is near: a north-up minimap round the
+ * player's position and facing, with ally, foe, boss and objective blips,
+ * the place's name and the clock. In a bezelled dial, larger than the
+ * generic map.
+ *
+ * Also known as: mini map, radar, local map, compass map, map hud, overhead map.
+ */
 export function RpgMinimap(props: RpgMinimapProps) {
   const zoom = () => (props.zoom ?? 0.5) > 0 ? props.zoom ?? 0.5 : 1;
   const cx = () => props.centerX ?? 0.5;

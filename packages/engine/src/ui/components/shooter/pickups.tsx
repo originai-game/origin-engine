@@ -5,6 +5,7 @@ import { HudPlate } from "../hud/hud-plate";
 import "./shooter.en.strings.ts";
 
 export interface PickupItem {
+  /** The row's key; a new key slides in as a new row. */
   id: string;
   /** What the game calls it. */
   name: string;
@@ -12,13 +13,14 @@ export interface PickupItem {
   icon?: Texture | 0;
   /** An icon of the atlas, drawn when there is no art; empty is none. */
   glyph?: string;
-  /** The count gained (+30). */
+  /** The count gained (+30); always shown, absent reads +0. */
   quantity?: number;
-  /** common, rare, epic or legendary: the edge's and the count's colour. */
+  /** common, rare, epic or legendary: the edge's and the count's colour; any other value or absent is common. */
   rarity?: string;
 }
 
 export interface ShooterPickupsProps {
+  /** Classes after its own on the column (a placement, a width). */
   class?: string;
   /**
    * What the player just picked up, newest first. The game trims old rows
@@ -29,12 +31,15 @@ export interface ShooterPickupsProps {
 }
 
 /**
- * The pickup feed lower on the screen's side: each row an icon, the item's
- * name and the count gained on a dark glass that fades toward the middle,
- * its edge at the screen's side tinted by rarity. Read only. A row the For
- * removes fades out on exit: by itself; the rows' FLIP reflow (the svelte's
- * animate:flip) has no TSX surface and is dropped, as is the row's
- * right-to-left mirror.
+ * What the player just picked up, newest first: each item's name and the
+ * count gained, marked by rarity. The pickup feed lower on the screen's
+ * side: each row an icon, the item's name and the count gained on a dark
+ * glass that fades toward the middle, its edge at the screen's side tinted
+ * by rarity. Read only. A row the For removes fades out on exit: by itself;
+ * the rows' FLIP reflow (the svelte's animate:flip) has no TSX surface and
+ * is dropped, as is the row's right-to-left mirror.
+ *
+ * Also known as: pickup feed, item feed, loot notifications, ammo pickups, acquired items, loot log.
  */
 export function ShooterPickups(props: ShooterPickupsProps) {
   const dock = useDockedHudSlot();

@@ -10,27 +10,29 @@ export interface ChatProps {
   class?: string;
   /** The channels, keyed rows of { id, label, unread }: unread the count the game keeps, 0 hides its badge. Empty shows no tab bar. */
   channels: ReadonlyArray<{ id: string; label: string; unread: number }>;
-  /** The channel shown. */
+  /** The id of the channel shown, its tab chosen. */
   channel: string;
-  /** The shown channel's messages, oldest first: keyed rows of { id, kind, sender, time, text }: kind player, own (the player's) or system; time as the game formats it; text wraps, and a long word breaks. */
+  /** The shown channel's messages, oldest first: keyed rows of { id, kind, sender, time, text }: kind player, own (the player's) or system; time as the game formats it; text wraps, and a long word breaks. Any other kind reads as player; an own message is signed You whatever its sender. Empty says No messages yet. */
   messages: ReadonlyArray<{ id: string; kind: string; sender: string; time: string; text: string }>;
   /** The message being written, two-way: value={draft} shows it; the field reports every change through onDraft with the text trimmed to maxLength, and the game clears it after a send. */
   draft: string;
-  /** The longest message the game takes, in characters. */
+  /** The longest message the game takes, in characters; onDraft's text is cut to it. */
   maxLength: number;
-  /** The game takes a message now; false disables the field and Send (muted, slow mode). */
+  /** The game takes a message now; false or omitted (the default) disables the field and Send (muted, slow mode). */
   canSend?: boolean;
   /** A line over the field as the game words it (Slow mode: 3 s, You are muted); empty hides it. */
   notice: string;
-  /** The field's text changed (onDraft), trimmed to maxLength. */
+  /** Fires on every change to the field; text is its content cut to maxLength characters. */
   onDraft?: (e: UiEvent, text: string) => void;
-  /** The choosetab event, with the channel's key. */
+  /** Fires when the player picks a channel's tab; key is the channel's id. */
   onChooseTab?: (e: UiEvent, key?: string) => void;
-  /** The send event. */
+  /** Fires while canSend when the player presses Send or Enter in the field; no key: the game sends draft. */
   onSend?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Chat for the player: channel tabs with unread counts, the shown channel's
+ * messages from players and the system, and a field to write and send one.
  * In-game chat: channel tabs on a plate bar with gold unread counts, a
  * dark log where each player's message sits beside a portrait socket with
  * the sender in their colour, the player's own messages as gold-edged
@@ -38,6 +40,8 @@ export interface ChatProps {
  * notice on a warning strip, then the field and a gold Send. The game
  * owns channels, messages, moderation and the clock; the panel reports
  * choosetab, send and onDraft. Only the messages near its view are made.
+ *
+ * Also known as: chat box, chat window, text chat, messaging, guild chat, channel chat.
  */
 export function Chat(props: ChatProps) {
   const virtual = createVirtualizer({ count: () => props.messages.length, size: 64, overscan: 6, datasetKey: () => props.channel });

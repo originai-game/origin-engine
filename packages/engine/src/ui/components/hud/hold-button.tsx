@@ -2,24 +2,25 @@ import { Icon, Show, Text, View, createSignal, packClass, type UiEvent } from "@
 import { Button } from "../../controls/button";
 
 export interface HoldButtonProps {
+  /** Extra classes on the root (the button and its hint), after its own. */
   class?: string;
   /** Its words and accessible name (Delete save). */
   label: string;
   /** What it says while it is held (Keep holding…); empty keeps its label. */
   holding?: string;
-  /** A line under it, what to do (Hold to delete); empty for none. */
+  /** A line under it, what to do (Hold to delete), also its description for a screen reader; empty for none. */
   hint?: string;
   /** An icon of the atlas, large in the disc the hold fills round; empty for none. */
   icon?: string;
-  /** An og-input action whose glyph is shown in the disc when there is no icon; empty for none. */
+  /** An og-input action whose glyph is shown in the disc when there is no icon; empty for none (with no icon either, there is no disc). */
   action?: string;
-  /** Hold duration in seconds. Default 1.2. */
+  /** Hold duration in seconds; at least 0.1. Default 1.2. */
   duration?: number;
-  /** Its role: danger (the default, a destructive confirm), primary or secondary. Default danger. */
+  /** Its role: danger (the default, a destructive confirm), primary or secondary; any other value looks like secondary. Default danger. */
   variant?: string;
-  /** Shown but inert. */
+  /** Shown but inert: it cannot be held. Default false. */
   disabled?: boolean;
-  /** Confirmed, by holding it for duration seconds. */
+  /** Fires once it has been held for duration seconds (letting go early fires nothing). */
   onConfirm?: (e: UiEvent) => void;
 }
 
@@ -31,12 +32,16 @@ const VARIANT: Record<string, "danger" | "primary" | undefined> = {
 };
 
 /**
- * A confirm that must be held (Delete save): a tall plate with a big icon
+ * Asks the player to hold to confirm an action that cannot be undone or
+ * takes effort (Delete save, Revive, Plant beacon); reports when the hold
+ * completes. A confirm that must be held: a tall plate with a big icon
  * in a disc, its words in capitals and a track along its foot. Holding it
  * fills the whole face from the start, the ring round the icon clockwise,
  * the disc from the bottom and the track; the words swap while held.
  * Holding it for `duration` seconds confirms: a ring of light bursts from
  * the disc and the plate stamps. A line under it says what to do.
+ *
+ * Also known as: hold to confirm, press and hold, long press button, hold-to-delete, charge button, hold interaction.
  */
 export function HoldButton(props: HoldButtonProps) {
   const variant = () => props.variant ?? "danger";

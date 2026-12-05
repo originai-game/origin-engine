@@ -8,18 +8,21 @@ import { HudPlate } from "../hud/hud-plate";
 import "./puzzle.en.strings.ts";
 
 export interface PuzzleBoostersProps {
+  /** Classes after the tray's own (a placement, a width): it spans the width it is given by default. */
   class?: string;
-  /** The boosters in tray order, keyed rows of { id, icon, name, count, available }: count how many the player holds (0 displays a clickable gold + buy affordance); available false with count > 0 disables the booster. */
+  /** The boosters in tray order, keyed rows of { id, icon, name, count, available }: count how many the player holds (0 displays a clickable gold + that reports buy, whatever available says); available false with count > 0 disables the booster, tagged Unavailable. Empty or omitted says No boosters. */
   boosters?: ReadonlyArray<{ id: string; icon: string; name: string; count: number; available: boolean }>;
-  /** The booster the game has armed (waiting for its target on the board); empty is none. Shown pressed and worded Armed. */
+  /** The id of the booster the game has armed (waiting for its target on the board); empty is none. Shown pressed and worded Armed, unless its count is 0 or it is not available. */
   armed: string;
-  /** The choose event, with the row's key where it comes from a row. */
+  /** Fires when the player presses an available booster they hold (tap, click, Enter, pad A), and one they hold none of when there is no onBuy; key is the booster's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** Optional dedicated buy callback when tapping a 0-count booster; falls back to onChoose. */
+  /** Fires when the player presses a booster they hold none of (count 0), to get more; key is the booster's id. Omitted, onChoose fires instead. */
   onBuy?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * The player's boosters for a puzzle level, each with how many they hold, to
+ * use one or get more of one they have run out of.
  * The booster tray: each booster a round socket with its art, how many the
  * player holds on a tag at its foot and its name under it. The one the
  * game has armed is lifted, ringed and tagged Armed; one the game will not
@@ -28,6 +31,8 @@ export interface PuzzleBoostersProps {
  * choose (a booster's key; tap, click, Enter or pad A); the game decides
  * whether it applies, spends it and arms or fires it. Many boosters scroll
  * across the tray; a narrow tray wraps them onto more rows.
+ *
+ * Also known as: power-ups, booster bar, item tray, consumables, helpers, puzzle tools.
  */
 export function PuzzleBoosters(props: PuzzleBoostersProps) {
   const slot = useDockedHudSlot();

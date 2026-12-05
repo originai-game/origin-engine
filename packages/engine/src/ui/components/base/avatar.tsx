@@ -9,6 +9,7 @@ const BOX: Record<AvatarSize, string> = { sm: "w-slot", md: "w-art", lg: "w-4xl"
 const PLACEHOLDER: Record<AvatarSize, string> = { sm: "size-icon-xl", md: "size-icon-display", lg: "size-xxl" };
 
 export interface AvatarProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The displayed and accessible name; empty uses the localized unnamed-player label. */
   name?: string;
@@ -20,7 +21,7 @@ export interface AvatarProps {
   icon?: string;
   /** The game's level, on a hex badge across the portrait's foot; 0 hides it. Default 0. */
   level?: number;
-  /** online, away, busy or offline: a status light on the rim and the words under the name; empty hides both. */
+  /** online, away, busy or offline: a status light on the rim and the words under the name; any other word reads Offline; empty hides both. */
   status?: string;
   /** The game's wording of presence; empty uses the standard status label. */
   statusText?: string;
@@ -33,10 +34,15 @@ export interface AvatarProps {
 }
 
 /**
- * A portrait in a pack frame (`Avatar.frame`) with the frame the game
- * awarded lit round it (`Avatar.ring.<frame>`), a status light on its rim
- * (`Avatar.light.<status>`), the level on a hex badge across its foot and
- * the name in the display face under it, presence in words beside colour.
+ * A player's portrait with their name, level and online presence, from
+ * `name`, `portrait`, `level` and `status`, with any frame they have earned
+ * lit round it. A portrait in a pack frame (`Avatar.frame`) with the frame
+ * the game awarded lit round it (`Avatar.ring.<frame>`), a status light on
+ * its rim (`Avatar.light.<status>`), the level on a hex badge across its
+ * foot and the name in the display face under it, presence in words beside
+ * colour.
+ *
+ * Also known as: profile picture, player portrait, user icon, player avatar, presence indicator, friend portrait.
  */
 export function Avatar(props: AvatarProps) {
   const size = () => props.size ?? "md";

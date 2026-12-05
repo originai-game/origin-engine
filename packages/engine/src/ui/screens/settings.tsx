@@ -16,20 +16,31 @@ import { ScreenStage } from "../layout/screen-stage";
 import "./settings.en.strings.ts";
 
 export interface SettingsEntry {
+  /** Stable key, given to `onChange` and `onRebind`. */
   id: string;
+  /** The `id` of the page it is listed on. */
   page: string;
+  /** The setting's name, in its row and the details column. */
   name: string;
+  /** Help under the name in the details column, and the row's accessible label; empty: none. */
   description: string;
+  /** Its control: toggle (a switch; a press on the row flips it), range (a slider), select (cycles `options`) or binding (captures a new control for `action`); anything else: the name alone. */
   kind: string;
+  /** The current value: toggle true for on; range a number (not a number: `min`); select the option shown; binding the bound key's label in the details column. */
   value: boolean | number | string;
+  /** A range's lowest value; default 0. */
   min?: number;
+  /** A range's highest value; default 100. */
   max?: number;
+  /** A range's step; default 1 (zero or negative: 1). */
   step?: number;
+  /** A select's choices in order, each its own value and words; absent: none. */
   options?: ReadonlyArray<string>;
+  /** A binding's input action, captured on a press and shown as its glyph; absent: the press does nothing. */
   action?: string;
   /** How a range's value reads (`(v) => `${v}°``); left out, as a percent of its span. A setting never shows its raw number. */
   format?: ((value: number) => string) | undefined;
-  /** Optional section header grouping consecutive entries (e.g. "Display", "Audio"). */
+  /** Section header over a run of consecutive entries with the same section (e.g. "Display", "Audio"); empty or absent: none. */
   section?: string;
   /** A picture of what the setting changes (og.load.texture), shown large in the details column; 0 or absent shows the value. */
   preview?: Texture | 0;
@@ -40,29 +51,29 @@ export interface SettingsScreenProps {
   class?: string | undefined;
   /** A line under the title (Some changes apply after a restart); empty: none. */
   note: string;
-  /** The settings' pages as a keyed collection of { id, name, icon? }. */
+  /** The settings' pages as a keyed collection of { id, name, icon? (atlas name) }; tabs show only with more than one. */
   pages: ReadonlyArray<{ id: string; name: string; icon?: string }>;
-  /** The settings entries shown on their page's tab. */
+  /** Every setting; those whose `page` is the page shown are listed. The details column shows the focused one, else the first with a description. */
   entries: ReadonlyArray<SettingsEntry>;
   /** The id of the page shown; empty: no tree of pages, the `tree` content alone. */
   page: string;
-  /** Changes wait to be applied: Apply and Revert take presses. */
+  /** Changes wait to be applied: a pending badge shows and Apply and Revert take presses; default false. */
   pending?: boolean;
-  /** Content the caller supplies (was the tree snippet). */
+  /** Content after the page's rows (alone when `page` is empty); absent: none. */
   tree?: (() => JSX.Element) | undefined;
-  /** The page tab picked, with the tab's id. */
+  /** Fires when a page tab is picked or `tabPrev`/`tabNext` steps (wrapping), with the page's id. */
   onPage?: (e: UiEvent, id: string) => void;
-  /** An entry's value changed, with the entry's id and its new value. */
+  /** Fires when an entry's value changes, with the entry's id and its new value (boolean, number or option). */
   onChange?: (e: UiEvent, id: string, value: boolean | number | string) => void;
-  /** The captured control (KeyE, mouse.left, pad.a, etc.), with the binding entry's id. */
+  /** Fires once a binding's capture completes, with the binding entry's id and the captured control (KeyE, mouse.left, pad.a, etc.). */
   onRebind?: (e: UiEvent, id: string, key: string) => void;
-  /** The apply event. */
+  /** Fires on the Apply hint or the `details` action, only while `pending` and not capturing; the key is never given. Absent: no hint. */
   onApply?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The back event. */
+  /** Fires on the Back hint or the `back` action; while a binding is capturing, these cancel the capture instead. The key is never given. */
   onBack?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The defaults event. */
+  /** Fires on the Defaults hint or the `rotate` action, not while capturing; the key is never given. Absent: no hint. */
   onDefaults?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The revert event. */
+  /** Fires on the Revert hint or the `cancel` action, only while `pending` and not capturing; the key is never given. Absent: no hint. */
   onRevert?: ((e: UiEvent, key?: string) => void) | undefined;
 }
 
@@ -82,11 +93,16 @@ function settingIcon(kind: string): string {
 }
 
 /**
+ * Lets the player change the game's options page by page (toggles, sliders,
+ * choices, key bindings) and apply or revert them: given the pages and entries.
  * Settings: rows set straight on the stage, with the pages' tabs over them
  * where there is more than one page; beside them the focused setting's
  * preview (the game's picture of it, or a lit medallion with the value in
  * display type), its name and help. Back, Defaults, Apply and Revert are
- * the footer's hints, each pressable, with their glyphs.
+ * the footer's hints, each pressable, with their glyphs. A binding row
+ * captures the next control pressed; Back cancels the capture.
+ *
+ * Also known as: options menu, preferences, configuration, game options, audio video settings, key rebinding, control remapping.
  */
 export function SettingsScreen(props: SettingsScreenProps) {
   const listening = createSignal("");

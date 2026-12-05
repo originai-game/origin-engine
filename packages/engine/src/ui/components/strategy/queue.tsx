@@ -7,29 +7,34 @@ import { HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./strategy.en.strings.ts";
 
 export interface StrategyQueueProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** What produces, as the game words it (Barracks queue); empty takes the kit's (Production). */
   title: string;
-  /** The queue in the game's order, first in production, keyed rows of { id, name, picture, icon, count, progress, timeText, state, reason }: name for a reader; picture a texture (og.load.texture), 0 draws icon from the atlas; count a stack of the same order (×2, shown above 1); progress 0 to 1 done, a dark sweep over the first order's art for what is still to run; timeText its time left as the game words it (0:08), on the first order's tile, empty none; state building, waiting, paused or blocked (data-state; paused and blocked are also words after the tiles); reason why it is blocked (Need 3 supply), empty none. */
+  /** The queue in the game's order, first in production, keyed rows of { id, name, picture, icon, count, progress, timeText, state, reason }: name for a reader; picture a texture (og.load.texture), 0 draws icon from the atlas; count a stack of the same order (×2, shown above 1); progress the 0..1 fraction done, clamped, a dark sweep over the art for what is still to run on every order not waiting (normally the first, drawn larger); timeText its time left as the game words it (0:08), over the same tile, empty none; state building, waiting, paused or blocked (paused and blocked are also words after the tiles, blocked shades the tile; any other word draws as building); reason why it is blocked (Need 3 supply), after the words and read with the tile, empty none. Empty shows Nothing in production. */
   items?: ReadonlyArray<{ id: string; name: string; picture: Texture | 0; icon: string; count: number; progress: number; timeText: string; state: string; reason: string }>;
-  /** Orders queued, as the game counts them (stacks included), shown over limit on a tag. */
+  /** The count of orders queued, as the game counts them (stacks included), shown over limit on a tag. */
   queued: number;
-  /** The most the queue holds: its free places are drawn as empty tiles after the orders; 0 hides the count and the free places. */
+  /** The most the queue holds, a count: its free places (limit less queued, at most 12) are drawn as empty tiles after the orders; 0 hides the count and the free places. */
   limit: number;
-  /** The game says no more can be queued: the Queue full word on the count's tag and data-full on the frame. */
+  /** The game says no more can be queued: the Queue full word on the count's tag (on its own tag when limit is 0) and data-full on the frame. */
   full: boolean;
-  /** Cancel the order (a slot's key). */
+  /** Fires with the event and the order's id when its tile is pressed, to cancel it. */
   onCancel?: (e: UiEvent, id: string) => void;
 }
 
 /**
- * A production queue as one row: what produces in small capitals, the
+ * What a building is producing for the player: the order in progress with
+ * its time left, the orders waiting, free places and why production is
+ * paused or blocked, from `items`. One row: what produces in small capitals, the
  * order in production as a larger tile with a dark sweep for what is still
  * to run and its time left, the orders waiting as smaller tiles (a stack's
  * count on a tag), the free places as empty tiles, the count over the
  * limit, and Paused, Blocked with the reason, or Queue full as words.
- * Reports cancel (a tile's key); the game owns costs, times, refunds and
+ * Reports cancel (a tile's id); the game owns costs, times, refunds and
  * the limit.
+ *
+ * Also known as: production queue, build queue, training queue, unit queue, research queue, recruitment queue.
  */
 export function StrategyQueue(props: StrategyQueueProps) {
   const dock = useDockedHudSlot();

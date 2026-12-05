@@ -4,6 +4,7 @@ import type { Texture } from "@origingame/engine";
 import "./shooter.en.strings.ts";
 
 export interface ShooterEffect {
+  /** The effect's key. */
   id: string;
   /** What a reader calls it (Haste). */
   name: string;
@@ -11,26 +12,30 @@ export interface ShooterEffect {
   icon?: Texture | 0;
   /** An icon of the atlas, drawn when there is no art; empty is none. */
   glyph?: string;
-  /** The share of its time still to run, 0 to 1: a dark sweep over the art; negative is no timer. */
+  /** The share of its time still to run, 0 to 1: a dark sweep over the art; negative or absent is no timer. */
   remaining?: number;
   /** Its time or stacks as the game words it (0:12, ×3), on a tag under the tile; empty is none. */
   label?: string;
-  /** A debuff (on data-harmful, never colour alone: the edge and the tag's ink both change). */
+  /** A debuff (on data-harmful, never colour alone: the edge and the tag's ink both change). Default false, a boon. */
   harmful?: boolean;
 }
 
 export interface ShooterEffectsProps {
+  /** Classes after its own on the row (a placement, a width). */
   class?: string;
   /** The effects on the player in the game's order. Read only. */
   effects?: ReadonlyArray<ShooterEffect>;
 }
 
 /**
- * The effects on the player, over the vitals: each a small tile with two
+ * The buffs and debuffs on the player, each with the time it has left or
+ * its stacks. Over the vitals: each a small tile with two
  * corners cut, its edge green for a boon and red for a harm, the time
  * already run as a dark sweep round its art and its time or stacks on a
  * tag under it. The game owns every timer; read only. The tiles' cut
  * corners have no TSX surface: they are rounded ones.
+ *
+ * Also known as: status effects, buffs, debuffs, status icons, conditions, perks.
  */
 export function ShooterEffects(props: ShooterEffectsProps) {
   const dock = useDockedHudSlot();

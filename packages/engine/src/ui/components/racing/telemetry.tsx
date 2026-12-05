@@ -7,37 +7,42 @@ import { HudCounter, HudLabel, HudPlate } from "../hud/hud-plate";
 const SEGMENTS = Array.from({ length: 24 }, (_, i) => i);
 
 export interface RacingTelemetryProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The speed as the game measures it, already in its units (a whole number reads best). */
+  /** The speed as the game measures it, already in its units (a whole number reads best), drawn huge. */
   speed: number;
   /** The speed's unit as the game words it (km/h, mph); shown under the figure and read with it. */
   units: string;
-  /** The gear as the game names it: R, N, 1 to 8; on a tag in the HUD's accent; empty hides it. */
+  /** The gear as the game names it (R, N, 1 to 8), on a tag in the HUD's accent; empty hides it. */
   gear: string;
-  /** The gearbox's mode as the game words it (Auto, Manual), beside the gear; empty hides it. */
+  /** The gearbox's mode as the game words it (Auto, Manual), under the gear; empty hides it, as does shift. */
   mode: string;
-  /** Engine speed now: the rev arc's length. */
+  /** Engine speed now, in rpm (the unit of rpmMax): the lit length of the rev strip, clamped to empty and full. */
   rpm: number;
-  /** The top of the rev range, the arc's end. Default 1. */
+  /** The top of the rev range in rpm, the strip's end. Default 1; 0 or less lights nothing. */
   rpmMax?: number;
-  /** The engine speed where the red zone starts, marked on the arc (lit, with data-redline on the frame, once the revs reach it); 0 is none. */
+  /** The engine speed in rpm where the red zone starts, marked on the strip (lit, with data-redline on the frame, once the revs reach it); 0 is none, and at or past rpmMax the strip has no red zone. */
   redline: number;
   /** The dial's figures, keyed rows of { id, value, label }: value an engine speed on the arc, label its figure as the game words it (2 for 2,000 rpm); a figure at or past the redline is red. A tick stands by each. Empty draws none. A phone shows the ticks alone. */
   scale?: ReadonlyArray<{ id: string; value: number; label: string }>;
-  /** The share of the shift lights lit, 0 to 1, as the game decides it (seven cells, green to amber to red); negative hides the lights. Default -1. */
+  /** The share of the shift lights lit as a 0..1 fraction (above 1 lights all), as the game decides it (seven cells, green to amber to red); negative hides the lights. Default -1. */
   lights?: number;
   /** The game's shift cue: the Shift word stands beside the gear in place of the mode, and the frame takes data-shift. */
   shift: boolean;
 }
 
 /**
- * The speed and revs at the bottom right on a glass plate lit down its end
+ * The player's speed, gear and engine revs, with the shift lights and the
+ * cue to change up, from `speed`, `gear`, `rpm` and `lights`. At the bottom
+ * right on a glass plate lit down its end
  * (HudPlate tactical): the revs as a leaning strip of light segments, white
  * up to the engine speed and red past the redline, the dial's figures
  * under it at their engine speeds, the shift lights over it (seven cells,
  * green to amber to red), then the speed huge and slanted in the game's
  * units beside the gear on a lit badge with the gearbox's mode (or Shift).
  * The game decides every figure, the lights and the shift cue; read only.
+ *
+ * Also known as: speedometer, tachometer, rev counter, gear indicator, shift lights, dashboard, rpm gauge.
  */
 export function RacingTelemetry(props: RacingTelemetryProps) {
   const slot = useDockedHudSlot();

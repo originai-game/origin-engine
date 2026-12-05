@@ -5,22 +5,25 @@ import { EmptyState } from "../base/empty-state";
 import "./idle.en.strings.ts";
 
 export interface IdlePurchasesProps {
+  /** Classes after the panel's own (a placement, a size): it fills the space it is given by default. */
   class?: string;
   /** The list's heading; empty takes the group's (Upgrades). */
   title: string;
-  /** The buy amounts offered, keyed rows of { id, label }: label the amount as the game words it (it wins; empty reads the key max as Max and any other key as ×key: ×1, ×10, ×100). An empty list hides the choice. */
+  /** The buy amounts offered, keyed rows of { id, label }: label the amount as the game words it (it wins; empty reads the key max as Max and any other key as ×key: ×1, ×10, ×100). An empty or omitted list hides the choice. */
   amounts?: ReadonlyArray<{ id: string; label: string }>;
-  /** The buy amount chosen, one of the amounts' keys. */
+  /** The buy amount chosen, one of the amounts' keys, drawn checked. */
   amount: string;
-  /** The purchases in the game's order, keyed rows of { id, icon, name, effect, level, count, cost, costIcon, affordable, maxed, locked }: effect what it does as the game words it; level its level (0 hides it); count how many the chosen amount buys, as the game words it (×37; empty hides it); cost the price of that many, formatted; costIcon the currency's icon; affordable the player can pay it (else named Not enough); maxed nothing more to buy (named Maxed); locked not yet available (named Locked). Buy is offered only when affordable and neither maxed nor locked. */
+  /** The purchases in the game's order, keyed rows of { id, icon, name, effect, level, count, cost, costIcon, affordable, maxed, locked }: effect what it does as the game words it; level its level (0 hides it); count how many the chosen amount buys, as the game words it (×37; empty reads Buy, or Not enough when it cannot be bought); cost the price of that many, formatted (empty hides it); costIcon the currency's icon beside it; affordable the player can pay it (else named Not enough); maxed nothing more to buy (a Maxed crest replaces the plate); locked not yet available (greyed with a lock, Locked replaces the plate). Buy is enabled only when affordable and neither maxed nor locked. Empty or omitted says No upgrades available. */
   upgrades?: ReadonlyArray<{ id: string; icon: string; name: string; effect: string; level: number; count: string; cost: string; costIcon: string; affordable: boolean; maxed: boolean; locked: boolean }>;
-  /** The buy event, with the row's key where it comes from a row. */
+  /** Fires when the player presses an upgrade's enabled buy plate; key is the upgrade's id. */
   onBuy?: (e: UiEvent, key?: string) => void;
-  /** The chooseamount event, with the row's key where it comes from a row. */
+  /** Fires when the player presses a buy-amount chip, the current one included (focusing one does not); key is the amount's id. */
   onChooseamount?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * An idle game's upgrades for sale, each with its level, what it does and the
+ * price of the chosen amount, with a button to buy it.
  * The upgrade shop of an idle game as a grid of cards: each a big octagon
  * icon plate with its level on a crest, its name, what it does in large
  * gold type, and at its foot the buy plate with how many the chosen amount
@@ -30,6 +33,8 @@ export interface IdlePurchasesProps {
  * the header (chooseamount, the amount's key); Buy reports buy with the
  * upgrade's key. The game prices every amount and decides what can be
  * bought. Narrow, the cards stack in one column and lie on their side.
+ *
+ * Also known as: upgrade shop, upgrades, idle shop, multipliers, research, boosts.
  */
 export function IdlePurchases(props: IdlePurchasesProps) {
   const heading = () => props.title !== "" ? props.title : t("idle.purchases.name");

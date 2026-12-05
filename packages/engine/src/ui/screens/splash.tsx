@@ -12,27 +12,31 @@ import { ScreenStage } from "../layout/screen-stage";
 export interface SplashScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** The marks in order: { name, texture } (texture: an og.load.texture handle; 0 sets the name as a wordmark). */
+  /** The marks in order: { id, name, texture } (texture: an og.load.texture handle; 0 sets the name as a wordmark); more than one adds a dot per mark. */
   marks: ReadonlyArray<{ id: string; name: string; texture: Texture | 0 }>;
-  /** The stable collection key selected now. */
+  /** The `id` of the mark shown now; no match shows none. */
   mark: string;
-  /** Boot progress, 0 to 1 (below 0: no bar). */
+  /** Boot progress, a 0..1 fraction shown as a bar and a percentage (below 0: no bar; above 1: full). */
   progress: number;
   /** What is loading, small beside the bar's figure (empty: nothing). */
   status: string;
-  /** Content the caller supplies (was the custom snippet). */
+  /** Content drawn under the mark and its dots; absent: none. */
   custom?: (() => JSX.Element) | undefined;
-  /** The skip event, with the row's key where it comes from a row. */
+  /** Fires on a press anywhere on the screen or the `confirm` action; the key is never given. The Skip hint shows either way. */
   onSkip?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Shows the studio and engine logos while the game boots and lets the player
+ * skip them: given the marks, which one is showing, boot progress and status.
  * The boot splash: the studio marks one after another (a texture, or the
  * name set as type), each revealed with a zoom, a glow behind it, a sheen
  * across it and a rule drawn under it; boot progress and what is loading;
  * and Skip, on the
  * pack's designed ground: nothing is behind a game that is still starting.
  * The game moves through the marks.
+ *
+ * Also known as: boot screen, logo screen, studio logos, intro logos, startup screen, publisher splash.
  */
 export function SplashScreen(props: SplashScreenProps) {
   return (

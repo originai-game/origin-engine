@@ -5,38 +5,65 @@ import { HudBar } from "./bar";
 import { HudCounter, HudLabel, HudPlate } from "./hud-plate";
 
 export interface VitalsPanelProps {
+  /** rpg (the health figure inside the bar, the level as a crest on the portrait, the name hidden when compact) or shooter (the level as a label beside the name). */
   appearance: "rpg" | "shooter";
+  /** The panel's accessible name. */
   label: string;
+  /** The character's name over the bars; empty is none. */
   name?: string | undefined;
+  /** A head-and-shoulders texture; 0 or unset draws the person glyph. */
   portrait?: Texture | 0 | undefined;
+  /** The level as the game words it (Lv 12): a crest on the portrait (rpg) or a label beside the name (shooter); empty is none. */
   levelText?: string | undefined;
+  /** Compact layout: a smaller portrait, a thinner health bar, no figure in it and no mana text; a compact docked HUD slot sets it too. */
   compact?: boolean | undefined;
+  /** The character is down (on data-down, for the pack to style). */
   down?: boolean | undefined;
+  /** Current health, in healthMax's units. */
   health: number;
+  /** Full health; 0 or less draws an empty bar. */
   healthMax: number;
+  /** What a screen reader calls the health bar. */
   healthLabel: string;
+  /** The health figure in words, inside the bar (rpg, not compact) and for screen readers. */
   healthText: string;
-  /** Shooter's external health figure; RPG uses in-track figures. */
+  /** Shooter's external health figure; RPG uses in-track figures. Empty is none. */
   healthSummary?: string | undefined;
+  /** The maximum written after healthSummary (/ 100); shown only with it. */
   healthMaximumText?: string | undefined;
+  /** Health before the last hit, in health's units: the trailing chunk of the hit. */
   ghost?: number | undefined;
+  /** Low health: the health bar takes its danger look and the plate glows. */
   low?: boolean | undefined;
+  /** Current mana, in manaMax's units. Default 0. */
   mana?: number | undefined;
+  /** Full mana; 0 or unset hides the mana bar. */
   manaMax?: number | undefined;
+  /** What a screen reader calls the mana bar. */
   manaLabel?: string | undefined;
+  /** The mana figure in words, after the bar when not compact; empty is none. */
   manaText?: string | undefined;
+  /** Current shield, in shieldMax's units. Default 0. */
   shield?: number | undefined;
+  /** Full shield; 0 or less hides the shield bar. */
   shieldMax?: number | undefined;
+  /** What a screen reader calls the shield bar. */
   shieldLabel?: string | undefined;
+  /** Shield per cell of the shield bar; zero leaves it whole. */
   segment?: number | undefined;
+  /** Caller classes, applied last to the root. */
   class?: string | undefined;
 }
 
 /**
- * Shared vitals composition on its own emblem plate (HudPlate emblem): the
+ * A character's vitals: portrait, name and level, health with the trailing
+ * chunk of a hit, and optional shield and mana bars. Shared vitals
+ * composition on its own emblem plate (HudPlate emblem): the
  * portrait with its level crest at the start, a thick primary health bar,
  * and the thinner shield and mana bars stepped under it. Semantic adapters
  * supply values and translated copy only.
+ *
+ * Also known as: unit frame, player frame, character frame, health panel, player status, hp panel.
  */
 export function VitalsPanel(props: VitalsPanelProps) {
   const slot = useDockedHudSlot();

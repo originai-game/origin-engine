@@ -4,9 +4,13 @@ import "./switch.en.strings.ts";
 export interface SwitchOptions {
   /** On or off. Given, the game owns it: a press reports the next value with `onCheckedChange`, and the switch shows what the game passes back. Left out, the switch keeps its own, from `defaultChecked`. */
   checked?: boolean | undefined;
+  /** Its first value when the switch keeps its own (no `checked`). Default false. */
   defaultChecked?: boolean | undefined;
+  /** It cannot be used: presses and the focus pass it by, and `disabled:` styles apply. Default false. */
   disabled?: boolean | undefined;
+  /** It shows its value and takes the focus, but a press does not change it. Default false. */
   readOnly?: boolean | undefined;
+  /** A press asks for the other value: the value it asks for, and why. Not called while disabled or read only. */
   onCheckedChange?: ((checked: boolean, details: ChangeDetails) => void) | undefined;
 }
 
@@ -56,21 +60,26 @@ export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof Switch
   id?: string | undefined;
   /** What a screen reader calls it when its children have no text that says it. */
   label?: string | undefined;
+  /** What it does, read by a screen reader after its name. */
   description?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
-  /** The words on the lever while on (default ON) and while off (default OFF). */
+  /** The words on the lever while on (default ON, in the player's language). */
   onLabel?: string | undefined;
+  /** The words on the lever while off (default OFF, in the player's language). */
   offLabel?: string | undefined;
   /** The label before the track. */
   children?: any;
 }
 
 /**
+ * Lets the player turn one setting on or off at once (vibration, subtitles), holding a boolean, with its label before a lever that says ON or OFF.
  * A setting that is on or off and takes effect at once, as a game's
  * options screen draws it: its label, then a wide slot whose lever plate
  * says the state (OFF in steel at the start, ON lit at the end) and slides
  * across on a press (`Switch.track`, `.range`, `.thumb`, `.state`).
+ *
+ * Also known as: toggle switch, on off switch, setting toggle, lever, flip switch.
  */
 export function Switch(props: SwitchProps): UiChild {
   const inst = SwitchPrimitive.use(() => props);

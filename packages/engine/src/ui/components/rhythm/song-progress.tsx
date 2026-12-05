@@ -3,21 +3,25 @@ import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmSongProgressProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** How far through the song, 0 to 1. */
+  /** How far through the song as a 0..1 fraction, clamped. */
   value: number;
   /** The time played as the game words it (2:07); empty hides the time. */
   elapsed: string;
-  /** The song's length as the game words it (3:21), after the time played. */
+  /** The song's length as the game words it (3:21), at the bar's end; shown only with elapsed, and empty hides it. */
   length: string;
 }
 
 /**
- * The song's progress as a lit bar across the screen's top: the time
+ * How far the player is through the song, with the time played and the
+ * song's length, from `value`, `elapsed` and `length`. A lit bar across the screen's top: the time
  * played in large figures at its start, a thick ticked track lit to the
  * playhead with a glowing diamond riding it, and the song's length at its
  * end, inset from the screen's edge as the HUD is. The game keeps time;
  * read only.
+ *
+ * Also known as: song progress bar, track progress, playback bar, song timeline, time bar, song position.
  */
 export function RhythmSongProgress(props: RhythmSongProgressProps) {
   const slot = useDockedHudSlot();

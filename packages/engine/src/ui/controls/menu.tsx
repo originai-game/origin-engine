@@ -6,11 +6,13 @@ import { popupBounds } from "./popup-bounds";
 export interface MenuOptions {
   /** Shown or not. Given, the game owns it: a press on the trigger reports `onOpenChange` with the next value; choosing an item, a press outside and `back` report false. Left out, the menu keeps its own. */
   open?: boolean | undefined;
+  /** Whether it starts open when the menu keeps its own (no `open`). Default false. */
   defaultOpen?: boolean | undefined;
   /** Where it opens by its trigger (default `"bottom-start"`). */
   placement?: Placement | undefined;
   /** Opened by the secondary button (a right click), a finger held, Shift+F10 or the Menu key on its trigger, at the pointer (a context menu); the trigger's own presses keep working. */
   context?: boolean | undefined;
+  /** It asks to open or close: the next value, and why (a trigger press, an item chosen, a press outside, `back`). */
   onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
 }
 
@@ -109,8 +111,11 @@ export interface MenuProps extends MenuOptions {
 }
 
 /**
+ * Lets the player pick one of several actions from a list that drops down from a control they press (a button, a hero's portrait), given its items.
  * A list of actions its trigger opens (NSH base's `Menu`; a dropdown menu
  * on a button), mounted into a conditional popover `<Portal>` only while open.
+ *
+ * Also known as: dropdown menu, action menu, popup menu, more menu, overflow menu, kebab menu.
  */
 export function Menu(props: MenuProps): UiChild {
   const inst = MenuPrimitive.use(() => props);
@@ -144,7 +149,12 @@ export function Menu(props: MenuProps): UiChild {
   });
 }
 
-/** The same menu opened at the pointer by a right click, a held finger, Shift+F10 or the Menu key: `Menu` with `context`. */
+/**
+ * Lets the player pick an action for the thing under the pointer, from a list opened by a right click, a held finger, Shift+F10 or the Menu key.
+ * The same menu opened at the pointer: `Menu` with `context`, taking its props but `context` and `placement`.
+ *
+ * Also known as: right click menu, context actions, long press menu, secondary menu, item actions, popup menu.
+ */
 export function ContextMenu(props: Omit<MenuProps, "context" | "placement">): UiChild {
   return <Menu {...props} context />;
 }
@@ -152,9 +162,11 @@ export function ContextMenu(props: Omit<MenuProps, "context" | "placement">): Ui
 export interface MenuItemProps extends HostProps {
   /** It was chosen: a press, Enter or Space. The menu closes unless `closeOnSelect` is false. */
   onSelect?: ((e: UiEvent) => void) | undefined;
+  /** It cannot be chosen: it refuses presses and the focus, and `disabled:` styles apply. Default false. */
   disabled?: boolean | undefined;
   /** Checkable: a setting it shows (`menuitemcheckbox`), or with `radio` one choice of a group (`menuitemradio`). The game owns the value; `checked:` styles apply. */
   checked?: boolean | undefined;
+  /** With `checked`: one choice of a group (`menuitemradio`), marked by a dot instead of a check. Default false. */
   radio?: boolean | undefined;
   /** An action that destroys or cannot be undone: the pack's `Menu.item.danger`. */
   danger?: boolean | undefined;
@@ -162,21 +174,26 @@ export interface MenuItemProps extends HostProps {
   icon?: string | undefined;
   /** The key that does it, as a keycap after its text. */
   shortcut?: string | undefined;
-  /** Keeps the menu open once chosen, so a setting shows its new value at once. */
+  /** False keeps the menu open once chosen, so a setting shows its new value at once. Default true: it closes. */
   closeOnSelect?: boolean | undefined;
   /** A stable id: the probe's `#id`. */
   id?: string | undefined;
+  /** What a screen reader calls it when its children have no words that say it. */
   label?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
+  /** Its text (and anything after it), between its icon and its shortcut. */
   children?: any;
 }
 
 /**
+ * One action the player can choose in a `Menu`, or a setting they tick there, given its text, an optional icon and shortcut, and `onSelect`.
  * An item of a menu (NSH base's `MenuItem`): the pack draws it
  * (`Menu.item`, `Menu.item.danger`), the check before a checkable item's
  * text (`Menu.indicator`, shown by its `checked:` classes) and its hint
  * (`Menu.shortcut`).
+ *
+ * Also known as: menu entry, menu option, dropdown item, context menu item, menu action.
  */
 export function MenuItem(props: MenuItemProps): UiChild {
   return (
@@ -199,13 +216,23 @@ export function MenuItem(props: MenuItemProps): UiChild {
   );
 }
 
-/** A line between groups of a menu's items (`Menu.separator`), never a focus stop. */
-export function MenuSeparator(props: { class?: string | undefined }): UiChild {
+/**
+ * Shows the player where one group of a menu's items ends and the next begins.
+ * A line between groups of a menu's items (`Menu.separator`), never a focus stop.
+ *
+ * Also known as: menu divider, menu rule, menu line, separator.
+ */
+export function MenuSeparator(props: { /** Classes after its own (a margin). */ class?: string | undefined }): UiChild {
   return <View role="separator" class={`${packClass("Menu", "separator")} ${props.class ?? ""}`} />;
 }
 
-/** A group's heading in a menu (`Menu.label`), never a focus stop. */
-export function MenuLabel(props: { class?: string | undefined; children?: any }): UiChild {
+/**
+ * Names a group of a menu's items for the player (Hero, Sort by), given its words.
+ * A group's heading in a menu (`Menu.label`), never a focus stop.
+ *
+ * Also known as: menu heading, menu group title, menu section, menu header.
+ */
+export function MenuLabel(props: { /** Classes after its own. */ class?: string | undefined; /** Its words. */ children?: any }): UiChild {
   return <Text class={`${packClass("Menu", "label")} ${props.class ?? ""}`}>{props.children}</Text>;
 }
 

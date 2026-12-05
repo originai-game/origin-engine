@@ -5,16 +5,21 @@ import "./quest-log.en.strings.ts";
 
 /** A quest row: group a group's id; tracked the one the HUD follows; fresh an update the player has not read. */
 export interface RpgQuestLogQuest {
+  /** Stable key; `selected` and the callbacks name the quest by it. */
   id: string;
+  /** The id of its group; a quest whose group is not in `groups` is not listed. */
   group: string;
+  /** The quest's name, on one line. */
   name: string;
+  /** The HUD follows this quest: its marker lit and a flag at the row's end (not in a done group). */
   tracked: boolean;
+  /** An update the player has not read: a "New" badge (not in a done group). */
   fresh: boolean;
   /** The quest's type glyph on its medallion (an icon name: crown, sword, map); none draws the diamond marker. */
   icon?: string;
-  /** A short line under the name (region, recommended level). */
+  /** A short line under the name (region, recommended level); omitted or empty hides it. */
   detail?: string;
-  /** Progress through the quest, 0 to 1, as the game counts it; none draws no bar. */
+  /** Progress through the quest, a 0..1 fraction (clamped), as the game counts it; none draws no bar, nor does a done group. */
   progress?: number;
 }
 
@@ -23,24 +28,27 @@ export interface RpgQuestLogProps {
   class?: string;
   /** The log's heading (Quest Journal); also its label. */
   title: string;
-  /** Hide the heading strip, where the host draws its own (QuestJournal); the title still labels the list. */
+  /** Hide the heading strip, where the host draws its own (QuestJournal); the title still labels the list. Default false. */
   hideTitle?: boolean;
-  /** The groups in order, keyed rows of { id, label, done }: done marks the group of finished quests, shown struck and quiet. */
+  /** The groups in order, keyed rows of { id, label, done }: done marks the group of finished quests, shown struck and quiet. A group with no quests is not shown. */
   groups: ReadonlyArray<{ id: string; label: string; done: boolean }>;
   /** The quests, keyed rows of { id, group, name, tracked, fresh }: group a group's id; tracked the one the HUD follows; fresh an update the player has not read. */
   quests: ReadonlyArray<RpgQuestLogQuest>;
-  /** The quest shown in detail; empty is none. */
+  /** The id of the quest shown in detail, its row selected with a chevron; empty is none. */
   selected: string;
-  /** The choose event, with the row's key where it comes from a row. */
+  /** A quest row pressed: the event and the quest's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** The track event, with the row's key where it comes from a row. */
+  /** The `details` action on a focused row, or an agent's track request: the event and the quest's id; the game flips `tracked`. */
   onTrack?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * The quest list, grouped as the game groups it (main, side, finished):
- * pack-slotted rows, diamond tracking markers, gold New badges, scroll-fade
- * mask, and compact empty state.
+ * The player's quests as a list grouped as the game groups it (main, side,
+ * finished), with which one is tracked, which are new and how far each has
+ * got. Pack-slotted rows, diamond tracking markers or type medallions, gold
+ * New badges, progress bars, a scroll-fade mask and a compact empty state.
+ *
+ * Also known as: quest list, mission list, task list, objectives list, journal, quest tracker list.
  */
 export function RpgQuestLog(props: RpgQuestLogProps) {
   return (

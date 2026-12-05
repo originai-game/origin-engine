@@ -505,14 +505,33 @@ pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
             }
         }
     }
+    // The page is the component's only documentation: a component, prop or
+    // row field without a doc comment fails generation, every one named.
+    let mut bare = Vec::new();
+    for c in &comps {
+        if c.doc.is_empty() {
+            bare.push(format!("{} ({})", c.name, c.file));
+        }
+        let rows = c.rows.iter().map(|(row, fs)| (row.as_str(), fs));
+        for (of, fs) in std::iter::once((c.name.as_str(), &c.props)).chain(rows) {
+            for f in fs.iter().filter(|f| f.doc.is_empty()) {
+                bare.push(format!("{of}.{} ({})", f.name, c.file));
+            }
+        }
+    }
+    bare.sort();
+    bare.dedup();
+    if !bare.is_empty() {
+        return Err(format!(
+            "{} UI components, props or row fields have no doc comment:\n  {}",
+            bare.len(),
+            bare.join("\n  ")
+        ));
+    }
     let mut entries = Vec::new();
     for c in &comps {
         let mut out = String::new();
-        if c.doc.is_empty() {
-            out.push_str("(No doc comment.)\n");
-        } else {
-            let _ = writeln!(out, "{}", c.doc);
-        }
+        let _ = writeln!(out, "{}", c.doc);
         let _ = writeln!(
             out,
             "\n`import {{ {} }} from \"{IMPORT}\"` (kit `{}`, `{}`).",

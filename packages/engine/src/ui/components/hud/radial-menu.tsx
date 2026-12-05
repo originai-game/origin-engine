@@ -4,52 +4,56 @@ import "./radial-menu.en.strings.ts";
 import { Button } from "../../controls/button";
 
 export interface RadialMenuItem {
+  /** A stable key; what chosen, onHover and onChoose name. */
   id: string;
   /** Its label (Heal). */
   label: string;
-  /** An icon of the atlas. */
+  /** An icon of the atlas; empty is none. */
   icon?: string;
   /** Its centre as a turn fraction (slice i of n: i / n). */
   at: number;
   /** Its cost as the game words it (300); empty is none. */
   cost?: string;
-  /** It cannot be paid for. */
+  /** It cannot be paid for: its cost is inked as short. */
   unaffordable?: boolean;
+  /** It cannot be chosen: its button is disabled (on data-disabled). */
   disabled?: boolean;
 }
 
 export interface RadialMenuProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
   /** The slices, clockwise from the top. */
   items?: ReadonlyArray<RadialMenuItem>;
-  /** One slice's share of the turn (1 / n). */
+  /** One slice's share of the turn (1 / n); unset, 0 or less is 1 / the number of items. */
   span?: number;
   /** The slice the pointer or stick points at (its id); empty is none. */
   chosen?: string;
   /** The centre's line for the chosen slice; empty shows its label. */
   detail?: string;
-  /** Aim: the pointer moved. */
+  /** Fires with the pointer event whenever the pointer moves over the wheel; the game works out the aim and sets chosen. */
   onAim?: (e: UiEvent) => void;
-  /** Optional slice hover callback when pointer enters a slice's button. */
+  /** Fires when the pointer enters a slice's button or it takes focus, with the event and the slice's id. */
   onHover?: (e: UiEvent, id: string) => void;
-  /** Choose a slice. */
+  /** Fires when a slice's button is pressed, with the press event and the slice's id. */
   onChoose?: (e: UiEvent, id: string) => void;
 }
 
-/**
- * A wheel of slices over the scene: a frosted disc, each slice a wedge with
- * its icon, label and cost upright at its centre, the chosen slice's wedge
- * lit and its line in a frosted centre well. The game owns the aim and the
- * choice; the buttons report theirs.
- */
 const TAU = Math.PI * 2;
 // Buttons and slices share the same normalized disc, independent of its size.
 const RADIUS = 0.3375;
 
 /**
- * A radial menu: slices clockwise from the top, the one the pointer or
- * stick aims at lit, and its detail in the centre. It reports onAim and
- * onChoose; the game decides what a slice does.
+ * A wheel of choices (abilities, items, emotes, commands) the player picks
+ * from by pointing, each slice with its icon, label and cost, the aimed
+ * one's detail in the centre. Over the scene, a frosted disc with slices
+ * clockwise from the top, each a wedge with its icon, label and cost
+ * upright at its centre; the slice the pointer or stick aims at has its
+ * wedge lit and its line in a frosted centre well. It reports onAim,
+ * onHover and onChoose; the game owns the aim and the choice and decides
+ * what a slice does.
+ *
+ * Also known as: weapon wheel, pie menu, ring menu, emote wheel, command wheel, quick wheel, selection wheel.
  */
 export function RadialMenu(props: RadialMenuProps) {
   const items = () => props.items ?? [];

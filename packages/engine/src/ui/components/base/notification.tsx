@@ -6,15 +6,22 @@ import type { Texture } from "@origingame/engine";
 import { Button } from "../../controls/button";
 
 export interface NotificationItem {
+  /** Its key: the id the stack's `onDismiss` reports for it. */
   id: string;
+  /** What happened, the notification's main line. */
   title: string;
+  /** A second, quieter line; empty omits it. */
   description?: string | undefined;
+  /** neutral (default), info, success, warn, danger or legendary: its rim and ink; a danger toast is announced as an alert. */
   tone?: string | undefined;
 }
 
 export interface NotificationStackOptions {
+  /** The notifications the stack holds. */
   toasts: readonly NotificationItem[];
+  /** Fires when one is swiped away or its close button pressed, with the event and its id. */
   onDismiss?: ((e: UiEvent, id: string) => void) | undefined;
+  /** Stays in the parent's flow instead of overlaying. Default false. */
   inline?: boolean | undefined;
 }
 
@@ -84,14 +91,25 @@ export const NotificationPrimitive = definePrimitive({
 export interface NotificationStackProps {
   /** Inline stacks stay in their parent's flow; overlays clear every safe edge. */
   inline?: boolean | undefined;
+  /** Where the notifications line up across the stack: center (default) or end. */
   align?: "center" | "end" | undefined;
+  /** The notifications the children show, handed to the stack's primitive so it knows them by id. Default none. */
   toasts?: readonly NotificationItem[] | undefined;
+  /** Fires when a child without its own `onDismiss` is swiped away or closed, with the event and that notification's id. */
   onDismiss?: ((e: UiEvent, id: string) => void) | undefined;
+  /** The `Notification`s to show, in order. */
   children?: UiChild;
+  /** Caller classes, applied last to the root. */
   class?: string | undefined;
 }
 
-/** One bounded, scrollable document for every notification family. */
+/**
+ * Holds the game's notifications in one place, from `toasts` and the
+ * `Notification`s given as children, and reports which one the player
+ * dismissed. One bounded, scrollable document for every notification family.
+ *
+ * Also known as: toast stack, notification list, toast container, message feed, alert stack.
+ */
 export function NotificationStack(props: NotificationStackProps): UiChild {
   return (
     <NotificationPrimitive.Root
@@ -106,21 +124,37 @@ export function NotificationStack(props: NotificationStackProps): UiChild {
 }
 
 export interface NotificationProps extends NotificationItem {
+  /** toast (default), notice, compact, banner or announcement; notice and compact add a tone rail, banner always has a medallion, announcement a rule under the title. */
   presentation?: NotificationPresentation | undefined;
+  /** A short display word over the title (ACHIEVEMENT, SAVED); empty omits it. */
   kicker?: string | undefined;
+  /** A picture in the medallion, in place of the glyph; 0: none. */
   icon?: Texture | 0 | undefined;
+  /** An atlas icon in the medallion when there is no picture; empty: none. */
   glyph?: string | undefined;
+  /** It is leaving: the pack slides it back out. Default false. */
   leaving?: boolean | undefined;
+  /** The sound cue it plays as it appears; false plays none. Default "notify". */
   sound?: HostProps["sound"] | false | undefined;
-  /** Press-to-dismiss is the compact notification's whole-card target. */
+  /** close (a close button), press (the whole card is one button) or none (default). Press-to-dismiss is the compact notification's whole-card target. */
   dismissal?: "close" | "press" | "none" | undefined;
+  /** The close button's accessible name. Default "Dismiss". */
   dismissLabel?: string | undefined;
+  /** Fires when it is swiped away, pressed or closed, with the event; when omitted, a swipe or close goes to the stack's `onDismiss`. */
   onDismiss?: ((e: UiEvent) => void) | undefined;
+  /** A swipe in any direction but down dismisses it; false turns that off. Default true. */
   swipeDismiss?: boolean | undefined;
+  /** Caller classes, applied last to the root. */
   class?: string | undefined;
 }
 
-/** Shared card, mark, body and dismissal; presentation differences belong to the pack. */
+/**
+ * One message to the player, such as an achievement, a friend coming online
+ * or a lost connection: its `title`, kicker, line and tone, which they can dismiss.
+ * Shared card, mark, body and dismissal; presentation differences belong to the pack.
+ *
+ * Also known as: toast, notice, alert, banner, announcement, popup message.
+ */
 export function Notification(props: NotificationProps): UiChild {
   const presentation = () => props.presentation ?? "toast";
   /** The presentation as a pack variant: the pack dresses some presentations of each slot, and the others take the slot's own. */

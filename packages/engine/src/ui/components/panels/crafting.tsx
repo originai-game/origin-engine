@@ -9,44 +9,57 @@ import "./economy.en.strings.ts";
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
 const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
 
+/** One stat of a recipe's result. */
 export interface CraftingStatPreview {
+  /** What it measures (Heal, Damage). */
   label: string;
+  /** The figure as the game formats it (+480, 4 s). */
   value: string;
   /** `up` an improvement (green), `down` a loss (red); default neutral. */
   trend?: "up" | "down";
 }
 
+/** One recipe in the book. */
 export interface CraftingRecipe {
+  /** Stable key; `selected` and the callbacks name the recipe by it. */
   id: string;
+  /** The result's name. */
   name: string;
+  /** Atlas icon of the result. */
   icon: string;
-  /** The result's rarity: common … mythic. */
+  /** The result's rarity: common, uncommon, rare, epic, legendary or mythic; unknown is common. */
   rarity: string;
+  /** What the result does, under its name; empty hides it. */
   description: string;
-  /** The game's verdict: it can be crafted now. */
+  /** The game's verdict: it can be crafted now; false disables Craft and shows `reason`. */
   canCraft: boolean;
-  /** Why not, as the game words it. */
+  /** Why not, as the game words it; empty shows "Unavailable". Only shown when `canCraft` is false. */
   reason: string;
   /** How many the player holds, game-worded (`You hold 5`); empty hides it. */
   held: string;
-  /** How many one craft makes; above 1 shows on the result. */
+  /** How many one craft makes, a count; above 1 shows on the result. Default 1. */
   yield?: number;
-  /** Optional recipe category id matching `tabs`. */
+  /** Optional recipe category id matching `tabs`; not read by the panel (the game filters `recipes`). */
   category?: string;
-  /** The result's stats, shown under it. */
+  /** The result's stats, shown under it; empty or omitted shows none. */
   stats?: ReadonlyArray<CraftingStatPreview>;
 }
 
+/** One ingredient of the selected recipe. */
 export interface CraftingIngredient {
+  /** Stable key. */
   id: string;
+  /** Ingredient name, under its tile. */
   name: string;
+  /** Atlas icon. */
   icon: string;
+  /** Rarity frame: common, uncommon, rare, epic, legendary or mythic; omitted or unknown is common. */
   rarity?: string;
   /** How many the player has. */
   have: number;
   /** How many the batch needs. */
   need: number;
-  /** The game's verdict that `have` covers `need`. */
+  /** The game's verdict that `have` covers `need`; false marks the tile short. */
   sufficient: boolean;
 }
 
@@ -55,48 +68,61 @@ export interface RpgCraftingProps {
   class?: string;
   /** The station name; empty uses Crafting. */
   title?: string;
-  /** Category tabs; omitted means no tabs. */
+  /** Category tabs, each { id, label, icon?, count? }; a count above 0 shows beside the label. Omitted or empty means no tabs. */
   tabs?: ReadonlyArray<{ id: string; label: string; icon?: string; count?: number }>;
-  /** Controlled active category tab id (default the first). */
+  /** Controlled active category tab id; omitted, the panel tracks it itself from the first tab. */
   tab?: string;
-  /** Controlled `Craftable only` filter state; omitted hides the filter. */
+  /** Controlled `Craftable only` filter state; omitted hides the filter. Disabled while loading or busy. */
   craftableOnly?: boolean;
-  /** Keyed recipes, already filtered by the game for the tab and filter. Default []. */
+  /** Keyed recipes, already filtered by the game for the tab and filter. Default []; empty shows an empty state (a spinner while loading). */
   recipes?: ReadonlyArray<CraftingRecipe>;
-  /** The selected recipe id. */
+  /** The selected recipe id; omitted, empty or unknown shows a "choose a recipe" prompt instead of the bench. */
   selected?: string;
   /** What the selected recipe at this batch size needs. Default []. */
   ingredients?: ReadonlyArray<CraftingIngredient>;
   /** The game-owned batch size. Default 1. */
   quantity?: number;
+  /** The game permits a larger batch; false disables the plus button. Default false. */
   canIncrease?: boolean;
+  /** The game permits a smaller batch; false disables the minus button. Default false. */
   canDecrease?: boolean;
   /** The batch's extra cost as the game words it (`10 gold`); empty hides it. */
   cost?: string;
   /** Seconds Craft must be held (hold-to-craft); 0 presses at once. Default 0. */
   hold?: number;
+  /** Recipes are loading: shows a spinner when there are none and disables the recipe rows, filter, stepper and Craft (tabs stay live). Default false. */
   loading?: boolean;
-  /** A craft is in progress. */
+  /** A craft is in progress: Craft shows busy and the recipe rows, filter, stepper and Craft are disabled (tabs stay live). Default false. */
   busy?: boolean;
-  /** The game's failure message. */
+  /** The game's failure message, shown as an alert under the tabs; empty or omitted hides it. */
   error?: string;
-  /** Counter that replays the result's reveal each time a craft succeeds. */
+  /** Counter that replays the result's reveal (with the reward sound when above 0) each time it changes; bump it when a craft succeeds. */
   crafted?: number;
+  /** A category tab picked: the event and the tab's id. */
   onChoosetab?: (e: UiEvent, key?: string) => void;
+  /** The `Craftable only` switch flipped: the event and the new state. */
   onToggleCraftableOnly?: (e: UiEvent, enabled: boolean) => void;
+  /** A recipe row pressed: the event and the recipe's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
+  /** Craft pressed (or held for `hold` seconds) when the recipe `canCraft`: the event and the recipe's id. */
   onCraft?: (e: UiEvent, key?: string) => void;
+  /** The minus button pressed: the event and the selected recipe's id. */
   onDecrease?: (e: UiEvent, key?: string) => void;
+  /** The plus button pressed: the event and the selected recipe's id. */
   onIncrease?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Where the player makes items from recipes: what they can craft, what each
+ * needs against what they hold, the batch size and cost, and a Craft button.
  * A crafting station: the recipe book down the side as rarity-framed item
  * rows; in the middle the selected result as a big item on a rarity glow,
  * its stats, and its ingredients as item tiles that show have / need (short
  * ones in red); at the foot the batch stepper, the cost and a big gold
  * Craft (optionally hold-to-craft). The game decides every verdict and
  * count; the panel reports choose, tab, filter, quantity and craft.
+ *
+ * Also known as: crafting menu, recipe book, workbench, forge, alchemy, smithing, cooking, item creation.
  */
 export function RpgCrafting(props: RpgCraftingProps) {
   const world = useWorld();

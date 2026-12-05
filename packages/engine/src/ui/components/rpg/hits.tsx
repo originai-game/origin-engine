@@ -3,16 +3,21 @@ import { For, formatNumber, packClass, Show, t, Text, View } from "@origingame/e
 import "./rpg.en.strings.ts";
 
 export interface RpgHitsProps {
+  /** Classes after its own on the column (a placement). */
   class?: string;
-  /** The latest damage and healing figures, newest first, keyed rows of { id, amount, kind, call, word }: kind normal, critical (gold and slanted, the largest), burn (damage over time in an ember ink, its word beside it), heal (green with a plus) or miss (on data-kind); call the words over a critical as the game words them (Critical · Weak point), empty for none; word the figure's kind as the game words it (burn), empty for none. The newest stands largest; when there are older ones it keeps room before it, where they step down and away (a phone shows the newest alone); the game trims the list and places it. */
+  /** The latest damage and healing figures, newest first, keyed rows of { id, amount, kind, call, word }: amount the figure; kind normal, critical (gold and slanted, the largest), burn (damage over time in an ember ink, its word beside it), heal (green with a plus) or miss (no figure, only its call and word), on data-kind; call the words over a critical as the game words them (Critical · Weak point), empty for none; word the figure's kind as the game words it (burn), empty for none. The newest stands largest; when there are older ones it keeps room before it, where they step down and away (a phone shows the newest alone); the game trims the list and places it. Empty draws nothing. */
   hits?: ReadonlyArray<{ id: string; amount: number; kind: string; call: string; word: string }>;
 }
 
 /**
- * Damage and healing figures beside the fight: a critical hit's figure
- * largest, gold and slanted under its call, older figures stepping down
- * and away, a burn in an ember ink with its word, a heal in green. The
- * game owns every figure and where the page puts them; read only.
+ * The damage and healing the fight just dealt, as figures: hits, critical
+ * hits, burns, heals and misses, newest first. Beside the fight: a
+ * critical hit's figure largest, gold and slanted under its call, older
+ * figures stepping down and away, a burn in an ember ink with its word, a
+ * heal in green. The game owns every figure and where the page puts them;
+ * read only.
+ *
+ * Also known as: damage numbers, floating combat text, hit numbers, crit numbers, damage popups, heal numbers.
  */
 export function RpgHits(props: RpgHitsProps) {
   const dock = useDockedHudSlot();

@@ -14,28 +14,31 @@ export interface FriendsProps {
   /**
    * The friends in the game's order: keyed { id, name, avatar, level, status, activity, canInvite, invited }: level the game's level words (Lv 42), empty hides it;
    * status online, ingame, away or offline, shown in words and by a light; activity what they are doing (Ranked match), empty hides it;
-   * canInvite the game will send an invite; invited one is pending.
+   * canInvite the game will send an invite (shows Invite); invited one is pending (shows Invited in its place).
+   * Any other status reads as offline; away and offline friends dim. Empty says No friends yet, with Add friend.
    */
   friends: ReadonlyArray<{ id: string; name: string; avatar: string; level: string; status: string; activity: string; canInvite: boolean; invited: boolean }>;
   /** The friend the game marks as chosen (data-selected, aria-current); empty is none. */
   selected: string;
-  /** Online count as the game words it (12 online); empty hides it. */
+  /** Online count as the game words it (12 online); empty or omitted (the default) hides it. */
   online?: string;
-  /** The accept event, with the request's key. */
+  /** Fires when the player presses Accept on a request; key is the request's id. */
   onAccept?: (e: UiEvent, key?: string) => void;
-  /** The add event. */
+  /** Fires when the player presses Add friend, in the header or in an empty list; no key. */
   onAdd?: (e: UiEvent, key?: string) => void;
-  /** The choose event, with the friend's key. */
+  /** Fires when the player presses a friend's card; key is the friend's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** The decline event, with the request's key. */
+  /** Fires when the player presses a request's decline cross; key is the request's id. */
   onDecline?: (e: UiEvent, key?: string) => void;
-  /** The invite event, with the friend's key. */
+  /** Fires when the player presses Invite on a friend (shown while canInvite and not invited); key is the friend's id. */
   onInvite?: (e: UiEvent, key?: string) => void;
 }
 
 const PRESENCE = new Set(["online", "ingame", "away", "offline"]);
 
 /**
+ * The player's friends: each one's presence, level and what they are doing,
+ * with invites to play, friend requests to answer and Add friend.
  * A squad screen: the title with the online count and Add friend, the
  * friend requests as gold-edged cards with a gold Accept and a steel
  * Decline, then a grid of portrait cards entering one after another: a
@@ -43,6 +46,8 @@ const PRESENCE = new Set(["online", "ingame", "away", "offline"]);
  * foot, the name in the display face, presence in words and colour, what
  * they are doing, and a quick Invite. Away and offline friends dim. The
  * game owns the list, presence and whether an invite may go.
+ *
+ * Also known as: friend list, buddy list, social panel, contacts, squad, roster.
  */
 export function Friends(props: FriendsProps) {
   const title = () => (props.title !== "" ? props.title : t("general.friends.name"));

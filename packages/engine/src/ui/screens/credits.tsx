@@ -9,32 +9,36 @@ import "./credits.en.strings.ts";
 export interface CreditsScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** The sections: { title, names: [{ name, role }] }. The engine's own credits (its art's authors) follow them. */
+  /** The sections in order: { id, title, names: [{ id, name, role }] } (role empty: the name alone; more than three names: two columns). The engine's own credits (its art's authors) follow them. */
   sections: ReadonlyArray<{ id: string; names: ReadonlyArray<{ id: string; name: string; role: string }>; title: string }>;
-  /** How far the roll has run, CSS px. */
+  /** How far the roll has run upward, in CSS pixels; 0 is its start. */
   offset: number;
   /** What the roll stands on, under its veil: the key art's texture (og.load.texture), 0 for the pack's designed ground, or "scene" for the running scene. */
   keyArt: Texture | 0 | "scene";
   /** The game's logo texture at the head of the roll (og.load.texture; 0: the name set as a wordmark). */
   logo: Texture | 0;
-  /** The game's name, set as the pack's wordmark at the head of the roll where there is no logo. */
+  /** The game's name, set as the pack's wordmark at the head of the roll where there is no logo; empty or absent: none. */
   name?: string | undefined;
-  /** Content the caller supplies (was the end snippet). */
+  /** Content after the last section; absent: none. */
   end?: (() => JSX.Element) | undefined;
-  /** Content the caller supplies (was the licences snippet). */
+  /** Content after `end`, for licence texts; absent: none. */
   licences?: (() => JSX.Element) | undefined;
-  /** The back event, with the row's key where it comes from a row. */
+  /** Fires on the Back hint or the `back` action; the key is never given. */
   onBack?: (e: UiEvent, key?: string) => void;
-  /** The faster event, with the row's key where it comes from a row. */
+  /** Fires on a press anywhere on the screen or the `confirm` action, asking the game to speed the roll; the key is never given. */
   onFaster?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Rolls the game's credits, which the player can speed up or leave: given
+ * the sections of names and roles, how far the roll has run, and the logo.
  * The credits: a roll over the key art's veil, the logo or wordmark at its
  * head, each section's heading in large display type between gold rules and
  * its people beneath (role over name, two columns for a long section), then
  * the end and licences the caller supplies.
  * The game moves the roll (offset); it reports onBack and onFaster.
+ *
+ * Also known as: end credits, credits roll, staff roll, scrolling credits, acknowledgements, attributions.
  */
 export function CreditsScreen(props: CreditsScreenProps) {
   return (

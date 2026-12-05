@@ -5,31 +5,34 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudCounter, HudDivider, HudLabel, HudPlate } from "./hud-plate";
 
 export interface AmmoCounterProps {
+  /** Extra classes on the root, after its own. */
   class?: string;
   /** The weapon's name. */
   weapon: string;
-  /** Its fire mode: auto, burst or single (beside the name in words, and as three leaning pips: all lit for auto, two for burst, one for single). Default auto. */
+  /** Its fire mode: auto, burst or single (beside the name in words, and as three leaning pips: all lit for auto, two for burst, one for single); any other value shows no word and no lit pip. Default auto. */
   mode?: string;
-  /** Rounds in the magazine. */
+  /** Rounds in the magazine, the large count; 0 or less is empty (danger ink, a shake, and Empty while not reloading). */
   magazine: number;
-  /** Rounds a full magazine holds: a leaning tick per round under the count, lit for each round left (a continuous strip past 60). */
+  /** Rounds a full magazine holds: a leaning tick per round under the count, lit for each round left (a continuous strip past 60); 0 or less draws no ticks. */
   capacity: number;
   /** Rounds carried beyond the magazine. */
   reserve: number;
-  /** The reload's progress, 0 to 1; negative while not reloading. Default -1. */
+  /** The reload's progress, a 0..1 fraction on a labelled bar; negative while not reloading. Default -1. */
   reloading?: number;
-  /** The fraction of capacity at or under which the count turns low (0.25). Default 0.25. */
+  /** The fraction of capacity at or under which a non-empty magazine turns low (danger ink). Default 0.25. */
   low?: number;
   /** The weapon held in reserve, on a small plate over the readout; empty hides it. */
   secondary?: string;
   /** The reserve weapon's rounds; negative hides the figure. Default -1. */
   secondaryAmmo?: number;
-  /** The input that swaps to it as the game names it (2), on a key cap; empty hides it. */
+  /** The input that swaps to it as the game names it (2), on a key cap (hidden on touch screens); empty hides it. */
   secondaryKey?: string;
 }
 
 /**
- * Ammunition at the screen's bottom corner on a tactical HUD plate lit at
+ * The player's ammunition: rounds in the magazine and in reserve, the
+ * weapon's name and fire mode, reload progress and a reserve weapon. At
+ * the screen's bottom corner on a tactical HUD plate lit at
  * its end: the reserve weapon on a small tag above, the weapon's name and
  * fire-mode pips as a caption, the magazine as the HUD's largest figure
  * with the reserve smaller beside it, and a tick per round under the count
@@ -37,6 +40,8 @@ export interface AmmoCounterProps {
  * ink and say so; a reload shows its progress. The game owns every count;
  * read only. The ticks' mask has no TSX surface: the ticks are separate
  * views.
+ *
+ * Also known as: ammo display, ammo hud, magazine counter, bullet counter, weapon hud, clip counter, rounds counter.
  */
 export function AmmoCounter(props: AmmoCounterProps) {
   const slot = useDockedHudSlot();

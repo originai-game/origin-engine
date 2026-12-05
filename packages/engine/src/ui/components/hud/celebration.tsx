@@ -2,10 +2,11 @@ import { For, Particles, Show, Text, View, t, packClass } from "@origingame/engi
 import "./celebration.en.strings.ts";
 
 export interface CelebrationProps {
+  /** Extra classes on the full-surface layer, after its own. */
   class?: string;
-  /** confetti falls from the top; burst throws a central flash and sparks; levelUp frames the new level over staged light; fireworks overlap shells inside the surface. */
+  /** confetti falls from the top; burst throws a central flash and sparks; levelUp frames the new level over staged light; fireworks overlap shells inside the surface. levelUp plays the level-up sound, every other value the reward sound; an unknown value plays only the sound. */
   kind: string;
-  /** Its plays, each { id } (the tick it fired, as text): a new id plays it again; a kept one plays once. */
+  /** Its plays, each { id } (the tick it fired, as text): a new id plays it again; a kept one plays once; empty or absent plays nothing. */
   shots?: ReadonlyArray<{ id: string }>;
   /** levelUp: the big word; empty is Level up. */
   title?: string;
@@ -28,12 +29,16 @@ const SHELLS = [
 ];
 
 /**
- * A reward over the HUD, replayed for each new shot id. The level badge is
+ * Celebrates a win, reward or level-up for the player with confetti, a
+ * burst, fireworks or a level badge, played once for each new shot id. A
+ * reward over the HUD. The level badge is
  * an opaque foreground above every ray and particle: anticipation, impact,
  * then a still number under settling light. Celebrate's slots own its frame,
  * keyframe timing, backlight material and all four emitter resources. Packs
  * replace the treatment, not just its tint. Reduced motion keeps the badge
  * readable without particles or scale movement.
+ *
+ * Also known as: confetti, fireworks, level up effect, victory effect, reward burst, party effect.
  */
 export function Celebration(props: CelebrationProps) {
   const kind = () => props.kind ?? "";

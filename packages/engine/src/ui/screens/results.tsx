@@ -7,44 +7,48 @@ import "./results.en.strings.ts";
 export interface ResultsScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** The player won. */
+  /** The player won: the victory mood and reward sound; default false (the defeat mood and error sound). */
   won?: boolean;
   /** The grade (S, A, B …; empty: none). */
   grade: string;
   /** The result's line (Victory, Stage clear). */
   title: string;
-  /** The stats: { name, value, best (bool), format (number or percent; defaults to number), count (bool), decimals }. A stat with count counts up from 0 as the screen opens, written whole or with decimals digits after the point; the others show their value as it is, fractions kept. */
+  /** The stats on the summary tab: { id, name, value, best (bool: a Best badge), format (number or percent, a percent's value a 0..1 fraction; defaults to number), count (bool), decimals }. A stat with count counts up from 0 as the screen opens, written whole or with decimals digits after the point; the others show their value as it is, fractions kept. */
   stats: ReadonlyArray<{ best: boolean; count?: boolean; id: string; name: string; value: number; format?: string; decimals?: number }>;
   /** The level after the match; absent, no level, XP or progress is drawn (a game without levels). */
   level?: number;
-  /** Progress to the next level after the match, 0 to 1. */
+  /** Progress to the next level after the match, a 0..1 fraction; default 0. */
   xp?: number;
-  /** XP gained. */
+  /** XP gained in the match, beside the level. */
   gained?: number;
-  /** The rewards: { name, amount, texture, icon?, rarity? }. */
+  /** The rewards on the summary tab: { id, name, amount, texture (0: `icon`), icon?, rarity? (common, uncommon, rare, epic, legendary, mythic; default rare) }; empty: none. */
   rewards: ReadonlyArray<{ amount: number; id: string; name: string; texture: Texture | 0; icon?: string; rarity?: string }>;
-  /** summary, graphs or board. */
+  /** The page shown: summary (stats and rewards), graphs (`graph`) or board (`scores`). */
   tab: string;
-  /** Content the caller supplies (was the celebration snippet). */
+  /** Content above the tabs, after the verdict and progression; absent: none. */
   celebration?: (() => JSX.Element) | undefined;
-  /** Content the caller supplies (was the graph snippet). */
+  /** The page shown when `tab` is graphs; absent: an empty page. */
   graph?: (() => JSX.Element) | undefined;
-  /** Content the caller supplies (was the scores snippet). */
+  /** The page shown when `tab` is board (a scoreboard); absent: an empty page. */
   scores?: (() => JSX.Element) | undefined;
-  /** The again event, with the row's key where it comes from a row. */
+  /** Fires on Play again; the key is never given. Absent: no button. */
   onAgain?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The continue event, with the row's key where it comes from a row. */
+  /** Fires on Continue, the main action, or the `confirm` action; the key is never given. Absent: no button. */
   onContinue?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The replay event, with the row's key where it comes from a row. */
+  /** Fires on Replay (watch the match back); the key is never given. Absent: no button. */
   onReplay?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The tab switched (onTab), the tab's value (summary, graphs or board). Without it no tab row is drawn, and the page shows `tab`. */
+  /** Fires when a tab is picked, with its value (summary, graphs or board). Without it no tab row is drawn, and the page shows `tab`. */
   onTab?: (e: UiEvent, value: string) => void;
 }
 
 /**
+ * Shows the player how a match or stage went and lets them continue, play
+ * again or replay: given the verdict, grade, stats, level progress and rewards.
  * Full-screen host for the canonical results panel: verdict, grade,
  * optional progression, celebration, summary stats/rewards or the game's
  * graph and scoreboard. The document scrolls above pinned actions.
+ *
+ * Also known as: victory screen, end of match, match summary, stage clear, score screen, debrief, after action report, round results.
  */
 export function ResultsScreen(props: ResultsScreenProps) {
   const actions = (): ResultsStageProps["actions"] => [

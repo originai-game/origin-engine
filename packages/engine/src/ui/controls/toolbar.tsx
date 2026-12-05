@@ -28,15 +28,23 @@ export interface ToolbarProps extends HostProps {
 }
 
 /**
+ * Gives the player a row of related buttons and toggles (replay controls, a palette of tools) that the arrows and d-pad move along as one stop.
  * A bar of controls (NSH base's `Toolbar`: a player's transport, a palette
  * of tools), the `ToolbarPrimitive` dressed by the pack (`Toolbar.frame`).
+ *
+ * Also known as: tool bar, action bar, button bar, controls row, transport controls, tool palette.
  */
 export function Toolbar(props: ToolbarProps): UiChild {
   return <ToolbarPrimitive.Root {...props} />;
 }
 
-/** A line between runs of a toolbar's items (`Toolbar.separator`), never a focus stop. */
-export function ToolbarSeparator(props: { class?: string | undefined }): UiChild {
+/**
+ * Shows the player where one run of a toolbar's controls ends and the next begins.
+ * A line between runs of a toolbar's items (`Toolbar.separator`), never a focus stop.
+ *
+ * Also known as: toolbar divider, separator, divider, toolbar rule.
+ */
+export function ToolbarSeparator(props: { /** Classes after its own (a margin). */ class?: string | undefined }): UiChild {
   return <ToolbarPrimitive.Separator class={props.class} />;
 }
 

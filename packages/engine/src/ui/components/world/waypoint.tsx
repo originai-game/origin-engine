@@ -3,38 +3,39 @@ import type { Entity } from "@origingame/engine";
 import "./world.en.strings.ts";
 
 export interface WaypointProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** What it marks, by its bits (0: use at). */
+  /** What it marks, by its bits (0: use at). Default 0. */
   entity?: number;
-  /** A world point it marks without an entity (x y z). */
+  /** A world point it marks without an entity (x y z), in world units; a missing or unreadable part is 0. Default "0 0 0". */
   at?: string;
-  /** World units above the point. */
+  /** World units above the point. Default 0. */
   height?: number;
   /** What it is: objective (empty, gold), ping (cyan, a ripple), danger (red), ally (green) or loot (violet). */
   kind?: string;
   /** An atlas icon on the medallion; empty is the kind's own (star, eye, skull, shield, bag). */
   icon?: string;
-  /** Optional vertical elevation indicator relative to the player. */
+  /** Optional vertical elevation indicator relative to the player: above or below draws a chevron on that side; level or omitted none. */
   elevation?: "above" | "below" | "level";
   /** Its name on a HUD plate under the diamond (The Ninefold Gate); empty is none. It drops when far. */
   label?: string;
   /** How far it is as the game words it (412), on a dark tag; empty is none. */
   distance?: string;
-  /** The distance's unit, smaller after it (m). */
+  /** The distance's unit, smaller after it (m); empty is none. */
   units?: string;
   /** near (a soft halo), mid (empty) or far (the label drops, the distance stays), as the game judges it. */
   range?: string;
   /** The side of the screen it is off, as the game reads it (left or right): a chevron toward it before the pin; empty is on screen. The anchor holds it inside the screen's edge. */
   edge?: string;
-  /** Distance at which the marker is drawn at scale 1. */
+  /** Distance in world units at which the marker is drawn at scale 1 (nearer is larger); zero or omitted turns distance scaling off. */
   scaleAt?: number;
-  /** Minimum world-distance scale. */
+  /** Minimum world-distance scale when `scaleAt` is set. Default 0.5. */
   scaleMin?: number;
-  /** Maximum world-distance scale. */
+  /** Maximum world-distance scale when `scaleAt` is set. Default 1.5. */
   scaleMax?: number;
-  /** Maximum world distance before hiding. */
+  /** Hidden beyond this distance from the camera, in world units; zero or omitted is unlimited. */
   maxDistance?: number;
-  /** Behaviour when behind world geometry. */
+  /** Behaviour when behind world geometry: fade draws it faint, hide hides it, none (default) leaves it. */
   occlusion?: "fade" | "hide" | "none";
 }
 
@@ -51,11 +52,15 @@ function parsePoint(at?: string): [number, number, number] {
 const KIND_ICON: Record<string, string> = { objective: "star", ping: "eye", danger: "skull", ally: "shield", loot: "bag" };
 
 /**
- * A place to go: a lit medallion in the kind's colour round its icon (the
+ * Marks a place or thing in the world the player should head for, from its
+ * `kind`, `label` and `distance`, staying at the screen's edge with a chevron
+ * when off screen. A place to go: a lit medallion in the kind's colour round its icon (the
  * kind's own when the game names none) with a point under it toward the
  * place, larger when near, a ripple for a ping, elevation chevrons, the
  * distance large on a dark tag and its name outlined under it. Off screen,
  * a chevron points the way and clamp="edge" holds it inside the screen.
+ *
+ * Also known as: objective marker, quest marker, map pin, ping, world marker, navigation marker, poi marker.
  */
 export function Waypoint(props: WaypointProps) {
   const kind = () => ((props.kind ?? "") == "" ? "objective" : (props.kind ?? ""));

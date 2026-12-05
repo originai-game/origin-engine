@@ -5,14 +5,17 @@ import { HudLabel, HudPlate } from "../hud/hud-plate";
 import "./idle.en.strings.ts";
 
 export interface IdleResourcesProps {
+  /** Classes after the bar's own (a placement, a width): it spans the width it is given by default. */
   class?: string;
-  /** The currencies in the game's order, keyed rows of { id, icon, name, amount, value, rate, perSecond, full }: value the amount as the game formats it (it wins; empty shows amount, a number, compacted: 12.3K, counting to each new amount); rate the income as the game words it (+1.2K/s; it wins; empty shows perSecond, a number per second, compacted; 0 hides it); perSecond also sets data-trend (up, down, flat) whether or not rate is given, so pass it with a worded rate too; full the store is at its cap, named Full. */
+  /** The currencies in the game's order, keyed rows of { id, icon, name, amount, value, rate, perSecond, full }: value the amount as the game formats it (it wins; empty shows amount, a number, compacted: 12.3K, counting to each new amount); rate the income as the game words it (+1.2K/s; it wins; empty shows perSecond, a number per second, compacted; perSecond 0 with an empty rate hides it); perSecond also marks the chip data-trend-up, data-trend-down or data-trend-flat whether or not rate is given, so pass it with a worded rate too; full the store is at its cap, named Full. Empty or omitted says No resources yet. */
   currencies?: ReadonlyArray<{ id: string; icon: string; name: string; amount: number; value: string; rate: string; perSecond: number; full: boolean }>;
-  /** The amounts are on their way: each row keeps its icon and name and shows a placeholder for its figures. */
+  /** The amounts are on their way: each row keeps its icon and name and shows a placeholder for its figures; default false. */
   loading?: boolean;
 }
 
 /**
+ * The player's currencies in an idle game, each with its amount, its income
+ * per second and whether its store is full.
  * The resource bar of an idle game: one cut chip per currency with its art
  * in a socket, its name, the amount large and the income under it, green
  * when it rises. A store at its cap gets a gold rim and a Full tag. The
@@ -21,6 +24,8 @@ export interface IdleResourcesProps {
  * While loading each chip keeps its art and name and shows a placeholder,
  * which a pack may animate; the row's name says it is loading. It reports
  * no intents. The chips wrap onto more lines when they do not fit.
+ *
+ * Also known as: currency bar, wallet, money display, top bar, currencies, income display.
  */
 export function IdleResources(props: IdleResourcesProps) {
   const slot = useDockedHudSlot();

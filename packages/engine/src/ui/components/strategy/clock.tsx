@@ -4,10 +4,11 @@ import { HudCounter, HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./strategy.en.strings.ts";
 
 export interface StrategyClockProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** What the clock counts as the game words it (Day 3, Match), before the time; empty hides it. */
+  /** What the clock counts as the game words it (Day 3, Match), before the time; empty hides it (a reader hears Game time). */
   label: string;
-  /** The time as the game words it (12:34). */
+  /** The time as the game words it (12:34), drawn large. */
   time: string;
   /** The game's speed as it words it (×1, ×2), on a tag after the time; empty hides it. */
   speed: string;
@@ -16,9 +17,12 @@ export interface StrategyClockProps {
 }
 
 /**
- * The match clock at the top right: what it counts (Day 3), the time large
- * and the game's speed on a tag, or Paused. The game owns the time and the
- * speed; read only.
+ * The match's game time, the game speed and whether it is paused, from
+ * `label`, `time`, `speed` and `paused`. At the top right: what it counts
+ * (Day 3), the time large and the game's speed on a tag, or Paused. The
+ * game owns the time and the speed; read only.
+ *
+ * Also known as: game clock, match timer, game time, day counter, speed indicator, pause indicator.
  */
 export function StrategyClock(props: StrategyClockProps) {
   const dock = useDockedHudSlot();

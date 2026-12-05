@@ -10,42 +10,73 @@ import "./codex-panel.en.strings.ts";
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
 const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
 
+/** One category tab. */
 export interface CodexCategory {
+  /** Stable key, matched against each entry's `category`; do not use `"all"`, the built-in first tab. */
   id: string;
+  /** Tab text. */
   label: string;
+  /** Atlas icon before the label; omitted shows none. */
   icon?: string;
 }
 
+/** One figure in an entry's dossier. */
 export interface CodexStat {
+  /** Stable key. */
   id: string;
+  /** What it measures (Health, Armor). */
   label: string;
+  /** The figure as the game formats it (18,400). */
   value: string;
+  /** Colour of the value: neutral (default), gold, accent, success or danger. */
   tone?: "neutral" | "gold" | "accent" | "success" | "danger";
 }
 
+/** One item an entry drops. */
 export interface CodexDrop {
+  /** Stable key. */
   id: string;
+  /** Item name. */
   name: string;
+  /** Atlas icon. */
   icon: string;
+  /** Item rarity; legendary and epic tint the badge, anything else (or omitted) is plain. */
   rarity?: string;
 }
 
+/** One codex entry: a creature, relic, place or anything the game records. */
 export interface CodexEntry {
+  /** Stable key; `selected` and `onSelect` name the entry by it. */
   id: string;
+  /** The id of the category it belongs to. */
   category: string;
+  /** Entry name; hidden (shown as a locked name) until discovered. */
   name: string;
+  /** A short line under the name (Sunken Colossus · Boss); omitted hides it. */
   subtitle?: string;
+  /** Atlas icon; shown as a faint locked silhouette until discovered. */
   icon: string;
+  /** Art drawn in place of the icon once discovered; absent or 0 shows the icon. */
   image?: Texture | 0;
+  /** Found by the player: false hides the name, art and dossier behind a lock and shows `hint`. */
   discovered: boolean;
+  /** Newly discovered: shows a "new" badge on its card (only when discovered). Default false. */
   fresh?: boolean;
+  /** Rarity frame: common, uncommon, rare, epic, legendary or mythic; omitted or unknown is common. */
   rarity?: string;
+  /** Where it is found, a badge in the dossier; omitted hides it. */
   location?: string;
+  /** How many times the player has defeated it, a count; 0 or omitted hides the badge. */
   defeated?: number;
+  /** Weaknesses, one badge each (Fire, Frost); empty or omitted hides the section. */
   weaknesses?: ReadonlyArray<string>;
+  /** Items it drops; empty or omitted hides the section. */
   drops?: ReadonlyArray<CodexDrop>;
+  /** Figures in a two-column grid; empty or omitted hides the section. */
   stats?: ReadonlyArray<CodexStat>;
+  /** The lore paragraph, shown once discovered. */
   lore: string;
+  /** How to discover it, shown while undiscovered; empty or omitted shows a generic line. */
   hint?: string;
 }
 
@@ -54,17 +85,19 @@ export interface CodexPanelProps {
   class?: string;
   /** Codex heading (default "Codex"). */
   title?: string;
-  /** Optional small uppercase kicker above the heading. */
+  /** Optional small kicker above the heading; omitted or empty hides it. */
   kicker?: string;
-  /** Category filter tabs (e.g. Bestiary, Relics, Regions). */
+  /** Category filter tabs (e.g. Bestiary, Relics, Regions), after a built-in "All" tab. */
   categories: ReadonlyArray<CodexCategory>;
-  /** Controlled active category id (`"all"` or a category id). */
+  /** Controlled active category id (`"all"` or a category id); omitted, the panel tracks it itself from `"all"`. The discovery bar counts the shown category. */
   category?: string;
   /** All codex entries across categories. */
   entries: ReadonlyArray<CodexEntry>;
-  /** Controlled selected entry id. */
+  /** Controlled selected entry id; omitted, the panel tracks it itself. An id not in the shown category falls back to its first entry. */
   selected?: string;
+  /** A category tab picked: the event and the category id (`"all"` for the All tab). */
   onCategory?: (e: UiEvent, categoryId: string) => void;
+  /** An entry card pressed (discovered or not): the event and the entry's id. */
   onSelect?: (e: UiEvent, entryId: string) => void;
 }
 
@@ -77,9 +110,13 @@ function statTone(tone: CodexStat["tone"]): string {
 }
 
 /**
- * Commercial RPG Bestiary & Lore Codex panel: category tabs, overall discovery
- * percentage progress bar, entry grid with recessed locked silhouettes, and
- * full dossier inspector (stats, weaknesses, drops, and lore).
+ * The player's encyclopaedia of the creatures, relics and places found:
+ * entries by category, how much is discovered, and the selected entry's
+ * lore, stats, weaknesses and drops. Category tabs, a discovery percentage
+ * bar, an entry grid with recessed locked silhouettes for undiscovered
+ * entries, and a full dossier inspector (stats, weaknesses, drops and lore).
+ *
+ * Also known as: bestiary, encyclopedia, lore book, compendium, monster book, collection log, glossary, almanac.
  */
 export function CodexPanel(props: CodexPanelProps) {
   const world = useWorld();

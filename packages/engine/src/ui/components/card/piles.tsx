@@ -6,22 +6,27 @@ import { HudLabel } from "../hud/hud-plate";
 import "./card.en.strings.ts";
 
 export interface CardPilesProps {
+  /** Classes after the row's own (a placement, a width): it spans the width it is given by default. */
   class?: string;
-  /** The piles in the game's order, keyed rows of { id, kind, label, icon, count, enabled }: kind is draw, discard, exhaust or the game's own word (it reaches the pile as data-kind); count the game's number; enabled false when the game will not open it. */
+  /** The piles in the game's order, keyed rows of { id, kind, label, icon, count, enabled }: kind is draw, discard, exhaust or the game's own word (discard marks the pile data-kind-discard; no other kind changes it); count the game's number; enabled false when the game will not open it; label shows under the pile; count 0 draws one card back and marks it data-empty. Omitted (the default) shows no piles. */
   piles?: ReadonlyArray<{ id: string; kind: string; label: string; icon: string; count: number; enabled: boolean }>;
   /** What a screen reader calls the group; empty is Piles. */
   label: string;
-  /** The open event, with the row's key where it comes from a row. */
+  /** Fires when the player presses a pile the game lets open; key is the pile's id. */
   onOpen?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * The draw, discard and exhaust piles as buttons: a stack of card backs
+ * The draw, discard and exhaust piles with the game's count of cards in each,
+ * as buttons the player presses to look inside.
+ * Each pile is a stack of card backs
  * (one when it is empty) with the pile's icon on top, the game's count on
  * a tag at its corner and a label under it. A pile at 0 carries data-empty;
  * one the game will not open is disabled. Reports open (a pile's key). The
  * piles sit in a row spread across the width they are given; a page that
  * wants the draw pile in one corner and the discard in the other mounts two.
+ *
+ * Also known as: draw pile, discard pile, exhaust pile, deck counter, graveyard, card stacks.
  */
 export function CardPiles(props: CardPilesProps) {
   const slot = useDockedHudSlot();

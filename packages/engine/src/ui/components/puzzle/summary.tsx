@@ -5,43 +5,48 @@ import { StarBar } from "../hud/star-bar";
 import "./puzzle.en.strings.ts";
 
 export interface PuzzleSummaryProps {
+  /** Classes after the panel's own (a placement, a width): a pane at most the small pane width by default. */
   class?: string;
-  /** How the level ended: win or lose. */
+  /** How the level ended: win (Level complete) or lose (Level failed); any other word is worded Level failed without the lose dress. */
   result: string;
   /** The level's name as the game words it (Level 12); empty hides it. */
   level: string;
-  /** The final score, as the game counts it. */
+  /** The final score, as the game counts it, shown as a grouped number on the star bar, which it fills toward scoreMax. */
   score: number;
   /** The score of the star bar's end (its last threshold). Default 1. */
   scoreMax?: number;
-  /** The star bar's thresholds, keyed rows of { id, at }: at a fraction of scoreMax (0 to 1), as the game's star rules place them. */
+  /** The star bar's thresholds, keyed rows of { id, at }: at a fraction of scoreMax (0 to 1), as the game's star rules place them; each also puts a star over the bar, the first `stars` of them lit. Empty or omitted hides those stars. */
   thresholds?: ReadonlyArray<{ id: string; at: number }>;
   /** Stars the game awarded (0 to maxStars): spoken and written beside the bar. */
   stars: number;
   /** Stars the level can award. Default 3. */
   maxStars?: number;
-  /** The game says the score is a new best: a badge with its word. */
+  /** The game says the score is a new best: a badge with its word (New best); default false. */
   record?: boolean;
-  /** The score breakdown, keyed rows of { id, label, value }: value already worded by the game (+2,400, ×3). */
+  /** The score breakdown, keyed rows of { id, label, value }: value already worded by the game (+2,400, ×3). Empty or omitted hides the breakdown, its total row included. */
   rows?: ReadonlyArray<{ id: string; label: string; value: string }>;
   /** The breakdown's total as the game words it; empty hides the total row. */
   total: string;
-  /** Next is offered (a won level with a next one). */
+  /** Next is offered (a won level with a next one) as the main button; otherwise Retry is. Default false. */
   canNext?: boolean;
-  /** The menu event, with the row's key where it comes from a row. */
+  /** Fires when the player presses Map, or Back (Escape, pad B) with focus in the summary; no key. */
   onMenu?: (e: UiEvent, key?: string) => void;
-  /** The next event, with the row's key where it comes from a row. */
+  /** Fires when the player presses Next (shown while canNext); no key. */
   onNext?: (e: UiEvent, key?: string) => void;
-  /** The retry event, with the row's key where it comes from a row. */
+  /** Fires when the player presses Retry; no key. */
   onRetry?: (e: UiEvent, key?: string) => void;
 }
 
 /**
+ * Tells the player how a puzzle level ended: won or failed, the score against
+ * the star thresholds, the stars earned and the breakdown, with retry and next.
  * The end of a level: won or failed, the level's name, the stars on the
  * shared StarBar with the stars the game awarded in words, a new-best badge,
  * the score breakdown the game words, and the next steps. Reports next
  * (only when canNext), retry and menu (also Escape or pad B). The game
  * computes the score, the stars and what comes next.
+ *
+ * Also known as: level complete, level failed, results screen, victory screen, game over, score screen.
  */
 export function PuzzleSummary(props: PuzzleSummaryProps) {
   return (

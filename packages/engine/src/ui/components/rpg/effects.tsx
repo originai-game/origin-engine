@@ -5,16 +5,20 @@ import { HudEffect } from "../hud/effect";
 import "./rpg.en.strings.ts";
 
 export interface RpgEffectsProps {
+  /** Classes after its own on the row (a placement, a width). */
   class?: string;
   /** The buffs and debuffs on a character in the game's order, keyed rows of { id, name, icon, glyph, remaining, label, harmful }: name for a reader; icon a texture (0: the glyph, an icon name, in its place); remaining the share of its time still to run, 0 to 1 (a dark radial sweep over the art; negative: no timer); label its time or stacks as the game words it, on a tag (0:12, ×3), empty for none; harmful a debuff (on data-harmful, never colour alone: the edge and the tag's ink both change). */
   effects?: ReadonlyArray<{ id: string; name: string; icon: Texture | 0; glyph: string; remaining: number; label: string; harmful: boolean }>;
 }
 
 /**
- * The buffs and debuffs on the leader, under the vitals: a row of
+ * The buffs and debuffs on the leader, each with the time it has left or
+ * its stacks, from one row per effect. Under the vitals: a row of
  * HudEffect tiles. The row only spaces them; a game that wants another
  * arrangement lays the tile out itself. The game owns every timer; read
  * only.
+ *
+ * Also known as: buffs, debuffs, status effects, status icons, auras, conditions.
  */
 
 export function RpgEffects(props: RpgEffectsProps) {

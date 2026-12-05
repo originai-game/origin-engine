@@ -4,16 +4,19 @@ import { For, Image, Line, Match, packClass, Show, Switch, t, Text, View, Viewpo
 import "./rpg.en.strings.ts";
 
 export interface RpgWorldMapProps {
+  /** Classes after its own on the map's root (a placement, a size). */
   class?: string;
   /** Stable probe target for the viewport group. */
   id?: string | undefined;
-  /** Game-owned scale about the start corner; default 1. */
+  /** Game-owned scale about the start corner; default 1 (0 also draws at 1). */
   zoom?: number | undefined;
-  /** Game-owned absolute offsets in UI pixels; default 0. */
+  /** Game-owned absolute offset across, in UI pixels; default 0. */
   panX?: number | undefined;
+  /** Game-owned absolute offset down, in UI pixels; default 0. */
   panY?: number | undefined;
-  /** Zoom bounds; defaults 0.25 and 4. */
+  /** The least zoom a gesture requests (the lower zoom bound); default 0.25. */
   minZoom?: number | undefined;
+  /** The most zoom a gesture requests; default 4. */
   maxZoom?: number | undefined;
   /** One arrow pans this many UI pixels; default 48. */
   panStep?: number | undefined;
@@ -21,11 +24,11 @@ export interface RpgWorldMapProps {
   onViewportChange?: ((event: UiEvent, value: ViewportValue) => void) | undefined;
   /** The map's texture (og.load.texture); markers sit on it in fractions of its size. */
   map: Texture | 0;
-  /** Keyed rows of { id, kind, x, y, label }: kind is quest, waypoint, danger or player; x and y 0 to 1 across and down the map. */
+  /** Keyed rows of { id, kind, x, y, label }: kind is quest, waypoint, danger or player (any other draws only its name); x and y 0 to 1 across and down the map; label the marker's name on its plate. */
   markers?: ReadonlyArray<{ id: string; kind: string; x: number; y: number; label: string }>;
-  /** The marker selected; empty is none. */
+  /** The id of the marker selected (ringed and larger, its name shown even when narrow); empty is none. */
   selected: string;
-  /** The legend, keyed rows of { id, kind, label }, one line along the map's foot; empty hides it. */
+  /** The legend, keyed rows of { id, kind, label }, one line along the map's foot: kind a marker kind whose shape it draws; label as the game words it (Quest). Empty hides it. */
   legend?: ReadonlyArray<{ id: string; kind: string; label: string }>;
   /** A caption pinned to the map's top corner (Current location); empty hides it. */
   here: string;
@@ -55,18 +58,22 @@ function LegendMark(props: { kind: string }) {
 }
 
 /**
+ * The world map with its quest, waypoint, danger and player markers, a
+ * legend and where the player is; the player pans, zooms and picks a marker.
  * A map with its markers, a one-line legend and an optional caption. The
- * map's art is the screen: no panel lies over it, only each marker's name
- * on a small cut plate, the legend and the caption. A marker's kind is its
+ * map's art is the screen: no panel lies over it, only each marker's name on
+ * a small cut plate, the legend and the caption. A marker's kind is its
  * shape as well as its colour (a quest a gold diamond, a waypoint a cyan
  * ring, danger a red triangle, the player a cyan disc with an arrow); its
- * name is white at any kind. The chosen marker is ringed and larger.
- * The map is drawn to cover the box it is given, times zoom and moved by
- * panX and panY; markers sit at fractions of it, keep their size at any
- * zoom and report choose (a marker's key). The player's marker is not a
- * button target. Drag, wheel, pinch, keys and semantic pan/zoom request
- * one onViewportChange value. The game owns that value; zoom is about
- * the map's start corner, or the focal point during a pinch.
+ * name is white at any kind. The chosen marker is ringed and larger. The map
+ * is drawn to cover the box it is given, times zoom and moved by panX and
+ * panY; markers sit at fractions of it, keep their size at any zoom and
+ * report choose (a marker's key). The player's marker is not a button
+ * target. Drag, wheel, pinch, keys and semantic pan/zoom request one
+ * onViewportChange value. The game owns that value; zoom is about the map's
+ * start corner, or the focal point during a pinch.
+ *
+ * Also known as: map screen, full map, overworld map, region map, atlas, fast travel map.
  */
 export function RpgWorldMap(props: RpgWorldMapProps) {
   let node: UiNode | undefined;

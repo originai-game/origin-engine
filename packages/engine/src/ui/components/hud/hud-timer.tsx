@@ -3,27 +3,32 @@ import "./hud-timer.en.strings.ts";
 import { HudDivider, HudLabel, HudPlate } from "./hud-plate";
 
 export interface HudTimerProps {
+  /** Extra classes on the root, after its own. */
   class?: string;
-  /** Seconds on the clock. */
+  /** Seconds on the clock: a duration, or tenths with s under 10 s on a running countdown. */
   seconds: number;
-  /** A countdown's whole time: a ring of what is left beside it (0: none). */
+  /** A countdown's whole time in seconds: a ring of what is left beside it (0 or absent: none; ignored on a stopwatch). */
   total?: number;
-  /** Counts down (warns and turns red near zero); false is a stopwatch. */
+  /** Counts down (warns and turns red near zero); false is a stopwatch. Default false. */
   countdown?: boolean;
-  /** Seconds left when it turns warn; a third of it is critical. */
+  /** Seconds left when it turns warn; a third of it is critical. Default 0: no warning, critical only at zero or below. */
   warnAt?: number;
-  /** Paused: the time dims and breathes. */
+  /** Paused: the time dims and breathes. Default false. */
   paused?: boolean;
-  /** A caption over it (Round 2); empty is none. */
+  /** A caption before it (Round 2), also the timer's name for a screen reader; empty is none. */
   label?: string;
 }
 
 /**
- * A HUD clock on a ribbon as wide as its contents (HudPlate ribbon): a
+ * Shows the player a round, match or objective clock counting down or up,
+ * from seconds, warning as a countdown nears zero. A HUD clock on a ribbon
+ * as wide as its contents (HudPlate ribbon): a
  * caption, the seconds in the HUD's headline figure, and for a countdown
  * with a total a ring of what is left, which warns and then turns red near
  * zero (the ribbon's start lights in the same tone); paused, the time dims
  * and breathes. Read only.
+ *
+ * Also known as: countdown, round timer, match timer, stopwatch, game clock, time limit.
  */
 export function HudTimer(props: HudTimerProps) {
   const warn = () => (props.countdown ?? false) && props.seconds <= (props.warnAt ?? 0) && props.seconds > (props.warnAt ?? 0) / 3;

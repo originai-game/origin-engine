@@ -13,17 +13,21 @@ const SIZE: Record<SpinnerSize, string> = {
 export interface SpinnerProps {
   /** Named density-scaled size: `xs`, `sm`, `md` (default) or `lg`. */
   size?: SpinnerSize | undefined;
-  /** Surface context: `"default"` on a panel; `"stage"` straight over the scene or a dark veil. */
+  /** Surface context: `"default"` (default) on a panel; `"stage"` straight over the scene or a dark veil. */
   tone?: "default" | "stage" | undefined;
   /** What a screen reader calls it; empty defaults to Loading. */
   name?: string | undefined;
+  /** Caller classes, applied last to the root. */
   class?: string | undefined;
 }
 
 /**
- * A game loader, not a web ring: a dim rune track, a gold arc running round
+ * Tells the player something is loading or being waited on, with an optional
+ * name a screen reader announces. A game loader, not a web ring: a dim rune track, a gold arc running round
  * it, a counter-turning inner arc and a breathing diamond core
  * (`Spinner.track`, `Spinner.arc`, `Spinner.inner`, `Spinner.core`).
+ *
+ * Also known as: loader, loading indicator, busy indicator, throbber, wait icon, loading ring.
  */
 export function Spinner(props: SpinnerProps) {
   const size = () => props.size ?? "md";

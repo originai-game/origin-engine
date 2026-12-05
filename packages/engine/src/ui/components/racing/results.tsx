@@ -7,61 +7,63 @@ import { EmptyState } from "../base/empty-state";
 import "./racing.en.strings.ts";
 
 export interface RacingResultRow {
+  /** The driver's stable key. */
   id: string;
-  /** The place as the game classifies it, from 1. */
+  /** The place as the game classifies it, from 1; places 1 to 3 of drivers who finished stand on the podium. */
   position: number;
   /** The driver's name. */
   name: string;
-  /** The race time or gap as the game words it. */
+  /** The race time or gap as the game words it (24:31.207, +0.207, +1 lap); a dnf or dsq row shows its state instead. */
   time: string;
-  /** Points as text; empty hides them. */
+  /** Points as the game words them (25), read as 25 pts on the podium; empty hides them. */
   points: string;
-  /** The driver set the fastest lap. */
+  /** The driver set the fastest lap: a Fastest lap tag on the podium, a clock on a strip. */
   fastest: boolean;
-  /** The local player's row. */
+  /** The local player's row: lit and tagged You. */
   player: boolean;
-  /** finished, dnf or dsq (dnf and dsq are named in words and stand on no step). */
+  /** finished, dnf or dsq (dnf and dsq are named in words, show a dash for the place and stand on no step); any other word counts as finished. */
   state: string;
   /** The driver's (or car's) portrait texture; 0 shows the icon. */
   portrait?: Texture | 0;
-  /** An icon shown while no portrait is set. */
+  /** An icon of the style's atlas shown while no portrait is set. Default flag. */
   icon?: string;
   /** The car's name; empty hides it. */
   car?: string;
 }
 
 export interface RacingReward {
+  /** The reward's stable key. */
   id: string;
   /** What it is (Credits, XP). */
   name: string;
-  /** The amount the game awards; it counts up from 0 as the screen opens. */
+  /** The amount the game awards, a count in the reward's unit; it counts up from 0 over 0.9 seconds as the screen opens. */
   amount: number;
-  /** An icon of the style's atlas. */
+  /** An icon of the style's atlas. Default coin. */
   icon?: string;
-  /** common to mythic: its rim. */
+  /** common, uncommon, rare, epic, legendary or mythic: its rim. Default common, as for any other word. */
   rarity?: string;
-  /** Text before the figure (+). */
+  /** Text before the figure (+). Default none. */
   prefix?: string;
 }
 
 export interface RacingResultsProps {
-  /** Classes applied last to the root. */
+  /** Caller classes, applied last to the root. */
   class?: string | undefined;
-  /** The page's heading (the event's name); empty takes the kit's (Results). */
+  /** The page's heading (the event's name); empty or absent takes the kit's (Results). */
   title?: string;
-  /** The finishing order as the game classifies it. */
+  /** The finishing order as the game classifies it; the strips keep this order. Empty shows No finishers. Default none. */
   rows?: ReadonlyArray<RacingResultRow>;
   /** The race's fastest lap time, formatted; empty hides the line. */
   bestLap: string;
   /** Who set the fastest lap; empty leaves the name out of the line. */
   bestBy: string;
-  /** What the player earned, counted up as the screen opens; empty hides the rewards. */
+  /** What the player earned, counted up as the screen opens; empty or absent hides the rewards. */
   rewards?: ReadonlyArray<RacingReward>;
-  /** Retry is offered (false: disabled). */
+  /** Retry is offered; false disables Retry and its action. */
   canRetry: boolean;
-  /** Retry (also the details action, X or pad Y). */
+  /** Fires with the event when Retry is pressed or on the details action (X or pad Y), only while canRetry. */
   onRetry?: (e: UiEvent) => void;
-  /** Continue. */
+  /** Fires with the event when Continue is pressed. */
   onContinue?: (e: UiEvent) => void;
 }
 
@@ -86,7 +88,9 @@ function Portrait(props: { row: RacingResultRow; class: string; iconClass: strin
 }
 
 /**
- * The classification after the flag as a podium: the top three stand on
+ * The race's final classification for the player: each driver's place,
+ * time and points, the fastest lap and the rewards they earned, from `rows`,
+ * `bestLap` and `rewards`. A podium: the top three stand on
  * stepped plinths (second, first, third, the winner tallest and gold) with
  * their portrait, name, car, place and time, stamping in one after another
  * with a reward sound; the rest of the field follows as compact strips, a
@@ -95,6 +99,8 @@ function Portrait(props: { row: RacingResultRow; class: string; iconClass: strin
  * on rarity-rimmed tiles. Continue (gold) and Retry (also the details
  * action, X or pad Y). The game computes every place, time, point and
  * reward.
+ *
+ * Also known as: race results, podium, finishing order, classification, leaderboard, post-race screen, race summary.
  */
 export function RacingResults(props: RacingResultsProps) {
   const heading = () => ((props.title ?? "") !== "" ? (props.title ?? "") : t("racing.results.title"));

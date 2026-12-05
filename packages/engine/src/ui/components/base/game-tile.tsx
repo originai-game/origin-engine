@@ -37,29 +37,29 @@ export interface GameTileProps {
   showName?: boolean | undefined;
   /** Tile size step: `sm` (`size-ability`), `md` (`size-slot`, default), `lg` (`size-art`) or `fit` (`w-full aspect-square`). */
   size?: GameTileSize | undefined;
-  /** Item rarity styled natively via `Tile.rarity.<rarity>` (preserved even when selected). */
+  /** common, uncommon, rare, epic, legendary or mythic, styled natively via `Tile.rarity.<rarity>` (preserved even when selected); any other word frames as common; empty or an empty slot: no rarity. */
   rarity?: GameTileRarity | string | undefined;
-  /** Remaining cooldown in seconds (>0 enables radial wipe sweep + countdown). */
+  /** Remaining cooldown in seconds (>0 enables radial wipe sweep + countdown, with one decimal under 10 seconds). Default 0. */
   cooldown?: number | undefined;
-  /** Full cooldown duration in seconds (default 1). */
+  /** Full cooldown duration in seconds (default 1); zero or less draws the sweep full. */
   cooldownMax?: number | undefined;
   /** Top-start hotkey label (e.g. `"Q"`, `"1"`). */
   hotkey?: string | undefined;
   /** Top-start input action glyph (used when `hotkey` is omitted). */
   action?: string | undefined;
-  /** Stack count shown at bottom-end when > 1. */
+  /** Stack count shown at bottom-end when > 1. Default 0. */
   count?: number | undefined;
-  /** Resource cost shown at bottom-start. */
+  /** Resource cost shown at bottom-start, hidden while cooling, empty or locked; empty: none. */
   cost?: string | undefined;
   /** Cost cannot be paid right now (dims face and tints cost in danger). */
   unaffordable?: boolean | undefined;
-  /** Current charges (shown at top-end when `maxCharges > 1`). */
+  /** Current charges, a count (shown at top-end when `maxCharges > 1`). Default 0. */
   charges?: number | undefined;
-  /** Maximum charges (>1 displays charge badge). */
+  /** Maximum charges, a count (>1 displays the charge badge in place of the equipped mark). Default 0. */
   maxCharges?: number | undefined;
-  /** Filled rank/charge pips below the tile. */
+  /** Filled rank/charge pips below the tile, a count. Default 0. */
   pips?: number | undefined;
-  /** Total pips below the tile (>0 renders pip row). */
+  /** Total pips below the tile, a count (>0 renders pip row). Default 0. */
   maxPips?: number | undefined;
   /** Selected state (renders corner focus reticle without overriding rarity border). */
   selected?: boolean | undefined;
@@ -69,9 +69,9 @@ export interface GameTileProps {
   equippedMark?: string | undefined;
   /** Active / toggled / ready highlight. */
   active?: boolean | undefined;
-  /** Locked state (disabled + lock badge). */
+  /** Locked state (disabled + lock badge; with no `icon` the lock is the face). */
   locked?: boolean | undefined;
-  /** Disabled / unavailable state. */
+  /** Disabled / unavailable state; the face is tinted and presses are ignored. */
   disabled?: boolean | undefined;
   /** Loading state (replaces content with a single centered `<Spinner>`). */
   loading?: boolean | undefined;
@@ -81,7 +81,7 @@ export interface GameTileProps {
   emptyIcon?: string | undefined;
   /** Value description for screen readers. */
   valueText?: string | undefined;
-  /** Press handler; when omitted, renders as a non-interactive tile. */
+  /** Fires when the player presses the tile, with the press event; when omitted, renders as a non-interactive tile. */
   onPress?: ((e: UiEvent) => void) | undefined;
   /** Extra classes on the outer tile wrapper. */
   class?: string | undefined;
@@ -90,11 +90,15 @@ export interface GameTileProps {
 }
 
 /**
- * Unified game tile for inventory slots, equipment, abilities, strategy
+ * One item, ability or command as a square tile: its icon, rarity, stack
+ * count, cost, charges, hotkey and cooldown, with selected, equipped and
+ * locked states. Unified game tile for inventory slots, equipment, abilities, strategy
  * commands and puzzle boosters: a rarity frame (`Tile.rarity.<rarity>`) with
  * the rarity's light rising from the tile's foot (`GameTile.glow.<rarity>`),
  * a recessed well when empty, a 4-corner reticle when selected, a gold
  * equipped mark and native radial `wipe` cooldowns.
+ *
+ * Also known as: inventory slot, ability icon, skill button, action slot, hotbar slot, item icon, equipment slot.
  */
 export function GameTile(props: GameTileProps): UiChild {
   const size = () => props.size ?? "md";

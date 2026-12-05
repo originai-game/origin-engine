@@ -2,31 +2,37 @@ import { For, Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import "./combat-log.en.strings.ts";
 
 export interface CombatLogLine {
+  /** The line's key: a new id slides in, a kept one stays. */
   id: string;
   /** The line as the game words it (Sir Aldric uses Shield Bash on Cultist). */
   text: string;
-  /** damage, heal, status, crit or plain inks the line. */
+  /** damage, heal, status, crit or plain inks the line; status, absent and any other value ink it plain. */
   tone?: string;
   /** Its figure as the game words it (42, +18), large at the line's end; empty for none. */
   detail?: string;
 }
 
 export interface CombatLogProps {
+  /** Extra classes on the feed, after its own. */
   class?: string;
   /** The log, oldest first; only the newest `max` show. */
   lines?: ReadonlyArray<CombatLogLine>;
-  /** How many of the newest lines show. Default 6. */
+  /** How many of the newest lines show; at least 1. Default 6. */
   max?: number;
-  /** A small heading over the feed; empty (the default) shows none. */
+  /** A small heading over the feed, also the log's name for a screen reader; empty (the default) shows none and reads Combat log. */
   title?: string;
 }
 
 /**
- * The combat feed: the newest few lines straight over the scene, each on
+ * Tells the player what just happened in a fight, line by line (who hit,
+ * healed or was stunned, and for how much), from the game's log lines. The
+ * combat feed: the newest few lines straight over the scene, each on
  * a shade fading into it, its words inked by its tone (damage red, heal
  * green, crit amber and bold, status plain) and its figure large at its
  * end. New lines slide in at the foot; older ones fade as they climb.
  * As wide as a narrow column, never a block over the screen. Read only.
+ *
+ * Also known as: combat feed, battle log, damage log, event log, chat log, action log.
  */
 export function RpgCombatLog(props: CombatLogProps) {
   const max = () => Math.max(props.max ?? 6, 1);

@@ -4,17 +4,20 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RacingPedalsProps {
+  /** Caller classes, applied last to the root. */
   class?: string;
-  /** The throttle's travel now, 0 to 1. */
+  /** The throttle's travel now as a 0..1 fraction; values outside are clamped. */
   throttle: number;
-  /** The brake's travel now, 0 to 1. */
+  /** The brake's travel now as a 0..1 fraction; values outside are clamped. */
   brake: number;
 }
 
 /**
- * The pedals at the bottom left: throttle and brake as two leaning upright
- * wells filled from the foot, green and red, each named under it. Read
- * only.
+ * How far the player is pressing the throttle and the brake, from
+ * `throttle` and `brake`. At the bottom left: two leaning upright wells
+ * filled from the foot, green and red, each named under it. Read only.
+ *
+ * Also known as: input display, pedal input, throttle gauge, brake gauge, input telemetry, accelerator meter.
  */
 export function RacingPedals(props: RacingPedalsProps) {
   const slot = useDockedHudSlot();

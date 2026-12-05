@@ -13,27 +13,29 @@ export interface SheetProps {
   id?: string | undefined;
   /** What screen readers call it (falls back to `title`). */
   label?: string | undefined;
-  /** Optional pinned sheet heading. */
+  /** Optional pinned sheet heading; empty: none. */
   title?: string | undefined;
   /** Optional pinned description under the heading. */
   description?: string | undefined;
-  /** Optional trailing controls in the pinned header. */
+  /** Optional trailing controls in the pinned header; content or a function returning it. */
   headerActions?: UiChild | (() => UiChild) | undefined;
   /** Edge the sheet slides from: `"bottom"` (default) or side drawers `"start"` / `"end"`. */
   side?: SheetSide | undefined;
   /** The grab handle at the top of a bottom sheet (default true for `side="bottom"`). */
   grabber?: boolean | undefined;
-  /** Show close IconButton in header (defaults true when `dismissible !== false` and a header or side drawer is shown). */
+  /** Show close IconButton in header (defaults true when `dismissible !== false` and it has a `title` or is a side drawer); never while `dismissible` is false. */
   showClose?: boolean | undefined;
-  /** A press on the scrim, `back`, or swipe closes it (default true). */
+  /** A press on the scrim, Escape, `back`, or a swipe toward its edge (down for a bottom sheet, left for `start`, right for `end`) closes it (default true). */
   dismissible?: boolean | undefined;
   /** Classes after the modal layer's own, on its root. */
   class?: string | undefined;
   /** Extra classes applied directly to the sheet panel. */
   panelClass?: string | undefined;
+  /** The player asked to close it (Escape, `back`, the scrim, a swipe, its close button), with that event; the game sets `open` false. */
   onClose?: ((e: UiEvent) => void) | undefined;
   /** What sits pinned at its foot, under its scrollable content. */
   footer?: any;
+  /** What it holds, in a scrolling column between its header and footer. */
   children?: any;
 }
 
@@ -50,9 +52,12 @@ const SWIPE_DISMISS: Record<SheetSide, string> = {
 };
 
 /**
+ * Shows the player a panel of choices or details (sort, filters) that slides in over the game from the bottom or a side while `open`.
  * A bottom sheet or side drawer over a scrim, mounted in a conditional `modal`
  * `<Portal>` only while open. Supports `side="bottom" | "start" | "end"`,
  * pinned header & footer, translucent grabber, and edge-swipe dismissal.
+ *
+ * Also known as: bottom sheet, drawer, side panel, slide over, action sheet, off canvas panel.
  */
 export function Sheet(props: SheetProps): UiChild {
   const side = () => props.side ?? "bottom";

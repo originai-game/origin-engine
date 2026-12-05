@@ -21,13 +21,13 @@ export interface BadgeProps {
   tone?: BadgeTone | undefined;
   /** Visual emphasis: `solid` (default), `soft`, or `outline`. */
   variant?: BadgeVariant | undefined;
-  /** A count to show (unread mail, new items); 0 hides the badge unless `showZero`. */
+  /** A count to show (unread mail, new items), in place of `children`; 0 or less hides the badge unless `showZero` or `children`. */
   count?: number | undefined;
   /** Counts above this read `max+` (99+). Default 99. */
   max?: number | undefined;
-  /** Show a count of 0 rather than hiding. */
+  /** Show a count of 0 (or less) rather than hiding. Default false. */
   showZero?: boolean | undefined;
-  /** Only a dot, no words (something new here). */
+  /** Only a dot, no words (something new here); a `count` of 0 still hides it. Default false. */
   dot?: boolean | undefined;
   /** What a screen reader says (3 unread); the visible text when absent. */
   label?: string | undefined;
@@ -38,9 +38,12 @@ export interface BadgeProps {
 }
 
 /**
+ * Tells the player a status, rarity or count at a glance: short words (New, Epic), a number capped at `max+`, or a lone dot for something new.
  * A status or rarity tag: words, a count capped at `max+`, or a lone dot,
  * supporting full semantic & medal/rarity tones plus `solid` / `soft` / `outline`
  * variants dressed through `Badge.frame.<tone>` and `Badge.dot.<tone>`.
+ *
+ * Also known as: tag, chip, pill, label, notification dot, unread count, rarity tag, new marker.
  */
 export function Badge(props: BadgeProps) {
   const tone = () => (props.tone && props.tone !== "neutral" ? props.tone : undefined);

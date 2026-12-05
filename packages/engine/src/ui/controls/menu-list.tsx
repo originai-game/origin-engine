@@ -5,7 +5,7 @@ const lit = (s: { current: string | null }, p: { key: string; props: Lit }) => s
 const danger = (_s: unknown, p: { props: Lit }) => (p.props.danger ? "danger" : undefined);
 
 export interface MenuListOptions {
-  /** The arrows wrap from the last entry to the first (a pause menu); the default stops at the ends. */
+  /** The arrows wrap from the last entry to the first (a pause menu); the default (false) stops at the ends. */
   wrap?: boolean | undefined;
 }
 
@@ -67,12 +67,15 @@ export interface MenuListProps extends MenuListOptions, HostProps {
 }
 
 /**
+ * Lets the player pick where to go from a main or pause menu (Continue, Settings, Quit), given its `MenuEntry`s; a bar follows the entry under the pointer or focus.
  * A front-end menu (a main menu's, a pause menu's), the
  * `MenuListPrimitive`: a column of `MenuEntry`s, theme pane-md wide unless the
  * document says otherwise, in what the pack stands it in (`MenuList.frame`). One bar stands behind the
  * current entry and glides to the next one as the pointer or the focus
  * moves (`MenuList.indicator`); the pack's cursor marks its leading edge
  * (`MenuList.cursor`). Every look and timing is the pack's.
+ *
+ * Also known as: main menu, pause menu, title menu, start menu, front end menu, game menu.
  */
 export function MenuList(props: MenuListProps): UiChild {
   return <MenuListPrimitive.Root {...props} />;
@@ -85,20 +88,28 @@ export interface MenuEntryProps extends HostProps {
   label: string;
   /** A line under the words (where the last save stands); empty: none. */
   line?: string | undefined;
-  /** A lesser entry (Credits, Quit to menu): no chevron. */
+  /** A lesser entry (Credits, Quit to menu): no chevron. Default false. */
   minor?: boolean | undefined;
-  /** It ends something (Quit game): the bar behind it is the danger's. */
+  /** It ends something (Quit game): the bar behind it is the danger's. Default false. */
   danger?: boolean | undefined;
   /** Its words' size: `lg` (a main menu's, the default) or `md` (a pause menu's). */
   size?: "md" | "lg" | undefined;
+  /** It takes the focus once it shows (the first or the last-played entry). Default false. */
   autofocus?: boolean | undefined;
+  /** It cannot be chosen: it refuses presses and the focus, and never takes the list's bar. Default false. */
   disabled?: boolean | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
+  /** It was chosen (a click, a tap, or confirm while focused), with the press event. */
   onPress?: ((e: UiEvent) => void) | undefined;
 }
 
-/** One entry of a `MenuList`, which takes the list's bar while hovered or focused. */
+/**
+ * One choice the player can pick in a main or pause menu, given its words, an optional line under them and what pressing it does.
+ * One entry of a `MenuList`, which takes the list's bar while hovered or focused.
+ *
+ * Also known as: menu option, menu choice, menu button, main menu entry, pause menu option.
+ */
 export function MenuEntry(props: MenuEntryProps): UiChild {
   return (
     <MenuListPrimitive.Entry {...props}>

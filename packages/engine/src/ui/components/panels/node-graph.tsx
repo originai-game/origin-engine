@@ -8,34 +8,38 @@ export interface NodeGraphProps {
   class?: string;
   /** Stable probe target for the viewport group. */
   id?: string | undefined;
-  /** Game-owned scale about the centre; default 1. */
+  /** Game-owned scale about the centre, a multiplier; default 1 (0 is also 1). */
   zoom?: number | undefined;
-  /** Game-owned absolute offsets in UI pixels; default 0. */
+  /** Game-owned absolute horizontal offset in UI pixels; default 0. */
   panX?: number | undefined;
+  /** Game-owned absolute vertical offset in UI pixels; default 0. */
   panY?: number | undefined;
-  /** Zoom bounds; defaults 0.25 and 4. */
+  /** Smallest zoom a request may ask for; default 0.25. */
   minZoom?: number | undefined;
+  /** Largest zoom a request may ask for; default 4. */
   maxZoom?: number | undefined;
   /** One arrow pans this many UI pixels; default 48. */
   panStep?: number | undefined;
   /** Drag, wheel, pinch, keys and semantic pan/zoom request this value. Pass it back as panX/panY/zoom. No callback makes the viewport read-only, not its nodes. */
   onViewportChange?: ((event: UiEvent, value: ViewportValue) => void) | undefined;
-  /** The nodes: each { id, x, y, label, icon, state, shape, team }, x and y their centres in graph units; state available, locked, active, done or current (a rim and a dim as well as a colour); shape circle, square, hex or diamond; team ally, enemy or empty (pair a side with a shape, so sides are not told by colour alone). */
+  /** The nodes: each { id, x, y, label, icon, state, shape, team }, x and y their centres in graph units; label the caption beneath; icon an atlas icon; state available, locked, active, done or current (a rim and a dim as well as a colour); shape circle, square, hex or diamond (anything else is a circle); team ally, enemy or empty (pair a side with a shape, so sides are not told by colour alone). */
   nodes: ReadonlyArray<{ id: string; x: number; y: number; label: string; icon: string; state: string; shape: string; team: string }>;
   /** The links under the nodes: each { id, points, active }, points x, y pairs in graph units (og.flow.chart's link points, or the game's own curve sampled), active a path taken. */
   links: ReadonlyArray<{ id: string; points: readonly number[]; active: boolean }>;
   /** Logical extent [x, y, width, height]. Each axis fits independently, reserving measured node/caption boxes. Oversized graphs pan rather than shrink text. */
   view: readonly [number, number, number, number];
-  /** The selected node's id: ringed in the focus colour. */
+  /** The selected node's id: ringed in the focus colour; omitted or empty is none. */
   selected?: string;
   /** What a screen reader calls it; empty is Graph. */
   name?: string;
-  /** A node was pressed (a locked one too: the game says why it is closed). */
+  /** A node was pressed (a locked one too: the game says why it is closed): the event and the node's id. */
   onPick?: (e: UiEvent, id: string) => void;
 }
 
 /**
- * A graph on the HUD's smoked glass: links as lines (lit where taken) under
+ * A map of connected nodes the player can pick from: a skill tree, a route or
+ * mission map, a tech tree, given as nodes with states and the links between
+ * them. Drawn on the HUD's smoked glass: links as lines (lit where taken) under
  * nodes on plates, each captioned beneath on a chip of the well. The view
  * fits each axis around the measured node and caption boxes. Captions reserve
  * their word-minimum width; a graph too large for readable text pans instead
@@ -43,6 +47,8 @@ export interface NodeGraphProps {
  * piecewise coordinate mapping. Zoom and pan are the
  * game's, requested through onViewportChange by drag, wheel, pinch, keys
  * or semantic pan/zoom. Reports pick (a node's id).
+ *
+ * Also known as: skill tree, tech tree, talent tree, world map, level map, route map, mission map, dialogue tree.
  */
 export function NodeGraph(props: NodeGraphProps) {
   let node: UiNode | undefined;

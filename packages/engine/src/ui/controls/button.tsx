@@ -47,10 +47,11 @@ export interface ButtonOptions {
   costIcon?: string | undefined;
   /** A short tag at the trailing edge (NEW, x2), lit so it is seen. */
   badge?: string | undefined;
-  /** Seconds a press or confirm must be held before it presses (hold-to-confirm); `onHold` hears the progress. */
+  /** Seconds a press or confirm must be held before it presses (hold-to-confirm); `onHold` hears the progress. 0 or absent: an ordinary press. */
   hold?: number | undefined;
-  /** Optional controlled/preview hold progress (0..1); driven automatically by `onHold` when omitted. */
+  /** Optional controlled/preview hold progress, a 0..1 fraction drawn as a fill across it; driven automatically by `onHold` when omitted. */
   holdProgress?: number | undefined;
+  /** It was pressed (a click, a tap, or confirm while focused); with `hold`, once the hold completes. Not called while `busy`. */
   onPress?: ((e: UiEvent) => void) | undefined;
   /** The hold's progress, 0 to 1, in `e.value` ("0" when let go early). */
   onHold?: ((e: UiEvent) => void) | undefined;
@@ -82,10 +83,11 @@ export const ButtonPrimitive = definePrimitive({
 });
 
 export interface ButtonProps extends ButtonOptions, HostProps {
-  /** A toggle that is on: screen readers say so, and `aria-pressed:` styles apply. */
+  /** A toggle that is on: screen readers say so, and `aria-pressed:` styles apply. Default false. */
   pressed?: boolean | undefined;
   /** The current one of a set (a tab, a page): screen readers say so, and `selected:` styles apply. */
   selected?: boolean | undefined;
+  /** It cannot be used: it refuses presses (sounding `error`) and the focus, and `disabled:` styles apply. Default false. */
   disabled?: boolean | undefined;
   /** What a screen reader calls it when its content is not words (an icon). */
   label?: string | undefined;
@@ -99,6 +101,7 @@ export interface ButtonProps extends ButtonOptions, HostProps {
   id?: string | undefined;
   /** Classes of the document that uses it; they come after its own, so they win. */
   class?: string | undefined;
+  /** Its place in the Tab order: positive goes first, 0 in tree order, negative is focused only by a press. Absent: a Tab stop in tree order. */
   tabIndex?: number | undefined;
   /** It takes the focus once it shows (a menu's first choice, a dialog's safe one). */
   autofocus?: boolean | undefined;
@@ -106,16 +109,22 @@ export interface ButtonProps extends ButtonOptions, HostProps {
   onFocus?: ((e: UiEvent) => void) | undefined;
   /** The pointer moved over it. */
   onPointerMove?: ((e: UiEvent) => void) | undefined;
+  /** A finger held still on it for 0.5 s; its release then presses nothing. `e.value` is its box. */
   onLongPress?: ((e: UiEvent) => void) | undefined;
+  /** Input actions it answers while focused, by action name (`{ details: … }`); the event's `key` names the action. */
   onAction?: HostProps["onAction"];
+  /** Its label: words (kept to one line, cut with an ellipsis) or any content. */
   children?: any;
 }
 
 /**
+ * Lets the player trigger one action by pressing, clicking or confirming it, given its label and `onPress`; it can show a cost, a binding glyph or require a hold.
  * A press target (NSH base's `Button`), the `ButtonPrimitive` dressed by
  * the pack: `Button.plate` and `Button.plate.<variant>` dress it, every
  * state included. Blocks `onPress` while `busy`, supports structured
  * `leadingIcon`/`trailingIcon` slots, and protects string labels with `truncate`.
+ *
+ * Also known as: action button, cta, call to action, hold to confirm, buy button, menu button, press button.
  */
 export function Button(props: ButtonProps): UiChild {
   const iconClass = () => `${ICON_SIZE[props.size ?? "md"]} @Layout.content`;
