@@ -66,7 +66,8 @@ struct Course {
     blobs: Vec<mist::MistBlob>,
     blob_buffer: Option<wgpu::Buffer>,
     impacts: Vec<FoamImpact>,
-    sprays: Vec<InternalSystem>,
+    /// Each fall emitter and the size of the fall (m) it adds detail to.
+    sprays: Vec<(InternalSystem, f32)>,
     /// Drawn this frame.
     used: bool,
 }
@@ -142,7 +143,13 @@ impl Course {
             })
             .collect();
         let share = spray * mist;
-        let sprays = jets.iter().flat_map(|j| spray::sprays(j, share)).collect();
+        let sprays = jets
+            .iter()
+            .flat_map(|j| {
+                let size = j.fall.lip.distance(j.fall.foot).max(2.0 * j.pool_radius());
+                spray::sprays(j, share).into_iter().map(move |s| (s, size))
+            })
+            .collect();
         Course {
             course: course.clone(),
             mist,
@@ -178,7 +185,7 @@ impl Falls {
         queue: &wgpu::Queue,
         bodies: &[WaterBody],
         quality: &WaterQuality,
-        eye: glam::Vec3,
+        (eye, focal): (glam::Vec3, f32),
     ) -> FallsFrame {
         for c in &mut self.courses {
             c.used = false;
@@ -218,7 +225,13 @@ impl Falls {
             };
             let c = &self.courses[slot];
             frame.impacts.extend_from_slice(&c.impacts);
-            frame.spray.extend(c.sprays.iter().cloned());
+            for (s, size) in &c.sprays {
+                let span = size * focal;
+                let to_eye = eye - s.transform.w_axis.truncate();
+                if to_eye.length_squared() * quality.spray_pixels.powi(2) <= span * span {
+                    frame.spray.push(s.clone());
+                }
+            }
             if let Some(buffer) = &c.blob_buffer {
                 let sorted = mist::sorted(&c.blobs, eye);
                 crate::traffic::write_buffer(queue, buffer, 0, bytemuck::cast_slice(&sorted));

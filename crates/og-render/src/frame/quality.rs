@@ -306,7 +306,8 @@ pub enum QualityPreset {
     /// game that turns one of those back on, ambient occlusion at half
     /// resolution and half the reflection and fog steps.
     Low,
-    /// The full frame ([`RenderQuality::default`]).
+    /// The full frame with medium terrain shading, half-size shadow maps
+    /// and clouds marched at one third of the frame's size each way.
     Medium,
     /// The full frame refined: contact-hardening shadows, the probe GI in
     /// four cascades of 96 rays, sixteen reflection probes at 256 texels,
@@ -364,7 +365,14 @@ impl RenderQuality {
                 effects: QualityPreset::Low,
                 sky: QualityPreset::Low,
             },
-            QualityPreset::Medium => RenderQuality::default(),
+            QualityPreset::Medium => RenderQuality {
+                terrain: TerrainQuality::Medium,
+                shadow_map_scale: 0.5,
+                cloud_texel: 3,
+                cloud_step_scale: 0.75,
+                max_anisotropy: 8,
+                ..RenderQuality::default()
+            },
             QualityPreset::High => RenderQuality {
                 shadow_filter: ShadowFilter::Contact,
                 ssgi: true,

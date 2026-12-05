@@ -43,6 +43,9 @@ pub struct WaterQuality {
     /// The falls' spray particles, a share of their full count (0: the
     /// mist alone).
     pub spray: f32,
+    /// Below this projected size of the fall, its curtain and mist carry
+    /// the spray (0: simulate individual drops at every distance).
+    pub spray_pixels: f32,
 }
 
 impl WaterQuality {
@@ -63,9 +66,10 @@ impl WaterQuality {
                 planar_auto: false,
                 planar_scale: 0.5,
                 spray: 0.0,
+                spray_pixels: 0.0,
             },
             QualityPreset::Medium => WaterQuality {
-                clip_cells: 96,
+                clip_cells: 80,
                 clip_levels: 9,
                 fft_cascades: 3,
                 fft_size: 128,
@@ -78,6 +82,7 @@ impl WaterQuality {
                 planar_auto: false,
                 planar_scale: 0.5,
                 spray: 0.5,
+                spray_pixels: 32.0,
             },
             QualityPreset::High => WaterQuality {
                 clip_cells: 128,
@@ -93,6 +98,7 @@ impl WaterQuality {
                 planar_auto: true,
                 planar_scale: 0.75,
                 spray: 1.0,
+                spray_pixels: 0.0,
             },
         }
     }

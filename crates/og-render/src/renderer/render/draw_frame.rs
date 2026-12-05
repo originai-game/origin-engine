@@ -284,17 +284,23 @@ impl Renderer {
             && scene.lighting.reflection_probes.is_empty();
         // The rivers' falls before the particles: their drops and spray are
         // the particles' own systems (systems/water/fall).
-        let falls_spray: Vec<crate::particles::InternalSystem> = match self.world.water.get_mut() {
-            Some(w) if !scene_water.is_empty() => w
-                .prepare_falls(
-                    &self.device,
-                    &self.queue,
-                    scene_water,
-                    &water::WaterQuality::preset(scene.frame.quality.water),
-                    camera.position,
-                )
-                .to_vec(),
-            _ => Vec::new(),
+        let simulate_particles = self.particles.simulation == ParticleSimulation::Auto
+            && self.runs(FramePass::Particles);
+        // Other eyes may be close to a fall far from the main camera.
+        let focal = if scene.frame.views.is_empty() && scene.lighting.reflection_probes.is_empty() {
+            crate::scatter_cull::lod_distance(cam.view_proj, self.height)
+        } else {
+            f32::INFINITY
+        };
+        let falls_spray = match self.world.water.get_mut() {
+            Some(w) if !scene_water.is_empty() => w.prepare_falls(
+                &self.device,
+                &self.queue,
+                scene_water,
+                &water::WaterQuality::preset(scene.frame.quality.water),
+                (camera.position, focal),
+            ),
+            _ => &[],
         };
         let textures = &self.cache.textures;
         let particle_frame = self.particles.gpu.prepare(
@@ -302,8 +308,7 @@ impl Renderer {
             &self.queue,
             scene,
             // Without compute every emitter simulates on the CPU.
-            self.particles.simulation == ParticleSimulation::Auto
-                && self.runs(FramePass::Particles),
+            simulate_particles,
             self.info.caps.contains(Caps::INDIRECT),
             main_oit_capable,
             oit_order_free,
@@ -311,7 +316,7 @@ impl Renderer {
             |i| textures[i].alpha_bounds,
             camera.position,
             cam.forward,
-            &falls_spray,
+            falls_spray,
         )?;
         // Mesh particles read the f32 vertices of a compact mesh too.
         for &m in &particle_frame.meshes {

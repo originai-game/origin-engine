@@ -1015,7 +1015,7 @@ pub struct RenderSettings {
     #[og::min(1)]
     #[og::max(4)]
     pub shadowCascades: u32,
-    /// The shadow atlas at this fraction of its full side: the cascades' (RenderOptions.shadowMapSize, 2048 texels by default), a local light's view a quarter of it, within 64 texels and the device's limit (and 4096). Changing it remakes the atlas next frame.
+    /// The shadow atlas at this fraction of its full side: the cascades' (RenderOptions.shadowMapSize, 2048 texels by default), a local light's view a quarter of it, within 64 texels and the device's limit (and 4096). Low and medium set 0.5, high 2. Changing it remakes the atlas next frame.
     #[og::default(1)]
     #[og::min(0.125)]
     #[og::max(4)]
@@ -1095,12 +1095,12 @@ pub struct RenderSettings {
     /// Under TAA, the temporal resolve from the render scale (DisplaySettings.renderScale) to the output: auto (the default and medium: fsr3 below scale 1, taau at it), taau (low) or fsr3 (high). A device lacking fsr3 (RenderCapabilities.upscalers) draws taau. Switching restarts the history.
     #[og::default(auto)]
     pub upscaler: Upscaler,
-    /// The most samples a material map's anisotropic filter takes (1 to 16; 1 is trilinear): fewer blur a surface seen at a grazing angle sooner, for less texture bandwidth. Low sets 4; medium, high and the default 16. A device that filters no anisotropy (a software rasterizer) takes 1 whatever this says. Changing it remakes the materials' bindings next frame.
+    /// The most samples a material map's anisotropic filter takes (1 to 16; 1 is trilinear): fewer blur a surface seen at a grazing angle sooner, for less texture bandwidth. Low sets 4, medium 8, high and the default 16. A device that filters no anisotropy (a software rasterizer) takes 1 whatever this says. Changing it remakes the materials' bindings next frame.
     #[og::default(16)]
     #[og::min(1)]
     #[og::max(16)]
     pub maxAnisotropy: u32,
-    /// og.Clouds' samples along each view ray through a layer times this: 48 at 1 (8 to 256), the rain shafts' 12 (6 to 32), and towards the sun from each: 5 at 1 (2 to 6). Low sets 0.5 (3 towards the sun), high 1.5 (6). More is smoother in thin and far cloud and shades each billow by the next more finely, at a higher GPU time.
+    /// og.Clouds' samples along each view ray through a layer times this: 48 at 1 (8 to 256), the rain shafts' 12 (6 to 32), and towards the sun from each: 5 at 1 (2 to 6). Low sets 0.5 (3 towards the sun), medium 0.75, high 1.5 (6). More is smoother in thin and far cloud and shades each billow by the next more finely, at a higher GPU time.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(5)]
@@ -1113,7 +1113,7 @@ pub struct RenderSettings {
     /// og.Clouds' fine work: the detail in the light near the eye, more of it towards a low sun, the cloud map read smoothly near the eye, the cirrus' finest fibres. Low disables it.
     #[og::default(true)]
     pub cloudDetail: bool,
-    /// The frame's pixels each texel of og.Clouds' march spans each way (2 to 4): the clouds are marched at the frame's size over this, a quarter of the texels each frame with the rest carried from the frames before, and drawn up from there. Low sets 4 (a quarter of 2's texels, softer cloud edges); medium, high and the default 2.
+    /// The frame's pixels each texel of og.Clouds' march spans each way (2 to 4): the clouds are marched at the frame's size over this, a quarter of the texels each frame with the rest carried from the frames before, and drawn up from there. Low sets 4 (a quarter of 2's texels, softer cloud edges); medium 3; high and the default 2.
     #[og::default(2)]
     #[og::min(2)]
     #[og::max(4)]
@@ -1123,12 +1123,12 @@ pub struct RenderSettings {
     #[og::min(0)]
     #[og::max(4)]
     pub airStepScale: f32,
-    /// What the terrain's shading spends near the eye (past where a pixel spans a tile's texel it reads its baked far albedo whatever this says): high (the default, and the medium and high presets) hex-tiles each layer whole, lays the macro relief's six sizes (96 to 3 m) and reads the layers' detail normals; medium blends the hex tiles only along their seams, three relief sizes (96 to 24 m), no detail normals; low (the low preset) reads each layer once, no macro relief, and reads a terrain stamp's sky in half the directions.
+    /// What the terrain's shading spends near the eye (past where a pixel spans a tile's texel it reads its baked far albedo whatever this says): high (the default and high preset) hex-tiles each layer whole, lays the macro relief's six sizes (96 to 3 m) and reads the layers' detail normals; medium (the medium preset) blends the hex tiles only along their seams, three relief sizes (96 to 24 m), no detail normals; low (the low preset) reads each layer once, no macro relief, and reads a terrain stamp's sky in half the directions.
     #[og::default(high)]
     pub terrainQuality: TerrainQualitySetting,
-    /// What the water spends (og.Water). Every row draws the same water, a lower one on coarser grids. medium (the default and the medium preset): the surface's clipmap of 9 levels of 96 cells, three FFT cascades of 128 texels with the coarsest displacing the surface, two foam field levels of 256, the caustics' grid, a 128 disturbance grid, the falls' spray at half. low (the low preset): 8 levels of 64 cells, two cascades of 64 that only shade, one foam level of 128, no caustics' grid and no disturbance grid (the contact foam stays), the falls' mist without spray. high (the high preset): 10 levels of 128 cells, three cascades of 256 with two displacing, two foam levels of 512, a 256 disturbance grid, the refraction blurred by depth and roughness, the full spray, and the scene mirrored in the largest calm body in view (og.Water.reflection auto).
+    /// What the water spends (og.Water). Every row draws the same water, a lower one on coarser grids. medium (the default and the medium preset): the surface's clipmap of 9 levels of 80 cells, three FFT cascades of 128 texels with the coarsest displacing the surface, two foam field levels of 256, the caustics' grid, a 128 disturbance grid, the falls' spray at half with the mist alone carrying it on falls under 32 pixels across. low (the low preset): 8 levels of 64 cells, two cascades of 64 that only shade, one foam level of 128, no caustics' grid and no disturbance grid (the contact foam stays), the falls' mist without spray. high (the high preset): 10 levels of 128 cells, three cascades of 256 with two displacing, two foam levels of 512, a 256 disturbance grid, the refraction blurred by depth and roughness, the full spray, and the scene mirrored in the largest calm body in view (og.Water.reflection auto).
     pub waterQuality: GraphicsQuality,
-    /// What the ground cover spends (og.GroundCover): where blades are drawn one by one, where strips and then the ground's colour take over, how small on screen a copy shrinks before the ground's colour takes it, and which shadows it casts. Every row draws the same cover to the horizon, a lower one coarser and nearer. medium (the default and the medium preset): blades at full density to 90 m with seven segments, strips from 45 m, copies down to 3 px, blades and small copies in the first cascade, trees in all and their impostors with parallax. low (the low preset): blades at a quarter density to 40 m with three segments, strips from 20 m, copies down to 6 px, no blade or small-copy shadows, trees in two cascades, flat impostors. high (the high preset): blades to 160 m, strips from 80 m, copies down to 2 px, blades in two cascades and small copies in one, impostors marched from below, trees in planar reflections.
+    /// What the ground cover spends (og.GroundCover): where blades are drawn one by one, where strips and then the ground's colour take over, how small on screen a copy shrinks before the ground's colour takes it, and which shadows it casts. Every row draws the same cover to the horizon, a lower one coarser and nearer. medium (the default and the medium preset): blades at half density to 64 m with five segments, strips from 32 m, copies down to 3 px, blades and small copies in the first cascade, trees in all and their impostors with parallax. low (the low preset): blades at a quarter density to 40 m with three segments, strips from 20 m, copies down to 6 px, no blade or small-copy shadows, trees in two cascades, flat impostors. high (the high preset): blades at full density to 160 m with seven segments, strips from 80 m, copies down to 2 px, blades in two cascades and small copies in one, impostors marched from below, trees in planar reflections.
     pub vegetationQuality: GraphicsQuality,
     /// What the sky spends (og.Sky and what is drawn in it). Every row draws the same sky, a lower one more coarsely, but for the shafts the clouds cast through the air seen against the sky, which low leaves out (the air in front of the scene keeps them at every row). medium (the default and the medium preset): og.Aurora's curtains followed by 384 points each and their sheets read at 4 samples where a view ray crosses them; the shafts at 6 samples along a ray under the clouds. low (the low preset): 192 points, 2 samples, the curtains moved every other frame; no shafts against the sky. high (the high preset): 768 points, 8 samples; the shafts at 10.
     pub skyQuality: GraphicsQuality,

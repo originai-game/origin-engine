@@ -197,9 +197,9 @@ impl WaterRenderer {
         queue: &wgpu::Queue,
         bodies: &[WaterBody],
         quality: &WaterQuality,
-        eye: Vec3,
+        view: (Vec3, f32),
     ) -> &[crate::particles::InternalSystem] {
-        self.falls_frame = self.falls.prepare(device, queue, bodies, quality, eye);
+        self.falls_frame = self.falls.prepare(device, queue, bodies, quality, view);
         &self.falls_frame.spray
     }
 
