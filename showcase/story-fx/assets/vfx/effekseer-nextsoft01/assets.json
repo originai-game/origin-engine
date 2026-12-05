@@ -1,0 +1,2062 @@
+{
+  "engine": {
+    "version": "0.1.0",
+    "revision": "27b1a1d3b5f7c14d7fc4ed386ad897727e0b7ea3"
+  },
+  "files": [
+    {
+      "path": "content/HealPotion1.ts",
+      "sha256": "d58244bd87ba768e188a30cda4729ffd8ad7993fb08824981b3557e3ba8bfa06",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/HealPotion1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/HealPotion1/n0.emitter.ts",
+      "sha256": "3063ab94585c0cb9be99779f513166f43e84fb84363b1a67107073cae03cb5ad",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/HealPotion1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/HealPotion1/n1-0-0.emitter.ts",
+      "sha256": "6d14c1bec22c165290206d6c2e1087e91b598bc8f11d6709c876dd4e4c5fccce",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/HealPotion1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/HealPotion1/n1-0.emitter.ts",
+      "sha256": "e865447d55b1cdb96c72f2d7f0f3aa2b6827761f1f3dfb33efaeb2bd68ea1de2",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/HealPotion1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/HealPotion2.ts",
+      "sha256": "d1e0b094b166238345ad0e1f3c1677686d175f928fe35b07238164119b1e2cb6",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/HealPotion2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/HealPotion2/n0-0.emitter.ts",
+      "sha256": "422798acc6d93f87e2370d4f08231606cee13b1bb8ba2dbec11e7c382a0a556b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/HealPotion2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/HealPotion2/n0.emitter.ts",
+      "sha256": "3abd6498b7052f8c4fa2f49d619ff182f4b4c45b0d3ea8a94b776f04fb89d09c",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/HealPotion2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/HealPotion2/n1.emitter.ts",
+      "sha256": "9a8038a96afdb157b8333a780fe8851e9ee562b23052e2a39f45b555afcc4ee8",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/HealPotion2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/HealPotion2/n2.effect.ts",
+      "sha256": "9d0c7e52baf58b397a9d5989a4d754015a392194acfa24888ea0a06571f4a396",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/HealPotion2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/HealPotion2/n3.emitter.ts",
+      "sha256": "a29cc81ad620cc1d1133cb4a73cae99bdea3070494044292040e2971e122ba6f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/HealPotion2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicCold.ts",
+      "sha256": "8e8b0fefa7079b8556c8aaf7db024eb96a57e156dc3a7a887df8920571a1d8e5",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicCold.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicCold/n0.emitter.ts",
+      "sha256": "59f889737a7784bccb1a8f3d47bf1f9e545dbc6c88f6e0fcbb08e0b8ee9c603d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicCold.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicCold/n1.emitter.ts",
+      "sha256": "cb36e756887d8403c1f22fe1f93dcc424a3dca2f847dc09ca6d99316332372dc",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicCold.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicCold/n4.emitter.ts",
+      "sha256": "fd00704a5eadb9c55e9f7a09b5a4ebba357564b4af260e823fa6f9a1d115b21d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicCold.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicDark.ts",
+      "sha256": "202447846040fcfc7ed419895bb0c676408c6a22c067cf28288c962ceb60e686",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicDark.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicDark/n0.emitter.ts",
+      "sha256": "3b2729ed4a1ea54fdc4c25e8d5a7e3125d9ccf2d39d68e6b129175466cd3c655",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicDark.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicDark/n1-0.effect.ts",
+      "sha256": "21405a730517b63bf91c51ccabb650ffeb9c41d86bc4bc30638e0531618064b5",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicDark.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicDark/n2.emitter.ts",
+      "sha256": "750af533069569f36548ca0a4dfee9d5d55e63fb805830b679ed8e97e4371380",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicDark.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicFire1.ts",
+      "sha256": "f16d6d6cfa98564e50e0e5b3a745d16e1d7462981577d15d18b4d1102ff86726",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicFire1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicFire1/n0.emitter.ts",
+      "sha256": "6c462767d8b689b5f27d2e7848ffe2958fea1204ee87e93830e2cda688473101",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicFire1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicFire2.ts",
+      "sha256": "e1716fa444b25123e729a6e2c8b2e9f28ae969ee2451c82417da10683f9895b4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicFire2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicFire2/n0.emitter.ts",
+      "sha256": "6c055e4f733ff565d2e5cb73c85355fbc1f03a3aa703004c9250690c9549448a",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicFire2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicHeal1.ts",
+      "sha256": "e4afb04f8e3d626228af0132d1ec8428dbb0afcde35de8f02f6eb3159a8e1075",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicHeal1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicHeal1/n0-0-0-0.emitter.ts",
+      "sha256": "4e3e4fe553eb497751223a7516828555586cac5d880ff8872a8b05a51ab532f0",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicHeal1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicHeal1/n0-0-0.effect.ts",
+      "sha256": "7b20fab0f3cb3af7d308caa0068499f02ada0779f9735a88b2830035ec954391",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicHeal1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicHeal1/n0-1-0-0.emitter.ts",
+      "sha256": "301e4614ec3eade92d62c9e958c4245b04f5e465fe81b7d16eeeb72d26d3551f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicHeal1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicHeal1/n0-1-0.effect.ts",
+      "sha256": "e9f2529a0f39838ae20f2ce3399949127d49a2b4c52fb89f31579547a6bd7737",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicHeal1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicHeal2.ts",
+      "sha256": "c965b3ed648a8dccae18f48da30fc08dfaca7784bfc16563e73002f1c94aa304",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicHeal2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicHeal2/n0-0-0.emitter.ts",
+      "sha256": "000296949d7b0ac12194f2fdd11e3276fa831b6650b232d9a27d74d5c324ff4b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicHeal2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicHeal2/n0-0.emitter.ts",
+      "sha256": "ba5424316b88a900f9017e67c104e918814a49ae353da34fc36aeac6d47502f3",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicHeal2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicHeal2/n1.emitter.ts",
+      "sha256": "93376ff5353dcfd2010887a5faacc3fd3b0102bd0469dd73d97d9c569d0ab552",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicHeal2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicHeal2/n2.effect.ts",
+      "sha256": "32c927b63ac15fb31a29418307c948a8e88a9428bab6505eba8f046edf4facb3",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicHeal2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicHeal2/n3.effect.ts",
+      "sha256": "72ca3bc0818557cc9e67fb6287bc96e50a12b025c54c4912076acf6f87477be1",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicHeal2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicLight.ts",
+      "sha256": "629962a4b6bf4620f6e28d6fb09242ad979339a432c5bd636fd9f4d96deb5bf2",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicLight.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicLight/n0.emitter.ts",
+      "sha256": "6f1d5deb19d91872595278d60c9cc5d7873a47c0b3e58df3884a68e05ae4bc1e",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicLight.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicLight/n1.emitter.ts",
+      "sha256": "39707e2128fdfa610148982dc6c7e6f4ea7df2568983629c453601c2934d5d33",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicLight.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicLight/n2.effect.ts",
+      "sha256": "f41a3ce2a5dd9687e5aecd90bd886f21ef39ab47168547890b29b874f1f63235",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicLight.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicLight/n3.effect.ts",
+      "sha256": "885829ecb8a978289a3be5586e073113218b3ba1b600a4e7f2d1f659c830fbe7",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicLight.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicLight/n4.emitter.ts",
+      "sha256": "c2fc08e19f6279a368acddf51c47fa87cf623e05fc43b50e56dfbb03466ea6bf",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicLight.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicLight/n5.emitter.ts",
+      "sha256": "18272c375de83e86d55a4d3406d811ba6dd89e54ba0f4449c832e416ddd99e5b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicLight.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicMeteo.ts",
+      "sha256": "1b588435e7ad4c5a8a7463608eabf1a9cebec4cf7e26eba04deba9a3a0f6b466",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicMeteo.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicMeteo/n0-0.emitter.ts",
+      "sha256": "f2a8eaee65e80dac6fed54fe78eb1183f5b3beba9b27eb724d369f84cba41bcc",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicMeteo.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicMeteo/n0-0.parent.ts",
+      "sha256": "72c1396a2ee5b12ee9888b90befaf4e9fd31b0c88244b8ba3a4f6033fec14907",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicMeteo.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicMeteo/n0-1.emitter.ts",
+      "sha256": "2c1061d27bdbb579c99f1d88976100f93a78d076785b63c585657741341d9122",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicMeteo.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicMeteo/n0-1.parent.ts",
+      "sha256": "c37124bae367b6673a84f89f3335cb7b9c55f281f352d00fe7b9420a46bce444",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicMeteo.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicMeteo/n0.emitter.ts",
+      "sha256": "b090eb329ae5c4b8f286e1277b6cb33554c38875564a03abea1f2f8768ede3db",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicMeteo.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicShield.ts",
+      "sha256": "1adf8b8ce3611c116bbeefaefca421deec4408e0215cda28d6bf134fef33157b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicShield.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicShield/n0.effect.ts",
+      "sha256": "602df937f6ad1c6c2029ce29e2e6981b81532985e38d63189cd24cb3c03e697c",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicShield.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicShield/n1.effect.ts",
+      "sha256": "2d3ad43a5a697482fd52b536d6876b6102dae1f284b1ac4cacc2b841a48bb81f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicShield.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicSword.ts",
+      "sha256": "cf2c6892b6e6435fced1f3dd8b2db6b3b219ab468a5791d3ca29e6e37e95d498",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicSword.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicSword/n0.emitter.ts",
+      "sha256": "4352a0f20ce5dee75a3598336839fd03ac717c7f5a8657e65f02ace0025aa125",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicSword.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicSword/n1.emitter.ts",
+      "sha256": "69e7f1779255337dfe082e8644bdd0c13104c46b6ef6327f5c800d6c79ff8c28",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicSword.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicSword/n2.effect.ts",
+      "sha256": "c23ea6956948e3e5223982c21641b580f61b5fa3a9974ba291f3f3c4aa33df59",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicSword.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicSword/n3.emitter.ts",
+      "sha256": "a4b05e4de54cb3c50acff0cf0156b0b323b0f5f3ed62c9c7fd3811cf1469a859",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicSword.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicSword/n4.emitter.ts",
+      "sha256": "48824d45cfd08ae389a23d415b3cdb18adc5194017e3d1e8efe60404fda1dd6c",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicSword.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicThunder.ts",
+      "sha256": "df6b0b485e2f9d2f8df1a01112bb51fc64ce38463d748a8a770c326a84ab657f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicThunder.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicThunder/n0.emitter.ts",
+      "sha256": "6110fa1c8b5337a29d906dc220e7715672ea81e482cdaad151fb649e278e42b9",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicThunder.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicThunder/n1.emitter.ts",
+      "sha256": "2ed275d3e2a607b536f8c82c057d08d05363dffb78aca9087f34089d908522c9",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicThunder.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicThunder/n2.emitter.ts",
+      "sha256": "1efab48eddc4186a7e6870d68a7f55ca08ef9db509eba8a399046eb7060908e3",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicThunder.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicThunder/n3.emitter.ts",
+      "sha256": "14539e3dc999d4f255dcede700f5debef47193453eb0a7b5ac60d030ca6d1ad2",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicThunder.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicThunder/n4.emitter.ts",
+      "sha256": "486197909d9f1512093d67c9e358c02d67285c270de87dc4ac6e2009e8a3549b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicThunder.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicThunder/n5.emitter.ts",
+      "sha256": "89b6fd22ee7445e751643a3630a1953f69931e113f346f9faf9837ca17fe6afd",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicThunder.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicTornade.ts",
+      "sha256": "0c0d4757b6a562bde5d7a83d5210379058e18050484f2482ed2e1ff0a85f36bc",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicTornade.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicTornade/n0-0-0.effect.ts",
+      "sha256": "3991e729b66704beea369029f12c7ba61adc1bf36e2eb8e35eccca9ec105881f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicTornade.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicWater.ts",
+      "sha256": "ec78dae19fb43795e02b7beee110dbe14dac5e16c5655f509e565357fa3031e3",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicWater.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicWater/n0.emitter.ts",
+      "sha256": "775732c6119899887c144d596e2d2ec65c56b54e8e6accdf14de1b0013ab0559",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicWater.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicWater/n1.emitter.ts",
+      "sha256": "20eac303b3e4d79cd6006a060fc76de7446926328f27b23ac97b48adb5935341",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicWater.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicWater/n2.emitter.ts",
+      "sha256": "c4ec8414b3b60f12bed4c596b140dc9d512695bee5df1813c658284bbb1b3098",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicWater.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicWater/n3.emitter.ts",
+      "sha256": "2c12c04f0cb3fe84312f596f25c57dfd82f6660cd0138e9c8356a5fc99babfd5",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicWater.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicWater/n4.emitter.ts",
+      "sha256": "fcb0e0f5d65a980743b0ab6dc9cd2f46eb18e10c589cee364644fe882678aade",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicWater.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicWater/n5.emitter.ts",
+      "sha256": "2ecd1d45a032c7b2225ff90fa6af007c25b1faf80c6a12a09926fada26417e15",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicWater.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicWater/n6.emitter.ts",
+      "sha256": "bd33eacc196049814d5277482738eb8a934c61566d033edd301e504180e032ec",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicWater.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicWater/n7.emitter.ts",
+      "sha256": "c741e48cb11c0b91a56a1c853c89ebd8710ea4e07854a19efa92f59073e7fb07",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicWater.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/MagicWater/n8.emitter.ts",
+      "sha256": "649c44bfce15a79d70b161b00ec1e7f7efdc62e102acd145dcbce4747301a094",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/MagicWater.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/PowerUp.ts",
+      "sha256": "d8c19428d12ea76214caa0952739384cdec52f862a2d276b2bd8812dc12c5c61",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/PowerUp.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/PowerUp/n0.effect.ts",
+      "sha256": "94481745e2df0ad5cc46f711e9d0b5f02f07453cd2dfba6d9ee942456d7a018a",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/PowerUp.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Spear1.ts",
+      "sha256": "0bed124bc45f950c01192d3151bb4ddbe1630bf82674033cafe18f4f16a45584",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Spear1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Spear1/n0.emitter.ts",
+      "sha256": "ec426fe98bfad502ad4f167a585b90b68d64d7bfdc8270b697f3383b5a7a445c",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Spear1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Spear1/n1.emitter.ts",
+      "sha256": "3c514eda5bc462c8236434df53e847348a3c344fb85efed9b2186b0831118b84",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Spear1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Spear1/n2.emitter.ts",
+      "sha256": "3756b16005a24a87f60fbd644679a9f5b37276cd482066df10e3de18560de67d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Spear1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Spear2.ts",
+      "sha256": "cd9482f38b4ec639727b7b70b5f5c5cbc9ec509d8991be10f16ad7e379293574",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Spear2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Spear2/n0.emitter.ts",
+      "sha256": "9f98c2f63317c0ea60e3afc29e1d0fc1a61976297a9f85b03de9c56cf039b2f8",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Spear2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Spear2/n1.emitter.ts",
+      "sha256": "f994b3a6fd8cb8c9e4c062d8c859f27ab256b956ec19d433d3f644c5324631dd",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Spear2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Sword1.ts",
+      "sha256": "cc5537b846f6d9a79d9bbbadfeef0f029873c95b9f0a206cc3caa7410fc1f70c",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Sword1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Sword1/n0.emitter.ts",
+      "sha256": "f9ebf0e7a5f1e358aee44732e9241185e05e90294f5f580f40fc92a857686835",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Sword1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Sword1/n1.emitter.ts",
+      "sha256": "3c514eda5bc462c8236434df53e847348a3c344fb85efed9b2186b0831118b84",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Sword1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Sword1/n2.emitter.ts",
+      "sha256": "3756b16005a24a87f60fbd644679a9f5b37276cd482066df10e3de18560de67d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Sword1.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Sword2.ts",
+      "sha256": "ca2e3396aa62437037e76808b9fa06458242f83da350bada2f130dfc35df4c83",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Sword2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Sword2/n0.effect.ts",
+      "sha256": "6e6f4226f969c5455cb625d417814adc5ccb4804a38ddf57dcacc2ab3ddfb761",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Sword2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Sword2/n1-0-0.effect.ts",
+      "sha256": "e2e10e92c9ff9f55813c1cac1b8f65755192b0d8e767eb116d260149973b1a14",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Sword2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Sword2/n2.emitter.ts",
+      "sha256": "81e5c57f1322731a594bb4296853be26604fd8ca23ace5fede29ccd22fc3b7af",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Sword2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Sword2/n3.emitter.ts",
+      "sha256": "30f75946cea1bb4d2431d8fe631ffa306ad10d5256b6b9459e87088c51094258",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Sword2.efkproj"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/textures/Aurora.ts",
+      "sha256": "501b135b204c3ebacfb5d38eb3aa884a9237618796e8d462b4ecd12c0358bb3b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Aurora.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/AuroraRing.ts",
+      "sha256": "6fa31038a091ea942f88b5eeab537dc23534750087d45d16dee16f7e8af84da0",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/AuroraRing.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Burst01.ts",
+      "sha256": "85a6c6bba99795204debb319d243d4847ed727f7f74b8859ed8b05708c5622b9",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Burst01.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Cloud01.ts",
+      "sha256": "68410a6514ac36320b248476f4e92a24de260877df57a627faaf141fa8057dec",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Cloud01.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Crystal001.ts",
+      "sha256": "6a23ae3dc1a1833d825439dba28f1504c902e64b6b57e3e9529188ed7410fa72",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Crystal001.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Crystal002.ts",
+      "sha256": "3a6b31aedf6c1c10b3fab81422493d87a4ecd7520162e8064debb3de69a7d99c",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Crystal002.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/FlameRadiation.ts",
+      "sha256": "29852f376eaf656e843885063bece00009499fd8a7716f8dca9083327f09fbeb",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/FlameRadiation.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Foam001.ts",
+      "sha256": "e2096db7cceda8ad4a7aa27d8d3ecf5ad64cfb19c0beaa0175e172cdbf98650a",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Foam001.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Foam002.ts",
+      "sha256": "1ecfd15714795b9ce2b81f5fa7cc8bda1a473d399c2d84b64d138b41319fd955",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Foam002.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Foam003.ts",
+      "sha256": "878f06fd70e8e131f976640a01b22afd5bf8f2417534503297a3a8495ed0813b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Foam003.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Fog001.ts",
+      "sha256": "3ba4d60f5253504b6e73387095c864c16763b07f8fc3da0901c0716daee7fcf7",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Fog001.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Fog3001.ts",
+      "sha256": "0dc7c3925b48e991726886094b482a83b7d3423d9482ff14ca1201a9d456b3fa",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Fog3001.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Line01.ts",
+      "sha256": "330e5b419d87f04398156bb04838bf1694dbf3bb1c9cf702e078019bc5008a34",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Line01.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/MagicCircle1.ts",
+      "sha256": "d21a2b9c9ce9ec6b7b341cdf0b6ab36a020cbb7bd45c1299d8290f90906554c2",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/MagicCircle1.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/MagicCircle4.ts",
+      "sha256": "3af5b23f39d06bf786948ff89816f7402864a1eba70f49715b2e5932fa3113ea",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/MagicCircle4.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Particle01.ts",
+      "sha256": "31310b6a145859d779dcb1393e8b3a83dc2afab6316be6719b18919260aa8c28",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Particle01.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Particle02.ts",
+      "sha256": "39e5f977aef25a84766f22feb041cae7d612eb286f55dc7ec950a3fc8d465eaa",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Particle02.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Particle03.ts",
+      "sha256": "7efe75cdac935bd6d3c8a6f6aa69daf2b5d3092e59879d9742538b0843e46f0e",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Particle03.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Photon.ts",
+      "sha256": "173910b281de1d47e7a03e8df95c582a515c73770c8ebc3cf93f4c0658aeeaa6",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Photon.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/PolkaDot.ts",
+      "sha256": "34d95cac3fd1bf62dd037ce5ad7dd7a4dfcc6be796ac2fbed4daa146a400cd2b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/PolkaDot.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/SaintArrow.ts",
+      "sha256": "1ab92a79b4f380d2d0a4c357a2e140c40d8ee292dc6338f4e30cf9c3834aeb1f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/SaintArrow.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/ShadowEye.ts",
+      "sha256": "623d9b441f207b83d09d7398ad1d1c1b67bc750ea65446ebcdae862d29ce77df",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/ShadowEye.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Shock_wave001.ts",
+      "sha256": "ccdc42f83a7cb2a0b6fd6e35a0fed9652595581a0c45d69851f9b198e291b721",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Shock_wave001.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Shock_wave_ring004.ts",
+      "sha256": "e328931ccd0b896a02de28a338642b2be6b30466136e67ad2c8aa2285c7a9bb1",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Shock_wave_ring004.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/SnowCrystals_M.ts",
+      "sha256": "21042bc21f15a2f1c34865241f8f2f912a3d190264a3599434fa8576f0b099c0",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/SnowCrystals_M.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/SnowCrystals_S.ts",
+      "sha256": "4bc50062442c5c6154f89418f3c700fc3ad28784186ac83d929ec6d2119942d7",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/SnowCrystals_S.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/StanBlade.ts",
+      "sha256": "f96aa82d2365beeca28dc665751465dea565a1b67977c5e783a4bdfb55952482",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/StanBlade.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Sword002.ts",
+      "sha256": "59835b756bc1f17d8f5eecca51ed5a7da602efd65a6beadc101f04c8cd8b2691",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Sword002.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Thunder01.ts",
+      "sha256": "982cb6a7bf414b00fa9167d73a002dce7ccb0f5b7d7178c2c7b256326fe47736",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Thunder01.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Thunder10.ts",
+      "sha256": "0f726f26dcb7c357e89eacb69cd5861124d115c5442494d5911ffe47605b7ae4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Thunder10.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/kirakira.ts",
+      "sha256": "11001f9c2b348d86d016dbf0d0f94ef7637e775b08f5787d65149bf2b92c10b4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/kirakira.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/t0002.ts",
+      "sha256": "fe1919153d08256066e5aa98547a917a15080f8bcc3e98fb35e2f27d84b6c2c8",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/t0002.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/t0007.ts",
+      "sha256": "fde03f5fa0cb858955a54c80c211194103bcd7e553110d3ad30ef473cc35d046",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/t0007.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "extension.json",
+      "sha256": "a9e03de2f6be1fcd415946ae45b42ae3862f4b703875609b6440586f5d914c81",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "authored"
+    },
+    {
+      "path": "textures/Aurora.png",
+      "sha256": "e756192afd2e7e8be11e798b07542fbfae399d5703803fec19ff5df5494354c0",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Aurora.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/AuroraRing.png",
+      "sha256": "e6c64b342b2730c93ff70049d392885c24be1685e90d2e8d2a398f04e0f4eea4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/AuroraRing.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Burst01.png",
+      "sha256": "8ea1d671a9e17f6c0a73fe2378708c4ce1a11ff16c7f420caa6a8ccb0d44c2ae",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Burst01.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Cloud01.png",
+      "sha256": "4e9846ddefb9d33469402edd7fe4dc74cdd0c6b48972acfcdc06a916ffd66894",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Cloud01.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Crystal001.png",
+      "sha256": "f268cda7ab629e27634ebd71612d13eb951dd60685eb1ec78d844b8ab9ef8e23",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Crystal001.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Crystal002.png",
+      "sha256": "3c1fa21de17fdeb0b9288d38f9523f7cce74d582b8d32dba0194a6fcd2a46b92",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Crystal002.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/FlameRadiation.png",
+      "sha256": "e7351e4efd7d9530798ce66469a5368ecb357c282fc05eed87664c0bfb9b1ede",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/FlameRadiation.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Foam001.png",
+      "sha256": "6c34d96f48009c8d66dd044f04d9539ae01606e3c2dc384b61d483d7a2eecb8c",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Foam001.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Foam002.png",
+      "sha256": "8ef95c08b6c47a0d04ed4669b5744b59f22996c011f19c9a895a4f007c820570",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Foam002.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Foam003.png",
+      "sha256": "c531c05797ea95321c2ebc10d4afcd2d7c3a8986a4063107272b476a263d9f1f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Foam003.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Fog001.png",
+      "sha256": "2f16da9bd7bd70a41079f9764b4467bd610341e8eb3c6ef32feba6f23c0c7c16",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Fog001.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Fog3001.png",
+      "sha256": "31c1a7860e55fe082dd89d593439f3329522e111792bf88fedd91b72b1bb8003",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Fog3001.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Line01.png",
+      "sha256": "8a12d37ac233d3f7852257c3dc428d250f93a72ca049064284433de30ed942f0",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Line01.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/MagicCircle1.png",
+      "sha256": "9b0dc41a117dcb2052a294f5a06532632bea6a836ca324c17076738acc0bc47f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/MagicCircle1.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/MagicCircle4.png",
+      "sha256": "0086fd31af48e070f2a9d29d95faf25ee81c5fc9f1702cd880bc85f4e090f3e9",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/MagicCircle4.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Particle01.png",
+      "sha256": "604e70bb41afe27afe001ff978969bc8e2e32dec590a8da3fcf1c0c7c6e27f10",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Particle01.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Particle02.png",
+      "sha256": "ed33df94e01469a258f24b5d6f117f2fc2b188b40b2504a7cff1fcad25d1baef",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Particle02.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Particle03.png",
+      "sha256": "a9a70acc3c42b86a73c99d6d9189d175f9e1155be65c4cdf24978ae2468c5c0d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Particle03.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Photon.png",
+      "sha256": "c136cea4a4d49f87cdd81dbe96a37d5e87c394c90903b819daecc5b17f0afbfe",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Photon.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/PolkaDot.png",
+      "sha256": "8a0a9458367b69aed86bede596edd5a3e3fae9fe299343cb94631dcb2db44b30",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/PolkaDot.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/SaintArrow.png",
+      "sha256": "292b018639b4e2b318d43e8147bb6c27801b2acc7134116f8a2e9339a632ea7b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/SaintArrow.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/ShadowEye.png",
+      "sha256": "f4c120ad60ac293fadac3e9b00e1c0149c2b7a0fe0078890d5e1de2a83e2c7df",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/ShadowEye.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Shock_wave001.png",
+      "sha256": "5bd5c3cf66a380c76c521f2eeef080152c6277e3245fcbe62a731c88fa90283e",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Shock_wave001.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Shock_wave_ring004.png",
+      "sha256": "a78723895894e4ec4406b35fed7109e2f4f6d74d2e4cd8efc323bbbd7f70dfc2",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Shock_wave_ring004.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/SnowCrystals_M.png",
+      "sha256": "9b908479d7fa168ba1c89d0daf59c1eae49c6e5904046cb4ff8f9983e0ea0b4a",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/SnowCrystals_M.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/SnowCrystals_S.png",
+      "sha256": "6cbda6aced22a6a9289e7770a869d208e210fe0ad9844a07ea3f8f552e3f37aa",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/SnowCrystals_S.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/StanBlade.png",
+      "sha256": "91d618fd8e70e4a5228bee3feb3b885acde88c1ad0792536f3a3eaebd7999b77",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/StanBlade.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Sword002.png",
+      "sha256": "97f43c2a063ba7f750265602687a28338f0be4f26cab37be6fa956db3c0c4b32",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Sword002.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Thunder01.png",
+      "sha256": "c16ecec1bd5dc9e18267b17ac70b6e0527851466d05d09e6b919a7887ce17f1d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Thunder01.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Thunder10.png",
+      "sha256": "017eb64666b1583fce6637cc98777f049775d8e56a9c9beeb2641a25de1898a4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/Thunder10.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/kirakira.png",
+      "sha256": "94be4cddb74a96baccdeb57f6ce634039a38174ee55cfcea347f0057f1393817",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/kirakira.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/t0002.png",
+      "sha256": "e645cc9c76d3825659b3a11bd8bc0c84801855b5c6fce02ce7c546a4cfae99b1",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/t0002.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/t0007.png",
+      "sha256": "822deeb55efc457faaf75da563cb8fe638ce9a9ef48607d90e3c14d28f6f09ef",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html",
+        "file": "NextSoft01/Texture/t0007.png"
+      },
+      "credit": "Effekseer and NextSoft01",
+      "derived": "copied, losslessly recompressed"
+    }
+  ],
+  "effects": [
+    {
+      "path": "content/HealPotion1.ts",
+      "type": "vfx",
+      "title": "Heal Potion 1",
+      "loop": false,
+      "durationSeconds": 1.267,
+      "impact": true,
+      "category": "heal",
+      "keywords": [
+        "effekseer",
+        "heal",
+        "holy",
+        "nextsoft01"
+      ],
+      "element": "holy"
+    },
+    {
+      "path": "content/HealPotion2.ts",
+      "type": "vfx",
+      "title": "Heal Potion 2",
+      "loop": false,
+      "durationSeconds": 1.63,
+      "impact": true,
+      "category": "heal",
+      "keywords": [
+        "effekseer",
+        "heal",
+        "holy",
+        "nextsoft01"
+      ],
+      "element": "holy"
+    },
+    {
+      "path": "content/MagicCold.ts",
+      "type": "vfx",
+      "title": "Magic Cold",
+      "loop": false,
+      "durationSeconds": 2.15,
+      "impact": true,
+      "category": "magic-impact",
+      "keywords": [
+        "effekseer",
+        "ice",
+        "magic-impact",
+        "nextsoft01"
+      ],
+      "element": "ice"
+    },
+    {
+      "path": "content/MagicDark.ts",
+      "type": "vfx",
+      "title": "Magic Dark",
+      "loop": false,
+      "durationSeconds": 2.05,
+      "impact": true,
+      "category": "magic-impact",
+      "keywords": [
+        "dark",
+        "effekseer",
+        "magic-impact",
+        "nextsoft01"
+      ],
+      "element": "dark"
+    },
+    {
+      "path": "content/MagicFire1.ts",
+      "type": "vfx",
+      "title": "Magic Fire 1",
+      "loop": false,
+      "durationSeconds": 2.329,
+      "impact": true,
+      "category": "fire",
+      "keywords": [
+        "effekseer",
+        "fire",
+        "nextsoft01"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/MagicFire2.ts",
+      "type": "vfx",
+      "title": "Magic Fire 2",
+      "loop": false,
+      "durationSeconds": 1.91,
+      "impact": true,
+      "category": "fire",
+      "keywords": [
+        "effekseer",
+        "fire",
+        "nextsoft01"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/MagicHeal1.ts",
+      "type": "vfx",
+      "title": "Magic Heal 1",
+      "loop": false,
+      "durationSeconds": 1.967,
+      "impact": true,
+      "category": "heal",
+      "keywords": [
+        "effekseer",
+        "heal",
+        "holy",
+        "nextsoft01"
+      ],
+      "element": "holy"
+    },
+    {
+      "path": "content/MagicHeal2.ts",
+      "type": "vfx",
+      "title": "Magic Heal 2",
+      "loop": false,
+      "durationSeconds": 4,
+      "impact": true,
+      "category": "heal",
+      "keywords": [
+        "effekseer",
+        "heal",
+        "holy",
+        "nextsoft01"
+      ],
+      "element": "holy"
+    },
+    {
+      "path": "content/MagicLight.ts",
+      "type": "vfx",
+      "title": "Magic Light",
+      "loop": false,
+      "durationSeconds": 1.317,
+      "impact": true,
+      "category": "magic-impact",
+      "keywords": [
+        "effekseer",
+        "holy",
+        "magic-impact",
+        "nextsoft01"
+      ],
+      "element": "holy"
+    },
+    {
+      "path": "content/MagicMeteo.ts",
+      "type": "vfx",
+      "title": "Magic Meteo",
+      "loop": false,
+      "durationSeconds": 2.417,
+      "impact": true,
+      "category": "magic-projectile",
+      "keywords": [
+        "effekseer",
+        "fire",
+        "magic-projectile",
+        "nextsoft01"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/MagicShield.ts",
+      "type": "vfx",
+      "title": "Magic Shield",
+      "loop": false,
+      "durationSeconds": 0.183,
+      "impact": true,
+      "category": "shield",
+      "keywords": [
+        "effekseer",
+        "nextsoft01",
+        "shield"
+      ]
+    },
+    {
+      "path": "content/MagicSword.ts",
+      "type": "vfx",
+      "title": "Magic Sword",
+      "loop": false,
+      "durationSeconds": 1.733,
+      "impact": true,
+      "category": "slash",
+      "keywords": [
+        "effekseer",
+        "nextsoft01",
+        "slash"
+      ]
+    },
+    {
+      "path": "content/MagicThunder.ts",
+      "type": "vfx",
+      "title": "Magic Thunder",
+      "loop": false,
+      "durationSeconds": 1.05,
+      "impact": true,
+      "category": "magic-impact",
+      "keywords": [
+        "effekseer",
+        "lightning",
+        "magic-impact",
+        "nextsoft01"
+      ],
+      "element": "lightning"
+    },
+    {
+      "path": "content/MagicTornade.ts",
+      "type": "vfx",
+      "title": "Magic Tornade",
+      "loop": false,
+      "durationSeconds": 0.817,
+      "impact": false,
+      "category": "weather",
+      "keywords": [
+        "effekseer",
+        "nextsoft01",
+        "weather",
+        "wind"
+      ],
+      "element": "wind"
+    },
+    {
+      "path": "content/MagicWater.ts",
+      "type": "vfx",
+      "title": "Magic Water",
+      "loop": false,
+      "durationSeconds": 2.09,
+      "impact": true,
+      "category": "magic-impact",
+      "keywords": [
+        "effekseer",
+        "magic-impact",
+        "nextsoft01",
+        "water"
+      ],
+      "element": "water"
+    },
+    {
+      "path": "content/PowerUp.ts",
+      "type": "vfx",
+      "title": "Power Up",
+      "loop": false,
+      "durationSeconds": 1.75,
+      "impact": true,
+      "category": "buff",
+      "keywords": [
+        "buff",
+        "effekseer",
+        "nextsoft01"
+      ]
+    },
+    {
+      "path": "content/Spear1.ts",
+      "type": "vfx",
+      "title": "Spear 1",
+      "loop": false,
+      "durationSeconds": 0.367,
+      "impact": true,
+      "category": "magic-projectile",
+      "keywords": [
+        "effekseer",
+        "magic-projectile",
+        "nextsoft01"
+      ]
+    },
+    {
+      "path": "content/Spear2.ts",
+      "type": "vfx",
+      "title": "Spear 2",
+      "loop": false,
+      "durationSeconds": 0.983,
+      "impact": true,
+      "category": "magic-projectile",
+      "keywords": [
+        "effekseer",
+        "magic-projectile",
+        "nextsoft01"
+      ]
+    },
+    {
+      "path": "content/Sword1.ts",
+      "type": "vfx",
+      "title": "Sword 1",
+      "loop": false,
+      "durationSeconds": 0.333,
+      "impact": true,
+      "category": "slash",
+      "keywords": [
+        "effekseer",
+        "nextsoft01",
+        "slash"
+      ]
+    },
+    {
+      "path": "content/Sword2.ts",
+      "type": "vfx",
+      "title": "Sword 2",
+      "loop": false,
+      "durationSeconds": 1.1,
+      "impact": true,
+      "category": "slash",
+      "keywords": [
+        "effekseer",
+        "nextsoft01",
+        "slash"
+      ]
+    }
+  ]
+}

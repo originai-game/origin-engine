@@ -1,0 +1,1252 @@
+{
+  "files": [
+    {
+      "path": "assets/.gitkeep",
+      "sha256": "9284451ca158d054a8b381cacc7c4a089a4d8dc269dbee589fa5d1ecec8e8c8e",
+      "size": 24,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf",
+      "sha256": "671bc639ada5e97c376490f374d49b1abe5409ecd1a80ab2881601593812bf3f",
+      "size": 2434928,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/chinese-simplified/OFL-notosanssc.txt",
+      "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
+      "size": 4388,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/LICENSE-hypher.txt",
+      "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+      "size": 1036,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/NotoSans-Latin.ttf",
+      "sha256": "91bd512f081c1f8fdd094cc5d3ce5379d6588d663cd93056f5c209adbc3d2f41",
+      "size": 125928,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/OFL-notosans.txt",
+      "sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
+      "size": 4396,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/af.hyph",
+      "sha256": "b97f20e0edf51c7d67992afb804bc0ae36a83c8c459cfc95952601a73dfa9975",
+      "size": 61243,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/ca.hyph",
+      "sha256": "27a70e94fb14d5c2df252a6df211f69e7df9f4d0de9a014e0466a2ca731ddf5a",
+      "size": 1727,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/cs.hyph",
+      "sha256": "1f7cb32555583658b8bc6daa35d213e856f28b69d47f44322eae2e11c2037557",
+      "size": 40726,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/da.hyph",
+      "sha256": "c69e3d5d43abe2697b2220848a95225a14b292cc4611bf86864a031150084f42",
+      "size": 5759,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/de.hyph",
+      "sha256": "dc057dc24e655a602c6a26ba0bd1532fd143d5d5057c4aec58ce4fe7b30bf96e",
+      "size": 206263,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/en.hyph",
+      "sha256": "be2bcb386cb777a191813f68b995d0c22fbf30783ac52a0ad2489c8ebd7fd354",
+      "size": 26947,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/es.hyph",
+      "sha256": "fdca79005c290d9de18d753df630e5accd78333a3c73f418b9eff4a78499fbff",
+      "size": 13649,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/et.hyph",
+      "sha256": "a1f09425ddead58160e88ae5f55971ee01e51ff3471d35eaad226a4935c4b83c",
+      "size": 18774,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/fi.hyph",
+      "sha256": "365d87c66398e2cdae80eee5114d9fcbf589131cea1b5701c63acb7306011f14",
+      "size": 636,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/fr.hyph",
+      "sha256": "64359f17aeb80371018144eaa1afb638da546dfeb594e17a7e819eb8a39c06c5",
+      "size": 6988,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/gl.hyph",
+      "sha256": "d5d81437dc1d2c91c8999738c6a5836bffc3a7beac4daa65606740e34f842b9d",
+      "size": 7344,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/hr.hyph",
+      "sha256": "813c099f16948243b6159e128cd804ae338d3fe1cab48ff3429fbc4efa20a738",
+      "size": 1990,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/hu.hyph",
+      "sha256": "764dd370cd4fef49a39211ff663adfc185c882ed7dea9bbdfcdf6b08432af372",
+      "size": 353883,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/is.hyph",
+      "sha256": "518be600272fa747b74ea2864644fb88fc95f6690a3816e4bf9420895fc63cca",
+      "size": 21074,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/it.hyph",
+      "sha256": "a9dc16dbaa585c43b6db52e345c8d49bedf3c71df234a487e5d318adea0c24e7",
+      "size": 1555,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/la.hyph",
+      "sha256": "2bdf1055591eaf17fbe9ab10eb7124cbbaf0f1077f911f061aeb6774972c2984",
+      "size": 1003,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/lt.hyph",
+      "sha256": "ec9248f34ce15a0c5e8489c883588880150010f4e2029211fccacadd58b7061e",
+      "size": 6565,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/nl.hyph",
+      "sha256": "1177ef126b31bbb30f080633680fc14cc4cd6f56d1597981c975389b861d978b",
+      "size": 64293,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/no.hyph",
+      "sha256": "5fbd731178eea686a75f4e2febb317bfc91de9a8f100c7696ae7017575f74c18",
+      "size": 156375,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/pl.hyph",
+      "sha256": "cf4e14e2cc9b030b8ef8a1cff037c82bc06ac104d30a3f5f5c58809b3cf30cbd",
+      "size": 15530,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/pt.hyph",
+      "sha256": "4d55b1babb909cd40dd6f359442ddc77350bbca705246b8b020ce81be6e043a3",
+      "size": 1065,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sk.hyph",
+      "sha256": "312e0c7b01dd0b505c9bcbae436d2874ecad3b7ec7b4f2f635f758f39ca38478",
+      "size": 13069,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sl.hyph",
+      "sha256": "150615c0734cf7f6366eda2145fee4eaddb8f0a709e4ae70e077e9dde9048b79",
+      "size": 5598,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sq.hyph",
+      "sha256": "fbeb999c0bef17c1db1e5df0084ff1a0b8344909148e8d43668b2f0bfa051735",
+      "size": 1407,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/sv.hyph",
+      "sha256": "eb9a3be6acbcba9df573a3b1065b0cf8ea2b08da7c2897a965f7280cd1639419",
+      "size": 23595,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/tk.hyph",
+      "sha256": "058eeee13d23d0dd2eacd41fa088b066253a817fea8f0975d03f33883c21a384",
+      "size": 1386,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/tr.hyph",
+      "sha256": "1661448a091060bdee0d923c5489f6b717dc3dd11f00e2eaed364c8e07889c13",
+      "size": 526,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/dais.glb",
+      "sha256": "b72ce576112075962baec1f844298ca3c4c4d10685f62ccf9943fd24653e9325",
+      "size": 5035192,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/mira.glb",
+      "sha256": "25aeb4e38b4f8c6767514681f65049c55953a6f6ea4b5231a300fa2924f56a98",
+      "size": 2465340,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/music/archive.mp3",
+      "sha256": "00c04b0e80bae52bf832aca290b9b19e9c121c4dbbeb3b5d09370cca9be00148",
+      "size": 2880620,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/music/rite.mp3",
+      "sha256": "e5fde056ae9319b5494a71c7b80d496fb6a0b180164df72b898cf7ffbd52dbc0",
+      "size": 576620,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/music/theme.mp3",
+      "sha256": "5d37c838d0f134545cb89cad91226bc0206fe8cc6e69e0127c2b4dddb1306aaa",
+      "size": 2880620,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/portraits/mira.png",
+      "sha256": "7aae3e4408f8b453ef4eadf4546da3aefc3601c1bddf3d584dacad525bc5a9d2",
+      "size": 616877,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/portraits/orin.png",
+      "sha256": "4431d8c1cfaf1dffcc6d3a01062ba49d4133008ff5d046a730d9b7b12ff36e69",
+      "size": 663165,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/sfx/frost.mp3",
+      "sha256": "3d4dfd5ff65b3e0be1e430993467812f3a5806be9b93343eb72904e44a2fc055",
+      "size": 65244,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/sfx/gutter.mp3",
+      "sha256": "d0c01a0db7db5e61a9a010922e3912180949a753e021c0d995e9cbc97886f07e",
+      "size": 97009,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/sfx/ignite.mp3",
+      "sha256": "4c21549b90f9c71f831ca21c77dcb16b36c63668afa60ab89829d8a3e4ff4396",
+      "size": 65244,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/sfx/page.mp3",
+      "sha256": "a1da348b15f83faeaf9bb48a1b60d5719c5cd7857f3e54fa0b92ceb365227233",
+      "size": 20105,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/sfx/summon.mp3",
+      "sha256": "5745c40f2734cc7c45b8a774259025cf4877c833aa94e415c1a1ae27d46b90d4",
+      "size": 65244,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/sfx/thunder.mp3",
+      "sha256": "f122ffd3f85f9787b90cbd2c8cf925e2183ead1069cb273324df36ad57b7d659",
+      "size": 81127,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/sfx/wind.mp3",
+      "sha256": "48cba0d7d282ba20bce7c3ca6d32bc364f75fda9ca10f7fe7e074bb12a15f904",
+      "size": 321035,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/sky/archive-night-start.png",
+      "sha256": "246fc0434e8173e75f8762467a24699930ad958f327783b33875bacc6188ee18",
+      "size": 835355,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/sky/archive-night.png",
+      "sha256": "b5b511d962c7286567ea45f24ab7a64cf3094411a5d10e5fd03b32cec0d6d594",
+      "size": 2784077,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/stages/cartoon.png",
+      "sha256": "ce0ded8746334614d1592975568984d6514db08005732b29a5493fe229950aba",
+      "size": 984166,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/stages/pixel.png",
+      "sha256": "ed4fa0b71386310f91aa6035fe911c3e4662e2356045421407c29e0c3dc8800e",
+      "size": 1138447,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/atlas.png",
+      "sha256": "5618c4daa45fc2071dacf76d302e4bf100fde7f68efc2be1c4e909625fc651dc",
+      "size": 46280,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/noise.png",
+      "sha256": "81bea79e962ee8451a04b0fc170e078533d89ad6ad1e038bb99b7b7362492691",
+      "size": 7558,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/puff.png",
+      "sha256": "35d745364de4ecf2915d2f514d463707e14a82b3b11285b5926d4891ee5d0a31",
+      "size": 1623,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/spark.png",
+      "sha256": "bbdb0455ec79bfe41bd15ae8df6fd9ad75867d3b2486e52f5053026e0029fa58",
+      "size": 1148,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/key-art.png",
+      "sha256": "c5a314218060ea5bba81f91a4f088fc6a7d567d89a91ba6c183b89118fe03f16",
+      "size": 3383145,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/dust.png",
+      "sha256": "2c4283a7e381e1ac458c9a5d5beefdc3033bc2fde8b8241bc741bdf36397d4f9",
+      "size": 713735,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/embers.png",
+      "sha256": "5d971cad0e59c9c36a921909a6adff15382a256155f8a145cbbfc9428149a1b5",
+      "size": 88905,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/flames.png",
+      "sha256": "e977974dfd80a93c5dd7b7609ac8fc1af8390776ca020a52aca748c6dbeb8848",
+      "size": 318933,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/scorch-normal.png",
+      "sha256": "87d94a99338203833c51fff03d8160756df590134f831eea527bf7d733227646",
+      "size": 163232,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/scorch.png",
+      "sha256": "79a659846671ce10b11691a0ecf4544b43335fb5c9358becdc626d7cd21c6094",
+      "size": 213010,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/sigil.png",
+      "sha256": "1c02245724d61a352321dbdbf5dd1a2ff3abbc61717bbffb9f0d40c4f05afe4f",
+      "size": 74555,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/LaserMain02.png",
+      "sha256": "77b7b9c9286d5c7ab1b37d3a29ca5012332384e7616b157ef7ec6e34893902bc",
+      "size": 653,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/Particle01.png",
+      "sha256": "3f7deb5b5be680af5cb2ae8c9092a2cd5f29b03dfb2f675d1c687e90e9232c53",
+      "size": 3644,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/Shock_wave004.png",
+      "sha256": "f0b5e490aa05bbfd53d504bbf163da9f991871f9cafc7b7d402298cd3bb0a586",
+      "size": 5066,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/Shock_wave_ring001.png",
+      "sha256": "2e2c9f53debf302dd5aabfb919a33547cd6b68da23331c81c383e5312e1f306f",
+      "size": 5204,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/Shock_wave_ring002.png",
+      "sha256": "d4caa79ecd20257e70fede01ecf335661a57a15516e2e6b0cec00fbfc2d5ce88",
+      "size": 3819,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/actionlines.png",
+      "sha256": "d460c6aadb7f567837977f5d532a93b8bf100f349e534a24a25472e919df4b72",
+      "size": 8385,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/aurora01.png",
+      "sha256": "242eac030abc48aa321fe10643cbb8b63cc16371f03f40b876b31527c9f87795",
+      "size": 53163,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/double-shockwave.png",
+      "sha256": "ed9e6699f107dd100db5b657502a36ef59fb145d0763f0918080f1e65c381026",
+      "size": 36631,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/drillshi.png",
+      "sha256": "54d43003e1f366aa4ebf51a24ed959b891ffb6ae0d7e521b0e969d00b5569248",
+      "size": 23727,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/eggzero.png",
+      "sha256": "5e0dd84e2eae54c1cd2be6191f9978755c0dd91a41a8cd2b5c8966c5e82f36e6",
+      "size": 654,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/fire_tex.png",
+      "sha256": "2ecd447d184682ac144ecf3230c538e844e118acd30e46e5da17677b94740aac",
+      "size": 749367,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/glow.png",
+      "sha256": "eb9ed25e68e3a2fcf101584fba3d94eaf5313537930878f2915d90a35401b8a8",
+      "size": 15237,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/orb_colored.png",
+      "sha256": "eab4f75181d96b22082f91b31fc8ab2e474c14598c1f11d1af2676a2d5a62a80",
+      "size": 14937,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/ribbon01_trans.png",
+      "sha256": "105aef42a940951b759ee308624783fe8c9cf48b3b3338a3b00b5aa79b6b8429",
+      "size": 213,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/smoke_tex.png",
+      "sha256": "dccff4aa2a5ca47128886c0813405ba4ad38eed6645c2bc34c3170509360f0e4",
+      "size": 144588,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-andrewfm01/textures/starpart_.png",
+      "sha256": "3755d50108f2f85947be344bdb03479225793010704d75dc3d2b98f6ee951309",
+      "size": 153,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-effekseer01/textures/Cloud01.png",
+      "sha256": "4e9846ddefb9d33469402edd7fe4dc74cdd0c6b48972acfcdc06a916ffd66894",
+      "size": 12735,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-effekseer01/textures/Flame01.png",
+      "sha256": "57722899c04e41739b3d2b18dc8bb15083bcd2e3aebb633c16be72a1c92e94e7",
+      "size": 9973,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-effekseer01/textures/LaserMain01.png",
+      "sha256": "b4718b9c693529dcb0c089373a01120bd212a01a198f6affddf0508cbdc9ab94",
+      "size": 2645,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-effekseer01/textures/LaserMain02.png",
+      "sha256": "77b7b9c9286d5c7ab1b37d3a29ca5012332384e7616b157ef7ec6e34893902bc",
+      "size": 653,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-effekseer01/textures/Particle01.png",
+      "sha256": "3f7deb5b5be680af5cb2ae8c9092a2cd5f29b03dfb2f675d1c687e90e9232c53",
+      "size": 3644,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-effekseer01/textures/Particle02.png",
+      "sha256": "ed33df94e01469a258f24b5d6f117f2fc2b188b40b2504a7cff1fcad25d1baef",
+      "size": 3578,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-hato01/textures/aoi-hane.png",
+      "sha256": "9f714d5d6732088fbad30317d1aadb22e49ce53dde4751075f849307d580b020",
+      "size": 74378,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-hato01/textures/kiroi-hane.png",
+      "sha256": "9911f2c1472917c7f46de0c410e530322d484429a7ff7334a80dec4f0c890715",
+      "size": 37115,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-hato01/textures/particle2.png",
+      "sha256": "29325443ef31d6abe7bd3b01690fc14a044451d3bddf4553b969b617cdc183c4",
+      "size": 776,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-hato01/textures/sakura-1.png",
+      "sha256": "26349b87e8596b8ac34d8d4f38c64a8f9830f4754a55cbde54778ff3d9eb7341",
+      "size": 5648,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/IcicleBroken/model-block2.glb",
+      "sha256": "66e6765efb32391520ff20aaa322bfde3f75a0d0e6175be40c2e0c85b742ea2b",
+      "size": 3340,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/IcicleBroken/model-block3.glb",
+      "sha256": "6936cca0f0466c4c1dfcd2c14fd19375be0aa9c5ccb244509601d92219b5b424",
+      "size": 3388,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/textures/Line6.png",
+      "sha256": "0090daa2712e9b5fe9a93a1fb992a0a6724345d7c4722b759a1b62c59a8cf1f6",
+      "size": 1315,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/textures/ShockWave1.png",
+      "sha256": "f4c5dbc600b77ced1db1aade3dbada635b24eb4bfa96c35b0b07a09a62e54ebd",
+      "size": 1878,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/textures/ShockWave2.png",
+      "sha256": "6fdba05822ef8ea2a4c36fa9a2ae32d2219c471fab2e5913c815ab886d7e9168",
+      "size": 1146,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/textures/ShockWave4.png",
+      "sha256": "fc3658b2025d71d71656c7bba4abd264c04e0e63ef8ed711ed5692d294d06cef",
+      "size": 1789,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/textures/circle1.png",
+      "sha256": "0ddb62a35d0dd995b5ac3765eab491e88823e79b3bd2f7e8e23130eaf7f8cb9b",
+      "size": 6312,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/textures/circle3.png",
+      "sha256": "1844373cf158edba61b70479be12061aba3597afd5d2906ec8665f418b270c49",
+      "size": 3052,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/textures/fireline2.png",
+      "sha256": "b47237de2e26fbb277bbfcd0e63eb14292146542f1906139828ec43a6690d493",
+      "size": 1452,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/textures/icicle.png",
+      "sha256": "3889f2af74fa627217f278d2ebeba16c09d8cebc865a164ca700c981ce646fa0",
+      "size": 72133,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/textures/particle.png",
+      "sha256": "0ecd83e1378e52163f53d495c3bc52d0642b57be74c4279b90df604e02ceb2c6",
+      "size": 307,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/textures/particle2.png",
+      "sha256": "29325443ef31d6abe7bd3b01690fc14a044451d3bddf4553b969b617cdc183c4",
+      "size": 776,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-magicalxspiral/textures/star.png",
+      "sha256": "b749e163b7f4b6fd1831fa5d58be717484c12ebbae5ffabf0955688e41fcccea",
+      "size": 1498,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-nextsoft01/textures/Burst01.png",
+      "sha256": "8ea1d671a9e17f6c0a73fe2378708c4ce1a11ff16c7f420caa6a8ccb0d44c2ae",
+      "size": 20936,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-nextsoft01/textures/Crystal001.png",
+      "sha256": "f268cda7ab629e27634ebd71612d13eb951dd60685eb1ec78d844b8ab9ef8e23",
+      "size": 12145,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-nextsoft01/textures/Crystal002.png",
+      "sha256": "3c1fa21de17fdeb0b9288d38f9523f7cce74d582b8d32dba0194a6fcd2a46b92",
+      "size": 15744,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-nextsoft01/textures/Fog3001.png",
+      "sha256": "31c1a7860e55fe082dd89d593439f3329522e111792bf88fedd91b72b1bb8003",
+      "size": 20891,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-nextsoft01/textures/Particle03.png",
+      "sha256": "a9a70acc3c42b86a73c99d6d9189d175f9e1155be65c4cdf24978ae2468c5c0d",
+      "size": 5830,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-nextsoft01/textures/Shock_wave001.png",
+      "sha256": "5bd5c3cf66a380c76c521f2eeef080152c6277e3245fcbe62a731c88fa90283e",
+      "size": 8319,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-nextsoft01/textures/SnowCrystals_M.png",
+      "sha256": "9b908479d7fa168ba1c89d0daf59c1eae49c6e5904046cb4ff8f9983e0ea0b4a",
+      "size": 6772,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-nextsoft01/textures/SnowCrystals_S.png",
+      "sha256": "6cbda6aced22a6a9289e7770a869d208e210fe0ad9844a07ea3f8f552e3f37aa",
+      "size": 903,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-nextsoft01/textures/Thunder10.png",
+      "sha256": "017eb64666b1583fce6637cc98777f049775d8e56a9c9beeb2641a25de1898a4",
+      "size": 53790,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-nextsoft01/textures/t0002.png",
+      "sha256": "e645cc9c76d3825659b3a11bd8bc0c84801855b5c6fce02ce7c546a4cfae99b1",
+      "size": 660,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Burst_1.png",
+      "sha256": "7bffb8e705ea98f01c76383b4f72ab6ae73823bed97beda403fdb4dd0e369f57",
+      "size": 19582,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Burst_2.png",
+      "sha256": "71b16c0ef4401c9283931e00f9b10adad395e56794d03bce93e12c031c653b13",
+      "size": 44599,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/ExperimentalBlur.png",
+      "sha256": "9a52903ed847e6c1e31148c6a058b4ba4eef64ed601e2904bea1632fdd1ec497",
+      "size": 35038,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/ExperimentalNoise.png",
+      "sha256": "a7c07a307910d14d6afd895dd46250b5b52f4a7a54eba6f30fac28fccbd511c1",
+      "size": 69690,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Fire.png",
+      "sha256": "d5d24d6065db8bfff23d86c7dd7a707c697556dcc8f8d9ca0ec37706bc18f9cf",
+      "size": 71754,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Fire_Blur.png",
+      "sha256": "9a128965ce60eea2b2393a484f532e9aaa3303cb638ae972dc278e7b5ccb1516",
+      "size": 110542,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Fire_Single.png",
+      "sha256": "5857c380ceeeb60fa561ed0d742b288005f1c1a5dba25c0676c4f2414953c346",
+      "size": 15720,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Glass.png",
+      "sha256": "e0a744638b765eda376a6562e14e88d5368b93fe0dc47614c7b27f61084e735d",
+      "size": 6813,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Halo.png",
+      "sha256": "e5427551e1de0047f6cd18e5ad1fff9cffbbbffe91e6820c0288e5d680e4ebcc",
+      "size": 6300,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Particle_Hard.png",
+      "sha256": "f221176840510167871663dad1a44ba7b031af4a7edbda5352ca91ca8b553d93",
+      "size": 4290,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Particle_Soft.png",
+      "sha256": "b3e7d46229a22b58fa5df4883abc8e5ef8b3edd29cca2e4d8d05507331e7756a",
+      "size": 3973,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Shockwave.png",
+      "sha256": "695bfcf06d2586b95cf0f2b38bcb1486f17ebfd55a9c325771dd8173a5145552",
+      "size": 26329,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Smoke.png",
+      "sha256": "cc3cbe2fe873dc077264fa63c9fa40d378e150b571b7e1e5fbae051d3d7e496c",
+      "size": 90912,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Star.png",
+      "sha256": "b8d08eddd036efb5760fcec9f1ba375452e4289036917480ed4380e443e1a04d",
+      "size": 8196,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Tentacle.png",
+      "sha256": "f952edcbd9a26cb3984f59cb9b58efc02efb4ca2a7d2687083d92f2f8cbe1649",
+      "size": 90614,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Thunder_Bold.png",
+      "sha256": "90127efd2edfd212ca56379a9c03e7b2188bab33e629c47bea065d53bc73b9c0",
+      "size": 6521,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre01/textures/Thunder_Thin.png",
+      "sha256": "2552485643235b371969808fb25a59ef5d4ec302c04191ec730fd65af7a36ae4",
+      "size": 11960,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/Sword_Moonlight/model-LongSword_Blade.glb",
+      "sha256": "1d0246b1def04cd94a96a29a0d7635a3d873ccaa34dc50d53c8f43ae8ce469e3",
+      "size": 6996,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/Sword_Moonlight/model-LongSword_Handle.glb",
+      "sha256": "ee087049e83eb8efb79033dc069ceb86c6ffc2aea95962d77a70e02a207e0287",
+      "size": 17124,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Burst_1.png",
+      "sha256": "7bffb8e705ea98f01c76383b4f72ab6ae73823bed97beda403fdb4dd0e369f57",
+      "size": 19582,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Burst_2.png",
+      "sha256": "71b16c0ef4401c9283931e00f9b10adad395e56794d03bce93e12c031c653b13",
+      "size": 44599,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/ExperimentalBlur.png",
+      "sha256": "80f2f7271b28f4333c190a08f9390ab87fe45e0a1f5d1410cdafad56a29728d0",
+      "size": 25784,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/ExperimentalNoise.png",
+      "sha256": "e68891efd767baf97b4adb3b13d120ef22429a71d5a17142cdc634f624f190df",
+      "size": 27284,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Fire.png",
+      "sha256": "d5d24d6065db8bfff23d86c7dd7a707c697556dcc8f8d9ca0ec37706bc18f9cf",
+      "size": 71754,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Fire_Blur.png",
+      "sha256": "9a128965ce60eea2b2393a484f532e9aaa3303cb638ae972dc278e7b5ccb1516",
+      "size": 110542,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Fire_Single.png",
+      "sha256": "5857c380ceeeb60fa561ed0d742b288005f1c1a5dba25c0676c4f2414953c346",
+      "size": 15720,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Line3.png",
+      "sha256": "83c1119d3100aa2719291becc6c6dd3c504f9d4bce82f715275de08f0c602954",
+      "size": 53336,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Particle_Hard.png",
+      "sha256": "f221176840510167871663dad1a44ba7b031af4a7edbda5352ca91ca8b553d93",
+      "size": 4290,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Particle_Soft.png",
+      "sha256": "b3e7d46229a22b58fa5df4883abc8e5ef8b3edd29cca2e4d8d05507331e7756a",
+      "size": 3973,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Shockwave.png",
+      "sha256": "695bfcf06d2586b95cf0f2b38bcb1486f17ebfd55a9c325771dd8173a5145552",
+      "size": 26329,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Smoke.png",
+      "sha256": "cc3cbe2fe873dc077264fa63c9fa40d378e150b571b7e1e5fbae051d3d7e496c",
+      "size": 90912,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Splash.png",
+      "sha256": "7c8f07fdf2646526d0b0764a18db96faeb1d9ff8f43356b3ac2e460f6ea19db1",
+      "size": 53158,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Star.png",
+      "sha256": "b8d08eddd036efb5760fcec9f1ba375452e4289036917480ed4380e443e1a04d",
+      "size": 8196,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Wind.png",
+      "sha256": "724ab367a8e2f5c6c7daaea1130af8ab62ea19b24f953d5e39a75bd24187a6ff",
+      "size": 14068,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-pierre02/textures/Yakiniku.png",
+      "sha256": "825385e220818394823cd9f157f244a0b6a85a02a74f76750c1c7d3f1e843ee5",
+      "size": 144900,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/Icicle2/model-icicle1.glb",
+      "sha256": "e8fe1931057298242e0dbfb0f28622298d25c6fb36f2e4fd9a4e4f5c17562218",
+      "size": 4972,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/Icicle2/model-icicle3.glb",
+      "sha256": "ba63e15d9ce90b623f31f7d1c525bbfb06344316d6c7bc79a93e12c808248e97",
+      "size": 4968,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/Distortion11.png",
+      "sha256": "726e72206a18e9faffc554f90c832ec9bd9dc1e0d80be44ceb6a26dc51243f4a",
+      "size": 42508,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/Fire6.png",
+      "sha256": "aae4702e37e8f5a4d8ad4eb98acdb99a1067d031250e1c12dc305b448dbde6f7",
+      "size": 158244,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/FireFog.png",
+      "sha256": "a8c31c7f26a195e56d1621f669fcd08fafdf0efbd1953787ea897b16c3832fe5",
+      "size": 31418,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/Fog3001.png",
+      "sha256": "31c1a7860e55fe082dd89d593439f3329522e111792bf88fedd91b72b1bb8003",
+      "size": 20891,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/Line1.png",
+      "sha256": "3443fa6d3cda9abf473b7a8a04d42c075103ecaf4a9d641d3d59a9ede255609d",
+      "size": 328,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/Particle01.png",
+      "sha256": "3f7deb5b5be680af5cb2ae8c9092a2cd5f29b03dfb2f675d1c687e90e9232c53",
+      "size": 3644,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/Particle02.png",
+      "sha256": "9d2057a8d908e82ba42be77b16df55908b5602e03bc581e8ebaf6a8965e089ba",
+      "size": 2367,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/ShockWave1.png",
+      "sha256": "f4c5dbc600b77ced1db1aade3dbada635b24eb4bfa96c35b0b07a09a62e54ebd",
+      "size": 1878,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/ShockWave5.png",
+      "sha256": "763493d7ba1e221e82fdb4b34cde4d4ad7b83ebea080c9f2732a03f8774f01e3",
+      "size": 3762,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/SnowCrystals_M.png",
+      "sha256": "9b908479d7fa168ba1c89d0daf59c1eae49c6e5904046cb4ff8f9983e0ea0b4a",
+      "size": 6772,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/SnowCrystals_S.png",
+      "sha256": "6cbda6aced22a6a9289e7770a869d208e210fe0ad9844a07ea3f8f552e3f37aa",
+      "size": 903,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/Thunder01.png",
+      "sha256": "c16ecec1bd5dc9e18267b17ac70b6e0527851466d05d09e6b919a7887ce17f1d",
+      "size": 9101,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/drillshi.png",
+      "sha256": "54d43003e1f366aa4ebf51a24ed959b891ffb6ae0d7e521b0e969d00b5569248",
+      "size": 23727,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/eggzero.png",
+      "sha256": "5e0dd84e2eae54c1cd2be6191f9978755c0dd91a41a8cd2b5c8966c5e82f36e6",
+      "size": 654,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/icicle2.png",
+      "sha256": "b4d92270492804a7e5e23fb00523a2b3c2c1fdb49587d8bae9c2f63348f95314",
+      "size": 69294,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/particle4.png",
+      "sha256": "19860e8d23bab5a01979e5cfac67390b4d44f36801ff478f679f0730502fe497",
+      "size": 496,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/ribbon01_trans.png",
+      "sha256": "105aef42a940951b759ee308624783fe8c9cf48b3b3338a3b00b5aa79b6b8429",
+      "size": 213,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-starter/textures/starpart_.png",
+      "sha256": "3755d50108f2f85947be344bdb03479225793010704d75dc3d2b98f6ee951309",
+      "size": 153,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/aura/model-ball2.glb",
+      "sha256": "ea3c77dd75ec1c298437a54a984a3cc32097489141e0d0dd1d0bcfb3df70e005",
+      "size": 29676,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/textures/Burst01.png",
+      "sha256": "8ea1d671a9e17f6c0a73fe2378708c4ce1a11ff16c7f420caa6a8ccb0d44c2ae",
+      "size": 20936,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/textures/Burst01_2.png",
+      "sha256": "6b3450f0f932db2c70f1a2fecdc31c46a978c3aad2180ac4e51d8fdbacef1eff",
+      "size": 21124,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/textures/Particle01.png",
+      "sha256": "3f7deb5b5be680af5cb2ae8c9092a2cd5f29b03dfb2f675d1c687e90e9232c53",
+      "size": 3644,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/textures/Particle02.png",
+      "sha256": "ed33df94e01469a258f24b5d6f117f2fc2b188b40b2504a7cff1fcad25d1baef",
+      "size": 3578,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/textures/Splash01.png",
+      "sha256": "16fbe50a31d5abe07aa4aeff6ddf121613a74fa0523a53a1851e55e7198e298d",
+      "size": 45680,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/textures/Sword002.png",
+      "sha256": "97f43c2a063ba7f750265602687a28338f0be4f26cab37be6fa956db3c0c4b32",
+      "size": 3551,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/textures/aura3_type2.png",
+      "sha256": "4faac154f738915fa797cf004fad4e3f75c19ea42d4ce9d41bcc6d0fffa4d712",
+      "size": 618640,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/textures/blue_fire.png",
+      "sha256": "7467de5fa13806f507515effbfa9d20c1efda182e54cd915f627f45254a4ed19",
+      "size": 649478,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/textures/fire.png",
+      "sha256": "612b5717a501c58c8c56d37ae07c5eb2b7fec78518e800b6b0169ce817864b69",
+      "size": 623921,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/textures/glow.png",
+      "sha256": "85908ccda181ea206d914ff61a8266850bd0ce496862320c980b2c7054dfb5c5",
+      "size": 24631,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-suzuki01/textures/magma.png",
+      "sha256": "f8427172f9dc78483be27c265f2d88048c5cb81be612597a84086a2e04643246",
+      "size": 1056753,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk01/textures/Aurora.png",
+      "sha256": "e756192afd2e7e8be11e798b07542fbfae399d5703803fec19ff5df5494354c0",
+      "size": 4486,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk01/textures/Line01.png",
+      "sha256": "8a12d37ac233d3f7852257c3dc428d250f93a72ca049064284433de30ed942f0",
+      "size": 2925,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk01/textures/Particle01.png",
+      "sha256": "604e70bb41afe27afe001ff978969bc8e2e32dec590a8da3fcf1c0c7c6e27f10",
+      "size": 3705,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk01/textures/Particle02.png",
+      "sha256": "ed33df94e01469a258f24b5d6f117f2fc2b188b40b2504a7cff1fcad25d1baef",
+      "size": 3578,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk01/textures/Shock_wave_ring001.png",
+      "sha256": "2e2c9f53debf302dd5aabfb919a33547cd6b68da23331c81c383e5312e1f306f",
+      "size": 5204,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk01/textures/Shock_wave_ring0011.png",
+      "sha256": "778c1d1ea5a33690c3d9e55e4c4f00bd5f74ec28869fa3df44776e1d0514a505",
+      "size": 5113,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk01/textures/Wind.png",
+      "sha256": "724ab367a8e2f5c6c7daaea1130af8ab62ea19b24f953d5e39a75bd24187a6ff",
+      "size": 14068,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk01/textures/circle4.png",
+      "sha256": "db7680aca98e87b98d1970dc60caca04a41782eea5c869637f2e34ffbf18e2a8",
+      "size": 199155,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk01/textures/rainnmidori.png",
+      "sha256": "006247c80f2df9161476a09fef95e681feb14a3d661a46b0c6e29ae8dcd86b6a",
+      "size": 4541,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk01/textures/star.png",
+      "sha256": "b8d08eddd036efb5760fcec9f1ba375452e4289036917480ed4380e443e1a04d",
+      "size": 8196,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk02/textures/Distortion.png",
+      "sha256": "22d6563bf3c8040873aa83ca8c7f961c383356ff915e7a8ecc7110b191348dee",
+      "size": 60688,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk02/textures/Distortion2.png",
+      "sha256": "18c3574f2090a69be1d0f1f3d40f32a654bb4bb0a228cf249f08a9e487e6e270",
+      "size": 53934,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk02/textures/Distortion6.png",
+      "sha256": "926922911980c121100ed8620a4ae08ccd9410cf468721d426e3204a5e7bde06",
+      "size": 69753,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk02/textures/Distortion9.png",
+      "sha256": "7aa2c7f3deddb5eec0fd89aff2643cdd81acf5f7471a7576a4123f0f6dd91c8f",
+      "size": 34866,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk02/textures/FireFog.png",
+      "sha256": "a8c31c7f26a195e56d1621f669fcd08fafdf0efbd1953787ea897b16c3832fe5",
+      "size": 31418,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk02/textures/Line01.png",
+      "sha256": "4ff473504dc111a9ab2174a57619b3423862bc7f4edb7cdc14157a9fbed392df",
+      "size": 1020,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk02/textures/Line6.png",
+      "sha256": "33e3104048408f5f8d1bc727a4eac56b1145f07db2efe4d7c8d3b8594f41e541",
+      "size": 785,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk02/textures/Particle01.png",
+      "sha256": "193bf2ea4097cae95af93cff7b16d39e04aa1e8e4e87f1d5a6a2d2b6fecbab3b",
+      "size": 2567,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk02/textures/Particle02.png",
+      "sha256": "9d2057a8d908e82ba42be77b16df55908b5602e03bc581e8ebaf6a8965e089ba",
+      "size": 2367,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk02/textures/Particle_Soft.png",
+      "sha256": "3c084cbeaff4e1e8ef6580a358d41746f573d58acd07e62322d7351be6b0b4a3",
+      "size": 2420,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/effekseer-tktk02/textures/shield1.png",
+      "sha256": "ada4ba14efdf1c0072e4c52cc6f001e107600879471c5a64a1b6f839e078a545",
+      "size": 74555,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/low-poly/models/ribbon.glb",
+      "sha256": "09bef5f3387e051942f4e47202d6372efc2fc9cf145a4aa25e3672d9039e0af0",
+      "size": 5784,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/low-poly/models/star.glb",
+      "sha256": "31b6786855f562f089d42fe05a68e0a516bb4bd8bd1634722f717c0f30b20bbe",
+      "size": 3912,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/realistic-starter/textures/dirt.png",
+      "sha256": "232ded677f1fdba0585fcd8c0971936c50d69dcf65d47765928cffb783fdb85f",
+      "size": 280833,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/realistic-starter/textures/fire.png",
+      "sha256": "b0fde238e03d5d407588713f7c28555b6ad3e2352d5117834626681622d888ff",
+      "size": 114197,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/realistic-starter/textures/flame.png",
+      "sha256": "d4890fd59cdcc93e11be41b0a9a1987b686577243ecd46b24c2938ff565b565e",
+      "size": 117394,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/realistic-starter/textures/ring.png",
+      "sha256": "513ee482c5602e7a738eb61dc170461a9f75bf0e5f339a95a80dc2df8c859513",
+      "size": 38480,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/realistic-starter/textures/scorch.png",
+      "sha256": "ce46d67d70f0d0ac8653dcf9e360fcba0c7aa7bcb5b1ba84db0819e3a0dc17c6",
+      "size": 35839,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/realistic-starter/textures/smoke.png",
+      "sha256": "396d44615ff1257213f63b9133334e317533341aefb0087019abec1d9aa0fcdc",
+      "size": 174645,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/video/prologue.mp4",
+      "sha256": "7fdad8dd471031861d301a25b2b85df501404873a897b77b33c31fa929988318",
+      "size": 9263959,
+      "visibility": "public"
+    }
+  ]
+}

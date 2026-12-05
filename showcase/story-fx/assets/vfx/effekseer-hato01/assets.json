@@ -1,0 +1,590 @@
+{
+  "engine": {
+    "version": "0.1.0",
+    "revision": "27b1a1d3b5f7c14d7fc4ed386ad897727e0b7ea3"
+  },
+  "files": [
+    {
+      "path": "content/aoi-chou.ts",
+      "sha256": "87f10d8940e7e0bb2b0f10c24480134d30f60984726868074e7ed99e50845ef8",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/aoi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aoi-chou/n0-0-0-0-0.effect.ts",
+      "sha256": "b33050576e3006e799a1e46bc99f6b45670006fd5476745cfdc21a30eb2e32b1",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/aoi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aoi-chou/n0-1-0-0-0.effect.ts",
+      "sha256": "4dce8c652de9d89f9e9936cebc1effb55b742f264d58a5515c5d1cd1c4c45d15",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/aoi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aoi-chou/n0-1-0-0-1-0.emitter.ts",
+      "sha256": "238041678c6960f9d4848d41f8db9f22ff2fb372598e709949b0e97a3d8960a4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/aoi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aoi-chou/n0-1-0-0-1-0.parent.ts",
+      "sha256": "9825d39461ec43e969c9d9d02174c8175df18205654bf59d963847545e1acd43",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/aoi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aoi-chou/n0-1-0-0-1.emitter.ts",
+      "sha256": "701269bb574a2550c45e2213858f56d45d8f9043417e738c3de355dc5b9d7e24",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/aoi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aoi-chou/n0-1-0-0-1.parent.ts",
+      "sha256": "5cdc33e1bbb0011119398296b191a6b943d4f9a8e72a07e6cbb1d7a8a5cbac56",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/aoi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/iwai-ume.ts",
+      "sha256": "ffdd93e2c2db23e7a55c9efc69999dfbe8a2d1aca809789381b4c257b8b39cf8",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/celebration/iwai-ume.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/iwai-ume/n0-0-0.emitter.ts",
+      "sha256": "d1986e3f2b2ee51ce96f65e0400ffa5387ec9dbb496f7207e032e17e5432f57e",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/celebration/iwai-ume.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/iwai-ume/n0-0-0.parent.ts",
+      "sha256": "aa7a4ed92a5d1016961b40177ff3f55aeb0d023c4a6dfe6c584ecb2c9b3bc702",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/celebration/iwai-ume.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/iwai-ume/n0-0.emitter.ts",
+      "sha256": "bd7d691994cb6a99f78b68448d083ca7d5bed7a77cb02b4ed6e8b9b6f94a72c6",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/celebration/iwai-ume.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/iwai-ume/n0-0.parent.ts",
+      "sha256": "ee10692f8427ef40860d080621f7adcc4c45e8720437935bd50530d049564bf1",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/celebration/iwai-ume.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/kiroi-chou.ts",
+      "sha256": "1efd4391923831930011dbad32df087160c2c3ff82860a51693599db3c9319d5",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/kiroi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/kiroi-chou/n0-0-0-0-0-0.effect.ts",
+      "sha256": "34f7ca59b85bfd103f555d116b3a61833a089ec585a70a193f8de5729bd085d0",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/kiroi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/kiroi-chou/n0-0-1-0-0-0.effect.ts",
+      "sha256": "adaec863277ee99818c9c1dd745967ba1911a998968f925ea796f4730515ff20",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/kiroi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/kiroi-chou/n0-0-1-0-0-1.emitter.ts",
+      "sha256": "e0b60bb29d047c8d18b9f7bec0bf98d6967e7056e890256607858111e7f7cde7",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/kiroi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/kiroi-chou/n0-0-1-0-0-1.parent.ts",
+      "sha256": "59a50bbc4cf9c1a66cac9874e07ef4b86cbf7c60901e5c102fdd8e816d8e1338",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/kiroi-chou.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1.ts",
+      "sha256": "7715cb9b021f6e773f5919171042ff056f8aa0486dbca8607dd2202f7eb83b30",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-0-0-0.effect.ts",
+      "sha256": "7a1981559a823c2906fc979009e971cf93f07d546ecfa71d33f0616aa4b07027",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-0-0-1.effect.ts",
+      "sha256": "2b6d34cd784912d7fbdbaba76c3013167ae6d977cc08f7724e6b9632e168d2c8",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-0-0-2.effect.ts",
+      "sha256": "56da3eb49cba318b110e8e2c39bf2cdce0432e6703da9c9843c832e09e289b45",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-0-0-3.effect.ts",
+      "sha256": "b78d060f7abc79f918cd931d36cd6a9f2e2ed431bea5d3ed997214d47684db0b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-0-0-4.effect.ts",
+      "sha256": "f510e0a43c94d6d588fe6515ebb0515ae5fc263c4010e33f5d89363887de154c",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-0-1.emitter.ts",
+      "sha256": "29d0e966b0641b8ef2b009772a4432b726f63d21633248441a203d0a53d2f34b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-1-0-0.effect.ts",
+      "sha256": "f5b3d487214eb811d422d95d2f1857ab724667345a411f8d03b7962c26ca4951",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-1-0-1.effect.ts",
+      "sha256": "19f364719c238431ae11549c5a786baac75dad07d5726a2ffe20a6ede42706cf",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-1-0-2.effect.ts",
+      "sha256": "6e38cb4f7d54c0dfe93555311877f4c56222158fe95c19d10dbc2b29dcde961a",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-1-0-3.effect.ts",
+      "sha256": "5febcee19b10a3b59f12e957bd52a6ae632ed7886c0f41bed64397053ecd7fc7",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-1-0-4.effect.ts",
+      "sha256": "8369e92accf333bfb6ccdaff404c9db895dd3dcc2f1d1f926b7ffb06761b800b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-1-1.emitter.ts",
+      "sha256": "0facbf84c295bacd491f609b5e81109af8c4c8fe3177f6e07edec06f6b459641",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-2-0-0.effect.ts",
+      "sha256": "ddf3ee9f5f0a1966bb98a8ad01bb57738e2ded15d0eda32c21a47cca0dbe41ae",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-2-0-1.effect.ts",
+      "sha256": "65e072e81d0a10cc08ec46b52c65254137aa2f6b86e17a6be82ceb78822d4244",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-2-0-2.effect.ts",
+      "sha256": "66da1b25dd9b3a85bd9e986f59d7e384c2a896aeaefde98e145a60ee089e81ad",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-2-0-3.effect.ts",
+      "sha256": "3b155be95407f361dadef6c8a658a087642ffcaa373538c0a6a49681a2ffc5b1",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-2-0-4.effect.ts",
+      "sha256": "f2ab05b2136a384bb015302713c24bb4e930ee7e7d91bfa24948d51fa68685e1",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sakura1/n0-2-1.emitter.ts",
+      "sha256": "62abdc5fe0d14de1a444cff3f5edfd2128bd28a9a93f6c65998b15b4df9d45ea",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/sakura1.efkefc"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/textures/aoi-hane.ts",
+      "sha256": "c47923cbd6eb0b3311b208d41ce8e7a33b4915bd383e615b1c02e065cb120c84",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/texture/aoi-hane.png"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/hana-anime.ts",
+      "sha256": "0811d5e61fe9dd2b3ec6843bf17b5c466f24ac6e44517d81aaa8c82fd4fce506",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/celebration/texture/hana-anime.png"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/kiroi-hane.ts",
+      "sha256": "b61f77c17c07af8eb990c12ef531f6b6b8eb5495d1f49f3fff420e28806483c0",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/texture/kiroi-hane.png"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/particle2.ts",
+      "sha256": "6f2a2f9788c633bd38a49bd49dc6f195a0565a9d4b0303005d960647193ebff3",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/celebration/texture/particle2.png"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/sakura-1.ts",
+      "sha256": "aa61dfaccb26df24a02171abf55a5525f4b5c596ba0456aab0404a429e734a12",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/texture/sakura-1.png"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "authored"
+    },
+    {
+      "path": "extension.json",
+      "sha256": "df8991013f3e5a01917a9a333c35c6892ba5868a00e31414e914c2fca2166ee5",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "authored"
+    },
+    {
+      "path": "textures/aoi-hane.png",
+      "sha256": "9f714d5d6732088fbad30317d1aadb22e49ce53dde4751075f849307d580b020",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/texture/aoi-hane.png"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/hana-anime.png",
+      "sha256": "1e44caf78bb894881ded8e1014a19d987d8aee94b567d6b83af56f408d9590c8",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/celebration/texture/hana-anime.png"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/kiroi-hane.png",
+      "sha256": "9911f2c1472917c7f46de0c410e530322d484429a7ff7334a80dec4f0c890715",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Butterfliesflutter/texture/kiroi-hane.png"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/particle2.png",
+      "sha256": "29325443ef31d6abe7bd3b01690fc14a044451d3bddf4553b969b617cdc183c4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/celebration/texture/particle2.png"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/sakura-1.png",
+      "sha256": "26349b87e8596b8ac34d8d4f38c64a8f9830f4754a55cbde54778ff3d9eb7341",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html",
+        "file": "HATO-Springhascome/Flowersbloom/texture/sakura-1.png"
+      },
+      "credit": "Effekseer and HATO01",
+      "derived": "copied, losslessly recompressed"
+    }
+  ],
+  "effects": [
+    {
+      "path": "content/aoi-chou.ts",
+      "type": "vfx",
+      "title": "Aoi Chou",
+      "loop": true,
+      "durationSeconds": 20,
+      "impact": false,
+      "category": "ambient",
+      "keywords": [
+        "ambient",
+        "effekseer",
+        "hato01",
+        "nature"
+      ],
+      "element": "nature"
+    },
+    {
+      "path": "content/iwai-ume.ts",
+      "type": "vfx",
+      "title": "Iwai Ume",
+      "loop": false,
+      "durationSeconds": 20.3,
+      "impact": true,
+      "category": "ambient",
+      "keywords": [
+        "ambient",
+        "effekseer",
+        "hato01",
+        "nature"
+      ],
+      "element": "nature"
+    },
+    {
+      "path": "content/kiroi-chou.ts",
+      "type": "vfx",
+      "title": "Kiroi Chou",
+      "loop": false,
+      "durationSeconds": 33.375,
+      "impact": true,
+      "category": "ambient",
+      "keywords": [
+        "ambient",
+        "effekseer",
+        "hato01",
+        "nature"
+      ],
+      "element": "nature"
+    },
+    {
+      "path": "content/sakura1.ts",
+      "type": "vfx",
+      "title": "Sakura 1",
+      "loop": false,
+      "durationSeconds": 13.8,
+      "impact": true,
+      "category": "ambient",
+      "keywords": [
+        "ambient",
+        "effekseer",
+        "hato01",
+        "nature"
+      ],
+      "element": "nature"
+    }
+  ]
+}

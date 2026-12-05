@@ -1,0 +1,1297 @@
+{
+  "engine": {
+    "version": "0.1.0",
+    "revision": "27b1a1d3b5f7c14d7fc4ed386ad897727e0b7ea3"
+  },
+  "files": [
+    {
+      "path": "content/Homing_Laser01.ts",
+      "sha256": "1da109cc108b49d1b8c958422b15da638bbc6cdc8e833d956697731220aeabb5",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Homing_Laser01.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Homing_Laser01/n0.emitter.ts",
+      "sha256": "aa965156fa0325efb040242bd4c81efe56a838a14c683d67a106fadc6fe0cd52",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Homing_Laser01.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Homing_Laser01/n1-0.effect.ts",
+      "sha256": "4425262ccb11671a40b8b4d6ba94a387b71cff922740a4452f3eb4309a8c361f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Homing_Laser01.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Homing_Laser01/n1.emitter.ts",
+      "sha256": "3fb5804a2dbca57ddb2d26764948b1255bd07151c97128094acd025a3f3a7c9e",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Homing_Laser01.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser01.ts",
+      "sha256": "c91f8a51efe5d1ea8b5ba7bdcd3d6749a5e88d9c58ba7173bdd08c0efd28e86a",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser01.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser01/n0.emitter.ts",
+      "sha256": "f6cc3bcd132248597d89f67a14d97ccd3ed21af935c0abd0c2a6984d08e7b61e",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser01.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser01/n1.emitter.ts",
+      "sha256": "9b697e047a1ab213283743540b3f96fae8c0dc54663aa23fac00a5c9ae6445cf",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser01.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser01/n2.emitter.ts",
+      "sha256": "d54141af2ac59bab7aee07dc583b38359589af1014160514ad2721821ad2026b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser01.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser01/n3.emitter.ts",
+      "sha256": "cc641c0d4e723a55767d9e762868c0cb567ae1b1c386cc33761d295e0fad07d3",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser01.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser01/n4.emitter.ts",
+      "sha256": "bd815395126850c58ae122f666d89ac27e443232831dafcbfd96d0325a65af55",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser01.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser02.ts",
+      "sha256": "3f40dc8800f4842afb9f3e57f9dc818f65b7ff7849902f4cec05251e2248a75f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser02.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser02/n0-0-0.effect.ts",
+      "sha256": "37dcdf58ebba6bb68db17f742f9d370ecdebbb836908249ad123895168fc0c2d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser02.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser02/n0-1-0.effect.ts",
+      "sha256": "229812416c838a9b16274e298aee648e81aa5c679e4c612577aa6c6efd7e0f5f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser02.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser02/n0-2-0.effect.ts",
+      "sha256": "907cac72d365217835733b8f6e25cd87d2227d4535ed558085c32ee93c5e03fa",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser02.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser02/n0-3-0.effect.ts",
+      "sha256": "7c64ac0b83b00afccc8be9cc2f686836ba44be7c5f19f55bdbc4e400d1d68ecd",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser02.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser02/n0.emitter.ts",
+      "sha256": "34e555d4edf5735c20cb39100bfbe6e43923044b2473614479a2b3b81e77d538",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser02.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser02/n1-0-0.effect.ts",
+      "sha256": "cb0f9f9c622056366a94a9311489974c87b3a0985fea9c5274b85bf20ef0df5f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser02.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser02/n2.emitter.ts",
+      "sha256": "bbe5c57b3aa32b3a542fd24468f777943a8ee390f00358af6ac080b37ac6bfa8",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser02.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser02/n3.emitter.ts",
+      "sha256": "13e85e3e077d2ee6b1b2eb759e3a3d439fd52ee2d5b3eec77d6b996464630dd4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser02.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser02/n4.emitter.ts",
+      "sha256": "ff96dcd9bac95c7aca9d67e0c0462c669ba9f8bd6009ca259de972e736cdaa1d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser02.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser03.ts",
+      "sha256": "d71874518e861ef7ac36e95af523e5e12dbc9ff0c037a33bf2299764dd078609",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser03.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Laser03/n0-0-0.emitter.ts",
+      "sha256": "e2655e2c2e8ca0fc424413bb6c51980e8986e0c4c423e55d003a25138721e933",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser03.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "licence": "CC0-1.0",
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import",
+      "path": "content/Laser03/n0-0.effect.ts",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser03.efkproj"
+      },
+      "sha256": "d80059aa7f0fea4565ead0c60c6b45c3991499022ba8958479589c7b17358699"
+    },
+    {
+      "path": "content/Laser03/n1-0-0.emitter.ts",
+      "sha256": "59c2b934ef4df3ad8dbf6b3f917054a5d2f0461f8a7c741b9b3603a2d96f31b9",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser03.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "licence": "CC0-1.0",
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import",
+      "path": "content/Laser03/n1-0.effect.ts",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser03.efkproj"
+      },
+      "sha256": "198ca270b79594ecd6bd14a8c2e1ba064c7f56b386ee69a1bd825ffdd5797b0f"
+    },
+    {
+      "path": "content/Laser03/n2-0-0.emitter.ts",
+      "sha256": "52f8373787f1677c38f15dd68aabfe8c292190cbac7657600d1e6c64d59f289f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser03.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "licence": "CC0-1.0",
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import",
+      "path": "content/Laser03/n2-0.effect.ts",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Laser03.efkproj"
+      },
+      "sha256": "7cab80ecc8dd81eb81dfb702bffc9854e9e83e7bd9bea174309f5e74d1d365a4"
+    },
+    {
+      "path": "content/Simple_Distortion.ts",
+      "sha256": "b9d0e48560aba72a7590269f2f36dd0f35311a6886cdb729b16ddcc7684af534",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Distortion.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Distortion/n0.effect.ts",
+      "sha256": "4be60714b081077520b870a25f129f2e46aec2df4ba1ec932736d01873edb098",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Distortion.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Distortion/n1-0.emitter.ts",
+      "sha256": "b09c016be8f08318ff20352cc9501519807bbbc959f3149a56060809fcdc2d53",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Distortion.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Distortion/n1-0.parent.ts",
+      "sha256": "7915a90227c69aaa94300de794daa0d8db83efeb4ce58cf95d07bb88111255ae",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Distortion.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Distortion/n2.effect.ts",
+      "sha256": "dc3856edca094d9efe106db2c5fdc332b9d28e5a5e8dba267b242bd756ed9466",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Distortion.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Distortion/n3.effect.ts",
+      "sha256": "715f007b6a3a3a65d9bedbbe0c4d54b7acd324454e0bc846e6acf269b8a181c4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Distortion.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_GeneratingPosition1.ts",
+      "sha256": "192c3abbdcf30552002c77b09ba7a3ae302e45aada5496319bf2a9df44be1452",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_GeneratingPosition1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_GeneratingPosition1/n0.emitter.ts",
+      "sha256": "c061949151964efdcafa311eb03c6ba729f74b070ed5c842765ecc1a39f51217",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_GeneratingPosition1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Model_UV.ts",
+      "sha256": "09b10fd656ff888bf6959ba484abef2aae24b831ff7d88c72f571be450179068",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Model_UV.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Model_UV/n0.effect.ts",
+      "sha256": "4d235f0d3aa93cb27299c1bfdb608e8df0077be855e141a873b39375ef08d661",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Model_UV.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Model_UV/n1.effect.ts",
+      "sha256": "84e7975deffb2eb9296def394e20cc1491ba5b71a91ca1de46da364ee241bfe2",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Model_UV.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ribbon_Parent.ts",
+      "sha256": "5bced20dce19dd38c9131cda9e324ecb55de60dfd71237ac832ed800ffd8564b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ribbon_Parent.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ribbon_Parent/n0-0.effect.ts",
+      "sha256": "e059536da1547cf56b47342cea781215044ec863b8eabcc76af876e1fab477a7",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ribbon_Parent.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ribbon_Parent/n0.emitter.ts",
+      "sha256": "63685d2abc8c621546a56b24cd16322604730a54be0d49ae2812259e370dde14",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ribbon_Parent.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ribbon_Sword.ts",
+      "sha256": "ec6c7d4abf32dde042d2b5d3b73a80529cdbd22455fcb7bf49bfb517ee9bbdfd",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ribbon_Sword.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ribbon_Sword/n0.effect.ts",
+      "sha256": "545dd70e486c732c440e5faf5d2d1760f4319ba27afd8bffa45597f40630b7bd",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ribbon_Sword.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape1.ts",
+      "sha256": "7cbaae979127ab7158314ffe44b9f36f6b4de92fd0bf334f8ebf17e3cfa53477",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape1/n0.effect.ts",
+      "sha256": "03f2bd2b2f4b764db6e8f536f186eaf88489c9b8e3378bf0e4404e29324b5cab",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape1/n1.effect.ts",
+      "sha256": "8eaaef1ab27f476ed5bd8caadca2bfba936c323a0c8e3936498703d116c70f6d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape1/n2.effect.ts",
+      "sha256": "61f5186a218e424e6ecf358f0b4c424993bb9358e22140cad63edbff3efb0c00",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape1/n3.effect.ts",
+      "sha256": "6edd8efdd3f7cd3453fed6a596b9436688b967d1e086c66934b1b8be1815be49",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape1/n4.effect.ts",
+      "sha256": "471a168395d5c2519034ace72aeadb38b03d99d0b59161fe01037b96cd4aa4e6",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape1/n5.effect.ts",
+      "sha256": "0e38fbf10db6965c0b60f1f6ab15a5c9827997aef4f9652b975456bb01514e7d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape1/n6.effect.ts",
+      "sha256": "42a426ed9471e14532bcb666b20030ac8c36f30d5389aa6e2c5c3101ee65a22b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape1/n7.effect.ts",
+      "sha256": "1445c09382e89c715f1f232fc02e229024f0e571425274534746630901e993a3",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape2.ts",
+      "sha256": "9f97892a08967f0890901b63dd28f7bd1c280996bf6eac5bddb3f4cd75bb136a",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape2.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape2/n0.effect.ts",
+      "sha256": "584ea23cbea3b949c80d1c4e29e050aef59e78c8f1f6202a01512065c8a43537",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape2.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape2/n1.effect.ts",
+      "sha256": "ecfadfcddbd7866fec9e83b9b2794a4a75ab2cf642f3818e802c1189df0ce9c0",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape2.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape2/n2.effect.ts",
+      "sha256": "93f0361b51aabc357ecde1de3af59c30a977f6d4f73455286c41d017f314827d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape2.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape2/n3.effect.ts",
+      "sha256": "fc4818b7491f8d14471e063fb2e1f53069f93136df3e9a48e3c907309b0000ba",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape2.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Ring_Shape2/n4.effect.ts",
+      "sha256": "de01d7f1965271f57accf677d1bcdb0a168e0029297ebf406d176a14003fc3df",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Ring_Shape2.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Sprite_BillBoard.ts",
+      "sha256": "cab4f9171123ff1bac10b8ca1e74595b6005aaeadeddb9aa2101fe664614b830",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Sprite_BillBoard.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Sprite_BillBoard/n0.emitter.ts",
+      "sha256": "36692af563f642c287048792661063ea9de3fbe0bd1efc3b83977d6f47a9a1d8",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Sprite_BillBoard.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Sprite_Fixed.ts",
+      "sha256": "4aa26b265c81eccd4e2d6bcbf6968ba741a9b9dfcff8c2ac89df1044603069ee",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Sprite_Fixed.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Sprite_Fixed/n0.emitter.ts",
+      "sha256": "6e523150bb532709dad3b3dc2d640b50d084633a5bd43970ff2f73c0844b8b08",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Sprite_Fixed.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Sprite_FixedYAxis.ts",
+      "sha256": "fc32babc7a27f3ac59fca918dc404195a810322cffba8fb51faf9097eae66981",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Sprite_FixedYAxis.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Sprite_FixedYAxis/n0.emitter.ts",
+      "sha256": "2b65575ba543b49ae3dc5f3ea06ba8717e9d1c6f0770ed7d9dc3a1718a880252",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Sprite_FixedYAxis.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/Simple_Track1.ts",
+      "sha256": "9a88ee33ab84d29b92e4006d2a1568a96e1822e1434982ac0cb0e729c566196b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Track1.efkproj"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "licence": "CC0-1.0",
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import",
+      "path": "content/Simple_Track1/n0-0.effect.ts",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Track1.efkproj"
+      },
+      "sha256": "0a1b85832e9b5421156848bbb8e265e95bdc24df5189e92731e8f45794e18738"
+    },
+    {
+      "licence": "CC0-1.0",
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import",
+      "path": "content/Simple_Track1/n0-1.effect.ts",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Track1.efkproj"
+      },
+      "sha256": "8aaca97465c5e9d1acd52ef56f695255a7ba22cc626108f688041553ffe0e90d"
+    },
+    {
+      "licence": "CC0-1.0",
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import",
+      "path": "content/Simple_Track1/n0-2.effect.ts",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Track1.efkproj"
+      },
+      "sha256": "7d0ef37836478adf424bd173d13730182573c644bf4e65af4d9124db7693d69e"
+    },
+    {
+      "licence": "CC0-1.0",
+      "credit": "Effekseer and Effekseer01",
+      "derived": "converted by og vfx import",
+      "path": "content/Simple_Track1/n0-3.effect.ts",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Simple_Track1.efkproj"
+      },
+      "sha256": "c388a1994615fc5a5f51a732d0fc1225afa4d28622127c09a21b8ff3c22ff580"
+    },
+    {
+      "path": "content/textures/Arrow.ts",
+      "sha256": "0528281883be8a4bebcdd6cf21e6ee247f18635d1c7d8dd4940b3f67cf163f0f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Arrow.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Burst01.ts",
+      "sha256": "591157632cabb0f129b6edf1a9e11b12c38ac8d5b4b422bef5cbb8dfcf46f2c7",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Burst01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Cloud01.ts",
+      "sha256": "2804523e3ad7ea85d12cc1289e8eea7cb07b430fe1faa45941c02f277668c909",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Cloud01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Flame01.ts",
+      "sha256": "b07b94e040376b4ef760436068beb5521cd55c9f5bf63ec616abc6ac400c9101",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Flame01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/LaserMain01.ts",
+      "sha256": "044186bfb71f5fd35ea35e1af5158738e79d4f6311756e0e7564577f428d52ed",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/LaserMain01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/LaserMain02.ts",
+      "sha256": "8217ad4c168c349b910ce6c2956914d610128e0140f90b9571113fa05e1155e4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/LaserMain02.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Particle01.ts",
+      "sha256": "03a814834290c5d06d2e0e572bf8592be1aabc0d9b842bfbff18f28230aac6d3",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Particle01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Particle02.ts",
+      "sha256": "5b17cd588f0146bc212892a09e3c2e41547030cdbd5201e191b92e0874e869d4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Particle02.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Particle03.ts",
+      "sha256": "e3f3140ce13f931d43c0e27e52849c3a3de64450416ade05d5e3683d617fa160",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Particle03.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Particle04_clear_hard.ts",
+      "sha256": "0296e9cc2c84396d9e64914b27da8996db246187c94bc2994116f2bcce3d6696",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Particle04_clear_hard.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Particle04_clear_soft.ts",
+      "sha256": "d013f5e9aeb98f3a55ea58d44ed19576f93142a61f04f7bbba7bc7723bd0ed52",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Particle04_clear_soft.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Splash01.ts",
+      "sha256": "4097d875801f4f31208b7d35d019dd5e8c4a89133a6a67072e9e62e6c7cb70d8",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Splash01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/SwordLine01.ts",
+      "sha256": "92eb04bac1d1f638808abb64a04f25eddd5038c93bebce1a0fb4373c478053ba",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/SwordLine01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Thunder01.ts",
+      "sha256": "945db687681cb8cc4b69387a38810ad0871bac4ec2ad06e30b0aab4f632e9fc9",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Thunder01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "extension.json",
+      "sha256": "569ad9b416d981a753de2b8af13d9804df946bbc17355502aae2db7a5ac8c37b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "authored"
+    },
+    {
+      "path": "textures/Arrow.png",
+      "sha256": "61221d7c1a4f6e06fca5149a6b4a0150fdbf11ecf81861267b5a25fadfca59e8",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Arrow.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Burst01.png",
+      "sha256": "8ea1d671a9e17f6c0a73fe2378708c4ce1a11ff16c7f420caa6a8ccb0d44c2ae",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Burst01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Cloud01.png",
+      "sha256": "4e9846ddefb9d33469402edd7fe4dc74cdd0c6b48972acfcdc06a916ffd66894",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Cloud01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Flame01.png",
+      "sha256": "57722899c04e41739b3d2b18dc8bb15083bcd2e3aebb633c16be72a1c92e94e7",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Flame01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/LaserMain01.png",
+      "sha256": "b4718b9c693529dcb0c089373a01120bd212a01a198f6affddf0508cbdc9ab94",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/LaserMain01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/LaserMain02.png",
+      "sha256": "77b7b9c9286d5c7ab1b37d3a29ca5012332384e7616b157ef7ec6e34893902bc",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/LaserMain02.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Particle01.png",
+      "sha256": "3f7deb5b5be680af5cb2ae8c9092a2cd5f29b03dfb2f675d1c687e90e9232c53",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Particle01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Particle02.png",
+      "sha256": "ed33df94e01469a258f24b5d6f117f2fc2b188b40b2504a7cff1fcad25d1baef",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Particle02.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Particle03.png",
+      "sha256": "a9a70acc3c42b86a73c99d6d9189d175f9e1155be65c4cdf24978ae2468c5c0d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Particle03.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Particle04_clear_hard.png",
+      "sha256": "9a615498885a5368d211b8ac25ce4e74863ccdc356cfde2dabf845429b84d9c0",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Particle04_clear_hard.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Particle04_clear_soft.png",
+      "sha256": "bc8db95223de29e37987c12ab103c126251e10dbd01dbef21fb9151b2cea2404",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Particle04_clear_soft.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Splash01.png",
+      "sha256": "16fbe50a31d5abe07aa4aeff6ddf121613a74fa0523a53a1851e55e7198e298d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Splash01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/SwordLine01.png",
+      "sha256": "ac7b1c2c1aa8f65236f94c5be4c29bd5c9d2a0aba99990c051a127011710b373",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/SwordLine01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Thunder01.png",
+      "sha256": "c16ecec1bd5dc9e18267b17ac70b6e0527851466d05d09e6b919a7887ce17f1d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html",
+        "file": "Effekseer01/Texture/Thunder01.png"
+      },
+      "credit": "Effekseer and Effekseer01",
+      "derived": "copied, losslessly recompressed"
+    }
+  ],
+  "effects": [
+    {
+      "path": "content/Homing_Laser01.ts",
+      "type": "vfx",
+      "title": "Homing Laser 01",
+      "loop": false,
+      "durationSeconds": 4.267,
+      "impact": true,
+      "category": "beam",
+      "keywords": [
+        "beam",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Laser01.ts",
+      "type": "vfx",
+      "title": "Laser 01",
+      "loop": false,
+      "durationSeconds": 1.333,
+      "impact": true,
+      "category": "beam",
+      "keywords": [
+        "beam",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Laser02.ts",
+      "type": "vfx",
+      "title": "Laser 02",
+      "loop": false,
+      "durationSeconds": 3.733,
+      "impact": true,
+      "category": "beam",
+      "keywords": [
+        "beam",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Laser03.ts",
+      "type": "vfx",
+      "title": "Laser 03",
+      "loop": true,
+      "durationSeconds": 10,
+      "impact": false,
+      "category": "beam",
+      "keywords": [
+        "beam",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Simple_Distortion.ts",
+      "type": "vfx",
+      "title": "Simple Distortion",
+      "loop": false,
+      "durationSeconds": 2.917,
+      "impact": true,
+      "category": "basic",
+      "keywords": [
+        "basic",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Simple_GeneratingPosition1.ts",
+      "type": "vfx",
+      "title": "Simple Generating Position 1",
+      "loop": false,
+      "durationSeconds": 0.168,
+      "impact": true,
+      "category": "basic",
+      "keywords": [
+        "basic",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Simple_Model_UV.ts",
+      "type": "vfx",
+      "title": "Simple Model UV",
+      "loop": false,
+      "durationSeconds": 3.5,
+      "impact": true,
+      "category": "basic",
+      "keywords": [
+        "basic",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Simple_Ribbon_Parent.ts",
+      "type": "vfx",
+      "title": "Simple Ribbon Parent",
+      "loop": false,
+      "durationSeconds": 1.817,
+      "impact": true,
+      "category": "basic",
+      "keywords": [
+        "basic",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Simple_Ribbon_Sword.ts",
+      "type": "vfx",
+      "title": "Simple Ribbon Sword",
+      "loop": false,
+      "durationSeconds": 0.4,
+      "impact": false,
+      "category": "basic",
+      "keywords": [
+        "basic",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Simple_Ring_Shape1.ts",
+      "type": "vfx",
+      "title": "Simple Ring Shape 1",
+      "loop": false,
+      "durationSeconds": 9.5,
+      "impact": true,
+      "category": "basic",
+      "keywords": [
+        "basic",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Simple_Ring_Shape2.ts",
+      "type": "vfx",
+      "title": "Simple Ring Shape 2",
+      "loop": false,
+      "durationSeconds": 7,
+      "impact": true,
+      "category": "basic",
+      "keywords": [
+        "basic",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Simple_Sprite_BillBoard.ts",
+      "type": "vfx",
+      "title": "Simple Sprite Bill Board",
+      "loop": false,
+      "durationSeconds": 0.665,
+      "impact": true,
+      "category": "basic",
+      "keywords": [
+        "basic",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Simple_Sprite_Fixed.ts",
+      "type": "vfx",
+      "title": "Simple Sprite Fixed",
+      "loop": false,
+      "durationSeconds": 1.633,
+      "impact": true,
+      "category": "basic",
+      "keywords": [
+        "basic",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Simple_Sprite_FixedYAxis.ts",
+      "type": "vfx",
+      "title": "Simple Sprite Fixed YAxis",
+      "loop": false,
+      "durationSeconds": 2.817,
+      "impact": true,
+      "category": "basic",
+      "keywords": [
+        "basic",
+        "effekseer",
+        "effekseer01"
+      ]
+    },
+    {
+      "path": "content/Simple_Track1.ts",
+      "type": "vfx",
+      "title": "Simple Track 1",
+      "loop": false,
+      "durationSeconds": 3.333,
+      "impact": false,
+      "category": "basic",
+      "keywords": [
+        "basic",
+        "effekseer",
+        "effekseer01"
+      ]
+    }
+  ]
+}

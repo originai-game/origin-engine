@@ -1,0 +1,779 @@
+{
+  "engine": {
+    "version": "0.1.0",
+    "revision": "27b1a1d3b5f7c14d7fc4ed386ad897727e0b7ea3"
+  },
+  "files": [
+    {
+      "path": "aura/model-ball2.glb",
+      "sha256": "ea3c77dd75ec1c298437a54a984a3cc32097489141e0d0dd1d0bcfb3df70e005",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aura.ts",
+      "sha256": "223ed56f2ad9dc4d40e82ae62be7d28dbdcc0f84fd281eedbcd9d766af04d443",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aura/model-ball2.ts",
+      "sha256": "e1c2c311ec6693b958b9754fac2c3178939a4a937006354997fe7a7a04809888",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aura/n0.effect.ts",
+      "sha256": "4a68a683bfc6044f9d4d37b1c9a30b8aa07e41d24667f91bc600307eb23c637e",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aura/n1.emitter.ts",
+      "sha256": "d81664a3676dee3060ee39ae8ab29f09e19d931430cecb6c7ad6a8fe38fec2e2",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aura/n2.effect.ts",
+      "sha256": "6af313f9280f2ed39d1316a3f99bb955644ee95a094d21da610c4906d0831877",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aura/n3.effect.ts",
+      "sha256": "c93985f0e2b2ab1485da623b68fcb26222c906cae2007bb321a8110338afce47",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aura/n4.effect.ts",
+      "sha256": "e42ff6dc3575ca4a13d56be482acd88601f3e15866c3de7fe4d345a91de18ae3",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aura/n5.effect.ts",
+      "sha256": "f02d2187a0077b29645d3972a0a31dcd87bbf04710bdf54c1cea9609351f00b1",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aura/n6.emitter.ts",
+      "sha256": "23f9a4f6c1b30abbd6b09c751b34a06407a45be03ce9b9596ce4be093dfcc4a7",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aura/n7.emitter.ts",
+      "sha256": "8a84970694fb92db3f58d4a642b0bfd3e7aaaa3da7038e341a5b7da686025c0b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/aura/n8.emitter.ts",
+      "sha256": "61c0f859e8a33d6043377f4efb9e114739a8845eb693b97c0b26fd440950970f",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/aura.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/snowstorm11.ts",
+      "sha256": "bdeb16f7dc42b25e1a5367149b2cc563120c11cb4c63c39762cc738ef640c597",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/snowstorm11.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/snowstorm11/n0-0-0.emitter.ts",
+      "sha256": "48c15b9d62fd1ed96ba0cd5d08298a7a9e634f814509e2e0e87ed2ac2c7deb4b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/snowstorm11.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/snowstorm11/n0-0-0.parent.ts",
+      "sha256": "99533fa18751c945a39cd50d5aa80af9678d4726e290a9a1ad2dd7503ccc616a",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/snowstorm11.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/snowstorm11/n0-0-1.emitter.ts",
+      "sha256": "10da5a0595bad18c7eacac76d790614dfe43de4bd636b62b261a64eda640b748",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/snowstorm11.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/snowstorm11/n0-0-1.parent.ts",
+      "sha256": "2fb669b6cee2f80edf10bf5c5438d8febdeca2fad9cd2b3d571673622c510de2",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/snowstorm11.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "licence": "CC0-1.0",
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import",
+      "path": "content/snowstorm11/n0-0.effect.ts",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/snowstorm11.efkproj"
+      },
+      "sha256": "bfb07c8f53c760721a00039b75619b84309acfccdd262c810e0e8438c831000f"
+    },
+    {
+      "path": "content/snowstorm11/n1-0-0.emitter.ts",
+      "sha256": "6d6128b9861fdfe128e1a16b2fac5c9537d3b20c80410e7864cf95f2a30ba765",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/snowstorm11.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/snowstorm11/n1-0-0.parent.ts",
+      "sha256": "ade0077c46d33ee0702e291e7b541cef514900ab45d52d063bf2f4af6702adb3",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/snowstorm11.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "licence": "CC0-1.0",
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import",
+      "path": "content/snowstorm11/n1-0.effect.ts",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/snowstorm11.efkproj"
+      },
+      "sha256": "b9075bd394b866cfc5c167bde2423b348abdb8cab7330f9e6c43a48a16b8fe7a"
+    },
+    {
+      "path": "content/snowstorm11/n2.emitter.ts",
+      "sha256": "1e28d8aea57ec175f0f2116684ba86b799ff17eeeb0b54e889ec06ac66ca10aa",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/snowstorm11.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/snowstorm11/n3-0.emitter.ts",
+      "sha256": "a2777bb1543651104f642575c0d1a7a701559209eab2f1470e297a9868617d26",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/snowstorm11.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword.ts",
+      "sha256": "b33ac8fd45a8dc2821111bc7743daecbdb35bfb703869d4f3253413dbda74895",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n0-0-0-0-0.emitter.ts",
+      "sha256": "6b69e846747f7a7a2bfa8619339b639a182fd0ffc8f4ac62a21b211232200024",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n0-0-0-0.effect.ts",
+      "sha256": "ca0adad83b61979f6ce9323966f7efc98b66bfc244d04c226f14a8492f18024c",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n0-0-0-2-0.emitter.ts",
+      "sha256": "cbeb56f72859cff2aedd12b614aaa9faaf14e8d659c3d86fc736e2cf55ac1439",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n0-0-0-2.effect.ts",
+      "sha256": "4c7be26e92d3cd879a8acec9d51e47a68541caae49554941df0473c5f850a32c",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n0-0-1-0.effect.ts",
+      "sha256": "7dec37589ce3e009c98569e4b1f79be999a4bc1e771ffddc75f2f43e64959b1d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n0-1-0.emitter.ts",
+      "sha256": "a2ecc4bf97ba5fbe657d827b94e53bd13ec7d05da91655ffe0acc6a8f0c18a41",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n0-1-1.emitter.ts",
+      "sha256": "f5b78ffb62c907196109bff917b956ea30d1d8f0ad2442067efeec2f185d38a3",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n0-1-2.emitter.ts",
+      "sha256": "ab072d0aaa7e00cb26751205ced8df23cf3029410822d00b8cfeef9e414e0861",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "licence": "CC0-1.0",
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import",
+      "path": "content/sword/n0-1-3-0.effect.ts",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "sha256": "36e355a5e63f433c667ddce9a7c6c8316694c48880740d5ac655dbb7b720788a"
+    },
+    {
+      "path": "content/sword/n1-0-0-0-0-0.emitter.ts",
+      "sha256": "28d31075eac7396c1d86aa07948d14300e50830984ffc0c7034be97111887ebf",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n1-0-0-0-0.emitter.ts",
+      "sha256": "0e09610224a155ec5d3e52b6158c7546d5761ed8a16115aaeb49745205476e88",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n1-0-0-0-2-0.emitter.ts",
+      "sha256": "e4c233530fca29622c1bc502d09a3505b8eda3ca477a76f8311f601599a94257",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n1-0-0-0-2.emitter.ts",
+      "sha256": "702b2fc8045e71748e4487ec70c5cafda3383f28f2c0b77489b0917a3bfe2985",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n1-0-0-1-0.effect.ts",
+      "sha256": "6701fcf0362416197519722e65246974165545383b56b3775a689823242596b7",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n1-0-1-0.emitter.ts",
+      "sha256": "44108e7491625cfda8c4a7570c9477bf76c17277471d8ed9bef1191634250e9a",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n1-0-1-1.emitter.ts",
+      "sha256": "56fa455e0c60be958778f528d74f757a3cbcd0384e96a010b82f6f08c51c5fa9",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/sword/n1-0-1-2.emitter.ts",
+      "sha256": "e2b11342861cd50761508d534c90158fbcce6282696bc6734736952679b0cc33",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "licence": "CC0-1.0",
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import",
+      "path": "content/sword/n1-0-1-3-0.effect.ts",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "sha256": "52ef136132dba51270900afe881541cdc62426f2881f23b9d0543c5dfae215bb"
+    },
+    {
+      "path": "content/sword/n2-0.effect.ts",
+      "sha256": "e2c51704a62237a40ae4847d09e309858d5bbf3522c61f732bb544db06081c46",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/sword.efkproj"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "converted by og vfx import"
+    },
+    {
+      "path": "content/textures/Burst01.ts",
+      "sha256": "f02bca9717fd53371f03d16052698eaa2930c2d16a6982254f867fc1f6680a1b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/Texture/Burst01.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Burst01_2.ts",
+      "sha256": "992362bd85d0ec3b32e939b75ebcfa19b7393143dfd065ccf55c27d6ebd14b33",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/Texture/Burst01_2.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Particle01.ts",
+      "sha256": "93e56adbf9c2692fba478b6e4dac1dd4751f3af7da695348cb80de07691ba6db",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/Texture/Particle01.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Particle02.ts",
+      "sha256": "3d0d2983818cf85555e5da7a1273453dd5c359f536b5e2dd9a55e52e7349f404",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/Texture/Particle02.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Splash01.ts",
+      "sha256": "cd41cd7c1940577be7101b21b0867154482ece35847c340d1a46f3f57c670082",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/Texture/Splash01.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/Sword002.ts",
+      "sha256": "1528ebde84bd0d48dbd20bc62e7c3cf9a7d5ce53f2343bebb9179cd44f82d692",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/Texture/Sword002.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/aura3_type2.ts",
+      "sha256": "1c1a2d75c3ffa406697539a6f62cff8eb3a77578306db270a51cd208358fd4cf",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/Texture/aura3_type2.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/blue_fire.ts",
+      "sha256": "c576e0a9b9595370f00cfba4e5badbce38f8651d3cffd756543a6cff19acb6ca",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/Texture/blue_fire.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/fire.ts",
+      "sha256": "ca920fabe5908f6510e78a6bb4dd73fae89ccccbef8ecddb419aef54b8e0f7d4",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/Texture/aura/fire-assets/fire.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/glow.ts",
+      "sha256": "4abac23a2872f5b54dd3ae87cdcf37682ae8648abd8dc951434e3daa411bd34b",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/Texture/glow.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "content/textures/magma.ts",
+      "sha256": "70915557ffe41694a22f1bcfbf57ef499da97babaf57514327861e4e68cf72cb",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/Texture/magma.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "extension.json",
+      "sha256": "4ae50afa1318fcb266ccc623a9a916130d36c78581a972a5dc82c1191dacc5f0",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "authored"
+    },
+    {
+      "path": "textures/Burst01.png",
+      "sha256": "8ea1d671a9e17f6c0a73fe2378708c4ce1a11ff16c7f420caa6a8ccb0d44c2ae",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/Texture/Burst01.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Burst01_2.png",
+      "sha256": "6b3450f0f932db2c70f1a2fecdc31c46a978c3aad2180ac4e51d8fdbacef1eff",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/Texture/Burst01_2.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Particle01.png",
+      "sha256": "3f7deb5b5be680af5cb2ae8c9092a2cd5f29b03dfb2f675d1c687e90e9232c53",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/Texture/Particle01.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Particle02.png",
+      "sha256": "ed33df94e01469a258f24b5d6f117f2fc2b188b40b2504a7cff1fcad25d1baef",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/Texture/Particle02.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Splash01.png",
+      "sha256": "16fbe50a31d5abe07aa4aeff6ddf121613a74fa0523a53a1851e55e7198e298d",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/Texture/Splash01.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/Sword002.png",
+      "sha256": "97f43c2a063ba7f750265602687a28338f0be4f26cab37be6fa956db3c0c4b32",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/Texture/Sword002.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/aura3_type2.png",
+      "sha256": "4faac154f738915fa797cf004fad4e3f75c19ea42d4ce9d41bcc6d0fffa4d712",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/Texture/aura3_type2.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/blue_fire.png",
+      "sha256": "7467de5fa13806f507515effbfa9d20c1efda182e54cd915f627f45254a4ed19",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/003_snowstorm_effect/Texture/blue_fire.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/fire.png",
+      "sha256": "612b5717a501c58c8c56d37ae07c5eb2b7fec78518e800b6b0169ce817864b69",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/002_sword_effect/Texture/aura/fire-assets/fire.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/glow.png",
+      "sha256": "85908ccda181ea206d914ff61a8266850bd0ce496862320c980b2c7054dfb5c5",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/Texture/glow.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "copied, losslessly recompressed"
+    },
+    {
+      "path": "textures/magma.png",
+      "sha256": "f8427172f9dc78483be27c265f2d88048c5cb81be612597a84086a2e04643246",
+      "licence": "CC0-1.0",
+      "source": {
+        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html",
+        "file": "Suzuki01/001_magma_effect/Texture/magma.png"
+      },
+      "credit": "Effekseer and Suzuki01",
+      "derived": "copied, losslessly recompressed"
+    }
+  ],
+  "effects": [
+    {
+      "path": "content/aura.ts",
+      "type": "vfx",
+      "title": "Aura",
+      "loop": true,
+      "durationSeconds": 10,
+      "impact": false,
+      "category": "buff",
+      "keywords": [
+        "buff",
+        "effekseer",
+        "suzuki01"
+      ]
+    },
+    {
+      "path": "content/snowstorm11.ts",
+      "type": "vfx",
+      "title": "Snowstorm 11",
+      "loop": false,
+      "durationSeconds": 8.917,
+      "impact": true,
+      "category": "weather",
+      "keywords": [
+        "effekseer",
+        "ice",
+        "suzuki01",
+        "weather"
+      ],
+      "element": "ice"
+    },
+    {
+      "path": "content/sword.ts",
+      "type": "vfx",
+      "title": "Sword",
+      "loop": true,
+      "durationSeconds": 4.333,
+      "impact": false,
+      "category": "slash",
+      "keywords": [
+        "effekseer",
+        "slash",
+        "suzuki01"
+      ]
+    }
+  ]
+}

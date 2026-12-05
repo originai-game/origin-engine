@@ -1,0 +1,3639 @@
+{
+  "engine": {
+    "version": "0.1.0",
+    "revision": "0ad4579cd49b3b58e2b1ba916cbf9f9cfcad7cc7"
+  },
+  "files": [
+    {
+      "path": "content/afterburner.ts",
+      "sha256": "a89557b95e07a98aab81823c209859a3c533feab5e8b5e3d89920bf744defa4e",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/boost.ts",
+      "sha256": "0ef4550651e89b83be41f403868924b31841c867611bff7f53ba6a2d301fd118",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/break-block.ts",
+      "sha256": "29b3f8eeb3bde7f57f71f70139c7610757d0db35b6b8bedb98046ef0d45a62fc",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/break-crate.ts",
+      "sha256": "6c256db74bf2583badbfe5b48fe15ed85764bc40bcd7452de0fdf57a4b77caec",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/break-ice.ts",
+      "sha256": "0834a7356ad148f6bddbc2d44d2742ed651607049f1317774c084045e0a9c5e3",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/break-rock.ts",
+      "sha256": "6bec459181d5cc1538a253d85bb0c3747465a38fe0fc9795ae26a2a1dd1fb8d9",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/bubble.ts",
+      "sha256": "176d48dff1193ef8622280aa0c58d499ae46d3cf6499c286cb2e8f39b01f2bb2",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/bubbles.ts",
+      "sha256": "ee679302888bee214b93c0c4e6c08af31d91c93c2ddde47ecc945212253a9666",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/buff.ts",
+      "sha256": "24d6e7caf4d0352bebddbb29947ddbdef1cef5a5f856a42d6c53755d8f9aceba",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/build-place.ts",
+      "sha256": "0d590b78cb3d78586b3371494ac63f72a56cf5cefd34cd9d3af24bb554eec3f4",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/build-remove.ts",
+      "sha256": "b616e0c80084ba962f71474a3ea88ad7e9dfacedb8b6b6f621d7542f5b3fdf4e",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/bullet.ts",
+      "sha256": "1c1ced129735150b8c99b7bacdbb6cedf0916971804cd09123f73f33e476f8af",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/burning.ts",
+      "sha256": "a4acd418e4e7c5cdea1cd06d40dbf711cbb79faf93aaccab69dac9a6c089e660",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/campfire.ts",
+      "sha256": "8fbc966651df4d5243c7c3db4e4875e975be915e64ec205870a4b1b87b002226",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/charge.ts",
+      "sha256": "c1d700f26a0929fbb6c5ddec21d51be314e37ac367905436c437b1dc7ad0bf92",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/checkpoint.ts",
+      "sha256": "9e4b504ba3db1c21620b72fce8085ef2f09e701349885961e54ceae76c13d3b1",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/chest-open.ts",
+      "sha256": "fbcde99dedc3009cb7d6b28a654043006dd8a13d3350957784c223aaefeb7007",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/chimney-smoke.ts",
+      "sha256": "250aea399dd951fad262d6943b66d2789e849a74cbc2fff13ab03fd2ad7ea44f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/coin.ts",
+      "sha256": "ffc797cfbbd22e8e97b1a057dab6be81e6564a0be07a8040fd64274f5ff7a5f5",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/confetti-rain.ts",
+      "sha256": "b0d99408cfd86fd3565cc48b255af7308bb392fae083d2fa9c85a9060c9d43c6",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/confetti.ts",
+      "sha256": "44e71dfaf8739c3fe3ccfabf2c118bf2ed1555548877039aadaf2411a98962f5",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/dash.ts",
+      "sha256": "9e219aca1907b7b175a36f608334c511e8c00baab3b144466294339c3dbc20f4",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/debuff.ts",
+      "sha256": "783deed79690b520d14ba627e773eef39d64135f7318998c95aac34168ec2f45",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/double-jump.ts",
+      "sha256": "62a672cfeb88febb2a02561a60a50215378f20bce727316da09aecf4ec3247b7",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/drift-sparks.ts",
+      "sha256": "39d2095c1f1b019209a964bdc00255cd9a8b3f4d8c3aa6207d5f0262036b0ef8",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/drip.ts",
+      "sha256": "74db8ced4754b393c389422c933413013a505a4c01beab5d6efbf494b8c36f0c",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/dust.ts",
+      "sha256": "582b168a059d11cf7704bdd2eaf88b497bc1f64d7040a2c1a576a37b4853229f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/block-bits.ts",
+      "sha256": "e4febdc9b26e72d9193acf9ffbded3620af0163d64b148f82f663ebc2e57d83a",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/block-chunks.ts",
+      "sha256": "e5d834084bd18ea7b5f75d8bf71a8f7aab4d253d5d33148e6345620c6edfa518",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/block-puffs.ts",
+      "sha256": "3e9ebb30f99290b5730aeafac35f59fb3f3562f870d91c361a9b871dbd5186a1",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/bolt-bits.ts",
+      "sha256": "671ef667a3b3693495ee78f6bf8f15e3457dc2b61bd0810c92d25e087947876e",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/boost-flames.ts",
+      "sha256": "d738bc81cf57c01f2a2cebe1e423cfcc19ed46b1ee3ee848252275d173b7e13f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/boost-puffs.ts",
+      "sha256": "105a6f7b0d7e6c14d32ea5c3ac645fb690ccbb254abd07054ed8a531628b11d2",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/boost-stars.ts",
+      "sha256": "02c0b42762176ce7dbe8b83594f0e273ec01274b55bef9ae8e2412cbad8d2e61",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/bubbles-rise.ts",
+      "sha256": "9523266d73b5f90c657652fdd4c28fce7cff15d1c145f78d5c0eec63c84d7913",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/buff-arrows.ts",
+      "sha256": "0d830505c2c754d0c3b50b22cbc0f7c691c7b84d4b907d70f0fad6cfd9834a10",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/bullet-puffs.ts",
+      "sha256": "7cc11d2cc0f860f5d8a1b9da549f42bb589bfa0126d7e0e7f95829f0dd3615ac",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/burning-flames.ts",
+      "sha256": "0be0df232e35983878865a74cadbd3b64354fc3f5793827b299a45cb84898789",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/burning-puffs.ts",
+      "sha256": "215e107cdc2b1a209130692254cd5367081fec642333c6075067fd79c46c361b",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/camp-embers.ts",
+      "sha256": "f94a76f4d4e06529ec50dcad19c995c9932a2ddf84dbf730669d676ec9bbd52a",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/camp-flames.ts",
+      "sha256": "ed0c5b174327c47a4568fb78baadaa261f7eefa535c702d3940079b9cbb17c70",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/camp-puffs.ts",
+      "sha256": "09527b02a42e89259a2cf15ccd7535740fec4c622df53282d550c739632cf396",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/charge-in.ts",
+      "sha256": "db83f5694abc5fa1ef81a0f6ff15dd5ab809c4c832f73642b58a4dd565d1d8a7",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/check-confetti-a.ts",
+      "sha256": "08bac469d7492123296a977d75585d58a9f3df407c095f637dcb7e35f8fd39ee",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/check-confetti-b.ts",
+      "sha256": "4626b8cfe3ce81ba2cf9db2b2fe1f057133349ae2ad79a70292f028865f653ed",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/check-confetti-c.ts",
+      "sha256": "1b41f5393875f66d674ca792a4b732cb25bb766445ff9fd58563e83792ff0a7e",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/chest-coins.ts",
+      "sha256": "97e25dac0bcab023e6f8f938215fc21de4b2604ebcc6a9d0dc35da8e5050fb81",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/chest-stars.ts",
+      "sha256": "421a5bd163146c479bc6182cae4273aebeb4debe94d4dc2a2964403e7577f2b6",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/chimney-puffs.ts",
+      "sha256": "edef924542b9853d75d0435728cb072a7153249fcb94cea791242234afc074f1",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/circle-stars.ts",
+      "sha256": "1b634e8d65dc9bf438df44874e95eb4067f0f58dcf3115215058db09a07aedcd",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/coin-stars.ts",
+      "sha256": "94f1e52f4a64ea39e4a3354e5a1c9f9eb027dbaaa77c4978f7a640171a45af2f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/confetti-0.ts",
+      "sha256": "7419f1928de72898c58d55abedc17f5501cdf89a5b9476eb5bd311e13633562f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/confetti-1.ts",
+      "sha256": "289b875d548e460e1e63f5e9390b5517f25ba56300d1d0f281fef6e02adfcddc",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/confetti-2.ts",
+      "sha256": "81ebfb0f28f3eca2ab976a12def605d6f62ff1323f135728e62870bf9876cbd2",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/confetti-3.ts",
+      "sha256": "f6950e99eadf3428bf1b82840534693dc999d9dd9db2ed82d7a9e50d8fd9eddb",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/confetti-4.ts",
+      "sha256": "2d5721d95586c0f60326c91868591a709c6ddef3c4a46febe0a459215c37f772",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/confetti-rain-0.ts",
+      "sha256": "1be373a0ba5e33713c77672e8205bb5f4208ba6f09088ec95f479d879017b18b",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/confetti-rain-1.ts",
+      "sha256": "077730cef997c8f710c93043b45b109c6f6697737c57d16f1ccdf10cef46d812",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/confetti-rain-2.ts",
+      "sha256": "f3a318c089c7412a654df53cd45e6677ca5e6ba0c460392cec6192c5cc2fb661",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/confetti-rain-3.ts",
+      "sha256": "632619ea0d9913bcd4770e4783d6c68e3636ec4d2f837ffbc8c1679afa050c5a",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/confetti-rain-4.ts",
+      "sha256": "3acba3dcbf2fc7f1ee002216683151fa145d77e654cad7504bb26837faf18de1",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/crate-planks.ts",
+      "sha256": "09792d3382c0792a32a23e4aa6a8133d7a7911419a3b6338538eba6c09b200be",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/crate-puffs.ts",
+      "sha256": "9a714011ae5fc0762a30d33e2c6ffd2d035edb7801f92df81510f822a747d2c7",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/crate-splinters.ts",
+      "sha256": "9c2907fd29b4faa321d5244a2ee123e0ba73535a719f21f03b66c544d40b4e9c",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/dash-lines.ts",
+      "sha256": "2dd770c58418ec704cffb3c8ffc482faaa6eb3cc4edeffa858df283bd09ffdc1",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/dash-puffs.ts",
+      "sha256": "5d20e8854f3c2a143d7f1030eb0dcb77a73ab29a6c87f177d224e8f505606f6d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/debuff-drops.ts",
+      "sha256": "127ec424ae90f9466a2df66e87369d63b78d0fc10116830d9029afb8c38e365d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/debuff-puffs.ts",
+      "sha256": "339837671ebd3b4a26214db042b9017dc7d379d68b52a70f06600ba394fdd611",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/double-puffs.ts",
+      "sha256": "e5c15fda9e966e03da5c3fcdde6fe37063d5fc41651d47590342796a82729d29",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/double-stars.ts",
+      "sha256": "c70984bde3e81686212250fd659eb3589a7a7efb4932a4eadbe2d7940ecb4bd2",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/drift-puffs.ts",
+      "sha256": "ab77b04cf45ba03df5f2992abd0681b4abbda7875135a84f4c5ffe5ee3d736ec",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/drift-sparks.ts",
+      "sha256": "f60a8b4814094e1f1f2cc41ae235888d1ceb5f7a79987e14843e977fa0b2638d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/drip-drop.ts",
+      "sha256": "87091885e65b5deb4e2251a3985de795cd70e8b141022e3f8dd0868c5255c228",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/drip-plip.ts",
+      "sha256": "6bc34df12c305f3ffca9102ebf3b8c91ab5a9cba0e2141aa198acb50bd7b0765",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/dust-grit.ts",
+      "sha256": "704569c0a1a5e4366bd68ef58bbac6c3469f6c74b9efab2b6308fbcc0b637aab",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/dust-puffs.ts",
+      "sha256": "c700db2a515ab4f6e79d74521d2e7e67286db618703be39501e00329926e0a78",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/exhaust-puffs.ts",
+      "sha256": "0182b3954e0e93192c6c924b10b04985a2e34919d43e8808a18543260ec679b1",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/explosion-chips.ts",
+      "sha256": "a77ea27936798d88aeb3ef2efc0c5a44c520c0cfd195bfa54b9502e5235ee129",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/explosion-core.ts",
+      "sha256": "2f1d883468cd06319be3456e045030b0887610305539ef1092db8992c074839e",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/explosion-puffs.ts",
+      "sha256": "c0bfc8231f7fbd20bce2020d82a265faeea3aac7ecd709d772e85c93949a042e",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/explosion-soot.ts",
+      "sha256": "f5f9f1ab2f4bc44ef2d7b8bdc63ea0bdea0b013e9ae630f714756cb42d9b28ec",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/fireflies-drift.ts",
+      "sha256": "2a28ed074a3c5a02877ce75f09c4e37c176fd6589a5de88c1f2c8d653062feb1",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/fountain-jet.ts",
+      "sha256": "1ccf800f6ba926efd714092ecc4fdd35cc5f4569da95cf7d5ce4235652a179ec",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/frozen-crystals.ts",
+      "sha256": "8e14abf86689e2d10554d841b80971434469c0b3cacea0cfcb53374710f7279a",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/frozen-flakes.ts",
+      "sha256": "54f8ead524a89d68252ac26db2fbea5f988921ed695dd1caa380076de57ee9eb",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/fuse-stars.ts",
+      "sha256": "c4931695c5a81093a57cce1ebf71e87958d02dd4d24fcc7aa42477f0c06a5194",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/fw-burst-0.ts",
+      "sha256": "68fa73b523862ba5e891dfaa49986791718aad86180a16a61e73119ca76c6c8f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/fw-burst-1.ts",
+      "sha256": "b680ce60b66b1aab9385e53eaf24e25d66697baf350e78ce0300107d9017b9fe",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/fw-burst-2.ts",
+      "sha256": "13032d380bae0045523735e425929aebb6ef9e7c4d3e8cfbe44de35aac597079",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/fw-rise.ts",
+      "sha256": "ee2096993c5f21a8ec1290b47c360cd39b8e366adc0467463ec9568523ae83e3",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/gem-bits.ts",
+      "sha256": "72091e9c34c513f63d47096eb6e2df3317b0633a10fd9632acb083bca91e7f03",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/heal-hearts.ts",
+      "sha256": "6ca725c50171cff00d51491647b31d77d0d9e8a7f0a1eb29aa345d40704c7e23",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/heal-plus.ts",
+      "sha256": "0bae702a1ae46b506a2424b9ca4c577111dac4b023daff03a6e23792f3a36b31",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/heart-little.ts",
+      "sha256": "1bac00ebe8f9bb53581b0aba42b6dda7977fcf9a5da5f3ad8951d85017920ab1",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/heavy-bits.ts",
+      "sha256": "b28b3d507a986059a006c7c1b9456c7975297de90b8a0aad2ffbee9135fd34d0",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/heavy-puffs.ts",
+      "sha256": "04b98f225d32e060cc25046bf002331aa06ec41774d7ce7505d596b999fe1061",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/heavy-stars.ts",
+      "sha256": "199bc5334d7bf1479b59246b2cb3408b5b8bdf1174199d0cdd4e53617f9656f5",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/hit-bits.ts",
+      "sha256": "d0516852ef9d10290075f703a94606dfa27fc9c1cda214ef5e2718bc1da8f575",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/hit-stars.ts",
+      "sha256": "4164a7d664d810f91f613a034bd18ea2d5345eb439fe8f63c0a2a29bdec58e01",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/ice-glints.ts",
+      "sha256": "963c202ad5f89e5548d0910b7626ca433dafac2f128ddb6a38a7ed034fabe424",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/ice-shards.ts",
+      "sha256": "b8a4e6ae0a7d68c9bf79cccab7c44c9b00337057248d35e905641effb5f906cb",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/jet-flames.ts",
+      "sha256": "eddaf3a8695a6720c506e4817e089231c8f5d86c02949fbad3856d3473387bc7",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/jet-puffs.ts",
+      "sha256": "d36939443f2ba6f28d95d07bd4dfc579f9d571bdf9c56ca35388ff95baf7a4d7",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/jump-puffs.ts",
+      "sha256": "e44a1a4ffc117a524db1f513d610bc232ef41a319e034104615d4306661bfca7",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/land-puffs.ts",
+      "sha256": "789c37aad87d7ae3b27e34a31b89d78ee7942df658113a0342e812a998721ba8",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/laser-bits.ts",
+      "sha256": "c283af9046eea1e8fcbc8ae801cca3e81671966d29783a2a2d0ac28e4d2678d6",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/laser-hit.ts",
+      "sha256": "970a6045c2a17206b0515e708f61d7a044e58d084d53e65f6c9a318cd60678e8",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/leaves-fall.ts",
+      "sha256": "3e6c09d37f05bdf9545653f36b3828e2da3270039a0e66702263f55c264cdcb0",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/level-confetti.ts",
+      "sha256": "efbbb7ada2b2fc30f43ab4c1c0e02be6ac98f46d088d21a6f5cabacd508c2491",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/level-stars.ts",
+      "sha256": "46a7e5a9ecff08a770551d1c40a484bc4829c9c9a1b2feff26689cba5e1f0880",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/magic-puffs.ts",
+      "sha256": "5419c085703613718470f058815516a5b3ae2e0923e5e8057f6fd6a40e65fbb5",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/magic-stars.ts",
+      "sha256": "5a2324c4238d99be389fb3bb79616049f7a21fe9aa517fe82f4b589bc8831801",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/muzzle-flame.ts",
+      "sha256": "a8aaa773667e42e17ffeed83421b406c99606658e78530d1c6aef13835769efc",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/muzzle-puffs.ts",
+      "sha256": "552629e9c4bb7f2c8d9953410e475c69362aa77872bb05b90c246ee881e4320b",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/muzzle-stars.ts",
+      "sha256": "62d2df3173339c4bee788c67edb74c1ba924bc2853aa7fddb35ebd526052c747",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/place-puffs.ts",
+      "sha256": "a9d769bafca751422b070a350c1bcff6f11092f0a986dc102ef68f13e3fb3547",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/place-stars.ts",
+      "sha256": "d3a3ab9f2aea48c9d5525e788821db2746eab8bc217708ff32817b257d0fd504",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/poison-bubbles.ts",
+      "sha256": "76b73651beb5dcef68bdc13230ee020d0d00e99012c943b6f793722292722824",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/poof-puffs.ts",
+      "sha256": "9feb9a31e0b834d9157dfa3c1c9ca24b3f599914b7dcf0c83426d0459044105c",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/poof-stars.ts",
+      "sha256": "799571dcd6a0a0aff836eb2ab22209465e147e10a2770d0f68aa2baf869ba732",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/portal-stars.ts",
+      "sha256": "2e2654e1fe20ab35bc6694cc88c913ac9153cbf0ae327b449d2c28b5a3222795",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/power-stars.ts",
+      "sha256": "50af86cc668310540a9794866c51a6bc4b58e06a292a2fbf8b679f9f9cf07f3e",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/remove-bits.ts",
+      "sha256": "9c9f56269e5387481817922f72cd85855e0ac6e47f5530a7537e0a1b65dec76b",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/remove-puffs.ts",
+      "sha256": "7d1f3aa25d7b9d1db3307030f0ea826082ee9727d67e5e3a4531131fe7f68990",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/reward-coins.ts",
+      "sha256": "28c7b4c59c59f87aae98a3893b54bf555f375e1c8d652fc25477e4862f1c304b",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/reward-stars.ts",
+      "sha256": "444f2a104d318a7948f5ae502522cb4451b6d23edb2f9d5c477fd3ae02c9a068",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/rock-bits.ts",
+      "sha256": "674d6f4a4c7e3b23acb97ad872233df192ebed8c449b2f65ea1d2b6b407bbbcd",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/rock-chunks.ts",
+      "sha256": "b94f9b2bcee9af1ee98e750d021df6ec2679a2c85692b5ac5aba033ab59065e0",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/rock-puffs.ts",
+      "sha256": "bbb896d119433d97b9cc8e245dd76098ebd1350f20b6549cfd65e262de0b7e35",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/rocket-flame.ts",
+      "sha256": "d50b358f4c53a8a852ea8aaeffe1ca3a49cc6ed9645496f3e94e2679285e50b5",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/rocket-puffs.ts",
+      "sha256": "ee9a9f8485b98377d644ac620a1a229e414f0ea0ce3d8b98c9c4e29262a9b119",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/run-puffs.ts",
+      "sha256": "72ae5be4a89f2414e6bb5ebce3a6366d12c5280df700c84762876e1037d68400",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/shield-glints.ts",
+      "sha256": "6dfca75bbbf42ca54a001a88b536a11b58c3bc68b0f8cfffc79d45cf1aa7815c",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/shock-stars.ts",
+      "sha256": "87c3583683365788b25f2629b7c688d9333e69d0621ab7ebd91f46a7b2e62eac",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/skid-grit.ts",
+      "sha256": "3122e770458859378822d860efb63553e595dea4c6fb0fc4df3ca2e306c743d8",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/skid-puffs.ts",
+      "sha256": "f2bd5a6fee1663f6640ccc4db33f382ed629aab0ede1fd5220d34d5a3ba0a261",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/small-chips.ts",
+      "sha256": "995a48e93ffa1552b1dff5d40e335569d5bdb01b80fcdfaf8a7ab83fcdd9c724",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/small-core.ts",
+      "sha256": "f2979112aaa8e9e1ee32df4696a67810d7d608cb9e76c0bb87db13158c3b27d8",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/small-crown.ts",
+      "sha256": "eab6f01b8952826f242c85f248596128837bc3e2812a7a35427b8d500688c06d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/small-puffs.ts",
+      "sha256": "7d769890348812714837fb41852319ebddc062969faa2db4c8de2042836beb94",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/small-stars.ts",
+      "sha256": "2292ce2cabc4f10e55504fe28592e57c4fb7834e8cbfc2540d413ba97eaba2ea",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/splash-column.ts",
+      "sha256": "fa839d4eab6970083779693b4b038ba2eec1b425d2ebc958e71297a954aa3206",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/splash-crown.ts",
+      "sha256": "1325b9a4de37dba8fd03865a2e47a295513d1297eb935b1baf0346b54f86d3fd",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/splash-foam.ts",
+      "sha256": "ec1738fd906c275eb225091a4f68094ca7fec40fdf4cfcec6907fb40d7c923f8",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/star-ring.ts",
+      "sha256": "84d36b3fc22cb305f2534a916eaa56e8ba031fa44569ff8af83f7c3358c4a79f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/steam-puffs.ts",
+      "sha256": "2295f06e36fae12f2ca4fcf40db365ed4238e5faca6c256e7c7f8f4afb0c0924",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/stomp-puffs.ts",
+      "sha256": "04f289774e8bd1dc8de1ad0c4a06ea0ae4c57866fe26aa7d76a1dc06e62fc90d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/stomp-stars.ts",
+      "sha256": "b10a41614073abe619e329ea40eb238444941fb8aafd30b45f6457b46a691513",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/stun-stars.ts",
+      "sha256": "692aedb6d14ee8ef9a9766d2ecd99f0eee4c9177c0a9ee8f25a05c28c353d552",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/teleport-column.ts",
+      "sha256": "a3c387a6c1be15d23d94753e96a59655ac9315b7d14fa1dc24ad47bb0ed0bff9",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/teleport-poof.ts",
+      "sha256": "2e48ebc6460fe80db8072434d1850f83ac73e44696196b2628a9f7bec38f01bf",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/tire-puffs.ts",
+      "sha256": "6fc3840eba73c12535737a3cbbd0e71f37823823d7be2054c71fb76cad904663",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/torch-flames.ts",
+      "sha256": "237434d2c837fb88f4a742d19908821a0dbfce68dd06e49d6e1445bf74b92857",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/twinkle-stars.ts",
+      "sha256": "cef2e76243d74f2ac5a266e5624b104a67f63512caafe9e3d13fd3382c30ffcf",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/wake-drops.ts",
+      "sha256": "a7d9022172a37dc478146009b82195eb168a598bffd60ed71cd421f1ef2d5d18",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/wake-foam.ts",
+      "sha256": "36633e14cd43c18583d3e6c6158dbe37ea1e0aac33ed13eba69b38c957afa2e6",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/wheel-grit.ts",
+      "sha256": "bb91dbebaf3d18b8ed3f2bb3958ada23187ec1fa99f80089db495202da8ed88f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/emitters/wheel-puffs.ts",
+      "sha256": "bd54d2e42c8c69beb60bee9305546af5cee051325875cd3266e85366564b373b",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/exhaust.ts",
+      "sha256": "dbc54fc7625954c5c148f91ff8af1b35536036352c3fb6197c578b7e6499743e",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/explosion-small.ts",
+      "sha256": "957b734fc691a56e41585baa9de362321cf3139c8a8f2e003f5c9eb9dad9ff17",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/explosion.ts",
+      "sha256": "d235fc3f5db3ddcebd801fd4ed1a51ffc2ec1489f1ec5ca2ce480ebb9134a510",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/fade.ts",
+      "sha256": "5b81db744e6876c2f6aff2f7c18e3ddf6a3b4bb7bd956d2655c341f789ec659f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/fireflies.ts",
+      "sha256": "76f4231cd8221eefd8e8a60f9bab672b72fb81894572e2a8fecd3763a71dda24",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/fireworks.ts",
+      "sha256": "e02358fcdfb79891cb0e288195abcc2b23a6cd095c01a27a979a2070de7a5217",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/fountain.ts",
+      "sha256": "5a03a744ad9f2a598e1e475a08c133b9f755bd6f04dfab9e65cf31e1abad1d91",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/frozen.ts",
+      "sha256": "a47497972cdf552c76ce93de3e37ce48c087fb60a8be286d35a05806913be3d0",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/fuse.ts",
+      "sha256": "7def2ac6a32b4ee9e416944be09b27423d7113d354559b3327b9938187a2b600",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/gem.ts",
+      "sha256": "8060162f3360aea2944f5adab6b8965382b7990ba097db3d2e595ac4184458b0",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/geometric/celebration.ts",
+      "sha256": "467745f3faefd5ac4e28d7857381164fde9bbb6086ec6c20bb1a741d792159e4",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/dust.ts",
+      "sha256": "e65b0c283033987dbc51a1fb5c93c103eb1b55c7ab0f3f1c762835f821b8eec7",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/emitters/chips.ts",
+      "sha256": "afd8cb763135965846d2c4e2eeb08cbd72875670955a23f06bb19dd403155c9f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/emitters/confetti.ts",
+      "sha256": "6208da84bc2e7d57ee0fd62a1731ecd3160941121a325ef1a5d02f6e5544af1d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/emitters/dust.ts",
+      "sha256": "33df8ce77d967f8d9035f388daf8ad1f27ac9ed618ee91d3dd0b2c4e7cecb496",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/emitters/fragments.ts",
+      "sha256": "01d5b139eb9501da08236092f28af891f09850e1687bb9a262be3e71279946fd",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/emitters/pickup.ts",
+      "sha256": "5adbafc19df96c5b9513c68b0014a144bbac889f2e4487c4fca7bfa874f6656d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/emitters/pulse.ts",
+      "sha256": "bb5c617a74ba457ebcb305651fbd9d1bca4cc4f035562df72c54ced2e63ed880",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/emitters/splash.ts",
+      "sha256": "94895f8436b3a6e40676ae9836ceeefc8604fcbb44a0d506336edfd05d0b57c7",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/emitters/trail.ts",
+      "sha256": "6eb64280576b3a09b1ead61d07e05a53baf12049c2903b5c13f4b4283c5ef520",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/explosion.ts",
+      "sha256": "e24501c7db7f6a4249c9357dcaf429237565441316e36c29ce875bb18514d9eb",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/flat.ts",
+      "sha256": "d3948d547768b3bc342be8bb55ce6888526ebaa54f287279300fcc4e8b407639",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/impact.ts",
+      "sha256": "f67502011c68cf8588927451b7cc7764818372d0386e6bf420a1e167bc00e244",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/magic.ts",
+      "sha256": "9202c6d482c0f00e93ace6d77ccd4e99f69e52e39c31655ded46525301c8c386",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/muzzle.ts",
+      "sha256": "41839256a588e9646da7009b62194ea95809fac3c52284488513fcfd4172489a",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/pickup.ts",
+      "sha256": "c259910e3441f1fe83243a139987ed16f10860339f5819328526144bb3d9cf00",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/splash.ts",
+      "sha256": "d3001cf62d58fa3a5cff4277c1c32e98cf3e760d4db4e175d5c88538c8dc536c",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/geometric/trail.ts",
+      "sha256": "02ef6c8e749f848655625dccc669dae8d54ff259d200983ab1d1815b85e89368",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original texture-free native mesh-particle and polygon-ring composition, represented as checked TypeScript FX data. No external models, textures or code."
+    },
+    {
+      "path": "content/heal.ts",
+      "sha256": "fe4df3469095aec45a0f05cf9a7b75a4115e790927b8fd5cee29648df546a524",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/heart.ts",
+      "sha256": "f56a2f9831508792a714ab328250f4d3c0efeb0e8abbd18fa8e70f4f9ed15aa9",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/hit-heavy.ts",
+      "sha256": "b742f901c5af432260569f6fd622726649b94bd417bf98f8a00a191f4c4efa71",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/hit-small.ts",
+      "sha256": "e92ddca0ca72ebceb80d089550e60323da76bd19c735bcd70b8a49c12564984a",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/hit.ts",
+      "sha256": "af8afcc65e6375e21020778e020b049245a20bb0fb70cec52afbb2edd52a7226",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/jump-dust.ts",
+      "sha256": "d8e7b61d2e1235b580e3a90bc959f0f2b38c1dcf403355da587b1b7f57ceb395",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/land-dust.ts",
+      "sha256": "c24fa152bc79939a8d92bbb9b3451b7f7cfc99c18e07d473015cdb4f1581a6ba",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/laser.ts",
+      "sha256": "5d88fb68bb2f273c74a124570c95389b1c57896e54db2214f554cf5438909eee",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/leaves.ts",
+      "sha256": "8792195fc80da149ddbd9425ca46486ba2f5356ddfed2be1c7b97cc54be491c0",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/level-up.ts",
+      "sha256": "de50fcfaba193bf6154b81c76127e166f5fdec1485aa713c3c71420616c514ff",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/magic-bolt.ts",
+      "sha256": "599873463057423a72fc1472465f29239c24a7d63837c9d1eb7cdd4e96b621ad",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/magic-circle.ts",
+      "sha256": "bf03e8f9d5bbbc9693f621dd3c410bc3d6c781fff95e7e90573931a16f9fd113",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/magic.ts",
+      "sha256": "4591f42437afc427d661503dcf883e19c2ef1152dcfb8c71e6c8f1ed1a7463ac",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/models/block.ts",
+      "sha256": "0e11131461a61c2b068475958a5e8154d9b133074c0fb55ee5ffa1544cce347f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/models/coin.ts",
+      "sha256": "4f95a6ad4c779ea295f9d379c7b2304c750f1956829a81b7563afacee6812e11",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/models/drop.ts",
+      "sha256": "6be02b62f1d8d1ab11c6dbf7f0fffdeaadc91845555828d21572f693530fb40d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/models/flame.ts",
+      "sha256": "93e3e57f1f24e012c240548edf8e5b9e4daeb06fb73f240b8122fe0c98c800a8",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/models/gem.ts",
+      "sha256": "2c80e6059a9c1b5f50386108609413d79d2cfe22268e91a295d9c44f8ec846e2",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/models/heart.ts",
+      "sha256": "432361861ea1f9cecc2d76f01a8963614acb268d566938074eff2b0e4bc7dd79",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/models/puff.ts",
+      "sha256": "e9dba4c4c25298625ff0cda84c02ad5c8e4283ee39d610506edcfd2f007524d8",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/models/ribbon.ts",
+      "sha256": "3280530203f80356535df08a4dd77f58d1ac0746115476d8dc42f0f5d095092a",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/models/star.ts",
+      "sha256": "3415ab068ea9ef37cacbd13b1051c0e5f4654fa1f072b8e87f2eb7cc56b51a18",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/muzzle.ts",
+      "sha256": "917277d2454a468c3ea4317a753612c323c7551eb22d73dc17b7e89ecd190424",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/poison.ts",
+      "sha256": "95847b5f4a66fa6eb70d78074b9d47fa4ba2401ce14b16dcf8b4852b128f921e",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/poof.ts",
+      "sha256": "76532d103f4f61633bce1e46168e3483b68baec3bfd5c133dc5c9856e51d7f55",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/portal.ts",
+      "sha256": "9ea421658140fbb9dc12abbd51a27ec9eb33677bca60531c853d43816405183d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/powerup.ts",
+      "sha256": "88e06845e5c2e340e35d2f5d0acbcff04f7ccd1b9b4767c6ccd21bb4c29caae5",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/reward-burst.ts",
+      "sha256": "587378123a081779d10fac14074d62cdd99d923e940152a1ba50cc366af45162",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/ripple.ts",
+      "sha256": "7f415ca515bfe4a99e4262a3d69236c374bbd3be247be0ee71c0e5d039b2e746",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/rocket.ts",
+      "sha256": "69f34fb5c877be66287ff83b4a76d6e12370f1e96ce171ccfddaa3e789722ada",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/run-dust.ts",
+      "sha256": "d10334a538537250d5cb16d1e89016936d4d5a1cf4490ec5fe5ed1bd138bccab",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/shield.ts",
+      "sha256": "26c0751c9c59842f12831c632d4d3eb4a8c25250dbb7590cfff9d1fabdd52c8a",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/shocked.ts",
+      "sha256": "d623c0832ffdbd3da105eb0d0be376fb988f53a9821c4fed05c67a125a28d2dc",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/skid.ts",
+      "sha256": "0a5337fc3b279db924620578a28111d3597571f53ea9c6513ecf01f9519c123a",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/solid.ts",
+      "sha256": "5ed62f30d956091b2183bfbda9164e4c990862d666197a205dfadfaa72c884eb",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/splash-small.ts",
+      "sha256": "ef5a5fc81c923b499d8d7ef63216b9dcc2f6a291755270161284768c2fdc4319",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/splash.ts",
+      "sha256": "155fc376a4c49ef60fcaabb7482121cefd83a27150536b59a03a4d8fa4fdf0a6",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/star-collect.ts",
+      "sha256": "195e54c4ca92b7aa7642ec0e3cefe6e6793b6f86051d7345fafd2795c0b12390",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/steam.ts",
+      "sha256": "2ec8d1a0ae877d31bd56bc2a639342daa2bba35be77edf5a03281543d1548557",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/stomp.ts",
+      "sha256": "3ac7bc7086de66fbbb2ee5469f1b8c7d73648923a8079a255048129fc6258d46",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/stun.ts",
+      "sha256": "c2c0d026521367dad806bed2c88497fece0a83a9655b24fdf5a3d77264ac6f03",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/teleport.ts",
+      "sha256": "3dd343f2548979d4f296ff1a29ba446c82b3fe9b10364ac6ed5f6a9a0ee01180",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/tire-smoke.ts",
+      "sha256": "9dea59efc4711c7501bcd9145f1830688a7c0cd7e6e2b101ac25f68ada32100f",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/torch.ts",
+      "sha256": "ea15db99ba68222559d216f0433ea0da32b962436b7fa0e5191abc7fdfc7918d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/twinkle.ts",
+      "sha256": "0173f8854e63f47ffb7b8ec21d42f7eff368664b89c4bdd96d41f7f79b7998c0",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/wake.ts",
+      "sha256": "90ae52271465ef6842df04592173941f2f8fe1f16cefd25e4b01af9e4806d1c9",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "content/wheel-dust.ts",
+      "sha256": "e0be8aa7b53b2d34b13ea40f532f4690eb44e920be9f105478d314fd3f75a5c3",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "extension.json",
+      "sha256": "ef416b70b62605fdc26395f316bb6fa627a9b88ca55de20aced5532982c48041",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "models/block.glb",
+      "sha256": "478ae1d8362ccb2de44550c70ebbcb6d63d6bcf6b93153119d6347c2be701ff1",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "models/coin.glb",
+      "sha256": "182d5eea8e58b47de9b364677248cdac5155770f1fa5127aa91f58cd24a37709",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "models/drop.glb",
+      "sha256": "16b3ca1c46893e4778576739792a852b4d76988c137a3b90d6445b97f624b96c",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "models/flame.glb",
+      "sha256": "2adfcedf68c1c9926248c7c6c4968ba0c078808df6cf8f70719907ee25274e5c",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "models/gem.glb",
+      "sha256": "5ffea1b777b1a06b7677c6cab0eb6cdeeb18c3e1af3db6ec97324295b25cf5e6",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "models/heart.glb",
+      "sha256": "ff0f268365e5ba083fd5acc3f71ca31b36c53d40e6849c3c38068149a5983ed5",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "models/puff.glb",
+      "sha256": "ce3ef5f35418888c0cd5ed5bde4065d42632ed80cee451215a819445c2fc8ad6",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "models/ribbon.glb",
+      "sha256": "09bef5f3387e051942f4e47202d6372efc2fc9cf145a4aa25e3672d9039e0af0",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    },
+    {
+      "path": "models/star.glb",
+      "sha256": "31b6786855f562f089d42fe05a68e0a516bb4bd8bd1634722f717c0f30b20bbe",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
+    }
+  ],
+  "effects": [
+    {
+      "path": "content/afterburner.ts",
+      "type": "vfx",
+      "title": "Toy Jet Flame",
+      "loop": true,
+      "durationSeconds": 1,
+      "impact": false,
+      "category": "exhaust",
+      "keywords": [
+        "afterburner",
+        "exhaust",
+        "toy"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/boost.ts",
+      "type": "vfx",
+      "title": "Kart Boost",
+      "loop": false,
+      "durationSeconds": 1,
+      "impact": true,
+      "category": "exhaust",
+      "keywords": [
+        "boost",
+        "exhaust",
+        "toy"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/break-block.ts",
+      "type": "vfx",
+      "title": "Block Break",
+      "loop": false,
+      "durationSeconds": 1.6,
+      "impact": true,
+      "category": "destruction",
+      "keywords": [
+        "block",
+        "break",
+        "destruction",
+        "toy"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/break-crate.ts",
+      "type": "vfx",
+      "title": "Crate Break",
+      "loop": false,
+      "durationSeconds": 1.6,
+      "impact": true,
+      "category": "destruction",
+      "keywords": [
+        "break",
+        "crate",
+        "destruction",
+        "toy"
+      ],
+      "element": "wood"
+    },
+    {
+      "path": "content/break-ice.ts",
+      "type": "vfx",
+      "title": "Ice Break",
+      "loop": false,
+      "durationSeconds": 1.4,
+      "impact": true,
+      "category": "destruction",
+      "keywords": [
+        "break",
+        "destruction",
+        "ice",
+        "toy"
+      ],
+      "element": "ice"
+    },
+    {
+      "path": "content/break-rock.ts",
+      "type": "vfx",
+      "title": "Rock Break",
+      "loop": false,
+      "durationSeconds": 1.6,
+      "impact": true,
+      "category": "destruction",
+      "keywords": [
+        "break",
+        "destruction",
+        "rock",
+        "toy"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/bubbles.ts",
+      "type": "vfx",
+      "title": "Bubbles",
+      "loop": true,
+      "durationSeconds": 1.5,
+      "impact": false,
+      "category": "splash",
+      "keywords": [
+        "bubbles",
+        "splash",
+        "toy"
+      ],
+      "element": "water"
+    },
+    {
+      "path": "content/buff.ts",
+      "type": "vfx",
+      "title": "Buff",
+      "loop": false,
+      "durationSeconds": 1.4,
+      "impact": true,
+      "category": "buff",
+      "keywords": [
+        "buff",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/build-place.ts",
+      "type": "vfx",
+      "title": "Build Place",
+      "loop": false,
+      "durationSeconds": 1,
+      "impact": true,
+      "category": "destruction",
+      "keywords": [
+        "build",
+        "destruction",
+        "place",
+        "toy"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/build-remove.ts",
+      "type": "vfx",
+      "title": "Build Remove",
+      "loop": false,
+      "durationSeconds": 1,
+      "impact": true,
+      "category": "destruction",
+      "keywords": [
+        "build",
+        "destruction",
+        "remove",
+        "toy"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/bullet.ts",
+      "type": "vfx",
+      "title": "Pellet Trail",
+      "loop": true,
+      "durationSeconds": 0.5,
+      "impact": false,
+      "category": "projectile",
+      "keywords": [
+        "bullet",
+        "projectile",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/burning.ts",
+      "type": "vfx",
+      "title": "Burning",
+      "loop": true,
+      "durationSeconds": 1,
+      "impact": false,
+      "category": "status",
+      "keywords": [
+        "burning",
+        "status",
+        "toy"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/campfire.ts",
+      "type": "vfx",
+      "title": "Campfire",
+      "loop": true,
+      "durationSeconds": 1,
+      "impact": false,
+      "category": "fire",
+      "keywords": [
+        "campfire",
+        "fire",
+        "toy"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/charge.ts",
+      "type": "vfx",
+      "title": "Charge",
+      "loop": true,
+      "durationSeconds": 1.2,
+      "impact": false,
+      "category": "magic-impact",
+      "keywords": [
+        "charge",
+        "magic-impact",
+        "toy"
+      ],
+      "element": "arcane"
+    },
+    {
+      "path": "content/checkpoint.ts",
+      "type": "vfx",
+      "title": "Checkpoint",
+      "loop": false,
+      "durationSeconds": 2,
+      "impact": true,
+      "category": "ui",
+      "keywords": [
+        "checkpoint",
+        "toy",
+        "ui"
+      ],
+      "element": "light"
+    },
+    {
+      "path": "content/chest-open.ts",
+      "type": "vfx",
+      "title": "Chest Open",
+      "loop": false,
+      "durationSeconds": 1.8,
+      "impact": true,
+      "category": "pickup",
+      "keywords": [
+        "chest",
+        "open",
+        "pickup",
+        "toy"
+      ],
+      "element": "light"
+    },
+    {
+      "path": "content/chimney-smoke.ts",
+      "type": "vfx",
+      "title": "Chimney Smoke",
+      "loop": true,
+      "durationSeconds": 2,
+      "impact": false,
+      "category": "smoke",
+      "keywords": [
+        "chimney",
+        "smoke",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/coin.ts",
+      "type": "vfx",
+      "title": "Coin Collect",
+      "loop": false,
+      "durationSeconds": 1,
+      "impact": true,
+      "category": "pickup",
+      "keywords": [
+        "coin",
+        "pickup",
+        "toy"
+      ],
+      "element": "light"
+    },
+    {
+      "path": "content/confetti-rain.ts",
+      "type": "vfx",
+      "title": "Confetti Rain",
+      "loop": true,
+      "durationSeconds": 2,
+      "impact": false,
+      "category": "ui",
+      "keywords": [
+        "confetti",
+        "rain",
+        "toy",
+        "ui"
+      ]
+    },
+    {
+      "path": "content/confetti.ts",
+      "type": "vfx",
+      "title": "Confetti Pop",
+      "loop": false,
+      "durationSeconds": 2.6,
+      "impact": true,
+      "category": "ui",
+      "keywords": [
+        "confetti",
+        "toy",
+        "ui"
+      ]
+    },
+    {
+      "path": "content/dash.ts",
+      "type": "vfx",
+      "title": "Dash",
+      "loop": false,
+      "durationSeconds": 0.6,
+      "impact": true,
+      "category": "movement",
+      "keywords": [
+        "dash",
+        "movement",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/debuff.ts",
+      "type": "vfx",
+      "title": "Debuff",
+      "loop": false,
+      "durationSeconds": 1.4,
+      "impact": true,
+      "category": "debuff",
+      "keywords": [
+        "debuff",
+        "toy"
+      ],
+      "element": "shadow"
+    },
+    {
+      "path": "content/double-jump.ts",
+      "type": "vfx",
+      "title": "Double Jump",
+      "loop": false,
+      "durationSeconds": 0.8,
+      "impact": true,
+      "category": "movement",
+      "keywords": [
+        "double",
+        "jump",
+        "movement",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/drift-sparks.ts",
+      "type": "vfx",
+      "title": "Drift Sparks",
+      "loop": true,
+      "durationSeconds": 0.5,
+      "impact": false,
+      "category": "exhaust",
+      "keywords": [
+        "drift",
+        "exhaust",
+        "sparks",
+        "toy"
+      ],
+      "element": "lightning"
+    },
+    {
+      "path": "content/drip.ts",
+      "type": "vfx",
+      "title": "Drip",
+      "loop": true,
+      "durationSeconds": 1.2,
+      "impact": false,
+      "category": "splash",
+      "keywords": [
+        "drip",
+        "splash",
+        "toy"
+      ],
+      "element": "water"
+    },
+    {
+      "path": "content/dust.ts",
+      "type": "vfx",
+      "title": "Dust Cloud",
+      "loop": false,
+      "durationSeconds": 1.6,
+      "impact": true,
+      "category": "smoke",
+      "keywords": [
+        "dust",
+        "smoke",
+        "toy"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/exhaust.ts",
+      "type": "vfx",
+      "title": "Kart Exhaust",
+      "loop": true,
+      "durationSeconds": 0.6,
+      "impact": false,
+      "category": "exhaust",
+      "keywords": [
+        "exhaust",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/explosion-small.ts",
+      "type": "vfx",
+      "title": "Small Explosion",
+      "loop": false,
+      "durationSeconds": 1.4,
+      "impact": true,
+      "category": "explosion",
+      "keywords": [
+        "explosion",
+        "small",
+        "toy"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/explosion.ts",
+      "type": "vfx",
+      "title": "Explosion",
+      "loop": false,
+      "durationSeconds": 2,
+      "impact": true,
+      "category": "explosion",
+      "keywords": [
+        "explosion",
+        "toy"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/fireflies.ts",
+      "type": "vfx",
+      "title": "Fireflies",
+      "loop": true,
+      "durationSeconds": 3,
+      "impact": false,
+      "category": "ambient",
+      "keywords": [
+        "ambient",
+        "fireflies",
+        "toy"
+      ],
+      "element": "nature"
+    },
+    {
+      "path": "content/fireworks.ts",
+      "type": "vfx",
+      "title": "Fireworks",
+      "loop": false,
+      "durationSeconds": 3,
+      "impact": true,
+      "category": "ui",
+      "keywords": [
+        "fireworks",
+        "toy",
+        "ui"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/fountain.ts",
+      "type": "vfx",
+      "title": "Fountain",
+      "loop": true,
+      "durationSeconds": 1,
+      "impact": false,
+      "category": "splash",
+      "keywords": [
+        "fountain",
+        "splash",
+        "toy"
+      ],
+      "element": "water"
+    },
+    {
+      "path": "content/frozen.ts",
+      "type": "vfx",
+      "title": "Frozen",
+      "loop": true,
+      "durationSeconds": 1.5,
+      "impact": false,
+      "category": "status",
+      "keywords": [
+        "frozen",
+        "status",
+        "toy"
+      ],
+      "element": "ice"
+    },
+    {
+      "path": "content/fuse.ts",
+      "type": "vfx",
+      "title": "Fuse",
+      "loop": true,
+      "durationSeconds": 0.5,
+      "impact": false,
+      "category": "fire",
+      "keywords": [
+        "fire",
+        "fuse",
+        "toy"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/gem.ts",
+      "type": "vfx",
+      "title": "Gem Collect",
+      "loop": false,
+      "durationSeconds": 1.1,
+      "impact": true,
+      "category": "pickup",
+      "keywords": [
+        "gem",
+        "pickup",
+        "toy"
+      ],
+      "element": "light"
+    },
+    {
+      "path": "content/geometric/celebration.ts",
+      "type": "vfx",
+      "title": "Coral Confetti",
+      "loop": false,
+      "durationSeconds": 0,
+      "impact": false,
+      "category": "ui",
+      "keywords": [
+        "celebration",
+        "geometric"
+      ]
+    },
+    {
+      "path": "content/geometric/dust.ts",
+      "type": "vfx",
+      "title": "Slate Dust",
+      "loop": false,
+      "durationSeconds": 0,
+      "impact": false,
+      "category": "smoke",
+      "keywords": [
+        "dust",
+        "geometric"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/geometric/explosion.ts",
+      "type": "vfx",
+      "title": "Facet Burst",
+      "loop": false,
+      "durationSeconds": 0,
+      "impact": false,
+      "category": "explosion",
+      "keywords": [
+        "explosion",
+        "geometric"
+      ]
+    },
+    {
+      "path": "content/geometric/impact.ts",
+      "type": "vfx",
+      "title": "Angular Impact",
+      "loop": false,
+      "durationSeconds": 0,
+      "impact": false,
+      "category": "hit-spark",
+      "keywords": [
+        "geometric",
+        "impact"
+      ]
+    },
+    {
+      "path": "content/geometric/magic.ts",
+      "type": "vfx",
+      "title": "Open Triangles",
+      "loop": false,
+      "durationSeconds": 0,
+      "impact": false,
+      "category": "magic-impact",
+      "keywords": [
+        "geometric",
+        "magic"
+      ]
+    },
+    {
+      "path": "content/geometric/muzzle.ts",
+      "type": "vfx",
+      "title": "Geometric Pulse",
+      "loop": false,
+      "durationSeconds": 0,
+      "impact": false,
+      "category": "gunfire",
+      "keywords": [
+        "geometric",
+        "muzzle"
+      ]
+    },
+    {
+      "path": "content/geometric/pickup.ts",
+      "type": "vfx",
+      "title": "Rising Cubes",
+      "loop": false,
+      "durationSeconds": 0,
+      "impact": false,
+      "category": "buff",
+      "keywords": [
+        "geometric",
+        "pickup"
+      ]
+    },
+    {
+      "path": "content/geometric/splash.ts",
+      "type": "vfx",
+      "title": "Facet Splash",
+      "loop": false,
+      "durationSeconds": 0,
+      "impact": false,
+      "category": "splash",
+      "keywords": [
+        "geometric",
+        "splash"
+      ],
+      "element": "water"
+    },
+    {
+      "path": "content/geometric/trail.ts",
+      "type": "vfx",
+      "title": "Facet Trail",
+      "loop": false,
+      "durationSeconds": 0,
+      "impact": false,
+      "category": "ambient",
+      "keywords": [
+        "geometric",
+        "trail"
+      ]
+    },
+    {
+      "path": "content/heal.ts",
+      "type": "vfx",
+      "title": "Heal",
+      "loop": false,
+      "durationSeconds": 1.8,
+      "impact": true,
+      "category": "heal",
+      "keywords": [
+        "heal",
+        "toy"
+      ],
+      "element": "life"
+    },
+    {
+      "path": "content/heart.ts",
+      "type": "vfx",
+      "title": "Heart Pickup",
+      "loop": false,
+      "durationSeconds": 1.2,
+      "impact": true,
+      "category": "pickup",
+      "keywords": [
+        "heart",
+        "pickup",
+        "toy"
+      ],
+      "element": "life"
+    },
+    {
+      "path": "content/hit-heavy.ts",
+      "type": "vfx",
+      "title": "Heavy Hit",
+      "loop": false,
+      "durationSeconds": 1,
+      "impact": true,
+      "category": "hit-spark",
+      "keywords": [
+        "heavy",
+        "hit",
+        "hit-spark",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/hit-small.ts",
+      "type": "vfx",
+      "title": "Small Hit",
+      "loop": false,
+      "durationSeconds": 0.6,
+      "impact": true,
+      "category": "hit-spark",
+      "keywords": [
+        "hit",
+        "hit-spark",
+        "small",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/hit.ts",
+      "type": "vfx",
+      "title": "Hit",
+      "loop": false,
+      "durationSeconds": 0.8,
+      "impact": true,
+      "category": "hit-spark",
+      "keywords": [
+        "hit",
+        "hit-spark",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/jump-dust.ts",
+      "type": "vfx",
+      "title": "Jump Dust",
+      "loop": false,
+      "durationSeconds": 0.8,
+      "impact": true,
+      "category": "smoke",
+      "keywords": [
+        "dust",
+        "jump",
+        "smoke",
+        "toy"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/land-dust.ts",
+      "type": "vfx",
+      "title": "Land Dust",
+      "loop": false,
+      "durationSeconds": 1,
+      "impact": true,
+      "category": "smoke",
+      "keywords": [
+        "dust",
+        "land",
+        "smoke",
+        "toy"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/laser.ts",
+      "type": "vfx",
+      "title": "Toy Laser",
+      "loop": false,
+      "durationSeconds": 0.6,
+      "impact": true,
+      "category": "beam",
+      "keywords": [
+        "beam",
+        "laser",
+        "toy"
+      ],
+      "element": "lightning"
+    },
+    {
+      "path": "content/leaves.ts",
+      "type": "vfx",
+      "title": "Falling Leaves",
+      "loop": true,
+      "durationSeconds": 3,
+      "impact": false,
+      "category": "ambient",
+      "keywords": [
+        "ambient",
+        "leaves",
+        "toy"
+      ],
+      "element": "nature"
+    },
+    {
+      "path": "content/level-up.ts",
+      "type": "vfx",
+      "title": "Level Up",
+      "loop": false,
+      "durationSeconds": 2.2,
+      "impact": true,
+      "category": "buff",
+      "keywords": [
+        "buff",
+        "level",
+        "toy",
+        "up"
+      ],
+      "element": "light"
+    },
+    {
+      "path": "content/magic-bolt.ts",
+      "type": "vfx",
+      "title": "Magic Bolt",
+      "loop": true,
+      "durationSeconds": 0.6,
+      "impact": false,
+      "category": "projectile",
+      "keywords": [
+        "bolt",
+        "magic",
+        "projectile",
+        "toy"
+      ],
+      "element": "arcane"
+    },
+    {
+      "path": "content/magic-circle.ts",
+      "type": "vfx",
+      "title": "Magic Circle",
+      "loop": false,
+      "durationSeconds": 3,
+      "impact": true,
+      "category": "magic-impact",
+      "keywords": [
+        "circle",
+        "magic",
+        "magic-impact",
+        "toy"
+      ],
+      "element": "arcane"
+    },
+    {
+      "path": "content/magic.ts",
+      "type": "vfx",
+      "title": "Magic Hit",
+      "loop": false,
+      "durationSeconds": 1.2,
+      "impact": true,
+      "category": "magic-impact",
+      "keywords": [
+        "magic",
+        "magic-impact",
+        "toy"
+      ],
+      "element": "arcane"
+    },
+    {
+      "path": "content/muzzle.ts",
+      "type": "vfx",
+      "title": "Toy Blaster",
+      "loop": false,
+      "durationSeconds": 0.7,
+      "impact": true,
+      "category": "gunfire",
+      "keywords": [
+        "gunfire",
+        "muzzle",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/poison.ts",
+      "type": "vfx",
+      "title": "Poisoned",
+      "loop": true,
+      "durationSeconds": 1.2,
+      "impact": false,
+      "category": "status",
+      "keywords": [
+        "poison",
+        "status",
+        "toy"
+      ],
+      "element": "poison"
+    },
+    {
+      "path": "content/poof.ts",
+      "type": "vfx",
+      "title": "Poof",
+      "loop": false,
+      "durationSeconds": 1.1,
+      "impact": true,
+      "category": "smoke",
+      "keywords": [
+        "poof",
+        "smoke",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/portal.ts",
+      "type": "vfx",
+      "title": "Portal",
+      "loop": true,
+      "durationSeconds": 2,
+      "impact": false,
+      "category": "magic-impact",
+      "keywords": [
+        "magic-impact",
+        "portal",
+        "toy"
+      ],
+      "element": "arcane"
+    },
+    {
+      "path": "content/powerup.ts",
+      "type": "vfx",
+      "title": "Power-up",
+      "loop": false,
+      "durationSeconds": 1.6,
+      "impact": true,
+      "category": "buff",
+      "keywords": [
+        "buff",
+        "powerup",
+        "toy"
+      ],
+      "element": "light"
+    },
+    {
+      "path": "content/reward-burst.ts",
+      "type": "vfx",
+      "title": "Reward Burst",
+      "loop": false,
+      "durationSeconds": 1.6,
+      "impact": true,
+      "category": "ui",
+      "keywords": [
+        "burst",
+        "reward",
+        "toy",
+        "ui"
+      ],
+      "element": "light"
+    },
+    {
+      "path": "content/ripple.ts",
+      "type": "vfx",
+      "title": "Ripple",
+      "loop": true,
+      "durationSeconds": 1.8,
+      "impact": false,
+      "category": "splash",
+      "keywords": [
+        "ripple",
+        "splash",
+        "toy"
+      ],
+      "element": "water"
+    },
+    {
+      "path": "content/rocket.ts",
+      "type": "vfx",
+      "title": "Toy Rocket Trail",
+      "loop": true,
+      "durationSeconds": 1,
+      "impact": false,
+      "category": "projectile",
+      "keywords": [
+        "projectile",
+        "rocket",
+        "toy"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/run-dust.ts",
+      "type": "vfx",
+      "title": "Run Dust",
+      "loop": true,
+      "durationSeconds": 0.4,
+      "impact": false,
+      "category": "smoke",
+      "keywords": [
+        "dust",
+        "run",
+        "smoke",
+        "toy"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/shield.ts",
+      "type": "vfx",
+      "title": "Shield",
+      "loop": true,
+      "durationSeconds": 2,
+      "impact": false,
+      "category": "buff",
+      "keywords": [
+        "buff",
+        "shield",
+        "toy"
+      ],
+      "element": "light"
+    },
+    {
+      "path": "content/shocked.ts",
+      "type": "vfx",
+      "title": "Shocked",
+      "loop": true,
+      "durationSeconds": 0.6,
+      "impact": false,
+      "category": "status",
+      "keywords": [
+        "shocked",
+        "status",
+        "toy"
+      ],
+      "element": "lightning"
+    },
+    {
+      "path": "content/skid.ts",
+      "type": "vfx",
+      "title": "Skid",
+      "loop": true,
+      "durationSeconds": 0.5,
+      "impact": false,
+      "category": "smoke",
+      "keywords": [
+        "skid",
+        "smoke",
+        "toy"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/splash-small.ts",
+      "type": "vfx",
+      "title": "Small Splash",
+      "loop": false,
+      "durationSeconds": 1,
+      "impact": true,
+      "category": "splash",
+      "keywords": [
+        "small",
+        "splash",
+        "toy"
+      ],
+      "element": "water"
+    },
+    {
+      "path": "content/splash.ts",
+      "type": "vfx",
+      "title": "Splash",
+      "loop": false,
+      "durationSeconds": 1.4,
+      "impact": true,
+      "category": "splash",
+      "keywords": [
+        "splash",
+        "toy"
+      ],
+      "element": "water"
+    },
+    {
+      "path": "content/star-collect.ts",
+      "type": "vfx",
+      "title": "Star Collect",
+      "loop": false,
+      "durationSeconds": 1.4,
+      "impact": true,
+      "category": "pickup",
+      "keywords": [
+        "collect",
+        "pickup",
+        "star",
+        "toy"
+      ],
+      "element": "light"
+    },
+    {
+      "path": "content/steam.ts",
+      "type": "vfx",
+      "title": "Steam",
+      "loop": true,
+      "durationSeconds": 1,
+      "impact": false,
+      "category": "smoke",
+      "keywords": [
+        "smoke",
+        "steam",
+        "toy"
+      ],
+      "element": "water"
+    },
+    {
+      "path": "content/stomp.ts",
+      "type": "vfx",
+      "title": "Stomp",
+      "loop": false,
+      "durationSeconds": 1,
+      "impact": true,
+      "category": "hit-spark",
+      "keywords": [
+        "hit-spark",
+        "stomp",
+        "toy"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/stun.ts",
+      "type": "vfx",
+      "title": "Stunned",
+      "loop": true,
+      "durationSeconds": 1.2,
+      "impact": false,
+      "category": "status",
+      "keywords": [
+        "status",
+        "stun",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/teleport.ts",
+      "type": "vfx",
+      "title": "Teleport",
+      "loop": false,
+      "durationSeconds": 1.4,
+      "impact": true,
+      "category": "magic-impact",
+      "keywords": [
+        "magic-impact",
+        "teleport",
+        "toy"
+      ],
+      "element": "arcane"
+    },
+    {
+      "path": "content/tire-smoke.ts",
+      "type": "vfx",
+      "title": "Tyre Smoke",
+      "loop": true,
+      "durationSeconds": 0.5,
+      "impact": false,
+      "category": "smoke",
+      "keywords": [
+        "smoke",
+        "tire",
+        "toy"
+      ]
+    },
+    {
+      "path": "content/torch.ts",
+      "type": "vfx",
+      "title": "Torch",
+      "loop": true,
+      "durationSeconds": 1,
+      "impact": false,
+      "category": "fire",
+      "keywords": [
+        "fire",
+        "torch",
+        "toy"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/twinkle.ts",
+      "type": "vfx",
+      "title": "Twinkle",
+      "loop": true,
+      "durationSeconds": 1.6,
+      "impact": false,
+      "category": "ambient",
+      "keywords": [
+        "ambient",
+        "toy",
+        "twinkle"
+      ],
+      "element": "light"
+    },
+    {
+      "path": "content/wake.ts",
+      "type": "vfx",
+      "title": "Boat Wake",
+      "loop": true,
+      "durationSeconds": 0.5,
+      "impact": false,
+      "category": "splash",
+      "keywords": [
+        "splash",
+        "toy",
+        "wake"
+      ],
+      "element": "water"
+    },
+    {
+      "path": "content/wheel-dust.ts",
+      "type": "vfx",
+      "title": "Wheel Dust",
+      "loop": true,
+      "durationSeconds": 0.5,
+      "impact": false,
+      "category": "smoke",
+      "keywords": [
+        "dust",
+        "smoke",
+        "toy",
+        "wheel"
+      ],
+      "element": "earth"
+    }
+  ]
+}
