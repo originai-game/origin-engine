@@ -42,8 +42,9 @@ Steps and their dependencies are in [`scripts/gate/run.ts`](../scripts/gate/run.
 
 - `scripts/check.sh` (`quick`) is the author check: it runs
   `sh scripts/gen-api.sh`, applies `cargo fmt`, then workspace Clippy with
-  `-D warnings`, the engine TS typecheck and `docrefs` (links, backticked
-  paths and `docs/<f>.md §<section>` citations resolve). Review the
+  `-D warnings`, the engine TS typecheck, `docrefs` (links, backticked
+  paths and `docs/<f>.md §<section>` citations resolve) and `sim-deps` (no
+  simulation crate links og-render or wgpu). Review the
   formatting edits.
 - `scripts/check.sh full --all` is the periodic main-branch gate. It adds
   native CPU/GPU tests, Bun suites, wasm builds and checks, cross-host

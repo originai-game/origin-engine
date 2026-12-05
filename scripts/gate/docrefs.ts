@@ -103,6 +103,7 @@ for (const file of citing) {
     if (!/^(docs\/[\w-]+\.md|AGENTS\.md)$/.test(target)) continue;
     const tail = m[3].slice(0, 120);
     const where = `${file}:${lineAt[m.index!]}`;
+    if (tail.startsWith("<")) continue; // `§<section>`, a placeholder
     if (!existsSync(target)) { fail(where, `cites ${target}, which does not exist`); continue; }
     const hs = headings(target);
     const num = /^(\d+(?:\.\d+)*)/.exec(tail);
