@@ -48,6 +48,7 @@ impl Shadows {
             shadow_cache: Default::default(),
             cascade_directions: Default::default(),
             cascade_guards: Default::default(),
+            cascade_posed: Default::default(),
             shadow_keep: crate::shadow_keep::ShadowKeep::new(device),
             shadow_cache_maps: Vec::new(),
             shadow_hashes: Default::default(),

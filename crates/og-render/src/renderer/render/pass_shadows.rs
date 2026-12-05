@@ -131,16 +131,20 @@ impl<'a> Casters<'a> {
         self.dynamic.contains(b.first, b.count)
     }
 
-    /// Whether the layer at shadow slot `slot` draws dynamic casters over
-    /// its cached static ones: static meshlets and terrain now live in the
-    /// static cache, so only genuinely dynamic casters (skinned, scatter,
-    /// swaying meshlets, grass, moving instances) trigger a dynamic overlay.
-    fn overlay_in(&self, slot: usize, f: &Frustum) -> bool {
+    fn posed_in(&self, f: &Frustum) -> bool {
         self.unbounded_overlay
             || self
                 .skinned_boxes
                 .iter()
                 .any(|&(lo, hi)| f.intersects_box(lo, hi))
+    }
+
+    /// Whether the layer at shadow slot `slot` draws dynamic casters over
+    /// its cached static ones: static meshlets and terrain now live in the
+    /// static cache, so only genuinely dynamic casters (skinned, scatter,
+    /// swaying meshlets, grass, moving instances) trigger a dynamic overlay.
+    fn overlay_in(&self, slot: usize, f: &Frustum) -> bool {
+        self.posed_in(f)
             || self
                 .scatter_spheres
                 .iter()
@@ -452,12 +456,16 @@ impl Pass for CascadePass {
                 let extra_static = casters.static_rest_triangles(r, &c.frustum);
                 let guard = &mut r.shadows.cascade_guards[i];
                 let retain_overlay = sliced && c.guard_overlay(anchor, guard);
+                // Composite maps contain depth, not separable silhouettes. Restore or
+                // redraw even on the frame the last character leaves this cascade.
+                let posed = casters.posed_in(&c.seen);
+                let was_posed = std::mem::replace(&mut r.shadows.cascade_posed[i], posed);
                 let plan = r.shadows.shadow_cache.plan(
                     i,
                     key,
                     &c.frustum,
                     casters.overlay_in(i, &c.seen),
-                    retain_overlay && !r.capturing && i != refresh,
+                    retain_overlay && !posed && !was_posed && !r.capturing && i != refresh,
                     true,
                     u64::from(shadow_size).pow(2),
                     extra_static,

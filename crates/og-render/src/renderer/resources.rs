@@ -714,6 +714,8 @@ pub(crate) struct Shadows {
     pub(crate) cascade_directions: [Vec3; crate::frame::CASCADES],
     /// Camera clipping planes of each drawn overlay, including its guard band.
     pub(crate) cascade_guards: [Vec<glam::Vec4>; crate::frame::CASCADES],
+    /// Whether the last composite could contain an animated character.
+    pub(crate) cascade_posed: [bool; crate::frame::CASCADES],
     pub(crate) shadow_keep: crate::shadow_keep::ShadowKeep,
     pub(crate) shadow_cache_maps: Vec<Option<crate::shadow_keep::KeptLayer>>,
     /// What the cache keys each sorted instance on, kept across frames.
