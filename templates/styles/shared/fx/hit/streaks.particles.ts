@@ -1,13 +1,9 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.particles({
-  "align": {
-    "kind": "velocity",
-    "stretch": 0.07
-  },
   "bursts": [
     {
-      "count": 16,
+      "count": 14,
       "cycles": 1,
       "interval": 0,
       "time": 0
@@ -17,18 +13,18 @@ export default file.particles({
     [
       0,
       [
-        2,
-        2,
-        2,
+        2.2,
+        2.2,
+        2.2,
         1
       ]
     ],
     [
       0.6,
       [
-        1.3,
-        1.3,
-        1.3,
+        1.4,
+        1.4,
+        1.4,
         0.9
       ]
     ],
@@ -42,20 +38,19 @@ export default file.particles({
       ]
     ]
   ],
-  "drag": 5,
   "lifetime": [
-    0.22,
-    0.42
+    0.2,
+    0.4
   ],
-  "maxParticles": 24,
+  "maxParticles": 28,
   "shape": {
     "kind": "sphere",
-    "radius": 14,
+    "radius": 18,
     "surface": true
   },
   "size": [
-    9,
-    15
+    46,
+    84
   ],
   "sizeOverLife": [
     [
@@ -64,19 +59,24 @@ export default file.particles({
     ],
     [
       1,
-      0.15
+      0.3
     ]
   ],
   "speed": [
-    420,
-    900
+    380,
+    860
   ],
-  "spread": 180,
   "look": {
     "kind": "emissive"
   },
   "looping": false,
   "rate": 0,
   "duration": 0.1,
-  "texture": ref("@styles/shared/fx/ray.png")
+  "align": {
+    "kind": "velocity",
+    "stretch": 0
+  },
+  "drag": 5,
+  "spread": 180,
+  "texture": ref("@styles/shared/fx/streak.png")
 });

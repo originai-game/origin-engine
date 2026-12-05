@@ -1,13 +1,9 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.particles({
-  "angularVelocity": [
-    -420,
-    420
-  ],
   "bursts": [
     {
-      "count": 12,
+      "count": 10,
       "cycles": 1,
       "interval": 0,
       "time": 0
@@ -24,11 +20,11 @@ export default file.particles({
       ]
     ],
     [
-      0.7,
+      0.75,
       [
-        1,
-        1,
-        1,
+        1.1,
+        1.1,
+        1.1,
         1
       ]
     ],
@@ -42,29 +38,19 @@ export default file.particles({
       ]
     ]
   ],
-  "drag": 2,
-  "gravity": [
-    0,
-    -900,
-    0
-  ],
   "lifetime": [
     0.5,
-    0.8
+    0.9
   ],
-  "maxParticles": 16,
-  "rotation": [
-    0,
-    360
-  ],
+  "maxParticles": 20,
   "shape": {
     "kind": "sphere",
     "radius": 12,
     "surface": false
   },
   "size": [
-    12,
-    22
+    22,
+    44
   ],
   "sizeOverLife": [
     [
@@ -72,20 +58,38 @@ export default file.particles({
       1
     ],
     [
+      0.7,
+      0.9
+    ],
+    [
       1,
-      0.4
+      0
     ]
   ],
   "speed": [
     200,
-    460
+    520
   ],
-  "spread": 180,
   "look": {
     "kind": "emissive"
   },
   "looping": false,
   "rate": 0,
   "duration": 0.1,
-  "texture": ref("@styles/shared/fx/shard.png")
+  "drag": 2,
+  "gravity": [
+    0,
+    -700,
+    0
+  ],
+  "spread": 180,
+  "rotation": [
+    0,
+    360
+  ],
+  "angularVelocity": [
+    -360,
+    360
+  ],
+  "texture": ref("@styles/shared/fx/crystal.png")
 });

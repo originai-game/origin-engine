@@ -1047,9 +1047,33 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/fx/crystal.png",
+      "sha256": "1f60407371aaea36afb081b03e50c28ad6d841cb2a8744ca37e7425eebe389f0",
+      "size": 18079,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/fx/glint.png",
       "sha256": "c184a44a2c7f8da2b2f34eb2ae0b4ecff87e4c4b3bff8dd19475683093235793",
       "size": 4316,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/hit-sheet.png",
+      "sha256": "628e54303ed18197a1ad4d20f04f31cdd7ea47d928bc30b1bb4c5390a78fcfe0",
+      "size": 270565,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/impact.png",
+      "sha256": "0b752fd4a5aab15f9768029f24839b8814eff43fc7c269302ec407067d2b67bc",
+      "size": 30378,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/puff.png",
+      "sha256": "d3cc0f100bdcc79923f52643a27d9283d3829f44231f4619f186ce06f4390a83",
+      "size": 43750,
       "visibility": "public"
     },
     {
@@ -1071,9 +1095,39 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/fx/shock.png",
+      "sha256": "132db59f7e8f7ec0a3aa79e2e0000f04de049808421e67e0304bb8df9dc17c5b",
+      "size": 31069,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/slash.png",
+      "sha256": "f32f0f6483ab345bb80d3b5116a54b264dd43222bbfa2ace96662997ec6278f6",
+      "size": 14190,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/fx/sparkle.png",
       "sha256": "d8f2345bb0396200714afc2ae10f439ee34b973559686333f076177e06daa5ec",
       "size": 4502,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/star.png",
+      "sha256": "794477093c8a3ffae900acfa722a7b16fb9e819f14d99b9e40786380f480d571",
+      "size": 14848,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/streak.png",
+      "sha256": "1f711c2ee8ffcef58a0aa9be47c05499e5933d627ca7c54c30abeaadc8e78d25",
+      "size": 4124,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/wisp.png",
+      "sha256": "b1873f393922a6f5ca47592bed3cd953494fb16eb4745a50113f131f32b2a9d4",
+      "size": 14737,
       "visibility": "public"
     },
     {

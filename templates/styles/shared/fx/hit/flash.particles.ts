@@ -13,19 +13,19 @@ export default file.particles({
     [
       0,
       [
-        2.4,
-        2.4,
-        2.4,
+        1.5,
+        1.5,
+        1.5,
         1
       ]
     ],
     [
-      0.35,
+      0.4,
       [
-        1.6,
-        1.6,
-        1.6,
-        0.7
+        1.2,
+        1.2,
+        1.2,
+        0.8
       ]
     ],
     [
@@ -39,29 +39,29 @@ export default file.particles({
     ]
   ],
   "lifetime": [
-    0.22,
-    0.22
+    0.2,
+    0.2
   ],
   "maxParticles": 2,
   "shape": {
     "kind": "point"
   },
   "size": [
-    190,
-    190
+    150,
+    150
   ],
   "sizeOverLife": [
     [
       0,
-      0.35
+      0.3
     ],
     [
-      0.3,
+      0.25,
       1
     ],
     [
       1,
-      1.25
+      1.2
     ]
   ],
   "speed": [
@@ -74,5 +74,9 @@ export default file.particles({
   "looping": false,
   "rate": 0,
   "duration": 0.1,
-  "texture": ref("@styles/shared/fx/glint.png")
+  "rotation": [
+    0,
+    360
+  ],
+  "texture": ref("@styles/shared/fx/impact.png")
 });

@@ -551,18 +551,18 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Damage.burst.normal",
-        "a hit's burst: short white streaks",
-        "text-stage-fg emitter-hit-streaks",
+        "a hit's burst: the drawn pop of the blow and short white streaks",
+        "text-stage-fg emitter-hit-normal",
     ),
     (
         "Damage.burst.crit",
-        "a critical hit's burst, gold: a flash, a shock ring, streaks and sparks that arc and fall",
+        "a critical hit's burst, gold: the cut, a flash, a shock ring, streaks and sparks that arc and fall",
         "text-stage-gold emitter-hit-crit",
     ),
     (
         "Damage.burst.heal",
-        "a heal's burst: green motes rising",
-        "text-stage-success emitter-hit-motes",
+        "a heal's burst, green: wisps rising and motes twinkling around them",
+        "text-stage-success emitter-hit-heal",
     ),
     (
         "Damage.burst.shield",
@@ -571,7 +571,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Damage.burst.weak",
-        "a weakness hit's burst, amber: a flash and streaks",
+        "a weakness hit's burst, amber: the pop, shards knocked loose and their dust",
         "text-stage-warn emitter-hit-weak",
     ),
     (

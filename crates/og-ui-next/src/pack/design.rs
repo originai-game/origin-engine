@@ -377,9 +377,9 @@ pub fn default_pack_json() -> String {
             "motes", "rays", "rise", "shards", "shock-ring", "twinkle", "wash",
         ].map(|name| {
             (format!("flourish-{name}"), json!(format!("@styles/shared/fx/flourish/{name}.particles.ts")))
-        })).chain(["flash", "motes", "ring", "shards", "sparks", "streaks"].map(|name| {
+        })).chain(["flash", "motes", "pop", "puff", "ring", "shards", "slash", "sparks", "streaks", "wisps"].map(|name| {
             (format!("hit-{name}"), json!(format!("@styles/shared/fx/hit/{name}.particles.ts")))
-        })).chain(["crit", "shield", "weak"].map(|name| {
+        })).chain(["crit", "heal", "normal", "shield", "weak"].map(|name| {
             // Composed effects: several emitters, each at its time.
             (format!("hit-{name}"), json!(format!("@styles/shared/fx/hit/{name}.vfx.ts")))
         })).collect::<Map<_, _>>()),

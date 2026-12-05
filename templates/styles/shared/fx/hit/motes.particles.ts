@@ -1,13 +1,9 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.particles({
-  "angularVelocity": [
-    -60,
-    60
-  ],
   "bursts": [
     {
-      "count": 12,
+      "count": 10,
       "cycles": 1,
       "interval": 0,
       "time": 0
@@ -51,21 +47,11 @@ export default file.particles({
       ]
     ]
   ],
-  "drag": 1.2,
-  "gravity": [
-    0,
-    90,
-    0
-  ],
   "lifetime": [
     0.7,
     1.15
   ],
-  "maxParticles": 16,
-  "rotation": [
-    0,
-    45
-  ],
+  "maxParticles": 20,
   "shape": {
     "kind": "sphere",
     "radius": 34,
@@ -73,7 +59,7 @@ export default file.particles({
   },
   "size": [
     18,
-    34
+    36
   ],
   "sizeOverLife": [
     [
@@ -101,12 +87,26 @@ export default file.particles({
     30,
     120
   ],
-  "spread": 60,
   "look": {
     "kind": "emissive"
   },
   "looping": false,
   "rate": 0,
   "duration": 0.1,
-  "texture": ref("@styles/shared/fx/sparkle.png")
+  "drag": 1.2,
+  "gravity": [
+    0,
+    90,
+    0
+  ],
+  "spread": 60,
+  "rotation": [
+    0,
+    45
+  ],
+  "angularVelocity": [
+    -60,
+    60
+  ],
+  "texture": ref("@styles/shared/fx/star.png")
 });

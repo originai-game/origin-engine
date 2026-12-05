@@ -13,19 +13,19 @@ export default file.particles({
     [
       0,
       [
-        1.8,
-        1.8,
-        1.8,
+        1.3,
+        1.3,
+        1.3,
         0.95
       ]
     ],
     [
       0.5,
       [
-        1.2,
-        1.2,
-        1.2,
-        0.6
+        1.1,
+        1.1,
+        1.1,
+        0.7
       ]
     ],
     [
@@ -39,29 +39,29 @@ export default file.particles({
     ]
   ],
   "lifetime": [
-    0.36,
-    0.36
+    0.38,
+    0.38
   ],
   "maxParticles": 2,
   "shape": {
     "kind": "point"
   },
   "size": [
-    210,
-    210
+    200,
+    200
   ],
   "sizeOverLife": [
     [
       0,
-      0.12
+      0.2
     ],
     [
-      0.45,
+      0.35,
       0.8
     ],
     [
       1,
-      1
+      1.15
     ]
   ],
   "speed": [
@@ -74,5 +74,9 @@ export default file.particles({
   "looping": false,
   "rate": 0,
   "duration": 0.1,
-  "texture": ref("@styles/shared/fx/ring.png")
+  "rotation": [
+    0,
+    360
+  ],
+  "texture": ref("@styles/shared/fx/shock.png")
 });
