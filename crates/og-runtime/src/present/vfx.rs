@@ -1,7 +1,7 @@
 //! Composed effects in a frame: every playing og.Vfx expanded into the
 //! renderer's particle systems, effect meshes, trails, beams, lights and
 //! decals from (asset, seed, startTick, the tick) alone
-//! (og_bundle::vfx's `Vfx::draws`), with the handles `crate::bind::vfx`
+//! (og_bundle::vfx's `Vfx::draws_at`), with the handles `crate::bind::vfx`
 //! linked at load. Nothing extraction makes is world state.
 
 use crate::bind::vfx::{Link, UNSET, index, lock};

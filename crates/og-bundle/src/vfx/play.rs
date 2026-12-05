@@ -1,7 +1,7 @@
-//! Playing a composed effect: what one instance draws at a tick
-//! ([`Vfx::draws`]) and what it cues in the ticks a step runs
-//! ([`Vfx::cues`]: its events, shakes, sounds and flipbooks), from the
-//! effect, the instance's seed and start tick, the tick and where the
+//! Playing a composed effect: what one instance draws at a point of its
+//! time ([`Vfx::draws_at`]) and what it cues while its time advances
+//! ([`Vfx::cues_timed`]: its events, shakes, sounds and flipbooks), from
+//! the effect, the instance's seed and start tick, its time and where the
 //! instance stands alone. Nothing here reads a world or a renderer, so a
 //! replay, a restore or a seek gives the same answers; the runtime turns
 //! the draws into the renderer's systems, meshes, trails, beams, lights
@@ -57,7 +57,7 @@ pub(super) fn euler(deg: Vec3) -> Quat {
 }
 
 /// Where one instance of an effect stands and how it differs from the
-/// next: what [`Vfx::draws`] needs beside the ticks.
+/// next: what [`Vfx::draws_at`] needs beside its time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VfxInstance {
     /// Its identity (the entity's bits): its elements' ids come from it.
@@ -212,27 +212,6 @@ impl Vfx {
         ticks(self.duration, rate).max(1)
     }
 
-    /// The tick an instance's current cycle started (a looping effect starts
-    /// over every duration), or None before it starts or after a non-looping
-    /// one ends.
-    pub fn cycle_start(&self, start: u64, tick: u64, rate: f32) -> Option<u64> {
-        if tick < start {
-            return None;
-        }
-        let len = self.length_ticks(rate);
-        let since = tick - start;
-        if self.looping {
-            Some(start + since / len * len)
-        } else {
-            (since <= len).then_some(start)
-        }
-    }
-
-    /// Whether a non-looping instance started at `start` is over at `tick`.
-    pub fn ended(&self, start: u64, tick: u64, rate: f32) -> bool {
-        !self.looping && tick >= start && tick - start >= self.length_ticks(rate)
-    }
-
     /// Whether a non-looping instance is over after advancing to `next_elapsed`
     /// scaled seconds at tick rate `rate`.
     pub fn ended_at(&self, next_elapsed: f64, rate: f32) -> bool {
@@ -242,26 +221,6 @@ impl Vfx {
         let len = self.length_ticks(rate);
         let hi = (next_elapsed * f64::from(rate) - 1e-3).floor() as i64;
         hi >= 0 && (hi as u64) >= len
-    }
-
-    /// The first tick a step at `tick` runs for an instance that last ran
-    /// through `ran`: the tick after it (the start for one that never ran,
-    /// or whose start was written again), at most one cycle back. None
-    /// before the start and when `tick` has run.
-    pub fn run_from(&self, start: u64, ran: Option<u64>, tick: u64, rate: f32) -> Option<u64> {
-        if tick < start {
-            return None;
-        }
-        let from = match ran {
-            Some(ran) if ran >= start => {
-                if ran >= tick {
-                    return None;
-                }
-                ran + 1
-            }
-            _ => start,
-        };
-        Some(from.max(tick.saturating_sub(self.length_ticks(rate))))
     }
 
     /// What an instance cues while advancing from `prev_elapsed` to
@@ -284,21 +243,21 @@ impl Vfx {
         }
         let len = self.length_ticks(rate);
         let lo = (lo as u64).max((hi as u64).saturating_sub(len));
-        self.cues(seed, values, 0, lo..=(hi as u64), rate, clips)
+        self.cues(seed, values, lo..=(hi as u64), rate, clips)
     }
 
-    /// What an instance cues on the ticks `run`: its events in
-    /// time order, then per element in file order its flipbook's end and
-    /// its start. `clips` is, per element, the length in seconds of a
-    /// flipbook element's first clip (what ends one without a `life`).
-    /// An element whose `when` is off with `values` starts nothing; a
-    /// shake's trauma comes multiplied by its `amount` (a sound's volume
-    /// and a flipbook's size are the caller's, [`Vfx::amount`]).
-    pub fn cues(
+    /// What an instance cues on its ticks `run` (counted from its start):
+    /// its events in time order, then per element in file order its
+    /// flipbook's end and its start. `clips` is, per element, the length in
+    /// seconds of a flipbook element's first clip (what ends one without a
+    /// `life`). An element whose `when` is off with `values` starts
+    /// nothing; a shake's trauma comes multiplied by its `amount` (a
+    /// sound's volume and a flipbook's size are the caller's,
+    /// [`Vfx::amount`]).
+    fn cues(
         &self,
         seed: u32,
         values: &[f32; MAX_PARAMS],
-        start: u64,
         run: std::ops::RangeInclusive<u64>,
         rate: f32,
         clips: &[f32],
@@ -309,10 +268,8 @@ impl Vfx {
         let due = |at: f32| -> bool {
             let k = ticks(at, rate).min(len);
             let k = if self.looping { k % len } else { k };
-            run.clone().any(|t| {
-                let since = t - start;
-                k == if self.looping { since % len } else { since }
-            })
+            run.clone()
+                .any(|t| k == if self.looping { t % len } else { t })
         };
         let mut out = Vec::new();
         for ev in &self.events {
@@ -344,16 +301,6 @@ impl Vfx {
             }
         }
         out
-    }
-
-    /// What an instance started at `start` draws at `tick`, in file order:
-    /// each element inside its window, placed by the instance.
-    pub fn draws(&self, at: &VfxInstance, start: u64, tick: u64, rate: f32) -> Vec<VfxDraw> {
-        if tick < start {
-            return Vec::new();
-        }
-        let elapsed = (tick - start) as f64 / f64::from(rate);
-        self.draws_at(at, elapsed, start, rate).2
     }
 
     /// What an instance draws at `elapsed` scaled seconds into playback,

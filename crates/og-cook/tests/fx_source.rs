@@ -353,10 +353,11 @@ fn checked_vfx_timeline_preserves_native_fields_and_seeded_draws() {
             hue: 0.23,
             params: native.values(&[0.37, 0.73]),
         };
-        for tick in [5, 17, 29, 59, 95] {
+        for tick in [0u32, 12, 24, 54, 90] {
+            let elapsed = f64::from(tick) / 60.0;
             assert_eq!(
-                decoded.draws(&instance, 5, tick, 60.0),
-                native.draws(&instance, 5, tick, 60.0)
+                decoded.draws_at(&instance, elapsed, 5, 60.0),
+                native.draws_at(&instance, elapsed, 5, 60.0)
             );
         }
     }

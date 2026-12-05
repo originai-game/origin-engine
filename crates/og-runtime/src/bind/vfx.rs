@@ -3,7 +3,7 @@
 //! the `og.vfx` system, which runs each playing og.Vfx's gameplay side
 //! (og.VfxEvent, shakes, sounds, flipbook sprites, the despawn at the end).
 //! What an instance cues at a tick is og_bundle::vfx's answer
-//! (`Vfx::cues`); what it draws is extracted by `crate::present::vfx`.
+//! (`Vfx::cues_timed`); what it draws is extracted by `crate::present::vfx`.
 //!
 //! og.Vfx and og.VfxEvent are lazy (`crate::engine::lazy`): a world that never names
 //! them keeps its type table and hash, and has no og.vfx system.
