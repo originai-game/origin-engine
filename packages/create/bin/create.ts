@@ -442,7 +442,7 @@ function main(argv: string[]): number {
   }
   const made = createProject({ dir: dir ?? id ?? (name ? slug(name) : "origin-game"), ...(name === undefined ? {} : { name }), ...(id === undefined ? {} : { id }), ...(premise === undefined ? {} : { premise }), ...(kit === undefined ? {} : { kit }), choices: parseCreationInput(choices), force });
   if (asJson) { console.log(JSON.stringify({ ok: true, ...made })); return 0; }
-  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nThe engine pin is in og-project.json; name, look, UI and creation choices are in project.ts. ${made.kit === undefined ? "Build the game with the engine API" : `Edit the project-owned ${made.kit} kit`}, then run og check and og run .`);
+  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nThe engine pin is in og-project.json; name, look, UI and creation choices are in project.ts. ${made.kit === undefined ? `Build the game with the engine API (og api show ${made.choices.genre} --kind genre lists what its genre usually needs)` : `Edit the project-owned ${made.kit} kit`}, then run og check and og run .`);
   return 0;
 }
 

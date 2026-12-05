@@ -6,7 +6,7 @@ use std::process::ExitCode;
 pub fn commands() -> Vec<CommandSpec> {
     macro_rules! concat_api_options {
         ($extra:literal) => {
-            concat!("kind=module|fn|record|type|member|const|value|column|component|behavior|file|screen|control|layout|system|kit|look|theme|vfx|font|sfx|commands|creation", $extra)
+            concat!("kind=module|fn|record|type|member|const|value|column|component|behavior|file|screen|control|layout|system|genre|kit|look|theme|vfx|font|sfx|commands|creation", $extra)
         };
     }
     macro_rules! c {

@@ -134,6 +134,177 @@ export const GENRE_VIEWS: { readonly [G in Genre]: readonly View[] } = {
   "open-world": ["third-person-3d", "isometric-2.5d", "top-down-2d", "first-person-3d", "side-2d"],
 };
 
+/** Something a genre's games usually need, and the entries that answer it. */
+export interface GenreNeed {
+  readonly need: string;
+  /** Names as `og api show` takes them: a module (`physics`), an `og.` name, a file kind (`file:tilemap`), a behavior or a screen. */
+  readonly use: readonly string[];
+}
+
+/** What a genre's games usually reach for. It installs nothing and requires nothing: the game decides its rules. */
+export interface GenreGuide {
+  /** In the order a game usually stands them up. */
+  readonly needs: readonly GenreNeed[];
+  /** The UI component groups made for it (a folder of the engine's `ui/components`); the general groups serve every genre. */
+  readonly ui: readonly string[];
+}
+
+const HERO: GenreNeed = { need: "A hero played from the game's view: its camera, movement and aim input", use: ["rig", "og.systems.rig", "og.rig.attach", "og.rig.move"] };
+const BODIES: GenreNeed = { need: "Bodies, ground and walls", use: ["physics", "og.CharacterController", "og.Collider"] };
+const FIGHT: GenreNeed = { need: "Attacks, hits, health and death", use: ["combat", "og.systems.combat", "og.Health", "og.Projectile"] };
+const POWERS: GenreNeed = { need: "Abilities with charges and cooldowns, stats, modifiers and status effects", use: ["abilities", "og.systems.abilities", "og.abilities.statValue"] };
+const MINDS: GenreNeed = { need: "Enemies and other characters that think and find their way", use: ["ai", "file:behaviour", "nav", "og.NavAgent"] };
+const ITEMS: GenreNeed = { need: "Items held, picked up and dropped", use: ["inventory", "og.systems.inventory", "og.Pickup"] };
+const DATA: GenreNeed = { need: "The game's rows as data: items, levels, waves, cards", use: ["table", "file:table"] };
+const FEEL: GenreNeed = { need: "Feedback: sound cues, effects and motion", use: ["og.audio.defineCues", "og.audio.cue", "vfx", "tween"] };
+const BEST: GenreNeed = { need: "A best score or time kept between runs", use: ["og.platform.best", "og.platform.submitBest"] };
+const SAVES: GenreNeed = { need: "Saves and progress kept by the platform", use: ["platform"] };
+const TALK: GenreNeed = { need: "Dialogue and quests", use: ["story", "file:dialogue", "file:quest"] };
+const USE: GenreNeed = { need: "Things in the world to use: doors, switches, things to carry", use: ["interact", "og.systems.interact"] };
+
+/** Each genre's guide: `og api show <genre> --kind genre` lists it with every entry's summary. */
+export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
+  "interactive-film": {
+    needs: [
+      { need: "The story as a flow of segments: footage, cutscenes, levels and minigames", use: ["flow", "file:dialogue", "FlowScreen"] },
+      { need: "Footage and cutscenes", use: ["video", "file:video", "timeline", "file:timeline", "FlowPicture", "Subtitles"] },
+      { need: "Choices, hotspots and quick-time events", use: ["og.FlowChoice", "og.FlowInspected", "og.FlowQteResult", "FlowChoices"] },
+      { need: "Chapters, the story so far and endings", use: ["og.FlowChapter", "og.FlowEnded", "FlowChaptersScreen", "FlowChartScreen", "FlowGalleryScreen"] },
+      SAVES,
+    ],
+    ui: [],
+  },
+  "action-platformer": {
+    needs: [
+      HERO,
+      { need: "Running, jumping and ground", use: ["physics", "og.PlatformerController", "og.CharacterController", "og.CharacterEvent"] },
+      { need: "Levels", use: ["tilemap", "file:tilemap", "file:tileset", "file:scene", "file:prefab"] },
+      FIGHT, MINDS, ITEMS,
+      { need: "Animated characters", use: ["anim", "og.Flipbook", "og.Skeleton2D", "og.AnimationGraph"] },
+      FEEL, BEST,
+    ],
+    ui: [],
+  },
+  shooter: {
+    needs: [
+      HERO,
+      { need: "Aiming and mouse look", use: ["og.rig.aim", "og.rig.pointerLock", "og.PointerLock"] },
+      { need: "Shots, hits and health", use: ["combat", "og.systems.combat", "og.Projectile", "og.HitVolume", "og.Health"] },
+      { need: "Weapons, ammunition and cooldowns", use: ["abilities", "og.systems.abilities", "table"] },
+      MINDS, BODIES, ITEMS, FEEL, BEST,
+    ],
+    ui: ["shooter", "world"],
+  },
+  rpg: {
+    needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, MINDS,
+      { need: "Places", use: ["file:scene", "tilemap", "procgen"] }, SAVES, FEEL],
+    ui: ["rpg", "world"],
+  },
+  "puzzle-match": {
+    needs: [
+      { need: "A board that stays in view on any screen", use: ["camera", "og.systems.viewportFit"] },
+      { need: "Picking and dragging cells", use: ["input", "og.Pointers"] },
+      { need: "Refills that replay the same from a seed", use: ["rng"] },
+      { need: "Levels and goals as data", use: ["table", "file:table"] },
+      { need: "Swaps, falls and clears in motion", use: ["tween", "vfx", "og.audio.defineCues", "og.audio.cue"] },
+      BEST, SAVES,
+    ],
+    ui: ["puzzle"],
+  },
+  "strategy-tower-defense": {
+    needs: [
+      { need: "A camera that pans and zooms over the field", use: ["og.PanCamera", "og.systems.cameras"] },
+      { need: "Routes over the field", use: ["nav", "og.nav.gridFromBoxes", "og.NavAgent", "path"] },
+      { need: "Towers, units and waves as data", use: ["table", "file:table"] },
+      { need: "Shots, hits and health", use: ["combat", "og.systems.combat", "og.Projectile", "og.Health"] },
+      POWERS,
+      { need: "Placing and selecting with a pointer", use: ["input", "og.Pointers", "createLasso"] },
+      { need: "Many units at once", use: ["og.Crowd", "og.CrowdAnimation"] },
+      { need: "What each side sees", use: ["sight"] },
+      FEEL, BEST,
+    ],
+    ui: ["strategy"],
+  },
+  racing: {
+    needs: [
+      { need: "A car and what it hits", use: ["physics", "og.Vehicle", "og.Collider"] },
+      { need: "A camera that chases it", use: ["rig", "og.systems.rig", "og.FollowCamera"] },
+      { need: "The track and its line", use: ["path", "terrain", "file:terrain", "file:scene"] },
+      { need: "Other drivers", use: ["ai", "file:behaviour"] },
+      { need: "Lap times and the best one kept", use: ["time", "og.platform.best", "og.platform.submitBest"] },
+      FEEL,
+    ],
+    ui: ["racing"],
+  },
+  runner: {
+    needs: [
+      HERO,
+      { need: "Running, jumping and ground", use: ["physics", "og.PlatformerController", "og.CharacterController"] },
+      { need: "A course made ahead of the runner, the same from a seed", use: ["procgen", "rng"] },
+      ITEMS, FEEL, BEST,
+    ],
+    ui: [],
+  },
+  "roguelike-card": {
+    needs: [
+      { need: "Cards, relics and encounters as data", use: ["table", "file:table"] },
+      { need: "Shuffles and a run's map, the same from a seed", use: ["rng", "procgen"] },
+      { need: "Card effects, energy and status effects", use: ["abilities", "og.systems.abilities", "og.Status", "og.Modifier"] },
+      { need: "Damage and health", use: ["og.combat.damage", "og.Health"] },
+      { need: "Cards dragged from a hand", use: ["createDragDrop", "input"] },
+      { need: "Plays in motion", use: ["tween", "vfx", "og.audio.defineCues", "og.audio.cue"] },
+      SAVES,
+    ],
+    ui: ["card"],
+  },
+  idle: {
+    needs: [
+      { need: "Generators and upgrades as data", use: ["table", "file:table"] },
+      { need: "Numbers that grow, and what multiplies them", use: ["og.Stat", "og.Modifier", "og.systems.abilities"] },
+      { need: "Time, also while away", use: ["time", "platform"] },
+      SAVES,
+      { need: "Feedback: sound cues and motion", use: ["og.audio.defineCues", "og.audio.cue", "tween"] },
+    ],
+    ui: ["idle"],
+  },
+  rhythm: {
+    needs: [
+      { need: "The song's clock and its beats", use: ["audio", "og.Music", "og.MusicBeat"] },
+      { need: "Charts as data", use: ["table", "file:table"] },
+      { need: "Presses timed on the tick", use: ["input", "og.KeyDown", "og.PointerDown"] },
+      { need: "The player's audio offset", use: ["CalibrationScreen"] },
+      FEEL, BEST,
+    ],
+    ui: ["rhythm"],
+  },
+  arena: {
+    needs: [
+      HERO, BODIES, FIGHT, POWERS, MINDS,
+      { need: "Rounds between players on one room", use: ["net", "og.Lockstep"] },
+      { need: "Standings", use: ["platform", "LeaderboardScreen"] },
+      FEEL,
+    ],
+    ui: ["arena", "world"],
+  },
+  "open-world": {
+    needs: [
+      HERO,
+      { need: "Land, what grows on it, water and sky", use: ["terrain", "file:terrain", "cover", "water", "atmosphere"] },
+      { need: "A large world loaded in pieces", use: ["stream", "scene"] },
+      BODIES, USE, ITEMS, TALK, MINDS, SAVES, FEEL,
+    ],
+    ui: ["world", "rpg"],
+  },
+};
+
+/** Every genre with its label, views and guide, in creation order: the data of `og api`'s genre pages. */
+export function genreGuides() {
+  return CREATION_CHOICES.genre.map(id => {
+    const [label, , description] = CHOICE_LABELS.genre[id];
+    return { id, label, description, views: GENRE_VIEWS[id], ...GENRE_GUIDES[id] };
+  });
+}
+
 /** The form a view belongs to. */
 export function formOf(view: View): Form {
   return view.endsWith("-2d") ? "2d" : view.endsWith("-2.5d") ? "2.5d" : "3d";

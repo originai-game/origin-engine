@@ -77,6 +77,7 @@ fn api_reference_uses_checkout_sources_or_the_games_installed_package() {
         "behavior",
         "layout",
         "system",
+        "genre",
         "kit",
         "look",
         "theme",

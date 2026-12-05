@@ -303,11 +303,20 @@ fn reference_pages(
         "<!-- Generated from crates/og-api/api/ and checked input/component declarations by og api gen. -->\n\n# File and component reference\n\n",
     );
     let components = crate::ui_components::entries(root)?;
-    let catalogues = crate::api_lookup::catalogue::pages(root, idl, &components)?;
+    let file_kinds = og_cook::cook::file_types::entries()?;
+    let behaviors = crate::ui_components::behaviors(root)?;
+    let mut catalogues = crate::api_lookup::catalogue::pages(root, idl, &components)?;
+    catalogues.extend(crate::api_lookup::genres::pages(
+        root,
+        idl,
+        &file_kinds,
+        &components,
+        &behaviors,
+    )?);
     for (kind, entries) in [
-        ("file", og_cook::cook::file_types::entries()?),
+        ("file", file_kinds),
         ("component", components),
-        ("behavior", crate::ui_components::behaviors(root)?),
+        ("behavior", behaviors),
     ] {
         for (name, mut body) in entries {
             if kind == "file" {

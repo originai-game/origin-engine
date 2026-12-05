@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 pub mod catalogue;
+pub mod genres;
 
 /// The ranked entries for `query`, best first, with their scores.
 pub fn find<'a>(ix: &'a SearchIndex, query: &str, kind: Option<&str>) -> Vec<(&'a Doc, Hit)> {
@@ -354,7 +355,7 @@ pub fn index(dir: &Path) -> std::io::Result<SearchIndex> {
 }
 
 /// The entry kinds `og api find --kind` takes.
-pub const KINDS: [&str; 23] = [
+pub const KINDS: [&str; 24] = [
     "module",
     "fn",
     "record",
@@ -370,6 +371,7 @@ pub const KINDS: [&str; 23] = [
     "control",
     "layout",
     "system",
+    "genre",
     "kit",
     "look",
     "theme",

@@ -128,6 +128,7 @@ impl CommandSpec {
                     "control",
                     "layout",
                     "system",
+                    "genre",
                     "kit",
                     "look",
                     "theme",

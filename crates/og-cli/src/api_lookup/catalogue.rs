@@ -54,7 +54,7 @@ fn directories(path: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
-fn page(kind: &str, name: &str, body: &str) -> Generated {
+pub(super) fn page(kind: &str, name: &str, body: &str) -> Generated {
     let slug = name.replace(['/', '.', ':'], "-");
     let body = body.trim_end();
     Generated {
