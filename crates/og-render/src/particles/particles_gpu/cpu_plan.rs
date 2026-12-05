@@ -103,7 +103,8 @@ pub(super) fn sprite_glow(e: &ParticleEmitter) -> f32 {
 
 /// Sprite-mode particles as sprites (alive slots, in slot order), as the
 /// frame draws them: `drawn` the emitter's drawn transform, `present` the
-/// drawn instant ([`ParticleState::drawn_at`]).
+/// drawn instant ([`ParticleState::drawn_at`]), `thinning` the share of
+/// its emission simulated ([`crate::particles::thinned_size`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn push_sprites(
     e: &ParticleEmitter,
@@ -113,8 +114,10 @@ pub(super) fn push_sprites(
     (layer, layers): (i32, u32),
     array: Option<(crate::TextureArrayHandle, u32)>,
     world_override: bool,
+    thinning: f32,
     out: &mut Vec<ExtraSprite>,
 ) {
+    let grown = crate::particles::thinned_size(thinning);
     let columns = e.sheet.columns.max(1);
     let rows = e.sheet.rows.max(1);
     let blend = sprite_blend(e);
@@ -124,7 +127,8 @@ pub(super) fn push_sprites(
     let local = !world_override && e.space == SimulationSpace::Local;
     let anchor = Vec2::new(0.5 + e.pivot[0], 0.5 + e.pivot[1]);
     for p in slots.iter().filter_map(|p| p.drawn_at(present)) {
-        let (mut size, mut color, mut rotation, frame) = appearance(e, &p, frames);
+        let (size, mut color, mut rotation, frame) = appearance(e, &p, frames);
+        let mut size = size.map(|s| s * grown);
         let tinted = Vec3::new(
             color[0] * sys.tint.x,
             color[1] * sys.tint.y,
@@ -196,6 +200,12 @@ pub(super) fn plan_cpu_sprites(
     state: &mut SystemState,
     out: &mut ParticleFrame,
 ) -> Result<(), RenderError> {
+    // A host simulates every particle: nothing to grow.
+    let thinning = if hosted.is_some() {
+        1.0
+    } else {
+        quality_thinning
+    };
     match hosted {
         Some(h) => take_hosted(state, h, e.space, scene.frame.origin),
         None => {
@@ -224,6 +234,7 @@ pub(super) fn plan_cpu_sprites(
         (layer, layers),
         array,
         false,
+        thinning,
         &mut out.sprites,
     );
     for (k, (c, ce)) in state.cpu.children.iter().zip(subs).enumerate() {
@@ -253,6 +264,7 @@ pub(super) fn plan_cpu_sprites(
             (child_layer, layers),
             child_array,
             true,
+            thinning,
             &mut out.sprites,
         );
     }
@@ -305,6 +317,12 @@ pub(super) fn plan_cpu_system(
 ) -> Result<(), RenderError> {
     let e = cx.e;
     let sys = cx.sys;
+    // A host simulates every particle: nothing to grow.
+    let thinning = if cx.hosted.is_some() {
+        1.0
+    } else {
+        cx.quality_thinning
+    };
     match cx.hosted {
         Some(h) => take_hosted(state, h, e.space, cx.scene.frame.origin),
         None => {
@@ -364,7 +382,7 @@ pub(super) fn plan_cpu_system(
             false,
             cx.fx,
             crate::particles::budget::FxBudget::of(cx.scene.frame.quality.effects).cheap_medium,
-            cx.quality_thinning,
+            thinning,
         );
         newest_sample(&mut draw, cx.interval, state.cpu.time);
         draw_entries.push(draw);
@@ -436,6 +454,7 @@ pub(super) fn plan_cpu_system(
                 source: VertexSource::Cpu(packed),
                 bound: cbound,
                 main_oit_capable: cx.main_oit_capable,
+                thinning,
             },
             texture_bounds,
             draw_entries,

@@ -760,6 +760,7 @@ pub(super) fn plan_gpu_system(
                 source: csource,
                 bound: cbound,
                 main_oit_capable: cx.main_oit_capable,
+                thinning: cx.quality_thinning,
             },
             texture_bounds,
             draw_entries,

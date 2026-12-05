@@ -206,7 +206,7 @@ pub(super) fn emitter_draw_gpu(
         ],
         // A quality that thins the particles to a share k draws each 1/√k
         // larger: as much of the view covered, with fewer of them.
-        counts2: [spin_n, hue, 0.0, 1.0 / thinning.clamp(1e-3, 1.0).sqrt()],
+        counts2: [spin_n, hue, 0.0, crate::particles::thinned_size(thinning)],
         look: fx.gpu(),
         axis: axis.extend(0.0).to_array(),
         trail: e

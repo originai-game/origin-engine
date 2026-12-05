@@ -232,6 +232,9 @@ pub(super) struct ChildDrawArgs<'a> {
     pub source: VertexSource,
     pub bound: Option<(Vec3, Vec3)>,
     pub main_oit_capable: bool,
+    /// The share of its emission the frame's quality kept: its parent's
+    /// (a child is born at its parent's thinned emission).
+    pub thinning: f32,
 }
 
 /// Builds and pushes one sub-emitter child's draw entry and [`FrameSystem`].
@@ -274,7 +277,7 @@ pub(super) fn push_child_draw(
         true,
         cfx,
         crate::particles::budget::FxBudget::of(scene.frame.quality.effects).cheap_medium,
-        1.0,
+        args.thinning,
     );
     draw_entries.push(entry);
     out.systems.push(FrameSystem {

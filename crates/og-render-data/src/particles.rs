@@ -428,6 +428,13 @@ pub enum CollisionTarget {
     Colliders,
 }
 
+/// How much larger the particles of a system simulated with `thinning`
+/// of its emission ([`ParticleEmitter::thinned`]) are drawn, so the fewer
+/// cover what the many did: `1 / sqrt(thinning)`.
+pub fn thinned_size(thinning: f32) -> f32 {
+    1.0 / thinning.clamp(1e-3, 1.0).sqrt()
+}
+
 impl ParticleEmitter {
     /// Whether its compute simulation meets the scene's colliders
     /// (`collision` against them, or a sprite-mode emitter's).
@@ -784,6 +791,8 @@ impl ParticleEmitter {
     /// count is its rate and each burst's count over one longest lifetime
     /// (a repeating burst counted as often as its repeats overlap), within
     /// `max_particles`.
+    ///
+    /// Its particles are then drawn [`thinned_size`] larger.
     pub fn thinned(&self, scale: f32) -> f32 {
         let scale = scale.clamp(0.0, 1.0);
         if scale >= 1.0 {
