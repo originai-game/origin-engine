@@ -4,9 +4,7 @@
 //
 //   bun scripts/sync-rules.ts <origingame checkout>
 //
-// Each rule's `source` names the platform file it is transcribed from. The
-// tool inventory is computed exactly as
-// packages/game-knowledge/scripts/production.test.mjs computes it.
+// Each rule's `source` names the platform file it is transcribed from.
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,23 +18,6 @@ if (!platform || args.length !== 1) {
   process.exit(2);
 }
 const knowledge = join(platform, "packages/game-knowledge");
-const SNAKE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
-
-const instructions = readFileSync(join(knowledge, "production/game/instructions.md"), "utf8");
-const start = instructions.indexOf("## Tools");
-const table = instructions.slice(start, instructions.indexOf("\n## ", start + 1));
-const offered = new Set(
-  table
-    .split("\n")
-    .filter((line) => line.startsWith("| ") && !line.startsWith("| Work |"))
-    .flatMap((line) => [...line.split("|")[2]!.matchAll(/`([A-Za-z_]+)`/g)].map((m) => m[1]!)),
-);
-const guides = join(platform, "packages/origin-mcp/docs");
-const documented = new Set<string>();
-for (const file of readdirSync(guides).sort()) {
-  for (const m of readFileSync(join(guides, file), "utf8").matchAll(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g)) documented.add(m[0]);
-}
-const known = [...new Set([...offered, ...documented])].sort();
 // What this package mounts there itself (scripts/mount.ts) is not a platform
 // overlay it could collide with.
 const own = JSON.parse(readFileSync(join(here, "knowledge.json"), "utf8")) as { overlay: string };
@@ -50,19 +31,6 @@ const rules = {
     regularFilesOnly: true,
     source: "packages/game-knowledge/scripts/production-bundle.mjs (readProductionBundle)",
   },
-  packs: {
-    scaffold: "game-scaffold/<overlay>/ -> pack scaffold:<overlay>",
-    instructions: "game/instructions.md -> pack instructions",
-    other: "any other game/ path -> pack game",
-    source: "agent-server/src/core/knowledge.ts (packsFromFiles)",
-  },
-  tools: {
-    snake: SNAKE.source,
-    notTools: ["text_server_adv"],
-    retired: ["codemode"],
-    known,
-    source: "packages/game-knowledge/scripts/production.test.mjs (toolInventory and 'Game instructions and skills name only tools a Session can be offered'): production/game/instructions.md ## Tools plus packages/origin-mcp/docs/*.md",
-  },
   scaffold: {
     pinFile: "origin-engine.json",
     distributionFile: "distribution.json",
@@ -73,4 +41,4 @@ const rules = {
 };
 const text = JSON.stringify(rules, null, 2) + "\n";
 writeFileSync(out, text);
-process.stdout.write(`wrote rules/platform.json: ${known.length} known tools, overlays ${overlays.join(", ")}\n`);
+process.stdout.write(`wrote rules/platform.json: overlays ${overlays.join(", ")}\n`);
