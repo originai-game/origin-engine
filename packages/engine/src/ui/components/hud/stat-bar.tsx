@@ -39,7 +39,7 @@ export interface StatBarProps {
   critical?: number;
   /** No plate: the icon, label, bar and figure sit straight on the scene. */
   bare?: boolean;
-  /** What a screen reader calls the bar; empty is the label, else Health (whatever the kind). */
+  /** What a screen reader calls the bar; empty is the label, else the kind's name (Health, Mana, Stamina, Shield, Experience). */
   name?: string;
   /** Extra classes, last on the root. */
   class?: string | undefined;
@@ -72,7 +72,7 @@ export function StatBar(props: StatBarProps) {
         class="w-6xl max-w-full shrink" value={props.value} max={max()} kind={props.kind}
         ghost={props.ghost} segment={props.segment} heal={props.heal} recoverable={props.recoverable}
         shield={props.shield} shieldMax={props.shieldMax} low={critical()} tone={low() ? "warn" : undefined}
-        name={props.name || props.label || t("component.stat-bar.health")}
+        name={props.name || props.label || undefined}
         thick showValue={props.showValue && props.valueInside} valueAtEnd valueText={text()}
       />
       <Show when={props.showValue && !props.valueInside}>

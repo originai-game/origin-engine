@@ -10,17 +10,17 @@ export interface JudgementProps {
   judgement?: string;
   /** The judgement's word as the game names it (Critical, Marvelous); empty takes the kit's word for judgement. */
   label: string;
-  /** early or late under the word (Early, Late); any other non-empty word reads Late; empty hides it. */
+  /** early or late under the word (Early, Late); empty or any other word shows no timing tag. */
   timing: string;
   /** The hit's offset as the game words it (+4 ms, −12 ms), beside the timing; empty hides it. */
   offset: string;
-  /** The hit's id: a new value draws the word afresh (each note judged), so the word and the combo pop again; every value of 1 or less counts as the same id. */
+  /** The hit's id: a new value draws the word afresh (each note judged), so the word and the combo pop again; every value is its own id, 0 included. */
   hit: number;
   /** The running combo as the game counts it, a count of notes; 0 or less hides it unless broken. */
   combo: number;
   /** The combo just broke: Combo broken shows in its place, and the mark hides. */
   broken: boolean;
-  /** The run is still on course for a mark: fullCombo (Full combo), allPerfect (All perfect), or empty for none; any other non-empty word reads Full combo. Shown only beside a running combo. */
+  /** The run is still on course for a mark: fullCombo (Full combo) or allPerfect (All perfect); empty or any other word shows none. Shown only beside a running combo. */
   mark: string;
 }
 
@@ -39,6 +39,10 @@ export interface JudgementProps {
 export function Judgement(props: JudgementProps) {
   const slot = useDockedHudSlot();
   const judgement = () => props.judgement ?? "none";
+  /** The pop's key: the raw hit id as text, so 0 is an id of its own. */
+  const hitKey = () => String(props.hit);
+  const timing = () => (props.timing === "early" || props.timing === "late" ? props.timing : "");
+  const mark = () => (props.mark === "fullCombo" || props.mark === "allPerfect" ? props.mark : "");
   return (
     <View
       class={`@container/judgement-body @Layout.content group/judgement flex-col items-center w-full max-w-full px-6 py-2 ${props.class ?? ""}`}
@@ -49,7 +53,7 @@ export function Judgement(props: JudgementProps) {
       <Show when={props.combo > 0 || props.broken}>
         <View class="flex-col items-center max-w-full gap-1">
           <Show when={!props.broken}>
-            <Show when={Math.max(props.hit, 1)} keyed>
+            <Show when={hitKey()} keyed>
               {() => (
               <Text class={`px-3 rounded-capsule bg-stage/60 pe-3 text-shadow-soft ${packClass("Judgement", "combo")} whitespace-nowrap ${packClass("Hud", "text")} text-stage-fg`}>
                 {formatNumber(props.combo)}
@@ -66,15 +70,15 @@ export function Judgement(props: JudgementProps) {
                 {props.broken ? t("rhythm.judge.broken") : t("rhythm.judge.combo")}
               </Text>
             </View>
-            <Show when={!props.broken && props.mark !== ""}>
+            <Show when={!props.broken && mark() !== ""}>
               <Badge tone="gold" variant="solid">
-                {props.mark === "allPerfect" ? t("rhythm.judge.allPerfect") : t("rhythm.judge.fullCombo")}
+                {mark() === "allPerfect" ? t("rhythm.judge.allPerfect") : t("rhythm.judge.fullCombo")}
               </Badge>
             </Show>
           </View>
         </View>
       </Show>
-      <Show when={judgement() !== "none" ? Math.max(props.hit, 1) : 0} keyed>
+      <Show when={judgement() !== "none" ? hitKey() : ""} keyed>
         {() => (
         <View class={`flex-col items-center max-w-full mt-3 @max-reflow/judgement-body:mt-2 gap-1 ${packClass("Judgement", "stamp")}`}>
           <Text
@@ -86,15 +90,15 @@ export function Judgement(props: JudgementProps) {
           >
             {props.label !== "" ? props.label : (judgement() === "perfect" ? t("rhythm.judge.perfect") : (judgement() === "great" ? t("rhythm.judge.great") : (judgement() === "good" ? t("rhythm.judge.good") : (judgement() === "bad" ? t("rhythm.judge.bad") : t("rhythm.judge.miss")))))}
           </Text>
-          <Show when={props.timing !== "" || props.offset !== ""}>
+          <Show when={timing() !== "" || props.offset !== ""}>
             <View class={`flex-row items-baseline justify-center gap-1.5 px-2.5 py-0.5 rounded-capsule ${packClass("Judgement", "pill")} bg-stage/85`}>
-              <Show when={props.timing !== ""}>
+              <Show when={timing() !== ""}>
                 <Text
                   class={`text-shadow-lift ${packClass("Judgement", "timing")} text-stage-fg data-timing-early:text-fx-rare data-timing-late:text-fx-gold whitespace-nowrap`}
-                  data-timing-early={props.timing === "early"}
-                  data-timing-late={props.timing === "late"}
+                  data-timing-early={timing() === "early"}
+                  data-timing-late={timing() === "late"}
                 >
-                  {props.timing === "early" ? t("rhythm.judge.early") : t("rhythm.judge.late")}
+                  {timing() === "early" ? t("rhythm.judge.early") : t("rhythm.judge.late")}
                 </Text>
               </Show>
               <Show when={props.offset !== ""}>

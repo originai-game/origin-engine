@@ -79,10 +79,14 @@ export interface MapRendererProps {
   viewport?: { x: number; y: number; width: number; height: number } | undefined;
   /** The press target's accessible name; empty uses label. */
   pickLabel?: string | undefined;
-  /** Fires when the player presses the map, with the press event only (no map position); when omitted the map is not pressable. */
-  onPick?: ((e: UiEvent) => void) | undefined;
+  /** Fires when the player presses the map, with the press event and where it landed in the displayed region ({ x, y }, x right and y down, 0 to 1, the map's rotation undone, as markers are placed); a press from the keyboard or a pad lands at the centre. When omitted the map is not pressable. */
+  onPick?: ((e: UiEvent, at: { x: number; y: number }) => void) | undefined;
   /** A racing track: `path` the course and `driven` the part already driven, as absolute M, L, C and Z paths. Racing paths remain in their author-supplied 260 by 220 coordinate box. */
   track?: { path: string; driven: string } | undefined;
+}
+
+function clamp01(v: number): number {
+  return Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0.5;
 }
 
 // M/L/C/Z are the racing map's absolute path contract, including lowercase aliases.
@@ -172,6 +176,16 @@ export function MapRenderer(props: MapRendererProps) {
   const region = () => props.region ?? { x: 0, y: 0, width: 1, height: 1 };
   const track = () => pathPoints(props.track?.path ?? "");
   const driven = () => pathPoints(props.track?.driven ?? "");
+  // The press target's box on the surface at the last pointer down; a press with none came from the keyboard or a pad.
+  let pressBox: UiEvent["bounds"] = null;
+  const pick = (e: UiEvent) => {
+    const box = pressBox;
+    pressBox = null;
+    const dx = box && box.width > 0 ? (e.x - box.x) / box.width - 0.5 : 0;
+    const dy = box && box.height > 0 ? (e.y - box.y) / box.height - 0.5 : 0;
+    const a = ((props.rotation ?? 0) * Math.PI) / 180;
+    props.onPick?.(e, { x: clamp01(0.5 + dx * Math.cos(a) + dy * Math.sin(a)), y: clamp01(0.5 - dx * Math.sin(a) + dy * Math.cos(a)) });
+  };
   return (
     <View class={`@container/map @Layout.content flex-col items-center gap-y-1 w-minimap max-w-full data-compact:w-minimap-compact ${packClass("Map", "ink")} ${packClass("Map", "root")} ${props.class ?? ""}`}
       style={{ width: props.width === undefined ? undefined : `${props.width}px` }}
@@ -235,7 +249,7 @@ export function MapRenderer(props: MapRendererProps) {
             <View class={`absolute inset-0 pointer-events-none ${packClass("Map", "glare")}`} />
           </Show>
           <Show when={props.onPick}>
-            <Button variant="ghost" label={props.pickLabel ?? props.label} onPress={props.onPick} class={`absolute inset-0 size-full ${packClass("Map", "hit")}`} />
+            <Button variant="ghost" label={props.pickLabel ?? props.label} onPointerDown={(e) => { pressBox = e.bounds; }} onPress={pick} class={`absolute inset-0 size-full ${packClass("Map", "hit")}`} />
           </Show>
         </View>
         <Show when={props.north}>

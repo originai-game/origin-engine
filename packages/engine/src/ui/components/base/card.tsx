@@ -19,8 +19,8 @@ export interface CardProps {
   badge?: string | undefined;
   /** Content the caller supplies in a row under the body (buttons); omitted: no row. */
   actions?: (() => JSX.Element) | undefined;
-  /** Fires when the player presses the card, with the press event (no key); when omitted, the card is not a button. */
-  onOpen?: ((e: UiEvent, key?: string) => void) | undefined;
+  /** Fires when the player presses the card, with the press event (a caller that needs the row's key closes over its own); when omitted, the card is not a button. */
+  onOpen?: ((e: UiEvent) => void) | undefined;
 }
 
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);

@@ -17,8 +17,8 @@ export interface EmptyStateProps {
   actionLabel?: string;
   /** The action button is shown but cannot be pressed. Default false. */
   disabled?: boolean;
-  /** Fires when the player presses the action button, with the press event (no key is passed). */
-  onActivate?: (e: UiEvent, key?: string) => void;
+  /** Fires when the player presses the action button, with the press event; a caller that needs a key closes over its own. */
+  onActivate?: (e: UiEvent) => void;
 }
 
 /**

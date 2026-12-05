@@ -17,7 +17,7 @@ export interface PartyFramesMember {
   level: number;
   /** Health now, the figure inside the health bar. */
   health: number;
-  /** Most health; at or under a quarter of it the bar turns to danger (never while down or when 0). */
+  /** Most health; at or under the frames' `low` share of it the bar turns to danger (never while down or when 0). */
   healthMax: number;
   /** Optional shield overlay stacked on the HP bar after the fill; 0 or absent draws none. */
   shield?: number;
@@ -46,6 +46,8 @@ export interface PartyFramesProps {
   selected: string;
   /** Compact density for tight HUD docks: smaller portraits. */
   dense: boolean;
+  /** The share of full health, 0 to 1, at or under which a member's bar takes its danger look. Default 0.25. */
+  low?: number;
   /** Choose: fires when the player presses a member's row, with the member's key. */
   onChoose?: (e: UiEvent, id: string) => void;
 }
@@ -152,7 +154,7 @@ export function PartyFrames(props: PartyFramesProps) {
                         max={m().healthMax}
                         shield={m().shield}
                         shieldMax={m().shieldMax ?? m().healthMax}
-                        low={!m().down && m().healthMax > 0 && m().health / m().healthMax <= 0.25}
+                        low={!m().down && m().healthMax > 0 && m().health / m().healthMax <= (props.low ?? 0.25)}
                         showValue
                       />
                       <Show when={m().manaMax > 0}>

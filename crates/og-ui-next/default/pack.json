@@ -1664,7 +1664,7 @@
     "CardPiles.under": "rounded-control bg-layer-2 inset-ring-hairline inset-ring-border",
     "CardPiles.under-near": "rounded-control bg-layer-3 inset-ring-hairline inset-ring-border",
     "CastBar.clock": "text-fg-muted",
-    "CastBar.fill": "absolute inset-y-0 left-0 rounded-capsule bg-linear-to-r from-hud-accent to-hud-accent-hi transition-[width] duration-instant data-locked:from-fg-muted data-locked:to-fg data-interrupted:from-danger data-interrupted:to-danger",
+    "CastBar.fill": "absolute inset-y-0 left-0 rounded-capsule bg-linear-to-r from-hud-accent to-hud-accent-hi data-locked:from-fg-muted data-locked:to-fg data-interrupted:from-danger data-interrupted:to-danger",
     "CastBar.frame": "flex-col gap-1",
     "CastBar.icon": "text-fg",
     "CastBar.image": "rounded-control",

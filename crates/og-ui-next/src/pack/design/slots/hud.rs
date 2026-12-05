@@ -874,7 +874,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CastBar.fill",
         "a cast bar's fill; data-locked: an uninterruptible cast, data-interrupted: a cast broken off",
-        "absolute inset-y-0 left-0 rounded-capsule bg-linear-to-r from-hud-accent to-hud-accent-hi transition-[width] duration-instant data-locked:from-fg-muted data-locked:to-fg data-interrupted:from-danger data-interrupted:to-danger",
+        "absolute inset-y-0 left-0 rounded-capsule bg-linear-to-r from-hud-accent to-hud-accent-hi data-locked:from-fg-muted data-locked:to-fg data-interrupted:from-danger data-interrupted:to-danger",
     ),
     (
         "Hud.touch-band",

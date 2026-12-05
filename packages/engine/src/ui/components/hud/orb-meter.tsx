@@ -14,7 +14,7 @@ export interface OrbMeterProps {
   showValue?: boolean;
   /** A caption under it; empty is none. */
   label?: string;
-  /** What a screen reader calls it; empty is the label, else Health. */
+  /** What a screen reader calls it; empty is the label, else Health or Mana by `kind`. */
   name?: string;
 }
 
@@ -38,10 +38,10 @@ export function OrbMeter(props: OrbMeterProps) {
     <View
       class={`group/orb flex-col items-center max-w-full gap-y-0.5 ${props.class ?? ""}`}
       role="meter"
-      label={(props.name ?? "") !== "" ? props.name : (props.label ?? "") !== "" ? props.label : t("component.orb-meter.health")}
+      label={(props.name ?? "") !== "" ? props.name : (props.label ?? "") !== "" ? props.label : t((props.kind ?? "") === "mana" ? "component.orb-meter.mana" : "component.orb-meter.health")}
       valueMin={0}
-      valueMax={props.max ?? 1}
-      valueNow={props.value}
+      valueMax={max()}
+      valueNow={Math.min(Math.max(props.value, 0), max())}
       data-mana={(props.kind ?? "") === "mana"}
     >
       <View class={`relative ${packClass("Orb", "box")}`}>

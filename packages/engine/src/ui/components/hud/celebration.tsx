@@ -4,7 +4,7 @@ import "./celebration.en.strings.ts";
 export interface CelebrationProps {
   /** Extra classes on the full-surface layer, after its own. */
   class?: string;
-  /** confetti falls from the top; burst throws a central flash and sparks; levelUp frames the new level over staged light; fireworks overlap shells inside the surface. levelUp plays the level-up sound, every other value the reward sound; an unknown value plays only the sound. */
+  /** confetti falls from the top; burst throws a central flash and sparks; levelUp frames the new level over staged light; fireworks overlap shells inside the surface. levelUp plays the level-up sound, the others the reward sound; any other value shows and plays nothing. */
   kind: string;
   /** Its plays, each { id } (the tick it fired, as text): a new id plays it again; a kept one plays once; empty or absent plays nothing. */
   shots?: ReadonlyArray<{ id: string }>;
@@ -13,6 +13,9 @@ export interface CelebrationProps {
   /** levelUp: the new level (12); empty is none. */
   value?: string;
 }
+
+/** The kinds it draws; any other plays nothing. */
+const KINDS = ["confetti", "burst", "levelUp", "fireworks"];
 
 /** Shells stay inside the safe middle of the surface; later shells overlap the first trails. */
 const SHELLS = [
@@ -44,7 +47,7 @@ export function Celebration(props: CelebrationProps) {
   const kind = () => props.kind ?? "";
   return (
     <View class={`@container/celebration absolute inset-0 pointer-events-none ${packClass("Hud", "text")} ${props.class ?? ""}`}>
-      <For each={props.shots ?? []} key={(s) => s.id}>
+      <For each={KINDS.includes(kind()) ? (props.shots ?? []) : []} key={(s) => s.id}>
         {() => (
           <View sound={kind() == "levelUp" ? "levelup" : "reward"} class="absolute inset-0 flex-col items-center justify-center">
             <Show when={kind() == "confetti"}>

@@ -41,7 +41,7 @@ export interface AbilitySlotProps {
   locked?: boolean;
   /** Cannot be used now: the art washed out under a red slash; it cannot be pressed. Default false. */
   disabled?: boolean;
-  /** An ultimate's charge, a 0..1 fraction: larger, a gold ring filling round it and a percent (Ready at 1); negative is a plain slot (kind ultimate still draws the ring, empty). Default -1. */
+  /** An ultimate's charge, a 0..1 fraction: larger, a gold ring filling round it and a percent (Ready at 1); negative is no charge: a plain slot, or with kind ultimate the large slot alone, with no ring or percent (a lit ring while active). Default -1. */
   ultimate?: number;
   /** Ranks learnt (lit pips right under it), out of maxLevel. */
   level: number;
@@ -67,6 +67,7 @@ export interface AbilitySlotProps {
 export function AbilitySlot(props: AbilitySlotProps) {
   const ult = () => (props.ultimate ?? -1) >= 0 || props.kind === "ultimate";
   const isItem = () => !ult() && (props.kind === "item" || (props.kind === undefined && props.count > 0 && !props.cost && props.maxCharges <= 1));
+  const charged = () => (props.ultimate ?? -1) >= 0;
   const charge = () => Math.min(Math.max(props.ultimate ?? 0, 0), 1);
   const full = () => ult() && charge() >= 1;
   const cooling = () => props.cooldown > 0;
@@ -82,9 +83,11 @@ export function AbilitySlot(props: AbilitySlotProps) {
         disabled={off()}
         data-fit={props.fit}
       >
-        <Show when={ult()}>
-          <View class={`absolute inset-0 pointer-events-none ${packClass("Ability", "ring")} ${full() || props.active ? packClass("Ability", "ring", "ready") : ""}`} role="meter" valueMin={0} valueMax={100} valueNow={charge() * 100}>
-            <View class={`absolute inset-0 ${packClass("Ability", "ring", "fill")}`} wipe={charge()} />
+        <Show when={ult() && (charged() || props.active)}>
+          <View class={`absolute inset-0 pointer-events-none ${packClass("Ability", "ring")} ${full() || props.active ? packClass("Ability", "ring", "ready") : ""}`}>
+            <Show when={charged()}>
+              <View class={`absolute inset-0 ${packClass("Ability", "ring", "fill")}`} wipe={charge()} role="meter" valueMin={0} valueMax={100} valueNow={charge() * 100} />
+            </Show>
           </View>
         </Show>
         <View class={`absolute items-center justify-center overflow-hidden ${packClass("Ability", "face")} ${ult() ? packClass("Ability", "face", "ultimate") : ""}`}>
@@ -112,7 +115,7 @@ export function AbilitySlot(props: AbilitySlotProps) {
             countClass={packClass("Ability", "chip", "count")}
           />
         </View>
-        <Show when={ult() && !cooling() && !off()}>
+        <Show when={ult() && charged() && !cooling() && !off()}>
           <View class="absolute inset-x-0 -bottom-sm flex-row justify-center pointer-events-none">
             <Show when={!full()} fallback={<Text class={`whitespace-nowrap ${packClass("Ability", "chip", "ready")}`}>{t("component.ability-slot.ready")}</Text>}>
               <Text class={`whitespace-nowrap ${packClass("Ability", "chip", "ult")}`}>{`${formatNumber(charge() * 100, { decimals: 0 })}%`}</Text>

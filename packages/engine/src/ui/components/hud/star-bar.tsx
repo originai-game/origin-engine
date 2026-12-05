@@ -14,7 +14,7 @@ export interface StarBarProps {
   class?: string;
   /** The score, in max's units. Default 0. */
   value?: number;
-  /** The bar's full score (its last threshold). Default 1. */
+  /** The bar's full score (its last threshold); 0 or less draws an empty track with no star lit. Default 1. */
   max?: number;
   /** The thresholds: lit once the score reaches each. */
   stars?: ReadonlyArray<StarBarStar>;
@@ -41,9 +41,11 @@ export interface StarBarProps {
 export function StarBar(props: StarBarProps) {
   const slot = useDockedHudSlot();
   const compact = () => props.compact ?? slot?.().compact ?? false;
-  const max = () => props.max ?? 1;
+  const max = () => Math.max(props.max ?? 1, 0);
+  const value = () => props.value ?? 0;
+  const fill = () => (max() > 0 ? Math.min(Math.max(value() / max(), 0), 1) : 0);
   const stars = () => props.stars ?? [];
-  const lit = (at: number) => (props.value ?? 0) >= at * max();
+  const lit = (at: number) => max() > 0 && value() >= at * max();
   return (
     <View
       class={`group/starbar flex-col items-center min-w-0 max-w-full gap-1 data-compact:flex-row ${props.class ?? ""}`}
@@ -52,7 +54,7 @@ export function StarBar(props: StarBarProps) {
       label={props.label || t("component.star-bar.name")}
       valueMin={0}
       valueMax={max()}
-      valueNow={props.value ?? 0}
+      valueNow={Math.min(Math.max(value(), 0), max())}
     >
       <View class={`flex-col min-w-0 max-w-full items-center ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}`}>
         <Show when={(props.label ?? "") !== "" && !compact()}>
@@ -62,7 +64,7 @@ export function StarBar(props: StarBarProps) {
       </View>
       <View class={`relative w-pane-xs min-w-0 max-w-full group-data-compact/starbar:w-xxl group-data-compact/starbar:h-icon-lg h-icon-xl`}>
         <View class={`absolute inset-x-lg top-md h-dot-lg overflow-hidden ${packClass("StarBar", "track")} group-data-compact/starbar:inset-x-md group-data-compact/starbar:top-panel-tight group-data-compact/starbar:h-meter-thin`}>
-          <View class={`h-full ${packClass("StarBar", "fill")}`} style={{ width: `${((props.value ?? 0) / max()) * 100}%` }} />
+          <View class={`h-full ${packClass("StarBar", "fill")}`} style={{ width: `${fill() * 100}%` }} />
         </View>
         <For each={stars()} key={(star) => star.id}>
           {(star) => (

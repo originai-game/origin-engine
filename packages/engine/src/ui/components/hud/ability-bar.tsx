@@ -41,7 +41,7 @@ export interface AbilityBarSlot {
   level?: number;
   /** Ranks it has; 0 draws no pips. Default 0. */
   maxLevel?: number;
-  /** An ultimate's charge, a 0..1 fraction filling a ring round it with a percent; negative is a plain slot. Default -1. */
+  /** An ultimate's charge, a 0..1 fraction filling a ring round it with a percent; negative is none (a plain slot, or with kind ultimate the large slot alone). Default -1. */
   ultimate?: number;
   /** The target is out of range: the icon dims under a danger wash. Default false. */
   outOfRange?: boolean;
@@ -76,7 +76,7 @@ export function AbilityBar(props: AbilityBarProps) {
       <For each={props.slots}>
         {(s) => {
           const isUlt = () => (s().ultimate ?? -1) >= 0 || s().kind === "ultimate";
-          const isItem = () => !isUlt() && (s().kind === "item" || ((s().count ?? 0) > 0 && !s().cost && (s().maxCharges ?? 0) <= 1));
+          const isItem = () => !isUlt() && (s().kind === "item" || (s().kind === undefined && (s().count ?? 0) > 0 && !s().cost && (s().maxCharges ?? 0) <= 1));
           return (
             <View class={`${isUlt() ? "w-slot ms-1" : isItem() ? "w-lg" : "w-ability"} min-w-touch items-center gap-sm`}>
               <AbilitySlot

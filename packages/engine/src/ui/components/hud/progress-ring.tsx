@@ -33,7 +33,7 @@ export function ProgressRing(props: ProgressRingProps) {
       label={(props.name ?? "") !== "" ? props.name : props.spinning ? t("component.progress-ring.loading") : t("component.progress-ring.name")}
       valueMin={0}
       valueMax={100}
-      valueNow={props.value * 100}
+      valueNow={share() * 100}
       busy={props.spinning}
       data-tone-success={(props.tone ?? "") === "success"}
       data-tone-warn={(props.tone ?? "") === "warn"}

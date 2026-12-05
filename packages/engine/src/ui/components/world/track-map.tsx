@@ -20,7 +20,7 @@ export interface TrackMapProps {
   name: string;
   /** The lap length as the game words it (4.8 km), beside the name; empty hides it. */
   length: string;
-  /** Caller classes, applied last to the map inside the plate. */
+  /** Caller classes, applied last to the root (the plate). */
   class?: string;
 }
 
@@ -33,14 +33,14 @@ export interface TrackMapProps {
  * Also known as: minimap, circuit map, course map, race map, track overview, mini map.
  */
 export function TrackMap(props: TrackMapProps) {
-  return <HudPlate variant="tactical" compact class="items-center"><MapRenderer slot="track-map" label={props.name || t("racing.map.name")}
+  return <HudPlate variant="tactical" compact class={`items-center ${props.class ?? ""}`}><MapRenderer slot="track-map" label={props.name || t("racing.map.name")}
     track={{ path: props.path, driven: props.driven }} caption={props.name} detail={props.length}
     detailLabel={`${t("racing.map.length")} ${props.length}`}
     markers={[
       ...(props.path ? [{ id: "start-line", x: props.startX / 260, y: props.startY / 220, heading: props.startAngle, kind: "start" }] : []),
       ...(props.cars ?? []).filter((c) => !c.player).map((c) => ({ id: c.id, x: c.x / 260, y: c.y / 220, kind: "car", color: c.color, label: c.name })),
       ...(props.cars ?? []).filter((c) => c.player).map((c) => ({ id: c.id, x: c.x / 260, y: c.y / 220, kind: "arrow", heading: c.heading, label: c.name })),
-    ]} class={`w-track-map data-compact:w-track-map-compact ${props.class ?? ""}`} /></HudPlate>;
+    ]} class="w-track-map data-compact:w-track-map-compact" /></HudPlate>;
 }
 
 export const fixtures: Record<string, Partial<TrackMapProps>> = {

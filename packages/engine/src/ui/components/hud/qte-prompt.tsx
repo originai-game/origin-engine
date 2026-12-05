@@ -82,6 +82,7 @@ export function QtePrompt(props: QtePromptProps) {
             valueMin={0}
             valueMax={100}
             valueNow={remaining() * 100}
+            valueText={t("hud.qte-prompt.remaining", { value: remaining() })}
             style={{ transform: `scale(${1 + remaining() * 0.42})`, opacity: 0.35 + (1 - remaining()) * 0.65 }}
           />
         </Show>
@@ -90,6 +91,7 @@ export function QtePrompt(props: QtePromptProps) {
           role="button"
           tabIndex={active() ? 0 : undefined}
           label={promptLabel()}
+          valueText={active() ? t("hud.qte-prompt.active") : undefined}
           disabled={!active()}
           hold={hold() ? Math.max(props.holdMs ?? 600, 1) / 1000 : undefined}
           onHold={hold() ? (e: UiEvent) => holdFill.set(e.value === "0" ? 0 : Math.min(Number(e.value), 1)) : undefined}

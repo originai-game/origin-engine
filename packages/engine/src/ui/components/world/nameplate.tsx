@@ -19,7 +19,7 @@ export interface NameplateProps {
   title?: string;
   /** Its level on a chip as the game words it (32); empty is none, a boss's empty level draws a skull. */
   level?: string;
-  /** Its colour: neutral (empty), friendly, hostile or player; the health bar takes it too (hostile red, neutral amber, a player's in the mana style). */
+  /** Its colour: neutral (empty), friendly, hostile or player; the health bar takes it too (hostile red, neutral amber, friendly and player in the health colour). */
   reaction?: string;
   /** Health 0 to 1 for a skewed bar cut in quarters under the name; negative draws none (a friendly NPC that cannot be hurt). When it drops, a cream ghost of what was lost holds 400 ms and drains in 300 ms. At 0.25 or less the rim turns danger and breathes, and the percent shows. */
   health?: number;
@@ -92,7 +92,6 @@ export function Nameplate(props: NameplateProps) {
   const low = () => health() >= 0 && health() <= 0.25 && !props.dead;
   const elite = () => (props.elite || props.boss) === true;
   const castFill = () => (castState() === "interrupted" ? 1 : Math.min(Math.max(props.castProgress ?? 0, 0), 1));
-  const healthKind = () => (reaction() === "player" ? "mana" : "health");
   const healthTone = () =>
     reaction() === "hostile"
       ? props.boss
@@ -159,7 +158,7 @@ export function Nameplate(props: NameplateProps) {
             <HudBar
               value={hp()}
               max={1}
-              kind={healthKind()}
+              kind="health"
               tone={healthTone()}
               segment={0.25}
               low={low()}

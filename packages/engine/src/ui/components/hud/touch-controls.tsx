@@ -13,7 +13,7 @@ export interface TouchAction {
   label: string;
   /** An icon of the atlas on its face. */
   icon: string;
-  /** primary (the large button in the corner; only the first primary is drawn), skill (the arc round it, the default) or quick (jump, dodge, sprint: the outer arc). */
+  /** primary (the large button in the corner; a second primary sits in the arc as a skill), skill (the arc round it, the default) or quick (jump, dodge, sprint: the outer arc). */
   role?: TouchButtonRole;
   /** A two-axis action its drag aims; empty taps only. */
   aim?: string;
@@ -46,7 +46,7 @@ export interface TouchControlsProps {
   lookPad?: boolean;
   /** The sticks' dead zone as a part of their ring's radius, up to 0.95; 0 or unset is the engine's 0.15. Also passed to the buttons' aim. */
   deadZone?: number;
-  /** The cluster's buttons: keyed rows of { id, action, label, icon, role, aim, cooldown, cooldownMax, charges, maxCharges, charge, disabled }, each as ActionButton takes them. The first primary sits in the corner; skills fill the arc round it and quick moves the outer arc, each in order from the stick's side. */
+  /** The cluster's buttons: keyed rows of { id, action, label, icon, role, aim, cooldown, cooldownMax, charges, maxCharges, charge, disabled }, each as ActionButton takes them. The first primary sits in the corner; skills (and any later primary) fill the arc round it and quick moves the outer arc, each in order from the stick's side. */
   actions?: ReadonlyArray<TouchAction>;
   /** Shown under a mouse too (a touch laptop, a preview). Otherwise the controls show only where the primary pointer is a finger. */
   always?: boolean;
@@ -142,7 +142,9 @@ export function TouchControls(props: TouchControlsProps) {
   const dz = () => Math.min(Math.max(props.deadZone ?? 0, 0), 0.95) || ENGINE_DEAD_ZONE;
   const actions = () => props.actions ?? [];
   const primary = () => actions().find((a) => a.role === "primary");
-  const ofRole = (role: TouchButtonRole) => actions().filter((a) => (a.role ?? "skill") === role && a !== primary());
+  /** Where a button sits: the first primary in the corner, a later primary in the arc as a skill. */
+  const seatOf = (a: TouchAction): TouchButtonRole => (a === primary() ? "primary" : a.role === "primary" ? "skill" : (a.role ?? "skill"));
+  const ofRole = (role: TouchButtonRole) => actions().filter((a) => a !== primary() && seatOf(a) === role);
   const aims = () => actions().some((a) => (a.aim ?? "") !== "");
   const lh = () => props.leftHanded === true;
   const off = (a: TouchAction) => props.disabled === true || a.disabled === true;

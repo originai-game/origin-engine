@@ -85,6 +85,15 @@ export function HudPlate(props: HudPlateProps) {
   );
 }
 
+export interface HudGroundProps {
+  /** minimal, tactical, ribbon or emblem, as HudPlate's. Default tactical. */
+  variant?: HudPlateVariant | undefined;
+  /** The screen side it fades away from: start, end or center. Default start. */
+  side?: "start" | "end" | "center" | undefined;
+  /** Extra classes, last on the ground. */
+  class?: string | undefined;
+}
+
 /**
  * The theme's backing behind a HUD readout that lays out its own room,
  * without the readout's padding or edge. A HUD readout's ground alone
@@ -93,7 +102,7 @@ export function HudPlate(props: HudPlateProps) {
  *
  * Also known as: hud background, readout backdrop, hud shade, hud underlay, backing layer.
  */
-export function HudGround(props: { /** minimal, tactical, ribbon or emblem, as HudPlate's. Default tactical. */ variant?: HudPlateVariant | undefined; /** The screen side it fades away from: start, end or center. Default start. */ side?: "start" | "end" | "center" | undefined; /** Extra classes, last on the ground. */ class?: string | undefined }) {
+export function HudGround(props: HudGroundProps) {
   const variant = (): string => props.variant ?? "tactical";
   return (
     <View
@@ -104,14 +113,28 @@ export function HudGround(props: { /** minimal, tactical, ribbon or emblem, as H
   );
 }
 
+export interface HudLabelProps {
+  /** Extra classes, last on the text. */
+  class?: string | undefined;
+  /** The caption's words. */
+  children?: UiChild;
+}
+
 /**
  * Names what a HUD figure counts (AMMO, WAVE, LAP), as the readout's small
  * uppercase caption.
  *
  * Also known as: hud caption, readout label, stat label, hud title, small caps label.
  */
-export function HudLabel(props: { /** Extra classes, last on the text. */ class?: string | undefined; /** The caption's words. */ children?: UiChild }) {
+export function HudLabel(props: HudLabelProps) {
   return <Text class={`whitespace-nowrap ${packClass("Hud", "label")} ${props.class ?? ""}`}>{props.children}</Text>;
+}
+
+export interface HudCounterProps {
+  /** Extra classes, last on the text. */
+  class?: string | undefined;
+  /** The figure, already formatted (12,480). */
+  children?: UiChild;
 }
 
 /**
@@ -120,8 +143,13 @@ export function HudLabel(props: { /** Extra classes, last on the text. */ class?
  *
  * Also known as: hud number, score counter, big number, stat value, readout figure, counter text.
  */
-export function HudCounter(props: { /** Extra classes, last on the text. */ class?: string | undefined; /** The figure, already formatted (12,480). */ children?: UiChild }) {
+export function HudCounter(props: HudCounterProps) {
   return <Text class={`whitespace-nowrap ${packClass("Hud", "counter")} ${props.class ?? ""}`}>{props.children}</Text>;
+}
+
+export interface HudDividerProps {
+  /** Extra classes, last on the line (a margin). */
+  class?: string | undefined;
 }
 
 /**
@@ -130,7 +158,7 @@ export function HudCounter(props: { /** Extra classes, last on the text. */ clas
  *
  * Also known as: separator, hud separator, divider line, hairline, rule.
  */
-export function HudDivider(props: { /** Extra classes, last on the line (a margin). */ class?: string | undefined }) {
+export function HudDivider(props: HudDividerProps) {
   return <View class={`@Layout.content ${packClass("Hud", "divider")} ${props.class ?? ""}`} />;
 }
 

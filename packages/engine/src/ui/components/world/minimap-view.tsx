@@ -41,8 +41,8 @@ export interface MinimapViewProps {
   zone?: string;
   /** A short line on a chip beside the zone (the time of day, 21:40); empty or omitted is none. */
   detail?: string;
-  /** Fires when the player presses the map with the press event only, no map position; when omitted the map is not pressable. */
-  onPick?: (e: UiEvent) => void;
+  /** Fires when the player presses the map, with the press event and the place pressed in full-map coordinates ({ x, y }, x right and y down, 0 to 1, held to the map; turned back to north-up when rotate is on); a press from the keyboard or a pad picks the player's position. When omitted the map is not pressable. */
+  onPick?: (e: UiEvent, at: { x: number; y: number }) => void;
   /** Caller classes, applied last to the root. */
   class?: string;
 }
@@ -65,7 +65,10 @@ export function MinimapView(props: MinimapViewProps) {
     markers={(props.markers ?? []).map((m) => ({ ...m, x: 0.5 + (m.x - cx()) / zoom(), y: 0.5 + (m.y - cy()) / zoom() }))}
     round={!props.square} circularPins={props.rotate} rim={0.5 - 10 / 192} grid={9} bezel cone clipOutside insetMarkers
     rotation={props.rotate ? -(props.heading ?? 0) : 0} playerHeading={props.rotate ? 0 : props.heading ?? 0}
-    north={t("component.minimap-view.north")} pickLabel={t("component.minimap-view.name")} onPick={props.onPick} class={props.class} />;
+    north={t("component.minimap-view.north")} pickLabel={t("component.minimap-view.name")} onPick={props.onPick ? (e, at) => props.onPick?.(e, {
+      x: Math.min(Math.max(cx() + (at.x - 0.5) * zoom(), 0), 1),
+      y: Math.min(Math.max(cy() + (at.y - 0.5) * zoom(), 0), 1),
+    }) : undefined} class={props.class} />;
 }
 
 export const fixtures: Record<string, Partial<MinimapViewProps>> = {
