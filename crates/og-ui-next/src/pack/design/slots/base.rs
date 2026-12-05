@@ -427,4 +427,39 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the breathing diamond core",
         "clip-diamond bg-gold shadow-glow-sm shadow-gold/60 animate-breathe",
     ),
+    (
+        "ErrorState.root",
+        "the error state's own ink, bevelled plate and entrance",
+        "text-fg bg-linear-to-b from-plate-hi/90 to-plate-lo/90 surface-bevel shadow-plate disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
+    ),
+    (
+        "ErrorState.glow",
+        "the red light behind the warning",
+        "rounded-full bg-radial from-danger/30 via-danger/8 to-transparent to-70%",
+    ),
+    (
+        "ErrorState.icon-well",
+        "the crimson warning medallion",
+        "clip-octagon bg-linear-to-b from-danger-hi to-danger-lo surface-bevel surface-lip shadow-glow-md shadow-danger/45",
+    ),
+    (
+        "ErrorState.icon",
+        "the warning's icon",
+        "text-danger-fill-fg",
+    ),
+    (
+        "ErrorState.title",
+        "the error state's title",
+        "font-display text-3xl font-bold uppercase tracking-md text-fg",
+    ),
+    (
+        "ErrorState.body",
+        "the game's explanation",
+        "text-lg text-fg-muted",
+    ),
+    (
+        "ErrorState.code",
+        "the support code",
+        "text-sm font-semibold tabular-nums rounded-control bg-well text-fg-muted",
+    ),
 ];

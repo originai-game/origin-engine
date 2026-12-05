@@ -198,7 +198,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Swaps, falls and clears in motion", use: ["tween", "vfx", "og.audio.defineCues", "og.audio.cue"] },
       BEST, SAVES,
     ],
-    ui: ["LevelPath", "StarBar", "Pips", "ObjectiveList", "Counter", "Celebration", "Reveal"],
+    ui: ["LevelPath", "StarBar", "Pips", "ObjectiveList", "Counter", "Celebration", "Reveal", "Shop", "DailyRewards", "PassTrack"],
   },
   "strategy-tower-defense": {
     needs: [
@@ -254,7 +254,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       SAVES,
       { need: "Feedback: sound cues and motion", use: ["og.audio.defineCues", "og.audio.cue", "tween"] },
     ],
-    ui: ["Currency", "Counter", "GameTile", "Shop", "Celebration"],
+    ui: ["Currency", "Counter", "GameTile", "Shop", "Celebration", "DailyRewards", "DailyQuests", "Achievements"],
   },
   rhythm: {
     needs: [
@@ -273,7 +273,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Standings", use: ["platform", "LeaderboardScreen"] },
       FEEL,
     ],
-    ui: ["Lobby", "PlayerCard", "Scoreboard", "RoundHud", "Killfeed", "VitalsPanel", "AbilityBar", "MinimapView"],
+    ui: ["Lobby", "PlayerCard", "Scoreboard", "RoundHud", "Killfeed", "VitalsPanel", "AbilityBar", "MinimapView", "Friends", "Chat", "Profile"],
   },
   "open-world": {
     needs: [
