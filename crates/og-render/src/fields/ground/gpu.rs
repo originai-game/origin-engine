@@ -13,6 +13,11 @@ pub(crate) trait GroundGpu {
     /// replaced), or `None` while one is not resident.
     fn level0_slots(&self, data: usize, tiles: &[u32]) -> Option<Vec<usize>>;
 
+    /// Bounds of level-0 heights in an inclusive sample rectangle, if resident.
+    fn heights_in(&self, _data: usize, _lo: [u32; 2], _hi: [u32; 2]) -> Option<(f32, f32)> {
+        None
+    }
+
     /// A terrain data's size along x and z and its height range, once
     /// uploaded.
     fn extent_of(&self, data: usize) -> Option<(Vec2, (f32, f32))>;
@@ -27,6 +32,9 @@ pub(crate) trait GroundDraw {
     fn group(&self) -> &wgpu::BindGroup;
     /// Its index in [`crate::RenderScene::terrains`].
     fn terrain(&self) -> usize;
+
+    /// The content its group reads, including streamed tiles and their fades.
+    fn content(&self) -> u64;
 }
 
 pub(crate) const TERRAIN_WGSL: &str = wgsl!("terrain.wgsl");

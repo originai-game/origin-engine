@@ -97,7 +97,7 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   let rel = w - lo;
   let old = update.window.zw;
   let fresh = update.shape.w > 0.5 || any(w < old) || any(w >= old + n);
-  let band = u32((rel.y - i32(update.rows.x) + n) % n) < update.rows.y;
+  let band = (id.y + u32(n) - update.rows.x) % u32(n) < update.rows.y;
   if (!fresh && !band) { return; }
   let level = i32(update.shape.z);
   let texel = update.shape.x;

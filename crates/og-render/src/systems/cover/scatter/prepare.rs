@@ -511,6 +511,7 @@ impl ScatterRenderer {
                 let ground =
                     super::super::super::cover::ground::ground_of(&layout, &t.layers, t.moisture);
                 let rules = ctx.rules(&s);
+                let halo = og_cover::grid::reach(&rules) as i32 + 1;
                 // How far around a point its decisions read the ground.
                 let margin = crate::systems::cover::edits::read_margin(
                     &rules,
@@ -538,23 +539,14 @@ impl ScatterRenderer {
                     let Some((k, terrain_layout)) = gpu else {
                         continue;
                     };
-                    // The kernel's job for it, which reads the level-0
-                    // tiles the GPU holds under its chain's reach.
-                    let Some(plan) = crate::cover_place::plan(&crate::cover_place::PlaceInput {
-                        model: turned,
-                        size: layout.size,
-                        ground: &ground,
-                        rules: &rules,
-                        lo: a,
-                        hi: b,
-                        clear: &clear,
-                        index_count,
-                    }) else {
-                        continue;
+                    let own = og_cover::grid::Area {
+                        lo: crate::systems::cover::ground::units(a, layout.size),
+                        hi: crate::systems::cover::ground::units(b, layout.size),
                     };
-                    let Some(under) =
-                        terrain.level0_slots(di, &layout.level0_under(plan.reads.0, plan.reads.1))
-                    else {
+                    let area = own.grown(halo);
+                    let [lo, hi] =
+                        [area.lo, area.hi].map(|p| crate::cover_place::metres(p, layout.size));
+                    let Some(under) = terrain.level0_slots(di, &layout.level0_under(lo, hi)) else {
                         continue;
                     };
                     let key = ChunkKey {
@@ -589,6 +581,20 @@ impl ScatterRenderer {
                     if !place.ready(device, terrain_layout) {
                         continue;
                     }
+                    // Crop the water raster and pack the kernel's job only if
+                    // the tiles are resident and the chunk needs placement.
+                    let Some(plan) = crate::cover_place::plan(&crate::cover_place::PlaceInput {
+                        model: turned,
+                        size: layout.size,
+                        ground: &ground,
+                        rules: &rules,
+                        own,
+                        area,
+                        clear: &clear,
+                        index_count,
+                    }) else {
+                        continue;
+                    };
                     gpu_budget = gpu_budget.saturating_sub(1);
                     self.built += 1;
                     // Placement runs with compute, as the cull does.
@@ -601,16 +607,30 @@ impl ScatterRenderer {
                     }
                     let slot = cull.alloc(device);
                     let buffer = cull.chunks(slot).clone();
-                    let reads = (plan.reads.0 - margin, plan.reads.1 + margin);
+                    let reads = (lo - margin, hi + margin);
                     place.push(device, queue, k, plan, &buffer, slot.offset());
-                    // Its bounds: its rectangle over the data's height range.
-                    let (h0, h1) = source.range();
+                    // Only the bilinear samples beneath these roots can set their
+                    // height. Using the whole island's relief makes a flat coastal
+                    // patch intersect every shadow cascade and mesh LOD band.
+                    let heights = &ground.rasters[crate::systems::cover::ground::HEIGHT as usize];
+                    let low = heights.under(own.lo[0], own.lo[1]);
+                    let last = heights.under(own.hi[0], own.hi[1]);
+                    let high = [0, 1].map(|k| (last[k] + 1).min(heights.size[k] - 1));
+                    let (h0, h1) = terrain
+                        .heights_in(di, low, high)
+                        .unwrap_or_else(|| source.range());
+                    let scale = s.scale[1].max(s.scale[0]) * (1.0 + s.jitter.clamp(0.0, 1.0));
+                    let grade =
+                        std::f32::consts::SQRT_2 * og_cover::raster::STEEPEST as f32 / 4096.0;
+                    let sink = s.sink * scale * (1.0 + grade);
+                    let pad = Vec3::splat(mesh_r * scale);
+                    let [a, b] =
+                        [own.lo, own.hi].map(|p| crate::cover_place::metres(p, layout.size));
                     let (center, radius) = crate::visibility::bounds::world_sphere(
                         turned,
-                        Vec3::new(a.x, h0, a.y),
-                        Vec3::new(b.x, h1, b.y),
+                        Vec3::new(a.x, h0 - 1.0 / 1024.0 - sink.max(0.0), a.y) - pad,
+                        Vec3::new(b.x, h1 - sink.min(0.0), b.y) + pad,
                     );
-                    let grow = mesh_r * s.scale[1].max(s.scale[0]);
                     self.placed_chunks.push(key.clone());
                     self.chunks.insert(
                         key.clone(),
@@ -621,7 +641,7 @@ impl ScatterRenderer {
                             count: 0,
                             placed: Some(Placed { index_count }),
                             center,
-                            radius: radius + grow,
+                            radius,
                             used: self.frame,
                             under: Some(under),
                             reads,

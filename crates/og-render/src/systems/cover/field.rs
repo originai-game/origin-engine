@@ -8,9 +8,9 @@
 //! the one inside it. Each level is a torus fixed to the world: world
 //! texel `w` lives in slot `w mod side`, so as the camera moves only the
 //! texels that come into a level's window are written, and a reader
-//! reads it at the world position's place on the torus. Every
-//! frame also rewrites [`BAND_ROWS`] rows of each level (the year turning,
-//! the ground's tiles streaming in), and everything when the covers change.
+//! reads it at the world position's place on the torus. Changes to the year
+//! or terrain refresh [`BAND_ROWS`] rows per frame until the torus is current;
+//! changes to the covers refresh it all at once.
 //!
 //! **Texels** (cover_field_update.wgsl): each cover's chance there by the
 //! kernel's rules (the same `cover_chance` the copies and blades grow by,
@@ -172,6 +172,8 @@ pub(crate) struct CoverField {
     revision: u64,
     windows: [Option<[i32; 2]>; MAX_LEVELS],
     band: u32,
+    remaining: u32,
+    ground_and_year: u64,
     inputs: u64,
     update: Option<Update>,
     looks: MeshLooks,
@@ -237,6 +239,8 @@ impl CoverField {
             revision: 0,
             windows: [None; MAX_LEVELS],
             band: 0,
+            remaining: 0,
+            ground_and_year: 0,
             inputs: 0,
             update: None,
             looks: MeshLooks::default(),
@@ -433,6 +437,17 @@ impl CoverField {
             ));
         }
         let year = crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves);
+        let mut changes = std::collections::hash_map::DefaultHasher::new();
+        bytemuck::bytes_of(&year).hash(&mut changes);
+        for d in draws {
+            d.content().hash(&mut changes);
+        }
+        let key = changes.finish();
+        if key != self.ground_and_year {
+            self.remaining = want.side;
+            self.ground_and_year = key;
+        }
+        let band_rows = self.remaining.min(BAND_ROWS);
         let side = want.side as i32;
         let world = eye + origin;
         let mut rows = Vec::new();
@@ -460,6 +475,9 @@ impl CoverField {
                 0.0,
                 0.0,
             ];
+            if old == lo && band_rows == 0 {
+                continue;
+            }
             let mut first = true;
             for (k, j) in jobs.iter().enumerate() {
                 let Some(p) = j else { continue };
@@ -470,7 +488,7 @@ impl CoverField {
                     to_terrain: p.model.inverse().to_cols_array_2d(),
                     window: [lo[0], lo[1], old[0], old[1]],
                     shape: [t, want.side as f32, l as f32, f32::from(u8::from(full))],
-                    rows: [self.band % want.side, BAND_ROWS, u32::from(first), p.covers],
+                    rows: [self.band % want.side, band_rows, u32::from(first), p.covers],
                     corner: [corner[0], corner[1], p.size.x, p.size.y],
                     ground: [lod, 0.0, p.cell.x, p.cell.y],
                     year,
@@ -479,7 +497,8 @@ impl CoverField {
                 frame.dispatches.push((k, k, 0));
             }
         }
-        self.band = (self.band + BAND_ROWS) % want.side.max(1);
+        self.remaining -= band_rows;
+        self.band = (self.band + band_rows) % want.side;
         crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&view));
         update.reserve(device, &self.texels, rows.len() as u64);
         for (n, r) in rows.iter().enumerate() {

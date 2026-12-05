@@ -74,8 +74,27 @@ struct Inputs {
     size: Vec2,
     cell: Vec2,
     /// Each water's place and form (its moving parts left out).
-    waters: Vec<(Mat4, crate::WaterForm)>,
+    waters: Vec<(Mat4, RestingWater)>,
     clearings: Vec<crate::ScatterClearing>,
+}
+
+/// Only the shape that sets the resting level, never waves or seabed data.
+#[derive(Clone, Debug)]
+enum RestingWater {
+    Plane(Option<Vec2>),
+    Mesh(Arc<og_env::WaterMesh>),
+    River(Arc<og_env::river::River>),
+}
+
+impl PartialEq for RestingWater {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Plane(a), Self::Plane(b)) => a == b,
+            (Self::Mesh(a), Self::Mesh(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Self::River(a), Self::River(b)) => Arc::ptr_eq(a, b) || a == b,
+            _ => false,
+        }
+    }
 }
 
 /// The builds kept: a frame's readers of each drawn terrain share one.
@@ -93,7 +112,23 @@ pub(crate) fn of(scene: &crate::RenderScene, model: Mat4, size: Vec2, cell: Vec2
             .world
             .water
             .iter()
-            .map(|w| (w.transform, w.form.clone()))
+            .map(|w| {
+                (
+                    w.transform,
+                    match &w.form {
+                        crate::WaterForm::Sea(s) => {
+                            RestingWater::Plane((!s.endless).then_some(s.size))
+                        }
+                        crate::WaterForm::Lake(l) => match &l.outline {
+                            crate::LakeOutline::Rect(s) => RestingWater::Plane(Some(*s)),
+                            crate::LakeOutline::Mesh { field, .. } => {
+                                RestingWater::Mesh(field.clone())
+                            }
+                        },
+                        crate::WaterForm::River(r) => RestingWater::River(r.course.clone()),
+                    },
+                )
+            })
             .collect(),
         clearings: scene.world.scatter_clearings.clone(),
     };
@@ -135,7 +170,7 @@ fn build(i: &Inputs) -> Clear {
 /// A water's resting level (the frame's y) over frame point `at`, where
 /// it covers it: a sea's and a rectangular lake's plane, a river's course,
 /// a lake outline's surface.
-fn level(transform: Mat4, form: &crate::WaterForm, at: Vec2) -> Option<f32> {
+fn level(transform: Mat4, form: &RestingWater, at: Vec2) -> Option<f32> {
     let plane = |size: Option<Vec2>| {
         let up = transform.transform_vector3(Vec3::Y).normalize_or(Vec3::Y);
         let p0 = transform.transform_point3(Vec3::ZERO);
@@ -151,17 +186,14 @@ fn level(transform: Mat4, form: &crate::WaterForm, at: Vec2) -> Option<f32> {
             .then_some(y)
     };
     match form {
-        crate::WaterForm::Sea(s) => plane((!s.endless).then_some(s.size)),
-        crate::WaterForm::Lake(l) => match &l.outline {
-            crate::LakeOutline::Rect(size) => plane(Some(*size)),
-            crate::LakeOutline::Mesh { field, .. } => field.level(at.x, at.y),
-        },
-        crate::WaterForm::River(r) => r.course.at(at).map(|p| p.level),
+        RestingWater::Plane(size) => plane(*size),
+        RestingWater::Mesh(field) => field.level(at.x, at.y),
+        RestingWater::River(course) => course.at(at).map(|p| p.level),
     }
 }
 
 /// A water's bounds over the frame's xz (`None`: endless).
-fn bounds(transform: Mat4, form: &crate::WaterForm) -> Option<(Vec2, Vec2)> {
+fn bounds(transform: Mat4, form: &RestingWater) -> Option<(Vec2, Vec2)> {
     let rect = |s: Vec2| {
         let corners = [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)]
             .map(|(a, b)| transform.transform_point3(Vec3::new(a * s.x, 0.0, b * s.y)));
@@ -174,12 +206,9 @@ fn bounds(transform: Mat4, form: &crate::WaterForm) -> Option<(Vec2, Vec2)> {
         (lo, hi)
     };
     match form {
-        crate::WaterForm::Sea(s) => (!s.endless).then(|| rect(s.size)),
-        crate::WaterForm::Lake(l) => Some(match &l.outline {
-            crate::LakeOutline::Rect(size) => rect(*size),
-            crate::LakeOutline::Mesh { field, .. } => field.bounds_xz(),
-        }),
-        crate::WaterForm::River(r) => Some(r.course.bounds_xz()),
+        RestingWater::Plane(size) => size.map(rect),
+        RestingWater::Mesh(field) => Some(field.bounds_xz()),
+        RestingWater::River(course) => Some(course.bounds_xz()),
     }
 }
 
@@ -192,8 +221,7 @@ fn water(i: &Inputs) -> Water {
     let height = |p: Vec3, y: f32| height_of((y - p.y) / rise.max(1e-6));
     let mut out = Water::default();
     for (m, form) in &i.waters {
-        if let crate::WaterForm::Sea(s) = form
-            && s.endless
+        if matches!(form, RestingWater::Plane(None))
             && let Some(y) = level(*m, form, Vec2::ZERO)
         {
             let p = i.model.transform_point3(Vec3::ZERO);
@@ -253,7 +281,7 @@ fn water(i: &Inputs) -> Water {
                 let local = (corner + Vec2::new(a, b)) * step - i.size * 0.5;
                 let p = i.model.transform_point3(Vec3::new(local.x, 0.0, local.y));
                 for (m, form) in &i.waters {
-                    if matches!(form, crate::WaterForm::Sea(s) if s.endless) {
+                    if matches!(form, RestingWater::Plane(None)) {
                         continue;
                     }
                     if let Some(y) = level(*m, form, Vec2::new(p.x, p.z)) {

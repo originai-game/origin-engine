@@ -111,6 +111,31 @@ impl GroundGpu for TerrainRenderer {
             .collect()
     }
 
+    fn heights_in(&self, data: usize, lo: [u32; 2], hi: [u32; 2]) -> Option<(f32, f32)> {
+        let d = self.datas.get(data)?.as_ref()?;
+        let tile = d.layout.tile;
+        let (nx, nz) = d.layout.tiles(0);
+        let stride = d.layout.heights_side();
+        let (mut low, mut high) = (f32::MAX, f32::MIN);
+        for z in (lo[1] / tile).min(nz - 1)..=(hi[1] / tile).min(nz - 1) {
+            for x in (lo[0] / tile).min(nx - 1)..=(hi[0] / tile).min(nx - 1) {
+                let index = d.layout.index(0, x, z);
+                let slot = d.slots[*d.by_tile.get(&index)?].as_ref()?;
+                // One border sample precedes the tile on both axes.
+                let start = lo[0].saturating_sub(x * tile) + 1;
+                let end = (hi[0] - x * tile).min(tile) + 1;
+                for row in lo[1].saturating_sub(z * tile)..=(hi[1] - z * tile).min(tile) {
+                    let at = (row + 1) * stride;
+                    for &h in &slot.data.heights[(at + start) as usize..=(at + end) as usize] {
+                        low = low.min(h);
+                        high = high.max(h);
+                    }
+                }
+            }
+        }
+        Some((low, high))
+    }
+
     fn extent_of(&self, data: usize) -> Option<(Vec2, (f32, f32))> {
         let d = self.datas.get(data)?.as_ref()?;
         Some((d.layout.size, d.range))
@@ -128,5 +153,9 @@ impl GroundDraw for TerrainDraw {
 
     fn terrain(&self) -> usize {
         self.terrain
+    }
+
+    fn content(&self) -> u64 {
+        self.content
     }
 }

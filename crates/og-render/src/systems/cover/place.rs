@@ -50,9 +50,9 @@ pub(crate) struct PlaceInput<'a> {
     /// The rules of the covers placed before it, first placed first, then
     /// its own (`ScatterContext::rules`).
     pub rules: &'a [og_cover::rules::Rule],
-    /// The chunk's rectangle in the terrain's space (metres).
-    pub lo: Vec2,
-    pub hi: Vec2,
+    /// The chunk and the area its rules read, in kernel units.
+    pub own: Area,
+    pub area: Area,
     /// The terrain's water and clearings (`cover/clear.rs`).
     pub clear: &'a super::clear::Clear,
     pub index_count: u32,
@@ -62,8 +62,11 @@ pub(crate) struct PlaceInput<'a> {
 pub(crate) struct Plan {
     pub(crate) job: Job,
     chunk: ChunkGpu,
-    /// The rectangle of the terrain's space whose ground it reads.
-    pub reads: (Vec2, Vec2),
+}
+
+/// A cover coordinate back in the terrain's space, in metres.
+pub(super) fn metres(u: [i32; 2], size: Vec2) -> Vec2 {
+    Vec2::new(u[0] as f32, u[1] as f32) / UNITS as f32 - size * 0.5
 }
 
 /// Plans `input`'s job (`None`: its chain is longer than a job holds, which
@@ -75,11 +78,7 @@ pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
     if rules.is_empty() || rules.len() > MAX_RULES {
         return None;
     }
-    let lo = super::ground::units(input.lo, input.size);
-    let hi = super::ground::units(input.hi, input.size);
-    let own = Area { lo, hi };
-    let reach = og_cover::grid::reach(rules) as i32 + 1;
-    let area = own.grown(reach);
+    let (own, area) = (input.own, input.area);
     let ground = og_cover::rules::Ground {
         clearings: input.clear.clearings.clone(),
         water: input.clear.water.clone(),
@@ -89,19 +88,13 @@ pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
     let job = og_cover::gpu::job(&ground, rules, &input.ground.rasters, area, own).ok()?;
     let k = job.order.iter().position(|&i| i == rules.len() - 1)?;
     let cells = job.grids[k].cells() as u32;
-    let metres =
-        |u: [i32; 2]| Vec2::new(u[0] as f32, u[1] as f32) / UNITS as f32 - input.size * 0.5;
-    let origin = metres(own.lo);
+    let origin = metres(own.lo, input.size);
     let chunk = ChunkGpu {
         model: input.model.to_cols_array_2d(),
         origin: [origin.x, 0.0, origin.y, 0.0],
         counts: [k as u32, cells, input.index_count, 0],
     };
-    Some(Plan {
-        job,
-        chunk,
-        reads: (metres(area.lo), metres(area.hi)),
-    })
+    Some(Plan { job, chunk })
 }
 
 /// A job recorded this frame.
