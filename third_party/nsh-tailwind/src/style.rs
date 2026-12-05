@@ -3679,6 +3679,9 @@ impl StyleKey {
                 Some("shake") => Some(Keyframes::Shake),
                 Some("flash") => Some(Keyframes::Flash),
                 Some("recoil") => Some(Keyframes::Recoil),
+                Some("toss") => Some(Keyframes::Toss),
+                Some("toss-left") => Some(Keyframes::TossLeft),
+                Some("toss-right") => Some(Keyframes::TossRight),
                 Some(_) => return Err(StyleError::InvalidValue),
             }),
             K::AnimationIterationCount => PropertyValue::Iterations(match value {

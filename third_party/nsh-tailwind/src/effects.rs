@@ -1087,6 +1087,13 @@ pub enum Keyframes {
     Flash,
     /// Short kickback and spring return once (shot fired, combo impact).
     Recoil,
+    /// Bursts in past its size, is thrown up and falls back under gravity,
+    /// fading as it falls, and stays out (a hit's number).
+    Toss,
+    /// [`Keyframes::Toss`] thrown to the left.
+    TossLeft,
+    /// [`Keyframes::Toss`] thrown to the right.
+    TossRight,
 }
 
 /// `animation*`: a keyframe animation running natively, forever by default.

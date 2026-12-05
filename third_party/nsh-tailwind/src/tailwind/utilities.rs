@@ -2095,6 +2095,9 @@ fn keyword(u: &str) -> Option<Vec<Decl>> {
         "animate-shake" => Decl::Part(Part::Animate(Some(Keyframes::Shake))),
         "animate-flash" => Decl::Part(Part::Animate(Some(Keyframes::Flash))),
         "animate-recoil" => Decl::Part(Part::Animate(Some(Keyframes::Recoil))),
+        "animate-toss" => Decl::Part(Part::Animate(Some(Keyframes::Toss))),
+        "animate-toss-left" => Decl::Part(Part::Animate(Some(Keyframes::TossLeft))),
+        "animate-toss-right" => Decl::Part(Part::Animate(Some(Keyframes::TossRight))),
         // Interactivity.
         "pointer-events-none" => Decl::Set(
             K::PointerEvents,
@@ -3828,7 +3831,10 @@ fn preset(keyframes: Keyframes) -> KeyframeAnimation {
         | Keyframes::Breathe
         | Keyframes::Shake
         | Keyframes::Flash
-        | Keyframes::Recoil => {
+        | Keyframes::Recoil
+        | Keyframes::Toss
+        | Keyframes::TossLeft
+        | Keyframes::TossRight => {
             let (duration, easing, iterations) = match keyframes {
                 Keyframes::Rise => (320.0, [0.23, 1.0, 0.32, 1.0], Some(1)),
                 Keyframes::Nudge => (420.0, [0.42, 0.0, 0.58, 1.0], Some(1)),
@@ -3842,6 +3848,9 @@ fn preset(keyframes: Keyframes) -> KeyframeAnimation {
                 Keyframes::Shake => (320.0, [0.0, 0.0, 1.0, 1.0], Some(1)),
                 Keyframes::Flash => (240.0, [0.23, 1.0, 0.32, 1.0], Some(1)),
                 Keyframes::Recoil => (180.0, [0.23, 1.0, 0.32, 1.0], Some(1)),
+                Keyframes::Toss | Keyframes::TossLeft | Keyframes::TossRight => {
+                    (900.0, [0.0, 0.0, 1.0, 1.0], Some(1))
+                }
                 _ => (1400.0, [0.42, 0.0, 0.58, 1.0], None),
             };
             KeyframeAnimation {

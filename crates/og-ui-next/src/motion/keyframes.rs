@@ -46,6 +46,10 @@ pub enum Keyframes {
     CueFlash,
     /// Ours: brief kickback and springy recovery (shot / strike feedback).
     Recoil,
+    /// Ours: bursts in from 0.4× past its size, is thrown up (and to the
+    /// left at -1, the right at 1) and falls back under gravity, shrinking
+    /// and fading as it falls, and stays out (a hit's number).
+    Toss(i8),
 }
 
 /// `animate-*` and how it is timed (the class resolver's presets, or
@@ -120,7 +124,7 @@ pub(super) fn pose(
     };
     // Pops, stamps, beats, shakes and recoils end where they rest;
     // floats and flashes stay faded out.
-    if !playing && !matches!(lp.keyframes, K::Float | K::Flash | K::FadeOut) {
+    if !playing && !matches!(lp.keyframes, K::Float | K::Flash | K::FadeOut | K::Toss(_)) {
         return (false, false);
     }
     let ez = |x: f32| bezier(lp.ease, x);
@@ -232,6 +236,28 @@ pub(super) fn pose(
             flash_rgb(&mut s.ink);
             scale = 1.0 + 0.03 * f;
         }
+        K::Toss(side) => {
+            // The burst: in from small, past its size, back to it.
+            let peak = if lp.peak > 0.0 { lp.peak } else { 1.5 };
+            scale = if p < 0.1 {
+                lerp(0.4, peak, p / 0.1)
+            } else if p < 0.24 {
+                lerp(peak, 1.0, ez((p - 0.1) / 0.14))
+            } else {
+                // It shrinks as it falls away.
+                lerp(1.0, 0.82, ((p - 0.6) / 0.4).max(0.0))
+            };
+            *o *= (p / 0.06).min(1.0) * (1.0 - ((p - 0.68) / 0.32).clamp(0.0, 1.0));
+            // The throw: it leaves upward at TOSS_UP px an animation and
+            // gravity takes TOSS_FALL px back over it, so it tops out
+            // before half way and ends below where it began; sideways at
+            // a steady drift.
+            const TOSS_UP: f32 = 260.0;
+            const TOSS_FALL: f32 = 300.0;
+            const TOSS_SIDE: f32 = 56.0;
+            shift[1] = -TOSS_UP * p + TOSS_FALL * p * p;
+            shift[0] = f32::from(side) * TOSS_SIDE * p;
+        }
         K::Recoil => {
             if p < 0.25 {
                 let q = ez(p / 0.25);
@@ -262,6 +288,7 @@ pub(super) fn pose(
                 | K::Zoom
                 | K::FadeOut
                 | K::Float
+                | K::Toss(_)
                 | K::Rise
                 | K::Flash
                 | K::CueFlash

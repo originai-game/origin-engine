@@ -603,6 +603,18 @@ pub(super) fn motion_of(style: &Style, theme: &Theme) -> motion::Spec {
                 theme.opacity("flash").unwrap_or(0.0),
             ),
             Keyframes::Recoil => (motion::Keyframes::Recoil, 0.0),
+            Keyframes::Toss => (
+                motion::Keyframes::Toss(0),
+                theme.scale("damage-pop").unwrap_or(0.0),
+            ),
+            Keyframes::TossLeft => (
+                motion::Keyframes::Toss(-1),
+                theme.scale("damage-pop").unwrap_or(0.0),
+            ),
+            Keyframes::TossRight => (
+                motion::Keyframes::Toss(1),
+                theme.scale("damage-pop").unwrap_or(0.0),
+            ),
         };
         motion::Loop {
             keyframes,
