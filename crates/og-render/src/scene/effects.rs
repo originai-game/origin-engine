@@ -455,8 +455,8 @@ impl Default for ScreenFlash {
 /// A screen-shake offset applied to the camera (not to the image, so no
 /// edges show): the view moves by `offset` in view space, as a fraction of
 /// the view height at the camera's target, and rolls by `roll_degrees`.
-/// Visual only. [`CameraShake::trauma`] makes a deterministic shake from a
-/// trauma value and the tick; hit-stop is the game's (it holds the tick it
+/// Visual only. [`CameraShake::trauma_at`] makes a deterministic shake from a
+/// trauma value and the time; hit-stop is the game's (it holds the tick it
 /// passes to particles and trails).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CameraShake {
@@ -466,30 +466,10 @@ pub struct CameraShake {
 
 impl CameraShake {
     /// The shake for `trauma` (0..1, squared for the amplitude, as in
-    /// "Math for Game Programmers: Juicing Your Cameras") at `tick`: smooth
-    /// value noise at `frequency` Hz (`tick_rate` ticks per second), seeded,
-    /// up to `max_offset` (fraction of the view height) and `max_roll_degrees`.
-    pub fn trauma(
-        trauma: f32,
-        tick: u64,
-        tick_rate: f32,
-        seed: u64,
-        max_offset: f32,
-        max_roll_degrees: f32,
-        frequency: f32,
-    ) -> CameraShake {
-        Self::trauma_at(
-            trauma,
-            tick as f64 / f64::from(tick_rate.max(1e-3)),
-            seed,
-            max_offset,
-            max_roll_degrees,
-            frequency,
-        )
-    }
-
-    /// Continuous-time variant of [`Self::trauma`] evaluated at `time_s`
-    /// seconds so camera shake stays smooth at high display refresh rates.
+    /// "Math for Game Programmers: Juicing Your Cameras") at `time_s`
+    /// seconds: smooth value noise at `frequency` Hz, seeded, up to
+    /// `max_offset` (fraction of the view height) and `max_roll_degrees`.
+    /// Continuous in time, so it stays smooth at high refresh rates.
     pub fn trauma_at(
         trauma: f32,
         time_s: f64,

@@ -464,28 +464,6 @@ pub struct PostEffects {
     /// The flash's linear display colour.
     #[og::default(1, 1, 1)]
     pub flashColor: Color,
-    #[og::group("Camera shake")]
-    /// Camera shake held at a fixed level (decay it yourself): 0 none, 1 the most (the amplitude is trauma squared). Prefer og.camera.shake, which decays by itself: while this is above 0 the frame shakes by it alone, with these numbers, and og.Camera.trauma (og.camera.shake, a composed effect's shakes) waits. Smooth value noise by the tick, so a replay shakes the same. Visual only.
-    #[og::min(0)]
-    #[og::max(1)]
-    #[og::tunable]
-    pub shakeTrauma: f32,
-    /// The largest offset at trauma 1, as a fraction of the view height.
-    #[og::default(0.05)]
-    #[og::min(0)]
-    pub shakeMaxOffset: f32,
-    /// The largest roll at trauma 1.
-    #[og::default(3)]
-    #[og::min(0)]
-    #[og::unit(deg)]
-    pub shakeMaxRoll: f32,
-    /// How fast the shake moves.
-    #[og::default(12)]
-    #[og::min(0)]
-    #[og::unit(hz)]
-    pub shakeFrequency: f32,
-    /// The shake's noise seed.
-    pub shakeSeed: u32,
     #[og::group("Screen-space reflections")]
     /// Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On by default in 3D; an authored false turns it off, and a look keeps it unless the look names it.
     pub ssr: bool,

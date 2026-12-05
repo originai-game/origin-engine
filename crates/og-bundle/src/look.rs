@@ -80,8 +80,7 @@ pub const ART_RESOURCES: [&str; 7] = [
 
 /// Fields game code animates tick by tick: a look never sets them, and
 /// applying one keeps their current values.
-pub const ANIMATED_FIELDS: [(&str, &str); 2] =
-    [("PostEffects", "flash"), ("PostEffects", "shakeTrauma")];
+pub const ANIMATED_FIELDS: [(&str, &str); 1] = [("PostEffects", "flash")];
 
 /// The values of `antialias` (the IDL's `render.Antialias`).
 pub const ANTIALIAS: [&str; 4] = ["tier", "off", "msaa4", "taa"];

@@ -1101,7 +1101,7 @@ macro_rules! record {
 }
 record! {
     RenderSettings => "RenderSettings";
-    PostEffects => "PostEffects", ["flash", "shakeTrauma"];
+    PostEffects => "PostEffects", ["flash"];
     Stylise => "Stylise";
     MaterialStyle => "MaterialStyle";
     Fog => "Fog";

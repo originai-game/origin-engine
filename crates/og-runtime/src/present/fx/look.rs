@@ -182,18 +182,6 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
                 amount: flash,
             });
         }
-        let trauma = p.shake_trauma;
-        if trauma > 0.0 {
-            scene.frame.shake = CameraShake::trauma(
-                trauma,
-                scene.frame.tick,
-                scene.frame.tick_rate,
-                u64::from(p.shake_seed),
-                p.shake_max_offset,
-                p.shake_max_roll,
-                p.shake_frequency,
-            );
-        }
     }
     scene.look.stylise = stylise(
         read_resource::<record::Stylise>(world, layouts.stylise.as_ref()).as_ref(),

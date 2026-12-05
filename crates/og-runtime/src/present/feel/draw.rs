@@ -830,8 +830,7 @@ pub(crate) fn camera_frame(world: &World, rs: &mut RenderState, aspect: f32) {
     };
     let scene = &mut rs.scene;
     let trauma = cam.trauma;
-    let held = scene.frame.shake != og_render::CameraShake::default();
-    if trauma > 0.0 && !held {
+    if trauma > 0.0 {
         scene.frame.shake = og_render::CameraShake::trauma_at(
             trauma,
             scene.frame.render_time_s(),
