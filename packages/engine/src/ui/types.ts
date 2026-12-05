@@ -297,6 +297,12 @@ export interface HostProps {
    * nearer, keeps its place.
    */
   declutter?: "none" | "stack" | "hide" | undefined;
+  /**
+   * A world anchor keeps the world point its entity had when the node was
+   * first seen, instead of following it: a damage number stays where the
+   * hit landed, and still shows when the hit killed its entity. Default false.
+   */
+  anchorPin?: boolean | undefined;
   /** Which of two decluttering anchors keeps its place: higher first (0). */
   priority?: number | undefined;
   /**

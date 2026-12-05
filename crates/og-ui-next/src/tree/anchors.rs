@@ -31,6 +31,9 @@ pub struct Sighting {
     /// Geometry stands between the eye and it. Asked only at the tick, of
     /// a node with `occlusion`.
     pub occluded: bool,
+    /// The target's own world point, before the node's lift: what a
+    /// pinned node keeps (`anchorPin`).
+    pub world: [f32; 3],
 }
 
 /// What an anchored node does behind geometry (`occlusion`).
@@ -170,6 +173,11 @@ pub(crate) struct Anchor {
     pub(crate) max_distance: f32,
     /// `lod`: `[near, far]` thresholds in world units for `data-lod-{near,mid,far}`.
     pub(crate) lod: [f32; 2],
+    /// `anchorPin`: it keeps the world point its target had when it was
+    /// first seen, so it stays where a hit landed and outlives the entity.
+    pub(crate) pin: bool,
+    /// The point a pinned node keeps; `None` until its target is first seen.
+    pub(crate) pinned: Option<[f32; 3]>,
     /// The last sighting, `None` when there was none (no camera, a dead
     /// entity).
     pub(crate) seen: Option<Sighting>,
@@ -221,6 +229,8 @@ impl Anchor {
             scale_max: 1.5,
             max_distance: 0.0,
             lod: [0.0; 2],
+            pin: false,
+            pinned: None,
             seen: None,
             edge: None,
             edge_angle: None,
@@ -324,7 +334,11 @@ impl Tree {
                 continue;
             }
             let ask = tick && a.occlusion != Occlusion::None;
-            let seen = project(target, a.lift, ask);
+            let seen = match a.pinned.filter(|_| a.pin) {
+                Some(p) => project(AnchorTarget::Point(p), a.lift, ask),
+                None => project(target, a.lift, ask),
+            };
+            let pinned = a.pinned.or(seen.filter(|_| a.pin && tick).map(|s| s.world));
             let in_range = seen.is_some_and(|s| a.max_distance <= 0.0 || s.depth <= a.max_distance);
             let seen = seen.filter(|_| in_range);
             // Measure the drawn box for ALL world anchors (when laid out) so
@@ -370,6 +384,7 @@ impl Tree {
             };
             let a = self.els[e as usize].anchor.as_mut().expect("anchored");
             a.seen = visible_seen;
+            a.pinned = pinned;
             a.edge = edge;
             a.occluded = occluded;
             if tick {

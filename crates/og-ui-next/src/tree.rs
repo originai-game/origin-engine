@@ -1394,6 +1394,7 @@ mod tests {
                 depth: 10.0,
                 behind: false,
                 occluded: false,
+                ..Default::default()
             })
         });
         tree.present(&mut fonts, &mut atlas, &icons);

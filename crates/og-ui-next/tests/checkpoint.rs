@@ -10,7 +10,8 @@ use og_api::wire::{UiEventKind, UiHostTag};
 use og_draw::glyphs::Atlas;
 use og_ui_next::icons::IconAtlas;
 use og_ui_next::tree::{
-    Cue, CursorPad, CursorPointer, Sighting, SoundTable, Tree, TreeCheckpoint, VirtualCursorDesc,
+    AnchorTarget, Cue, CursorPad, CursorPointer, Sighting, SoundTable, Tree, TreeCheckpoint,
+    VirtualCursorDesc,
 };
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -548,6 +549,61 @@ fn tree_checkpoint_restores_focus_scroll_input_sound_rng_and_vcursor() {
 }
 
 #[test]
+fn pinned_world_anchor_keeps_the_point_first_seen_and_outlives_its_entity() {
+    let mut tree = pack_tree();
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "w-20 h-10 bg-surface");
+    b.prop(1, "anchor", "7");
+    b.prop(1, "anchorPin", "true");
+    b.insert(0, 1);
+    assert!(tree.apply(b.ops()).is_ok());
+
+    // The host: entity 7 stands at `entity` (None once it is dead); a
+    // point is seen at its x and y as px.
+    let mut asked = Vec::new();
+    let mut place = |tree: &mut Tree, entity: Option<[f32; 3]>, time: f64| {
+        tree.set_time(time, false);
+        tree.place_anchors(|target, _, _| {
+            asked.push(target);
+            let world = match target {
+                AnchorTarget::Entity(7) => entity?,
+                AnchorTarget::Point(p) => p,
+                _ => return None,
+            };
+            Some(Sighting {
+                at: [world[0], world[1]],
+                depth: 10.0,
+                world,
+                ..Default::default()
+            })
+        });
+        tree.present(&mut fonts, &mut atlas, &icons);
+    };
+
+    place(&mut tree, Some([100.0, 200.0, 0.0]), 0.1);
+    let first = tree.drawn.quads[0].rect;
+    // The entity moves, then dies: the node stays where it was first seen.
+    place(&mut tree, Some([400.0, 50.0, 0.0]), 0.2);
+    assert_eq!(tree.drawn.quads[0].rect, first, "it does not follow");
+    place(&mut tree, None, 0.3);
+    assert_eq!(tree.drawn.quads.len(), 1, "it outlives its entity");
+    assert_eq!(tree.drawn.quads[0].rect, first);
+    assert_eq!(
+        asked,
+        vec![
+            AnchorTarget::Entity(7),
+            AnchorTarget::Point([100.0, 200.0, 0.0]),
+            AnchorTarget::Point([100.0, 200.0, 0.0]),
+        ]
+    );
+}
+
+#[test]
 fn world_anchor_honours_max_distance_scale_at_and_lod() {
     let mut tree = pack_tree();
     let mut fonts = face();
@@ -577,6 +633,7 @@ fn world_anchor_honours_max_distance_scale_at_and_lod() {
                 depth,
                 behind: false,
                 occluded: false,
+                ..Default::default()
             })
         });
         tree.present(&mut fonts, &mut atlas, &icons);

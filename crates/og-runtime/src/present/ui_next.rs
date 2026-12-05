@@ -540,8 +540,10 @@ impl Next {
                 // The tree places a node anchored to a UI node itself.
                 og_ui_next::tree::AnchorTarget::Node(_) => return None,
             };
+            let world_point = p.to_array();
             let p = p + og_core::glam::Vec3::from(lift);
             let mut seen = sighting(view, p, w, h);
+            seen.world = world_point;
             if ask && !seen.behind {
                 // From the eye, or along the view axis for an orthographic one.
                 let from = if view.orthographic {

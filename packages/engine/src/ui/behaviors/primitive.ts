@@ -282,7 +282,7 @@ const HOST_KEYS = new Set(("class material classList style ref onPress onTap onP
   "onLongPress onHold hold autofocus focusGroup focusMemory focusRoving focusCursor draggable dropTarget onDragStart onDragMove onDragEnd onDrop onPinch " +
   "onRotate onSwipe onContextMenu onScroll onLayout onAgent agentActions agentId scrollbar touchStick floatingStick touchLook touchPad touchButton touchAim touchCancel deadZone knob onAction disabled required " +
   "tabIndex glyph sound exitSound haptic role label description checked pressed selected expanded busy invalid current hidden modal level live " +
-  "valueMin valueMax valueNow valueText wipe wipeStart wipeCcw anchor lift occlusion declutter priority clamp clampMargin scaleAt scaleMin " +
+  "valueMin valueMax valueNow valueText wipe wipeStart wipeCcw anchor anchorPin lift occlusion declutter priority clamp clampMargin scaleAt scaleMin " +
   "scaleMax maxDistance lod name spotlight src ruby placeholder type inputMode autoComplete secret multiline rows maxLength readOnly").split(" "));
 
 const counts = new WeakMap<object, Map<string, number>>();

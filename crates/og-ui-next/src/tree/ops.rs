@@ -498,6 +498,9 @@ impl Tree {
                                 .anchor
                                 .get_or_insert_with(|| Box::new(super::Anchor::new()));
                             let was = a.target.is_some();
+                            if a.target != target {
+                                a.pinned = None;
+                            }
                             a.target = target;
                             match target {
                                 Some(_) if was => {}
@@ -553,6 +556,7 @@ impl Tree {
                         // `anchorPlacement`/`anchorOffset`/`anchorFlip`/
                         // `anchorMatchWidth`/`anchorConstrainSize`/
                         // `anchorSafeArea` floating positioning middleware,
+                        // `anchorPin` keeps the world point first seen,
                         // `scaleAt` / `scaleMin` / `scaleMax` distance scaling,
                         // `maxDistance` depth culling, `lod` `[near, far]`.
                         "lift"
@@ -567,6 +571,7 @@ impl Tree {
                         | "anchorMatchWidth"
                         | "anchorConstrainSize"
                         | "anchorSafeArea"
+                        | "anchorPin"
                         | "scaleAt"
                         | "scaleMin"
                         | "scaleMax"
@@ -636,6 +641,12 @@ impl Tree {
                                 }
                                 "anchorConstrainSize" => {
                                     a.constrain_size = !matches!(v, "" | "false" | "0" | "null");
+                                }
+                                "anchorPin" => {
+                                    a.pin = !matches!(v, "" | "false" | "0" | "null");
+                                    if !a.pin {
+                                        a.pinned = None;
+                                    }
                                 }
                                 "anchorSafeArea" => {
                                     a.safe_area = match v {
