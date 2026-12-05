@@ -35,10 +35,5 @@ fn vs_skinned_hooked(@builtin(vertex_index) vi: u32, v: CustomVertexIn, i: Custo
 @fragment
 fn fs_hooked(in: CustomOut) {
   let s = custom_surface(in, vec3<f32>(0.0));
-  var hashed = false;
-  if ((u32(material.flags.w) & 2048u) != 0u) {
-    let facing = abs(dot(normalize(in.normal), shadow_toward_light(in.world)));
-    hashed = shadow_hashed(in.local, material_shadow_coverage(s.color.a, facing));
-  }
-  shadow_cut(custom_cut(s) || hashed);
+  shadow_cut(shadow_material_cut(s.color.a, in.local, in.world, in.normal));
 }

@@ -223,6 +223,7 @@ pub fn shadow_source(hooks: &str) -> String {
             &skin::palette_wgsl(2),
             hooks,
             SHADOW_PASS_WGSL,
+            wgsl!("shadow_material.wgsl"),
             INSTANCE_WGSL,
             SHADOW_WGSL,
         ],

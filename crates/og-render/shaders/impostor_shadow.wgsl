@@ -94,7 +94,8 @@ fn fs_impostor_shadow(in: ImpostorShadowOut) -> @builtin(frag_depth) f32 {
       leaf_cut = dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, shadow_dither_turn());
     }
   }
-  let cut = imp_cut(cover.alpha, in.clip.xy, shadow_dither_turn()) || dither_cut(in.fade_extent.x, in.clip.xy, shadow_dither_turn()) || leaf_cut;
+  let cut = shadow_alpha_cut(cover.alpha, BAKED_CUTOFF) || dither_cut(in.fade_extent.x, in.clip.xy, shadow_dither_turn()) || leaf_cut;
+  let depth = shadow_card_depth(mul_point(shadow_pass.view_proj, vec4<f32>(surface, 1.0)));
   shadow_cut(cut);
-  return shadow_card_depth(mul_point(shadow_pass.view_proj, vec4<f32>(surface, 1.0)));
+  return depth;
 }

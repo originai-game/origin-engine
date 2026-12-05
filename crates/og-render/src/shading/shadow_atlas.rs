@@ -44,7 +44,7 @@ const BESIDE_FAR: [usize; FAR_TILES] = [2, 3, 6, 7];
 /// filter's tent, so a surface tilted from the light keeps clear of its
 /// own depth across it. Constant bias is the receiver's (a texel towards the
 /// light, shadow_sun.wgsl and shadow_local.wgsl).
-const SLOPE_BIAS: f32 = 2.0;
+pub(crate) const SLOPE_BIAS: f32 = 2.0;
 
 /// A local light's shadow view in the light tables (clusters.rs
 /// `ShadowTile`): its view and projection, `rect` its square in the atlas

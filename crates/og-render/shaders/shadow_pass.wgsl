@@ -16,7 +16,7 @@ struct ShadowPass {
   view_proj: mat4x4<f32>,
   light: vec4<f32>,       // xyz: the local light's position, w: its range (0: the sun or a map)
   time: vec4<f32>,        // x: the scene clock in seconds (the hooks' h.time), yzw: the scene's origin (h.origin)
-  params: vec4<f32>,      // y: dither turn (turn % 64)
+  params: vec4<f32>,      // x: caster slope bias, y: dither turn (turn % 64)
   foliage_wind: array<vec4f, 8>, // current deformation only; FoliageWind
 };
 @group(0) @binding(0) var<uniform> shadow_pass: ShadowPass;
@@ -47,6 +47,13 @@ fn shadow_clip(world: vec4<f32>) -> vec4<f32> {
 fn shadow_cut(cut: bool) {
   if (cut) { discard; }
 }
+
+// Material masks use their authored cutoff; baked coverage maps use half coverage.
+fn shadow_alpha_cut(alpha: f32, cutoff: f32) -> bool {
+  return cutoff >= 0.0 && alpha < cutoff;
+}
+
+const BAKED_CUTOFF = 0.5;
 
 // The direction from a caster's point `world` towards the pass's light: a
 // local light's position, else (the sun, the maps) against its view's
@@ -90,5 +97,6 @@ fn shadow_hashed(local: vec3<f32>, coverage: f32) -> bool {
 // The depth a card's fragment writes for the surface it stands for, `flat`
 // (that point through the pass's view and projection).
 fn shadow_card_depth(flat: vec4<f32>) -> f32 {
-  return clamp(flat.z / flat.w, 0.0, 1.0);
+  let z = flat.z / flat.w;
+  return clamp(z + shadow_pass.params.x * max(abs(dpdx(z)), abs(dpdy(z))), 0.0, 1.0);
 }

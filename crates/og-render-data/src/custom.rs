@@ -106,6 +106,7 @@ pub fn shadow_source(shader: &MaterialShader) -> String {
             crate::MATERIAL_DISSOLVE_WGSL,
             &crate::skin::palette_wgsl(2),
             crate::SHADOW_PASS_WGSL,
+            wgsl!("shadow_material.wgsl"),
             crate::INSTANCE_WGSL,
             &user_section(shader),
             SHADOW_WGSL,

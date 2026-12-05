@@ -39,6 +39,7 @@ fn fs_crowd_card_shadow(in: CardShadowOut) -> @builtin(frag_depth) f32 {
   card_set_level(in.local);
   let s = card_sample(in.local, in.cols, in.blend.x, in.rows, in.blend.y);
   let surface = in.world + in.toward * s.depth * in.blend.z;
-  shadow_cut(s.coverage < 0.5);
-  return shadow_card_depth(mul_point(shadow_pass.view_proj, vec4<f32>(surface, 1.0)));
+  let depth = shadow_card_depth(mul_point(shadow_pass.view_proj, vec4<f32>(surface, 1.0)));
+  shadow_cut(shadow_alpha_cut(s.coverage, BAKED_CUTOFF));
+  return depth;
 }

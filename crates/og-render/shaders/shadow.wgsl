@@ -158,24 +158,10 @@ fn vs_skinned_hooked(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInst
   return o;
 }
 
-// Whether a caster's texel of `alpha` casts no shadow: under the
-// material's alpha cutoff, or for a blended or transmissive material past
-// its hashed coverage (material.wgsl `material_shadow_coverage`).
-fn shadow_alpha_cut(alpha: f32, in: VsOut) -> bool {
-  var hashed = false;
-  // The material's mode is uniform: the hash's derivatives stay in
-  // uniform control flow, and an alpha-tested caster skips them.
-  if ((u32(material.flags.w) & 2048u) != 0u) {
-    let facing = abs(dot(normalize(in.normal), shadow_toward_light(in.world)));
-    hashed = shadow_hashed(in.local_pos, material_shadow_coverage(alpha, facing));
-  }
-  return (material.emissive.w >= 0.0 && alpha < material.emissive.w) || hashed;
-}
-
 fn shadow_dissolve(in: VsOut) {
   let base_uv = material_uv(UV_MAP, in.uv);
   let alpha = material.base_color.a * base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv)).a * in.color.a;
-  let cut = shadow_alpha_cut(alpha, in)
+  let cut = shadow_material_cut(alpha, in.local_pos, in.world, in.normal)
     || dissolve_at(in.uv, in.local_pos).w > 0.5
     || dither_cut(in.hidden, in.clip.xy, shadow_dither_turn());
   shadow_cut(cut);
@@ -198,5 +184,5 @@ fn fs_hooked(in: VsOut) {
   let base_uv = material_uv(UV_MAP, in.uv);
   let base = surface_color(shadow_hook(in), shader_params(), material.base_color * base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv)) * in.color);
   let dissolved = dissolve_at(in.uv, in.local_pos).w > 0.5 || dither_cut(in.hidden, in.clip.xy, shadow_dither_turn());
-  shadow_cut(shadow_alpha_cut(base.a, in) || dissolved);
+  shadow_cut(shadow_material_cut(base.a, in.local_pos, in.world, in.normal) || dissolved);
 }

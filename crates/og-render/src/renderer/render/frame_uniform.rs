@@ -241,7 +241,12 @@ impl Renderer {
             scene.frame.origin.y,
             scene.frame.origin.z,
         ];
-        let pass_params = [0.0, (dither % 64) as f32, 0.0, 0.0];
+        let pass_params = [
+            crate::shadow_atlas::SLOPE_BIAS,
+            (dither % 64) as f32,
+            0.0,
+            0.0,
+        ];
         let mut shadow_slots = vec![bytemuck::Zeroable::zeroed(); SHADOW_SLOTS];
         uniform.cascade_anchor = cascade_anchor.extend(0.0).to_array();
         for (i, c) in cascades.iter().enumerate() {

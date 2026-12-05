@@ -64,7 +64,7 @@ fn fs_shadow(in: ScatterShadowOut, @builtin(front_facing) front: bool) {
   let h = scatter_caster_hook(in, front);
   hook_front = h.front;
   let a = scatter_alpha(h, in.season, 0.0).a;
-  let cut = (material.emissive.w >= 0.0 && a < material.emissive.w)
+  let cut = shadow_alpha_cut(a, material.emissive.w)
     || scatter_cut(in.fade, in.keep, in.clip.xy, shadow_dither_turn());
   shadow_cut(cut);
 }
