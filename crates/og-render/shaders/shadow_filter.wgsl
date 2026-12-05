@@ -107,19 +107,21 @@ fn shadow_disc(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: 
   return lit * 0.25;
 }
 
-// The contact filter's bands (layered PCF): `refs[k]` the reference depth
-// of a blocker `k`'s band begins at (refs[0] the receiver's own, past its
-// bias), the last band open-ended; `radius[k]` the penumbra (in atlas
-// texels) of a blocker in band k. Band k's blockers are what is lit
-// against refs[k] but not against refs[k + 1], each read over its own
-// disc, so a caster touching the receiver keeps a crisp edge while one far
-// above it spreads.
-fn shadow_layered(r: ShadowRect, uv: vec2<f32>, refs: vec3<f32>, radius: vec3<f32>, turn: f32) -> f32 {
+// The contact filter's `bands` bands (layered PCF, at most four):
+// `refs[k]` the reference depth of a blocker `k`'s band begins at (refs[0]
+// the receiver's own, past its bias), the last band open-ended;
+// `radius[k]` the penumbra (in atlas texels) of a blocker in band k. Band
+// k's blockers are what is lit against refs[k] but not against
+// refs[k + 1], each read over its own disc, so a caster touching the
+// receiver keeps a crisp edge while one far above it spreads. A band's
+// penumbra is its middle's, so a wide band blurs its nearer blockers past
+// theirs: a thin caster (a leg, an arm) in one is washed out.
+fn shadow_layered(r: ShadowRect, uv: vec2<f32>, refs: vec4<f32>, radius: vec4<f32>, bands: u32, turn: f32) -> f32 {
   var hidden = 0.0;
-  for (var k = 0u; k < 3u; k++) {
+  for (var k = 0u; k < bands; k++) {
     let near = shadow_disc(r, uv, refs[k], radius[k], turn);
     var far = 1.0;
-    if (k < 2u) { far = shadow_disc(r, uv, refs[k + 1u], radius[k], turn); }
+    if (k + 1u < bands) { far = shadow_disc(r, uv, refs[k + 1u], radius[k], turn); }
     hidden += max(far - near, 0.0);
   }
   return clamp(1.0 - hidden, 0.0, 1.0);

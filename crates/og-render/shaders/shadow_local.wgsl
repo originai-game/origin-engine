@@ -7,6 +7,19 @@
 // from `direction_slot.w` (-1: none). Read through shadow_filter.wgsl.
 // After shadow_filter.wgsl and the light tables.
 
+// The contact filter's bands for a local light (shadow_filter.wgsl
+// shadow_layered), as fractions of the receiver's distance to the light
+// a blocker stands from the receiver: within 5 %, to 25 %, to 50 % and
+// beyond, each spread over the penumbra its middle casts (a sphere of
+// radius s casts s·m / (1 − m) at fraction m). That penumbra grows
+// without bound towards the light, so no band reaches far past its
+// middle's: a thin caster (a leg, an arm) spread wider than itself is
+// lost. A blocker past half way (a bowl under its fire) spreads up to
+// LOCAL_MAX_PENUMBRA texels.
+const LOCAL_BANDS: vec3<f32> = vec3<f32>(0.05, 0.25, 0.5);
+const LOCAL_BAND_MIDDLES: vec4<f32> = vec4<f32>(0.025, 0.15, 0.375, 0.625);
+const LOCAL_MAX_PENUMBRA: f32 = 48.0;
+
 // A point light's cube face (+x, -x, +y, -y, +z, -z) for a direction from it.
 fn cube_face(d: vec3<f32>) -> u32 {
   let a = abs(d);
@@ -48,9 +61,9 @@ fn tile_project(t: ShadowTile, q: vec3<f32>) -> TileAt {
 // point): the receiver pushed off its surface by half a texel, more as
 // the light grazes it, and compared a texel towards the light (`texel`
 // the tile's metres per texel per metre from the light, ShadowTile.lens.x),
-// through the frame's filter; under the contact filter blockers within
-// 5 %, 30 % and beyond of the distance spread over the penumbra the
-// source casts from the middle of their band. `edge`: whether a point
+// through the frame's filter; under the contact filter blockers in each
+// LOCAL_BANDS band spread over the penumbra the source casts from the
+// middle of their band. `edge`: whether a point
 // outside the tile's square is lit (a spot's cone, a rect light's view)
 // or clamped to it (a cube face, which shares its edge with the next).
 fn tile_shadow(t: ShadowTile, source: vec3<f32>, size: f32, p: vec3<f32>, n: vec3<f32>, wide: bool, edge: bool) -> f32 {
@@ -68,12 +81,17 @@ fn tile_shadow(t: ShadowTile, source: vec3<f32>, size: f32, p: vec3<f32>, n: vec
   if (!wide) { return shadow_read(r, a.uv, a.depth); }
   let kind = shadow_filter();
   if (kind == SHADOW_CONTACT && size > 0.0) {
-    let bands = vec2<f32>(0.05, 0.3) * dist;
-    let refs = vec3<f32>(a.depth, tile_project(t, q + l * bands.x).depth, tile_project(t, q + l * bands.y).depth);
-    let middles = vec3<f32>(0.025, 0.15, 0.6) * dist;
-    let spread = size * middles / max(vec3<f32>(dist) - middles, vec3<f32>(1e-3));
-    let radius = clamp(spread / texel, vec3<f32>(1.0), vec3<f32>(24.0));
-    return shadow_layered(r, a.uv, refs, radius, shadow_turn(a.uv / shadow_texel()));
+    let bands = LOCAL_BANDS * dist;
+    let refs = vec4<f32>(
+      a.depth,
+      tile_project(t, q + l * bands.x).depth,
+      tile_project(t, q + l * bands.y).depth,
+      tile_project(t, q + l * bands.z).depth,
+    );
+    let middles = LOCAL_BAND_MIDDLES * dist;
+    let spread = size * middles / max(vec4<f32>(dist) - middles, vec4<f32>(1e-3));
+    let radius = clamp(spread / texel, vec4<f32>(1.0), vec4<f32>(LOCAL_MAX_PENUMBRA));
+    return shadow_layered(r, a.uv, refs, radius, 4u, shadow_turn(a.uv / shadow_texel()));
   }
   if (kind == SHADOW_HARD) { return shadow_read(r, a.uv, a.depth); }
   return shadow_tent(r, a.uv, a.depth);

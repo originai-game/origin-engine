@@ -98,7 +98,7 @@ fn cascade_sample(c: u32, p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) 
   if (kind == SHADOW_CONTACT) {
     let refs = vec3<f32>(at.depth, at.depth - SUN_BANDS * at.per_metre);
     let radius = clamp(frame.shadow.x * SUN_BAND_MIDDLES / at.texel, vec3<f32>(1.0), vec3<f32>(24.0));
-    lit = shadow_layered(r, at.uv, refs, radius, shadow_turn(at.uv / shadow_texel()));
+    lit = shadow_layered(r, at.uv, vec4<f32>(refs, 0.0), vec4<f32>(radius, 0.0), 3u, shadow_turn(at.uv / shadow_texel()));
   } else if (kind == SHADOW_SOFT) {
     lit = shadow_tent(r, at.uv, at.depth);
   } else {
