@@ -26,7 +26,7 @@ export interface ToastItem {
 }
 
 export interface ToastStackOptions {
-  /** The notifications shown, newest last. The game owns the list and its timing (`createToastQueue` keeps both by the world's clock): it drops one after its time, or when `onDismiss` reports a swipe or the dismiss button. */
+  /** The notifications shown, newest last. The game owns the list and its timing (`createToastQueue` keeps both by the world's clock): it drops one after its time, or when `onDismiss` reports a swipe or a press on it. */
   toasts: readonly ToastItem[];
   onDismiss?: ((e: UiEvent, id: string) => void) | undefined;
 }
@@ -56,7 +56,7 @@ export function ToastStack(props: ToastStackProps): UiChild {
             id={t().id} kicker={t().kicker} title={t().title} description={t().description}
             tone={t().tone ?? "info"} icon={t().icon} glyph={t().glyph ?? GLYPH[t().tone ?? "info"]}
             leaving={t().leaving} sound="notify"
-            dismissal={props.onDismiss ? "close" : "none"}
+            dismissal={props.onDismiss ? "press" : "none"}
           />
         )}
       </For>
