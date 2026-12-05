@@ -331,7 +331,7 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
   let w = start + (((slot - gi_slot(start, counts)) % counts) + counts) % counts;
   let at = u32(gp.grid1.w) + flat * GI_RECORD;
   let state = probe_data.v[at];
-  let fresh = abs(state.w) != gi_key(w, counts) || gp.blend.w > 0.5;
+  let fresh = abs(state.w) != gi_key(w, counts);
   let offset = select(state.xyz, vec3<f32>(0.0), fresh);
   let o = (vec3<f32>(w) + offset) * gp.grid0.w;
   let d = gi_ray_dir(ray, rays, gp.rotation);

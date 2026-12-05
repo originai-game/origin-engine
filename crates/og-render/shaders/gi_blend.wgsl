@@ -180,7 +180,7 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   let at = u32(gp.grid1.w) + flat * GI_RECORD;
   let tile = gp.tiles.x + flat;
   let state = probes[at];
-  let fresh = abs(state.w) != key || gp.blend.w > 0.5;
+  let fresh = abs(state.w) != key;
   // Its last update found it inside geometry (and moved it out): what it
   // has seen so far is the dark inside, so its light and distances start
   // again from this update's rays, as a fresh probe's do. Kept, they

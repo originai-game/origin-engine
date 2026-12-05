@@ -107,7 +107,8 @@ pub(crate) fn capture_frames(trace: &Trace, regions: &[IrradianceRegion]) -> u64
     let blend = (SHORT_BLEND * 0.5).min(DEPTH_BLEND);
     let updates = (0.01_f32.ln() / (1.0 - blend).ln()).ceil() as u64;
     let cascades = 1u64 << (trace.cascades.clamp(1, CASCADES as u32) - 1);
-    1 + updates * cascades.max(region_period(regions) as u64)
+    // A probe's first sample lands within its entry's period of the start.
+    (1 + updates) * cascades.max(region_period(regions) as u64)
 }
 
 /// The share of their probes the live regions update a frame (one in this
@@ -141,9 +142,11 @@ pub(crate) struct Slice {
 
 /// The live entries for `regions` and `trace`'s cascades (none: the
 /// regions alone) for the camera at `eye` looking along unit `forward`,
-/// their probes from vec4 `live_at`, a visibility tile each in their
-/// order, and the slices frame `frame` updates (`reset`: every probe of
-/// every entry).
+/// their probes from vec4 `live_at`, a visibility tile each, and the
+/// slices frame `frame` updates. The regions' probes are stored in an
+/// order of their boxes ([`stored`]), whatever order the scene lists
+/// them in, so a region keeps its probes when the list is reordered;
+/// the entries stay in the scene's order, which is their priority.
 ///
 /// Each cascade is centred [`AHEAD`] of its extent ahead of the eye,
 /// not on it: what the frame shows lies ahead, so a camera-centred grid
@@ -160,12 +163,10 @@ pub(crate) fn plan(
     forward: Vec3,
     live_at: usize,
     frame: u64,
-    reset: bool,
 ) -> (Vec<Entry>, Vec<Slice>) {
     let n = trace.cascades.min(CASCADES as u32) as usize;
     let mut entries = Vec::with_capacity(regions.len() + n);
-    let mut probe = 0;
-    let mut push = |grid: Grid, region: bool, bounce: f32| {
+    let mut push = |grid: Grid, probe: usize, region: bool, bounce: f32| {
         entries.push(Entry {
             grid,
             first: live_at + probe * RECORD,
@@ -173,10 +174,15 @@ pub(crate) fn plan(
             region,
             bounce,
         });
-        probe += grid.probes();
     };
-    for r in regions {
-        push(r.grid(), true, r.intensity.max(0.0));
+    let mut probe = 0;
+    let mut firsts = vec![0; regions.len()];
+    for k in stored(regions) {
+        firsts[k] = probe;
+        probe += regions[k].grid().probes();
+    }
+    for (r, first) in regions.iter().zip(firsts) {
+        push(r.grid(), first, true, r.intensity.max(0.0));
     }
     let counts = IVec3::from_array(COUNTS.map(|c| c as i32));
     for c in 0..n {
@@ -188,7 +194,8 @@ pub(crate) fn plan(
             spacing,
             counts,
         };
-        push(grid, false, trace.intensity.max(0.0));
+        push(grid, probe, false, trace.intensity.max(0.0));
+        probe += grid.probes();
     }
     let region_period = region_period(regions);
     let rays = rays(trace);
@@ -196,10 +203,12 @@ pub(crate) fn plan(
     let mut first_ray = 0u32;
     for (k, e) in entries.iter().enumerate() {
         let probes = e.grid.probes() as u32;
-        let period = match () {
-            _ if reset => 1,
-            _ if e.region => region_period,
-            _ => 1u32 << (k - regions.len()),
+        // After a restart too: a probe starts from its first update's
+        // rays whenever that comes, so nothing traces them all at once.
+        let period = if e.region {
+            region_period
+        } else {
+            1u32 << (k - regions.len())
         };
         let phase = (frame % period as u64) as u32;
         let probes = (probes - phase.min(probes)).div_ceil(period);
@@ -217,6 +226,35 @@ pub(crate) fn plan(
 
 fn rays(trace: &Trace) -> u32 {
     trace.rays.clamp(32, 256)
+}
+
+/// The regions' indices in the order their probes are stored: by their
+/// boxes and spacing, which is all a region's probes depend on.
+fn stored(regions: &[IrradianceRegion]) -> Vec<usize> {
+    let key = |r: &IrradianceRegion| [r.min.to_array(), r.max.to_array(), [r.spacing; 3]];
+    let mut order: Vec<usize> = (0..regions.len()).collect();
+    order.sort_by(|&a, &b| {
+        let (a, b) = (key(&regions[a]), key(&regions[b]));
+        (a.as_flattened().iter())
+            .zip(b.as_flattened())
+            .map(|(x, y)| x.total_cmp(y))
+            .find(|o| o.is_ne())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    order
+}
+
+/// Whether the probes traced for `a` hold for `b`: the same grids, rays
+/// and storage. Their intensities scale a bounce as it is traced
+/// ([`Entry::bounce`]) and the scene's order of the regions is their
+/// priority, neither of which a probe's history depends on.
+fn same_probes(a: (&Trace, &[IrradianceRegion]), b: (&Trace, &[IrradianceRegion])) -> bool {
+    let grid = |r: &IrradianceRegion| (r.min, r.max, r.spacing);
+    (a.0.spacing, a.0.cascades, a.0.rays) == (b.0.spacing, b.0.cascades, b.0.rays)
+        && a.1.len() == b.1.len()
+        && (stored(a.1).into_iter())
+            .zip(stored(b.1))
+            .all(|(x, y)| grid(&a.1[x]) == grid(&b.1[y]))
 }
 
 /// The live probes `trace` and `regions` hold.
@@ -759,9 +797,10 @@ impl GiProbes {
         regions: &[IrradianceRegion],
         live_at: usize,
     ) {
-        let reset =
-            self.trace_desc != Some(trace) || self.regions != regions || self.live_at != live_at;
-        if reset {
+        let kept = self.live_at == live_at
+            && (self.trace_desc.as_ref())
+                .is_some_and(|was| same_probes((was, &self.regions), (&trace, regions)));
+        if !kept {
             self.frame = 0;
         }
         self.trace_desc = Some(trace);
@@ -807,11 +846,14 @@ impl GiProbes {
             );
             self.scene.tlas_dirty = false;
         }
-        let (entries, slices) = plan(&trace, regions, eye, forward, live_at, self.frame, reset);
+        let (entries, slices) = plan(&trace, regions, eye, forward, live_at, self.frame);
         let rays = rays(&trace);
         let probes: usize = entries.iter().map(|e| e.grid.probes()).sum();
-        // A reset traces every probe at once.
-        self.rays.fit(device, (probes * rays as usize * 16) as u64);
+        // A frame's most rays: every entry's largest slice, its first.
+        let traced: usize = (slices.iter())
+            .map(|s| entries[s.entry].grid.probes().div_ceil(s.period as usize))
+            .sum();
+        self.rays.fit(device, (traced * rays as usize * 16) as u64);
         self.estimator.fit(
             device,
             (probes * RADIANCE_TEXELS * ESTIMATOR_WORDS * 16) as u64,
@@ -843,12 +885,7 @@ impl GiProbes {
                     // Far enough to leave the largest entry.
                     2.0 * reach,
                 ],
-                blend: [
-                    1.5 * e.grid.spacing,
-                    SHORT_BLEND,
-                    DEPTH_BLEND,
-                    reset as u32 as f32,
-                ],
+                blend: [1.5 * e.grid.spacing, SHORT_BLEND, DEPTH_BLEND, 0.0],
                 misc: [
                     (self.frame % (1 << 24)) as u32,
                     s.first_ray,
