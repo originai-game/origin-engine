@@ -46,7 +46,8 @@ struct WavesBlock {
   trains: vec4<f32>,
   // xy: the seabed's first sample (frame xz), where the trains' crests wander from (train_wander); zw unused.
   shore: vec4<f32>,
-  // The clipmap: x its levels, y cells along a level's edge, z the horizon ring's radius (m; 0 without it), w 1 when
+  // The clipmap: x its levels, y cells along a level's edge, z how far from the eye a sea drawn to the horizon
+  // is drawn (m, inside the far plane: water_surface.wgsl `sea_in_reach`; 0 for any other body), w 1 when
   // clip_grid holds this frame's displacement of its points.
   clip: vec4<f32>,
   // The rectangle its rest points are clamped to: xy its centre (frame xz), zw its half extents along its axes.

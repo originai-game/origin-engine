@@ -194,6 +194,18 @@ fn body_local(p: vec2<f32>) -> vec2<f32> {
 
 // ---- The vertices ---------------------------------------------------------------------------------------------------
 
+// A point `p` of a sea drawn to the horizon (water.waves.clip.z its reach, 0 for any other body) farther over the
+// level than its reach from the eye, moved along its view ray to that reach: in the frame where it was, inside the
+// far plane. The sea past the far plane was clipped there, short of the horizon by the eye's height over the far
+// plane's distance (a dozen pixels from a hill), and the sky's ground showed through between, unlike the sea.
+fn sea_in_reach(p: vec3<f32>) -> vec3<f32> {
+  let reach = water.waves.clip.z;
+  let to = p - frame.view_pos.xyz;
+  let along = length(to.xz);
+  if (reach <= 0.0 || along <= reach) { return p; }
+  return frame.view_pos.xyz + to * (reach / along);
+}
+
 // The clipmap's vertex (a sea; a lake drawn as the clipmap): the composer's waves, then og.WaterSurface's heights and
 // the disturbance over them.
 @vertex
@@ -201,9 +213,9 @@ fn vs_clip(@builtin(vertex_index) vi: u32) -> WaterOut {
   let c = clip_vertex(vi);
   var o: WaterOut;
   let level = water.body.model[3].y;
-  var lift = surface_height(body_local(c.rest)) + stir_at(c.rest).x;
-  let world = vec3<f32>(c.rest.x, level + lift, c.rest.y) + c.d;
-  let before = vec3<f32>(c.rest.x, level + lift, c.rest.y) + c.d_prev;
+  let lift = surface_height(body_local(c.rest)) + stir_at(c.rest).x;
+  let world = sea_in_reach(vec3<f32>(c.rest.x, level + lift, c.rest.y) + c.d);
+  let before = sea_in_reach(vec3<f32>(c.rest.x, level + lift, c.rest.y) + c.d_prev);
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
   o.now = water.body.motion[0] * vec4<f32>(world, 1.0);
   o.prev = water.body.motion[1] * vec4<f32>(before, 1.0);

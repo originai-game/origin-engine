@@ -70,7 +70,8 @@ pub(crate) struct WaveFrame<'a> {
     pub origin: glam::DVec3,
     /// The eye (frame coordinates).
     pub eye: glam::Vec3,
-    /// The camera's far plane (m): the horizon ring's reach.
+    /// The camera's far plane (m): a sea drawn to the horizon is drawn
+    /// inside it (water_surface.wgsl `sea_in_reach`).
     pub far: f32,
 }
 

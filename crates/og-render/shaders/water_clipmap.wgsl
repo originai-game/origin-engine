@@ -15,6 +15,10 @@ struct ClipVertex {
   d_prev: vec3<f32>,
 };
 
+// How far the horizon ring reaches (m): its edge lies under the horizon by the eye's height over this, under a
+// thousandth of a degree from a hill a hundred metres up.
+const HORIZON_RING: f32 = 1.0e7;
+
 fn clip_vertex(vi: u32) -> ClipVertex {
   let levels = u32(water.waves.clip.x);
   let s = u32(water.waves.clip.y);
@@ -36,7 +40,8 @@ fn clip_vertex(vi: u32) -> ClipVertex {
     }
     return o;
   }
-  // The horizon ring's far edge: the outermost level's even edge point t pushed out to the ring's radius, flat.
+  // The horizon ring's far edge: the outermost level's even edge point t pushed out to HORIZON_RING metres, flat
+  // (water_surface.wgsl `sea_in_reach` draws what lies past the far plane inside it).
   let t = vi - levels * per;
   let half = s / 2u;
   let last = water.waves.levels[levels - 1u];
@@ -49,7 +54,7 @@ fn clip_vertex(vi: u32) -> ClipVertex {
     case 2u: { q = vec2<f32>(h - along, h); }
     default: { q = vec2<f32>(-h, h - along); }
   }
-  o.rest = last.xy + q * max(water.waves.clip.z / h, 1.0);
+  o.rest = last.xy + q * max(HORIZON_RING / h, 1.0);
   o.d = vec3<f32>(0.0);
   o.d_prev = vec3<f32>(0.0);
   return o;
