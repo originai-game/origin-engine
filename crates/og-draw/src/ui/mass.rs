@@ -354,20 +354,3 @@ pub struct UiMassBatch {
     /// including bars from different templates on the same overlay layer.
     pub depth_sort: Option<glam::Vec3>,
 }
-
-/// A depth test against the scene for what uses clip rectangle `rect` of
-/// [`crate::Overlay::clips`] (`docs/ui.md` §1: anchored elements): the
-/// frame's view depth around `at` (CSS px) against `depth` (world units
-/// along the camera's forward axis), five taps; where the scene is nearer
-/// by more than `bias`, what uses the rectangle draws at `alpha` (0: not
-/// at all), fading over `soft` world units. A frame with occluders runs its
-/// depth prepass.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct UiOccluder {
-    pub rect: u32,
-    pub at: Vec2,
-    pub depth: f32,
-    pub alpha: f32,
-    pub bias: f32,
-    pub soft: f32,
-}
