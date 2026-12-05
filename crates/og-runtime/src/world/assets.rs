@@ -30,6 +30,7 @@ mod spawn;
 mod textures;
 
 pub(crate) use bindings::apply as bind_fields;
+pub(crate) use bundles::eager_progress;
 pub(crate) use closure::{
     Closure, Prepared, groups as closure_groups, load as load_closure,
     prepared as closure_prepared, presented, ready as closure_ready,

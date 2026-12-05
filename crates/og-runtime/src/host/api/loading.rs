@@ -307,8 +307,8 @@ pub fn og_load_sound_info(world: u32, sound: f64) -> Result<crate::host::wire::S
     })()
 }
 
-/// `og.load.progress`: a pending bundle's manifest as the host receives
-/// it; any other handle by its status.
+/// `og.load.progress`: a pending bundle's manifest, then its eager outputs,
+/// as the host receives them; any other handle by its status.
 pub fn og_load_progress(world: u32, asset: f64) -> Result<wire::LoadProgress, String> {
     let eng = engine(world)?;
     let a = eng.assets.borrow();
@@ -328,6 +328,8 @@ pub fn og_load_progress(world: u32, asset: f64) -> Result<wire::LoadProgress, St
                 .and_then(|h| h.read_progress(&manifest))
                 .unwrap_or((0.0, 0.0))
         }
+        // The manifest is in; its eager outputs are on their way.
+        (Status::Pending, Payload::Bundle { bundle, dir }) => assets::eager_progress(bundle, dir),
         _ => (0.0, 0.0),
     };
     let fraction = match status {
