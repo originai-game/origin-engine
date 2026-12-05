@@ -320,9 +320,7 @@ pub(crate) fn scan_project(
     sources.extend(layout_sources);
     external.extend(pack_inputs);
     external.extend(layout_inputs);
-    let mut consumed: BTreeSet<String> = BTreeSet::new();
-    // Effekseer projects become composed effects and what they need (`efk/`).
-    efk::expand(&mut sources, &mut consumed);
+    let consumed: BTreeSet<String> = BTreeSet::new();
     Ok((
         Scanned {
             sources,

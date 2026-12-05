@@ -122,8 +122,7 @@ pub enum ModelRole {
     Character,
     /// An effect's mesh (a `type vfx` mesh element's, an emitter's `render
     /// mesh`): drawn through its effect material, not a prop, so no face
-    /// budget holds or simplifies it. `og add asset --to` says it of every mesh
-    /// it writes when converting Effekseer effects.
+    /// budget holds or simplifies it.
     Effect,
     /// Generated architecture: a scatter's roads, a district's or
     /// buildings' model and collision. One mesh spans a whole settlement

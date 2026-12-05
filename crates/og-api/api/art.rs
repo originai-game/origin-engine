@@ -171,7 +171,7 @@ pub struct ArtTexels {
 /// The style's shape language for 3D models: triangle budgets, how faces are shaded, bevelled edges, a voxel grid and the smallest feature a silhouette keeps. Every field is no constraint at its zero value (normalAngle matters only with normals angle).
 #[og::resource]
 pub struct ArtShape {
-    /// The most triangles one prop may have (50 to 500 for faceted low poly); 0 is no budget. An effect's mesh (`conform effect` in its import settings, as og add asset --to writes for Effekseer effects) has none.
+    /// The most triangles one prop may have (50 to 500 for faceted low poly); 0 is no budget. An effect's mesh (`conform effect` in its import settings) has none.
     #[og::min(0)]
     pub propFaces: u32,
     /// The most triangles one character may have; 0 is no budget.

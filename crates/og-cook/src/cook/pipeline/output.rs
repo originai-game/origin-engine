@@ -1006,7 +1006,6 @@ pub(crate) fn diagnose(
             }
         }
     }
-    efk::warnings(sources, reports, &mut warnings);
     // The project's look carries the art contract: say which of its
     // resources it sets (conformance to them is docs/art.md §2.3).
     if let Some((id, c)) = contract

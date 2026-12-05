@@ -748,8 +748,8 @@ pub fn timeline(
 ) -> Result<TimelineAsset> {
 }
 
-/// Load a composed effect: a `file.vfx` declaration (the og.vfx module's file) or an Effekseer effect (`.efkproj`, `.efkefc`) the cook converts, with every emitter, effect material, model, flipbook sheet and sound it names. Loaded once per path; play it with og.vfx.spawn or an og.Vfx whose asset is the handle.
-#[og::aliases("Effekseer, efkproj, efkefc, Effekseer import, import a particle effect")]
+/// Load a composed effect: a `file.vfx` declaration (the og.vfx module's file), with every emitter, effect material, model, flipbook sheet and sound it names. Loaded once per path; play it with og.vfx.spawn or an og.Vfx whose asset is the handle.
+#[og::aliases("load particle effect, load vfx, composed effect asset")]
 #[og::returns(
     "Refused for a content ID not declared in the bundle, a file that is not a vfx, or an asset it names that will not load."
 )]

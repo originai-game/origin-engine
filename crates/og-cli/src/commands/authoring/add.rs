@@ -701,221 +701,163 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                     .and_then(|e| e.to_str())
                     .unwrap_or("")
                     .to_ascii_lowercase();
-                if matches!(extension.as_str(), "efkproj" | "efkefc") {
-                    if options.flag("--role").is_some() {
-                        return Err("--role is a texture usage, not an Effekseer option".into());
-                    }
-                    let stage = Staging::new(&options.root, false)?;
-                    let target = options.flag("--to").unwrap_or("base/vfx");
-                    let (module, directory) = target
-                        .split_once('/')
-                        .filter(|(m, _)| project.modules.contains_key(*m))
-                        .unwrap_or(("base", target.strip_prefix("assets/").unwrap_or(target)));
-                    let module_root = &project.modules[module].root;
-                    let import_root = if module_root.is_empty() {
-                        stage.0.clone()
-                    } else {
-                        transaction::checked(&stage.0, module_root)?
-                    };
-                    fs::create_dir_all(&import_root).map_err(|e| e.to_string())?;
-                    let out = transaction::checked(
-                        &import_root,
-                        &format!("content/{}", directory.trim_end_matches('/')),
-                    )?;
-                    let imported =
-                        og_cook::cook::efk::import(Path::new(from), &out, Some(&import_root))?;
-                    // The importer emits a module-local graph rooted at base.
-                    // Rebind its generated static IDs when that root is a
-                    // named game module; raw source paths stay module-local.
-                    if module != "base" {
-                        for file in paths::typescript(&import_root)? {
-                            let path = import_root.join(&file);
-                            let mut text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-                            let mut edits = ts_refs::parse(&path, &text)?
-                                .literals
-                                .into_iter()
-                                .filter_map(|l| {
-                                    l.value.strip_prefix("base/").map(|stem| {
-                                        (
-                                            l.range.clone(),
-                                            json!(format!("{module}/{stem}")).to_string(),
-                                        )
-                                    })
-                                })
-                                .collect::<Vec<_>>();
-                            edits.sort_by_key(|(range, _)| range.start);
-                            edits.dedup_by(|a, b| a.0 == b.0);
-                            for (range, replacement) in edits.into_iter().rev() {
-                                text.replace_range(range, &replacement);
-                            }
-                            fs::write(path, text).map_err(|e| e.to_string())?;
-                        }
-                    }
-                    stage.merge(&options.root, &mut plan, options.force)?;
-                    let id = format!("{module}/{}", imported.id.trim_start_matches("base/"));
-                    asset_inputs.push((id.clone(), "vfx"));
-                    ids.push(id);
-                } else {
-                    let import_kind = match extension.as_str() {
-                        "png" | "jpg" | "jpeg" | "webp" | "avif" | "svg" | "ktx2" | "hdr"
-                        | "exr" | "psd" | "tga" | "dds" => "texture",
-                        "gif" => "flipbook",
-                        "glb" | "gltf" | "obj" | "fbx" | "vox" => "model",
-                        "wav" | "ogg" | "mp3" | "flac" | "opus" => "sound",
-                        "mp4" | "webm" | "mov" => "video",
-                        _ => {
-                            return Err(format!(
-                                "unsupported raw asset extension .{extension}; expected image, mesh, audio, video or Effekseer"
-                            ));
-                        }
-                    };
-                    let stem = Path::new(from)
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .ok_or("asset name must be UTF-8")?;
-                    let target = options.flag("--to").unwrap_or("base/imports");
-                    let id = if target
-                        .split_once('/')
-                        .is_some_and(|(m, _)| project.modules.contains_key(m))
-                    {
-                        format!("{}/{stem}", target.trim_end_matches('/'))
-                    } else {
-                        let target = target.trim_start_matches("assets/").trim_end_matches('/');
-                        format!("base/{target}/{stem}")
-                    };
-                    let file = paths::content_file(&project, &id)?;
-                    let (module, stem) = id.split_once('/').unwrap();
-                    let module_root = &project.modules[module].root;
-                    let raw = format!("assets/{stem}.{extension}");
-                    let raw_file = if module_root.is_empty() {
-                        raw.clone()
-                    } else {
-                        format!("{module_root}/{raw}")
-                    };
-                    if plan.contains_key(&file) || plan.contains_key(&raw_file) {
+                let import_kind = match extension.as_str() {
+                    "png" | "jpg" | "jpeg" | "webp" | "avif" | "svg" | "ktx2" | "hdr" | "exr"
+                    | "psd" | "tga" | "dds" => "texture",
+                    "gif" => "flipbook",
+                    "glb" | "gltf" | "obj" | "fbx" | "vox" => "model",
+                    "wav" | "ogg" | "mp3" | "flac" | "opus" => "sound",
+                    "mp4" | "webm" | "mov" => "video",
+                    _ => {
                         return Err(format!(
-                            "multiple assets map to {file}; use distinct names or separate --to directories"
+                            "unsupported raw asset extension .{extension}; expected image, mesh, audio or video"
                         ));
                     }
-                    transaction::put(
-                        &mut plan,
-                        &options.root,
-                        &raw_file,
-                        Some(fs::read(from).map_err(|e| e.to_string())?),
-                        options.force,
-                    )?;
-                    if matches!(extension.as_str(), "gltf" | "glb") {
-                        // Preserve the glTF's relative buffer/image graph. The
-                        // same public loader parses it; cooking still imports
-                        // and validates it once after all files are in place.
-                        let document =
-                            gltf::Gltf::open(from).map_err(|e| format!("{from}: {e}"))?;
-                        let mut dependencies = std::collections::BTreeSet::new();
-                        for buffer in document.buffers() {
-                            if let gltf::buffer::Source::Uri(uri) = buffer.source() {
-                                dependencies.insert(uri.to_owned());
-                            }
-                        }
-                        for image in document.images() {
-                            if let gltf::image::Source::Uri { uri, .. } = image.source() {
-                                dependencies.insert(uri.to_owned());
-                            }
-                        }
-                        for uri in dependencies {
-                            if uri.starts_with("data:") {
-                                continue;
-                            }
-                            let local = uri.strip_prefix("./").unwrap_or(&uri);
-                            let destination = Path::new(&raw_file)
-                                .parent()
-                                .unwrap()
-                                .join(local)
-                                .to_string_lossy()
-                                .replace('\\', "/");
-                            // Validate before opening the external dependency:
-                            // a model may not read parent paths or URLs.
-                            transaction::checked(&options.root, &destination)?;
-                            if Path::new(local).is_absolute()
-                                || local.split('/').any(|p| p == "." || p == "..")
-                            {
-                                return Err(format!(
-                                    "{from}: dependency {uri:?} must stay under the model directory; use a self-contained GLB for external paths"
-                                ));
-                            }
-                            let parent = Path::new(from)
-                                .parent()
-                                .filter(|p| !p.as_os_str().is_empty())
-                                .unwrap_or(Path::new("."))
-                                .canonicalize()
-                                .map_err(|e| e.to_string())?;
-                            let dependency = parent
-                                .join(local)
-                                .canonicalize()
-                                .map_err(|e| format!("{from}: dependency {uri}: {e}"))?;
-                            if !dependency.starts_with(&parent) {
-                                return Err(format!(
-                                    "{from}: dependency {uri:?} escapes the model directory through a symlink"
-                                ));
-                            }
-                            let bytes = fs::read(dependency)
-                                .map_err(|e| format!("{from}: dependency {uri}: {e}"))?;
-                            if let Some(change) = plan.get(&destination) {
-                                if change.after.as_ref() != Some(&bytes) {
-                                    return Err(format!(
-                                        "models disagree on shared dependency {destination}"
-                                    ));
-                                }
-                            } else if transaction::read(&options.root, &destination)?.as_ref()
-                                != Some(&bytes)
-                            {
-                                transaction::put(
-                                    &mut plan,
-                                    &options.root,
-                                    &destination,
-                                    Some(bytes),
-                                    options.force,
-                                )?;
-                            }
-                        }
-                    }
-                    let mut data = match import_kind {
-                        "video" => json!({"source":raw}),
-                        "flipbook" => json!({"sources":[{"source":raw}]}),
-                        _ => json!({"kind":import_kind,"source":raw}),
-                    };
-                    if let Some(role) = options.flag("--role") {
-                        if import_kind == "texture"
-                            && ["color", "normal", "linear", "single", "pixel"].contains(&role)
-                        {
-                            data["usage"] = json!(role);
-                        } else if import_kind == "flipbook"
-                            && ["color", "linear", "pixel"].contains(&role)
-                        {
-                            data["filter"] =
-                                json!(if role == "pixel" { "nearest" } else { "linear" });
-                        } else {
-                            return Err("--role accepts texture usage: color/normal/linear/single/pixel; GIF accepts color/linear/pixel".into());
-                        }
-                    }
-                    transaction::put(
-                        &mut plan,
-                        &options.root,
-                        &file,
-                        Some(
-                            declaration(
-                                match import_kind {
-                                    "video" | "flipbook" => import_kind,
-                                    _ => "import",
-                                },
-                                &data,
-                            )
-                            .into_bytes(),
-                        ),
-                        options.force,
-                    )?;
-                    asset_inputs.push((id.clone(), import_kind));
-                    ids.push(id);
+                };
+                let stem = Path::new(from)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .ok_or("asset name must be UTF-8")?;
+                let target = options.flag("--to").unwrap_or("base/imports");
+                let id = if target
+                    .split_once('/')
+                    .is_some_and(|(m, _)| project.modules.contains_key(m))
+                {
+                    format!("{}/{stem}", target.trim_end_matches('/'))
+                } else {
+                    let target = target.trim_start_matches("assets/").trim_end_matches('/');
+                    format!("base/{target}/{stem}")
+                };
+                let file = paths::content_file(&project, &id)?;
+                let (module, stem) = id.split_once('/').unwrap();
+                let module_root = &project.modules[module].root;
+                let raw = format!("assets/{stem}.{extension}");
+                let raw_file = if module_root.is_empty() {
+                    raw.clone()
+                } else {
+                    format!("{module_root}/{raw}")
+                };
+                if plan.contains_key(&file) || plan.contains_key(&raw_file) {
+                    return Err(format!(
+                        "multiple assets map to {file}; use distinct names or separate --to directories"
+                    ));
                 }
+                transaction::put(
+                    &mut plan,
+                    &options.root,
+                    &raw_file,
+                    Some(fs::read(from).map_err(|e| e.to_string())?),
+                    options.force,
+                )?;
+                if matches!(extension.as_str(), "gltf" | "glb") {
+                    // Preserve the glTF's relative buffer/image graph. The
+                    // same public loader parses it; cooking still imports
+                    // and validates it once after all files are in place.
+                    let document = gltf::Gltf::open(from).map_err(|e| format!("{from}: {e}"))?;
+                    let mut dependencies = std::collections::BTreeSet::new();
+                    for buffer in document.buffers() {
+                        if let gltf::buffer::Source::Uri(uri) = buffer.source() {
+                            dependencies.insert(uri.to_owned());
+                        }
+                    }
+                    for image in document.images() {
+                        if let gltf::image::Source::Uri { uri, .. } = image.source() {
+                            dependencies.insert(uri.to_owned());
+                        }
+                    }
+                    for uri in dependencies {
+                        if uri.starts_with("data:") {
+                            continue;
+                        }
+                        let local = uri.strip_prefix("./").unwrap_or(&uri);
+                        let destination = Path::new(&raw_file)
+                            .parent()
+                            .unwrap()
+                            .join(local)
+                            .to_string_lossy()
+                            .replace('\\', "/");
+                        // Validate before opening the external dependency:
+                        // a model may not read parent paths or URLs.
+                        transaction::checked(&options.root, &destination)?;
+                        if Path::new(local).is_absolute()
+                            || local.split('/').any(|p| p == "." || p == "..")
+                        {
+                            return Err(format!(
+                                "{from}: dependency {uri:?} must stay under the model directory; use a self-contained GLB for external paths"
+                            ));
+                        }
+                        let parent = Path::new(from)
+                            .parent()
+                            .filter(|p| !p.as_os_str().is_empty())
+                            .unwrap_or(Path::new("."))
+                            .canonicalize()
+                            .map_err(|e| e.to_string())?;
+                        let dependency = parent
+                            .join(local)
+                            .canonicalize()
+                            .map_err(|e| format!("{from}: dependency {uri}: {e}"))?;
+                        if !dependency.starts_with(&parent) {
+                            return Err(format!(
+                                "{from}: dependency {uri:?} escapes the model directory through a symlink"
+                            ));
+                        }
+                        let bytes = fs::read(dependency)
+                            .map_err(|e| format!("{from}: dependency {uri}: {e}"))?;
+                        if let Some(change) = plan.get(&destination) {
+                            if change.after.as_ref() != Some(&bytes) {
+                                return Err(format!(
+                                    "models disagree on shared dependency {destination}"
+                                ));
+                            }
+                        } else if transaction::read(&options.root, &destination)?.as_ref()
+                            != Some(&bytes)
+                        {
+                            transaction::put(
+                                &mut plan,
+                                &options.root,
+                                &destination,
+                                Some(bytes),
+                                options.force,
+                            )?;
+                        }
+                    }
+                }
+                let mut data = match import_kind {
+                    "video" => json!({"source":raw}),
+                    "flipbook" => json!({"sources":[{"source":raw}]}),
+                    _ => json!({"kind":import_kind,"source":raw}),
+                };
+                if let Some(role) = options.flag("--role") {
+                    if import_kind == "texture"
+                        && ["color", "normal", "linear", "single", "pixel"].contains(&role)
+                    {
+                        data["usage"] = json!(role);
+                    } else if import_kind == "flipbook"
+                        && ["color", "linear", "pixel"].contains(&role)
+                    {
+                        data["filter"] = json!(if role == "pixel" { "nearest" } else { "linear" });
+                    } else {
+                        return Err("--role accepts texture usage: color/normal/linear/single/pixel; GIF accepts color/linear/pixel".into());
+                    }
+                }
+                transaction::put(
+                    &mut plan,
+                    &options.root,
+                    &file,
+                    Some(
+                        declaration(
+                            match import_kind {
+                                "video" | "flipbook" => import_kind,
+                                _ => "import",
+                            },
+                            &data,
+                        )
+                        .into_bytes(),
+                    ),
+                    options.force,
+                )?;
+                asset_inputs.push((id.clone(), import_kind));
+                ids.push(id);
             }
         }
         "vfx" | "font" if options.flag("--value").is_none() && options.flag("--from").is_none() => {
