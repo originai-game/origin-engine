@@ -2,6 +2,7 @@
 //! simulation, alive compaction and indirect draw paths.
 
 use super::*;
+use crate::particles::ranges::Ranges;
 use std::sync::Mutex;
 
 /// Bytes between [`SimDispatchGpu`] entries (256-byte dynamic uniform stride).
@@ -10,60 +11,6 @@ pub(super) const SIM_DISPATCH_STRIDE: u64 = 256;
 /// and `DrawIndexedIndirectArgs` sit at `slot * 32` with `instance_count` at
 /// word offset 1).
 pub(super) const INDIRECT_STRIDE: u64 = 32;
-
-/// First-fit coalescing slab allocator over element indices (`ribbons_gpu.rs`
-/// `Ranges` pattern).
-#[derive(Default)]
-pub(super) struct SlabRanges {
-    free: Vec<(u32, u32)>,
-    pub(super) end: u32,
-}
-
-impl SlabRanges {
-    pub(super) fn alloc(&mut self, len: u32) -> u32 {
-        if len == 0 {
-            return 0;
-        }
-        if let Some(i) = self.free.iter().position(|f| f.1 >= len) {
-            let (base, l) = self.free[i];
-            if l == len {
-                self.free.remove(i);
-            } else {
-                self.free[i] = (base + len, l - len);
-            }
-            return base;
-        }
-        let base = self.end;
-        self.end += len;
-        base
-    }
-
-    pub(super) fn release(&mut self, base: u32, len: u32) {
-        if len == 0 {
-            return;
-        }
-        let mut i = self.free.partition_point(|f| f.0 < base);
-        self.free.insert(i, (base, len));
-        if i + 1 < self.free.len() && base + self.free[i].1 == self.free[i + 1].0 {
-            self.free[i].1 += self.free[i + 1].1;
-            self.free.remove(i + 1);
-        }
-        if i > 0 && self.free[i - 1].0 + self.free[i - 1].1 == self.free[i].0 {
-            self.free[i - 1].1 += self.free[i].1;
-            self.free.remove(i);
-            i -= 1;
-        }
-        if i + 1 == self.free.len() && self.free[i].0 + self.free[i].1 == self.end {
-            self.end = self.free[i].0;
-            self.free.pop();
-        }
-    }
-
-    pub(super) fn clear(&mut self) {
-        self.free.clear();
-        self.end = 0;
-    }
-}
 
 /// Old pool buffers awaiting a GPU copy into their newly grown replacements
 /// before the next simulation wave runs.
@@ -174,21 +121,21 @@ fn make_buffer(
 /// indirect draw arguments.
 pub(super) struct ParticlePool {
     // Persistent slab-allocated simulation buffers.
-    pub(super) particle_ranges: SlabRanges,
+    pub(super) particle_ranges: Ranges,
     pub(super) particles: wgpu::Buffer,
     pub(super) particles_gen: u64,
 
-    pub(super) trail_ranges: SlabRanges,
+    pub(super) trail_ranges: Ranges,
     pub(super) trails: wgpu::Buffer,
     pub(super) trails_gen: u64,
 
-    pub(super) points_ranges: SlabRanges,
+    pub(super) points_ranges: Ranges,
     pub(super) points: wgpu::Buffer,
     pub(super) points_gen: u64,
     pub(super) points_shadow: Vec<[f32; 4]>,
     pub(super) points_dirty: bool,
 
-    pub(super) counter_ranges: SlabRanges,
+    pub(super) counter_ranges: Ranges,
     pub(super) sub_counters: wgpu::Buffer,
     pub(super) sub_counters_gen: u64,
 
@@ -229,7 +176,7 @@ impl ParticlePool {
             | wgpu::BufferUsages::COPY_DST;
         let storage_ro = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
         ParticlePool {
-            particle_ranges: SlabRanges::default(),
+            particle_ranges: Ranges::default(),
             particles: make_buffer(
                 device,
                 "particles pool",
@@ -237,7 +184,7 @@ impl ParticlePool {
                 storage_rw | wgpu::BufferUsages::VERTEX,
             ),
             particles_gen: 1,
-            trail_ranges: SlabRanges::default(),
+            trail_ranges: Ranges::default(),
             trails: make_buffer(
                 device,
                 "particle trails pool",
@@ -245,12 +192,12 @@ impl ParticlePool {
                 storage_rw | wgpu::BufferUsages::VERTEX,
             ),
             trails_gen: 1,
-            points_ranges: SlabRanges::default(),
+            points_ranges: Ranges::default(),
             points: make_buffer(device, "particle points pool", 16 * 64, storage_ro),
             points_gen: 1,
             points_shadow: Vec::new(),
             points_dirty: false,
-            counter_ranges: SlabRanges::default(),
+            counter_ranges: Ranges::default(),
             sub_counters: make_buffer(device, "particle sub counters", 4 * 64, storage_rw),
             sub_counters_gen: 1,
             sim_entries: make_buffer(

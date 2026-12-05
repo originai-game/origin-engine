@@ -24,6 +24,7 @@ use crate::deferred::{Deferred, Sampled};
 use crate::gpu::data_texture::DataTexture;
 use crate::oit::{ARENA_WGSL, OIT_WGSL};
 use crate::particles::MAX_CURVE_KEYS;
+use crate::particles::ranges::Ranges;
 use crate::ribbons::{
     Beam, MAX_TRAIL_POINTS, Ribbon, RibbonFrame, RibbonRun, StripPoint, Trail, TrailStyle,
     fixed_strips, life_ticks, strip_points, strip_seed, trail_layer,
@@ -96,49 +97,6 @@ impl StyleGpu {
             s.color[i] = c;
         }
         s
-    }
-}
-
-/// Ranges of the ring buffer, first fit; a freed range joins its
-/// neighbours, and the end shrinks back when the last range is freed.
-#[derive(Default)]
-struct Ranges {
-    free: Vec<(u32, u32)>,
-    end: u32,
-}
-
-impl Ranges {
-    fn alloc(&mut self, len: u32) -> u32 {
-        if let Some(i) = self.free.iter().position(|f| f.1 >= len) {
-            let (base, l) = self.free[i];
-            if l == len {
-                self.free.remove(i);
-            } else {
-                self.free[i] = (base + len, l - len);
-            }
-            return base;
-        }
-        let base = self.end;
-        self.end += len;
-        base
-    }
-
-    fn release(&mut self, base: u32, len: u32) {
-        let mut i = self.free.partition_point(|f| f.0 < base);
-        self.free.insert(i, (base, len));
-        if i + 1 < self.free.len() && base + self.free[i].1 == self.free[i + 1].0 {
-            self.free[i].1 += self.free[i + 1].1;
-            self.free.remove(i + 1);
-        }
-        if i > 0 && self.free[i - 1].0 + self.free[i - 1].1 == self.free[i].0 {
-            self.free[i - 1].1 += self.free[i].1;
-            self.free.remove(i);
-            i -= 1;
-        }
-        if i + 1 == self.free.len() && self.free[i].0 + self.free[i].1 == self.end {
-            self.end = self.free[i].0;
-            self.free.pop();
-        }
     }
 }
 
