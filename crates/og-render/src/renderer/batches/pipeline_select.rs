@@ -157,12 +157,15 @@ impl Renderer {
 
     /// Makes the pipelines of one loaded material's batch
     /// ([`Renderer::loaded_batches`]) that no frame has made: its lit,
-    /// prepass and shadow ones and, blended, its order-independent one in
-    /// the mode a frame of this size runs. False when none is left
-    /// ([`Renderer::warm`]): something spawned with a material the game
-    /// loaded at start then draws its first frame without compiling.
+    /// prepass and shadow ones, plain and skinned, and, blended, its
+    /// order-independent one in the mode a frame of this size runs. The
+    /// prepass ones whether or not the last frame had a depth prepass: a
+    /// still menu has none, and the first frame of play, where something
+    /// moves, does. False when none is left ([`Renderer::warm`]): something
+    /// spawned with a material the game loaded at start then draws its
+    /// first frame without compiling.
     pub(crate) fn warm_loaded_materials(&mut self) -> bool {
-        let (read, loaded, prepass) = std::mem::take(&mut self.loaded);
+        let (read, loaded, skinned) = std::mem::take(&mut self.loaded);
         let samples = self.samples;
         let oit = self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND);
         let mode = loaded
@@ -178,7 +181,7 @@ impl Renderer {
         let mut made = false;
         for b in &loaded {
             let lit = !self
-                .pipeline_jobs(std::slice::from_ref(b), &[], prepass)
+                .pipeline_jobs(std::slice::from_ref(b), &[], true)
                 .is_empty();
             let physical = b.physical && self.lit.physical.is_some();
             let source = Self::oit_lit_source(b, false, physical);
@@ -191,7 +194,7 @@ impl Renderer {
                 (modes.iter()).any(|&m| !self.oit.pipelines.contains_key(&(source, m, samples)))
             });
             if lit {
-                self.ensure_pipelines_now(std::slice::from_ref(b), &[], prepass);
+                self.ensure_pipelines_now(std::slice::from_ref(b), &[], true);
             }
             if let Some(m) = blended {
                 self.ensure_oit_pipelines(m, std::slice::from_ref(b), &[], &[], &[], &[], &[]);
@@ -201,7 +204,19 @@ impl Renderer {
                 break;
             }
         }
-        self.loaded = (read, loaded, prepass);
+        if !made {
+            for b in &skinned {
+                if !self
+                    .pipeline_jobs(&[], std::slice::from_ref(b), true)
+                    .is_empty()
+                {
+                    self.ensure_pipelines_now(&[], std::slice::from_ref(b), true);
+                    made = true;
+                    break;
+                }
+            }
+        }
+        self.loaded = (read, loaded, skinned);
         made
     }
 

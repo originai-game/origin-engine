@@ -126,8 +126,11 @@ impl Renderer {
     /// draw (the first plain mesh, the first compact one), as a frame
     /// that first draws it with an instance would make it: its lit,
     /// prepass, shadow and blended pipelines are those a frame reaches as
-    /// soon as the game spawns something with it.
-    pub(crate) fn loaded_batches(&self, scene: &RenderScene) -> Vec<Batch> {
+    /// soon as the game spawns something with it. The second list is its
+    /// skinned batch, when a skinned mesh is loaded: a character's
+    /// pipelines, which no frame makes while it stands still off screen
+    /// or is yet to spawn.
+    pub(crate) fn loaded_batches(&self, scene: &RenderScene) -> (Vec<Batch>, Vec<Batch>) {
         let meshes = &self.cache.meshes;
         let plain = |m: &&GpuMesh| m.index_count > 0 && m.foliage.is_none() && m.surface.is_none();
         let first = |compact: bool| {
@@ -145,7 +148,7 @@ impl Renderer {
             })
             .collect();
         let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
-        (pairs.iter())
+        let plain: Vec<Batch> = (pairs.iter())
             .map(|a| {
                 let run = instances::Run {
                     mesh: a.mesh,
@@ -162,7 +165,16 @@ impl Renderer {
                 };
                 self.batch_of(scene, &run)
             })
-            .collect()
+            .collect();
+        let skinned = (self.cache.skins.iter())
+            .position(|s| s.is_some())
+            .filter(|&mesh| meshes[mesh].index_count > 0)
+            .map_or(Vec::new(), |mesh| {
+                (0..materials.len())
+                    .map(|material| self.skinned_batch_of(mesh, material, true, false, 1, false))
+                    .collect()
+            });
+        (plain, skinned)
     }
 
     /// How a (mesh, material) run undoes its vertices' quantisation

@@ -18,18 +18,46 @@ impl ParticleRenderer {
         }
     }
 
-    /// Whether a loaded emitter draws in the order-independent pass
-    /// ([`in_oit`]'s systems): its OIT pipeline is warmed too.
-    pub(crate) fn loaded_oit(&self) -> bool {
-        self.reachable
+    /// What the loaded emitters and effect materials draw in the
+    /// order-independent pass ([`oit_source_of`]'s systems, the effect
+    /// meshes of an ordered look): their OIT pipelines are warmed too.
+    pub(crate) fn loaded_oit(&self) -> Vec<crate::oit::Source> {
+        use crate::oit::{ParticleOit, Source};
+        let ordered = |&&(b, _, l): &&(FxBlend, DrawKind, Look)| {
+            b == FxBlend::Ordered && l.hook.is_none() && !l.solid
+        };
+        let particles = self
+            .reachable
             .2
             .iter()
-            .any(|&(b, k, l)| k == DrawKind::Billboard && b == FxBlend::Ordered && l.hook.is_none())
+            .filter(ordered)
+            .filter_map(|&(_, k, l)| {
+                let kind = match k {
+                    DrawKind::Billboard => ParticleOit::Billboard,
+                    DrawKind::Trail => ParticleOit::Trail,
+                    DrawKind::Mesh => ParticleOit::Mesh,
+                    _ => return None,
+                };
+                Some(Source::Particles(
+                    kind,
+                    kind == ParticleOit::Mesh && l.double_sided,
+                    None,
+                ))
+            });
+        let mut out: Vec<Source> = Vec::new();
+        for s in particles.chain(self.effect_meshes.loaded_oit()) {
+            if !out.contains(&s) {
+                out.push(s);
+            }
+        }
+        out
     }
 
     /// Makes one draw pipeline a loaded emitter or effect material can
-    /// reach and no frame has made yet; false when none is left.
-    pub(crate) fn warm_loaded(&mut self, device: &wgpu::Device, samples: u32) -> bool {
+    /// reach and no frame has made yet, at each of `samples` (the frame's,
+    /// and its twin with the reactive target where a played frame carries
+    /// one); false when none is left.
+    pub(crate) fn warm_loaded(&mut self, device: &wgpu::Device, samples: &[u32]) -> bool {
         if !self.reachable.2.is_empty() && self.warm() {
             return true;
         }
@@ -37,11 +65,11 @@ impl ParticleRenderer {
             .reachable
             .2
             .iter()
-            .copied()
-            .find(|&(b, k, l)| !self.draw.contains_key(&(b, samples, k, l)));
+            .flat_map(|&(b, k, l)| samples.iter().map(move |&s| (b, s, k, l)))
+            .find(|key| !self.draw.contains_key(key));
         match next {
-            Some((blend, kind, look)) => {
-                self.make_draw(device, (blend, samples, kind, look), &[]);
+            Some(key) => {
+                self.make_draw(device, key, &[]);
                 true
             }
             None => self

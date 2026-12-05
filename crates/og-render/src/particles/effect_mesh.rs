@@ -398,20 +398,27 @@ impl EffectMeshRenderer {
         }
     }
 
+    /// The loaded effect materials' sources in the order-independent pass.
+    pub(crate) fn loaded_oit(&self) -> impl Iterator<Item = crate::oit::Source> + '_ {
+        (self.reachable.iter())
+            .filter(|(b, _)| *b == FxBlend::Ordered)
+            .map(|&(_, double_sided)| crate::oit::Source::EffectMesh(double_sided, None))
+    }
+
     pub(crate) fn warm_loaded(
         &mut self,
         device: &wgpu::Device,
         layout: &wgpu::PipelineLayout,
-        samples: u32,
+        samples: &[u32],
     ) -> bool {
         let next = self
             .reachable
             .iter()
-            .copied()
-            .find(|&(b, ds)| !self.pipelines.contains_key(&(b, samples, ds, None)));
+            .flat_map(|&(b, ds)| samples.iter().map(move |&s| (b, s, ds, None)))
+            .find(|key| !self.pipelines.contains_key(key));
         match next {
-            Some((blend, double_sided)) => {
-                self.make_pipeline(device, layout, (blend, samples, double_sided, None), &[]);
+            Some(key) => {
+                self.make_pipeline(device, layout, key, &[]);
                 true
             }
             None => false,

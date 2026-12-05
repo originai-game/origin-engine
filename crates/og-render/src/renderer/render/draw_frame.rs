@@ -418,13 +418,12 @@ impl Renderer {
             decals,
         );
         if self.loaded.0 != read {
-            let mut loaded = self.loaded_batches(scene);
-            for b in loaded.iter_mut().filter(|_| plain) {
+            let (mut loaded, mut skinned) = self.loaded_batches(scene);
+            for b in (loaded.iter_mut().chain(&mut skinned)).filter(|_| plain) {
                 b.effects = true;
             }
-            (self.loaded.0, self.loaded.1) = (read, loaded);
+            self.loaded = (read, loaded, skinned);
         }
-        self.loaded.2 = effects.prepass;
         // Texture filters: a sprite group made with the other sampler is remade;
         // before any group is made this frame (the overlay's, first, below).
         for i in 0..self.cache.textures.len() {

@@ -175,36 +175,12 @@ impl Renderer {
                     b.count += 1;
                     b.simulated |= s.deformed.is_some();
                 }
-                _ => {
-                    let m = &self.cache.materials[material];
-                    batches.push(Batch {
-                        mesh,
-                        material,
-                        first: data.len() as u32,
-                        count: 1,
-                        faces: Faces {
-                            side: m.side,
-                            mirrored,
-                        },
-                        transparent: m.transparent,
-                        blend: m.blend,
-                        physical: m.physical.is_some(),
-                        transmissive: m.transmissive,
-                        dissolve: m.dissolve || reveal,
-                        effects: m.effects,
-                        shader: m.shader,
-                        lean: false,
-                        reveal,
-                        compact: false,
-                        array: m.array.is_some(),
-                        foliage: false,
-                        simulated: s.deformed.is_some(),
-                        cast,
-                        layers,
-                        reach: None,
-                        crowd: None,
-                    });
-                }
+                _ => batches.push(Batch {
+                    first: data.len() as u32,
+                    count: 1,
+                    simulated: s.deformed.is_some(),
+                    ..self.skinned_batch_of(mesh, material, cast, reveal, layers, mirrored)
+                }),
             }
             let (morph_first, targets) = self.cache.morph_ranges[mesh];
             let joints = self
@@ -550,5 +526,47 @@ impl Renderer {
             }
         }
         (visible, culled)
+    }
+}
+
+impl Renderer {
+    /// A skinned batch of `material` on `mesh` with no instance yet.
+    pub(crate) fn skinned_batch_of(
+        &self,
+        mesh: usize,
+        material: usize,
+        cast: bool,
+        reveal: bool,
+        layers: u32,
+        mirrored: bool,
+    ) -> Batch {
+        let m = &self.cache.materials[material];
+        Batch {
+            mesh,
+            material,
+            first: 0,
+            count: 0,
+            faces: Faces {
+                side: m.side,
+                mirrored,
+            },
+            transparent: m.transparent,
+            blend: m.blend,
+            physical: m.physical.is_some(),
+            transmissive: m.transmissive,
+            dissolve: m.dissolve || reveal,
+            effects: m.effects,
+            shader: m.shader,
+            lean: false,
+            reveal,
+            compact: false,
+            array: m.array.is_some(),
+            foliage: false,
+            simulated: false,
+            cast,
+            layers,
+            reach: None,
+            crowd: None,
+        }
     }
 }

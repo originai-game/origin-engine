@@ -158,7 +158,7 @@ impl Renderer {
                         || deferred::warm_one(&g.pipelines.each_ref().map(|p| p as _))
                 }))
             || (r.particles && self.particles.gpu.warm())
-            || self.particles.gpu.warm_loaded(&self.device, self.samples)
+            || self.warm_loaded_effects()
             || self.warm_loaded_oit()
             || self.warm_loaded_materials()
             || (r.lights_2d
@@ -173,14 +173,28 @@ impl Renderer {
             || (r.lines && self.lines.warm())
     }
 
-    /// The OIT pipeline of the alpha particles a loaded emitter draws
+    /// A draw pipeline of a loaded emitter or effect material, at the
+    /// frame's samples and, where a played frame's main pass carries the
+    /// reactive target (TAA on a device that blends two targets each its
+    /// own way), at its twin's: the frame this is called from may be a
+    /// loading screen's, whose opaque plate leaves TAA off.
+    fn warm_loaded_effects(&mut self) -> bool {
+        use crate::post::reactive::Marking;
+        let marked = self.temporal() == TemporalResolve::Taa
+            && self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND);
+        let samples = [self.samples, Marking::Attached.samples(self.samples)];
+        let samples = if marked { &samples[..] } else { &samples[..1] };
+        self.particles.gpu.warm_loaded(&self.device, samples)
+    }
+
+    /// The OIT pipelines of what the loaded emitters and effect materials
+    /// draw there
     /// ([`crate::particles::particles_gpu::ParticleRenderer::loaded_oit`]),
     /// in the mode a frame of this size runs: their first frame then
-    /// draws without compiling it. True when this call asked for it.
+    /// draws without compiling them. True when this call asked for some.
     fn warm_loaded_oit(&mut self) -> bool {
-        if !self.particles.gpu.loaded_oit()
-            || !self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND)
-        {
+        let sources = self.particles.gpu.loaded_oit();
+        if sources.is_empty() || !self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND) {
             return false;
         }
         let mode = self
@@ -192,16 +206,14 @@ impl Renderer {
             &[mode]
         };
         let samples = self.samples;
-        let src = crate::oit::Source::Particles(crate::oit::ParticleOit::Billboard, false, None);
-        let missing = |r: &Self| {
-            modes
-                .iter()
-                .any(|&m| !r.oit.pipelines.contains_key(&(src, m, samples)))
+        let made = |s: &crate::oit::Source| {
+            (modes.iter()).all(|&m| self.oit.pipelines.contains_key(&(*s, m, samples)))
         };
-        if !missing(self) {
+        let missing: Vec<_> = sources.into_iter().filter(|s| !made(s)).collect();
+        if missing.is_empty() {
             return false;
         }
-        self.ensure_oit_pipelines(mode, &[], &[], &[], &[src], &[], &[]);
+        self.ensure_oit_pipelines(mode, &[], &[], &[], &missing, &[], &[]);
         true
     }
 
