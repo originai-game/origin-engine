@@ -66,6 +66,16 @@ test("named source checkpoints restore atomically and hydrate a fresh world's TS
     expect(hydrated.get(hydrated.writable("a", 0))).toBe(4);
     expect(hydrated.collection<{ id: string }>("rows", []).keys()).toEqual(["b", "a"]);
     stop();
+    // A store keeps what a write leaves unchanged: an equal value tells no one, a changed one keeps its other parts.
+    const view = scope.writable("view", { hp: 3, slots: [{ id: "heal", count: 1 }] });
+    const views: { hp: number; slots: readonly unknown[] }[] = [];
+    const stopView = view.subscribe(value => views.push(value));
+    view.set({ hp: 3, slots: [{ id: "heal", count: 1 }] });
+    expect(views.length).toBe(1);
+    view.set({ hp: 2, slots: [{ id: "heal", count: 1 }] });
+    expect(views.map(v => v.hp)).toEqual([3, 2]);
+    expect(views[1]!.slots).toBe(views[0]!.slots);
+    stopView();
   } finally { fresh.destroy(); engine.destroy(); }
 });
 

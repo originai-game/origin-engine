@@ -8,12 +8,19 @@ type Registration = Map<Scope, Set<string>>;
 const ok = (): Result<void> => ({ ok: true, value: undefined });
 const copies = new WeakSet<object>();
 
-/** Copy serializable source data, never a callback, getter or mutable author object. */
-function valueCopy(value: unknown, ancestors = new Set<object>()): WireValue {
+/**
+ * Copy serializable source data, never a callback, getter or mutable author
+ * object. Whatever of it equals `previous` (the copy it replaces) is
+ * `previous`'s own object: a value written again unchanged is the same value,
+ * and a changed one keeps its unchanged parts, so a reader tells by identity
+ * what changed.
+ */
+function valueCopy(value: unknown, previous?: unknown, ancestors = new Set<object>()): WireValue {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value !== "object" || value === null) throw new Error("store values must be serializable data");
-  if (copies.has(value)) return value as WireValue;
+  const before = typeof previous === "object" && previous !== null && previous !== value ? previous as Record<string, WireValue> : undefined;
+  if (copies.has(value) && !before) return value as WireValue;
   if (ancestors.has(value)) throw new Error("cyclic store value");
   if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
     throw new Error("store values must be plain objects or arrays");
@@ -22,11 +29,16 @@ function valueCopy(value: unknown, ancestors = new Set<object>()): WireValue {
   try {
     if (Array.isArray(value) && Object.keys(value).length !== value.length) throw new Error("store arrays must be dense");
     const copy: Record<string, WireValue> | WireValue[] = Array.isArray(value) ? [] : {};
-    for (const key of Object.keys(value).sort()) {
+    const keys = Object.keys(value).sort();
+    let same = before !== undefined && Array.isArray(before) === Array.isArray(value) && Object.keys(before).length === keys.length;
+    for (const key of keys) {
       const field = Object.getOwnPropertyDescriptor(value, key)!;
       if (!("value" in field)) throw new Error("accessors are not store values");
-      Object.defineProperty(copy, key, { value: valueCopy(field.value, ancestors), enumerable: true });
+      const part = valueCopy(field.value, before?.[key], ancestors);
+      Object.defineProperty(copy, key, { value: part, enumerable: true });
+      same &&= Object.hasOwn(before!, key) && Object.is(part, before![key]);
     }
+    if (same) return before as WireValue;
     copies.add(copy);
     return Object.freeze(copy);
   } finally { ancestors.delete(value); }
@@ -150,7 +162,8 @@ export class UiReactor {
         for (const store of scope.stores.values()) {
           if (store.kind === "derived") continue;
           const value = saved.get(scope.id);
-          store.value.set(value?.has(store.source.id) ? value.get(store.source.id) : store.initial);
+          const next = value?.has(store.source.id) ? value.get(store.source.id) : store.initial;
+          store.value.set(next === undefined ? next : valueCopy(next, untrack(store.value)));
         }
       }
     });
@@ -177,7 +190,7 @@ export class UiReactor {
     try {
       // Upstream memos enter their own explicit input set when refreshed.
       for (const input of inputs) input.read();
-      const value = valueCopy(untrack(run));
+      const value = valueCopy(untrack(run), store.last);
       return this.computationFailed ? store.last : value;
     } catch (error) {
       this.error(store.source, String(error));
@@ -193,7 +206,9 @@ export class UiReactor {
     if (this.computing || this.notifying) return this.error(store.source, "reentrant store writes are not allowed");
     try {
       store.validate(value);
-      const next = valueCopy(value);
+      const current = untrack(store.value);
+      const next = valueCopy(value, current);
+      if (Object.is(next, current)) return ok();
       this.changed();
       store.value.set(next);
       return ok();
@@ -273,7 +288,7 @@ class Store {
   readonly initial: unknown;
   constructor(reactor: UiReactor, source: UiSource, kind: Kind, initial: unknown) {
     this.reactor = reactor; this.source = source; this.kind = kind; this.initial = initial;
-    this.value = createSignal(reactor.initial(source, initial), { equals: (a, b) => typeof b !== "object" && Object.is(a, b) });
+    this.value = createSignal(reactor.initial(source, initial));
     this.reader = this.value;
     this.validate = value => { if (!sameType(value, initial)) throw new Error("value has a different store type"); };
     this.last = initial;

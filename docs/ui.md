@@ -36,7 +36,12 @@ and popovers use it for their overlays.
 
 Register UI in `og.game`'s `ui(world)`, after gameplay `start`, not per tick.
 Named `og.ui.scope` stores have writable/readable/derived semantics and stable
-IDs; `useStore` bridges them to component signals. World and probe checkpoints
+IDs; `useStore` bridges them to component signals. A store keeps what a write
+leaves unchanged: writing an equal value notifies no one and saves no
+checkpoint, and a changed value's unchanged parts stay the same objects.
+`useStore` follows an object store's fields apart, so a system may publish
+its whole view model every tick and only what reads a changed field runs
+again. World and probe checkpoints
 save named source values and recompute derived ones on restore; local mount
 signals are not checkpointed. Tree operations, events and measurements cross
 the boundary as IDL-generated OGWire.

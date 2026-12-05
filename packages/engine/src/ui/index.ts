@@ -391,11 +391,30 @@ export function mount<P>(world: World, Component: (props: P) => UiChild, props: 
   return unmount;
 }
 
-/** A store as a signal accessor, subscribed while the component lives. */
+/**
+ * A store as a signal accessor, subscribed while the component lives. An
+ * object's fields are read apart: `state().vitals` is followed only by what
+ * reads it and runs again only when `vitals` changes, so a system may publish
+ * its whole view model every tick and the tree redraws what moved. A write
+ * that changes nothing redraws nothing.
+ */
 export function useStore<T>(store: { subscribe(run: (value: T) => void): () => void }): Accessor<T> {
   const value = createSignal<T>(undefined as T, { equals: false });
   onCleanup(store.subscribe((v) => value.set(v)));
-  return value;
+  const names = createMemo<readonly string[] | undefined>(() => {
+    const v = value();
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? Object.keys(v) : undefined;
+  }, undefined, { equals: (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((key, i) => key === b[i])) });
+  const fields = createMemo(() => {
+    const keys = names();
+    if (!keys) return undefined;
+    const view = {};
+    for (const key of keys) {
+      Object.defineProperty(view, key, { get: createMemo(() => (value() as Record<string, unknown> | null)?.[key]), enumerable: true });
+    }
+    return view as T;
+  });
+  return () => fields() ?? value();
 }
 
 /** The mount's world, read with its locale so the caller redraws when the locale changes. */
