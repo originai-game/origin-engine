@@ -370,22 +370,9 @@ pub fn default_pack_json() -> String {
             "celebrate-light": "@styles/shared/fx/reward.ui-material.ts",
             "celebrate-scrim": "@styles/shared/fx/reward-scrim.ui-material.ts"
         },
-        "effects": (["ambience", "confetti", "embers", "firework", "sparks", "trail", "celebrate-ring", "celebrate-flash"].map(|name| {
-            (name.to_owned(), json!(format!("@styles/shared/fx/{name}.particles.ts")))
-        }).into_iter().chain(["bolt", "explosion", "fire", "ice", "magic", "poison", "shadow", "smoke", "splash"].map(|name| {
-            // Drawn effects: a flipbook played once (fire loops).
-            (name.to_owned(), json!(format!("@styles/shared/fx/{name}.vfx.ts")))
-        })).chain([
-            "charge", "charge-glow", "coin-glints", "coins", "flash", "glints", "light-column",
-            "motes", "rays", "rise", "shards", "shock-ring", "twinkle", "wash",
-        ].map(|name| {
-            (format!("flourish-{name}"), json!(format!("@styles/shared/fx/flourish/{name}.particles.ts")))
-        })).chain(["flash", "motes", "pop", "puff", "ring", "shards", "slash", "sparks", "streaks", "wisps"].map(|name| {
-            (format!("hit-{name}"), json!(format!("@styles/shared/fx/hit/{name}.particles.ts")))
-        })).chain(["crit", "heal", "normal", "shield", "weak"].map(|name| {
-            // Composed effects: several emitters, each at its time.
-            (format!("hit-{name}"), json!(format!("@styles/shared/fx/hit/{name}.vfx.ts")))
-        })).collect::<Map<_, _>>()),
+        "effects": EFFECTS.iter().map(|(name, file, _)| {
+            ((*name).to_owned(), json!(format!("@styles/shared/fx/{file}.ts")))
+        }).collect::<Map<_, _>>(),
         "icons": icons(),
         "iconSet": "@styles/shared/icons/game.ts",
         "sounds": sounds(),
@@ -394,6 +381,206 @@ pub fn default_pack_json() -> String {
     out.push('\n');
     out
 }
+
+/// The default pack's effects: the name a class picks one by
+/// (`effect-<name>`), its declaration under the shared styles' `fx/`, and
+/// what it shows. `og api list --kind vfx` lists them from here.
+pub const EFFECTS: &[(&str, &str, &str)] = &[
+    (
+        "ambience",
+        "ambience.particles",
+        "slow motes drifting over a screen, looping",
+    ),
+    (
+        "confetti",
+        "confetti.particles",
+        "a burst of paper confetti that flutters down",
+    ),
+    (
+        "embers",
+        "embers.particles",
+        "embers rising and dying, looping",
+    ),
+    (
+        "firework",
+        "firework.particles",
+        "a firework shell bursting into falling sparks",
+    ),
+    ("sparks", "sparks.particles", "a short spray of sparks"),
+    (
+        "trail",
+        "trail.particles",
+        "a ribbon of light left behind a moving node",
+    ),
+    (
+        "celebrate-ring",
+        "celebrate-ring.particles",
+        "a ring of light opening behind a reward",
+    ),
+    (
+        "celebrate-flash",
+        "celebrate-flash.particles",
+        "the flash a celebration starts with",
+    ),
+    (
+        "bolt",
+        "bolt.vfx",
+        "a drawn lightning bolt striking, played once",
+    ),
+    (
+        "explosion",
+        "explosion.vfx",
+        "a drawn explosion: blast, fireball and smoke, played once",
+    ),
+    ("fire", "fire.vfx", "a drawn flame burning, looping"),
+    (
+        "ice",
+        "ice.vfx",
+        "drawn ice bursting into shards, played once",
+    ),
+    ("magic", "magic.vfx", "a drawn burst of magic, played once"),
+    (
+        "poison",
+        "poison.vfx",
+        "a drawn cloud of poison bubbling up, played once",
+    ),
+    (
+        "shadow",
+        "shadow.vfx",
+        "drawn shadow tendrils lashing out, played once",
+    ),
+    (
+        "smoke",
+        "smoke.vfx",
+        "a drawn puff of smoke thinning, played once",
+    ),
+    (
+        "splash",
+        "splash.vfx",
+        "a drawn splash of water, played once",
+    ),
+    (
+        "flourish-charge",
+        "flourish/charge.particles",
+        "motes drawn in to a point before a reveal",
+    ),
+    (
+        "flourish-charge-glow",
+        "flourish/charge-glow.particles",
+        "the glow that swells as a reveal charges",
+    ),
+    (
+        "flourish-coin-glints",
+        "flourish/coin-glints.particles",
+        "glints off a shower of coins",
+    ),
+    (
+        "flourish-coins",
+        "flourish/coins.particles",
+        "coins thrown up and falling",
+    ),
+    (
+        "flourish-flash",
+        "flourish/flash.particles",
+        "the flash of a reveal",
+    ),
+    (
+        "flourish-glints",
+        "flourish/glints.particles",
+        "star glints around a prize",
+    ),
+    (
+        "flourish-light-column",
+        "flourish/light-column.particles",
+        "a column of light over a prize",
+    ),
+    (
+        "flourish-motes",
+        "flourish/motes.particles",
+        "motes floating up round a prize",
+    ),
+    (
+        "flourish-rays",
+        "flourish/rays.particles",
+        "rays turning behind a prize",
+    ),
+    (
+        "flourish-rise",
+        "flourish/rise.particles",
+        "streaks rising as a level goes up",
+    ),
+    (
+        "flourish-shards",
+        "flourish/shards.particles",
+        "shards thrown out as a seal breaks",
+    ),
+    (
+        "flourish-shock-ring",
+        "flourish/shock-ring.particles",
+        "a shock ring off a reveal",
+    ),
+    (
+        "flourish-twinkle",
+        "flourish/twinkle.particles",
+        "small twinkles that linger",
+    ),
+    (
+        "flourish-wash",
+        "flourish/wash.particles",
+        "a wash of light across the screen",
+    ),
+    ("hit-flash", "hit/flash.particles", "the flash of a blow"),
+    ("hit-motes", "hit/motes.particles", "motes of a heal rising"),
+    (
+        "hit-pop",
+        "hit/pop.particles",
+        "the drawn pop of a blow, turned at random",
+    ),
+    ("hit-puff", "hit/puff.particles", "the dust a blow leaves"),
+    ("hit-ring", "hit/ring.particles", "a shock ring off a blow"),
+    ("hit-shards", "hit/shards.particles", "shards knocked loose"),
+    ("hit-slash", "hit/slash.particles", "the cut of a blade"),
+    (
+        "hit-sparks",
+        "hit/sparks.particles",
+        "sparks that arc and fall",
+    ),
+    (
+        "hit-streaks",
+        "hit/streaks.particles",
+        "streaks flying off a blow",
+    ),
+    (
+        "hit-wisps",
+        "hit/wisps.particles",
+        "wisps curling off a hit",
+    ),
+    (
+        "hit-crit",
+        "hit/crit.vfx",
+        "a critical hit: the cut, the flash, a shock ring, streaks and falling sparks",
+    ),
+    (
+        "hit-heal",
+        "hit/heal.vfx",
+        "a heal: wisps that rise and the motes that twinkle round them",
+    ),
+    (
+        "hit-normal",
+        "hit/normal.vfx",
+        "a hit: the drawn pop of the blow and its streaks",
+    ),
+    (
+        "hit-shield",
+        "hit/shield.vfx",
+        "a hit a shield takes: the ring it rings with, and shards of it",
+    ),
+    (
+        "hit-weak",
+        "hit/weak.vfx",
+        "a weak point struck: the pop, shards and the dust they leave",
+    ),
+];
 
 #[cfg(test)]
 mod tests {
