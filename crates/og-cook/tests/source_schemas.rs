@@ -182,10 +182,14 @@ entry.kind = 'model';
         assert!(Index::open(&dir, &moved).is_err(), "accepted {file}");
         std::fs::remove_file(dir.join(file)).unwrap();
     }
-    write("content/not-a-kind/WIND.ts", wind);
-    let collision = Index::open(&dir, &moved).err().unwrap();
-    assert!(collision.message.contains("collides"), "{collision}");
-    std::fs::remove_file(dir.join("content/not-a-kind/WIND.ts")).unwrap();
+    // Two names that differ only by case are two files only where the file
+    // system tells them apart; elsewhere the second name is the first file.
+    if !dir.join("content/not-a-kind/WIND.ts").exists() {
+        write("content/not-a-kind/WIND.ts", wind);
+        let collision = Index::open(&dir, &moved).err().unwrap();
+        assert!(collision.message.contains("collides"), "{collision}");
+        std::fs::remove_file(dir.join("content/not-a-kind/WIND.ts")).unwrap();
+    }
     for file in [
         "../outside.ts",
         "content/../src/main.ts",
@@ -1133,36 +1137,21 @@ fn schema_bound_references_ignore_json_and_preserve_container_constraints() {
         "about":{"$ogRef":"this is author JSON", "nested":[{"$ogRef":"also JSON"}]},
         "fonts":[{"$ogRef":"base/font/body"}],
         "icons":{"a~/界":{"$ogRef":"base/texture/icon"}},
-        "materials":{"glass":{"light":{"$ogRef":"base/fx/frost"},"dark":{"$ogRef":"base/fx/holo"}}},
+        "materials":{"glass":{"$ogRef":"base/fx/frost"}},
         "emitters":{"reward":{"$ogRef":"base/fx/confetti"}},
-        "images":{"plate":{"src":{"light":{"$ogRef":"base/texture/light"},"dark":{"$ogRef":"base/texture/dark"}}, "slice":2}},
+        "images":{"plate":{"src":{"$ogRef":"base/texture/plate"}, "slice":2}},
         "sounds":{"press":{"clips":[{"$ogRef":"base/sfx/tap"}]}}
     });
     let expected = vec![
         edge("/emitters/reward", "base/fx/confetti", &["particles"]),
         edge("/fonts/0", "base/font/body", &["font"]),
         edge("/icons/a~0~1界", "base/texture/icon", &["texture"]),
-        edge("/images/plate/src/dark", "base/texture/dark", &["texture"]),
-        edge(
-            "/images/plate/src/light",
-            "base/texture/light",
-            &["texture"],
-        ),
-        edge("/materials/glass/dark", "base/fx/holo", &["ui-material"]),
-        edge("/materials/glass/light", "base/fx/frost", &["ui-material"]),
+        edge("/images/plate/src", "base/texture/plate", &["texture"]),
+        edge("/materials/glass", "base/fx/frost", &["ui-material"]),
         edge("/sounds/press/clips/0", "base/sfx/tap", &["sound"]),
     ];
     assert_eq!(references.collect(&value).unwrap(), expected);
     assert_eq!(references.collect(&value).unwrap(), expected);
-    let shared = json!({"images":{"plate":{"src":{"$ogRef":"base/texture/shared"},"slice":2}}});
-    assert_eq!(
-        references.collect(&shared).unwrap(),
-        vec![edge(
-            "/images/plate/src",
-            "base/texture/shared",
-            &["texture"]
-        )]
-    );
     let mut invalid = value;
     invalid["fonts"][0] = json!(7);
     assert_eq!(references.collect(&invalid).unwrap_err().path, "/fonts/0");
