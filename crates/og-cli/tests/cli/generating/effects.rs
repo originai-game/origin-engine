@@ -25,7 +25,7 @@ export default file['effect-texture']({
     for (name, declaration) in [
         (
             "surface",
-            "file.effect({main:{texture:ref('base/volume#emission')},blend:'additive'})",
+            "file.effect({main:{texture:ref('base/volume#emission')},look:{kind:'emissive'}})",
         ),
         (
             "emitter",

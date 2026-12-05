@@ -17,7 +17,7 @@ fn typed_environments_cook_module_images_and_refresh_cached_maps() {
         "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'environments',id:'environments',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write("src/main.ts", "export default {};");
-    let source = "import {file} from '@origingame/engine/author'; export default file.environment({source:{equirect:'assets/sky.hdr'},size:16,intensity:1.3,rotation:37,samples:16});";
+    let source = "import {file} from '@origingame/engine/author'; export default file.environment({source:{equirect:'assets/sky.hdr'},size:64,intensity:1.3,rotation:37,samples:16});";
     write("content/env/sky.ts", source);
     write("modules/north/content/env/sky.ts", source);
     let hdr = |file: &str, gain: f32| {
@@ -45,7 +45,7 @@ fn typed_environments_cook_module_images_and_refresh_cached_maps() {
                 rgb: image.as_raw(),
             },
             &BakeDesc {
-                size: 16,
+                size: 64,
                 intensity: 1.3,
                 rotation_degrees: 37.0,
                 samples: 16,
@@ -94,7 +94,7 @@ fn typed_environments_cook_module_images_and_refresh_cached_maps() {
     .unwrap();
     write(
         "content/ldr.ts",
-        "import {file} from '@origingame/engine/author'; export default file.environment({source:{equirect:'sources/upper.png'},size:16,samples:16,hemisphere:'upper',ground:[0.12,0.1,0.08],sun:'keep'});",
+        "import {file} from '@origingame/engine/author'; export default file.environment({source:{equirect:'sources/upper.png'},size:64,samples:16,hemisphere:'upper',ground:[0.12,0.1,0.08],sun:'keep'});",
     );
     let out = cook();
     assert!(out.status.success(), "{}", text(&out));
@@ -105,7 +105,7 @@ fn typed_environments_cook_module_images_and_refresh_cached_maps() {
     assert_eq!(ldr.sun.intensity, 0.0);
     for (invalid, message) in [
         (
-            "{source:{equirect:'assets/sky.hdr'},size:24}",
+            "{source:{equirect:'assets/sky.hdr'},size:96}",
             "power of two",
         ),
         (
