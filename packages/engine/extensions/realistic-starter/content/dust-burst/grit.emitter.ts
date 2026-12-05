@@ -22,7 +22,7 @@ export default file.particles({
     1
   ],
   "drag": 0.5,
-  "duration": 0.05000000074505806,
+  "duration": 0.15,
   "gravity": [
     0,
     -9.800000190734863,
