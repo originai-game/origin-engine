@@ -1848,6 +1848,7 @@
     "CodexPanel.weakness": "@Type.label text-sm text-danger",
     "CodexPanel.weakness-mark": "rotate-45 bg-danger shadow-edge",
     "Collect.icon": "size-icon-xl",
+    "Collect.land": "size-0 text-stage-gold emitter-flourish-glints",
     "Collect.token": "@Type.figure @Type.stage text-2xl text-stroke-2 text-stage-gold animate-pop",
     "Collect.trail": "size-0 text-stage-gold emitter-trail",
     "CombatLog.detail": "@Type.figure @Type.stage text-stroke-2 text-lg group-data-tone-damage/line:text-stage-danger group-data-tone-heal/line:text-stage-success group-data-tone-crit/line:text-stage-warn",

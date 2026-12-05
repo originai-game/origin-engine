@@ -616,6 +616,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "size-0 text-stage-gold emitter-trail",
     ),
     (
+        "Collect.land",
+        "what a pickup bursts into where it lands on its counter: names its emitter and ink; none without one",
+        "size-0 text-stage-gold emitter-flourish-glints",
+    ),
+    (
         "Hit.ring",
         "the ring round the view's centre the hit crescents sit on: wide, so each reads as a direction",
         "size-7xl phone:size-5xl",

@@ -1,4 +1,4 @@
-import { For, Icon, Particles, Show, Text, View, createEffect, createSignal, packClass, untrack } from "@origingame/engine/ui";
+import { For, Icon, Particles, Show, Text, View, createEffect, createSignal, packClass, untrack, useClock } from "@origingame/engine/ui";
 import type { Entity } from "@origingame/engine";
 import { readWorldPoint } from "./damage-numbers";
 
@@ -34,6 +34,9 @@ export interface CollectProps {
   onArrive?: (item: CollectItem) => void;
 }
 
+/** Seconds a landing's burst is kept: as long as the pack's particles live. */
+const LAND_LIFE = 1.5;
+
 /** A pickup in flight: how long it rests before it leaves. */
 interface Flying {
   readonly item: CollectItem;
@@ -44,8 +47,9 @@ interface Flying {
  * Carries what the player just gained to where it is counted: each pickup
  * pops in where it lay in the world (or on the UI node that gave it), rests
  * a beat, then flies along an arc to the counter named by `target`, leaving
- * a trail of the pack's particles (`Collect.trail`), and reports its landing
- * so the game adds it to the count as it arrives. The game names each pickup
+ * a trail of the pack's particles (`Collect.trail`), bursts where it lands
+ * (`Collect.land`) and reports its landing so the game adds it to the
+ * count as it arrives. The game names each pickup
  * once; the component keeps it until it lands. A pickup that leaves the
  * world is pinned where it started, so it still flies when its unit is
  * gone. Pickups that appear together leave one after another. Reduced
@@ -73,12 +77,31 @@ export function Collect(props: CollectProps) {
     seen = listed;
     if (fresh > 0) flying.set(next);
   });
+  // The bursts of pickups that landed, each kept while its particles live.
+  const clock = useClock();
+  const landed = createSignal<readonly { readonly id: string; readonly at: number }[]>([]);
+  let now = 0;
+  let tick = -1;
+  createEffect(() => {
+    const c = clock();
+    if (c.tick === tick) return;
+    tick = c.tick;
+    now += c.dt;
+    const before = untrack(landed);
+    const next = before.filter((l) => now - l.at < LAND_LIFE);
+    if (next.length !== before.length) landed.set(next);
+  });
   const land = (f: Flying) => {
     flying.set(untrack(flying).filter((x) => x !== f));
+    landed.set([...untrack(landed), { id: f.item.id, at: now }]);
     props.onArrive?.(f.item);
   };
   const anchor = (i: CollectItem) => i.from || (i.entity ? (i.entity as Entity) : readWorldPoint(i.at));
   return (
+    <>
+    <For each={landed()} key={(l) => l.id}>
+      {() => <Particles anchor={props.target} lift={[0.5, 0.5, 0]} unit={0.45} class={`pointer-events-none ${packClass("Collect", "land")}`} />}
+    </For>
     <For each={flying()} key={(f) => f.item.id}>
       {(f) => (
         <View
@@ -101,6 +124,7 @@ export function Collect(props: CollectProps) {
         </View>
       )}
     </For>
+    </>
   );
 }
 
