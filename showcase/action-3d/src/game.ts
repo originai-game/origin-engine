@@ -3,19 +3,21 @@
 import { og, type World } from "@origingame/engine";
 import { buildCourtyard } from "./courtyard.ts";
 import { Impact, buildImpacts } from "./impact.ts";
-import { Knight, buildKnight } from "./knight.ts";
+import { Knight, bleedStacks, buildKnight } from "./knight.ts";
 import { Revenants, buildRevenants } from "./revenants.ts";
 import { Fight, Revenant } from "./state.ts";
+import { Rubble, Yard, buildYard, drill, yardFacts } from "./yard.ts";
 import { must } from "./util.ts";
 
 export const gameResources = [Fight];
-export const gameSystems = [...og.systems.combat, Knight, Revenants, Impact, ...og.systems.cameras];
+export const gameSystems = [...og.systems.combat, ...og.systems.abilities, ...og.systems.interact, Knight, Revenants, Impact, Yard, Rubble, ...og.systems.cameras];
 
 /** `duel`: the knight fights on his own, for the screens and as an attract demo. */
 export const gameCommands = {
   duel: (world: World) => {
     must(world.resource(Fight)).autopilot = true;
   },
+  drill,
 };
 
 export function buildGame(world: World): void {
@@ -23,6 +25,7 @@ export function buildGame(world: World): void {
   buildImpacts(world);
   buildKnight(world);
   buildRevenants(world);
+  buildYard(world);
 }
 
 /** What the playtests read (`state:<name>`). */
@@ -61,5 +64,19 @@ export function facts(world: World) {
     firstKill: f.firstKill,
     firstStruck: f.firstStruck,
     firstDodge: f.firstDodge,
+    seq: f.seq,
+    starts: f.starts,
+    refused: f.refused,
+    spent: f.spent,
+    shrugged: f.shrugged,
+    dups: f.dups,
+    markers: f.markers,
+    dominantSteps: f.dominantSteps,
+    chunks: f.chunks,
+    used: f.used,
+    rollCharges: must(world.get(world.find("roll")!, og.Ability)).charges,
+    stamina: og.abilities.statValue(world, world.find("stamina"), 0),
+    bleed: bleedStacks(world),
+    ...yardFacts(world),
   };
 }

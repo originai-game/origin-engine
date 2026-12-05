@@ -17,13 +17,15 @@ export default defineProject({
   "settings": "0:shell_show:settings;1:screenshot",
   "controls": "0:shell_show:controls;1:screenshot",
   "credits": "0:shell_show:credits;1:screenshot",
-  // The duel, shot at its moments (ticks from the facts: firstHit 259, firstHeavy 312, firstDodge 439, firstKill 598).
+  // The duel, shot at its moments (ticks from the facts: firstHit 259, firstHeavy 312, firstDodge 407, firstKill 625).
   "approach": "0:shell_show:playing;0:duel;2.4:screenshot",
   "hit": "0:shell_show:playing;0:duel;4.37:screenshot",
   "heavy": "0:shell_show:playing;0:duel;5.27:screenshot",
-  "roll": "0:shell_show:playing;0:duel;7.5:screenshot",
-  "kill": "0:shell_show:playing;0:duel;10.1:screenshot",
-  "aftermath": "0:shell_show:playing;0:duel;17.5:screenshot"
+  "roll": "0:shell_show:playing;0:duel;6.97:screenshot",
+  "kill": "0:shell_show:playing;0:duel;10.55:screenshot",
+  "aftermath": "0:shell_show:playing;0:duel;17.5:screenshot",
+  // The yard: a slash splits the stacked crates (drill:crates:slash puts the knight at them and swings; by 1.2 s the crate lies torn open).
+  "splinters": "0:shell_show:playing;0:drill:crates:slash;1.2:screenshot"
 },
   look: ref("base/looks/action-3d"),
   ui: {

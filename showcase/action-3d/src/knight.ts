@@ -18,6 +18,10 @@ const SLASH_LINK = { open: 12, close: 40 };
 const BACKSLASH_LINK = { open: 16, close: 46 };
 
 export const KNIGHT = { health: 160, run: 4.8, walk: 1.6, roll: 7.2, rollTicks: 40, iframes: 24 };
+/** The roll as an ability: two charges, each back 90 ticks after it went, 16 ticks apart, 25 of the stamina pool a roll. */
+export const ROLL = { maxCharges: 2, charges: 2, rechargeTicks: 90, lockTicks: 16, cost: 25 };
+/** Stamina: its pool, what it regains a tick, and what each stack of a revenant's bleed holds back (at most 3, 4 s). */
+export const STAMINA = { base: 100, regen: 0.25, bleed: 10, bleedStacks: 3, bleedTicks: 240 };
 export const SPAWN = { x: 0, y: 0, z: 5 };
 
 /** The graph's `action` values (content/anim/knight.ts). */
@@ -30,6 +34,7 @@ export function buildKnight(world: World): Entity {
   must(og.input.defineAction(world, { name: "heavy", label: "Heavy attack", bufferTicks: 10, bindings: [{ control: "mouse.right" }, { control: "KeyK" }, { control: "pad.y" }] }));
   must(og.input.defineAction(world, { name: "dodge", label: "Roll", bufferTicks: 8, bindings: [{ control: "Space" }, { control: "KeyL" }, { control: "pad.a" }] }));
   must(og.input.defineAction(world, { name: "walk", label: "Walk", bindings: [{ control: "ShiftLeft" }, { control: "pad.leftStick" }] }));
+  must(og.input.defineAction(world, { name: "use", label: "Use", bufferTicks: 4, bindings: [{ control: "KeyE" }, { control: "pad.b" }] }));
 
   const b = body(world, "knight", "knight", SPAWN, Math.PI);
   const k = b.entity;
@@ -40,6 +45,13 @@ export function buildKnight(world: World): Entity {
   must(world.insert(k, og.Hurt, { invulnerableTicks: 18, staggerTicks: 20, knockback: 3.5 }));
   must(world.insert(k, og.Perceivable, { team: 1, eyeHeight: 1.5 }));
   ragdoll(world, b);
+  // Stamina, and the roll that spends it (og.abilities): the Knight system uses it on a roll press.
+  const stamina = must(world.spawn({ name: "stamina", parent: k, bare: true }));
+  must(world.insert(stamina, og.Stat, { base: STAMINA.base }));
+  const roll = must(world.spawn({ name: "roll", parent: k, bare: true }));
+  must(world.insert(roll, og.Ability, { owner: k, ...ROLL, pool: stamina }));
+  // Hands for the yard's things: the winch held, a barrel carried and thrown (og.systems.interact).
+  must(world.insert(k, og.Interactor, { action: "use", range: 2.2, cone: 0.75, sight: true, sightMask: 1, rule: "centred", eye: { x: 0, y: 1.1, z: 0 } }));
 
   // The longsword in the right hand: its blade (the model's -Y) leaves the fist on the thumb side.
   const sword = wield(world, b, "sword", "knight/sword", 0.56, { x: -0.5, y: -0.5, z: 0.5, w: 0.5 }, { x: -0.02, y: 0.08, z: 0.42 });
@@ -157,11 +169,38 @@ function autopilot(world: World, k: Entity, fight: { autoWait: number; rollTicks
   return { x: (dx / bestD) * 0.3, z: (dz / bestD) * 0.3, dodge: false };
 }
 
+/** The bleed's stacks on the knight (0: none applied), from the status the Knight system found (findBleed). */
+export function bleedStacks(world: World): number {
+  const at = must(world.resource(Fight)).bleedStatus;
+  const s = at === 0 ? null : world.get(at, og.Status);
+  return s !== null && s.ok && s.value.applied ? s.value.stacks : 0;
+}
+
+/** After a new stack, the merged bleed among the knight's children; it is gone once it runs out. */
+function findBleed(world: World, k: Entity, fight: { bleedStatus: Entity; bleedScan: boolean }): void {
+  if (fight.bleedScan) {
+    fight.bleedScan = false;
+    fight.bleedStatus = 0 as Entity;
+    for (const c of world.children(k)) {
+      const s = world.get(c, og.Status);
+      if (s.ok && s.value.applied && s.value.kind === "bleed") fight.bleedStatus = c;
+    }
+  } else if (fight.bleedStatus !== 0 && !world.get(fight.bleedStatus, og.Status).ok) fight.bleedStatus = 0 as Entity;
+}
+
+/** A revenant's blow opens a bleed: a stack of it holds back STAMINA.bleed of the pool (og.Status, stacking). */
+function bleed(world: World, k: Entity): void {
+  const s = must(world.spawn({ parent: k, bare: true }));
+  must(world.insert(s, og.Status, { kind: "bleed", stacking: "stack", stacks: 1, maxStacks: STAMINA.bleedStacks, ticks: STAMINA.bleedTicks }));
+  const m = must(world.spawn({ parent: s, bare: true }));
+  must(world.insert(m, og.Modifier, { stat: world.find("stamina")!, op: "add", amount: -STAMINA.bleed }));
+}
+
 /** Movement, facing, the roll and the graph's parameters. Runs after og.combat has played this tick's move. */
 export const Knight = defineSystem("Knight", {
   reads: [og.Attack, og.AttackMove, og.OrbitCamera, og.Health, Revenant, og.Damaged, og.HitEvent, og.AnimationEvent, og.Transform],
-  writes: [og.CharacterController, og.Transform, og.Attack, og.Hurt, og.AnimationGraph, og.AudioEvent, Fight, og.PostEffects, og.PointerLock],
-  after: ["og.combat"],
+  writes: [og.CharacterController, og.Transform, og.Attack, og.Hurt, og.AnimationGraph, og.AudioEvent, Fight, og.PostEffects, og.PointerLock, og.Ability, og.Stat, og.AbilityUsed, og.Status, og.Modifier, og.Parent],
+  after: ["og.combat", "og.abilities"],
   state: "session",
   value: "playing",
 }, (_q, time, world) => {
@@ -181,6 +220,15 @@ export const Knight = defineSystem("Knight", {
   const moving = dt > 0;
   const attack = must(world.get(k, og.Attack));
 
+  // Stamina is its pool less what the bleed holds back, every tick; it comes back while he moves.
+  const stamina = world.find("stamina")!;
+  const pool = must(world.get(stamina, og.Stat));
+  findBleed(world, k, fight);
+  const stacks = bleedStacks(world);
+  og.assert.always(pool.value === pool.base - STAMINA.bleed * stacks, "stamina is its pool less the bleed's stacks", { base: pool.base, value: pool.value });
+  og.assert.always(stacks <= STAMINA.bleedStacks, "the bleed stacks to 3 at most");
+  if (moving && pool.base < STAMINA.base) must(world.set(stamina, og.Stat, { base: Math.min(STAMINA.base, pool.base + STAMINA.regen) }));
+
   // Struck: a flinch, pushed back.
   for (const d of world.events(og.Damaged)) {
     if (d.target !== k) continue;
@@ -188,6 +236,8 @@ export const Knight = defineSystem("Knight", {
     fight.rollTicks = 0;
     fight.hurtFlash = 0.35;
     must(world.set(k, og.CharacterController, { addVelocity: d.knockback }));
+    bleed(world, k);
+    fight.bleedScan = true;
   }
 
   // The input, turned by the camera's heading; or the autopilot's.
@@ -211,8 +261,12 @@ export const Knight = defineSystem("Knight", {
   if (len > 1) { wx /= len; wz /= len; }
   const amount = Math.min(1, len);
 
-  // The roll: from idle or a swing's cancel window, toward the input (else straight on).
-  if (fight.rollTicks === 0 && fight.flinchTicks === 0 && attack.cancelable && cc.grounded && (dodge || og.input.consume(world, "dodge"))) {
+  // A roll pressed while a swing cannot be cut is refused (the press waits its buffer for the window).
+  if (attack.move !== 0 && !attack.cancelable && og.input.isActionJustPressed(world, "dodge")) fight.refused += 1;
+  // The roll: from idle or a swing's cancel window, toward the input (else straight on), if a charge and the stamina allow it.
+  const pressed = fight.rollTicks === 0 && fight.flinchTicks === 0 && attack.cancelable && cc.grounded && (dodge || og.input.consume(world, "dodge"));
+  if (pressed && !og.abilities.use(world, world.find("roll")!).ok) fight.spent += 1;
+  else if (pressed) {
     const dir = amount > 0.2 ? heading(wx, wz) : fight.facing;
     fight.rollTicks = KNIGHT.rollTicks;
     fight.rollX = math.sin(dir);
@@ -246,6 +300,9 @@ export const Knight = defineSystem("Knight", {
     if (move.swing !== fight.lastSwing) {
       fight.lastSwing = move.swing;
       fight.swings += 1;
+      // The combo's record: two bits a move, from the low end, the first 16 moves.
+      if (fight.starts < 16) fight.seq += action << (2 * fight.starts);
+      fight.starts += 1;
       if (amount > 0.2) fight.facing = heading(wx, wz);
       const q = quarry(world, t.position, fight.facing, 4);
       if (q) fight.facing = heading(q.x - t.position.x, q.z - t.position.z);
@@ -284,13 +341,23 @@ export const Knight = defineSystem("Knight", {
   const ground = Math.sqrt(cc.velocity.x * cc.velocity.x + cc.velocity.z * cc.velocity.z);
   must(world.set(k, og.AnimationGraph, { p0: action === Act.Move ? ground : 0, p1: action }));
 
-  // Footfalls while moving on foot.
+  // Footfalls while moving on foot: of the clips blended, only the one weighing most of the layer sounds one.
+  let dominant = 0;
   for (const ev of world.events(og.AnimationEvent)) {
-    if (ev.entity === k && ev.name === "step" && ev.dominant && ground > 0.6) {
+    if (ev.entity !== k || ev.name !== "step") continue;
+    fight.markers += 1;
+    if (ev.dominant) {
+      fight.dominantSteps += 1;
+      dominant += 1;
+    }
+    og.assert.always(ev.weight <= 0.5 || ev.dominant, "a clip weighing most of its layer is dominant", { weight: ev.weight, dominant: ev.dominant });
+    og.assert.sometimes(!ev.dominant && ev.weight > 0, "a footfall of the lighter clip fires too");
+    if (ev.dominant && ground > 0.6) {
       play(world, k, "step");
       fight.steps += 1;
     }
   }
+  og.assert.always(dominant <= 1, "one footfall a tick sounds at most", { dominant });
 
   // The red of a blow taken, fading.
   const post = must(world.resource(og.PostEffects));

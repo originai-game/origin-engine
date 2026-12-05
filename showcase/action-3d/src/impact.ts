@@ -4,7 +4,7 @@
 // holds longest. Blows on crates and barrels knock them over.
 import { og, defineSystem, type Entity, type World } from "@origingame/engine";
 import { play } from "./sfx.ts";
-import { Fight, Revenant } from "./state.ts";
+import { Fight, Revenant, Splint, Struck } from "./state.ts";
 import { must } from "./util.ts";
 
 const FX = { flesh: "impact-flesh", sparks: "impact", slash: "slash", wood: "impact-wood", dust: "dust" } as const;
@@ -22,8 +22,8 @@ function weight(world: World, move: Entity, health: number): number {
 }
 
 export const Impact = defineSystem("Impact", {
-  reads: [og.HitEvent, og.Damaged, Revenant, og.Time],
-  writes: [og.Transform, og.Vfx, og.Model, og.AudioEvent, og.RigidBody, og.Velocity, Fight],
+  reads: [og.HitEvent, og.Damaged, og.Hurt, og.Attack, og.Fractured, og.Destructible, og.Chunk, Revenant, og.Time],
+  writes: [og.Transform, og.Vfx, og.Model, og.AudioEvent, og.RigidBody, og.Velocity, Fight, Struck, Splint],
   after: ["og.combat", "Revenants"],
   state: "session",
   value: "playing",
@@ -31,15 +31,44 @@ export const Impact = defineSystem("Impact", {
   const fight = must(world.resource(Fight));
   const knight = world.find("knight");
 
-  // Steel on wood: the crate or barrel is knocked away from the blade.
+  // A blow that met the knight inside his i-frames (a roll's, or the moments after a blow) deals nothing.
+  const guard = knight === null ? 0 : must(world.get(knight, og.Hurt)).invulnerableUntil;
   for (const hit of world.events(og.HitEvent)) {
-    if (hit.hurt !== 0 || !world.has(hit.target, og.RigidBody)) continue;
-    const push = 160;
-    must(og.physics.applyImpulse(world, hit.target, { x: -hit.normal.x * push, y: 40, z: -hit.normal.z * push }, hit.point));
+    // og.play reports a target once a swing of a blade, however many ticks the blade sweeps through it.
+    const last = world.get(hit.target, Struck);
+    if (last.ok && last.value.volume === hit.volume && last.value.swing === hit.swing + 1) fight.dups += 1;
+    if (last.ok) must(world.set(hit.target, Struck, { volume: hit.volume, swing: hit.swing + 1 }));
+    else must(world.insert(hit.target, Struck, { volume: hit.volume, swing: hit.swing + 1 }));
+    if (hit.target === knight && hit.hurt !== 0 && time.tick < fight.guardUntil) fight.shrugged += 1;
+  }
+  fight.guardUntil = guard;
+
+  // Steel on wood: a crate splits where the blade met it (a charged slash harder), a barrel is knocked away.
+  for (const hit of world.events(og.HitEvent)) {
+    if (hit.hurt !== 0) continue;
+    const owner = world.get(hit.target, og.Chunk);
+    const prop = owner.ok ? owner.value.destructible : hit.target;
+    if (world.has(prop, og.Destructible)) {
+      // Its chunks are targets of their own: one blow a swing, wherever the blade meets it.
+      const last = world.get(prop, Splint);
+      if (last.ok && last.value.volume === hit.volume && last.value.swing === hit.swing + 1) continue;
+      if (last.ok) must(world.set(prop, Splint, { volume: hit.volume, swing: hit.swing + 1 }));
+      else must(world.insert(prop, Splint, { volume: hit.volume, swing: hit.swing + 1 }));
+      const heavy = knight !== null && must(world.get(knight, og.Attack)).move === world.find("move/charged");
+      must(og.destruction.damage(world, prop, { point: hit.point, radius: 0.6, innerRadius: 0.3, amount: heavy ? 9000 : 2500, impulse: { x: -hit.normal.x * 140, y: 60, z: -hit.normal.z * 140 } }));
+    } else if (world.has(hit.target, og.RigidBody)) {
+      must(og.physics.applyImpulse(world, hit.target, { x: -hit.normal.x * 160, y: 40, z: -hit.normal.z * 160 }, hit.point));
+    } else continue;
     fx(world, FX.wood, hit.point, 0.8);
     og.time.hitStop(world, 3);
     og.camera.shake(world, 0.2);
     fight.propHits += 1;
+  }
+
+  for (const f of world.events(og.Fractured)) {
+    if (f.chunks === 0) continue;
+    fight.chunks += f.chunks;
+    og.assert.reachable("a crate splits");
   }
 
   for (const d of world.events(og.Damaged)) {
