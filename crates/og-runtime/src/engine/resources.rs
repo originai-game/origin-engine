@@ -237,27 +237,49 @@ fn unregistered_default(eng: &Engine, name: &str) -> Option<Vec<u8>> {
     st.layouts.get(name)?.encode(None, None).ok()
 }
 
-/// `og_engine_read_resource`: a packed memory copy and its layout epoch.
-pub fn read_resource(world: u32, resource: &str) -> Result<og_api::wire::ResourceCopy, String> {
-    let read = || -> Result<Vec<u8>, String> {
-        if computed_resource(resource) {
-            return Err(format!("'{resource}' is a computed resource"));
-        }
-        let eng = engine(world)?;
-        if let Some(bytes) = unregistered_default(&eng, resource) {
-            return Ok(bytes);
-        }
-        let id = resource_id(&eng, resource)?;
-        match running(world) {
-            // SAFETY: the frame is published while its system runs. The
-            // context refuses a resource its system did not declare.
-            Some(f) => unsafe { f.ctx() }.resource_bytes(id).map_err(err),
-            None => eng.world()?.resource_bytes(id).map_err(err),
+/// `og_engine_read_resource`: a packed memory copy, its write clock and
+/// its layout epoch; no bytes when `since` is still the resource's clock
+/// (the reader's copy is current: a large resource read by every system
+/// of a tick is not copied again while none of them wrote it).
+pub fn read_resource(
+    world: u32,
+    resource: &str,
+    since: f64,
+) -> Result<og_api::wire::ResourceCopy, String> {
+    if computed_resource(resource) {
+        return Err(format!("'{resource}' is a computed resource"));
+    }
+    let eng = engine(world)?;
+    // A lazy resource no game has named: its default, which no write moves (clock 0).
+    if let Some(bytes) = unregistered_default(&eng, resource) {
+        return Ok(og_api::wire::ResourceCopy {
+            epoch: layout_epoch(),
+            written: Some(0.0),
+            bytes,
+        });
+    }
+    let id = resource_id(&eng, resource)?;
+    let running = running(world);
+    // SAFETY: the frame is published while its system runs. The context
+    // refuses a resource its system did not declare.
+    let written = match running {
+        Some(f) => unsafe { f.ctx() }.resource_written(id).map_err(err)?,
+        None => eng.world()?.resource_written(id),
+    }
+    .map_or(0.0, |w| w as f64);
+    let bytes = if since != 0.0 && since == written {
+        Vec::new()
+    } else {
+        match running {
+            // SAFETY: as above.
+            Some(f) => unsafe { f.ctx() }.resource_bytes(id).map_err(err)?,
+            None => eng.world()?.resource_bytes(id).map_err(err)?,
         }
     };
     Ok(og_api::wire::ResourceCopy {
         epoch: layout_epoch(),
-        bytes: read()?,
+        written: Some(written),
+        bytes,
     })
 }
 

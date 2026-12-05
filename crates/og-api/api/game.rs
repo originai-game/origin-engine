@@ -652,7 +652,13 @@ pub struct ResourceLayout {
 pub struct ResourceCopy {
     /// Live layout mutation counter used to refuse stale writes.
     pub epoch: u32,
-    /// The resource's packed native memory.
+    /// The resource's write clock as it was read (World::resource_written):
+    /// a later read given it answers no bytes while nothing wrote the
+    /// resource since. Ignored on a write.
+    #[og::optional]
+    pub written: f64,
+    /// The resource's packed native memory: empty when the read was given
+    /// the clock it still holds.
     pub bytes: Uint8Array,
 }
 

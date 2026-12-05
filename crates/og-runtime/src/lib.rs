@@ -362,8 +362,9 @@ pub fn og_engine_component_layout(
 pub fn og_engine_read_resource(
     world: u32,
     resource: String,
+    since: f64,
 ) -> Result<og_api::wire::ResourceCopy, String> {
-    engine::read_resource(world, &resource)
+    engine::read_resource(world, &resource, since)
 }
 
 pub fn og_engine_write_resource_bytes(

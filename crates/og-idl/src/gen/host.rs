@@ -384,9 +384,13 @@ const LIFECYCLE: &[LifecycleMember] = &[
     ),
     (
         "og_engine_read_resource",
-        &[("world", "u32", "number"), ("resource", "String", "string")],
+        &[
+            ("world", "u32", "number"),
+            ("resource", "String", "string"),
+            ("since", "f64", "number"),
+        ],
         "Self::Bytes",
-        "OGWire Result<ResourceCopy>: a resource's packed memory and its live layout epoch. Refused for an undeclared system read or an unregistered resource.",
+        "OGWire Result<ResourceCopy>: a resource's packed memory, its write clock and its live layout epoch; no bytes when `since` (a clock an earlier read answered; 0 for none) is still its clock, so a copy kept since is current. Refused for an undeclared system read or an unregistered resource.",
     ),
     (
         "og_engine_write_resource_bytes",

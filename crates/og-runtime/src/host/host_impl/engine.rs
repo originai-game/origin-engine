@@ -50,9 +50,14 @@ macro_rules! __og_host_bindings_engine {
                     world, resource,
                 ))
             }
-            fn og_engine_read_resource(&self, world: u32, resource: String) -> Self::Bytes {
+            fn og_engine_read_resource(
+                &self,
+                world: u32,
+                resource: String,
+                since: f64,
+            ) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_engine_read_resource(
-                    world, resource,
+                    world, resource, since,
                 ))
             }
             fn og_engine_write_resource_bytes(

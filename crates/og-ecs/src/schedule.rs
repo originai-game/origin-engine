@@ -748,6 +748,13 @@ impl<'w> SystemContext<'w> {
         self.world.resource_bytes(id)
     }
 
+    /// [`World::resource_written`] of resource `id` (declared read).
+    pub fn resource_written(&self, id: SchemaId) -> Result<Option<u64>> {
+        self.world.registry.check(id)?;
+        self.require(id, false)?;
+        Ok(self.world.resource_written(id))
+    }
+
     /// Overwrites resource `id`, which must be present, from packed bytes,
     /// immediately (declared write; never `Time`).
     pub fn set_resource_bytes(&self, id: SchemaId, bytes: &[u8]) -> Result<()> {

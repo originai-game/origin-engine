@@ -32,6 +32,8 @@ interface RecordCopy {
   view: DataView;
   /** `engineCalls` when the bytes were the engine's; -1: never. */
   at: number;
+  /** The engine's write clock for the resource when the bytes were its (ResourceCopy.written); 0: none known. */
+  written: number;
   dirty: boolean;
   handle: object | null;
 }
@@ -47,6 +49,8 @@ export function forgetRecords(world: number): void {
 
 function writeRecord(r: RecordCopy): void {
   r.dirty = false;
+  // The write moves the engine's clock: the next read copies the bytes again.
+  r.written = 0;
   const answer = decodeWire<Result<void>>(rt.host!.abi.og_engine_write_resource_bytes(r.world, r.name, encodeWire({ epoch: r.layout.epoch, bytes: r.bytes } satisfies ResourceCopy)));
   rt.engineCalls++;
   if (!answer.ok) {
@@ -87,7 +91,7 @@ export function recordOf(world: number, name: string): RecordCopy | null {
     return null;
   }
   const bytes = new Uint8Array(layout.size);
-  const r: RecordCopy = { world, name, layout, bytes, view: new DataView(bytes.buffer), at: -1, dirty: false, handle: null };
+  const r: RecordCopy = { world, name, layout, bytes, view: new DataView(bytes.buffer), at: -1, written: 0, dirty: false, handle: null };
   byName.set(name, r);
   return r;
 }
@@ -95,9 +99,19 @@ export function recordOf(world: number, name: string): RecordCopy | null {
 /** Brings the copy up to the engine's value when an engine call happened since; false when the engine refused. */
 export function refresh(r: RecordCopy): boolean {
   if (r.dirty || r.at === rt.engineCalls) return true;
-  const answer = decodeWire<Result<ResourceCopy>>(rt.host!.abi.og_engine_read_resource(r.world, r.name));
+  // The clock the copy was read at: the engine answers no bytes while nothing has written the resource since.
+  const answer = decodeWire<Result<ResourceCopy>>(rt.host!.abi.og_engine_read_resource(r.world, r.name, r.written));
   if (!answer.ok) return false;
-  const { epoch, bytes: fetched } = answer.value;
+  const { epoch, written = 0, bytes: fetched } = answer.value;
+  if (written !== 0 && written === r.written && epoch === r.layout.epoch) {
+    r.at = rt.engineCalls;
+    return true;
+  }
+  // Unchanged under a layout declared again (a reload): read the bytes whole.
+  if (fetched.length === 0 && r.written !== 0) {
+    r.written = 0;
+    return refresh(r);
+  }
   if (epoch !== r.layout.epoch || fetched.length !== r.layout.size) {
     // A reload or a new engine declared the layouts again.
     const layout = recordLayout(r.world, r.name);
@@ -115,6 +129,7 @@ export function refresh(r: RecordCopy): boolean {
   }
   r.bytes.set(fetched);
   r.at = rt.engineCalls;
+  r.written = written;
   return true;
 }
 

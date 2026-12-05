@@ -293,7 +293,12 @@ fn memory_view_metadata_and_resource_epochs_use_the_declared_wire_records() {
         wire::WireValue::from(json!({"left":3.0,"right":29.0}))
     );
 
-    let mut copy = og_engine_read_resource(engine, "WireSettings".into()).unwrap();
+    let mut copy = og_engine_read_resource(engine, "WireSettings".into(), 0.0).unwrap();
+    // Read again at the clock it answered: no bytes while nothing wrote it.
+    let clock = copy.written.unwrap();
+    assert!(clock > 0.0);
+    let same = og_engine_read_resource(engine, "WireSettings".into(), clock).unwrap();
+    assert_eq!((same.written, same.bytes.len()), (Some(clock), 0));
     let resource = og_engine_resource_layout(engine, "WireSettings".into()).unwrap();
     let left = resource
         .fields
@@ -308,6 +313,10 @@ fn memory_view_metadata_and_resource_epochs_use_the_declared_wire_records() {
         og_world_resource(engine, "WireSettings".into()).unwrap(),
         wire::WireValue::from(json!({"left":47.0,"right":11.0}))
     );
+    // A write moves the clock: the old one gets the new bytes.
+    let after = og_engine_read_resource(engine, "WireSettings".into(), clock).unwrap();
+    assert!(after.written.unwrap() > clock);
+    assert_eq!(after.bytes, copy.bytes);
     copy.epoch = copy.epoch.wrapping_sub(1);
     assert!(
         og_engine_write_resource_bytes(engine, "WireSettings".into(), &wire::encode_value(&copy))
