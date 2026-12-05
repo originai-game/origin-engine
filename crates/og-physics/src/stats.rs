@@ -137,6 +137,7 @@ pub(crate) fn now_ms() -> f64 {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::disallowed_methods)] // step timings for stats, never read by the tick
 fn native_ms() -> f64 {
     use std::sync::OnceLock;
     use std::time::Instant;

@@ -5,6 +5,8 @@
 //! made.
 //!
 //!     cargo run --release -p og-ui-next --example arena_costs [N]
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 use og_ui_next::arena::{Arena, Id};
 use rune_taffy::CompactStyle;

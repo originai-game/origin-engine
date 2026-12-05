@@ -6,6 +6,8 @@
 //! First it prints one character's profile: the median time of each stage
 //! of a job (pass 1 and pass 2 of the student's encoder, the student's
 //! heads, the decoder's units).
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 use std::time::Instant;
 

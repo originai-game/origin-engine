@@ -15,6 +15,8 @@
 //!   direction for a probe timeout of 2 x RTT (Linux's tail loss probe, at
 //!   least 10 ms). That is TCP at its best (no 200 ms delayed-ACK floor,
 //!   no backoff on a second loss), so a stall it shows is a floor.
+// Real time: connection deadlines, keepalives and rates, never the tick.
+#![allow(clippy::disallowed_methods)]
 
 use crate::auth::sign_hs256;
 use crate::protocol::{Authority, AvatarState, ClientMsg, Hello, ServerMsg};

@@ -15,6 +15,8 @@
 //! `--moving` also moves one static collider a tick (a platform game code
 //! carries): its og.Transform is written every tick, its archetype's
 //! og.Collider columns never.
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 #[path = "../tests/support/mod.rs"]
 mod support;

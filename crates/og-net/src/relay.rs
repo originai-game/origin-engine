@@ -35,6 +35,8 @@
 //! one repeats) is dropped `loss` times in a hundred and keeps no order, so
 //! it may overtake others. The draws come from `seed`, one sequence for the
 //! whole relay.
+// Real time: connection deadlines, keepalives and rates, never the tick.
+#![allow(clippy::disallowed_methods)]
 
 use crate::protocol::{
     self, Event, LOCKSTEP_CHANNEL, MAX_CAPACITY, MAX_ENGINE_MESSAGE, MAX_FRAME, MAX_MESSAGE,

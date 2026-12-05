@@ -16,6 +16,8 @@
 //! fluids2,fluid2,ragdolls` picks the scenes. Each row also gives the mean
 //! of the scene's own phase (`PhysicsSystem::stats`). Each scene's world
 //! hash must be the same in every mode.
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 #[path = "../tests/support/mod.rs"]
 mod support;

@@ -5,6 +5,8 @@
 //! numbers:
 //!
 //!   cargo run --release -p og-physics --example soft_costs
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 use og_core::glam::{Vec2, Vec3};
 use og_ecs::{World, WorldDesc};

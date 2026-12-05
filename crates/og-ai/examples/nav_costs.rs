@@ -2,6 +2,8 @@
 //! 256 × 256 grid and on a baked navmesh, path queries, flow fields, the bake.
 //!
 //!     cargo run --release -p og-ai --example nav_costs > the former test sample
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 use og_ai::nav::bake::{bake, box_triangles};
 use og_ai::nav::*;

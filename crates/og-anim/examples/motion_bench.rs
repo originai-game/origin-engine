@@ -7,6 +7,8 @@
 //!
 //! A case file is og-motion-train's: `input.*` tensors (the seven graph inputs)
 //! and `expected.counts`, `expected.tokens`, `expected.motion`.
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 use std::time::Instant;
 

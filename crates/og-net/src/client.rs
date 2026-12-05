@@ -9,6 +9,8 @@
 //! thread connects again for `RECONNECT_WINDOW_MS`, asks again what was
 //! unanswered or joins the room it was in again, and the engine hears the
 //! new `joined`. Only a room that could not be had back is a `left`.
+// Real time: connection deadlines, keepalives and rates, never the tick.
+#![allow(clippy::disallowed_methods)]
 
 use crate::protocol::{
     self, MAX_FRAME, PING_MS, RECONNECT_FIRST_MS, RECONNECT_MAX_MS, RECONNECT_WINDOW_MS, SILENT_MS,

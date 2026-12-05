@@ -7,6 +7,8 @@
 //! Release builds only give meaningful numbers:
 //!
 //!   cargo run --release -p og-physics --example anim_physics_costs
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 use og_core::glam::{Quat, Vec2, Vec3};
 use og_ecs::{World, WorldDesc};

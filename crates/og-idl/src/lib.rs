@@ -353,6 +353,7 @@ pub fn write<'a>(root: &Path, files: &'a [Generated]) -> std::io::Result<Vec<&'a
     Ok(written)
 }
 
+#[allow(clippy::disallowed_methods)] // a unique scratch name
 fn scratch_dir() -> PathBuf {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static N: AtomicUsize = AtomicUsize::new(0);

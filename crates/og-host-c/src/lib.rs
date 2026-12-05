@@ -23,6 +23,8 @@
 //! (Linux needs `libudev-dev`). Saves go to the player's data directory
 //! (`OG_DATA_DIR` overrides) unless the package bundles a store provider
 //! (`package.ts --provider`, `--provider-lib`).
+// A host: it gives the engine real time (the tick's clock is the world's).
+#![allow(clippy::disallowed_methods)]
 
 #[doc(hidden)]
 #[rustfmt::skip]

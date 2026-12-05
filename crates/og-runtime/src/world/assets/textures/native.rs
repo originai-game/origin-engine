@@ -214,6 +214,7 @@ impl Textures {
                 }
             }
             let (send, receiver) = mpsc::channel();
+            #[allow(clippy::disallowed_methods)] // decode timings for the trace, never the tick
             let queued = Instant::now();
             let start = crate::author::trace::start();
             let cancelled = Arc::new(AtomicBool::new(false));
@@ -225,6 +226,7 @@ impl Textures {
                     return;
                 }
                 let offset = queued.elapsed().as_secs_f64() * 1000.0;
+                #[allow(clippy::disallowed_methods)]
                 let began = Instant::now();
                 let answer = work();
                 let ms = began.elapsed().as_secs_f64() * 1000.0;

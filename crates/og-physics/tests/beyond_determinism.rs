@@ -23,6 +23,7 @@ use std::time::Instant;
 use support::beyond::*;
 
 fn check(profile: u32) -> String {
+    #[allow(clippy::disallowed_methods)] // reports the test's own run time
     let started = Instant::now();
     let second = std::thread::spawn(move || {
         let (mut b, pb, cb) = build(7, profile);

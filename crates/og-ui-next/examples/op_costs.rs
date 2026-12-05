@@ -10,6 +10,8 @@
 //! allocations.
 //!
 //!     cargo run --release -p og-ui-next --example op_costs [N]
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 use og_api::wire::{UiEventKind, UiHostTag};
 use og_ui_next::icons::IconAtlas;

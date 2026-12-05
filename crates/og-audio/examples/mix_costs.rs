@@ -6,6 +6,8 @@
 //! of audio, and the same without effects.
 //!
 //!     cargo run --release -p og-audio --example mix_costs > the former test sample
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 use og_audio::{
     AudioBusFx, AudioDesc, AudioListener, AudioSource, Bus, HeadlessMode, HeadlessSink, SoundBank,

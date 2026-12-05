@@ -19,6 +19,8 @@
 //! to find where splitting the sync and the readout by ranges pays.
 //! `--phases` prints, for each scene, the mean of each phase of the step
 //! over the timed ticks (`PhysicsSystem::stats`) and whether it split.
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 #[path = "../tests/support/mod.rs"]
 mod support;

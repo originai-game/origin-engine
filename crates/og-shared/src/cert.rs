@@ -3,6 +3,8 @@
 //! certificate authority: an ECDSA P-256 key, valid at most 14 days, as the
 //! WebTransport spec requires of a certificate named by hash. A server on a
 //! public name uses a CA's certificate instead and needs no hash.
+// Real time: connection deadlines, keepalives and rates, never the tick.
+#![allow(clippy::disallowed_methods)]
 
 /// A certificate, its key (both PEM) and the certificate's SHA-256.
 pub struct SelfSigned {

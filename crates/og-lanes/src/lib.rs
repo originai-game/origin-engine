@@ -476,6 +476,7 @@ fn trace_clock() -> fn() -> f64 {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::disallowed_methods)] // trace timestamps, never read by the tick
 fn builtin_clock() -> f64 {
     static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     ORIGIN

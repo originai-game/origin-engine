@@ -12,6 +12,8 @@
 //! example in the dev profile (og-audio at opt-level 0), so they are
 //! ratios to the base more than real-time costs; the release mixer is
 //! measured by the perf lane.
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 use og_audio::schema::panning_model;
 use og_audio::{

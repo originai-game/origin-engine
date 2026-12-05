@@ -19,6 +19,8 @@
 //!   keep up (`OUT_QUEUE` messages behind) is closed: its avatar lingers.
 //! - [`Server::drain`] (SIGTERM in `og world-server`) refuses new joins,
 //!   tells every client `moving`, and the server stops once nobody is left.
+// Real time: connection deadlines, keepalives and rates, never the tick.
+#![allow(clippy::disallowed_methods)]
 
 use crate::auth::{AuthError, Verifier, parse_jwks};
 use crate::config::Config;

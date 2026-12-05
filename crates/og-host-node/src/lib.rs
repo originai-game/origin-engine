@@ -32,6 +32,8 @@
 //!   og-probe's `ProbeServer` at `127.0.0.1:<port>/probe`), cooked files read
 //!   from disk (`Hooks::read_asset`) and og-bundle's `transcode` feature,
 //!   which the runtime's texture workers transcode Basis textures with.
+// A host: it gives the engine real time (the tick's clock is the world's).
+#![allow(clippy::disallowed_methods)]
 
 mod jsx;
 

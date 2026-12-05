@@ -581,6 +581,7 @@ impl Gpu {
             )));
         }
         #[cfg(not(target_arch = "wasm32"))]
+        #[allow(clippy::disallowed_methods)] // a load-time report, never the tick
         let compile_start = std::time::Instant::now();
         let pipelines = KERNELS
             .iter()
@@ -615,6 +616,7 @@ impl Gpu {
         #[cfg(not(target_arch = "wasm32"))]
         let compile_ms = compile_start.elapsed().as_secs_f64() * 1000.0;
         #[cfg(not(target_arch = "wasm32"))]
+        #[allow(clippy::disallowed_methods)] // a load-time report, never the tick
         let upload_start = std::time::Instant::now();
         let (mut weights, mut lengths, mut shapes) =
             (HashMap::new(), HashMap::new(), HashMap::new());

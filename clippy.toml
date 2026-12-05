@@ -8,7 +8,15 @@
 # boot's long GPU-process tasks in Chrome (fork s71): a crate that makes
 # GPU buffers writes them with writeBuffer there instead (og-anim's motion
 # buffer_init; og-render's clippy.toml bans it as well).
+# Wall-clock time never reaches the tick (AGENTS.md §Architecture: fixed tick,
+# deterministic): a simulation crate reads its time from the world. Hosts,
+# networking and tools that time real work allow it at their crate root;
+# a timer in a simulation crate that never feeds the tick (stats, GPU
+# compile times) takes a scoped #[allow]. Crates with a clippy.toml of their
+# own (render, cook, tools) do not read this list.
 disallowed-methods = [
+  { path = "std::time::Instant::now", reason = "wall clock: simulation reads tick time from the world" },
+  { path = "std::time::SystemTime::now", reason = "wall clock: simulation reads tick time from the world" },
   { path = "wgpu::util::DeviceExt::create_buffer_init", reason = "mapped at creation on the web: buffer_init (og-render, og-anim motion)" },
   { path = "f32::sin", reason = "host libm: og_core::math::sin" },
   { path = "f32::cos", reason = "host libm: og_core::math::cos" },

@@ -17,6 +17,7 @@ use support::pile::{self, BODIES, PileStats};
 
 #[test]
 fn the_pile_is_deterministic_and_a_restore_at_tick_1800_ends_in_the_same_world() {
+    #[allow(clippy::disallowed_methods)] // reports the test's own run time
     let started = Instant::now();
     // The second run goes on its own thread (a world is Send); it is the
     // same simulation either way.

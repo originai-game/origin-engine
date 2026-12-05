@@ -12,6 +12,8 @@
 //! (`target_positions` [S,4,30,3], `target_rotations` [S,4,30,3,3],
 //! `num_targets` [S]): one goal a step. The motion is the context and every
 //! generated frame after it.
+// A benchmark: it times real work with the wall clock.
+#![allow(clippy::disallowed_methods)]
 
 use std::time::Instant;
 

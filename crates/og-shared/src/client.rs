@@ -8,6 +8,8 @@
 //! WebTransport at `https://host:port/` ([`Client::connect_wt`]): proposals
 //! as datagrams, the rest on one stream (crate::wt), on a small runtime of
 //! the client's own thread.
+// Real time: connection deadlines, keepalives and rates, never the tick.
+#![allow(clippy::disallowed_methods)]
 
 use rustls::{ClientConfig, RootCertStore};
 use std::io;
