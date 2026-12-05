@@ -162,21 +162,20 @@ pub enum VfxDrawKind {
 pub enum VfxCue<'a> {
     /// An `event` or `impact` line's time came.
     Event(&'a VfxEventKey),
-    /// A `flipbook` element's clip (or its life) is over: its sprite goes.
-    FlipbookEnd {
-        element: usize,
-    },
     Shake {
         trauma: f32,
     },
-    /// A `sound` element starts, at the playback rate the seed picked.
+    /// A `sound` element starts, at the playback rate the seed picked, on
+    /// `tick` of the instance's clock (counted from its start).
     Sound {
         element: usize,
         playback_rate: f32,
+        tick: u64,
     },
-    /// A `flipbook` element starts.
+    /// A `flipbook` element starts, on `tick` of the instance's clock.
     Flipbook {
         element: usize,
+        tick: u64,
     },
 }
 
@@ -212,20 +211,36 @@ impl Vfx {
         ticks(self.duration, rate).max(1)
     }
 
-    /// Whether a non-looping instance is over after advancing to `next_elapsed`
-    /// scaled seconds at tick rate `rate`.
-    pub fn ended_at(&self, next_elapsed: f64, rate: f32) -> bool {
-        if self.looping {
-            return false;
-        }
-        let len = self.length_ticks(rate);
-        let hi = (next_elapsed * f64::from(rate) - 1e-3).floor() as i64;
-        hi >= 0 && (hi as u64) >= len
+    /// Its length in seconds as it plays at tick rate `rate`: whole ticks.
+    pub fn cycle_seconds(&self, rate: f32) -> f64 {
+        self.length_ticks(rate) as f64 / f64::from(rate)
     }
 
-    /// What an instance cues while advancing from `prev_elapsed` to
-    /// `next_elapsed` scaled seconds (respecting `og.TimeGroup`), at world tick
-    /// rate `rate`. Partitions all integer cue ticks without gaps or duplicates.
+    /// When an instance stops, in its seconds: `stopped` (when it was
+    /// told to stop), or a non-looping effect's end if that is sooner;
+    /// None for a looping one playing on. From then it starts and cues
+    /// nothing, its emitters stop emitting and its trails stop moving,
+    /// both living out ([`Vfx::draws_at`]).
+    pub fn stops_at(&self, stopped: Option<f64>, rate: f32) -> Option<f64> {
+        let end = (!self.looping).then(|| self.cycle_seconds(rate));
+        match (stopped, end) {
+            (Some(s), Some(e)) => Some(s.min(e)),
+            (s, e) => s.or(e),
+        }
+    }
+
+    /// The tick of its own clock that `elapsed` seconds land on (rounded
+    /// up): what its emitters' and trails' clocks read, counted from its
+    /// start. Its seconds run at the world's tick rate times its scale, so
+    /// at scale 1 this is the world's tick less its start.
+    pub fn clock_tick(elapsed: f64, rate: f32) -> u64 {
+        (elapsed * f64::from(rate) - 1e-6).ceil().max(0.0) as u64
+    }
+
+    /// What an instance cues while its time runs from `prev_elapsed` to
+    /// `next_elapsed` seconds: what lands on its ticks after the one
+    /// `prev_elapsed` reached, up to the one `next_elapsed` reaches (each
+    /// tick of its clock once, however its time is scaled).
     pub fn cues_timed(
         &self,
         seed: u32,
@@ -233,7 +248,6 @@ impl Vfx {
         prev_elapsed: f64,
         next_elapsed: f64,
         rate: f32,
-        clips: &[f32],
     ) -> Vec<VfxCue<'_>> {
         let lo = (prev_elapsed * f64::from(rate) - 1e-3).floor() as i64 + 1;
         let hi = (next_elapsed * f64::from(rate) - 1e-3).floor() as i64;
@@ -243,16 +257,14 @@ impl Vfx {
         }
         let len = self.length_ticks(rate);
         let lo = (lo as u64).max((hi as u64).saturating_sub(len));
-        self.cues(seed, values, lo..=(hi as u64), rate, clips)
+        self.cues(seed, values, lo..=(hi as u64), rate)
     }
 
     /// What an instance cues on its ticks `run` (counted from its start):
-    /// its events in time order, then per element in file order its
-    /// flipbook's end and its start. `clips` is, per element, the length in
-    /// seconds of a flipbook element's first clip (what ends one without a
-    /// `life`). An element whose `when` is off with `values` starts
-    /// nothing; a shake's trauma comes multiplied by its `amount` (a
-    /// sound's volume and a flipbook's size are the caller's,
+    /// its events in time order, then its elements' starts in file order,
+    /// each with the tick it landed on. An element whose `when` is off with
+    /// `values` starts nothing; a shake's trauma comes multiplied by its
+    /// `amount` (a sound's volume and a flipbook's size are the caller's,
     /// [`Vfx::amount`]).
     fn cues(
         &self,
@@ -260,34 +272,27 @@ impl Vfx {
         values: &[f32; MAX_PARAMS],
         run: std::ops::RangeInclusive<u64>,
         rate: f32,
-        clips: &[f32],
     ) -> Vec<VfxCue<'_>> {
         let len = self.length_ticks(rate);
-        // Whether a time lands on one of the ticks run (its tick in the
+        // The last of the ticks run a time lands on (its tick in the
         // cycle; a looping effect's end is its next start).
-        let due = |at: f32| -> bool {
+        let due = |at: f32| -> Option<u64> {
             let k = ticks(at, rate).min(len);
             let k = if self.looping { k % len } else { k };
             run.clone()
-                .any(|t| k == if self.looping { t % len } else { t })
+                .rev()
+                .find(|t| k == if self.looping { t % len } else { *t })
         };
         let mut out = Vec::new();
         for ev in &self.events {
-            if due(ev.time) {
+            if due(ev.time).is_some() {
                 out.push(VfxCue::Event(ev));
             }
         }
         for (i, el) in self.elements.iter().enumerate() {
-            if let VfxKind::Flipbook { .. } = el.kind {
-                let clip = clips.get(i).copied().unwrap_or(0.0);
-                let life = if el.life > 0.0 { el.life } else { clip };
-                if due(el.at + life) {
-                    out.push(VfxCue::FlipbookEnd { element: i });
-                }
-            }
-            if !due(el.at) || !self.plays(i, values) {
+            let Some(tick) = due(el.at).filter(|_| self.plays(i, values)) else {
                 continue;
-            }
+            };
             match &el.kind {
                 VfxKind::Shake { trauma } => out.push(VfxCue::Shake {
                     trauma: (trauma * self.amount(i, values)).min(1.0),
@@ -295,45 +300,60 @@ impl Vfx {
                 VfxKind::Sound { pitch, .. } => out.push(VfxCue::Sound {
                     element: i,
                     playback_rate: pitch[0] + (pitch[1] - pitch[0]) * random(seed, i),
+                    tick,
                 }),
-                VfxKind::Flipbook { .. } => out.push(VfxCue::Flipbook { element: i }),
+                VfxKind::Flipbook { .. } => out.push(VfxCue::Flipbook { element: i, tick }),
                 _ => {}
             }
         }
         out
     }
 
-    /// What an instance draws at `elapsed` scaled seconds into playback,
-    /// returning `(cycle_num, t_in_cycle, draws)`.
+    /// What an instance draws `elapsed` seconds into playback, counted on
+    /// its own clock from tick `start`. `stopped` is when it was told to
+    /// stop ([`Vfx::stops_at`]): past the stop only its emitters (no
+    /// longer emitting) and its trails (their heads held) draw, so their
+    /// particles and points live out.
     pub fn draws_at(
         &self,
         at: &VfxInstance,
         elapsed: f64,
         start: u64,
         rate: f32,
-    ) -> (u64, f32, Vec<VfxDraw>) {
+        stopped: Option<f64>,
+    ) -> Vec<VfxDraw> {
         if !elapsed.is_finite() || elapsed < 0.0 {
-            return (0, 0.0, Vec::new());
+            return Vec::new();
         }
         let len = self.length_ticks(rate);
-        let cycle_len = len as f64 / f64::from(rate);
+        let cycle_len = self.cycle_seconds(rate);
         let eps = 1e-4 / f64::from(rate);
-        let (cycle_num, t) = if self.looping {
-            let n = ((elapsed + eps) / cycle_len).floor().max(0.0) as u64;
-            let rem = (elapsed - n as f64 * cycle_len).max(0.0) as f32;
-            (n, rem)
+        let stop = self.stops_at(stopped, rate);
+        let over = stop.is_some_and(|s| elapsed > s + eps);
+        // The cycle playing, or the one the stop came in.
+        let anchor = if over {
+            stop.unwrap_or(elapsed)
         } else {
-            if elapsed > cycle_len + eps {
-                return (0, 0.0, Vec::new());
-            }
-            (0, elapsed as f32)
+            elapsed
         };
+        let cycle_num = if self.looping {
+            ((anchor + eps) / cycle_len).floor().max(0.0) as u64
+        } else {
+            0
+        };
+        let t = (elapsed - cycle_num as f64 * cycle_len).max(0.0) as f32;
         let cycle = start + cycle_num * len;
+        // Its stop, in the cycle's seconds and on its clock.
+        let stop_t = stop.map(|s| (s - cycle_num as f64 * cycle_len) as f32);
+        let stop_tick = stop.map(|s| start + Self::clock_tick(s, rate));
         let (seed, scale, tint, hue, m) = (at.seed, at.scale, at.tint, at.hue, at.transform);
         let mut out = Vec::new();
         for (i, el) in self.elements.iter().enumerate() {
             let te = t - el.at;
             if te < 0.0 || !self.plays(i, &at.params) {
+                continue;
+            }
+            if over && !matches!(el.kind, VfxKind::Emitter { .. } | VfxKind::Trail { .. }) {
                 continue;
             }
             let amount = self.amount(i, &at.params);
@@ -346,10 +366,19 @@ impl Vfx {
             let kind = match &el.kind {
                 VfxKind::Emitter { seed: s, .. } => {
                     let begin = cycle + ticks(el.at, rate);
+                    let own = (el.life > 0.0).then(|| begin + ticks(el.life, rate).max(1));
+                    let stop_tick = match (own, stop_tick) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                    // Stopped before it began: nothing of it lives.
+                    if stop_tick.is_some_and(|s| s <= begin) {
+                        continue;
+                    }
                     VfxDrawKind::Emitter {
                         transform: local,
                         start_tick: begin,
-                        stop_tick: (el.life > 0.0).then(|| begin + ticks(el.life, rate).max(1)),
+                        stop_tick,
                         // The element's index draws its own stream: emitters
                         // alike but for colour would otherwise throw their
                         // particles to the same places.
@@ -407,8 +436,10 @@ impl Vfx {
                     orbit,
                     rise,
                     ..
-                } if te <= el.life + lifetime => {
-                    let tc = te.min(el.life);
+                } if te <= trail_head(te, el.life, el.at, stop_t) + lifetime
+                    && stop_t.is_none_or(|s| s > el.at) =>
+                {
+                    let tc = trail_head(te, el.life, el.at, stop_t);
                     let a = orbit[1] * tc * std::f32::consts::TAU;
                     let (sa, ca) = og_core::math::sin_cos(a);
                     let p = Vec3::new(orbit[0] * ca, rise * tc, orbit[0] * sa);
@@ -492,6 +523,14 @@ impl Vfx {
                 kind,
             });
         }
-        (cycle_num, t, out)
+        out
     }
+}
+
+/// How far into its life a trail's head has gone at `te` seconds into it:
+/// to its life's end, or held where the effect stopped (`stop`, in the
+/// cycle's seconds).
+fn trail_head(te: f32, life: f32, at: f32, stop: Option<f32>) -> f32 {
+    let head = te.min(life);
+    stop.map_or(head, |s| head.min(s - at))
 }

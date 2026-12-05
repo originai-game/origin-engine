@@ -349,8 +349,8 @@ fn checked_vfx_timeline_preserves_native_fields_and_seeded_draws() {
         for tick in [0u32, 12, 24, 54, 90] {
             let elapsed = f64::from(tick) / 60.0;
             assert_eq!(
-                decoded.draws_at(&instance, elapsed, 5, 60.0),
-                native.draws_at(&instance, elapsed, 5, 60.0)
+                decoded.draws_at(&instance, elapsed, 5, 60.0, None),
+                native.draws_at(&instance, elapsed, 5, 60.0, None)
             );
         }
     }
@@ -378,7 +378,8 @@ fn checked_vfx_timeline_preserves_native_fields_and_seeded_draws() {
         );
     }
     // A looping effect's end is its next start: an event there is refused.
-    let looped = json!({"duration":1,"looping":true,"events":[{"time":1,"name":"x"}],"elements":[]});
+    let looped =
+        json!({"duration":1,"looping":true,"events":[{"time":1,"name":"x"}],"elements":[]});
     assert!(
         VfxInput::schema()
             .decode(looped)

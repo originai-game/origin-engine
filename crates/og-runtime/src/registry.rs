@@ -393,13 +393,21 @@ pub(crate) const LAZY: &[Lazy] = &[
         },
     },
     // 3D VFX: og.vfx plays composed effects, sends og.VfxEvent and
-    // despawns them, once a game names og.Vfx or og.VfxEvent.
+    // og.VfxEnded and plays their parts, once a game names one of them.
     Lazy {
         name: crate::bind::vfx::COMPONENT,
         enable: crate::bind::vfx::enable,
     },
     Lazy {
         name: crate::bind::vfx::EVENT,
+        enable: crate::bind::vfx::enable,
+    },
+    Lazy {
+        name: crate::bind::vfx::PART,
+        enable: crate::bind::vfx::enable,
+    },
+    Lazy {
+        name: crate::bind::vfx::ENDED,
         enable: crate::bind::vfx::enable,
     },
     // R7: og.particles simulates the systems whose emitters send events
@@ -765,7 +773,8 @@ pub(crate) const NEEDS: &[(&[&str], &[&str])] =
 
 /// Registers og.TimeGroup or og.TimeGroups (the resource at its default,
 /// every group at 1). The modules that scale an entity's dt read them as
-/// an engine service, as they read og.TimeScale, so no system is granted.
+/// an engine service, as they read og.TimeScale; og.vfx, which puts an
+/// effect's parts in its group, is granted og.TimeGroup.
 fn enable_time_groups(world: &mut World, name: &str) -> og_core::Result<()> {
     if name == og_core::TimeGroups::NAME {
         world.register::<og_core::TimeGroups>()?;
@@ -774,6 +783,9 @@ fn enable_time_groups(world: &mut World, name: &str) -> og_core::Result<()> {
         }
     } else {
         world.register::<og_core::TimeGroup>()?;
+        if world.systems().contains(&crate::bind::vfx::SYSTEM) {
+            world.grant(crate::bind::vfx::SYSTEM, &[og_core::TimeGroup::NAME])?;
+        }
     }
     Ok(())
 }

@@ -233,6 +233,9 @@ pub(crate) struct RenderState {
     /// RenderSettings.maxVfx or maxVfxParticles (the render dump's `vfx`).
     pub vfx_drawn: u32,
     pub vfx_dropped: u32,
+    /// The og.Vfx drawn with fewer particles, alone over
+    /// RenderSettings.maxVfxParticles.
+    pub vfx_thinned: u32,
     /// The inspector (development builds): its panel is drawn over the
     /// frame, above the game's UI.
     #[cfg(not(feature = "publish"))]
@@ -344,6 +347,7 @@ impl RenderState {
             glyphs_judged: Default::default(),
             vfx_drawn: 0,
             vfx_dropped: 0,
+            vfx_thinned: 0,
             #[cfg(not(feature = "publish"))]
             inspector: None,
             feel: Default::default(),

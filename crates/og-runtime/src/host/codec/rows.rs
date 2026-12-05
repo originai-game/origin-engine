@@ -42,11 +42,6 @@ impl Slot {
             at: layout.index_of(key),
         }
     }
-
-    /// Packed byte offset of this field in its layout, if present.
-    pub fn offset(&self) -> Option<usize> {
-        self.at.map(|(_, at)| at)
-    }
 }
 
 impl Key for Slot {

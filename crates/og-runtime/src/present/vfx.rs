@@ -1,35 +1,47 @@
 //! Composed effects in a frame: every playing og.Vfx expanded into the
 //! renderer's particle systems, effect meshes, trails, beams, lights and
-//! decals from (asset, seed, startTick, the tick) alone
+//! decals from (asset, seed, startTick, its seconds) alone
 //! (og_bundle::vfx's `Vfx::draws_at`), with the handles `crate::bind::vfx`
 //! linked at load. Nothing extraction makes is world state.
+//!
+//! Everything in one og.Vfx runs on its clock: its seconds (og.Vfx.elapsed,
+//! the global time scale times its og.TimeGroup's), counted in ticks of the
+//! world's rate from its start ([`og_bundle::vfx::Vfx::clock_tick`]). Its
+//! emitters and trails step on that clock at scale 1, so a slowed effect
+//! steps them more seldom and a paused one holds them, and a frame between
+//! two of its ticks draws them `behind` its latest.
 
 use crate::bind::vfx::{Link, UNSET, index, lock};
 use crate::host::codec::{Rec, Slot};
 use crate::present::extract::{Hierarchy, RenderState};
 use glam::{Mat4, Vec3};
-use og_bundle::vfx::{VfxDrawKind, VfxInstance};
+use og_bundle::vfx::{Vfx, VfxDrawKind, VfxInstance};
 use og_ecs::World;
 use og_render::{
     Beam, ColorCurve, Curve, Decal, EffectMesh, LightDesc, LightKind, ParticleSystem, RibbonUv,
     Trail, TrailStyle,
 };
 
-/// A playing og.Vfx expanded for the frame: its asset, start, look, layers,
-/// time scale and draws, and the particle slots its emitters hold.
+/// A playing og.Vfx expanded for the frame: its asset, start, clock, look,
+/// layers and draws, and the particle slots its emitters hold.
 ///
 /// Its emitters and trails are placed at the tick (the simulation and the
 /// history step from there) and drawn where the entity is drawn: `drawn`
 /// holds, by draw, an emitter's drawn transform in its tick transform's
 /// frame or a trail's drawn head less its tick head (as a translation),
-/// and `behind` how far before the tick the frame is; empty and 0 at the
-/// tick. Every part of one og.Vfx is drawn at the entity's one alpha.
+/// and `alpha_behind` how far before the world's tick the frame is; empty
+/// and 0 at the tick. Every part of one og.Vfx is drawn at the entity's
+/// one alpha.
 struct Playing<'a> {
     l: &'a crate::bind::vfx::Loaded,
     start: u64,
-    cycle_num: u64,
-    t_in_cycle: f32,
-    time_scale: f32,
+    /// Its clock's tick (its start plus [`Vfx::clock_tick`]): what its
+    /// emitters and trails step to.
+    clock: u64,
+    /// How far its seconds are short of `clock`, in its ticks (0 to 1).
+    lag: f32,
+    /// Its seconds per world second (the global scale times its group's).
+    scale: f32,
     layers: u32,
     /// og.Vfx.layer when og.Vfx.layered: its nodes in the 2D sprite order.
     layer: Option<i32>,
@@ -38,83 +50,48 @@ struct Playing<'a> {
     hue: f32,
     draws: Vec<og_bundle::vfx::VfxDraw>,
     drawn: Vec<Mat4>,
-    behind: f32,
+    alpha_behind: f32,
     slots: u64,
 }
 
-/// Which of the playing effects draw: all of them within
-/// RenderSettings.maxVfx and maxVfxParticles; past either, the oldest
-/// one-shot effects are left out first, then the oldest looping ones
-/// (the same start: the later in the scene's order first kept).
-fn kept(playing: &[Playing], q: &og_render::RenderQuality) -> Vec<bool> {
-    let mut kept = vec![true; playing.len()];
+impl Playing<'_> {
+    /// How far before its clock's tick a frame draws its emitters, in its
+    /// ticks: its lag, and the frame's place before the world's tick at
+    /// its scale.
+    fn behind(&self) -> f32 {
+        (self.lag + self.alpha_behind * self.scale).clamp(0.0, 1.0)
+    }
+}
+
+/// Which of the playing effects draw, and what share of their particles:
+/// all of them within RenderSettings.maxVfx and maxVfxParticles; past
+/// either, the oldest one-shot effects are left out first, then the oldest
+/// looping ones (the same start: the later in the scene's order first
+/// kept), down to the last, which is thinned to the particle budget rather
+/// than left out. 0 is left out.
+fn kept(playing: &[Playing], q: &og_render::RenderQuality) -> Vec<f32> {
+    let mut kept = vec![1.0; playing.len()];
     let (mut count, mut slots) = (playing.len(), playing.iter().map(|p| p.slots).sum::<u64>());
+    let budget = u64::from(q.max_vfx_particles);
     let mut order: Vec<usize> = (0..playing.len()).collect();
     order.sort_by_key(|&k| (playing[k].l.vfx.looping, playing[k].start, k));
     for k in order {
-        if count <= q.max_vfx as usize && slots <= u64::from(q.max_vfx_particles) {
+        let fits = count <= q.max_vfx as usize && slots <= budget;
+        if fits || (count == 1 && q.max_vfx > 0) {
             break;
         }
-        kept[k] = false;
+        kept[k] = 0.0;
         count -= 1;
         slots -= playing[k].slots;
     }
+    if count > 0 && slots > budget {
+        // One effect alone over the budget: thinned to it.
+        let share = budget as f32 / slots as f32;
+        for k in kept.iter_mut().filter(|k| **k > 0.0) {
+            *k = share;
+        }
+    }
     kept
-}
-
-/// Resolves stable `(start_tick, stop_tick)` for one composed VFX emitter so
-/// dynamic `og.TimeGroup` scale changes and `0.0` hitstops never restart the
-/// emitter, while looping cycles cleanly restart on each new `cycle_num`.
-#[allow(clippy::too_many_arguments)]
-fn resolve_vfx_emitter_ticks(
-    table: &mut og_core::IdMap<u64, (u64, u64, Option<u64>)>,
-    id: u64,
-    vfx_start: u64,
-    cycle_num: u64,
-    t_in_cycle: f32,
-    el_at: f32,
-    el_life: f32,
-    tick: u64,
-    rate: f32,
-    time_scale: f32,
-) -> (u64, Option<u64>) {
-    let te = (t_in_cycle - el_at).max(0.0);
-    let cycle_key = (vfx_start << 20) ^ cycle_num;
-    let eps = 1e-4 / rate.max(1.0);
-    let stopped = el_life > 0.0 && te + eps >= el_life;
-    let (start_tick, stop_tick) = match table.get(&id).copied() {
-        Some((ck, st, sp)) if ck == cycle_key => {
-            let sp = if stopped { sp.or(Some(tick)) } else { sp };
-            (st, sp)
-        }
-        _ => {
-            let st = if cycle_num == 0 && el_at == 0.0 {
-                vfx_start
-            } else if time_scale > 0.0 {
-                let ago = ((f64::from(te) / f64::from(time_scale)) * f64::from(rate))
-                    .round()
-                    .max(0.0) as u64;
-                tick.saturating_sub(ago)
-            } else {
-                tick
-            };
-            let sp = if stopped {
-                if time_scale > 0.0 {
-                    let dur = ((f64::from(el_life) / f64::from(time_scale)) * f64::from(rate))
-                        .round()
-                        .max(1.0) as u64;
-                    Some((st + dur).min(tick))
-                } else {
-                    Some(tick)
-                }
-            } else {
-                None
-            };
-            (st, sp)
-        }
-    };
-    table.insert(id, (cycle_key, start_tick, stop_tick));
-    (start_tick, stop_tick)
 }
 
 /// Collects playing `og.Vfx` instances directly from packed columns.
@@ -140,6 +117,7 @@ fn collect_playing<'a>(
         return Vec::new();
     }
     let groups = world.time_groups();
+    let global = world.time_scale().scale.max(0.0);
     let asset_s = Slot::of(layout, "asset");
     let seed_s = Slot::of(layout, "seed");
     let start_s = Slot::of(layout, "startTick");
@@ -152,7 +130,10 @@ fn collect_playing<'a>(
     let layered_s = Slot::of(layout, "layered");
     let layer_s = Slot::of(layout, "layer");
     let ran_s = Slot::of(layout, "ran");
+    let ran_from_s = Slot::of(layout, "ranFrom");
     let elapsed_s = Slot::of(layout, "elapsed");
+    let stopped_s = Slot::of(layout, "stoppedAt");
+    let ended_s = Slot::of(layout, "ended");
     let interpolated = separate_sim_transforms && h.frame_alpha().is_some();
     let mut params_buf = Vec::new();
     let mut playing = Vec::new();
@@ -165,18 +146,27 @@ fn collect_playing<'a>(
         if start == UNSET || tick < start {
             continue;
         }
-        let time_scale = groups
-            .as_ref()
-            .map_or(1.0, |g| world.group_scale(g, og_ecs::Entity::from_bits(e)))
-            .max(0.0);
         let ran = v.uint(&ran_s).unwrap_or(UNSET);
-        let elapsed_now = if ran != UNSET && ran >= start {
+        let current = ran != UNSET && v.uint(&ran_from_s).unwrap_or(UNSET) == start;
+        if current && v.flag(&ended_s).unwrap_or(false) {
+            continue;
+        }
+        let time_scale = global
+            * groups
+                .as_ref()
+                .map_or(1.0, |g| world.group_scale(g, og_ecs::Entity::from_bits(e)))
+                .max(0.0);
+        let per_tick = f64::from(time_scale) / f64::from(rate);
+        let (elapsed_now, stopped) = if current {
             let stored = v.num(&elapsed_s).unwrap_or(0.0).max(0.0);
             let extra = tick.saturating_sub(ran + 1);
-            stored + (extra as f64 * f64::from(time_scale)) / f64::from(rate)
+            let stopped = v.num(&stopped_s).filter(|s| *s >= 0.0);
+            (stored + extra as f64 * per_tick, stopped)
         } else {
-            ((tick - start) as f64 * f64::from(time_scale)) / f64::from(rate)
+            ((tick - start) as f64 * per_tick, None)
         };
+        let k = Vfx::clock_tick(elapsed_now, rate);
+        let lag = (k as f64 - elapsed_now * f64::from(rate)).clamp(0.0, 1.0) as f32;
         let seed = v.uint(&seed_s).map_or(0, |x| x as u32);
         let scale = v.num(&scale_s).map_or(1.0, |x| x as f32).max(0.0);
         let layers = v.uint(&layers_s).map_or(1, |x| x as u32);
@@ -198,7 +188,7 @@ fn collect_playing<'a>(
         // The entity's one alpha for every part (none: drawn at the tick).
         let alpha = if interpolated { h.blend_alpha(e) } else { None };
         let mut drawn = Vec::new();
-        let (cycle_num, t_in_cycle, draws) = if alpha.is_some() && l.has_sim_elements {
+        let draws = if alpha.is_some() && l.has_sim_elements {
             let tick_inst = VfxInstance {
                 id: e,
                 seed,
@@ -217,9 +207,12 @@ fn collect_playing<'a>(
                 hue,
                 params,
             };
-            let (cycle_num, t_in_cycle, tick_draws) =
-                l.vfx.draws_at(&tick_inst, elapsed_now, start, rate);
-            let (_, _, drawn_draws) = l.vfx.draws_at(&drawn_inst, elapsed_now, start, rate);
+            let tick_draws = l
+                .vfx
+                .draws_at(&tick_inst, elapsed_now, start, rate, stopped);
+            let drawn_draws = l
+                .vfx
+                .draws_at(&drawn_inst, elapsed_now, start, rate, stopped);
             let mut merged = Vec::with_capacity(tick_draws.len());
             for (td, dd) in tick_draws.into_iter().zip(drawn_draws) {
                 match (td.kind, dd.kind) {
@@ -243,7 +236,7 @@ fn collect_playing<'a>(
                     }
                 }
             }
-            (cycle_num, t_in_cycle, merged)
+            merged
         } else {
             let world_m = if alpha.is_some() {
                 h.world_of(e)
@@ -259,7 +252,7 @@ fn collect_playing<'a>(
                 hue,
                 params,
             };
-            l.vfx.draws_at(&instance, elapsed_now, start, rate)
+            l.vfx.draws_at(&instance, elapsed_now, start, rate, stopped)
         };
         if draws.is_empty() {
             continue;
@@ -277,16 +270,16 @@ fn collect_playing<'a>(
         playing.push(Playing {
             l,
             start,
-            cycle_num,
-            t_in_cycle,
-            time_scale,
+            clock: start + k,
+            lag,
+            scale: time_scale,
             layers,
             layer,
             tint,
             emission,
             hue,
             draws,
-            behind: if drawn.is_empty() {
+            alpha_behind: if drawn.is_empty() {
                 0.0
             } else {
                 alpha.map_or(0.0, |a| (1.0 - a).clamp(0.0, 1.0))
@@ -298,8 +291,25 @@ fn collect_playing<'a>(
     playing
 }
 
+/// The ticks of its clock an effect's emitter `id` skipped since its
+/// history's last (an effect faster than the world's tick steps more than
+/// one a tick), so each joins the history as a tick of its own; none
+/// after a restart or a gap longer than a history keeps.
+fn skipped(rs: &RenderState, id: u64, start_tick: u64, clock: u64) -> std::ops::Range<u64> {
+    let last = rs
+        .particle_history
+        .get(&id)
+        .and_then(|h| h.ticks().last().copied())
+        .filter(|t| t.start_tick == start_tick && t.tick >= start_tick && t.tick < clock);
+    match last {
+        Some(t) if clock - t.tick <= 1024 => t.tick + 1..clock,
+        _ => clock..clock,
+    }
+}
+
 /// Lightweight tick-start extraction of composed VFX emitters only, using the
-/// live world `rate` (never stale `scene.frame.tick_rate` before frame 1).
+/// live world `rate` (never stale `scene.frame.tick_rate` before frame 1):
+/// each on its effect's clock, with the clock's ticks it skipped since.
 pub(crate) fn extract_particles(
     world: &World,
     rs: &mut RenderState,
@@ -318,39 +328,25 @@ pub(crate) fn extract_particles(
     let rate = rate.max(1.0);
     let playing = collect_playing(world, rs, h, &loaded, tick, rate, false);
     if playing.is_empty() {
-        rs.fx.vfx_emitters.clear();
         return;
     }
     let kept = kept(&playing, &rs.scene.frame.quality);
     let mut air: Option<og_env::air::Air> = None;
-    let mut live_ids = Vec::new();
-    for (p, _) in playing.into_iter().zip(kept).filter(|(_, k)| *k) {
+    for (p, share) in playing.into_iter().zip(kept).filter(|(_, k)| *k > 0.0) {
         if !p.l.has_emitters {
             continue;
         }
-        let Playing {
-            l,
-            start,
-            cycle_num,
-            t_in_cycle,
-            time_scale,
-            layer,
-            tint,
-            emission,
-            hue,
-            draws,
-            ..
-        } = p;
-        for d in draws {
+        for d in &p.draws {
             if let (
                 VfxDrawKind::Emitter {
                     transform,
                     seed,
                     emission: amount,
-                    ..
+                    start_tick,
+                    stop_tick,
                 },
                 Link::Emitter(index, handle),
-            ) = (d.kind, &l.links[d.element])
+            ) = (d.kind, &p.l.links[d.element])
             {
                 if !crate::present::fx::emitter_ready(
                     &mut rs.scene,
@@ -361,41 +357,29 @@ pub(crate) fn extract_particles(
                 ) {
                     continue;
                 }
-                let el = &l.vfx.elements[d.element];
-                let (start_tick, stop_tick) = resolve_vfx_emitter_ticks(
-                    &mut rs.fx.vfx_emitters,
-                    d.id,
-                    start,
-                    cycle_num,
-                    t_in_cycle,
-                    el.at,
-                    el.life,
-                    tick,
-                    rate,
-                    time_scale,
-                );
-                live_ids.push(d.id);
                 let air = air.get_or_insert_with(|| rs.draw.atmo.air(world, h));
-                out.push(ParticleSystem {
+                let sys = ParticleSystem {
                     stop_tick,
                     start_tick,
-                    time_scale,
                     air: air.at(transform.w_axis.truncate()),
-                    tint,
-                    emission: (emission * amount).clamp(0.0, 1.0),
-                    hue,
-                    layer,
-                    ..ParticleSystem::new(d.id, *handle, transform, seed, tick)
-                });
+                    tint: p.tint,
+                    emission: (p.emission * amount * share).clamp(0.0, 1.0),
+                    hue: p.hue,
+                    layer: p.layer,
+                    ..ParticleSystem::new(d.id, *handle, transform, seed, p.clock)
+                };
+                for t in skipped(rs, d.id, start_tick, p.clock) {
+                    out.push(ParticleSystem { tick: t, ..sys });
+                }
+                out.push(sys);
             }
         }
     }
-    rs.fx.vfx_emitters.retain(|id, _| live_ids.contains(id));
 }
 
 /// Every playing og.Vfx expanded into the scene's systems, meshes, trails,
 /// beams, lights and decals for the frame at `tick`. A `frame`'s
-/// extraction also counts the effects drawn and left out (`kept`).
+/// extraction also counts the effects drawn, thinned and left out (`kept`).
 pub(crate) fn extract(
     world: &World,
     rs: &mut RenderState,
@@ -410,27 +394,25 @@ pub(crate) fn extract(
     let rate = rs.scene.frame.tick_rate.max(1.0);
     let playing = collect_playing(world, rs, h, &loaded, tick, rate, true);
     if playing.is_empty() {
-        rs.fx.vfx_emitters.clear();
         if frame {
             rs.vfx_drawn = 0;
             rs.vfx_dropped = 0;
+            rs.vfx_thinned = 0;
         }
         return;
     }
     let kept = kept(&playing, &rs.scene.frame.quality);
     if frame {
-        rs.vfx_drawn = kept.iter().filter(|k| **k).count() as u32;
+        rs.vfx_drawn = kept.iter().filter(|k| **k > 0.0).count() as u32;
         rs.vfx_dropped = playing.len() as u32 - rs.vfx_drawn;
+        rs.vfx_thinned = kept.iter().filter(|k| **k > 0.0 && **k < 1.0).count() as u32;
     }
     let mut air: Option<og_env::air::Air> = None;
-    let mut live_ids = Vec::new();
-    for (p, _) in playing.into_iter().zip(kept).filter(|(_, k)| *k) {
+    for (p, share) in playing.into_iter().zip(kept).filter(|(_, k)| *k > 0.0) {
+        let behind = p.behind();
         let Playing {
             l,
-            start,
-            cycle_num,
-            t_in_cycle,
-            time_scale,
+            clock,
             layers,
             layer,
             tint,
@@ -438,7 +420,6 @@ pub(crate) fn extract(
             hue,
             draws,
             drawn,
-            behind,
             ..
         } = p;
         for (k, d) in draws.into_iter().enumerate() {
@@ -461,7 +442,8 @@ pub(crate) fn extract(
                         transform,
                         seed,
                         emission: amount,
-                        ..
+                        start_tick,
+                        stop_tick,
                     },
                     Link::Emitter(index, handle),
                 ) => {
@@ -474,20 +456,6 @@ pub(crate) fn extract(
                     ) {
                         continue;
                     }
-                    let el = &l.vfx.elements[d.element];
-                    let (start_tick, stop_tick) = resolve_vfx_emitter_ticks(
-                        &mut rs.fx.vfx_emitters,
-                        id,
-                        start,
-                        cycle_num,
-                        t_in_cycle,
-                        el.at,
-                        el.life,
-                        tick,
-                        rate,
-                        time_scale,
-                    );
-                    live_ids.push(id);
                     if layers != 1 {
                         rs.scene
                             .effects
@@ -500,15 +468,14 @@ pub(crate) fn extract(
                     rs.scene.effects.particles.push(ParticleSystem {
                         stop_tick,
                         start_tick,
-                        time_scale,
                         drawn: moved,
                         behind,
                         air: air.at(transform.w_axis.truncate()),
                         tint,
-                        emission: (emission * amount).clamp(0.0, 1.0),
+                        emission: (emission * amount * share).clamp(0.0, 1.0),
                         hue,
                         layer,
-                        ..ParticleSystem::new(id, *handle, transform, seed, tick)
+                        ..ParticleSystem::new(id, *handle, transform, seed, clock)
                     });
                 }
                 (
@@ -565,7 +532,7 @@ pub(crate) fn extract(
                         style: handle,
                         position,
                         drawn: moved.w_axis.truncate(),
-                        tick,
+                        tick: clock,
                     });
                 }
                 (
@@ -644,7 +611,6 @@ pub(crate) fn extract(
             }
         }
     }
-    rs.fx.vfx_emitters.retain(|id, _| live_ids.contains(id));
 }
 
 /// Whether element `kind`, linked as `link`, has a draw in the 2D sprite

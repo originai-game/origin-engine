@@ -4,7 +4,8 @@ use super::*;
 
 /// One-shot voices that ended go; while paused every voice goes (a
 /// resume starts the music again at its offset). A `vfx` key's effect
-/// stays while it lives, paused or not: og.vfx despawns it at its end.
+/// stays while it lives, paused or not: og.vfx despawns it at its end
+/// (its og.Vfx.despawn).
 pub(super) fn drop_ended_voices(
     ctx: &mut SystemContext<'_>,
     r: &Rec,
@@ -482,8 +483,10 @@ pub(super) fn scenes_at(
 /// (with its voices) while `t` is inside it. Playback past a key starts
 /// it; a start or a seek into one joins it at `t`, its startTick that many
 /// ticks back and the ticks before marked run (so its events, shakes and
-/// sounds already passed are not sent). It plays at the world's tick from
-/// there, whatever the timeline's speed.
+/// sounds already passed are not sent). It plays on its own clock from
+/// there, whatever the timeline's speed; past its window the run lets it
+/// go, to end as og.vfx ends it (its particles living out), and a seek
+/// away despawns it.
 #[allow(clippy::too_many_arguments)]
 fn effects(
     ctx: &mut SystemContext<'_>,
@@ -523,7 +526,7 @@ fn effects(
             }
             let (_, _, v) = run.voices.remove(i);
             let e = Entity::from_bits(v);
-            if ctx.is_alive(e) {
+            if seeked && ctx.is_alive(e) {
                 ctx.despawn(e)?;
             }
         }
@@ -554,11 +557,15 @@ fn effects(
             0 => (og_core::hash::splitmix64(u64::from(track) << 32 | ki as u64) as u32).max(1),
             s => s,
         };
+        let from = tick.saturating_sub(behind);
         let mut v = json!({
-            "asset": asset, "seed": seed, "startTick": tick.saturating_sub(behind), "scale": k.scale,
+            "asset": asset, "seed": seed, "startTick": from, "scale": k.scale, "despawn": true,
         });
         if !fire && behind > 0 {
+            // Run through the tick before, its seconds as far.
             v["ran"] = json!(tick - 1);
+            v["ranFrom"] = json!(from);
+            v["elapsed"] = json!((tick - from) as f64 / f64::from(rate));
         }
         let mut parts = vec![
             (vfx_id, vfx.encode(None, Some(&v)).map_err(invalid)?),

@@ -338,7 +338,7 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                 },
                 // The composed effects the frame drew, and those left out
                 // past RenderSettings.maxVfx or maxVfxParticles.
-                "vfx": { "drawn": rs.vfx_drawn, "dropped": rs.vfx_dropped },
+                "vfx": { "drawn": rs.vfx_drawn, "dropped": rs.vfx_dropped, "thinned": rs.vfx_thinned },
                 "strips": st.frame.strips,
                 "stripSegments": st.frame.strip_segments,
                 "renderMs": (st.render_ms * 1000.0).round() / 1000.0,

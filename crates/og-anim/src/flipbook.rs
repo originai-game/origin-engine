@@ -166,6 +166,12 @@ impl FlipClip {
         end
     }
 
+    /// The clip frame shown `time` seconds in (what og.flipbook writes to
+    /// og.Flipbook.frame): one driving `time` itself shows the same.
+    pub fn frame_at(&self, time: f32) -> u32 {
+        self.at(time).1
+    }
+
     /// (step, clip frame) at `time` seconds: `step` counts frames entered
     /// since the clip started (across cycles), for events.
     fn at(&self, time: f32) -> (u64, u32, bool) {

@@ -29,7 +29,6 @@ const KEPT: usize = 64;
 /// The presentation state a world snapshot was taken with.
 struct Checkpoint {
     particles: IdMap<u64, Arc<og_render::ParticleHistory>>,
-    vfx_emitters: IdMap<u64, (u64, u64, Option<u64>)>,
     /// og.motion's drawn agents and the model's queued work.
     motion: crate::bind::motion::present::MotionCheckpoint,
     /// The renderer's ([`crate::RenderBackend::save_state`]): its frame
@@ -115,7 +114,6 @@ pub(crate) fn save(rs: &mut RenderState) -> u64 {
         c.next,
         Checkpoint {
             particles: rs.particle_history.clone(),
-            vfx_emitters: rs.fx.vfx_emitters.clone(),
             motion: rs.motion.checkpoint(),
             renderer,
             ui,
@@ -152,7 +150,6 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
         Some(at) => {
             let (k, c) = rs.checkpoints.kept.remove(at).expect("found");
             rs.particle_history = c.particles.clone();
-            rs.fx.vfx_emitters = c.vfx_emitters.clone();
             rs.motion.restore(&c.motion);
             if let Some(b) = rs.backend.as_mut() {
                 b.restore_state(c.renderer);
@@ -171,7 +168,6 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
         }
         None => {
             rs.particle_history = Default::default();
-            rs.fx.vfx_emitters.clear();
             rs.motion.forget();
             if let Some(b) = rs.backend.as_mut() {
                 b.restore_state(0);
@@ -222,12 +218,6 @@ pub(crate) fn hash(rs: &RenderState) -> u64 {
             }
             put(&t.clock.distance.to_bits().to_le_bytes());
         }
-    }
-    for (id, &(ck, st, sp)) in rs.fx.vfx_emitters.iter() {
-        put(&id.to_le_bytes());
-        put(&ck.to_le_bytes());
-        put(&st.to_le_bytes());
-        put(&sp.unwrap_or(u64::MAX).to_le_bytes());
     }
     if let Some(next) = rs.ui_next.as_deref() {
         put(&next.store);
@@ -281,6 +271,8 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
         ..
     } = rs;
     let mut live = og_core::IdMap::new();
+    // A system may come more than once (a composed effect's emitter, for
+    // each tick its clock took): its ticks join in order.
     for sys in &systems {
         let Some(e) = scene.emitter(sys.emitter) else {
             continue;
@@ -290,7 +282,10 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
             .iter()
             .map(|s| scene.emitter(s.emitter))
             .collect();
-        let mut history = particle_history.remove(&sys.id).unwrap_or_default();
+        let mut history = live
+            .remove(&sys.id)
+            .or_else(|| particle_history.remove(&sys.id))
+            .unwrap_or_default();
         Arc::make_mut(&mut history).record(e, &subs, sys, rate);
         live.insert(sys.id, history);
     }

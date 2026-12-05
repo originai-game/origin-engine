@@ -476,7 +476,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
                         bundle: None,
                         vfx: slot.vfx.clone(),
                         links: vec![crate::bind::vfx::Link::None; slot.links.len()],
-                        clips: vec![0.0; slot.clips.len()],
+                        lives: vec![0.0; slot.lives.len()],
                         has_emitters: false,
                         has_sim_elements: false,
                     });

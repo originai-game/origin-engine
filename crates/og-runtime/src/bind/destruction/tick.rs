@@ -346,8 +346,9 @@ pub(super) fn publish(
                     "an og.Destructible's breakVfx or hitVfx is a composed effect, but og.Vfx is not registered: load it with og.load.vfx in setup",
                 ));
             };
-            let v =
-                json!({ "asset": emitter as f64, "seed": seed.max(1), "startTick": tick as u32 });
+            let v = json!({
+                "asset": emitter as f64, "seed": seed.max(1), "startTick": tick as u32, "despawn": true,
+            });
             let b = layout.encode(None, Some(&v)).map_err(invalid)?;
             ctx.spawn_bytes(vec![(l.transform.0, tr), (*id, b)])?;
             continue;

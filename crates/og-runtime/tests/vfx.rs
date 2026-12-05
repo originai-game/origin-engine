@@ -1,6 +1,9 @@
 //! og.Vfx: a composed effect spawned with one call sends its events on the
 //! ticks their times land on (once each, and again after a restore), draws
-//! each element only inside its window, and despawns at its end.
+//! each element only inside its window, and despawns at its end. It plays
+//! on one clock (the global scale times its group's, through hit stop), is
+//! stopped by its stopTick and ends once what it left lived out, and plays
+//! each of its parts to that part's own end.
 
 use og_render::RenderScene;
 use og_runtime::wire::WireValue;
@@ -17,6 +20,8 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 const WATCH: u32 = 1;
+/// A system that reads og.VfxEnded, recorded as `ended`.
+const WATCH_END: u32 = 2;
 
 fn project() -> &'static Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
@@ -60,6 +65,14 @@ fn project() -> &'static Path {
         write(
             "fx/pixel.ts",
             "file.vfx({duration:1,elements:[{at:0.1,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:2}}]})",
+        );
+        // Two sprites of the same sheet, ending apart, and the effect's
+        // own impact where the sheet's clip has one of its own.
+        write(
+            "fx/strike.ts",
+            "file.vfx({duration:1,events:[{time:0.35,name:'impact'}],elements:[
+             {life:0.2,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:1}},
+             {life:0.6,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:2}}]})",
         );
         // A sound 0.1 s in, its playback rate picked from a range.
         let pcm: Vec<f32> = (0..2400)
@@ -122,6 +135,12 @@ impl Hooks for Game {
                     panic!("expected event time");
                 };
                 self.0.borrow_mut().push((tick, name.clone(), time));
+            }
+        }
+        if call.kind == 0 && call.id == WATCH_END {
+            let tick = og_world_get_tick(call.engine);
+            for _ in og_world_events(call.engine, "og.VfxEnded".into()) {
+                self.0.borrow_mut().push((tick, "ended".into(), 0.0));
             }
         }
         Ok(Value::Null)
@@ -455,4 +474,147 @@ fn vfx_time_group_layers_and_particle_system_tints() {
         "ParticleSystem tint/emission/hue must reach RenderScene: {:?}",
         s.particle_tints
     );
+}
+
+/// An engine whose game watches og.VfxEvent and og.VfxEnded, drawn by a
+/// recorder from its first tick.
+fn watched(seen: &Seen, drawn: &Drawn) -> u32 {
+    set_hooks(Rc::new(Game(seen.clone())));
+    og_host_begin_bundle();
+    let watch = og_system_define_system(
+        "Watch".into(),
+        &wire(json!({ "reads": [{ "kind": "event", "name": "og.VfxEvent" }], "writes": [] })),
+        WATCH,
+    );
+    let ended = og_system_define_system(
+        "WatchEnd".into(),
+        &wire(json!({ "reads": [{ "kind": "event", "name": "og.VfxEnded" }], "writes": [] })),
+        WATCH_END,
+    );
+    let game = og_game_game(Some(&wire(json!({ "seed": 3, "systems": [watch, ended] }))));
+    let options = wire(json!({ "root": project().to_str().unwrap() }));
+    let engine = og_engine_create(game, &options).unwrap();
+    set_render_backend(
+        engine,
+        Some(Box::new(Recorder(drawn.clone(), Default::default()))),
+    )
+    .unwrap();
+    ticks(engine, 1);
+    engine
+}
+
+/// A field of entity `e`'s og.Vfx.
+fn vfx_field(engine: u32, e: f64, field: &str) -> WireValue {
+    let WireValue::Object(v) = og_runtime::og_world_get(engine, e, "og.Vfx".into()).unwrap() else {
+        panic!("og.Vfx reads as fields");
+    };
+    v[field].clone()
+}
+
+#[test]
+fn an_effect_plays_on_the_global_scale_and_through_hit_stop() {
+    let (seen, drawn) = (Seen::default(), Drawn::default());
+    let engine = watched(&seen, &drawn);
+    let hit = og_load_vfx(engine, "base/fx/hit".into()).unwrap();
+    // Spawned paused: nothing of it plays, its first run burst included.
+    og_runtime::og_time_set_scale(engine, 0.0).unwrap();
+    let e = og_vfx_spawn(engine, Some(&wire(json!({ "asset": hit })))).unwrap() as f64;
+    ticks(engine, 20);
+    assert!(seen.borrow().is_empty(), "paused: {:?}", seen.borrow());
+    assert!(og_world_alive(engine, e));
+    assert_eq!(vfx_field(engine, e, "elapsed"), WireValue::Number(0.0));
+    // Resumed into a hit stop, which does not hold it: its impact 0.1 s
+    // after the resume, its events and its end inside the hit stop.
+    og_runtime::og_time_set_scale(engine, 1.0).unwrap();
+    let resumed = og_world_get_tick(engine);
+    og_runtime::og_time_hit_stop(engine, 40).unwrap();
+    ticks(engine, 38);
+    let got = seen.borrow().clone();
+    let names: Vec<&str> = got.iter().map(|s| s.1.as_str()).collect();
+    assert_eq!(names, ["impact", "linger", "ended"], "{got:?}");
+    assert!(
+        (6..=8).contains(&(got[0].0 - resumed)),
+        "impact {} ticks after the resume",
+        got[0].0 - resumed
+    );
+    assert!(!og_world_alive(engine, e), "ended during the hit stop");
+}
+
+#[test]
+fn a_stopped_effect_lives_out_then_ends_and_leaves_its_entity() {
+    let (seen, drawn) = (Seen::default(), Drawn::default());
+    let engine = watched(&seen, &drawn);
+    let hum = og_load_vfx(engine, "base/fx/hum".into()).unwrap();
+    // og.Vfx added to an entity of the game's: despawn is off.
+    let e = og_runtime::og_world_spawn(engine, None).unwrap() as f64;
+    let start = og_world_get_tick(engine);
+    og_runtime::og_world_insert(
+        engine,
+        e,
+        "og.Vfx".into(),
+        Some(&wire(json!({ "asset": hum, "startTick": start }))),
+    )
+    .unwrap();
+    ticks(engine, 30);
+    assert_eq!(drawn.borrow().last().map(|f| f.1), Some(1), "its emitter");
+    let stop = og_world_get_tick(engine);
+    og_runtime::og_world_set(
+        engine,
+        e,
+        "og.Vfx".into(),
+        &wire(json!({ "stopTick": stop })),
+    )
+    .unwrap();
+    // Its embers (1 s) live out: still drawn, not ended.
+    ticks(engine, 30);
+    assert_eq!(drawn.borrow().last().map(|f| f.1), Some(1), "living out");
+    assert!(seen.borrow().is_empty(), "{:?}", seen.borrow());
+    let WireValue::Number(at) = vfx_field(engine, e, "stoppedAt") else {
+        panic!("stoppedAt is a number");
+    };
+    assert!((at - 0.5).abs() < 1e-9, "stopped 0.5 s in: {at}");
+    ticks(engine, 40);
+    let got = seen.borrow().clone();
+    assert_eq!(got.len(), 1, "one og.VfxEnded: {got:?}");
+    assert_eq!(got[0].1, "ended");
+    assert!(
+        (60..=64).contains(&(got[0].0 - stop)),
+        "ended {} ticks after its stop",
+        got[0].0 - stop
+    );
+    assert!(og_world_alive(engine, e), "its entity stays");
+    assert_eq!(vfx_field(engine, e, "ended"), WireValue::Bool(true));
+    assert_eq!(drawn.borrow().last().map(|f| f.1), Some(0), "nothing drawn");
+}
+
+#[test]
+fn an_effect_sends_its_own_events_and_ends_each_part_alone() {
+    let (seen, drawn) = (Seen::default(), Drawn::default());
+    let engine = watched(&seen, &drawn);
+    let strike = og_load_vfx(engine, "base/fx/strike".into()).unwrap();
+    let info = og_vfx_info(engine, strike as f64).unwrap();
+    assert_eq!(info.events, vec!["impact"]);
+    let start = og_world_get_tick(engine);
+    let e = og_vfx_spawn(engine, Some(&wire(json!({ "asset": strike })))).unwrap() as f64;
+    ticks(engine, 70);
+    // Its impact once: its sprites' clips' own events are not the effect's.
+    let got = seen.borrow().clone();
+    let names: Vec<&str> = got.iter().map(|s| s.1.as_str()).collect();
+    assert_eq!(names, ["impact", "ended"], "{got:?}");
+    assert!(!og_world_alive(engine, e));
+    // Both sprites, then the longer alone once the shorter ends.
+    let d = drawn.borrow().clone();
+    let sprites = |s: f64| -> Vec<(f32, f32)> {
+        let t = u64::from(start) + (s * 60.0).round() as u64;
+        d.iter()
+            .find(|f| f.0 == t)
+            .unwrap_or_else(|| panic!("no frame at {t}"))
+            .4
+            .clone()
+    };
+    assert_eq!(sprites(0.1).len(), 2, "{:?}", sprites(0.1));
+    let later = sprites(0.4);
+    assert_eq!(later.len(), 1, "{later:?}");
+    assert!((later[0].1 - 2.0).abs() < 1e-4, "the longer one: {later:?}");
+    assert!(sprites(0.8).is_empty());
 }

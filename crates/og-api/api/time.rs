@@ -22,13 +22,13 @@ pub struct Time {
     #[og::unit(hz)]
     #[og::readonly]
     pub rate: u32,
-    /// Global slow motion, set with og.time.setScale: 1 is normal, 0.5 half speed, 0 stopped. Physics, animation, flipbooks and tweens advance by scaledDt; the tick itself, the UI, input and the probe keep their pace.
+    /// Global slow motion, set with og.time.setScale: 1 is normal, 0.5 half speed, 0 stopped. Physics, animation, flipbooks and tweens advance by scaledDt; particles (og.ParticleSystem) and composed effects (og.Vfx) by scale alone, hit stop aside; the tick itself, the UI, input and the probe keep their pace.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(10)]
     #[og::readonly]
     pub scale: f32,
-    /// Ticks of hit stop left (og.time.hitStop): while above 0, scaledDt is 0.
+    /// Ticks of hit stop left (og.time.hitStop): while above 0, scaledDt is 0 (particles and composed effects play on).
     #[og::unit(ticks)]
     #[og::readonly]
     pub hitStopTicks: u32,
@@ -42,7 +42,7 @@ pub struct Time {
     pub scaledElapsed: f64,
 }
 
-/// Which time group the entity is in (0 to 15): its animation (og.anim, flipbooks, 2D skeletons), its scaled tweens and its og.nav agent advance by scaledDt times og.time.setGroupScale's scale for the group, and its og.ParticleSystem's particles and og.Vfx effects spawn, age and advance at the group's scale alone (they follow neither the global scale nor hit stop). Physics stays on the global scale: a body in a slowed group falls at the world's pace. An entity without one is at the global pace.
+/// Which time group the entity is in (0 to 15): its animation (og.anim, flipbooks, 2D skeletons), its scaled tweens and its og.nav agent advance by scaledDt times og.time.setGroupScale's scale for the group, and its og.ParticleSystem's particles and og.Vfx effects (their events, sounds, sprites and particles alike, the parts an effect spawns joining its group) spawn, age and advance at the global scale times the group's (hit stop does not hold them). Physics stays on the global scale: a body in a slowed group falls at the world's pace. An entity without one is at the global pace.
 #[og::component]
 pub struct TimeGroup {
     /// The group, 0 to 15.
@@ -57,7 +57,7 @@ pub struct TimeGroups {
     pub scales: List<f32, 16>,
 }
 
-/// Set the global time scale (slow motion): physics, og.anim, flipbooks and tweens advance by dt * scale from the system after the call; systems may call it.
+/// Set the global time scale (slow motion): physics, og.anim, flipbooks, tweens, particles and composed effects (og.Vfx) advance by dt * scale from the system after the call, 0 pausing them all; systems may call it.
 #[og::aliases(
     "slow motion, bullet time, time scale, Unity Time.timeScale, Godot Engine.time_scale, pause"
 )]
@@ -70,7 +70,7 @@ pub fn setScale(
 ) -> Result<Void> {
 }
 
-/// Freeze scaled time for `ticks` ticks from now (this tick included): physics, og.anim, flipbooks and scaled tweens hold while input, the UI, unscaled tweens and camera shake keep moving. A longer hit stop in progress is never shortened. Typical values at 60 Hz: 2-3 ticks for a light hit, 4-6 medium, 8-12 heavy, 12-20 a finishing blow (paired with slow motion).
+/// Freeze scaled time for `ticks` ticks from now (this tick included): physics, og.anim, flipbooks and scaled tweens hold while input, the UI, unscaled tweens, camera shake, particles and composed effects (og.Vfx: the hit's sparks fly through the freeze) keep moving. A longer hit stop in progress is never shortened. Typical values at 60 Hz: 2-3 ticks for a light hit, 4-6 medium, 8-12 heavy, 12-20 a finishing blow (paired with slow motion).
 pub fn hitStop(
     /// The world.
     world: World,

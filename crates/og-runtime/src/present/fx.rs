@@ -282,9 +282,6 @@ pub(crate) struct FxState {
     /// frame drew it (TAA's motion), and this frame's.
     pub drawn_baked: IdMap<u64, (u32, f32, Mat4)>,
     pub baked_now: IdMap<u64, (u32, f32, Mat4)>,
-    /// Per composed VFX emitter element id: `(cycle_key, start_tick, stop_tick)`
-    /// so `og.Vfx` under `og.TimeGroup` never restarts on scale changes or hitstop.
-    pub vfx_emitters: IdMap<u64, (u64, u64, Option<u64>)>,
     /// Each hosted particle system's copy handed to the renderer
     /// (`RenderScene::hosted_particles`), by entity bits, with the tick
     /// and presentation generation it was copied at

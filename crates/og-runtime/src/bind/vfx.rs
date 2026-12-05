@@ -1,15 +1,17 @@
 //! Composed effects (`file.vfx`, og_bundle::vfx) in the tick: `og.load.vfx`,
 //! which links an effect's elements to the handles of what they name, and
-//! the `og.vfx` system, which runs each playing og.Vfx's gameplay side
-//! (og.VfxEvent, shakes, sounds, flipbook sprites, the despawn at the end).
-//! What an instance cues at a tick is og_bundle::vfx's answer
-//! (`Vfx::cues_timed`); what it draws is extracted by `crate::present::vfx`.
+//! the `og.vfx` system, which runs each playing og.Vfx's gameplay side on
+//! the effect's clock (the global time scale times its og.TimeGroup's, hit
+//! stop aside): og.VfxEvent, shakes, its sounds and flipbook sprites (its
+//! og.VfxPart children, moved and played on that clock), its stop and its
+//! end (og.VfxEnded). What an instance cues at a tick is og_bundle::vfx's
+//! answer (`Vfx::cues_timed`); what it draws is extracted by
+//! `crate::present::vfx`.
 //!
-//! og.Vfx and og.VfxEvent are lazy (`crate::engine::lazy`): a world that never names
-//! them keeps its type table and hash, and has no og.vfx system.
+//! og.Vfx and its records are lazy (`crate::engine::lazy`): a world that
+//! never names them keeps its type table and hash, and has no og.vfx system.
 
 use crate::host::codec::{Layout, Rec, RecordKind, Row, Slot};
-use crate::host::wire::record;
 use glam::Vec3;
 use og_bundle::vfx::{Vfx, VfxCue, VfxKind, VfxShape};
 use og_core::{Error, ErrorKind, IdMap};
@@ -20,8 +22,11 @@ use std::sync::{Arc, Mutex};
 
 pub(crate) const COMPONENT: &str = "og.Vfx";
 pub(crate) const EVENT: &str = "og.VfxEvent";
-pub(crate) const RECORDS: [&str; 2] = [COMPONENT, EVENT];
-const SYSTEM: &str = "og.vfx";
+pub(crate) const PART: &str = "og.VfxPart";
+pub(crate) const ENDED: &str = "og.VfxEnded";
+pub(crate) const RECORDS: [&str; 4] = [COMPONENT, EVENT, PART, ENDED];
+pub(crate) const SYSTEM: &str = "og.vfx";
+const TIME_GROUP: &str = "og.TimeGroup";
 /// og.Vfx.startTick's and ran's unwritten value.
 pub(crate) const UNSET: u64 = u32::MAX as u64;
 /// VfxAsset handles: this tag, then the load index plus one.
@@ -62,12 +67,12 @@ pub(crate) enum Link {
         normal: Option<og_render::TextureHandle>,
     },
     /// A flipbook sheet (og.load.flipbook): its handle, texture, the first
-    /// frame's width over height and the first clip's length.
+    /// frame's width over height and the first clip, which og.vfx plays.
     Flipbook {
         sheet: f64,
         texture: f64,
         aspect: f32,
-        clip: f32,
+        clip: Option<Arc<og_anim::FlipClip>>,
     },
     None,
 }
@@ -81,9 +86,10 @@ pub(crate) struct Loaded {
     pub vfx: Vfx,
     /// Per element, in file order.
     pub links: Vec<Link>,
-    /// Per element, a flipbook's first clip's length in seconds (0 for
-    /// every other element): what ends one without a `life`.
-    pub clips: Vec<f32>,
+    /// Per element, the seconds what it leaves lives on once it stops: an
+    /// emitter's particles (with their trails and sub-emitters'), a
+    /// trail's points; 0 for the rest.
+    pub lives: Vec<f32>,
     /// Whether any element is a particle emitter (fast early-out in `before_tick`).
     pub has_emitters: bool,
     /// Whether any element builds simulation history (`Emitter` or `Trail`).
@@ -180,11 +186,14 @@ fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
             let info = crate::present::feel::load_flipbook(eng, id)?;
             let w = f64::from(info.frame_width);
             let h = f64::from(info.frame_height).max(1.0);
+            let sheet = crate::present::feel::feel_of(eng)?
+                .flipbooks
+                .sheet(info.sheet);
             Link::Flipbook {
                 sheet: info.sheet as f64,
                 texture: info.texture as f64,
                 aspect: (w / h) as f32,
-                clip: info.clips.first().map_or(0.0, |c| c.duration),
+                clip: sheet.and_then(|s| s.clips.first().cloned().map(Arc::new)),
             }
         }
         VfxKind::Decal {
@@ -227,13 +236,18 @@ pub(crate) fn load(eng: &crate::engine::Engine, path: &str) -> Result<usize, Str
         .map(|e| link(eng, &e.kind))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("{id}: {e}"))?;
-    let clips = links
-        .iter()
-        .map(|l| match l {
-            Link::Flipbook { clip, .. } => *clip,
-            _ => 0.0,
-        })
-        .collect();
+    let lives = {
+        let rs = eng.render.borrow();
+        vfx.elements
+            .iter()
+            .zip(&links)
+            .map(|(e, l)| match (&e.kind, l) {
+                (VfxKind::Emitter { .. }, Link::Emitter(_, h)) => leftover(&rs.scene, *h, 0),
+                (VfxKind::Trail { lifetime, .. }, _) => lifetime.max(0.0),
+                _ => 0.0,
+            })
+            .collect()
+    };
     let has_emitters = vfx
         .elements
         .iter()
@@ -248,12 +262,29 @@ pub(crate) fn load(eng: &crate::engine::Engine, path: &str) -> Result<usize, Str
         bundle: owner,
         vfx,
         links,
-        clips,
+        lives,
         has_emitters,
         has_sim_elements,
     }));
     eng.render.borrow_mut().effects.vfx = Some(registry.clone());
     Ok(r.len() - 1)
+}
+
+/// Seconds emitter `h`'s particles outlive its emission: their longest
+/// life, their trails' and, at their end, their sub-emitters' (four deep).
+fn leftover(scene: &og_render::RenderScene, h: EmitterHandle, depth: u32) -> f32 {
+    let Some(e) = scene.emitter(h) else {
+        return 0.0;
+    };
+    let subs = if depth < 4 {
+        e.sub_emitters
+            .iter()
+            .map(|s| leftover(scene, s.emitter, depth + 1))
+            .fold(0.0, f32::max)
+    } else {
+        0.0
+    };
+    e.max_lifetime() + e.trail.as_ref().map_or(0.0, |t| t.lifetime.max(0.0)) + subs
 }
 
 /// Composed effect `path` loaded, as a timeline's `vfx` key plays it: its
@@ -354,6 +385,14 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
                 ));
             }
         }
+        if d.node.is_some() && d.parent.is_none() {
+            return Err(
+                "desc.node names a node of the parent's og.Animation: give desc.parent too".into(),
+            );
+        }
+        if let Some(g) = d.time_group.filter(|g| *g > 15) {
+            return Err(format!("desc.timeGroup is {g}: write a group of 0 to 15"));
+        }
         if d.params.len() > og_bundle::vfx::MAX_PARAMS {
             return Err(format!(
                 "desc.params has {} values; an effect has at most {} params",
@@ -383,10 +422,25 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
             0 => (og_core::hash::splitmix64(bits) as u32).max(1),
             s => s,
         };
+        if let Some(node) = d.node {
+            let b = crate::host::wire::encode_value(&WireValue::from(json!({ "node": node })));
+            crate::host::api::og_world_insert(
+                world,
+                bits as f64,
+                "og.BoneAttachment".into(),
+                Some(&b),
+            )?;
+        }
+        if let Some(group) = d.time_group {
+            let b = crate::host::wire::encode_value(&WireValue::from(json!({ "group": group })));
+            crate::host::api::og_world_insert(world, bits as f64, TIME_GROUP.into(), Some(&b))?;
+        }
+        // The entity is the effect's own: it goes when the effect ends.
         let mut v = json!({
             "asset": asset,
             "seed": seed,
             "startTick": crate::host::api::og_world_get_tick(world) + delay_ticks(world, d.delay),
+            "despawn": true,
         });
         if given("scale") {
             v["scale"] = json!(d.scale);
@@ -417,12 +471,13 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     })()
 }
 
-// ── the tick: events, shakes, sounds and the end ─────────────────────────────
+// ── the tick: events, shakes, parts, the stop and the end ───────────────────
 
 struct VfxSlots {
     asset: Slot,
     seed: Slot,
     start_tick: Slot,
+    stop_tick: Slot,
     scale: Slot,
     tint: Slot,
     hue: Slot,
@@ -432,18 +487,28 @@ struct VfxSlots {
     layered: Slot,
     layer: Slot,
     ran: Slot,
+    ran_from: Slot,
     elapsed: Slot,
+    stopped_at: Slot,
+    ended: Slot,
+}
+
+struct PartSlots {
+    element: Slot,
+    run: Slot,
+    born: Slot,
 }
 
 struct Records {
     vfx: (SchemaId, Layout, VfxSlots),
     event: (SchemaId, Layout),
-    source: (SchemaId, Layout, Slot, Slot),
+    ended: (SchemaId, Layout),
+    part: (SchemaId, Layout, PartSlots),
+    source: (SchemaId, Layout, Slot),
     transform: (SchemaId, Layout),
     parent: (SchemaId, Layout, Slot),
     sprite: (SchemaId, Layout),
-    flipbook: (SchemaId, Layout, Slot),
-    flip_event: (SchemaId, Layout),
+    flipbook: (SchemaId, Layout),
 }
 
 fn layout(world: &World, name: &str, kind: RecordKind) -> og_core::Result<(SchemaId, Layout)> {
@@ -462,23 +527,22 @@ fn spawned(world: &World, name: &str) -> og_core::Result<(SchemaId, Layout)> {
     }
 }
 
-/// Registers og.vfx on a world that names og.Vfx or og.VfxEvent
+/// Registers og.vfx on a world that names og.Vfx or one of its records
 /// (`crate::engine::lazy`), after every system scheduled so far.
 pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_core::Result<()> {
-    let engine_id = mount.id;
-    if world.systems().contains(&SYSTEM) || world.id_by_name(COMPONENT).is_err() {
+    if world.systems().contains(&SYSTEM) || RECORDS.iter().any(|n| world.id_by_name(n).is_err()) {
+        // Its records register together (crate::engine::lazy's TOGETHER);
+        // the last one's enable schedules the system.
         return Ok(());
     }
-    let Ok(event) = layout(world, EVENT, RecordKind::Event) else {
-        // og.VfxEvent registers with og.Vfx (crate::engine::lazy's TOGETHER); its
-        // partner's enable schedules the system.
-        return Ok(());
-    };
+    let event = layout(world, EVENT, RecordKind::Event)?;
+    let ended = spawned(world, ENDED)?;
     let (vfx_id, vfx_l) = layout(world, COMPONENT, RecordKind::Component)?;
     let vfx_s = VfxSlots {
         asset: Slot::of(&vfx_l, "asset"),
         seed: Slot::of(&vfx_l, "seed"),
         start_tick: Slot::of(&vfx_l, "startTick"),
+        stop_tick: Slot::of(&vfx_l, "stopTick"),
         scale: Slot::of(&vfx_l, "scale"),
         tint: Slot::of(&vfx_l, "tint"),
         hue: Slot::of(&vfx_l, "hue"),
@@ -488,49 +552,61 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         layered: Slot::of(&vfx_l, "layered"),
         layer: Slot::of(&vfx_l, "layer"),
         ran: Slot::of(&vfx_l, "ran"),
+        ran_from: Slot::of(&vfx_l, "ranFrom"),
         elapsed: Slot::of(&vfx_l, "elapsed"),
+        stopped_at: Slot::of(&vfx_l, "stoppedAt"),
+        ended: Slot::of(&vfx_l, "ended"),
+    };
+    let (part_id, part_l) = spawned(world, PART)?;
+    let part_s = PartSlots {
+        element: Slot::of(&part_l, "element"),
+        run: Slot::of(&part_l, "run"),
+        born: Slot::of(&part_l, "born"),
     };
     let (src_id, src_l) = spawned(world, "og.AudioSource")?;
-    let src_sound = Slot::of(&src_l, "sound");
     let src_playing = Slot::of(&src_l, "playing");
     let (par_id, par_l) = spawned(world, "og.Parent")?;
     let par_entity = Slot::of(&par_l, "entity");
-    let (fb_id, fb_l) = spawned(world, "og.Flipbook")?;
-    let fb_sheet = Slot::of(&fb_l, "sheet");
     let r = Records {
         vfx: (vfx_id, vfx_l, vfx_s),
         event,
-        source: (src_id, src_l, src_sound, src_playing),
+        ended,
+        part: (part_id, part_l, part_s),
+        source: (src_id, src_l, src_playing),
         transform: spawned(world, "og.Transform")?,
         parent: (par_id, par_l, par_entity),
         sprite: spawned(world, "og.Sprite")?,
-        flipbook: (fb_id, fb_l, fb_sheet),
-        flip_event: layout(world, "og.FlipbookEvent", RecordKind::Event)?,
+        flipbook: spawned(world, "og.Flipbook")?,
     };
-    let feel = crate::engine::engine(engine_id)
+    let feel = crate::engine::engine(mount.id)
         .ok()
         .and_then(|e| e.state.borrow().feel.clone())
         .map(|f| f.shared);
     let registry = mount.modules.vfx.0.clone();
-    let names = [COMPONENT, "og.Parent"];
+    let mut writes: Vec<String> = [
+        COMPONENT,
+        EVENT,
+        ENDED,
+        PART,
+        "og.AudioSource",
+        "og.Transform",
+        "og.Parent",
+        "og.Sprite",
+        "og.Flipbook",
+    ]
+    .map(String::from)
+    .to_vec();
+    // Its parts join the effect's time group (granted when og.TimeGroup
+    // registers later: crate::registry's enable_time_groups).
+    if world.id_by_name(TIME_GROUP).is_ok() {
+        writes.push(TIME_GROUP.into());
+    }
     world.add_system(
         SystemDesc {
             name: SYSTEM.into(),
-            reads: names
-                .iter()
-                .map(|n| n.to_string())
-                .chain(["og.FlipbookEvent".to_string()])
-                .collect(),
-            writes: vec![
-                COMPONENT.into(),
-                EVENT.into(),
-                "og.AudioSource".into(),
-                "og.Transform".into(),
-                "og.Parent".into(),
-                "og.Sprite".into(),
-                "og.Flipbook".into(),
-            ],
-            queries: names
+            reads: vec![COMPONENT.into(), PART.into(), "og.Parent".into()],
+            writes,
+            queries: [COMPONENT, PART]
                 .iter()
                 .map(|n| QueryDesc {
                     read: vec![n.to_string()],
@@ -561,25 +637,175 @@ pub(crate) fn layout_decl() -> Option<&'static Layout> {
     .as_ref()
 }
 
-fn patch_vfx_state(
-    vfx_l: &Layout,
-    vfx_s: &VfxSlots,
-    mut out: Vec<u8>,
-    tick: u64,
-    elapsed: f64,
-) -> og_core::Result<Vec<u8>> {
-    if let (Some(ran_at), Some(el_at)) = (vfx_s.ran.offset(), vfx_s.elapsed.offset())
-        && ran_at + 4 <= out.len()
-        && el_at + 8 <= out.len()
+/// og.TimeGroup's IDL layout: what a part joining its effect's group holds.
+fn time_group_decl() -> Option<&'static Layout> {
+    static L: std::sync::OnceLock<Option<Layout>> = std::sync::OnceLock::new();
+    L.get_or_init(|| {
+        og_api::host::RECORDS
+            .iter()
+            .find(|d| d.schema == TIME_GROUP)
+            .and_then(|d| Layout::from_decl(d).ok())
+    })
+    .as_ref()
+}
+
+/// Where element `el` is `te` seconds into its life, in the effect's
+/// space at size `scale`: its offset moved by its motion, and its turn.
+fn placed(el: &og_bundle::vfx::VfxElement, te: f32, scale: f32) -> Value {
+    let (_, q, p) = el.local_at(te).to_scale_rotation_translation();
+    let p = p * scale;
+    json!({
+        "position": { "x": p.x, "y": p.y, "z": p.z },
+        "quaternion": { "x": q.x, "y": q.y, "z": q.z, "w": q.w },
+    })
+}
+
+/// One playing effect's own values, read once for its tick.
+struct Look {
+    scale: f32,
+    tint: Vec3,
+    hue: f32,
+    layers: u32,
+    /// Layered: its flipbooks are flat sprites at its layer.
+    layer: Option<i32>,
+    /// Its og.TimeGroup's group, which its parts join.
+    group: Option<u32>,
+}
+
+/// Spawns part `element` of effect `e` (an og.VfxPart child), born at
+/// `born` of the effect's seconds, with `extra` (its sound or sprite).
+#[allow(clippy::too_many_arguments)]
+fn spawn_part(
+    ctx: &mut SystemContext<'_>,
+    r: &Records,
+    e: Entity,
+    look: &Look,
+    (element, run, born): (usize, u64, f64),
+    at: &Value,
+    extra: Vec<(SchemaId, Vec<u8>)>,
+) -> og_core::Result<()> {
+    let part = json!({ "element": element, "run": run, "born": born });
+    let mut parts = vec![
+        (
+            r.part.0,
+            r.part.1.encode(None, Some(&part)).map_err(invalid)?,
+        ),
+        (
+            r.transform.0,
+            r.transform.1.encode(None, Some(at)).map_err(invalid)?,
+        ),
+        (
+            r.parent.0,
+            r.parent
+                .1
+                .encode(None, Some(&json!({ "entity": e.to_bits() })))
+                .map_err(invalid)?,
+        ),
+    ];
+    parts.extend(extra);
+    if let Some(group) = look.group
+        && let (Ok(id), Some(l)) = (ctx.id_by_name(TIME_GROUP), time_group_decl())
     {
-        out[ran_at..ran_at + 4].copy_from_slice(&(tick as u32).to_le_bytes());
-        out[el_at..el_at + 8].copy_from_slice(&elapsed.to_le_bytes());
-        return Ok(out);
+        let b = l
+            .encode(None, Some(&json!({ "group": group })))
+            .map_err(invalid)?;
+        parts.push((id, b));
     }
-    let mut v = vfx_l.decode(&out);
-    v["ran"] = json!(tick);
-    v["elapsed"] = json!(elapsed);
-    vfx_l.encode(Some(&out), Some(&v)).map_err(invalid)
+    ctx.spawn_bytes(parts)?;
+    Ok(())
+}
+
+/// A flipbook part's sprite and og.Flipbook, `te` seconds into its clip.
+fn flipbook_part(
+    r: &Records,
+    fx: &Vfx,
+    values: &[f32; og_bundle::vfx::MAX_PARAMS],
+    element: usize,
+    link: &Link,
+    look: &Look,
+    te: f32,
+) -> og_core::Result<Vec<(SchemaId, Vec<u8>)>> {
+    let el = &fx.elements[element];
+    let (
+        VfxKind::Flipbook {
+            size,
+            color,
+            look: fx_look,
+            ..
+        },
+        Link::Flipbook {
+            sheet,
+            texture,
+            aspect,
+            clip,
+        },
+    ) = (&el.kind, link)
+    else {
+        return Ok(Vec::new());
+    };
+    // Its colour tinted and turned as the drawn elements' are.
+    let c = og_bundle::vfx::hue_rotated(
+        Vec3::new(color[0], color[1], color[2]) * look.tint,
+        look.hue,
+    );
+    let size = size * look.scale * fx.amount(element, values);
+    let mut sprite = json!({
+        "texture": texture,
+        "width": size * aspect,
+        "height": size,
+        "facing": if look.layer.is_some() { "none" } else { "camera" },
+        "color": { "r": c.x, "g": c.y, "b": c.z },
+        "opacity": color[3],
+        "blend": if matches!(fx_look, FxLook::Emissive { opacity, .. } if *opacity < 0.5) { "additive" } else { "alpha" },
+        "layers": look.layers,
+    });
+    if let Some(layer) = look.layer {
+        sprite["layer"] = json!(layer);
+    }
+    // og.vfx plays it on the effect's clock (og.flipbook leaves a stopped
+    // flipbook's time to it).
+    let frame = clip.as_ref().map_or(0, |c| c.frame_at(te));
+    let book = json!({ "sheet": sheet, "clip": 0, "playing": false, "time": te, "frame": frame });
+    Ok(vec![
+        (
+            r.sprite.0,
+            r.sprite.1.encode(None, Some(&sprite)).map_err(invalid)?,
+        ),
+        (
+            r.flipbook.0,
+            r.flipbook.1.encode(None, Some(&book)).map_err(invalid)?,
+        ),
+    ])
+}
+
+/// How long a flipbook element shows: its life, else its clip's length.
+fn flipbook_life(el: &og_bundle::vfx::VfxElement, link: &Link) -> f32 {
+    match link {
+        _ if el.life > 0.0 => el.life,
+        Link::Flipbook { clip: Some(c), .. } => c.duration(),
+        _ => 0.0,
+    }
+}
+
+/// Writes `value`'s fields over component `id` of `e` (laid out as `l`).
+fn patch(
+    ctx: &SystemContext<'_>,
+    e: Entity,
+    (id, l): (SchemaId, &Layout),
+    value: &Value,
+) -> og_core::Result<()> {
+    let b = ctx.get_bytes(e, id)?;
+    let mut v = l.decode(&b);
+    if let (Value::Object(v), Value::Object(new)) = (&mut v, value) {
+        for (k, x) in new {
+            v.insert(k.clone(), x.clone());
+        }
+    }
+    let out = l.encode(Some(&b), Some(&v)).map_err(invalid)?;
+    if out != b {
+        ctx.set_bytes(e, id, &out)?;
+    }
+    Ok(())
 }
 
 fn system(
@@ -598,64 +824,35 @@ fn system(
     let time = ctx.time();
     let rate = time.rate as f32;
     let tick = time.tick;
+    // An effect's clock: the global scale (hit stop aside) times its group's.
+    let global = f64::from(ctx.time_scale().scale.max(0.0));
     let groups = ctx.time_groups();
     og_core::sort::sort_by_key(&mut rows, |e| e.index());
 
-    // Index only children whose og.Parent is a live og.Vfx entity (O(P + V)
-    // instead of scanning every parented entity per VFX / flipbook event).
-    let mut children_of: IdMap<u64, Vec<Entity>> = IdMap::new();
-    let mut parent_of: IdMap<u64, Entity> = IdMap::new();
+    // Each effect's parts: og.VfxPart children of a live og.Vfx entity.
+    let mut parts_of: IdMap<u64, Vec<Entity>> = IdMap::new();
     for a in ctx.query(1)? {
         for &c in a.entities() {
-            let bytes = ctx.get_bytes(c, r.parent.0)?;
-            let parent_bits = Row::new(&r.parent.1, &bytes).uint(&r.parent.2).unwrap_or(0);
-            if parent_bits == 0 {
+            let Ok(bytes) = ctx.get_bytes(c, r.parent.0) else {
                 continue;
-            }
-            let parent = Entity::from_bits(parent_bits);
-            if rows
-                .binary_search_by_key(&parent.index(), |x| x.index())
-                .is_ok_and(|k| rows[k] == parent)
+            };
+            let p = Row::new(&r.parent.1, &bytes).uint(&r.parent.2).unwrap_or(0);
+            let parent = Entity::from_bits(p);
+            if p != 0
+                && rows
+                    .binary_search_by_key(&parent.index(), |x| x.index())
+                    .is_ok_and(|k| rows[k] == parent)
             {
-                children_of.entry(parent_bits).or_default().push(c);
-                parent_of.insert(c.to_bits(), parent);
+                parts_of.entry(p).or_default().push(c);
             }
         }
     }
 
     let (vfx_id, vfx_l, vfx_s) = &r.vfx;
-    // The events of an effect's flipbooks (sent last tick by og.flipbook),
-    // passed on as the effect's: a vfx2d's impact is the effect's impact.
-    for ev in ctx.events_bytes(r.flip_event.0)? {
-        let f: record::FlipbookEvent = r.flip_event.1.read(&ev).map_err(invalid)?;
-        let Some(&e) = parent_of.get(&f.entity) else {
-            continue;
-        };
-        let bytes = ctx.get_bytes(e, *vfx_id)?;
-        let row = Row::new(vfx_l, &bytes);
-        let start = row.uint(&vfx_s.start_tick).unwrap_or(UNSET);
-        if start == UNSET || tick < start {
-            continue;
-        }
-        let asset = row.uint(&vfx_s.asset).unwrap_or(0);
-        let ran = row.uint(&vfx_s.ran).unwrap_or(UNSET);
-        // The frame fired last tick, when og.flipbook ran.
-        let at = if ran != UNSET && ran >= start {
-            row.num(&vfx_s.elapsed)
-                .unwrap_or_else(|| time.seconds(tick.saturating_sub(1).max(start) - start))
-        } else {
-            time.seconds(tick.saturating_sub(1).max(start) - start)
-        };
-        let value = json!({ "entity": e.to_bits(), "asset": asset, "name": f.name, "time": at });
-        let b = r.event.1.encode(None, Some(&value)).map_err(invalid)?;
-        ctx.send_bytes(r.event.0, &b)?;
-    }
-
+    let (part_id, part_l, part_s) = &r.part;
     let loaded = lock(registry).clone();
-    let mut ended = Vec::new();
-    // Child entities despawned this tick (despawns apply after the system).
-    let mut gone: Vec<Entity> = Vec::new();
     let mut params_buf = Vec::new();
+    let eps = 1e-4 / f64::from(rate);
     for &e in &rows {
         let bytes = ctx.get_bytes(e, *vfx_id)?;
         let row = Row::new(vfx_l, &bytes);
@@ -664,103 +861,84 @@ fn system(
         let Some(l) = index(asset).and_then(|i| loaded.get(i)) else {
             continue;
         };
-        // Reclaim finished child AudioSource entities spawned by this VFX so
-        // looping or non-despawning VFX never leak one-shot sound entities.
-        if let Some(kids) = children_of.get(&e.to_bits()) {
-            for &c in kids {
-                if gone.contains(&c) {
-                    continue;
-                }
-                if let Ok(sb) = ctx.get_bytes(c, r.source.0) {
-                    let srow = Row::new(&r.source.1, &sb);
-                    let playing = srow.flag(&r.source.3).unwrap_or(false);
-                    if !playing {
-                        let sound = srow.uint(&r.source.2).unwrap_or(0) as f64;
-                        let owned = l
-                            .links
-                            .iter()
-                            .any(|lk| matches!(lk, Link::Sound(s) if *s == sound));
-                        if owned {
-                            ctx.despawn(c)?;
-                            gone.push(c);
-                        }
-                    }
-                }
-            }
-        }
         if start == UNSET || tick < start {
             continue;
         }
         let fx = &l.vfx;
         let ran = row.uint(&vfx_s.ran).unwrap_or(UNSET);
-        let first_run = ran == UNSET || ran < start;
-        if !first_run && ran >= tick {
+        // A startTick it has not run from plays from the start, written
+        // before or after og.vfx ran this tick.
+        let first = ran == UNSET || row.uint(&vfx_s.ran_from).unwrap_or(UNSET) != start;
+        if !first && (ran >= tick || row.flag(&vfx_s.ended).unwrap_or(false)) {
             continue;
         }
-        let time_scale = ctx.group_dt(groups.as_ref(), e, 1.0).max(0.0);
-        if time_scale <= 0.0 {
-            if !first_run {
-                let prev_elapsed = row.num(&vfx_s.elapsed).unwrap_or(0.0).max(0.0);
-                let out = patch_vfx_state(vfx_l, vfx_s, bytes, tick, prev_elapsed)?;
-                ctx.set_bytes(e, *vfx_id, &out)?;
-            }
-            continue;
-        }
-        let prev_elapsed = if first_run {
+        let ts = global * f64::from(ctx.group_dt(groups.as_ref(), e, 1.0).max(0.0));
+        let per_tick = ts / f64::from(rate);
+        let prev = if first {
             0.0
         } else {
             row.num(&vfx_s.elapsed).unwrap_or(0.0).max(0.0)
         };
-        let steps = if first_run {
-            (tick - start + 1).min(fx.length_ticks(rate) + 1)
+        // Through this tick: from its start on a first run (frozen, none).
+        let next = prev + (tick - if first { start } else { ran + 1 } + 1) as f64 * per_tick;
+        // Stopped as stopTick started (its seconds as the tick before left
+        // them): from there it cues nothing.
+        let mut stopped_at = if first {
+            -1.0
         } else {
-            (tick - ran).min(fx.length_ticks(rate) + 1)
+            row.num(&vfx_s.stopped_at).unwrap_or(-1.0)
         };
-        let next_elapsed = prev_elapsed + (steps as f64 * f64::from(time_scale)) / f64::from(rate);
+        let stop_tick = row.uint(&vfx_s.stop_tick).unwrap_or(0);
+        if stopped_at < 0.0 && stop_tick != 0 && stop_tick >= start && tick >= stop_tick {
+            let from = if first { start } else { ran + 1 };
+            stopped_at = (prev + stop_tick.saturating_sub(from) as f64 * per_tick).min(next);
+        }
+        let stopped = (stopped_at >= 0.0).then_some(stopped_at);
+        let stop = fx.stops_at(stopped, rate);
+        // Cues run through a non-looping effect's last tick (its end's
+        // events), and to a stop.
+        let cue_end = match (stopped, fx.looping) {
+            (Some(s), _) => s,
+            (None, false) => fx.cycle_seconds(rate) + 1.0 / f64::from(rate),
+            (None, true) => f64::INFINITY,
+        };
         let seed = row.uint(&vfx_s.seed).map_or(0, |x| x as u32);
-        let scale = row.num(&vfx_s.scale).map_or(1.0, |x| x as f32);
-        let tint = Vec3::new(
-            row.lane(&vfx_s.tint, "r").map_or(1.0, |x| x as f32),
-            row.lane(&vfx_s.tint, "g").map_or(1.0, |x| x as f32),
-            row.lane(&vfx_s.tint, "b").map_or(1.0, |x| x as f32),
-        );
         let hue = row.num(&vfx_s.hue).map_or(0.0, |x| x as f32);
-        let hue = if hue.is_finite() { hue } else { 0.0 };
-        let despawn = row.flag(&vfx_s.despawn).unwrap_or(true);
-        let layers = row.uint(&vfx_s.layers).map_or(1, |x| x as u32);
-        // Layered: its flipbooks are flat sprites at its layer.
-        let layer = row
-            .flag(&vfx_s.layered)
-            .unwrap_or(false)
-            .then(|| row.int(&vfx_s.layer).map_or(0, |x| x as i32));
+        let look = Look {
+            scale: row.num(&vfx_s.scale).map_or(1.0, |x| x as f32),
+            tint: Vec3::new(
+                row.lane(&vfx_s.tint, "r").map_or(1.0, |x| x as f32),
+                row.lane(&vfx_s.tint, "g").map_or(1.0, |x| x as f32),
+                row.lane(&vfx_s.tint, "b").map_or(1.0, |x| x as f32),
+            ),
+            hue: if hue.is_finite() { hue } else { 0.0 },
+            layers: row.uint(&vfx_s.layers).map_or(1, |x| x as u32),
+            layer: row
+                .flag(&vfx_s.layered)
+                .unwrap_or(false)
+                .then(|| row.int(&vfx_s.layer).map_or(0, |x| x as i32)),
+            group: ctx
+                .id_by_name(TIME_GROUP)
+                .ok()
+                .and_then(|_| ctx.get::<og_core::TimeGroup>(e).ok())
+                .map(|g| g.group),
+        };
+        let despawn = row.flag(&vfx_s.despawn).unwrap_or(false);
         row.list_f32(&vfx_s.params, &mut params_buf);
         let values = fx.values(&params_buf);
-        for cue in fx.cues_timed(seed, &values, prev_elapsed, next_elapsed, rate, &l.clips) {
+        let to = next.min(cue_end);
+        let cues = if to > prev {
+            fx.cues_timed(seed, &values, prev, to, rate)
+        } else {
+            Vec::new()
+        };
+        let mut sounding = false;
+        for cue in cues {
             match cue {
                 VfxCue::Event(ev) => {
                     let value = json!({ "entity": e.to_bits(), "asset": asset, "name": ev.name, "time": ev.time });
                     let b = r.event.1.encode(None, Some(&value)).map_err(invalid)?;
                     ctx.send_bytes(r.event.0, &b)?;
-                }
-                // A flipbook's sprite goes when its clip (or its life) is over.
-                VfxCue::FlipbookEnd { element } => {
-                    let Link::Flipbook { sheet, .. } = &l.links[element] else {
-                        continue;
-                    };
-                    if let Some(kids) = children_of.get(&e.to_bits()) {
-                        for &c in kids {
-                            if !gone.contains(&c)
-                                && ctx.get_bytes(c, r.flipbook.0).is_ok_and(|b| {
-                                    Row::new(&r.flipbook.1, &b)
-                                        .uint(&r.flipbook.2)
-                                        .is_some_and(|sh| sh as f64 == *sheet)
-                                })
-                            {
-                                ctx.despawn(c)?;
-                                gone.push(c);
-                            }
-                        }
-                    }
                 }
                 VfxCue::Shake { trauma } => {
                     if let Some(f) = feel {
@@ -772,6 +950,7 @@ fn system(
                 VfxCue::Sound {
                     element,
                     playback_rate,
+                    tick: k,
                 } => {
                     let el = &fx.elements[element];
                     let (VfxKind::Sound { volume, .. }, Link::Sound(sound)) =
@@ -779,128 +958,131 @@ fn system(
                     else {
                         continue;
                     };
-                    let o = el.offset * scale;
+                    let born = k as f64 / f64::from(rate);
                     let volume = volume * fx.amount(element, &values);
                     let src = json!({
                         "sound": sound, "volume": volume, "playbackRate": playback_rate,
                         "playing": true, "spatial": true,
                     });
-                    let at = json!({ "position": { "x": o.x, "y": o.y, "z": o.z } });
-                    ctx.spawn_bytes(vec![
-                        (
-                            r.source.0,
-                            r.source.1.encode(None, Some(&src)).map_err(invalid)?,
-                        ),
-                        (
-                            r.transform.0,
-                            r.transform.1.encode(None, Some(&at)).map_err(invalid)?,
-                        ),
-                        (
-                            r.parent.0,
-                            r.parent
-                                .1
-                                .encode(None, Some(&json!({ "entity": e.to_bits() })))
-                                .map_err(invalid)?,
-                        ),
-                    ])?;
+                    let b = r.source.1.encode(None, Some(&src)).map_err(invalid)?;
+                    let at = placed(el, (next - born).max(0.0) as f32, look.scale);
+                    spawn_part(
+                        ctx,
+                        r,
+                        e,
+                        &look,
+                        (element, start, born),
+                        &at,
+                        vec![(r.source.0, b)],
+                    )?;
+                    sounding = true;
                 }
-                VfxCue::Flipbook { element } => {
+                VfxCue::Flipbook { element, tick: k } => {
                     let el = &fx.elements[element];
-                    let (
-                        VfxKind::Flipbook {
-                            size, color, look, ..
-                        },
-                        Link::Flipbook {
-                            sheet,
-                            texture,
-                            aspect,
-                            ..
-                        },
-                    ) = (&el.kind, &l.links[element])
-                    else {
+                    let link = &l.links[element];
+                    let born = k as f64 / f64::from(rate);
+                    let te = (next - born).max(0.0) as f32;
+                    if te >= flipbook_life(el, link) {
                         continue;
-                    };
-                    let o = el.offset * scale;
-                    // Its colour tinted and turned as the drawn elements' are.
-                    let c = og_bundle::vfx::hue_rotated(
-                        Vec3::new(color[0], color[1], color[2]) * tint,
-                        hue,
-                    );
-                    let size = size * scale * fx.amount(element, &values);
-                    let mut sprite = json!({
-                        "texture": texture,
-                        "width": size * aspect,
-                        "height": size,
-                        "facing": if layer.is_some() { "none" } else { "camera" },
-                        "color": { "r": c.x, "g": c.y, "b": c.z },
-                        "opacity": color[3],
-                        "blend": if matches!(look, FxLook::Emissive { opacity, .. } if *opacity < 0.5) { "additive" } else { "alpha" },
-                        "layers": layers,
-                    });
-                    if let Some(layer) = layer {
-                        sprite["layer"] = json!(layer);
                     }
-                    let at = json!({ "position": { "x": o.x, "y": o.y, "z": o.z } });
-                    ctx.spawn_bytes(vec![
-                        (
-                            r.sprite.0,
-                            r.sprite.1.encode(None, Some(&sprite)).map_err(invalid)?,
-                        ),
-                        (
-                            r.flipbook.0,
-                            r.flipbook
-                                .1
-                                .encode(None, Some(&json!({ "sheet": sheet, "clip": 0 })))
-                                .map_err(invalid)?,
-                        ),
-                        (
-                            r.transform.0,
-                            r.transform.1.encode(None, Some(&at)).map_err(invalid)?,
-                        ),
-                        (
-                            r.parent.0,
-                            r.parent
-                                .1
-                                .encode(None, Some(&json!({ "entity": e.to_bits() })))
-                                .map_err(invalid)?,
-                        ),
-                    ])?;
+                    let extra = flipbook_part(r, fx, &values, element, link, &look, te)?;
+                    let at = placed(el, te, look.scale);
+                    spawn_part(ctx, r, e, &look, (element, start, born), &at, extra)?;
                 }
             }
         }
-        let out = patch_vfx_state(vfx_l, vfx_s, bytes, tick, next_elapsed)?;
-        ctx.set_bytes(e, *vfx_id, &out)?;
-        if fx.ended_at(next_elapsed, rate) {
-            if despawn {
-                ended.push(e);
-            } else if let Some(kids) = children_of.get(&e.to_bits()) {
-                // Clean up remaining flipbook children for non-despawning VFX.
-                for &c in kids {
-                    if !gone.contains(&c) && ctx.get_bytes(c, r.flipbook.0).is_ok() {
-                        ctx.despawn(c)?;
-                        gone.push(c);
-                    }
+        // Its parts: moved and played on its clock; a flipbook goes at its
+        // element's end or the effect's stop, a sound once played.
+        let over = stop.is_some_and(|s| next > s + eps);
+        for &c in parts_of.get(&e.to_bits()).map_or(&[][..], Vec::as_slice) {
+            let pb = ctx.get_bytes(c, *part_id)?;
+            let p = Row::new(part_l, &pb);
+            let element = p.uint(&part_s.element).unwrap_or(u64::MAX) as usize;
+            let run = p.uint(&part_s.run).unwrap_or(UNSET);
+            let born = p.num(&part_s.born).unwrap_or(0.0);
+            let playing = ctx
+                .get_bytes(c, r.source.0)
+                .ok()
+                .map(|b| Row::new(&r.source.1, &b).flag(&r.source.2).unwrap_or(false));
+            let (Some(el), Some(link)) = (fx.elements.get(element), l.links.get(element)) else {
+                ctx.despawn(c)?;
+                continue;
+            };
+            let te = (next - born).max(0.0) as f32;
+            match (playing, &el.kind) {
+                // A sound lives out, an earlier run's too.
+                (Some(false), _) => ctx.despawn(c)?,
+                (Some(true), _) if run != start => {}
+                (Some(true), _) => {
+                    sounding = true;
+                    patch(
+                        ctx,
+                        c,
+                        (r.transform.0, &r.transform.1),
+                        &placed(el, te, look.scale),
+                    )?;
                 }
-            }
-        }
-    }
-    if ended.is_empty() {
-        return Ok(());
-    }
-    // The ended effects and their sounds and flipbooks (children by og.Parent).
-    for e in ended {
-        if let Some(kids) = children_of.get(&e.to_bits()) {
-            for &c in kids {
-                if !gone.contains(&c)
-                    && (ctx.get_bytes(c, r.source.0).is_ok()
-                        || ctx.get_bytes(c, r.flipbook.0).is_ok())
+                (None, VfxKind::Flipbook { .. })
+                    if run == start && !over && te < flipbook_life(el, link) =>
                 {
-                    ctx.despawn(c)?;
-                    gone.push(c);
+                    let frame = match link {
+                        Link::Flipbook {
+                            clip: Some(clip), ..
+                        } => clip.frame_at(te),
+                        _ => 0,
+                    };
+                    patch(
+                        ctx,
+                        c,
+                        (r.flipbook.0, &r.flipbook.1),
+                        &json!({ "playing": false, "time": te, "frame": frame }),
+                    )?;
+                    patch(
+                        ctx,
+                        c,
+                        (r.transform.0, &r.transform.1),
+                        &placed(el, te, look.scale),
+                    )?;
                 }
+                (None, _) => ctx.despawn(c)?,
             }
         }
-        ctx.despawn(e)?;
+        // Ended once stopped and what it left lived out: its emitters'
+        // particles and its trails' points (from where each stopped), and
+        // its sounds.
+        let done = stop.is_some_and(|s| {
+            let lived = fx
+                .elements
+                .iter()
+                .zip(&l.lives)
+                .filter(|(_, live)| **live > 0.0)
+                .map(|(el, live)| {
+                    let end = if fx.looping || el.life <= 0.0 {
+                        s
+                    } else {
+                        s.min(f64::from(el.at + el.life))
+                    };
+                    end + f64::from(*live)
+                })
+                .fold(s, f64::max);
+            next + eps >= lived.max(cue_end)
+        }) && !sounding;
+        let mut v = vfx_l.decode(&bytes);
+        v["ran"] = json!(tick);
+        v["ranFrom"] = json!(start);
+        v["elapsed"] = json!(next);
+        v["stoppedAt"] = json!(stopped_at);
+        v["ended"] = json!(done);
+        let out = vfx_l.encode(Some(&bytes), Some(&v)).map_err(invalid)?;
+        ctx.set_bytes(e, *vfx_id, &out)?;
+        if done {
+            let value = json!({ "entity": e.to_bits(), "asset": asset });
+            let b = r.ended.1.encode(None, Some(&value)).map_err(invalid)?;
+            ctx.send_bytes(r.ended.0, &b)?;
+            if despawn {
+                ctx.despawn(e)?;
+            }
+        }
     }
     Ok(())
 }
