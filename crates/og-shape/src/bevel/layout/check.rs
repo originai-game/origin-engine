@@ -1,4 +1,4 @@
-//! The backstop of `docs/research.md` §7.7, cheaper (§7.8): which pairs of
+//! The bevel's backstop: which pairs of
 //! a result's triangles cross, testing only pairs with a triangle the
 //! bevel made or moved.
 //!

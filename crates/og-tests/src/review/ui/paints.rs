@@ -76,7 +76,7 @@ fn picture(scene: &mut RenderScene) -> TextureHandle {
     })
 }
 
-/// `ui-paints` (`docs/ui.md` §5.2): the UI pass's paints, one to a cell.
+/// `ui-paints`: the UI pass's paints, one to a cell.
 /// Row 0: gradients in OKLab: blue to yellow (no grey middle), a diagonal
 /// rainbow, radial, conic, diamond, and a band repeated by `Reflect`.
 /// Row 1: a picture by each fit (fill, cover, contain to the top, none)

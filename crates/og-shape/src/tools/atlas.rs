@@ -1,4 +1,4 @@
-//! Atlas packing on an integer texel grid (`docs/research.md` §34).
+//! Atlas packing on an integer texel grid.
 //!
 //! Entry: [`pack`] places charts (triangles in surface units, grouped by
 //! chart) in the unit square; [`unwrap_atlas`] makes a solid's charts as

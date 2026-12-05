@@ -1,5 +1,5 @@
 //! Draco's EdgeBreaker connectivity, written: the triangles as a walk
-//! over the surface, a symbol a triangle (`docs/research.md` §67).
+//! over the surface, a symbol a triangle.
 //!
 //! Entry: [`walk`]. Ported from Draco's
 //! `mesh_edgebreaker_encoder_impl.cc` (Apache-2.0,

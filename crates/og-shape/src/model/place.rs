@@ -1,6 +1,5 @@
 //! Placement on solids in the world: frames read off a box, a face or an
-//! edge, and the distributors that give lists of frames (`docs/design.md`
-//! §2, the Placement row).
+//! edge, and the distributors that give lists of frames.
 //!
 //! Entry: the functions below. Each reads world geometry and returns
 //! frames (or a [`Path`]); nothing here changes a solid. Frames follow

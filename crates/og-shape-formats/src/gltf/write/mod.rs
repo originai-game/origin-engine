@@ -234,12 +234,12 @@ pub(crate) type SkinOut = (Vec<u8>, Vec<usize>, Option<usize>);
 /// - A part with a joint hangs under a node named after the joint, at its
 ///   pivot, which hangs under the parent part's node; its extras are
 ///   `{"s3d_joint": {name, type, value, axis, lower, upper, mimic}}` in SI
-///   units, the axis in the joint node's frame (`docs/research.md` §1.5).
+///   units, the axis in the joint node's frame.
 ///   Face and edge names are not written.
 /// - A skinned part (no joint) also gets a glTF skin: its bones as nodes
 ///   under the part's node, each at its rest frame relative to its parent
 ///   bone, inverse bind matrices, and JOINTS_0 (u16) and WEIGHTS_0 (f32)
-///   per vertex (`docs/research.md` §11).
+///   per vertex.
 ///
 /// The bytes depend only on the scene.
 pub fn glb(scene: &Scene) -> Result<Vec<u8>, ExportError> {

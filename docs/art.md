@@ -52,7 +52,8 @@ captures them.
 
 ### 2.8 Auto-rig input
 
-Auto-rigging reads layered images declared in `file:rig2d` (`og api show`).
+Auto-rigging reads layered images declared with `file.rig2d`
+(`og api show file:rig2d`).
 
 ### 2.9 Audio briefs
 

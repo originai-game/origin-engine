@@ -1,6 +1,6 @@
 //! UV unwrap for texturing: charts, a planar parametrization per chart,
 //! and packing into the unit square. Written here (xatlas, MIT, could be
-//! ported but is about ten thousand lines; `docs/research.md` §9).
+//! ported but is about ten thousand lines).
 //!
 //! 1. **Charts.** Triangles are taken largest first as seeds. A chart
 //!    grows from its seed across edges shared by two triangles, taking a

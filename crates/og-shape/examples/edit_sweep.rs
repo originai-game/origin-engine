@@ -1,5 +1,5 @@
-//! `hole`, `pocket`, `seat` and `dent` swept on a plate and a pad
-//! (`docs/research.md` §25.1, §27): one line per case with the crossing
+//! `hole`, `pocket`, `seat` and `dent` swept on a plate and a pad:
+//! one line per case with the crossing
 //! pairs of the result (exact, `og_shape::boolean::crossing_pairs`), whether it
 //! is closed, and its volume, or the error.
 //!

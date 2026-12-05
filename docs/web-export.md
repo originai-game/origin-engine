@@ -133,4 +133,4 @@ paths; `telemetry: "off"` keeps only lifecycle reports.
 ## Development
 
 `og dev --web` serves hot reload, recooking and the probe. Browser tests live
-under `tests/web/`; GPU review is in [CI](ci.md#the-gpu-host).
+under `packages/engine/tests/web/`; GPU review is in [CI](ci.md#the-gpu-host).

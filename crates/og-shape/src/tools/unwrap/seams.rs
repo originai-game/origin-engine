@@ -77,7 +77,7 @@ pub(crate) enum Seamed {
 ///    half its length, so seams take creases), and the chart is
 ///    flattened again. This is the cutting of Gu, Gortler and Hoppe's
 ///    geometry images (2002), with this chart's own measure of what is
-///    shrunk (`docs/research.md` §65).
+///    shrunk.
 /// 3. **Or a part.** After sixteen cuts, or six that left no more
 ///    triangles well than the best before them, the triangles that are well and lie
 ///    over none before them are gathered across uncut edges, and the
@@ -428,7 +428,7 @@ pub(crate) fn seamed(c: &Cut, region: &[u32], spent: &mut usize) -> Seamed {
 
 /// Projection directions for the whole solid, and each triangle's (an
 /// index into them), chosen as Blender's Smart UV Project chooses its
-/// own (`docs/research.md` §49): the largest triangle's normal first;
+/// own: the largest triangle's normal first;
 /// every triangle within half the angle of it gathered and their
 /// normals, weighted by area, averaged into a direction; then the
 /// triangle whose normal lies furthest from every direction so far

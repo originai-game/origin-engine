@@ -1,4 +1,4 @@
-//! The bevel scan of `docs/research.md` §7.5 and §7.6: fillet and chamfer
+//! The bevel scan: fillet and chamfer
 //! at 0.5 and 1.5 on about 19 000 selections (every edge, each name, each
 //! single real edge, seeded random subsets) of generator solids and
 //! booleans. Prints one line per bevel (`solid | selection | bevel |
@@ -299,7 +299,7 @@ fn solids() -> Result<Vec<(String, Solid)>, Error> {
         out.push((label.into(), og_shape::edit::hole(&plate, &d)?));
     }
     // A spline loft of rounded rectangles whose rows (1 mm) are shorter
-    // than the larger offset (`docs/research.md` §7.9).
+    // than the larger offset.
     let rr = |w: f64, d: f64, r: f64| {
         og_shape::profile::rect(&og_shape::profile::Rect {
             width: w,

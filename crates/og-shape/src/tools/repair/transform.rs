@@ -395,7 +395,7 @@ pub fn join(parts: &[ImportedPart]) -> Result<Solid, RepairError> {
 /// [`join`], taking the parts' solids: each is left empty once it is
 /// placed, so a caller done with them holds the joined solid and not
 /// the parts beside it (one mesh less from here on, two less while
-/// joining; `docs/research.md` §78). The result is the same. On an
+/// joining). The result is the same. On an
 /// error the parts placed so far have been taken.
 pub fn join_owned(parts: &mut [ImportedPart]) -> Result<Solid, RepairError> {
     let mut placed = Vec::with_capacity(parts.len());

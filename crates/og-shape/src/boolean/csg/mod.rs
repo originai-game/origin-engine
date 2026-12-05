@@ -32,11 +32,11 @@
 //! The second pass orders points on an edge exactly (`exact`), lays a
 //! triangle out exactly where its rounded outline is not simple, makes
 //! points at one position one point, and classifies faces lying on the
-//! other operand by orientation (`docs/research.md` §5.4, item 5). When
+//! other operand by orientation (item 5). When
 //! the result is still open, or has edges used other than once each way,
 //! the tool's vertices within 2⁻⁴⁰ of the operands' size of a target
 //! vertex are snapped onto it and both passes run again (faces a few ulps
-//! apart, placed by different rounded motions; `docs/research.md` §18).
+//! apart, placed by different rounded motions).
 
 use crate::generators::{Mesh, Placement, normalize, place};
 use glam::{DVec2, DVec3};
@@ -162,7 +162,7 @@ pub fn csg_traced(
 /// The f64 core of [`csg`] on welded operands: points and triangles in,
 /// points, triangles and each output triangle's source `(operand,
 /// triangle)` out. Unlike [`csg`], an operand that is not closed and
-/// oriented after exact welding is refused (`docs/research.md` §5.4).
+/// oriented after exact welding is refused.
 #[allow(clippy::type_complexity)]
 pub fn csg_points(
     a: (&[DVec3], &[[u32; 3]]),
@@ -187,7 +187,7 @@ pub struct CsgOutput {
     /// Pairs that meet without crossing: one lies on one side of the
     /// other's plane, touching it (tangent faces, a vertex on a face).
     pub touching: Vec<(u32, u32)>,
-    /// Whether the second pass (`docs/research.md` §5.4, item 5) built the
+    /// Whether the second pass (item 5) built the
     /// result: the first came out open.
     pub second_pass: bool,
     /// Directed edges, after welding by exact position, used more often
@@ -200,8 +200,7 @@ pub struct CsgOutput {
     pub non_manifold: usize,
     /// Whether the result was built with the tool's vertices snapped onto
     /// the target's within a rounding error: the operands as given came
-    /// out open or not manifold, and the snapped ones closer to closed
-    /// (`docs/research.md` §18).
+    /// out open or not manifold, and the snapped ones closer to closed.
     pub snapped: bool,
 }
 
@@ -285,7 +284,7 @@ fn rank(o: &CsgOutput, op: CsgOp) -> (usize, usize) {
 /// round to one position apart, orders points on an edge exactly, lays a
 /// triangle out exactly where its rounded outline is not simple, and then
 /// makes points at one position one point, collapsing the runs between
-/// them (`docs/research.md` §5.4, item 5). Every closed first-pass result
+/// them (item 5). Every closed first-pass result
 /// is returned as before. If the result is still open, or not manifold,
 /// the tool's vertices within a rounding error of the target's are
 /// snapped onto them ([`snap_onto`]) and both passes run again; the
@@ -325,7 +324,7 @@ pub fn csg_points_traced(
     // placed by different rounded motions): the tool's vertices within a
     // rounding error of the target's are snapped onto them, and both
     // passes run again on the snapped tool. That result is taken only if
-    // it is closer to closed and manifold (`docs/research.md` §18).
+    // it is closer to closed and manifold.
     let Some(snapped) = snap_onto(a.0, b.0) else {
         return Ok(best);
     };
@@ -364,7 +363,7 @@ pub fn csg_points_traced(
 /// That result, repaired, is taken only if, by exact predicates, it is
 /// closed, manifold and crosses itself in fewer pairs; an open or
 /// non-manifold result is replaced only by one that does not cross itself
-/// at all (`docs/research.md` §27).
+/// at all.
 pub fn csg_points_repaired(
     a: (&[DVec3], &[[u32; 3]]),
     b: (&[DVec3], &[[u32; 3]]),

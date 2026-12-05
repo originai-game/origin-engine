@@ -1,5 +1,4 @@
-//! Boolean outputs that cross themselves by a rounding error
-//! (`docs/research.md` §18.5, §23).
+//! Boolean outputs that cross themselves by a rounding error.
 //!
 //! The arrangement is exact, but its constructed points are rounded to
 //! f64. Where two exact points lie a rounding error apart (an edge of one

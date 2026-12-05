@@ -1,5 +1,4 @@
-//! Morph targets (blend shapes) on a [`crate::mesh::Solid`] (`docs/design.md`
-//! §4, `docs/research.md` §43): named sets of per-vertex offsets, each
+//! Morph targets (blend shapes) on a [`crate::mesh::Solid`]: named sets of per-vertex offsets, each
 //! with a weight, that move the rest shape before a skin poses it.
 //!
 //! Entry: [`Morphs`]. A solid's `morphs` follow its vertices as its

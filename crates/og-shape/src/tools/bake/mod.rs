@@ -1,5 +1,4 @@
-//! Baking a source mesh's look into a low mesh's atlas
-//! (`docs/research.md` §34).
+//! Baking a source mesh's look into a low mesh's atlas.
 //!
 //! Entry: [`bake`]. The low mesh carries new UVs (an atlas from
 //! [`crate::tools::unwrap_atlas`]); the source carries its own UVs, maps and

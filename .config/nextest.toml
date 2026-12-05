@@ -1,4 +1,4 @@
-# cargo-nextest settings for the gate (AGENTS.md §Build and gate discipline).
+# cargo-nextest settings for the gate (AGENTS.md §Building and checking).
 # Test binaries run in parallel, one process per test. Shapes that need care
 # are declared here rather than with sleeps or retries:
 # - a fixture several tests read is made once across their processes under

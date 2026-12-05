@@ -5,7 +5,7 @@
 //! through the case's, and the hollow is two chambers. No face of the
 //! copied inner solid turns over there (`collapse`); a face is cut in two,
 //! and its triangles, stretched between an outline that shrank and a hole
-//! that grew past it, lie over one another (`docs/research.md` §38).
+//! that grew past it, lie over one another.
 //!
 //! What grew past what is plain once the solid is taken apart. Where a
 //! surface has a hole (a loop of its boundary it lies outside of: a
@@ -763,8 +763,8 @@ fn inner_of(
     );
     // Inside out: most of the copy's walls face against their own. A
     // tube no wider than two walls comes out through its own middle,
-    // whole and the right way round, and need not cross itself
-    // (`docs/research.md` §35): it has no room, and is solid through. A
+    // whole and the right way round, and need not cross itself:
+    // it has no room, and is solid through. A
     // copy with room keeps its walls facing as they did, but for the
     // few narrower than the wall.
     let mut facing = 0.0;

@@ -55,8 +55,8 @@ pub(crate) fn finish(
     // bevelled vertex. Where the faces there are not one plane (a twisted
     // quad's long triangle, a cone's fan at its apex), the new corner
     // leaves the triangle's plane and tilts the whole triangle, far from
-    // the bevel: the result would be wrong without crossing itself
-    // (`docs/research.md` §7.7). Such bands are cut instead (`wide.rs`).
+    // the bevel: the result would be wrong without crossing itself.
+    // Such bands are cut instead (`wide.rs`).
     let largest = b.edges.values().flat_map(|e| e.off).fold(0.0f64, f64::max);
     let mut tilted: BTreeSet<(EdgeKey, bool)> = BTreeSet::new();
     let mut tilted_at = None;
@@ -275,7 +275,7 @@ pub(crate) fn finish(
         let at = out.positions.first().copied().unwrap_or(DVec3::ZERO);
         return Err(BevelError::TooLarge(at).into());
     }
-    // The backstop (`docs/research.md` §7.7): the input does not cross
+    // The backstop: the input does not cross
     // itself, so two triangles of the result that cross are the bevel's
     // own, and it did not fit. The error names the bevelled vertex nearest
     // to where they cross.

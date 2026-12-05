@@ -1,4 +1,4 @@
-//! UVs through a bevel (`docs/research.md` §21.2): a pass over the
+//! UVs through a bevel: a pass over the
 //! bevel's result and its correspondence with the input, so the layout
 //! never sees UVs.
 //!

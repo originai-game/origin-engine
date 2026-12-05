@@ -74,8 +74,7 @@ pub(crate) struct Node {
 }
 
 /// A model: named parts (solids with a placement and a material), groups
-/// and assemblies above them, and joints between them (`docs/design.md`
-/// §4).
+/// and assemblies above them, and joints between them.
 ///
 /// - Every placement, frame, pivot and axis the API takes or gives is in
 ///   the world at rest (every joint at 0), in the model's unit.
@@ -132,7 +131,7 @@ pub(crate) fn placed(mut s: Solid, f: &Frame) -> Solid {
 }
 
 /// A solid whose positions were just rounded by a motion or a scale, made
-/// canonical and kept from crossing itself (`docs/research.md` §26).
+/// canonical and kept from crossing itself.
 ///
 /// - Rounding can put a needle a rounding error wide onto one line
 ///   (§15.4): such slivers are flipped away, exactly.

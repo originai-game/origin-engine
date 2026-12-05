@@ -6,7 +6,7 @@ use crate::registry::GfxScene;
 use og_core::glam::Vec2;
 use og_render::{UiAlign, UiCap, UiCorner, UiGeometry, UiJoin, UiMode, UiShape, UiStroke};
 
-/// `ui-shapes` (`docs/ui.md` §5.1): the UI pass's geometry, one primitive
+/// `ui-shapes`: the UI pass's geometry, one primitive
 /// to a cell on its backing card in four rows. Row 0: rectangles with each
 /// corner shape (round, squircle, bevel, notch), one with four radii, a
 /// capsule. Row 1: a circle, an ellipse, a ring, arcs with round and butt

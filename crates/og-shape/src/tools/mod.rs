@@ -1,15 +1,13 @@
-//! Tools on finished solids: export and the CPU turntable preview
-//! (`docs/design.md` §7).
+//! Tools on finished solids: export and the CPU turntable preview.
 //!
 //! Entry: [`Scene`], the parts to write or draw, each a named
 //! [`crate::mesh::Solid`] with a [`Material`] and an optional [`Joint`].
 //!
 //! - [`glb`]: glTF 2.0 binary, written by hand: metres, Y up, normals smooth
 //!   within a surface and split at real edges, metallic-roughness
-//!   materials, joints in node extras as `s3d_joint`
-//!   (`docs/research.md` §1.5). A skinned solid ([`crate::mesh::Skin`])
-//!   is written as a glTF skin: bone nodes under its part's node, inverse
-//!   bind matrices, JOINTS_0 and WEIGHTS_0 (`docs/research.md` §11).
+//!   materials, joints in node extras as `s3d_joint`.
+//!   A skinned solid ([`crate::mesh::Skin`]) is written as a glTF skin: bone nodes under its part's node, inverse
+//!   bind matrices, JOINTS_0 and WEIGHTS_0.
 //! - [`obj`] and [`stl`]: meshes only, metres; OBJ Y up, STL Z up; at
 //!   rest, or at the joints' pose with [`obj_at`] and [`stl_at`]
 //!   ([`Placement`]). [`posed`] gives each part's solid at the pose.
@@ -25,7 +23,7 @@
 //! host. Programs are in millimetres with Z up; the files say which units
 //! and axes they use.
 //!
-//! Mesh tools for generated meshes (`docs/research.md` §9), the chain
+//! Mesh tools for generated meshes, the chain
 //! `import → repair → decimate → unwrap → measure → preview → export`:
 //!
 //! - [`import()`]: glTF, GLB, OBJ and FBX 7 into [`ImportedPart`]s, each a

@@ -1,7 +1,7 @@
 //! Foundations of the og-shape kernel.
 //!
 //! Everything here exists so that the rest of the kernel gives the same
-//! bytes on x86-64, aarch64 and wasm32 (`AGENTS.md`, `docs/design.md` §6):
+//! bytes on x86-64, aarch64 and wasm32 (`AGENTS.md`):
 //!
 //! - [`DVec3`] and [`Frame`]: f64 vectors and frames, scalar only.
 //! - Every transcendental function comes from `og_core::math::double`, the

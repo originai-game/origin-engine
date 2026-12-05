@@ -3,8 +3,8 @@
 //!
 //! Entry: [`decode_block`] (one block to its 16 RGBA texels) and
 //! [`decode`] (a level of blocks to an RGBA image). Written from the
-//! format's specification, which is in the public domain
-//! (`docs/research.md` §50); its 64 example blocks are the test.
+//! format's specification, which is in the public domain;
+//! its 64 example blocks are the test.
 //!
 //! A block is a mode (a prefix code), hints for transcoders (skipped
 //! here), a partition pattern for the modes with two or three subsets,

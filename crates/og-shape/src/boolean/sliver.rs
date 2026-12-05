@@ -1,5 +1,5 @@
 //! Zero-area triangles whose three corners are distinct positions on one
-//! line (`docs/research.md` §15.4).
+//! line.
 //!
 //! A boolean makes them where two crossings that the exact predicates
 //! tell apart lie less than an ulp from each other: one operand's edge

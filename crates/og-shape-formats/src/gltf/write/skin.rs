@@ -1,5 +1,5 @@
 //! A part's skin in glTF: bone nodes, inverse bind matrices, JOINTS_0 and
-//! WEIGHTS_0 (`docs/research.md` §11).
+//! WEIGHTS_0.
 //!
 //! Kernel space (millimetres, Z up) maps to glTF space by `C(p) =
 //! y_up(p) · METRES`. A bone's node carries its rest frame relative to its

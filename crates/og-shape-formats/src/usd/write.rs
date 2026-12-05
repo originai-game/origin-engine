@@ -1,6 +1,5 @@
 //! Writes a scene as USD text (`.usda`): a mesh a part, its material as
-//! a `UsdPreviewSurface`, its maps as files beside the stage
-//! (`docs/research.md` §54).
+//! a `UsdPreviewSurface`, its maps as files beside the stage.
 //!
 //! Entry: [`usda`]. The stage keeps the kernel's own space, said in its
 //! header: Z up, `metersPerUnit` 0.001, so points are millimetres as

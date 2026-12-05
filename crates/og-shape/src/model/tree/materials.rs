@@ -81,7 +81,7 @@ impl Model {
         (Material::default(), 1.0)
     }
 
-    /// Asks for UVs on every part made from now on (`docs/design.md` §4):
+    /// Asks for UVs on every part made from now on:
     /// generators give them in the model's unit on the surface. Refused
     /// while a part without UVs exists: give it `uvs` itself when it is
     /// made, or ask first.

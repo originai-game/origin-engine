@@ -1,6 +1,5 @@
 //! Models: named parts, groups and assemblies, their placement, the joints
-//! between them, their materials and pose (`docs/design.md` §2 and §4,
-//! `docs/plan.md` phase 4).
+//! between them, their materials and pose.
 //!
 //! Entry: [`Model`]. A program adds parts (solids from `shape-gen`),
 //! places them on frames it reads off other parts ([`Model::face`],

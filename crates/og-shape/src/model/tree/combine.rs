@@ -27,8 +27,8 @@ pub struct BoolRecord {
     pub report: BoolReport,
 }
 
-/// The boolean's snap distance on `s`: 2⁻⁴⁰ of its box's diagonal
-/// (`docs/research.md` §18.1, §23.2), with the box's corners.
+/// The boolean's snap distance on `s`: 2⁻⁴⁰ of its box's diagonal,
+/// with the box's corners.
 pub(crate) fn snap_distance(s: &Solid) -> (f64, [DVec3; 2]) {
     let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
     for &p in &s.positions {

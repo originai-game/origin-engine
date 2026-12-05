@@ -28,7 +28,7 @@
 #   OG_PERF=1 sh scripts/build.sh [--native]  fixed performance profile,
 #                                           never a shipping package
 #
-# Modes (AGENTS.md §Build and gate discipline, docs/ci.md):
+# Modes (AGENTS.md §Building and checking, docs/ci.md):
 # - OG_PERF=1: the fixed perf profile for both hosts, without release packing.
 # - OG_GATE=1: dev addon and og; the wasm is what the gate's wasm-build and
 #   wasm-bindgen steps left in $OG_WASM_OUT (default <target>/og-wasm).

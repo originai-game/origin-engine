@@ -1,4 +1,4 @@
-//! Straight runs (`docs/research.md` §7.4): a vertex inside a straight run
+//! Straight runs: a vertex inside a straight run
 //! of bevelled edges, with only diagonals of its two planar faces besides,
 //! is no corner of the solid. Booleans leave such vertices close
 //! together, and a bevel wider than the gap between two of them makes the

@@ -1,5 +1,4 @@
-//! A solid grown by its faces, with the exact booleans: [`grown`]
-//! (`docs/research.md` §48).
+//! A solid grown by its faces, with the exact booleans: [`grown`].
 //!
 //! Moving every vertex out along its faces' normals folds a solid that
 //! is not convex wherever a hollow of it is narrower than the move: two

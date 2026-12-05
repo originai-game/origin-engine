@@ -1,5 +1,4 @@
-//! Skinning from the program (`docs/design.md` §4 "Skin", `docs/plan.md`
-//! phase 5b): bones from named face regions, weights that blend across
+//! Skinning from the program: bones from named face regions, weights that blend across
 //! the seams between regions, and posing by linear blend skinning.
 //!
 //! Entry: [`skin`], which takes a solid and a zero-value [`Rig`] and
@@ -8,14 +7,14 @@
 //!   preview and for measures;
 //! - [`skin_matrices`]: each bone's skinning matrix for a pose;
 //! - [`measure_pose`]: how a pose deforms the triangles, with no
-//!   thresholds (`docs/design.md` §7).
+//!   thresholds.
 //!
 //! A mesh with no named regions (an imported one) is skinned by
 //! [`bind`]: bone heat for a [`Skeleton`] of joints at points. A
 //! humanoid's joints are found from its mesh by [`humanoid`]. Clips are
 //! retargeted by og-anim's retarget, onto the skeleton a skin exports.
 //!
-//! The weights (`docs/research.md` §11):
+//! The weights:
 //! - A face belongs to the bone whose region names it carries: a region
 //!   `forearm` matches the tag `forearm` and the qualified tags
 //!   `forearm.*` a boolean writes.
@@ -30,14 +29,13 @@
 //!   first, so the band has vertices to bend. The surface keeps its shape:
 //!   only flat triangles are split.
 //!
-//! Names (`docs/design.md` §4): a split triangle's pieces keep its face
+//! Names: a split triangle's pieces keep its face
 //! names and surface; a split named edge's halves keep its names.
 //!
 //! Posing is linear blend skinning. Dual quaternions are not used: they
 //! fix the collapse of twisted joints, and the figures here bend about
 //! hinges, where with a blend of about four limb radii `measure_pose`
-//! finds no inverted triangle but seam slivers at 90°
-//! (`docs/research.md` §11).
+//! finds no inverted triangle but seam slivers at 90°.
 
 mod heat;
 mod humanoid;

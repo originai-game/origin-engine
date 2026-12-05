@@ -1,5 +1,4 @@
-//! A decoded base-colour texture as the preview samples it
-//! (`docs/research.md` §30).
+//! A decoded base-colour texture as the preview samples it.
 //!
 //! - **Colour space.** Texels are sRGB bytes. Filtering and every product
 //!   with a factor or a vertex colour happen in linear light:

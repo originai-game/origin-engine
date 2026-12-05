@@ -158,7 +158,7 @@ pub(crate) fn overlap(a: (DVec3, DVec3), b: (DVec3, DVec3)) -> bool {
 }
 
 /// 2⁻⁴⁰ of the diagonal of the box around both operands' positions: the
-/// design's snap distance (`docs/design.md` §6).
+/// design's snap distance.
 pub(crate) fn snap_distance(a: &[DVec3], b: &[DVec3]) -> f64 {
     let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
     for &p in a.iter().chain(b) {
@@ -171,7 +171,7 @@ pub(crate) fn snap_distance(a: &[DVec3], b: &[DVec3]) -> f64 {
 /// The tool's positions `b` with each one that lies within 2⁻⁴⁰ of the
 /// operands' size of a position of the target `a`, but not on one, moved
 /// onto the nearest (the first of equals); None when none moves. The
-/// design's snap before a boolean (`docs/design.md` §6), tried only when
+/// design's snap before a boolean, tried only when
 /// the result is open or not manifold.
 pub(crate) fn snap_onto(a: &[DVec3], b: &[DVec3]) -> Option<Vec<DVec3>> {
     let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY);

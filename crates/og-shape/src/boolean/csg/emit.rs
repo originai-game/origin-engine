@@ -46,7 +46,7 @@ pub(crate) fn emit(
 /// edges), the choice of which to keep that leaves the fewest unmatched
 /// edges is taken: fewest changes first, then the lowest-numbered.
 /// Regions a probe can resolve are never changed, and a kept piece faces
-/// as the operation turns it (`docs/research.md` §5.4, item 5).
+/// as the operation turns it (item 5).
 pub(crate) fn close_slivers(
     c: &Csg,
     pieces: &[Piece],
@@ -205,7 +205,7 @@ pub(crate) fn close_slivers(
 /// another, both kept because a sliver a rounding error wide was
 /// classified on each side. Such a pair bounds no volume, and its edges
 /// cancel, so a closed result stays closed; without it, its edges are
-/// used four times (`docs/research.md` §5.4, item 5). Pairs are taken in
+/// used four times (item 5). Pairs are taken in
 /// output order.
 pub(crate) fn cancel_fins(
     w: &[u32],

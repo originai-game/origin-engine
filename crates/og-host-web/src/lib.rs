@@ -192,7 +192,7 @@ pub fn og_web_dev_refresh(engine: u32) -> Vec<u8> {
 }
 
 /// The WebGPU limits a crash report and a boot sample carry (field telemetry,
-/// docs/web-export.md §Telemetry; `shell/telemetry.ts` GPU_LIMITS), each with
+/// docs/web-export.md §Source maps and telemetry; `shell/telemetry.ts` GPU_LIMITS), each with
 /// the device's value.
 const GPU_LIMITS: [&str; 14] = [
     "maxTextureDimension2D",

@@ -1,5 +1,5 @@
 # Provisions the CI container (debian:trixie on ubuntu-latest, ci.yml) for scripts/check.sh (docs/ci.md
-# §What runs where): disk, the Rust toolchain and target/ cache, the system
+# §Lanes): disk, the Rust toolchain and target/ cache, the system
 # packages, node, and scripts/install-tools.sh's pinned tools. The gate's
 # logic stays in scripts/; this only installs what the scripts expect.
 name: provision

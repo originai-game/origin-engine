@@ -148,7 +148,7 @@ pub(crate) enum Timed {
     /// Every frame it runs: its CPU time and its queries.
     Always,
     /// In a frame where it drew: its CPU time and its queries, so the UI's
-    /// budget (`docs/ui.md` §6.3) reads them from `gpuPasses`.
+    /// budget reads them from `gpuPasses`.
     WhenDrawn,
     /// Only the queries its encode names (the crowds' cull, the water's
     /// fields, the scatter's steps); no CPU time.

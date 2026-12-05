@@ -34,14 +34,17 @@ web-ready`; publish and lanes wasm with `bash scripts/release-wasm.sh
 
 ## Lanes
 
-The gate is [`scripts/check.sh`](../scripts/check.sh); there is no GitHub CI.
+The gate is [`scripts/check.sh`](../scripts/check.sh); GitHub Actions only packs
+releases (`.github/workflows/release.yml`).
 Steps and their dependencies are in [`scripts/gate/run.ts`](../scripts/gate/run.ts)
 (`scripts/check.sh --list`), commands in
 [`scripts/gate/commands.sh`](../scripts/gate/commands.sh).
 
 - `scripts/check.sh` (`quick`) is the author check: it runs
   `sh scripts/gen-api.sh`, applies `cargo fmt`, then workspace Clippy with
-  `-D warnings` and the engine TS typecheck. Review the formatting edits.
+  `-D warnings`, the engine TS typecheck and `docrefs` (links, backticked
+  paths and `docs/<f>.md §<section>` citations resolve). Review the
+  formatting edits.
 - `scripts/check.sh full --all` is the periodic main-branch gate. It adds
   native CPU/GPU tests, Bun suites, wasm builds and checks, cross-host
   `bun-web`, fixtures, showcases, looks, browsers and wasm shape determinism.
@@ -51,7 +54,7 @@ Steps and their dependencies are in [`scripts/gate/run.ts`](../scripts/gate/run.
   reuses a matching run's receipts. `OG_GATE_SKIP` names skipped steps,
   reported as not run; landing allows none.
 
-Landing policy is in [AGENTS.md](../AGENTS.md#streams-and-landing).
+Landing policy is in [AGENTS.md](../AGENTS.md#landing).
 
 `OG_GATE_JOBS` bounds concurrent steps (default 4; one heavy Cargo step at a
 time). GPU work takes slots through `scripts/lock.sh`: source it, never copy

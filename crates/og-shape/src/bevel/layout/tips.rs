@@ -1,5 +1,5 @@
-//! A bevelled edge that tapers to a tip at both ends
-//! (`docs/research.md` §7.8): a lone piece of a longer crease (one
+//! A bevelled edge that tapers to a tip at both ends:
+//! a lone piece of a longer crease (one
 //! segment of a circle's rim, a piece of a boolean's cut edge) whose
 //! neighbours along the crease are not bevelled.
 //!

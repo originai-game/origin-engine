@@ -1,4 +1,4 @@
-//! Draco-compressed triangle meshes, decoded (`docs/research.md` §44):
+//! Draco-compressed triangle meshes, decoded:
 //! what glTF's `KHR_draco_mesh_compression` holds. Written from the
 //! Draco bitstream specification (version 2.2; Google, Apache-2.0; see
 //! `third_party/draco/`), whose names the comments keep so the two

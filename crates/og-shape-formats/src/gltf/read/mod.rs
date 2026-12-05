@@ -64,7 +64,7 @@ pub(crate) struct Doc<'a> {
 /// scene's node tree (matrices and TRS), and images' sizes. A node's
 /// skin becomes the part's `Solid::skin`: its joints as bones, parents
 /// first, with world rest frames and the file's inverse bind matrices,
-/// and `JOINTS_0`/`WEIGHTS_0` as weights (`docs/research.md` §11.4). The
+/// and `JOINTS_0`/`WEIGHTS_0` as weights. The
 /// mesh is in its bind pose, at its node's origin (glTF does not use a
 /// skinned mesh's node transform). Bones under one uniform scale (an
 /// armature scaled 0.01) have it taken out and the mesh is placed where
@@ -80,9 +80,9 @@ pub(crate) struct Doc<'a> {
 /// RGBA, linear as glTF has it) becomes [`Solid::colors`]; a primitive
 /// without it is white, as glTF draws it. The material is read as
 /// [`ImportedPart::material`] says. Buffer views compressed with
-/// `EXT_meshopt_compression` or `KHR_meshopt_compression` are decoded (`docs/research.md` §42). A
-/// primitive under `KHR_draco_mesh_compression` is decoded too
-/// (`docs/research.md` §44). A required extension the importer does not
+/// `EXT_meshopt_compression` or `KHR_meshopt_compression` are decoded. A
+/// primitive under `KHR_draco_mesh_compression` is decoded too.
+/// A required extension the importer does not
 /// read is [`ImportError::Unsupported`].
 pub fn import_gltf(bytes: &[u8], resolve: Resolve) -> Result<Imported, ImportError> {
     let (json_bytes, bin) = if bytes.starts_with(b"glTF") {

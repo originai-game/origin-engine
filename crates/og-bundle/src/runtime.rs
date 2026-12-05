@@ -8,7 +8,7 @@
 //! textures are `<model>#tex<n>`, or [`gltf_texture_id`] where the cook
 //! writes one per image and use), finds the output in the manifest and
 //! refuses a blob whose layout-derived type hash or cook stamp disagrees with it
-//! (`docs/design.md` §6). Bytes come from the host (`fetch` on the web); on
+//! (`docs/design.md` §2.5). Bytes come from the host (`fetch` on the web); on
 //! native targets [`Bundle::open`] and the `load_*` methods read files.
 
 use crate::format::{self, *};

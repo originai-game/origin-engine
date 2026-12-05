@@ -73,7 +73,7 @@ impl Frame {
         }
     }
 
-    // ── placement (`docs/design.md` §2, the Placement row) ─────────────────
+    // ── placement ─────────────────
 
     /// A frame at `origin` looking along `normal`, with the axes a face
     /// gets (CadQuery's convention, as sand3d): on a face whose normal is

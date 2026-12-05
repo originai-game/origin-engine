@@ -670,7 +670,7 @@ pub struct Rebuilt {
     pub ms: f64,
 }
 
-/// The host's half of a hot reload (design §3.5): swap the game bundle.
+/// The host's half of a hot reload: swap the game bundle.
 pub trait Reloader {
     /// Load the changed bundle into a new world. `Err` names why it failed to
     /// load; the old bundle and world keep running.

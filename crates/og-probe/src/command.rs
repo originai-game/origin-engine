@@ -1,5 +1,5 @@
 //! The command channel's grammar, registry entries, reports and outputs
-//! (design §3.3). Execution lives on [`crate::Probe`].
+//! (design §3.4). Execution lives on [`crate::Probe`].
 //!
 //! ```text
 //! script := step (';' step)*            whitespace around steps is ignored, empty steps too

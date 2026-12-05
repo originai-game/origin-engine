@@ -1,6 +1,6 @@
 # The scenes' set dressing
 
-What `crates/og-tests/src/kit.rs` places around a scene's subject. Every
+What `crates/og-tests/src/stage/kit.rs` places around a scene's subject. Every
 file here is sized for the 1280×720 reference frames: textures at 1024 px
 (occlusion-roughness-metal maps at 512 px), JPEG quality 82 to 86.
 
@@ -12,7 +12,7 @@ image-to-3D by `generate_3d` (meshy-6, triangles, PBR). The gateway returned
 no price for any call; each Meshy task reports 30 credits. The sources (the
 concept, the 2048 px model as Meshy made it, and the task receipt with its
 prompt, IDs and checksums) are in the generated-sources archive
-(`docs/ci.md` §Generated sources) under the key below.
+(`docs/ci.md` §The asset store) under the key below.
 
 | File | Triangles | Source key | Source sha256 (`model.glb`) |
 |---|---|---|---|

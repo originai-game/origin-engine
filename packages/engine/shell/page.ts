@@ -152,7 +152,7 @@ export function fileUrl(config: Pick<ShellConfig, "files">, name: string, base: 
 
 const TRACE_PARAM = "trace";
 const LOG_LINES = 200;
-/** Field telemetry's throttle (docs/web-export.md §Telemetry): a play sample at most this often, on a hidden page after at least the second, at most this many a session. */
+/** Field telemetry's throttle (docs/web-export.md §Source maps and telemetry): a play sample at most this often, on a hidden page after at least the second, at most this many a session. */
 const SAMPLE_EVERY_MS = 60_000;
 const SAMPLE_HIDDEN_MS = 10_000;
 const SAMPLES_MAX = 60;
@@ -719,7 +719,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
     player.ready();
   };
 
-  // ── field telemetry's samples (docs/web-export.md §Telemetry) ─────────
+  // ── field telemetry's samples (docs/web-export.md §Source maps and telemetry) ─────────
   const within = <T>(p: Promise<T>, ms = 1500): Promise<T | null> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     return Promise.race([p.catch(() => null), new Promise<null>((r) => (timer = setTimeout(() => r(null), ms)))]).finally(() => clearTimeout(timer));

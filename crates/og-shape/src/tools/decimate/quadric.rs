@@ -20,8 +20,7 @@ pub(crate) fn weight_step(a: &Weights, b: &Weights) -> f64 {
 /// The bend scale, as a fraction of the solid's bounding-box diagonal: a
 /// collapse whose removed vertex differs from a neighbour's weights by `Δ`
 /// on some bone costs as if it moved the surface by `Δ ×` this. The
-/// smallest of the scales swept on the acceptance meshes (0.005 to 0.1,
-/// `docs/research.md` §11.5): all keep a bending joint exact, and larger
+/// smallest of the scales swept on the acceptance meshes (0.005 to 0.1): all keep a bending joint exact, and larger
 /// ones cost more surface error elsewhere.
 pub(crate) const BEND_FRACTION: f64 = 0.005;
 

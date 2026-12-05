@@ -11,5 +11,5 @@ installs requested fonts/locales; mounting raw text alone does not do that.
 
 `origin-engine.json` identifies the engine, substrate and template.
 `distribution.json` lists binary files (empty for this text skeleton).
-`bun scripts/scaffold.ts --write` regenerates it from the knowledge package.
+`bun packages/knowledge/scripts/scaffold.ts --write` regenerates it from the knowledge package.
 The [mount contract](../README.md#platform-contracts) owns destination cleanup.

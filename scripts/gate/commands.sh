@@ -323,6 +323,9 @@ step_check_conformance() {
   scripts/tsrs-diff.sh
 }
 
+# Links, backticked paths and § citations in the guidance resolve (docrefs.ts).
+step_docrefs() { bun scripts/gate/docrefs.ts; }
+
 step_engine_typecheck() {
   og_need tsrs || return 1
   local cfg pids=() logs=() failed=0 i

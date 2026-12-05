@@ -2,7 +2,7 @@
 //!
 //! `shell` moves each vertex of a copy inward. Where a face is narrower
 //! than the wall (a chamfer, a fillet's strips) that copy folds through
-//! itself (`docs/research.md` §27). A convex solid needs no copy: its
+//! itself. A convex solid needs no copy: its
 //! inner solid is the space inside every plane moved by the thickness, and
 //! a face that shrinks to nothing is a plane that bounds none of it.
 //!

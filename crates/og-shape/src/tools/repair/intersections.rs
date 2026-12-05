@@ -11,7 +11,7 @@ use super::*;
 /// inside one (its box within the other's) are joined by booleans, group
 /// by group; the rest are kept as they are, since their union is
 /// themselves. Before, every pocket was joined to the whole by its own
-/// boolean: 133 s on a 619 000-triangle chair (`docs/research.md` §32).
+/// boolean: 133 s on a 619 000-triangle chair.
 pub(crate) fn fuse_shells(
     s: &Solid,
     floaters: &Floaters,
@@ -30,7 +30,7 @@ pub(crate) fn fuse_shells(
     let mut whole: Option<Solid> = None;
     let alone = comps.len() == 1;
     // Each shell is given up as it is taken, and each copy dropped once
-    // the next stands (`docs/research.md` §36).
+    // the next stands.
     for (c, t) in comps.into_iter().zip(tangled) {
         let shells = if t {
             match crate::boolean::self_union(&c) {

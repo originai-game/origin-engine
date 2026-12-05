@@ -1,6 +1,6 @@
 //! Decimation by edge collapse with quadric error metrics (Garland and
 //! Heckbert 1997), and LOD chains. Written here, in f64, deterministic
-//! (`docs/research.md` §9 says why not meshoptimizer-rs).
+//! (not meshoptimizer-rs).
 //!
 //! - Each vertex carries the area-weighted quadric of its triangles'
 //!   planes. Open borders and features (edges between surfaces, between
@@ -43,8 +43,7 @@
 //! bends with while the triangle target is still met (a ban cannot meet
 //! it). The reported `error` leaves the penalty out.
 //! `Decimate::cross_bone_borders` drops the penalty; the cost of keeping
-//! borders, in surface error at the same triangle count, is measured in
-//! `docs/research.md` §11.5.
+//! borders, in surface error at the same triangle count, is measured.
 //!
 //! Names: every triangle left is an input triangle with corners moved, so
 //! it keeps its surface and face names. Edge names follow their vertices
@@ -63,7 +62,7 @@
 //! `Decimate::merge_charts`, islands that agree across a seam up to a
 //! rigid move of the UV plane are one chart ([`merge_charts`]): that seam
 //! is no feature line, and a corner across it takes its new UV through
-//! the two islands' moves (`docs/research.md` §32).
+//! the two islands' moves.
 //!
 //! Vertex colours (`Solid::colors`, per corner) are carried with the UVs:
 //! a corner's UV and colour are matched together, so a hard colour
@@ -76,7 +75,7 @@
 //! colour costs nothing extra: a penalty
 //! for removing a vertex whose colour differs from its ring's (as a bone
 //! border's, §11.5) raised both the surface error and the colour error
-//! on the generated meshes measured (`docs/research.md` §29.6).
+//! on the generated meshes measured.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -133,7 +132,7 @@ pub struct Decimate {
     /// its colours there when they differ; at a midpoint, the mean with
     /// their own), so a border moves and blurs by up to an edge. For a
     /// mesh whose colours were sampled per vertex, where borders mark no
-    /// feature (`docs/research.md` §33).
+    /// feature.
     pub cross_color_borders: bool,
 }
 

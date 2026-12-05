@@ -1,6 +1,5 @@
 //! Writes Draco: a triangle mesh with its attributes quantized, each
-//! value coded as its difference from a prediction
-//! (`docs/research.md` §60, §67).
+//! value coded as its difference from a prediction.
 //!
 //! Entry: [`encode`] (one mesh) and [`compress_draco`] (a GLB's
 //! primitives under `KHR_draco_mesh_compression`). The bitstream is

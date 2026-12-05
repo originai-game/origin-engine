@@ -1,5 +1,5 @@
 //! Encodes images as ETC1S blocks under BasisLZ: the small mode of
-//! `KHR_texture_basisu` (`docs/research.md` §57).
+//! `KHR_texture_basisu`.
 //!
 //! Entry: [`encode`]. Every block of every image is fitted with one
 //! base colour and one intensity table; the fitted endpoints are

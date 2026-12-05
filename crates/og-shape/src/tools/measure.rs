@@ -1,5 +1,5 @@
-//! Measures of a mesh, as JSON, with no thresholds
-//! (`docs/design.md` §7): counts, bounds, pivot, area, volume, topology,
+//! Measures of a mesh, as JSON, with no thresholds:
+//! counts, bounds, pivot, area, volume, topology,
 //! floaters, self-intersections, UV coverage and overlap, and texture
 //! memory once decoded. The agent judges the values.
 //!

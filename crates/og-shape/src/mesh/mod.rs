@@ -1,5 +1,5 @@
 //! The kernel's solid: a triangle mesh in f64 with names on its faces and
-//! edges (`docs/design.md` §4), canonical ordering (§6) and measures (§7).
+//! edges, canonical ordering and measures.
 //!
 //! Entry: [`Solid`]. A generator builds one, an operation consumes one and
 //! returns another, and every operation ends with [`Solid::canonicalize`].
@@ -30,8 +30,8 @@ pub type CornerUvs = [DVec2; 3];
 /// One triangle's vertex colours, a corner each, in the order of its
 /// vertices: linear RGBA, each component in 0..=1 (glTF `COLOR_0`), in
 /// 32 bits a component: what a file holds and a GPU takes, and half of
-/// what a mesh of coloured triangles would otherwise weigh
-/// (`docs/research.md` §78). Compute with [`wide`] and keep with
+/// what a mesh of coloured triangles would otherwise weigh.
+/// Compute with [`wide`] and keep with
 /// [`stored`].
 pub type CornerColors = [[f32; 4]; 3];
 
@@ -74,8 +74,8 @@ pub fn edge_key(a: u32, b: u32) -> EdgeKey {
 /// - `names`: the strings behind the tag ids.
 /// - `skin`: optional bones and per-vertex weights ([`skin`]). `None`
 ///   leaves every other part, and the hash, as it was before skins.
-/// - `uvs`: optional texture coordinates, per triangle corner
-///   (`docs/design.md` §4), so a seam is two corners of one vertex with
+/// - `uvs`: optional texture coordinates, per triangle corner,
+///   so a seam is two corners of one vertex with
 ///   different coordinates. f64 here, f32 on output; (0, 0) at the
 ///   bottom left of the image (glTF's v is flipped on export). `None`
 ///   leaves canonical order and the hash as they were before UVs. When
@@ -337,7 +337,7 @@ impl Solid {
     /// point, sorts vertices by position and triangles by their vertices,
     /// and renumbers surfaces in order of first use. The result depends
     /// only on the geometry and names, never on the order things were
-    /// built in (`docs/design.md` §6).
+    /// built in.
     ///
     /// A skin's weights follow their vertices. Vertices welded into one
     /// take the mean of their weights ([`Skin::weld`]: the copies sorted,
@@ -683,7 +683,7 @@ impl Solid {
         out
     }
 
-    /// Measures for the solid (`docs/design.md` §7).
+    /// Measures for the solid.
     pub fn measure(&self) -> Measures {
         measure::measure(self)
     }

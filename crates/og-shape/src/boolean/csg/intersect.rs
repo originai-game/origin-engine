@@ -82,8 +82,7 @@ pub(crate) struct Csg {
     /// Pairs of triangles that meet without crossing: one lies on one side
     /// of the other's plane and touches it (a vertex or an edge on it).
     pub(crate) touch_pairs: Vec<TriPair>,
-    /// The second pass, for operands that touch (`docs/research.md` §5.4,
-    /// item 5): crossings that round to one position stay two points,
+    /// The second pass, for operands that touch : crossings that round to one position stay two points,
     /// points on an edge are ordered exactly, and a triangle whose rounded
     /// outline spade cannot keep is triangulated in an exact layout.
     pub(crate) robust: bool,
@@ -258,8 +257,7 @@ impl Csg {
                         // can cancel (0/0) or put the point off the edge.
                         // `orient3d` gives them with their exact signs,
                         // opposite (the edge crosses the plane strictly), so
-                        // the fraction lies strictly inside the edge
-                        // (`docs/research.md` §18).
+                        // the fraction lies strictly inside the edge.
                         if !(0.0..=1.0).contains(&f) {
                             let (op, oq) = (
                                 orient3d(c3(a), c3(b), c3(cc), c3(pp)),

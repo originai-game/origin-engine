@@ -1,6 +1,6 @@
 //! MikkTSpace: the tangent frames that Blender, Unity, Unreal and most
 //! bakers agree on, so that a normal map baked against one reads right
-//! in another (`docs/research.md` §56).
+//! in another.
 //!
 //! Entry: [`tangents`]. Ported from Morten S. Mikkelsen's
 //! `mikktspace.c` (zlib licence, `third_party/mikktspace`), for

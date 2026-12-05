@@ -1,7 +1,7 @@
 //! Decodes the ETC1S blocks of a KTX2 file under BasisLZ
 //! (`KHR_texture_basisu`'s small mode) to RGBA: the two codebooks every
 //! image of the file shares, and a slice's blocks as references into
-//! them (`docs/research.md` §57).
+//! them.
 //!
 //! Entry: [`Codebooks::read`] and [`Codebooks::slice`]. Written from
 //! the KTX 2.0 specification's BasisLZ appendices. An ETC1S block is

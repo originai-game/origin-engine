@@ -1,4 +1,4 @@
-//! Edits on named solids, after sand3d's verbs (`docs/design.md` §2).
+//! Edits on named solids, after sand3d's verbs.
 //!
 //! Entry: the functions below, each taking a [`Solid`] and a zero-value
 //! desc and returning a new canonical solid or an [`EditError`].
@@ -219,8 +219,7 @@ pub struct EditReport {
     /// ([`BoolReport::crossing_pairs`]); the result's own
     /// ([`crossing_pairs`]) for [`dent`], which makes no boolean, and for a
     /// [`shell`] whose inner solid folded through itself. 0 for a result
-    /// that does not pass through itself. A measurement, never a refusal
-    /// (`docs/research.md` §27).
+    /// that does not pass through itself. A measurement, never a refusal.
     pub crossing_pairs: usize,
 }
 
@@ -271,7 +270,7 @@ pub(crate) fn placed(mut tool: Solid, frame: &Frame) -> Solid {
 /// meets a triangle is decided exactly: the line, through `origin` and
 /// `origin - dir`, meets it when `orient3d` of the line with each of its
 /// edges has one sign or is zero, so a line through an edge or a corner
-/// meets every triangle there (`docs/research.md` §13.6, item 13). A
+/// meets every triangle there (item 13). A
 /// triangle the line lies in is skipped. `Err` gives the distance from the
 /// line to the nearest edge when it meets none.
 pub(crate) fn entry(s: &Solid, origin: DVec3, dir: DVec3) -> Result<DVec3, f64> {

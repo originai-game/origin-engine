@@ -1,4 +1,4 @@
-//! Two cones at one vertex (`docs/research.md` §7.5): a vertex whose
+//! Two cones at one vertex: a vertex whose
 //! triangles form more than one fan, as where two boxes touch at a corner
 //! after a join. The solid is closed, every edge has its two faces, but
 //! the vertex is shared by surfaces that only touch there.

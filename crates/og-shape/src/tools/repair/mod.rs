@@ -53,7 +53,7 @@
 //! least once); the pockets an untangling leaves as shells of their own
 //! are counted, and dropped when they are floaters. An open one cannot
 //! be: [`repair`] reports its intersecting triangle pairs and leaves it,
-//! and booleans refuse it (`docs/research.md` §5.4, §9, §32).
+//! and booleans refuse it.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -250,12 +250,12 @@ pub fn repair(s: &Solid, d: &Repair) -> Result<(Solid, RepairReport), RepairErro
 
 /// [`repair`], taking the solid: a caller done with its input gives it
 /// up, and the steps work on one copy less (300 MiB on 600 000 triangles
-/// with colours, `docs/research.md` §36). The result is the same.
+/// with colours). The result is the same.
 pub fn repair_owned(s: Solid, d: &Repair) -> Result<(Solid, RepairReport), RepairError> {
     let mut r = RepairReport::default();
     // Each step's input is dropped as soon as its output stands: a mesh
     // of 600 000 triangles with colours is some 300 MiB, and nine of them
-    // held to the end were most of the peak (`docs/research.md` §36).
+    // held to the end were most of the peak.
     let (mut s, welded) = weld_owned(
         s,
         &Weld {

@@ -1,5 +1,4 @@
-//! Booleans on named solids, carrying names through
-//! (`docs/design.md` §4, `docs/research.md` §1.3).
+//! Booleans on named solids, carrying names through.
 //!
 //! - Every output face keeps its operand's face names, and with an operand
 //!   name also `<name>.<tag>`. Faces a cutting tool leaves get `cut`.
@@ -23,7 +22,7 @@
 //! work, or by [`boolean`] when its result comes out open. [`self_union`]
 //! untangles one.
 //!
-//! What a result may be (`docs/research.md` §5.4, item 5):
+//! What a result may be (item 5):
 //! - closed: every edge used once each way, after welding by position;
 //! - or, where the operands touch along an edge (two boxes sharing only an
 //!   edge, a box face on a tube's vertex column), non-manifold: each such
@@ -105,8 +104,7 @@ pub enum BoolError {
     },
     /// The result is closed but not manifold beyond where the operands
     /// touch along an edge: `edges` edges are used by more than two faces
-    /// in another way than two of each operand (`docs/research.md` §5.4,
-    /// item 5). It is never returned.
+    /// in another way than two of each operand. It is never returned.
     NotManifold {
         /// Such edges.
         edges: usize,
@@ -201,7 +199,7 @@ pub struct BoolReport {
     /// least one with a corner the boolean made: 0 for a result that does
     /// not pass through itself where the operands meet. Pairs an operand
     /// brought crossing are not counted ([`check_operands`] finds them). A
-    /// measurement, never a refusal (`docs/research.md` §27).
+    /// measurement, never a refusal.
     pub crossing_pairs: usize,
 }
 
@@ -475,8 +473,8 @@ pub fn boolean_report(
 /// [`crossing_pairs`]); the target is checked first. [`boolean`] does not
 /// call it up front: the kernel's own boolean outputs can cross themselves
 /// by a rounding error where crossing points meet (an ulp, along a
-/// countersink's rim), and booleans on them come out closed
-/// (`docs/research.md` §5.4). Call it on imported or generated meshes;
+/// countersink's rim), and booleans on them come out closed.
+/// Call it on imported or generated meshes;
 /// it costs a sweep over each operand's triangles.
 pub fn check_operands(target: &Solid, tool: &Solid) -> Result<(), BoolError> {
     for (s, operand) in [(target, "target"), (tool, "tool")] {
@@ -491,7 +489,7 @@ pub fn check_operands(target: &Solid, tool: &Solid) -> Result<(), BoolError> {
 /// Whether [`boolean`] repairs a result that crosses itself by a
 /// rounding error ([`uncross_output`](crate::boolean::uncross_output)), and builds
 /// faces a rounding error apart as one surface where that leaves it
-/// crossing ([`csg_points_repaired`]): on (`docs/research.md` §23.2, §27).
+/// crossing ([`csg_points_repaired`]): on.
 /// A result that does not cross itself is returned as built.
 const UNCROSS: bool = true;
 
@@ -522,7 +520,7 @@ fn boolean_once(
     if out.tris.is_empty() {
         return Err(BoolError::Empty);
     }
-    // Never return open output (`docs/design.md` §6): every directed edge,
+    // Never return open output: every directed edge,
     // after welding by exact position, needs a twin the other way.
     let boundary = out.unmatched;
     if boundary > 0 {

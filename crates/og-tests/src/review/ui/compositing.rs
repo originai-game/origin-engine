@@ -431,7 +431,7 @@ fn clips_and_layers(scene: &mut og_render::RenderScene, o: &mut Overlay) {
     o.ui.time = 1.25;
 }
 
-/// `ui-compositing` (`docs/ui.md` §5.3–§5.4): what UI shapes do to what is
+/// `ui-compositing`: what UI shapes do to what is
 /// under them, over saturated diagonal stripes. Row 0, on a grey band:
 /// key and ambient drop shadows, an inner shadow, a cyan outer glow, a
 /// pink inner glow, a hard spread shadow under a disc, a star's amber

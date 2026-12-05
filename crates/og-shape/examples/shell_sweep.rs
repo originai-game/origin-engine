@@ -1,5 +1,5 @@
-//! `shell` swept over profiles, bottoms, thicknesses and openings
-//! (`docs/research.md` §27): one line per case with the crossing pairs of
+//! `shell` swept over profiles, bottoms, thicknesses and openings:
+//! one line per case with the crossing pairs of
 //! the result (exact, `og_shape::boolean::crossing_pairs`), whether it is
 //! closed, its volume and the pairs `shell_report` gives, or the error.
 //!

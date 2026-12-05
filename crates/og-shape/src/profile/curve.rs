@@ -1,6 +1,6 @@
 //! Curve flattening: how many segments a curve gets, and arcs.
 //!
-//! The rule (sand3d's, `docs/research.md` §1.4): enough segments that the
+//! The rule (sand3d's): enough segments that the
 //! chord deviates from the arc by at most [`CHORD_TOLERANCE`] millimetres,
 //! clamped to [`MIN_PER_TURN`]..=[`MAX_PER_TURN`] per full turn, scaled by
 //! the fraction of a turn swept. It depends only on the radius and angle.

@@ -1,5 +1,5 @@
 //! A solid's skin: a skeleton of named bones and up to four bone weights
-//! per vertex (`docs/design.md` §4, `docs/plan.md` phase 5b).
+//! per vertex.
 //!
 //! A skin is optional on a [`crate::mesh::Solid`]. A solid without one is the
 //! same as before skins existed: same bytes, same hash.

@@ -1,6 +1,5 @@
 //! Placing a mesh from elsewhere where a game wants it: which way is up
-//! and which way it faces, how large it is, and where its origin sits
-//! (`docs/research.md` §31).
+//! and which way it faces, how large it is, and where its origin sits.
 //!
 //! Entry: [`place`] with a [`Place`]. Three steps, each optional, in this
 //! order:
@@ -23,8 +22,8 @@
 //! normals follow (a solid stores none: they are made from the positions
 //! on export). A skinned solid keeps its skin: bone rest frames turn and
 //! move with the mesh and keep unit axes; a scale moves their origins
-//! only, as import takes an armature's scale out of its bones
-//! (`docs/research.md` §11.5); inverse bind matrices become
+//! only, as import takes an armature's scale out of its bones;
+//! inverse bind matrices become
 //! `S · IBM · A⁻¹` for the placement `A` and the scale `S`, so a bone's
 //! rest frame times its inverse bind matrix is what it was.
 //!

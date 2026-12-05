@@ -1,5 +1,4 @@
-//! Writes the previews of the bevel cases `docs/research.md` §7.4, §7.5,
-//! §7.6, §7.7 and §7.8 add:
+//! Writes the previews of the bevel cases:
 //! one PNG per case, four views, of a close-up (the result intersected
 //! with a cube around the vertex that matters) or of the whole solid.
 //!
@@ -262,7 +261,7 @@ fn cases() -> Result<Vec<Case>, Error> {
         azimuth: -0.6,
     });
     // The twisted prism's `fillet(1.5)` on every edge is refused since
-    // stream W (`docs/research.md` §7.7): its rows tilted.
+    // stream W: its rows tilted.
     let tapered = prism(
         &square,
         &Extrude {
@@ -285,7 +284,7 @@ fn cases() -> Result<Vec<Case>, Error> {
     Ok(out)
 }
 
-/// The cases of `docs/research.md` §7.5.
+/// The cases of stream P.
 fn stream_p(out: &mut Vec<Case>) -> Result<(), Error> {
     let a = cuboid(&BoxDesc {
         width: 20.0,
@@ -428,7 +427,7 @@ fn stream_p(out: &mut Vec<Case>) -> Result<(), Error> {
     Ok(())
 }
 
-/// The cases of `docs/research.md` §7.6: bevels wider than the segments
+/// The cases of bevels wider than the segments
 /// of their faces.
 fn stream_q(out: &mut Vec<Case>) -> Result<(), Error> {
     let ring = revolve(
@@ -513,7 +512,7 @@ fn stream_q(out: &mut Vec<Case>) -> Result<(), Error> {
     Ok(())
 }
 
-/// The cases of `docs/research.md` §7.7: results that crossed themselves
+/// The cases of results that crossed themselves
 /// or tilted faces, now fitted.
 fn stream_w(out: &mut Vec<Case>) -> Result<(), Error> {
     let square = [(-10.0, -10.0), (10.0, -10.0), (10.0, 10.0), (-10.0, 10.0)];
@@ -583,7 +582,7 @@ fn stream_w(out: &mut Vec<Case>) -> Result<(), Error> {
 }
 
 /// Lone pieces tapering to tips at both ends, and faces cut on their
-/// folds (`docs/research.md` §7.8).
+/// folds.
 fn stream_x(out: &mut Vec<Case>) -> Result<(), Error> {
     let pin = cylinder(&CylinderDesc {
         radius: 5.0,
@@ -661,7 +660,7 @@ fn stream_x(out: &mut Vec<Case>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Stream AC (`docs/research.md` §7.9): run Z2's toaster housing, a
+/// Stream AC: run Z2's toaster housing, a
 /// spline loft whose rows are shallower than its top fillet, and a close-up
 /// of one top corner.
 fn stream_ac(out: &mut Vec<Case>) -> Result<(), Error> {

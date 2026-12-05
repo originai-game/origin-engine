@@ -1,6 +1,6 @@
 //! The passes over the finished frame, the graph's last nodes, each timed
 //! as the graph's passes are and listed only in a frame where it drew
-//! (`Timed::WhenDrawn`), so the UI's budget (`docs/ui.md` §6.3) reads from
+//! (`Timed::WhenDrawn`), so the UI's budget reads from
 //! `gpuPasses`: the viewport views over the finished frame, the UI layers,
 //! the glass and the lines drawn among the overlay, the overlay itself,
 //! and the HDR output's encode, in that order. Everything here is drawn

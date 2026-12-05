@@ -1,5 +1,5 @@
 //! Origin Engine `og-probe`: the command channel and the probe, over a world
-//! the host owns (design §3.3, §3.4; IDL `commands`, `probe`).
+//! the host owns (design §3.4; IDL `commands`, `probe`).
 //!
 //! | item | what it is |
 //! |---|---|

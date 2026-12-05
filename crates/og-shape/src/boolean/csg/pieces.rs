@@ -40,8 +40,7 @@ impl Csg {
         // spade would merge or drop them, so regions would leak or pieces be
         // lost. It is placed in the triangulation just inside the outline
         // instead; its own position (shared with the other mesh) is
-        // unchanged, as are which segments end at it (`docs/research.md`
-        // §5.4, follow-up 4).
+        // unchanged, as are which segments end at it.
         let outline: Vec<DVec2> = chain.iter().map(|&i| project(self.p(i), axis)).collect();
         let v = t.map(|i| project(self.p(i), axis));
         let turn = o2(v[0], v[1], v[2]);
@@ -282,8 +281,7 @@ impl Csg {
         // spade would merge or drop them, so regions would leak or pieces be
         // lost. It is placed in the triangulation just inside the outline
         // instead; its own position (shared with the other mesh) is
-        // unchanged, as are which segments end at it (`docs/research.md`
-        // §5.4, follow-up 4).
+        // unchanged, as are which segments end at it.
         self.chains.borrow_mut().push(chain.clone());
         let outline: Vec<DVec2> = chain.iter().map(|&i| project(self.p(i), axis)).collect();
         let v = t.map(|i| project(self.p(i), axis));
@@ -303,7 +301,7 @@ impl Csg {
         }
         // The rounded outline is not a simple polygon, or a segment was lost
         // or merged into another: points made a rounding error from a corner
-        // or from each other (operands that touch, `docs/research.md` §5.4,
+        // or from each other (operands that touch,
         // item 5). The triangle is triangulated again in a layout of its
         // own where the outline is exact: the corners at (0, 0), (1, 0) and
         // (0, 1), and each point on an edge at a distinct multiple of 2⁻⁵²

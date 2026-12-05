@@ -1,4 +1,4 @@
-//! Encodes 4×4 texels to a UASTC block (`docs/research.md` §50).
+//! Encodes 4×4 texels to a UASTC block.
 //!
 //! Entry: [`encode_block`]. The texels are fitted in each of a set of
 //! modes (one, two or three subsets; one or two planes of weights) and

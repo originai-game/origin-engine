@@ -1,5 +1,5 @@
 //! The bevel core: offsets, boundary points, profiles, strips and the
-//! rebuilt faces (`docs/research.md` §7).
+//! rebuilt faces.
 //!
 //! Vocabulary (after Blender's published design, §2.2):
 //! - Around a vertex the triangles form a fan; a **spoke** is an edge out
@@ -118,7 +118,7 @@ pub(crate) fn bevel(s: &Solid, spec: &Spec) -> Result<Solid, BevelError> {
     )
 }
 
-/// The input checked (`docs/research.md` §7.7): closed, every edge between
+/// The input checked: closed, every edge between
 /// two faces, and not crossing itself. A solid that crosses itself only
 /// where a boolean left points closer than 1e-9 of the offset (a sliver
 /// lying across its neighbour) is welded there first, as a wide bevel's
@@ -178,7 +178,7 @@ pub(crate) fn bevel_input(s: &Solid, spec: &Spec) -> Result<Solid, BevelError> {
 }
 
 /// Why one layout attempt failed: an error, or a result that would tilt
-/// old faces off their planes (`docs/research.md` §7.7), with the vertex
+/// old faces off their planes, with the vertex
 /// and the bands (bevelled edge, its face `a`) whose faces it tilts.
 pub(crate) enum Fail {
     Error(BevelError),
@@ -342,7 +342,7 @@ pub(crate) fn bevel_poles(s: &Solid, spec: &Spec) -> Result<Solid, Fail> {
 
 /// One layout attempt; with `folds`, every fold of a face counts as a
 /// real edge, so a corner on a face whose triangles at it are not one
-/// plane is cut in each triangle's own plane (`docs/research.md` §7.8).
+/// plane is cut in each triangle's own plane.
 pub(crate) fn layout(
     s: &Solid,
     spec: &Spec,
@@ -406,7 +406,7 @@ pub(crate) fn layout(
         let mut profiles = vec![cu.clone()];
         if stations.is_none() && point(&cu) && point(&cw) {
             // Both ends taper to a tip (`general.rs`): the width grows
-            // inside the edge (`tips.rs`, `docs/research.md` §7.8).
+            // inside the edge (`tips.rs`).
             let (mid, ends) = b.taper(key)?;
             profiles.extend(mid);
             for (at, pts) in ends {

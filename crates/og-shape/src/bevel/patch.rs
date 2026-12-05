@@ -1,5 +1,4 @@
-//! Corner patches where three or more bevelled edges meet
-//! (`docs/research.md` §7.3).
+//! Corner patches where three or more bevelled edges meet.
 //!
 //! The hole is bounded by the `m` edge chains. With an even segment count
 //! `n = 2h` it gets the ADJ quad pattern: one `h × h` grid per boundary

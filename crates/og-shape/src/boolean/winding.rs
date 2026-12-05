@@ -1,5 +1,5 @@
 //! Winding numbers of a triangle mesh round many points, fast and with the
-//! direct sum's decisions (`docs/research.md` §18).
+//! direct sum's decisions.
 //!
 //! [`winding`] sums every triangle's solid angle (Van Oosterom and
 //! Strackee). [`Tree`] sums the same terms over a hierarchy of triangle
@@ -15,8 +15,8 @@
 //! `y = x − p`, `u = y/|y|`, a unit `h` and `c = u·h`,
 //! `∂²K[h, h] = (u (9c² − 3) − 6c (h − c u)) / |y|⁴`, whose length squared
 //! times `|y|⁸` is `45c⁴ − 18c² + 9 ≤ 36` for `c²` in [0, 1], so
-//! `|∂²K[h, h]| ≤ 6 |h|² / |y|⁴`, with equality along `u`
-//! (`docs/research.md` §23). Near triangles are summed term by
+//! `|∂²K[h, h]| ≤ 6 |h|² / |y|⁴`, with equality along `u`.
+//! Near triangles are summed term by
 //! term, with the direct sum's arithmetic. [`Tree::side`] answers which
 //! side of each threshold the direct sum lies: by the tree's value where
 //! that value clears every threshold by more than its bound and the

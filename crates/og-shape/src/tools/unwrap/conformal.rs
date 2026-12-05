@@ -3,8 +3,7 @@
 use super::*;
 
 /// The triangles `members` flattened as one chart that keeps its angles
-/// (a least squares conformal map, Lévy et al. 2002; `docs/research.md`
-/// §55), in millimetres, each triangle in `members`' order; `None`
+/// (a least squares conformal map, Lévy et al. 2002), in millimetres, each triangle in `members`' order; `None`
 /// where the chart folds, lies over itself, or stretches a triangle's
 /// area past twice or under half.
 ///

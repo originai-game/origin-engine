@@ -471,8 +471,8 @@ pub fn pose_by(s: &Solid, matrices: &[Mat4]) -> Result<Solid, RigError> {
     Ok(out)
 }
 
-/// How a pose deforms the triangles (`docs/design.md` §7: measurements,
-/// no thresholds).
+/// How a pose deforms the triangles (measurements, no
+/// thresholds).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PoseMeasures {
     /// Triangles measured.

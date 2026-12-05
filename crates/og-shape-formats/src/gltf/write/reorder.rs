@@ -1,7 +1,6 @@
 //! A GLB's triangles put in an order a vertex cache likes, and its
 //! vertices in the order the triangles first use them: nothing drawn
-//! changes, and the meshopt codecs that follow take fewer bytes
-//! (`docs/research.md` §68).
+//! changes, and the meshopt codecs that follow take fewer bytes.
 //!
 //! Entry: [`reorder`]. The triangle order is Tom Forsyth's
 //! ("Linear-Speed Vertex Cache Optimisation", 2006): each vertex has a

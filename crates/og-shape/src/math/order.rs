@@ -1,4 +1,4 @@
-//! Total orderings for canonical output (`docs/design.md` §6).
+//! Total orderings for canonical output.
 //!
 //! Canonical ordering sorts vertices by position, then edges and faces by
 //! vertex index. These comparisons are total, treat `-0.0` and `0.0` as

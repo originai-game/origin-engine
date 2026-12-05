@@ -2,7 +2,7 @@
 //! components that do not overlap, increasing in magnitude), with `+ - *`
 //! only, no fused multiply-add, so every host gets the same bits. Used to
 //! order points made on one edge that lie a rounding error apart
-//! (`docs/research.md` §5.4, item 5); the common case never needs it.
+//! (item 5); the common case never needs it.
 
 use std::cmp::Ordering;
 

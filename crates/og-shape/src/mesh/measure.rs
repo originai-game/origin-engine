@@ -1,4 +1,4 @@
-//! Measures of a solid, with no thresholds (`docs/design.md` §7).
+//! Measures of a solid, with no thresholds.
 
 use std::collections::BTreeMap;
 
@@ -30,7 +30,7 @@ pub struct Measures {
     /// Triangles of zero area: three corners exactly on one line (exact
     /// predicates, as the mesh tools' measure and the booleans decide it).
     /// A needle whose exact area is not zero is not counted, though its
-    /// f64 area and normal may round to zero (`docs/research.md` §18).
+    /// f64 area and normal may round to zero.
     pub degenerate_triangles: usize,
     /// Connected pieces (by shared vertices).
     pub components: usize,

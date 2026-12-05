@@ -1,5 +1,5 @@
-//! The UV layout of a scene's parts, one image per material
-//! (`docs/research.md` §30): the chart outlines over the material's map,
+//! The UV layout of a scene's parts, one image per material:
+//! the chart outlines over the material's map,
 //! or over a checker when it has none. For an agent to look at, and the
 //! layout a texturing step paints into.
 //!

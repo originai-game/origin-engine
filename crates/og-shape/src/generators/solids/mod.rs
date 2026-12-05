@@ -1,5 +1,5 @@
 //! Named generators: solids built from [`crate::profile::Profile`]s, with
-//! sand3d's names on caps, walls and edges (`docs/design.md` §4).
+//! sand3d's names on caps, walls and edges.
 //!
 //! | generator | faces | edges |
 //! |---|---|---|
@@ -29,7 +29,7 @@
 //!   outside: a face that would read mirrored has its u negated
 //!   (decided per surface by `orient2d`).
 //!
-//! The other generators, by the same rule (`docs/research.md` §21.1),
+//! The other generators, by the same rule,
 //! with their seams: [`crate::generators::paths::sweep`] and `thread` (walls u round
 //! each section, v along the path, seam along the contour's first point;
 //! caps in the section's placed coordinates), [`crate::generators::loft::loft`]

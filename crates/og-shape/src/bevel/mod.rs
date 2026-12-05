@@ -1,17 +1,16 @@
-//! Fillet, chamfer and soften on named edges of a [`Solid`]
-//! (`docs/design.md` §2, `docs/plan.md` phase 3).
+//! Fillet, chamfer and soften on named edges of a [`Solid`].
 //!
 //! Entry: [`fillet`], [`chamfer`] and [`soften`], each taking a solid and
 //! a zero-value desc and returning a new canonical solid or a
 //! [`BevelError`]. [`quad_pairs`] measures how much of a patch is quads.
 //!
 //! Written clean-room from Blender's published Bevel design (Trickey's
-//! notes and the Bevel V2 design issue; sources in `docs/research.md` §7):
+//! notes and the Bevel V2 design issue):
 //! offset lines on each face, four offsets per edge, a superellipse
 //! profile, edge strips, and corner patches by the number of bevelled
 //! edges at a vertex. Gaps with several unbevelled edges, tips, pipe
-//! joints, arc and patch miters and loop slide follow the same notes
-//! (`docs/research.md` §7.4). A lone piece of a longer crease tapers to
+//! joints, arc and patch miters and loop slide follow the same notes.
+//! A lone piece of a longer crease tapers to
 //! a tip at both ends, and a corner on a face whose triangles are not one
 //! plane is cut on its folds (§7.8). A band deeper than the rows of a
 //! smooth wall (a loft's top rim) is cut across them (§7.9).
@@ -19,7 +18,7 @@
 //! wider than the offset) is shrunk to a point, where its strips end as
 //! a fan (§37).
 //!
-//! Names (`docs/design.md` §4):
+//! Names:
 //! - New faces carry only `fillet` or `chamfer`.
 //! - An edge where a new face meets an old one at more than 10° is named
 //!   `fillet` or `chamfer` plus the cap names (`top`, `bottom`, `start`,
@@ -28,15 +27,14 @@
 //!   chamfers, and the name is the kind alone.
 //! - Unbevelled edges keep their names; bevelled edges are gone.
 //!
-//! UVs (`Solid::uvs`) are carried by a pass over the result (`uvs.rs`,
-//! `docs/research.md` §21.2): faces the bevel does not touch keep theirs,
+//! UVs (`Solid::uvs`) are carried by a pass over the result (`uvs.rs`): faces the bevel does not touch keep theirs,
 //! trimmed faces are re-fitted to the same map, and new faces take the
 //! map of the old face they face most, projected (a seam along the
 //! middle of a fillet between two charts).
 //!
 //! An offset larger than the faces allow is an error value
 //! ([`BevelError::TooLarge`]); nothing is clipped silently. Every result
-//! is checked (`docs/research.md` §7.7): no two of its triangles cross, no
+//! is checked: no two of its triangles cross, no
 //! old face is tilted off its plane, no bevelled edge is left without
 //! width. The input must be closed, with two faces on every edge
 //! ([`BevelError::NotManifold`]), and must not cross itself
@@ -84,7 +82,7 @@ pub enum BevelError {
     SelfCrossing(DVec3),
     /// A lone piece of a longer crease (its ends given, then its names)
     /// tapers to a tip at both ends, and that taper does not fit: select
-    /// the whole crease by one of its names (`docs/research.md` §7.8).
+    /// the whole crease by one of its names.
     LonePiece(DVec3, DVec3, Vec<String>),
 }
 
@@ -127,8 +125,7 @@ impl std::fmt::Display for BevelError {
 
 impl std::error::Error for BevelError {}
 
-/// How two bevels meet at a gap between them with no unbevelled edge
-/// (`docs/research.md` §7.4).
+/// How two bevels meet at a gap between them with no unbevelled edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Miter {
     /// The bevels meet along one line.

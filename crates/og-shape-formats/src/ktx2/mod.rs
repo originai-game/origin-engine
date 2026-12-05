@@ -1,6 +1,6 @@
 //! Reads and writes KTX2 textures of `KHR_texture_basisu`'s two block
 //! formats: UASTC (the largest level as stored, after Zstandard or zlib
-//! where the file uses one; `docs/research.md` §50) and ETC1S under
+//! where the file uses one) and ETC1S under
 //! BasisLZ (§57).
 //!
 //! Entry: [`decode`], [`encode`], [`encode_etc1s`]. A file of another

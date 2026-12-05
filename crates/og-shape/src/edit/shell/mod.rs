@@ -173,7 +173,7 @@ pub(crate) fn fit(cs: &[(DVec3, f64)]) -> DVec3 {
 ///
 /// Where that inner solid folds through itself (a face narrower than the
 /// wall turns over), a clean one is looked for in turn: its outside
-/// (`self_union`, `docs/research.md` §27); for a convex solid, the space
+/// (`self_union`); for a convex solid, the space
 /// inside its planes (`inset`, §35); the copy with the turned faces
 /// collapsed (`collapse`, §37); the solid taken apart at its holes, each
 /// piece hollowed and the pockets cut from the bodies (`pieces`, §38:
@@ -295,8 +295,8 @@ pub(crate) fn shell_built(
         });
     }
     // The inner solid folds through itself where a face shrinks past
-    // nothing (a chamfer, fillet or rounded corner narrower than the wall,
-    // `docs/research.md` §27): its outside is cut instead (`self_union`),
+    // nothing (a chamfer, fillet or rounded corner narrower than the wall):
+    // its outside is cut instead (`self_union`),
     // if that result is closed (an inner solid touching the outer along an
     // edge would leave a wall of no thickness there). Otherwise, or where
     // it crosses itself more, the folded solid is cut as before. The

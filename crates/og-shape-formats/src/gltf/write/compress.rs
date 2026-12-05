@@ -2,7 +2,7 @@
 //! (`EXT_meshopt_compression`), losslessly: every buffer view an
 //! accessor reads is written as an attribute or triangle stream where
 //! that is smaller, and reads back to the same bytes, a triangle
-//! perhaps from another of its corners (`docs/research.md` §51, §68).
+//! perhaps from another of its corners.
 //!
 //! Entry: [`compress`]. Images are left as they are. The streams are
 //! version 0, the one every reader of the extension takes.

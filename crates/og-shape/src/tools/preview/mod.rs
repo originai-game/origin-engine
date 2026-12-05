@@ -58,7 +58,7 @@
 //!   metal's own colour tints both and it keeps no matte colour. A
 //!   matte part that is no metal is drawn as before, to the byte. The
 //!   occlusion map's red dims the light from all round by
-//!   `ao_map_intensity` (`docs/research.md` §53).
+//!   `ao_map_intensity`.
 //! - A material's `normal_map` (with the part's UVs) bends the light per
 //!   pixel: the map is read as data, at its finest level, in the
 //!   triangle's own tangent frame (u along the tangent, v along the

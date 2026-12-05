@@ -1,8 +1,7 @@
 //! Decodes a texture's PNG, JPEG, KTX2 or WebP bytes to RGBA8, for the preview to
-//! sample (`docs/research.md` §30, §33).
+//! sample.
 //!
-//! The decoding is the texture budget's ([`crate::texture::decode`],
-//! `docs/research.md` §29.1): PNG of every colour type and bit depth,
+//! The decoding is the texture budget's ([`crate::texture::decode`]): PNG of every colour type and bit depth,
 //! Adam7, a palette's `tRNS` (16-bit samples rounded to 8 bits); baseline,
 //! extended sequential and progressive JPEG, one or three components,
 //! integer inverse DCT. Colour-space chunks (`gAMA`, `iCCP`, `sRGB`) are ignored: the

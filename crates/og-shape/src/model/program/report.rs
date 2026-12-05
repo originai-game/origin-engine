@@ -19,7 +19,7 @@ pub(crate) fn path_json(p: &Path) -> Value {
     })
 }
 
-/// Measures of every part (`docs/design.md` §7) as JSON, in the model's
+/// Measures of every part as JSON, in the model's
 /// unit, with no thresholds.
 pub fn measures_json(m: &Model) -> Result<String, ModelError> {
     Ok(measures_value(m)?.to_string())
@@ -69,7 +69,7 @@ pub(crate) fn interference_value(m: &Model, pose: &[(String, f64)]) -> Result<Va
     Ok(json!({ "pose": pose, "pairs": pairs }))
 }
 
-/// The model as posed (`docs/research.md` §20): [`measures_json`]'s
+/// The model as posed: [`measures_json`]'s
 /// fields measured at the model's pose (each joint at its value), and
 ///
 /// - `pose`: every joint that can be posed, with its value;

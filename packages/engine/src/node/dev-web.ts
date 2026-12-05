@@ -14,7 +14,7 @@
 // cold restart (project/module/schema/helper inputs changed, or the first build) reloads the page.
 //
 // Every URL the page uses is relative, so it may be served under a prefix (a proxy's ticket
-// path). The server's own routes are under `_dev/` (docs/web-export.md §og dev --web):
+// path). The server's own routes are under `_dev/` (docs/web-export.md §Development):
 //   GET  _dev/status   {ready, build, error, last?: {kind, ms, at, steps}}
 //   GET  _dev/files?f=cooked/<path>&f=…  a change's cooked files in one framed response
 //   WS   _dev/socket   text JSON, each message under 1 MiB (the page fetches file bytes over HTTP):

@@ -4,11 +4,11 @@
 //! [`fracture`] cuts a mesh into cells with it. [`selfcheck`] finds triangles of
 //! one surface that cross, for the operand check and the self-union.
 //! [`drop_slivers`] removes zero-area triangles on one line, exactly, as
-//! booleans and moves can round them (`docs/research.md` §15.4).
+//! booleans and moves can round them.
 //! `exact` holds the expansion arithmetic that orders points on an edge
-//! in the CSG's second pass (`docs/research.md` §5.4, item 5).
+//! in the CSG's second pass (item 5).
 //! `winding` sums winding numbers over a tree of triangle clusters, with
-//! the direct sum's decisions (`docs/research.md` §18).
+//! the direct sum's decisions.
 #![allow(missing_docs)]
 
 pub mod csg;

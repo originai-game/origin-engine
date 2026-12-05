@@ -239,7 +239,7 @@ impl Renderer {
                 );
             }
             // A pass over the finished frame is listed in a frame where it
-            // drew, so the UI's budget (`docs/ui.md` §6.3) reads it from
+            // drew, so the UI's budget reads it from
             // `gpuPasses`.
             if timed == Timed::WhenDrawn && stats.draw_calls == draws {
                 continue;

@@ -32,10 +32,10 @@ pub(crate) struct Build<'a> {
     /// fraction of the largest offset.
     pub(crate) tilt: f64,
     /// Whether a fold (two triangles of one surface not in one plane)
-    /// counts as a real edge (`docs/research.md` §7.8).
+    /// counts as a real edge.
     pub(crate) folds: bool,
     /// Per point of a run of edges the offset line swallows on a face
-    /// (`swallowed_runs`, `docs/research.md` §37), the run's one point.
+    /// (`swallowed_runs`), the run's one point.
     pub(crate) poles: BTreeMap<u32, u32>,
     /// The checked input's triangles, for the final check (`check.rs`).
     pub(crate) checked: Option<std::sync::Arc<Vec<[DVec3; 3]>>>,
@@ -53,7 +53,7 @@ impl Build<'_> {
 
     /// Where a wide bevel's band was cut: the vertex the gap point is, when
     /// the point slides from `v` along spoke `i` and that spoke ends on the
-    /// cut of the bevelled edge `key` (`docs/research.md` §7.6).
+    /// cut of the bevelled edge `key`.
     pub(crate) fn snap(&self, f: &Fan, i: usize, key: EdgeKey) -> Option<u32> {
         let w = self.wide?;
         let end = f.spokes[i % f.spokes.len()];
@@ -125,7 +125,7 @@ impl Build<'_> {
     }
 
     /// Runs of bevelled edges that the offset line on a face swallows,
-    /// each shrunk to a point (`docs/research.md` §37).
+    /// each shrunk to a point.
     ///
     /// On a face, a vertex between two bevelled edges gets the point where
     /// their two offset lines meet. Round a corner no wider than the
@@ -403,7 +403,7 @@ impl Build<'_> {
                 // Also where an unbevelled edge is in line with the
                 // bevelled one, whose offset line it never meets: the
                 // point then steps straight across by half the offset, as
-                // collinear edges on a plane do (`docs/research.md` §7.5).
+                // collinear edges on a plane do.
                 let mut best: Option<(f64, DVec3)> = None;
                 for i in lo + 1..hi {
                     let e = dir(i);

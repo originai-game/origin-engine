@@ -28,7 +28,7 @@
 //!   shoulders, the skull's base a third of the way on to the top; the
 //!   spine runs from the hips to the neck, centred front to back in the
 //!   torso's sections. The proportions are Mixamo's, measured on
-//!   three.js's Xbot and Soldier (`docs/research.md` §79).
+//!   three.js's Xbot and Soldier.
 //!
 //! The joints are named as Mixamo names them (no prefix), so clips made
 //! for that skeleton map by name. [`FitReport`] measures where they fell;

@@ -48,7 +48,7 @@ pub(crate) fn winding(points: &[DVec3], tris: &[[u32; 3]], p: DVec3) -> f64 {
 
 /// Which side of thresholds a mesh's winding number lies, for many
 /// points: the direct sum, or for a large mesh and many points, a tree
-/// with the direct sum's decisions (`docs/research.md` §18).
+/// with the direct sum's decisions.
 pub(crate) enum Winder<'a> {
     Direct(&'a [DVec3], &'a [[u32; 3]]),
     Tree(crate::boolean::winding::Tree<'a>),
@@ -200,8 +200,8 @@ impl Csg {
 
     /// Whether the target's triangle `ia` and the tool's `ib` lie within
     /// `tol` of each other's planes, every corner, without being exactly
-    /// in one plane: one surface placed by two rounded motions
-    /// (`docs/research.md` §27). A candidate only: a result built with
+    /// in one plane: one surface placed by two rounded motions.
+    /// A candidate only: a result built with
     /// such pairs left uncut is kept or dropped by exact checks
     /// ([`csg_points_repaired`]).
     pub(crate) fn near_coplanar(&self, ia: u32, ib: u32, tol: f64) -> bool {
@@ -233,7 +233,7 @@ impl Csg {
 /// [`merge_points`]), every triangle of each lying in one plane with a
 /// triangle of the other (`coplanar`, exact). Each maps to whether the two
 /// face the same way. A sliver a rounding error wide, which no probe can
-/// classify, is decided so (`docs/research.md` §5.4, item 5).
+/// classify, is decided so (item 5).
 pub(crate) fn coincident_regions(
     c: &Csg,
     pieces: &[Piece],

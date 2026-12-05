@@ -282,7 +282,7 @@ function mapOptions(out: string, file: string, publish: boolean): { root?: strin
 const LANES_FILES = ["origin-engine-lanes.js", "origin-engine-lanes_bg.wasm", "snippets"] as const;
 /**
  * The files a publish build names by content (docs/web-export.md
- * §Content-hashed names): every file the page or the engine Worker builds a
+ * §Output layout): every file the page or the engine Worker builds a
  * URL for by name, served as `<stem>.<12 hex of its sha256>.<ext>` and
  * cached for a year (`_headers`), so a new build changes the URLs of what
  * changed only. The page and the Worker find them through the page

@@ -1,4 +1,4 @@
-//! Bands wider than the rows of a smooth wall (`docs/research.md` §7.9).
+//! Bands wider than the rows of a smooth wall.
 //!
 //! A loft, a sweep or a revolve is a wall of rows. Where a bevelled run
 //! goes round such a wall (a loft's top rim) and the offset is deeper

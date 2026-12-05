@@ -120,8 +120,7 @@ pub fn hole_report(s: &Solid, d: &Hole) -> Result<(Solid, EditReport), EditError
                 // It is turned half a segment about the axis: its generators
                 // then run between the bore's columns, so no rim point is made
                 // twice an ulp apart (column through cone, generator through
-                // wall), and the rim does not cross itself in either cut order
-                // (`docs/research.md` §18.5, §23).
+                // wall), and the rim does not cross itself in either cut order.
                 let slope = og_core::math::double::tan(cs_angle / 2.0);
                 let h = (cs_d / 2.0 - 0.9 * r) / slope;
                 tools.push(bore(

@@ -1,5 +1,4 @@
-//! The output hash the gate compares across targets (`docs/plan.md`
-//! §Gate).
+//! The output hash the gate compares across targets.
 //!
 //! It is SHA-256 over a byte stream with a fixed encoding: little-endian
 //! integers and the IEEE-754 bits of each f64. A NaN is refused, because

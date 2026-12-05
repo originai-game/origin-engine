@@ -1,6 +1,6 @@
 //! Zstandard, written: a frame of blocks, each its literals under a
 //! Huffman code and its matches as sequences under FSE codes
-//! (RFC 8878; `docs/research.md` §77).
+//! (RFC 8878).
 //!
 //! Entry: [`compress`]. ruzstd, which reads Zstandard here, writes it
 //! at one level only: one candidate a position, no repeated offsets,

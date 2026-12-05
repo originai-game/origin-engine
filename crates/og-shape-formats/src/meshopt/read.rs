@@ -1,4 +1,4 @@
-//! Meshopt-compressed buffer views, decoded (`docs/research.md` §42):
+//! Meshopt-compressed buffer views, decoded:
 //! the three bitstreams and the four filters of glTF's
 //! `EXT_meshopt_compression` and `KHR_meshopt_compression`, written from
 //! the two specifications' text.

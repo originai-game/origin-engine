@@ -3,8 +3,8 @@
 Rive files converted at cook time into retained UI artboards
 ([UI](../../../docs/ui.md)). Asset-only: no standalone game.
 
-`assets/` holds nine files from rive-runtime's unit tests
-(`tests/unit_tests/assets`, revision `4f864426617a`, MIT, `LICENSE`), of
+`assets/` holds nine files from rive-runtime's unit-test assets
+(revision `4f864426617a`, MIT, `LICENSE`), of
 format 7:
 
 | File | What it exercises |

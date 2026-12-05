@@ -149,7 +149,7 @@ impl Material {
     }
 }
 
-/// How a joint moves its part (`docs/research.md` §1.5).
+/// How a joint moves its part.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JointKind {
     /// Turns about the axis within a range; with no range it is written

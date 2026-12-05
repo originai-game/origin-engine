@@ -416,8 +416,7 @@ impl BlobKind for UiMaterial {
 }
 
 row!(
-    /// The root of a vector blob (a `file.vector` declaration, `docs/ui.md`
-    /// §5.1): its view box and counts.
+    /// The root of a vector blob (a `file.vector` declaration): its view box and counts.
     VectorMeta, "og.Vector" {
         x: f32, y: f32, width: f32, height: f32,
         /// `og_draw::ui::UiVectorVertex`es in `vertices` (24 bytes each).

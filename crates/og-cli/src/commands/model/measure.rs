@@ -1,5 +1,5 @@
-//! `og inspect model <content/model.ts | mesh>`: measures as JSON
-//! (`docs/design.md` §7), with no thresholds. A program gives every part
+//! `og inspect model <content/model.ts | mesh>`: measures as JSON,
+//! with no thresholds. A program gives every part
 //! and the whole model at rest (`og_shape::model::program::measures_json`);
 //! with `--posed`, at its pose, with how each joint holds and the
 //! interference at the pose (`og_shape::model::program::posed_json`); a mesh

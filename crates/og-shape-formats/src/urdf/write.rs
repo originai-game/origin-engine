@@ -1,6 +1,5 @@
 //! Writes a scene as URDF: a link a part, a joint where a part hangs,
-//! each link's mesh as binary STL in the link's own frame
-//! (`docs/research.md` §52).
+//! each link's mesh as binary STL in the link's own frame.
 //!
 //! Entry: [`urdf`]. URDF is metres, radians and Z up, as the kernel is
 //! but for the unit. A link's frame sits at its joint's pivot (a welded

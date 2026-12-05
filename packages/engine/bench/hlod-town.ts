@@ -1,5 +1,4 @@
-// What HLOD saves on a large scene, on the native host (docs/design.md
-// §10.6): a town of `--side`² lots (40² by default, 1,156 of them built
+// What HLOD saves on a large scene, on the native host: a town of `--side`² lots (40² by default, 1,156 of them built
 // on, the rest streets; 20 m apart over 800 m; each building of walls, a
 // roof, windows placed floor by floor, a door, and a tank or a mast with a
 // ball on top) cooked

@@ -1,5 +1,5 @@
 //! The edge profile: a superellipse quarter in a unit square, mapped into
-//! the parallelogram of each edge end (`docs/research.md` §7.1).
+//! the parallelogram of each edge end.
 //!
 //! In square coordinates the profile runs from `(1, 0)` to `(0, 1)` on
 //! `|x|^p + |y|^p = 1`. The author's `profile` value is a quarter of the

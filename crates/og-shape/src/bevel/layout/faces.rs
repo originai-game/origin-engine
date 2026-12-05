@@ -47,8 +47,8 @@ pub(crate) fn projector(n: DVec3) -> impl Fn(DVec3) -> DVec2 {
 /// The first ear found is cut each time. Where that leaves a triangle of
 /// zero area in floating point (three points of a straight chamfer
 /// profile, counter-clockwise only by the exact predicate), the polygon
-/// is clipped again cutting the best-shaped ear each time
-/// (`docs/research.md` §7.5); results without such a triangle are the
+/// is clipped again cutting the best-shaped ear each time;
+/// results without such a triangle are the
 /// first pass's.
 pub(crate) fn clip(poly: &[u32], pos: &[DVec3], n: DVec3) -> Option<Vec<[u32; 3]>> {
     let first = clip_with(poly, pos, n, false)?;

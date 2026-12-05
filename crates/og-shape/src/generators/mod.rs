@@ -1,6 +1,6 @@
 #![allow(missing_docs)]
-//! Procedural geometry for Origin Engine, with no renderer dependency
-//! (`docs/design.md` §2.6): three.js's generators with three.js's
+//! Procedural geometry for Origin Engine, with no renderer dependency:
+//! three.js's generators with three.js's
 //! parameter names, defaults, vertex orders and counts ([`shape_geometry`],
 //! [`extrude`], [`lathe`], [`polyhedron`] and its four solids), the one
 //! three.js lacks ([`sweep`]: a section along a path, scaled and twisted
@@ -12,7 +12,7 @@
 //! [`Mesh`] into a renderer geometry (og-runtime's `geometry.rs`), the cook
 //! into a model (`type model`).
 //!
-//! The named generators (sand3d's, `docs/design.md` §2) return a
+//! The named generators (sand3d's) return a
 //! [`crate::mesh::Solid`]: [`solids`], [`paths`], [`loft`], [`body`],
 //! [`wire`] and [`parts`]; [`path3`] flattens a path given as pieces.
 //!

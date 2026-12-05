@@ -124,7 +124,7 @@ Spatial topology is kept out of component TSX and skins:
 
 - **Insets.** `*-safe[-*]` utilities (`p-safe`, `top-safe`, `inset-safe`, ...)
   track device safe areas plus the shell's covered control; `*-hud[-*]`
-  utilities also cap ultrawide aspect at `hud.maxAspect` (default 21/9).
+  utilities also cap ultrawide aspect at `hud.maxAspect` (default 16/9).
   Both update on resize without new class strings.
 - **Breakpoints and container queries.** `phone:`, `phone-portrait:`,
   `phone-landscape:`, `tablet:`, `desktop:` and `ultrawide:` match
@@ -371,10 +371,10 @@ the first translated read.
 
 The compiler and the retained UI also build as modules of their own, beside
 the engine's wasm and never part of it. `@origingame/engine/jsx`
-(`crates/og-jsx-wasm`, `scripts/build-jsx.sh`) is the addon's compile with
+(`crates/og-jsx-wasm`, `packages/engine/scripts/build-jsx.sh`) is the addon's compile with
 the addon's OGWire reply, for a browser, a Worker or a bundler plugin.
 `@origingame/engine/ui/preview` (`crates/og-ui-preview`,
-`scripts/build-ui-preview.sh`) is the retained tree, the text stack and the
+`packages/engine/scripts/build-ui-preview.sh`) is the retained tree, the text stack and the
 paint pass (`crates/og-ui-paint`, which og-render draws in a frame) with no
 renderer and no world: it binds as the UI's host, so `mount`
 and compiled components run unchanged, answers `og_engine_ui_patch`,

@@ -1,5 +1,4 @@
-//! Bevels wider than the segments of their faces (`docs/research.md`
-//! §7.6): the V2 notes' "handle overlaps", by insetting the offset line
+//! Bevels wider than the segments of their faces : the V2 notes' "handle overlaps", by insetting the offset line
 //! across the face and intersecting it with the face's edges.
 //!
 //! Tried only where the classic layout, and the straight-run retry, gave
@@ -27,7 +26,7 @@
 //! 2. **Cut bands.** For each side of a bevelled edge whose band (the
 //!    face between the edge and its offset line) holds a vertex of that
 //!    face other than the edge's ends, or whose face the classic layout
-//!    would tilt off its planes (a twisted row, `docs/research.md` §7.7),
+//!    would tilt off its planes (a twisted row),
 //!    the band is cut out of the face
 //!    exactly: the offset line is the plane through the offset points at
 //!    both ends, square to the face's first triangle. Which side of it a

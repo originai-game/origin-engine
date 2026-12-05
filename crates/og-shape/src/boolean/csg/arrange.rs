@@ -191,7 +191,7 @@ pub(crate) fn arrange(
 /// long). Repeated until nothing changes. The lowest id stands for each
 /// set, in the pieces and in the crossings; pieces left with two equal
 /// corners are dropped. Each step collapses edges of the arrangement, so
-/// a closed surface stays closed (`docs/research.md` §5.4, item 5).
+/// a closed surface stays closed (item 5).
 pub(crate) fn merge_points(c: &mut Csg, pieces: Vec<Piece>) -> Vec<Piece> {
     let merges = std::mem::take(&mut *c.merges.borrow_mut());
     let chains = std::mem::take(&mut *c.chains.borrow_mut());

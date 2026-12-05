@@ -24,7 +24,7 @@ export interface PublishSettings {
   /** The installed app's short name; absent: the name. */
   readonly shortName: string | null;
   /**
-   * Field telemetry (docs/web-export.md §Telemetry): `on` reports a crash's
+   * Field telemetry (docs/web-export.md §Source maps and telemetry): `on` reports a crash's
    * stack, tick and context, the boot's stages, frame-time and hitch counts
    * and load failures to the Player; `off` measures and sends none of it,
    * only the lifecycle protocol 2 needs (`start`, `ready`, `fail`, `crash`

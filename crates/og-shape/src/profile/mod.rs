@@ -1,5 +1,5 @@
 //! 2D profiles: the outlines that solids are extruded, revolved and swept
-//! from (`docs/design.md` §2).
+//! from.
 //!
 //! Entry: [`Profile`]. Make one with a constructor ([`rect`], [`circle`],
 //! [`ellipse`], [`slot`], [`polygon`], [`poly`], [`superellipse`], [`spline`], [`gear`], or a

@@ -9,7 +9,7 @@ use super::*;
 /// triangle around a vertex, which made every edge a UV seam: on an
 /// image-to-3D mesh of 150 000 triangles, 31 611 seam edges after fusing
 /// for 6 237 before, and decimation then stopped at 31 304 triangles for
-/// a target of 2 000 (`docs/research.md` §28).
+/// a target of 2 000.
 pub(crate) fn keep_input_uvs(before: &Solid, mut after: Solid) -> Result<Solid, RepairError> {
     let (Some(old), Some(new)) = (&before.uvs, &mut after.uvs) else {
         return Ok(after);

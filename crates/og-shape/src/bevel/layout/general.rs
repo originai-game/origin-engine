@@ -1,5 +1,5 @@
-//! Vertices the classic layout of `bevel.rs` does not cover
-//! (`docs/research.md` §7.4): a gap with two or more unbevelled edges,
+//! Vertices the classic layout of `bevel.rs` does not cover:
+//! a gap with two or more unbevelled edges,
 //! a bevelled edge that ends where its own two faces meet again, and arc
 //! and patch miters.
 //!
@@ -448,7 +448,7 @@ impl Build<'_> {
                     for w in 0..c - 1 {
                         // A face between two real edges is cut on a
                         // profile around the vertex; one bounded by a fold
-                        // (`folds`, `docs/research.md` §7.8) straight
+                        // (`folds`) straight
                         // across, on the offset line, in its own plane.
                         let fold = |i: usize| s.surfaces[f.tris[i - 1]] == s.surfaces[f.tris[i]];
                         let c = if fold(inner[w]) || fold(inner[w + 1]) {

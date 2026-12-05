@@ -7,7 +7,7 @@
 //! bundle, re-imports it and hot-reloads through the probe's `reload`
 //! (snapshot, swap, re-register by name, restore), so world state is kept.
 //! Each reload prints its latency from the save to the first frame of the new
-//! bundle against the 300 ms budget (design §7), split into rebuild (save to
+//! bundle against the 300 ms budget, split into rebuild (save to
 //! bundle written) and swap (bundle written to first new frame).
 //! `--exit-after N` stops after N reloads (for scripted measurements),
 //! once the last type check has landed.
@@ -45,7 +45,7 @@
 //!
 //! `--web [--host H]` serves the development web build instead and pushes
 //! each edit to the open page ([`web_dev`], src/node/dev-web.ts,
-//! docs/web-export.md §og dev --web).
+//! docs/web-export.md §Development).
 
 use crate::check::{Checker, Report};
 use crate::project::{self, Project};

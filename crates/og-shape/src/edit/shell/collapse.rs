@@ -5,7 +5,7 @@
 //! faces' planes, moved by the wall, meet. A face narrower than the wall
 //! (a chamfer, a fillet's strip, a rounded corner's facet) shrinks past
 //! nothing and comes out facing the other way: the copy passes through
-//! itself there (`docs/research.md` §27). Such a face has no place in the
+//! itself there. Such a face has no place in the
 //! inner solid: its neighbours run on until they meet.
 //!
 //! So a face that turned over is taken out of its vertices' planes, and
