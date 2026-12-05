@@ -32,7 +32,7 @@ export default file.timeline({
       kind: "vfx",
       keys: [
         { time: 0, value: { effect: ref("base/vfx/cinematic-realism/embers"), position: [0, 0.82, 0], scale: 0.5, seed: 3 } },
-        { time: 0.2, value: { effect: ref("base/vfx/effekseer-starter/electric_dust"), position: [0, 1.4, 0], scale: 0.6, seed: 5 } },
+        { time: 0.2, value: { effect: ref("base/vfx/cinematic-realism/electric-sparks"), position: [0, 1.4, 0], scale: 0.6, seed: 5 } },
       ],
     },
     {

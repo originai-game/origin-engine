@@ -4,7 +4,7 @@ import { VOLUMES } from "../lib/volumes.ts";
 
 const EXHIBITS = VOLUMES.reduce((n, v) => n + v.exhibits.length, 0);
 
-// Every VFX pack, bundled and downloadable, Effekseer and the engine's own,
+// Every VFX pack, bundled and downloadable,
 // 3D and layered 2D: each exhibit loads and spawns, and the gallery puts
 // every volume's first spell on the dais.
 test("every VFX pack's exhibits load and spawn", async () => {

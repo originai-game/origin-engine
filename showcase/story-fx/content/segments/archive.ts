@@ -13,7 +13,7 @@ export default file.timeline({
     { kind: "light", entity: "brazier-light", keys: [{ time: 0, value: { color: [1, 0.58, 0.28], intensity: 5 } }] },
     // The kindled flame flares as the Archive opens and burns on (the campfire loops).
     { kind: "vfx", keys: [
-      { time: 0, value: { effect: ref("base/vfx/effekseer-starter/Fire7"), position: [0, 0.8, 0], scale: 0.45, seed: 2 } },
+      { time: 0, value: { effect: ref("base/vfx/cinematic-realism/fire-large"), position: [0, 0.8, 0], scale: 0.25, seed: 2 } },
       { time: 0, value: { effect: ref("base/vfx/cinematic-realism/campfire"), position: [0, 0.78, 0], scale: 0.6, seed: 5 } },
     ] },
     { kind: "music", keys: [{ time: 0, value: { sound: ref("base/music/archive"), fadeIn: 1.5, loop: true, volume: 0.55 } }] },

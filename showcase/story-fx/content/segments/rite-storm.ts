@@ -38,19 +38,18 @@ export default file.timeline({
       kind: "vfx",
       keys: [
         fx(0, "cinematic-realism/embers", [0, 0.82, 0], 0.5, 3),
-        // The circle is drawn face-on (Effekseer's front view, its layers stacked
-        // behind it): turned to lie on the dais, its deepest layer on the stone.
-        fx(1.4, "effekseer-starter/magic_circle", [0.55, 0.26, 1.25], 0.9, 7, [-90, 0, 0]),
-        fx(2.4, "effekseer-nextsoft01/MagicThunder", [0, 0.8, 0], 1.4, 11),
-        fx(2.5, "effekseer-starter/electric_dust", [0, 1.2, 0], 1.2, 13),
-        fx(3.6, "effekseer-nextsoft01/MagicThunder", [0.6, 0.02, -0.8], 1.2, 17),
+        // The circle draws itself on the dais under Mira's feet.
+        fx(1.4, "cinematic-realism/magic-circle", [0.55, 0.26, 1.25], 0.9, 7),
+        fx(2.4, "cinematic-realism/shocked", [0, 0.8, 0], 1.4, 11),
+        fx(2.5, "cinematic-realism/electric-sparks", [0, 1.2, 0], 1.2, 13),
+        fx(3.6, "cinematic-realism/shocked", [0.6, 0.02, -0.8], 1.2, 17),
         // The second bolt strikes the dais at Mira's feet (base/fx/strike sends `impact`).
         { time: 3.6, value: { effect: ref("base/fx/strike"), position: [0.6, 0.02, -0.8], scale: 1, seed: 37 } },
         // The Codex kindles: its pillar rises round the brazier (base/fx/kindle sends `kindled`).
         { time: 4.6, value: { effect: ref("base/fx/kindle"), position: [0, 0.02, 0], scale: 1, seed: 31 } },
         // The climax: the brazier keeps its spell through the pull-back.
-        fx(5.6, "effekseer-nextsoft01/MagicThunder", [0, 0.8, 0], 1.5, 23),
-        fx(6.6, "effekseer-starter/electric_dust", [0, 1.2, 0], 1.3, 29),
+        fx(5.6, "cinematic-realism/shocked", [0, 0.8, 0], 1.5, 23),
+        fx(6.6, "cinematic-realism/electric-sparks", [0, 1.2, 0], 1.3, 29),
       ],
     },
     {

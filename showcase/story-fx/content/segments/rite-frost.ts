@@ -38,18 +38,17 @@ export default file.timeline({
       kind: "vfx",
       keys: [
         fx(0, "cinematic-realism/embers", [0, 0.82, 0], 0.5, 3),
-        // The circle is drawn face-on (Effekseer's front view, its layers stacked
-        // behind it): turned to lie on the dais, its deepest layer on the stone.
-        fx(1.4, "effekseer-starter/magic_circle", [0.55, 0.26, 1.25], 0.9, 7, [-90, 0, 0]),
-        fx(2.4, "effekseer-starter/MagicCold", [0, 0.8, 0], 1.0, 11),
-        fx(2.9, "effekseer-starter/Icicle2", [0, 0.05, 0], 1.0, 13),
-        fx(3.4, "effekseer-nextsoft01/MagicCold", [0, 0.9, 0], 1.0, 17),
-        fx(5.0, "effekseer-starter/Icicle2", [1.2, 0.05, -0.9], 0.7, 19),
+        // The circle draws itself on the dais under Mira's feet.
+        fx(1.4, "cinematic-realism/magic-circle", [0.55, 0.26, 1.25], 0.9, 7),
+        fx(2.4, "cinematic-realism/charge", [0, 0.8, 0], 1.0, 11),
+        fx(2.9, "cinematic-realism/ground-fog", [0, 0.05, 0], 1.0, 13),
+        fx(3.4, "cinematic-realism/frozen", [0, 0.9, 0], 1.0, 17),
+        fx(5.0, "cinematic-realism/ground-fog", [1.2, 0.05, -0.9], 0.7, 19),
         // The Codex kindles: its pillar rises round the brazier (base/fx/kindle sends `kindled`).
         { time: 4.6, value: { effect: ref("base/fx/kindle"), position: [0, 0.02, 0], scale: 1, seed: 31 } },
         // The climax: the brazier keeps its spell through the pull-back.
-        fx(5.6, "effekseer-starter/MagicCold", [0, 0.8, 0], 1.1, 23),
-        fx(6.4, "effekseer-nextsoft01/MagicCold", [0, 0.9, 0], 1.1, 29),
+        fx(5.6, "cinematic-realism/charge", [0, 0.8, 0], 1.1, 23),
+        fx(6.4, "cinematic-realism/frozen", [0, 0.9, 0], 1.1, 29),
       ],
     },
     {
