@@ -1003,6 +1003,48 @@ pub fn createSynthSound(
 ) -> Result<Sound> {
 }
 
+/// How og.audio.cue plays a cue.
+#[og::desc]
+pub struct CueDesc {
+    /// Playback rate multiplier, clamped with the combo's to 0.25..4.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub pitch: f32,
+    /// Volume multiplier, clamped to 0..2.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub gain: f32,
+    /// A streak's count: above 0 it raises the pitch 6% a step for up to 12 steps (at most double).
+    #[og::min(0)]
+    pub combo: u32,
+}
+
+/// Name the game's sound cues (`hit`, `coin`, `win`): each is synthesised now (og.audio.createSynthSound), in the order given, so it plays at once and its handle is the same on every launch and across restores. Call it in GameDesc.start, before a reset point is captured; a name already defined keeps its sound. The bank is a presentation store (og.ui.scope `og.audio.cues`), never world state.
+#[og::aliases("sound bank, sfx bank, sound cues, semantic sfx, preload sounds, warm sounds")]
+#[og::host(false)]
+pub fn defineCues(
+    /// The world.
+    world: World,
+    /// Each cue's name and synth description.
+    cues: Map<SfxDesc>,
+) {
+}
+
+/// Play a cue og.audio.defineCues named, as og.audio.playFeedback plays (presentation only: no entity, no event, no hash). A cue whose synthesis failed is synthesised again here.
+#[og::aliases("play sfx, play sound effect, one shot, ui sound, feedback sound")]
+#[og::host(false)]
+#[og::returns("Refused for a name og.audio.defineCues never named, a synthesis that fails, or as og.audio.playFeedback refuses.")]
+pub fn cue(
+    /// The world.
+    world: World,
+    /// The cue's name.
+    name: String,
+    /// Pitch, gain and combo.
+    #[og::optional]
+    desc: CueDesc,
+) -> Result<Void> {
+}
+
 /// How long after its world time a sample leaves the speaker, as the host reports it: on the web the AudioContext's baseLatency and outputLatency and the worklet ring's buffer, natively the device's latency and the mixer's buffer; 0 headless. Host input, written to og.Audio between ticks, so a replay carries it.
 /// Inside a system og.Audio must be among its reads or writes.
 #[og::custom]

@@ -5,6 +5,14 @@
 #[og::value]
 pub const cameras: List<System> = value;
 
+/// og.viewportFit alone: each tick it keeps at least a 4:3 play area across on a narrow (portrait) viewport by zooming og.Camera out, an orthographic camera fully (zoom = aspect / (4/3)), a perspective one no further than its vertical field of view reaching 75° and never under 0.72; at 4:3 or wider the zoom is 1. Usage: `systems: [...og.systems.viewportFit, ...yours]`, or og.systems.rig, which ends with it.
+#[og::value]
+pub const viewportFit: List<System> = value;
+
+/// A view rig's systems (og.rig.attach), in order: og.systems.cameras, then og.viewportFit. Usage: `systems: [...og.systems.rig, ...yours]`.
+#[og::value]
+pub const rig: List<System> = value;
+
 /// Combat systems in order: og.combatIndex (lists og.Attack), og.combat (applies HitEvents and steps attacks), and og.projectiles (integrates Projectile velocity, gravity and lifetimeTicks). Usage: `systems: [...og.systems.combat, ...yours]`.
 #[og::value]
 pub const combat: List<System> = value;

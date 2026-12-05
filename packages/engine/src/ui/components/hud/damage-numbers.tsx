@@ -16,6 +16,78 @@ export interface DamageHit {
   kind?: string;
 }
 
+/** How many ticks a number from pushDamageNumber stays: 38 (about the rise's length at 60 Hz). */
+export const DEFAULT_DAMAGE_NUMBER_TTL = 38;
+
+/** A DamageHit a game keeps in its HUD store for a number of ticks: pushDamageNumber adds one, stepDamageNumbers ages them. */
+export interface FloatingNumber extends DamageHit {
+  /** Ticks left before it is dropped. */
+  readonly ttl: number;
+}
+
+/** A hit to show: pushDamageNumber's input. */
+export interface PushDamageNumberInput {
+  /** Unique per hit; left out, `n<tick>-<n>`, the first free one. */
+  readonly id?: string;
+  /** The unit hit, by its bits (0 or left out: at). */
+  readonly entity?: number;
+  /** A world point: x y z text, or a vector (formatWorldPoint). */
+  readonly at?: string | { readonly x: number; readonly y: number; readonly z: number };
+  /** The number. */
+  readonly amount: number;
+  /** Its ink as #rrggbb. */
+  readonly color?: string;
+  /** crit, heal, shield, weak or miss (DamageHit.kind). */
+  readonly kind?: string;
+  /** Ticks it stays (DEFAULT_DAMAGE_NUMBER_TTL; at least 1). */
+  readonly ttl?: number;
+}
+
+/** A world point as DamageHit.at and OverheadBar.at take it: `x y z`, two decimals each. */
+export function formatWorldPoint(pos: { readonly x: number; readonly y: number; readonly z: number }): string {
+  return `${pos.x.toFixed(2)} ${pos.y.toFixed(2)} ${pos.z.toFixed(2)}`;
+}
+
+/** The list with a hit appended, its id unique (`n<tick>-<n>` when it has none) and its ttl set, keeping the newest `max` (12; at least 1). Pure: a game keeps the list in a store and passes it to DamageNumbers' hits. */
+export function pushDamageNumber(
+  list: readonly FloatingNumber[],
+  hit: PushDamageNumberInput,
+  opts?: { readonly max?: number; readonly tick?: number },
+): FloatingNumber[] {
+  const tick = opts?.tick ?? 0;
+  let id = hit.id;
+  if (!id) {
+    let seq = 0;
+    while (list.some((item) => item.id === `n${tick}-${seq}`)) seq++;
+    id = `n${tick}-${seq}`;
+  }
+  const at = typeof hit.at === "string" ? hit.at : hit.at ? formatWorldPoint(hit.at) : "0 0 0";
+  const entry: FloatingNumber = {
+    id,
+    entity: hit.entity ?? 0,
+    at,
+    amount: hit.amount,
+    ...(hit.color !== undefined ? { color: hit.color } : {}),
+    ...(hit.kind !== undefined ? { kind: hit.kind } : {}),
+    ttl: Math.max(1, hit.ttl ?? DEFAULT_DAMAGE_NUMBER_TTL),
+  };
+  const max = Math.max(1, opts?.max ?? 12);
+  const next = [...list, entry];
+  return next.length > max ? next.slice(next.length - max) : next;
+}
+
+/** The list aged by `ticks` (1; at least 1), without the numbers whose ttl ran out. Call it once a tick before pushing that tick's hits. */
+export function stepDamageNumbers(list: readonly FloatingNumber[], ticks = 1): FloatingNumber[] {
+  if (list.length === 0) return [];
+  const step = Math.max(1, ticks);
+  const out: FloatingNumber[] = [];
+  for (const item of list) {
+    const ttl = item.ttl - step;
+    if (ttl > 0) out.push({ ...item, ttl });
+  }
+  return out;
+}
+
 export interface DamageNumbersProps {
   /** Classes appended to each world-anchored number; there is no layout wrapper. */
   class?: string;

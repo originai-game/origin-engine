@@ -263,6 +263,61 @@ pub fn storeSet(
 ) -> Result<u32> {
 }
 
+/// How og.platform.best and og.platform.submitBest compare scores.
+#[og::desc]
+pub struct BestScoreDesc {
+    /// Lower is better (a time): a score of 0 or less is no record, and the best is the lowest above it.
+    pub lowerIsBetter: bool,
+}
+
+/// A best score as og.platform.best knows it.
+pub struct BestScore {
+    /// The best so far: the stored one merged with this session's og.platform.submitBest; 0 for none.
+    pub best: f64,
+    /// The stored one has arrived (or cannot: a host without a store, a refused read); before, `best` holds only this session's.
+    pub ready: bool,
+}
+
+/// What og.platform.submitBest did.
+pub struct BestSubmit {
+    /// The best now.
+    pub best: f64,
+    /// The best before the score.
+    pub previous: f64,
+    /// The score beat it: it is the best now, and is written to the store unless the stored one, still to arrive, is better.
+    pub isNewBest: bool,
+}
+
+/// The player's best score under a store key: the first call starts reading it (og.platform.storeGet), later calls look for the answer and merge it with what og.platform.submitBest recorded meanwhile: the better of the two is kept, and written if it is this session's. Call it every tick a HUD shows the best. A stored number, or an object with a numeric `best`, is read; anything else counts as none. Kept with the UI's presentation stores (og.ui.scope `og.platform.best`, one store per key), outside the world's hash: a game shows it, never simulates with it. Until the answer arrives (and on a host that refuses the read) `best` is what this session submitted.
+#[og::aliases("high score, best score, personal best, record, best time, load high score")]
+#[og::host(false)]
+pub fn best(
+    /// The world.
+    world: World,
+    /// The store key: 1 to 64 of letters, digits, `.`, `_` and `-`.
+    key: String,
+    /// Whether lower is better.
+    #[og::optional]
+    desc: BestScoreDesc,
+) -> BestScore {
+}
+
+/// Offer a score for the player's best under a store key: when it beats og.platform.best's (higher, or with lowerIsBetter lower and above 0), it becomes the best and is written to the store (og.platform.storeSet, the last write wins). It starts og.platform.best's read when nothing has; a score offered before the stored best arrives is held, and written by the next og.platform.best or og.platform.submitBest call that finds the answer, only if it beats the stored one. Call it once a run ends.
+#[og::aliases("save high score, submit best, new record, record best time")]
+#[og::host(false)]
+pub fn submitBest(
+    /// The world.
+    world: World,
+    /// The store key og.platform.best reads.
+    key: String,
+    /// The score; one that is not finite changes nothing.
+    score: f64,
+    /// Whether lower is better.
+    #[og::optional]
+    desc: BestScoreDesc,
+) -> BestSubmit {
+}
+
 /// Which version of a content catalog is current: the one mutable thing about a catalog, whose versions never change once published (og.load.data reads a version's files). Poll it, every 30 to 60 seconds while the game cares: a catalog notice (og.PlatformNotice) is a hint a host may never send.
 #[og::aliases("content version, world index version, published level version, catalog pointer")]
 #[og::returns(

@@ -429,6 +429,94 @@ pub struct TilemapGridDesc {
     pub inflate: u32,
 }
 
+/// A box on a 2D plane (x, y in 2D; x, z in 3D): its centre and half its size.
+pub struct NavRect {
+    /// Its centre.
+    #[og::unit(m)]
+    pub center: Vector2,
+    /// Half its width (x) and height (y).
+    #[og::unit(m)]
+    pub halfSize: Vector2,
+}
+
+/// og.nav.gridFromBoxes's grid: a rectangle of cells walled along its edge, with boxes blocked out of it.
+#[og::desc]
+pub struct BoxGridDesc {
+    /// Cells across.
+    #[og::default(32)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub width: u32,
+    /// Cells up.
+    #[og::default(32)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub height: u32,
+    /// A cell's side.
+    #[og::default(1)]
+    #[og::min(0.01)]
+    #[og::max(100)]
+    #[og::unit(m)]
+    pub cellSize: f32,
+    /// Where cell (0, 0)'s lower corner is (x, y in 2D; x, z in 3D).
+    #[og::unit(m)]
+    pub origin: Vector2,
+    /// How many cells along each edge are blocked (the walls); 0 blocks none.
+    pub border: u32,
+    /// The boxes whose cells are blocked: a cell whose centre is within a box grown by `pad` on every side.
+    pub boxes: List<NavRect>,
+    /// How far each box grows (an agent's radius, so paths keep clear of corners).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub pad: f32,
+}
+
+/// A grid over a walled rectangle with boxes in it (an arena's pillars, a garden's walls): og.nav.grid with each cell costing 1 except those blocked by `border` and `boxes`.
+#[og::aliases("arena grid, obstacle grid, blocked boxes, walls grid")]
+#[og::host(false)]
+#[og::returns("Refused as og.nav.grid refuses.")]
+pub fn gridFromBoxes(
+    /// The world.
+    world: World,
+    /// Its size, cell size, origin, walls and boxes.
+    desc: BoxGridDesc,
+) -> Result<Navigation> {
+}
+
+/// og.nav.slideBox's bounds and obstacles.
+#[og::desc]
+pub struct SlideBoxDesc {
+    /// Half the moving box's side.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub half: f32,
+    /// The lowest its centre goes.
+    #[og::unit(m)]
+    pub min: Vector2,
+    /// The highest its centre goes.
+    #[og::unit(m)]
+    pub max: Vector2,
+    /// The boxes it cannot enter.
+    pub boxes: List<NavRect>,
+    /// The longest step it takes at once, so a fast move cannot pass through a thin box; 0 moves in one step.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub maxStep: f32,
+}
+
+/// Move a square box from `from` towards `to` on a plane without entering `boxes` or leaving the bounds: in steps of at most maxStep, each along x then along y, each axis clamped to the bounds and pushed back out of every box it would enter, to the side it came from (in list order). For kinematic movers without colliders; a hero with an og.Collider uses og.CharacterController.
+#[og::aliases("2D collision, slide along walls, axis separated move, AABB push out, move and slide 2D")]
+#[og::host(false)]
+pub fn slideBox(
+    /// Where its centre is.
+    from: Vector2,
+    /// Where it would go.
+    to: Vector2,
+    /// Its size, bounds, obstacles and step.
+    desc: SlideBoxDesc,
+) -> Vector2 {
+}
+
 /// A grid cell, counted as the grid counts: a grid from og.nav.grid has row 0 at the bottom, rows running up from its origin; a grid from og.nav.gridFromTilemap has row 0 at the top, as og.tilemap's TileCell, so one cell means one tile in both modules.
 pub struct NavCell {
     /// The column (0 is the left).

@@ -197,3 +197,16 @@ pub fn r#use(
     ability: Entity,
 ) -> Result<Void> {
 }
+
+/// A stat's number now: its og.Stat.value once og.systems.abilities has computed it, its base while the value is still 0 (the tick it was spawned, before the systems ran), and `fallback` for no entity or one without og.Stat. A system calling it lists og.Stat among its reads.
+#[og::aliases("stat value, read stat, attribute value, current stat")]
+#[og::host(false)]
+pub fn statValue(
+    /// The world.
+    world: World,
+    /// The og.Stat entity, or null.
+    stat: Option<Entity>,
+    /// What a missing stat reads as.
+    fallback: f32,
+) -> f32 {
+}

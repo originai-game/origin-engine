@@ -1,0 +1,163 @@
+// Contracts of the mechanisms a game takes from the engine instead of copying:
+// - og.rig: each view's camera controller and projection, and where `rig.move` moves a hero
+// - og.nav.gridFromBoxes and og.nav.slideBox
+// - og.abilities.statValue
+// - og.platform.submitBest's improvement rule, and that it never replaces a better stored best
+import { beforeAll, expect, test } from "bun:test";
+import { og } from "@origingame/engine";
+import type { Entity, RigView, World } from "@origingame/engine";
+import { loadNativeHost } from "../src/node/index.ts";
+import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
+import { localPlatform, memoryPersistence } from "../src/platform-local.ts";
+
+beforeAll(() => {
+  loadNativeHost();
+});
+
+function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
+  if (!r.ok) throw new Error(r.reason);
+  return r.value;
+}
+
+function start(game: unknown): Engine {
+  return must(createEngine(game as GameToken));
+}
+
+function played(view: RigView): Engine {
+  return start(og.game({
+    systems: [...og.systems.rig],
+    start(world: World) {
+      const hero = must(world.spawn({ name: "hero" }));
+      must(world.insert(hero, og.Collider, { shape: "capsule", radius: 0.3, height: 1.0 }));
+      must(og.rig.defineInput(world, view));
+      must(og.rig.attach(world, hero, { view }));
+    },
+  }));
+}
+
+const VIEWS: readonly RigView[] = ["side-2d", "top-down-2d", "isometric-2.5d", "third-person-3d", "first-person-3d"];
+
+test("og.rig.attach gives each view its camera controller and projection", () => {
+  const controller = { "side-2d": og.Follow2D, "top-down-2d": og.Follow2D, "isometric-2.5d": og.FollowCamera, "third-person-3d": og.OrbitCamera, "first-person-3d": og.FirstPersonCamera };
+  for (const view of VIEWS) {
+    const engine = played(view);
+    const hero = engine.world.find("hero") as Entity;
+    for (const token of [og.Follow2D, og.FollowCamera, og.OrbitCamera, og.FirstPersonCamera]) {
+      expect(engine.world.has(hero, token)).toBe(token === controller[view]);
+    }
+    const info = og.rig.info(view);
+    expect(must(engine.world.resource(og.Camera)).orthographic).toBe(info.is2d);
+    expect(info.pointerLock).toBe(view === "third-person-3d" || view === "first-person-3d");
+    expect(engine.advance(2).ok).toBeTrue();
+    engine.destroy();
+  }
+  // Third person measures its distance on the hero's collider: without one, and without a distance, it is refused.
+  const bare = start(og.game({ start(world: World) { must(world.spawn({ name: "hero" })); } }));
+  const hero = bare.world.find("hero") as Entity;
+  expect(og.rig.attach(bare.world, hero, { view: "third-person-3d" }).ok).toBeFalse();
+  expect(og.rig.attach(bare.world, hero, { view: "third-person-3d", distance: 6 }).ok).toBeTrue();
+  bare.destroy();
+});
+
+test("og.rig.move turns rig.move into the view's world direction", () => {
+  // W held: nowhere from the side, up the screen from above, away from the camera on the ground.
+  const forward = { "side-2d": [0, 0, 0], "top-down-2d": [0, 1, 0], "isometric-2.5d": [0, 0, -1], "third-person-3d": [0, 0, -1], "first-person-3d": [0, 0, -1] };
+  for (const view of VIEWS) {
+    const engine = played(view);
+    const hero = engine.world.find("hero") as Entity;
+    engine.probe.input({ kind: "key", key: "KeyW", action: "down" } as never);
+    expect(engine.advance(1).ok).toBeTrue();
+    const up = og.rig.move(engine.world, hero, view);
+    expect([up.x, up.y, up.z].map(v => Math.round(v * 1000) / 1000 + 0)).toEqual(forward[view]);
+    // A diagonal is no faster than a straight line.
+    engine.probe.input({ kind: "key", key: "KeyD", action: "down" } as never);
+    expect(engine.advance(1).ok).toBeTrue();
+    const diagonal = og.rig.move(engine.world, hero, view);
+    expect(diagonal.x).toBeGreaterThan(0);
+    expect(Math.hypot(diagonal.x, diagonal.y, diagonal.z)).toBeLessThanOrEqual(1.0001);
+    engine.destroy();
+  }
+});
+
+test("og.nav.gridFromBoxes blocks its border and its boxes, and og.nav.slideBox stops at them", () => {
+  const engine = start(og.game({ start() {} }));
+  const world = engine.world;
+  // 20 x 10 m of 1 m cells from the origin, a one-cell wall round it and a pillar across the middle rows.
+  const nav = must(og.nav.gridFromBoxes(world, {
+    width: 20, height: 10, cellSize: 1, border: 1,
+    boxes: [{ center: { x: 10, y: 4 }, halfSize: { x: 1, y: 3.5 } }],
+  }));
+  const around = must(og.nav.findPath(world, { nav, from: { x: 3.5, y: 0, z: 4.5 }, to: { x: 16.5, y: 0, z: 4.5 } }));
+  expect(around.complete).toBeTrue();
+  expect(around.length).toBeGreaterThan(13.5);
+  expect(must(og.nav.findPath(world, { nav, from: { x: 3.5, y: 0, z: 4.5 }, to: { x: 0.5, y: 0, z: 4.5 } })).complete).toBeFalse();
+  expect(must(og.nav.findPath(world, { nav, from: { x: 3.5, y: 0, z: 4.5 }, to: { x: 10.5, y: 0, z: 4.5 } })).complete).toBeFalse();
+
+  const desc = { half: 0.5, min: { x: -8, y: -6 }, max: { x: 8, y: 6 }, boxes: [{ center: { x: 0, y: 0 }, halfSize: { x: 1, y: 1 } }] };
+  // Straight at the box: it stops touching it. Past its corner: it slides along. Out of bounds: it stays in.
+  expect(og.nav.slideBox({ x: -4, y: 0 }, { x: 0, y: 0 }, { ...desc, maxStep: 0.3 })).toEqual({ x: -1.5, y: 0 });
+  const slid = og.nav.slideBox({ x: -1.5, y: 0 }, { x: -1, y: 3 }, { ...desc, maxStep: 0.3 });
+  expect(slid.y).toBeCloseTo(3, 5);
+  expect(slid.x).toBeLessThanOrEqual(-1);
+  expect(og.nav.slideBox({ x: 7, y: 5 }, { x: 12, y: 9 }, desc)).toEqual({ x: 8, y: 6 });
+  engine.destroy();
+});
+
+test("og.abilities.statValue reads a stat's value, then its base, then the fallback", () => {
+  const engine = start(og.game({
+    systems: [...og.systems.abilities],
+    start(world: World) {
+      const stat = must(world.spawn({ name: "power", bare: true }));
+      must(world.insert(stat, og.Stat, { base: 7 }));
+      const mod = must(world.spawn({ name: "sharpened", bare: true }));
+      must(world.insert(mod, og.Modifier, { stat, op: "add", amount: 3 }));
+    },
+  }));
+  const world = engine.world;
+  const stat = world.find("power") as Entity;
+  expect(og.abilities.statValue(world, stat, 99)).toBe(7);
+  expect(engine.advance(1).ok).toBeTrue();
+  expect(og.abilities.statValue(world, stat, 99)).toBe(10);
+  expect(og.abilities.statValue(world, null, 99)).toBe(99);
+  engine.destroy();
+});
+
+test("og.platform.submitBest keeps the better score, higher or lower as the game says", async () => {
+  const engine = start(og.game({ start() {} }));
+  const world = engine.world;
+  expect(og.platform.submitBest(world, "score", 120)).toEqual({ best: 120, previous: 0, isNewBest: true });
+  expect(og.platform.submitBest(world, "score", 90)).toEqual({ best: 120, previous: 120, isNewBest: false });
+  expect(og.platform.submitBest(world, "lap", 61.5, { lowerIsBetter: true })).toEqual({ best: 61.5, previous: 0, isNewBest: true });
+  expect(og.platform.submitBest(world, "lap", 70, { lowerIsBetter: true }).isNewBest).toBeFalse();
+  expect(og.platform.submitBest(world, "lap", 58.25, { lowerIsBetter: true })).toEqual({ best: 58.25, previous: 61.5, isNewBest: true });
+
+  // A score offered before the stored best arrives never replaces a better stored one.
+  engine.attachPlatform(localPlatform(memoryPersistence()));
+  const settle = async () => {
+    for (let i = 0; i < 3; i++) {
+      expect(engine.advance(1).ok).toBeTrue();
+      await Promise.resolve();
+    }
+  };
+  const stored = async (key: string) => {
+    const req = must(og.platform.storeGet(world, key));
+    await settle();
+    return (og.platform.result(world, req)?.data as { value?: unknown } | undefined)?.value;
+  };
+  must(og.platform.storeSet(world, { key: "held", value: 500, revision: 0, create: false }));
+  expect(await stored("held")).toBe(500);
+  expect(og.platform.submitBest(world, "held", 100)).toEqual({ best: 100, previous: 0, isNewBest: true });
+  await settle();
+  expect(og.platform.best(world, "held")).toEqual({ best: 500, ready: true });
+  expect(await stored("held")).toBe(500);
+  expect(og.platform.submitBest(world, "held", 640)).toEqual({ best: 640, previous: 500, isNewBest: true });
+  expect(await stored("held")).toBe(640);
+  // A score that beats the stored best is written once the stored best arrives.
+  must(og.platform.storeSet(world, { key: "late", value: 10, revision: 0, create: false }));
+  await settle();
+  expect(og.platform.submitBest(world, "late", 30).isNewBest).toBeTrue();
+  await settle();
+  expect(og.platform.best(world, "late")).toEqual({ best: 30, ready: true });
+  expect(await stored("late")).toBe(30);
+  engine.destroy();
+});

@@ -296,5 +296,13 @@ export const abilitiesStep = defineSystem(
 
 export const abilities: readonly SystemToken[] = Object.freeze([abilityList, statList, statusList, modifierList, abilitiesStep]);
 
+/** A stat's value, its base before og.systems.abilities computed it, or `fallback` without one. */
+export function statValue(world: World, stat: Entity | null, fallback: number): number {
+  const s = stat === null ? null : get<StatValue>(world, stat, Stat);
+  if (!s) return fallback;
+  // The value is 0 until og.systems.abilities first computes it: read the base meanwhile.
+  return s.value > 0 ? s.value : s.base;
+}
+
 /** og.abilities' functions (IDL `host false`). */
-export const abilitiesModule = Object.freeze({ ready, use });
+export const abilitiesModule = Object.freeze({ ready, use, statValue });

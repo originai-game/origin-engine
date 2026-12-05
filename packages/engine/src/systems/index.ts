@@ -2,6 +2,7 @@
 // export per system module. A game lists the ones it uses in GameDesc.systems.
 
 export { cameras } from "./cameras.ts";
+export { viewportFit, rig } from "./rig.ts";
 export { combat } from "./combat.ts";
 export { interact } from "./interact.ts";
 export { inventory } from "./inventory.ts";

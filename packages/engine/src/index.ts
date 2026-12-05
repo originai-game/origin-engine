@@ -9,6 +9,10 @@ import * as systems from "./systems/index.ts";
 import { combatModule } from "./systems/combat.ts";
 import { inventoryModule } from "./systems/inventory.ts";
 import { abilitiesModule } from "./systems/abilities.ts";
+import { rigModule } from "./systems/rig.ts";
+import { best, submitBest } from "./best-score.ts";
+import { cue, defineCues } from "./audio-cues.ts";
+import { gridFromBoxes, slideBox } from "./nav-boxes.ts";
 import { assertModule } from "./assert.ts";
 import { Path2, Shape } from "./geom.ts";
 import { formatNotation } from "./ui/data/format.ts";
@@ -23,7 +27,8 @@ export * from "./generated/vocabulary.ts";
 
 // The package's own functions and og's namespaces are generated from the IDL
 // (src/generated/calls.ts); what is added here is TypeScript the IDL declares
-// `host false` (og.anim.clip, og.load.environmentSunRotation, og.assert's sites, og.Shape, og.combat, og.inventory, og.abilities) and og.ui's
+// `host false` (og.anim.clip, og.load.environmentSunRotation, og.assert's sites, og.Shape, og.combat, og.inventory, og.abilities, og.rig,
+// og.platform.best and submitBest, og.audio.defineCues and cue, og.nav.gridFromBoxes and slideBox) and og.ui's
 // TypeScript-side scope, memoized frame queries, and formatNumber.
 export const { defineComponent, defineResource, defineEvent, defineSystem, defineHook } = top as unknown as Pick<
   typeof Api,
@@ -37,10 +42,14 @@ export const og: typeof Api.og = Object.freeze({
   Path2,
   anim: Object.freeze({ ...calls.anim, clip }),
   load: Object.freeze({ ...calls.load, environmentSunRotation }),
+  platform: Object.freeze({ ...calls.platform, ...({ best, submitBest } satisfies Pick<typeof Api.og.platform, "best" | "submitBest">) }),
+  audio: Object.freeze({ ...calls.audio, ...({ defineCues, cue } satisfies Pick<typeof Api.og.audio, "defineCues" | "cue">) }),
+  nav: Object.freeze({ ...calls.nav, ...({ gridFromBoxes, slideBox } satisfies Pick<typeof Api.og.nav, "gridFromBoxes" | "slideBox">) }),
   assert: Object.freeze({ ...calls.assert, ...assertModule }),
   ui: Object.freeze({ ...ui, formatNumber: formatNotation }),
   combat: combatModule,
   inventory: inventoryModule,
-  abilities: abilitiesModule,
+  abilities: abilitiesModule satisfies typeof Api.og.abilities,
+  rig: rigModule satisfies typeof Api.og.rig,
   systems: Object.freeze({ ...systems }),
 }) as unknown as typeof Api.og;

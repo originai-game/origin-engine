@@ -44,7 +44,7 @@ export { HudLayout, HudPlace, deserializeHudLayout, serializeHudLayout, type Hud
 export { HudCounter, HudDivider, HudGround, HudLabel, HudPlate, type HudPlateAccent, type HudPlateProps, type HudPlateTone, type HudPlateVariant } from "./hud/hud-plate";
 export { DamageDirection } from "./hud/damage-direction";
 export { HitFeedback } from "./hud/hit-feedback";
-export { DamageNumbers } from "./hud/damage-numbers";
+export { DamageNumbers, formatWorldPoint, pushDamageNumber, stepDamageNumbers, type FloatingNumber, type PushDamageNumberInput } from "./hud/damage-numbers";
 export { HudEffect } from "./hud/effect";
 export { Flourish } from "./hud/flourish";
 export { HeroButton } from "./hud/hero-button";
