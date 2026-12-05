@@ -1260,6 +1260,7 @@ impl CpuParticles {
         let mut steps = std::mem::take(&mut self.steps);
         let reset = plan_ticks(
             e,
+            subs,
             sys,
             self.last_tick,
             self.prev_transform,

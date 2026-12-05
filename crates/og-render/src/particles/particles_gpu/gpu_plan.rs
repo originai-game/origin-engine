@@ -284,6 +284,7 @@ pub(super) fn plan_gpu_system(
     let mut steps = Vec::new();
     let reset = plan_ticks(
         e,
+        cx.subs,
         sys,
         g.last_tick,
         g.prev_transform,

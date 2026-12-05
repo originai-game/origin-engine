@@ -285,8 +285,13 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
         let Some(e) = scene.emitter(sys.emitter) else {
             continue;
         };
+        let subs: Vec<_> = e
+            .sub_emitters
+            .iter()
+            .map(|s| scene.emitter(s.emitter))
+            .collect();
         let mut history = particle_history.remove(&sys.id).unwrap_or_default();
-        Arc::make_mut(&mut history).record(e, sys, rate);
+        Arc::make_mut(&mut history).record(e, &subs, sys, rate);
         live.insert(sys.id, history);
     }
     *particle_history = live;

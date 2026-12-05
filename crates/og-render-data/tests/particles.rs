@@ -83,7 +83,7 @@ fn clock_handles_restart_delayed_start_stop_latch_and_hitstop() {
     };
     for t in 0..20 {
         let s = sys(t, 0, (t >= 5).then_some(5), if t < 10 { 1.0 } else { 2.0 });
-        hist.record(&looping, &s, rate);
+        hist.record(&looping, &[], &s, rate);
         c2.advance(
             &looping,
             &s,
@@ -99,7 +99,7 @@ fn clock_handles_restart_delayed_start_stop_latch_and_hitstop() {
     let spawned_at_20 = c2.alive();
     for t in 20..60 {
         let s = sys(t, 0, Some(5), 2.0);
-        hist.record(&looping, &s, rate);
+        hist.record(&looping, &[], &s, rate);
         c2.advance(
             &looping,
             &s,
@@ -472,7 +472,7 @@ fn a_burst_first_drawn_late_from_its_history_holds_the_particles_drawn_every_tic
             if t >= first {
                 cpu.advance(&e, &s, rate, &[], &[], &[], None, Some(&hist), &forces);
             }
-            hist.record(&e, &s, rate);
+            hist.record(&e, &[], &s, rate);
         }
         cpu.alive()
     };
@@ -795,4 +795,41 @@ fn a_rebuilt_past_reports_no_events() {
         );
         assert!(events.len() <= 2, "{} events in one tick", events.len());
     }
+}
+
+/// A restart replays far enough back for its sub-emitters' particles: a
+/// spark that died in a burst of long-lived embers comes back with them.
+#[test]
+fn a_restart_replays_its_sub_emitters_long_lives() {
+    let forces = Forces::default();
+    let spark = ParticleEmitter {
+        max_particles: 8,
+        rate: 0.0,
+        bursts: vec![Burst::once(0.0, 8)],
+        looping: false,
+        lifetime: [0.1, 0.1],
+        sub_emitters: vec![SubEmitter {
+            trigger: SubTrigger::Event(og_render_data::ParticleEventKind::Death),
+            emitter: EmitterHandle(1),
+            count: 4,
+            inherit_velocity: 0.0,
+        }],
+        ..Default::default()
+    };
+    let ember = ParticleEmitter {
+        max_particles: 64,
+        lifetime: [2.0, 2.0],
+        ..Default::default()
+    };
+    let subs = [Some(&ember)];
+    let at = |t| ParticleSystem::new(14, EmitterHandle(0), Mat4::IDENTITY, 3, t);
+    let mut stepped = CpuParticles::default();
+    for t in 0..=60 {
+        stepped.advance(&spark, &at(t), 60.0, &[], &[], &subs, None, None, &forces);
+    }
+    let mut restarted = CpuParticles::default();
+    restarted.advance(&spark, &at(60), 60.0, &[], &[], &subs, None, None, &forces);
+    let alive = |c: &CpuParticles| c.children[0].slots.iter().filter(|p| p.alive()).count();
+    assert_eq!(alive(&stepped), 32, "the embers live on");
+    assert_eq!(restarted.children[0].slots, stepped.children[0].slots);
 }

@@ -303,7 +303,8 @@ fn push_prewarm_steps(
     }
 }
 
-/// The ticks a system's state must step through to reach `sys.tick`,
+/// The ticks a system's state (with its sub-emitters', `subs`) must step
+/// through to reach `sys.tick`,
 /// written over `steps` (a buffer the caller keeps, so a system stepped
 /// every tick plans without allocating), and whether it restarts from
 /// empty.
@@ -322,6 +323,7 @@ fn push_prewarm_steps(
 #[allow(clippy::too_many_arguments)]
 pub fn plan_ticks(
     e: &ParticleEmitter,
+    subs: &[Option<&ParticleEmitter>],
     sys: &ParticleSystem,
     last_tick: Option<u64>,
     prev_transform: Option<Mat4>,
@@ -332,7 +334,7 @@ pub fn plan_ticks(
 ) -> bool {
     steps.clear();
     let scale = time_scale(sys);
-    let window = window(e, scale, tick_rate);
+    let window = window(family_lifetime(e, subs), scale, tick_rate);
     let rate = tick_rate.max(1e-3);
     let dt = 1.0 / rate as f64;
     let start_changed = last_tick.is_some() && clock.start_tick != sys.start_tick;

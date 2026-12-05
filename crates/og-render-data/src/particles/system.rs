@@ -176,10 +176,17 @@ pub struct ParticleHistory {
 impl ParticleHistory {
     /// Records `sys` at its tick: its clock follows the tick before's as a
     /// tick-by-tick step would (re-anchored where the scale changes, from
-    /// the start tick after a gap or restart), and ticks no live particle can
-    /// come from any more are dropped. The same tick again replaces it (a held
-    /// clock).
-    pub fn record(&mut self, e: &ParticleEmitter, sys: &ParticleSystem, tick_rate: f32) {
+    /// the start tick after a gap or restart), and ticks no live particle
+    /// (its own or, `subs` being its sub-emitters' emitters, theirs) can
+    /// come from any more are dropped. The same tick again replaces it (a
+    /// held clock).
+    pub fn record(
+        &mut self,
+        e: &ParticleEmitter,
+        subs: &[Option<&ParticleEmitter>],
+        sys: &ParticleSystem,
+        tick_rate: f32,
+    ) {
         let scale = time_scale(sys);
         let dt = 1.0 / tick_rate.max(1e-3) as f64;
         // The same tick again (a held clock), or ticks a rewind took back
@@ -213,7 +220,7 @@ impl ParticleHistory {
             emission: sys.emission,
             clock,
         });
-        let window = window(e, scale, tick_rate);
+        let window = window(family_lifetime(e, subs), scale, tick_rate);
         while self
             .ticks
             .front()
@@ -311,10 +318,24 @@ pub(crate) fn advance_clock(
     next
 }
 
-/// A lifetime in ticks at `scale` (slowed particles live more ticks),
-/// replayed at most 16 normal lifetimes back.
-pub(crate) fn window(e: &ParticleEmitter, scale: f32, tick_rate: f32) -> u64 {
-    let window = (e.max_lifetime() as f64 * tick_rate as f64).ceil() as u64 + 1;
+/// How long after the tick that made it a particle of `e`'s family can
+/// still be seen: its own lifetime, then the longest of its sub-emitters'
+/// (`subs`, `e.sub_emitters`' emitters in order), whose particle can be
+/// born as its parent dies.
+pub fn family_lifetime(e: &ParticleEmitter, subs: &[Option<&ParticleEmitter>]) -> f32 {
+    let child = subs
+        .iter()
+        .take(e.sub_emitters.len())
+        .flatten()
+        .map(|c| c.max_lifetime())
+        .fold(0.0, f32::max);
+    e.max_lifetime() + child
+}
+
+/// A family's lifetime ([`family_lifetime`]) in ticks at `scale` (slowed
+/// particles live more ticks), replayed at most 16 normal lifetimes back.
+pub(crate) fn window(life: f32, scale: f32, tick_rate: f32) -> u64 {
+    let window = (life as f64 * tick_rate as f64).ceil() as u64 + 1;
     if scale >= 1.0 {
         window
     } else {
