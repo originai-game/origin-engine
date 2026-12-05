@@ -22,6 +22,8 @@ export default file.strings({
     "kit.rpg.item.elixir": "日光灵药",
     "kit.rpg.item.blade": "铁刃",
     "kit.rpg.item.charm": "活力护符",
+    "kit.rpg.recipe.tonic": "草药补剂",
+    "kit.rpg.recipe.poultice": "治愈膏药",
     "kit.rpg.bag.title": "行囊",
     "kit.rpg.bag.kicker": "物品栏",
     "kit.rpg.bag.all": "全部",

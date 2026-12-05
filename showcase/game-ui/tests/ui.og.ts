@@ -81,6 +81,28 @@ test("a pad reaches every screen with the focus where the player looks", async (
   expectWalk(run, "gamepad");
 });
 
+test("ui behaviors: a touch presses the menu's entries and picks the stall's offers, replayed", async () => {
+  const touch = (t: number, text: string) => [`${t}:move_to_text:=${text}`, `${(t + 0.02).toFixed(2)}:touch_start`, `${(t + 0.04).toFixed(2)}:touch_end`];
+  const run = await runPlaytest({
+    runs: 2,
+    commands: [
+      ...key(0.3, "Enter"),
+      ...touch(0.6, "Settings"), "0.85:dump_ui:touch-settings.json",
+      ...key(0.9, "Escape"),
+      ...touch(1.1, "New Game"),
+      "2.7:expect:state:health==6",
+      `2.75:${AT_STALL}`,
+      ...key(2.9, "KeyE"), "3.1:expect:state:shopOpen==1",
+      ...touch(3.2, "Silver Herb"), "3.4:dump_ui:touch-shop.json",
+      "3.45:quit",
+    ].join(";"),
+  });
+  expect(run.quit).toBe(true);
+  expect(texts(run, "touch-settings"), "a touch on Settings opens it").toContain("Language & Text");
+  expect(focused(run, "touch-shop"), "a touch on an offer picks it").toContain("Silver Herb");
+  expect(run.hashes[1]).toBe(run.hashes[0]!);
+});
+
 test("every screen's text fits in English and in Chinese", async () => {
   // Each declared screen (project.ts, one per screen and locale).
   const screens = Object.entries(SCREENS);

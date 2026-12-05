@@ -22,6 +22,8 @@ export default file.strings({
     "kit.rpg.item.elixir": "Sun Elixir",
     "kit.rpg.item.blade": "Iron Blade",
     "kit.rpg.item.charm": "Vitality Charm",
+    "kit.rpg.recipe.tonic": "Herbal Tonic",
+    "kit.rpg.recipe.poultice": "Healing Poultice",
     "kit.rpg.bag.title": "Satchel",
     "kit.rpg.bag.kicker": "Inventory",
     "kit.rpg.bag.all": "All",
