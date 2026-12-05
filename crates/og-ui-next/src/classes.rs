@@ -51,7 +51,7 @@ pub struct Classes {
     /// The pack's nine-slice images by name ([`nine_slice`]).
     images: std::collections::BTreeMap<String, Slice>,
     materials: std::collections::BTreeMap<String, Option<og_draw::paint::PaintMaterial>>,
-    emitters: std::collections::BTreeMap<String, Option<u64>>,
+    effects: std::collections::BTreeMap<String, Option<u64>>,
     /// A class string it parsed reads the window's exact size.
     sized: bool,
     /// Sorted deduplicated viewport width thresholds parsed from classes.
@@ -146,8 +146,8 @@ fn stagger(class: &str) -> Option<[f32; 2]> {
 }
 
 /// The utilities resolved by name after NSH picks one under its variants:
-/// a pack image, material or emitter, an orbit, or a polygonal clip shape.
-const RESOURCES: [&str; 5] = ["nine-", "material-", "emitter-", "orbit-", "clip-"];
+/// a pack image, material or effect, an orbit, or a polygonal clip shape.
+const RESOURCES: [&str; 5] = ["nine-", "material-", "effect-", "orbit-", "clip-"];
 
 /// Analytic polygonal clip/shape utility (`clip-hex`, `clip-hex-flat`,
 /// `clip-octagon`, `clip-diamond`, `clip-slant`, `clip-slant-left`) packed as
@@ -210,7 +210,7 @@ impl Classes {
                 variants: Default::default(),
                 images: Default::default(),
                 materials: Default::default(),
-                emitters: Default::default(),
+                effects: Default::default(),
                 sized: false,
                 widths: Vec::new(),
                 container_widths: Vec::new(),
@@ -243,17 +243,17 @@ impl Classes {
         &mut self,
         pack: &crate::pack::Pack,
         material: impl Fn(&str) -> Option<og_draw::paint::PaintMaterial>,
-        emitter: impl Fn(&str) -> Option<u64>,
+        effect: impl Fn(&str) -> Option<u64>,
     ) {
         self.materials = pack
             .materials
             .iter()
             .map(|(name, src)| (name.clone(), material(src)))
             .collect();
-        self.emitters = pack
-            .emitters
+        self.effects = pack
+            .effects
             .iter()
-            .map(|(name, src)| (name.clone(), emitter(src)))
+            .map(|(name, src)| (name.clone(), effect(src)))
             .collect();
     }
 
@@ -445,7 +445,7 @@ impl Classes {
                 let known = match i {
                     0 => self.images.contains_key(&**name),
                     1 => self.materials.contains_key(&**name),
-                    2 => self.emitters.contains_key(&**name),
+                    2 => self.effects.contains_key(&**name),
                     3 => orbit(name).is_some(),
                     _ => clip_shape(name).is_some(),
                 };
@@ -644,7 +644,7 @@ impl Classes {
                         }
                     }
                     1 => record.material = self.materials.get(&**name).copied().flatten(),
-                    2 => record.emitter = self.emitters.get(&**name).copied().flatten(),
+                    2 => record.effect = self.effects.get(&**name).copied().flatten(),
                     3 => record.orbit = orbit(name),
                     _ => {
                         if let Some(packed) = clip_shape(name) {

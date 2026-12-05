@@ -172,7 +172,7 @@ pub const fn unpack_fx(packed: u32) -> u32 {
 }
 
 /// How a [`PaintQuad`] blends into what is behind it (in the pass's encoded
-/// values): CSS's `mix-blend-mode` and `<Particles>`'s emitter `blend`.
+/// values): CSS's `mix-blend-mode` and `<Effect>`'s emitter `blend`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u32)]
 pub enum PaintBlend {

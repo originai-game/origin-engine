@@ -84,9 +84,9 @@ struct El {
     /// A `<Line>`'s points and how they map onto its box; `None` for any
     /// other node.
     line: Option<Box<Line>>,
-    /// A `<Particles>`'s props and its running system; `None` for any
+    /// An `<Effect>`'s props and its running system; `None` for any
     /// other node.
-    particles: Option<Box<effect::Particles>>,
+    effect: Option<Box<effect::Effect>>,
     /// Where an op node with `anchor` sits in the world, how it is placed
     /// there and where it was last placed; `None` for one that sets no
     /// placement prop ([`El::anchored`] for whether it is anchored).
@@ -319,9 +319,9 @@ pub struct Tree {
     paints: u64,
     /// Last painted caret blink phase for the focused `<Input>` (1 Hz toggle).
     caret_blink: bool,
-    /// The `<Particles>` nodes' tick and which wait for their emitter
+    /// The `<Effect>` nodes' tick and which wait for what they play
     /// ([`effect`]).
-    particles: effect::Clock,
+    effects: effect::Clock,
     /// The theme colours toned icons have asked for, by role, resolved
     /// once a resolver ([`Tree::tone`]).
     tone_colors: std::cell::RefCell<std::collections::HashMap<Box<str>, Rgba>>,
@@ -351,13 +351,13 @@ struct Shown {
 mod anchors;
 mod checkpoint;
 mod count;
+mod effect;
 mod hit;
 mod inherit;
 mod input;
 mod ops;
 mod paint;
 mod para;
-mod effect;
 mod stacking;
 mod thumb;
 mod vcursor;
@@ -365,12 +365,12 @@ pub(crate) use anchors::{Anchor, CLAMP_MARGIN, Declutter, Occlusion, Placement, 
 pub use anchors::{AnchorTarget, Sighting};
 pub use checkpoint::{InputFieldState, TreeCheckpoint, VirtualCursorCheckpoint};
 use count::Count;
+pub use effect::{EffectPart, EffectSource, EffectSprite};
 pub(crate) use hit::TOUCH_TARGET;
 pub use input::{Cue, HapticTable, Play, SoundTable};
 use ops::EventBit;
 pub use ops::{Event as OpEvent, Fired, Resolve};
 pub(crate) use paint::{ImageProps, Line};
-pub use effect::EmitterLayer;
 pub use vcursor::{Pad as CursorPad, Pointer as CursorPointer, VirtualCursorDesc};
 
 /// An image's source, a texture handle as the game holds it, as its
@@ -507,7 +507,7 @@ impl Tree {
             last_pointer: (f32::NAN, f32::NAN, 0),
             paints: 0,
             caret_blink: true,
-            particles: Default::default(),
+            effects: Default::default(),
             tone_colors: Default::default(),
             missing: Vec::new(),
             warnings: Vec::new(),
@@ -759,7 +759,7 @@ impl Tree {
     pub fn set_time(&mut self, t: f64, reduced_motion: bool) {
         self.time = t;
         self.motion.set_reduced_motion(reduced_motion);
-        self.particles.reduced = reduced_motion;
+        self.effects.reduced = reduced_motion;
     }
 
     /// Resolve dirty layout without painting or advancing motion. A host can
@@ -938,7 +938,7 @@ impl Tree {
         // or IME composition holds it steady): repaint on phase changes.
         if let Some(e) = self.editing() {
             let p = &self.input.per[e as usize];
-            let on = self.particles.reduced
+            let on = self.effects.reduced
                 || !p.composing.is_empty()
                 || ((self.time - p.caret_at).max(0.0) % 1.0) < 0.53;
             if on != self.caret_blink {
@@ -946,18 +946,18 @@ impl Tree {
                 self.paint = true;
             }
         }
-        // A `<Particles>` with anything still to draw paints every frame.
-        let painted = laid_out || self.paint || moving || self.particles.live;
+        // An `<Effect>` with anything still to draw paints every frame.
+        let painted = laid_out || self.paint || moving || self.effects.live;
         if painted {
             // What moved is transforms and opacities alone: their tables
             // change, and what was drawn stays.
             let retabled = !laid_out
                 && !self.paint
-                && !self.particles.live
+                && !self.effects.live
                 && self.counts.is_empty()
                 && !self.motion.restyled()
                 && self.retable();
-            self.particles.live = false;
+            self.effects.live = false;
             self.paint = false;
             if retabled {
                 for &plot in &self.plots {

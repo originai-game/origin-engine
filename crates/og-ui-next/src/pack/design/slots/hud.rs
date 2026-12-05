@@ -552,27 +552,27 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Damage.burst.normal",
         "a hit's burst: the drawn pop of the blow and short white streaks",
-        "text-stage-fg emitter-hit-normal",
+        "text-stage-fg effect-hit-normal",
     ),
     (
         "Damage.burst.crit",
         "a critical hit's burst, gold: the cut, a flash, a shock ring, streaks and sparks that arc and fall",
-        "text-stage-gold emitter-hit-crit",
+        "text-stage-gold effect-hit-crit",
     ),
     (
         "Damage.burst.heal",
         "a heal's burst, green: wisps rising and motes twinkling around them",
-        "text-stage-success emitter-hit-heal",
+        "text-stage-success effect-hit-heal",
     ),
     (
         "Damage.burst.shield",
         "shield damage's burst, blue: a ring off the guard and its shards",
-        "text-stage-info emitter-hit-shield",
+        "text-stage-info effect-hit-shield",
     ),
     (
         "Damage.burst.weak",
         "a weakness hit's burst, amber: the pop, shards knocked loose and their dust",
-        "text-stage-warn emitter-hit-weak",
+        "text-stage-warn effect-hit-weak",
     ),
     (
         "Collect.token",
@@ -583,12 +583,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Collect.trail",
         "what a flying pickup leaves behind it: names its emitter and ink; a pack without one flies bare",
-        "size-0 text-stage-gold emitter-trail",
+        "size-0 text-stage-gold effect-trail",
     ),
     (
         "Collect.land",
         "what a pickup bursts into where it lands on its counter: names its emitter and ink; none without one",
-        "size-0 text-stage-gold emitter-flourish-glints",
+        "size-0 text-stage-gold effect-flourish-glints",
     ),
     (
         "Hit.ring",

@@ -40,8 +40,8 @@ pub enum Kind {
     Input,
     /// A `<Line>` (tag 6).
     Line,
-    /// A `<Particles>` (tag 7): decoration, an image when labelled.
-    Particles,
+    /// An `<Effect>` (tag 7): decoration, an image when labelled.
+    Effect,
     /// A `Show`/`For` anchor: never a node.
     Placeholder,
 }
@@ -57,7 +57,7 @@ impl Kind {
             UiHostTag::Input => Kind::Input,
             UiHostTag::Icon => Kind::Icon,
             UiHostTag::Line => Kind::Line,
-            UiHostTag::Particles => Kind::Particles,
+            UiHostTag::Effect => Kind::Effect,
             UiHostTag::View => Kind::View,
         }
     }
@@ -458,7 +458,7 @@ fn role(s: &Sem, run: bool) -> Option<Role> {
         Kind::Input => Some(Role::TextInput),
         Kind::Text => Some(Role::Label),
         Kind::Scroll => Some(Role::ScrollView),
-        Kind::Image | Kind::Icon | Kind::Line | Kind::Particles => {
+        Kind::Image | Kind::Icon | Kind::Line | Kind::Effect => {
             s.label.is_some().then_some(Role::Image)
         }
         Kind::Placeholder => None,

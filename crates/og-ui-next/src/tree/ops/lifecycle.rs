@@ -248,7 +248,7 @@ impl Tree {
             dead: false,
             record,
             line: None,
-            particles: None,
+            effect: None,
             anchor: None,
             attrs: Vec::new(),
             data: 0,
@@ -416,7 +416,7 @@ impl Tree {
         el.text.clear();
         el.attrs.clear();
         el.line = None;
-        el.particles = None;
+        el.effect = None;
         el.anchor = None;
         el.image = None;
         el.para = None;

@@ -97,7 +97,7 @@ pub(crate) struct Next {
     materials: Rc<RefCell<super::ui_draw::MaterialAssets>>,
     /// Pack resources by canonical ID; scheme and state selection lives in classes.
     pack_materials: BTreeMap<String, u64>,
-    pack_emitters: BTreeMap<String, u64>,
+    pack_effects: BTreeMap<String, u64>,
     /// Unscaled UI clock, also advanced when the retained paint is unchanged.
     pub(crate) time: f32,
     /// Each of `textures`' size in texels (0 unknown): `object-*` fits an
@@ -241,7 +241,7 @@ impl Next {
             textures: Rc::default(),
             materials: Rc::default(),
             pack_materials: BTreeMap::new(),
-            pack_emitters: BTreeMap::new(),
+            pack_effects: BTreeMap::new(),
             time: 0.0,
             texture_sizes: Rc::default(),
             generation: 0,
@@ -367,8 +367,16 @@ impl Next {
         }
     }
 
-    /// The sounds the tree's controls and og.ui.feedback played this
-    /// frame (the pack's).
+    /// The traumas the trees' `<Effect>`s' shakes added this tick.
+    pub(crate) fn take_shakes(&mut self) -> Vec<f32> {
+        self.tree
+            .as_mut()
+            .map(|t| t.take_shakes())
+            .unwrap_or_default()
+    }
+
+    /// The sounds the tree's controls, effects and og.ui.feedback played
+    /// this frame (the pack's and the effects').
     pub(crate) fn take_sounds(&mut self) -> Vec<og_ui_next::tree::Play> {
         let mut out = std::mem::take(&mut self.plays);
         if let Some(t) = self.tree.as_mut() {
@@ -450,7 +458,7 @@ impl Next {
 
     /// The UI's tick is ending: the tree takes the frame's input, lays
     /// out and paints. `time` is the UI tick's end in seconds, unscaled,
-    /// which motion samples at, and `tick` its number, which `<Particles>`
+    /// which motion samples at, and `tick` its number, which `<Effect>`
     /// step to; `emitters` answers what a handle the game holds plays (a
     /// loaded emitter, or a composed effect's emitters); `now` times the spans only.
     #[allow(clippy::too_many_arguments)]
@@ -466,7 +474,7 @@ impl Next {
         (textures, size_of): (&[og_render::TextureHandle], &TextureSize<'_>),
         (time, tick): (f64, u64),
         tps: u32,
-        emitters: &dyn Fn(f64) -> Option<Vec<og_ui_next::tree::EmitterLayer>>,
+        effects: &dyn Fn(f64) -> Option<og_ui_next::tree::EffectSource>,
         now: &dyn Fn() -> f64,
         world: Option<&dyn Fn(u64) -> Option<og_core::glam::Vec3>>,
         occluded: &mut dyn FnMut(og_core::glam::Vec3, og_core::glam::Vec3, Option<u64>) -> bool,
@@ -516,14 +524,14 @@ impl Next {
         let v = frame.viewport();
         layout_settings(tree, engine, &frame, settings.text_scale, &self.layout);
         tree.set_time(time, settings.reduced_motion);
-        // The `<Particles>` nodes step to the tick's number, and one that
-        // waits for its emitter reads it from the loaded ones
+        // The `<Effect>` nodes step to the tick's number, and one that
+        // waits for what it plays reads it from the loaded ones
         // (docs/ui.md §3.3).
         tree.set_tick(tick, tps);
-        if tree.wants_emitters() {
-            for line in tree.resolve_emitters(emitters) {
+        if tree.wants_effects() {
+            for line in tree.resolve_effects(effects) {
                 warnings.push(format!(
-                    "og.ui: a <Particles> emitter's `{line}` does not draw in the UI: only its shape, emission, motion and look over life do (docs/ui.md §3.3)"
+                    "og.ui: an <Effect>'s `{line}` does not draw in the UI: its emitters (shape, emission, motion and look over life), flipbooks, glows, sounds, shakes and events do (docs/ui.md §3.3)"
                 ));
             }
         }

@@ -1044,7 +1044,7 @@ impl Tree {
             let culls = !group
                 && backdrop.is_none()
                 && hole.is_none()
-                && el.particles.is_none()
+                && el.effect.is_none()
                 && el.line.is_none()
                 && !self.input.per(e as u32).is_some_and(|f| f.input);
             // How far past its box it draws: its outer shadows, its outline
@@ -1995,7 +1995,7 @@ impl Tree {
             if let Some(f) = field
                 && self.input.focus_el() == e as u32
                 && (f.anchor == f.caret || !f.composing.is_empty())
-                && (self.particles.reduced
+                && (self.effects.reduced
                     || !f.composing.is_empty()
                     || ((self.time - f.caret_at).max(0.0) % 1.0) < 0.53)
                 && let Some([cx, top, bar, height]) =
@@ -2023,10 +2023,10 @@ impl Tree {
                     q.xf = xf;
                 }
             }
-            // A `<Particles>`' particles over its box, each under the
-            // node's transform with its own turn.
-            if self.els[e].particles.is_some() {
-                self.paint_particles(e, rect, ink, clip, xf);
+            // An `<Effect>`'s drawing over its box, under the node's
+            // transform.
+            if self.els[e].effect.is_some() {
+                self.paint_effect(e, rect, ink, clip, xf);
             }
             // The rounded clip it is drawn in cuts what it drew but a
             // spotlight's shade, which its own hole cuts.

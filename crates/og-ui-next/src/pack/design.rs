@@ -370,7 +370,7 @@ pub fn default_pack_json() -> String {
             "celebrate-light": "@styles/shared/fx/reward.ui-material.ts",
             "celebrate-scrim": "@styles/shared/fx/reward-scrim.ui-material.ts"
         },
-        "emitters": (["ambience", "bolt", "confetti", "embers", "explosion", "fire", "firework", "ice", "magic", "poison", "shadow", "smoke", "sparks", "splash", "trail", "celebrate-ring", "celebrate-flash"].map(|name| {
+        "effects": (["ambience", "bolt", "confetti", "embers", "explosion", "fire", "firework", "ice", "magic", "poison", "shadow", "smoke", "sparks", "splash", "trail", "celebrate-ring", "celebrate-flash"].map(|name| {
             (name.to_owned(), json!(format!("@styles/shared/fx/{name}.particles.ts")))
         }).into_iter().chain([
             "charge", "charge-glow", "coin-glints", "coins", "flash", "glints", "light-column",

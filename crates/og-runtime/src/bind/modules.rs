@@ -232,18 +232,21 @@ pub(crate) fn mount_back(
                         (textures, &|h| scene.texture_size(h)),
                         (ui_time, t.tick),
                         t.rate.max(1),
-                        // What a `<Particles>` plays, by the handle the game
-                        // holds: og.load.vfx's effect, its emitters each at
-                        // its time and place, or og.load.emitter's one.
+                        // What an `<Effect>` plays, by the handle the game
+                        // holds: og.load.vfx's effect, or og.load.emitter's
+                        // emitter as an effect of that one element.
                         &|handle| {
-                            crate::bind::vfx::ui_layers(&eng, handle, &|h| {
-                                scene.emitter(h).cloned()
-                            })
+                            crate::bind::vfx::ui_effect(
+                                &eng,
+                                handle,
+                                &|h| scene.emitter(h).cloned(),
+                                &|i| textures.get(i).map(|t| t.to_bits()),
+                            )
                             .or_else(|| {
                                 crate::world::assets::index_of(handle)
                                     .and_then(|i| fx.emitters.get(i))
                                     .and_then(|h| scene.emitter(*h))
-                                    .map(|e| vec![og_ui_next::tree::EmitterLayer::of(e)])
+                                    .map(og_ui_next::tree::EffectSource::of)
                             })
                         },
                         &crate::author::probe::now_ms,
@@ -293,16 +296,29 @@ pub(crate) fn mount_back(
     world
         .add_system(SystemDesc::new(UI_SOUND), move |ctx| {
             // The TSX UI's controls and og.ui.feedback play the pack's sounds.
-            let next = engine(engine_id)
+            let (next, shakes) = engine(engine_id)
                 .ok()
                 .and_then(|eng| {
                     eng.render
                         .borrow_mut()
                         .ui_next
                         .as_mut()
-                        .map(|n| n.take_sounds())
+                        .map(|n| (n.take_sounds(), n.take_shakes()))
                 })
                 .unwrap_or_default();
+            // An `<Effect>`'s shakes shake the camera as an effect's in the
+            // world do.
+            if !shakes.is_empty()
+                && let Some(feel) = engine(engine_id)
+                    .ok()
+                    .and_then(|eng| eng.state.borrow().feel.clone())
+            {
+                crate::bind::vfx::lock(&feel.shared).camera_ops.extend(
+                    shakes
+                        .into_iter()
+                        .map(crate::present::feel::CameraOp::Shake),
+                );
+            }
             let Some(link) = og_audio::link(engine_id) else {
                 return Ok(());
             };

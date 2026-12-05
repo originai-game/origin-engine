@@ -45,8 +45,8 @@ pub struct PackInput<R = String> {
     pub materials: BTreeMap<String, R>,
     /// Named UI particle resources; seed, delay and restart belong to the node.
     #[serde(default)]
-    #[cfg_attr(feature = "source", schemars(extend("x-og-ref-kinds" = ["particles"])))]
-    pub emitters: BTreeMap<String, R>,
+    #[cfg_attr(feature = "source", schemars(extend("x-og-ref-kinds" = ["particles", "vfx"])))]
+    pub effects: BTreeMap<String, R>,
     /// An event maps to a sound; a Component.slot[.variant] maps to events.
     #[serde(default)]
     pub sounds: BTreeMap<String, SoundBinding<R>>,
@@ -474,7 +474,7 @@ impl super::Layer {
         }
         for (kind, input, output) in [
             ("materials", input.materials, &mut layer.materials),
-            ("emitters", input.emitters, &mut layer.emitters),
+            ("effects", input.effects, &mut layer.effects),
         ] {
             for (name, resource) in input {
                 if !super::layer::kebab(&name) || name == "none" {

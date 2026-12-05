@@ -41,68 +41,68 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Flourish.charge",
         "the inward reveal charge",
-        "emitter-flourish-charge",
+        "effect-flourish-charge",
     ),
     (
         "Flourish.charge-glow",
         "the gathering reveal light",
-        "emitter-flourish-charge-glow",
+        "effect-flourish-charge-glow",
     ),
     (
         "Flourish.coin-glints",
         "the coin fountain's glints",
-        "emitter-flourish-coin-glints",
+        "effect-flourish-coin-glints",
     ),
     (
         "Flourish.coins",
         "the purchase fountain",
-        "emitter-flourish-coins",
+        "effect-flourish-coins",
     ),
     (
         "Flourish.flash",
         "the impact flash",
-        "emitter-flourish-flash",
+        "effect-flourish-flash",
     ),
     (
         "Flourish.glints",
         "the outward stars",
-        "emitter-flourish-glints",
+        "effect-flourish-glints",
     ),
     (
         "Flourish.column",
         "the level-up column",
-        "emitter-flourish-light-column",
+        "effect-flourish-light-column",
     ),
     (
         "Flourish.motes",
         "the settling motes",
-        "emitter-flourish-motes",
+        "effect-flourish-motes",
     ),
     (
         "Flourish.rays",
         "the backlight rays",
-        "emitter-flourish-rays",
+        "effect-flourish-rays",
     ),
-    ("Flourish.rise", "the rising stars", "emitter-flourish-rise"),
+    ("Flourish.rise", "the rising stars", "effect-flourish-rise"),
     (
         "Flourish.shards",
         "the reveal's shards",
-        "emitter-flourish-shards",
+        "effect-flourish-shards",
     ),
     (
         "Flourish.ring",
         "the expanding impact ring",
-        "emitter-flourish-shock-ring",
+        "effect-flourish-shock-ring",
     ),
     (
         "Flourish.twinkle",
         "the highlight's stars",
-        "emitter-flourish-twinkle",
+        "effect-flourish-twinkle",
     ),
     (
         "Flourish.wash",
         "the level-up's scene light",
-        "emitter-flourish-wash",
+        "effect-flourish-wash",
     ),
     (
         "Flourish.target",
@@ -138,22 +138,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebrate.confetti",
         "the falling confetti resource",
-        "emitter-confetti",
+        "effect-confetti",
     ),
     (
         "Celebrate.embers",
         "the rising level-up embers resource",
-        "emitter-embers",
+        "effect-embers",
     ),
     (
         "Celebrate.firework",
         "each firework shell's resource",
-        "emitter-firework",
+        "effect-firework",
     ),
     (
         "Celebrate.sparks",
         "the radial burst's resource",
-        "emitter-sparks",
+        "effect-sparks",
     ),
     (
         "Reward.pop",
@@ -218,12 +218,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebrate.shockwave",
         "the expanding ring at the badge's impact",
-        "text-gold-hi emitter-celebrate-ring",
+        "text-gold-hi effect-celebrate-ring",
     ),
     (
         "Celebrate.flash",
         "the brief light at the badge's impact",
-        "text-gold-hi emitter-celebrate-flash",
+        "text-gold-hi effect-celebrate-flash",
     ),
     (
         "Celebrate.light",

@@ -58,24 +58,26 @@ export const Scroll = host<HostProps & { contentClass?: string | undefined }>("s
  */
 export const Line = host<HostProps & { points: readonly number[]; closed?: boolean | undefined; viewBox?: readonly [number, number] | readonly [number, number, number, number] | undefined; fit?: "fill" | "contain" | undefined }>("line");
 /**
- * An engine particle emitter drawn in the UI: `emitter` is an
- * `og.load.emitter` handle (0 none), the same `type particles` asset
- * `og.ParticleSystem` runs in the world, or an `og.load.vfx` handle, a
- * composed effect whose emitters play each at its time and place in the
- * effect (its meshes, trails, beams, lights, sounds and flipbooks need the
- * scene and do not draw). It sits at the centre of the
- * laid-out box, 1 unit `unit` CSS px (1 unless given) and +y up (`gravity 0
- * -600 0` falls down the screen); a `box` shape is the box itself. An emitter
- * authored for the world draws at a HUD's size with `unit` the px a metre
- * should cover. It starts when the node first
- * draws, `delay` seconds later when given, and again whenever `restart`
- * changes; `seed` and the tick it started are its randomness. Its particles
- * are the node's ink (`text-<colour>`) times the emitter's colour, in
- * painter's order where the node stands, clipped as it is; reduced motion
- * draws none. What needs the scene (fields, collision, light, trails,
- * meshes) does not draw.
+ * An engine effect played in the UI: `effect` is an `og.load.emitter` handle
+ * (the `type particles` asset `og.ParticleSystem` runs in the world) or an
+ * `og.load.vfx` handle (the composed effect `og.Vfx` plays), 0 none; without
+ * one the node plays its class's `effect-<name>` of the pack. One asset, one
+ * evaluation: the node asks the effect what it cues and draws each tick as
+ * the world does. Its emitters, flipbooks and glows draw; its sounds play;
+ * its shakes shake the camera; its events (`event`, `impact`) fire `onCue`
+ * with the name as `key`. Its meshes, trails, beams, lights and decals need
+ * the scene and do not draw (a warning names the first). Its origin is the
+ * centre of the laid-out box, 1 unit `unit` CSS px (1 unless given) and +y up
+ * (`gravity 0 -600 0` falls down the screen); a `box` emitter shape is the
+ * box itself. An effect authored for the world, in metres, draws at a HUD's
+ * size with `unit` the px a metre should cover. It starts when the node
+ * first draws, `delay` seconds later when given, and again whenever
+ * `restart` changes; `seed` and the tick it started are its randomness.
+ * What it draws is the node's ink (`text-<colour>`) times its own colour, in
+ * painter's order where the node stands, clipped as it is. Reduced motion
+ * draws nothing and shakes nothing; its sounds and events still come.
  */
-export const Particles = host<HostProps & { emitter?: ParticleEmitter | VfxAsset | 0 | undefined; seed?: number | undefined; delay?: number | undefined; restart?: string | number | undefined; unit?: number | undefined }>("particles");
+export const Effect = host<HostProps & { effect?: ParticleEmitter | VfxAsset | 0 | undefined; seed?: number | undefined; delay?: number | undefined; restart?: string | number | undefined; unit?: number | undefined }>("effect");
 /**
  * A text field the player types in: `value` its text, `onChange` each edit (`value` the new text), `placeholder` shown while empty.
  * `type` and `inputMode` choose the on-screen keyboard, `secret` masks what is typed, `multiline` takes several lines, `maxLength` caps its length.

@@ -623,9 +623,9 @@ pub struct Record {
     /// Its `mask-[<gradient>]` (CSS's `mask-image`): the gradient's alpha
     /// over its border box scales everything it and its subtree draw.
     pub mask: Option<Gradient>,
-    /// Pack-selected subtree shader and particle emitter; explicit props win.
+    /// Pack-selected subtree shader and effect; explicit props win.
     pub material: Option<og_draw::paint::PaintMaterial>,
-    pub emitter: Option<u64>,
+    pub effect: Option<u64>,
     /// Its `orbit-[<from>,<step>]`: its shown children sit on a circle
     /// round its centre, child `i` at `from + i * step` degrees (0 to the
     /// right, 90 up), its edge its `gap-*` clear of this box's inscribed
@@ -805,7 +805,7 @@ impl Default for Record {
             z_index: None,
             mask: None,
             material: None,
-            emitter: None,
+            effect: None,
             orbit: None,
             hidden: false,
             touch: None,

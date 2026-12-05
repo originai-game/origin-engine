@@ -868,7 +868,7 @@ impl Tree {
                 let from = a.fly_from.unwrap_or(self.time);
                 let t = (((self.time - from) as f32 - a.fly_delay) / a.fly_time.max(1e-3))
                     .clamp(0.0, 1.0);
-                let q = if self.particles.reduced {
+                let q = if self.effects.reduced {
                     t.floor()
                 } else {
                     t * t * (3.0 - 2.0 * t)

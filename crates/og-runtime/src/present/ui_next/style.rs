@@ -88,7 +88,7 @@ pub(crate) fn pack_images(engine: u32) {
     let mut slots = BTreeMap::new();
     let mut warnings = Vec::new();
     let mut materials = BTreeMap::new();
-    let mut emitters = BTreeMap::new();
+    let mut effects = BTreeMap::new();
     for src in all.materials.values() {
         if materials.contains_key(src) {
             continue;
@@ -100,21 +100,20 @@ pub(crate) fn pack_images(engine: u32) {
             Err(e) => warnings.push(format!("og.ui: the pack's material {src}: {e}")),
         }
     }
-    for src in all.emitters.values() {
-        if emitters.contains_key(src) {
+    for src in all.effects.values() {
+        if effects.contains_key(src) {
             continue;
         }
-        // An emitter, or a composed effect (`file.vfx`) whose emitters the
-        // node plays each at its time and place.
+        // An emitter, or a composed effect (`file.vfx`).
         match crate::present::fx::load_emitter(&eng, src) {
             Ok(i) => {
-                emitters.insert(src.clone(), crate::world::assets::handle(i));
+                effects.insert(src.clone(), crate::world::assets::handle(i));
             }
             Err(e) => match crate::bind::vfx::load(&eng, src) {
                 Ok(i) => {
-                    emitters.insert(src.clone(), crate::bind::vfx::handle(i) as u64);
+                    effects.insert(src.clone(), crate::bind::vfx::handle(i) as u64);
                 }
-                Err(_) => warnings.push(format!("og.ui: the pack's emitter {src}: {e}")),
+                Err(_) => warnings.push(format!("og.ui: the pack's effect {src}: {e}")),
             },
         }
     }
@@ -264,7 +263,7 @@ pub(crate) fn pack_images(engine: u32) {
         next.haptics_table = haptics_table;
         next.images = slots;
         next.pack_materials = materials;
-        next.pack_emitters = emitters;
+        next.pack_effects = effects;
         next.icons = icons;
         // The glyphs draw the new pack's art.
         next.device = None;
@@ -472,7 +471,7 @@ impl Next {
                 window,
                 slots: &self.images,
                 materials,
-                emitters: self.pack_emitters.clone(),
+                effects: self.pack_effects.clone(),
                 sized: sized.clone(),
                 dynamic_widths: self.dynamic_widths.clone(),
                 container_widths: self.container_widths.clone(),

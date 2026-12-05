@@ -108,44 +108,70 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// What a UI `<Particles>` plays of the effect `handle` names
-/// (og.load.vfx's, or a pack's): its emitter elements, each at its time
-/// and place in the effect, with the params' defaults. The rest of an
-/// effect (meshes, trails, beams, lights, decals, sounds, flipbooks,
-/// shakes) needs the scene and does not draw there. `None`: no effect of
-/// this engine's.
-pub(crate) fn ui_layers(
+/// What a UI `<Effect>` plays for the effect `handle` names (og.load.vfx's,
+/// or a pack's): the effect itself and, per element, what it draws from
+/// or plays there: an emitter's description (`emitter` reads the scene's),
+/// a flipbook's first clip with its texture (`texture` answers a loaded
+/// texture's index with the handle the UI draws by) and a sound's clip.
+/// The UI asks the effect what it cues and draws at a tick as og.vfx
+/// does. `None`: no effect of this engine's.
+pub(crate) fn ui_effect(
     eng: &crate::engine::Engine,
     handle: f64,
     emitter: &dyn Fn(EmitterHandle) -> Option<og_render::ParticleEmitter>,
-) -> Option<Vec<og_ui_next::tree::EmitterLayer>> {
+    texture: &dyn Fn(usize) -> Option<u32>,
+) -> Option<og_ui_next::tree::EffectSource> {
+    use og_ui_next::tree::{EffectPart, EffectSprite};
     let loaded = lock(&eng.modules.vfx.0).get(index(handle as u64)?)?.clone();
-    let values = loaded.vfx.values(&[]);
-    Some(
-        loaded
-            .vfx
-            .elements
-            .iter()
-            .zip(&loaded.links)
-            .enumerate()
-            .filter(|(i, _)| loaded.vfx.plays(*i, &values))
-            .filter_map(|(i, (el, link))| {
-                let (VfxKind::Emitter { seed, .. }, Link::Emitter(_, h)) = (&el.kind, link) else {
-                    return None;
-                };
-                Some(og_ui_next::tree::EmitterLayer {
-                    emitter: emitter(*h)?,
-                    at: el.at,
-                    life: (el.life > 0.0).then_some(el.life),
-                    offset: [el.offset.x, el.offset.y],
-                    velocity: [el.velocity.x, el.velocity.y],
-                    acceleration: [el.acceleration.x, el.acceleration.y],
-                    seed: *seed,
-                    emission: loaded.vfx.amount(i, &values),
+    let sprite = |sheet: u64, aspect: f32| -> Option<EffectSprite> {
+        let feel = crate::present::feel::feel_of(eng).ok()?;
+        let crate::present::feel::SheetImage::Texture(i) =
+            *lock(&feel.sheet_textures).get(&sheet)?
+        else {
+            return None;
+        };
+        let sheet = feel.flipbooks.sheet(sheet)?;
+        let clip = sheet.clips.first()?;
+        // One pass in play order: a ping-pong clip's way back too.
+        let mut order: Vec<usize> = (0..clip.frames.len()).collect();
+        if clip.mode == og_anim::FlipMode::PingPong && order.len() > 2 {
+            order.extend((1..clip.frames.len() - 1).rev());
+        }
+        Some(EffectSprite {
+            texture: texture(i)?,
+            frames: order
+                .into_iter()
+                .map(|k| {
+                    (
+                        sheet.uv(clip.frames[k]),
+                        clip.durations.get(k).copied().unwrap_or(0.0),
+                    )
                 })
-            })
-            .collect(),
-    )
+                .collect(),
+            looped: clip.mode != og_anim::FlipMode::Once,
+            aspect,
+        })
+    };
+    let parts = loaded
+        .links
+        .iter()
+        .map(|link| match link {
+            Link::Emitter(_, h) => {
+                emitter(*h).map_or(EffectPart::None, |e| EffectPart::Emitter(Box::new(e)))
+            }
+            Link::Flipbook { sheet, aspect, .. } => {
+                sprite(*sheet as u64, *aspect).map_or(EffectPart::None, EffectPart::Sprite)
+            }
+            Link::Sound(h) => crate::world::assets::index_of(*h)
+                .and_then(|i| eng.assets.borrow().sound_handles.get(i).copied())
+                .map_or(EffectPart::None, EffectPart::Sound),
+            _ => EffectPart::None,
+        })
+        .collect();
+    Some(og_ui_next::tree::EffectSource {
+        vfx: Arc::new(loaded.vfx.clone()),
+        parts,
+    })
 }
 
 fn invalid(m: impl Into<String>) -> Error {

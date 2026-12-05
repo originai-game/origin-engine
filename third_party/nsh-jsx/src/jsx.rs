@@ -77,7 +77,7 @@ pub(crate) const PRIMITIVES: &[(&str, &str, Compiled)] = &[
     (UI, "Scroll", Compiled::Host("scroll")),
     (UI, "Input", Compiled::Host("input")),
     (UI, "Line", Compiled::Host("line")),
-    (UI, "Particles", Compiled::Host("particles")),
+    (UI, "Effect", Compiled::Host("effect")),
     (UI, "Show", Compiled::Show),
     (UI, "For", Compiled::For),
 ];
@@ -1539,20 +1539,13 @@ mod tests {
     fn primitives_compile_in_place() {
         let code = flat(
             &compile(
-                r#"import { Icon, Image, Input, Line, Particles, Scroll, Text, View } from "@origingame/engine/ui";
-            export const a = <View><Text>t</Text><Image src="x" /><Icon name="i" /><Input /><Line points={[0, 0, 4, 4]} /><Particles emitter={0} /><Scroll /></View>;"#,
+                r#"import { Icon, Image, Input, Line, Effect, Scroll, Text, View } from "@origingame/engine/ui";
+            export const a = <View><Text>t</Text><Image src="x" /><Icon name="i" /><Input /><Line points={[0, 0, 4, 4]} /><Effect effect={0} /><Scroll /></View>;"#,
             )
             .unwrap(),
         );
         for tag in [
-            "view",
-            "text",
-            "image",
-            "icon",
-            "input",
-            "line",
-            "particles",
-            "scroll",
+            "view", "text", "image", "icon", "input", "line", "effect", "scroll",
         ] {
             assert!(code.contains(&format!(r#"_$element("{tag}")"#)), "{code}");
         }

@@ -1,4 +1,4 @@
-import { For, Icon, Particles, Show, Text, View, createEffect, createSignal, packClass, untrack, useClock } from "@origingame/engine/ui";
+import { For, Icon, Effect, Show, Text, View, createEffect, createSignal, packClass, untrack, useClock } from "@origingame/engine/ui";
 import type { Entity } from "@origingame/engine";
 import { readWorldPoint } from "./damage-numbers";
 
@@ -100,7 +100,7 @@ export function Collect(props: CollectProps) {
   return (
     <>
     <For each={landed()} key={(l) => l.id}>
-      {() => <Particles anchor={props.target} lift={[0.5, 0.5, 0]} unit={0.45} class={`pointer-events-none ${packClass("Collect", "land")}`} />}
+      {() => <Effect anchor={props.target} lift={[0.5, 0.5, 0]} unit={0.45} class={`pointer-events-none ${packClass("Collect", "land")}`} />}
     </For>
     <For each={flying()} key={(f) => f.item.id}>
       {(f) => (
@@ -114,7 +114,7 @@ export function Collect(props: CollectProps) {
           onArrive={() => land(f())}
           class={`flex-row items-center gap-x-1 -translate-x-1/2 -translate-y-1/2 pointer-events-none whitespace-nowrap ${packClass("Collect", "token")} ${props.class ?? ""}`}
         >
-          <Particles class={`absolute left-1/2 top-1/2 ${packClass("Collect", "trail")}`} />
+          <Effect class={`absolute left-1/2 top-1/2 ${packClass("Collect", "trail")}`} />
           <Show when={f().item.icon}>
             <Icon class={packClass("Collect", "icon")} name={f().item.icon} />
           </Show>

@@ -8,7 +8,7 @@
 //! `og_i18n_locale`, `t` and the formatters, over the cooked string tables
 //! its page gives it), takes pointer, wheel, key and text input, and
 //! presents a frame at a time its page gives. It has no world: no stores,
-//! anchors, emitters, sounds or textures. Its classes resolve through the engine's resolver
+//! anchors, effects, sounds or textures. Its classes resolve through the engine's resolver
 //! ([`og_ui_next::resolver`]) over the default pack and a cooked one.
 
 use og_api::wire::{self, UiPatch, UiPatchReply};
@@ -309,7 +309,7 @@ impl Preview {
             window,
             slots: &BTreeMap::new(),
             materials: BTreeMap::new(),
-            emitters: BTreeMap::new(),
+            effects: BTreeMap::new(),
             sized: sized.clone(),
             dynamic_widths: self.dynamic_widths.clone(),
             container_widths: self.container_widths.clone(),

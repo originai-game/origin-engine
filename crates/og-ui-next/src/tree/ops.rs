@@ -92,8 +92,8 @@ impl Tree {
                     if tag == UiHostTag::Line {
                         self.els[e as usize].line = Some(Box::default());
                     }
-                    if tag == UiHostTag::Particles {
-                        self.els[e as usize].particles = Some(Box::default());
+                    if tag == UiHostTag::Effect {
+                        self.els[e as usize].effect = Some(Box::default());
                     }
                     self.input.per[e as usize].input = tag == UiHostTag::Input;
                     self.sem
@@ -420,12 +420,12 @@ impl Tree {
                             }
                             self.paint = true;
                         }
-                        // A `<Particles>`' emitter, seed, delay, restart key
-                        // and px a unit (`particles`).
-                        "emitter" | "seed" | "delay" | "restart" | "unit"
-                            if self.els[e as usize].particles.is_some() =>
+                        // An `<Effect>`'s effect, seed, delay, restart key
+                        // and px a unit (`effect`).
+                        "effect" | "seed" | "delay" | "restart" | "unit"
+                            if self.els[e as usize].effect.is_some() =>
                         {
-                            self.set_particles(e, name, value);
+                            self.set_effect(e, name, value);
                         }
                         // `sound`: the pack event the node sounds when it
                         // first paints (its slot's, else the pack's).

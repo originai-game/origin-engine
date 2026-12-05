@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { Particles, Show, View, packClass } from "@origingame/engine/ui";
+import { Effect, Show, View, packClass } from "@origingame/engine/ui";
 import { Art } from "./art";
 
 export interface BackdropProps {
@@ -33,7 +33,7 @@ export function Backdrop(props: BackdropProps) {
         <View class={`absolute inset-0 ${packClass("Screen", "backdrop")}`} />
         <View class={`absolute inset-0 ${packClass("Screen", "texture")}`} />
         <View class={`absolute inset-0 ${packClass("Screen", "glow")}`} />
-        <Particles class={`absolute inset-0 ${packClass("Screen", "ambience")}`} seed={7} />
+        <Effect class={`absolute inset-0 ${packClass("Screen", "ambience")}`} seed={7} />
       </Show>
       <Show when={scene()}>
         <View class={`absolute inset-0 ${packClass("Screen", "scene")}`} />

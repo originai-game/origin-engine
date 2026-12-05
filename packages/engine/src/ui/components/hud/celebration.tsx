@@ -1,4 +1,4 @@
-import { For, Particles, Show, Text, View, t, packClass } from "@origingame/engine/ui";
+import { For, Effect, Show, Text, View, t, packClass } from "@origingame/engine/ui";
 import "./celebration.en.strings.ts";
 
 export interface CelebrationProps {
@@ -53,10 +53,10 @@ export function Celebration(props: CelebrationProps) {
           <View sound={kind() == "levelUp" ? "levelup" : "reward"} class="absolute inset-0 flex-col items-center justify-center">
             <Show when={kind() == "confetti"}>
               <View class="absolute top-0 inset-x-0 h-dot-xs">
-                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "accent")} ${packClass("Celebrate", "confetti")}`} seed={1} />
-                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "gold")} ${packClass("Celebrate", "confetti")}`} seed={2} />
-                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "success")} ${packClass("Celebrate", "confetti")}`} seed={3} />
-                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "info")} ${packClass("Celebrate", "confetti")}`} seed={4} />
+                <Effect class={`absolute inset-0 ${packClass("Celebration", "ink", "accent")} ${packClass("Celebrate", "confetti")}`} seed={1} />
+                <Effect class={`absolute inset-0 ${packClass("Celebration", "ink", "gold")} ${packClass("Celebrate", "confetti")}`} seed={2} />
+                <Effect class={`absolute inset-0 ${packClass("Celebration", "ink", "success")} ${packClass("Celebrate", "confetti")}`} seed={3} />
+                <Effect class={`absolute inset-0 ${packClass("Celebration", "ink", "info")} ${packClass("Celebrate", "confetti")}`} seed={4} />
               </View>
             </Show>
             <Show when={kind() == "levelUp"}>
@@ -68,10 +68,10 @@ export function Celebration(props: CelebrationProps) {
                       <View class={`absolute inset-0 ${packClass("Celebrate", "backlight")}`} />
                     </View>
                     <View class="absolute size-dot-lg">
-                      <Particles class={`absolute inset-0 ${packClass("Celebrate", "flash")}`} seed={2} delay={0.22} />
-                      <Particles class={`absolute inset-0 ${packClass("Celebrate", "shockwave")}`} seed={3} delay={0.22} />
-                      <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "gold")} ${packClass("Celebrate", "sparks")}`} seed={17} delay={0.22} />
-                      <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "accent")} ${packClass("Celebrate", "embers")}`} seed={9} delay={0.36} />
+                      <Effect class={`absolute inset-0 ${packClass("Celebrate", "flash")}`} seed={2} delay={0.22} />
+                      <Effect class={`absolute inset-0 ${packClass("Celebrate", "shockwave")}`} seed={3} delay={0.22} />
+                      <Effect class={`absolute inset-0 ${packClass("Celebration", "ink", "gold")} ${packClass("Celebrate", "sparks")}`} seed={17} delay={0.22} />
+                      <Effect class={`absolute inset-0 ${packClass("Celebration", "ink", "accent")} ${packClass("Celebrate", "embers")}`} seed={9} delay={0.36} />
                     </View>
                     <View class={`relative size-full items-center justify-center ${packClass("Celebrate", "badge")}`}>
                       <View class={`absolute inset-0 ${packClass("Celebrate", "crest")}`} />
@@ -98,15 +98,15 @@ export function Celebration(props: CelebrationProps) {
             <Show when={kind() == "burst"}>
               <View class={`absolute w-full max-w-xl aspect-square @max-sm/celebration:max-w-xs ${packClass("Celebrate", "impact")}`} />
               <View class="absolute size-dot-lg">
-                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "accent")} ${packClass("Celebrate", "sparks")}`} seed={1} />
-                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "gold")} ${packClass("Celebrate", "sparks")}`} seed={2} />
-                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "fg")} ${packClass("Celebrate", "sparks")}`} seed={3} />
+                <Effect class={`absolute inset-0 ${packClass("Celebration", "ink", "accent")} ${packClass("Celebrate", "sparks")}`} seed={1} />
+                <Effect class={`absolute inset-0 ${packClass("Celebration", "ink", "gold")} ${packClass("Celebrate", "sparks")}`} seed={2} />
+                <Effect class={`absolute inset-0 ${packClass("Celebration", "ink", "fg")} ${packClass("Celebrate", "sparks")}`} seed={3} />
               </View>
             </Show>
             <Show when={kind() == "fireworks"}>
               <View class="absolute inset-0">
                 <For each={SHELLS} key={(s) => s.position}>
-                  {(s, i) => <Particles class={`absolute size-dot-lg ${s().ink} ${s().position} ${packClass("Celebrate", "firework")}`} seed={i() + 1} delay={s().delay} />}
+                  {(s, i) => <Effect class={`absolute size-dot-lg ${s().ink} ${s().position} ${packClass("Celebrate", "firework")}`} seed={i() + 1} delay={s().delay} />}
                 </For>
               </View>
             </Show>

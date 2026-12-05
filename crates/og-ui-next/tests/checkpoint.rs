@@ -604,16 +604,19 @@ fn pinned_world_anchor_keeps_the_point_first_seen_and_outlives_its_entity() {
 }
 
 #[test]
-fn particles_play_an_effects_emitters_each_at_its_time_and_place() {
+fn effect_plays_a_composed_effects_elements_and_what_it_cues() {
+    use og_bundle::vfx::{Vfx, VfxElement, VfxEventKey, VfxKind};
     use og_render_data::{Burst, ParticleEmitter};
+    use og_ui_next::tree::{EffectPart, EffectSource};
     let mut tree = pack_tree();
     let mut fonts = face();
     let mut atlas = Atlas::default();
     let icons = IconAtlas::default();
     let mut b = Batch::default();
-    b.create(1, UiHostTag::Particles);
+    b.create(1, UiHostTag::Effect);
     b.class(1, "absolute left-[100px] top-[100px] size-0 text-white");
-    b.prop(1, "emitter", "7");
+    b.prop(1, "effect", "7");
+    b.listen(1, UiEventKind::Cue);
     b.insert(0, 1);
     tree.apply(b.ops()).unwrap();
     // One still particle a burst, 4 px across, living past the test.
@@ -628,22 +631,51 @@ fn particles_play_an_effects_emitters_each_at_its_time_and_place() {
         shape: og_render_data::EmitterShape::Point,
         ..Default::default()
     };
-    // The effect: one at once where the node is, one half a second later
-    // 30 units to the right and 20 up.
-    let effect = |_| {
-        let first = og_ui_next::tree::EmitterLayer::of(&dot);
-        let second = og_ui_next::tree::EmitterLayer {
-            at: 0.5,
-            offset: [30.0, 20.0],
-            seed: 1,
-            ..first.clone()
-        };
-        Some(vec![first, second])
+    // The effect: an emitter at once where the node is, one half a second
+    // later 30 units to the right and 20 up, a shake and an event at a
+    // quarter of a second.
+    let element = |at: f32, offset: [f32; 2], kind: VfxKind| VfxElement {
+        at,
+        life: 0.0,
+        offset: og_core::glam::Vec3::new(offset[0], offset[1], 0.0),
+        rotate: og_core::glam::Vec3::ZERO,
+        velocity: og_core::glam::Vec3::ZERO,
+        acceleration: og_core::glam::Vec3::ZERO,
+        when: None,
+        amount: None,
+        stretch: None,
+        kind,
     };
+    let emitter = |seed| VfxKind::Emitter {
+        id: String::new(),
+        seed,
+    };
+    let source = EffectSource {
+        vfx: std::sync::Arc::new(Vfx {
+            duration: 1.0,
+            looping: false,
+            events: vec![VfxEventKey {
+                time: 0.25,
+                name: "impact".into(),
+            }],
+            elements: vec![
+                element(0.0, [0.0, 0.0], emitter(0)),
+                element(0.5, [30.0, 20.0], emitter(1)),
+                element(0.25, [0.0, 0.0], VfxKind::Shake { trauma: 0.4 }),
+            ],
+            params: Vec::new(),
+        }),
+        parts: vec![
+            EffectPart::Emitter(Box::new(dot.clone())),
+            EffectPart::Emitter(Box::new(dot)),
+            EffectPart::None,
+        ],
+    };
+    let effect = |_| Some(source.clone());
     let mut centres = |tree: &mut Tree, tick: u64| {
         tree.set_tick(tick, 60);
         tree.set_time(tick as f64 / 60.0, false);
-        tree.resolve_emitters(&effect);
+        tree.resolve_effects(&effect);
         tree.present(&mut fonts, &mut atlas, &icons);
         tree.drawn
             .quads
@@ -662,11 +694,20 @@ fn particles_play_an_effects_emitters_each_at_its_time_and_place() {
         vec![[100.0, 100.0]],
         "only the first has begun"
     );
+    assert!(tree.take_shakes().is_empty(), "the shake has not come");
     assert_eq!(
         centres(&mut tree, 40),
         vec![[100.0, 100.0], [130.0, 80.0]],
         "the second begins at its time, at its offset with +y up"
     );
+    assert_eq!(tree.take_shakes(), vec![0.4], "its shake came once");
+    let cues: Vec<_> = tree
+        .take_events()
+        .into_iter()
+        .filter(|f| f.event == UiEventKind::Cue)
+        .map(|f| f.key.to_string())
+        .collect();
+    assert_eq!(cues, vec!["impact"], "its event came once, by name");
 }
 
 #[test]
@@ -952,9 +993,9 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     let layer = Layer::from_input(
         serde_json::from_value(serde_json::json!({
             "materials":{"glass":"base/frost"},
-            "emitters":{"reward":"base/snow"},
+            "effects":{"reward":"base/snow"},
             "variants":{"Test.frame":"material-glass data-muted:material-none",
-                        "Test.particles":"emitter-reward data-muted:emitter-none"}
+                        "Test.particles":"effect-reward data-muted:effect-none"}
         }))
         .unwrap(),
         Clone::clone,
@@ -999,7 +1040,7 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     let mut b = Batch::default();
     b.create(1, UiHostTag::View);
     b.class(1, "w-64 h-32 bg-surface @Test.frame");
-    b.create(2, UiHostTag::Particles);
+    b.create(2, UiHostTag::Effect);
     b.class(2, "size-16 text-fg @Test.particles");
     b.insert(1, 2);
     b.insert(0, 1);
@@ -1016,16 +1057,18 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
         ..snow.clone()
     };
     let emitters = |handle| {
-        Some(vec![og_ui_next::tree::EmitterLayer::of(
-            if handle == 202.0 { &sparks } else { &snow },
-        )])
+        Some(og_ui_next::tree::EffectSource::of(if handle == 202.0 {
+            &sparks
+        } else {
+            &snow
+        }))
     };
     let mut fonts = face();
     let mut atlas = Atlas::default();
     let icons = IconAtlas::default();
     tree.set_tick(12, 60);
     let particles = |tree: &Tree| tree.drawn.quads.iter().filter(|q| q.rect[2] == 6.0).count();
-    tree.resolve_emitters(&emitters);
+    tree.resolve_effects(&emitters);
     tree.present(&mut fonts, &mut atlas, &icons);
     assert_eq!(tree.drawn.groups[0].material.unwrap().params[0][0], 0.3);
     assert_eq!(particles(&tree), 2, "the pack selects snow");
@@ -1043,9 +1086,9 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
             material: Some(og_api::wire::UiMaterialBinding::default()),
         },
     ));
-    explicit.prop(2, "emitter", "202");
+    explicit.prop(2, "effect", "202");
     tree.apply(explicit.ops()).unwrap();
-    tree.resolve_emitters(&emitters);
+    tree.resolve_effects(&emitters);
     tree.present(&mut fonts, &mut atlas, &icons);
     assert_eq!(tree.drawn.groups[0].material.unwrap().params[0][0], 0.6);
     assert_eq!(
@@ -1060,9 +1103,9 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
             material: None,
         },
     ));
-    clear.prop(2, "emitter", "");
+    clear.prop(2, "effect", "");
     tree.apply(clear.ops()).unwrap();
-    tree.resolve_emitters(&emitters);
+    tree.resolve_effects(&emitters);
     tree.present(&mut fonts, &mut atlas, &icons);
     assert_eq!(tree.drawn.groups[0].material.unwrap().params[0][0], 0.3);
     assert_eq!(particles(&tree), 2, "removing props follows the pack again");
@@ -1077,7 +1120,7 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     let mut restore = Batch::default();
     restore.prop(1, "data-muted", "");
     restore.prop(2, "data-muted", "");
-    restore.prop(2, "emitter", "0");
+    restore.prop(2, "effect", "0");
     tree.apply(restore.ops()).unwrap();
     tree.present(&mut fonts, &mut atlas, &icons);
     assert_eq!(
@@ -1089,12 +1132,12 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     // Replacing a pack changes the same slot, not the component's props.
     let mut over = layer;
     over.materials.insert("glass".into(), "base/holo".into());
-    over.emitters.insert("reward".into(), "base/sparks".into());
+    over.effects.insert("reward".into(), "base/sparks".into());
     tree.set_resolver(resolve(over));
     let mut follow = Batch::default();
-    follow.prop(2, "emitter", "");
+    follow.prop(2, "effect", "");
     tree.apply(follow.ops()).unwrap();
-    tree.resolve_emitters(&emitters);
+    tree.resolve_effects(&emitters);
     tree.present(&mut fonts, &mut atlas, &icons);
     assert_eq!(tree.drawn.groups[0].material.unwrap().params[0][0], 0.8);
     assert_eq!(particles(&tree), 5);
@@ -1115,9 +1158,9 @@ fn ui_particle_trails_draw_history_without_a_head_in_both_spaces() {
     for space in [SimulationSpace::World, SimulationSpace::Local] {
         let mut tree = pack_tree();
         let mut b = Batch::default();
-        b.create(1, UiHostTag::Particles);
+        b.create(1, UiHostTag::Effect);
         b.class(1, "absolute left-20 top-10 size-10 text-gold");
-        b.prop(1, "emitter", "1");
+        b.prop(1, "effect", "1");
         b.insert(0, 1);
         tree.apply(b.ops()).unwrap();
         let emitter = ParticleEmitter {
@@ -1138,7 +1181,7 @@ fn ui_particle_trails_draw_history_without_a_head_in_both_spaces() {
             ..Default::default()
         };
         assert!(
-            tree.resolve_emitters(&|_| Some(vec![og_ui_next::tree::EmitterLayer::of(&emitter)]))
+            tree.resolve_effects(&|_| Some(og_ui_next::tree::EffectSource::of(&emitter)))
                 .is_empty()
         );
         let mut fonts = face();

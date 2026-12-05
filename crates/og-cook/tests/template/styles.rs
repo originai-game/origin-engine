@@ -19,7 +19,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
     );
     write(
         "modules/north/content/parent.ts",
-        "import {file} from '@origingame/engine/author';import {gap} from '../lib/options.ts';import {ref} from '@origingame/engine/author';export default file.theme({color:{source:'#e0185f',accent:'#ffd23a',neutral:'#5b3fb0',tone:'light'},shape:'round',type:'bubble',pack:{emitters:{confetti:ref('@styles/shared/fx/confetti.particles.ts')},theme:{radius:{asym:gap}}}});",
+        "import {file} from '@origingame/engine/author';import {gap} from '../lib/options.ts';import {ref} from '@origingame/engine/author';export default file.theme({color:{source:'#e0185f',accent:'#ffd23a',neutral:'#5b3fb0',tone:'light'},shape:'round',type:'bubble',pack:{effects:{confetti:ref('@styles/shared/fx/confetti.particles.ts')},theme:{radius:{asym:gap}}}});",
     );
     write("modules/north/lib/options.ts", "export const gap=7;");
     let child = "import {file,ref} from '@origingame/engine/author';export default file.theme({extends:ref('north/parent'),pack:{images:{panel:{src:ref('north/paint'),slice:[1,0,2,0],width:[3,4,5,6]}},theme:{colors:{choice:'#123456'}}}});";
@@ -54,7 +54,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         }
         // Pack effects can inherit their resources through TS imports. The
         // evaluated emitter, not its source text, owns the delivery edge.
-        for id in layer.emitters.values() {
+        for id in layer.effects.values() {
             let bytes = bundle.read(id).unwrap();
             let emitter = bundle.emitter(id, &bytes).unwrap();
             for asset in emitter.resources.iter().filter_map(|r| r.asset()) {

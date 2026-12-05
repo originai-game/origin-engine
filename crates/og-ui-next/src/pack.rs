@@ -159,7 +159,7 @@ pub struct Pack {
     pub icon_sets: Vec<String>,
     images: BTreeMap<String, NineSlice>,
     pub materials: BTreeMap<String, String>,
-    pub emitters: BTreeMap<String, String>,
+    pub effects: BTreeMap<String, String>,
     pub sounds: BTreeMap<String, Sounds>,
     pub haptics: BTreeMap<String, Haptics>,
     pub density: Option<crate::layout::LayoutDensity>,
@@ -184,7 +184,7 @@ impl Pack {
             icon_sets: Vec::new(),
             images: Default::default(),
             materials: Default::default(),
-            emitters: Default::default(),
+            effects: Default::default(),
             sounds: BTreeMap::new(),
             haptics: BTreeMap::new(),
             density: None,
@@ -226,7 +226,7 @@ impl Pack {
             pack.icon_sets.splice(0..0, layer.icon_set.iter().cloned());
             pack.images.extend(layer.images.clone());
             pack.materials.extend(layer.materials.clone());
-            pack.emitters.extend(layer.emitters.clone());
+            pack.effects.extend(layer.effects.clone());
             for (scope, sounds) in &layer.sounds {
                 pack.sounds
                     .entry(scope.clone())

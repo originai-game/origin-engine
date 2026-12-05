@@ -1138,12 +1138,12 @@ fn schema_bound_references_ignore_json_and_preserve_container_constraints() {
         "fonts":[{"$ogRef":"base/font/body"}],
         "icons":{"a~/界":{"$ogRef":"base/texture/icon"}},
         "materials":{"glass":{"$ogRef":"base/fx/frost"}},
-        "emitters":{"reward":{"$ogRef":"base/fx/confetti"}},
+        "effects":{"reward":{"$ogRef":"base/fx/confetti"}},
         "images":{"plate":{"src":{"$ogRef":"base/texture/plate"}, "slice":2}},
         "sounds":{"press":{"clips":[{"$ogRef":"base/sfx/tap"}]}}
     });
     let expected = vec![
-        edge("/emitters/reward", "base/fx/confetti", &["particles"]),
+        edge("/effects/reward", "base/fx/confetti", &["particles", "vfx"]),
         edge("/fonts/0", "base/font/body", &["font"]),
         edge("/icons/a~0~1界", "base/texture/icon", &["texture"]),
         edge("/images/plate/src", "base/texture/plate", &["texture"]),

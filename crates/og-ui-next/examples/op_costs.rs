@@ -5,7 +5,7 @@
 //! panels, and 200 anchored nameplates placed again as the camera moves
 //! (their placing alone and with the frame), and 1000 DamageNumbers as the
 //! component makes them (the default pack's classes, a real face) rising
-//! as hits spawn and expire, and a `<Particles>` of 180 turning particles
+//! as hits spawn and expire, and a `<Effect>` of 180 turning particles
 //! stepped and painted each tick, each the median of N runs with its
 //! allocations.
 //!
@@ -317,7 +317,7 @@ fn main() {
             }
         }
     }
-    // A `<Particles>` raining 120 a second that live 1.5 s and turn: 180
+    // A `<Effect>` raining 120 a second that live 1.5 s and turn: 180
     // alive, each stepped by the engine's simulation and painted as a
     // quad with its own transform. The first 120 ticks reach the steady
     // state and the paint's capacity.
@@ -340,12 +340,12 @@ fn main() {
     for _ in 0..n {
         let mut t = tree();
         let mut b = Batch::default();
-        b.create(1, UiHostTag::Particles);
-        b.prop(1, "emitter", "1");
+        b.create(1, UiHostTag::Effect);
+        b.prop(1, "effect", "1");
         b.insert(0, 1);
         t.apply(b.ops()).unwrap();
-        assert!(t.wants_emitters());
-        t.resolve_emitters(&|_| Some(vec![og_ui_next::tree::EmitterLayer::of(&emitter)]));
+        assert!(t.wants_effects());
+        t.resolve_effects(&|_| Some(og_ui_next::tree::EffectSource::of(&emitter)));
         for f in 0..180u64 {
             let a = allocations();
             let s = Instant::now();

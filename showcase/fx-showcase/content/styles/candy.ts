@@ -11,7 +11,7 @@ export default file.theme({
   "pack": {
     "images": { "celebrate-crest": { "src": ref('base/styles/fx/reward-crest'), "slice": 0 } },
     "materials": { "celebrate-light": ref('base/styles/fx/reward') },
-    "emitters": {
+    "effects": {
       "flourish-rays": ref('base/styles/fx/flourish/rays'),
       "flourish-charge": ref('base/styles/fx/flourish/charge'),
       "flourish-light-column": ref('base/styles/fx/flourish/light-column'),

@@ -299,8 +299,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Screen.ambience",
-        "what drifts over the backdrop (Screen.backdrop) so the empty ground is never still: the pack's ambience emitter in an ink of its palette (motes of light in the default pack; a pack may give embers, dust, snow or pixels, or `emitter-none`)",
-        "text-gold-hi/70 emitter-ambience",
+        "what drifts over the backdrop (Screen.backdrop) so the empty ground is never still: the pack's ambience emitter in an ink of its palette (motes of light in the default pack; a pack may give embers, dust, snow or pixels, or `effect-none`)",
+        "text-gold-hi/70 effect-ambience",
     ),
     (
         "Screen.art",

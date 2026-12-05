@@ -458,7 +458,7 @@ pub struct Input {
     /// picks a clip and its volume and pitch (seeded: a replay plays the
     /// same).
     sounds: std::rc::Rc<SoundTable>,
-    plays: Vec<Play>,
+    pub(super) plays: Vec<Play>,
     pub(super) sound_rng: u64,
     /// The pack's haptics and what this frame's UI interactions played.
     haptics_table: std::rc::Rc<HapticTable>,

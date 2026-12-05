@@ -173,6 +173,8 @@ export interface HostProps {
   flyArc?: number | undefined;
   /** It reached its `flyTo` node: x and y that node's centre. */
   onArrive?: Handler;
+  /** An event of the effect an `<Effect>` plays came (a composed effect's `event` or `impact`): `key` its name, x and y the effect's origin. */
+  onCue?: Handler;
   /** The actions an agent may call on it (the probe's `ui_act`), space separated; a definePrimitive root publishes its `agent.actions` here. */
   agentActions?: string | undefined;
   /** The stable id the probe's `#id` selector names it by; a definePrimitive root carries its instance id. */

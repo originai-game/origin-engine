@@ -280,7 +280,7 @@ const EVENT_PROPS: Record<Exclude<keyof SlotEvents<object, unknown, unknown>, "a
 /** The host props a part forwards from its author's props; others (a slot's own props, the Root's options) stay out of the tree. */
 const HOST_KEYS = new Set(("class material classList style ref onPress onTap onPointerDown onPointerMove onPointerEnter onPointerLeave onPointerUp onWheel onFocus onBlur onKey keys onChange " +
   "onLongPress onHold hold autofocus focusGroup focusMemory focusRoving focusCursor draggable dropTarget onDragStart onDragMove onDragEnd onDrop onPinch " +
-  "onRotate onSwipe onContextMenu onScroll onLayout onArrive onAgent agentActions agentId scrollbar touchStick floatingStick touchLook touchPad touchButton touchAim touchCancel deadZone knob onAction disabled required " +
+  "onRotate onSwipe onContextMenu onScroll onLayout onArrive onCue onAgent agentActions agentId scrollbar touchStick floatingStick touchLook touchPad touchButton touchAim touchCancel deadZone knob onAction disabled required " +
   "tabIndex glyph sound exitSound haptic role label description checked pressed selected expanded busy invalid current hidden modal level live " +
   "valueMin valueMax valueNow valueText wipe wipeStart wipeCcw anchor anchorPin flyTo flyTime flyDelay flyArc lift occlusion declutter priority clamp clampMargin scaleAt scaleMin " +
   "scaleMax maxDistance lod name spotlight src ruby placeholder type inputMode autoComplete secret multiline rows maxLength readOnly").split(" "));

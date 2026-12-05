@@ -35,9 +35,9 @@ pub struct ResolverDesc<'a> {
     pub window: [f32; 2],
     /// The pack images' texture slots by `src`.
     pub slots: &'a BTreeMap<String, u32>,
-    /// The pack's loaded materials and emitters by `src`.
+    /// The pack's loaded materials and effects by `src`.
     pub materials: BTreeMap<String, PaintMaterial>,
-    pub emitters: BTreeMap<String, u64>,
+    pub effects: BTreeMap<String, u64>,
     /// Set when a class the resolver resolved reads the window's exact
     /// size (`w-screen`, `h-[16vh]`): then every resize resolves again.
     /// Never cleared by the resolver: one set already stays set.
@@ -121,7 +121,7 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
         window,
         slots,
         materials,
-        emitters,
+        effects,
         sized,
         dynamic_widths,
         container_widths,
@@ -165,7 +165,7 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
         classes.set_effects(
             &pack,
             |src| materials.get(src).copied(),
-            |src| emitters.get(src).copied(),
+            |src| effects.get(src).copied(),
         );
         classes
     });

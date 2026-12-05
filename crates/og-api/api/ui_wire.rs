@@ -16,8 +16,8 @@ pub enum UiHostTag {
     icon,
     /// A line.
     line,
-    /// A particle surface.
-    particles,
+    /// An effect: an emitter or a composed effect played where the node is.
+    effect,
 }
 
 /// Events dispatched by the retained UI to TSX handlers.
@@ -76,6 +76,8 @@ pub enum UiEventKind {
     layout,
     /// A flying node reached its flyTo node; x/y that node's centre.
     arrive,
+    /// An effect's event came (a composed effect's `event` or `impact`); key is its name, x/y the effect's origin.
+    cue,
 }
 
 /// A node creation.

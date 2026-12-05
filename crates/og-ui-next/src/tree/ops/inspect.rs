@@ -208,7 +208,7 @@ impl Tree {
                         a11y::Kind::Scroll => "scroll",
                         a11y::Kind::Input => "input",
                         a11y::Kind::Line => "line",
-                        a11y::Kind::Particles => "particles",
+                        a11y::Kind::Effect => "effect",
                         a11y::Kind::Placeholder => "placeholder",
                     },
                     class,

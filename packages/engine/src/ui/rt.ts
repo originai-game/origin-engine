@@ -24,9 +24,9 @@ import {
   batch,
 } from "./signals.ts";
 
-const TAGS: readonly UiHostTag[] = ["view", "text", "image", "scroll", "input", "icon", "line", "particles"];
+const TAGS: readonly UiHostTag[] = ["view", "text", "image", "scroll", "input", "icon", "line", "effect"];
 /** IDL event names and their handler props. */
-const EVENTS = ["onPress", "onTap", "onPointerDown", "onPointerMove", "onPointerEnter", "onPointerLeave", "onPointerUp", "onWheel", "onFocus", "onBlur", "onKey", "onChange", "onAction", "onLongPress", "onHold", "onDragStart", "onDragMove", "onDragEnd", "onDrop", "onPinch", "onRotate", "onSwipe", "onContextMenu", "onScroll", "onAgent", "onLayout", "onArrive"] as const;
+const EVENTS = ["onPress", "onTap", "onPointerDown", "onPointerMove", "onPointerEnter", "onPointerLeave", "onPointerUp", "onWheel", "onFocus", "onBlur", "onKey", "onChange", "onAction", "onLongPress", "onHold", "onDragStart", "onDragMove", "onDragEnd", "onDrop", "onPinch", "onRotate", "onSwipe", "onContextMenu", "onScroll", "onAgent", "onLayout", "onArrive", "onCue"] as const;
 const EVENT_KIND = new Map<string, UiEventKind>(EVENTS.map(name => [name, (name[2]!.toLowerCase() + name.slice(3)) as UiEventKind]));
 const APPEND = 0xffff_ffff;
 

@@ -1,4 +1,4 @@
-import { For, Icon, Particles, Show, Text, View, packClass } from "@origingame/engine/ui";
+import { For, Icon, Effect, Show, Text, View, packClass } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 import { HudCounter } from "./hud-plate";
 
@@ -80,30 +80,30 @@ export function Flourish(props: FlourishProps) {
           {() => (
             <View class={`absolute inset-0 items-center justify-center ${packClass("Flourish", "glow")}`}>
               <Show when={kind() == "reward"}>
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "rays")}`} seed={2} delay={0.08} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "rays")}`} seed={2} delay={0.08} />
               </Show>
               <Show when={kind() == "levelUp"}>
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "wash")}`} seed={1} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={2} delay={0.12} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "ring")}`} seed={5} delay={0.12} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "wash")}`} seed={1} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={2} delay={0.12} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "ring")}`} seed={5} delay={0.12} />
                 <View class={`absolute w-full h-3/1 items-center justify-center overflow-hidden ${packClass("Flourish", "beam")}`}>
-                  <Particles class={`absolute size-dot-lg ${packClass("Flourish", "column")}`} seed={3} delay={0.08} />
+                  <Effect class={`absolute size-dot-lg ${packClass("Flourish", "column")}`} seed={3} delay={0.08} />
                 </View>
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "rays")}`} seed={4} delay={0.12} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "rays")}`} seed={4} delay={0.12} />
               </Show>
               <Show when={kind() == "reveal"}>
                 <Show when={tier() >= 4}>
-                  <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "wash")}`} seed={4} delay={BURST} />
+                  <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "wash")}`} seed={4} delay={BURST} />
                   <View class={`absolute w-full h-3/1 items-center justify-center overflow-hidden ${packClass("Flourish", "beam")}`}>
-                    <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "column")}`} seed={5} delay={BURST} />
+                    <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "column")}`} seed={5} delay={BURST} />
                   </View>
-                  <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "rays")}`} seed={15} delay={BURST} />
+                  <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "rays")}`} seed={15} delay={BURST} />
                 </Show>
                 <Show when={tier() >= 3}>
-                  <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "rays")}`} seed={6} delay={BURST} />
+                  <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "rays")}`} seed={6} delay={BURST} />
                 </Show>
                 <Show when={tier() >= 2}>
-                  <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "rays")}`} seed={8} delay={BURST} />
+                  <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "rays")}`} seed={8} delay={BURST} />
                 </Show>
               </Show>
             </View>
@@ -113,34 +113,34 @@ export function Flourish(props: FlourishProps) {
           <View class={`absolute -inset-xs overflow-hidden ${packClass("Flourish", "edge")}`}>
             <View class={`absolute left-0 inset-y-0 w-1/3 ${packClass("Flourish", "sheen")}`} />
           </View>
-          <Particles class={`absolute -inset-xs ${packClass("Flourish", "spark")} ${packClass("Flourish", "twinkle")}`} seed={1} />
+          <Effect class={`absolute -inset-xs ${packClass("Flourish", "spark")} ${packClass("Flourish", "twinkle")}`} seed={1} />
         </Show>
         <For each={shots()} key={(s) => s.id}>
           {() => (
             <View sound={SOUND[kind()]} class={`absolute inset-0 items-center justify-center ${packClass("Flourish", "glow")}`}>
               <Show when={kind() == "reward"}>
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={1} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "ring")}`} seed={3} delay={0.08} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "glints")}`} seed={4} delay={0.12} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={5} delay={0.12} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "motes")}`} seed={6} delay={0.3} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={1} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "ring")}`} seed={3} delay={0.08} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "glints")}`} seed={4} delay={0.12} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={5} delay={0.12} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "motes")}`} seed={6} delay={0.3} />
               </Show>
               <Show when={kind() == "levelUp"}>
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "glints")}`} seed={6} delay={0.16} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={7} delay={0.16} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "glints")}`} seed={6} delay={0.16} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={7} delay={0.16} />
                 <View class="absolute -bottom-lg -inset-x-1/2 h-dot-lg">
-                  <Particles class={`absolute inset-0 ${packClass("Flourish", "spark")} ${packClass("Flourish", "rise")}`} seed={8} delay={0.28} />
-                  <Particles class={`absolute inset-0 ${packClass("Flourish", "rise")}`} seed={9} delay={0.28} />
+                  <Effect class={`absolute inset-0 ${packClass("Flourish", "spark")} ${packClass("Flourish", "rise")}`} seed={8} delay={0.28} />
+                  <Effect class={`absolute inset-0 ${packClass("Flourish", "rise")}`} seed={9} delay={0.28} />
                 </View>
               </Show>
               <Show when={kind() == "purchase"}>
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={1} delay={0.06} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "ring")}`} seed={2} delay={0.08} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "coins")}`} seed={3} delay={0.12} />
-                <Particles class={`absolute size-dot-lg -scale-x-100 ${packClass("Flourish", "coins")}`} seed={3} delay={0.12} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "coin-glints")}`} seed={5} delay={0.16} />
-                <Particles class={`absolute size-dot-lg -scale-x-100 ${packClass("Flourish", "spark")} ${packClass("Flourish", "coin-glints")}`} seed={5} delay={0.16} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={6} delay={0.12} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={1} delay={0.06} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "ring")}`} seed={2} delay={0.08} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "coins")}`} seed={3} delay={0.12} />
+                <Effect class={`absolute size-dot-lg -scale-x-100 ${packClass("Flourish", "coins")}`} seed={3} delay={0.12} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "coin-glints")}`} seed={5} delay={0.16} />
+                <Effect class={`absolute size-dot-lg -scale-x-100 ${packClass("Flourish", "spark")} ${packClass("Flourish", "coin-glints")}`} seed={5} delay={0.16} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={6} delay={0.12} />
               </Show>
               <Show when={kind() == "collect"}>
                 <For each={COINS}>
@@ -158,26 +158,26 @@ export function Flourish(props: FlourishProps) {
                     );
                   }}
                 </For>
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={1} delay={FIRST} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "ring")}`} seed={2} delay={LANDED} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={3} delay={FIRST} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "coin-glints")}`} seed={4} delay={LANDED} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={1} delay={FIRST} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "ring")}`} seed={2} delay={LANDED} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={3} delay={FIRST} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "coin-glints")}`} seed={4} delay={LANDED} />
               </Show>
               <Show when={kind() == "reveal"}>
-                <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "charge-glow")}`} seed={1} />
-                <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "charge")}`} seed={2} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "charge")}`} seed={3} />
-                <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "flash")}`} seed={9} delay={BURST} />
-                <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "ring")}`} seed={10} delay={BURST} />
-                <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "shards")}`} seed={11} delay={BURST} />
-                <Particles class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={12} delay={BURST} />
+                <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "charge-glow")}`} seed={1} />
+                <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "charge")}`} seed={2} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "charge")}`} seed={3} />
+                <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "flash")}`} seed={9} delay={BURST} />
+                <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "ring")}`} seed={10} delay={BURST} />
+                <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "shards")}`} seed={11} delay={BURST} />
+                <Effect class={`absolute size-dot-lg ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={12} delay={BURST} />
                 <Show when={tier() >= 3}>
-                  <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "glints")}`} seed={14} delay={BURST} />
+                  <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "glints")}`} seed={14} delay={BURST} />
                 </Show>
                 <Show when={tier() >= 4}>
-                  <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "shards")}`} seed={7} delay={BURST} />
+                  <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "shards")}`} seed={7} delay={BURST} />
                 </Show>
-                <Particles class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "motes")}`} seed={13} delay={BURST + 0.3} />
+                <Effect class={`absolute size-dot-lg ${ink()} ${packClass("Flourish", "motes")}`} seed={13} delay={BURST + 0.3} />
               </Show>
             </View>
           )}

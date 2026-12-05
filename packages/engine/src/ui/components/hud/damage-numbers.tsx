@@ -1,4 +1,4 @@
-import { For, Particles, Show, Text, createEffect, createSignal, formatNumber, packClass, t, untrack, useClock } from "@origingame/engine/ui";
+import { For, Effect, Show, Text, createEffect, createSignal, formatNumber, packClass, t, untrack, useClock } from "@origingame/engine/ui";
 import type { Entity } from "@origingame/engine";
 import "./damage-numbers.en.strings.ts";
 
@@ -126,7 +126,7 @@ export function DamageNumbers(props: DamageNumbersProps) {
     <For each={shown()} key={(s) => s.hit.id}>
       {(s) => (
         <>
-          <Particles
+          <Effect
             anchor={anchor(s().hit)}
             anchorPin
             unit={(look(s().hit) === "crit" ? 1 : 0.6) * (heavy(s().hit) ? 1.3 : 1)}

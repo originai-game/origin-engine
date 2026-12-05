@@ -130,12 +130,12 @@ pub(crate) fn scan_with(
         let pack = og_ui_next::pack::Layer::default_pack();
         // A TSX UI can name only a default pack slot. Its effects are roots
         // whose evaluated declarations select the resources they draw.
-        let effects: BTreeSet<&str> = [&pack.materials, &pack.emitters]
+        let drawn: BTreeSet<&str> = [&pack.materials, &pack.effects]
             .into_iter()
             .filter(|_| code.tsx)
             .flat_map(|resources| resources.values().map(String::as_str))
             .collect();
-        for f in look::styles().iter().filter(|f| effects.contains(f.id())) {
+        for f in look::styles().iter().filter(|f| drawn.contains(f.id())) {
             builtins.insert(f.id().to_owned(), f.bytes());
         }
         let mut nine = code.nine.clone();
