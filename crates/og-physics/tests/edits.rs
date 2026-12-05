@@ -276,6 +276,7 @@ fn ragdolls_activate_drive_tune_and_restore_in_both_profiles() {
         p.set_ragdoll_rig(
             e,
             RagdollRig {
+                joints: Vec::new(),
                 bones: vec![bone.clone()],
             },
         )
@@ -327,6 +328,7 @@ fn ragdolls_activate_drive_tune_and_restore_in_both_profiles() {
             p.set_ragdoll_rig(
                 e,
                 RagdollRig {
+                    joints: Vec::new(),
                     bones: vec![bone.clone()],
                 },
             )
@@ -382,6 +384,7 @@ fn ragdolls_activate_drive_tune_and_restore_in_both_profiles() {
         p.set_ragdoll_rig(
             h,
             RagdollRig {
+                joints: Vec::new(),
                 bones: vec![bone, child],
             },
         )

@@ -322,6 +322,7 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
             .map_or(0, |s| lock(s).world.bodies.len()),
         _ => 0,
     };
+    shared.steps += 1;
     shared.stats = PhysicsStats {
         tick,
         bodies: bodies as u32,

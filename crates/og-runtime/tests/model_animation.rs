@@ -229,3 +229,117 @@ fn controller_root_motion_stops_at_a_wall_and_restores() {
         "motion resumes after the obstruction is removed"
     );
 }
+
+/// A bone attachment on a ragdolled body rides on the simulation's bodies:
+/// a hand's child lies where the fallen hips put the hand, not where the
+/// animation held it, and replays the same through a restore.
+#[test]
+fn a_bone_attachment_follows_its_ragdoll() {
+    use og_anim::{BoneAttachment, NONE, Skeleton, SkeletonAsset, SkeletonNode, Skin, Trs};
+    use og_core::glam::{Mat4, Quat, Vec3};
+    use og_ecs::transform::{Parent, Transform};
+    use og_ecs::{World, WorldDesc};
+    use og_physics::{Collider, Physics, Ragdoll, RagdollBone, RagdollRig};
+    let mut w = World::new(&WorldDesc {
+        tick_rate: 60,
+        seed: 3,
+    })
+    .unwrap();
+    let anim = og_anim::install(&mut w).unwrap();
+    let physics = og_physics::install(&mut w, Physics::default()).unwrap();
+    connect_animation_physics(&mut w, &anim, physics.clone()).unwrap();
+    // Hips a metre up; the hand 0.6 m out to the side of them.
+    let node = |name: &str, parent: u32, at: Vec3| SkeletonNode {
+        name: name.into(),
+        parent,
+        rest: Trs {
+            translation: at,
+            ..Trs::default()
+        },
+        mesh: NONE,
+    };
+    anim.add_skeleton(
+        1,
+        SkeletonAsset {
+            nodes: vec![
+                node("hips", NONE, Vec3::new(0.0, 1.0, 0.0)),
+                node("hand", 0, Vec3::new(0.6, 0.0, 0.0)),
+            ],
+            skins: vec![Skin {
+                name: "body".into(),
+                joints: vec![0, 1],
+                inverse_bind: vec![Mat4::IDENTITY; 2],
+            }],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    w.spawn((
+        Transform::at(Vec3::new(0.0, -0.5, 0.0)),
+        Collider::cuboid(Vec3::new(10.0, 1.0, 10.0)),
+    ))
+    .unwrap();
+    let body = w
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                ..Default::default()
+            },
+            Ragdoll {
+                weight: 1.0,
+                blend_time: 0.0,
+                bone_mask: og_core::List::from_slice(&[0]).unwrap(),
+                layers: 1,
+                mask: u32::MAX,
+                ..Ragdoll::default()
+            },
+        ))
+        .unwrap();
+    physics
+        .set_ragdoll_rig(
+            body,
+            RagdollRig {
+                bones: vec![RagdollBone {
+                    parent: None,
+                    rest: (Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY),
+                    length: 0.6,
+                    axis: Vec3::X,
+                    ..Default::default()
+                }],
+                joints: vec![0],
+            },
+        )
+        .unwrap();
+    let held = w
+        .spawn((
+            Transform::default(),
+            Parent {
+                entity: body.to_bits(),
+            },
+            BoneAttachment { node: 1 },
+        ))
+        .unwrap();
+    for _ in 0..60 {
+        w.step().unwrap();
+    }
+    let checkpoint = w.snapshot();
+    for _ in 0..120 {
+        w.step().unwrap();
+    }
+    let (p, q) = physics.ragdoll_pose(body).unwrap()[0];
+    let hand = w.matrix_world(held).unwrap().w_axis.truncate();
+    let expected = p + q * Vec3::new(0.6, 0.0, 0.0);
+    assert!(p.y < 0.5, "the hips fell: {p}");
+    assert!(
+        hand.distance(expected) < 1e-3,
+        "the hand's child at {hand}, its bone's body puts it at {expected}"
+    );
+    let end = w.snapshot();
+    w.restore(&checkpoint).unwrap();
+    for _ in 0..120 {
+        w.step().unwrap();
+    }
+    assert_eq!(w.matrix_world(held).unwrap().w_axis.truncate(), hand);
+    assert_eq!(w.snapshot(), end);
+}

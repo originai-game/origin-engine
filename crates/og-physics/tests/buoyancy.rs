@@ -67,6 +67,7 @@ fn rig() -> RagdollRig {
         ..Default::default()
     };
     RagdollRig {
+        joints: Vec::new(),
         bones: vec![
             bone(None, 0.0, 0.3),
             bone(Some(0), 0.3, 0.5),

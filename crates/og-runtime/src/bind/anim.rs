@@ -208,6 +208,60 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
         controller.root_delta += delta;
         ctx.insert(entity, controller)
     }
+
+    /// The ragdoll's bones where the simulation's bodies lie now (not the
+    /// drawn, interpolated ones), blended by og.Ragdoll.blend: what a
+    /// weapon or a hit volume on a fallen body rides on.
+    fn posed_nodes(
+        &self,
+        world: &og_ecs::World,
+        entity: og_ecs::Entity,
+        skeleton: &og_anim::SkeletonAsset,
+        animated: &[glam::Mat4],
+    ) -> Option<Vec<glam::Mat4>> {
+        use og_physics::{Parent, Ragdoll, Transform};
+        let ragdoll = world.get::<Ragdoll>(entity).ok()?;
+        let blend = ragdoll.blend.clamp(0.0, 1.0);
+        if blend <= 0.0 {
+            return None;
+        }
+        let rig = self.0.ragdoll_rig(entity)?;
+        let bodies = self.0.ragdoll_pose(entity)?;
+        let skin = skeleton.skins.first()?;
+        let matrix = og_ecs::transform::world_matrix(
+            entity,
+            &og_core::IdMap::new(),
+            |p| {
+                world
+                    .get::<Parent>(p)
+                    .ok()
+                    .filter(|p| p.entity != 0)
+                    .map(|p| og_ecs::Entity::from_bits(p.entity))
+            },
+            |p| world.get::<Transform>(p).ok(),
+        );
+        let simulated = crate::bind::physics_ext::simulated_nodes(
+            skeleton.nodes.len(),
+            skin,
+            &rig.joints,
+            &bodies,
+            |bone| ragdoll.bone_mask.as_slice().contains(&bone),
+            matrix.inverse(),
+        );
+        Some(crate::bind::physics_ext::blend_ragdoll(
+            skeleton,
+            skin,
+            &rig.bones,
+            &rig.joints,
+            animated,
+            &simulated,
+            blend,
+        ))
+    }
+
+    fn pose_serial(&self) -> u64 {
+        self.0.steps()
+    }
 }
 
 fn system(eng: &Engine) -> Result<AnimationSystem, String> {

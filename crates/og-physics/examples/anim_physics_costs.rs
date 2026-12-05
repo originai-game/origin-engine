@@ -199,6 +199,7 @@ fn main() {
             ..Default::default()
         };
         RagdollRig {
+            joints: Vec::new(),
             bones: vec![
                 bone(None, 0.0, 1.0, Quat::IDENTITY, 0.3),
                 bone(Some(0), 0.0, 1.3, Quat::IDENTITY, 0.5),

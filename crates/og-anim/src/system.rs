@@ -69,6 +69,24 @@ pub trait AnimationEnvironment: Send + Sync {
         entity: Entity,
         delta: Vec3,
     ) -> Result<()>;
+    /// `entity`'s node matrices in model space as the host's simulation
+    /// poses them, from `animated` (the animation's): a ragdoll's bones
+    /// where its bodies lie. `None` leaves the animation's. Bone
+    /// attachments ride on these.
+    fn posed_nodes(
+        &self,
+        _world: &World,
+        _entity: Entity,
+        _skeleton: &SkeletonAsset,
+        _animated: &[Mat4],
+    ) -> Option<Vec<Mat4>> {
+        None
+    }
+    /// A count that changes whenever [`Self::posed_nodes`] may answer
+    /// differently (a physics step). Not world state.
+    fn pose_serial(&self) -> u64 {
+        0
+    }
 }
 
 /// The renderer side of the palette contract (`README.md` §Palette). The
@@ -858,7 +876,10 @@ struct Sockets(AnimationSystem);
 
 impl og_ecs::transform::ParentFrameSource for Sockets {
     fn serial(&self) -> u64 {
-        lock(&self.0.shared).serial
+        let sh = lock(&self.0.shared);
+        // Both only grow: their sum changes whenever either does.
+        sh.serial
+            .wrapping_add(sh.environment.as_ref().map_or(0, |e| e.pose_serial()))
     }
 
     fn frames(&self, world: &World) -> Result<IdMap<u64, Mat4>> {
@@ -872,8 +893,10 @@ impl AnimationSystem {
         lock(&self.shared).environment = Some(Box::new(environment));
     }
     /// Model-space node frames for bone children, from the final pose
-    /// after IK, or the asset's rest pose before its first tick. Matrices
-    /// are computed once per skeleton with attachments, not per child.
+    /// after IK (as the environment's simulation poses it: a ragdoll's
+    /// bones where its bodies lie), or the asset's rest pose before its
+    /// first tick. Matrices are computed once per skeleton with
+    /// attachments, not per child.
     pub fn attachment_frames(&self, world: &World) -> Result<IdMap<u64, Mat4>> {
         let sh = lock(&self.shared);
         let mut models = IdMap::new();
@@ -891,9 +914,13 @@ impl AnimationSystem {
                 let asset = sh.skeletons.get(&skeleton.asset).ok_or_else(|| {
                     invalid("og.BoneAttachment's skeleton asset is not loaded".into())
                 })?;
-                let nodes = models
-                    .entry(parent.to_bits())
-                    .or_insert_with(|| sh.node_matrices(parent, skeleton.asset, asset));
+                let nodes = models.entry(parent.to_bits()).or_insert_with(|| {
+                    let animated = sh.node_matrices(parent, skeleton.asset, asset);
+                    sh.environment
+                        .as_ref()
+                        .and_then(|env| env.posed_nodes(world, parent, asset, &animated))
+                        .unwrap_or(animated)
+                });
                 let matrix = nodes
                     .get(attachment.node as usize)
                     .copied()

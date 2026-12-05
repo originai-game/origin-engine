@@ -13,6 +13,7 @@ pub(crate) struct KeptRig {
 impl KeptRig {
     pub(crate) fn physics_rig(&self) -> RagdollRig {
         let mut rig = self.rig.clone();
+        rig.joints = self.joints.clone();
         if let Some(stretch) = self.stretch {
             for b in &mut rig.bones {
                 let direction = stretch.transform_vector3(b.rest.1 * b.axis * b.length);
@@ -85,7 +86,7 @@ pub fn og_physics_set_ragdoll_rig(world: u32, e: f64, desc: Option<&[u8]>) -> Re
         let p = physics(&eng)?;
         let e = entity(e)?;
         let kept = rig_of(wire::decode(desc, "desc")?)?;
-        p.set_ragdoll_rig(e, kept.rig.clone())
+        p.set_ragdoll_rig(e, kept.physics_rig())
             .map_err(|err| err.reason().to_string())?;
         eng.render.borrow_mut().atmo.rigs.insert(e.to_bits(), kept);
         Ok(())
@@ -401,63 +402,116 @@ pub(crate) fn draw_ragdolls(
                 animated[node as usize] = *m * ib.inverse();
             }
         }
-        let mut simulated = vec![None; skeleton.nodes.len()];
-        for (bone, &(p, q)) in bodies.iter().enumerate() {
-            let Some(j) = kept.joints.get(bone).and_then(|&j| usize::try_from(j).ok()) else {
-                continue;
-            };
-            let Some(&node) = skin.joints.get(j) else {
-                continue;
-            };
-            let (p, q) = match (alpha, prev) {
+        let bodies: Vec<(Vec3, Quat)> = bodies
+            .iter()
+            .enumerate()
+            .map(|(bone, &(p, q))| match (alpha, prev) {
                 (Some(a), Some(prev)) if prev[bone].0.distance_squared(p) <= snap_sq => {
                     let (p0, q0) = prev[bone];
                     let q1 = if q0.dot(q) < 0.0 { -q } else { q };
                     (p0.lerp(p, a), q0.slerp(q1, a))
                 }
                 _ => (p, q),
-            };
-            if v.bone_mask.contains(&(bone as u32)) {
-                simulated[node as usize] = Some(to_model * Mat4::from_rotation_translation(q, p));
-            }
-        }
-        let mut physical = vec![Mat4::IDENTITY; skeleton.nodes.len()];
-        let mut blended = physical.clone();
-        for (n, node) in skeleton.nodes.iter().enumerate() {
-            let (ap, pp, bp) = if node.parent == og_anim::NONE {
-                (Mat4::IDENTITY, Mat4::IDENTITY, Mat4::IDENTITY)
-            } else {
-                let p = node.parent as usize;
-                (animated[p], physical[p], blended[p])
-            };
-            let local = ap.inverse() * animated[n];
-            physical[n] = simulated[n].unwrap_or(pp * local);
-            let (scale, rotation, translation) = local.to_scale_rotation_translation();
-            let (_, target_rotation, target_translation) =
-                (pp.inverse() * physical[n]).to_scale_rotation_translation();
-            // Local translation stays animated for child bones: blending
-            // their world positions shortens limbs. Only rig roots translate.
-            let root = kept.joints.iter().enumerate().any(|(b, &j)| {
-                kept.rig.bones[b].parent.is_none()
-                    && j >= 0
-                    && skin.joints.get(j as usize) == Some(&(n as u32))
-            });
-            let position = if root {
-                translation.lerp(target_translation, blend)
-            } else {
-                translation
-            };
-            blended[n] = bp
-                * Mat4::from_scale_rotation_translation(
-                    scale,
-                    rotation.slerp(target_rotation, blend),
-                    position,
-                );
-        }
+            })
+            .collect();
+        let simulated = simulated_nodes(
+            skeleton.nodes.len(),
+            skin,
+            &kept.joints,
+            &bodies,
+            |bone| v.bone_mask.contains(&bone),
+            to_model,
+        );
+        let blended = blend_ragdoll(
+            &skeleton,
+            skin,
+            &kept.rig.bones,
+            &kept.joints,
+            &animated,
+            &simulated,
+            blend,
+        );
         for (j, &node) in skin.joints.iter().enumerate() {
             if let (Some(m), Some(ib)) = (matrices.get_mut(j), skin.inverse_bind.get(j)) {
                 *m = blended[node as usize] * *ib;
             }
         }
     }
+}
+
+/// The model-space matrix of each node a ragdoll's bone moves: the bone's
+/// body (`bodies`, world space, rig order) through `to_model`, for the
+/// bones `masked` keeps; `None` for the others.
+pub(crate) fn simulated_nodes(
+    nodes: usize,
+    skin: &og_anim::Skin,
+    joints: &[i32],
+    bodies: &[(Vec3, Quat)],
+    masked: impl Fn(u32) -> bool,
+    to_model: Mat4,
+) -> Vec<Option<Mat4>> {
+    let mut simulated = vec![None; nodes];
+    for (bone, &(p, q)) in bodies.iter().enumerate() {
+        let Some(&node) = joints
+            .get(bone)
+            .and_then(|&j| usize::try_from(j).ok())
+            .and_then(|j| skin.joints.get(j))
+        else {
+            continue;
+        };
+        if masked(bone as u32) && (node as usize) < nodes {
+            simulated[node as usize] = Some(to_model * Mat4::from_rotation_translation(q, p));
+        }
+    }
+    simulated
+}
+
+/// A skeleton's node matrices (model space) with a ragdoll blended in by
+/// `blend` (og.Ragdoll.blend): each node turns from `animated` towards
+/// `simulated` (its bone's body), or, with none, follows its parent's
+/// simulated frame by its animated local transform. The simulation's
+/// bone attachments and the drawn skin both pose from this.
+pub(crate) fn blend_ragdoll(
+    skeleton: &og_anim::SkeletonAsset,
+    skin: &og_anim::Skin,
+    bones: &[og_physics::RagdollBone],
+    joints: &[i32],
+    animated: &[Mat4],
+    simulated: &[Option<Mat4>],
+    blend: f32,
+) -> Vec<Mat4> {
+    let mut physical = vec![Mat4::IDENTITY; skeleton.nodes.len()];
+    let mut blended = physical.clone();
+    for (n, node) in skeleton.nodes.iter().enumerate() {
+        let (ap, pp, bp) = if node.parent == og_anim::NONE {
+            (Mat4::IDENTITY, Mat4::IDENTITY, Mat4::IDENTITY)
+        } else {
+            let p = node.parent as usize;
+            (animated[p], physical[p], blended[p])
+        };
+        let local = ap.inverse() * animated[n];
+        physical[n] = simulated[n].unwrap_or(pp * local);
+        let (scale, rotation, translation) = local.to_scale_rotation_translation();
+        let (_, target_rotation, target_translation) =
+            (pp.inverse() * physical[n]).to_scale_rotation_translation();
+        // Local translation stays animated for child bones: blending
+        // their world positions shortens limbs. Only rig roots translate.
+        let root = joints.iter().enumerate().any(|(b, &j)| {
+            bones.get(b).is_some_and(|b| b.parent.is_none())
+                && j >= 0
+                && skin.joints.get(j as usize) == Some(&(n as u32))
+        });
+        let position = if root {
+            translation.lerp(target_translation, blend)
+        } else {
+            translation
+        };
+        blended[n] = bp
+            * Mat4::from_scale_rotation_translation(
+                scale,
+                og_core::math::quat_slerp(rotation, target_rotation, blend),
+                position,
+            );
+    }
+    blended
 }

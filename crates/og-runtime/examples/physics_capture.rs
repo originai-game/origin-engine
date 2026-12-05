@@ -41,6 +41,7 @@ mod native {
             (Some(9), [0.15, 0.55, 0.0], -Vec3::Y, 0.5, 3.0),
         ];
         RagdollRig {
+            joints: Vec::new(),
             bones: definitions
                 .into_iter()
                 .enumerate()

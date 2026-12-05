@@ -122,6 +122,8 @@ pub(crate) struct Shared {
     pub garment_poses: IdMap<u64, GarmentPose>,
     /// What the last step cost ([`PhysicsSystem::stats`]; not world state).
     pub stats: PhysicsStats,
+    /// The steps run so far ([`PhysicsSystem::steps`]; not world state).
+    pub steps: u64,
     /// Forces and impulses waiting for the next step, in the order given
     /// (world state, saved with the simulation).
     pub pushes: Vec<Push>,

@@ -35,6 +35,10 @@ pub struct RagdollBone {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RagdollRig {
     pub bones: Vec<RagdollBone>,
+    /// Per bone, the index of the skin joint it stands for in the host's
+    /// skeleton (-1, or past the end: none). Physics never reads it; the
+    /// host poses the skeleton's joints from the bodies with it.
+    pub joints: Vec<i32>,
 }
 
 /// A wheel of an `og.Vehicle` as it is now, for drawing (and for smoke,
@@ -493,6 +497,18 @@ impl PhysicsSystem {
     /// Whether `entity` has a ragdoll rig registered.
     pub fn has_ragdoll_rig(&self, entity: Entity) -> bool {
         lock(&self.shared).rigs.contains_key(&entity.to_bits())
+    }
+
+    /// The ragdoll rig registered for `entity`.
+    pub fn ragdoll_rig(&self, entity: Entity) -> Option<Arc<RagdollRig>> {
+        lock(&self.shared).rigs.get(&entity.to_bits()).cloned()
+    }
+
+    /// How many steps this system has run: a count that changes whenever
+    /// the bodies may have moved, for what is derived from their poses.
+    /// Not world state.
+    pub fn steps(&self) -> u64 {
+        lock(&self.shared).steps
     }
 
     /// Registers the rig the og.Garment on `entity` is built from, under

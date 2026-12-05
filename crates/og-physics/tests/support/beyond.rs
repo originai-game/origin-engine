@@ -53,6 +53,7 @@ pub fn rig() -> RagdollRig {
         ..Default::default()
     };
     RagdollRig {
+        joints: Vec::new(),
         bones: vec![
             bone(None, 1.0, 0.3),
             bone(Some(0), 1.3, 0.5),
@@ -73,6 +74,7 @@ pub fn rig_2d() -> RagdollRig {
         ..Default::default()
     };
     RagdollRig {
+        joints: Vec::new(),
         bones: vec![
             bone(None, 0.0, 1.0, Quat::IDENTITY, 0.3),
             bone(Some(0), 0.0, 1.3, Quat::IDENTITY, 0.5),
