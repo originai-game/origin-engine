@@ -2,7 +2,7 @@
 // fixture it exports, under every style pack, generated from the components themselves, and the
 // packs' asset sheets (src/node/gallery-sheets: the icon set at its sizes), which ship nothing.
 //
-//   bun packages/engine/src/node/gallery.ts [--out DIR] [--work DIR] [--packs a,b] [--only TEXT] [--size WxH] [--at TICKS] [--no-art] [--og <og>] [--project ROOT]
+//   bun packages/engine/src/node/gallery.ts [--out DIR] [--work DIR] [--packs a,b] [--only TEXT] [--size WxH] [--at TICKS[,TICKS…]] [--no-art] [--og <og>] [--project ROOT]
 //
 // `--project ROOT` (og preview style) reviews a game: its styles (`content/styles/<name>.ts`, column
 // `base/styles/<name>`) join the packs, and its own components that export `fixtures` (under its
@@ -24,7 +24,8 @@
 // the coast key art in the pack's Backdrop (a game's frame stands in for a picture); `--no-art` leaves
 // it and every fixture's art slot empty, so each page stands on its pack's fallback backdrop.
 // `--at TICKS` shoots each page that many ticks after it mounts instead of at rest: a transient (a
-// damage number, a flourish) in flight.
+// damage number, a flourish) in flight. Several (`--at 4,10,22`) shoot it at each and lay the frames
+// left to right in strip-NNNN.png, its motion in one picture; the page is judged at the last.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -680,12 +681,16 @@ async function main(): Promise<number> {
   // frame is judged at rest, never mid-pop.
   // `--at TICKS` shoots every page that many ticks after it mounts and waits for no rest: how a
   // transient (a damage number, a flourish) is looked at in flight.
+  // `--at T1,T2,…` shoots it at each of those ticks in one visit and lays the frames left to right in
+  // strip-NNNN.png: a transient's motion read in one picture. The page is judged at the last.
   const fixed = arg("--at");
-  if (fixed !== undefined && !(Number.isInteger(Number(fixed)) && Number(fixed) > 0)) {
-    console.error(`--at ${fixed}: a whole number of ticks above 0`);
+  const ticks = fixed?.split(",").map(Number) ?? [];
+  if (fixed !== undefined && !ticks.every((t, i) => Number.isInteger(t) && t > (ticks[i - 1] ?? 0))) {
+    console.error(`--at ${fixed}: whole numbers of ticks above 0, rising`);
     return 2;
   }
-  const STEP = 15, SETTLE = fixed ? Number(fixed) : 12, LEAD = 30, REST = fixed ? [] : [45, 150];
+  const EARLIER = ticks.slice(0, -1);
+  const STEP = 15, SETTLE = fixed ? ticks.at(-1)! : 12, LEAD = 30, REST = fixed ? [] : [45, 150];
   const at = (tick: number) => (tick / 60).toFixed(4);
   /** One pack's column: its frames, state sheets and defects; 2 when its run broke. */
   const column = async ({ pack, key }: { pack: string; key: string }): Promise<{ code: number; found: string[] }> => {
@@ -693,7 +698,7 @@ async function main(): Promise<number> {
     const shots = join(out, key);
     mkdirSync(shots, { recursive: true });
     /** Shoots `pages` (indices into list), each `settle` ticks after it mounts: per page, its frame file, its dump, what threw and the characters no face drew. */
-    const shoot = async (pages: number[], settle: number, dir: string) => {
+    const shoot = async (pages: number[], settle: number, dir: string, earlier: number[] = []) => {
       mkdirSync(dir, { recursive: true });
       const step = Math.max(STEP, settle + 3);
       const steps = [`${at(1)}:pack:${pack}`];
@@ -701,7 +706,7 @@ async function main(): Promise<number> {
       if (textScale) steps.push(`${at(4)}:set_scale:${textScale}`);
       pages.forEach((n, i) => {
         const t = LEAD + i * step;
-        steps.push(`${at(t)}:page:${n}`, `${at(t + settle)}:screenshot`, `${at(t + settle + 1)}:dump_ui`);
+        steps.push(`${at(t)}:page:${n}`, ...earlier.map((e) => `${at(t + e)}:screenshot`), `${at(t + settle)}:screenshot`, `${at(t + settle + 1)}:dump_ui`);
       });
       steps.push(`${at(LEAD + pages.length * step + 1)}:quit`);
       const runArgs = ["run", ".", "--headless", "--no-check", "--size", size, "--out", dir];
@@ -744,18 +749,20 @@ async function main(): Promise<number> {
       }
       const frames = readdirSync(dir).filter((f) => /^screenshot-\d+\.png$/.test(f)).sort();
       const dumps = readdirSync(dir).filter((f) => /^dump_ui-\d+\.json$/.test(f)).sort();
-      if (frames.length !== pages.length || dumps.length !== pages.length) {
+      const per = earlier.length + 1;
+      if (frames.length !== pages.length * per || dumps.length !== pages.length) {
         console.error(`${key}: ${frames.length} frames and ${dumps.length} dumps for ${pages.length} fixtures`);
         return undefined;
       }
       return new Map(pages.map((n, i) => {
         const dump = JSON.parse(readFileSync(join(dir, dumps[i]!), "utf8"));
         rmSync(join(dir, dumps[i]!));
-        return [n, { frame: join(dir, frames[i]!), dump, threw: threw.get(n), tofu: tofu.get(n), budget: budget.get(n) }] as const;
+        const before = frames.slice(i * per, i * per + per - 1).map((f) => join(dir, f));
+        return [n, { frame: join(dir, frames[i * per + per - 1]!), before, dump, threw: threw.get(n), tofu: tofu.get(n), budget: budget.get(n) }] as const;
       }));
     };
     console.log(`${key}: ${list.length} fixtures`);
-    const shot = await shoot(list.map((_, n) => n), SETTLE, shots);
+    const shot = await shoot(list.map((_, n) => n), SETTLE, shots, EARLIER);
     // 2, not 1: a run that broke is not a lane finding.
     if (!shot) return { code: 2, found: defects };
     let waited = SETTLE;
@@ -797,6 +804,17 @@ async function main(): Promise<number> {
         const box = fixtureBox(dump, caption, [sw, sh], frame.width / width, list[n]!.place === "panel");
         if (box) boxes.set(n, box);
         for (const low of lowContrast(dump, frame, frame.width / width, caption)) defects.push(`${where}: reads under the contrast bar: ${low}`);
+      }
+      if (s.before.length) {
+        // The strip: every tick's frame, left to right.
+        const row = [...s.before, s.frame].map((f) => decodePng(readFileSync(f)));
+        const { width: fw, height: fh } = row[0]!;
+        const rgba = new Uint8Array(fw * row.length * fh * 4);
+        row.forEach((f, k) => {
+          for (let y = 0; y < fh; y++) rgba.set(f.rgba.subarray(y * fw * 4, (y + 1) * fw * 4), (y * fw * row.length + k * fw) * 4);
+        });
+        writeFileSync(join(shots, `strip-${String(n).padStart(4, "0")}.png`), encodePng({ width: fw * row.length, height: fh, rgba }));
+        for (const f of s.before) rmSync(f);
       }
       renameSync(s.frame, join(shots, `${String(n).padStart(4, "0")}.png`));
     }
