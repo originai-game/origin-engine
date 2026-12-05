@@ -105,6 +105,13 @@ pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
     for (owner, new) in due {
         let mut placed = Vec::with_capacity(new.len());
         for (track, key, scene) in new {
+            // A scene another run still has in the world (og.flow dissolving
+            // between two segments on one set) is handed over, not placed a
+            // second time: its names are unique in the world.
+            if let Some(root) = hand_over(eng, world, &sh, owner, &scene) {
+                placed.push((track, key, root, scene));
+                continue;
+            }
             let root = match place(eng, world, Entity::from_bits(owner), &scene) {
                 Ok(root) => root.to_bits(),
                 Err(e) => {
@@ -115,7 +122,7 @@ pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
                     0
                 }
             };
-            placed.push((track, key, root));
+            placed.push((track, key, root, scene));
         }
         if let Some(run) = lock(&sh).runs.get_mut(&owner) {
             run.scenes.extend(placed);
@@ -147,6 +154,39 @@ fn remove(eng: &Engine, world: &mut World, roots: &[u64]) {
             .iter()
             .any(|b| world.is_alive(Entity::from_bits(*b)))
     });
+}
+
+/// The root of scene `id` as another run than `owner` has it in the world,
+/// taken from that run (which keeps its track as refused, so it neither
+/// asks for the scene again nor lets it go) and put under `owner`. Read
+/// from the runs alone, which are saved with the world: a restored world
+/// hands over as the one it was saved from.
+fn hand_over(
+    eng: &Engine,
+    world: &mut World,
+    sh: &std::sync::Mutex<super::playback::Shared>,
+    owner: u64,
+    id: &str,
+) -> Option<u64> {
+    let root = {
+        let mut sh = lock(sh);
+        let slot = sh
+            .runs
+            .iter_mut()
+            .filter(|(o, _)| **o != owner)
+            .flat_map(|(_, run)| run.scenes.iter_mut())
+            .find(|s| s.2 != 0 && s.3 == id && world.is_alive(Entity::from_bits(s.2)))?;
+        std::mem::replace(&mut slot.2, 0)
+    };
+    let (layout, parent) = crate::host::api::component(eng, "og.Parent").ok()?;
+    let bytes = layout
+        .encode(None, Some(&serde_json::json!({ "entity": owner as f64 })))
+        .ok()?;
+    before_structural(eng);
+    world
+        .insert_bytes(Entity::from_bits(root), parent, &bytes)
+        .ok()?;
+    Some(root)
 }
 
 /// Spawns scene `id` under a new root, a child of `owner`; the root.

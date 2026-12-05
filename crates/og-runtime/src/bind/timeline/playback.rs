@@ -45,8 +45,10 @@ pub(super) struct Run {
     /// (handed back) and the one it wrote, as entity bits.
     pub(super) solo: Option<(u64, u64)>,
     /// The scenes its `scene` tracks have in the world: (track, key, the
-    /// root their entities are under as entity bits; 0: it was refused).
-    pub(super) scenes: Vec<(u32, u32, u64)>,
+    /// root their entities are under as entity bits; 0: it was refused,
+    /// the scene asset id). Saved with the world, so a hand-over between
+    /// two runs on one scene (`super::stage`) reads nothing else.
+    pub(super) scenes: Vec<(u32, u32, u64, String)>,
     /// What they have from the next tick's start, when that is not what
     /// `scenes` holds: (track, key, scene asset id). `super::stage` puts
     /// it in place as that tick starts.
@@ -268,10 +270,12 @@ fn save(sh: &Shared, out: &mut Vec<u8>) {
         // Only with a scene track's scene in the world or due, likewise.
         if flags & 256 != 0 {
             u32_(out, r.scenes.len() as u32);
-            for (t, k, root) in &r.scenes {
+            for (t, k, root, scene) in &r.scenes {
                 u32_(out, *t);
                 u32_(out, *k);
                 u64_(out, *root);
+                u32_(out, scene.len() as u32);
+                out.extend_from_slice(scene.as_bytes());
             }
             u32_(out, u32::from(r.due.is_some()));
             if let Some(due) = &r.due {
@@ -345,7 +349,7 @@ fn load_state(bytes: &[u8]) -> og_core::Result<Shared> {
         }
         if flags & 256 != 0 {
             for _ in 0..b.u32()? {
-                r.scenes.push((b.u32()?, b.u32()?, b.u64()?));
+                r.scenes.push((b.u32()?, b.u32()?, b.u64()?, b.string()?));
             }
             if b.u32()? != 0 {
                 let mut due = Vec::new();
@@ -434,8 +438,18 @@ impl StateBlock for TimelineBlock {
                     .field("anim", Field::of(&r.anim))
                     .field("voiceKeys", Field::of(&tk(&r.voices)))
                     .field("voices", Field::Entities(ids(&r.voices)))
-                    .field("sceneKeys", Field::of(&tk(&r.scenes)))
-                    .field("scenes", Field::Entities(ids(&r.scenes)))
+                    .field(
+                        "sceneKeys",
+                        Field::of(&r.scenes.iter().map(|s| [s.0, s.1]).collect::<Vec<_>>()),
+                    )
+                    .field(
+                        "scenes",
+                        Field::Entities(r.scenes.iter().map(|s| s.2).collect()),
+                    )
+                    .field(
+                        "sceneIds",
+                        Field::of(&r.scenes.iter().map(|s| s.3.as_str()).collect::<Vec<_>>()),
+                    )
                     .field("due", Field::of(&r.due)),
             );
         }
