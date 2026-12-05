@@ -605,3 +605,71 @@ fn values_the_simulation_cannot_read_are_refused() {
         ..Default::default()
     });
 }
+
+/// One particle burst from the origin of its system, colliding.
+fn one(speed: f32, gravity: Vec3) -> ParticleEmitter {
+    ParticleEmitter {
+        max_particles: 1,
+        rate: 0.0,
+        bursts: vec![Burst::once(0.0, 1)],
+        shape: og_render_data::EmitterShape::Point,
+        lifetime: [2.0, 2.0],
+        speed: [speed, speed],
+        gravity,
+        collision: Some(ParticleCollision {
+            bounce: 0.5,
+            friction: 0.0,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+/// The collision contract both paths keep (`collide` in cpu.rs,
+/// `bounce_off_colliders` in particles_sim.wgsl): a particle inside one
+/// collider still bounces off the others it moves into, and a box turns it
+/// back through the face its step came in by, however deep the step ends.
+#[test]
+fn a_step_bounces_off_what_it_enters_through_the_face_it_came_in_by() {
+    let forces = Forces::default();
+    let rate = 60.0;
+    // Born in a brazier that sinks below the ground, it falls onto the ground.
+    let brazier = SceneCollider::Box {
+        transform: Mat4::from_translation(Vec3::new(0.0, 0.1, 0.0)),
+        half_extents: Vec3::splat(0.5),
+    };
+    let ground = SceneCollider::Plane {
+        normal: Vec3::Y,
+        offset: 0.0,
+    };
+    let solids = [brazier, ground];
+    let falling = one(0.0, Vec3::new(0.0, -30.0, 0.0));
+    let at = Mat4::from_translation(Vec3::Y * 0.3);
+    let mut cpu = CpuParticles::default();
+    for t in 0..20 {
+        let s = ParticleSystem::new(9, EmitterHandle(0), at, 1, t);
+        cpu.advance(&falling, &s, rate, &[], &solids, &[], None, None, &forces);
+        let y = cpu.slots[0].pos_age[1];
+        assert!(
+            y >= -1e-4,
+            "through the ground in the brazier at tick {t}: {y}"
+        );
+    }
+    // Fired along +x at a box's side just below its top: a step ending at
+    // its middle (nearest its top face) still turns back through the side.
+    let side_on = Mat4::from_translation(Vec3::new(-1.0, 0.45, 0.0))
+        * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_2);
+    let block = [SceneCollider::Box {
+        transform: Mat4::IDENTITY,
+        half_extents: Vec3::splat(0.5),
+    }];
+    let fired = one(60.0, Vec3::ZERO);
+    let mut cpu = CpuParticles::default();
+    for t in 0..2 {
+        let s = ParticleSystem::new(10, EmitterHandle(0), side_on, 1, t);
+        cpu.advance(&fired, &s, rate, &[], &block, &[], None, None, &forces);
+    }
+    let p = cpu.slots[0];
+    assert!(p.vel_life[0] < 0.0, "turned back through its side: {p:?}");
+    assert!(p.pos_age[0] <= -0.5 + 1e-4, "outside the box: {p:?}");
+}

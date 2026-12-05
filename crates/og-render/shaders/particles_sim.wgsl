@@ -312,6 +312,56 @@ struct StepOut {
   impact: bool,
 };
 
+// The face of box record `r` a step from `start` came in through: the axis
+// it was most outside on, by distance (`hit` in particles/cpu.rs).
+fn box_entry_normal(r: u32, start: vec3<f32>) -> vec3<f32> {
+  let c = collider_record(r, 1u).xyz;
+  let ax = collider_record(r, 2u);
+  let ay = collider_record(r, 3u);
+  let az = collider_record(r, 4u);
+  let d = start - c;
+  let q = vec3<f32>(dot(d, ax.xyz), dot(d, ay.xyz), dot(d, az.xyz));
+  let out = abs(q) - vec3<f32>(ax.w, ay.w, az.w);
+  if (out.x >= out.y && out.x >= out.z) { return ax.xyz * select(-1.0, 1.0, q.x >= 0.0); }
+  if (out.y >= out.z) { return ay.xyz * select(-1.0, 1.0, q.y >= 0.0); }
+  return az.xyz * select(-1.0, 1.0, q.z >= 0.0);
+}
+
+struct Bounce {
+  pos: vec3<f32>,
+  vel: vec3<f32>,
+  // Any inward contact (a particle that dies on a hit dies), and one past IMPACT_SPEED.
+  touched: bool,
+  impact: bool,
+};
+
+// A step from `before` to `pos` at `vel` against the colliders of `list`
+// (`collide` in particles/cpu.rs, the contract): the first collider the
+// step moves into from outside, against its normal, bounces it (one it
+// started inside lets it leave, the others still meet it), then it is
+// pushed out of every collider in turn.
+fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<f32>, vel: vec3<f32>, dt: f32) -> Bounce {
+  let l = collider_list(list);
+  for (var k = 0u; k < l.x; k++) {
+    let r = bitcast<u32>(collider_word(l.y + k));
+    if (push_collider(r, before, 0.0).hit) { continue; }
+    let h = push_collider(r, pos, 0.0);
+    if (!h.hit) { continue; }
+    var n = h.n;
+    if (bitcast<u32>(collider_record(r, 0u).x) == 3u) { n = box_entry_normal(r, before); }
+    let vn = dot(vel, n);
+    if (vn < 0.0) {
+      let normal_part = n * vn;
+      let v = (vel - normal_part) * (1.0 - col.z) - normal_part * col.y;
+      var p = before + v * dt;
+      let again = push_out(p, 0.0, list);
+      if (again.hit) { p = again.p; }
+      return Bounce(p, v, true, (-vn) > IMPACT_SPEED);
+    }
+  }
+  return Bounce(pos, vel, false, false);
+}
+
 fn integrate(ei: u32, p: Particle) -> StepOut {
   let dt = sim_entries[ei].ranges2.w;
   var pos = p.pos_age.xyz;
@@ -344,22 +394,11 @@ fn integrate(ei: u32, p: Particle) -> StepOut {
   var impact = false;
   let col = sim_entries[ei].collision;
   if (col.w > 0.5) {
-    let list = sim_entries[ei].info.z;
-    if (!push_out(before, 0.0, list).hit) {
-      let h = push_out(pos, 0.0, list);
-      if (h.hit) {
-        let vn = dot(vel, h.n);
-        if (vn < 0.0) {
-          let normal_part = h.n * vn;
-          vel = (vel - normal_part) * (1.0 - col.z) - normal_part * col.y;
-          pos = before + vel * dt;
-          hit = true;
-          impact = (-vn) > IMPACT_SPEED;
-          let again = push_out(pos, 0.0, list);
-          if (again.hit) { pos = again.p; }
-        }
-      }
-    }
+    let b = bounce_off_colliders(sim_entries[ei].info.z, col, before, pos, vel, dt);
+    pos = b.pos;
+    vel = b.vel;
+    hit = b.touched;
+    impact = b.impact;
   } else if (col.x > 0.5 && sim_entries[ei].ranges2.z < 0.5) {
     let clip = view.view_proj * vec4<f32>(pos, 1.0);
     if (clip.w > 0.0) {

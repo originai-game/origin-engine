@@ -298,6 +298,8 @@ enum PreparedCollider<'a> {
         inv: Mat4,
         inv_t: Mat4,
         half_extents: Vec3,
+        /// Its axes' lengths: the world length of a unit of its own space.
+        axes: Vec3,
     },
     HeightField {
         data: &'a crate::TerrainData,
@@ -350,6 +352,11 @@ impl<'a> PreparedCollider<'a> {
                     inv,
                     inv_t: inv.transpose(),
                     half_extents: *half_extents,
+                    axes: Vec3::new(
+                        transform.x_axis.truncate().length(),
+                        transform.y_axis.truncate().length(),
+                        transform.z_axis.truncate().length(),
+                    ),
                 }
             }
             SceneCollider::HeightField { data, transform } => {
@@ -394,15 +401,18 @@ impl<'a> PreparedCollider<'a> {
                 inv,
                 inv_t,
                 half_extents,
+                axes,
                 ..
             } => {
                 let l = inv.transform_point3(p);
                 if l.abs().cmpge(*half_extents).any() {
                     return None;
                 }
-                // The face the step came through: the axis it was most outside on.
+                // The face the step came through: the axis it was most
+                // outside on, by distance in the world (`box_entry_normal`
+                // in particles_sim.wgsl).
                 let f = inv.transform_point3(from);
-                let out = f.abs() - *half_extents;
+                let out = (f.abs() - *half_extents) * *axes;
                 let axis = if out.x >= out.y && out.x >= out.z {
                     Vec3::X * f.x.signum()
                 } else if out.y >= out.z {
@@ -584,10 +594,14 @@ impl<'a> PreparedCollider<'a> {
     }
 }
 
-/// The CPU path's collision response, matching `particles_sim.wgsl`:
-/// returns `(touched, impact)` where `touched` is any inward contact (`vn < 0`,
-/// used for `collision die`) and `impact` exceeds `IMPACT_SPEED` (used for
-/// collision events and sub-emitters so settling particles do not spam events).
+/// The collision response of a step from `before` to `pos` (the contract
+/// `bounce_off_colliders` in particles_sim.wgsl follows): the first
+/// collider the step moves into from outside, against its normal, bounces
+/// it (one it started inside lets it leave, the others still meet it), then
+/// it is pushed out of every collider in turn. Returns `(touched, impact)`
+/// where `touched` is any inward contact (`vn < 0`, used for `collision
+/// die`) and `impact` exceeds `IMPACT_SPEED` (used for collision events and
+/// sub-emitters so settling particles do not spam events).
 fn collide(
     colliders: &[PreparedCollider<'_>],
     c: ParticleCollision,

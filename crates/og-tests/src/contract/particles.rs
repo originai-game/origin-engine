@@ -9,12 +9,13 @@ use glam::{Mat4, Vec3};
 use og_render::{
     Bloom, Burst, Camera, ColorCurve, Curve, EmitterShape, FxLook, LightDesc, Material,
     ParticleAlign, ParticleCollision, ParticleEmitter, ParticleNoise, ParticleSystem, RenderScene,
-    SimulationSpace, shapes,
+    SceneCollider, SimulationSpace, shapes,
 };
 
 /// Night camp: a campfire (flames, smoke, embers bouncing on the ground), a
 /// magic fountain (local space, noise), sparkles on a sphere's surface (a
-/// mesh emitter) and a spark burst; bloom and exposure.
+/// mesh emitter), a spark burst and a brazier's embers, colliding with the
+/// ground, the rune stone and the brazier; bloom and exposure.
 pub fn particles_scene() -> RenderScene {
     let mut scene = RenderScene::new();
     terrain(&mut scene, 40.0);
@@ -133,6 +134,46 @@ pub fn particles_scene() -> RenderScene {
         burst,
         Mat4::from_translation(Vec3::new(0.9, 0.6, 1.6)) * Mat4::from_rotation_z(-0.6),
         5,
+        0,
+    ));
+    // What the colliding particles meet: the ground, the rune stone and a
+    // brazier sunk into the ground, whose embers are born inside it and
+    // fall back onto the ground within it.
+    let brazier_at = Vec3::new(1.4, 0.15, 0.6);
+    scene.world.colliders = vec![
+        SceneCollider::Plane {
+            normal: Vec3::Y,
+            offset: 0.0,
+        },
+        SceneCollider::Box {
+            transform: Mat4::from_translation(Vec3::new(-2.6, 0.7, -1.4)),
+            half_extents: Vec3::new(0.25, 0.7, 0.25),
+        },
+        SceneCollider::Box {
+            transform: Mat4::from_translation(brazier_at),
+            half_extents: Vec3::splat(0.3),
+        },
+    ];
+    let embers = scene.add_emitter(ParticleEmitter {
+        max_particles: 200,
+        shape: EmitterShape::Point,
+        spread_degrees: 35.0,
+        rate: 80.0,
+        lifetime: [1.0, 1.4],
+        speed: [2.0, 3.5],
+        size: [0.03, 0.05],
+        color: [8.0, 3.0, 0.8, 1.0],
+        gravity: Vec3::new(0.0, -9.0, 0.0),
+        texture: Some(spark),
+        collision: Some(ParticleCollision::default()),
+        look: Some(FxLook::EMISSIVE),
+        ..Default::default()
+    });
+    scene.effects.particles.push(ParticleSystem::new(
+        50,
+        embers,
+        Mat4::from_translation(brazier_at + Vec3::Y * 0.05),
+        11,
         0,
     ));
     scene.lighting.lights = vec![
