@@ -176,7 +176,8 @@ else {
     for (const f of capture.files.filter((f) => f.what === "compared")) process.stdout.write(`  compared frame (tick ${f.tick}): ${f.path}\n`);
     process.stdout.write(`  evidence at the last tick${capture.tick === null ? "" : ` (${capture.tick})`}: ${capture.world ?? "world unavailable"}; ${capture.frame.status === "captured" ? capture.frame.path : capture.frame.reason}\n`);
   }
-  for (const u of unchecked) process.stdout.write(`  ~ ${u}: no renderer, frame unchecked\n`);
+  // An entry that gives its own reason (a budget, a restart) ends in it; a bare file is a frame no renderer drew.
+  for (const u of unchecked) process.stdout.write(`  ~ ${u.endsWith("unchecked") ? u : `${u}: no renderer, frame unchecked`}\n`);
   for (const u of assertionLog.uncovered as Array<{ run: string; kind: string; name: string; key?: string }>) process.stdout.write(`  ? ${u.run}: ${u.kind} '${u.name}'${u.key !== undefined ? ` [${u.key}]` : ""} never fired\n`);
 }
 process.exit(ok ? 0 : 1);

@@ -1129,6 +1129,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       runtime: typeof Bun !== "undefined" ? `bun ${Bun.version}` : `node ${process.version}`,
       tier,
       renderer: tier,
+      // The engine's build (probe hello): a frame of a `dev` build takes several of an optimised one's.
+      build: decodeWire<{ build?: string } | null>(boundHost()!.abi.og_engine_probe_hello(engine.id))?.build ?? "dev",
       adapterError,
       // Whether the device timed each render pass on the GPU (RenderCapabilities.gpuTimestamps): the trace's gpu thread and ProbeTimings.gpuPasses.
       gpuTimestamps,

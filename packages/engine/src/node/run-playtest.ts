@@ -52,6 +52,8 @@ type Summary = {
   entities: number;
   quit: boolean;
   tier: string;
+  /** The engine's build: `dev` (unoptimised), `release` or `publish`. */
+  build?: string;
   renderer: string;
   adapterError: string | null;
   outputs: string[];
@@ -361,7 +363,10 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   if (!summary) return refuse();
   for (const s of [summary, ...peerSummaries]) reports.push(s.assertions ?? EMPTY_ASSERTIONS);
   const softwareTimings: PlaytestTimings = { frameMs: null, gpuPasses: null, missing: { frameMs: "software adapter (vulkan-cpu)", gpuPasses: "software adapter (vulkan-cpu)" } };
-  checks += holdBudget(desc, summary.tier === "vulkan-cpu" ? softwareTimings : (summary.timings ?? NO_TIMINGS), failures, unchecked);
+  // A development build's CPU work is unoptimised: its frame time is not the game's. What the GPU timed still is.
+  const measured = summary.timings ?? NO_TIMINGS;
+  const devTimings: PlaytestTimings = { ...measured, frameMs: null, missing: { ...measured.missing, frameMs: measured.missing.frameMs ?? "a development build of the engine (unoptimised)" } };
+  checks += holdBudget(desc, summary.tier === "vulkan-cpu" ? softwareTimings : summary.build === "dev" ? devTimings : measured, failures, unchecked);
   const rendered = summary.tier !== "none" && summary.tier !== "vulkan-cpu";
   unchecked.push(...(summary.unchecked ?? []));
   // More runs of the same script (desc.runs), each with a fresh world into

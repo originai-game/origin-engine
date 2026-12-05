@@ -287,7 +287,9 @@ export interface PlaytestDesc {
   readonly room?: PlaytestRoom;
   /**
    * Ceilings on the run's timings (`run.timings`), stated by the game: `{ frameMs: { p95: 16.7 } }`.
-   * Over one fails the playtest; one the run could not measure is unchecked, never passed.
+   * Over one fails the playtest; one the run could not measure is unchecked, never passed:
+   * with no renderer or a software one, and `frameMs` on a development build of the engine,
+   * whose frame is not the game's.
    */
   readonly budget?: PlaytestBudget;
   /**
