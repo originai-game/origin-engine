@@ -140,6 +140,8 @@ pub(crate) struct LoadedLut {
 #[derive(Clone, Debug)]
 pub(crate) struct ModelInfo {
     pub id: String,
+    /// The streaming group its meshes and textures load with (`None`: boot).
+    pub group: Option<String>,
     /// The scene mesh of each primitive (shared with other models when
     /// identical: not consecutive).
     pub meshes: Vec<og_render::MeshHandle>,

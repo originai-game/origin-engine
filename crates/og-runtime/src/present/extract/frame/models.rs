@@ -66,6 +66,7 @@ pub(super) fn models(
         .model
         .as_ref()
         .map(|layout| column_rows(world, layout));
+    let mut waiting = Vec::new();
     let model_parts: Vec<Row<'_>> = match (&layouts.model, &model_rows) {
         (Some(layout), Some(rows)) => {
             let slot = |key| FieldSlot::of(layout, key);
@@ -76,6 +77,7 @@ pub(super) fn models(
             let variant = slot("variant");
             let sway = slot("sway");
             let fx_models = &rs.fx.models;
+            let waiting = &mut waiting;
             rows.iter()
                 .filter_map(|(e, v)| {
                     let num = |s: &FieldSlot, d: f32| v.num(s).map_or(d, |x| x as f32);
@@ -93,6 +95,17 @@ pub(super) fn models(
                     // a streamed model's untextured stand-in while its
                     // entities and colliders are already live in the world.
                     if rs.decoded.hidden_models.contains_key(&asset) {
+                        // A posed model waiting on its group animates
+                        // unseen: said once, outside the simulation.
+                        if posed.contains(&e)
+                            && let Some(i) = fx_models.get(&asset)
+                            && let Some(group) = &i.group
+                        {
+                            waiting.push(format!(
+                                "og.Model on entity {e}: {} is hidden until its streaming group \"{group}\" is resident",
+                                i.id
+                            ));
+                        }
                         return None;
                     }
                     let look = super::fx::ModelLook {
@@ -150,6 +163,7 @@ pub(super) fn models(
         _ => Vec::new(),
     };
     drop(model_rows);
+    rs.notes.append(&mut waiting);
     // Levels of detail: per entity, the coarsest level whose error stays
     // under a pixel at its distance (og_render::lod), kept near a boundary
     // by the level it drew last. `RenderOptions.debugView lod` colours each

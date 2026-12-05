@@ -343,3 +343,188 @@ fn a_bone_attachment_follows_its_ragdoll() {
     assert_eq!(w.matrix_world(held).unwrap().w_axis.truncate(), hand);
     assert_eq!(w.snapshot(), end);
 }
+
+/// The host's reads, with a streaming group's pack held pending while
+/// `hold` is set: a download that lands at a tick the test picks.
+struct Held(Rc<std::cell::Cell<bool>>);
+impl Hooks for Held {
+    fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
+        Ok(Value::Null)
+    }
+    fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+        if self.0.get() && path.ends_with("stream/cast.ogb") {
+            return Fetch::Pending;
+        }
+        Assets.read_asset(path)
+    }
+}
+
+/// The number of models a frame drew, rigid or skinned.
+struct Counter(Rc<std::cell::Cell<usize>>);
+impl RenderBackend for Counter {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        self.0
+            .set(scene.objects.instances.len() + scene.objects.skinned_instances.len());
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+        None
+    }
+}
+
+/// A skinned model in a streaming group animates while its group loads:
+/// hidden, with a note naming it and its group, and the world replays the
+/// same whether the group lands early, late, or after a restore taken
+/// before it landed.
+#[test]
+fn a_skinned_model_animates_the_same_while_its_group_loads() {
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("skin-stream-{}", std::process::id()));
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    let mut bytes = Vec::new();
+    let mut views = Vec::new();
+    let mut push = |data: Vec<u8>| {
+        views.push(json!({"buffer":0,"byteOffset":bytes.len(),"byteLength":data.len()}));
+        bytes.extend(data);
+    };
+    let floats = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+    push(floats(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]));
+    push([0u16; 12].iter().flat_map(|j| j.to_le_bytes()).collect());
+    push(floats(&[1.0, 0.0, 0.0, 0.0].repeat(3)));
+    push(floats(&[0.0, 1.0]));
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    push(floats(&[0.0, 0.0, 0.0, 1.0, 0.0, half, 0.0, half]));
+    let source = json!({
+        "asset":{"version":"2.0"}, "buffers":[{"uri":"body.bin","byteLength":bytes.len()}],
+        "bufferViews":views,
+        "accessors":[
+            {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+            {"bufferView":1,"componentType":5123,"count":3,"type":"VEC4"},
+            {"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"},
+            {"bufferView":3,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},
+            {"bufferView":4,"componentType":5126,"count":2,"type":"VEC4"}
+        ],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}}]}],
+        "nodes":[{"name":"bone"}, {"mesh":0,"skin":0}],
+        "skins":[{"joints":[0]}],
+        "animations":[{"name":"turn","channels":[{"sampler":0,"target":{"node":0,"path":"rotation"}}],
+            "samplers":[{"input":3,"output":4}]}],
+        "scenes":[{"nodes":[0,1]}],"scene":0
+    });
+    std::fs::write(root.join("assets/body.bin"), &bytes).unwrap();
+    std::fs::write(root.join("assets/body.gltf"), source.to_string()).unwrap();
+    std::fs::write(
+        root.join("content/body.ts"),
+        "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/body.gltf'});",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("content/scene.ts"),
+        "import {file,ref} from '@origingame/engine/author';export default file.scene({streams:{cast:{assets:[ref('base/body')]}}});",
+    )
+    .unwrap();
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    let hold = Rc::new(std::cell::Cell::new(true));
+    set_hooks(Rc::new(Held(hold.clone())));
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    // A fresh engine with the model looping its clip, its group asked for.
+    let start = |drawn: Rc<std::cell::Cell<usize>>| {
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+        let engine = og_engine_create(game, &encode(json!({"root": root}))).unwrap();
+        set_render_backend(engine, Some(Box::new(Counter(drawn)))).unwrap();
+        og_stream_request(engine, "cast".into()).unwrap();
+        engine
+    };
+    // Its assets, loaded as a game's boot does.
+    let load = |engine: u32| {
+        (
+            og_load_gltf(engine, "base/body".into(), None).unwrap(),
+            og_load_animation(engine, "base/body".into()).unwrap(),
+        )
+    };
+    let spawn = |engine: u32| {
+        let (model, animation) = load(engine);
+        let entity = og_world_spawn(engine, None).unwrap() as f64;
+        for (component, fields) in [
+            ("og.Model", json!({"asset": model})),
+            ("og.Skeleton", json!({"asset": animation.skeleton})),
+            (
+                "og.AnimationPlayer",
+                json!({"clip": animation.clips[0].clip, "loop": true, "fade": 0}),
+            ),
+        ] {
+            og_world_insert(engine, entity, component.into(), Some(&encode(fields))).unwrap();
+        }
+    };
+    let hash = |engine: u32| {
+        let wire::DumpResult::World(world) = og_engine_probe_dump(engine, None).unwrap() else {
+            panic!("expected a world dump");
+        };
+        world.hash
+    };
+    // Runs to tick 120 with the pack landing at tick `lands`.
+    let run = |engine: u32, from: u32, lands: u32| {
+        for tick in from..120 {
+            hold.set(tick < lands);
+            let a = og_engine_advance(engine, 1);
+            assert!(a.ok, "tick {tick}: {a:?}");
+        }
+        assert!(og_engine_frame(engine, 0.0).ok);
+        hash(engine)
+    };
+
+    // Held: the model animates unseen, and says why once.
+    let drawn = Rc::new(std::cell::Cell::new(0));
+    let early = start(drawn.clone());
+    spawn(early);
+    hold.set(true);
+    assert!(og_engine_advance(early, 10).ok);
+    assert!(og_engine_frame(early, 0.0).ok);
+    assert_eq!(drawn.get(), 0, "drawn before its group landed");
+    let notes: Vec<_> = og_engine_take_log(early)
+        .into_iter()
+        .filter(|l| l.text.contains("base/body") && l.text.contains("\"cast\""))
+        .collect();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    let early_hash = run(early, 10, 12);
+    assert!(matches!(
+        og_stream_status(early, "cast".into()).unwrap().state,
+        wire::StreamState::Resident
+    ));
+    assert_eq!(drawn.get(), 1, "not drawn once its group landed");
+    assert!(og_engine_destroy(early));
+
+    let late = start(Rc::default());
+    spawn(late);
+    assert_eq!(
+        run(late, 0, 100),
+        early_hash,
+        "a late group changed the world"
+    );
+    assert!(og_engine_destroy(late));
+
+    // A snapshot taken while the group is still loading restores and
+    // replays to the same world.
+    let saved = start(Rc::default());
+    spawn(saved);
+    hold.set(true);
+    assert!(og_engine_advance(saved, 40).ok);
+    let snap = og_world_snapshot(saved, None).unwrap();
+    assert!(og_engine_destroy(saved));
+    let restored = start(Rc::default());
+    load(restored);
+    og_world_restore(restored, snap, None).unwrap();
+    assert_eq!(run(restored, 40, 60), early_hash, "the restore diverged");
+    assert!(og_engine_destroy(restored));
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -709,6 +709,7 @@ pub(crate) fn insert_model(
         handle(index),
         crate::present::fx::ModelInfo {
             id: id.clone(),
+            group: group.clone(),
             meshes: prim_meshes,
             prim_mesh,
             part_nodes: parts.nodes,
