@@ -18,7 +18,7 @@
 // To change a rule, copy this file into the game and list the copies in
 // GameDesc.systems instead of og.systems.abilities.
 
-import type { Entity, World } from "@origingame/engine";
+import type { AbilityView, Entity, StatusView, World } from "@origingame/engine";
 import { calls, defineSystem, BUILTINS, type SystemToken, type Token } from "../runtime.ts";
 
 const T = BUILTINS as unknown as Record<string, Token>;
@@ -304,5 +304,51 @@ export function statValue(world: World, stat: Entity | null, fallback: number): 
   return s.value > 0 ? s.value : s.base;
 }
 
+/** The world's tick rate (og.Time.rate). */
+function rate(world: World): number {
+  const time = (world.resource as (t: Token) => Got<{ rate: number }>)(T.Time!);
+  return time.ok && time.value.rate > 0 ? time.value.rate : 60;
+}
+
+/** og.abilities.view: an ability as a slot shows it. */
+export function view(world: World, ability: Entity): AbilityView | null {
+  const a = get<AbilityValue>(world, ability, Ability);
+  if (!a) return null;
+  const hz = rate(world);
+  // An empty ability waits for its recharge; one with a charge, for its lock.
+  let left = 0;
+  let whole = 0;
+  if (a.charges === 0 && a.rechargeTicks > 0) {
+    left = Math.max(0, a.rechargeTicks - a.rechargedTicks);
+    whole = a.rechargeTicks;
+  } else if (a.lockLeftTicks > 0) {
+    left = a.lockLeftTicks;
+    whole = Math.max(a.lockTicks, a.lockLeftTicks);
+  }
+  const pool = a.pool && a.cost > 0 ? get<StatValue>(world, a.pool, Stat) : null;
+  return {
+    action: a.action,
+    cooldown: left / hz,
+    cooldownMax: whole / hz,
+    charges: a.charges,
+    maxCharges: a.maxCharges,
+    cost: a.cost,
+    unaffordable: pool !== null && pool.value < a.cost,
+    ready: blocked(world, a) === null,
+  };
+}
+
+/** og.abilities.statuses: the applied statuses on a target. */
+export function statuses(world: World, target: Entity): StatusView[] {
+  const hz = rate(world);
+  const out: StatusView[] = [];
+  for (const e of [...world.children(target)].sort((a, b) => (a as number) - (b as number))) {
+    const s = get<StatusValue>(world, e, Status);
+    if (!s || !s.applied) continue;
+    out.push({ id: String(e), status: e, kind: s.kind, stacks: s.stacks, remaining: s.ticks / hz, strength: s.strength });
+  }
+  return out;
+}
+
 /** og.abilities' functions (IDL `host false`). */
-export const abilitiesModule = Object.freeze({ ready, use, statValue });
+export const abilitiesModule = Object.freeze({ ready, use, view, statuses, statValue });

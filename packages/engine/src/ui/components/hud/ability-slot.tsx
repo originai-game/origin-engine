@@ -29,9 +29,9 @@ export interface AbilitySlotProps {
   maxCharges: number;
   /** How many are left (a quick item: potions, scrolls), at the bottom's end; 0 shows none. */
   count: number;
-  /** Its cost (40) at the bottom left while ready; empty is none. */
-  cost: string;
-  /** Not enough resource: dimmed icon with crisp red cost/shortage indicator. */
+  /** Its cost (40, or as the game words it) in the face's top-start corner while not cooling, locked or an ultimate; empty or 0 is none (a shortage drop still shows when unaffordable). */
+  cost: string | number;
+  /** Not enough resource: dimmed icon with crisp red cost/shortage indicator; it can still be pressed. Default false. */
   unaffordable?: boolean;
   /** The target is out of range: dimmed icon with red range wash; it can still be pressed. Default false. */
   outOfRange?: boolean;
@@ -102,7 +102,7 @@ export function AbilitySlot(props: AbilitySlotProps) {
             dangerWashClass={packClass("Ability", "tint")}
             slash={props.disabled && !props.locked}
             slashClass={packClass("Ability", "slash")}
-            cost={props.cost}
+            cost={props.cost ? String(props.cost) : ""}
             unaffordable={props.unaffordable}
             showCost={(Boolean(props.cost) || props.unaffordable === true) && !cooling() && !props.locked && !ult()}
             costChipClass={props.unaffordable ? packClass("Ability", "chip", "short") : packClass("Ability", "chip", "cost")}

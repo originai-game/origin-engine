@@ -198,6 +198,67 @@ pub fn r#use(
 ) -> Result<Void> {
 }
 
+/// An og.Ability as a slot shows it (og.abilities.view): its waits in seconds and whether it can be used, under the names AbilitySlot's props take.
+pub struct AbilityView {
+    /// The input action that uses it; empty for none.
+    pub action: String,
+    /// Seconds until it can be used again: its recharge while it has no charge, else what is left of its lock; 0 when neither holds it.
+    pub cooldown: f32,
+    /// The whole length of that wait in seconds: `cooldown` over it is the share left. 0 when it waits for nothing.
+    pub cooldownMax: f32,
+    /// The charges it has.
+    pub charges: u32,
+    /// The charges it holds at most.
+    pub maxCharges: u32,
+    /// What a use takes from its pool.
+    pub cost: f32,
+    /// Its pool holds less than its cost.
+    pub unaffordable: bool,
+    /// It can be used now (og.abilities.ready).
+    pub ready: bool,
+}
+
+/// An og.Status on a target as a HUD shows it (og.abilities.statuses), under the names a StatusGrid effect takes.
+pub struct StatusView {
+    /// A stable key for it: its entity, as text.
+    pub id: String,
+    /// The og.Status entity.
+    pub status: Entity,
+    /// Its kind: what the game names and draws it by.
+    pub kind: String,
+    /// The stacks it holds.
+    pub stacks: u32,
+    /// Seconds left; 0 lasts until it is despawned.
+    pub remaining: f32,
+    /// Its strength.
+    pub strength: f32,
+}
+
+/// What a slot shows of an ability: its cooldown in seconds (the recharge of an empty one, else its lock), its charges, its cost and whether it can be used. The fields are AbilitySlot's props, so a component spreads it: `<AbilitySlot {...slot()} icon="fire" name="Fireball" … />` with `const slot = useRead((world) => og.abilities.view(world, fireball))`. Reads og.Ability, its pool's og.Stat and og.Time.
+#[og::aliases(
+    "ability cooldown, cooldown seconds, skill slot data, hotbar data, cooldown remaining, ability ui"
+)]
+#[og::host(false)]
+#[og::returns("Null for an entity without og.Ability.")]
+pub fn view(
+    /// The world.
+    world: World,
+    /// The og.Ability.
+    ability: Entity,
+) -> Option<AbilityView> {
+}
+
+/// The statuses on a target, in entity order: each og.Status among `target`'s children that og.systems.abilities has applied, with its time left in seconds. The fields are a StatusGrid effect's, so a component adds only what the game owns, its icon and name: `statuses().map((s) => ({ ...s, icon: ICON[s.kind], name: t(s.kind) }))`. Reads og.Status and og.Time.
+#[og::aliases("buffs, debuffs, status effects on, active effects, buff bar data, effect list")]
+#[og::host(false)]
+pub fn statuses(
+    /// The world.
+    world: World,
+    /// Whose statuses.
+    target: Entity,
+) -> List<StatusView> {
+}
+
 /// A stat's number now: its og.Stat.value once og.systems.abilities has computed it, its base while the value is still 0 (the tick it was spawned, before the systems ran), and `fallback` for no entity or one without og.Stat. A system calling it lists og.Stat among its reads.
 #[og::aliases("stat value, read stat, attribute value, current stat")]
 #[og::host(false)]

@@ -197,31 +197,29 @@ function finishVictory(world: World, hero: Entity, r: {
   });
 }
 
-function abilityCooldownView(
-  a: { charges: number; maxCharges: number; rechargeTicks: number; rechargedTicks: number; lockTicks: number; lockLeftTicks: number; cost: number } | null,
-  mana: number,
-) {
-  if (!a) {
+/** How the HUD shows each status kind: its icon, its name, its whole length in seconds and when its last seconds begin. */
+const BUFFS: Record<string, { icon: string; nameKey: string; duration: number; expiring: number }> = {
+  regen: { icon: "leaf", nameKey: "kit.rpg.status.regen", duration: 4, expiring: 1.5 },
+  ward: { icon: "shield", nameKey: "kit.rpg.status.ward", duration: 3, expiring: 1.2 },
+  blessing: { icon: "star", nameKey: "kit.rpg.status.blessing", duration: 0, expiring: 0 },
+};
+
+/** An ability's slot as the HUD's store carries it, from the engine's own account of it (og.abilities.view). */
+function abilityCooldownView(world: World, ability: Entity | null) {
+  const v = ability === null ? null : og.abilities.view(world, ability);
+  if (!v) {
     return { cooldown: 0, time: "", ready: false, unaffordable: false, leftSec: 0, totalSec: 1, charges: 0, maxCharges: 0 };
   }
-  const rechargeLeft = a.charges < a.maxCharges ? Math.max(0, a.rechargeTicks - a.rechargedTicks) : 0;
-  let cooldown = 0;
-  let time = "";
-  let leftSec = 0;
-  let totalSec = Math.max(1, a.rechargeTicks) / 60;
-  if (a.charges === 0 && a.rechargeTicks > 0) {
-    cooldown = rechargeLeft / a.rechargeTicks;
-    time = `${Math.ceil(rechargeLeft / 60)}`;
-    leftSec = rechargeLeft / 60;
-  } else if (a.lockLeftTicks > 0 && a.lockTicks > 0) {
-    cooldown = a.lockLeftTicks / a.lockTicks;
-    time = `${Math.ceil(a.lockLeftTicks / 60)}`;
-    leftSec = a.lockLeftTicks / 60;
-    totalSec = a.lockTicks / 60;
-  }
-  const unaffordable = mana < a.cost;
-  const ready = a.charges > 0 && a.lockLeftTicks === 0 && !unaffordable;
-  return { cooldown, time, ready, unaffordable, leftSec, totalSec, charges: a.charges, maxCharges: a.maxCharges };
+  return {
+    cooldown: v.cooldownMax > 0 ? v.cooldown / v.cooldownMax : 0,
+    time: v.cooldown > 0 ? `${Math.ceil(v.cooldown)}` : "",
+    ready: v.ready,
+    unaffordable: v.unaffordable,
+    leftSec: v.cooldown,
+    totalSec: v.cooldownMax || 1,
+    charges: v.charges,
+    maxCharges: v.maxCharges,
+  };
 }
 
 function facingQuaternion(faceX: number, faceZ: number) {
@@ -843,46 +841,11 @@ const Play = defineSystem("KitRpg", {
     });
   }
 
-  // Collect active StatusGrid buffs on the hero from ECS og.Status children.
-  const buffs: RpgBuffState[] = [];
-  for (const child of world.children(hero)) {
-    const statusRes = world.get(child, og.Status);
-    if (!statusRes.ok) continue;
-    const status = statusRes.value;
-    if (status.kind === "regen") {
-      const rem = status.ticks / 60;
-      buffs.push({
-        id: "regen",
-        icon: "leaf",
-        nameKey: "kit.rpg.status.regen",
-        stacks: status.stacks,
-        remaining: rem,
-        duration: 4,
-        expiring: rem > 0 && rem <= 1.5,
-      });
-    } else if (status.kind === "ward") {
-      const rem = status.ticks / 60;
-      buffs.push({
-        id: "ward",
-        icon: "shield",
-        nameKey: "kit.rpg.status.ward",
-        stacks: status.stacks,
-        remaining: rem,
-        duration: 3,
-        expiring: rem > 0 && rem <= 1.2,
-      });
-    } else if (status.kind === "blessing") {
-      buffs.push({
-        id: "blessing",
-        icon: "star",
-        nameKey: "kit.rpg.status.blessing",
-        stacks: 1,
-        remaining: 0,
-        duration: 0,
-        expiring: false,
-      });
-    }
-  }
+  // The hero's statuses as the engine lists them; the game owns each kind's icon, name and length.
+  const buffs: RpgBuffState[] = og.abilities.statuses(world, hero).flatMap((s) => {
+    const shown = BUFFS[s.kind];
+    return shown ? [{ id: s.kind, icon: shown.icon, nameKey: shown.nameKey, stacks: s.stacks, remaining: s.remaining, duration: shown.duration, expiring: s.remaining > 0 && s.remaining <= shown.expiring }] : [];
+  });
 
   // Build live RpgBackpack items from ECS og.Container slots.
   const bagItems: RpgBagItem[] = [];
@@ -912,10 +875,8 @@ const Play = defineSystem("KitRpg", {
     });
   }
 
-  const cleaveComp = cleaveAbility !== null ? world.get(cleaveAbility, og.Ability) : null;
-  const wardComp = wardAbility !== null ? world.get(wardAbility, og.Ability) : null;
-  const cleaveUi = abilityCooldownView(cleaveComp?.ok ? cleaveComp.value : null, manaNow);
-  const wardUi = abilityCooldownView(wardComp?.ok ? wardComp.value : null, manaNow);
+  const cleaveUi = abilityCooldownView(world, cleaveAbility);
+  const wardUi = abilityCooldownView(world, wardAbility);
   const healCount = r.elixirs + r.herbs;
   const healReady = healCount > 0 && health < healthMax;
 

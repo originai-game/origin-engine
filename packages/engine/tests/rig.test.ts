@@ -1,7 +1,8 @@
 // Contracts of the mechanisms a game takes from the engine instead of copying:
 // - og.rig: each view's camera controller and projection, and where `rig.move` moves a hero
 // - og.nav.gridFromBoxes and og.nav.slideBox
-// - og.abilities.statValue
+// - og.abilities.statValue, og.abilities.view and og.abilities.statuses
+// - useRecord, useResource and useRead: the world as a component reads it at each tick boundary
 // - og.platform.submitBest's improvement rule, and that it never replaces a better stored best
 import { beforeAll, expect, test } from "bun:test";
 import { og } from "@origingame/engine";
@@ -9,6 +10,7 @@ import type { Entity, RigView, World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
 import { localPlatform, memoryPersistence } from "../src/platform-local.ts";
+import { mount, useRead, useRecord, useResource } from "../src/ui/index.ts";
 
 beforeAll(() => {
   loadNativeHost();
@@ -119,6 +121,72 @@ test("og.abilities.statValue reads a stat's value, then its base, then the fallb
   expect(engine.advance(1).ok).toBeTrue();
   expect(og.abilities.statValue(world, stat, 99)).toBe(10);
   expect(og.abilities.statValue(world, null, 99)).toBe(99);
+  engine.destroy();
+});
+
+test("a component reads records, resources and ability facts at each tick boundary, and an unchanged read is the same value", () => {
+  const read = {} as {
+    mana: ReturnType<typeof useRecord<typeof og.Stat>>;
+    time: ReturnType<typeof useResource<typeof og.Time>>;
+    slot: () => ReturnType<typeof og.abilities.view>;
+    statuses: () => ReturnType<typeof og.abilities.statuses>;
+  };
+  const engine = start(og.game({
+    systems: [...og.systems.abilities],
+    start(world: World) {
+      const hero = must(world.spawn({ name: "hero" }));
+      const mana = must(world.spawn({ name: "mana", bare: true }));
+      must(world.insert(mana, og.Stat, { base: 50 }));
+      const bolt = must(world.spawn({ name: "bolt", bare: true }));
+      must(world.insert(bolt, og.Ability, { maxCharges: 1, charges: 1, rechargeTicks: 120, lockTicks: 30, pool: mana, cost: 20 }));
+      const haste = must(world.spawn({ name: "haste", bare: true, parent: hero }));
+      must(world.insert(haste, og.Status, { kind: "haste", ticks: 90, stacks: 2, maxStacks: 3 }));
+    },
+    // GameDesc.ui only reads: the hooks' first reads are among what it may.
+    ui(world: World) {
+      mount(world, () => {
+        read.mana = useRecord(() => world.find("mana"), og.Stat);
+        read.time = useResource(og.Time);
+        read.slot = useRead((w) => og.abilities.view(w, w.find("bolt") as Entity));
+        read.statuses = useRead((w) => og.abilities.statuses(w, w.find("hero") as Entity));
+        return null;
+      }, {});
+    },
+  }));
+  const world = engine.world;
+  expect(engine.advance(2).ok).toBeTrue();
+  const rate = read.time()!.rate;
+  expect(rate).toBeGreaterThan(0);
+  expect(read.mana()).toMatchObject({ base: 50, value: 50 });
+  expect(read.slot()).toEqual({ action: "", cooldown: 0, cooldownMax: 0, charges: 1, maxCharges: 1, cost: 20, unaffordable: false, ready: true });
+  const [haste] = read.statuses();
+  expect(read.statuses().length).toBe(1);
+  expect(haste).toMatchObject({ id: String(world.find("haste")), status: world.find("haste"), kind: "haste", stacks: 2 });
+  expect(haste!.remaining).toBeCloseTo(88 / rate, 5);
+
+  // Nothing about the stat or the ability moved: the same values, so nothing that reads them redraws.
+  const mana = read.mana(), slot = read.slot();
+  expect(engine.advance(1).ok).toBeTrue();
+  expect(read.mana()).toBe(mana);
+  expect(read.slot()).toBe(slot);
+  expect(read.statuses()[0]!.remaining).toBeCloseTo(87 / rate, 5);
+
+  // Used: its cost leaves the pool, and it waits for its recharge, in seconds.
+  must(og.abilities.use(world, world.find("bolt") as Entity));
+  expect(engine.advance(1).ok).toBeTrue();
+  expect(read.mana()!.value).toBe(30);
+  expect(read.slot()).toMatchObject({ charges: 0, cooldownMax: 120 / rate, unaffordable: false, ready: false });
+  expect(read.slot()!.cooldown).toBeGreaterThan(118 / rate - 1e-6);
+  expect(read.slot()!.cooldown).toBeLessThanOrEqual(120 / rate);
+  // A second use is refused, and the pool holding less than the cost reads unaffordable.
+  must(world.set(world.find("mana") as Entity, og.Stat, { base: 5 }));
+  expect(engine.advance(1).ok).toBeTrue();
+  expect(read.slot()!.unaffordable).toBeTrue();
+  // A dead entity reads undefined, an entity without og.Ability null.
+  must(world.despawn(world.find("mana") as Entity));
+  expect(engine.advance(1).ok).toBeTrue();
+  expect(read.mana()).toBeUndefined();
+  expect(og.abilities.view(world, world.find("hero") as Entity)).toBeNull();
   engine.destroy();
 });
 

@@ -4,7 +4,7 @@
 // as a value. `mount` puts a component on a world's UI; `useStore` reads a store
 // as a signal; `t` and the formatters read the mount's world.
 
-import type { ParticleEmitter, Texture, UiHudSlot, UiLayout, Viewport, World } from "@origingame/engine";
+import type { AnyComponent, AnyResource, Entity, ParticleEmitter, Texture, UiHudSlot, UiLayout, Value, Viewport, World } from "@origingame/engine";
 import { abi } from "../runtime/host.ts";
 import { decodeWire, encodeWireOpt } from "../runtime/wire.ts";
 import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as RtUiNode, component, cond, each, element, insert, spread } from "./rt.ts";
@@ -421,6 +421,80 @@ export function useStore<T>(store: { subscribe(run: (value: T) => void): () => v
     return view as T;
   });
   return () => fields() ?? value();
+}
+
+/** `next`, or `prev` wherever the two hold the same plain data: a read that changed nothing gives the value it gave before. */
+function kept<T>(next: T, prev: unknown): T {
+  if (Object.is(next, prev) || typeof next !== "object" || next === null || typeof prev !== "object" || prev === null) return next;
+  const list = Array.isArray(next);
+  if (list !== Array.isArray(prev)) return next;
+  const proto = Object.getPrototypeOf(next);
+  if (!list && proto !== Object.prototype && proto !== null) return next;
+  const from = next as Record<string, unknown>, before = prev as Record<string, unknown>;
+  const keys = Object.keys(from);
+  let same = keys.length === Object.keys(before).length;
+  const out: Record<string, unknown> = list ? [] as unknown as Record<string, unknown> : {};
+  for (const key of keys) {
+    const part = kept(from[key], before[key]);
+    out[key] = part;
+    same &&= Object.hasOwn(before, key) && Object.is(part, before[key]);
+  }
+  return (same ? prev : out) as T;
+}
+
+/**
+ * What `read` makes of the world, read again at each tick boundary: how a
+ * component shows the simulation's own state (a record, a resource, an engine
+ * fact such as `og.abilities.view` or `og.story.quests`) without the game
+ * copying it into a store each tick. A read that gives the same data gives
+ * the same value, part by part, so only what changed redraws. `read` only
+ * reads: it never writes the world, and what it reads never feeds the
+ * simulation. It runs outside every system; in a component mounted from
+ * inside a system, its first read is that system's and needs the resources
+ * read among the system's reads. Read inside a mount.
+ */
+export function useRead<T>(read: (world: World) => T): Accessor<T> {
+  const world = useWorld(), clock = useClock();
+  return createMemo<T>((prev) => {
+    clock();
+    return kept(untrack(() => read(world)), prev);
+  });
+}
+
+/**
+ * An entity's component as the simulation last left it, read again at each
+ * tick boundary (`useRead`): `const health = useRecord(hero, og.Stat)`, then
+ * `<StatBar value={health()?.value ?? 0} max={100} />`. `entity` is an entity
+ * or a function giving one (a prop); undefined while there is no entity, it
+ * is dead or it has no such component. Read inside a mount.
+ */
+export function useRecord<C extends AnyComponent>(entity: Entity | null | undefined | Accessor<Entity | null | undefined>, component: C): Accessor<Value<C> | undefined> {
+  return useRead((world) => {
+    const e = typeof entity === "function" ? entity() : entity;
+    if (!e) return undefined;
+    const got = world.get(e, component);
+    return got.ok ? got.value : undefined;
+  });
+}
+
+/**
+ * A resource's fields as the simulation last left them, read again at each
+ * tick boundary (`useRead`): `const score = useResource(Score)`, then
+ * `<Text>{score()?.value}</Text>`. A copy of its fields, never the live
+ * handle, so nothing here writes it; undefined for a resource the world does
+ * not have. Read inside a mount.
+ */
+export function useResource<R extends AnyResource>(resource: R): Accessor<Value<R> | undefined> {
+  return useRead((world) => {
+    const got = world.resource(resource);
+    if (!got.ok) return undefined;
+    const handle = got.value as Record<string, unknown>, fields: Record<string, unknown> = {};
+    for (const key of Object.keys(handle)) {
+      const value = handle[key];
+      if (typeof value !== "function") fields[key] = value;
+    }
+    return fields as Value<R>;
+  });
 }
 
 /** The mount's world, read with its locale so the caller redraws when the locale changes. */
