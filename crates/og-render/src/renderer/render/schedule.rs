@@ -323,6 +323,12 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     }
     if d.prepass {
         push(FramePass::Prepass);
+        // Trace the opaque receivers and casters. The water prepass replaces
+        // their depth and normals for reflections; water does not cast an
+        // opaque silhouette onto the shore or the ground under the stream.
+        if d.contact {
+            push(FramePass::Contact);
+        }
         if d.water_prepass {
             push(FramePass::WaterPrepass);
         }
@@ -340,9 +346,6 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
         if resolution == AoResolution::Half {
             push(FramePass::AoUpsample);
         }
-    }
-    if d.contact {
-        push(FramePass::Contact);
     }
     if d.particles {
         push(FramePass::Particles);
