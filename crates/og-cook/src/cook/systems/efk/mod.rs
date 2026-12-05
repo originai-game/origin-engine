@@ -37,12 +37,11 @@ pub fn handles(rel: &str) -> bool {
     EXTENSIONS.contains(&super::ext(rel).as_str())
 }
 
-/// Reads and converts an Effekseer project's bytes; a `hit` gets a light
-/// and a shake at its impact.
-pub fn convert(bytes: &[u8], links: &Links<'_>, hit: bool) -> Result<Conversion, String> {
+/// Reads and converts an Effekseer project's bytes.
+pub fn convert(bytes: &[u8], links: &Links<'_>) -> Result<Conversion, String> {
     let root = xml::read_project(bytes)?;
     let p = project::read(&root)?;
-    convert::convert(&p, links, hit)
+    convert::convert(&p, links)
 }
 
 /// Editable declarations use the checked author schema, not another language
@@ -95,7 +94,7 @@ pub(crate) fn expand(sources: &mut Vec<Source>, consumed: &mut BTreeSet<String>)
             asset: &asset,
             read: &read_file,
         };
-        let c = match convert(&s.bytes, &links, false) {
+        let c = match convert(&s.bytes, &links) {
             Ok(c) => c,
             Err(e) => {
                 s.error = Some(format!("Effekseer import: {e}"));
@@ -203,7 +202,6 @@ pub(crate) fn warnings(
                 asset: &resolve,
                 read: &read,
             },
-            false,
         ) else {
             continue;
         };
@@ -240,7 +238,7 @@ pub struct Imported {
 /// or importing more effects, is idempotent). Asset ids are relative to
 /// `root` (the game project), by default the nearest folder containing
 /// `og-project.json`. `out` must be inside that project's `content/`.
-pub fn import(file: &Path, out: &Path, root: Option<&Path>, hit: bool) -> Result<Imported, String> {
+pub fn import(file: &Path, out: &Path, root: Option<&Path>) -> Result<Imported, String> {
     let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let out = out
@@ -345,7 +343,6 @@ pub fn import(file: &Path, out: &Path, root: Option<&Path>, hit: bool) -> Result
             asset: &asset,
             read: &read,
         },
-        hit,
     )?;
     let write = |path: PathBuf, b: &[u8]| -> Result<PathBuf, String> {
         if let Some(d) = path.parent() {

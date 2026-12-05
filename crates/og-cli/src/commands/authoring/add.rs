@@ -726,7 +726,6 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                         Path::new(from),
                         &out,
                         Some(&import_root),
-                        false,
                     )?;
                     // The importer emits a module-local graph rooted at base.
                     // Rebind its generated static IDs when that root is a

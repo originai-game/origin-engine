@@ -207,28 +207,22 @@ struct Ctx<'a> {
     onsets: Vec<Onset>,
 }
 
-/// What an element adds to the picture as it starts: where and when, its
-/// size (m) and its brightness over that area, and its colour.
+/// What an element adds to the picture as it starts: when, and its size
+/// times its brightness over that area.
 #[derive(Clone, Copy, Debug)]
 struct Onset {
     at: f32,
-    offset: Vec3,
-    extent: f32,
     weight: f32,
-    color: [f32; 3],
 }
 
 impl Onset {
     /// An element of `count` parts `extent` across in colour `c` (linear,
-    /// with alpha) starting at `at` seconds where `offset` is.
-    fn new(at: f32, offset: Vec3, extent: f32, count: f32, c: [f32; 4]) -> Onset {
+    /// with alpha) starting at `at` seconds.
+    fn new(at: f32, extent: f32, count: f32, c: [f32; 4]) -> Onset {
         let peak = c[0].max(c[1]).max(c[2]).max(1e-4);
         Onset {
             at,
-            offset,
-            extent,
             weight: count * extent * extent * peak.min(4.0) * c[3].clamp(0.0, 1.0),
-            color: [c[0] / peak, c[1] / peak, c[2] / peak],
         }
     }
 }
@@ -251,39 +245,6 @@ fn impact_frame(onsets: &[Onset], duration: f32) -> Option<u32> {
         .into_iter()
         .fold((0, 0.0), |b, (f, w)| if w > b.1 { (f, w) } else { b });
     (w > 0.0).then_some(f)
-}
-
-/// A hit's light and shake at its impact frame `f`: a flash in the colour
-/// of what starts there, as far as it reaches, and a shake by its size.
-fn hit_elements(onsets: &[Onset], f: u32) -> [Value; 2] {
-    let at = f as f32 / FPS;
-    let here: Vec<&Onset> = onsets
-        .iter()
-        .filter(|o| (o.at * FPS).round().max(0.0) as u32 == f)
-        .collect();
-    let total: f32 = here.iter().map(|o| o.weight).sum::<f32>().max(1e-6);
-    let mean = |g: &dyn Fn(&Onset) -> Vec3| {
-        here.iter()
-            .fold(Vec3::ZERO, |a, o| a + g(o) * (o.weight / total))
-    };
-    let c = mean(&|o| Vec3::from(o.color));
-    let c = c / c.max_element().max(1e-4);
-    let offset = mean(&|o| o.offset);
-    let extent = here.iter().map(|o| o.extent).fold(0.0, f32::max);
-    let mut light = json!({"at": q(at), "life": 0.3, "node": {
-        "kind": "light", "color": qs(c.to_array()),
-        "intensity": {"kind": "curve", "keys": [[0, 8], [1, 0]]},
-        "distance": q((extent * 4.0).clamp(2.0, 12.0))
-    }});
-    if offset.length() > 1e-4 {
-        light["offset"] = json!(qs(offset.to_array()));
-    }
-    [
-        light,
-        json!({"at": q(at), "node": {
-            "kind": "shake", "trauma": q((0.1 + extent * 0.1).clamp(0.1, 0.4))
-        }}),
-    ]
 }
 
 impl Ctx<'_> {
@@ -343,8 +304,8 @@ fn png_size(b: &[u8]) -> Option<[f32; 2]> {
     None
 }
 
-/// Converts a read project; a `hit` gets a light and a shake at its impact.
-pub fn convert(project: &Project, links: &Links<'_>, hit: bool) -> Result<Conversion, String> {
+/// Converts a read project.
+pub fn convert(project: &Project, links: &Links<'_>) -> Result<Conversion, String> {
     let mut cx = Ctx {
         links,
         findings: Vec::new(),
@@ -381,16 +342,10 @@ pub fn convert(project: &Project, links: &Links<'_>, hit: bool) -> Result<Conver
         cx.end
     }
     .max(1.0 / FPS);
-    // A one-shot's impact; a hit's light and shake there.
+    // A one-shot's impact.
     let impact = (!cx.looping)
         .then(|| impact_frame(&cx.onsets, duration))
         .flatten();
-    if let Some(f) = impact
-        && hit
-        && cx.elements.len() + 2 <= MAX_ELEMENTS
-    {
-        cx.elements.extend(hit_elements(&cx.onsets, f));
-    }
     let mut declaration =
         json!({"duration": q(duration), "looping": cx.looping, "elements": cx.elements});
     if let Some(f) = impact {

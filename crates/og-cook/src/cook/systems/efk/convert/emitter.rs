@@ -176,7 +176,7 @@ fn emitter_element(cx: &mut Ctx<'_>, p: &Place, sch: &Schedule, e: &Emitted, lif
     let (k, size, color) = e.onset;
     if k > 0.0 {
         cx.onsets
-            .push(Onset::new(at, place.offset, size, k.min(256.0), color));
+            .push(Onset::new(at, size, k.min(256.0), color));
     }
 }
 

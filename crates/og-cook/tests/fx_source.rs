@@ -20,7 +20,7 @@ fn effekseer_import_writes_checked_content_and_matching_native_fx() {
         .save(dir.join("leaf.png"))
         .unwrap();
     let out = dir.join("content/fx");
-    let imported = efk::import(&source, &out, None, true).unwrap();
+    let imported = efk::import(&source, &out, None).unwrap();
     assert_eq!(imported.id, "base/fx/burst");
     assert_eq!(imported.written.len(), 4);
     assert!(
@@ -41,7 +41,6 @@ fn effekseer_import_writes_checked_content_and_matching_native_fx() {
             asset: &|_| "base/fx/textures/leaf".into(),
             read: &read,
         },
-        true,
     )
     .unwrap();
     for path in imported
@@ -57,12 +56,6 @@ fn effekseer_import_writes_checked_content_and_matching_native_fx() {
             let native = VfxInput::schema().decode(input).unwrap().build().unwrap();
             assert_eq!(native, conversion.vfx);
             assert!(native.events.iter().any(|e| e.name == "impact"));
-            assert!(
-                native
-                    .elements
-                    .iter()
-                    .any(|e| matches!(e.kind, og_bundle::vfx::VfxKind::Light { .. }))
-            );
         } else if kind == "particles" {
             let input = ParticlesInput::schema().decode(input).unwrap();
             let native =
@@ -127,7 +120,7 @@ fn effekseer_import_writes_checked_content_and_matching_native_fx() {
             .duration,
         conversion.vfx.duration
     );
-    assert!(efk::import(&source, &dir.join("assets/wrong"), Some(&dir), false).is_err());
+    assert!(efk::import(&source, &dir.join("assets/wrong"), Some(&dir)).is_err());
 }
 
 fn shader_params() -> Vec<r::ShaderParam> {

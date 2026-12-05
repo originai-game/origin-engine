@@ -213,7 +213,7 @@ pub(super) fn mesh(cx: &mut Ctx<'_>, chain: &[&Node], p: &Place, sch: &Schedule,
         cx.end = cx.end.max(at + life / FPS);
         let widest = scale.iter().map(|k| k.1[0]).fold(0.0, f32::max);
         cx.onsets
-            .push(Onset::new(at, me.offset, base * widest * 2.0, 1.0, col));
+            .push(Onset::new(at, base * widest * 2.0, 1.0, col));
     }
 }
 
