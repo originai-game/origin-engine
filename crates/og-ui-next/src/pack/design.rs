@@ -370,9 +370,12 @@ pub fn default_pack_json() -> String {
             "celebrate-light": "@styles/shared/fx/reward.ui-material.ts",
             "celebrate-scrim": "@styles/shared/fx/reward-scrim.ui-material.ts"
         },
-        "effects": (["ambience", "bolt", "confetti", "embers", "explosion", "fire", "firework", "ice", "magic", "poison", "shadow", "smoke", "sparks", "splash", "trail", "celebrate-ring", "celebrate-flash"].map(|name| {
+        "effects": (["ambience", "confetti", "embers", "firework", "sparks", "trail", "celebrate-ring", "celebrate-flash"].map(|name| {
             (name.to_owned(), json!(format!("@styles/shared/fx/{name}.particles.ts")))
-        }).into_iter().chain([
+        }).into_iter().chain(["bolt", "explosion", "fire", "ice", "magic", "poison", "shadow", "smoke", "splash"].map(|name| {
+            // Drawn effects: a flipbook played once (fire loops).
+            (name.to_owned(), json!(format!("@styles/shared/fx/{name}.vfx.ts")))
+        })).chain([
             "charge", "charge-glow", "coin-glints", "coins", "flash", "glints", "light-column",
             "motes", "rays", "rise", "shards", "shock-ring", "twinkle", "wash",
         ].map(|name| {
