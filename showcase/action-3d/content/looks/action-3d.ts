@@ -45,8 +45,8 @@ export default file.look({
   Fog: {
     enabled: true,
     color: [0.62, 0.6, 0.62],
-    density: 0.012,
-    heightDensity: 0.08,
+    density: 0.008,
+    heightDensity: 0.05,
     height: 0.2,
     falloff: 0.9,
     anisotropy: 0.65,

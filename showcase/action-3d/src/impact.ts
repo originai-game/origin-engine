@@ -48,7 +48,7 @@ export const Impact = defineSystem("Impact", {
       must(og.time.hitStop(world, 7));
       og.camera.shake(world, 0.55);
       fx(world, FX.sparks, d.point, 0.9);
-      must(og.tween.flash(world, { entity: d.target, color: { r: 1, g: 0.25, b: 0.15 }, amount: 0.5, duration: 0.18 }));
+      must(og.tween.flash(world, { entity: d.target, color: { r: 0.85, g: 0.18, b: 0.1 }, amount: 0.16, duration: 0.12 }));
       play(world, d.target, "hurt");
       fight.playerHits += 1;
       if (fight.firstStruck === 0) fight.firstStruck = time.tick;
@@ -64,7 +64,7 @@ export const Impact = defineSystem("Impact", {
     fx(world, FX.flesh, d.point, w >= 2 ? 1.5 : 1.1);
     fx(world, FX.sparks, d.point, w >= 2 ? 0.9 : 0.6);
     if (w >= 2) fx(world, FX.slash, d.point, 1.2);
-    must(og.tween.flash(world, { entity: d.target, color: { r: 1, g: 0.85, b: 0.7 }, amount: w >= 2 ? 0.75 : 0.55, duration: 0.14 }));
+    must(og.tween.flash(world, { entity: d.target, color: { r: 1, g: 0.55, b: 0.3 }, amount: w >= 2 ? 0.2 : 0.12, duration: 0.1 }));
     play(world, d.target, "growl");
     // The hit itself: flesh for the lights, the crunch for the heavy and the kill.
     for (const sound of w >= 2 ? ["hit-heavy", "hit-flesh"] : ["hit-flesh"]) {

@@ -296,7 +296,7 @@ export const Knight = defineSystem("Knight", {
   const post = must(world.resource(og.PostEffects));
   if (fight.hurtFlash > 0) {
     fight.hurtFlash = Math.max(0, fight.hurtFlash - time.dt);
-    post.flash = fight.hurtFlash * 0.9;
+    post.flash = fight.hurtFlash * 0.3;
     post.flashColor = { r: 0.45, g: 0.02, b: 0.01 };
   } else if (post.flash !== 0) post.flash = 0;
 });

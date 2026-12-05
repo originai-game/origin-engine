@@ -170,8 +170,8 @@ function clutter(world: World): void {
 
 /** The dusk sun, the drifting ash and ground mist, the wind. */
 function air(world: World, sounds: { wind: Sound }): void {
-  const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.78, y: -0.16, z: -0.6 }) }));
-  must(world.insert(sun, og.DirectionalLight, { intensity: 0.55, color: { r: 1, g: 0.78, b: 0.6 }, castShadow: true, shadowDistance: 60, angularRadius: 0.4 }));
+  const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.5, y: -0.4, z: -0.77 }) }));
+  must(world.insert(sun, og.DirectionalLight, { intensity: 1.1, color: { r: 1, g: 0.78, b: 0.6 }, castShadow: true, shadowDistance: 60, angularRadius: 0.4 }));
   const fog = must(og.load.vfx(world, "base/vfx/cinematic-realism/ground-fog"));
   for (const [x, z] of [[-5, -3], [5, 3], [0, -8], [-4, 7], [6, -6]] as const) must(og.vfx.spawn(world, { asset: fog, position: { x, y: 0.05, z }, scale: 1.4 }));
   const wind = must(world.spawn({ name: "wind" }));
