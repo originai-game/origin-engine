@@ -30,14 +30,6 @@ const GRASS_PLANE_STRIDE: u32 = 32u;
 // How much a gust brightens the blades it presses down.
 const GRASS_GUST_SHEEN: f32 = 1.5;
 
-// The shiver of a full-detail blade's tip, in metres sideways: `t` 0 at
-// the root and 1 at the tip.
-fn grass_flutter(w: WindField, amount: f32, seed: f32, t: f32, height: f32, previous: bool) -> f32 {
-  let time = select(w.time.x, w.time.y, previous);
-  let shiver = sin(time * wind_periodic(11.0) + seed * 37.0 + t * 4.0);
-  return shiver * 0.06 * w.dir.z * amount * t * t * height;
-}
-
 // The clump (a Voronoi cell of side `size`) at point `p` of the terrain's
 // space: x its tint, y another value of it (its height and dryness), both
 // in [0, 1); zw the point's offset from the clump's centre.
@@ -69,7 +61,7 @@ fn grass_clump(p: vec2<f32>, size: f32, seed: u32) -> vec4<f32> {
 // GUST_SHEEN): the same on the blades and on the ground past them, so a
 // gust band rolls across both.
 fn grass_gust_sheen(w: WindField, at: vec2<f32>, amount: f32) -> f32 {
-  let g = wind_gust(w, at, false);
+  let g = wind_gust(w, at);
   return 1.0 + amount * w.dir.z * (smoothstep(0.4, 0.75, g) - 0.2);
 }
 

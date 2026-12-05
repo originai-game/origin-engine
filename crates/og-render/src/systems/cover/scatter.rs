@@ -826,7 +826,6 @@ pub(crate) struct ScatterPipelines<'a> {
     pub fx_layout: &'a wgpu::BindGroupLayout,
     /// The lit module's source with a material shader's hooks.
     pub lit_wgsl: Box<dyn Fn(&str) -> String + Send + Sync>,
-    pub shadow_wgsl: String,
     pub samples: u32,
     /// The wind field's lean (`wind_field.rs`) the copies and cards sway by.
     pub wind_field: wgpu::TextureView,
@@ -861,7 +860,7 @@ pub(crate) struct ScatterRenderer {
     /// The lit module with each material shader's hooks (the scene's
     /// shader index), made when a scatter's material first uses it, with
     /// the features it declares.
-    hooked: HashMap<usize, (wgpu::ShaderModule, Features)>,
+    hooked: HashMap<usize, (wgpu::ShaderModule, Features, wgpu::ShaderModule)>,
     lit_wgsl: Box<dyn Fn(&str) -> String + Send + Sync>,
     samples: u32,
     /// The lit and prepass kinds' pipelines, each as the variant for the
@@ -899,10 +898,6 @@ pub(crate) struct ScatterRenderer {
     frame: u64,
     /// Chunks built for the last frame.
     pub built: u32,
-    /// The tick the last frame drew (the analytic wind's previous phases).
-    last_time: Option<f64>,
-    /// The frame's og.Wind (`WindField`, group 2 binding 2).
-    wind_uniform: wgpu::Buffer,
     /// The wind field's lean (`wind_field.rs`) and the trample map.
     wind_field: wgpu::TextureView,
     trample: wgpu::TextureView,

@@ -46,19 +46,29 @@ pub(crate) fn scatter_lit_source(hooks: &str, kept: bool) -> String {
 }
 
 /// The scattered copies' shadow module.
-pub(crate) fn scatter_shadow_source() -> String {
-    format!(
-        "{LIBRARY_WGSL}{MATERIAL_WGSL}{MATERIAL_MAPS_WGSL}{MATERIAL_DISSOLVE_WGSL}{}{SHADOW_PASS_WGSL}{INSTANCE_WGSL}{}{}{}{}{}{}{}{}{}{}",
-        crate::wind::WIND_COMMON_WGSL,
-        crate::wind::WIND_LEAN_WGSL,
-        crate::trample::READ_WGSL,
-        crate::foliage::WGSL,
-        wgsl!("scatter_common.wgsl"),
-        wgsl!("scatter_shadow.wgsl"),
-        og_render_data::impostor::march_wgsl(),
-        wgsl!("impostor_common.wgsl"),
-        wgsl!("impostor_shadow.wgsl"),
-        wgsl!("crowd_card_common.wgsl"),
-        wgsl!("crowd_card_shadow.wgsl")
+pub(crate) fn scatter_shadow_source(hooks: &str) -> String {
+    assemble(
+        &[
+            LIBRARY_WGSL,
+            MATERIAL_WGSL,
+            MATERIAL_MAPS_WGSL,
+            wgsl!("material_stochastic.wgsl"),
+            MATERIAL_DISSOLVE_WGSL,
+            hooks,
+            SHADOW_PASS_WGSL,
+            INSTANCE_WGSL,
+            crate::wind::WIND_COMMON_WGSL,
+            crate::wind::WIND_LEAN_WGSL,
+            crate::trample::READ_WGSL,
+            crate::foliage::WGSL,
+            wgsl!("scatter_common.wgsl"),
+            wgsl!("scatter_shadow.wgsl"),
+            &og_render_data::impostor::march_wgsl(),
+            wgsl!("impostor_common.wgsl"),
+            wgsl!("impostor_shadow.wgsl"),
+            wgsl!("crowd_card_common.wgsl"),
+            wgsl!("crowd_card_shadow.wgsl"),
+        ],
+        &Capability::HOOKS_CALL,
     )
 }

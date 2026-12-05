@@ -83,7 +83,7 @@ impl ScatterRenderer {
         let mut spheres = Vec::new();
         for b in &all.scatters {
             // A still cover's shadow is kept (`still_shadow_parts`).
-            if !b.cast_shadows || b.sway == 0.0 {
+            if !b.cast_shadows || (b.sway == 0.0 && b.shader.is_none()) {
                 continue;
             }
             for k in &b.chunks {
@@ -116,7 +116,7 @@ impl ScatterRenderer {
         for b in all
             .scatters
             .iter()
-            .filter(|b| b.cast_shadows && b.sway == 0.0)
+            .filter(|b| b.cast_shadows && b.sway == 0.0 && b.shader.is_none())
         {
             for k in &b.chunks {
                 let Some(c) = self.chunks.get(k).filter(|c| c.buffer.is_some()) else {
@@ -145,8 +145,9 @@ impl ScatterRenderer {
         cards: CardSource<'_>,
         (cascade, still): (Option<u32>, bool),
     ) -> (u32, u32) {
-        let keep =
-            |b: &ScatterBatch| (b.sway == 0.0) == still && cascade.is_none_or(|c| c < b.cascades);
+        let keep = |b: &ScatterBatch| {
+            (b.sway == 0.0 && b.shader.is_none()) == still && cascade.is_none_or(|c| c < b.cascades)
+        };
         self.draw_where(
             pass,
             ScatterPass::Shadow,
@@ -262,7 +263,7 @@ impl ScatterRenderer {
             if (kind == ScatterPass::Shadow && !b.cast_shadows) || !keep(b) {
                 continue;
             }
-            let shader = b.shader.filter(|_| kind != ScatterPass::Shadow);
+            let shader = b.shader;
             let equal = kind == ScatterPass::Lit && camera && prepass_depth;
             let lit = (
                 shader,

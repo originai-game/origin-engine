@@ -42,7 +42,7 @@ struct GrassUniform {
   rows: vec4<u32>,      // xyz: rows of each level of detail, w: the sun's cascades the field casts into
   canopy: vec4<f32>,    // x: the canopy's extinction (per metre), y: its top (m): cover_blades.wgsl grass_canopy, z: clump lean, w: 1 seasonal
   style: vec4<f32>,     // x: tip_width (0..1), y: variants (1..16), z: 1 has texture, w: 1 MSAA alpha-to-coverage
-  wind: WindField,
+  wind: array<WindField, 2>,
 };
 
 @group(1) @binding(0) var<uniform> grass: GrassUniform;
@@ -183,14 +183,15 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   let rest = face * grass.motion.w * (0.3 + 0.7 * grass_random(b, 0x6cu)) + away * grass.canopy.z;
   // The wind field's lean at the root, now and as last drawn (wind_field.rs),
   // the stem's sway (foliage_sway.wgsl sway_stem).
-  let lean = wind_lean(grass_wind_tex, grass.wind, b.root.xz) * grass.motion.x;
+  let lean = wind_lean(grass_wind_tex, grass.wind[0], b.root.xz).xy * grass.motion.x;
+  let previous = wind_lean(grass_wind_tex, grass.wind[1], b.root.xz).zw * grass.motion.x;
   // Trampled (G3): pressed away from the pusher and down, swaying less,
   // recovering over the field's `recovery`.
   let tr = vegetation_trample(grass_trample_tex, grass.trample, b.root, tall, grass.motion.z);
   let crushed = clamp(tr.z, 0.0, 1.0);
   let free = 1.0 - crushed;
-  r.bend = clamp((rest + sway_stem(lean.xy, b.seed, grass.motion.y, grass.wind.time.x)) * free + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
-  r.previous_bend = clamp((rest + sway_stem(lean.zw, b.seed, grass.motion.y, grass.wind.time.y)) * free + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
+  r.bend = clamp((rest + sway_stem(lean, b.seed, grass.motion.y, grass.wind[0].time.x)) * free + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
+  r.previous_bend = clamp((rest + sway_stem(previous, b.seed, grass.motion.y, grass.wind[1].time.x)) * free + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
   tall *= 1.0 - 0.65 * crushed;
   r.height = tall;
   r.shown = b.rank < keep && lod == level && tall >= 0.01;
@@ -258,9 +259,8 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let curve = grass_curve(height, bend, droop);
   var point = grass_curve_point(curve, t);
   let tangent = normalize(grass_curve_tangent(curve, t) + vec3<f32>(0.0, 1e-5, 0.0));
-  if (r.lod == 0u) {
-    point += flutter_dir * grass_flutter(grass.wind, grass.shape.w, b.seed, t, height, eye.previous);
-  }
+  let wind = grass.wind[u32(eye.previous)];
+  point += flutter_dir * (0.17 * t * t * height * sway_leaf(wind.dir.z, grass.shape.w, b.seed * 37.0, wind.time.x));
 
   // A blade narrower on screen than the narrowest width widens, keeping
   // its taper: thinner ones shimmer. Textured cards and untextured LOD 2

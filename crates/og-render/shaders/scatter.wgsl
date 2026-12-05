@@ -79,15 +79,10 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
     leaf = scatter_leaf(f, model);
     rest = meshlet_grown(rest, f.leaf, leaf.leaf.kept);
   }
-  var sway: vec3<f32>;
-  var prev_sway: vec3<f32>;
-  if (foliage) {
-    sway = scatter_foliage_sway(rest, f, model, i.m3, scale, foliage_wind_unpack(frame.foliage_wind[0]), false);
-    prev_sway = scatter_foliage_sway(rest, f, model, i.m3, scale, foliage_wind_unpack(frame.foliage_wind[1]), true);
-  } else {
-    sway = scatter_sway(rest, i.m3, scale, false);
-    prev_sway = scatter_sway(rest, i.m3, scale, true);
-  }
+  let sway = scatter_offset(rest, f, model, foliage_wind_unpack(frame.foliage_wind[0]), false);
+  var prev_model = model;
+  prev_model[3] -= vec4f(scatter.moved.xyz, 0.0);
+  let prev_sway = scatter_offset(rest, f, prev_model, foliage_wind_unpack(frame.foliage_wind[1]), true);
   var world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway, 0.0);
   o.normal = normalize((model * vec4<f32>(v.normal, 0.0)).xyz);
   // Its autumn colour, which the fragment puts in place of its own, and
@@ -165,11 +160,7 @@ fn scatter_normal_map(n_geo: vec3<f32>, uv: vec2<f32>, dpx: vec3<f32>, dpy: vec3
 fn fs(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let h = scatter_hook(in, front);
   let mode = u32(material.flags.w);
-  var base_sample = vec4<f32>(1.0);
-  if ((mode & 64u) != 0u) {
-    base_sample = textureSampleBias(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv), texture_lod_bias());
-  }
-  let base = surface_color(h, shader_params(), season_mix(material.base_color * in.color, in.season) * base_sample);
+  let base = scatter_alpha(h, in.season, texture_lod_bias());
   let dpx = dpdxFine(in.world);
   let dpy = dpdyFine(in.world);
   let dlx = dpdxFine(in.local);
@@ -194,12 +185,7 @@ fn fs(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 @fragment
 fn fs_equal(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let h = scatter_hook(in, front);
-  let mode = u32(material.flags.w);
-  var base_sample = vec4<f32>(1.0);
-  if ((mode & 64u) != 0u) {
-    base_sample = textureSampleBias(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv), texture_lod_bias());
-  }
-  let base = surface_color(h, shader_params(), season_mix(material.base_color * in.color, in.season) * base_sample);
+  let base = scatter_alpha(h, in.season, texture_lod_bias());
   return scatter_lit(in, h, base, 1.0, dpdxFine(in.world), dpdyFine(in.world), dpdxFine(in.local), dpdyFine(in.local), dpdxFine(in.uv), dpdyFine(in.uv));
 }
 
@@ -322,7 +308,7 @@ struct ScatterPrepass {
 fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrepass {
   let h = scatter_hook(in, front);
   let params = shader_params();
-  let base = surface_color(h, params, season_mix(material.base_color * in.color, in.season) * textureSampleBias(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv), texture_lod_bias()));
+  let base = scatter_alpha(h, in.season, texture_lod_bias());
   let flat_n = normalize(cross(dpdxFine(in.world), dpdyFine(in.world)));
   if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || scatter_cut(in.fade, in.keep, in.clip.xy, frame.drawn.w)) {
     discard;

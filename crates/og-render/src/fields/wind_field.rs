@@ -14,7 +14,9 @@
 //! each blade still sways on its own on top of it.
 //!
 //! The field steps once per tick, never per frame: a frame at the tick
-//! already drawn steps nothing, and each tick's step reads that tick's
+//! already drawn advances no physics. Every frame interpolates the last
+//! two spring states and keeps the lean it showed for motion vectors.
+//! Each tick's step reads that tick's
 //! wind, so the same ticks draw the same field on every run. A first frame,
 //! a jump back or one of more than [`crate::fields::MAX_CATCH_UP`] ticks starts the field
 //! from the wind's target and runs [`WARM_STEPS`] ticks up to the tick
@@ -132,7 +134,7 @@ fn grid_of(cells: [IVec2; 2], origin: DVec2) -> WindGrid {
 struct Gpu {
     /// Asked for when the field is made; nothing steps until they are
     /// ready (gpu/deferred.rs).
-    pipelines: crate::deferred::Deferred<[wgpu::ComputePipeline; 5]>,
+    pipelines: crate::deferred::Deferred<[wgpu::ComputePipeline; 6]>,
     group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
     slots: u64,
@@ -165,7 +167,7 @@ pub(crate) struct WindFieldSim {
     /// This frame's steps (uniform slots) to encode.
     steps: u32,
     /// This frame's grid.
-    grid: WindGrid,
+    grid: [WindGrid; 2],
     /// The last tick something drove the field, the most it could lean
     /// then and its lean per m/s: what it settles with after.
     drive: Option<Drive>,
@@ -257,14 +259,14 @@ impl WindFieldSim {
             lean_view,
             last: None,
             steps: 0,
-            grid: NO_GRID,
+            grid: [NO_GRID; 2],
             drive: None,
             cap: 0.0,
         }
     }
 
     /// This frame's grid (`WindField.grid`, `grid_outer`).
-    pub(crate) fn grid(&self) -> WindGrid {
+    pub(crate) fn grids(&self) -> [WindGrid; 2] {
         self.grid
     }
 
@@ -303,6 +305,7 @@ impl WindFieldSim {
                 "jacobi_a",
                 "jacobi_b",
                 "project",
+                "present",
             ]
             .map(|entry| {
                 crate::traffic::create_compute_pipeline(
@@ -403,7 +406,7 @@ impl WindFieldSim {
         let motors_on = !scene.atmosphere.wind_motors.is_empty();
         let driven = wind.is_some() || motors_on;
         let off = |me: &mut Self| {
-            me.grid = NO_GRID;
+            me.grid = [NO_GRID; 2];
             me.last = None;
             me.drive = None;
             me.cap = lean_cap(wind, motors_on);
@@ -447,35 +450,39 @@ impl WindFieldSim {
         };
         let origin = scene.frame.origin.as_dvec3();
         let eye = scene.frame.camera.position.as_dvec3() + origin;
-        let cells = level_cells(DVec2::new(eye.x, eye.z));
+        let camera_cells = level_cells(DVec2::new(eye.x, eye.z));
         // The buffers are made once, with a slot for every warm-up tick;
         // new buffers hold nothing, so the field starts again.
         let fresh = self.gpu.is_none();
-        let Some(gpu) = self.gpu(device, WARM_STEPS) else {
-            self.grid = NO_GRID;
+        let Some(gpu) = self.gpu(device, WARM_STEPS + 1) else {
+            self.grid = [NO_GRID; 2];
             return;
         };
         // Its state is kept from step to step: while its pipelines are not
         // ready nothing steps (and nothing leans by it), and the first
         // frame that runs catches up the ticks since.
         if gpu.pipelines.ready().is_none() {
-            self.grid = NO_GRID;
+            self.grid = [NO_GRID; 2];
             return;
         }
         let uniform = gpu.uniform.clone();
         let last = if fresh { None } else { self.last.map(|l| l.0) };
         let steps = catch_up(last, scene.frame.tick, WARM_STEPS);
         let (restart, first, count) = (steps.restart, steps.first, steps.count);
-        self.grid = grid_of(cells, DVec2::new(origin.x, origin.z));
-        if count == 0 {
-            return;
+        let previous_cells = self.last.map_or(camera_cells, |l| l.1);
+        let cells = if count == 0 {
+            previous_cells
+        } else {
+            camera_cells
+        };
+        self.grid = [cells, previous_cells].map(|c| grid_of(c, DVec2::new(origin.x, origin.z)));
+        if last.is_none() {
+            self.grid[1] = NO_GRID;
         }
-        let previous_cells = self.last.map_or(cells, |l| l.1);
-        // A restart after drawn frames keeps the lean they last drew.
-        let keep = restart && last.is_some();
-        let motors = motors_gpu(scene, eye);
-        let mut bytes = vec![0u8; (SLOT * count) as usize];
+        let motors = (count != 0).then(|| motors_gpu(scene, eye));
+        let mut bytes = vec![0u8; (SLOT * (count + 1)) as usize];
         for k in 0..count {
+            let motors = motors.as_ref().expect("stepping the field");
             let tick = first + k;
             let w = wind.unwrap_or(crate::Wind {
                 strength: 0.0,
@@ -488,12 +495,7 @@ impl WindFieldSim {
                 } else {
                     IVec2::ZERO
                 };
-                [
-                    d.x,
-                    d.y,
-                    i32::from(restart && k == 0),
-                    i32::from(keep && k == 0),
-                ]
+                [d.x, d.y, i32::from(restart && k == 0), 0]
             };
             let corner = |level: usize, cell: f64| {
                 let c = window::corner(cells[level], cell);
@@ -502,11 +504,9 @@ impl WindFieldSim {
             let sim = SimGpu {
                 corner: [corner(0, FINE_CELL), corner(1, COARSE_CELL)],
                 shift: [shift(0), shift(1)],
-                wind: crate::wind::field_gpu(
+                wind: crate::wind::field_gpu_at(
                     wind,
-                    tick,
-                    tick,
-                    scene.frame.tick_rate,
+                    tick as f64 / f64::from(scene.frame.tick_rate.max(1e-3)),
                     Vec3::ZERO,
                     NO_GRID,
                 ),
@@ -518,13 +518,7 @@ impl WindFieldSim {
                 ],
                 step: [
                     1.0 / scene.frame.tick_rate.max(1e-3),
-                    // A start with no frame drawn before it moves nothing
-                    // on screen: its last step is what it last drew.
-                    if restart && !keep && k + 1 == count {
-                        2.0
-                    } else {
-                        f32::from(u8::from(k == 0))
-                    },
+                    0.0,
                     motors.1 as f32,
                     N as f32,
                 ],
@@ -533,6 +527,16 @@ impl WindFieldSim {
             let at = (SLOT * k) as usize;
             bytes[at..at + std::mem::size_of::<SimGpu>()].copy_from_slice(bytemuck::bytes_of(&sim));
         }
+        // The presentation slot also runs on repeated ticks. It never advances the solver.
+        let mut present: SimGpu = bytemuck::Zeroable::zeroed();
+        present.step = [
+            scene.frame.tick_fraction(),
+            f32::from(last.is_some()),
+            0.0,
+            N as f32,
+        ];
+        let at = (SLOT * count) as usize;
+        bytes[at..at + std::mem::size_of::<SimGpu>()].copy_from_slice(bytemuck::bytes_of(&present));
         crate::traffic::write_buffer(queue, &uniform, 0, &bytes);
         self.steps = count as u32;
         self.last = Some((scene.frame.tick, cells));
@@ -581,7 +585,7 @@ impl WindFieldSim {
 
     /// Records this frame's steps, before any pass that reads the field.
     pub(crate) fn encode(&self, encoder: &mut crate::Encoder) {
-        let Some(gpu) = self.gpu.as_ref().filter(|_| self.steps > 0) else {
+        let Some(gpu) = self.gpu.as_ref().filter(|_| self.grid[0] != NO_GRID) else {
             return;
         };
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -589,7 +593,7 @@ impl WindFieldSim {
             timestamp_writes: None,
         });
         let groups = N.div_ceil(8);
-        let [advect, divergence, jacobi_a, jacobi_b, project] = gpu.pipelines.wait();
+        let [advect, divergence, jacobi_a, jacobi_b, project, present] = gpu.pipelines.wait();
         for k in 0..self.steps {
             pass.set_bind_group(0, &gpu.group, &[(SLOT * u64::from(k)) as u32]);
             let mut run = |p: &wgpu::ComputePipeline| {
@@ -604,6 +608,9 @@ impl WindFieldSim {
             }
             run(project);
         }
+        pass.set_bind_group(0, &gpu.group, &[(SLOT * u64::from(self.steps)) as u32]);
+        pass.set_pipeline(present);
+        pass.dispatch_workgroups(groups, groups, 2);
     }
 }
 

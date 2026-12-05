@@ -121,25 +121,12 @@ impl ScatterRenderer {
             device,
             wgpu::ShaderModuleDescriptor {
                 label: Some("scatter shadow"),
-                source: wgpu::ShaderSource::Wgsl(p.shadow_wgsl.into()),
+                source: wgpu::ShaderSource::Wgsl(
+                    scatter_shadow_source(&crate::hooks::default_hooks()).into(),
+                ),
             },
         );
-        let wind_uniform = crate::traffic::create_buffer(
-            device,
-            &wgpu::BufferDescriptor {
-                label: Some("scatter wind"),
-                size: std::mem::size_of::<crate::wind::WindFieldGpu>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            },
-        );
-        let (uniform, group) = Self::slots(
-            device,
-            &uniform_layout,
-            &wind_uniform,
-            [&p.wind_field, &p.trample],
-            4,
-        );
+        let (uniform, group) = Self::slots(device, &uniform_layout, [&p.wind_field, &p.trample], 4);
         ScatterRenderer {
             lit_fx_layout,
             card_depth,
@@ -164,8 +151,6 @@ impl ScatterRenderer {
             stood: Vec::new(),
             frame: 0,
             built: 0,
-            last_time: None,
-            wind_uniform,
             wind_field: p.wind_field,
             trample: p.trample,
             impostor_instances: None,
@@ -191,7 +176,7 @@ impl ScatterRenderer {
 }
 
 /// The scatter group's entries (scatter_common.wgsl group 2).
-fn uniform_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
+fn uniform_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     [
         wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -200,18 +185,6 @@ fn uniform_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
                 ty: wgpu::BufferBindingType::Uniform,
                 has_dynamic_offset: true,
                 min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<ScatterGpu>() as u64),
-            },
-            count: None,
-        },
-        wgpu::BindGroupLayoutEntry {
-            binding: 2,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: wgpu::BufferSize::new(
-                    std::mem::size_of::<crate::wind::WindFieldGpu>() as u64,
-                ),
             },
             count: None,
         },

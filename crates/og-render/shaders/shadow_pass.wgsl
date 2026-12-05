@@ -17,7 +17,7 @@ struct ShadowPass {
   light: vec4<f32>,       // xyz: the local light's position, w: its range (0: the sun or a map)
   time: vec4<f32>,        // x: the scene clock in seconds (the hooks' h.time), yzw: the scene's origin (h.origin)
   params: vec4<f32>,      // y: dither turn (turn % 64)
-  foliage_wind: array<vec4f, 9>, // current deformation only; FoliageWind
+  foliage_wind: array<vec4f, 8>, // current deformation only; FoliageWind
 };
 @group(0) @binding(0) var<uniform> shadow_pass: ShadowPass;
 

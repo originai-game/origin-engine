@@ -27,8 +27,7 @@ pub(crate) const GUST_PERIOD: f64 = 256.0;
 #[derive(Clone, Copy, Default, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct WindFieldGpu {
     pub(crate) dir: [f32; 4],
-    pub(crate) phase: [f32; 4],
-    pub(crate) offset: [f32; 4],
+    pub(crate) travel: [f32; 4],
     pub(crate) time: [f32; 4],
     /// The simulated field's grid (`wind_field.rs` [`crate::wind_field::WindGrid`]).
     pub(crate) grid: [f32; 4],
@@ -38,61 +37,40 @@ pub(crate) struct WindFieldGpu {
 /// og.Wind at time `t` seconds: its wave's phases, how far the gust patches
 /// have travelled (cells, within their period) and the clock (within its
 /// period), all reduced in f64 so a long session moves as its first minute.
-fn wind_at_time(w: &crate::Wind, t: f64) -> ([f32; 2], [f32; 2], f32) {
+fn wind_at_time(w: &crate::Wind, t: f64) -> ([f32; 2], [f32; 2]) {
     let dir = Vec2::new(w.direction.x, w.direction.z).normalize_or(Vec2::X);
     let cell = f64::from(w.gust_size.max(1.0));
     let travel = f64::from(w.speed) * t / cell;
     let off = |d: f32| (f64::from(d) * travel).rem_euclid(GUST_PERIOD) as f32;
-    (
-        wind_phases_at(w, t),
-        [off(dir.x), off(dir.y)],
-        t.rem_euclid(TIME_PERIOD) as f32,
-    )
+    (wind_phases_at(w, t), [off(dir.x), off(dir.y)])
 }
 
-/// og.Wind's field at `time_s`, and as it was at `previous_s`, read with the
-/// simulated field of grid `grid` (`wind_field.rs`).
+/// One state's analytic wind and the simulated field's matching grid.
 pub(crate) fn field_gpu_at(
     wind: Option<crate::Wind>,
     time_s: f64,
-    previous_s: f64,
     origin: Vec3,
     grid: crate::wind_field::WindGrid,
 ) -> WindFieldGpu {
     let mut gpu = WindFieldGpu {
-        time: [0.0, 0.0, origin.x, origin.z],
+        time: [
+            time_s.rem_euclid(TIME_PERIOD) as f32,
+            1.0,
+            origin.x,
+            origin.z,
+        ],
         grid: grid[0],
         grid_outer: grid[1],
         ..Default::default()
     };
     if let Some(w) = wind.filter(|w| w.strength > 0.0) {
         let dir = Vec2::new(w.direction.x, w.direction.z).normalize_or(Vec2::X);
-        let (p, o, t) = wind_at_time(&w, time_s);
-        let (pp, po, pt) = wind_at_time(&w, previous_s);
+        let (p, o) = wind_at_time(&w, time_s);
         gpu.dir = [dir.x, dir.y, w.strength, w.gust.clamp(0.0, 1.0)];
-        gpu.phase = [p[0], p[1], pp[0], pp[1]];
-        gpu.offset = [o[0], o[1], po[0], po[1]];
-        gpu.time = [t, pt, origin.x, origin.z];
-        // Carry gust_size (>= 1 m) in grid[3] with sign indicating whether the
-        // simulated field is active (> 0.5) or analytic fallback (< 0.5).
-        let cell = w.gust_size.max(1.0);
-        gpu.grid[3] = if grid[0][3] >= 0.5 { cell } else { -cell };
+        gpu.travel = [p[0], p[1], o[0], o[1]];
+        gpu.time[1] = w.gust_size.max(1.0);
     }
     gpu
-}
-
-/// og.Wind's field at `tick`, and as it was at `previous`, read with the
-/// simulated field of grid `grid` (`wind_field.rs`).
-pub(crate) fn field_gpu(
-    wind: Option<crate::Wind>,
-    tick: u64,
-    previous: u64,
-    rate: f32,
-    origin: Vec3,
-    grid: crate::wind_field::WindGrid,
-) -> WindFieldGpu {
-    let r = f64::from(rate.max(1e-3));
-    field_gpu_at(wind, tick as f64 / r, previous as f64 / r, origin, grid)
 }
 
 /// The wind the renderer sways vegetation with ([`crate::RenderScene::wind`]):
@@ -153,7 +131,7 @@ impl Default for Wind {
 pub const WIND_WAVELENGTH: f32 = 10.0;
 
 /// The wind's second octave: its wavenumber and time phase over the
-/// first's (scatter_common.wgsl `scatter_sway`).
+/// first's (foliage_sway.wgsl `foliage_offset`).
 const WIND_OCTAVE: f64 = 2.3;
 
 /// The wind's two time phases at `time_s` seconds (radians, reduced in f64):
@@ -193,7 +171,7 @@ impl Wind {
             return (Vec2::ZERO, 0.0);
         }
         let dir = Vec2::new(self.direction.x, self.direction.z).normalize_or(Vec2::X);
-        let (phase, offset, _) = wind_at_time(self, tick as f64 / f64::from(tick_rate.max(1e-3)));
+        let (phase, offset) = wind_at_time(self, tick as f64 / f64::from(tick_rate.max(1e-3)));
         let x = std::f32::consts::TAU / WIND_WAVELENGTH * at.dot(dir);
         let wave = ((x - phase[0]).sin() + 0.5 * (2.3 * x + 1.7 - phase[1]).sin()) / 1.5;
         let p = at / self.gust_size.max(1.0) - Vec2::from(offset);

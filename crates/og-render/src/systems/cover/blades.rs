@@ -398,8 +398,8 @@ pub(crate) struct GrassView<'a> {
     pub frame: &'a crate::frame::CameraFrame,
     pub prev_view_proj: Mat4,
     pub height: u32,
-    /// The simulated wind field's grid this frame (`wind_field.rs`).
-    pub wind_grid: crate::wind_field::WindGrid,
+    /// The same two presented states as the trees.
+    pub wind: [WindFieldGpu; 2],
     /// The trample map this frame (`trample.rs` `Trample::grid`).
     pub trample: [f32; 4],
 }
@@ -435,6 +435,4 @@ pub(crate) struct GrassRenderer {
     tile: wgpu::Buffer,
     indices: wgpu::Buffer,
     fields: Vec<cache::FieldCache>,
-    /// The tick the last frame drew (the motion vectors' wind).
-    last_time: Option<f64>,
 }

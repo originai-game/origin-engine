@@ -28,7 +28,7 @@ fn wind_field_level(tex: texture_2d<f32>, corner: vec2<f32>, cell: f32, n: f32, 
 fn wind_lean(tex: texture_2d<f32>, w: WindField, rel: vec2<f32>) -> vec4<f32> {
   if (w.grid.w < 0.5) {
     let at = rel + w.time.zw;
-    return vec4<f32>(wind_lean_analytic(w, at, false), wind_lean_analytic(w, at, true));
+    return wind_lean_analytic(w, at).xyxy;
   }
   let n = w.grid_outer.w;
   let wf = clamp(wind_field_weight(w.grid.xy, w.grid.z, n, rel), 0.0, 1.0);
@@ -43,7 +43,7 @@ fn wind_lean(tex: texture_2d<f32>, w: WindField, rel: vec2<f32>) -> vec4<f32> {
   }
   let coarse = select(vec4<f32>(0.0), wind_field_level(tex, w.grid_outer.xy, w.grid_outer.z, n, n, rel), wc > 0.0);
   let at = rel + w.time.zw;
-  let analytic = vec4<f32>(wind_lean_analytic(w, at, false), wind_lean_analytic(w, at, true));
+  let analytic = wind_lean_analytic(w, at).xyxy;
   let far = coarse + analytic * (1.0 - wc);
   return fine + far * (1.0 - wf);
 }

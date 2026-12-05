@@ -17,8 +17,7 @@
 struct Sim {
   // Per level: xy its min corner in the world (absolute x, z), z its cell
   // (m); the cells its grid moved since the last step (read at c + shift)
-  // in shift.xy, shift.z 1 to start it again from the wind's target, w 1
-  // when the lean last drawn is kept through the restart (motion vectors).
+  // in shift.xy, shift.z 1 to start it again from the wind's target.
   corner: array<vec4<f32>, 2>,
   shift: array<vec4<i32>, 2>,
   // og.Wind as WindField (its gusts and wave at this tick: `previous` false).
@@ -27,10 +26,8 @@ struct Sim {
   // per m/s (og.Wind.strength / the reference speed, or WIND_CALM_LEAN),
   // z: turbulence (0..1), w: the gust patches' size (m).
   drive: vec4<f32>,
-  // x: the step (s), y: 1 on the first step of a frame (the drawn lean
-  // moves to `previous`), 2 on the last step of a start with no frame
-  // drawn before (`previous` is the lean this step reaches: no motion),
-  // z: the motors, w: cells a side.
+  // Solve: x step (s), z motor count. Present: x interpolation fraction,
+  // y 1 with a previously presented field. w: cells a side.
   step: vec4<f32>,
   // Per motor two rows: (x, z absolute, radius, strength m/s) and
   // (direction x, z, kind: 0 omni, 1 directional, 2 vortex, 0).
@@ -89,7 +86,7 @@ fn cell_world(c: vec2<f32>, level: i32) -> vec2<f32> {
 fn target_velocity(at: vec2<f32>) -> vec2<f32> {
   let w = sim.wind;
   if (w.dir.z <= 0.0) { return vec2<f32>(0.0); }
-  let g = wind_gust_share(w, at, false);
+  let g = wind_gust_share(w, at);
   return w.dir.xy * sim.drive.x * (1.0 + w.dir.w * g);
 }
 
@@ -124,9 +121,9 @@ fn curl_noise(at: vec2<f32>) -> vec2<f32> {
   let w = sim.wind;
   let gust_cell = max(sim.drive.w, 1.0);
   let size = gust_cell * 0.5;
-  // w.offset.xy advances in units of `gust_cell`, so * 2.0 advances at
+  // w.travel.zw advances in units of `gust_cell`, so * 2.0 advances at
   // exact wind.speed regardless of gust_size.
-  let p = at / size - w.offset.xy * 2.0 + vec2<f32>(91.0, 17.0);
+  let p = at / size - w.travel.zw * 2.0 + vec2<f32>(91.0, 17.0);
   let e = 0.25;
   let nx = wind_noise(p + vec2<f32>(e, 0.0)) - wind_noise(p - vec2<f32>(e, 0.0));
   let ny = wind_noise(p + vec2<f32>(0.0, e)) - wind_noise(p - vec2<f32>(0.0, e));
@@ -177,12 +174,8 @@ fn advect(@builtin(global_invocation_id) id: vec3<u32>) {
   if (sh.z != 0 || !inside_grid(src)) {
     let u = target_velocity(at);
     let l = lean_of(u);
-    // A restart after drawn frames keeps what they last drew, so the
-    // first frame after a jump still moves from it.
-    var drawn = l;
-    if (sh.z != 0 && sh.w != 0 && inside_grid(src)) { drawn = vel_a[cell_index(src, level)].zw; }
     vel_b[i] = vec4<f32>(u, l);
-    aux_b[i] = vec4<f32>(0.0, 0.0, drawn);
+    aux_b[i] = vec4<f32>(0.0);
     pressure_b[i] = 0.0;
     return;
   }
@@ -274,23 +267,32 @@ fn project(@builtin(global_invocation_id) id: vec3<u32>) {
   let v = vel_b[i];
   let u = v.xy - 0.5 * vec2<f32>(pr - pl, pt - pb);
   var lean = v.zw;
-  var a = aux_b[i];
-  if (sim.step.y > 0.5 && sim.shift[level].z == 0) { a = vec4<f32>(a.xy, lean); }
   let goal = lean_of(u);
   let omega = 2.0 * PI * WIND_SPRING_HZ;
   // Semi-implicit Euler in sub-steps of at most 1/60 s, stable for the
   // spring's frequency.
   let steps = max(ceil(sim.step.x * 60.0), 1.0);
   let h = sim.step.x / steps;
-  var rate = a.xy;
+  var rate = aux_b[i].xy;
   for (var k = 0.0; k < steps; k += 1.0) {
     rate += (omega * omega * (goal - lean) - 2.0 * WIND_SPRING_DAMPING * omega * rate) * h;
     lean += rate * h;
   }
   let m = length(lean);
   if (m > WIND_MAX_LEAN) { lean *= WIND_MAX_LEAN / m; }
-  if (sim.step.y > 1.5) { a = vec4<f32>(a.xy, lean); }
   vel_a[i] = vec4<f32>(u, lean);
-  aux_a[i] = vec4<f32>(rate, a.zw);
-  textureStore(lean_out, vec2<i32>(c.x, level * n_side() + c.y), vec4<f32>(lean, a.zw));
+  aux_a[i] = vec4<f32>(rate, aux_a[i].zw);
+}
+
+// Only this pass owns the shown lean. Leave it indexed by the old grid:
+// previous vertices sample zw with that grid, even across a scroll.
+@compute @workgroup_size(8, 8, 1)
+fn present(@builtin(global_invocation_id) id: vec3<u32>) {
+  let c = vec2<i32>(id.xy);
+  let level = i32(id.z);
+  let i = cell_index(c, level);
+  let shown = mix(vel_b[i].zw, vel_a[i].zw, sim.step.x);
+  let previous = select(shown, aux_a[i].zw, sim.step.y > 0.0);
+  aux_a[i] = vec4<f32>(aux_a[i].xy, shown);
+  textureStore(lean_out, vec2<i32>(c.x, level * n_side() + c.y), vec4<f32>(shown, previous));
 }

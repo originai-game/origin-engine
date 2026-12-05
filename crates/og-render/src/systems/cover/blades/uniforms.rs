@@ -54,7 +54,7 @@ pub(super) struct DrawGpu {
     pub(super) rows: [u32; 4],
     pub(super) canopy: [f32; 4],
     pub(super) style: [f32; 4],
-    pub(super) wind: WindFieldGpu,
+    pub(super) wind: [WindFieldGpu; 2],
 }
 
 /// `GrassArgs` in cover_blades_args.wgsl.

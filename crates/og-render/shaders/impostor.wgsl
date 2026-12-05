@@ -38,7 +38,7 @@ struct ImpostorOut {
   @location(14) @interpolate(flat, either) object: u32,
   // The model's sphere's centre in the world.
   @location(12) @interpolate(flat, either) centre: vec3<f32>,
-  // The card's point before the wind moved it (imp_sway): what the frames'
+  // The card's point before the wind moved it: what the frames'
   // depths are measured from.
   @location(13) rest: vec3<f32>,
 };
@@ -53,8 +53,10 @@ fn imp_vertex(vertex: u32, i: ScatterInstance) -> ImpostorOut {
   // Kept invertible when gone (the card is culled then).
   let model = scatter_shrunk(instance_matrix(i.m0, i.m1, i.m2, i.m3), max(size, 1e-4));
   let card = imp_card(model, vertex, frame.view_pos.xyz, false);
-  let world = card.world + vec4<f32>(imp_sway(card, i, size, false), 0.0);
-  let previous = card.world + vec4<f32>(imp_sway(card, i, size, true) - scatter.moved.xyz, 0.0);
+  let world = card.world + vec4<f32>(scatter_offset(card.local, SCATTER_RIGID, model, foliage_wind_unpack(frame.foliage_wind[0]), false), 0.0);
+  var prev_model = model;
+  prev_model[3] -= vec4f(scatter.moved.xyz, 0.0);
+  let previous = card.world + vec4<f32>(scatter_offset(card.local, SCATTER_RIGID, prev_model, foliage_wind_unpack(frame.foliage_wind[1]), true) - scatter.moved.xyz, 0.0);
   var o: ImpostorOut;
   o.fade = imp_hidden(i);
   o.clip = select(SCATTER_GONE, mul_point(frame.view_proj, world), size > 0.0 && abs(o.fade) < 1.0);

@@ -182,7 +182,7 @@ impl Renderer {
                     let (w, f) = crate::foliage::foliage_winds(
                         scene,
                         self.history.previous_wind,
-                        self.world.wind_field.grid(),
+                        self.world.wind_field.grids(),
                     );
                     (w, f, self.world.wind_field.lean_cap())
                 },

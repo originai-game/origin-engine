@@ -30,7 +30,7 @@ pub const WIND_LEAN_WGSL: &str = wgsl!("wind_lean.wgsl");
 pub(crate) fn foliage_winds(
     scene: &crate::RenderScene,
     previous: Option<(Wind, f64)>,
-    grid: crate::wind_field::WindGrid,
+    grids: [crate::wind_field::WindGrid; 2],
 ) -> ([Wind; 2], [FoliageWind; 2]) {
     let current = scene.atmosphere.wind.unwrap_or(Wind {
         strength: 0.0,
@@ -38,11 +38,16 @@ pub(crate) fn foliage_winds(
     });
     let now_s = scene.frame.render_time_s();
     let (old, prev_s) = previous.unwrap_or((current, now_s));
+    let old_grid = if previous.is_some() {
+        grids[1]
+    } else {
+        grids[0]
+    };
     (
         [current, old],
         [
-            FoliageWind::at_time(current, now_s, 0.0, scene.frame.origin, grid),
-            FoliageWind::at_time(old, prev_s, 0.0, scene.frame.origin, grid),
+            FoliageWind::at_time(current, now_s, 0.0, scene.frame.origin, grids[0]),
+            FoliageWind::at_time(old, prev_s, 0.0, scene.frame.origin, old_grid),
         ],
     )
 }
@@ -59,7 +64,7 @@ pub struct FoliageWind {
     /// xyz: render origin; w: travelling-wave wavenumber.
     pub origin: [f32; 4],
     /// Its own drawn state's gust scroll, not the current wind at an old tick.
-    field: crate::wind::WindFieldGpu,
+    pub(crate) field: crate::wind::WindFieldGpu,
 }
 
 impl FoliageWind {
@@ -81,7 +86,7 @@ impl FoliageWind {
             origin: origin
                 .extend(std::f32::consts::TAU / WIND_WAVELENGTH)
                 .to_array(),
-            field: crate::wind::field_gpu_at(Some(wind), time_s, time_s, origin, grid),
+            field: crate::wind::field_gpu_at(Some(wind), time_s, origin, grid),
         }
     }
 

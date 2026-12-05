@@ -51,7 +51,7 @@ impl ScatterRenderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &crate::RenderScene,
-        (base, wind_dir, lean_cap): (ScatterGpu, Vec2, f32),
+        (base, lean_cap): (ScatterGpu, f32),
         groups: &[(ImpostorKey, Vec<usize>)],
         first_slot: usize,
     ) -> Vec<ImpostorBatch> {
@@ -118,7 +118,7 @@ impl ScatterRenderer {
             gpu.card_leaves = super::card_leaves_gpu(scene, *foliage);
             gpu.card_crown = super::card_crown_gpu(scene, *foliage);
             if sway > 0.0 && lean_cap > 0.0 {
-                gpu.wind = [wind_dir.x, wind_dir.y, sway, 0.0];
+                gpu.wind = [0.0, 0.0, sway, 0.0];
                 gpu.wind_shape[1] = top;
             }
             crate::traffic::write_buffer(
@@ -160,7 +160,7 @@ impl ScatterRenderer {
         camera: Vec3,
         (view_proj, height, lod_bias): (Mat4, u32, f32),
         prev_view_proj: Mat4,
-        (wind_grid, lean_cap, trample): (crate::wind_field::WindGrid, f32, [f32; 4]),
+        (lean_cap, trample): (f32, [f32; 4]),
         side_of: impl Fn(usize) -> Option<(Side, bool)>,
         mesh_bounds: impl Fn(usize) -> Option<(f32, f32, u32)>,
         shader_of: impl Fn(usize) -> Option<usize>,
@@ -182,22 +182,6 @@ impl ScatterRenderer {
         }
         self.placed_chunks.clear();
         let mut batches = Vec::new();
-        let wind = scene.atmosphere.wind.filter(|w| w.strength > 0.0);
-        let now_s = scene.frame.render_time_s();
-        let previous = self.last_time.unwrap_or(now_s);
-        self.last_time = Some(now_s);
-        crate::traffic::write_buffer(
-            queue,
-            &self.wind_uniform,
-            0,
-            bytemuck::bytes_of(&crate::wind::field_gpu_at(
-                wind,
-                now_s,
-                previous,
-                scene.frame.origin,
-                wind_grid,
-            )),
-        );
         // How long trampled copies take to stand again: the scene's first
         // grass field's (`trample.rs`), else its default.
         let recovery = scene
@@ -229,7 +213,6 @@ impl ScatterRenderer {
             let (u, g) = Self::slots(
                 device,
                 &self.uniform_layout,
-                &self.wind_uniform,
                 [&self.wind_field, &self.trample],
                 self.slots,
             );
@@ -263,15 +246,11 @@ impl ScatterRenderer {
             moved: [0.0; 4],
             tint: [0.0; 4],
         };
-        let wind_dir = {
-            let d = wind.map_or(Vec3::X, |w| w.direction);
-            Vec2::new(d.x, d.z).normalize_or(Vec2::X)
-        };
         let impostors = self.prepare_impostors(
             device,
             queue,
             scene,
-            (base, wind_dir, lean_cap),
+            (base, lean_cap),
             &groups,
             scene.world.scatters.len(),
         );
@@ -662,14 +641,12 @@ impl ScatterRenderer {
             // The wind: its lean on this scatter, and the furthest a copy
             // moves (the tip of the tallest at the top of a gust).
             // A trample map parts the copies by up to 1.2 of their height
-            // (scatter_common.wgsl scatter_sway), wind or not.
+            // (scatter_common.wgsl scatter_lean), wind or not.
             let parting = if trample[3] > 0.0 { 1.2 } else { 0.0 };
             let moves = lean_cap > 0.0 || parting > 0.0;
             let (wind_row, sway) = if s.sway > 0.0 && mesh_top > 0.0 && moves {
-                let d = wind.map_or(Vec3::X, |w| w.direction);
-                let dir = Vec2::new(d.x, d.z).normalize_or(Vec2::X);
                 let tip = (lean_cap * s.sway + parting) * mesh_top * s.scale[1].max(s.scale[0]);
-                ([dir.x, dir.y, s.sway, recovery], tip)
+                ([0.0, 0.0, s.sway, recovery], tip)
             } else {
                 ([0.0; 4], 0.0)
             };
@@ -760,7 +737,8 @@ impl ScatterRenderer {
             if let Some(sh) = shader
                 && !self.hooked.contains_key(&sh)
             {
-                let source = (self.lit_wgsl)(&hooks_of(sh));
+                let hooks = hooks_of(sh);
+                let source = (self.lit_wgsl)(&hooks);
                 let declared = Features::declared(&source);
                 let module = crate::gpu::shader_module(
                     device,
@@ -769,7 +747,14 @@ impl ScatterRenderer {
                         source: wgpu::ShaderSource::Wgsl(source.into()),
                     },
                 );
-                self.hooked.insert(sh, (module, declared));
+                let shadow = crate::gpu::shader_module(
+                    device,
+                    wgpu::ShaderModuleDescriptor {
+                        label: Some("scatter shadow (material shader)"),
+                        source: wgpu::ShaderSource::Wgsl(scatter_shadow_source(&hooks).into()),
+                    },
+                );
+                self.hooked.insert(sh, (module, declared, shadow));
             }
             for pass in [ScatterPass::Lit, ScatterPass::Prepass, ScatterPass::Shadow] {
                 self.pipeline(device, shader, side, pass, false, foliage, opaque_shadow);

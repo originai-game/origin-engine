@@ -254,14 +254,6 @@ fn crown_passed_sun(s: Surface, outside_shadow: f32, crown: f32, v: vec3<f32>, l
   return frame.light_color.rgb * outside_shadow * passed * lobe * s.translucency * s.albedo * (1.0 - s.metallic) / PI;
 }
 
-// A seasonal leaf's colour: its own (`own`, the material's base colour
-// times the vertex colour) with its autumn colour in its place by
-// `season`'s a (foliage_season.wgsl `season_leaf_color`).
-fn season_mix(own: vec4<f32>, season: vec4<f32>) -> vec4<f32> {
-  if (season.a <= 0.0) { return own; }
-  return vec4<f32>(mix(own.rgb, season.rgb, season.a), own.a);
-}
-
 // A shaded surface's light in the parts the debug views show
 // (DebugView::lit_code); their sum is its colour before the fog.
 struct Shaded {

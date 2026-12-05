@@ -188,7 +188,7 @@ impl Renderer {
         let winds = crate::foliage::foliage_winds(
             scene,
             self.history.previous_wind,
-            crate::wind_field::NO_GRID,
+            [crate::wind_field::NO_GRID; 2],
         )
         .0;
         let mut sway = vec![0.0f32; self.cache.meshes.len()];

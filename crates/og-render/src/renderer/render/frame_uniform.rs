@@ -184,7 +184,7 @@ impl Renderer {
             foliage_wind: crate::foliage::foliage_winds(
                 scene,
                 self.history.previous_wind,
-                self.world.wind_field.grid(),
+                self.world.wind_field.grids(),
             )
             .1,
             toon: [

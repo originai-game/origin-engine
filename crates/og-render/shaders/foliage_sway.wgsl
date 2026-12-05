@@ -24,8 +24,8 @@ struct FoliageWind {
 
 // Frame and ShadowPass keep this as vec4s so non-foliage shaders need no
 // wind includes. The layout is checked against FoliageWind on the CPU.
-fn foliage_wind_unpack(v: array<vec4f, 9>) -> FoliageWind {
-  return FoliageWind(v[0], v[1], v[2], WindField(v[3], v[4], v[5], v[6], v[7], v[8]));
+fn foliage_wind_unpack(v: array<vec4f, 8>) -> FoliageWind {
+  return FoliageWind(v[0], v[1], v[2], WindField(v[3], v[4], v[5], v[6], v[7]));
 }
 
 // How far a stem of `stiffness` (0 soft, 1 rigid) bends per unit of lean.
@@ -43,7 +43,7 @@ fn sway_frequency(stiffness: f32, seed: f32) -> f32 {
 // The stem level: how far the tip of a stem of `stiffness` whose root
 // leans by `lean` (world x, z; the sway already applied) stands from
 // upright, as a share of its height, at the clock `time` (the drawn
-// state's field.time.x, or .y for the frame before). `seed` (0..1) its
+// state's field.time.x). `seed` (0..1) its
 // own phase and frequency.
 fn sway_stem(lean: vec2f, seed: f32, stiffness: f32, time: f32) -> vec2f {
   let strength = length(lean);

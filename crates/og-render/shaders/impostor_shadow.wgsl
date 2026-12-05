@@ -38,7 +38,7 @@ fn vs_impostor_shadow(@builtin(vertex_index) vertex: u32, copy: ScatterInstance)
   var o: ImpostorShadowOut;
   let fade = imp_hidden(i);
   o.fade_extent = vec2<f32>(fade, card.extent);
-  let world = card.world + vec4<f32>(imp_sway(card, i, size, false), 0.0);
+  let world = card.world + vec4<f32>(scatter_offset(card.local, SCATTER_RIGID, model, foliage_wind_unpack(shadow_pass.foliage_wind), false), 0.0);
   o.clip = select(SCATTER_GONE, mul_point(shadow_pass.view_proj, world), size > 0.0 && abs(fade) < 1.0);
   o.world = world.xyz;
   o.uv01 = card.uv01;

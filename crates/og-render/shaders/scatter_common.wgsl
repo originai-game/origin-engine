@@ -10,7 +10,7 @@ struct ScatterUniform {
   fade: vec4<f32>,            // x: where the fade starts (m), y: unused, zw: a crowd card's views and frames (crowd_card_common.wgsl)
   view_proj: mat4x4<f32>,     // unjittered (prepass velocity)
   prev_view_proj: mat4x4<f32>,
-  wind: vec4<f32>,            // xy: og.Wind's horizontal direction (x, z), z: the scatter's sway (0: still), w: the trample's recovery (s)
+  wind: vec4<f32>,            // z: the scatter's sway (0: still), w: the trample's recovery (s)
   wind_shape: vec4<f32>,      // x: what a point of the frame is shifted by on y to the copies' own place (the frame's origin for a model impostor's, less the terrain's place for a scatter's), y: the mesh's top above its origin (m), zw: that shift on x and z (origin.rs)
   impostor: vec4<f32>,        // the impostor's sphere in the model's space (impostor.rs): xyz its centre, w its radius
   impostor_grid: vec4<f32>,   // x: frames per side of its atlas, y: the distance past which copies draw as impostors (0: never), z: 1 with alpha to coverage, w: 1 when its material's roughness map is the material atlas (impostor.wgsl imp_material)
@@ -47,7 +47,6 @@ struct ScatterUniform {
 @group(2) @binding(0) var<uniform> scatter: ScatterUniform;
 // The frame's wind (wind.rs WindField) and the simulated field's lean
 // every vegetation tier reads (wind_field.rs; wind_common.wgsl wind_lean).
-@group(2) @binding(2) var<uniform> scatter_wind: WindField;
 @group(2) @binding(3) var scatter_wind_tex: texture_2d<f32>;
 // The trample map (trample.rs; wind_lean.wgsl vegetation_trample).
 @group(2) @binding(4) var scatter_trample_tex: texture_2d<f32>;
@@ -78,7 +77,17 @@ struct ScatterFoliage {
   @location(10) leaf: vec4<f32>,
 };
 
-const SCATTER_RIGID = ScatterFoliage(vec4<f32>(0.0), vec4<f32>(0.0));
+const SCATTER_RIGID = ScatterFoliage(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(0.0));
+
+// Every pass cuts this alpha. Return the whole surface colour so the lit
+// pass doesn't sample the map or evaluate the material hook twice.
+fn scatter_alpha(h: Hook, season: vec4f, bias: f32) -> vec4f {
+  var texel = vec4f(1.0);
+  if ((u32(material.flags.w) & 64u) != 0u) {
+    texel = textureSampleBias(base_color_tex, material_sampler, material_uv(UV_MAP, h.uv), bias);
+  }
+  return surface_color(h, shader_params(), season_mix(material.base_color * h.color, season) * texel);
+}
 
 // Copy `i` in the frame: moved from its place about the terrain to where
 // the terrain stands.
@@ -184,37 +193,14 @@ fn scatter_shrunk(model: mat4x4<f32>, s: f32) -> mat4x4<f32> {
 // The copy standing at `base` with uniform scale `scale` leans by, now or
 // as last drawn (`previous`): the lean of the wind field at its root
 // (wind_common.wgsl wind_lean: the field every tier shares, or og.Wind's
-// analytic lean without it) times the scatter's sway, read a little upwind
-// or downwind of the root (by its place's hash, up to a wavelength's
-// sixth) so neighbours do not sway in step; a trampled copy (trample.rs)
+// analytic lean without it) times the scatter's sway; a trampled copy
 // parts away from what pressed it.
-fn scatter_lean(base: vec3<f32>, scale: f32, previous: bool) -> vec2<f32> {
-  let jitter = scatter_copy_unit(base) * WIND_WAVELENGTH / (2.0 * PI);
-  let lean4 = wind_lean(scatter_wind_tex, scatter_wind, base.xz - scatter.wind.xy * jitter);
+fn scatter_lean(base: vec3<f32>, scale: f32, wind: WindField, previous: bool) -> vec2<f32> {
+  let lean4 = wind_lean(scatter_wind_tex, wind, base.xz);
   // Trampled (G3): parted away from the pusher, as the grass is.
   let tall = scatter.wind_shape.y * scale;
   let tr = vegetation_trample(scatter_trample_tex, scatter.trample, base, tall, scatter.wind.w);
   return select(lean4.xy, lean4.zw, previous) * scatter.wind.z * (1.0 - clamp(tr.z, 0.0, 1.0)) + tr.xy * 1.2;
-}
-
-// How the wind moves a vertex at `local` (mesh space) of the copy standing
-// at `base` with uniform scale `scale`, now or as last drawn (`previous`):
-// the stem level of the one wind response (foliage_sway.wgsl `sway_stem`,
-// as a blade of grass and a tree's trunk bend: its lean with the stem's
-// own swing at its natural frequency) times its height times its height
-// over the mesh's top, lowered to keep its distance from the root.
-fn scatter_sway(local: vec3<f32>, base: vec3<f32>, scale: f32, previous: bool) -> vec3<f32> {
-  let top = scatter.wind_shape.y;
-  if (scatter.wind.z <= 0.0 || top <= 0.0 || local.y <= 0.0) {
-    return vec3<f32>(0.0);
-  }
-  let time = select(scatter_wind.time.x, scatter_wind.time.y, previous);
-  let tip = sway_stem(scatter_lean(base, scale, previous), scatter_copy_unit(base), SWAY_TRUNK_STIFFNESS, time);
-  let h = local.y * scale;
-  let d = tip * h * min(local.y / top, 1.0);
-  let dl = min(length(d), h);
-  let drop = h - sqrt(max(h * h - dl * dl, 0.0));
-  return vec3<f32>(d.x, -drop, d.y);
 }
 
 // How the wind moves a foliage mesh's vertex at `local` (its stream `f`)
@@ -223,12 +209,12 @@ fn scatter_sway(local: vec3<f32>, base: vec3<f32>, scale: f32, previous: bool) -
 // frame's og.Wind): as the meshlet path bends a model's tree (foliage_sway.wgsl
 // `foliage_offset`: its leaf about its anchor, its branch about its pivot,
 // the trunk about its root) by the copy's lean (`scatter_lean`).
-fn scatter_foliage_sway(local: vec3<f32>, f: ScatterFoliage, model: mat4x4<f32>, base: vec3<f32>, scale: f32, wind: FoliageWind, previous: bool) -> vec3<f32> {
+fn scatter_offset(local: vec3<f32>, f: ScatterFoliage, model: mat4x4<f32>, wind: FoliageWind, previous: bool) -> vec3<f32> {
   let top = scatter.wind_shape.y;
   if (scatter.wind.z <= 0.0 || top <= 0.0) {
     return vec3<f32>(0.0);
   }
   var w = wind;
   w.gust_top.y = top;
-  return foliage_offset(local, f.branch, f.leaf, model, w, scatter_lean(base, scale, previous));
+  return foliage_offset(local, f.branch, f.leaf, model, w, scatter_lean(model[3].xyz, length(model[1].xyz), w.field, previous));
 }

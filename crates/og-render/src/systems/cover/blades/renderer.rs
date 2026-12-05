@@ -294,7 +294,6 @@ impl GrassRenderer {
                 },
             ),
             fields: Vec::new(),
-            last_time: None,
         }
     }
 

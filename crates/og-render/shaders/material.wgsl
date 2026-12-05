@@ -60,3 +60,9 @@ fn material_uv(slot: u32, uv: vec2<f32>) -> vec2<f32> {
   let t = material.uv[slot * 2u + 1u];
   return vec2<f32>(m.x * uv.x + m.y * uv.y, m.z * uv.x + m.w * uv.y) + t.xy;
 }
+
+// Autumn replaces the material and vertex colour, not their opacity.
+fn season_mix(own: vec4<f32>, season: vec4<f32>) -> vec4<f32> {
+  if (season.a <= 0.0) { return own; }
+  return vec4<f32>(mix(own.rgb, season.rgb, season.a), own.a);
+}

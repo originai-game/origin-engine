@@ -22,16 +22,6 @@ impl GrassRenderer {
         canopies: &[u32],
     ) -> GrassFrame {
         let mut frame = GrassFrame::default();
-        let now_s = scene.frame.render_time_s();
-        let previous = self.last_time.unwrap_or(now_s);
-        self.last_time = (!scene.world.grass.is_empty()).then_some(now_s);
-        let wind = crate::wind::field_gpu_at(
-            scene.atmosphere.wind,
-            now_s,
-            previous,
-            scene.frame.origin,
-            view.wind_grid,
-        );
         let l = scene
             .lighting
             .light
@@ -493,7 +483,7 @@ impl GrassRenderer {
                     f32::from(u8::from(has_texture)),
                     a2c,
                 ],
-                wind,
+                wind: view.wind,
             };
             let args = ArgsGpu {
                 counts: [

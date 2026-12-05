@@ -101,11 +101,7 @@ impl Renderer {
                     camera.position,
                     (cam.view_proj, self.height, scene.objects.lod_bias),
                     prev_view_proj,
-                    (
-                        self.world.wind_field.grid(),
-                        self.world.wind_field.lean_cap(),
-                        self.world.trample.grid(),
-                    ),
+                    (self.world.wind_field.lean_cap(), self.world.trample.grid()),
                     |m| materials.get(m).map(|g| (g.side, g.occluder)),
                     |m| {
                         meshes.get(m).filter(|g| g.index_count > 0).map(|g| {
@@ -152,7 +148,13 @@ impl Renderer {
                     frame: cam,
                     prev_view_proj,
                     height: self.height,
-                    wind_grid: self.world.wind_field.grid(),
+                    wind: crate::foliage::foliage_winds(
+                        scene,
+                        self.history.previous_wind,
+                        self.world.wind_field.grids(),
+                    )
+                    .1
+                    .map(|w| w.field),
                     trample: self.world.trample.grid(),
                 },
                 view_frustum,

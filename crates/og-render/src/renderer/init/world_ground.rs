@@ -91,7 +91,6 @@ impl Renderer {
                         lit_wgsl: Box::new(move |hooks: &str| {
                             off.leave_out(scatter_lit_source(hooks, kept_depth))
                         }),
-                        shadow_wgsl: scatter_shadow_source(),
                         samples,
                         wind_field: wind,
                         trample,

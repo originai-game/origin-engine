@@ -543,6 +543,15 @@ pub struct SceneFrame {
 }
 
 impl SceneFrame {
+    /// Fraction between the previous and current fixed states on the display clock.
+    pub(crate) fn tick_fraction(&self) -> f32 {
+        if self.tick == 0 {
+            1.0
+        } else {
+            self.interpolation.unwrap_or(1.0).clamp(0.0, 1.0)
+        }
+    }
+
     /// Continuous render clock in seconds: interpolates smoothly between
     /// `tick - 1` and `tick` when `interpolation` is `Some(alpha)`, so wind,
     /// clouds, aurora, water, and shader animations run at display refresh.
@@ -553,7 +562,7 @@ impl SceneFrame {
             60.0
         };
         let ticks = match self.interpolation {
-            Some(a) if self.tick > 0 => self.tick as f64 - 1.0 + f64::from(a.clamp(0.0, 1.0)),
+            Some(_) if self.tick > 0 => self.tick as f64 - 1.0 + f64::from(self.tick_fraction()),
             _ => self.tick as f64,
         };
         ticks / rate

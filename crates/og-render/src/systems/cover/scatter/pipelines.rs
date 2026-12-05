@@ -4,7 +4,6 @@ impl ScatterRenderer {
     pub(super) fn slots(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
-        wind: &wgpu::Buffer,
         [wind_field, trample]: [&wgpu::TextureView; 2],
         n: u64,
     ) -> (wgpu::Buffer, wgpu::BindGroup) {
@@ -28,10 +27,6 @@ impl ScatterRenderer {
                         offset: 0,
                         size: wgpu::BufferSize::new(std::mem::size_of::<ScatterGpu>() as u64),
                     }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wind.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -67,10 +62,6 @@ impl ScatterRenderer {
                     }),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.wind_uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&self.wind_field),
                 },
@@ -103,8 +94,6 @@ impl ScatterRenderer {
             + if impostor { IMPOSTOR_KIND } else { 0 }
             + if foliage { FOLIAGE_KIND } else { 0 }
             + if opaque_shadow { OPAQUE_SHADOW_KIND } else { 0 };
-        // The shadow pass reads no material shader (copies cast as cut by the material's alpha).
-        let shader = shader.filter(|_| pass != ScatterPass::Shadow);
         let key = if impostor {
             (None, Side::Double, kind)
         } else {
@@ -120,7 +109,7 @@ impl ScatterRenderer {
                 Self::mesh_shadow_pipeline(
                     device,
                     &self.shadow_layout,
-                    &self.shadow_module,
+                    shader.map_or(&self.shadow_module, |sh| &self.hooked[&sh].2),
                     side,
                     foliage,
                     opaque_shadow,
@@ -130,7 +119,7 @@ impl ScatterRenderer {
             return;
         }
         let (module, declared) = match shader {
-            Some(sh) => self.hooked[&sh].clone(),
+            Some(sh) => (self.hooked[&sh].0.clone(), self.hooked[&sh].1),
             None => (self.lit_module.clone(), self.declared),
         };
         let (vs, fs, buffers, cull) = match (impostor, foliage) {

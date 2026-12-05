@@ -16,7 +16,7 @@ pub(crate) struct ShadowPassUniform {
     pub(crate) foliage_wind: crate::foliage::FoliageWind,
 }
 
-const _: () = assert!(std::mem::size_of::<ShadowPassUniform>() == 256);
+const _: () = assert!(std::mem::size_of::<ShadowPassUniform>() <= 256);
 
 /// An instance in the instance buffers: its columns' xyz, its
 /// texture-array layer and its look ([`instances::GpuTransform`]).

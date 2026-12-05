@@ -139,7 +139,7 @@ fn imp_frame_par(v: vec3<f32>, f: u32) -> vec2<f32> {
 
 // The card's strips up its height (scatter.rs IMPOSTOR_CARD_VERTICES: six
 // vertices each). The wind leans a model by its height squared
-// (scatter_sway); one quad's two heights drew that as a straight line, so
+// (foliage_offset); one quad's two heights drew that as a straight line, so
 // a trunk's lower half stood twice and more too far downwind and its foot
 // slid with the gusts, a second image beside its mesh through the
 // crossfade. IMP_ROWS: og-render-data's CARD_ROWS (`march_wgsl`).
@@ -404,15 +404,6 @@ fn imp_uvs(uv01: vec4<f32>, uv2: vec2<f32>, par01: vec4<f32>, par2: vec2<f32>, f
 fn imp_hidden(i: ScatterInstance) -> f32 {
   if (scatter.impostor_grid.y <= 0.0) { return look_hidden(i.look); }
   return scatter_near(i.m3);
-}
-
-// How the wind moves the card's vertex `card` of the copy `i` scaled by
-// `size`: as scatter_sway moves its mesh's point at the same height in the
-// model's space, so the card leans and sways with the mesh it stands for
-// through the crossfade. A model impostor's the same, by og.Model.sway
-// (scatter.wind.z; 0: still).
-fn imp_sway(card: ImpCard, i: ScatterInstance, size: f32, previous: bool) -> vec3<f32> {
-  return scatter_sway(card.local, i.m3, length(i.m1) * size, previous);
 }
 
 // The card's size over the distance fade (scatter_scale; a model impostor's 1).

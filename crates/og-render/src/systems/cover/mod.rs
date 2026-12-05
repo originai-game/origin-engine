@@ -53,7 +53,10 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
         "scatter (prepass depth)",
         crate::scatter_lit_source(&crate::hooks::default_hooks(), true),
     );
-    add("scatter shadow", crate::scatter_shadow_source());
+    add(
+        "scatter shadow",
+        crate::scatter_shadow_source(&crate::hooks::default_hooks()),
+    );
     add("grass", crate::blades::lit_source(false));
     add("grass shadow", crate::blades::shadow_source(false));
     add("grass fill", crate::blades::fill_source(false));
