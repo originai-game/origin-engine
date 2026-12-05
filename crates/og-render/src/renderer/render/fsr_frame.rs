@@ -74,9 +74,6 @@ impl Renderer {
                         .history
                         .taa_history
                         .is_none_or(|p| still_camera(&p, &cam.view_proj)),
-                    tick: scene.frame.tick,
-                    tick_rate: scene.frame.tick_rate,
-                    frame_dt_s: scene.frame.frame_dt_s,
                     color,
                     depth,
                     prepass: prepass_views,

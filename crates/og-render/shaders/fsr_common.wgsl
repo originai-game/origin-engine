@@ -27,8 +27,7 @@ struct Fsr {
   device_to_view: vec4<f32>,
   // xy: this frame's jitter (render pixels, y down), zw: the previous's.
   jitter: vec4<f32>,
-  // x: delta time (s, 0..1), y: unused, z: frame index (0 on a reset),
-  // w: jitter sequence length.
+  // z: frame index (0 on a reset), w: jitter sequence length.
   frame: vec4<f32>,
   // x: velocity factor, y: reactiveness scale, z: shading change scale,
   // w: accumulation added per frame.
@@ -37,8 +36,6 @@ struct Fsr {
   // reprojection on the GPU), z: 1 with the prepass's velocity bound, w: 0
   // (FSR's RCAS does not run: the tonemap sharpens, post/fsr.rs).
   extra: vec4<f32>,
-  // x: the luma pyramid's workgroups (luma_partials' length), yzw: 0.
-  misc: vec4<f32>,
   // The exposure the lit image holds its radiance in (frame.wgsl
   // `exposed`; post/pre_exposure.rs copies the frame's in): x the scale,
   // z the inverse of the frame before's.
@@ -65,11 +62,6 @@ const REACTIVE: i32 = 0;
 const DISOCCLUSION: i32 = 1;
 const SHADING_CHANGE: i32 = 2;
 const ACCUMULATION: i32 = 3;
-// The frame info's channels.
-const FRAME_INFO_EXPOSURE: i32 = 0;
-const FRAME_INFO_LOG_LUMA: i32 = 1;
-const FRAME_INFO_SCENE_AVERAGE_LUMA: i32 = 2;
-const RESET_AUTO_EXPOSURE_AVERAGE_SMOOTHING: f32 = 1e4;
 
 fn render_size() -> vec2<i32> { return fsr.render.xy; }
 fn previous_render_size() -> vec2<i32> { return fsr.render.zw; }
@@ -78,8 +70,8 @@ fn previous_upscale_size() -> vec2<i32> { return fsr.upscale.zw; }
 fn max_render_size() -> vec2<i32> { return fsr.max_size.xy; }
 fn jitter() -> vec2<f32> { return fsr.jitter.xy; }
 fn previous_jitter() -> vec2<f32> { return fsr.jitter.zw; }
-fn delta_time() -> f32 { return fsr.frame.x; }
-// What a history's light is multiplied by: it holds the frame before's exposure.
+// Current HDR and luma are already in the engine's exposure. Only a
+// previous frame needs conversion into that working space.
 fn delta_pre_exposure() -> f32 { return fsr.exposure.x * fsr.exposure.z; }
 fn frame_index() -> f32 { return fsr.frame.z; }
 fn jitter_sequence_length() -> f32 { return fsr.frame.w; }
@@ -102,12 +94,6 @@ fn pack_motion(mv: vec2<f32>) -> u32 {
 
 fn unpack_motion(p: u32) -> vec2<f32> {
   return unpack_f16x2(p) * (1.0 / MOTION_PACK_SCALE);
-}
-
-// Exposure() of the callbacks: the frame info's, 1 below 2^-15.
-fn exposure_of(info: vec4<f32>) -> f32 {
-  let e = info.x;
-  return select(e, 1.0, e < 0.000030517578);
 }
 
 fn reconstructed_depth_mv_px_threshold(nearest_depth_m: f32) -> f32 {
@@ -168,16 +154,6 @@ fn clamp_uv(uv: vec2<f32>, texture_size: vec2<i32>, resource_size: vec2<i32>) ->
 
 fn is_on_screen(p: vec2<i32>, size: vec2<i32>) -> bool {
   return all(vec2<u32>(p) < vec2<u32>(size));
-}
-
-fn compute_auto_exposure_from_lavg(lavg_log: f32) -> f32 {
-  let lavg = exp(lavg_log);
-  let s = 100.0;
-  let k = 12.5;
-  let exposure_iso100 = log2((lavg * s) / k);
-  let q = 0.65;
-  let lmax = (78.0 / (q * s)) * pow(2.0, exposure_iso100);
-  return 1.0 / lmax;
 }
 
 fn compute_hr_pos_from_lr_pos(lr: vec2<i32>) -> vec2<i32> {

@@ -132,6 +132,6 @@ fn cs(@builtin(global_invocation_id) id: vec3<u32>) {
   textureStore(dilated_depth_out, p, vec4<f32>(nearest, 0.0, 0.0, 0.0));
   let farthest_m = min(view_depth(farthest), FP16_MAX);
   textureStore(farthest_depth_out, p, vec4<f32>(farthest_m, 0.0, 0.0, 0.0));
-  let rgb = max(vec3<f32>(0.0), textureLoad(color_tex, p, 0).rgb);
+  let rgb = max(vec3<f32>(0.0), finite_half(textureLoad(color_tex, p, 0)).rgb);
   textureStore(current_luma_out, p, vec4<f32>(rgb_to_luma(rgb), 0.0, 0.0, 0.0));
 }

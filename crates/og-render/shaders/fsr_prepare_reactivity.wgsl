@@ -20,16 +20,13 @@
 @group(0) @binding(5) var spd_mips: texture_2d<f32>;
 @group(0) @binding(6) var accumulation_tex: texture_2d<f32>;
 @group(0) @binding(7) var current_luma_tex: texture_2d<f32>;
-@group(0) @binding(8) var<storage, read> frame_info: vec4<f32>;
-@group(0) @binding(9) var linear_clamp: sampler;
-@group(0) @binding(10) var dilated_reactive_out: texture_storage_2d<rgba8unorm, write>;
-@group(0) @binding(11) var accumulation_out: texture_storage_2d<rgba8unorm, write>;
-@group(0) @binding(12) var<storage, read_write> new_locks: array<f32>;
-@group(0) @binding(13) var luma_history_tex: texture_2d<f32>;
-@group(0) @binding(14) var luma_history_out: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(15) var luma_instability_out: texture_storage_2d<rgba8unorm, write>;
-
-fn exposure() -> f32 { return exposure_of(frame_info); }
+@group(0) @binding(8) var linear_clamp: sampler;
+@group(0) @binding(9) var dilated_reactive_out: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(10) var accumulation_out: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(11) var<storage, read_write> new_locks: array<f32>;
+@group(0) @binding(12) var luma_history_tex: texture_2d<f32>;
+@group(0) @binding(13) var luma_history_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(14) var luma_instability_out: texture_storage_2d<rgba8unorm, write>;
 
 fn load_reconstructed_prev_depth(p: vec2<i32>) -> f32 {
   let v = reconstructed_depth[u32(p.y) * u32(max_render_size().x) + u32(p.x)];
@@ -158,7 +155,7 @@ fn ridge_tap(r: ptr<function, Ridge>, v: f32, nucleus: f32, range: f32, bit: u32
 }
 
 fn luma_at(p: vec2<i32>, x: i32, y: i32) -> f32 {
-  return textureLoad(current_luma_tex, clamp_load(p, vec2<i32>(x, y), render_size()), 0).r * exposure();
+  return textureLoad(current_luma_tex, clamp_load(p, vec2<i32>(x, y), render_size()), 0).r;
 }
 
 // ComputeThinFeatureConfidence over the 3x3 (1 2 3 / 4 0 5 / 6 7 8),
@@ -237,9 +234,9 @@ fn update_luma_instability(p: vec2<i32>, uv: vec2<f32>, mv: vec2<f32>, masks: ve
   let uv_prev_j = uv + previous_jitter() / vec2<f32>(previous_render_size());
   let reprojected = uv_prev_j + mv;
   if (is_uv_inside(reprojected) & (saturate(masks[ACCUMULATION]) > 0.9)) {
-    let current = bilinear_r(current_luma_tex, clamp_uv(uv_cur_j, render_size(), max_render_size())) * exposure();
+    let current = bilinear_r(current_luma_tex, clamp_uv(uv_cur_j, render_size(), max_render_size()));
     let reprojected_hw = clamp_uv(reprojected, previous_render_size(), max_render_size());
-    history = textureSampleLevel(luma_history_tex, linear_clamp, reprojected_hw, 0.0) * delta_pre_exposure() * exposure();
+    history = textureSampleLevel(luma_history_tex, linear_clamp, reprojected_hw, 0.0) * delta_pre_exposure();
     // ComputeLumaInstabilityFactor (the farthest depth it is handed is
     // unused upstream too).
     var unstable = 0.0;
@@ -252,13 +249,13 @@ fn update_luma_instability(p: vec2<i32>, uv: vec2<f32>, mv: vec2<f32>, masks: ve
       max_similarity = similar_frame(max_similarity, current, diff0, history.w);
       unstable = f32(max_similarity > similarity0);
     }
-    history = vec4<f32>(current, history.x, history.y, history.z) / exposure();
+    history = vec4<f32>(current, history.x, history.y, history.z);
     instability = unstable * f32(history.w != 0.0);
     let velocity_weight = 1.0 - saturate(get_4k_velocity(mv) / 20.0);
     instability *= velocity_weight * (1.0 - saturate(masks[DISOCCLUSION])) * (1.0 - saturate(masks[REACTIVE]))
       * (1.0 - saturate(masks[SHADING_CHANGE]));
   }
-  textureStore(luma_history_out, p, history);
+  textureStore(luma_history_out, p, finite_half(history));
   textureStore(luma_instability_out, p, vec4<f32>(saturate(instability), 0.0, 0.0, 0.0));
 }
 

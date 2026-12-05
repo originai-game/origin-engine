@@ -11,12 +11,10 @@
 @group(0) @binding(1) var dilated_motion_tex: texture_2d<u32>;
 @group(0) @binding(2) var current_luma_tex: texture_2d<f32>;
 @group(0) @binding(3) var previous_luma_tex: texture_2d<f32>;
-@group(0) @binding(4) var<storage, read> frame_info: vec4<f32>;
+@group(0) @binding(4) var farthest_depth_tex: texture_2d<f32>;
 @group(0) @binding(5) var mip0_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(6) var mip1_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(7) var mip2_out: texture_storage_2d<rgba16float, write>;
-
-fn exposure() -> f32 { return exposure_of(frame_info); }
 
 fn compare_swap(s: ptr<function, array<f32, 5>>, i: i32, j: i32) {
   let lo = min((*s)[i], (*s)[j]);
@@ -98,21 +96,21 @@ fn luma_set(t: texture_2d<f32>, base: vec2<i32>, size: vec2<i32>, scale: f32) ->
 fn compute_diff(uv: vec2<f32>, mv: vec2<f32>) -> f32 {
   let uv_j = uv + jitter() / vec2<f32>(render_size());
   let base = vec2<i32>(floor(uv_j * vec2<f32>(render_size())));
-  let current = luma_set(current_luma_tex, base, render_size(), exposure());
+  let current = luma_set(current_luma_tex, base, render_size(), 1.0);
   let prev_uv = uv + previous_jitter() / vec2<f32>(previous_render_size()) + mv;
   if (!is_uv_inside(prev_uv)) { return 0.0; }
   let prev_base = vec2<i32>(floor(prev_uv * vec2<f32>(previous_render_size())));
-  let previous = luma_set(previous_luma_tex, prev_base, previous_render_size(), delta_pre_exposure() * exposure());
+  let previous = luma_set(previous_luma_tex, prev_base, previous_render_size(), delta_pre_exposure());
   return compute_minimum_difference(current, previous);
 }
 
-// SpdLoadSourceImage: (difference, sign of it, 1).
-fn load_source(p: vec2<i32>) -> vec2<f32> {
+// The otherwise unused blue channel of mip 0 carries the 2x2 depth mean.
+fn load_source(p: vec2<i32>) -> vec3<f32> {
   let q = clamp(p, vec2<i32>(0), render_size() - 1);
   let mv = unpack_motion(textureLoad(dilated_motion_tex, q, 0).r);
   let uv = (vec2<f32>(q) + 0.5) / vec2<f32>(render_size());
   let d = compute_diff(uv, mv);
-  return vec2<f32>(d, select(0.0, sign(d), d != 0.0));
+  return vec3<f32>(d, select(0.0, sign(d), d != 0.0), textureLoad(farthest_depth_tex, q, 0).r);
 }
 
 var<workgroup> level0: array<vec2<f32>, 128>;
@@ -133,8 +131,8 @@ fn cs(
   let m0 = vec2<i32>(wg.xy * vec2<u32>(16u, 8u) + local.xy);
   let s0 = (load_source(m0 * 2) + load_source(m0 * 2 + vec2<i32>(1, 0))
     + load_source(m0 * 2 + vec2<i32>(0, 1)) + load_source(m0 * 2 + vec2<i32>(1, 1))) * 0.25;
-  textureStore(mip0_out, m0, vec4<f32>(s0, 0.0, 0.0));
-  level0[li] = s0;
+  textureStore(mip0_out, m0, vec4<f32>(s0, 0.0));
+  level0[li] = s0.xy;
   workgroupBarrier();
   let l1 = local.xy / 2u;
   if (all((local.xy & vec2<u32>(1u)) == vec2<u32>(0u))) {

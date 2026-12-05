@@ -248,11 +248,6 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         crate::Caps::SUBGROUP,
     ));
     out.push(ShaderSource::with_caps(
-        "fsr luma pyramid (subgroup)",
-        crate::post::fsr::luma_sg_source(),
-        crate::Caps::SUBGROUP,
-    ));
-    out.push(ShaderSource::with_caps(
         "exposure hist (subgroup)",
         crate::post::exposure_hist::source_sg(),
         crate::Caps::SUBGROUP,

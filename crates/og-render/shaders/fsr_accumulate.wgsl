@@ -19,14 +19,11 @@
 @group(0) @binding(4) var farthest_depth_mip1_tex: texture_2d<f32>;
 @group(0) @binding(5) var color_tex: texture_2d<f32>;
 @group(0) @binding(6) var luma_instability_tex: texture_2d<f32>;
-@group(0) @binding(7) var<storage, read> frame_info: vec4<f32>;
-@group(0) @binding(8) var<storage, read_write> new_locks: array<f32>;
-@group(0) @binding(9) var linear_clamp: sampler;
-@group(0) @binding(10) var previous_output_tex: texture_2d<f32>;
-@group(0) @binding(11) var lock_out: texture_storage_2d<r32float, write>;
-@group(0) @binding(12) var output: texture_storage_2d<rgba16float, write>;
-
-fn exposure() -> f32 { return exposure_of(frame_info); }
+@group(0) @binding(7) var<storage, read_write> new_locks: array<f32>;
+@group(0) @binding(8) var linear_clamp: sampler;
+@group(0) @binding(9) var previous_output_tex: texture_2d<f32>;
+@group(0) @binding(10) var lock_out: texture_storage_2d<r32float, write>;
+@group(0) @binding(11) var output: texture_storage_2d<rgba16float, write>;
 
 struct Params {
   hr_pos: vec2<i32>,
@@ -166,7 +163,7 @@ fn history_sample(uv: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
 
 fn prepared_color(p: vec2<i32>) -> vec4<f32> {
   let rgba = textureLoad(color_tex, p, 0);
-  let rgb = max(vec3<f32>(0.0), rgba.rgb) * exposure();
+  let rgb = max(vec3<f32>(0.0), rgba.rgb);
   return vec4<f32>(rgb_to_ycocg(rgb), rgba.a);
 }
 
@@ -185,7 +182,7 @@ fn init_params(hr: vec2<i32>) -> Params {
   p.is_existing_sample = is_uv_inside(p.reprojected_hr_uv);
   p.luma_instability = textureSampleLevel(luma_instability_tex, linear_clamp, p.lr_uv_hw, 0.0).r;
   let farthest_uv = clamp_uv(p.lr_uv_jittered, render_size() / 2, vec2<i32>(textureDimensions(farthest_depth_mip1_tex)));
-  p.farthest_depth_m = textureSampleLevel(farthest_depth_mip1_tex, linear_clamp, farthest_uv, 0.0).r;
+  p.farthest_depth_m = textureSampleLevel(farthest_depth_mip1_tex, linear_clamp, farthest_uv, 0.0).b;
   p.is_new_sample = !p.is_existing_sample | (frame_index() == 0.0);
   let masks = textureSampleLevel(dilated_reactive_tex, linear_clamp, p.lr_uv_hw, 0.0);
   p.reactive = saturate(masks[REACTIVE]);
@@ -209,7 +206,7 @@ fn reproject_history_color(p: Params, d: ptr<function, Data>) {
     // middle 2x2's range as a bilinear one does).
     lock = bilinear_r(lock_tex, p.reprojected_hr_uv);
   }
-  (*d).history_color = rgb_to_ycocg(h.rgb * delta_pre_exposure() * exposure());
+  (*d).history_color = rgb_to_ycocg(h.rgb * delta_pre_exposure());
   (*d).history_alpha = h.a;
   (*d).lock = lock;
 }
@@ -394,8 +391,8 @@ fn cs(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) wg: v
   compute_upsampled_color_and_weight(p, &d);
   rectify_history(p, &d);
   let alpha = accumulate(&d);
-  let color = max(d.history_color / exposure(), vec3<f32>(0.0));
-  textureStore(lock_out, hr, vec4<f32>(d.lock, 0.0, 0.0, 0.0));
+  let color = max(d.history_color, vec3<f32>(0.0));
+  textureStore(lock_out, hr, vec4<f32>(finite_or(d.lock, 0.0), 0.0, 0.0, 0.0));
 
   // The engine's alpha: the current frame's (bilinear at the jittered
   // place, from the LDS tile already holding color_tex.a), blended with
@@ -416,7 +413,7 @@ fn cs(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) wg: v
       min(min(a0, a1), min(a2, a3)), max(max(a0, a1), max(a2, a3)));
     a = mix(a_hist, a_cur, alpha);
   }
-  textureStore(output, hr, vec4<f32>(color, a));
+  textureStore(output, hr, finite_half(vec4<f32>(color, a)));
   // Cleared where the reactivity pass set one (few pixels): no store
   // for the rest.
   let li_ = u32(hr.y) * u32(upscale_size().x) + u32(hr.x);
