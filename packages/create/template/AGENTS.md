@@ -24,8 +24,15 @@ Look things up instead of guessing:
 
 - `og api find <words>` searches; `og api show <name>` shows one entry, e.g. `og api show physics` or `og api show file:terrain`.
 - `og api show <genre> --kind genre` lists what a genre's games usually need, with the API entries and UI components that answer each. The game's genre is in `project.ts`'s `create` block. It is a catalogue to choose from: nothing in it is installed, and the game decides its rules.
-- `og api list --kind <kind>` enumerates; kinds are `module`, `file`, `component`, `behavior`, `screen`, `control`, `layout`, `system`, `genre`, `look`, `theme`, `sfx`, `vfx` and `font`.
+- `og api list --kind <kind>` enumerates; kinds are `module`, `file`, `component`, `behavior`, `ui`, `screen`, `control`, `layout`, `system`, `genre`, `look`, `theme`, `dimension`, `sfx`, `vfx` and `font`.
 - `og api show creation` and `og api show commands`.
+
+## UI
+
+- Components: `og api find <what the player should see>` (a health bar, a kill feed), or the genre page's list. `og api show <Name>` gives a component's props and what each shows; `og add ui <name>...` copies them into `src/ui/` to change them.
+- A component reads the world itself: `og api show useRecord`; `og api list --kind ui` lists the hooks and elements a component is built from. Project into a store only what no record holds.
+- Look: a new game is drawn in the engine's default pack. `project.ts` `ui.seeds` states its colours. For more, `og add style <name> --from <recipe> --activate` copies an example recipe into `content/styles/` to edit: `og api list --kind theme` lists the recipes, `og api list --kind dimension` the dimensions a recipe picks from.
+- See it: `og preview ui` renders the screens, `og inspect ui` measures them, `og ui` opens the workbench.
 
 ## Commands
 
