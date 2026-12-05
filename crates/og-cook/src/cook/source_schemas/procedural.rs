@@ -962,7 +962,8 @@ pub enum VfxNode {
     Trail {
         #[schemars(extend("x-og-ref-kinds" = ["effect"]))]
         effect: Option<ContentRef>,
-        #[schemars(extend("x-og-unit" = "m"))]
+        /// At its head and at its tail.
+        #[schemars(extend("x-og-unit" = "m", "items" = {"type": "number", "format": "float", "minimum": 0}))]
         width: Option<[f32; 2]>,
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         lifetime: Option<f32>,
@@ -995,7 +996,7 @@ pub enum VfxNode {
     Decal {
         /// Region of this decal's texture and normal, not a global atlas.
         uv: Option<[f32; 4]>,
-        #[schemars(extend("x-og-unit" = "m"))]
+        #[schemars(extend("x-og-unit" = "m", "items" = {"type": "number", "format": "float", "minimum": 0}))]
         size: Option<[f32; 3]>,
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         fade: Option<f32>,
@@ -1037,9 +1038,10 @@ pub enum VfxNode {
     Sound {
         #[schemars(extend("x-og-ref-kinds" = ["sound"]))]
         asset: ContentRef,
-        #[schemars(range(min = 0))]
+        #[schemars(range(min = 0, max = 4))]
         volume: Option<f32>,
         /// Playback-rate interval; 1 is the recording's original pitch.
+        #[schemars(extend("items" = {"type": "number", "format": "float", "minimum": 0.0625, "maximum": 16}))]
         pitch: Option<[f32; 2]>,
     },
     Flipbook {

@@ -497,24 +497,21 @@ impl VfxInput {
         use og_bundle::vfx as native;
         let mut params = Vec::<native::VfxParam>::new();
         for p in self.params.iter().flatten() {
-            if p.name.is_empty() || params.iter().any(|n| n.name == p.name) {
-                return Err(format!("empty or duplicate vfx parameter '{}'", p.name));
-            }
             params.push(native::VfxParam {
                 name: p.name.clone(),
                 default: p.default,
             });
         }
-        if params.len() > native::MAX_PARAMS {
-            return Err("at most 4 vfx parameters".into());
-        }
         let parameter = |name: &Option<String>| {
             name.as_ref()
                 .map(|name| {
-                    params
-                        .iter()
-                        .position(|p| &p.name == name)
-                        .ok_or_else(|| format!("unknown vfx parameter '{name}'"))
+                    params.iter().position(|p| &p.name == name).ok_or_else(|| {
+                        let declared: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
+                        format!(
+                            "vfx param '{name}' is not declared: name one of [{}], or declare it in `params`",
+                            declared.join(", ")
+                        )
+                    })
                 })
                 .transpose()
         };
@@ -690,16 +687,30 @@ impl VfxInput {
                 },
             };
             let at = input.at.unwrap_or(0.0);
+            let n = elements.len();
             let life = match (input.life, input.until) {
                 (Some(_), Some(_)) => {
-                    return Err("vfx element needs life or until, not both".into());
+                    return Err(format!(
+                        "element {n} ({}) has both `life` and `until`: write one",
+                        kind.name()
+                    ));
                 }
                 _ if matches!(kind, K::Shake { .. } | K::Sound { .. }) => 0.0,
                 (Some(l), None) => l,
                 (None, Some(until)) if until >= at => until - at,
-                (None, Some(_)) => return Err("vfx until is before at".into()),
+                (None, Some(until)) => {
+                    return Err(format!(
+                        "element {n} ({}) ends (`until` {until} s) before it starts (`at` {at} s): write an `until` of {at} or more",
+                        kind.name()
+                    ));
+                }
                 (None, None) if matches!(kind, K::Emitter { .. } | K::Flipbook { .. }) => 0.0,
-                _ => return Err(format!("a {} needs life or until", kind.name())),
+                _ => {
+                    return Err(format!(
+                        "element {n} ({}) needs a `life` or an `until`: write how long it lasts",
+                        kind.name()
+                    ));
+                }
             };
             elements.push(native::VfxElement {
                 at,
@@ -714,22 +725,12 @@ impl VfxInput {
                 kind,
             });
         }
-        if elements.len() > native::MAX_ELEMENTS {
-            return Err("at most 64 vfx elements".into());
-        }
         let mut events = Vec::<native::VfxEventKey>::new();
         for e in self.events.iter().flatten() {
-            if e.name.is_empty() || e.name.len() > native::MAX_EVENT_NAME || e.time > self.duration
-            {
-                return Err(format!("invalid vfx event '{}' at {}", e.name, e.time));
-            }
             events.push(native::VfxEventKey {
                 time: e.time,
                 name: e.name.clone(),
             });
-        }
-        if events.len() > native::MAX_EVENTS {
-            return Err("at most 16 vfx events".into());
         }
         og_core::sort::sort_by_key(&mut events, |e| e.time.to_bits());
         let vfx = native::Vfx {

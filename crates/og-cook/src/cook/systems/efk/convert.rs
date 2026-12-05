@@ -342,6 +342,27 @@ pub fn convert(project: &Project, links: &Links<'_>) -> Result<Conversion, Strin
         cx.end
     }
     .max(1.0 / FPS);
+    // A looping effect starts over at its duration: what runs on past it
+    // ends there, and what starts after it never plays.
+    if cx.looping {
+        let at = |e: &Value| e.get("at").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let dropped = cx.elements.iter().filter(|e| at(e) >= duration).count();
+        if dropped > 0 {
+            cx.findings.push(Finding {
+                node: String::new(),
+                what: format!("{dropped} elements start after the loop's end: left out"),
+            });
+            cx.elements.retain(|e| at(e) < duration);
+        }
+        for e in &mut cx.elements {
+            let start = at(e);
+            if let Some(life) = e.get("life").and_then(Value::as_f64)
+                && start + life as f32 > duration
+            {
+                e["life"] = json!(q(duration - start));
+            }
+        }
+    }
     // A one-shot's impact.
     let impact = (!cx.looping)
         .then(|| impact_frame(&cx.onsets, duration))

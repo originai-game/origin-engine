@@ -367,13 +367,23 @@ fn checked_vfx_timeline_preserves_native_fields_and_seeded_draws() {
         json!({"node":{"kind":"glow"},"at":0.2,"until":0.1}),
         json!({"node":{"kind":"glow"},"life":0.4,"until":0.9}),
         json!({"node":{"kind":"glow"},"life":0.4,"when":"missing"}),
+        json!({"node":{"kind":"glow"},"at":2.5,"life":0.1}),
+        json!({"node":{"kind":"glow"},"at":1.5,"life":0.6}),
+        json!({"node":{"kind":"trail","width":[-0.1,0]},"life":0.4}),
     ] {
+        let declaration = json!({"duration":2,"elements":[element]});
         assert!(
-            VfxInput::schema()
-                .decode(json!({"duration":2,"elements":[element]}))
-                .unwrap()
-                .build()
-                .is_err()
+            !matches!(VfxInput::schema().decode(declaration.clone()), Ok(v) if v.build().is_ok()),
+            "{declaration}"
         );
     }
+    // A looping effect's end is its next start: an event there is refused.
+    let looped = json!({"duration":1,"looping":true,"events":[{"time":1,"name":"x"}],"elements":[]});
+    assert!(
+        VfxInput::schema()
+            .decode(looped)
+            .unwrap()
+            .build()
+            .is_err_and(|e| e.contains("write time 0"))
+    );
 }

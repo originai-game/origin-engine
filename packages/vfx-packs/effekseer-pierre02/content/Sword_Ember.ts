@@ -196,7 +196,7 @@ export default file.vfx({
         8.4356,
         15.65
       ],
-      "life": 15.0
+      "life": 11.0
     },
     {
       "node": {
@@ -230,7 +230,7 @@ export default file.vfx({
         8.4356,
         15.65
       ],
-      "life": 15.0
+      "life": 11.0
     },
     {
       "node": {

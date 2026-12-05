@@ -1,6 +1,9 @@
 //! Validation and binary transport of the native timeline; no author grammar.
 use super::*;
 
+/// How far past the effect's end an element may run (rounding).
+const END: f32 = 1e-3;
+
 fn value(v: &EffectValue) -> bool {
     match v {
         EffectValue::Constant(v) => v.is_finite(),
@@ -13,149 +16,280 @@ fn value(v: &EffectValue) -> bool {
     }
 }
 
+/// Whether every value `v` takes is 0 or more.
+fn non_negative(v: &EffectValue) -> bool {
+    match v {
+        EffectValue::Constant(v) => *v >= 0.0,
+        EffectValue::Random(v) => v.iter().all(|v| *v >= 0.0),
+        EffectValue::Curve(c) => c.keys.iter().all(|(_, v)| *v >= 0.0),
+    }
+}
+
+fn finite(vs: &[f32]) -> bool {
+    vs.iter().all(|v| v.is_finite())
+}
+
+/// What is wrong with an element's own fields, and what to write instead.
+fn wrong(kind: &VfxKind) -> Option<&'static str> {
+    use VfxKind as K;
+    match kind {
+        K::Emitter { id, .. } => id.is_empty().then_some("no emitter: name one"),
+        K::Mesh {
+            shape,
+            effect,
+            scale,
+            spin,
+            color,
+            ..
+        } => {
+            if effect.is_empty() {
+                Some("no effect: name one")
+            } else if !value(scale) || !spin.is_finite() || !finite(color) {
+                Some("a non-finite scale, spin or color: write numbers")
+            } else {
+                match shape {
+                    VfxShape::Model(id) if id.is_empty() => {
+                        Some("a model shape without a model: name one")
+                    }
+                    VfxShape::Ring(Some(r))
+                        if !r.inner.is_finite()
+                            || !r.band.is_finite()
+                            || !finite(&r.height)
+                            || !r.start.is_finite()
+                            || !r.length.is_finite()
+                            || !r.colors.iter().all(|c| finite(c)) =>
+                    {
+                        Some("a ring with a non-finite field: write numbers")
+                    }
+                    VfxShape::Ring(Some(r)) if !(3..=256).contains(&r.segments) => {
+                        Some("a ring of too few or too many segments: write 3 to 256")
+                    }
+                    _ => None,
+                }
+            }
+        }
+        K::Trail {
+            width,
+            lifetime,
+            color,
+            orbit,
+            rise,
+            ..
+        } => {
+            if !finite(width) || width.iter().any(|w| *w < 0.0) {
+                Some("a negative or non-finite width: write widths of 0 or more")
+            } else if !lifetime.is_finite() || *lifetime < 0.0 {
+                Some("a negative lifetime: write 0 or more seconds")
+            } else if !finite(color) || !finite(orbit) || !rise.is_finite() {
+                Some("a non-finite color, orbit or rise: write numbers")
+            } else {
+                None
+            }
+        }
+        K::Beam {
+            to,
+            width,
+            color,
+            segments,
+            jitter,
+            ..
+        } => {
+            if !width.is_finite() || *width < 0.0 || !jitter.is_finite() || *jitter < 0.0 {
+                Some("a negative width or jitter: write 0 or more")
+            } else if !(1..=256).contains(segments) {
+                Some("too few or too many segments: write 1 to 256")
+            } else if !to.is_finite() || !finite(color) {
+                Some("a non-finite `to` or color: write numbers")
+            } else {
+                None
+            }
+        }
+        K::Light {
+            color,
+            intensity,
+            distance,
+        } => {
+            if !distance.is_finite() || *distance < 0.0 {
+                Some("a negative distance: write 0 or more metres")
+            } else if !finite(color) || !value(intensity) {
+                Some("a non-finite color or intensity: write numbers")
+            } else {
+                None
+            }
+        }
+        K::Decal {
+            normal_scale,
+            uv,
+            size,
+            fade,
+            color,
+            emissive,
+            roughness,
+            metallic,
+            angle_fade,
+            turn,
+            ..
+        } => {
+            if !size.is_finite() || size.min_element() < 0.0 {
+                Some("a negative size: write sizes of 0 or more")
+            } else if !fade.is_finite() || *fade < 0.0 {
+                Some("a negative fade: write 0 or more seconds")
+            } else if !finite(uv)
+                || !finite(color)
+                || !finite(emissive)
+                || !finite(turn)
+                || !finite(&[*normal_scale, *roughness, *metallic, *angle_fade])
+            {
+                Some("a non-finite field: write numbers")
+            } else {
+                None
+            }
+        }
+        K::Glow { size, color } => {
+            if !value(size) || !non_negative(size) {
+                Some("a negative or non-finite size: write sizes of 0 or more")
+            } else if !finite(color) {
+                Some("a non-finite color: write numbers")
+            } else {
+                None
+            }
+        }
+        K::Shake { trauma } => {
+            (!(0.0..=1.0).contains(trauma)).then_some("a trauma outside 0 to 1: write 0 to 1")
+        }
+        K::Sound { id, volume, pitch } => {
+            if id.is_empty() {
+                Some("no sound: name one")
+            } else if !(0.0..=4.0).contains(volume) {
+                Some("a volume outside 0 to 4: write 0 to 4")
+            } else if !pitch.iter().all(|p| (0.0625..=16.0).contains(p)) {
+                Some("a pitch (a playback rate) outside 0.0625 to 16: write 0.0625 to 16")
+            } else {
+                None
+            }
+        }
+        K::Flipbook {
+            id, size, color, ..
+        } => {
+            if id.is_empty() {
+                Some("no flipbook: name one")
+            } else if !size.is_finite() || *size < 0.0 {
+                Some("a negative size: write 0 or more metres")
+            } else if !finite(color) {
+                Some("a non-finite color: write numbers")
+            } else {
+                None
+            }
+        }
+    }
+}
+
 impl Vfx {
+    /// Checks the timeline; every refusal says what to write instead.
     pub fn validate(&self) -> Result<(), String> {
-        if !self.duration.is_finite()
-            || self.duration < 0.0
-            || self.elements.len() > MAX_ELEMENTS
-            || self.events.len() > MAX_EVENTS
-            || self.params.len() > MAX_PARAMS
-        {
-            return Err("invalid VFX duration or timeline capacity".into());
+        let d = self.duration;
+        if !d.is_finite() || d <= 0.0 {
+            return Err(format!(
+                "a vfx's duration is {d}: write a duration above 0 seconds"
+            ));
+        }
+        if self.elements.len() > MAX_ELEMENTS {
+            return Err(format!(
+                "a vfx has {} elements: write at most {MAX_ELEMENTS} (split it into effects spawned together)",
+                self.elements.len()
+            ));
+        }
+        if self.events.len() > MAX_EVENTS {
+            return Err(format!(
+                "a vfx has {} events: write at most {MAX_EVENTS}",
+                self.events.len()
+            ));
+        }
+        if self.params.len() > MAX_PARAMS {
+            return Err(format!(
+                "a vfx has {} params: write at most {MAX_PARAMS}",
+                self.params.len()
+            ));
         }
         for (i, p) in self.params.iter().enumerate() {
-            if p.name.is_empty()
-                || !p.default.is_finite()
-                || self.params[..i].iter().any(|q| q.name == p.name)
-            {
-                return Err(format!("invalid or duplicate VFX parameter '{}'", p.name));
+            if p.name.is_empty() || self.params[..i].iter().any(|q| q.name == p.name) {
+                return Err(format!(
+                    "vfx param '{}' is empty or named twice: give each param a name of its own",
+                    p.name
+                ));
+            }
+            if !p.default.is_finite() {
+                return Err(format!(
+                    "vfx param '{}' has no finite default: write a number",
+                    p.name
+                ));
             }
         }
         for e in &self.events {
-            if !e.time.is_finite()
-                || e.time < 0.0
-                || e.time > self.duration
-                || e.name.is_empty()
-                || e.name.len() > MAX_EVENT_NAME
-            {
-                return Err(format!("invalid VFX event '{}'", e.name));
+            if e.name.is_empty() || e.name.len() > MAX_EVENT_NAME {
+                return Err(format!(
+                    "vfx event '{}' has a name of {} bytes: write 1 to {MAX_EVENT_NAME}",
+                    e.name,
+                    e.name.len()
+                ));
+            }
+            if !e.time.is_finite() || e.time < 0.0 || e.time > d {
+                return Err(format!(
+                    "vfx event '{}' at {} s is outside the effect (0 to {d} s): write a time inside it, or a longer duration",
+                    e.name, e.time
+                ));
+            }
+            if self.looping && e.time >= d {
+                return Err(format!(
+                    "vfx event '{}' at {} s is a looping effect's end, which is its next start: write time 0",
+                    e.name, e.time
+                ));
             }
         }
         if self.events.windows(2).any(|w| w[0].time > w[1].time) {
-            return Err("VFX events are not ordered by time".into());
+            return Err("vfx events are not in time order: write them earliest first".into());
         }
-        for e in &self.elements {
-            if !e.at.is_finite()
-                || e.at < 0.0
-                || !e.life.is_finite()
-                || e.life < 0.0
-                || !e.offset.is_finite()
+        for (i, e) in self.elements.iter().enumerate() {
+            let what = e.kind.name();
+            if !e.at.is_finite() || e.at < 0.0 || !e.life.is_finite() || e.life < 0.0 {
+                return Err(format!(
+                    "element {i} ({what}) starts at {} s and lasts {} s: write an `at` and a `life` of 0 or more",
+                    e.at, e.life
+                ));
+            }
+            if e.at > d {
+                return Err(format!(
+                    "element {i} ({what}) starts at {} s, after the effect ends at {d} s: write an `at` up to {d}, or a longer duration",
+                    e.at
+                ));
+            }
+            if e.at + e.life > d + END {
+                return Err(format!(
+                    "element {i} ({what}) runs to {} s, past the effect's end at {d} s: write a `life` up to {} (an `until` up to {d}), or a longer duration",
+                    e.at + e.life,
+                    d - e.at
+                ));
+            }
+            if !e.offset.is_finite()
                 || !e.rotate.is_finite()
                 || !e.velocity.is_finite()
                 || !e.acceleration.is_finite()
-                || [e.when, e.amount, e.stretch]
-                    .into_iter()
-                    .flatten()
-                    .any(|i| i >= self.params.len())
             {
-                return Err("invalid VFX element time, transform or parameter index".into());
+                return Err(format!(
+                    "element {i} ({what}) has a non-finite offset, rotate, move or accelerate: write numbers"
+                ));
             }
-            use VfxKind as K;
-            let valid = match &e.kind {
-                K::Emitter { id, .. } => !id.is_empty(),
-                K::Mesh {
-                    shape,
-                    effect,
-                    scale,
-                    spin,
-                    color,
-                    ..
-                } => {
-                    !effect.is_empty()
-                        && value(scale)
-                        && spin.is_finite()
-                        && color.iter().all(|v| v.is_finite())
-                        && match shape {
-                            VfxShape::Model(id) => !id.is_empty(),
-                            VfxShape::Ring(Some(r)) => {
-                                r.inner.is_finite()
-                                    && r.band.is_finite()
-                                    && r.height.iter().all(|v| v.is_finite())
-                                    && r.start.is_finite()
-                                    && r.length.is_finite()
-                                    && (3..=256).contains(&r.segments)
-                                    && r.colors.iter().flatten().all(|v| v.is_finite())
-                            }
-                            _ => true,
-                        }
-                }
-                K::Trail {
-                    width,
-                    lifetime,
-                    color,
-                    orbit,
-                    rise,
-                    ..
-                } => width
-                    .iter()
-                    .chain(color)
-                    .chain(orbit)
-                    .chain([lifetime, rise])
-                    .all(|v| v.is_finite()),
-                K::Beam {
-                    to,
-                    width,
-                    color,
-                    segments,
-                    jitter,
-                    ..
-                } => {
-                    to.is_finite()
-                        && width.is_finite()
-                        && color.iter().all(|v| v.is_finite())
-                        && (1..=256).contains(segments)
-                        && jitter.is_finite()
-                }
-                K::Light {
-                    color,
-                    intensity,
-                    distance,
-                } => {
-                    color.iter().all(|v| v.is_finite()) && value(intensity) && distance.is_finite()
-                }
-                K::Decal {
-                    normal_scale,
-                    uv,
-                    size,
-                    fade,
-                    color,
-                    emissive,
-                    roughness,
-                    metallic,
-                    angle_fade,
-                    turn,
-                    ..
-                } => {
-                    size.is_finite()
-                        && uv
-                            .iter()
-                            .chain(color)
-                            .chain(emissive)
-                            .chain(turn)
-                            .chain([normal_scale, fade, roughness, metallic, angle_fade])
-                            .all(|v| v.is_finite())
-                }
-                K::Glow { size, color } => value(size) && color.iter().all(|v| v.is_finite()),
-                K::Shake { trauma } => trauma.is_finite(),
-                K::Sound { id, volume, pitch } => {
-                    !id.is_empty() && volume.is_finite() && pitch.iter().all(|v| v.is_finite())
-                }
-                K::Flipbook {
-                    id, size, color, ..
-                } => !id.is_empty() && size.is_finite() && color.iter().all(|v| v.is_finite()),
-            };
-            if !valid {
-                return Err(format!("invalid VFX {} fields", e.kind.name()));
+            if let Some(p) = [e.when, e.amount, e.stretch]
+                .into_iter()
+                .flatten()
+                .find(|&p| p >= self.params.len())
+            {
+                return Err(format!(
+                    "element {i} ({what}) reads param {p}, which the effect does not declare: name a declared param"
+                ));
+            }
+            if let Some(wrong) = wrong(&e.kind) {
+                return Err(format!("element {i} ({what}) has {wrong}"));
             }
         }
         Ok(())

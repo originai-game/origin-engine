@@ -278,7 +278,7 @@ export default file.vfx({
         "look": {"kind": "emissive"}
       },
       "at": 2.3333,
-      "life": 1666.6666
+      "life": 7.6667
     },
     {
       "node": {
@@ -327,7 +327,7 @@ export default file.vfx({
         "look": {"kind": "emissive"}
       },
       "at": 2.3333,
-      "life": 1666.6666
+      "life": 7.6667
     },
     {
       "node": {
@@ -376,7 +376,7 @@ export default file.vfx({
         "look": {"kind": "emissive"}
       },
       "at": 2.3333,
-      "life": 1666.6666
+      "life": 7.6667
     },
     {
       "node": {
@@ -430,7 +430,7 @@ export default file.vfx({
         0.0,
         2.0
       ],
-      "life": 1666.6666
+      "life": 7.6667
     },
     {
       "node": {
@@ -484,7 +484,7 @@ export default file.vfx({
         0.0,
         1.0
       ],
-      "life": 1666.6666
+      "life": 7.6667
     },
     {
       "node": {
