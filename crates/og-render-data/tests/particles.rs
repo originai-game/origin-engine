@@ -563,3 +563,45 @@ fn cycles_have_a_length_and_bursts_fire_within_them() {
     let live = live_spawns(&endless, &sys(59, 0, None, 1.0), 60.0, &cpu.clock);
     assert_eq!(live.end, 4, "one cycle fires its four repeats");
 }
+
+/// An emitter's motion is refused where the simulation or the draw could
+/// not read it: a bounce below 0, a friction past 1, a field, an axis or a
+/// spline point that is not finite, an axis of 0 0 0.
+#[test]
+fn values_the_simulation_cannot_read_are_refused() {
+    let refused = |e: ParticleEmitter| assert!(e.validate().is_err(), "{e:?}");
+    let collide = |bounce, friction| ParticleEmitter {
+        collision: Some(ParticleCollision {
+            bounce,
+            friction,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    refused(collide(-0.5, 0.2));
+    refused(collide(0.5, 1.5));
+    refused(collide(f32::NAN, 0.2));
+    assert_eq!(collide(1.0, 1.0).validate(), Ok(()));
+    refused(ParticleEmitter {
+        field: Some(VectorField::Curl {
+            strength: 1.0,
+            frequency: f32::INFINITY,
+            scroll: 0.0,
+        }),
+        ..Default::default()
+    });
+    refused(ParticleEmitter {
+        align: og_render_data::ParticleAlign::Upright { axis: Vec3::ZERO },
+        ..Default::default()
+    });
+    let mut points = [Vec3::ZERO; og_render_data::MAX_SPLINE_POINTS];
+    points[1] = Vec3::new(f32::NAN, 0.0, 0.0);
+    refused(ParticleEmitter {
+        shape: og_render_data::EmitterShape::Spline {
+            points,
+            count: 2,
+            closed: false,
+        },
+        ..Default::default()
+    });
+}

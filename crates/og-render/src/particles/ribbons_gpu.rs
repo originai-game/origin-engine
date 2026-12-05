@@ -431,9 +431,7 @@ impl GpuTrails {
         let mut entries: Vec<Entry> = Vec::new();
         let mut jobs: Vec<JobGpu> = Vec::new();
         for t in trails {
-            let style = styles
-                .get(t.style.index())
-                .ok_or_else(|| format!("trail {}: style {}", t.id, t.style.index()))?;
+            let style = crate::ribbons::trail_style(styles, t)?;
             // An id twice in a frame draws its first: one step a ring a frame.
             if self.slots.get(&t.id).is_some_and(|s| s.seen == self.frame) {
                 continue;

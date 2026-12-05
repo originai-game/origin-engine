@@ -65,6 +65,50 @@ impl Default for TrailStyle {
     }
 }
 
+impl TrailStyle {
+    /// Refuses a style a trail cannot be drawn with, naming why: a finite
+    /// lifetime and spacing of 0 or more, curves of 1 to
+    /// [`crate::particles::MAX_CURVE_KEYS`] finite keys, a tile of a
+    /// positive length and a look that can draw.
+    pub fn validate(&self) -> Result<(), String> {
+        if !(self.lifetime.is_finite() && self.lifetime >= 0.0) {
+            return Err(format!(
+                "lifetime {}: write seconds of 0 or more",
+                self.lifetime
+            ));
+        }
+        if !(self.min_distance.is_finite() && self.min_distance >= 0.0) {
+            return Err(format!(
+                "min_distance {}: write a distance of 0 or more",
+                self.min_distance
+            ));
+        }
+        self.width.validate("width")?;
+        self.color.validate("color")?;
+        if let RibbonUv::Tile { length } = self.uv
+            && !(length.is_finite() && length > 0.0)
+        {
+            return Err(format!("uv tile {length}: write a length above 0"));
+        }
+        self.look.validate()
+    }
+}
+
+/// The style of trail `t`, refused when `styles` has none of its handle
+/// or it cannot be drawn ([`TrailStyle::validate`]).
+pub(crate) fn trail_style<'a>(
+    styles: &'a [TrailStyle],
+    t: &Trail,
+) -> Result<&'a TrailStyle, String> {
+    let style = styles
+        .get(t.style.index())
+        .ok_or_else(|| format!("trail {}: style {}", t.id, t.style.index()))?;
+    style
+        .validate()
+        .map_err(|m| format!("trail {}: style {}: {m}", t.id, t.style.index()))?;
+    Ok(style)
+}
+
 /// A handle to a trail style of a [`crate::RenderScene`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TrailStyleHandle(pub(crate) u32);
@@ -506,9 +550,7 @@ impl Trails {
         let tick_rate = tick_rate.max(1e-3);
         let mut strips: Vec<Strip> = Vec::new();
         for t in trails {
-            let style = styles
-                .get(t.style.index())
-                .ok_or_else(|| format!("trail {}: style {}", t.id, t.style.index()))?;
+            let style = trail_style(styles, t)?;
             let life_ticks = life_ticks(style, tick_rate);
             let h = self.histories.entry(t.id).or_insert_with(|| TrailHistory {
                 points: VecDeque::new(),

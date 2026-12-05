@@ -997,6 +997,80 @@ impl ParticleEmitter {
                 self.sub_emitters.len()
             ));
         }
+        self.validate_motion()
+    }
+
+    /// Refuses the shape, field, alignment, sheet and collision values the
+    /// simulation and the draw cannot read (not finite, or out of range).
+    fn validate_motion(&self) -> Result<(), String> {
+        let finite = |v: f32| v.is_finite();
+        let size = |v: f32| v.is_finite() && v >= 0.0;
+        let shape = match self.shape {
+            EmitterShape::Point | EmitterShape::Mesh { .. } => true,
+            EmitterShape::Sphere { radius, .. } => size(radius),
+            EmitterShape::Cone {
+                angle_degrees,
+                radius,
+            } => finite(angle_degrees) && size(radius),
+            EmitterShape::Box { half_extents } => half_extents.to_array().into_iter().all(size),
+            EmitterShape::Spline { points, count, .. } => points
+                [..(count as usize).min(MAX_SPLINE_POINTS)]
+                .iter()
+                .all(|p| p.is_finite()),
+        };
+        if !shape {
+            return Err(format!(
+                "shape {:?}: write finite points and sizes of 0 or more",
+                self.shape
+            ));
+        }
+        let field = match &self.field {
+            None => true,
+            Some(VectorField::Curl {
+                strength,
+                frequency,
+                scroll,
+            }) => finite(*strength) && finite(*frequency) && finite(*scroll),
+            Some(VectorField::Grid {
+                strength, vectors, ..
+            }) => finite(*strength) && vectors.iter().all(|v| v.is_finite()),
+        };
+        if !field {
+            return Err("a field's strength, frequency, scroll and vectors must be finite".into());
+        }
+        match self.align {
+            ParticleAlign::Camera => {}
+            ParticleAlign::Velocity { stretch } if !finite(stretch) => {
+                return Err(format!(
+                    "align velocity stretch {stretch}: write a finite stretch"
+                ));
+            }
+            ParticleAlign::Velocity { .. } => {}
+            ParticleAlign::Upright { axis } | ParticleAlign::Facing { normal: axis } => {
+                if !(axis.is_finite() && axis.length_squared() > 0.0) {
+                    return Err(format!(
+                        "align axis {axis}: write a finite axis that is not 0 0 0"
+                    ));
+                }
+            }
+        }
+        match self.sheet.mode {
+            SheetMode::OverLife { cycles: v } | SheetMode::Fps(v) if !size(v) => {
+                return Err(format!(
+                    "sheet {:?}: write cycles or fps of 0 or more",
+                    self.sheet.mode
+                ));
+            }
+            _ => {}
+        }
+        if let Some(c) = self.collision
+            && !(size(c.bounce) && c.friction.is_finite() && (0.0..=1.0).contains(&c.friction))
+        {
+            return Err(format!(
+                "collision bounce {} friction {}: write a bounce of 0 or more (1 keeps all the speed) and a friction from 0 to 1",
+                c.bounce, c.friction
+            ));
+        }
         Ok(())
     }
 }
