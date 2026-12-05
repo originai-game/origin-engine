@@ -378,3 +378,47 @@ export default file.scene({
   }
 }, 60_000);
 
+
+test("og.cast waits its delay, flies to its target, sends og.CastHit where it lands and despawns", () => {
+  const Tally = defineResource("CastTally", { hits: u32(), target: u32(), x: u32() });
+  const Watch = defineSystem("WatchCast", { reads: [og.CastHit], writes: [Tally], after: ["og.cast"] }, (_q, _t, world) => {
+    const t = must(world.resource(Tally));
+    for (const hit of world.events(og.CastHit)) {
+      t.hits += 1;
+      t.target = hit.target === world.find("foe") ? 1 : 0;
+      t.x = Math.round(hit.point.x);
+    }
+  });
+  const engine = start(
+    og.game({
+      resources: [Tally],
+      systems: [...og.systems.cast, Watch],
+      start(world: World) {
+        must(world.spawn({ name: "foe", position: { x: 6, y: 0, z: 0 } }));
+        const bolt = must(world.spawn({ name: "bolt", position: { x: 0, y: 0, z: 0 } }));
+        must(world.insert(bolt, og.Cast, { target: world.find("foe") as Entity, aim: { x: 0, y: 1, z: 0 }, speed: 12, arc: 2, delay: 0.1 }));
+      },
+    }),
+  );
+  const w = engine.world;
+  const bolt = w.find("bolt") as Entity;
+  // The wind-up: begun, not yet moved.
+  expect(engine.advance(3).ok).toBeTrue();
+  expect(must(w.get(bolt, og.Cast)).begun).toBeTrue();
+  expect(must(w.get(bolt, og.Transform)).position.x).toBe(0);
+  // In flight: on its way, lifted by the arc above the straight line to (6, 1, 0).
+  expect(engine.advance(18).ok).toBeTrue();
+  const mid = must(w.get(bolt, og.Transform)).position;
+  expect(mid.x).toBeGreaterThan(1);
+  expect(mid.x).toBeLessThan(5);
+  expect(mid.y).toBeGreaterThan(mid.x / 6 + 0.5);
+  // Landed: one hit at the target's aim point, and the cast is gone.
+  const landed = engine.advance(30);
+  expect(landed.ok ? "" : landed.reason).toBe("");
+  expect(w.find("bolt")).toBeNull();
+  const t = must(w.resource(Tally));
+  expect(t.hits).toBe(1);
+  expect(t.target).toBe(1);
+  expect(t.x).toBe(6);
+  engine.destroy();
+});

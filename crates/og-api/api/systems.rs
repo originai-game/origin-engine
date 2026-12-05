@@ -28,3 +28,7 @@ pub const inventory: List<System> = value;
 /// The ability systems, in order: og.abilityList, og.statList, og.statusList, og.modifierList, then og.abilities (charges, locks and presses, then statuses merged and counted down, then stats' values). Idle without those records. Usage: `systems: [...og.systems.abilities, ...yours]`.
 #[og::value]
 pub const abilities: List<System> = value;
+
+/// The cast systems, in order: og.castList (lists og.Cast) and og.cast (each cast's start, flight and landing, with og.CastHit). Idle without those records. Usage: `systems: [...og.systems.cast, ...yours]`.
+#[og::value]
+pub const cast: List<System> = value;

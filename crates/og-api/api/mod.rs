@@ -80,6 +80,7 @@ pub const PARTS: &[&str] = &[
     "table.rs",
     "systems_inventory.rs",
     "systems_abilities.rs",
+    "systems_cast.rs",
     "rig.rs",
     "web_host.rs",
     "native_host.rs",

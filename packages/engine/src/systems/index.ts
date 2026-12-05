@@ -7,3 +7,4 @@ export { combat } from "./combat.ts";
 export { interact } from "./interact.ts";
 export { inventory } from "./inventory.ts";
 export { abilities } from "./abilities.ts";
+export { cast } from "./cast.ts";

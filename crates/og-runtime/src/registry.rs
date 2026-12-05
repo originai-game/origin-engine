@@ -714,6 +714,19 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: INTERACT[6],
         enable: |_, _| Ok(()),
     },
+    // og.systems.cast's records, the same way.
+    Lazy {
+        name: CAST[0],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: CAST[1],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: CAST[2],
+        enable: |_, _| Ok(()),
+    },
 ];
 
 /// The records of og.systems.interact (IDL `interact`), which ships in
@@ -727,6 +740,10 @@ const INTERACT: [&str; 7] = [
     "og.Grab",
     "og.InteractEntities",
 ];
+
+/// The records of og.systems.cast (IDL `cast`), which ships in
+/// TypeScript (packages/engine/src/systems/cast.ts).
+const CAST: [&str; 3] = ["og.Cast", "og.CastHit", "og.CastEntities"];
 
 /// The records of og.systems.combat (IDL `combat`), which ships in
 /// TypeScript (packages/engine/src/systems/combat.ts).
@@ -758,6 +775,7 @@ pub(crate) const TOGETHER: &[&[&str]] = &[
     &crate::bind::play::RECORDS,
     &COMBAT,
     &INTERACT,
+    &CAST,
     &[
         crate::world::stream::cells::CELL,
         crate::world::stream::cells::MEMBER,
