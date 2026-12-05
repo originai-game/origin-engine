@@ -189,6 +189,9 @@ export function startWorker(game: GameToken): void {
       } catch (e) {
         self.postMessage({ type: "result", id: data.id, error: e instanceof Error ? e.message : String(e) });
       }
+      // A Worker driven by calls (a headless replay advancing ticks) runs
+      // no frame loop to hand the engine's log on.
+      run.flushLog();
     }
   };
 }
