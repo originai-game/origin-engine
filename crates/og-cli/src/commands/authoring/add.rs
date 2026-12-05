@@ -722,11 +722,8 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                         &import_root,
                         &format!("content/{}", directory.trim_end_matches('/')),
                     )?;
-                    let imported = og_cook::cook::efk::import(
-                        Path::new(from),
-                        &out,
-                        Some(&import_root),
-                    )?;
+                    let imported =
+                        og_cook::cook::efk::import(Path::new(from), &out, Some(&import_root))?;
                     // The importer emits a module-local graph rooted at base.
                     // Rebind its generated static IDs when that root is a
                     // named game module; raw source paths stay module-local.
