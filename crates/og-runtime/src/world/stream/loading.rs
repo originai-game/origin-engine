@@ -229,9 +229,11 @@ pub(crate) fn update(eng: &Engine) {
     // Loading groups read their packs (after the sound chunks a playhead
     // needs); one ordinary group is put in place per tick. A probe call or a frame
     // that takes no tick runs a boundary too: counted per boundary, they
-    // would move the tick a group becomes resident. The cell hold gate
-    // must still admit its group: waiting for another tick's quota while
-    // holding this tick would deadlock and make cell timing host-dependent.
+    // would move the tick a group becomes resident. A hold must still admit
+    // the groups it waits for, the cell hold gate's and a display frame's
+    // holding the clock for a scene: waiting for another tick's quota while
+    // holding this tick would deadlock (a scene with two groups never
+    // places its second) and make their timing host-dependent.
     fetch(eng);
     let ready: Option<String> = {
         let a = eng.assets.borrow();
@@ -243,7 +245,8 @@ pub(crate) fn update(eng: &Engine) {
                     && g.reserved
                     && !g.files.is_empty()
                     && (a.stream.placed != Some(tick)
-                        || a.stream.held_group() == Some(g.desc.name.as_str()))
+                        || a.stream.held_group() == Some(g.desc.name.as_str())
+                        || a.stream.display.contains(&g.desc.name))
             })
             .map(|g| g.desc.name.clone())
     };

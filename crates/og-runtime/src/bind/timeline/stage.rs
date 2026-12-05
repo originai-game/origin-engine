@@ -57,9 +57,16 @@ pub(crate) fn gate(eng: &Engine) -> bool {
 /// whatever is waited for (a group over its budget, a file that failed)
 /// holds nothing.
 pub(crate) fn waiting(eng: &Engine) -> bool {
-    coming(eng)
-        .iter()
-        .any(|id| scenes::prepared(eng, id) == Prepared::Busy)
+    let busy: Vec<String> = coming(eng)
+        .into_iter()
+        .filter(|id| scenes::prepared(eng, id) == Prepared::Busy)
+        .collect();
+    // The groups the held clock waits for may be put in place at the
+    // tick held (`crate::world::stream::loading`), else a scene with two
+    // groups would hold it forever for its second.
+    let groups = busy.iter().flat_map(|id| scenes::groups(eng, id)).collect();
+    eng.assets.borrow_mut().stream.hold_display(groups);
+    !busy.is_empty()
 }
 
 /// As a tick starts: the scenes that go are despawned, then those due are

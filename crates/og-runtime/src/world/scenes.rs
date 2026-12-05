@@ -183,6 +183,21 @@ pub(crate) fn prepared(eng: &Engine, id: &str) -> assets::Prepared {
     }
 }
 
+/// The streaming groups [`prepared`] waits for scene `id` to have in
+/// place: those it declares and those what it spawns with reads from.
+pub(crate) fn groups(eng: &Engine, id: &str) -> BTreeSet<String> {
+    let a = eng.assets.borrow();
+    let mut out: BTreeSet<String> = a.stream.names_of_scene(id).into_iter().collect();
+    if let Some(Payload::Scene(s)) = a
+        .index_of_kind("scene", id, None)
+        .and_then(|i| a.entries.get(i))
+        .map(|e| &e.payload)
+    {
+        out.extend(assets::closure_groups(&a, s));
+    }
+    out
+}
+
 /// Whether scene `id` can be placed now: its blob decoded and no file of
 /// what it spawns with still on its way (asking starts those fetches). A
 /// scene that never loads can: placing it reports why.

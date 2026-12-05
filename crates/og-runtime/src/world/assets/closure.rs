@@ -394,6 +394,21 @@ pub(crate) fn load(eng: &Engine, root: usize) -> Vec<String> {
 /// still to be made. A runtime bundle's part is prepared once its file has
 /// arrived (it loads when the scene is placed). Presentation only, never
 /// what a tick does.
+/// The streaming groups what `scene` spawns with reads from: its models'
+/// and its assets', as [`prepared`] waits for them.
+pub(crate) fn groups(a: &Assets, scene: &LoadedScene) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    walk(a, scene, |part| {
+        if let Part::Asset { owner, id } | Part::Model { owner, id } = part
+            && let Some(group) = a.group_from(id, Some(owner))
+        {
+            out.insert(group);
+        }
+        true
+    });
+    out
+}
+
 pub(crate) fn prepared(a: &Assets, rs: &RenderState, scene: &LoadedScene) -> Prepared {
     // Pipelines: the pairs loaded ahead stay listed until a frame finds
     // them made (`crate::engine::tick`). No frame is drawn where only

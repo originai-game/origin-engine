@@ -81,7 +81,7 @@ use og_render::{
     TextureSource,
 };
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 /// The system's name in the schedule (before the game's systems).
@@ -368,6 +368,10 @@ pub(crate) struct Streams {
     /// placement is limited to one per tick; a cell hold may admit its
     /// group too so it never waits for the tick it is holding to advance.
     placed: Option<u64>,
+    /// The groups a display frame holding the clock waits for (a scene a
+    /// timeline places next, `crate::bind::timeline::waiting`): each may
+    /// be put in place at the tick held, as a cell hold's group may.
+    display: BTreeSet<String>,
 }
 
 /// An asset kept for the frame after its group unloaded.
@@ -389,6 +393,12 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub(crate) struct ModuleState(Arc<Mutex<Vec<StreamEvent>>>);
 
 impl Streams {
+    /// The groups a display frame holding the clock waits for now (empty
+    /// when none holds it).
+    pub(crate) fn hold_display(&mut self, groups: BTreeSet<String>) {
+        self.display = groups;
+    }
+
     /// Register a ready bundle atomically: a name belongs to one open bundle.
     pub(crate) fn add_bundle(
         &mut self,

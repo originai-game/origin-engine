@@ -31,8 +31,8 @@ mod textures;
 
 pub(crate) use bindings::apply as bind_fields;
 pub(crate) use closure::{
-    Closure, Prepared, load as load_closure, prepared as closure_prepared, presented,
-    ready as closure_ready,
+    Closure, Prepared, groups as closure_groups, load as load_closure,
+    prepared as closure_prepared, presented, ready as closure_ready,
 };
 pub(crate) use models::*;
 pub(crate) use recovery::release_uploaded_textures;
