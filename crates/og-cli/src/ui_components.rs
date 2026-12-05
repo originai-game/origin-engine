@@ -695,3 +695,200 @@ pub fn behaviors(root: &Path) -> Result<Vec<(String, String)>, String> {
     }
     Ok(out)
 }
+
+/// The module a game's TSX imports its runtime from, and that module's source.
+const RUNTIME: &str = "packages/engine/src/ui/index.ts";
+const RUNTIME_IMPORT: &str = "@origingame/engine/ui";
+
+/// One `(name, body)` per function, host element and type a game's TSX
+/// imports from `@origingame/engine/ui` beside the behaviors: `mount`,
+/// `useStore`, `View`, `Show`, `createSignal`, `HostProps`. An export whose
+/// doc starts `@internal` is the engine's own and has no entry; any other
+/// without a doc comment fails, as an undocumented component does.
+pub fn runtime(root: &Path) -> Result<Vec<(String, String)>, String> {
+    let index =
+        std::fs::read_to_string(root.join(RUNTIME)).map_err(|e| format!("{RUNTIME}: {e}"))?;
+    let dir = RUNTIME.rsplit_once('/').map_or("", |(dir, _)| dir);
+    // The module itself, then each file it re-exports names from.
+    let mut sources: Vec<(String, Option<BTreeSet<String>>)> = vec![(RUNTIME.into(), None)];
+    for line in index.lines() {
+        let Some(rest) = line.strip_prefix("export ") else {
+            continue;
+        };
+        let rest = rest.strip_prefix("type ").unwrap_or(rest);
+        let Some((names, from)) = rest
+            .strip_prefix('{')
+            .and_then(|r| r.split_once("} from \"./"))
+        else {
+            continue;
+        };
+        let file = format!("{dir}/{}", from.trim_end().trim_end_matches([';', '"']));
+        let names = names.split(',').map(|n| n.trim().to_string());
+        match sources.iter_mut().find(|(f, _)| *f == file) {
+            Some((_, Some(wanted))) => wanted.extend(names),
+            _ => sources.push((file, Some(names.collect()))),
+        }
+    }
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut missing = Vec::new();
+    for (file, wanted) in &sources {
+        let src = std::fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"))?;
+        let alloc = Allocator::default();
+        let parsed = Parser::new(&alloc, &src, SourceType::ts()).parse();
+        if parsed.diagnostics.has_errors() {
+            return Err(format!("{file}: does not parse"));
+        }
+        let comments = &parsed.program.comments[..];
+        let import = |name: &str, what: &str| {
+            format!("`import {{ {name} }} from \"{RUNTIME_IMPORT}\"` ({what}, `{file}`).")
+        };
+        let table = |body: &mut String, name: &str, fs: &[Field], missing: &mut Vec<String>| {
+            if fs.is_empty() {
+                return;
+            }
+            let _ = write!(body, "\n| Field | Type | What |\n|---|---|---|\n");
+            for f in fs {
+                if f.doc.is_empty() {
+                    missing.push(format!("{name}.{} ({file})", f.name));
+                }
+                let _ = writeln!(
+                    body,
+                    "| `{}{}` | `{}` | {} |",
+                    f.name,
+                    if f.optional { "?" } else { "" },
+                    cell(&f.ty),
+                    cell(&f.doc)
+                );
+            }
+        };
+        for s in &parsed.program.body {
+            let Statement::ExportDeclaration(e) = s else {
+                continue;
+            };
+            let doc = doc_at(comments, &src, e.span.start);
+            if doc.starts_with("@internal") {
+                continue;
+            }
+            let mut add = |name: &str, body: String, missing: &mut Vec<String>| {
+                if wanted.as_ref().is_some_and(|w| !w.contains(name))
+                    || out.iter().any(|(n, _)| n == name)
+                {
+                    return;
+                }
+                if doc.is_empty() {
+                    missing.push(format!("{name} ({file})"));
+                }
+                out.push((name.to_string(), format!("{doc}\n\n{body}")));
+            };
+            match &e.declaration {
+                Declaration::FunctionDeclaration(f) => {
+                    let Some(id) = f.id.as_ref() else {
+                        continue;
+                    };
+                    let end = f.body.as_ref().map_or(f.span.end, |b| b.span.start);
+                    let sig = squash(Span::new(id.span.end, end).source_text(&src));
+                    let sig = sig.trim_end_matches(';');
+                    let n = id.name.as_str();
+                    add(
+                        n,
+                        format!("{}\n\n```ts\n{n}{sig}\n```\n", import(n, "function")),
+                        &mut missing,
+                    );
+                }
+                Declaration::VariableDeclaration(v) => {
+                    for d in &v.declarations {
+                        let Some(id) = d.id.get_binding_identifier() else {
+                            continue;
+                        };
+                        let Some(Expression::CallExpression(call)) =
+                            d.init.as_ref().map(Expression::get_inner_expression)
+                        else {
+                            continue;
+                        };
+                        if !matches!(&call.callee, Expression::Identifier(c) if c.name == "host") {
+                            continue;
+                        }
+                        let n = id.name.as_str();
+                        let props = call.type_arguments.as_ref().and_then(|t| t.params.first());
+                        let mut body = format!(
+                            "{}\n\n```tsx\n<{n} class=\"…\">…</{n}>\n```\n\nProps: `{}`. `og api show HostProps` lists what every host element takes.\n",
+                            import(n, "host element"),
+                            props.map_or("HostProps".into(), |p| cell(&squash(
+                                p.span().source_text(&src)
+                            ))),
+                        );
+                        if let Some(TSType::TSIntersectionType(i)) = props {
+                            for t in &i.types {
+                                if let TSType::TSTypeLiteral(l) = t {
+                                    // What a host's own prop does is in its doc; only a field with a doc of its own is tabled.
+                                    let own: Vec<Field> = fields(&l.members, comments, &src)
+                                        .into_iter()
+                                        .filter(|f| !f.doc.is_empty())
+                                        .collect();
+                                    table(&mut body, n, &own, &mut missing);
+                                }
+                            }
+                        }
+                        add(n, body, &mut missing);
+                    }
+                }
+                Declaration::TSInterfaceDeclaration(i) => {
+                    let n = i.id.name.as_str();
+                    let mut body = format!("{}\n", import(n, "type"));
+                    let mut gaps = Vec::new();
+                    table(
+                        &mut body,
+                        n,
+                        &fields(&i.body.body, comments, &src),
+                        &mut gaps,
+                    );
+                    if wanted.as_ref().is_none_or(|w| w.contains(n)) {
+                        missing.append(&mut gaps);
+                    }
+                    add(n, body, &mut missing);
+                }
+                Declaration::TSTypeAliasDeclaration(t) => {
+                    let n = t.id.name.as_str();
+                    let text = squash(t.span.source_text(&src));
+                    add(
+                        n,
+                        format!(
+                            "{}\n\n```ts\n{}\n```\n",
+                            import(n, "type"),
+                            text.trim_end_matches(';')
+                        ),
+                        &mut missing,
+                    );
+                }
+                _ => {}
+            }
+        }
+        if let Some(wanted) = wanted {
+            // A name the file itself takes from the engine's API has its entry there.
+            let passed_on = |name: &str| {
+                src.lines().any(|l| {
+                    l.starts_with("export ")
+                        && l.contains(" from ")
+                        && l.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                            .any(|w| w == name)
+                })
+            };
+            for name in wanted {
+                if !out.iter().any(|(n, _)| n == name) && !passed_on(name) {
+                    return Err(format!(
+                        "{RUNTIME} exports {name} from {file}, which does not declare it"
+                    ));
+                }
+            }
+        }
+    }
+    if !missing.is_empty() {
+        return Err(format!(
+            "{} exports or fields of {RUNTIME_IMPORT} have no doc comment:\n  {}",
+            missing.len(),
+            missing.join("\n  ")
+        ));
+    }
+    out.sort();
+    Ok(out)
+}

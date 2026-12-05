@@ -37,16 +37,21 @@ export type PackSlot<C extends string> = SlotOf<PackToken, C>;
 export type PackVariant<C extends string, S extends string> = VariantOf<PackToken, C, S>;
 
 /** A node the renderer made: a handle on the UI tree's node `id`. */
-export interface UiNode { readonly id: number }
+export interface UiNode {
+  /** The node's id in the UI tree. */
+  readonly id: number;
+}
 /** What a child expression may give: nodes, text, nothing, lists and functions of them. */
 export type UiChild = UiNode | string | number | boolean | null | undefined | UiChild[] | (() => UiChild);
 /** What an event handler is given. */
 export interface UiEvent {
   /** The world the UI belongs to, for writing intents and commands. */
   readonly world: World;
+  /** The event's name without `on`, in lower case: `press`, `key`, `change`, `dragend`. */
   readonly type: string;
   /** The pointer on the UI's surface (`onWheel`: the wheel's deltas). */
   readonly x: number;
+  /** As `x`, down the surface. */
   readonly y: number;
   /** A key's name (`onKey`) or the input action (`onAction`). */
   readonly key: string;
@@ -66,27 +71,43 @@ type Handler = ((e: UiEvent) => void) | undefined;
 
 /** What every host element takes. Every optional prop also takes `undefined`. */
 export interface HostProps {
+  /** Its classes: utilities (`flex gap-2 text-ink`) and pack slots (`packClass`). `og check` reports one the engine does not know. */
   class?: string | undefined;
+  /** A custom UI material (`og.load.uiMaterial`) drawn as its box's fill, with its parameters. */
   material?: UiMaterialBinding | undefined;
+  /** Classes by name, each on while its value is true. */
   classList?: Record<string, boolean | undefined> | undefined;
+  /** Inline declarations beside its classes, as text (`"width: 40%"`) or an object (`{ width: "40%" }`, camelCase keys); for a value no class states. */
   style?: string | Record<string, string | number | undefined> | undefined;
+  /** Given the node once it is made: a function, or a signal whose `set` takes it. */
   ref?: ((node: UiNode) => void) | { set(node: UiNode): void } | undefined;
+  /** What it holds: nodes, text, lists and functions of them. */
   children?: UiChild;
+  /** It was activated: a click or tap let go on it, or Enter, Space or `confirm` with the focus on it. `value` is `"2"` on a double press's second. Hearing it makes the node a focus stop. */
   onPress?: Handler;
+  /** The same activation as `onPress`, for a second listener on one node. */
   onTap?: Handler;
+  /** A pointer went down on it, at `x`, `y`. */
   onPointerDown?: Handler;
+  /** A pointer moved over it, at `x`, `y`. */
   onPointerMove?: Handler;
+  /** A pointer came over it. */
   onPointerEnter?: Handler;
+  /** A pointer left it. */
   onPointerLeave?: Handler;
+  /** A pointer that went down on it was let go, at `x`, `y`. */
   onPointerUp?: Handler;
+  /** The wheel turned over it: `x`, `y` its deltas. */
   onWheel?: Handler;
   /** The focus came to it, or came into it from outside (a row hears the focus reach its control). */
   onFocus?: Handler;
   /** The focus left it, or left it for somewhere outside it. */
   onBlur?: Handler;
+  /** A key went down with the focus in it: `key` its name (`ArrowUp`, `Enter`). `keys` limits which. */
   onKey?: Handler;
   /** The key codes `onKey` takes, space separated (`"Home End PageUp"`); without it, every key. Any other key passes on: an arrow it does not list moves the focus as if it did not listen. */
   keys?: string | undefined;
+  /** Its value changed (an `Input`'s text): `value` the new one. */
   onChange?: Handler;
   /** A finger held still on it for 0.5 s; its release then presses nothing. `value` is its box. */
   onLongPress?: Handler;
@@ -166,7 +187,9 @@ export interface HostProps {
   knob?: boolean | undefined;
   /** Input actions handled where focus is (`{ confirm, details }`); the event's `key` names the action. */
   onAction?: Record<string, Handler> | undefined;
+  /** It takes no press and no focus, a press on it sounds `error`, and `disabled:` classes apply. */
   disabled?: boolean | undefined;
+  /** 0 or more makes it a focus stop, a negative one takes it out; without it a node that hears presses, and an `Input`, is one. */
   tabIndex?: number | undefined;
   /** The binding glyph of this input action (a Text's content): the pack's icon for it on the last-used device, an ink mask one em square, else its name (`E`, `LB`). */
   glyph?: string | undefined;
@@ -191,12 +214,19 @@ export interface HostProps {
   cueKey?: number | string | undefined;
   /** docs/ui.md §2.1. */
   role?: string | undefined;
+  /** Its name for screen readers and agents (the probe's UI tree); a control with no text of its own needs one. */
   label?: string | undefined;
+  /** A longer account of it for screen readers, read after its label. */
   description?: string | undefined;
+  /** A checkbox's or switch's state for screen readers; `"mixed"` is partly checked. */
   checked?: boolean | "mixed" | undefined;
+  /** A toggle button's state for screen readers. */
   pressed?: boolean | "mixed" | undefined;
+  /** The chosen one of a set (a tab, an option, a row). */
   selected?: boolean | undefined;
+  /** Whether what it opens (a menu, a section) is open. */
   expanded?: boolean | undefined;
+  /** It is loading: screen readers wait for it. */
   busy?: boolean | undefined;
   /** Its value fails the game's checks: screen readers say invalid, and `aria-invalid:` classes apply. */
   invalid?: boolean | undefined;
@@ -204,14 +234,23 @@ export interface HostProps {
   readOnly?: boolean | undefined;
   /** The game requires a value; validation remains game-owned. */
   required?: boolean | undefined;
+  /** The one of a set the player is at (the page of a breadcrumb, the step of a wizard). */
   current?: boolean | undefined;
+  /** Out of the accessibility tree while still drawn (a decoration). */
   hidden?: boolean | undefined;
+  /** A dialog that owns the screen: screen readers see only it. */
   modal?: boolean | undefined;
+  /** A heading's level, 1 to 6. */
   level?: number | undefined;
+  /** Announces its changes: `polite` when the reader is free, `assertive` at once, `off` never. */
   live?: "polite" | "assertive" | "off" | undefined;
+  /** A meter's or slider's least value, for screen readers. */
   valueMin?: number | undefined;
+  /** A meter's or slider's greatest value. */
   valueMax?: number | undefined;
+  /** A meter's or slider's value now. */
   valueNow?: number | undefined;
+  /** Its value as words (`"3 of 5"`), read in place of `valueNow`. */
   valueText?: string | undefined;
   /**
    * Analytic antialiased radial wipe of the box's fill, gradient, border
@@ -220,7 +259,9 @@ export interface HostProps {
    * (0 up), clockwise unless `wipeCcw`.
    */
   wipe?: number | undefined;
+  /** Where `wipe` starts, in radians: 0 up, clockwise. Default 0. */
   wipeStart?: number | undefined;
+  /** `wipe` runs counterclockwise. */
   wipeCcw?: boolean | undefined;
   /**
    * Sits on an entity or a world point `[x, y, z]` instead of in its
@@ -266,6 +307,7 @@ export interface HostProps {
    * axis to stay `clampMargin` px inside the screen.
    */
   clamp?: "none" | "edge" | undefined;
+  /** How far inside the screen's edge `clamp` keeps it, in px. Default 24. */
   clampMargin?: number | undefined;
   /** Rotates this element (or an arrow child inside an edge-clamped anchor) smoothly toward the offscreen target's continuous bearing angle (`0°` = up, clockwise). Pass `true` for an upward-pointing icon, or a degree offset (e.g. `-90` for a right-pointing icon). */
   edgeRotate?: boolean | number | undefined;

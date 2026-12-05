@@ -10,7 +10,9 @@
 export type Accessor<T> = () => T;
 /** A written value: read it by calling it, write it with `set`. */
 export interface Signal<T> extends Accessor<T> {
+  /** Writes it; what read it runs again, unless the value is equal. */
   set(value: T): void;
+  /** Writes what `fn` makes of its value now. */
   update(fn: (value: T) => T): void;
 }
 
@@ -287,12 +289,19 @@ export function runWithOwner<T>(o: unknown, fn: () => T): T {
 }
 
 /** A value components below a provider read with `useContext`. */
-export interface Context<T> { readonly id: symbol; readonly defaultValue: T }
+export interface Context<T> {
+  /** Its identity. */
+  readonly id: symbol;
+  /** What `useContext` gives where no provider is above. */
+  readonly defaultValue: T;
+}
 
+/** A context: `provide` gives it a value for the components made inside a function, `useContext` reads it, `defaultValue` where none is given. */
 export function createContext<T>(defaultValue: T): Context<T> {
   return { id: Symbol("context"), defaultValue };
 }
 
+/** The value the nearest `provide` above gave `context`, else its default. */
 export function useContext<T>(context: Context<T>): T {
   for (let o = owner; o; o = o.owner) {
     if (o.context?.has(context.id)) return o.context.get(context.id) as T;

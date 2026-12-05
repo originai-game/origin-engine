@@ -119,6 +119,7 @@ impl CommandSpec {
                     "column",
                     "component",
                     "behavior",
+                    "ui",
                     "file",
                     "screen",
                     "control",

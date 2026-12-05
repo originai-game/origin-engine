@@ -276,7 +276,7 @@ fn list_value(ix: &SearchIndex, kind: Option<&str>) -> serde_json::Value {
 fn group(kind: &str) -> String {
     match kind {
         "commands" | "creation" => kind.to_string(),
-        "vfx" | "sfx" => kind.to_string(),
+        "vfx" | "sfx" | "ui" => kind.to_string(),
         _ => format!("{kind}s"),
     }
 }
@@ -355,7 +355,7 @@ pub fn index(dir: &Path) -> std::io::Result<SearchIndex> {
 }
 
 /// The entry kinds `og api find --kind` takes.
-pub const KINDS: [&str; 24] = [
+pub const KINDS: [&str; 25] = [
     "module",
     "fn",
     "record",
@@ -366,6 +366,7 @@ pub const KINDS: [&str; 24] = [
     "column",
     "component",
     "behavior",
+    "ui",
     "file",
     "screen",
     "control",

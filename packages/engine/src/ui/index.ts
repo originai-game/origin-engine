@@ -31,6 +31,7 @@ function host<P extends HostProps>(tag: string): (props: P) => UiNode {
   };
 }
 
+/** A box: it lays out its children by its classes (`flex`, `grid`, `absolute`) and draws its ground, border and shadow. What everything else is built from. */
 export const View = host<HostProps>("view");
 /**
  * A paragraph: its strings, the `<Text>` spans nested in it and the `<Icon>` and `<Image>` in it are laid out as one
@@ -42,6 +43,7 @@ export const View = host<HostProps>("view");
 export const Text = host<HostProps & { ruby?: string | undefined }>("text");
 /** A texture (`og.load.texture`; 0 none) drawn over its box, stretched; a class's `nine-<name>` slices a pack's. */
 export const Image = host<HostProps & { src?: Texture | 0 | undefined }>("image");
+/** One glyph of the pack's icon set by `name`, an em square in the ink of its `text-<colour>` class. */
 export const Icon = host<HostProps & { name?: string | undefined }>("icon");
 /** A bounded viewport around an intrinsic document. `class` sizes the viewport; `contentClass` arranges its children. */
 export const Scroll = host<HostProps & { contentClass?: string | undefined }>("scroll");
@@ -69,6 +71,10 @@ export const Line = host<HostProps & { points: readonly number[]; closed?: boole
  * meshes) does not draw.
  */
 export const Particles = host<HostProps & { emitter?: ParticleEmitter | 0 | undefined; seed?: number | undefined; delay?: number | undefined; restart?: string | number | undefined }>("particles");
+/**
+ * A text field the player types in: `value` its text, `onChange` each edit (`value` the new text), `placeholder` shown while empty.
+ * `type` and `inputMode` choose the on-screen keyboard, `secret` masks what is typed, `multiline` takes several lines, `maxLength` caps its length.
+ */
 export const Input = host<HostProps & {
   value?: string | undefined;
   placeholder?: string | undefined;
@@ -427,15 +433,19 @@ function localized(): number {
 export function t(key: string, params?: Record<string, unknown>): string {
   return abi().og_i18n_t(localized(), key, encodeWireOpt(params));
 }
+/** `value` in the mount's locale: its grouping, separators and digits (`og.i18n.formatNumber`, whose `format` it takes); redrawn when the locale changes. */
 export function formatNumber(value: number, format?: unknown): string {
   return abi().og_i18n_format_number(localized(), value, encodeWireOpt(format));
 }
+/** `value` written short in the mount's locale, `1.2K`, `1.2M`, `1.2万`, with `decimals` places (`og.i18n.formatCompact`); redrawn when the locale changes. */
 export function formatCompact(value: number, decimals?: number): string {
   return abi().og_i18n_format_compact(localized(), value, decimals);
 }
+/** `seconds` as a clock face, `2:05` and `1:02:03`, or by `style` a narrow cooldown label (`og.i18n.formatDuration`); redrawn when the locale changes. */
 export function formatDuration(seconds: number, style?: string): string {
   return abi().og_i18n_format_duration(localized(), seconds, style);
 }
+/** `amount` of money in the mount's locale, `$1,234.50`, by its ISO `currency` code (`og.i18n.formatCurrency`); redrawn when the locale changes. */
 export function formatCurrency(amount: number, currency: string): string {
   return abi().og_i18n_format_currency(localized(), amount, currency);
 }

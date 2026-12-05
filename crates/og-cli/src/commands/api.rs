@@ -317,6 +317,7 @@ fn reference_pages(
         ("file", file_kinds),
         ("component", components),
         ("behavior", behaviors),
+        ("ui", crate::ui_components::runtime(root)?),
     ] {
         for (name, mut body) in entries {
             if kind == "file" {
@@ -519,6 +520,7 @@ fn api_check(root: &Path, include_examples: bool) -> ExitCode {
         author_declarations()?;
         crate::ui_components::entries(root)?;
         crate::ui_components::behaviors(root)?;
+        crate::ui_components::runtime(root)?;
         if include_examples {
             examples(root)?;
         }
