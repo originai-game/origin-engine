@@ -101,6 +101,19 @@ pub(super) fn spawned_before(e: &ParticleEmitter, elapsed: f64, stop: f64) -> (u
     (continuous, bursts)
 }
 
+/// The spawns between two [`spawned_before`] counts, the earlier first:
+/// the index of the first, how many (bursts and continuous) and how many
+/// of them are bursts. The counts never fall (a rate is never negative:
+/// [`ParticleEmitter::validate`]); were one to, nothing spawns.
+fn spawns_between((c0, b0): (u64, u64), (c1, b1): (u64, u64)) -> (u64, u64, u64) {
+    let bursts = b1.saturating_sub(b0);
+    (
+        c0.saturating_add(b0),
+        c1.saturating_sub(c0).saturating_add(bursts),
+        bursts,
+    )
+}
+
 /// The spawn indices `from..to` a system may hold alive once `clock` has
 /// stepped its tick `sys.tick`: `to` the next it spawns, `from` the first
 /// spawned within its longest lifetime of the system's own time (two ticks
@@ -122,11 +135,11 @@ pub fn live_spawns(
     let stop = clock.stop_time(sys.stop_tick, sys.start_tick, dt);
     let index = |t: f64| {
         let (c, b) = spawned_before(e, t, stop);
-        c + b
+        c.saturating_add(b)
     };
     let now = clock.at(sys.tick + 1, dt);
     if e.rate_over_distance > 0.0 {
-        let total = index(now) + dist_spawned(e, clock.distance);
+        let total = index(now).saturating_add(dist_spawned(e, clock.distance));
         if total == 0 {
             return 0..0;
         }
@@ -134,7 +147,8 @@ pub fn live_spawns(
     }
     // Keep at least two normal ticks of safety margin even when frozen (scale == 0).
     let reach = f64::from(e.max_lifetime()) + 2.0 * dt * f64::from(clock.scale.max(1.0));
-    index(now - reach)..index(now)
+    let to = index(now);
+    index(now - reach).min(to)..to
 }
 
 /// The spawns of `tick` for a system with distance interval `[d0, d1]`.
@@ -161,17 +175,17 @@ fn tick_step_at(
         // later time_scale change shifts `clock.at(stop_tick, dt)`.
         let (t0, t1) = (clock.at(tick, dt), clock.at(tick + 1, dt));
         let (c0, b0) = spawned_before(e, t0, stop);
-        (t1 as f32, c0 + b0 + m0, 0, 0)
+        (t1 as f32, c0.saturating_add(b0).saturating_add(m0), 0, 0)
     } else {
         let (t0, t1) = (clock.at(tick, dt), clock.at(tick + 1, dt));
         let (c0, b0) = spawned_before(e, t0, stop);
         let (c1, b1) = spawned_before(e, t1, stop);
-        let bursts = b1 - b0;
+        let (first, count, bursts) = spawns_between((c0, b0), (c1, b1));
         let dist = m1.saturating_sub(m0);
         (
             t1 as f32,
-            c0 + b0 + m0,
-            (c1 - c0 + bursts + dist).min(u32::MAX as u64) as u32,
+            first.saturating_add(m0),
+            count.saturating_add(dist).min(u32::MAX as u64) as u32,
             bursts.min(u32::MAX as u64) as u32,
         )
     };
@@ -244,14 +258,15 @@ fn push_prewarm_steps(
     for j in (0..run_pre).rev() {
         let t_end = (prewarm_s - j as f64 * pre_dt).max(0.0);
         let t_start = (t_end - pre_dt).max(0.0);
-        let (c0, b0) = spawned_before(e, t_start, f64::INFINITY);
-        let (c1, b1) = spawned_before(e, t_end, f64::INFINITY);
-        let bursts = b1 - b0;
+        let (first, count, bursts) = spawns_between(
+            spawned_before(e, t_start, f64::INFINITY),
+            spawned_before(e, t_end, f64::INFINITY),
+        );
         steps.push(TickStep {
             tick: sys.start_tick,
             time: t_end as f32,
-            first: c0 + b0,
-            count: (c1 - c0 + bursts).min(u32::MAX as u64) as u32,
+            first,
+            count: count.min(u32::MAX as u64) as u32,
             bursts: bursts.min(u32::MAX as u64) as u32,
             transform,
             prev_transform: None,

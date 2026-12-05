@@ -486,3 +486,20 @@ fn a_burst_first_drawn_late_from_its_history_holds_the_particles_drawn_every_tic
         );
     }
 }
+
+/// A rate is never negative: an emitter whose rate over time dips below 0
+/// is refused, so the count of particles spawned by a time never falls.
+#[test]
+fn a_negative_rate_over_time_is_refused() {
+    let e = ParticleEmitter {
+        rate_over_time: Some(Curve::new(&[(0.0, 1.0), (0.5, -1.0), (1.0, 1.0)])),
+        ..Default::default()
+    };
+    let err = e.validate().expect_err("a negative rate share");
+    assert!(err.contains("rate_over_time"), "{err}");
+    let ok = ParticleEmitter {
+        rate_over_time: Some(Curve::new(&[(0.0, 1.0), (0.5, 0.0), (1.0, 1.0)])),
+        ..Default::default()
+    };
+    assert_eq!(ok.validate(), Ok(()));
+}

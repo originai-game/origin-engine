@@ -716,24 +716,33 @@ impl Default for ParticleEmitter {
     }
 }
 
-fn validate_curve(name: &str, keys: &[(f32, f32)]) -> Result<(), String> {
-    if keys.is_empty() || keys.len() > MAX_CURVE_KEYS {
-        return Err(format!(
-            "{name} has {} keys (1 to {MAX_CURVE_KEYS})",
-            keys.len()
-        ));
+impl Curve {
+    /// Refuses a curve [`Curve::eval`] cannot read, naming it `name`: 1 to
+    /// [`MAX_CURVE_KEYS`] finite keys ordered by time.
+    pub fn validate(&self, name: &str) -> Result<(), String> {
+        keys_valid(name, &self.keys, |k| k.0, |k| k.1.is_finite())
     }
-    let mut prev = f32::NEG_INFINITY;
-    for &(t, v) in keys {
-        if !(t.is_finite() && v.is_finite()) || t < prev {
-            return Err(format!("{name} keys must be finite and ordered by time"));
-        }
-        prev = t;
-    }
-    Ok(())
 }
 
-fn validate_color_curve(name: &str, keys: &[(f32, [f32; 4])]) -> Result<(), String> {
+impl ColorCurve {
+    /// Refuses a colour curve [`ColorCurve::eval`] cannot read, naming it
+    /// `name`: 1 to [`MAX_CURVE_KEYS`] finite keys ordered by time.
+    pub fn validate(&self, name: &str) -> Result<(), String> {
+        keys_valid(
+            name,
+            &self.keys,
+            |k| k.0,
+            |k| k.1.iter().all(|v| v.is_finite()),
+        )
+    }
+}
+
+fn keys_valid<K>(
+    name: &str,
+    keys: &[K],
+    time: impl Fn(&K) -> f32,
+    finite: impl Fn(&K) -> bool,
+) -> Result<(), String> {
     if keys.is_empty() || keys.len() > MAX_CURVE_KEYS {
         return Err(format!(
             "{name} has {} keys (1 to {MAX_CURVE_KEYS})",
@@ -741,8 +750,9 @@ fn validate_color_curve(name: &str, keys: &[(f32, [f32; 4])]) -> Result<(), Stri
         ));
     }
     let mut prev = f32::NEG_INFINITY;
-    for &(t, c) in keys {
-        if !t.is_finite() || !c.iter().all(|v| v.is_finite()) || t < prev {
+    for k in keys {
+        let t = time(k);
+        if !(t.is_finite() && finite(k)) || t < prev {
             return Err(format!("{name} keys must be finite and ordered by time"));
         }
         prev = t;
@@ -809,10 +819,10 @@ impl ParticleEmitter {
                 self.max_particles
             ));
         }
-        validate_curve("size_over_life", &self.size_over_life.keys)?;
-        validate_color_curve("color_over_life", &self.color_over_life.keys)?;
+        self.size_over_life.validate("size_over_life")?;
+        self.color_over_life.validate("color_over_life")?;
         if let Some(c) = &self.random_color_over_life {
-            validate_color_curve("random_color_over_life", &c.keys)?;
+            c.validate("random_color_over_life")?;
         }
         if !(self.rate.is_finite() && self.rate >= 0.0) {
             return Err(format!("rate {}", self.rate));
@@ -912,8 +922,21 @@ impl ParticleEmitter {
             ("rate_over_time", &self.rate_over_time),
         ] {
             if let Some(c) = c {
-                validate_curve(name, &c.keys)?;
+                c.validate(name)?;
             }
+        }
+        // A rate is never negative: the particles spawned by a time never
+        // fall back.
+        if let Some(v) = self
+            .rate_over_time
+            .iter()
+            .flat_map(|c| &c.keys)
+            .map(|k| k.1)
+            .find(|v| *v < 0.0)
+        {
+            return Err(format!(
+                "rate_over_time has a key of {v}: a rate's share is 0 or more (write 0 where the stream stops)"
+            ));
         }
         if self.attractors.len() > MAX_ATTRACTORS {
             return Err(format!(
