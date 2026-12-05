@@ -104,8 +104,10 @@ fn clouds_low_texel(ndc: vec2<f32>, pos: vec2<f32>, texel: vec2<f32>, temporal_d
     }
   }
   let res = clouds_over(d, pos, ndc, temporal_dither, max_dist);
+  // Kept exposed, as the HDR target is (frame.wgsl `exposed`): a night's clouds, a thousandth of a noon's, held raw
+  // in a half float kept a few steps of it, and the resolve's history blended and clamped them into blocks.
   return CloudsOut(
-    vec4<f32>(clamp(res.layer.rgb, vec3<f32>(0.0), vec3<f32>(65504.0)), res.layer.a),
+    vec4<f32>(exposed(max(res.layer.rgb, vec3<f32>(0.0))), res.layer.a),
     vec4<f32>(res.depth, res.limit, 0.0, 0.0),
   );
 }
@@ -283,6 +285,8 @@ fn clouds_resolve_draw(in: SkyOut) -> CloudsOut {
       // every texel eight frames on, a game's first picture.)
       var history = clouds_history_at(uv);
       if (clouds_temporal.mode.z < 0.5) { history = clouds_history_tent(uv); }
+      // The history holds the frame before's exposure; the march this frame's.
+      history = vec4<f32>(exposed(unexposed_before(history.rgb)), history.a);
       let seen = clamp(history, clamp_lo, clamp_hi);
       let seen_d = clamp(hist_d.x, d_lo, d_hi);
       let marched = all((at & vec2<i32>(1)) == vec2<i32>(clouds_temporal.size.zw));
@@ -391,12 +395,13 @@ fn clouds_history_tent(uv: vec2<f32>) -> vec4<f32> {
 }
 
 // The cloud layer the cloud pass left in `clouds_low` along view ray `dir`
-// through the pixel at `ndc`. Under the horizon there are no clouds but an
+// through the pixel at `ndc`, as radiance (the target holds it exposed). Under the horizon there are no clouds but an
 // overcast's strip (clouds_over), which has no edge there.
 fn clouds_low_layer(dir: vec3<f32>, ndc: vec2<f32>) -> vec4<f32> {
   if (cloud_grounded(dir) && cloud_deck(dir).a <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let uv = vec2<f32>(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y);
-  return textureSampleLevel(clouds_low, ibl_sampler, uv, 0.0);
+  let c = textureSampleLevel(clouds_low, ibl_sampler, uv, 0.0);
+  return vec4<f32>(unexposed(c.rgb), c.a);
 }
 
 // Depth-aware bilateral upsample compositing the cloud target's layer
@@ -405,6 +410,7 @@ fn clouds_low_layer(dir: vec3<f32>, ndc: vec2<f32>) -> vec4<f32> {
 // exits immediately with identity `(0, 0, 0, 1)` for razor-sharp silhouettes;
 // terrain/ocean behind the cloud sea receives smooth bilinear coverage; mountains
 // and aircraft piercing the layer separate cleanly by scene truncation depth.
+// The cloud target holds its layer exposed, as the HDR target does.
 @fragment
 fn fs_clouds_over_opaque(in: SkyOut) -> @location(0) vec4<f32> {
   let identity = vec4<f32>(0.0, 0.0, 0.0, 1.0);
