@@ -1,4 +1,4 @@
-//! Sprite, floating text, tile layer and camera extraction.
+//! Sprite, tile layer and camera extraction.
 
 use super::*;
 
@@ -81,16 +81,6 @@ struct SpriteOut {
     /// `Sprite.material`: drawn with its shader's hooks
     /// ([`og_render::SpriteShading`]).
     material: Option<og_render::MaterialHandle>,
-}
-
-/// A floating text's facing as the og.sprite state block stores it (its
-/// decode reads it back): 0 none, 1 camera, 2 cameraY.
-pub(super) fn facing_byte(f: og_render::SpriteFacing) -> u8 {
-    match f {
-        og_render::SpriteFacing::None => 0,
-        og_render::SpriteFacing::Camera => 1,
-        og_render::SpriteFacing::CameraY => 2,
-    }
 }
 
 /// `SpriteFacing` by its IDL name (og.Sprite.facing, SpriteDesc.facing):
@@ -270,7 +260,7 @@ fn flipped(mut uv: [f32; 4], mut anchor: Vec2, flip: u8) -> ([f32; 4], Vec2) {
 }
 
 /// og.Sprite rows (with their flipbook frames, nine-slices, shadows and
-/// afterimages), then the floating texts and the tile layers.
+/// afterimages), then the tile layers.
 // Rendering only: a sprite's drawn rotation.
 #[allow(clippy::disallowed_methods)]
 pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
@@ -621,64 +611,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         }
     }
     rs.ids.sprites = drawn;
-    floating(rs, &feel, scaled_now);
     tile_layers(world, rs, &feel, &r, h, scaled_now, &light_masks);
-}
-
-// Rendering only: floating text's pop.
-#[allow(clippy::disallowed_methods)]
-fn floating(rs: &mut RenderState, feel: &Feel, now: f64) {
-    let list = lock(&feel.shared).floating.clone();
-    for t in list {
-        let age = (now - t.start) as f32;
-        if age < 0.0 || age > t.lifetime {
-            continue;
-        }
-        let k = age / t.lifetime;
-        let rise = t.rise * (1.0 - (1.0 - k) * (1.0 - k));
-        let pop = 1.0 + t.pop * (1.0 - (k / 0.2).min(1.0)).powi(2);
-        let size = t.size * pop;
-        let alpha = if k > 1.0 - t.fade && t.fade > 0.0 {
-            ((1.0 - k) / t.fade).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        let color = [t.color.x, t.color.y, t.color.z, alpha];
-        // Centred on its point (faced, turned about it).
-        let glyphs = crate::present::faces::text_glyphs(rs, &t.family, &t.text, 0.5, color);
-        let index = rs.scene.sprite.texts.len() as u32;
-        if t.facing != og_render::SpriteFacing::None {
-            rs.scene.sprite.text_facing.push(og_render::TextFacing {
-                text: index,
-                facing: t.facing,
-            });
-        }
-        rs.scene.sprite.texts.push(og_render::Text {
-            glyphs,
-            position: Vec3::new(
-                t.position.x + t.drift * k,
-                t.position.y + rise,
-                t.position.z,
-            ),
-            size,
-            rotation: 0.0,
-            color,
-            layer: t.layer,
-            clip: None,
-        });
-        if t.outline > 0.0 {
-            rs.scene.sprite.text_outlines.push(og_render::TextOutline {
-                text: index,
-                width: t.outline,
-                color: [
-                    t.outline_color.x,
-                    t.outline_color.y,
-                    t.outline_color.z,
-                    alpha,
-                ],
-            });
-        }
-    }
 }
 
 fn tile_layers(

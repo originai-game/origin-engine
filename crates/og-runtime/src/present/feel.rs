@@ -2,17 +2,17 @@
 //! (`time`), camera feel (`camera`: shake, punch, kick, zones, rails),
 //! tweens (`tween`, over og-tween), flipbooks (og-anim's `og.flipbook`),
 //! tilemaps (`tilemap`, over og-tilemap), `og.Sprite` with its flips,
-//! nine-slice, y sorting, blob shadows and afterimages, and floating text.
+//! nine-slice, y sorting, blob shadows and afterimages.
 //!
 //! Systems, in tick order after the game's: `og.tween`, `og.flipbook`
 //! (then og-anim's `og.anim`), `og.tilemap` (adopts maps, applies edits to
 //! colliders), `og.camera` (queued shakes, punches and kicks, their decay,
-//! rails); after physics and audio, `og.sprite` (afterimage samples,
-//! floating text expiry). Each keeps its state in a state block, so
+//! rails); after physics and audio, `og.sprite` (afterimage samples).
+//! Each keeps its state in a state block, so
 //! snapshots, restore and the world hash cover it.
 //!
 //! Extraction (`extract`) draws og.Sprite rows (with their flipbook frame),
-//! afterimages, floating texts and tile layers, and applies the camera's
+//! afterimages and tile layers, and applies the camera's
 //! shake, punch, kick and zones to the frame only: rendering never feeds
 //! back into the simulation.
 
@@ -39,7 +39,6 @@ mod tweens;
 pub(crate) mod vcam;
 
 use crate::{host::codec, present::art, world::assets};
-use draw::facing_byte;
 pub(crate) use draw::*;
 pub use tiles::*;
 use tiles::{TileBlock, tilemap_system};
@@ -48,14 +47,12 @@ pub use timelines::*;
 pub use tweens::*;
 
 mod camera;
-mod floating_text;
 mod install;
 mod sprites;
 mod sway;
 mod time;
 
 pub use camera::*;
-pub use floating_text::*;
 pub(crate) use install::*;
 use sprites::*;
 pub(crate) use sway::SwayTexture;
@@ -138,35 +135,10 @@ pub(crate) struct Ghost {
     pub tick: u64,
 }
 
-/// A live floating text.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Floating {
-    pub text: String,
-    /// Its font's family (a CSS family list; `sans-serif` the UI's body).
-    pub family: String,
-    pub position: Vec3,
-    pub drift: f32,
-    pub start: f64,
-    pub size: f32,
-    pub color: Vec3,
-    pub outline: f32,
-    pub outline_color: Vec3,
-    pub rise: f32,
-    pub lifetime: f32,
-    pub fade: f32,
-    pub pop: f32,
-    pub layer: i32,
-    /// `FloatingTextDesc.facing`: a billboard (`RenderScene::text_facing`).
-    pub facing: og_render::SpriteFacing,
-}
-
 #[derive(Default)]
 pub(crate) struct FeelShared {
     pub camera_ops: Vec<CameraOp>,
     pub ghosts: IdMap<u64, Vec<Ghost>>,
-    pub floating: Vec<Floating>,
-    /// Texts spawned so far (their drift comes from it).
-    pub spawned: u64,
     /// Per entity: the last squash and flash tween, cancelled by the next.
     pub squash: IdMap<u64, u64>,
     pub flash: IdMap<u64, u64>,

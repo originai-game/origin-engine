@@ -410,7 +410,7 @@ fn effects(
     force_fields(world, rs, h);
     let vp = super::fx::viewport(rs);
     // The camera's shake, punch, kick and zones (on the frame only), then
-    // og.Sprite rows, floating texts and tile layers.
+    // og.Sprite rows and tile layers.
     let aspect = match rs.backend.as_ref().map(|b| b.size()) {
         Some((w, ht)) if ht > 0 => w as f32 / ht as f32,
         _ if vp.1 > 0.0 => vp.0 / vp.1,

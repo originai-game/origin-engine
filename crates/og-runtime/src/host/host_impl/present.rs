@@ -468,16 +468,6 @@ macro_rules! __og_host_bindings_present {
                     desc.as_deref(),
                 ))
             }
-            fn og_render_floating_text(
-                &self,
-                world: u32,
-                desc: Option<Self::Bytes>,
-            ) -> Self::Bytes {
-                $crate::host_impl::answer::<Self, _>($crate::og_render_floating_text(
-                    world,
-                    desc.as_deref(),
-                ))
-            }
         }
 
         impl $crate::host_impl::api::AtmosphereApi for $host {

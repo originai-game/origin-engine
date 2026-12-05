@@ -178,7 +178,7 @@ fn the_repository_idl_is_valid_and_covers_the_design() {
             "skeleton2dBoxes"
         ]
     );
-    // E4: time scale, camera feel, tweens, tilemaps, floating text.
+    // E4: time scale, camera feel, tweens, tilemaps.
     assert_eq!(
         fns("time"),
         ["setScale", "hitStop", "setGroupScale", "groupDt"]
@@ -213,7 +213,6 @@ fn the_repository_idl_is_valid_and_covers_the_design() {
             "cellCenter"
         ]
     );
-    assert!(fns("render").contains(&"floatingText".to_string()));
     for name in [
         "Sprite",
         "Afterimage",

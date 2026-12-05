@@ -115,12 +115,12 @@ pub use present::display::{
 };
 pub use present::feel::{
     og_camera_kick, og_camera_punch, og_camera_shake, og_load_flipbook, og_load_tilemap,
-    og_render_floating_text, og_tilemap_cell_at, og_tilemap_cell_center, og_tilemap_create,
-    og_tilemap_fill, og_tilemap_get_tile, og_tilemap_neighbours, og_tilemap_resize,
-    og_tilemap_set_tile, og_time_group_dt, og_time_hit_stop, og_time_set_group_scale,
-    og_time_set_scale, og_tween_active, og_tween_cancel, og_tween_cancel_entity, og_tween_flash,
-    og_tween_from, og_tween_from_to, og_tween_parallel, og_tween_sequence, og_tween_squash,
-    og_tween_timeline, og_tween_timeline_add, og_tween_timeline_add_label, og_tween_timeline_call,
+    og_tilemap_cell_at, og_tilemap_cell_center, og_tilemap_create, og_tilemap_fill,
+    og_tilemap_get_tile, og_tilemap_neighbours, og_tilemap_resize, og_tilemap_set_tile,
+    og_time_group_dt, og_time_hit_stop, og_time_set_group_scale, og_time_set_scale,
+    og_tween_active, og_tween_cancel, og_tween_cancel_entity, og_tween_flash, og_tween_from,
+    og_tween_from_to, og_tween_parallel, og_tween_sequence, og_tween_squash, og_tween_timeline,
+    og_tween_timeline_add, og_tween_timeline_add_label, og_tween_timeline_call,
     og_tween_timeline_duration, og_tween_timeline_from, og_tween_timeline_from_to,
     og_tween_timeline_get_error, og_tween_timeline_get_tween, og_tween_timeline_is_active,
     og_tween_timeline_kill, og_tween_timeline_pause, og_tween_timeline_play,

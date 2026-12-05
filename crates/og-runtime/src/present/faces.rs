@@ -181,7 +181,7 @@ pub(crate) fn family_of(eng: &Engine, faces: &mut Faces, index: usize) -> Option
 
 /// The characters of `text` no face of the UI's collection draws, each
 /// judged once a run ([`RenderState::glyphs_judged`]): what a queued
-/// world or floating text drew, warned of on its tick
+/// world text drew, warned of on its tick
 /// ([`warn_missing`]), a pack covered by loaded instead
 /// ([`crate::bind::i18n::resolve_missing`]).
 pub(crate) fn lacking(rs: &mut crate::present::extract::RenderState, text: &str) -> Vec<char> {
@@ -276,7 +276,7 @@ pub(crate) fn text_glyphs(
     let glyphs = rs.scene.ui.glyphs.clone();
     let mut atlas = glyphs.lock().unwrap_or_else(|e| e.into_inner());
     let ink = [color[0], color[1], color[2]].map(og_core::color::linear_to_srgb);
-    // The list of a text drawn again (a nameplate, a number still floating)
+    // The list of a text drawn again (a nameplate)
     // is the one made when it first showed.
     rs.text_cache
         .glyphs(

@@ -1,7 +1,7 @@
 //! `dump_pulse`: one tick's sample of what a player sees and hears change,
 //! for playtests and probe clients that check feedback at a tick (a hit's
 //! hit stop, trauma and thud, a UI sound's voice and bus): the time scale
-//! and hit stop, camera trauma, punch and kick, floating texts,
+//! and hit stop, camera trauma, punch and kick,
 //! afterimages, running tweens, particle systems, the playing voices by
 //! bus, the named entities' positions, scales and flipbook frames, the
 //! UI's elements (bounds and a hash of their text) and the last tick's
@@ -44,21 +44,15 @@ pub(crate) fn pulse(engine: u32, world: &World) -> Result<Value, String> {
     let kick = cam.as_ref().map_or(glam::Vec3::ZERO, |c| c.kick);
     let kick_len =
         (f64::from(kick.x).powi(2) + f64::from(kick.y).powi(2) + f64::from(kick.z).powi(2)).sqrt();
-    let (floating, spawned, texts, ghosts, tweens) = match st.feel.as_ref() {
+    let (ghosts, tweens) = match st.feel.as_ref() {
         Some(f) => {
             let s = f.shared.lock().unwrap_or_else(|e| e.into_inner());
             (
-                s.floating.len(),
-                s.spawned,
-                s.floating
-                    .iter()
-                    .map(|t| t.text.clone())
-                    .collect::<Vec<_>>(),
                 s.ghosts.values().map(Vec::len).sum::<usize>(),
                 f.tweens.count(),
             )
         }
-        None => (0, 0, Vec::new(), 0, 0),
+        None => (0, 0),
     };
     let particles: Vec<u64> = eng
         .render
@@ -128,9 +122,6 @@ pub(crate) fn pulse(engine: u32, world: &World) -> Result<Value, String> {
         "trauma": round(cam.as_ref().map_or(0.0, |c| c.trauma)),
         "punch": round(cam.as_ref().map_or(0.0, |c| c.punch)),
         "kick": round(kick_len as f32),
-        "floating": floating,
-        "spawned": spawned,
-        "texts": texts,
         "ghosts": ghosts,
         "tweens": tweens,
         "particles": particles,
@@ -148,7 +139,7 @@ pub(crate) fn register(probe: &mut og_probe::Probe, engine: u32) {
         "dump_pulse",
         og_probe::CommandDesc {
             usage: "dump_pulse[:path]".into(),
-            doc: "one tick's feel sample: time scale and hit stop, camera trauma, floating texts, afterimages, tweens, particle systems, voices by bus, named entities' positions, UI bounds, step and render times".into(),
+            doc: "one tick's feel sample: time scale and hit stop, camera trauma, afterimages, tweens, particle systems, voices by bus, named entities' positions, UI bounds, step and render times".into(),
         },
         0,
         move |world, _args| pulse(engine, world),
