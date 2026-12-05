@@ -53,15 +53,12 @@ pub fn build(rel: &str, data: &Value) -> Result<Built, String> {
     if n == 0 || w == 0 || h == 0 || r.fps == 0 {
         return Err("the vfx2d recipe rendered no frames".into());
     }
-    let looping = fx.looping.unwrap_or(r.looping);
+    let looping = r.looping;
     let duration = fx.duration.unwrap_or(n as f32 / r.fps as f32);
     if duration <= 0.0 || !duration.is_finite() {
         return Err("duration must be positive and finite".into());
     }
-    let impact = match fx.impact {
-        Some(t) => frame_at(t, n, duration, "impact")?,
-        None => r.impact.min(n - 1),
-    };
+    let impact = r.impact.min(n - 1);
     let mut events = vec![(impact as u32, "impact".to_string())];
     for e in fx.events {
         if e.name.is_empty() || e.name.len() > 63 {

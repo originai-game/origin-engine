@@ -12,7 +12,7 @@ fn typed_pixel_effects_cook_native_frames_and_events() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    let declaration = "import {file} from '@origingame/engine/author';\nimport {width} from '../lib/shape.ts';\nexport default file.vfx2d({duration:0.75,loop:true,impact:0.2,events:[{time:0.5,name:'尾😀'}],recipe:{w:width,h:12,frames:5,fps:19,pivot:[0.25,0.75],supersample:2,scale:0.75,line:1.5,innerLine:0.5,layers:[{type:'burst',r0:0.1,r1:0.6}]}});";
+    let declaration = "import {file} from '@origingame/engine/author';\nimport {width} from '../lib/shape.ts';\nexport default file.vfx2d({duration:0.75,events:[{time:0.5,name:'尾😀'}],recipe:{loop:true,impact:0.5,w:width,h:12,frames:5,fps:19,pivot:[0.25,0.75],supersample:2,scale:0.75,line:1.5,innerLine:0.5,layers:[{type:'burst',r0:0.1,r1:0.6}]}});";
     write("content/hit.ts", declaration);
     write("lib/shape.ts", "export const width=8;");
     let opts = CookOptions {
@@ -96,7 +96,7 @@ fn typed_pixel_effects_cook_native_frames_and_events() {
         );
     }
     for invalid in [
-        declaration.replace("impact:0.2", "impact:0.76"),
+        declaration.replace("impact:0.5", "impact:1.5"),
         declaration.replace("duration:0.75", "duration:0"),
         declaration.replace("r0:0.1", "typo:0.1"),
     ] {

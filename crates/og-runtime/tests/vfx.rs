@@ -49,11 +49,12 @@ fn project() -> &'static Path {
              {at:0.1,node:{kind:'shake',trauma:0.2}}]})",
         );
         // A checked pixel effect: 6 frames at 12 fps, its impact on
-        // frame 3 (0.25 s), played 0.1 s into a composed effect.
+        // frame 3 (0.6 of the way, 0.25 s), played 0.1 s into a composed
+        // effect.
         std::fs::create_dir_all(root.join("content/fx")).unwrap();
         std::fs::write(
             root.join("content/fx/burst.ts"),
-            "import {file} from '@origingame/engine/author';\nexport default file.vfx2d({impact: 0.25, recipe: {w: 16, h: 32, frames: 6, fps: 12, layers: [{type: 'flash', r: 0.8, dur: 1}]}});\n",
+            "import {file} from '@origingame/engine/author';\nexport default file.vfx2d({recipe: {impact: 0.6, w: 16, h: 32, frames: 6, fps: 12, layers: [{type: 'flash', r: 0.8, dur: 1}]}});\n",
         )
         .unwrap();
         write(

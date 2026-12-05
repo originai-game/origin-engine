@@ -10,10 +10,6 @@ pub struct Vfx2d {
     pub recipe: Recipe,
     #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
     pub duration: Option<f32>,
-    #[serde(rename = "loop")]
-    pub looping: Option<bool>,
-    #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
-    pub impact: Option<f32>,
     #[serde(default)]
     #[schemars(length(max = 16))]
     pub events: Vec<Event>,
@@ -44,6 +40,7 @@ pub struct Recipe {
     pub fps: Option<u32>,
     #[schemars(range(max = 2_147_483_647))]
     pub seed: Option<u32>,
+    /// Drawn to cycle seamlessly, and its clip loops.
     #[serde(rename = "loop")]
     pub looping: Option<bool>,
     #[serde(default)]
@@ -66,6 +63,9 @@ pub struct Recipe {
     pub palette: Option<Ramp>,
     pub cleanup: Option<bool>,
     pub pivot: Option<[f64; 2]>,
+    /// Where its `impact` clip event lands, 0 (the first frame) to 1 (the
+    /// last); omitted, the frame with the largest jump in covered pixels in
+    /// its first 60%.
     #[schemars(range(min = 0, max = 1))]
     pub impact: Option<f64>,
     #[schemars(length(min = 1))]

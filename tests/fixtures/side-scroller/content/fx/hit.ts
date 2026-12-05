@@ -1,6 +1,5 @@
 import { file } from '@origingame/engine/author';
 export default file.vfx2d({
-  "loop": false,
   "recipe": {
     "fps": 18,
     "frames": 12,
