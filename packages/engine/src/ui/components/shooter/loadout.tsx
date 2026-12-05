@@ -217,9 +217,9 @@ export function Loadout(props: LoadoutProps) {
                           <View class="flex-row items-center gap-3 w-full" role="listitem" label={st().label} description={[st().display ?? String(st().value), st().deltaText ?? ""].filter((x) => x !== "").join(" ")}>
                             <Text class={`@Layout.content w-3xl truncate ${packClass("Loadout", "stat-label")}`}>{st().label}</Text>
                             <View class={`@Layout.fill relative h-meter-lg overflow-hidden ${packClass("Loadout", "track")}`} aria-hidden="true">
-                              <View class={`absolute inset-y-0 start-0 transition-[width] duration-base ${packClass("Loadout", "fill")}`} style={{ width: pct(low(), max()) }} />
+                              <View class={`absolute inset-y-0 start-0 ${packClass("Loadout", "fill")}`} style={{ width: pct(low(), max()) }} />
                               <Show when={other() !== st().value}>
-                                <View class={`absolute inset-y-0 transition-[width] duration-base ${packClass("Loadout", "gain", up() ? "up" : "down")}`} style={{ left: pct(low(), max()), width: pct(high() - low(), max()) }} />
+                                <View class={`absolute inset-y-0 ${packClass("Loadout", "gain", up() ? "up" : "down")}`} style={{ left: pct(low(), max()), width: pct(high() - low(), max()) }} />
                               </Show>
                             </View>
                             <View class="@Layout.content w-xxl flex-row items-baseline justify-end gap-1.5">

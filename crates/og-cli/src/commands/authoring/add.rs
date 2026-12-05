@@ -356,15 +356,24 @@ fn extension(options: &Options, plan: &mut Plan, kind: &str, name: &str) -> Resu
     Ok(true)
 }
 
+/// Copies the built-ins `names` into the game in one staging tree, so two
+/// copies the same game file imports are both rewired in it.
 fn eject(
     options: &Options,
     plan: &mut Plan,
     kind: &str,
-    name: &str,
+    names: &[&str],
 ) -> Result<Vec<String>, String> {
     let package =
         crate::project::engine_package(Some(&options.root)).ok_or(crate::project::NO_ENGINE)?;
     let stage = Staging::new(&options.root, true)?;
+    let (name, more) = names.split_first().expect("a built-in name");
+    let mut rewired = std::collections::BTreeSet::new();
+    for other in more {
+        let done =
+            crate::ui::eject::eject_from(&package.join("src/ui"), other, &stage.0, options.force)?;
+        rewired.extend(done.rewired);
+    }
     let builtin = options.flag("--builtin").unwrap_or(name);
     let source_name = match kind {
         "screen" if !builtin.starts_with("screens/") => format!("screens/{builtin}"),
@@ -422,8 +431,8 @@ fn eject(
             fs::rename(&done.copy, target).map_err(|e| e.to_string())?;
         }
     }
-    let rewired = done
-        .rewired
+    rewired.extend(done.rewired);
+    let rewired = rewired
         .iter()
         .map(|p| {
             p.strip_prefix(&stage.0)
@@ -599,11 +608,13 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
             )?;
         }
         "ui" | "screen" | "hud" => {
-            if !rest.is_empty()
-                || options.flag("--from").is_some()
-                || options.flag("--value").is_some()
-            {
-                return Err("UI copies take one built-in name".into());
+            if options.flag("--from").is_some() || options.flag("--value").is_some() {
+                return Err("UI copies take built-in names, not --from or --value".into());
+            }
+            if kind != "ui" && !rest.is_empty() {
+                return Err(format!(
+                    "og add {kind} takes one name; og add ui copies several built-ins at once"
+                ));
             }
             let package = crate::project::engine_package(Some(&options.root))
                 .ok_or(crate::project::NO_ENGINE)?;
@@ -659,9 +670,15 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                     )?;
                     wired.push("project.ts/ui/layout".into());
                 }
-            } else if kind == "ui" && extension(&options, &mut plan, "materials", name)? {
+            } else if kind == "ui"
+                && rest.is_empty()
+                && extension(&options, &mut plan, "materials", name)?
+            {
             } else {
-                wired.extend(eject(&options, &mut plan, kind, name)?);
+                let names: Vec<&str> = std::iter::once(name.as_str())
+                    .chain(rest.iter().map(String::as_str))
+                    .collect();
+                wired.extend(eject(&options, &mut plan, kind, &names)?);
             }
             if kind == "screen" {
                 wired.push(super::screen::install(&options, &mut plan, name)?);

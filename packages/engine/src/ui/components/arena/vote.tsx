@@ -124,7 +124,7 @@ export function ArenaVote(props: ArenaVoteProps) {
                     </View>
                     <Show when={(o().share ?? -1) >= 0}>
                       <View class={`relative w-full h-meter-lg overflow-hidden ${packClass("ArenaVote", "share-track")}`} aria-hidden="true">
-                        <View class={`absolute inset-y-0 start-0 transition-[width] duration-base ${packClass("ArenaVote", "share-fill")}`} style={{ width: `${Math.min(Math.max(o().share ?? 0, 0), 1) * 100}%` }} />
+                        <View class={`absolute inset-y-0 start-0 ${packClass("ArenaVote", "share-fill")}`} style={{ width: `${Math.min(Math.max(o().share ?? 0, 0), 1) * 100}%` }} />
                       </View>
                     </Show>
                     <View class={`flex-col gap-y-0.5 px-3 py-2 w-full ${packClass("ArenaVote", "plate")}`}>

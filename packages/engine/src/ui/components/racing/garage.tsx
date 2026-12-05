@@ -185,9 +185,9 @@ export function RacingGarage(props: RacingGarageProps) {
                     <View class="flex-row items-center gap-3 w-full" role="listitem" label={s().label} description={[s().text, s().deltaText ?? ""].filter((x) => x !== "").join(" ")}>
                       <Text class={`@Layout.content w-3xl truncate ${packClass("RacingGarage", "stat-label")}`}>{s().label}</Text>
                       <View class={`@Layout.fill relative h-meter-thick overflow-hidden ${packClass("RacingGarage", "track")}`} aria-hidden="true">
-                        <View class={`absolute inset-y-0 start-0 transition-[width] duration-base ${packClass("RacingGarage", "fill")}`} style={{ width: pct(low(), s().max) }} />
+                        <View class={`absolute inset-y-0 start-0 ${packClass("RacingGarage", "fill")}`} style={{ width: pct(low(), s().max) }} />
                         <Show when={next() !== s().value}>
-                          <View class={`absolute inset-y-0 transition-[width] duration-base ${packClass("RacingGarage", "gain", up() ? "up" : "down")}`} style={{ left: pct(low(), s().max), width: pct(high() - low(), s().max) }} />
+                          <View class={`absolute inset-y-0 ${packClass("RacingGarage", "gain", up() ? "up" : "down")}`} style={{ left: pct(low(), s().max), width: pct(high() - low(), s().max) }} />
                         </Show>
                       </View>
                       <View class="@Layout.content w-xxl flex-row items-baseline justify-end gap-1.5">

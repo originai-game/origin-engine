@@ -352,7 +352,17 @@ pub(crate) fn eject_from(
 ) -> Result<Ejected, String> {
     let ui = &normalize(ui);
     let lib = library(ui);
-    let Some(entry) = lib.iter().find(|e| e.name == name) else {
+    // A component's own name (`StatBar`) names the file that exports it.
+    let exported = |e: &&Entry| {
+        name.starts_with(|c: char| c.is_ascii_uppercase())
+            && std::fs::read_to_string(ui.join(format!("{}.tsx", e.rel)))
+                .is_ok_and(|text| text.contains(&format!("export function {name}(")))
+    };
+    let Some(entry) = lib
+        .iter()
+        .find(|e| e.name == name)
+        .or_else(|| lib.iter().find(exported))
+    else {
         let near = closest(name, &lib);
         return Err(if near.is_empty() {
             format!("no built-in '{name}' in the engine's src/ui library")
@@ -372,6 +382,7 @@ pub(crate) fn eject_from(
     let exports = exported_symbols(&text, &source)?;
     let aliases = barrel_aliases(ui, &entry.rel);
     let source_dir = source.parent().expect("a file's directory");
+    let name = entry.name.as_str();
     let copy = project.join("src/ui").join(format!("{name}.tsx"));
     let table_path = project
         .join("content/ui")

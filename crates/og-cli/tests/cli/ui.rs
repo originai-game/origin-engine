@@ -538,3 +538,68 @@ fn check_reports_ui_correctness_errors_without_refusing_custom_styles() {
         }
     }
 }
+
+/// Every built-in component, screen and control copies into a game with one
+/// `og add ui`, and the game still checks with the copies in it; a component's
+/// own name finds its file.
+#[test]
+fn every_builtin_ui_file_copies_into_a_game_and_checks() {
+    let dir = TempDir::new("og-ui-eject");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
+    std::fs::write(dir.join("project.ts"), "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'eject',id:'eject',entry:'src/main.ts'});").unwrap();
+    std::fs::write(dir.join("src/main.ts"), "").unwrap();
+    let ui = repo().join("packages/engine/src/ui");
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|x| x == "tsx") {
+                out.push(path);
+            }
+        }
+    }
+    let mut names = Vec::new();
+    for (folder, prefix) in [
+        ("components", ""),
+        ("screens", "screens/"),
+        ("controls", "controls/"),
+    ] {
+        let mut files = Vec::new();
+        walk(&ui.join(folder), &mut files);
+        for file in files {
+            let stem = file
+                .strip_prefix(ui.join(folder))
+                .unwrap()
+                .with_extension("");
+            let stem = stem.to_string_lossy().replace('\\', "/");
+            if stem != "index" {
+                names.push(format!("{prefix}{stem}"));
+            }
+        }
+    }
+    names.sort();
+    assert!(names.len() > 200, "{names:?}");
+    let add = |names: &[String]| {
+        og().args(["add", "ui"])
+            .args(names)
+            .arg("--project")
+            .arg(&dir)
+            .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+            .output()
+            .unwrap()
+    };
+    let out = add(&names);
+    assert!(out.status.success(), "{}", text(&out));
+    for name in &names {
+        assert!(
+            dir.join("src/ui").join(format!("{name}.tsx")).is_file(),
+            "{name}"
+        );
+    }
+    std::fs::remove_file(dir.join("src/ui/hud/stat-bar.tsx")).unwrap();
+    let out = add(&["StatBar".to_string(), "--force".to_string()]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(dir.join("src/ui/hud/stat-bar.tsx").is_file());
+}

@@ -534,8 +534,8 @@ pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
         let _ = writeln!(out, "{}", c.doc);
         let _ = writeln!(
             out,
-            "\n`import {{ {} }} from \"{IMPORT}\"` (kit `{}`, `{}`).",
-            c.name, c.kit, c.file
+            "\n`import {{ {} }} from \"{IMPORT}\"` (kit `{}`, `{}`). `og add ui {}` copies its source into the game's `src/ui/`, the game's own to change.",
+            c.name, c.kit, c.file, c.name
         );
         if !c.props.is_empty() {
             out.push_str("\n| Prop | Type | What |\n|---|---|---|\n");

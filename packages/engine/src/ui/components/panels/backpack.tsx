@@ -6,6 +6,7 @@ import { Tab, Tabs } from "../../controls/tabs";
 import { EmptyState } from "../base/empty-state";
 import { GameTile } from "../base/game-tile";
 import "./backpack.en.strings.ts";
+import "../../controls/tabs.en.strings.ts";
 
 /** One item in the bag. */
 export interface RpgBackpackItem {

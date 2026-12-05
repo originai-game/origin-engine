@@ -165,8 +165,15 @@ pub(super) fn validate(root: &Path) -> Result<(), String> {
     // Use the same structural and TypeScript gate as run/build/test, inside
     // the source transaction so a rejected install restores every source.
     let package = crate::project::engine_package(Some(root)).ok_or(crate::project::NO_ENGINE)?;
-    crate::check::require(&crate::project::Project::open(root)?, &package, false)?;
-    Ok(())
+    let report = crate::check::gate(&crate::project::Project::open(root)?, &package, false)?;
+    if report.ok() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} error(s) in the check with this change; nothing written",
+            report.diagnostics.len()
+        ))
+    }
 }
 
 fn write(

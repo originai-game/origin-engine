@@ -252,7 +252,7 @@ export function CodexPanel(props: CodexPanelProps) {
                           class={`relative size-xxl items-center justify-center overflow-hidden ${
                             entry().discovered
                               ? `${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`
-                              : "rounded-control bg-surface-sunk border border-border-muted"
+                              : "rounded-control border border-border-muted"
                           }`}
                         >
                           <Show
@@ -319,7 +319,7 @@ export function CodexPanel(props: CodexPanelProps) {
                     when={entry().discovered}
                     fallback={
                       <View class="@Layout.fill flex-col items-center justify-center text-center gap-md p-lg">
-                        <View class="relative size-3xl rounded-capsule bg-surface-sunk border border-border items-center justify-center shadow-sunk">
+                        <View class="relative size-3xl rounded-capsule border border-border items-center justify-center shadow-sunk">
                           <Icon class="size-icon-display text-fg-subtle opacity-20" name={entry().icon} />
                           <View class="absolute inset-0 items-center justify-center">
                             <Icon class="size-icon-xl text-fg-muted" name="lock" />

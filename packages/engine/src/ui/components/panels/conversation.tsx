@@ -183,7 +183,7 @@ export function RpgConversation(props: RpgConversationProps) {
       >
         <View class={`absolute inset-x-xl top-0 h-line-thick ${packClass("RpgConversation", "sheen")} pointer-events-none`} />
         <Show when={props.portrait}>
-          <View class={`relative -mt-4xl w-4xl h-5xl @Layout.content self-end overflow-hidden corner-cut @max-reflow/conversation-body:hidden ${packClass("RpgConversation", "portrait")}`}>
+          <View class={`relative w-4xl h-5xl @Layout.content self-end overflow-hidden corner-cut @max-reflow/conversation-body:hidden ${packClass("RpgConversation", "portrait")}`}>
             <Image class="size-full object-cover object-top" src={props.portrait} />
           </View>
         </Show>

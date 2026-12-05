@@ -8,6 +8,7 @@ import { EmptyState } from "../base/empty-state";
 import { Spinner } from "../base/spinner";
 import { Flourish } from "../hud/flourish";
 import "./general.en.strings.ts";
+import "../../controls/tabs.en.strings.ts";
 
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
 

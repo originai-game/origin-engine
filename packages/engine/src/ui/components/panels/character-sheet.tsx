@@ -333,7 +333,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
                         </View>
                         <Show when={s().bar !== undefined}>
                           <View
-                            class="relative w-full h-meter rounded-capsule bg-surface-sunk border border-border overflow-hidden"
+                            class="relative w-full h-meter rounded-capsule border border-border overflow-hidden"
                             role="meter"
                             label={s().label}
                             valueMin={0}

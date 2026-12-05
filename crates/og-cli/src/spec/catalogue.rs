@@ -395,9 +395,9 @@ pub fn commands() -> Vec<CommandSpec> {
     );
     add!(
         "ui",
-        "name",
+        "names+",
         "force",
-        "Copy a built-in UI component or control"
+        "Copy built-in UI components or controls, by library name or component name"
     );
     add!(
         "screen",

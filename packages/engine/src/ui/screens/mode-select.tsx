@@ -101,7 +101,7 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
                   <Show
                     when={mode().texture !== 0}
                     fallback={
-                      <View class={`absolute inset-0 items-center justify-center pb-4xl @max-reflow/mode-select-body:pb-0 @max-reflow/mode-select-body:items-end @max-reflow/mode-select-body:pe-lg ${packClass("ModeSelect", "art")}`}>
+                      <View class={`absolute inset-0 items-center justify-center @max-reflow/mode-select-body:pb-0 @max-reflow/mode-select-body:items-end @max-reflow/mode-select-body:pe-lg ${packClass("ModeSelect", "art")}`}>
                         <View class={`size-4xl @max-reflow/mode-select-body:size-xl items-center justify-center clip-hex ${packClass("ModeSelect", "medallion")}`}>
                           <Icon
                             class="size-icon-display @max-reflow/mode-select-body:size-icon-xl"

@@ -1,19 +1,8 @@
 import { og, type BindingConflict, type CaptureAccept, type ConflictPolicy } from "@origingame/engine";
-import { Icon, Show, Text, View, createEffect, createSignal, onCleanup, packClass, t, untrack, useClock, useWorld, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, createEffect, createSignal, onCleanup, packClass, t, untrack, useClock, useRead, useWorld, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { InputGlyph } from "./input-glyph";
 import "./keybind-capture.en.strings.ts";
-
-const worldRevisions = new WeakMap<object, ReturnType<typeof createSignal<number>>>();
-
-function bindingRevisionFor(world: object) {
-  let rev = worldRevisions.get(world);
-  if (!rev) {
-    rev = createSignal(0);
-    worldRevisions.set(world, rev);
-  }
-  return rev;
-}
 
 export type KeybindCaptureState = "idle" | "listening" | "conflict" | "unbound";
 
@@ -70,7 +59,7 @@ export interface KeybindCaptureProps {
 export function KeybindCapture(props: KeybindCaptureProps): UiChild {
   const world = useWorld();
   const clock = useClock();
-  const bindingRevision = bindingRevisionFor(world as unknown as object);
+  const bound = useRead((world) => og.input.glyph(world, props.action)?.text ?? "");
   const listening = createSignal(false);
   const unboundLocal = createSignal(false);
   const conflictState = createSignal<{ control: string; conflicts: readonly BindingConflict[] } | null>(null);
@@ -103,7 +92,6 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
       const res = og.input.applyCapture(world, props.policy ?? "refuse");
       if (res.ok && res.value.applied) {
         unboundLocal.set(false);
-        bindingRevision.update((n) => n + 1);
         props.onRebind?.(state.control, state.conflicts, triggerEvent);
       } else {
         og.input.cancelCapture(world);
@@ -149,7 +137,6 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
     const res = og.input.applyCapture(world, policy);
     if (res.ok && res.value.applied) {
       unboundLocal.set(false);
-      bindingRevision.update((n) => n + 1);
       props.onRebind?.(pending.control, pending.conflicts, e);
     } else {
       og.input.cancelCapture(world);
@@ -169,7 +156,6 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
     });
     if (res.ok) {
       unboundLocal.set(true);
-      bindingRevision.update((n) => n + 1);
       props.onUnbind?.(e);
     }
   };
@@ -195,12 +181,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
     return props.previewConflict ?? { control: "C", action: "Crouch" };
   };
 
-  const boundGlyph = () => {
-    if (props.keyLabel) return props.keyLabel;
-    bindingRevision();
-    const g = og.input.glyph(world, props.action);
-    return g ? g.text : "";
-  };
+  const boundGlyph = () => props.keyLabel || bound();
 
   return (
     <View
