@@ -9,16 +9,7 @@ impl Renderer {
         overlay_frame: &Option<overlay::OverlayFrame>,
     ) -> bool {
         if let Some(of) = overlay_frame {
-            let mut textures: Vec<_> = overlay::run_textures(of).collect();
-            // Mass elements' icon textures (and the white one).
-            if let Some(o) = &scene.ui.overlay {
-                for r in &of.runs {
-                    if let overlay::OverlaySource::Mass(k, _) = r.source {
-                        textures.push(o.ui.mass[k as usize].template.texture);
-                    }
-                }
-            }
-            for t in textures {
+            for t in overlay::run_textures(of) {
                 self.sprite_group(t);
             }
             let arrays: Vec<_> = overlay::run_arrays(of).collect();

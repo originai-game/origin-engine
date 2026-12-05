@@ -181,7 +181,7 @@ pub struct Overlay {
     /// anchored shifts); anything else that writes into it sets `None`.
     /// The renderer keeps what it made from an overlay with the same key
     /// at the same target instead of making and uploading it again; its
-    /// `ui.time`, `ui.tick` and `ui.tick_fraction` are read each frame.
+    /// `ui.time` is read each frame.
     pub key: Option<u64>,
 }
 

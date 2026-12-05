@@ -17,7 +17,6 @@ og-render = { path = "../og-render", features = ["gltf", "bake"] }
 og-cover = { path = "../og-cover" }
 og-core = { path = "../og-core" }
 og-env = { path = "../og-env" }
-og-tween = { path = "../og-tween" }
 og-shape = { path = "../og-shape" }
 og-tilemap = { path = "../og-tilemap" }
 # The island: its recipe (the TerrainDesc), run by og-worldgen.

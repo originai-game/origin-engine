@@ -2,7 +2,6 @@
 
 pub mod filter;
 pub mod glass;
-pub mod mass;
 pub mod path;
 
 pub use filter::{
@@ -10,11 +9,6 @@ pub use filter::{
 };
 pub use glass::{
     GLASS_BLUR_SCALE, UiElevation, UiGlassFallback, UiGlassStyle, UiGlassWeight, ui_scrim,
-};
-pub use mass::{
-    UI_MASS_BATCHES, UI_MASS_KEYS, UI_MASS_QUADS, UiMassBarStyle, UiMassBatch, UiMassInstance,
-    UiMassKey, UiMassKind, UiMassSpace, UiMassTemplate, UiOcclusion, UiParticleShape,
-    format_number,
 };
 pub use path::{
     UiFillRule, UiPath, flatten_cubic, glam_vec2, kurbo_point, parse_svg_path, polylines,
@@ -1480,12 +1474,7 @@ pub struct UiList {
     pub vectors: Vec<UiVectorDraw>,
     /// The UI clock in seconds: patterns scroll and materials move by it.
     pub time: f32,
-    pub mass: Vec<UiMassBatch>,
     pub occluders: Vec<UiOccluder>,
-    /// The tick mass elements' ages count from ([`UiMassInstance::start`]),
-    /// and how far the frame is past it (0 to 1).
-    pub tick: u32,
-    pub tick_fraction: f32,
 }
 
 impl UiList {
@@ -1505,22 +1494,17 @@ impl UiList {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.shape_count() == 0 && self.vectors.is_empty() && self.mass.is_empty()
+        self.shape_count() == 0 && self.vectors.is_empty()
     }
 
-    /// Whether it reads the frame's depth (occluders, mass elements the
-    /// scene hides, a projected layer's drape): the frame runs its depth
-    /// prepass.
+    /// Whether it reads the frame's depth (occluders, a projected layer's
+    /// drape): the frame runs its depth prepass.
     pub fn needs_depth(&self) -> bool {
         !self.occluders.is_empty()
             || self
                 .layers
                 .iter()
                 .any(|l| l.ground.is_some_and(|g| !g.plane))
-            || self
-                .mass
-                .iter()
-                .any(|b| b.space == UiMassSpace::World && b.template.occlusion != UiOcclusion::None)
     }
 }
 

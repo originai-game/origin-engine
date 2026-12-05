@@ -61,49 +61,6 @@ impl UiRenderer {
             ],
             immediate_size: 0,
         });
-        // A uniform and a texture only: group 0 already takes the four
-        // storage buffers a stage may have, and a uniform holds 16 KiB.
-        let mass_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("ui mass"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-            ],
-        });
-        let mass_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("ui mass"),
-            bind_group_layouts: &[
-                Some(&overlay.layout),
-                Some(sprite_layout),
-                Some(&mass_layout),
-            ],
-            immediate_size: 0,
-        });
-        let mass_module = crate::gpu::shader_module(
-            device,
-            wgpu::ShaderModuleDescriptor {
-                label: Some("ui mass"),
-                source: wgpu::ShaderSource::Wgsl(mass_source().into()),
-            },
-        );
         let module = crate::gpu::shader_module(
             device,
             wgpu::ShaderModuleDescriptor {
@@ -191,7 +148,6 @@ impl UiRenderer {
                     wgpu::BlendState::ALPHA_BLENDING,
                     false,
                 ),
-                mass: mass_pipeline(device, &mass_pipeline_layout, &mass_module, format),
             }
         };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -274,14 +230,6 @@ impl UiRenderer {
             main_group_cache: Default::default(),
             uniforms: Vec::new(),
             layer_params: Vec::new(),
-            mass_camera: uniform_buffer(
-                device,
-                "ui mass camera",
-                std::mem::size_of::<super::super::mass::MassCameraGpu>() as u64,
-            ),
-            mass_table: None,
-            mass_instances: vertex_buffer(device, 4096),
-            mass_layout,
             targets: Vec::new(),
             custom: HashMap::new(),
             vectors: HashMap::new(),

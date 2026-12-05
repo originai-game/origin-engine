@@ -5,8 +5,7 @@
 //! - [`Overlay`]: screen-space sprites, text, glass panels and clip
 //!   rectangles, and the UI pass's [`ui::UiList`].
 //! - [`paint::Paint`]: og-ui's paint arena, drawn by the paint pass.
-//! - [`ui`]: the UI pass's shapes, paints, layers, filters, paths and mass
-//!   elements.
+//! - [`ui`]: the UI pass's shapes, paints, layers, filters and paths.
 //! - The resource handles ([`TextureHandle`], ...) a scene
 //!   gives what is added to it.
 //! - [`ColorFilter`]: the colour vision filter over the presented frame.
@@ -27,16 +26,14 @@ pub use kurbo;
 pub use range_limit::RangeLimit;
 pub use sprites::*;
 pub use ui::{
-    UI_GRADIENT_STOPS, UI_MASS_KEYS, UI_MASS_QUADS, UI_MATERIAL_PARAMS, UI_QUAD_LAYER_MAX, UiAlign,
-    UiBackground, UiBackgroundSize, UiBlend, UiBorderImage, UiBuiltin, UiCap, UiClip,
-    UiColorMatrix, UiCorner, UiCssCorners, UiDrape, UiEdge, UiElevation, UiFillRule, UiFilter,
-    UiFilterComposite, UiFilterInput, UiFilterOp, UiFilterPrimitive, UiFit, UiGeometry, UiGlass,
-    UiGlassFallback, UiGlassShadow, UiGlassStyle, UiGlassWeight, UiGradient, UiGradientImage,
-    UiGradientKind, UiGround, UiImage, UiJoin, UiLayer, UiLight, UiList, UiMask, UiMassBarStyle,
-    UiMassBatch, UiMassInstance, UiMassKey, UiMassKind, UiMassSpace, UiMassTemplate, UiMaterial,
-    UiMaterialHandle, UiMode, UiOccluder, UiOcclusion, UiOrientation, UiPaint, UiParticleShape,
-    UiPath, UiRepeat, UiShape, UiSpread, UiStop, UiStroke, UiTransfer, UiVectorData, UiVectorDraw,
-    UiVectorHandle, UiVectorPaint, UiVectorStroke, UiVectorVertex, flatten_cubic, format_number,
-    glam_vec2, kurbo_point, oklab, oklab_to_linear, parse_svg_path, polylines, square_to_quad,
-    ui_scrim,
+    UI_GRADIENT_STOPS, UI_MATERIAL_PARAMS, UI_QUAD_LAYER_MAX, UiAlign, UiBackground,
+    UiBackgroundSize, UiBlend, UiBorderImage, UiBuiltin, UiCap, UiClip, UiColorMatrix, UiCorner,
+    UiCssCorners, UiDrape, UiEdge, UiElevation, UiFillRule, UiFilter, UiFilterComposite,
+    UiFilterInput, UiFilterOp, UiFilterPrimitive, UiFit, UiGeometry, UiGlass, UiGlassFallback,
+    UiGlassShadow, UiGlassStyle, UiGlassWeight, UiGradient, UiGradientImage, UiGradientKind,
+    UiGround, UiImage, UiJoin, UiLayer, UiLight, UiList, UiMask, UiMaterial, UiMaterialHandle,
+    UiMode, UiOccluder, UiOrientation, UiPaint, UiPath, UiRepeat, UiShape, UiSpread, UiStop,
+    UiStroke, UiTransfer, UiVectorData, UiVectorDraw, UiVectorHandle, UiVectorPaint,
+    UiVectorStroke, UiVectorVertex, flatten_cubic, glam_vec2, kurbo_point, oklab, oklab_to_linear,
+    parse_svg_path, polylines, square_to_quad, ui_scrim,
 };

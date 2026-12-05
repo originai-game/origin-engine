@@ -1,9 +1,7 @@
 //! og.ui's world-space members (`docs/ui.md` §1, §3.3) and what the
 //! engine hands og-ui for them each tick: the camera anchored elements
-//! project with and world panels' rays start from, the poses of the
-//! entities they sit on, the frame's own mass elements in the overlay, and
-//! their state (spawned mass elements, particles, anchors' eased values) as
-//! a state block of its own, so snapshots and replays carry it.
+//! project with and world panels' rays start from, and the poses of the
+//! entities they sit on.
 //!
 //! The simulation never reads any of it: the UI's end reads og.Camera and
 //! the entities' transforms after the game's systems, and writes nothing.

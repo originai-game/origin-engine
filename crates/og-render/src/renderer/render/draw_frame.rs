@@ -506,7 +506,6 @@ impl Renderer {
                     let atlas = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
                     og_draw::glyphs::GlyphTier::ALL.map(|t| atlas.pages(t).1.max(1) as f32)
                 },
-                &mut self.overlay.mass_eases,
             )?),
             (None, _) => None,
         };
@@ -1189,7 +1188,6 @@ impl Renderer {
         // The UI's tables and groups (ui_upload.rs).
         self.upload_ui(UploadUiInputs {
             scene,
-            cam: &cam,
             overlay_frame: &overlay_frame,
             overlay_fresh,
             ui_uniform: uploads.ui_uniform,

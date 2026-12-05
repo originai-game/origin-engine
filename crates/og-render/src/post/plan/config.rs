@@ -66,8 +66,8 @@ pub(crate) struct GraphConfig {
     /// `object-space` (stylise_object.rs), which the paint and lines
     /// passes read.
     pub object_space: bool,
-    /// The overlay reads the prepass's view depth (UI occluders and mass
-    /// elements, after every pass): `lindepth` lives to the frame's end.
+    /// The overlay reads the prepass's view depth (UI occluders and draped
+    /// layers, after every pass): `lindepth` lives to the frame's end.
     pub ui_depth: bool,
     /// The main pass draws its blended surfaces order independently
     /// (oit.rs) into `oit.accum` and `oit.reveal`, whose coverage it marks

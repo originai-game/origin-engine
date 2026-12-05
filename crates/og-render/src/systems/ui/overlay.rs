@@ -56,15 +56,6 @@ pub(crate) enum OverlaySource {
     Ui(ShapeSource),
     /// A cooked vector's mesh, instanced from the UI buffer.
     Vector(UiVectorHandle),
-    /// [`crate::ui::UiList::mass`]'s batch `b`, instanced from the frame's
-    /// mass buffer (`shaders/ui_mass.wgsl`) through its template `t` of
-    /// the frame's template table: a batch with no glyphs has one
-    /// template, a text batch one per page of the glyph atlas its glyphs
-    /// lie on.
-    Mass(u32, u16),
-    /// Batch `b`'s glyph template `t` (one page of the glyph atlas, one
-    /// per page the batch's glyphs lie on), instanced from the same buffer.
-    MassPage(u32, u16, og_draw::glyphs::GlyphTier, u16),
 }
 
 impl OverlaySource {
@@ -145,11 +136,6 @@ pub(crate) struct OverlayFrame {
     pub backdrops: Vec<u32>,
     pub sprites: u32,
     pub glyphs: u32,
-    /// Mass elements: each batch's template, their glyph tables and the
-    /// instances, in run order.
-    pub mass_templates: Vec<crate::ui::mass::TemplateGpu>,
-    pub mass_table: Vec<[f32; 4]>,
-    pub mass_instances: Vec<crate::ui::UiMassInstance>,
 }
 
 impl OverlayFrame {
@@ -237,7 +223,7 @@ pub(crate) struct OverlayTarget {
 
 /// Sorts an overlay's sprites, texts, glass and UI into runs (the world
 /// batch's order). `sides`: the glyph atlas's page side by tier, which
-/// its texts' glyphs and mass templates read. `array_layers(a)`: the layers of
+/// its texts' glyphs read. `array_layers(a)`: the layers of
 /// an uploaded texture array (`None`: not uploaded or removed). A sprite drawn
 /// from an array ([`Overlay::sprite_arrays`]) joins its array's run.
 #[allow(clippy::too_many_arguments)]
@@ -250,7 +236,6 @@ pub(crate) fn build<'a>(
     orientation: impl Fn(crate::TextureHandle) -> og_draw::UiOrientation,
     target: OverlayTarget,
     sides: [f32; 3],
-    mass_eases: &mut crate::ui::mass::EaseTables,
 ) -> Result<OverlayFrame, RenderError> {
     let ui = &overlay.ui;
     let arrays = crate::sprites::array_entries(
@@ -409,114 +394,6 @@ pub(crate) fn build<'a>(
         }
     }
     sprites += uv.len() as u32;
-    // Mass elements: one run per batch, and per page of the glyph atlas a
-    // text batch's glyphs lie on.
-    let mut mass_templates = Vec::with_capacity(ui.mass.len());
-    let mut mass_table = Vec::new();
-    mass_eases.begin_frame();
-    for (k, b) in ui.mass.iter().enumerate() {
-        let t = &b.template;
-        if let Some(tex) = t.texture
-            && tex.index() >= texture_count
-        {
-            return Err(RenderError::InvalidHandle(format!(
-                "ui mass batch {k}: texture {}",
-                tex.index()
-            )));
-        }
-        let clip = clip_rect(overlay, &heads, b.clip, &format!("ui mass batch {k}"))?;
-        let text = matches!(
-            &t.kind,
-            crate::ui::UiMassKind::Number { .. } | crate::ui::UiMassKind::Text { .. }
-        );
-        if !text {
-            let ti = mass_templates.len() as u16;
-            if (ti as usize) >= crate::ui::UI_MASS_BATCHES {
-                return Err(RenderError::InvalidHandle(format!(
-                    "ui mass batch {k}: its template {ti} is past the mass templates' limit of {}",
-                    crate::ui::UI_MASS_BATCHES
-                )));
-            }
-            mass_templates.push(crate::ui::mass::template_gpu(
-                b,
-                clip,
-                sides,
-                None,
-                &mut mass_table,
-                mass_eases,
-            ));
-            if !b.instances.is_empty() {
-                let count = if b.depth_sort.is_some() {
-                    b.instances.len()
-                } else {
-                    1
-                };
-                for index in 0..count {
-                    keyed.push((
-                        target_of(b.layer, layers),
-                        b.layer,
-                        OverlaySource::Mass(k as u32, ti),
-                        index as u32,
-                    ));
-                }
-            }
-            continue;
-        }
-        // The batch draws once per page its glyphs lie on: each page's
-        // template packs its glyphs, the rest taking blanks that keep the
-        // numbers' widths. No instances, no draws, no templates.
-        if b.instances.is_empty() {
-            continue;
-        }
-        let mut pages: Vec<(og_draw::glyphs::GlyphTier, u16)> = match &t.kind {
-            crate::ui::UiMassKind::Number { glyphs, .. } => glyphs
-                .iter()
-                .filter(|g| g.glyph.rect[2] > g.glyph.rect[0])
-                .map(|g| (g.glyph.tier, g.glyph.page))
-                .collect(),
-            crate::ui::UiMassKind::Text { strings } => strings
-                .iter()
-                .flat_map(|s| s.glyphs.iter())
-                .filter(|g| g.glyph.rect[2] > g.glyph.rect[0])
-                .map(|g| (g.glyph.tier, g.glyph.page))
-                .collect(),
-            _ => Vec::new(),
-        };
-        og_core::sort::sort_by(&mut pages, |a, b| a.cmp(b));
-        pages.dedup();
-        for (tier, page) in pages {
-            let ti = mass_templates.len() as u16;
-            if (ti as usize) >= crate::ui::UI_MASS_BATCHES {
-                return Err(RenderError::InvalidHandle(format!(
-                    "ui mass batch {k}: its text's page {page} of tier {tier:?} would be \
-                     template {ti}, past the mass templates' limit of {}",
-                    crate::ui::UI_MASS_BATCHES
-                )));
-            }
-            mass_templates.push(crate::ui::mass::template_gpu(
-                b,
-                clip,
-                sides,
-                Some((tier, page)),
-                &mut mass_table,
-                mass_eases,
-            ));
-            let count = if b.depth_sort.is_some() {
-                b.instances.len()
-            } else {
-                1
-            };
-            for index in 0..count {
-                keyed.push((
-                    target_of(b.layer, layers),
-                    b.layer,
-                    OverlaySource::MassPage(k as u32, ti, tier, page),
-                    index as u32,
-                ));
-            }
-        }
-    }
-    mass_eases.end_frame();
     let glyphs_from = keyed.len();
     for (i, text) in overlay.texts.iter().enumerate() {
         let (clip, shape) = clip_rect(overlay, &heads, text.clip, &format!("text {i}"))?;
@@ -739,18 +616,6 @@ pub(crate) fn build<'a>(
     });
     // CSS text-shadow composites precede the glyph fill on the same
     // painter level. og-ui gives shadowed text its own overlap boundary.
-    let depth = |source: OverlaySource, index: u32| {
-        let k = match source {
-            OverlaySource::Mass(k, ..) | OverlaySource::MassPage(k, ..) => k,
-            _ => return None,
-        };
-        let batch = &ui.mass[k as usize];
-        batch.depth_sort.map(|axis| {
-            axis.dot(glam::Vec3::from_array(
-                batch.instances[index as usize].position,
-            ))
-        })
-    };
     let level = |t, layer, source| {
         let shadow = matches!(
             source,
@@ -761,17 +626,11 @@ pub(crate) fn build<'a>(
     og_core::sort::sort_by(&mut keyed, |a, b| {
         level(a.0, a.1, a.2)
             .cmp(&level(b.0, b.1, b.2))
-            .then_with(|| match (depth(a.2, a.3), depth(b.2, b.3)) {
-                (Some(x), Some(y)) => y.total_cmp(&x).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)),
-                (Some(_), None) => std::cmp::Ordering::Less,
-                (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => a.2.cmp(&b.2),
-            })
+            .then_with(|| a.2.cmp(&b.2))
     });
     let mut runs: Vec<OverlayRun> = Vec::new();
     let mut instances = Vec::with_capacity(ov.len());
     let mut ui_instances = Vec::with_capacity(uv.len());
-    let mut mass_instances = Vec::new();
     let mut ui_at = None;
     for (t, layer, source, index) in keyed {
         // The paint arena draws between the runs under the UI's layer and
@@ -779,40 +638,6 @@ pub(crate) fn build<'a>(
         let over_ui = t == 0 && layer >= 1 << 21 && ui_at.is_none();
         if over_ui {
             ui_at = Some(runs.len());
-        }
-        let mass = match source {
-            OverlaySource::Mass(k, ti) | OverlaySource::MassPage(k, ti, ..) => {
-                Some((k, u32::from(ti)))
-            }
-            _ => None,
-        };
-        if let Some((k, template)) = mass {
-            let first = mass_instances.len() as u32;
-            let batch = &ui.mass[k as usize];
-            let instances = if batch.depth_sort.is_some() {
-                &batch.instances[index as usize..index as usize + 1]
-            } else {
-                &batch.instances
-            };
-            // A page's draw reads its own template of the batch's.
-            mass_instances.extend(instances.iter().map(|i| {
-                let mut i = *i;
-                i.batch = template;
-                i
-            }));
-            let count = mass_instances.len() as u32 - first;
-            match runs.last_mut() {
-                Some(run) if run.source == source && run.target == t && !over_ui => {
-                    run.count += count
-                }
-                _ => runs.push(OverlayRun {
-                    target: t,
-                    source,
-                    first,
-                    count,
-                }),
-            }
-            continue;
         }
         let first = if source.is_ui() {
             ui_instances.push(uv[index as usize]);
@@ -849,9 +674,6 @@ pub(crate) fn build<'a>(
         layer_masks,
         sprites,
         glyphs,
-        mass_templates,
-        mass_table,
-        mass_instances,
     })
 }
 
@@ -877,7 +699,6 @@ pub(crate) struct OverlayRenderer {
     pub linear_format: Option<wgpu::TextureFormat>,
     pub buffer: wgpu::Buffer,
     pub upload: crate::gpu::buffers::RetainedUpload,
-    pub mass_eases: crate::ui::mass::EaseTables,
     /// The last frame's overlay as built, and what it was built from: an
     /// overlay with the same [`Overlay::key`] at the same target is not
     /// built or uploaded again (`Renderer::draw_frame`).
@@ -949,7 +770,7 @@ impl OverlayRenderer {
                 // `instances_fs` (binding 6) directly as storage.
                 crate::gpu::data_texture::data_entry(3, wgpu::ShaderStages::VERTEX_FRAGMENT, false),
                 crate::gpu::data_texture::data_entry(4, wgpu::ShaderStages::VERTEX, true),
-                // The frame's view depth (occluders, mass elements).
+                // The frame's view depth (occluders).
                 wgpu::BindGroupLayoutEntry {
                     binding: 5,
                     visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -1032,7 +853,6 @@ impl OverlayRenderer {
             linear_format,
             buffer,
             upload: Default::default(),
-            mass_eases: Default::default(),
             kept: None,
         }
     }

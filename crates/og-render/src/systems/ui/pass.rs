@@ -40,8 +40,6 @@ pub(crate) struct UiPipelines {
     backdrop: Deferred<wgpu::RenderPipeline>,
     vector: Deferred<wgpu::RenderPipeline>,
     composite: Deferred<wgpu::RenderPipeline>,
-    /// Mass elements (`shaders/ui_mass.wgsl`).
-    mass: Deferred<wgpu::RenderPipeline>,
 }
 
 /// Which pipelines a target draws with.
@@ -119,8 +117,6 @@ pub(crate) struct UiFrameGroups {
     layer_backdrop: Option<wgpu::BindGroup>,
     /// The filters of the layers that have one, by layer index.
     filters: HashMap<u32, super::filter::Prepared>,
-    /// The mass elements' camera, templates, table and instances.
-    mass: Option<wgpu::BindGroup>,
 }
 
 pub(crate) struct UiRenderer {
@@ -163,11 +159,6 @@ pub(crate) struct UiRenderer {
     )>,
     uniforms: Vec<wgpu::Buffer>,
     layer_params: Vec<wgpu::Buffer>,
-    mass_layout: wgpu::BindGroupLayout,
-    mass_camera: wgpu::Buffer,
-    /// The glyph table's texture and its rows.
-    mass_table: Option<(wgpu::Texture, wgpu::TextureView, u32)>,
-    mass_instances: wgpu::Buffer,
     targets: Vec<LayerTarget>,
     custom: HashMap<(u64, usize), (UiMaterialShader, Compiled)>,
     vectors: HashMap<(u64, usize), VectorMesh>,
@@ -206,13 +197,12 @@ const VECTOR_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayou
 
 impl UiRenderer {
     /// Makes one of the pipelines a HUD draws with that no frame used yet
-    /// (Renderer::warm): the shapes, vectors, layer composites and mass
-    /// elements of the output, then of its sRGB view. The blend modes and
-    /// operators a document rarely uses stay made on first use.
+    /// (Renderer::warm): the shapes, vectors and layer composites of the
+    /// output, then of its sRGB view. The blend modes and operators a
+    /// document rarely uses stay made on first use.
     pub(crate) fn warm(&self) -> bool {
-        let common = |p: &UiPipelines| {
-            crate::deferred::warm_one(&[&p.normal, &p.vector, &p.composite, &p.mass])
-        };
+        let common =
+            |p: &UiPipelines| crate::deferred::warm_one(&[&p.normal, &p.vector, &p.composite]);
         common(&self.output) || self.linear.as_ref().is_some_and(common)
     }
 

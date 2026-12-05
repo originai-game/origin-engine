@@ -1,7 +1,6 @@
 //! The test font the scenes lay text out with.
 
 use og_render::TextGlyph;
-use og_render::ui::mass::{NUMBER_SYMBOLS, UiMassGlyph, UiMassString};
 use og_render::{RenderScene, Text};
 use og_text::fonts::Collection;
 use og_text::layout::{Style, Text as Layout};
@@ -96,109 +95,6 @@ impl TestFont {
             }
             panic!("the glyph atlas never made room for {s:?}");
         });
-    }
-
-    /// A mass template's string: laid out and rastered into the atlas, its
-    /// pen in each glyph's quad, and its width (em) for the template's
-    /// pivot to divide.
-    pub fn mass_string(&self, s: &str) -> Result<UiMassString, String> {
-        let mut glyphs = Vec::new();
-        let mut width = 0.0;
-        LAYOUTS.with(|l| {
-            let mut l = l.borrow_mut();
-            let l = l.as_mut().expect("loaded by load_font");
-            let style = Style {
-                family: FAMILY,
-                size: og_render::glyphs::FIELD_EM_PX,
-                wrap: false,
-                align: og_text::layout::Alignment::Start,
-                ..Default::default()
-            };
-            let mut atlas = self.atlas.lock().unwrap();
-            for _ in 0..8 {
-                if og_text::strike::text_glyphs(
-                    &mut l.strikes,
-                    &mut l.fonts,
-                    &mut atlas,
-                    &mut l.layout,
-                    s,
-                    &style,
-                    0.0,
-                    [1.0; 3],
-                    &mut glyphs,
-                ) {
-                    break;
-                }
-            }
-            // The glyphs' advances, in the laid-out order. The layout of a
-            // one-line string is what the whole call laid.
-            let mut advances = Vec::new();
-            l.layout.runs(&l.fonts, |run| {
-                advances.extend(run.glyphs.iter().filter(|g| g.id != 0).map(|g| g.advance));
-            });
-            let em = style.size.max(1e-3);
-            width = l.layout.width() / em;
-            if glyphs.len() != advances.len() {
-                return Err(format!("mass string {s:?}: the glyph atlas has no room"));
-            }
-            Ok(UiMassString {
-                glyphs: glyphs
-                    .iter()
-                    .zip(advances)
-                    .map(|(g, a)| UiMassGlyph {
-                        glyph: *g,
-                        advance: a / em,
-                    })
-                    .collect(),
-                width,
-            })
-        })
-    }
-
-    /// A mass template's number symbols: one per shader symbol code
-    /// ([`og_draw::ui::mass::NUMBER_SYMBOLS`]), each laid alone (its quad
-    /// from its own origin, the shader places it by its advance) and
-    /// rastered into the atlas.
-    pub fn mass_symbols(&self) -> Result<Vec<UiMassGlyph>, String> {
-        LAYOUTS.with(|l| {
-            let mut l = l.borrow_mut();
-            let l = l.as_mut().expect("loaded by load_font");
-            let style = Style {
-                family: FAMILY,
-                size: og_render::glyphs::FIELD_EM_PX,
-                wrap: false,
-                align: og_text::layout::Alignment::Start,
-                ..Default::default()
-            };
-            let mut atlas = self.atlas.lock().unwrap();
-            NUMBER_SYMBOLS
-                .iter()
-                .map(|ch| {
-                    let mut glyphs = Vec::new();
-                    for _ in 0..8 {
-                        if og_text::strike::text_glyphs(
-                            &mut l.strikes,
-                            &mut l.fonts,
-                            &mut atlas,
-                            &mut l.layout,
-                            &ch.to_string(),
-                            &style,
-                            0.0,
-                            [1.0; 3],
-                            &mut glyphs,
-                        ) {
-                            break;
-                        }
-                    }
-                    // The pen's move past the one glyph: its string's width.
-                    let advance = l.layout.width() / style.size;
-                    Ok(UiMassGlyph {
-                        glyph: glyphs.first().cloned().unwrap_or_default(),
-                        advance,
-                    })
-                })
-                .collect()
-        })
     }
 }
 

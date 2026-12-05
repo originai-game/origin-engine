@@ -59,7 +59,7 @@ fn ui_point(i: u32) -> vec4<f32> {
 
 // The frame's view depth (the prepass's `lindepth`: r is the depth along
 // the camera's forward axis, world units; far without a prepass), for
-// occluders (UiOccluder) and mass elements (ui_mass.wgsl).
+// occluders (UiOccluder).
 @group(0) @binding(5) var scene_depth: texture_2d<f32>;
 
 const TAU: f32 = 6.28318531;

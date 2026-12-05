@@ -68,7 +68,6 @@ impl UiRenderer {
         texture_view: impl Fn(crate::TextureHandle) -> Option<wgpu::TextureView>,
         panel_view: impl Fn(usize) -> Option<wgpu::TextureView>,
         depth: &wgpu::TextureView,
-        camera: super::super::mass::MassCameraGpu,
         mips: &crate::mips::MipGenerator,
     ) {
         let Some(overlay) = &scene.ui.overlay else {
@@ -129,84 +128,6 @@ impl UiRenderer {
             main: Some(main_group),
             ..Default::default()
         };
-        if !frame.mass_instances.is_empty() {
-            let n = frame
-                .mass_templates
-                .len()
-                .min(super::super::UI_MASS_BATCHES);
-            let mut camera = camera;
-            camera.tick[1] = (n * super::super::mass::TEMPLATE_TEXELS) as u32;
-            crate::traffic::write_buffer(queue, &self.mass_camera, 0, bytemuck::bytes_of(&camera));
-            if fresh || self.mass_table.is_none() {
-                let bytes: &[u8] = bytemuck::cast_slice(&frame.mass_instances);
-                if bytes.len() as u64 > self.mass_instances.size() {
-                    self.mass_instances =
-                        vertex_buffer(device, (bytes.len() as u64).next_power_of_two());
-                }
-                crate::traffic::write_buffer(queue, &self.mass_instances, 0, bytes);
-                // The table: rows of TABLE_WIDTH entries, at least one.
-                let width = super::super::mass::TABLE_WIDTH;
-                let mut texels: Vec<[f32; 4]> = Vec::with_capacity(
-                    n * super::super::mass::TEMPLATE_TEXELS + frame.mass_table.len(),
-                );
-                for t in &frame.mass_templates[..n] {
-                    texels.extend(t.texels());
-                }
-                texels.extend_from_slice(&frame.mass_table);
-                let rows = (texels.len() as u32).div_ceil(width).max(1);
-                if self.mass_table.as_ref().is_none_or(|t| t.2 < rows) {
-                    let texture = device.create_texture(&wgpu::TextureDescriptor {
-                        label: Some("ui mass table"),
-                        size: wgpu::Extent3d {
-                            width,
-                            height: rows.next_power_of_two(),
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
-                        format: wgpu::TextureFormat::Rgba32Float,
-                        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                        view_formats: &[],
-                        texture_binding_view_dimension: None,
-                    });
-                    let view = texture.create_view(&Default::default());
-                    self.mass_table = Some((texture, view, rows.next_power_of_two()));
-                }
-                let (texture, _, _) = self.mass_table.as_ref().expect("made above");
-                texels.resize((rows * width) as usize, [0.0; 4]);
-                crate::traffic::write_texture(
-                    queue,
-                    wgpu::TexelCopyTextureInfo {
-                        texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    bytemuck::cast_slice(&texels),
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(width * 16),
-                        rows_per_image: Some(rows),
-                    },
-                    wgpu::Extent3d {
-                        width,
-                        height: rows,
-                        depth_or_array_layers: 1,
-                    },
-                );
-            }
-            let (_, view, _) = self.mass_table.as_ref().expect("made above");
-            groups.mass = Some(crate::bind_group(
-                device,
-                "ui mass",
-                &self.mass_layout,
-                &[
-                    self.mass_camera.as_entire_binding(),
-                    wgpu::BindingResource::TextureView(view),
-                ],
-            ));
-        }
         // Targets: one per layer drawn, reused by size and mips.
         let mut used = vec![false; self.targets.len()];
         let mut target_of = Vec::new();

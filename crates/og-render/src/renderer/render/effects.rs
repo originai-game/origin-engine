@@ -251,7 +251,7 @@ impl Renderer {
             // Water and 3D fluids read the depth below them.
             || !scene_water.is_empty()
             || fluids_3d
-            // UI occluders and mass elements the scene hides (§14).
+            // UI occluders and draped layers (UiList::needs_depth).
             || ui_depth
             // Depth-aware cloud raymarching and bilateral over-opaque compositing
             // need scene linear depth whenever clouds coexist with 3D geometry.

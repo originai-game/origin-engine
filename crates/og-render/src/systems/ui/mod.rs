@@ -18,8 +18,6 @@
 //!   built-in or custom material ([`UiMaterialShader`]).
 //! - [`UiVectorDraw`]s: a cooked vector ([`UiVectorData`], tessellated at
 //!   cook with an antialiasing fringe) drawn into a rectangle.
-//! - [`UiMassBatch`]es: mass elements ([`mass`], §14), each an instance of
-//!   a template whose motion and number formatting run in the shader.
 //! - [`UiOccluder`]s: a depth test against the scene for what uses a clip
 //!   rectangle (anchored elements behind a wall fade or hide).
 //!
@@ -31,7 +29,6 @@
 
 pub(crate) mod build;
 pub use og_ui_paint::filter;
-pub mod mass;
 pub(crate) mod overlay;
 pub(crate) use og_ui_paint as paint;
 pub(crate) mod pass;
@@ -63,7 +60,6 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     // and a custom material's.
     add("ui", crate::ui::pass::ui_source());
     add("ui builtin materials", crate::ui::pass::builtin_source());
-    add("ui mass", crate::ui::pass::mass_source());
     add("ui paint", crate::ui::paint::source());
     add("ui filter", crate::ui::filter::source());
     add(
