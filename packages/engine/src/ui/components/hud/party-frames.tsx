@@ -4,7 +4,7 @@ import { Badge } from "../../controls/badge";
 import { HudBar } from "./bar";
 import "./rpg.en.strings.ts";
 
-export interface RpgPartyMember {
+export interface PartyFramesMember {
   /** The member's key, reported back with choose. */
   id: string;
   /** The member's name, beside the portrait; also the row's label. */
@@ -37,11 +37,11 @@ export interface RpgPartyMember {
   down: boolean;
 }
 
-export interface RpgPartyProps {
+export interface PartyFramesProps {
   /** Classes after its own on the root (a placement, a width). */
   class?: string;
   /** Keyed party member rows, in the game's order; empty shows a No companions note. */
-  members?: ReadonlyArray<RpgPartyMember>;
+  members?: ReadonlyArray<PartyFramesMember>;
   /** The member chosen (ringed with an accent edge); empty is none. */
   selected: string;
   /** Compact density for tight HUD docks: smaller portraits. */
@@ -60,10 +60,10 @@ export interface RpgPartyProps {
  *
  * Also known as: party frames, party list, team roster, raid frames, group frames, party members.
  */
-export function RpgParty(props: RpgPartyProps) {
+export function PartyFrames(props: PartyFramesProps) {
   return (
     <View
-      class={`@container/party-body @Layout.content group/party flex-col w-full ${packClass("RpgParty", "frame")} ${props.class ?? ""}`}
+      class={`@container/party-body @Layout.content group/party flex-col w-full ${packClass("PartyFrames", "frame")} ${props.class ?? ""}`}
       role="group"
       label={t("rpg.party.name")}
       data-dense={props.dense}
@@ -71,7 +71,7 @@ export function RpgParty(props: RpgPartyProps) {
       <Show
         when={(props.members ?? []).length}
         fallback={
-          <View class={`${packClass("RpgParty", "empty")} self-start ${packClass("Plate", "frame", "tight")}`} role="status">
+          <View class={`${packClass("PartyFrames", "empty")} self-start ${packClass("Plate", "frame", "tight")}`} role="status">
             <Text>{t("rpg.party.empty")}</Text>
           </View>
         }
@@ -84,7 +84,7 @@ export function RpgParty(props: RpgPartyProps) {
               const ultReady = () => !m().down && ultCharge() >= 1;
               return (
                 <View
-                  class={`group/member relative flex-row items-center gap-x-2.5 w-full py-1.5 px-2 rounded-card corner-cut bg-gradient-to-r from-surface via-surface/95 to-surface/90 surface-bevel border-hairline ${selected() ? "border-accent shadow-glow-sm" : "border-rim"} ${m().down ? "opacity-soft" : ""} focus-visible:@Focus.ring ${packClass("RpgParty", "member")} ${packClass("List", "item")}`}
+                  class={`group/member relative flex-row items-center gap-x-2.5 w-full py-1.5 px-2 rounded-card corner-cut bg-gradient-to-r from-surface via-surface/95 to-surface/90 surface-bevel border-hairline ${selected() ? "border-accent shadow-glow-sm" : "border-rim"} ${m().down ? "opacity-soft" : ""} focus-visible:@Focus.ring ${packClass("PartyFrames", "member")} ${packClass("List", "item")}`}
                   role="option"
                   tabIndex={0}
                   label={m().name}
@@ -98,16 +98,16 @@ export function RpgParty(props: RpgPartyProps) {
                     <View class="absolute start-0 inset-y-xs w-indicator bg-accent rounded-capsule pointer-events-none" />
                   </Show>
                   {/* Portrait bust with corner level seal */}
-                  <View class={`relative @Layout.content size-xl group-data-dense/party:size-portrait rounded-control overflow-hidden flex items-center justify-center border-hairline ${m().down ? "border-danger-border bg-danger-surface opacity-muted" : selected() ? "border-accent-border bg-accent-surface" : "border-rim-strong bg-stage-surface"} ${packClass("RpgParty", "portrait")}`}>
+                  <View class={`relative @Layout.content size-xl group-data-dense/party:size-portrait rounded-control overflow-hidden flex items-center justify-center border-hairline ${m().down ? "border-danger-border bg-danger-surface opacity-muted" : selected() ? "border-accent-border bg-accent-surface" : "border-rim-strong bg-stage-surface"} ${packClass("PartyFrames", "portrait")}`}>
                     <Show
                       when={m().portrait !== 0}
                       fallback={
-                        <View class={`size-full items-center justify-center ${packClass("RpgParty", "portrait-glow")}`}>
-                          <Icon class={`size-icon-xl ${packClass("RpgParty", "portrait-icon")}`} name={m().down ? "skull" : (m().icon || "person")} />
+                        <View class={`size-full items-center justify-center ${packClass("PartyFrames", "portrait-glow")}`}>
+                          <Icon class={`size-icon-xl ${packClass("PartyFrames", "portrait-icon")}`} name={m().down ? "skull" : (m().icon || "person")} />
                         </View>
                       }
                     >
-                      <Image class={`absolute inset-0 size-full object-cover ${packClass("RpgParty", "portrait-art")}`} src={m().portrait} />
+                      <Image class={`absolute inset-0 size-full object-cover ${packClass("PartyFrames", "portrait-art")}`} src={m().portrait} />
                     </Show>
                     <Badge
                       tone={m().down ? "danger" : "neutral"}
@@ -119,14 +119,14 @@ export function RpgParty(props: RpgPartyProps) {
                         when={!m().down}
                         fallback={<Icon class="size-icon-xxs" name="skull" />}
                       >
-                        <Text class={`text-xs font-bold leading-flat ${packClass("RpgParty", "level")}`}>{formatNumber(m().level)}</Text>
+                        <Text class={`text-xs font-bold leading-flat ${packClass("PartyFrames", "level")}`}>{formatNumber(m().level)}</Text>
                       </Show>
                     </Badge>
                   </View>
                   {/* Name, buff row, and compact HP+Shield & MP bars */}
                   <View class="@Layout.fill flex-col gap-y-1 min-w-0">
                     <View class="flex-row items-center justify-between gap-x-1.5 min-w-0">
-                      <Text class={`@Layout.text text-start leading-flat ${packClass("RpgParty", "name")} whitespace-nowrap truncate`}>
+                      <Text class={`@Layout.text text-start leading-flat ${packClass("PartyFrames", "name")} whitespace-nowrap truncate`}>
                         {m().name}
                       </Text>
                       <Show when={(m().buffs ?? []).length > 0 && !m().down}>
@@ -186,7 +186,7 @@ export function RpgParty(props: RpgPartyProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<RpgPartyProps>> = {
+export const fixtures: Record<string, Partial<PartyFramesProps>> = {
   default: {"members":[{"id":"a","name":"Aerin","portrait":0,"icon":"sword","level":8,"health":62,"healthMax":72,"shield":14,"shieldMax":72,"mana":48,"manaMax":72,"ult":1,"ultIcon":"star","buffs":[{"id":"haste","icon":"bolt","stacks":2},{"id":"ward","icon":"shield"}],"down":false},{"id":"k","name":"Kael","portrait":0,"icon":"fire","level":7,"health":38,"healthMax":68,"mana":52,"manaMax":60,"ult":0.65,"ultIcon":"fire","buffs":[{"id":"regen","icon":"heart"}],"down":false},{"id":"l","name":"Lys","portrait":0,"icon":"star","level":8,"health":0,"healthMax":60,"mana":0,"manaMax":80,"ult":0.2,"down":true}],"selected":"a","dense":false},
   empty: {"members":[],"selected":"","dense":false},
 };

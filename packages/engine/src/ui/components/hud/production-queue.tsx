@@ -6,7 +6,7 @@ import { For, Icon, Image, packClass, Show, t, Text, View, type UiEvent } from "
 import { HudDivider, HudLabel, HudPlate } from "./hud-plate";
 import "./strategy.en.strings.ts";
 
-export interface StrategyQueueProps {
+export interface ProductionQueueProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** What produces, as the game words it (Barracks queue); empty takes the kit's (Production). */
@@ -36,12 +36,12 @@ export interface StrategyQueueProps {
  *
  * Also known as: production queue, build queue, training queue, unit queue, research queue, recruitment queue.
  */
-export function StrategyQueue(props: StrategyQueueProps) {
+export function ProductionQueue(props: ProductionQueueProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-strategy-queue @container/strategy-queue flex-col items-start max-w-full @Layout.text ${packClass("StrategyQueue", "frame")} ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-compact={dock?.().compact} data-full={props.full}>
+    <View class={`group/dock-strategy-queue @container/strategy-queue flex-col items-start max-w-full @Layout.text ${packClass("ProductionQueue", "frame")} ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-compact={dock?.().compact} data-full={props.full}>
       <HudPlate variant="ribbon" accent={props.full ? "start" : "none"} tone="gold" class="flex-wrap gap-x-2.5 gap-y-1.5 group-data-compact/dock-strategy-queue:gap-x-1.5">
-      <HudLabel class={`@Layout.text truncate overflow-hidden ${packClass("StrategyQueue", "label")}`}>
+      <HudLabel class={`@Layout.text truncate overflow-hidden ${packClass("ProductionQueue", "label")}`}>
         {props.title !== "" ? props.title : t("strategy.queue.title")}
       </HudLabel>
       <HudDivider class=" group-data-compact/dock-strategy-queue:hidden" />
@@ -49,7 +49,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
         <For each={props.items ?? []} key={(q) => q.id}>
           {(q, i) => (
           <Button
-            class={`flex-row items-center justify-center gap-1 size-xl group-data-compact/dock-strategy-queue:size-lg p-0.5 ${packClass("StrategyQueue", "item")} data-first:size-xxl group-data-compact/dock-strategy-queue:data-first:size-xxl`}
+            class={`flex-row items-center justify-center gap-1 size-xl group-data-compact/dock-strategy-queue:size-lg p-0.5 ${packClass("ProductionQueue", "item")} data-first:size-xxl group-data-compact/dock-strategy-queue:data-first:size-xxl`}
             variant="neutral"
             label={t("strategy.queue.cancel", { name: q().name })}
             description={q().reason !== "" ? q().reason : q().timeText}
@@ -57,33 +57,33 @@ export function StrategyQueue(props: StrategyQueueProps) {
             data-state-blocked={q().state === "blocked"}
             onPress={(e) => props.onCancel?.(e, q().id)}
           >
-            <View class={`relative size-full overflow-hidden ${packClass("StrategyQueue", "tile")}`}>
+            <View class={`relative size-full overflow-hidden ${packClass("ProductionQueue", "tile")}`}>
               <Show when={q().picture} fallback={
-                  <View class={`absolute inset-0 flex-row items-center justify-center ${packClass("StrategyQueue", "ground")}`}>
+                  <View class={`absolute inset-0 flex-row items-center justify-center ${packClass("ProductionQueue", "ground")}`}>
                     <Icon class={`size-3/5`} name={q().icon} />
                   </View>
               }>
                 <Image class="absolute inset-0 size-full object-cover" src={q().picture} />
               </Show>
               <Show when={q().state === "blocked"}>
-                <View class={`absolute inset-0 ${packClass("StrategyQueue", "shade")}`} />
+                <View class={`absolute inset-0 ${packClass("ProductionQueue", "shade")}`} />
               </Show>
               <Show when={q().state !== "waiting"}>
                 <View
-                  class={`absolute inset-0 ${packClass("StrategyQueue", "progress")}`}
+                  class={`absolute inset-0 ${packClass("ProductionQueue", "progress")}`}
                   wipe={1 - Math.min(1, Math.max(0, q().progress))}
                   wipeStart={Math.min(1, Math.max(0, q().progress)) * 2 * Math.PI}
                 />
               </Show>
               <Show when={q().state !== "waiting" && q().timeText !== ""}>
                 <View class="absolute inset-0 flex-row items-center justify-center px-0.5">
-                  <Text class={`px-1 py-0.5 ${packClass("StrategyQueue", "time")} whitespace-nowrap`}>
+                  <Text class={`px-1 py-0.5 ${packClass("ProductionQueue", "time")} whitespace-nowrap`}>
                     {q().timeText}
                   </Text>
                 </View>
               </Show>
               <Show when={q().count > 1}>
-                <Text class={`absolute end-0 top-0 ${packClass("StrategyQueue", "count")} whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
+                <Text class={`absolute end-0 top-0 ${packClass("ProductionQueue", "count")} whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
                   {t("strategy.queue.stack", { count: q().count })}
                 </Text>
               </Show>
@@ -106,7 +106,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
             </Badge>
           </Show>
       }>
-        <Badge tone={props.full ? "gold" : "neutral"} variant="soft" class={`${packClass("StrategyQueue", "capacity")}`} label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })}>
+        <Badge tone={props.full ? "gold" : "neutral"} variant="soft" class={`${packClass("ProductionQueue", "capacity")}`} label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })}>
           {props.full ? t("strategy.queue.fullCount", { count: props.queued, limit: props.limit }) : t("strategy.queue.capacity", { count: props.queued, limit: props.limit })}
         </Badge>
       </Show>
@@ -117,7 +117,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
             {q().state === "paused" ? t("strategy.queue.paused") : t("strategy.queue.blocked")}
           </Badge>
           <Show when={q().reason !== ""}>
-            <Text class={`@Layout.text ${packClass("StrategyQueue", "blocked")} truncate whitespace-nowrap overflow-hidden`}>
+            <Text class={`@Layout.text ${packClass("ProductionQueue", "blocked")} truncate whitespace-nowrap overflow-hidden`}>
               {q().reason}
             </Text>
           </Show>
@@ -125,7 +125,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
         )}
       </For>
       <Show when={!(props.items ?? []).length}>
-        <Text class={`@Layout.text ${packClass("StrategyQueue", "empty")} truncate whitespace-nowrap overflow-hidden`} role="status">
+        <Text class={`@Layout.text ${packClass("ProductionQueue", "empty")} truncate whitespace-nowrap overflow-hidden`} role="status">
           {t("strategy.queue.empty")}
         </Text>
       </Show>
@@ -134,7 +134,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<StrategyQueueProps>> = {
+export const fixtures: Record<string, Partial<ProductionQueueProps>> = {
   default: {"title":"Barracks queue","queued":3,"limit":5,"full":false,"items":[{"id":"o1","name":"Man-at-Arms","picture":0,"icon":"sword","count":1,"progress":0.64,"timeText":"0:08","state":"building","reason":""},{"id":"o2","name":"Archer","picture":0,"icon":"bolt","count":1,"progress":0,"timeText":"","state":"waiting","reason":""},{"id":"o3","name":"Archer","picture":0,"icon":"bolt","count":1,"progress":0,"timeText":"","state":"waiting","reason":""}]},
   blocked: {"title":"","queued":4,"limit":5,"full":false,"items":[{"id":"o1","name":"Ballista","picture":0,"icon":"bomb","count":1,"progress":0,"timeText":"","state":"blocked","reason":"Need 3 supply"},{"id":"o2","name":"Archer","picture":0,"icon":"bolt","count":2,"progress":0,"timeText":"","state":"waiting","reason":""},{"id":"o3","name":"Spearman","picture":0,"icon":"sword","count":1,"progress":0,"timeText":"","state":"waiting","reason":""}]},
   empty: {"title":"","queued":0,"limit":5,"full":false,"items":[]},

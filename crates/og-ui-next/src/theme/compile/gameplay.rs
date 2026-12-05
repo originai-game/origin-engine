@@ -1,7 +1,7 @@
 //! Hero gameplay, HUD, rarity, minimap, results and meta-progression slots:
 //! `Bar.tone.*`, `Boss.*`/`BossBar.*`, `Ability.*`, `Tile.rarity.*`,
 //! `Card.rarity.*`, `Map.*`, `Results.*`, `Badge.frame.*`, `Shop.*`,
-//! `Reveal.*` and `RpgParty.*`.
+//! `Reveal.*` and `PartyFrames.*`.
 
 use super::look::Look;
 use super::recipe::*;
@@ -706,9 +706,9 @@ fn meta_and_rpg(look: &Look, set: &mut impl FnMut(&str, String)) {
         );
     }
 
-    // RpgParty portrait wells & selection treatment.
+    // PartyFrames portrait wells & selection treatment.
     set(
-        "RpgParty.portrait",
+        "PartyFrames.portrait",
         match (look.frame, look.material) {
             (_, MaterialKind::Wood) => {
                 format!("{c} rounded-card bg-well surface-bevel border-hairline border-gold/55")
@@ -731,7 +731,7 @@ fn meta_and_rpg(look: &Look, set: &mut impl FnMut(&str, String)) {
         },
     );
     set(
-        "RpgParty.member",
+        "PartyFrames.member",
         if look.is_pixel {
             "transition duration-0 data-selected:inset-ring-thick data-selected:inset-ring-gold-fill data-down:inset-ring-border-muted".into()
         } else if look.material == MaterialKind::Wood || look.frame == FrameKind::Gilt {

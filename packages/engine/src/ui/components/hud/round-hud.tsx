@@ -4,7 +4,7 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudDivider, HudPlate } from "./hud-plate";
 import "../panels/arena.en.strings.ts";
 
-export interface ArenaRoundHudProps {
+export interface RoundHudProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** The round being played, as the game counts it (a count); a new value stamps it in. Default 0. */
@@ -33,11 +33,11 @@ export interface ArenaRoundHudProps {
   detail?: string;
 }
 
-const NAME = `@Layout.text max-w-full ${packClass("ArenaRoundHud", "name")} whitespace-nowrap truncate`;
-const SCORE = `@Layout.content min-w-icon-lg text-center ${packClass("ArenaRoundHud", "score")} whitespace-nowrap`;
-const YOU = `@Layout.content py-0.5 px-1.5 ${packClass("ArenaRoundHud", "you")} whitespace-nowrap`;
+const NAME = `@Layout.text max-w-full ${packClass("RoundHud", "name")} whitespace-nowrap truncate`;
+const SCORE = `@Layout.content min-w-icon-lg text-center ${packClass("RoundHud", "score")} whitespace-nowrap`;
+const YOU = `@Layout.content py-0.5 px-1.5 ${packClass("RoundHud", "you")} whitespace-nowrap`;
 const TEAM = "@Layout.text flex-col gap-y-1 min-w-4xl max-w-pane-xs group-data-compact/round-hud:min-w-xxl";
-const BAR = `self-stretch h-meter-lg group-data-compact/round-hud:h-meter ${packClass("ArenaRoundHud", "bar")}`;
+const BAR = `self-stretch h-meter-lg group-data-compact/round-hud:h-meter ${packClass("RoundHud", "bar")}`;
 
 /**
  * The score of a two-team match, the round being played and its time left,
@@ -57,13 +57,13 @@ const BAR = `self-stretch h-meter-lg group-data-compact/round-hud:h-meter ${pack
  *
  * Also known as: round counter, team score hud, match score, score header, round timer, versus score bar.
  */
-export function ArenaRoundHud(props: ArenaRoundHudProps) {
+export function RoundHud(props: RoundHudProps) {
   const slot = useDockedHudSlot();
   const nameA = () => (props.nameA ?? "") != "" ? props.nameA : t("arena.team.a");
   const nameB = () => (props.nameB ?? "") != "" ? props.nameB : t("arena.team.b");
   const ended = () => props.outcome == "won" || props.outcome == "lost" || props.outcome == "draw";
   return (
-    <View class={`@container/round-hud-body group/round-hud @Layout.content w-full flex-col items-center gap-y-xl max-w-full pointer-events-none ${packClass("ArenaRoundHud", "root")} data-compact:gap-y-2 ${props.class ?? ""}`} role="group" label={t("arena.round.name")} data-compact={slot?.().compact}>
+    <View class={`@container/round-hud-body group/round-hud @Layout.content w-full flex-col items-center gap-y-xl max-w-full pointer-events-none ${packClass("RoundHud", "root")} data-compact:gap-y-2 ${props.class ?? ""}`} role="group" label={t("arena.round.name")} data-compact={slot?.().compact}>
       <HudPlate variant="ribbon" accent="top" class="gap-x-6 px-6 py-2 items-stretch @max-reflow/round-hud-body:gap-x-2 group-data-compact/round-hud:gap-x-2">
         <View class={`${TEAM} items-end`} role="group" label={nameA()} data-local={props.localTeam == "a"}>
           <View class="flex-row items-center justify-end gap-x-1 max-w-full @Layout.text">
@@ -72,14 +72,14 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
             </Show>
             <Text class={`${NAME} text-end`}>{nameA()}</Text>
           </View>
-          <Text class={`${SCORE} ${packClass("ArenaRoundHud", "score-a")}`} description={t("arena.score.teamScore")} cue="beat" cueKey={props.scoreA ?? 0}>
+          <Text class={`${SCORE} ${packClass("RoundHud", "score-a")}`} description={t("arena.score.teamScore")} cue="beat" cueKey={props.scoreA ?? 0}>
             {formatNumber(props.scoreA ?? 0)}
           </Text>
-          <View class={`${BAR} ${packClass("ArenaRoundHud", "bar-a")}`} />
+          <View class={`${BAR} ${packClass("RoundHud", "bar-a")}`} />
         </View>
         <HudDivider />
         <View class="@Layout.content flex-col items-center justify-center gap-y-0.5">
-          <Text class={`text-center whitespace-nowrap ${packClass("ArenaRoundHud", "round")}`} cue="stamp" cueKey={props.round ?? 0}>
+          <Text class={`text-center whitespace-nowrap ${packClass("RoundHud", "round")}`} cue="stamp" cueKey={props.round ?? 0}>
             {(props.rounds ?? 0) > 0 ? t("arena.round.roundOf", { round: props.round ?? 0, rounds: props.rounds ?? 0 }) : t("arena.round.round", { round: props.round ?? 0 })}
           </Text>
           <Show when={(props.timeLeft ?? -1) >= 0}>
@@ -94,24 +94,24 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
               <Text class={YOU}>{t("arena.you")}</Text>
             </Show>
           </View>
-          <Text class={`${SCORE} ${packClass("ArenaRoundHud", "score-b")}`} description={t("arena.score.teamScore")} cue="beat" cueKey={props.scoreB ?? 0}>
+          <Text class={`${SCORE} ${packClass("RoundHud", "score-b")}`} description={t("arena.score.teamScore")} cue="beat" cueKey={props.scoreB ?? 0}>
             {formatNumber(props.scoreB ?? 0)}
           </Text>
-          <View class={`${BAR} ${packClass("ArenaRoundHud", "bar-b")}`} />
+          <View class={`${BAR} ${packClass("RoundHud", "bar-b")}`} />
         </View>
       </HudPlate>
       <View class="w-full flex-row justify-center" role="status" live="assertive">
         <Show when={ended() ? `${props.outcome}:${props.at ?? 0}` : false} keyed>
-          <HudPlate variant="minimal" class={`items-center max-w-full px-12 ${packClass("ArenaRoundHud", "outcome-plate")}`}>
+          <HudPlate variant="minimal" class={`items-center max-w-full px-12 ${packClass("RoundHud", "outcome-plate")}`}>
             <Text
-              class={`max-w-full pe-2 text-center ${packClass("ArenaRoundHud", "outcome")}`}
+              class={`max-w-full pe-2 text-center ${packClass("RoundHud", "outcome")}`}
               data-lost={props.outcome == "lost"}
               data-draw={props.outcome == "draw"}
             >
               {props.outcome == "won" ? t("arena.round.won") : props.outcome == "lost" ? t("arena.round.lost") : t("arena.round.draw")}
             </Text>
             <Show when={(props.detail ?? "") != ""}>
-              <Text class={`max-w-full text-center ${packClass("ArenaRoundHud", "detail")} ${packClass("Hud", "text")}`}>{props.detail}</Text>
+              <Text class={`max-w-full text-center ${packClass("RoundHud", "detail")} ${packClass("Hud", "text")}`}>{props.detail}</Text>
             </Show>
           </HudPlate>
         </Show>
@@ -120,7 +120,7 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<ArenaRoundHudProps>> = {
+export const fixtures: Record<string, Partial<RoundHudProps>> = {
   default: {"round":4,"rounds":7,"nameA":"","nameB":"","scoreA":2,"scoreB":1,"localTeam":"a","timeLeft":74,"timeTotal":120,"outcome":"none","at":0,"detail":""},
   won: {"round":5,"rounds":7,"nameA":"","nameB":"","scoreA":3,"scoreB":1,"localTeam":"a","timeLeft":-1,"timeTotal":0,"outcome":"won","at":1,"detail":"Match point"},
   lost: {"round":5,"rounds":7,"nameA":"","nameB":"","scoreA":2,"scoreB":3,"localTeam":"a","timeLeft":-1,"timeTotal":0,"outcome":"lost","at":2,"detail":""},

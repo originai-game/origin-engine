@@ -2,7 +2,6 @@
 //! file per area.
 
 mod action;
-mod arena;
 mod base;
 mod card;
 /// The slots a pack dresses (`variants` keys), each with what it is and
@@ -16,14 +15,7 @@ mod card;
 mod controls;
 mod feedback;
 mod hud;
-mod meta;
 mod panels;
-mod puzzle;
-mod racing;
-mod rhythm;
-mod rpg;
-mod shooter;
-mod strategy;
 mod surfaces;
 mod tools;
 mod world;
@@ -38,14 +30,6 @@ pub const SLOTS: &[&[(&str, &str, &str)]] = &[
     world::SLOTS,
     panels::SLOTS,
     action::SLOTS,
-    arena::SLOTS,
-    racing::SLOTS,
-    shooter::SLOTS,
-    rpg::SLOTS,
-    strategy::SLOTS,
-    rhythm::SLOTS,
     card::SLOTS,
-    puzzle::SLOTS,
-    meta::SLOTS,
     base::SLOTS,
 ];

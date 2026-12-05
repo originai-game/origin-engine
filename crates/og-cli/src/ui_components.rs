@@ -46,7 +46,7 @@ struct Component {
     #[serde(skip_serializing_if = "Option::is_none")]
     mock_file: Option<String>,
     actions: Vec<(String, String)>,
-    /// The functions its file exports beside it (`serializeHudLayout`):
+    /// The functions its file exports beside it (`pushDamageNumber`):
     /// each name, its signature after the name and its doc comment.
     helpers: Vec<(String, String, String)>,
 }

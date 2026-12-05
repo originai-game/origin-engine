@@ -6,7 +6,7 @@ import { HudCounter, HudLabel, HudPlate } from "./hud-plate";
 /** The rev strip's light segments, left to right. */
 const SEGMENTS = Array.from({ length: 24 }, (_, i) => i);
 
-export interface RacingTelemetryProps {
+export interface VehicleTelemetryProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** The speed as the game measures it, already in its units (a whole number reads best), drawn huge. */
@@ -44,14 +44,14 @@ export interface RacingTelemetryProps {
  *
  * Also known as: speedometer, tachometer, rev counter, gear indicator, shift lights, dashboard, rpm gauge.
  */
-export function RacingTelemetry(props: RacingTelemetryProps) {
+export function VehicleTelemetry(props: VehicleTelemetryProps) {
   const slot = useDockedHudSlot();
   const max = () => props.rpmMax ?? 1;
   const at = (v: number) => (max() > 0 ? (v <= 0 ? 0 : v >= max() ? 1 : v / max()) : 0);
   const redFrom = () => (props.redline > 0 && max() > 0 && props.redline < max() ? at(props.redline) : 2);
   return (
     <View
-      class={`@container/telemetry-body @Layout.content group/tel flex-row justify-end w-pane-xs max-w-full ${packClass("RacingTelemetry", "root")} ${props.class ?? ""}`}
+      class={`@container/telemetry-body @Layout.content group/tel flex-row justify-end w-pane-xs max-w-full ${packClass("VehicleTelemetry", "root")} ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("racing.telemetry.name")}
@@ -71,8 +71,8 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
             <For each={[0, 1, 2, 3, 4, 5, 6]}>
               {(i) => {
                 const lit = () => Math.min(Math.max(props.lights ?? 0, 0), 1) >= (i() + 1) / 7 - 0.04;
-                const tone = i() < 3 ? packClass("RacingTelemetry", "light", "green") : i() < 5 ? packClass("RacingTelemetry", "light", "amber") : packClass("RacingTelemetry", "light", "red");
-                return <View class={`size-dot-lg ${packClass("RacingTelemetry", "light")} ${tone}`} data-lit={lit()} />;
+                const tone = i() < 3 ? packClass("VehicleTelemetry", "light", "green") : i() < 5 ? packClass("VehicleTelemetry", "light", "amber") : packClass("VehicleTelemetry", "light", "red");
+                return <View class={`size-dot-lg ${packClass("VehicleTelemetry", "light")} ${tone}`} data-lit={lit()} />;
               }}
             </For>
           </View>
@@ -86,14 +86,14 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
           valueNow={props.rpm}
           valueText={t("racing.telemetry.rpmValue", { rpm: props.rpm })}
         >
-          <View class={`flex-row items-stretch gap-x-0.5 w-full h-meter-lg ${packClass("RacingTelemetry", "rev-bar")} group-data-compact/tel:h-meter`}>
+          <View class={`flex-row items-stretch gap-x-0.5 w-full h-meter-lg ${packClass("VehicleTelemetry", "rev-bar")} group-data-compact/tel:h-meter`}>
             <For each={SEGMENTS}>
               {(i) => {
                 const lit = () => (i() + 0.5) / SEGMENTS.length <= at(props.rpm);
                 const red = () => i() / SEGMENTS.length >= redFrom();
                 return (
                   <View
-                    class={`@Layout.fill h-full ${lit() ? (red() ? packClass("RacingTelemetry", "rev", "lit-red") : packClass("RacingTelemetry", "rev", "lit")) : red() ? packClass("RacingTelemetry", "rev", "red") : packClass("RacingTelemetry", "rev", "off")}`}
+                    class={`@Layout.fill h-full ${lit() ? (red() ? packClass("VehicleTelemetry", "rev", "lit-red") : packClass("VehicleTelemetry", "rev", "lit")) : red() ? packClass("VehicleTelemetry", "rev", "red") : packClass("VehicleTelemetry", "rev", "off")}`}
                   />
                 );
               }}
@@ -106,8 +106,8 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
                   const red = () => props.redline > 0 && s().value >= props.redline;
                   return (
                     <View class="absolute top-0 flex-col items-center -translate-x-1/2" style={{ left: `${at(s().value) * 100}%` }} data-red={red()}>
-                      <View class={`w-line h-dot ${packClass("RacingTelemetry", "scale-tick")}`} data-red={red()} />
-                      <Text class={`${packClass("RacingTelemetry", "scale-label")} whitespace-nowrap `} data-red={red()}>
+                      <View class={`w-line h-dot ${packClass("VehicleTelemetry", "scale-tick")}`} data-red={red()} />
+                      <Text class={`${packClass("VehicleTelemetry", "scale-label")} whitespace-nowrap `} data-red={red()}>
                         {s().label}
                       </Text>
                     </View>
@@ -123,14 +123,14 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
             role="group"
             label={t("racing.telemetry.speed", { speed: props.speed, units: props.units })}
           >
-            <HudCounter class={`pe-2 ${packClass("RacingTelemetry", "speed")}`}>{formatNumber(props.speed)}</HudCounter>
+            <HudCounter class={`pe-2 ${packClass("VehicleTelemetry", "speed")}`}>{formatNumber(props.speed)}</HudCounter>
             <HudLabel class="max-w-full overflow-hidden pe-2">{props.units}</HudLabel>
           </View>
           <Show when={props.gear !== "" || props.mode !== "" || props.shift}>
             <View class="@Layout.content flex-col items-center gap-y-1 pb-0.5">
               <Show when={props.gear !== ""}>
                 <Text
-                  class={`@Layout.content min-w-control-sm py-0.5 px-2 text-center ${packClass("RacingTelemetry", "gear")} whitespace-nowrap`}
+                  class={`@Layout.content min-w-control-sm py-0.5 px-2 text-center ${packClass("VehicleTelemetry", "gear")} whitespace-nowrap`}
                   role="image"
                   label={t("racing.telemetry.gearValue", { gear: props.gear })}
                 >
@@ -142,7 +142,7 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
                   <HudLabel class="max-w-xxl overflow-hidden">{props.mode}</HudLabel>
                 </Show>
               }>
-                <Text role="status" class={`whitespace-nowrap ${packClass("Hud", "label")} ${packClass("RacingTelemetry", "shift")}`}>{t("racing.telemetry.shift")}</Text>
+                <Text role="status" class={`whitespace-nowrap ${packClass("Hud", "label")} ${packClass("VehicleTelemetry", "shift")}`}>{t("racing.telemetry.shift")}</Text>
               </Show>
             </View>
           </Show>
@@ -152,7 +152,7 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<RacingTelemetryProps>> = {
+export const fixtures: Record<string, Partial<VehicleTelemetryProps>> = {
   default: { "speed": 247, "units": "km/h", "gear": "5", "mode": "Auto", "rpm": 6900, "rpmMax": 10500, "redline": 8500, "lights": 0.857, "shift": false, "scale": [{ "id": "0", "value": 0, "label": "0" }, { "id": "2", "value": 2000, "label": "2" }, { "id": "4", "value": 4000, "label": "4" }, { "id": "6", "value": 6000, "label": "6" }, { "id": "8", "value": 8000, "label": "8" }, { "id": "10", "value": 10000, "label": "10" }] },
   redline: { "speed": 288, "units": "km/h", "gear": "6", "mode": "Manual", "rpm": 9800, "rpmMax": 10500, "redline": 8500, "lights": 1, "shift": true, "scale": [{ "id": "0", "value": 0, "label": "0" }, { "id": "2", "value": 2000, "label": "2" }, { "id": "4", "value": 4000, "label": "4" }, { "id": "6", "value": 6000, "label": "6" }, { "id": "8", "value": 8000, "label": "8" }, { "id": "10", "value": 10000, "label": "10" }] },
   pit: { "speed": 60, "units": "km/h", "gear": "2", "mode": "Limiter", "rpm": 3100, "rpmMax": 10500, "redline": 8500, "lights": 0, "shift": false, "scale": [{ "id": "0", "value": 0, "label": "0" }, { "id": "2", "value": 2000, "label": "2" }, { "id": "4", "value": 4000, "label": "4" }, { "id": "6", "value": 6000, "label": "6" }, { "id": "8", "value": 8000, "label": "8" }, { "id": "10", "value": 10000, "label": "10" }] },

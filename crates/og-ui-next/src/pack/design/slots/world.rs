@@ -465,4 +465,160 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a waypoint distance's unit",
         "text-sm leading-none font-bold text-fg-muted",
     ),
+    (
+        "LockOn.reticle",
+        "the lock-on reticle, popping in when the lock lands",
+        "animate-pop",
+    ),
+    (
+        "LockOn.bracket",
+        "a stroke of a corner bracket round the target",
+        "rounded-capsule bg-hud-accent-ink shadow-glow shadow-hud-accent",
+    ),
+    (
+        "LockOn.ring",
+        "the thin ring inside the brackets",
+        "rounded-full border-regular border-hud-accent/70 shadow-glow-sm shadow-hud-accent/50",
+    ),
+    (
+        "LockOn.core",
+        "the diamond at the reticle's centre",
+        "rotate-45 bg-hud-accent-hi shadow-glow shadow-hud-accent animate-pulse",
+    ),
+    (
+        "LockOn.plate",
+        "the plate under the reticle holding the target's name and bar",
+        "px-2.5 py-1.5 rounded-card bg-stage/85 inset-ring-hairline inset-ring-stage-border shadow-plate",
+    ),
+    (
+        "LockOn.level",
+        "the target's level or rank",
+        "text-sm font-bold tabular-nums text-foe-ink text-shadow-lift",
+    ),
+    (
+        "LockOn.name",
+        "the target's name",
+        "font-display text-xl leading-tight font-bold uppercase text-stage-fg text-shadow-lift",
+    ),
+    (
+        "LockOn.track",
+        "the target's health track",
+        "rounded-capsule bg-track inset-ring-hairline inset-ring-rim",
+    ),
+    (
+        "LockOn.fill",
+        "the target's health fill",
+        "rounded-capsule bg-linear-to-b from-danger-hi to-foe shadow-glow-sm shadow-foe/60",
+    ),
+    (
+        "WorldMap.legend-player",
+        "the player's mark in the legend",
+        "rounded-full bg-hud-accent",
+    ),
+    (
+        "WorldMap.legend-quest",
+        "a quest's mark in the legend",
+        "rotate-45 bg-gold",
+    ),
+    (
+        "WorldMap.legend-danger",
+        "a danger's mark in the legend",
+        "stroke-danger",
+    ),
+    (
+        "WorldMap.legend-waypoint",
+        "a waypoint's mark in the legend",
+        "rounded-full border-thick border-hud-accent",
+    ),
+    ("WorldMap.frame", "the map's ink", "text-fg"),
+    (
+        "WorldMap.marker",
+        "a marker's button; stays opaque when disabled",
+        "disabled:opacity-100",
+    ),
+    (
+        "WorldMap.selection",
+        "the glow ring round the selected marker",
+        "rounded-full shadow-glow-lg shadow-gold ring-regular ring-rim-strong",
+    ),
+    (
+        "WorldMap.player",
+        "the player's marker disc",
+        "rounded-full bg-hud-accent shadow-glow-lg ring-marker ring-entry-grain",
+    ),
+    (
+        "WorldMap.player-arrow",
+        "the player's heading arrow",
+        "rotate-35 stroke-hud-accent-fg",
+    ),
+    (
+        "WorldMap.quest",
+        "a quest marker's diamond",
+        "rotate-45 bg-linear-to-b from-gold-hi via-gold to-gold",
+    ),
+    (
+        "WorldMap.quest-bang",
+        "the stroke of a quest marker's exclamation",
+        "bg-gold-fg",
+    ),
+    (
+        "WorldMap.quest-dot",
+        "the dot of a quest marker's exclamation",
+        "bg-gold-fg",
+    ),
+    (
+        "WorldMap.danger",
+        "a danger marker's triangle",
+        "stroke-3 stroke-danger",
+    ),
+    (
+        "WorldMap.danger-bang",
+        "the stroke of a danger marker's exclamation",
+        "bg-foe-fg",
+    ),
+    (
+        "WorldMap.danger-dot",
+        "the dot of a danger marker's exclamation",
+        "bg-foe-fg",
+    ),
+    (
+        "WorldMap.waypoint",
+        "a waypoint marker's disc",
+        "rounded-full bg-hud-accent shadow-glow",
+    ),
+    (
+        "WorldMap.waypoint-core",
+        "a waypoint marker's centre",
+        "rounded-full bg-tile",
+    ),
+    (
+        "WorldMap.label",
+        "a marker's name, larger when selected",
+        "text-base font-bold text-shadow-lift group-data-selected/marker:text-xl",
+    ),
+    (
+        "WorldMap.here-mark",
+        "the you-are-here mark",
+        "rounded-full bg-hud-accent shadow-glow",
+    ),
+    (
+        "WorldMap.here",
+        "the you-are-here name",
+        "text-base font-bold",
+    ),
+    (
+        "WorldMap.legend",
+        "the legend's type",
+        "text-base @max-reflow/world-map-body:text-sm",
+    ),
+    (
+        "WorldMap.legend-label",
+        "a legend entry's name",
+        "text-base @max-reflow/world-map-body:text-sm",
+    ),
+    (
+        "TacticalMap.bezel",
+        "the rim round the minimap, outside the map so its bounds stay the map's",
+        "rounded-card overflow-hidden ring-thick ring-border-strong shadow-panel",
+    ),
 ];

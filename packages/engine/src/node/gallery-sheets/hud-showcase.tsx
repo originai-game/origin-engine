@@ -15,22 +15,22 @@ import { Crosshair, fixtures as crosshair } from "@origingame/engine/ui/componen
 import { HudTimer, fixtures as timer } from "@origingame/engine/ui/components/hud/hud-timer.tsx";
 import { Killfeed, fixtures as killfeed } from "@origingame/engine/ui/components/hud/killfeed.tsx";
 import { PickupFeed, fixtures as pickups } from "@origingame/engine/ui/components/hud/pickup-feed.tsx";
-import { RpgQuestTracker, fixtures as quest } from "@origingame/engine/ui/components/hud/quest-tracker.tsx";
+import { QuestTracker, fixtures as quest } from "@origingame/engine/ui/components/hud/quest-tracker.tsx";
 import { StatusGrid, fixtures as statuses } from "@origingame/engine/ui/components/hud/status-grid.tsx";
 import { VitalsPanel, fixtures as vitals } from "@origingame/engine/ui/components/hud/vitals-panel.tsx";
-import { ArenaRoundHud, fixtures as round } from "@origingame/engine/ui/components/hud/round-hud.tsx";
+import { RoundHud, fixtures as round } from "@origingame/engine/ui/components/hud/round-hud.tsx";
 import { Currency, fixtures as currency } from "@origingame/engine/ui/components/base/currency.tsx";
 import { PromptRenderer } from "@origingame/engine/ui/components/world/prompt-renderer.tsx";
 import { Compass, fixtures as compass } from "@origingame/engine/ui/components/world/compass.tsx";
 import { MinimapView, fixtures as minimap } from "@origingame/engine/ui/components/world/minimap-view.tsx";
-import { RacingLapHud, fixtures as lap } from "@origingame/engine/ui/components/hud/lap-hud.tsx";
-import { RacingTelemetry, fixtures as telemetry } from "@origingame/engine/ui/components/hud/vehicle-telemetry.tsx";
-import { RacingTrackMap, fixtures as track } from "@origingame/engine/ui/components/world/track-map.tsx";
-import { RhythmJudgement, fixtures as judgement } from "@origingame/engine/ui/components/hud/judgement.tsx";
-import { StrategyCommands, fixtures as commands } from "@origingame/engine/ui/components/hud/command-card.tsx";
-import { StrategyMinimap, fixtures as strategyMinimap } from "@origingame/engine/ui/components/world/tactical-map.tsx";
-import { StrategyQueue, fixtures as queue } from "@origingame/engine/ui/components/hud/production-queue.tsx";
-import { StrategySelection, fixtures as selection } from "@origingame/engine/ui/components/hud/unit-selection.tsx";
+import { LapHud, fixtures as lap } from "@origingame/engine/ui/components/hud/lap-hud.tsx";
+import { VehicleTelemetry, fixtures as telemetry } from "@origingame/engine/ui/components/hud/vehicle-telemetry.tsx";
+import { TrackMap, fixtures as track } from "@origingame/engine/ui/components/world/track-map.tsx";
+import { Judgement, fixtures as judgement } from "@origingame/engine/ui/components/hud/judgement.tsx";
+import { CommandCard, fixtures as commands } from "@origingame/engine/ui/components/hud/command-card.tsx";
+import { TacticalMap, fixtures as strategyMinimap } from "@origingame/engine/ui/components/world/tactical-map.tsx";
+import { ProductionQueue, fixtures as queue } from "@origingame/engine/ui/components/hud/production-queue.tsx";
+import { UnitSelection, fixtures as selection } from "@origingame/engine/ui/components/hud/unit-selection.tsx";
 
 export interface HudShowcaseProps {
   /** Which game's HUD the screen shows. */
@@ -54,7 +54,7 @@ export function HudShowcase(props: HudShowcaseProps): UiChild {
       return (
         <HudStage>
           <Dock slot="radar" zone="top-start"><MinimapView {...fx(minimap)} /></Dock>
-          <Dock slot="round" zone="top-center"><ArenaRoundHud {...fx(round)} /></Dock>
+          <Dock slot="round" zone="top-center"><RoundHud {...fx(round)} /></Dock>
           <Dock slot="killfeed" zone="top-end"><Killfeed {...fx(killfeed)} /></Dock>
           <Dock slot="pickups" zone="center-start"><PickupFeed {...fx(pickups)} /></Dock>
           <Dock slot="crosshair" zone="center"><Crosshair {...fx(crosshair)} /></Dock>
@@ -66,7 +66,7 @@ export function HudShowcase(props: HudShowcaseProps): UiChild {
     case "rpg":
       return (
         <HudStage>
-          <Dock slot="quest" zone="top-start"><RpgQuestTracker {...fx(quest)} /></Dock>
+          <Dock slot="quest" zone="top-start"><QuestTracker {...fx(quest)} /></Dock>
           <Dock slot="boss" zone="top-center"><BossBar {...fx(boss)} /></Dock>
           <Dock slot="minimap" zone="top-end"><MinimapView {...fx(minimap)} detail="06:40" /></Dock>
           <Dock slot="prompt" zone="center"><PromptRenderer text="Open" name="Gilded Chest" keyLabel="E" world progress={0.4} /></Dock>
@@ -78,12 +78,12 @@ export function HudShowcase(props: HudShowcaseProps): UiChild {
     case "racing-rhythm":
       return (
         <HudStage>
-          <Dock slot="lap" zone="top-start"><RacingLapHud {...fx(lap)} /></Dock>
+          <Dock slot="lap" zone="top-start"><LapHud {...fx(lap)} /></Dock>
           <Dock slot="compass" zone="top-center"><Compass {...fx(compass)} /></Dock>
-          <Dock slot="track" zone="top-end"><RacingTrackMap {...fx(track)} /></Dock>
-          <Dock slot="judgement" zone="center" order={0}><RhythmJudgement {...fx(judgement)} /></Dock>
+          <Dock slot="track" zone="top-end"><TrackMap {...fx(track)} /></Dock>
+          <Dock slot="judgement" zone="center" order={0}><Judgement {...fx(judgement)} /></Dock>
           <Dock slot="combo" zone="center" order={1}><Combo {...fx(combo)} /></Dock>
-          <Dock slot="telemetry" zone="bottom-end"><RacingTelemetry {...fx(telemetry)} /></Dock>
+          <Dock slot="telemetry" zone="bottom-end"><VehicleTelemetry {...fx(telemetry)} /></Dock>
         </HudStage>
       );
     case "strategy":
@@ -92,10 +92,10 @@ export function HudShowcase(props: HudShowcaseProps): UiChild {
           <Dock slot="resources" zone="top-start" order={0}><Currency {...fx(currency)} /></Dock>
           <Dock slot="gems" zone="top-start" order={1}><Currency {...fx(currency, "gems")} /></Dock>
           <Dock slot="clock" zone="top-end"><HudTimer {...fx(timer)} /></Dock>
-          <Dock slot="selection" zone="bottom-start"><HudPlate variant="tactical" class="w-pane-sm"><StrategySelection {...fx(selection)} /></HudPlate></Dock>
-          <Dock slot="queue" zone="bottom-center" order={0}><StrategyQueue {...fx(queue)} /></Dock>
-          <Dock slot="commands" zone="bottom-center" order={1}><StrategyCommands {...fx(commands)} /></Dock>
-          <Dock slot="minimap" zone="bottom-end"><StrategyMinimap {...fx(strategyMinimap)} /></Dock>
+          <Dock slot="selection" zone="bottom-start"><HudPlate variant="tactical" class="w-pane-sm"><UnitSelection {...fx(selection)} /></HudPlate></Dock>
+          <Dock slot="queue" zone="bottom-center" order={0}><ProductionQueue {...fx(queue)} /></Dock>
+          <Dock slot="commands" zone="bottom-center" order={1}><CommandCard {...fx(commands)} /></Dock>
+          <Dock slot="minimap" zone="bottom-end"><TacticalMap {...fx(strategyMinimap)} /></Dock>
         </HudStage>
       );
   }

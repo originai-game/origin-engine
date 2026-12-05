@@ -209,7 +209,7 @@ export function MapRenderer(props: MapRendererProps) {
               {(m) => <MapMarker marker={m()} round={props.round === true || props.circularPins === true} rim={props.rim ?? 0.44} clipOutside={props.clipOutside} insetMarkers={props.insetMarkers} />}
             </For>
             <Show when={props.viewport}>
-              <View class={`absolute pointer-events-none ${packClass("StrategyMinimap", "viewport")}`}
+              <View class={`absolute pointer-events-none ${packClass("TacticalMap", "viewport")}`}
                 style={{ left: `${(props.viewport?.x ?? 0) * 100}%`, top: `${(props.viewport?.y ?? 0) * 100}%`, width: `${(props.viewport?.width ?? 0) * 100}%`, height: `${(props.viewport?.height ?? 0) * 100}%` }} />
             </Show>
           </View>

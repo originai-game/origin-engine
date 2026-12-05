@@ -24,7 +24,7 @@ export interface ConversationReply {
   tagTone?: BadgeTone;
 }
 
-export interface RpgConversationProps {
+export interface ConversationProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** The speaker's name; empty is narration. */
@@ -75,7 +75,7 @@ export interface RpgConversationProps {
  *
  * Also known as: dialogue box, dialog box, npc talk, speech box, visual novel text box, dialogue choices, chat bubble.
  */
-export function RpgConversation(props: RpgConversationProps) {
+export function Conversation(props: ConversationProps) {
   const clock = useClock();
   const world = useWorld();
   const finishedLine = createSignal("");
@@ -147,7 +147,7 @@ export function RpgConversation(props: RpgConversationProps) {
           <For each={props.replies} key={(r) => r.id}>
             {(r) => (
               <View
-                class={`group/row flex-row items-center gap-md w-full min-h-control-lg py-sm ps-sm pe-lg corner-cut ${packClass("RpgConversation", "reply")} ${packClass("List", "item")}`}
+                class={`group/row flex-row items-center gap-md w-full min-h-control-lg py-sm ps-sm pe-lg corner-cut ${packClass("Conversation", "reply")} ${packClass("List", "item")}`}
                 role="option"
                 tabIndex={0}
                 selected={r().id === props.selected}
@@ -155,7 +155,7 @@ export function RpgConversation(props: RpgConversationProps) {
                 data-used={r().used}
                 data-selected={r().id === props.selected}
               >
-                <View class={`size-control @Layout.content items-center justify-center clip-diamond ${packClass("RpgConversation", "number")}`}>
+                <View class={`size-control @Layout.content items-center justify-center clip-diamond ${packClass("Conversation", "number")}`}>
                   <Text class="font-display text-lg font-bold tabular-nums">{t("rpg.talk.number", { number: r().number })}</Text>
                 </View>
                 <Show when={r().icon}>
@@ -177,13 +177,13 @@ export function RpgConversation(props: RpgConversationProps) {
       </Show>
 
       <View
-        class={`relative w-full overflow-visible flex-row items-stretch gap-xl px-xl py-lg ${packClass("RpgConversation", "box")}`}
+        class={`relative w-full overflow-visible flex-row items-stretch gap-xl px-xl py-lg ${packClass("Conversation", "box")}`}
         onPress={handleAdvance}
         onAction={{ confirm: handleAdvance }}
       >
-        <View class={`absolute inset-x-xl top-0 h-line-thick ${packClass("RpgConversation", "sheen")} pointer-events-none`} />
+        <View class={`absolute inset-x-xl top-0 h-line-thick ${packClass("Conversation", "sheen")} pointer-events-none`} />
         <Show when={props.portrait}>
-          <View class={`relative w-4xl h-5xl @Layout.content self-end overflow-hidden corner-cut @max-reflow/conversation-body:hidden ${packClass("RpgConversation", "portrait")}`}>
+          <View class={`relative w-4xl h-5xl @Layout.content self-end overflow-hidden corner-cut @max-reflow/conversation-body:hidden ${packClass("Conversation", "portrait")}`}>
             <Image class="size-full object-cover object-top" src={props.portrait} />
           </View>
         </Show>
@@ -191,8 +191,8 @@ export function RpgConversation(props: RpgConversationProps) {
         <View class="@Layout.fill min-w-0 flex-col gap-sm overflow-visible">
           <View class="flex-row items-start justify-between gap-md overflow-visible">
             <Show when={props.speaker} fallback={<View class="@Layout.fill" />}>
-              <View class={`-mt-3xl self-start px-xl py-xs corner-cut ${packClass("RpgConversation", "nameplate")}`}>
-                <Text class={packClass("RpgConversation", "speaker")}>{props.speaker}</Text>
+              <View class={`-mt-3xl self-start px-xl py-xs corner-cut ${packClass("Conversation", "nameplate")}`}>
+                <Text class={packClass("Conversation", "speaker")}>{props.speaker}</Text>
               </View>
             </Show>
             <Show when={props.showControls ?? false}>
@@ -217,7 +217,7 @@ export function RpgConversation(props: RpgConversationProps) {
           </View>
 
           <View class="min-h-xxl justify-center">
-            <Text class={packClass("RpgConversation", "line")} data-narration={!props.speaker} label={props.line}>
+            <Text class={packClass("Conversation", "line")} data-narration={!props.speaker} label={props.line}>
               {shown()}
             </Text>
           </View>
@@ -233,7 +233,7 @@ export function RpgConversation(props: RpgConversationProps) {
               >
                 <InputGlyph action="confirm" />
                 <Text class="text-base font-semibold text-fg-muted">{t("rpg.talk.continue")}</Text>
-                <View class={`size-icon-lg items-center justify-center ${packClass("RpgConversation", "continue")}`} data-typing={isTyping()}>
+                <View class={`size-icon-lg items-center justify-center ${packClass("Conversation", "continue")}`} data-typing={isTyping()}>
                   <Icon class="size-icon-lg" name="chevronDown" />
                 </View>
               </View>
@@ -245,7 +245,7 @@ export function RpgConversation(props: RpgConversationProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<RpgConversationProps>> = {
+export const fixtures: Record<string, Partial<ConversationProps>> = {
   default: {
     speaker: "Lady Marissa",
     portrait: 0,

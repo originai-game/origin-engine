@@ -383,7 +383,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Card.rarity",
-        "a card's frame by the rarity of what it shows (RpgItemCard): common's, over Panel.frame",
+        "a card's frame by the rarity of what it shows (ItemCard): common's, over Panel.frame",
         "",
     ),
     (

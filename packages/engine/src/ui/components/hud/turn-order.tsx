@@ -4,7 +4,7 @@ import { For, Icon, Image, Show, Text, View, formatNumber, packClass, t } from "
 import { HudCounter } from "./hud-plate";
 import "./rpg.en.strings.ts";
 
-export interface RpgTurnEntry {
+export interface TurnOrderEntry {
   /** The turn's key; a combatant acting twice needs two keys. */
   id: string;
   /** The combatant's name, read for its portrait. */
@@ -25,13 +25,13 @@ export interface RpgTurnEntry {
   roundDividerAfter?: boolean;
 }
 
-export interface RpgTurnOrderProps {
+export interface TurnOrderProps {
   /** Classes after its own on the root (a placement, a width). */
   class?: string;
   /** The round, on the plate under the portraits (Round 3). */
   round: number;
   /** Keyed rows in the order they act: side ally, enemy or neutral; acting the one whose turn it is; portrait a texture, 0 draws a role icon fallback; optional av (Action Value) & roundDividerAfter. */
-  turns?: ReadonlyArray<RpgTurnEntry>;
+  turns?: ReadonlyArray<TurnOrderEntry>;
 }
 
 function fallbackIcon(side: string, icon?: string): string {
@@ -51,18 +51,18 @@ function fallbackIcon(side: string, icon?: string): string {
  *
  * Also known as: initiative order, turn queue, turn timeline, action order, atb gauge, turn tracker.
  */
-export function RpgTurnOrder(props: RpgTurnOrderProps) {
+export function TurnOrder(props: TurnOrderProps) {
   const dock = useDockedHudSlot();
   return (
     <View
-      class={`group/dock-rpg-turn-order @Layout.content flex-col items-center gap-1 w-full px-2 py-1 ${packClass("RpgTurnOrder", "frame")} ${props.class ?? ""}`}
+      class={`group/dock-rpg-turn-order @Layout.content flex-col items-center gap-1 w-full px-2 py-1 ${packClass("TurnOrder", "frame")} ${props.class ?? ""}`}
       label={t("rpg.turns.name")}
       data-compact={dock?.().compact}
     >
       <View class="flex-row items-center justify-center gap-1.5 w-full">
         {/* Decorative start end-rule */}
         <View class="@Layout.content flex-row items-center gap-1 pointer-events-none">
-          <View class={`w-md h-line ${packClass("RpgTurnOrder", "rule")}`} />
+          <View class={`w-md h-line ${packClass("TurnOrder", "rule")}`} />
           <View class="size-dot rotate-45 bg-gold shadow-glow-sm" />
         </View>
         <View class="flex-row items-center justify-center gap-2 py-0.5 px-1" role="list">
@@ -70,7 +70,7 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
             {(u) => (
               <View class="flex-row items-center gap-1.5">
                 <View
-                  class={`group/turn flex-col items-center gap-1 @Layout.content ${packClass("RpgTurnOrder", "turn")}`}
+                  class={`group/turn flex-col items-center gap-1 @Layout.content ${packClass("TurnOrder", "turn")}`}
                   role="listitem"
                   label={u().name}
                   data-acting={u().acting}
@@ -79,7 +79,7 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
                   current={u().acting}
                 >
                   <View
-                    class={`relative overflow-hidden flex items-center justify-center p-0.5 ${u().acting ? "size-xxl border-thick border-gold-hi shadow-glow" : "size-xl border-regular"} ${u().side === "enemy" ? "border-foe bg-danger-surface" : u().side === "ally" ? "border-ally bg-accent-surface" : "border-border-strong bg-stage-surface"} ${u().down ? "opacity-dim" : ""} ${packClass("RpgTurnOrder", "portrait-frame")}`}
+                    class={`relative overflow-hidden flex items-center justify-center p-0.5 ${u().acting ? "size-xxl border-thick border-gold-hi shadow-glow" : "size-xl border-regular"} ${u().side === "enemy" ? "border-foe bg-danger-surface" : u().side === "ally" ? "border-ally bg-accent-surface" : "border-border-strong bg-stage-surface"} ${u().down ? "opacity-dim" : ""} ${packClass("TurnOrder", "portrait-frame")}`}
                   >
                     <Show
                       when={u().portrait !== 0}
@@ -89,7 +89,7 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
                         </View>
                       }
                     >
-                      <Image class={`size-full object-cover ${packClass("RpgTurnOrder", "portrait")}`} src={u().portrait} />
+                      <Image class={`size-full object-cover ${packClass("TurnOrder", "portrait")}`} src={u().portrait} />
                     </Show>
                   </View>
                   <Show when={u().av !== undefined}>
@@ -114,20 +114,20 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
         {/* Decorative end-rule */}
         <View class="@Layout.content flex-row items-center gap-1 pointer-events-none">
           <View class="size-dot rotate-45 bg-gold shadow-glow-sm" />
-          <View class={`w-md h-line ${packClass("RpgTurnOrder", "rule-end")}`} />
+          <View class={`w-md h-line ${packClass("TurnOrder", "rule-end")}`} />
         </View>
       </View>
       <View class="flex-row items-center w-full max-w-pane-sm gap-2">
-        <View class={`@Layout.viewport h-line ${packClass("RpgTurnOrder", "rule")}`} role="separator" />
-        <HudCounter class={`px-3 py-0.5 rounded-capsule bg-stage/85 font-display text-xl font-bold uppercase text-shadow-lift ${packClass("RpgTurnOrder", "round")} text-stage-fg`}>
+        <View class={`@Layout.viewport h-line ${packClass("TurnOrder", "rule")}`} role="separator" />
+        <HudCounter class={`px-3 py-0.5 rounded-capsule bg-stage/85 font-display text-xl font-bold uppercase text-shadow-lift ${packClass("TurnOrder", "round")} text-stage-fg`}>
           {t("rpg.turns.round", { round: props.round })}
         </HudCounter>
-        <View class={`@Layout.viewport h-line ${packClass("RpgTurnOrder", "rule-end")}`} role="separator" />
+        <View class={`@Layout.viewport h-line ${packClass("TurnOrder", "rule-end")}`} role="separator" />
       </View>
     </View>
   );
 }
 
-export const fixtures: Record<string, Partial<RpgTurnOrderProps>> = {
+export const fixtures: Record<string, Partial<TurnOrderProps>> = {
   default: {"round":3,"turns":[{"id":"a","name":"Aerin","portrait":0,"icon":"sword","side":"ally","acting":true,"down":false,"av":0},{"id":"o","name":"Oarsman","portrait":0,"icon":"skull","side":"enemy","acting":false,"down":false,"av":18},{"id":"l","name":"Lyra","portrait":0,"icon":"star","side":"ally","acting":false,"down":false,"av":34,"roundDividerAfter":true},{"id":"w","name":"Warden","portrait":0,"icon":"shield","side":"enemy","acting":false,"down":false,"av":62}]},
 };

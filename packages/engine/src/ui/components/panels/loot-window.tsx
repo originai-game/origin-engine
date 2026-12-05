@@ -6,12 +6,12 @@ import { Spinner } from "../base/spinner";
 import "./economy.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg ${packClass("RpgLoot", "key-cap")}`;
+const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg ${packClass("LootWindow", "key-cap")}`;
 
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
 const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
 
-export interface RpgLootProps {
+export interface LootWindowProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** The source's name; empty uses Loot. */
@@ -47,28 +47,28 @@ export interface RpgLootProps {
  *
  * Also known as: loot window, chest contents, pickup list, rewards, spoils, drops, container.
  */
-export function RpgLoot(props: RpgLootProps) {
+export function LootWindow(props: LootWindowProps) {
   const items = () => props.items ?? [];
   const loading = () => props.loading ?? false;
   const busy = () => props.busy ?? false;
   return (
     <View
-      class={`@container/loot-body relative @Layout.pane w-pane-md max-w-full max-h-full gap-3 ${packClass("RpgLoot", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      class={`@container/loot-body relative @Layout.pane w-pane-md max-w-full max-h-full gap-3 ${packClass("LootWindow", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title || t("rpg.loot.title")}
       busy={loading() || busy()}
       onAction={{ back: (e) => props.onClose?.(e), details: (e) => { if (props.canTakeAll && !loading() && !busy()) props.onTakeAll?.(e); } }}
     >
-      <View class={`absolute start-lg end-3/10 top-0 h-line ${packClass("RpgLoot", "sheen")} pointer-events-none`} />
-      <View class={`${packClass("RpgLoot", "header")} w-full py-1 px-4 gap-0.5`}>
-        <Text class={`${packClass("RpgLoot", "kicker")} whitespace-nowrap`}>
+      <View class={`absolute start-lg end-3/10 top-0 h-line ${packClass("LootWindow", "sheen")} pointer-events-none`} />
+      <View class={`${packClass("LootWindow", "header")} w-full py-1 px-4 gap-0.5`}>
+        <Text class={`${packClass("LootWindow", "kicker")} whitespace-nowrap`}>
           {items().length ? t("rpg.loot.kicker", { count: formatNumber(items().length) }) : t("rpg.loot.title")}
         </Text>
-        <Text class={packClass("RpgLoot", "title")}>
+        <Text class={packClass("LootWindow", "title")}>
           {props.title || t("rpg.loot.title")}
         </Text>
       </View>
       <Show when={props.error}>
-        <Text class={`${packClass("RpgLoot", "error")} py-1 px-2`} role="alert">
+        <Text class={`${packClass("LootWindow", "error")} py-1 px-2`} role="alert">
           {props.error}
         </Text>
       </Show>
@@ -89,7 +89,7 @@ export function RpgLoot(props: RpgLootProps) {
               const tier = () => rarityOf(item().rarity);
               return (
               <View
-                class={`group/row relative flex-row items-center gap-md pe-md ps-sm py-sm corner-cut ${packClass("RpgLoot", "row")} ${packClass("List", "item")}`}
+                class={`group/row relative flex-row items-center gap-md pe-md ps-sm py-sm corner-cut ${packClass("LootWindow", "row")} ${packClass("List", "item")}`}
                 role="button"
                 tabIndex={0}
                 label={t("rpg.loot.takeItem", { name: item().name })}
@@ -98,21 +98,21 @@ export function RpgLoot(props: RpgLootProps) {
                 data-not-available={!item().available}
                 data-tier={tier()}
               >
-                <View class={`relative @Layout.content items-center justify-center size-slot @max-xs/loot-body:size-lg ${packClass("RpgLoot", "icon-well")} ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
-                  <Icon class={`relative size-icon-xl ${packClass("RpgLoot", "icon")}`} name={item().icon} />
+                <View class={`relative @Layout.content items-center justify-center size-slot @max-xs/loot-body:size-lg ${packClass("LootWindow", "icon-well")} ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+                  <Icon class={`relative size-icon-xl ${packClass("LootWindow", "icon")}`} name={item().icon} />
                   <Show when={item().count > 1}>
-                    <Text class={`absolute bottom-xxs end-xs ${packClass("RpgLoot", "count")}`}>{formatNumber(item().count)}</Text>
+                    <Text class={`absolute bottom-xxs end-xs ${packClass("LootWindow", "count")}`}>{formatNumber(item().count)}</Text>
                   </Show>
                 </View>
                 <View class="@Layout.fill gap-0.5">
                   <View class="flex-row items-baseline gap-2 @Layout.text">
-                    <Text class={`@Layout.fill ${packClass("RpgLoot", "name")} line-clamp-2 overflow-hidden`} label={item().name}>
+                    <Text class={`@Layout.fill ${packClass("LootWindow", "name")} line-clamp-2 overflow-hidden`} label={item().name}>
                       {item().name}
                     </Text>
                   </View>
                   <Show when={!item().available} fallback={
                     <Show when={item().description}>
-                      <Text class={`${packClass("RpgLoot", "description")} @max-xs/loot-body:line-clamp-2 @max-xs/loot-body:overflow-hidden`}>
+                      <Text class={`${packClass("LootWindow", "description")} @max-xs/loot-body:line-clamp-2 @max-xs/loot-body:overflow-hidden`}>
                         {item().description}
                       </Text>
                     </Show>
@@ -142,7 +142,7 @@ export function RpgLoot(props: RpgLootProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<RpgLootProps>> = {
+export const fixtures: Record<string, Partial<LootWindowProps>> = {
   default: {"title":"Abbey chest","items":[{"id":"ember","name":"Heart of the Ember","icon":"fire","count":1,"description":"Crafting reagent","available":true,"reason":"","rarity":"legendary"},{"id":"gold","name":"Gold","icon":"coin","count":120,"description":"Recovered from the chest.","available":true,"reason":"","rarity":"common"},{"id":"blade","name":"Dusk-Iron Blade","icon":"sword","count":1,"description":"One-handed sword · 48 damage","available":true,"reason":"","rarity":"rare"},{"id":"draught","name":"Healing draught","icon":"potion","count":3,"description":"Restores 120 health","available":true,"reason":"","rarity":"uncommon"},{"id":"relic","name":"The Abbey Bell","icon":"gem","count":1,"description":"Unique relic","available":false,"reason":"Inventory full","rarity":"epic"}],"canTakeAll":true,"loading":false,"busy":false,"error":""},
   empty: {},
   loading: {"loading":true},

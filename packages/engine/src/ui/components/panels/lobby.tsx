@@ -3,7 +3,7 @@ import type { Texture } from "@origingame/engine";
 import { Button } from "../../controls/button";
 import { Toolbar } from "../../controls/toolbar";
 import { EmptyState } from "../base/empty-state";
-import { ArenaPlayerCard } from "./player-card";
+import { PlayerCard } from "./player-card";
 import "./arena.en.strings.ts";
 
 export interface LobbySlot {
@@ -31,7 +31,7 @@ export interface LobbySlot {
   local?: boolean;
 }
 
-export interface ArenaLobbyProps {
+export interface LobbyProps {
   /** Classes applied last to the root. */
   class?: string;
   /** The lobby's heading (the match's name); empty takes the kit's (Lobby). */
@@ -66,19 +66,19 @@ export interface ArenaLobbyProps {
   onStart?: (e: UiEvent) => void;
 }
 
-const KEYCAP = `@Layout.content pointer-coarse:hidden ${packClass("ArenaLobby", "keycap")}`;
+const KEYCAP = `@Layout.content pointer-coarse:hidden ${packClass("Lobby", "keycap")}`;
 const ACTION = "@Layout.content min-w-6xl min-h-header max-w-full @max-reflow/lobby-body:@Layout.action @max-reflow/lobby-body:min-w-0";
 
 function Column(props: { team: "a" | "b" | "none"; name: string; slots: ReadonlyArray<LobbySlot>; canInvite: boolean; onInvite?: ((e: UiEvent, id: string) => void) | undefined }) {
   return (
     <View class="@Layout.fill flex-col gap-y-2 min-w-0 @max-reflow/lobby-body:@Layout.content" role="group" label={props.name}>
       <Show when={props.team != "none"}>
-        <Text role="heading" level={3} class={`${packClass("ArenaLobby", "team", props.team)} ${props.team == "b" ? "text-end" : "text-start"}`}>{props.name}</Text>
+        <Text role="heading" level={3} class={`${packClass("Lobby", "team", props.team)} ${props.team == "b" ? "text-end" : "text-start"}`}>{props.name}</Text>
       </Show>
       <View class={`${props.team == "none" ? "grid grid-cols-2 gap-2 @max-reflow/lobby-body:grid-cols-1" : "flex-col gap-y-2"} ${packClass("List", "cascade")}`} role="list" label={props.name}>
         <For each={props.slots} key={(s) => s.id}>
           {(s) => (
-            <ArenaPlayerCard
+            <PlayerCard
               class={packClass("List", "item")}
               name={s().name ?? ""}
               portrait={s().portrait ?? 0}
@@ -113,7 +113,7 @@ function Column(props: { team: "a" | "b" | "none"; name: string; slots: Readonly
  *
  * Also known as: pregame lobby, match lobby, party lobby, waiting room, team lobby, game room.
  */
-export function ArenaLobby(props: ArenaLobbyProps) {
+export function Lobby(props: LobbyProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("arena.lobby.title");
   const slots = () => props.slots ?? [];
   const teamed = () => slots().some((s) => s.team == "a" || s.team == "b");
@@ -121,29 +121,29 @@ export function ArenaLobby(props: ArenaLobbyProps) {
   const nameB = () => props.nameB || t("arena.team.b");
   const ready = (e: UiEvent) => { if (props.canReady) (props.isReady ? props.onUnready : props.onReady)?.(e); };
   return (
-    <View class={`@container/lobby-body w-full h-full max-w-full flex-col gap-y-4 ${packClass("ArenaLobby", "root")} ${props.class ?? ""}`} label={heading()}>
+    <View class={`@container/lobby-body w-full h-full max-w-full flex-col gap-y-4 ${packClass("Lobby", "root")} ${props.class ?? ""}`} label={heading()}>
       <View class="@Layout.content flex-row flex-wrap items-center justify-between gap-x-6 gap-y-2 w-full">
         <View class="@Layout.fill flex-col gap-y-1 min-w-0">
-          <Text role="heading" level={2} class={`@Layout.text ${packClass("ArenaLobby", "heading")}`}>{heading()}</Text>
+          <Text role="heading" level={2} class={`@Layout.text ${packClass("Lobby", "heading")}`}>{heading()}</Text>
           <Show when={(props.detail ?? "") != ""}>
-            <Text class={`@Layout.text ${packClass("ArenaLobby", "detail")}`}>{props.detail}</Text>
+            <Text class={`@Layout.text ${packClass("Lobby", "detail")}`}>{props.detail}</Text>
           </Show>
         </View>
         <Show when={(props.countdown ?? "") != ""}>
-          <View class={`@Layout.content flex-col items-center ${packClass("ArenaLobby", "countdown-plate")}`} role="timer" label={t("arena.lobby.startsIn")}>
-            <Text class={packClass("ArenaLobby", "countdown-label")}>{t("arena.lobby.startsIn")}</Text>
-            <Text class={packClass("ArenaLobby", "countdown")} cue="beat" cueKey={props.countdown} sound="countdown">{props.countdown}</Text>
+          <View class={`@Layout.content flex-col items-center ${packClass("Lobby", "countdown-plate")}`} role="timer" label={t("arena.lobby.startsIn")}>
+            <Text class={packClass("Lobby", "countdown-label")}>{t("arena.lobby.startsIn")}</Text>
+            <Text class={packClass("Lobby", "countdown")} cue="beat" cueKey={props.countdown} sound="countdown">{props.countdown}</Text>
           </View>
         </Show>
       </View>
       <Show when={slots().length} fallback={<EmptyState icon="people" title={t("arena.lobby.empty")} />}>
-        <Scroll class={`@Layout.fill w-full ${packClass("ArenaLobby", "list")}`} contentClass="flex-row items-start gap-x-4 w-full pb-2 @max-reflow/lobby-body:flex-col @max-reflow/lobby-body:items-stretch @max-reflow/lobby-body:gap-y-3">
+        <Scroll class={`@Layout.fill w-full ${packClass("Lobby", "list")}`} contentClass="flex-row items-start gap-x-4 w-full pb-2 @max-reflow/lobby-body:flex-col @max-reflow/lobby-body:items-stretch @max-reflow/lobby-body:gap-y-3">
           <Show when={teamed()} fallback={
             <Column team="none" name={t("arena.lobby.players")} slots={slots()} canInvite={props.canInvite === true} onInvite={props.onInvite} />
           }>
             <Column team="a" name={nameA()} slots={slots().filter((s) => s.team == "a")} canInvite={props.canInvite === true} onInvite={props.onInvite} />
             <View class="@Layout.content self-center flex-row items-center justify-center" aria-hidden="true">
-              <Text class={packClass("ArenaLobby", "vs")}>{t("arena.versus.vs")}</Text>
+              <Text class={packClass("Lobby", "vs")}>{t("arena.versus.vs")}</Text>
             </View>
             <Column team="b" name={nameB()} slots={slots().filter((s) => s.team == "b")} canInvite={props.canInvite === true} onInvite={props.onInvite} />
           </Show>
@@ -161,11 +161,11 @@ export function ArenaLobby(props: ArenaLobbyProps) {
           onAction={{ details: ready }}
         >
           <Text class={KEYCAP} glyph="details" />
-          <Text class={packClass("ArenaLobby", "button-label")}>{props.isReady ? t("arena.lobby.unready") : t("arena.lobby.readyUp")}</Text>
+          <Text class={packClass("Lobby", "button-label")}>{props.isReady ? t("arena.lobby.unready") : t("arena.lobby.readyUp")}</Text>
         </Button>
         <Show when={props.isHost}>
           <Button size="lg" variant={props.canStart ? "primary" : "neutral"} class={ACTION} label={t("arena.lobby.start")} disabled={!(props.canStart ?? false)} onPress={(e) => props.onStart?.(e)}>
-            <Text class={packClass("ArenaLobby", "button-label")}>{t("arena.lobby.start")}</Text>
+            <Text class={packClass("Lobby", "button-label")}>{t("arena.lobby.start")}</Text>
           </Button>
         </Show>
       </Toolbar>
@@ -173,7 +173,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<ArenaLobbyProps>> = {
+export const fixtures: Record<string, Partial<LobbyProps>> = {
   default: { title: "", detail: "Ranked · 3 v 3 · Foundry", nameA: "", nameB: "", countdown: "0:24", canInvite: true, isReady: false, canReady: true, isHost: true, canStart: false, slots: [
     { id: "a1", team: "a", name: "Rhea", portrait: 0, icon: "sword", rank: "Gold II", host: true, ready: false, local: true },
     { id: "a2", team: "a", name: "Kai", portrait: 0, icon: "shield", rank: "Platinum III", rankIcon: "gem", ready: true },

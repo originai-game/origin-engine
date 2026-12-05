@@ -3,7 +3,7 @@ import type { Texture } from "@origingame/engine";
 import { Icon, Image, packClass, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
-export interface RpgPlaceCardProps {
+export interface PlaceCardProps {
   /** Classes after its own on the card (a placement, a width). */
   class?: string;
   /** The place's name, the card's heading and label. */
@@ -42,24 +42,24 @@ export interface RpgPlaceCardProps {
  *
  * Also known as: location card, point of interest, map pin details, fast travel, waypoint info, location tooltip.
  */
-export function RpgPlaceCard(props: RpgPlaceCardProps) {
+export function PlaceCard(props: PlaceCardProps) {
   const markLabel = () => props.marked ? t("rpg.place.unmark") : t("rpg.place.mark");
   return (
-    <View class={`@container/place-card-body flex-col w-full max-w-pane-sm overflow-hidden ${packClass("RpgPlaceCard", "frame")} ${props.class ?? ""}`} role="region" label={props.name} data-marked={props.marked} sound="open">
+    <View class={`@container/place-card-body flex-col w-full max-w-pane-sm overflow-hidden ${packClass("PlaceCard", "frame")} ${props.class ?? ""}`} role="region" label={props.name} data-marked={props.marked} sound="open">
       {/* Art band */}
-      <View class={`relative w-full h-4xl @Layout.content overflow-hidden items-center justify-center ${packClass("RpgPlaceCard", "band")}`}>
-        <Show when={props.picture !== 0} fallback={<Icon class={`size-art ${packClass("RpgPlaceCard", "band-icon")}`} name={props.glyph || "map"} />}>
+      <View class={`relative w-full h-4xl @Layout.content overflow-hidden items-center justify-center ${packClass("PlaceCard", "band")}`}>
+        <Show when={props.picture !== 0} fallback={<Icon class={`size-art ${packClass("PlaceCard", "band-icon")}`} name={props.glyph || "map"} />}>
           <Image class="absolute inset-0 size-full object-cover" src={props.picture} />
         </Show>
-        <View class={`absolute inset-x-0 bottom-0 h-1/2 ${packClass("RpgPlaceCard", "picture-shade")}`} />
+        <View class={`absolute inset-x-0 bottom-0 h-1/2 ${packClass("PlaceCard", "picture-shade")}`} />
         <Show when={props.region}>
-          <View class={`absolute top-sm start-sm flex-row items-center gap-1 ${packClass("RpgPlaceCard", "region")}`}>
+          <View class={`absolute top-sm start-sm flex-row items-center gap-1 ${packClass("PlaceCard", "region")}`}>
             <Icon class="size-icon-sm" name="map" />
             <Text class="whitespace-nowrap">{props.region}</Text>
           </View>
         </Show>
         <Show when={props.marked}>
-          <View class={`absolute top-0 end-sm flex-col items-center justify-center w-lg h-xl ${packClass("RpgPlaceCard", "marker")}`} cue="stamp" cueKey={props.marked ? 1 : 0}>
+          <View class={`absolute top-0 end-sm flex-col items-center justify-center w-lg h-xl ${packClass("PlaceCard", "marker")}`} cue="stamp" cueKey={props.marked ? 1 : 0}>
             <Icon class="size-icon-lg" name="flag" />
           </View>
         </Show>
@@ -67,26 +67,26 @@ export function RpgPlaceCard(props: RpgPlaceCardProps) {
       {/* Body */}
       <View class="flex-col w-full gap-2 px-5 pt-3 pb-4">
         <View class="flex-row items-center w-full gap-2">
-          <Text role="heading" level={3} class={`@Layout.fill min-w-0 line-clamp-2 ${packClass("RpgPlaceCard", "name")}`}>
+          <Text role="heading" level={3} class={`@Layout.fill min-w-0 line-clamp-2 ${packClass("PlaceCard", "name")}`}>
             {props.name}
           </Text>
           <Show when={props.level}>
-            <Text class={`@Layout.content whitespace-nowrap ${packClass("RpgPlaceCard", "level")}`}>{props.level}</Text>
+            <Text class={`@Layout.content whitespace-nowrap ${packClass("PlaceCard", "level")}`}>{props.level}</Text>
           </Show>
         </View>
-        <View class={`w-full h-line-thick @Layout.content ${packClass("RpgPlaceCard", "rule")}`} />
+        <View class={`w-full h-line-thick @Layout.content ${packClass("PlaceCard", "rule")}`} />
         <Show when={props.about}>
-          <Text class={`line-clamp-3 ${packClass("RpgPlaceCard", "about")}`}>{props.about}</Text>
+          <Text class={`line-clamp-3 ${packClass("PlaceCard", "about")}`}>{props.about}</Text>
         </Show>
         <View class="flex-row items-stretch w-full gap-2 pt-2 @Layout.content">
-          <Button class={`size-control-lg p-0 items-center justify-center @Layout.content ${packClass("RpgPlaceCard", "mark")}`} variant="neutral" label={markLabel()} pressed={props.marked} selected={props.marked} data-marked={props.marked} onPress={(e) => props.onMark?.(e)}>
+          <Button class={`size-control-lg p-0 items-center justify-center @Layout.content ${packClass("PlaceCard", "mark")}`} variant="neutral" label={markLabel()} pressed={props.marked} selected={props.marked} data-marked={props.marked} onPress={(e) => props.onMark?.(e)}>
             <Icon class="size-icon-xl" name="flag" />
           </Button>
           <Button class="@Layout.fill min-h-control-lg flex-row items-center justify-center gap-2 px-4" variant="primary" label={t("rpg.place.travel")} disabled={!props.canTravel} onPress={(e) => props.onTravel?.(e)}>
             <Icon class="size-icon-lg" name="map" />
-            <Text class={`whitespace-nowrap ${packClass("RpgPlaceCard", "travel")}`}>{t("rpg.place.travel")}</Text>
+            <Text class={`whitespace-nowrap ${packClass("PlaceCard", "travel")}`}>{t("rpg.place.travel")}</Text>
             <Show when={props.cost}>
-              <View class={`flex-row items-center gap-1 ${packClass("RpgPlaceCard", "cost")}`}>
+              <View class={`flex-row items-center gap-1 ${packClass("PlaceCard", "cost")}`}>
                 <Icon class="size-icon-sm" name="coin" />
                 <Text class="whitespace-nowrap">{props.cost}</Text>
               </View>
@@ -98,7 +98,7 @@ export function RpgPlaceCard(props: RpgPlaceCardProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<RpgPlaceCardProps>> = {
+export const fixtures: Record<string, Partial<PlaceCardProps>> = {
   default: { name: "Dawnhold Ruins", region: "Ashen Vale", about: "Crumbling walls overlook the valley. The old bell still rings at dusk, though no one has climbed the tower in forty years.", picture: 0, glyph: "crown", level: "Lv 20–24", cost: "120", marked: false, canTravel: true },
   marked: { name: "Saltmarsh Shrine", region: "The Drowned Coast", about: "A shrine to the tide-mother, half sunk in the reeds.", picture: 0, glyph: "drop", level: "Lv 8", cost: "", marked: true, canTravel: true },
   locked: { name: "The Ninefold Gate", region: "Highlands", about: "Undiscovered. Reach it on foot to unlock fast travel.", picture: 0, glyph: "lock", level: "Lv 40+", cost: "", marked: false, canTravel: false },

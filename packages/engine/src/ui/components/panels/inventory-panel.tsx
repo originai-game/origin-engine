@@ -7,8 +7,8 @@ import { Switch } from "../../controls/switch";
 import { AdaptiveSplit } from "../../layout/adaptive-split";
 import { EmptyState } from "../base/empty-state";
 import { GameTile } from "../base/game-tile";
-import { RpgBackpack, type RpgBackpackItem } from "./backpack";
-import { RpgItemCard, type RpgItemCardProps } from "./item-card";
+import { Backpack, type BackpackItem } from "./backpack";
+import { ItemCard, type ItemCardProps } from "./item-card";
 import "./inventory-panel.en.strings.ts";
 
 const RARITY_RANK: Record<string, number> = {
@@ -23,11 +23,11 @@ const RARITY_RANK: Record<string, number> = {
 export type InventorySortKey = "rarity" | "name" | "recent";
 
 /** One item in the inventory: a backpack item with its category, detail card and comparison. */
-export interface InventoryItem extends RpgBackpackItem {
+export interface InventoryItem extends BackpackItem {
   /** Category tab id (e.g. "gear", "armour", "use", "mat"); omitted shows the item under every tab. */
   category?: string;
   /** Optional item card detail data for the right-hand inspector pane; each field left out comes from the item (name, icon, texture, rarity; kind falls back to the rarity; buttons Equip or Unequip and Drop). */
-  card?: Partial<Omit<RpgItemCardProps, "class" | "onEquip" | "onDiscard">>;
+  card?: Partial<Omit<ItemCardProps, "class" | "onEquip" | "onDiscard">>;
   /** Name of the currently equipped item in the same slot; with `compare` on and the item not equipped it shows the comparison banner and the card's deltas, else the deltas are hidden. */
   compareName?: string;
 }
@@ -103,8 +103,8 @@ export interface InventoryPanelProps {
  * The player's whole inventory: what they carry by category, what they have
  * equipped, and the selected item's details compared with their gear, with
  * equip and drop. A split panel: equipped loadout quick-strip, sort &
- * compare-equipped toolbar, `RpgBackpack` grid on the start side (filtered by
- * tab and sorted here), and a live `RpgItemCard` detail & stat-comparison
+ * compare-equipped toolbar, `Backpack` grid on the start side (filtered by
+ * tab and sorted here), and a live `ItemCard` detail & stat-comparison
  * inspector on the end side.
  *
  * Also known as: inventory screen, bag, items menu, equipment screen, gear screen, stash, loot management.
@@ -219,7 +219,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
         class="@Layout.fill"
         gridClass="gap-md"
         start={() => (
-          <RpgBackpack
+          <Backpack
             title={props.title || t("rpg.inventory.title")}
             kicker={props.kicker ?? ""}
             tabs={props.tabs}
@@ -298,7 +298,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
                       </Badge>
                     </View>
                   </Show>
-                  <RpgItemCard
+                  <ItemCard
                     class="@Layout.fill max-w-full"
                     name={card()?.name ?? item().name}
                     icon={card()?.icon ?? item().icon}

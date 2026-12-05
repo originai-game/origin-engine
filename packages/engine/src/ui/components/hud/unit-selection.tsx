@@ -3,7 +3,7 @@ import type { Texture } from "@origingame/engine";
 import { For, formatNumber, Icon, Image, packClass, Scroll, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
 import "./strategy.en.strings.ts";
 
-export interface StrategySelectionProps {
+export interface UnitSelectionProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** The selected unit's or building's name, or the focused subgroup's (Men-at-Arms); empty shows Nothing selected. */
@@ -46,20 +46,20 @@ export interface StrategySelectionProps {
  *
  * Also known as: selection panel, unit info, unit portrait, selected units, unit card, building info, info panel.
  */
-export function StrategySelection(props: StrategySelectionProps) {
+export function UnitSelection(props: UnitSelectionProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-strategy-selection @container/strategy-selection flex-row items-start gap-x-lg w-full @Layout.text ${packClass("StrategySelection", "frame")} ${props.class ?? ""}`} label={props.name !== "" ? props.name : t("strategy.selection.title")} data-kind-unit={props.kind === "unit"} data-kind-building={props.kind === "building"} data-compact={dock?.().compact}>
+    <View class={`group/dock-strategy-selection @container/strategy-selection flex-row items-start gap-x-lg w-full @Layout.text ${packClass("UnitSelection", "frame")} ${props.class ?? ""}`} label={props.name !== "" ? props.name : t("strategy.selection.title")} data-kind-unit={props.kind === "unit"} data-kind-building={props.kind === "building"} data-compact={dock?.().compact}>
       <Show when={props.name !== ""} fallback={
-          <Text class={`@Layout.fill py-4 text-center ${packClass("StrategySelection", "empty")}`} role="status">
+          <Text class={`@Layout.fill py-4 text-center ${packClass("UnitSelection", "empty")}`} role="status">
             {t("strategy.selection.empty")}
           </Text>
       }>
         <View class={`flex-col gap-y-1.25 min-w-art group-data-compact/dock-strategy-selection:gap-y-0.75 group-data-compact/dock-strategy-selection:min-w-icon-xxl`}>
-          <View class={`self-center size-art group-data-compact/dock-strategy-selection:size-xl p-0.5 ${packClass("StrategySelection", "portrait-frame")}`}>
-            <View class={`size-full flex-row items-center justify-center overflow-hidden ${packClass("StrategySelection", "portrait")}`}>
+          <View class={`self-center size-art group-data-compact/dock-strategy-selection:size-xl p-0.5 ${packClass("UnitSelection", "portrait-frame")}`}>
+            <View class={`size-full flex-row items-center justify-center overflow-hidden ${packClass("UnitSelection", "portrait")}`}>
               <Show when={props.portrait} fallback={
-                  <Icon class={`size-11/20 ${packClass("StrategySelection", "portrait-icon")}`} name={props.icon} />
+                  <Icon class={`size-11/20 ${packClass("UnitSelection", "portrait-icon")}`} name={props.icon} />
               }>
                 <Image class="size-full" src={props.portrait} />
               </Show>
@@ -67,7 +67,7 @@ export function StrategySelection(props: StrategySelectionProps) {
           </View>
           <Show when={(props.healthMax ?? 1) > 0}>
             <View
-              class={`group/health relative h-meter-lg group-data-compact/dock-strategy-selection:h-meter-thin overflow-hidden ${packClass("StrategySelection", "health")}`}
+              class={`group/health relative h-meter-lg group-data-compact/dock-strategy-selection:h-meter-thin overflow-hidden ${packClass("UnitSelection", "health")}`}
               role="meter"
               label={t("strategy.selection.health")}
               valueMin={0}
@@ -76,13 +76,13 @@ export function StrategySelection(props: StrategySelectionProps) {
               data-hurt={props.health / (props.healthMax ?? 1) <= 0.6}
               data-low={props.health / (props.healthMax ?? 1) <= 0.3}
             >
-              <View class={`absolute inset-y-0 start-0 ${packClass("StrategySelection", "health-fill")}`} style={{ width: `${(props.health <= 0 ? 0 : props.health >= (props.healthMax ?? 1) ? 1 : props.health / (props.healthMax ?? 1)) * 100}%` }} />
+              <View class={`absolute inset-y-0 start-0 ${packClass("UnitSelection", "health-fill")}`} style={{ width: `${(props.health <= 0 ? 0 : props.health >= (props.healthMax ?? 1) ? 1 : props.health / (props.healthMax ?? 1)) * 100}%` }} />
             </View>
             <View class={`flex-row justify-center items-baseline gap-x-0.75`}>
-              <Text class={`${packClass("StrategySelection", "health-value")} whitespace-nowrap`}>
+              <Text class={`${packClass("UnitSelection", "health-value")} whitespace-nowrap`}>
                 {formatNumber(props.health)}
               </Text>
-              <Text class={`${packClass("StrategySelection", "health-max")} whitespace-nowrap group-data-compact/dock-strategy-selection:hidden`}>
+              <Text class={`${packClass("UnitSelection", "health-max")} whitespace-nowrap group-data-compact/dock-strategy-selection:hidden`}>
                 {t("strategy.selection.healthMax", { max: props.healthMax ?? 1 })}
               </Text>
             </View>
@@ -92,17 +92,17 @@ export function StrategySelection(props: StrategySelectionProps) {
           <View class={`flex-col items-start gap-y-1.5 @Layout.text`}>
             <View class={`flex-col gap-y-0.25 max-w-full`}>
               <View class={`flex-row items-baseline gap-x-1.5 @Layout.text`}>
-                <Text class={`@Layout.text ${packClass("StrategySelection", "name")} truncate whitespace-nowrap overflow-hidden`}>
+                <Text class={`@Layout.text ${packClass("UnitSelection", "name")} truncate whitespace-nowrap overflow-hidden`}>
                   {props.name}
                 </Text>
                 <Show when={props.count > 1}>
-                  <Text class={`${packClass("StrategySelection", "count")} whitespace-nowrap`}>
+                  <Text class={`${packClass("UnitSelection", "count")} whitespace-nowrap`}>
                     {t("strategy.selection.count", { count: props.count })}
                   </Text>
                 </Show>
               </View>
               <Show when={props.line !== ""}>
-                <Text class={`@Layout.text ${packClass("StrategySelection", "line")} truncate whitespace-nowrap overflow-hidden`}>
+                <Text class={`@Layout.text ${packClass("UnitSelection", "line")} truncate whitespace-nowrap overflow-hidden`}>
                   {props.line}
                 </Text>
               </Show>
@@ -110,13 +110,13 @@ export function StrategySelection(props: StrategySelectionProps) {
             <Show when={(props.stats ?? []).length || props.status !== ""}>
               <View class={`flex-row flex-wrap items-center justify-start gap-x-1.5 gap-y-1 @Layout.text`} role="list" label={t("strategy.selection.stats")}>
                 <Show when={props.status !== ""}>
-                  <Text class={`@Layout.text ${packClass("StrategySelection", "status")} truncate whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="status">
+                  <Text class={`@Layout.text ${packClass("UnitSelection", "status")} truncate whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="status">
                     {props.status}
                   </Text>
                 </Show>
                 <For each={props.stats ?? []} key={(s) => s.id}>
                   {(s) => (
-                  <Text class={`@Layout.text ${packClass("StrategySelection", "stat")} truncate whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="listitem" label={t("strategy.selection.stat", { label: s().label, value: s().value })}>
+                  <Text class={`@Layout.text ${packClass("UnitSelection", "stat")} truncate whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="listitem" label={t("strategy.selection.stat", { label: s().label, value: s().value })}>
                     {t("strategy.selection.stat", { label: s().label, value: s().value })}
                   </Text>
                   )}
@@ -130,7 +130,7 @@ export function StrategySelection(props: StrategySelectionProps) {
               <For each={props.units ?? []} key={(u) => u.id}>
                 {(u, i) => (
                 <View
-                  class={`flex-row items-center justify-center gap-1 p-0.5 size-lg group-data-compact/dock-strategy-selection:size-xl group-data-compact/dock-strategy-selection:data-past:hidden ${u().id === props.focused ? packClass("StrategySelection", "unit-focused") : packClass("Button", "plate")}`}
+                  class={`flex-row items-center justify-center gap-1 p-0.5 size-lg group-data-compact/dock-strategy-selection:size-xl group-data-compact/dock-strategy-selection:data-past:hidden ${u().id === props.focused ? packClass("UnitSelection", "unit-focused") : packClass("Button", "plate")}`}
                   role="option"
                   label={u().name}
                   description={t("strategy.selection.unitValue", { count: u().count, now: u().health, max: u().healthMax })}
@@ -142,30 +142,30 @@ export function StrategySelection(props: StrategySelectionProps) {
                 >
                   <View class="relative size-full overflow-hidden">
                     <Show when={u().portrait} fallback={
-                        <View class={`absolute inset-0 flex-row items-center justify-center ${packClass("StrategySelection", "unit-ground")}`}>
+                        <View class={`absolute inset-0 flex-row items-center justify-center ${packClass("UnitSelection", "unit-ground")}`}>
                           <Icon class={`size-3/5`} name={u().icon} />
                         </View>
                     }>
                       <Image class="absolute inset-0 size-full" src={u().portrait} />
                     </Show>
                     <Show when={u().count > 1}>
-                      <Text class={`absolute end-0 top-0 ${packClass("StrategySelection", "unit-count")} whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
+                      <Text class={`absolute end-0 top-0 ${packClass("UnitSelection", "unit-count")} whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
                         {t("strategy.selection.count", { count: u().count })}
                       </Text>
                     </Show>
                     <View
-                      class={`group/meter absolute start-xxs end-xxs bottom-xxs h-indicator overflow-hidden ${packClass("StrategySelection", "unit-health")}`}
+                      class={`group/meter absolute start-xxs end-xxs bottom-xxs h-indicator overflow-hidden ${packClass("UnitSelection", "unit-health")}`}
                       data-hurt={u().healthMax > 0 && u().health / u().healthMax <= 0.6 && u().health / u().healthMax > 0.3}
                       data-low={u().healthMax > 0 && u().health / u().healthMax <= 0.3}
                     >
-                      <View class={`absolute inset-y-0 start-0 ${packClass("StrategySelection", "unit-health-fill")}`} style={{ width: `${(u().healthMax <= 0 || u().health <= 0 ? 0 : u().health >= u().healthMax ? 1 : u().health / u().healthMax) * 100}%` }} />
+                      <View class={`absolute inset-y-0 start-0 ${packClass("UnitSelection", "unit-health-fill")}`} style={{ width: `${(u().healthMax <= 0 || u().health <= 0 ? 0 : u().health >= u().healthMax ? 1 : u().health / u().healthMax) * 100}%` }} />
                     </View>
                   </View>
                 </View>
                 )}
               </For>
               <Show when={(props.units ?? []).length > 4}>
-                <View class={`hidden group-data-compact/dock-strategy-selection:flex-row group-data-compact/dock-strategy-selection:items-center group-data-compact/dock-strategy-selection:justify-center group-data-compact/dock-strategy-selection:size-md ${packClass("StrategySelection", "more")} whitespace-nowrap ${packClass("Chip", "frame")}`} role="status" label={t("strategy.selection.more", { n: (props.units ?? []).length - 4 })}>
+                <View class={`hidden group-data-compact/dock-strategy-selection:flex-row group-data-compact/dock-strategy-selection:items-center group-data-compact/dock-strategy-selection:justify-center group-data-compact/dock-strategy-selection:size-md ${packClass("UnitSelection", "more")} whitespace-nowrap ${packClass("Chip", "frame")}`} role="status" label={t("strategy.selection.more", { n: (props.units ?? []).length - 4 })}>
                   <Text>{t("strategy.selection.moreCount", { n: (props.units ?? []).length - 4 })}</Text>
                 </View>
               </Show>
@@ -181,7 +181,7 @@ export function StrategySelection(props: StrategySelectionProps) {
 /** Where it belongs: a piece of the strategy HUD's bottom panel, drawn on the panel's ground and never straight over the scene; the gallery mounts it inside a panel's frame. */
 export const ground = "panel" as const;
 
-export const fixtures: Record<string, Partial<StrategySelectionProps>> = {
+export const fixtures: Record<string, Partial<UnitSelectionProps>> = {
   default: {"name":"Men-at-Arms","count":12,"kind":"unit","line":"Heavy infantry · Veteran II","status":"","portrait":0,"icon":"sword","health":1476,"healthMax":1800,"stats":[{"id":"atk","label":"ATK","value":"12"},{"id":"arm","label":"ARM","value":"4"},{"id":"spd","label":"SPD","value":"3.2"}],"focused":"m1","units":[{"id":"m1","name":"Man-at-Arms","kind":"unit","portrait":0,"icon":"sword","count":1,"health":90,"healthMax":100},{"id":"m2","name":"Man-at-Arms","kind":"unit","portrait":0,"icon":"sword","count":1,"health":55,"healthMax":100},{"id":"m3","name":"Man-at-Arms","kind":"unit","portrait":0,"icon":"sword","count":1,"health":100,"healthMax":100},{"id":"m4","name":"Man-at-Arms","kind":"unit","portrait":0,"icon":"sword","count":1,"health":25,"healthMax":100},{"id":"m5","name":"Man-at-Arms","kind":"unit","portrait":0,"icon":"sword","count":1,"health":80,"healthMax":100},{"id":"m6","name":"Man-at-Arms","kind":"unit","portrait":0,"icon":"sword","count":1,"health":100,"healthMax":100},{"id":"m7","name":"Man-at-Arms","kind":"unit","portrait":0,"icon":"sword","count":1,"health":100,"healthMax":100},{"id":"a1","name":"Archer","kind":"unit","portrait":0,"icon":"bolt","count":1,"health":70,"healthMax":100},{"id":"a2","name":"Archer","kind":"unit","portrait":0,"icon":"bolt","count":1,"health":100,"healthMax":100},{"id":"a3","name":"Archer","kind":"unit","portrait":0,"icon":"bolt","count":1,"health":45,"healthMax":100},{"id":"a4","name":"Archer","kind":"unit","portrait":0,"icon":"bolt","count":1,"health":100,"healthMax":100},{"id":"a5","name":"Archer","kind":"unit","portrait":0,"icon":"bolt","count":1,"health":95,"healthMax":100}]},
   single: {"name":"Stone Keep","count":1,"kind":"building","line":"Town centre","status":"Training","portrait":0,"icon":"home","health":1850,"healthMax":2400,"stats":[{"id":"arm","label":"ARM","value":"18"},{"id":"gar","label":"GARRISON","value":"10"}],"focused":"","units":[]},
   empty: {"name":"","count":0,"kind":"unit","line":"","status":"","portrait":0,"icon":"","health":0,"healthMax":0,"stats":[],"focused":"","units":[]},

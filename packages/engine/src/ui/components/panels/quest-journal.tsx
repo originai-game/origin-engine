@@ -4,8 +4,8 @@ import { Badge } from "../../controls/badge";
 import { Tab, Tabs } from "../../controls/tabs";
 import { AdaptiveSplit } from "../../layout/adaptive-split";
 import { EmptyState } from "../base/empty-state";
-import { RpgQuestDetail } from "./quest-detail";
-import { RpgQuestLog } from "./quest-log";
+import { QuestDetail } from "./quest-detail";
+import { QuestLog } from "./quest-log";
 import "./quest-journal.en.strings.ts";
 
 /** One group of quests, also a filter tab. */
@@ -78,7 +78,7 @@ export interface QuestJournalProps {
 /**
  * The player's quests by group, how many are active and completed, and the
  * selected quest's story, objectives and rewards, with track and show on map.
- * A filterable `RpgQuestLog` on the start side with the full `RpgQuestDetail`
+ * A filterable `QuestLog` on the start side with the full `QuestDetail`
  * stage on the end side, under a heading with active and completed counts.
  *
  * Also known as: quest log, journal, mission log, task list, objectives screen, quest book, missions menu.
@@ -171,7 +171,7 @@ export function QuestJournal(props: QuestJournalProps) {
         class="@Layout.fill"
         gridClass="gap-md"
         start={() => (
-          <RpgQuestLog
+          <QuestLog
             class="@Layout.fill"
             title={props.title || t("rpg.journal.title")}
             hideTitle
@@ -199,7 +199,7 @@ export function QuestJournal(props: QuestJournalProps) {
               const isDone = () => doneGroupIds().has(quest().group);
               return (
                 <Scroll class="@Layout.fill min-h-0 mask-scroll-y" contentClass="flex-col">
-                <RpgQuestDetail
+                <QuestDetail
                   name={quest().name}
                   label={quest().label ?? groupLabel()}
                   summary={quest().summary}

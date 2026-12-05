@@ -63,7 +63,7 @@ export interface CraftingIngredient {
   sufficient: boolean;
 }
 
-export interface RpgCraftingProps {
+export interface CraftingPanelProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** The station name; empty uses Crafting. */
@@ -124,7 +124,7 @@ export interface RpgCraftingProps {
  *
  * Also known as: crafting menu, recipe book, workbench, forge, alchemy, smithing, cooking, item creation.
  */
-export function RpgCrafting(props: RpgCraftingProps) {
+export function CraftingPanel(props: CraftingPanelProps) {
   const world = useWorld();
   const localTab = createSignal(props.tabs?.[0]?.id ?? "");
   const activeTab = () => props.tab ?? localTab();
@@ -141,10 +141,10 @@ export function RpgCrafting(props: RpgCraftingProps) {
     >
       <View class="flex-row flex-wrap items-center justify-between gap-md">
         <View class="flex-row items-center gap-md">
-          <View class={`size-lg items-center justify-center clip-hex ${packClass("RpgCrafting", "crest")}`}>
+          <View class={`size-lg items-center justify-center clip-hex ${packClass("CraftingPanel", "crest")}`}>
             <Icon class="size-icon-lg" name="gear" />
           </View>
-          <Text class={packClass("RpgCrafting", "title")}>{title()}</Text>
+          <Text class={packClass("CraftingPanel", "title")}>{title()}</Text>
         </View>
         <Show when={props.craftableOnly !== undefined}>
           <View class="flex-row items-center gap-sm">
@@ -186,7 +186,7 @@ export function RpgCrafting(props: RpgCraftingProps) {
       </Show>
 
       <Show when={props.error}>
-        <View class={`flex-row items-center gap-sm px-md py-sm ${packClass("RpgCrafting", "error")}`} role="alert">
+        <View class={`flex-row items-center gap-sm px-md py-sm ${packClass("CraftingPanel", "error")}`} role="alert">
           <Icon class="size-icon" name="info" />
           <Text class="text-base font-semibold">{props.error}</Text>
         </View>
@@ -212,7 +212,7 @@ export function RpgCrafting(props: RpgCraftingProps) {
             <For each={recipes()} key={(r) => r.id}>
               {(recipe) => (
                 <View
-                  class={`group/row flex-row items-center gap-md p-sm ${packClass("RpgCrafting", "recipe")} ${packClass("List", "item")}`}
+                  class={`group/row flex-row items-center gap-md p-sm ${packClass("CraftingPanel", "recipe")} ${packClass("List", "item")}`}
                   role="option"
                   tabIndex={0}
                   selected={recipe().id === props.selected}
@@ -224,10 +224,10 @@ export function RpgCrafting(props: RpgCraftingProps) {
                   data-not-can={!recipe().canCraft}
                 >
                   <View class={`size-slot @max-md/crafting:size-lg @Layout.content items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", rarityOf(recipe().rarity))}`}>
-                    <Icon class={`size-icon-xl ${packClass("RpgCrafting", "recipe-icon")}`} name={recipe().icon} />
+                    <Icon class={`size-icon-xl ${packClass("CraftingPanel", "recipe-icon")}`} name={recipe().icon} />
                   </View>
                   <View class="@Layout.text gap-xxs">
-                    <Text class={packClass("RpgCrafting", "name")} data-tier={rarityOf(recipe().rarity)}>{recipe().name}</Text>
+                    <Text class={packClass("CraftingPanel", "name")} data-tier={rarityOf(recipe().rarity)}>{recipe().name}</Text>
                     <Show when={!recipe().canCraft} fallback={<Text class="text-sm text-success font-semibold">{t("rpg.craft.ready")}</Text>}>
                       <Text class="text-sm text-danger font-semibold">{recipe().reason || t("rpg.economy.unavailable")}</Text>
                     </Show>
@@ -248,21 +248,21 @@ export function RpgCrafting(props: RpgCraftingProps) {
             {(recipe) => {
               const tier = () => rarityOf(recipe().rarity);
               return (
-                <View class={`@Layout.fill min-w-0 flex-col gap-md p-lg ${packClass("RpgCrafting", "bench")}`}>
+                <View class={`@Layout.fill min-w-0 flex-col gap-md p-lg ${packClass("CraftingPanel", "bench")}`}>
                   <Scroll class="@Layout.fill min-h-0 w-full mask-scroll-y" contentClass="gap-lg">
                     <View class="flex-row items-center gap-xl @max-md/crafting:flex-col @max-md/crafting:text-center">
                       <View class="relative size-5xl @max-md/crafting:size-4xl @Layout.content items-center justify-center" cue="pop" cueKey={`${recipe().id}:${props.crafted ?? 0}`} sound={props.crafted ? "reward" : undefined}>
-                        <View class={`absolute inset-0 rounded-full ${packClass("RpgCrafting", "glow")}`} data-tier={tier()} />
+                        <View class={`absolute inset-0 rounded-full ${packClass("CraftingPanel", "glow")}`} data-tier={tier()} />
                         <View class={`relative size-4xl @max-md/crafting:size-3xl items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
                           <Icon class="size-icon-display" name={recipe().icon} />
                           <Show when={(recipe().yield ?? 1) > 1}>
-                            <Text class={`absolute bottom-xs end-xs px-sm ${packClass("RpgCrafting", "yield")}`}>{`×${formatNumber(recipe().yield ?? 1)}`}</Text>
+                            <Text class={`absolute bottom-xs end-xs px-sm ${packClass("CraftingPanel", "yield")}`}>{`×${formatNumber(recipe().yield ?? 1)}`}</Text>
                           </Show>
                         </View>
                       </View>
                       <View class="@Layout.fill min-w-0 gap-sm @max-md/crafting:items-center">
-                        <Text class={packClass("RpgCrafting", "rarity")} data-tier={tier()}>{t(`rpg.craft.rarity.${tier()}`)}</Text>
-                        <Text class={packClass("RpgCrafting", "hero-name")} data-tier={tier()}>{recipe().name}</Text>
+                        <Text class={packClass("CraftingPanel", "rarity")} data-tier={tier()}>{t(`rpg.craft.rarity.${tier()}`)}</Text>
+                        <Text class={packClass("CraftingPanel", "hero-name")} data-tier={tier()}>{recipe().name}</Text>
                         <Show when={recipe().description}>
                           <Text class="text-base text-fg-muted leading-relaxed">{recipe().description}</Text>
                         </Show>
@@ -273,9 +273,9 @@ export function RpgCrafting(props: RpgCraftingProps) {
                           <View class="flex-row flex-wrap gap-sm pt-xs">
                             <For each={recipe().stats ?? []}>
                               {(s) => (
-                                <View class={`flex-col px-md py-xs ${packClass("RpgCrafting", "stat")}`}>
+                                <View class={`flex-col px-md py-xs ${packClass("CraftingPanel", "stat")}`}>
                                   <Text class="text-sm text-fg-muted">{s().label}</Text>
-                                  <Text class={packClass("RpgCrafting", "stat-value")} data-trend={s().trend}>{s().value}</Text>
+                                  <Text class={packClass("CraftingPanel", "stat-value")} data-trend={s().trend}>{s().value}</Text>
                                 </View>
                               )}
                             </For>
@@ -286,7 +286,7 @@ export function RpgCrafting(props: RpgCraftingProps) {
 
                     <Show when={(props.ingredients ?? []).length > 0}>
                       <View class="gap-sm">
-                        <Text class={packClass("RpgCrafting", "section")}>{t("rpg.craft.ingredients")}</Text>
+                        <Text class={packClass("CraftingPanel", "section")}>{t("rpg.craft.ingredients")}</Text>
                         <View class={`flex-row flex-wrap gap-md ${packClass("List", "cascade")}`}>
                           <For each={props.ingredients ?? []} key={(i) => i.id}>
                             {(ing) => (
@@ -295,16 +295,16 @@ export function RpgCrafting(props: RpgCraftingProps) {
                                 label={t("rpg.craft.ingredient", { name: ing().name, have: formatNumber(ing().have), need: formatNumber(ing().need) })}
                                 data-short={!ing().sufficient}
                               >
-                                <View class={`relative size-slot items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", rarityOf(ing().rarity))} ${packClass("RpgCrafting", "ingredient")}`}>
+                                <View class={`relative size-slot items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", rarityOf(ing().rarity))} ${packClass("CraftingPanel", "ingredient")}`}>
                                   <Icon class="size-icon-xl" name={ing().icon} />
                                   <Show when={!ing().sufficient}>
-                                    <View class={`absolute -top-xs -end-xs size-icon-lg rounded-full items-center justify-center ${packClass("RpgCrafting", "short-mark")}`}>
+                                    <View class={`absolute -top-xs -end-xs size-icon-lg rounded-full items-center justify-center ${packClass("CraftingPanel", "short-mark")}`}>
                                       <Icon class="size-icon-xs" name="close" />
                                     </View>
                                   </Show>
                                 </View>
                                 <View class="flex-row items-baseline gap-xxs">
-                                  <Text class={packClass("RpgCrafting", "have")}>{formatNumber(ing().have)}</Text>
+                                  <Text class={packClass("CraftingPanel", "have")}>{formatNumber(ing().have)}</Text>
                                   <Text class="text-base font-bold text-fg-muted tabular-nums">{`/ ${formatNumber(ing().need)}`}</Text>
                                 </View>
                                 <Text class="text-sm text-fg text-center leading-tight line-clamp-2">{ing().name}</Text>
@@ -316,8 +316,8 @@ export function RpgCrafting(props: RpgCraftingProps) {
                     </Show>
                   </Scroll>
 
-                  <View class={`flex-row flex-wrap items-center gap-md pt-md ${packClass("RpgCrafting", "footer")}`}>
-                    <View class={`flex-row items-center gap-xs p-xxs ${packClass("RpgCrafting", "stepper")}`} role="group" label={t("rpg.economy.quantity", { quantity: props.quantity ?? 1 })}>
+                  <View class={`flex-row flex-wrap items-center gap-md pt-md ${packClass("CraftingPanel", "footer")}`}>
+                    <View class={`flex-row items-center gap-xs p-xxs ${packClass("CraftingPanel", "stepper")}`} role="group" label={t("rpg.economy.quantity", { quantity: props.quantity ?? 1 })}>
                       <Button size="md" variant="ghost" label={t("rpg.economy.less")} disabled={!(props.canDecrease ?? false) || locked()} onPress={(e) => props.onDecrease?.(e, recipe().id)}>
                         <Text class="font-display text-2xl font-bold leading-none">{t("rpg.economy.minus")}</Text>
                       </Button>
@@ -360,7 +360,7 @@ export function RpgCrafting(props: RpgCraftingProps) {
 
 const press = () => {};
 
-export const fixtures: Record<string, Partial<RpgCraftingProps>> = {
+export const fixtures: Record<string, Partial<CraftingPanelProps>> = {
   default: {
     title: "Alchemist’s bench",
     tabs: [

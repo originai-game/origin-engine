@@ -4,7 +4,7 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudCounter, HudDivider, HudLabel, HudPlate } from "./hud-plate";
 import "./racing.en.strings.ts";
 
-export interface RacingLapHudProps {
+export interface LapHudProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** The lap the player is on, from 1; 0 before the start shows a dash (with laps also 0, the lap row hides). */
@@ -41,7 +41,7 @@ export interface RacingLapHudProps {
   warnAt?: number;
 }
 
-const CAPTION = `@Layout.text ${packClass("RacingLapHud", "caption")} truncate whitespace-nowrap overflow-hidden`;
+const CAPTION = `@Layout.text ${packClass("LapHud", "caption")} truncate whitespace-nowrap overflow-hidden`;
 
 /**
  * The player's place in the race, the lap they are on, and their running,
@@ -55,10 +55,10 @@ const CAPTION = `@Layout.text ${packClass("RacingLapHud", "caption")} truncate w
  *
  * Also known as: lap counter, lap timer, race position, place indicator, split time, sector time, race hud.
  */
-export function RacingLapHud(props: RacingLapHudProps) {
+export function LapHud(props: LapHudProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/lap-hud-body group/lap-hud @Layout.content flex-col items-start gap-y-1.5 w-full max-w-pane-xs ${packClass("RacingLapHud", "root")} data-compact:gap-y-1 ${props.class ?? ""}`} label={t("racing.lap.name")} data-compact={slot?.().compact}>
+    <View class={`@container/lap-hud-body group/lap-hud @Layout.content flex-col items-start gap-y-1.5 w-full max-w-pane-xs ${packClass("LapHud", "root")} data-compact:gap-y-1 ${props.class ?? ""}`} label={t("racing.lap.name")} data-compact={slot?.().compact}>
       {/* Head: the place, then the lap and the lap time. */}
       <HudPlate variant="tactical" accent="start" row class="items-center gap-x-3 max-w-full">
         <Show when={props.racers > 0}>
@@ -67,10 +67,10 @@ export function RacingLapHud(props: RacingLapHudProps) {
             role="group"
             label={props.position > 0 ? t("racing.lap.positionValue", { position: props.position, racers: props.racers }) : t("racing.lap.position")}
           >
-            <HudCounter class={`pe-1 ${packClass("RacingLapHud", "position")}`}>
+            <HudCounter class={`pe-1 ${packClass("LapHud", "position")}`}>
               {props.position > 0 ? formatNumber(props.position) : t("racing.lap.pending")}
             </HudCounter>
-            <Text class={`${packClass("RacingLapHud", "racers")} whitespace-nowrap`}>{t("racing.lap.of", { total: props.racers })}</Text>
+            <Text class={`${packClass("LapHud", "racers")} whitespace-nowrap`}>{t("racing.lap.of", { total: props.racers })}</Text>
           </View>
           <HudDivider />
         </Show>
@@ -82,24 +82,24 @@ export function RacingLapHud(props: RacingLapHudProps) {
               label={props.laps > 0 && props.lap > 0 ? t("racing.lap.lapValue", { lap: props.lap, laps: props.laps }) : t("racing.lap.lap")}
               data-final={props.finalLap}
             >
-              <HudLabel class={packClass("RacingLapHud", "lap-label")}>
+              <HudLabel class={packClass("LapHud", "lap-label")}>
                 {props.finalLap ? t("racing.lap.finalLap") : t("racing.lap.lap")}
               </HudLabel>
-              <Text class={`${packClass("RacingLapHud", "lap")} whitespace-nowrap`}>{props.lap > 0 ? formatNumber(props.lap) : t("racing.lap.pending")}</Text>
+              <Text class={`${packClass("LapHud", "lap")} whitespace-nowrap`}>{props.lap > 0 ? formatNumber(props.lap) : t("racing.lap.pending")}</Text>
               <Show when={props.laps > 0}>
-                <Text class={`${packClass("RacingLapHud", "laps")} whitespace-nowrap`}>{t("racing.lap.ofSpaced", { total: props.laps })}</Text>
+                <Text class={`${packClass("LapHud", "laps")} whitespace-nowrap`}>{t("racing.lap.ofSpaced", { total: props.laps })}</Text>
               </Show>
             </View>
           </Show>
           <View class="flex-row items-baseline gap-x-1.5 @Layout.text" role="group" label={t("racing.lap.current")}>
-            <Text class={`${packClass("RacingLapHud", "current")} whitespace-nowrap`}>{props.current !== "" ? props.current : t("racing.lap.none")}</Text>
+            <Text class={`${packClass("LapHud", "current")} whitespace-nowrap`}>{props.current !== "" ? props.current : t("racing.lap.none")}</Text>
           </View>
           <Show when={props.gained !== 0}>
             <View class="group/gained flex-row items-center gap-x-1.25 max-w-full @Layout.text" data-trend-down={props.gained < 0}>
               <View
-                class={`@Layout.content size-dot-lg ${packClass("RacingLapHud", "trend")}`}
+                class={`@Layout.content size-dot-lg ${packClass("LapHud", "trend")}`}
               />
-              <Text class={`@Layout.text ${packClass("RacingLapHud", "gained")} truncate whitespace-nowrap overflow-hidden`}>
+              <Text class={`@Layout.text ${packClass("LapHud", "gained")} truncate whitespace-nowrap overflow-hidden`}>
                 {props.gained > 0 ? t("racing.lap.up", { n: props.gained }) : t("racing.lap.down", { n: -props.gained })}
               </Text>
             </View>
@@ -114,14 +114,14 @@ export function RacingLapHud(props: RacingLapHudProps) {
             <View class="flex-row items-baseline gap-x-1.5">
               <Show when={props.freshBest}>
                 {/* A tag in the best lap's own colour (the fixed dark well and the violet ink): the pack's neutral chip does not dress it. */}
-                <Text class={`@Layout.content py-0 px-1.25 ${packClass("RacingLapHud", "new-best")} whitespace-nowrap`}>{t("racing.lap.newBest")}</Text>
+                <Text class={`@Layout.content py-0 px-1.25 ${packClass("LapHud", "new-best")} whitespace-nowrap`}>{t("racing.lap.newBest")}</Text>
               </Show>
-              <Text class={`${packClass("RacingLapHud", "last")} whitespace-nowrap`}>{props.last !== "" ? props.last : t("racing.lap.none")}</Text>
+              <Text class={`${packClass("LapHud", "last")} whitespace-nowrap`}>{props.last !== "" ? props.last : t("racing.lap.none")}</Text>
             </View>
           </View>
           <View class="flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">
             <Text class={CAPTION}>{t("racing.lap.best")}</Text>
-            <Text class={`@Layout.content py-0 px-1.5 ${packClass("RacingLapHud", "best")} whitespace-nowrap`}>{props.best !== "" ? props.best : t("racing.lap.none")}</Text>
+            <Text class={`@Layout.content py-0 px-1.5 ${packClass("LapHud", "best")} whitespace-nowrap`}>{props.best !== "" ? props.best : t("racing.lap.none")}</Text>
           </View>
           <Show when={props.split !== ""}>
             <View
@@ -137,7 +137,7 @@ export function RacingLapHud(props: RacingLapHudProps) {
             >
               <Text class={CAPTION}>{props.sector !== "" ? props.sector : t("racing.lap.split")}</Text>
               <Text
-                class={`@Layout.content ${packClass("RacingLapHud", "split")} whitespace-nowrap ${(props.splitState ?? "even") === "ahead" ? packClass("Chip", "frame", "success") : (props.splitState ?? "even") === "behind" ? packClass("Chip", "frame", "danger") : packClass("Chip", "frame")}`}
+                class={`@Layout.content ${packClass("LapHud", "split")} whitespace-nowrap ${(props.splitState ?? "even") === "ahead" ? packClass("Chip", "frame", "success") : (props.splitState ?? "even") === "behind" ? packClass("Chip", "frame", "danger") : packClass("Chip", "frame")}`}
               >
                 {props.split}
               </Text>
@@ -154,7 +154,7 @@ export function RacingLapHud(props: RacingLapHudProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<RacingLapHudProps>> = {
+export const fixtures: Record<string, Partial<LapHudProps>> = {
   default: { "lap": 2, "laps": 3, "position": 3, "racers": 8, "gained": 2, "current": "1:24.618", "best": "1:57.790", "last": "1:58.204", "sector": "Sector 2", "split": "−0.412", "splitState": "ahead", "freshBest": false, "finalLap": false, "timeLeft": -1, "timeTotal": 0 },
   leading: { "lap": 3, "laps": 3, "position": 1, "racers": 8, "gained": 5, "current": "0:12.660", "best": "1:20.871", "last": "1:20.871", "sector": "Sector 1", "split": "+0.204", "splitState": "behind", "freshBest": true, "finalLap": true, "timeLeft": -1, "timeTotal": 0 },
   last: { "lap": 2, "laps": 5, "position": 8, "racers": 8, "gained": -3, "current": "0:48.207", "best": "1:31.904", "last": "1:33.116", "sector": "Sector 3", "split": "+2.950", "splitState": "behind", "freshBest": false, "finalLap": false, "timeLeft": -1, "timeTotal": 0 },

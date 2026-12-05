@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
 import { createSignal, For, Match, Show, Switch, Text, View, type UiChild, type UiEvent, type ViewportValue } from "@origingame/engine/ui";
-import { ActionButton, AmmoCounter, Button, FlowChartScreen, HoldButton, IconButton, MinimapView, NodeGraph, PuzzleLevelPath, QtePrompt, RpgQuestLog, RpgWorldMap, StrategyMinimap, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
+import { ActionButton, AmmoCounter, Button, FlowChartScreen, HoldButton, IconButton, MinimapView, NodeGraph, LevelPath, QtePrompt, QuestLog, WorldMap, TacticalMap, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
 
 /** Test data: the box semantic-ui.test.ts reads back exactly through onLayout (`layout:11,17,123,47`). */
 const LAYOUT_PROBE = { x: 11, y: 17, width: 123, height: 47 };
@@ -92,7 +92,7 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
               onPick={() => intent.set("pick")} />
           </Match>
           <Match when={page() === "strategy-map"}>
-            <StrategyMinimap id="strategy-map" map={0} viewX={camera().x} viewY={camera().y} viewWidth={0.2} viewHeight={0.1}
+            <TacticalMap id="strategy-map" map={0} viewX={camera().x} viewY={camera().y} viewWidth={0.2} viewHeight={0.1}
               dots={[{ id: "keep", kind: "own", x: 0.22, y: 0.5, base: true, label: "Your keep" }]}
               pings={pings()}
               onNavigate={mapInput() === "all" ? (_e, at) => { camera.set(at); intent.set(`navigate:${at.x},${at.y}`); } : undefined}
@@ -109,7 +109,7 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
                   onViewportChange={viewportEnabled() ? moveViewport : undefined} onPick={(_e, id) => intent.set(`pick:${id}`)} />
               </Match>
               <Match when={page() === "world-map"}>
-                <RpgWorldMap id="viewport" map={0} here="" selected="abbey"
+                <WorldMap id="viewport" map={0} here="" selected="abbey"
                   markers={[{ id: "abbey", kind: "quest", x: 0.5, y: 0.5, label: "Abbey" }, { id: "me", kind: "player", x: 0.3, y: 0.6, label: "You" }]}
                   panX={viewport().x} panY={viewport().y} zoom={viewport().zoom} minZoom={0.5} maxZoom={2.5} panStep={32}
                   onViewportChange={viewportEnabled() ? moveViewport : undefined} onChoose={(_e, id) => intent.set(`pick:${id}`)} />
@@ -138,12 +138,12 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
             <TextArea id="notes" label="Notes" defaultValue="Meet at dawn." required invalid />
           </Match>
           <Match when={page() === "quests"}>
-            <RpgQuestLog title="Journal" groups={[{ id: "main", label: "Main quests", done: false }]} selected="crown"
+            <QuestLog title="Journal" groups={[{ id: "main", label: "Main quests", done: false }]} selected="crown"
               quests={[{ id: "crown", group: "main", name: "The Crown", tracked: tracked() === "crown", fresh: false }, { id: "bell", group: "main", name: "The Bell", tracked: tracked() === "bell", fresh: true }]}
               onChoose={(_e, id) => intent.set(`choose:${id}`)} onTrack={(_e, id) => { tracked.set(id ?? ""); intent.set(`track:${id}`); }} />
           </Match>
           <Match when={page() === "levels"}>
-            <PuzzleLevelPath selected="l1" chapters={[{ id: "c", label: "Meadow", earned: 0, total: 6 }]}
+            <LevelPath selected="l1" chapters={[{ id: "c", label: "Meadow", earned: 0, total: 6 }]}
               levels={[{ id: "l1", chapter: "c", number: 1, state: "current", stars: 0, maxStars: 3, x: 0.5 }, { id: "l2", chapter: "c", number: 2, state: "locked", stars: 0, maxStars: 3, x: 0.5 }]}
               onChoose={(_e, id) => intent.set(`choose:${id}`)} onDetails={(_e, id) => intent.set(`details:${id}`)} />
           </Match>

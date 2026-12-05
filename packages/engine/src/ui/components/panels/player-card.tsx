@@ -3,7 +3,7 @@ import type { Texture } from "@origingame/engine";
 import { Button } from "../../controls/button";
 import "./arena.en.strings.ts";
 
-export interface ArenaPlayerCardProps {
+export interface PlayerCardProps {
   /** Classes applied last to the root. */
   class?: string;
   /** The player's name; empty with state open. */
@@ -43,13 +43,13 @@ export interface ArenaPlayerCardProps {
  *
  * Also known as: player slot, seat card, lobby card, party member, player tile, teammate card.
  */
-export function ArenaPlayerCard(props: ArenaPlayerCardProps) {
+export function PlayerCard(props: PlayerCardProps) {
   const open = () => props.state == "open";
   const team = () => (props.team == "a" || props.team == "b" ? props.team : "none");
   const state = () => props.state ?? "waiting";
   return (
     <View
-      class={`group/card relative flex-row items-center gap-x-3 min-w-0 data-compact:flex-col data-compact:gap-x-0 data-compact:gap-y-2 data-compact:w-4xl ${packClass("ArenaPlayerCard", "frame")} ${open() ? packClass("ArenaPlayerCard", "frame", "open") : props.local ? packClass("ArenaPlayerCard", "frame", "local") : ""} ${props.class ?? ""}`}
+      class={`group/card relative flex-row items-center gap-x-3 min-w-0 data-compact:flex-col data-compact:gap-x-0 data-compact:gap-y-2 data-compact:w-4xl ${packClass("PlayerCard", "frame")} ${open() ? packClass("PlayerCard", "frame", "open") : props.local ? packClass("PlayerCard", "frame", "local") : ""} ${props.class ?? ""}`}
       role="listitem"
       label={open() ? t("arena.card.searching") : props.name}
       description={props.stateText}
@@ -58,10 +58,10 @@ export function ArenaPlayerCard(props: ArenaPlayerCardProps) {
       data-open={open()}
     >
       <View class="@Layout.content relative size-art group-data-compact/card:size-xxl">
-        <View class={`size-full ${packClass("ArenaPlayerCard", "portrait", team())}`}>
-          <View class={`size-full overflow-hidden flex-row items-center justify-center ${packClass("ArenaPlayerCard", "portrait-ground")}`}>
+        <View class={`size-full ${packClass("PlayerCard", "portrait", team())}`}>
+          <View class={`size-full overflow-hidden flex-row items-center justify-center ${packClass("PlayerCard", "portrait-ground")}`}>
             <Show when={!open() && (props.portrait ?? 0) != 0} fallback={
-              <Icon class={`size-icon-display group-data-compact/card:size-icon-art ${open() ? packClass("ArenaPlayerCard", "searching-icon") : packClass("ArenaPlayerCard", "portrait-icon")}`} name={open() ? "person" : (props.icon || "person")} />
+              <Icon class={`size-icon-display group-data-compact/card:size-icon-art ${open() ? packClass("PlayerCard", "searching-icon") : packClass("PlayerCard", "portrait-icon")}`} name={open() ? "person" : (props.icon || "person")} />
             }>
               <Image class="size-full object-cover" src={props.portrait ?? 0} />
             </Show>
@@ -69,7 +69,7 @@ export function ArenaPlayerCard(props: ArenaPlayerCardProps) {
         </View>
         <Show when={!open()}>
           <View
-            class={`absolute bottom-0 end-0 size-icon ${packClass("ArenaPlayerCard", "light", state())}`}
+            class={`absolute bottom-0 end-0 size-icon ${packClass("PlayerCard", "light", state())}`}
             cue="pop"
             cueKey={state() == "ready" ? 1 : 0}
             aria-hidden="true"
@@ -78,27 +78,27 @@ export function ArenaPlayerCard(props: ArenaPlayerCardProps) {
       </View>
       <View class="@Layout.fill flex-col gap-y-1 group-data-compact/card:items-center group-data-compact/card:w-full">
         <Show when={!open()} fallback={
-          <Text class={`@Layout.text ${packClass("ArenaPlayerCard", "searching")}`}>{t("arena.card.searching")}</Text>
+          <Text class={`@Layout.text ${packClass("PlayerCard", "searching")}`}>{t("arena.card.searching")}</Text>
         }>
-          <Text class={`@Layout.text w-full truncate group-data-compact/card:text-center ${packClass("ArenaPlayerCard", "name")}`}>{props.name}</Text>
+          <Text class={`@Layout.text w-full truncate group-data-compact/card:text-center ${packClass("PlayerCard", "name")}`}>{props.name}</Text>
           <Show when={(props.rank ?? "") != ""}>
             <View class="flex-row items-center gap-x-1.5 min-w-0">
-              <View class={`@Layout.content size-icon-xl flex-row items-center justify-center ${packClass("ArenaPlayerCard", "emblem")}`}>
-                <Icon class={`size-icon-sm ${packClass("ArenaPlayerCard", "emblem-icon")}`} name={props.rankIcon || "star"} />
+              <View class={`@Layout.content size-icon-xl flex-row items-center justify-center ${packClass("PlayerCard", "emblem")}`}>
+                <Icon class={`size-icon-sm ${packClass("PlayerCard", "emblem-icon")}`} name={props.rankIcon || "star"} />
               </View>
-              <Text class={`@Layout.text truncate ${packClass("ArenaPlayerCard", "rank")}`}>{props.rank}</Text>
+              <Text class={`@Layout.text truncate ${packClass("PlayerCard", "rank")}`}>{props.rank}</Text>
             </View>
           </Show>
           <Show when={props.host || props.local}>
             <View class="flex-row flex-wrap gap-1">
               <Show when={props.host}>
-                <View class={`flex-row items-center gap-x-1 ${packClass("ArenaPlayerCard", "tag", "host")}`}>
+                <View class={`flex-row items-center gap-x-1 ${packClass("PlayerCard", "tag", "host")}`}>
                   <Icon class="size-icon-xs" name="crown" />
                   <Text>{t("arena.lobby.host")}</Text>
                 </View>
               </Show>
               <Show when={props.local}>
-                <Text class={packClass("ArenaPlayerCard", "tag", "you")}>{t("arena.you")}</Text>
+                <Text class={packClass("PlayerCard", "tag", "you")}>{t("arena.you")}</Text>
               </Show>
             </View>
           </Show>
@@ -106,7 +106,7 @@ export function ArenaPlayerCard(props: ArenaPlayerCardProps) {
       </View>
       <Show when={!open() && (props.stateText ?? "") != ""}>
         <Text
-          class={`@Layout.content whitespace-nowrap ${packClass("ArenaPlayerCard", "state", state())}`}
+          class={`@Layout.content whitespace-nowrap ${packClass("PlayerCard", "state", state())}`}
           cue="pop"
           cueKey={state() == "ready" ? 1 : 0}
         >
@@ -122,7 +122,7 @@ export function ArenaPlayerCard(props: ArenaPlayerCardProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<ArenaPlayerCardProps>> = {
+export const fixtures: Record<string, Partial<PlayerCardProps>> = {
   default: { name: "Rhea", portrait: 0, icon: "sword", rank: "Gold II", rankIcon: "star", team: "a", state: "ready", stateText: "Ready", host: true, local: true },
   waiting: { name: "Kai", portrait: 0, icon: "shield", rank: "Platinum III", team: "b", state: "waiting", stateText: "Not ready", host: false, local: false },
   declined: { name: "Ana", portrait: 0, icon: "heart", rank: "", team: "a", state: "declined", stateText: "Declined", compact: true },

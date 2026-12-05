@@ -3,7 +3,7 @@ import { og, type Texture } from "@origingame/engine";
 import { For, Image, Line, Match, packClass, Show, Switch, t, Text, View, ViewportPrimitive, type UiEvent, type UiNode, type ViewportValue } from "@origingame/engine/ui";
 import "../hud/rpg.en.strings.ts";
 
-export interface RpgWorldMapProps {
+export interface WorldMapProps {
   /** Classes after its own on the map's root (a placement, a size). */
   class?: string;
   /** Stable probe target for the viewport group. */
@@ -41,17 +41,17 @@ function LegendMark(props: { kind: string }) {
   return (
     <Switch fallback={
       <Show when={props.kind === "player"}>
-        <View class={`size-icon-xs ${packClass("RpgWorldMap", "legend-player")}`} />
+        <View class={`size-icon-xs ${packClass("WorldMap", "legend-player")}`} />
       </Show>
     }>
       <Match when={props.kind === "quest"}>
-        <View class={`size-dot-lg ${packClass("RpgWorldMap", "legend-quest")}`} />
+        <View class={`size-dot-lg ${packClass("WorldMap", "legend-quest")}`} />
       </Match>
       <Match when={props.kind === "danger"}>
-        <Line class={`size-icon-xs ${packClass("RpgWorldMap", "legend-danger")}`} points={[7, 1, 13, 12, 1, 12]} closed />
+        <Line class={`size-icon-xs ${packClass("WorldMap", "legend-danger")}`} points={[7, 1, 13, 12, 1, 12]} closed />
       </Match>
       <Match when={props.kind === "waypoint"}>
-        <View class={`size-icon-xs ${packClass("RpgWorldMap", "legend-waypoint")}`} />
+        <View class={`size-icon-xs ${packClass("WorldMap", "legend-waypoint")}`} />
       </Match>
     </Switch>
   );
@@ -75,10 +75,10 @@ function LegendMark(props: { kind: string }) {
  *
  * Also known as: map screen, full map, overworld map, region map, atlas, fast travel map.
  */
-export function RpgWorldMap(props: RpgWorldMapProps) {
+export function WorldMap(props: WorldMapProps) {
   let node: UiNode | undefined;
   return (
-    <View class={`@container/world-map-body @Layout.pane relative flex-col size-full ${packClass("RpgWorldMap", "frame")} ${props.class ?? ""}`}>
+    <View class={`@container/world-map-body @Layout.pane relative flex-col size-full ${packClass("WorldMap", "frame")} ${props.class ?? ""}`}>
       <ViewportPrimitive.Root
         id={props.id} panX={props.panX} panY={props.panY} zoom={props.zoom}
         minZoom={props.minZoom} maxZoom={props.maxZoom} panStep={props.panStep}
@@ -98,7 +98,7 @@ export function RpgWorldMap(props: RpgWorldMapProps) {
             <For each={props.markers ?? []} key={(m) => m.id}>
               {(m) => (
                 <Button
-                  class={`group/marker absolute size-control -translate-x-1/2 -translate-y-1/2 overflow-visible flex-col items-center data-selected:z-10 ${packClass("RpgWorldMap", "marker")}`}
+                  class={`group/marker absolute size-control -translate-x-1/2 -translate-y-1/2 overflow-visible flex-col items-center data-selected:z-10 ${packClass("WorldMap", "marker")}`}
                   style={{ left: `${m().x * 100}%`, top: `${m().y * 100}%` }}
                   variant="ghost"
                   label={m().label}
@@ -108,36 +108,36 @@ export function RpgWorldMap(props: RpgWorldMapProps) {
                   onPress={(e) => props.onChoose?.(e, m().id)}
                 >
                   <Show when={m().id === props.selected}>
-                    <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-xl ${packClass("RpgWorldMap", "selection")}`} />
+                    <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-xl ${packClass("WorldMap", "selection")}`} />
                   </Show>
                   <View class="relative flex-row items-center justify-center size-icon-lg group-data-selected/marker:size-control">
                     <Switch fallback={
                       <Show when={m().kind === "player"}>
-                        <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-71/100 ${packClass("RpgWorldMap", "player")}`} />
-                        <Line class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-3/5 ${packClass("RpgWorldMap", "player-arrow")}`} points={[8, 1, 14, 14, 8, 10.5, 2, 14]} closed />
+                        <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-71/100 ${packClass("WorldMap", "player")}`} />
+                        <Line class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-3/5 ${packClass("WorldMap", "player-arrow")}`} points={[8, 1, 14, 14, 8, 10.5, 2, 14]} closed />
                       </Show>
                     }>
                       <Match when={m().kind === "quest"}>
-                        <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-31/50 ${packClass("RpgWorldMap", "quest")}`} />
+                        <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-31/50 ${packClass("WorldMap", "quest")}`} />
                         <View class="relative flex-col items-center gap-0.5">
-                          <View class={`w-dot-xs h-icon-xxs ${packClass("RpgWorldMap", "quest-bang")}`} />
-                          <View class={`size-dot-xs ${packClass("RpgWorldMap", "quest-dot")}`} />
+                          <View class={`w-dot-xs h-icon-xxs ${packClass("WorldMap", "quest-bang")}`} />
+                          <View class={`size-dot-xs ${packClass("WorldMap", "quest-dot")}`} />
                         </View>
                       </Match>
                       <Match when={m().kind === "danger"}>
-                        <Line class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-icon-lg ${packClass("RpgWorldMap", "danger")}`} points={[15, 3, 27, 26, 3, 26]} closed />
+                        <Line class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-icon-lg ${packClass("WorldMap", "danger")}`} points={[15, 3, 27, 26, 3, 26]} closed />
                         <View class="relative mt-1.75 flex-col items-center gap-0.5">
-                          <View class={`w-dot-xs h-icon-xxs ${packClass("RpgWorldMap", "danger-bang")}`} />
-                          <View class={`size-dot-xs ${packClass("RpgWorldMap", "danger-dot")}`} />
+                          <View class={`w-dot-xs h-icon-xxs ${packClass("WorldMap", "danger-bang")}`} />
+                          <View class={`size-dot-xs ${packClass("WorldMap", "danger-dot")}`} />
                         </View>
                       </Match>
                       <Match when={m().kind === "waypoint"}>
-                        <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-71/100 ${packClass("RpgWorldMap", "waypoint")}`} />
-                        <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-7/20 ${packClass("RpgWorldMap", "waypoint-core")}`} />
+                        <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-71/100 ${packClass("WorldMap", "waypoint")}`} />
+                        <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-7/20 ${packClass("WorldMap", "waypoint-core")}`} />
                       </Match>
                     </Switch>
                   </View>
-                  <Text class={`absolute left-1/2 -translate-x-1/2 top-full whitespace-nowrap ${packClass("RpgWorldMap", "label")} @max-reflow/world-map-body:hidden @max-reflow/world-map-body:group-data-selected/marker:block group-data-selected/marker:top-section ${packClass("Chip", "frame")}`}>
+                  <Text class={`absolute left-1/2 -translate-x-1/2 top-full whitespace-nowrap ${packClass("WorldMap", "label")} @max-reflow/world-map-body:hidden @max-reflow/world-map-body:group-data-selected/marker:block group-data-selected/marker:top-section ${packClass("Chip", "frame")}`}>
                     {m().label}
                   </Text>
                 </Button>
@@ -148,17 +148,17 @@ export function RpgWorldMap(props: RpgWorldMapProps) {
       </ViewportPrimitive.Root>
       <Show when={props.here}>
         <View class={`absolute start-sm top-sm flex-row items-center gap-1 @max-reflow/world-map-body:start-xs @max-reflow/world-map-body:top-xs ${packClass("Plate", "frame")}`}>
-          <View class={`size-icon-xs ${packClass("RpgWorldMap", "here-mark")}`} />
-          <Text class={`${packClass("RpgWorldMap", "here")} whitespace-nowrap`}>{props.here}</Text>
+          <View class={`size-icon-xs ${packClass("WorldMap", "here-mark")}`} />
+          <Text class={`${packClass("WorldMap", "here")} whitespace-nowrap`}>{props.here}</Text>
         </View>
       </Show>
       <Show when={(props.legend ?? []).length}>
-        <View class={`absolute start-sm bottom-sm max-w-47/50 flex-row flex-wrap items-center gap-x-2 gap-y-1 ${packClass("RpgWorldMap", "legend")} @max-reflow/world-map-body:start-xs @max-reflow/world-map-body:end-xs @max-reflow/world-map-body:bottom-xs @max-reflow/world-map-body:flex-nowrap @max-reflow/world-map-body:justify-center ${packClass("Plate", "frame")}`} role="group" label={t("rpg.map.legend")}>
+        <View class={`absolute start-sm bottom-sm max-w-47/50 flex-row flex-wrap items-center gap-x-2 gap-y-1 ${packClass("WorldMap", "legend")} @max-reflow/world-map-body:start-xs @max-reflow/world-map-body:end-xs @max-reflow/world-map-body:bottom-xs @max-reflow/world-map-body:flex-nowrap @max-reflow/world-map-body:justify-center ${packClass("Plate", "frame")}`} role="group" label={t("rpg.map.legend")}>
           <For each={props.legend ?? []} key={(l) => l.id}>
             {(l) => (
               <View class={`@Layout.content flex-row items-center gap-1 whitespace-nowrap`}>
                 <LegendMark kind={l().kind} />
-                <Text class={`${packClass("RpgWorldMap", "legend-label")}`}>{l().label}</Text>
+                <Text class={`${packClass("WorldMap", "legend-label")}`}>{l().label}</Text>
               </View>
             )}
           </For>
@@ -168,7 +168,7 @@ export function RpgWorldMap(props: RpgWorldMapProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<RpgWorldMapProps>> = {
+export const fixtures: Record<string, Partial<WorldMapProps>> = {
   default: {"map":0,"markers":[{"id":"crown","kind":"quest","x":0.48,"y":0.3,"label":"Dawnhold"},{"id":"me","kind":"player","x":0.3,"y":0.55,"label":"You"}],"selected":"crown","zoom":1,"panX":0,"panY":0,"legend":[{"id":"quest","kind":"quest","label":"Quest"},{"id":"danger","kind":"danger","label":"Danger"}],"here":""},
   places: {"map":0,"markers":[{"id":"abbey","kind":"quest","x":0.42,"y":0.22,"label":"Saltmere Abbey"},{"id":"w1","kind":"waypoint","x":0.15,"y":0.4,"label":"Reedford"},{"id":"d1","kind":"danger","x":0.72,"y":0.32,"label":"Drowned Barrows"},{"id":"w2","kind":"waypoint","x":0.66,"y":0.62,"label":"Gullstone"},{"id":"me","kind":"player","x":0.34,"y":0.55,"label":"You"}],"selected":"abbey","zoom":1,"panX":0,"panY":0,"legend":[{"id":"quest","kind":"quest","label":"Quest"},{"id":"waypoint","kind":"waypoint","label":"Waypoint"},{"id":"danger","kind":"danger","label":"Danger"},{"id":"player","kind":"player","label":"You"}],"here":"Brannoch Ford"},
 };

@@ -54,12 +54,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "w-2/5 bg-linear-to-r from-transparent via-accent-hi to-transparent animate-shimmer",
     ),
     (
-        "StrategyMinimap.viewport",
+        "TacticalMap.viewport",
         "the camera rectangle's paired opaque edges, readable over light and dark map content without filling the map",
         "rounded-control ring-regular ring-fg inset-ring-regular inset-ring-fg-inverse",
     ),
     (
-        "StrategyMinimap.marker",
+        "TacticalMap.marker",
         "unit and resource markers' paired opaque halo outside their coloured fill, separating them from light and dark map details",
         "ring-hairline ring-fg-inverse outline-hairline outline-fg outline-offset-1",
     ),
@@ -1005,7 +1005,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Map.frame",
-        "Optional map-only frame; no padding by default (bezel is a separate explicit treatment). Do not pad StrategyMinimap's navigable root: callback bounds must equal the map region.",
+        "Optional map-only frame; no padding by default (bezel is a separate explicit treatment). Do not pad TacticalMap's navigable root: callback bounds must equal the map region.",
         "",
     ),
     (
@@ -1042,5 +1042,637 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Prompt.hit",
         "Transparent overlay Button, min-h-0 p-0, no idle/hover/active opaque fill or scale (must not obscure the prompt).",
         "absolute inset-0 min-h-0 p-0 nine-none bg-transparent hover:bg-transparent active:bg-transparent active:scale-100",
+    ),
+    (
+        "RoundHud.bar",
+        "a team's bar",
+        "rounded-capsule shadow-glow-sm",
+    ),
+    (
+        "RoundHud.bar-a",
+        "the first team's bar ink",
+        "bg-team1 shadow-team1",
+    ),
+    (
+        "RoundHud.bar-b",
+        "the second team's bar ink",
+        "bg-team2 shadow-team2",
+    ),
+    (
+        "RoundHud.detail",
+        "the outcome's detail",
+        "text-sm font-bold tracking-kicker uppercase",
+    ),
+    (
+        "RoundHud.name",
+        "a team's name",
+        "text-lg leading-tight font-bold uppercase text-stage-fg text-shadow-tag group-data-compact/round-hud:text-sm",
+    ),
+    (
+        "RoundHud.outcome",
+        "the round outcome; data-lost: and data-draw: by result",
+        "font-display text-8xl @max-reflow/round-hud-body:text-5xl leading-none font-bold italic uppercase tracking-xs text-gold bg-linear-to-b from-gold-hi to-gold bg-clip-text text-shadow-tag data-lost:text-danger data-lost:from-danger-hi data-lost:to-danger data-draw:text-fg data-draw:from-fg data-draw:to-fg-muted",
+    ),
+    (
+        "RoundHud.outcome-plate",
+        "the round outcome's stamp",
+        "animate-stamp",
+    ),
+    (
+        "RoundHud.round",
+        "the round and how many",
+        "font-display text-2xl leading-tight font-bold uppercase text-fg text-shadow-tag group-data-compact/round-hud:text-base",
+    ),
+    ("RoundHud.root", "the round readout's ink", "text-fg"),
+    (
+        "RoundHud.score",
+        "a team's score",
+        "font-display text-display-2xl leading-none font-bold italic tabular-nums text-shadow-lift @max-reflow/round-hud-body:text-display-sm group-data-compact/round-hud:text-display-sm",
+    ),
+    (
+        "RoundHud.score-a",
+        "the first team's score ink",
+        "text-team1",
+    ),
+    (
+        "RoundHud.score-b",
+        "the second team's score ink",
+        "text-team2",
+    ),
+    (
+        "RoundHud.you",
+        "the tag marking the player's team",
+        "text-sm leading-normal font-bold uppercase text-hud-accent-fg rounded-control bg-hud-accent",
+    ),
+    (
+        "LapHud.best",
+        "the best lap time",
+        "text-lg font-bold tabular-nums text-epic bg-well rounded-control",
+    ),
+    (
+        "LapHud.caption",
+        "a timing caption",
+        "text-xs leading-tight font-bold uppercase text-fg-muted text-shadow-tag",
+    ),
+    (
+        "LapHud.current",
+        "the current lap time",
+        "font-display text-3xl leading-none font-bold tabular-nums text-fg",
+    ),
+    (
+        "LapHud.gained",
+        "places gained or lost",
+        "text-sm font-bold uppercase text-hud-accent-ink group-data-trend-down/gained:text-foe-ink",
+    ),
+    (
+        "LapHud.lap",
+        "the lap number; lit on the final lap",
+        "font-display text-xl leading-none font-bold italic tabular-nums text-fg group-data-final/lap:text-hud-accent-ink",
+    ),
+    (
+        "LapHud.lap-label",
+        "the lap caption; lit on the final lap",
+        "group-data-final/lap:text-hud-accent-ink",
+    ),
+    (
+        "LapHud.laps",
+        "the race's laps",
+        "text-base font-bold tabular-nums text-fg-muted",
+    ),
+    (
+        "LapHud.last",
+        "the last lap time",
+        "text-lg font-bold tabular-nums text-fg",
+    ),
+    (
+        "LapHud.new-best",
+        "the new best lap tag",
+        "text-xs font-bold uppercase text-epic bg-well rounded-control animate-pop",
+    ),
+    (
+        "LapHud.position",
+        "the player's place",
+        "text-8xl italic group-data-compact/lap-hud:text-5xl",
+    ),
+    (
+        "LapHud.racers",
+        "the field's size",
+        "font-display text-xl leading-none italic font-bold tabular-nums text-fg-muted text-shadow-tag",
+    ),
+    ("LapHud.root", "the lap readout's ink", "text-fg"),
+    (
+        "LapHud.split",
+        "the split time",
+        "text-lg font-bold tabular-nums",
+    ),
+    (
+        "LapHud.trend",
+        "the arrow of places gained or lost",
+        "rotate-45 border-l-regular border-t-regular border-hud-accent group-data-trend-down/gained:border-b-regular group-data-trend-down/gained:border-r-regular group-data-trend-down/gained:border-l-0 group-data-trend-down/gained:border-t-0 group-data-trend-down/gained:border-foe",
+    ),
+    (
+        "VehicleTelemetry.gear",
+        "the gear; turns at the shift point",
+        "font-display text-display-sm leading-none font-bold tabular-nums text-hud-accent-fg bg-linear-to-b from-hud-accent-hi to-hud-accent rounded-control shadow-glow-sm shadow-hud-accent group-data-shift/tel:from-danger-hi group-data-shift/tel:to-danger group-data-shift/tel:shadow-danger",
+    ),
+    (
+        "VehicleTelemetry.light",
+        "a shift light; pulses at the shift point",
+        "rounded-full bg-track group-data-shift/tel:animate-pulse",
+    ),
+    (
+        "VehicleTelemetry.light.amber",
+        "the next two shift lights, lit",
+        "data-lit:bg-gold data-lit:shadow-glow-sm data-lit:shadow-gold",
+    ),
+    (
+        "VehicleTelemetry.light.green",
+        "the first three shift lights, lit",
+        "data-lit:bg-boon data-lit:shadow-glow-sm data-lit:shadow-boon",
+    ),
+    (
+        "VehicleTelemetry.light.red",
+        "the last two shift lights, lit",
+        "data-lit:bg-foe data-lit:shadow-glow-sm data-lit:shadow-foe",
+    ),
+    (
+        "VehicleTelemetry.rev-bar",
+        "the rev bar's lean",
+        "-skew-x-22",
+    ),
+    (
+        "VehicleTelemetry.rev.lit",
+        "a lit rev segment",
+        "bg-linear-to-b from-fg to-fg-muted",
+    ),
+    (
+        "VehicleTelemetry.rev.lit-red",
+        "a lit rev segment in the red",
+        "bg-foe shadow-glow-sm shadow-foe",
+    ),
+    (
+        "VehicleTelemetry.rev.off",
+        "an unlit rev segment",
+        "bg-track",
+    ),
+    (
+        "VehicleTelemetry.rev.red",
+        "an unlit rev segment in the red",
+        "bg-foe/30",
+    ),
+    ("VehicleTelemetry.root", "the telemetry's ink", "text-fg"),
+    (
+        "VehicleTelemetry.scale-label",
+        "a rev scale figure; data-red: is in the red",
+        "text-xs leading-none font-bold tabular-nums text-fg-muted data-red:text-foe-ink",
+    ),
+    (
+        "VehicleTelemetry.scale-tick",
+        "a rev scale tick; data-red: is in the red",
+        "bg-fg-muted data-red:bg-foe",
+    ),
+    (
+        "VehicleTelemetry.shift",
+        "the shift call",
+        "text-foe-ink animate-pulse",
+    ),
+    (
+        "VehicleTelemetry.speed",
+        "the speed",
+        "text-8xl italic group-data-compact/tel:text-5xl",
+    ),
+    (
+        "Judgement.combo",
+        "the combo count, large and slanted",
+        "font-display text-8xl @max-reflow/judgement-body:text-7xl group-data-compact/judgement:text-7xl leading-flat font-bold tabular-nums italic text-fg bg-linear-to-b from-fg via-fg to-fg-muted bg-clip-text animate-beat",
+    ),
+    (
+        "Judgement.pill",
+        "the pill under a count or verdict",
+        "rounded-capsule bg-stage/85 shadow-plate",
+    ),
+    (
+        "Judgement.combo-label",
+        "the word under the combo count; data-broken when the combo broke",
+        "text-sm font-bold uppercase text-stage-fg tracking-kicker @max-reflow/judgement-body:tracking-label data-broken:text-stage-muted data-broken:tracking-label",
+    ),
+    (
+        "Judgement.stamp",
+        "the verdict stamping in",
+        "animate-stamp",
+    ),
+    (
+        "Judgement.verdict",
+        "the verdict word (Perfect, Great, ...)",
+        "font-display text-8xl @max-reflow/judgement-body:text-5xl group-data-compact/judgement:text-5xl leading-flat font-bold italic tracking-wide uppercase text-gold bg-linear-to-b from-gold-hi via-gold to-warn bg-clip-text",
+    ),
+    (
+        "Judgement.verdict-grade",
+        "the verdict's colour by grade (data-judgement-*)",
+        "data-judgement-great:text-hud-accent-ink data-judgement-great:from-hud-accent-hi data-judgement-great:via-hud-accent-ink data-judgement-great:to-hud-accent data-judgement-good:text-boon-ink data-judgement-good:from-success-hi data-judgement-good:via-boon-ink data-judgement-good:to-boon data-judgement-bad:text-warn data-judgement-bad:from-warn-hi data-judgement-bad:via-warn data-judgement-bad:to-warn-lo data-judgement-miss:text-fg-muted data-judgement-miss:from-fg-muted data-judgement-miss:via-fg-muted data-judgement-miss:to-fg-subtle",
+    ),
+    (
+        "Judgement.timing",
+        "the Early or Late word under a verdict",
+        "text-xs font-bold tracking-label uppercase text-stage-fg data-timing-early:text-info data-timing-late:text-warn",
+    ),
+    (
+        "Judgement.offset",
+        "the timing offset under a verdict",
+        "text-sm font-bold tabular-nums text-stage-fg data-timing-early:text-info data-timing-late:text-warn",
+    ),
+    (
+        "LaneKeys.key",
+        "a lane's keycap: a bevelled cap that sinks and glows in the accent while held",
+        "rounded-card bg-linear-to-b from-key-hi to-key-lo surface-bevel surface-lip shadow-key inset-ring-regular inset-ring-rim-strong transition duration-fast data-held:from-hud-accent-hi data-held:to-hud-accent data-held:translate-y-xxs data-held:shadow-glow-lg data-held:shadow-hud-accent data-held:inset-ring-hud-accent-hi",
+    ),
+    (
+        "LaneKeys.glyph",
+        "a keycap's key name",
+        "font-display text-4xl @max-reflow/lane-keys-body:text-2xl group-data-compact/lane-keys:text-2xl leading-flat font-bold text-key-fg text-shadow-soft data-held:text-hud-accent-fg",
+    ),
+    (
+        "LaneKeys.beam",
+        "the lit beam rising from a held key",
+        "bg-linear-to-t from-hud-accent/60 via-hud-accent/15 to-transparent opacity-0 transition duration-fast group-data-held/lane:opacity-100",
+    ),
+    (
+        "BattleCommands.command",
+        "a command; data-selected is the highlighted one",
+        "hover:inset-ring-hairline hover:inset-ring-well-rim data-selected:inset-shadow-lit data-selected:inset-ring-regular data-selected:inset-ring-accent disabled:text-fg-subtle",
+    ),
+    (
+        "BattleCommands.icon",
+        "a command's glyph",
+        "text-fg group-disabled/cmd:text-fg-subtle",
+    ),
+    (
+        "BattleCommands.label",
+        "a command's name",
+        "font-display text-lg font-bold uppercase",
+    ),
+    (
+        "TargetFrame.label",
+        "the enemy caption, in the foe's colour",
+        "text-foe-ink",
+    ),
+    (
+        "TargetFrame.portrait",
+        "the enemy's portrait, ringed in the foe's colour",
+        "rounded-card ring ring-foe",
+    ),
+    (
+        "TargetFrame.name",
+        "the enemy's name",
+        "text-title font-display font-bold text-fg",
+    ),
+    (
+        "TargetFrame.level",
+        "the enemy's level chip",
+        "text-caption font-bold tabular-nums",
+    ),
+    (
+        "TargetFrame.effect-icon",
+        "an effect's glyph, coloured by its tone (harm, boon, weak, strong)",
+        "group-data-harm/tone:text-danger group-data-boon/tone:text-success group-data-weak/tone:text-warn group-data-strong/tone:text-info",
+    ),
+    (
+        "TargetFrame.effect-label",
+        "an effect's name, coloured by its tone",
+        "text-caption group-data-harm/tone:text-danger group-data-boon/tone:text-success group-data-weak/tone:text-warn group-data-strong/tone:text-info",
+    ),
+    ("PartyFrames.frame", "the party panel's ink", "text-fg"),
+    (
+        "PartyFrames.empty",
+        "the empty party's message",
+        "text-fg-muted",
+    ),
+    (
+        "PartyFrames.member",
+        "a party member's card; data-selected rings it, data-down dims its rim",
+        "transition duration-control data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:shadow-glow-sm data-down:inset-ring-border-muted",
+    ),
+    (
+        "PartyFrames.portrait",
+        "a member's portrait well",
+        "rounded-card bg-linear-to-b from-well to-surface inset-ring-hairline inset-ring-border",
+    ),
+    (
+        "PartyFrames.portrait-glow",
+        "the glow behind a member's portrait; dimmed and greyed when down",
+        "bg-radial from-hud-accent/15 via-transparent to-transparent group-data-down/member:from-border-muted/15 group-data-down/member:opacity-dim group-data-down/member:grayscale",
+    ),
+    (
+        "PartyFrames.portrait-icon",
+        "the glyph in place of a missing portrait; red when down",
+        "text-fg-muted group-data-down/member:text-danger",
+    ),
+    (
+        "PartyFrames.portrait-art",
+        "a member's portrait; dimmed and greyed when down",
+        "group-data-down/member:opacity-dim group-data-down/member:grayscale",
+    ),
+    (
+        "PartyFrames.level-label",
+        "the Lv mark on a member's level badge",
+        "text-xs font-bold",
+    ),
+    (
+        "PartyFrames.level",
+        "a member's level",
+        "text-xs font-bold tabular-nums",
+    ),
+    (
+        "PartyFrames.name",
+        "a member's name; muted when down",
+        "font-display text-xl font-bold text-fg group-data-down/member:text-fg-muted",
+    ),
+    (
+        "PlaceCard.frame",
+        "the place card: a gunmetal card with cut corners, a lit bevel and a gold rim",
+        "rounded-panel corner-cut bg-linear-to-b from-glass-hi to-glass-lo surface-bevel text-fg shadow-panel inset-ring-regular inset-ring-gold-border/70 animate-pop",
+    ),
+    (
+        "PlaceCard.band",
+        "the region art band at the card's head: a lit gradient under the picture",
+        "bg-linear-to-br from-hud-accent/35 via-plate-hi to-plate-lo",
+    ),
+    (
+        "PlaceCard.band-icon",
+        "the glyph on the band when there is no picture",
+        "text-hud-accent-hi opacity-soft",
+    ),
+    (
+        "PlaceCard.picture-shade",
+        "the shade rising over the band's foot",
+        "bg-linear-to-t from-glass-hi to-transparent",
+    ),
+    (
+        "PlaceCard.region",
+        "the region tag on the band",
+        "px-2.5 py-0.5 rounded-capsule bg-stage/80 inset-ring-hairline inset-ring-stage-border text-stage-fg text-sm font-semibold",
+    ),
+    (
+        "PlaceCard.marker",
+        "the hanging flag on a marked place's band",
+        "rounded-b-card bg-linear-to-b from-gold-hi to-gold text-gold-fg shadow-glow shadow-gold/50",
+    ),
+    (
+        "PlaceCard.name",
+        "the place's name",
+        "font-display text-4xl leading-tight font-bold uppercase text-fg text-shadow-lift",
+    ),
+    (
+        "PlaceCard.level",
+        "the suggested level tag",
+        "px-2.5 py-0.5 rounded-capsule bg-danger/15 inset-ring-hairline inset-ring-danger-border text-danger text-sm font-bold tabular-nums",
+    ),
+    (
+        "PlaceCard.rule",
+        "the gold rule under the name",
+        "bg-linear-to-r from-gold via-gold/60 to-transparent",
+    ),
+    (
+        "PlaceCard.about",
+        "the place's description",
+        "text-base leading-normal text-fg-muted",
+    ),
+    (
+        "PlaceCard.mark",
+        "the square flag button; gold-lit when the place is marked",
+        "data-marked:text-gold data-marked:inset-ring-regular data-marked:inset-ring-gold-border",
+    ),
+    (
+        "PlaceCard.travel",
+        "the Fast travel word on the gold plate",
+        "text-base font-bold uppercase",
+    ),
+    (
+        "PlaceCard.cost",
+        "the travel cost chip on the gold plate",
+        "ms-1 px-2 py-0.5 rounded-capsule bg-shade/40 text-sm font-bold tabular-nums",
+    ),
+    ("TurnOrder.frame", "the turn order's ink", "text-fg"),
+    (
+        "TurnOrder.turn",
+        "a turn: lifted while acting, dimmed and greyed when down",
+        "transition duration-fast data-acting:scale-lift data-down:opacity-dim data-down:grayscale",
+    ),
+    (
+        "TurnOrder.portrait-frame",
+        "a turn's portrait ring: foes in their colour, the actor lit",
+        "rounded-full bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft shadow-plate group-data-foe/turn:from-foe group-data-acting/turn:bg-none group-data-acting/turn:bg-hud-accent group-data-acting/turn:shadow-glow group-data-acting/turn:shadow-hud-accent",
+    ),
+    (
+        "TurnOrder.portrait",
+        "a turn's portrait",
+        "rounded-full bg-plate-hi",
+    ),
+    (
+        "TurnOrder.rule",
+        "the rule leading to the round number",
+        "bg-linear-to-r from-transparent to-rim",
+    ),
+    ("TurnOrder.round", "the round number", "text-xl text-gold"),
+    (
+        "TurnOrder.rule-end",
+        "the rule trailing from the round number",
+        "bg-linear-to-l from-transparent to-rim",
+    ),
+    (
+        "CommandCard.name",
+        "a command's name in its details",
+        "text-reading font-bold",
+    ),
+    (
+        "CommandCard.detail",
+        "a command's description",
+        "text-caption leading-snug text-fg-muted",
+    ),
+    (
+        "CommandCard.cost",
+        "a command's cost",
+        "text-base font-bold tabular-nums",
+    ),
+    (
+        "CommandCard.cost.affordable",
+        "a cost the player can pay",
+        "text-fg",
+    ),
+    (
+        "CommandCard.cost.unaffordable",
+        "a cost the player cannot pay",
+        "text-danger",
+    ),
+    (
+        "CommandCard.reason",
+        "why a command is unavailable",
+        "text-caption leading-snug font-semibold text-danger",
+    ),
+    ("CommandCard.frame", "the command card's ink", "text-fg"),
+    (
+        "CommandCard.count",
+        "a command's cooldown or charge figure on its tile",
+        "tabular-nums",
+    ),
+    (
+        "ProductionQueue.frame",
+        "the production queue's ink",
+        "text-fg",
+    ),
+    (
+        "ProductionQueue.label",
+        "the queue's caption",
+        " group-data-compact/dock-strategy-queue:tracking-normal",
+    ),
+    (
+        "ProductionQueue.item",
+        "a queued item; data-state-blocked turns it to danger",
+        "data-state-blocked:bg-danger text-fg",
+    ),
+    (
+        "ProductionQueue.tile",
+        "a queued item's tile",
+        "rounded-control",
+    ),
+    (
+        "ProductionQueue.ground",
+        "a queued item's ground",
+        "bg-linear-to-b from-plate-hi to-plate-lo",
+    ),
+    (
+        "ProductionQueue.shade",
+        "the shade over a queued item still waiting",
+        "bg-shade-deep",
+    ),
+    (
+        "ProductionQueue.progress",
+        "the build progress sweep over the first item",
+        "nine-tile bg-shade-deep",
+    ),
+    (
+        "ProductionQueue.time",
+        "the time left on the first item",
+        "rounded-control bg-stage/85 text-stage-fg text-xs leading-none font-bold tabular-nums",
+    ),
+    (
+        "ProductionQueue.count",
+        "how many of an item are queued",
+        "leading-tight text-sm font-bold",
+    ),
+    (
+        "ProductionQueue.capacity",
+        "the queue's capacity badge",
+        "tabular-nums",
+    ),
+    (
+        "ProductionQueue.blocked",
+        "why the queue is blocked",
+        "text-sm font-semibold text-danger",
+    ),
+    (
+        "ProductionQueue.empty",
+        "the empty queue's message",
+        "text-sm text-fg-muted",
+    ),
+    (
+        "UnitSelection.frame",
+        "the selection panel's ink",
+        "text-fg",
+    ),
+    (
+        "UnitSelection.empty",
+        "the empty selection's message",
+        "text-base font-semibold text-fg-muted",
+    ),
+    (
+        "UnitSelection.portrait-frame",
+        "the selected unit's portrait ring",
+        "rounded-card bg-hud-accent",
+    ),
+    (
+        "UnitSelection.portrait",
+        "the selected unit's portrait well",
+        "rounded-card bg-plate-hi",
+    ),
+    (
+        "UnitSelection.portrait-icon",
+        "the glyph in place of a missing portrait",
+        "text-fg",
+    ),
+    (
+        "UnitSelection.health",
+        "the selected unit's health bar track",
+        "bg-track shadow-raise ring ring-rim",
+    ),
+    (
+        "UnitSelection.health-fill",
+        "the health bar's fill: gold when hurt, red when low",
+        "bg-success bg-linear-to-b from-sheen to-transparent to-50% group-data-hurt/health:bg-gold group-data-low/health:bg-danger",
+    ),
+    (
+        "UnitSelection.health-value",
+        "the health figure",
+        "text-sm font-bold tabular-nums",
+    ),
+    (
+        "UnitSelection.health-max",
+        "the health maximum",
+        "text-sm font-bold tabular-nums text-fg-muted",
+    ),
+    (
+        "UnitSelection.name",
+        "the selected unit's name",
+        "font-display text-3xl leading-tight font-bold uppercase group-data-compact/dock-strategy-selection:text-xl",
+    ),
+    (
+        "UnitSelection.count",
+        "how many units are selected",
+        "font-display text-xl font-bold tabular-nums text-fg-muted group-data-compact/dock-strategy-selection:text-base",
+    ),
+    (
+        "UnitSelection.line",
+        "the selected unit's one-line description",
+        "text-sm font-semibold text-fg-muted group-data-compact/dock-strategy-selection:text-xs",
+    ),
+    (
+        "UnitSelection.status",
+        "the selected unit's status chip",
+        "leading-loose text-sm font-bold text-gold",
+    ),
+    (
+        "UnitSelection.stat",
+        "a stat chip of the selected unit",
+        "leading-loose text-sm font-bold",
+    ),
+    (
+        "UnitSelection.unit-ground",
+        "a unit tile's ground in a group selection",
+        "bg-linear-to-b from-plate-hi to-plate-lo",
+    ),
+    (
+        "UnitSelection.unit-count",
+        "a unit tile's count",
+        "leading-tight text-sm font-bold",
+    ),
+    (
+        "UnitSelection.unit-health",
+        "a unit tile's health track",
+        "bg-track",
+    ),
+    (
+        "UnitSelection.unit-health-fill",
+        "a unit tile's health fill: gold when hurt, red when low",
+        "bg-success group-data-hurt/meter:bg-gold group-data-low/meter:bg-danger",
+    ),
+    (
+        "UnitSelection.more",
+        "the count of units beyond those shown",
+        "text-sm font-bold tabular-nums",
+    ),
+    (
+        "UnitSelection.unit-focused",
+        "the focused unit's tile in a group selection",
+        "rounded-button bg-hud-accent/25 inset-ring-regular inset-ring-hud-accent text-fg shadow-glow-sm shadow-hud-accent/50",
     ),
 ];

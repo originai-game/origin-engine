@@ -1,5 +1,5 @@
 import { View, t } from "@origingame/engine/ui";
-import { ActionHints, RpgQuestTracker } from "@origingame/engine/ui/components";
+import { ActionHints, QuestTracker } from "@origingame/engine/ui/components";
 import "../../content/ui/hud.en.ts";
 
 export interface HudProps {
@@ -18,7 +18,7 @@ export function Hud(props: HudProps) {
     <View class="absolute inset-0 justify-between p-hud-lg phone:p-2">
       <View class="flex-row justify-end">
         <View class="w-7xl phone:w-full">
-          <RpgQuestTracker label="" name="The Last Light" distance={props.distance} steps={[
+          <QuestTracker label="" name="The Last Light" distance={props.distance} steps={[
             { id: "path", text: "Follow the cliff path", done: false, tag: "" },
             { id: "lamp", text: "Reach the lighthouse", done: false, tag: "" },
           ]} />

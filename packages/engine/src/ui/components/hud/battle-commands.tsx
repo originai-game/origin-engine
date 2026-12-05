@@ -4,7 +4,7 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import { For, Icon, packClass, Show, Text, View, t, type UiEvent } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
-export interface RpgCommandsProps {
+export interface BattleCommandsProps {
   /** Classes after its own on the root (a placement, a width). */
   class?: string;
   /** The commands in order, keyed rows of { id, label, icon, enabled }: label as the game words it (Attack, Skills, Spells, Items, Defend, Flee); icon an atlas icon over the label; enabled false greys the plate and it cannot be pressed. */
@@ -24,7 +24,7 @@ export interface RpgCommandsProps {
  *
  * Also known as: battle menu, command menu, action menu, fight menu, turn menu, jrpg commands.
  */
-export function RpgCommands(props: RpgCommandsProps) {
+export function BattleCommands(props: BattleCommandsProps) {
   const dock = useDockedHudSlot();
   return (
     <View
@@ -36,7 +36,7 @@ export function RpgCommands(props: RpgCommandsProps) {
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
           <Button
-            class={`flex-row items-center justify-center gap-1 group/cmd flex h-xxl min-w-art @Layout.text px-3 py-0 ${packClass("RpgCommands", "command")}`}
+            class={`flex-row items-center justify-center gap-1 group/cmd flex h-xxl min-w-art @Layout.text px-3 py-0 ${packClass("BattleCommands", "command")}`}
             variant={c().id === props.selected ? "primary" : undefined}
             label={c().label}
             selected={c().id === props.selected}
@@ -45,9 +45,9 @@ export function RpgCommands(props: RpgCommandsProps) {
             onPress={(e) => props.onChoose?.(e, c().id)}
           >
             <View class={`flex-col justify-center items-center gap-1 w-full h-full`}>
-              <Icon class={`size-icon-art ${packClass("RpgCommands", "icon")}`} name={c().icon} />
+              <Icon class={`size-icon-art ${packClass("BattleCommands", "icon")}`} name={c().icon} />
               <Text
-                class={`max-w-full px-1 ${packClass("RpgCommands", "label")} whitespace-nowrap overflow-hidden text-ellipsis`}
+                class={`max-w-full px-1 ${packClass("BattleCommands", "label")} whitespace-nowrap overflow-hidden text-ellipsis`}
               >
                 {c().label}
               </Text>
@@ -61,7 +61,7 @@ export function RpgCommands(props: RpgCommandsProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<RpgCommandsProps>> = {
+export const fixtures: Record<string, Partial<BattleCommandsProps>> = {
   default: {"commands":[{"id":"attack","label":"Attack","icon":"sword","enabled":true},{"id":"skills","label":"Skills","icon":"star","enabled":true},{"id":"magic","label":"Magic","icon":"fire","enabled":true},{"id":"items","label":"Items","icon":"potion","enabled":true},{"id":"defend","label":"Defend","icon":"shield","enabled":true},{"id":"flee","label":"Flee","icon":"back","enabled":false}],"selected":"attack"},
   magic: {"commands":[{"id":"attack","label":"Attack","icon":"sword","enabled":true},{"id":"magic","label":"Magic","icon":"fire","enabled":true},{"id":"items","label":"Items","icon":"potion","enabled":false},{"id":"flee","label":"Flee","icon":"back","enabled":true}],"selected":"magic"},
 };

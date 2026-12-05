@@ -70,7 +70,7 @@ export interface RpgBuffState {
   readonly expiring: boolean;
 }
 
-export interface RpgConversationReply {
+export interface ConversationReply {
   readonly id: string;
   readonly number: number;
   readonly text: string;
@@ -91,7 +91,7 @@ export interface RpgHudState {
     readonly open: boolean;
     readonly speakerKey: string;
     readonly line: string;
-    readonly replies: readonly RpgConversationReply[];
+    readonly replies: readonly ConversationReply[];
     readonly selected: string;
   };
   readonly prompt: {

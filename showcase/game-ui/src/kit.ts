@@ -8,7 +8,7 @@ import { kitView } from "./kit-config.ts";
 import { ShellAction } from "./shell-state.ts";
 import { ItemRow } from "./schema/items.ts";
 import { OFFERS, STARTING_GOLD } from "./catalogue.ts";
-import { rpgHud, type RpgBagItem, type RpgBuffState, type RpgConversationReply } from "./hud-state.ts";
+import { rpgHud, type RpgBagItem, type RpgBuffState, type ConversationReply } from "./hud-state.ts";
 
 export { ItemRow } from "./schema/items.ts";
 
@@ -836,7 +836,7 @@ const Play = defineSystem("KitRpg", {
     return shown ? [{ id: s.kind, icon: shown.icon, nameKey: shown.nameKey, stacks: s.stacks, remaining: s.remaining, duration: shown.duration, expiring: s.remaining > 0 && s.remaining <= shown.expiring }] : [];
   });
 
-  // Build live RpgBackpack items from ECS og.Container slots.
+  // Build live Backpack items from ECS og.Container slots.
   const bagItems: RpgBagItem[] = [];
   for (const slotEntity of og.inventory.slots(world, hero)) {
     const stack = world.get(slotEntity, og.ItemStack);
@@ -873,7 +873,7 @@ const Play = defineSystem("KitRpg", {
   const focus = interactor.ok ? interactor.value.focus : 0;
   const view = r.conversation ? og.story.view(world, r.conversation) : null;
   const line = view?.text ?? "";
-  const replies: RpgConversationReply[] = view
+  const replies: ConversationReply[] = view
     ? view.choices.filter((c) => c.enabled).map((c, idx) => ({
         id: c.id,
         number: idx + 1,

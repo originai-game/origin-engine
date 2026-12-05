@@ -4,7 +4,7 @@ import { MapRenderer } from "./map-renderer";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import "../hud/strategy.en.strings.ts";
 
-export interface StrategyMinimapProps {
+export interface TacticalMapProps {
   /** A stable probe target, `#id`, for this minimap. */
   id?: string | undefined;
   /** Caller classes, applied last to the root. */
@@ -34,9 +34,9 @@ function clamp01(v: number): number {
 }
 
 const MinimapPrimitive = definePrimitive({
-  name: "StrategyMinimap",
+  name: "TacticalMap",
   options: { onNavigate: "callback", onPing: "callback" },
-  state: (_options: Pick<StrategyMinimapProps, "onNavigate" | "onPing">) => ({}),
+  state: (_options: Pick<TacticalMapProps, "onNavigate" | "onPing">) => ({}),
   api: (ctx) => ({
     available: () => {
       const names: ("navigate" | "ping")[] = [];
@@ -62,7 +62,7 @@ const MinimapPrimitive = definePrimitive({
  *
  * Also known as: radar, overview map, mini map, tactical map, map overlay.
  */
-export function StrategyMinimap(props: StrategyMinimapProps) {
+export function TacticalMap(props: TacticalMapProps) {
   const dock = useDockedHudSlot();
   const fallback = useHudSlot("minimap");
   const slot = dock ?? fallback;
@@ -79,7 +79,7 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
         id={props.id}
         onNavigate={props.onNavigate}
         onPing={props.onPing}
-        class={`@container/strategy-map @Layout.content w-minimap data-compact:w-minimap-compact max-w-full ${packClass("Plate", "frame", "flush")} ${packClass("StrategyMinimap", "bezel")} ${props.class ?? ""}`}
+        class={`@container/strategy-map @Layout.content w-minimap data-compact:w-minimap-compact max-w-full ${packClass("Plate", "frame", "flush")} ${packClass("TacticalMap", "bezel")} ${props.class ?? ""}`}
         data-compact={slot().compact}
         label={t("strategy.minimap.name")}
         valueText={t("strategy.minimap.view", { x: clamp01(props.viewX), y: clamp01(props.viewY), width: clamp01(props.viewWidth), height: clamp01(props.viewHeight) })}
@@ -104,14 +104,14 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
         <MapRenderer texture={props.map} label="" class="w-full data-compact:w-full pointer-events-none"
           viewport={props.viewWidth > 0 ? { x: clamp01(props.viewX), y: clamp01(props.viewY), width: clamp01(props.viewWidth), height: clamp01(props.viewHeight) } : undefined}
           markers={[
-            ...(props.dots ?? []).map((d) => ({ ...d, x: clamp01(d.x), y: clamp01(d.y), class: packClass("StrategyMinimap", "marker") })),
+            ...(props.dots ?? []).map((d) => ({ ...d, x: clamp01(d.x), y: clamp01(d.y), class: packClass("TacticalMap", "marker") })),
             ...(props.pings ?? []).map((p) => ({ ...p, kind: "alert", x: clamp01(p.x), y: clamp01(p.y) })),
           ]} />
       </MinimapPrimitive.Root>
   );
 }
 
-export const fixtures: Record<string, Partial<StrategyMinimapProps>> = {
+export const fixtures: Record<string, Partial<TacticalMapProps>> = {
   default: {"map":0,"viewX":0.34,"viewY":0.38,"viewWidth":0.34,"viewHeight":0.24,"dots":[{"id":"keep","kind":"own","x":0.22,"y":0.5,"base":true,"label":"Your keep"},{"id":"u1","kind":"own","x":0.44,"y":0.52,"base":false,"label":"Men-at-Arms"},{"id":"u2","kind":"own","x":0.47,"y":0.51,"base":false,"label":"Archers"},{"id":"u3","kind":"own","x":0.5,"y":0.5,"base":false,"label":"Archers"},{"id":"u4","kind":"own","x":0.3,"y":0.36,"base":false,"label":"Villagers"},{"id":"camp","kind":"foe","x":0.82,"y":0.5,"base":true,"label":"Enemy camp"},{"id":"f1","kind":"foe","x":0.7,"y":0.46,"base":false,"label":"Raiders"},{"id":"f2","kind":"foe","x":0.73,"y":0.55,"base":false,"label":"Raiders"},{"id":"gold","kind":"neutral","x":0.2,"y":0.26,"base":false,"label":"Gold mine"}],"pings":[{"id":"p1","x":0.64,"y":0.34,"label":"The east tower is under attack"}]},
   allies: {"map":0,"viewX":0.05,"viewY":0.6,"viewWidth":0.3,"viewHeight":0.22,"dots":[{"id":"keep","kind":"own","x":0.18,"y":0.7,"base":true,"label":"Your keep"},{"id":"ally","kind":"ally","x":0.75,"y":0.25,"base":true,"label":"Ally keep"},{"id":"a1","kind":"ally","x":0.6,"y":0.35,"base":false,"label":"Ally army"},{"id":"relic","kind":"neutral","x":0.5,"y":0.5,"base":false,"label":"Relic"}],"pings":[]},
   empty: {"map":0,"viewX":0,"viewY":0,"viewWidth":0,"viewHeight":0,"dots":[],"pings":[]},

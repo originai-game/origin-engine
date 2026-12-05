@@ -1,9 +1,10 @@
 //! One page per creation genre: what its games usually need, with the API
-//! entries and UI components that answer each need. The knowledge package
-//! owns the table (`genreGuides`); a name it lists that the reference does
-//! not hold fails generation, so a page never points at nothing.
+//! entries that answer each need and the UI components its screens show.
+//! The knowledge package owns the table (`genreGuides`); a name it lists
+//! that the reference does not hold fails generation, so a page never
+//! points at nothing.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -128,14 +129,8 @@ pub fn pages(
                 .push((name.as_str(), summary(body)));
         }
     }
-    // A group no genre names serves them all.
-    let mut owned = BTreeSet::new();
-    for guide in &guides {
-        owned.extend(strings(&guide["ui"], "ui")?);
-    }
-    let general = groups
+    let every = groups
         .iter()
-        .filter(|(group, _)| !owned.contains(*group))
         .map(|(group, list)| format!("`{group}` ({})", list.len()))
         .collect::<Vec<_>>()
         .join(", ");
@@ -180,26 +175,20 @@ pub fn pages(
             }
         }
         body.push_str(
-            "\n**UI components**\n\n`import { Name } from \"@origingame/engine/ui/components\"`.",
+            "\n**UI components**\n\nWhat its screens usually show, each from `import { Name } from \"@origingame/engine/ui/components\"`; `og add ui <Name>` copies one into the game, the game's own to change.\n\n",
         );
-        let made = strings(&guide["ui"], "ui")?;
-        if made.is_empty() {
-            body.push_str(" No group is made for this genre alone.\n");
-        } else {
-            body.push('\n');
-        }
-        for group in made {
-            let list = groups.get(group).ok_or(format!(
-                "genre catalogue: {id} names the component group `{group}`, which the engine does not have"
-            ))?;
-            let _ = write!(body, "\n`{group}`:\n\n");
-            for (name, summary) in list {
-                let _ = writeln!(body, "- `{name}` — {summary}");
-            }
+        for name in strings(&guide["ui"], "ui")? {
+            let (kind, summary) = known
+                .get(name)
+                .filter(|(kind, _)| matches!(kind.as_str(), "component" | "screen" | "control"))
+                .ok_or(format!(
+                    "genre catalogue: {id} names the UI component `{name}`, which the engine does not have"
+                ))?;
+            let _ = writeln!(body, "- `{name}` ({kind}) — {summary}");
         }
         let _ = write!(
             body,
-            "\nThe general groups serve every genre: {general}. `og api list --kind component` lists every component, `og api list --kind screen` the screens and `og api list --kind behavior` what a component of the game's own is built from.\n"
+            "\nEvery built-in component, by what it is for: {every}. `og api list --kind component` lists them all, `og api list --kind screen` the screens and `og api list --kind behavior` what a component of the game's own is built from.\n"
         );
         out.push(super::catalogue::page("genre", id, &body));
     }

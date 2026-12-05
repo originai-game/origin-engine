@@ -134,7 +134,7 @@ export interface GenreNeed {
 export interface GenreGuide {
   /** In the order a game usually stands them up. */
   readonly needs: readonly GenreNeed[];
-  /** The UI component groups made for it (a folder of the engine's `ui/components`); the general groups serve every genre. */
+  /** The built-in UI components its screens usually show, by name; every other one is as free to use. */
   readonly ui: readonly string[];
 }
 
@@ -161,7 +161,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Chapters, the story so far and endings", use: ["og.FlowChapter", "og.FlowEnded", "FlowChaptersScreen", "FlowChartScreen", "FlowGalleryScreen"] },
       SAVES,
     ],
-    ui: [],
+    ui: ["ConversationBacklog", "QtePrompt", "HoldButton"],
   },
   "action-platformer": {
     needs: [
@@ -172,7 +172,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Animated characters", use: ["anim", "og.Flipbook", "og.Skeleton2D", "og.AnimationGraph"] },
       FEEL, BEST,
     ],
-    ui: [],
+    ui: ["VitalsPanel", "Pips", "BossBar", "Combo", "DamageNumbers", "Currency", "TouchControls"],
   },
   shooter: {
     needs: [
@@ -182,12 +182,12 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Weapons, ammunition and cooldowns", use: ["abilities", "og.systems.abilities", "table"] },
       MINDS, BODIES, ITEMS, FEEL, BEST,
     ],
-    ui: ["shooter", "world"],
+    ui: ["Crosshair", "AmmoCounter", "VitalsPanel", "DamageDirection", "HitFeedback", "Killfeed", "MinimapView", "AbilityBar", "PickupFeed", "Loadout", "Scoreboard", "RoundHud", "TouchControls"],
   },
   rpg: {
     needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, MINDS,
       { need: "Places", use: ["file:scene", "tilemap", "procgen"] }, SAVES, FEEL],
-    ui: ["rpg", "world"],
+    ui: ["VitalsPanel", "PartyFrames", "AbilityBar", "StatusGrid", "TargetFrame", "BossBar", "QuestTracker", "MinimapView", "Compass", "InteractionPrompt", "Conversation", "InventoryPanel", "CharacterSheet", "SkillTreePanel", "QuestJournal", "CraftingPanel", "LootWindow", "Shop", "BattleCommands", "TurnOrder", "WorldMap"],
   },
   "puzzle-match": {
     needs: [
@@ -198,7 +198,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Swaps, falls and clears in motion", use: ["tween", "vfx", "og.audio.defineCues", "og.audio.cue"] },
       BEST, SAVES,
     ],
-    ui: ["puzzle"],
+    ui: ["LevelPath", "StarBar", "Pips", "ObjectiveList", "Counter", "Celebration", "Reveal"],
   },
   "strategy-tower-defense": {
     needs: [
@@ -212,7 +212,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "What each side sees", use: ["sight"] },
       FEEL, BEST,
     ],
-    ui: ["strategy"],
+    ui: ["UnitSelection", "CommandCard", "ProductionQueue", "TacticalMap", "Currency", "HudTimer", "OverheadBars", "BannerQueue"],
   },
   racing: {
     needs: [
@@ -223,7 +223,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Lap times and the best one kept", use: ["time", "og.platform.best", "og.platform.submitBest"] },
       FEEL,
     ],
-    ui: ["racing"],
+    ui: ["VehicleTelemetry", "LapHud", "TrackMap", "HudTimer", "Scoreboard"],
   },
   runner: {
     needs: [
@@ -232,7 +232,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "A course made ahead of the runner, the same from a seed", use: ["procgen", "rng"] },
       ITEMS, FEEL, BEST,
     ],
-    ui: [],
+    ui: ["Counter", "Pips", "Combo", "Currency", "TouchControls"],
   },
   "roguelike-card": {
     needs: [
@@ -244,7 +244,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Plays in motion", use: ["tween", "vfx", "og.audio.defineCues", "og.audio.cue"] },
       SAVES,
     ],
-    ui: ["card"],
+    ui: ["CardFace", "CardHand", "CardPiles", "TargetingArrow", "HeroButton", "StatusGrid", "VitalsPanel", "NodeGraph", "Reveal"],
   },
   idle: {
     needs: [
@@ -254,17 +254,17 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       SAVES,
       { need: "Feedback: sound cues and motion", use: ["og.audio.defineCues", "og.audio.cue", "tween"] },
     ],
-    ui: ["idle"],
+    ui: ["Currency", "Counter", "GameTile", "Shop", "Celebration"],
   },
   rhythm: {
     needs: [
       { need: "The song's clock and its beats", use: ["audio", "og.Music", "og.MusicBeat"] },
       { need: "Charts as data", use: ["table", "file:table"] },
       { need: "Presses timed on the tick", use: ["input", "og.KeyDown", "og.PointerDown"] },
-      { need: "The player's audio offset", use: ["CalibrationScreen"] },
+      { need: "The player's audio offset", use: ["Slider", "SettingsScreen"] },
       FEEL, BEST,
     ],
-    ui: ["rhythm"],
+    ui: ["Judgement", "LaneKeys", "Combo", "StarBar", "Counter"],
   },
   arena: {
     needs: [
@@ -273,7 +273,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Standings", use: ["platform", "LeaderboardScreen"] },
       FEEL,
     ],
-    ui: ["arena", "world"],
+    ui: ["Lobby", "PlayerCard", "Scoreboard", "RoundHud", "Killfeed", "VitalsPanel", "AbilityBar", "MinimapView"],
   },
   "open-world": {
     needs: [
@@ -282,7 +282,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "A large world loaded in pieces", use: ["stream", "scene"] },
       BODIES, USE, ITEMS, TALK, MINDS, SAVES, FEEL,
     ],
-    ui: ["world", "rpg"],
+    ui: ["Compass", "MinimapView", "WorldMap", "Waypoint", "PlaceCard", "InteractionPrompt", "QuestTracker", "Nameplate", "LootLabel", "InventoryPanel"],
   },
 };
 

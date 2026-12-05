@@ -34,29 +34,29 @@ export interface CombatLogProps {
  *
  * Also known as: combat feed, battle log, damage log, event log, chat log, action log.
  */
-export function RpgCombatLog(props: CombatLogProps) {
+export function CombatLog(props: CombatLogProps) {
   const max = () => Math.max(props.max ?? 6, 1);
   const shown = () => (props.lines ?? []).slice(-max());
   const age = (i: number) => shown().length - 1 - i;
   return (
     <View class={`flex-col items-start gap-y-1 w-pane-xs max-w-full ${props.class ?? ""}`} role="log" live="polite" label={props.title || t("rpg.log.name")}>
       <Show when={props.title}>
-        <Text class={`px-2 whitespace-nowrap ${packClass("RpgCombatLog", "title")}`}>{props.title}</Text>
+        <Text class={`px-2 whitespace-nowrap ${packClass("CombatLog", "title")}`}>{props.title}</Text>
       </Show>
       <For each={shown()} key={(l) => l.id}>
         {(l, i) => (
           <View
-            class={`group/line relative flex-row items-center gap-x-3 w-full ps-2.5 pe-3 py-1 ${packClass("RpgCombatLog", "line")} ${packClass("RpgCombatLog", "tone", l().tone === "damage" || l().tone === "heal" || l().tone === "crit" ? l().tone : "plain")}`}
+            class={`group/line relative flex-row items-center gap-x-3 w-full ps-2.5 pe-3 py-1 ${packClass("CombatLog", "line")} ${packClass("CombatLog", "tone", l().tone === "damage" || l().tone === "heal" || l().tone === "crit" ? l().tone : "plain")}`}
             style={{ opacity: Math.max(1 - age(i()) * 0.14, 0.3) }}
             data-tone-damage={l().tone === "damage"}
             data-tone-heal={l().tone === "heal"}
             data-tone-crit={l().tone === "crit"}
           >
-            <View class={`absolute inset-0 pointer-events-none ${packClass("RpgCombatLog", "fade")}`} />
+            <View class={`absolute inset-0 pointer-events-none ${packClass("CombatLog", "fade")}`} />
             <View class="absolute inset-y-xs start-0 w-indicator rounded-capsule bg-current pointer-events-none" />
-            <Text class={`relative flex-1 min-w-0 ${packClass("RpgCombatLog", "text")}`}>{l().text}</Text>
+            <Text class={`relative flex-1 min-w-0 ${packClass("CombatLog", "text")}`}>{l().text}</Text>
             <Show when={l().detail}>
-              <Text class={`relative shrink-0 whitespace-nowrap ${packClass("RpgCombatLog", "detail")}`} cue={l().tone === "crit" ? "stamp" : "pop"}>{l().detail}</Text>
+              <Text class={`relative shrink-0 whitespace-nowrap ${packClass("CombatLog", "detail")}`} cue={l().tone === "crit" ? "stamp" : "pop"}>{l().detail}</Text>
             </Show>
           </View>
         )}

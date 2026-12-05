@@ -5,7 +5,7 @@ import { EmptyState } from "../base/empty-state";
 import { Spinner } from "../base/spinner";
 import "./dialogue.en.strings.ts";
 
-export interface RpgConversationBacklogProps {
+export interface ConversationBacklogProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** The history title; empty uses Conversation history. */
@@ -40,18 +40,18 @@ export interface RpgConversationBacklogProps {
  *
  * Also known as: dialogue log, backlog, chat history, message log, transcript, text history.
  */
-export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
+export function ConversationBacklog(props: ConversationBacklogProps) {
   return (
-    <View class={`@container/conversation-backlog-body @Layout.pane w-pane-lg max-w-full max-h-full gap-md ${packClass("RpgConversationBacklog", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
-      <View class={`flex-row items-center gap-md pb-sm ${packClass("RpgConversationBacklog", "header")}`}>
+    <View class={`@container/conversation-backlog-body @Layout.pane w-pane-lg max-w-full max-h-full gap-md ${packClass("ConversationBacklog", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
+      <View class={`flex-row items-center gap-md pb-sm ${packClass("ConversationBacklog", "header")}`}>
         <Icon class="size-icon-xl text-gold" name="book" />
-        <Text class={`@Layout.viewport ${packClass("RpgConversationBacklog", "title")}`}>
+        <Text class={`@Layout.viewport ${packClass("ConversationBacklog", "title")}`}>
           {props.title || t("rpg.talk.history")}
         </Text>
         <IconButton size="lg" icon="close" label={t("rpg.talk.close")} onPress={(e) => props.onClose?.(e)} />
       </View>
       <Show when={(props.loading ?? false)}>
-        <View class={`flex-row items-center gap-sm p-sm ${packClass("RpgConversationBacklog", "status")} ${packClass("Well", "frame")}`} role="status">
+        <View class={`flex-row items-center gap-sm p-sm ${packClass("ConversationBacklog", "status")} ${packClass("Well", "frame")}`} role="status">
           <Spinner name={t("rpg.talk.historyLoading")} />
           <Text>{t("rpg.talk.historyLoading")}</Text>
         </View>
@@ -65,21 +65,21 @@ export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
         <For each={(props.lines ?? [])} key={(entry) => entry.id}>
           {(entry) => (
             <View
-              class={`group/row relative flex-row items-start gap-md py-md ps-lg pe-md corner-cut ${packClass("RpgConversationBacklog", "entry")} ${packClass("List", "item")}`}
+              class={`group/row relative flex-row items-start gap-md py-md ps-lg pe-md corner-cut ${packClass("ConversationBacklog", "entry")} ${packClass("List", "item")}`}
               data-playing={entry().id === props.playing}
               data-narration={!entry().speaker}
             >
-              <View class={`absolute start-0 inset-y-0 w-indicator ${packClass("RpgConversationBacklog", "rail")}`} />
-              <View class={`size-lg @Layout.content items-center justify-center clip-octagon ${packClass("RpgConversationBacklog", "mark")}`}>
+              <View class={`absolute start-0 inset-y-0 w-indicator ${packClass("ConversationBacklog", "rail")}`} />
+              <View class={`size-lg @Layout.content items-center justify-center clip-octagon ${packClass("ConversationBacklog", "mark")}`}>
                 <Show when={entry().speaker} fallback={<Icon class="size-icon-lg" name="book" />}>
                   <Text class="font-display text-2xl font-bold">{Array.from(entry().speaker)[0] ?? ""}</Text>
                 </Show>
               </View>
               <View class="@Layout.fill min-w-0 gap-xs">
-                <Text class={packClass("RpgConversationBacklog", "speaker")} data-narration={!entry().speaker}>
+                <Text class={packClass("ConversationBacklog", "speaker")} data-narration={!entry().speaker}>
                   {entry().speaker || t("rpg.talk.narration")}
                 </Text>
-                <Text class={packClass("RpgConversationBacklog", "text")} data-narration={!entry().speaker}>
+                <Text class={packClass("ConversationBacklog", "text")} data-narration={!entry().speaker}>
                   {entry().text}
                 </Text>
               </View>
@@ -101,7 +101,7 @@ export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<RpgConversationBacklogProps>> = {
+export const fixtures: Record<string, Partial<ConversationBacklogProps>> = {
   default: {"title":"","lines":[{"id":"a","speaker":"Lady Marissa","text":"The road ahead is dangerous. Once we cross the Ashbridge, there is no turning back.","canReplay":true},{"id":"b","speaker":"Brenna","text":"We have no choice. Lead the way.","canReplay":true},{"id":"c","speaker":"","text":"The wind dies across the sunken courtyard.","canReplay":false},{"id":"d","speaker":"Lady Marissa","text":"Then keep your blade close and your lantern closer.","canReplay":true}],"playing":"b","hasOlder":true,"loading":false},
   empty: {},
   loading: {"loading":true},

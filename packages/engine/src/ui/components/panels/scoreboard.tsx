@@ -28,7 +28,7 @@ export interface ScoreboardRow {
   disconnected?: boolean;
 }
 
-export interface ArenaScoreboardProps {
+export interface ScoreboardProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** The board's heading; empty takes the kit's (Scoreboard). */
@@ -49,51 +49,51 @@ export interface ArenaScoreboardProps {
   split?: boolean;
 }
 
-const STAT = `min-w-xl text-center whitespace-nowrap ${packClass("ArenaScoreboard", "stat")} ${packClass("Count", "roll")}`;
-const HEAD = `min-w-xl text-center whitespace-nowrap ${packClass("ArenaScoreboard", "caption")}`;
+const STAT = `min-w-xl text-center whitespace-nowrap ${packClass("Scoreboard", "stat")} ${packClass("Count", "roll")}`;
+const HEAD = `min-w-xl text-center whitespace-nowrap ${packClass("Scoreboard", "caption")}`;
 
 function Band(props: { team: "a" | "b"; name: string; score: string; kda: boolean; rows: ReadonlyArray<ScoreboardRow> }) {
   return (
-    <View class={`@container/scoreboard-band flex-col min-w-0 ${packClass("ArenaScoreboard", "band", props.team)}`} role="table" label={props.name}>
-      <View class={`flex-row items-center gap-x-3 w-full ${packClass("ArenaScoreboard", "band-head", props.team)}`} role="row">
+    <View class={`@container/scoreboard-band flex-col min-w-0 ${packClass("Scoreboard", "band", props.team)}`} role="table" label={props.name}>
+      <View class={`flex-row items-center gap-x-3 w-full ${packClass("Scoreboard", "band-head", props.team)}`} role="row">
         <Show when={props.score != ""}>
-          <Text class={`@Layout.content min-w-xxl text-center ${packClass("ArenaScoreboard", "team-score")} ${packClass("Count", "roll")}`} description={t("arena.score.teamScore")} cue="beat" cueKey={props.score}>{props.score}</Text>
+          <Text class={`@Layout.content min-w-xxl text-center ${packClass("Scoreboard", "team-score")} ${packClass("Count", "roll")}`} description={t("arena.score.teamScore")} cue="beat" cueKey={props.score}>{props.score}</Text>
         </Show>
-        <Text class={`@Layout.fill truncate ${packClass("ArenaScoreboard", "team")}`} role="columnheader">{props.name}</Text>
+        <Text class={`@Layout.fill truncate ${packClass("Scoreboard", "team")}`} role="columnheader">{props.name}</Text>
         <Show when={props.kda}>
           <Text class={`${HEAD} @max-reflow/scoreboard-band:hidden`} role="columnheader" label={t("arena.score.killsName")}>{t("arena.score.kills")}</Text>
           <Text class={`${HEAD} @max-reflow/scoreboard-band:hidden`} role="columnheader" label={t("arena.score.deathsName")}>{t("arena.score.deaths")}</Text>
           <Text class={`${HEAD} @max-reflow/scoreboard-band:hidden`} role="columnheader" label={t("arena.score.assistsName")}>{t("arena.score.assists")}</Text>
         </Show>
-        <Text class={`min-w-3xl text-end whitespace-nowrap ${packClass("ArenaScoreboard", "caption")}`} role="columnheader">{t("arena.score.score")}</Text>
+        <Text class={`min-w-3xl text-end whitespace-nowrap ${packClass("Scoreboard", "caption")}`} role="columnheader">{t("arena.score.score")}</Text>
       </View>
       <View class={`flex-col gap-y-1 pt-1 ${packClass("List", "cascade")}`}>
         <For each={props.rows} key={(r) => r.id}>
           {(r) => (
             <View
-              class={`flex-row items-center gap-x-3 min-h-header ${packClass("ArenaScoreboard", "row")} ${r().disconnected ? packClass("ArenaScoreboard", "row", "out") : r().local ? packClass("ArenaScoreboard", "row", "local") : ""} ${packClass("List", "item")}`}
+              class={`flex-row items-center gap-x-3 min-h-header ${packClass("Scoreboard", "row")} ${r().disconnected ? packClass("Scoreboard", "row", "out") : r().local ? packClass("Scoreboard", "row", "local") : ""} ${packClass("List", "item")}`}
               role="row"
               current={r().local === true}
             >
               <View class="@Layout.fill flex-row items-center gap-x-2 min-w-0" role="rowheader" label={r().name}>
-                <View class={`@Layout.content size-lg overflow-hidden flex-row items-center justify-center ${packClass("ArenaScoreboard", "portrait", props.team)}`}>
-                  <Show when={(r().portrait ?? 0) != 0} fallback={<Icon class={`size-icon-xl ${packClass("ArenaScoreboard", "portrait-icon")}`} name={r().icon || "person"} />}>
+                <View class={`@Layout.content size-lg overflow-hidden flex-row items-center justify-center ${packClass("Scoreboard", "portrait", props.team)}`}>
+                  <Show when={(r().portrait ?? 0) != 0} fallback={<Icon class={`size-icon-xl ${packClass("Scoreboard", "portrait-icon")}`} name={r().icon || "person"} />}>
                     <Image class="size-full object-cover" src={r().portrait ?? 0} />
                   </Show>
                 </View>
                 <View class="@Layout.fill flex-col min-w-0">
-                  <Text class={`@Layout.text truncate ${packClass("ArenaScoreboard", "name")}`}>{r().name}</Text>
+                  <Text class={`@Layout.text truncate ${packClass("Scoreboard", "name")}`}>{r().name}</Text>
                   <Show when={r().local === true || r().disconnected === true}>
-                    <Text class={packClass("ArenaScoreboard", "tag", r().disconnected ? "out" : "you")}>{r().disconnected ? t("arena.score.disconnected") : t("arena.you")}</Text>
+                    <Text class={packClass("Scoreboard", "tag", r().disconnected ? "out" : "you")}>{r().disconnected ? t("arena.score.disconnected") : t("arena.you")}</Text>
                   </Show>
                 </View>
               </View>
               <Show when={props.kda}>
                 <Text class={`${STAT} @max-reflow/scoreboard-band:hidden`} role="cell" label={t("arena.score.killsName")}>{formatNumber(r().kills ?? 0)}</Text>
-                <Text class={`${STAT} ${packClass("ArenaScoreboard", "stat", "deaths")} @max-reflow/scoreboard-band:hidden`} role="cell" label={t("arena.score.deathsName")}>{formatNumber(r().deaths ?? 0)}</Text>
+                <Text class={`${STAT} ${packClass("Scoreboard", "stat", "deaths")} @max-reflow/scoreboard-band:hidden`} role="cell" label={t("arena.score.deathsName")}>{formatNumber(r().deaths ?? 0)}</Text>
                 <Text class={`${STAT} @max-reflow/scoreboard-band:hidden`} role="cell" label={t("arena.score.assistsName")}>{formatNumber(r().assists ?? 0)}</Text>
               </Show>
-              <Text class={`min-w-3xl text-end whitespace-nowrap ${packClass("ArenaScoreboard", "score")} ${packClass("Count", "roll")}`} role="cell">{formatNumber(r().score ?? 0)}</Text>
+              <Text class={`min-w-3xl text-end whitespace-nowrap ${packClass("Scoreboard", "score")} ${packClass("Count", "roll")}`} role="cell">{formatNumber(r().score ?? 0)}</Text>
             </View>
           )}
         </For>
@@ -114,17 +114,17 @@ function Band(props: { team: "a" | "b"; name: string; score: string; kda: boolea
  *
  * Also known as: score table, kda table, leaderboard, match stats, tab scoreboard, team stats.
  */
-export function ArenaScoreboard(props: ArenaScoreboardProps) {
+export function Scoreboard(props: ScoreboardProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("arena.score.title");
   const rows = () => props.rows ?? [];
   const nameA = () => props.nameA || t("arena.team.a");
   const nameB = () => props.nameB || t("arena.team.b");
   const kda = () => (props.columns ?? "kda") == "kda";
   return (
-    <View class={`@container/scoreboard-panel w-full max-w-pane-xl max-h-full flex-col gap-y-3 ${packClass("ArenaScoreboard", "root")} ${props.class ?? ""}`} label={heading()} data-split={props.split === true}>
-      <Text role="heading" level={2} class={`w-full text-center ${packClass("ArenaScoreboard", "heading")}`}>{heading()}</Text>
+    <View class={`@container/scoreboard-panel w-full max-w-pane-xl max-h-full flex-col gap-y-3 ${packClass("Scoreboard", "root")} ${props.class ?? ""}`} label={heading()} data-split={props.split === true}>
+      <Text role="heading" level={2} class={`w-full text-center ${packClass("Scoreboard", "heading")}`}>{heading()}</Text>
       <Show when={rows().length} fallback={<EmptyState icon="trophy" title={t("arena.score.empty")} />}>
-        <Scroll class={packClass("ArenaScoreboard", "list")} contentClass="w-full">
+        <Scroll class={packClass("Scoreboard", "list")} contentClass="w-full">
           <View class="@Layout.grid grid-cols-1 items-start gap-4 w-full @reflow/scoreboard-panel:data-split:grid-cols-2" data-split={props.split === true}>
             <Band team="a" name={nameA()} score={props.scoreA ?? ""} kda={kda()} rows={rows().filter((r) => r.team == "a")} />
             <Band team="b" name={nameB()} score={props.scoreB ?? ""} kda={kda()} rows={rows().filter((r) => r.team == "b")} />
@@ -135,7 +135,7 @@ export function ArenaScoreboard(props: ArenaScoreboardProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<ArenaScoreboardProps>> = {
+export const fixtures: Record<string, Partial<ScoreboardProps>> = {
   default: { title: "", columns: "kda", nameA: "", nameB: "", scoreA: "7", scoreB: "5", split: false, rows: [
     { id: "kai", team: "a", name: "Kai", icon: "shield", kills: 12, deaths: 4, assists: 6, score: 2840 },
     { id: "you", team: "a", name: "Rhea", icon: "sword", kills: 9, deaths: 5, assists: 11, score: 2410, local: true },

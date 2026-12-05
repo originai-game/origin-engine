@@ -3,7 +3,7 @@ import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Scroll, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
 import "../hud/rpg.en.strings.ts";
 
-export interface RpgQuestDetailProps {
+export interface QuestDetailProps {
   /** Classes after its own on the card (a placement, a size). */
   class?: string;
   /** The quest's name, on the art band; also the card's label. */
@@ -50,30 +50,30 @@ export interface RpgQuestDetailProps {
  *
  * Also known as: quest log, quest journal, mission details, quest info, quest window, objectives.
  */
-export function RpgQuestDetail(props: RpgQuestDetailProps) {
+export function QuestDetail(props: QuestDetailProps) {
   const firstStage = () => (props.objectives ?? []).findIndex((o) => o.step === 0 && !o.done);
   const main = () => props.offered ? t("rpg.quest.accept") : props.tracked ? t("rpg.quest.untrack") : t("rpg.quest.track");
   return (
-    <View class={`@container/quest-detail-body group/frame flex-col size-full @Layout.pane overflow-hidden ${packClass("Panel", "frame")} ${packClass("Panel", "frame", "flush")} ${packClass("RpgQuestDetail", "frame")} ${props.class ?? ""}`} label={props.name} sound="open">
+    <View class={`@container/quest-detail-body group/frame flex-col size-full @Layout.pane overflow-hidden ${packClass("Panel", "frame")} ${packClass("Panel", "frame", "flush")} ${packClass("QuestDetail", "frame")} ${props.class ?? ""}`} label={props.name} sound="open">
       {/* Art band */}
-      <View class={`relative @Layout.content w-full min-h-4xl @max-reflow/quest-detail-body:min-h-3xl overflow-hidden ${packClass("RpgQuestDetail", "band")}`}>
+      <View class={`relative @Layout.content w-full min-h-4xl @max-reflow/quest-detail-body:min-h-3xl overflow-hidden ${packClass("QuestDetail", "band")}`}>
         <Show when={props.scenery !== 0}>
           <Image class="absolute inset-0 size-full object-cover" src={props.scenery} />
         </Show>
         <Show when={props.scenery === 0}>
-          <Icon class={`absolute end-lg top-1/2 -translate-y-1/2 size-4xl ${packClass("RpgQuestDetail", "band-glyph")}`} name={props.offered ? "flag" : "crown"} />
+          <Icon class={`absolute end-lg top-1/2 -translate-y-1/2 size-4xl ${packClass("QuestDetail", "band-glyph")}`} name={props.offered ? "flag" : "crown"} />
         </Show>
-        <View class={`absolute inset-0 ${packClass("RpgQuestDetail", "band-shade")}`} />
+        <View class={`absolute inset-0 ${packClass("QuestDetail", "band-shade")}`} />
         <View class="absolute bottom-0 start-0 end-0 flex-col items-start gap-1.5 px-6 pb-4 @max-reflow/quest-detail-body:px-4">
           <Show when={props.label}>
-            <View class={`flex-row items-center gap-1.5 ${packClass("RpgQuestDetail", "kind")}`}>
+            <View class={`flex-row items-center gap-1.5 ${packClass("QuestDetail", "kind")}`}>
               <Icon class="size-icon-sm" name="star" />
               <Text class="whitespace-nowrap">{props.label}</Text>
             </View>
           </Show>
-          <Text class={`max-w-full ${packClass("RpgQuestDetail", "name")}`} role="heading" level={2}>{props.name}</Text>
+          <Text class={`max-w-full ${packClass("QuestDetail", "name")}`} role="heading" level={2}>{props.name}</Text>
           <Show when={props.giver}>
-            <Text class={`max-w-full ${packClass("RpgQuestDetail", "giver")}`}>{props.giver}</Text>
+            <Text class={`max-w-full ${packClass("QuestDetail", "giver")}`}>{props.giver}</Text>
           </Show>
         </View>
       </View>
@@ -83,26 +83,26 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
           <Scroll class="absolute inset-0 mask-scroll-y" contentClass="@Layout.content w-full">
             <View class="flex-col gap-4 pt-4 px-6 pb-5 @max-reflow/quest-detail-body:px-4">
               <Show when={props.summary}>
-                <Text class={`max-w-pane-md ${packClass("RpgQuestDetail", "summary")}`}>{props.summary}</Text>
+                <Text class={`max-w-pane-md ${packClass("QuestDetail", "summary")}`}>{props.summary}</Text>
               </Show>
               <Show when={(props.objectives ?? []).length}>
                 <View class="flex-col gap-2" role="group" label={t("rpg.quest.objectives")}>
-                  <Text class={packClass("RpgQuestDetail", "section")} role="heading" level={3}>{t("rpg.quest.objectives")}</Text>
+                  <Text class={packClass("QuestDetail", "section")} role="heading" level={3}>{t("rpg.quest.objectives")}</Text>
                   <View class={`flex-col gap-1.5 ${packClass("List", "cascade")}`} role="list">
                     <For each={props.objectives ?? []} key={(o) => o.id}>
                       {(o, i) => (
-                        <View class={`group/obj flex-row items-center gap-3 px-3 py-2 data-step1:ms-8 ${packClass("RpgQuestDetail", "objective")} ${packClass("List", "item")}`} role="listitem" label={o().text} checked={o().done} data-step1={o().step === 1} data-current={i() === firstStage()} data-done={o().done}>
-                          <View class={`@Layout.content size-icon-xl group-data-step1/obj:size-icon-lg flex-row items-center justify-center ${packClass("RpgQuestDetail", "check")}`} cue="stamp" cueKey={o().done ? 1 : 0}>
+                        <View class={`group/obj flex-row items-center gap-3 px-3 py-2 data-step1:ms-8 ${packClass("QuestDetail", "objective")} ${packClass("List", "item")}`} role="listitem" label={o().text} checked={o().done} data-step1={o().step === 1} data-current={i() === firstStage()} data-done={o().done}>
+                          <View class={`@Layout.content size-icon-xl group-data-step1/obj:size-icon-lg flex-row items-center justify-center ${packClass("QuestDetail", "check")}`} cue="stamp" cueKey={o().done ? 1 : 0}>
                             <Show when={o().done}>
                               <Icon class="size-icon-lg group-data-step1/obj:size-icon-sm" name="check" />
                             </Show>
                           </View>
-                          <Text class={`@Layout.fill ${packClass("RpgQuestDetail", "objective-text")}`}>{o().text}</Text>
+                          <Text class={`@Layout.fill ${packClass("QuestDetail", "objective-text")}`}>{o().text}</Text>
                           <Show when={o().optional}>
-                            <Text class={`@Layout.content whitespace-nowrap ${packClass("RpgQuestDetail", "optional")}`}>{t("rpg.quest.optional")}</Text>
+                            <Text class={`@Layout.content whitespace-nowrap ${packClass("QuestDetail", "optional")}`}>{t("rpg.quest.optional")}</Text>
                           </Show>
                           <Show when={o().progress}>
-                            <Text class={`@Layout.content whitespace-nowrap ${packClass("RpgQuestDetail", "progress")}`}>{o().progress}</Text>
+                            <Text class={`@Layout.content whitespace-nowrap ${packClass("QuestDetail", "progress")}`}>{o().progress}</Text>
                           </Show>
                         </View>
                       )}
@@ -113,21 +113,21 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
             </View>
           </Scroll>
         </View>
-        <View class={`flex-col w-2/5 max-w-pane-sm @max-reflow/quest-detail-body:w-full @max-reflow/quest-detail-body:max-w-full @Layout.content gap-4 p-5 @max-reflow/quest-detail-body:p-4 ${packClass("RpgQuestDetail", "aside")}`}>
+        <View class={`flex-col w-2/5 max-w-pane-sm @max-reflow/quest-detail-body:w-full @max-reflow/quest-detail-body:max-w-full @Layout.content gap-4 p-5 @max-reflow/quest-detail-body:p-4 ${packClass("QuestDetail", "aside")}`}>
           <Show when={(props.rewards ?? []).length}>
             <View class="flex-col gap-2" role="group" label={t("rpg.quest.rewards")}>
-              <Text class={packClass("RpgQuestDetail", "section")} role="heading" level={3}>{t("rpg.quest.rewards")}</Text>
+              <Text class={packClass("QuestDetail", "section")} role="heading" level={3}>{t("rpg.quest.rewards")}</Text>
               <View class={`flex-row flex-wrap gap-3 ${packClass("List", "cascade")}`} role="list">
                 <For each={props.rewards ?? []} key={(r) => r.id}>
                   {(r) => (
                     <View class={`group/reward flex-col items-center gap-1 w-art ${packClass("List", "item")}`} role="listitem" label={r().amount ? `${r().amount} ${r().label}` : r().label}>
-                      <View class={`relative size-art flex-row items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", r().rarity || "common")} ${packClass("RpgQuestDetail", "reward")}`} data-rarity={r().rarity}>
-                        <Icon class={`size-icon-display ${packClass("RpgQuestDetail", "reward-icon")}`} name={r().icon} />
+                      <View class={`relative size-art flex-row items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", r().rarity || "common")} ${packClass("QuestDetail", "reward")}`} data-rarity={r().rarity}>
+                        <Icon class={`size-icon-display ${packClass("QuestDetail", "reward-icon")}`} name={r().icon} />
                         <Show when={r().amount}>
-                          <Text class={`absolute bottom-xxs end-xs ${packClass("RpgQuestDetail", "reward-amount")}`}>{r().amount}</Text>
+                          <Text class={`absolute bottom-xxs end-xs ${packClass("QuestDetail", "reward-amount")}`}>{r().amount}</Text>
                         </Show>
                       </View>
-                      <Text class={`max-w-full text-center line-clamp-2 ${packClass("RpgQuestDetail", "reward-name")}`}>{r().label}</Text>
+                      <Text class={`max-w-full text-center line-clamp-2 ${packClass("QuestDetail", "reward-name")}`}>{r().label}</Text>
                     </View>
                   )}
                 </For>
@@ -141,13 +141,13 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
                 <Button class="w-full min-h-control-lg flex-row items-center justify-center gap-2" variant={props.tracked && !props.offered ? "neutral" : "primary"} label={main()}
                   onPress={(e) => props.offered ? props.onAccept?.(e) : props.onTrack?.(e)}>
                   <Icon class="size-icon-lg" name={props.offered ? "check" : "flag"} />
-                  <Text class={packClass("RpgQuestDetail", "action-label")}>{main()}</Text>
+                  <Text class={packClass("QuestDetail", "action-label")}>{main()}</Text>
                 </Button>
               </Show>
               <Show when={props.canLocate}>
                 <Button class="w-full min-h-control flex-row items-center justify-center gap-2" variant="neutral" label={t("rpg.quest.locate")} onPress={(e) => props.onLocate?.(e)}>
                   <Icon class="size-icon-lg" name="map" />
-                  <Text class={packClass("RpgQuestDetail", "action-label")}>{t("rpg.quest.locate")}</Text>
+                  <Text class={packClass("QuestDetail", "action-label")}>{t("rpg.quest.locate")}</Text>
                 </Button>
               </Show>
             </View>
@@ -174,7 +174,7 @@ const rewards = [
   { id: "c", icon: "crown", label: "Crown of Caer Velin", amount: "", rarity: "legendary" },
 ];
 
-export const fixtures: Record<string, Partial<RpgQuestDetailProps>> = {
+export const fixtures: Record<string, Partial<QuestDetailProps>> = {
   default: { name: "The Hollow Crown", label: "Main quest", giver: "Abbot Hale · Caer Velin", summary: "The crown is said to lie within the ruins of Caer Velin, where the old kings were buried with their oaths. The abbot’s map marks a way in beneath the eastern tower.", objectives, rewards, scenery: 0, offered: false, tracked: false, canTrack: true, canLocate: true },
   tracked: { name: "The Hollow Crown of Caer Velin", label: "Main quest", giver: "Abbot Hale · Caer Velin", summary: "The gravekeeper warns that the oath-bound do not sleep, and that whoever wears the crown inherits every promise its kings broke.", objectives, rewards, scenery: 0, offered: false, tracked: true, canTrack: true, canLocate: true },
   offered: { name: "Wolves at the Mill", label: "Side quest", giver: "Miller Orla · Thornbrook", summary: "Something has been taking sheep from the mill pasture at night. Orla will pay for the pelts.", objectives: [{ id: "w", text: "Hunt the grey wolves", done: false, optional: false, step: 0, progress: "0 / 6" }, { id: "p", text: "Bring the pelts to Orla", done: false, optional: false, step: 0, progress: "" }], rewards: [{ id: "g", icon: "coin", label: "Gold", amount: "250", rarity: "common" }, { id: "b", icon: "bag", label: "Miller’s satchel", amount: "", rarity: "uncommon" }], scenery: 0, offered: true, tracked: false, canTrack: true, canLocate: false },

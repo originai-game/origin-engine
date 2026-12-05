@@ -8,8 +8,8 @@ import {
   DamageNumbers,
   InteractionPrompt,
   OverheadBars,
-  RpgConversation,
-  RpgQuestTracker,
+  Conversation,
+  QuestTracker,
   StatusGrid,
   VitalsPanel,
 } from "@origingame/engine/ui/components";
@@ -24,7 +24,7 @@ function renderKitHud(world: World) {
   return (
     <View class="absolute inset-0 pointer-events-none @container text-fg">
       <HudDock slot="objectives" class="max-w-pane-sm">
-        <RpgQuestTracker
+        <QuestTracker
           label={t("kit.rpg.quest.label")}
           name={t(state().questNameKey)}
           steps={state().questSteps.map((s) => ({
@@ -92,7 +92,7 @@ function renderKitHud(world: World) {
           label={t(state().conversation.speakerKey)}
           onClose={() => sendRpgUi(world, "close-dialogue")}
         >
-          <RpgConversation
+          <Conversation
             speaker={t(state().conversation.speakerKey)}
             portrait={0}
             line={state().conversation.line}
