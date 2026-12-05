@@ -266,7 +266,8 @@ impl CommandSpec {
                 "runtime":s,"tier":s,"renderer":s,"adapterError":nullable_schema(s.clone()),"gpuTimestamps":b,"quit":b,"unchecked":strings,"uncheckedCount":i,
                 "audio":record,"outputs":strings,"warnings":strings,"expectations":record,"assertions":record,"forks":records,"restart":record
             }),
-            "dev" => {
+            // `og ui` serves its workbench through dev's web server and reports as it does.
+            "dev" | "ui" => {
                 json!({"event":s,"url":s,"build":i,"restarts":i,"check":record,"report":record,"tick":i,"rendered":b,"timings":record,"latencyMs":n})
             }
             "probe" => {
