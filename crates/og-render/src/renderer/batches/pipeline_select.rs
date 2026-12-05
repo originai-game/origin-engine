@@ -133,7 +133,7 @@ impl Renderer {
             .chain(self.lit.pbr_pipelines.values())
             .chain(self.prepass.lean_prepass_pipelines.values())
             .chain(self.prepass.prepass_pipelines.values())
-            .any(|v| !v.ready(f));
+            .any(|v| v.compiling(f));
         let array = self.lit.array_maps.iter();
         let physical = self.lit.physical.iter();
         let once = (self.cache.surface_prepass_pipelines.values())
@@ -146,12 +146,12 @@ impl Renderer {
                     .flat_map(|a| a.lit.values().chain(a.prepass.values())),
             )
             .chain(physical.flat_map(|p| p.pipelines.values()))
-            .any(|p| p.poll().is_none());
+            .any(|p| p.asked() && p.poll().is_none());
         let shadows = (self.shadows.shadow_pipelines.values())
             .chain(self.shadows.compact_shadow_pipelines.values())
             .chain(self.cache.hook_shadow_pipelines.values())
             .chain(array.flat_map(|a| a.shadow.values()))
-            .any(|s| s.poll().is_none());
+            .any(|s| s.asked() && s.poll().is_none());
         varying || once || shadows
     }
 

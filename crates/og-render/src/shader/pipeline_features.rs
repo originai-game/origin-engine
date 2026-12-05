@@ -346,6 +346,8 @@ pub(crate) trait Cell {
     fn poll(&self) -> Option<&Self::Value>;
     /// Its value for a draw, by the frame's policy (gpu/deferred.rs).
     fn get(&self) -> Option<&Self::Value>;
+    /// Whether it has been asked for (or made).
+    fn asked(&self) -> bool;
     /// Takes what the full variant `full` draws at (its sample count).
     fn follow(&self, _full: &Self) {}
 }
@@ -361,6 +363,9 @@ impl<T: crate::deferred::AnywhereOnce + 'static> Cell for Deferred<T> {
     fn get(&self) -> Option<&T> {
         Deferred::get(self)
     }
+    fn asked(&self) -> bool {
+        Deferred::asked(self)
+    }
 }
 
 impl<T: crate::deferred::AnywhereOnce + 'static> Cell for Sampled<T> {
@@ -373,6 +378,9 @@ impl<T: crate::deferred::AnywhereOnce + 'static> Cell for Sampled<T> {
     }
     fn get(&self) -> Option<&T> {
         Sampled::get(self)
+    }
+    fn asked(&self) -> bool {
+        self.cell().asked()
     }
     fn follow(&self, full: &Self) {
         self.set_samples(full.samples());
@@ -592,18 +600,25 @@ impl<C: Cell> Variants<C> {
         asked.unwrap_or(&self.full).get()
     }
 
-    /// Whether what a frame with `features` draws with is made, without
-    /// waiting for it ([`Variants::get`] would not wait either).
-    pub(crate) fn ready(&self, features: Features) -> bool {
+    /// Whether what a frame with `features` asked for is still compiling,
+    /// without waiting for it ([`Variants::get`] would not wait either). A
+    /// variant nothing asked for compiles nothing: one for other features
+    /// (frames before them, or the last run of a renderer kept between
+    /// runs, og-host-node's resident.rs) is never waited for.
+    pub(crate) fn compiling(&self, features: Features) -> bool {
         let wanted = self.wanted(features & Features::ALL);
+        let pending = |c: &C| c.asked() && c.poll().is_none();
         if wanted == Features::ALL {
-            return self.full.poll().is_some();
+            return pending(&self.full);
         }
-        if self.exact(wanted).is_some_and(|l| l.cell.poll().is_some()) {
-            return true;
+        if self.exact(wanted).is_some_and(|l| l.cell.poll().is_some())
+            || (!crate::deferred::waits()
+                && (self.full.poll().is_some() || self.leans().any(|l| l.cell.poll().is_some())))
+        {
+            return false;
         }
-        !crate::deferred::waits()
-            && (self.full.poll().is_some() || self.leans().any(|l| l.cell.poll().is_some()))
+        self.exact(wanted)
+            .map_or_else(|| pending(&self.full), |l| pending(&l.cell))
     }
 
     /// Once a frame, between frames: when a mask found every slot taken,
