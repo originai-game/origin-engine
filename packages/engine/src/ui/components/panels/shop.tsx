@@ -1,4 +1,4 @@
-import { For, Icon, Image, Scroll, Show, Text, View, createSignal, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Image, Scroll, Show, Text, View, apiEvent, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
@@ -33,8 +33,8 @@ export interface ShopProps {
   prices: ReadonlyArray<{ id: string; offer: string; icon: string; label: string; amount: string; was: string; short: boolean }>;
   /** The purchases the game completed, keyed rows of { id, offer }: each new id plays the purchase flourish on that offer's art. Default []. */
   purchases?: ReadonlyArray<{ id: string; offer: string }>;
-  /** The id of the offer the focus rests on, ringed and focused when the shop opens (else the first offer); once the player presses an offer, that one is ringed instead. Empty is none. */
-  selected: string;
+  /** The id of the offer ringed and focused when the shop opens (else the first offer); empty is none. Passed, it always wins: the game moves it (on buy or inspect). Omitted, the shop rings the offer the player last pressed. */
+  selected?: string;
   /** The catalogue is on its way: a spinner stands in. Default false. */
   loading?: boolean;
   /** Why the catalogue could not load, as the game words it, in place of the offers; empty is none. Shows a Try again button. */
@@ -43,14 +43,14 @@ export interface ShopProps {
   onBuy?: (e: UiEvent, key?: string) => void;
   /** Fires when the player presses the card of an offer they cannot buy (owned, sold out or unaffordable), or of any offer when there is no onBuy; key is the offer's id. */
   onInspect?: (e: UiEvent, key?: string) => void;
-  /** Fires when the player picks a category's tab; key is the category's id. */
+  /** Fires when a category's tab is picked (by the player, or by an agent with no input event behind it); key is the category's id. */
   onChoosetab?: (e: UiEvent, key?: string) => void;
-  /** Fires when the player presses Try again under the error; no key. */
-  onRetry?: (e: UiEvent, key?: string) => void;
-  /** Fires on the next-category glyph beside the tabs, or the next-tab input (E, ], right bumper) while focus is in the tab bar; no key: the game moves tab. */
-  onTabNext?: (e: UiEvent, key?: string) => void;
-  /** Fires on the previous-category glyph beside the tabs, or the previous-tab input (Q, [, left bumper) while focus is in the tab bar; no key: the game moves tab. */
-  onTabPrev?: (e: UiEvent, key?: string) => void;
+  /** Fires when the player presses Try again under the error: the event only. */
+  onRetry?: (e: UiEvent) => void;
+  /** Fires on the next-category glyph beside the tabs, or the next-tab input (E, ], right bumper) while focus is in the tab bar: the event only; the game moves tab. */
+  onTabNext?: (e: UiEvent) => void;
+  /** Fires on the previous-category glyph beside the tabs, or the previous-tab input (Q, [, left bumper) while focus is in the tab bar: the event only; the game moves tab. */
+  onTabPrev?: (e: UiEvent) => void;
 }
 
 /**
@@ -67,8 +67,9 @@ export interface ShopProps {
  * Also known as: store, storefront, item shop, merchant, cash shop, marketplace.
  */
 export function Shop(props: ShopProps) {
+  const world = useWorld();
   const localSelected = createSignal("");
-  const activeSelected = () => localSelected() || props.selected;
+  const activeSelected = () => props.selected ?? localSelected();
 
   return (
     <View
@@ -122,7 +123,7 @@ export function Shop(props: ShopProps) {
             <InputGlyph action="tabPrev" size="lg" />
           </View>
           <View class="@Layout.fill">
-            <Tabs scrollable bumpers={false} label={t("general.shop.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event!, v)}>
+            <Tabs scrollable bumpers={false} label={t("general.shop.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v)}>
               <For each={props.tabs} key={(c) => c.id}>
                 {(c) => (
                   <Tab class="@Layout.content px-sm gap-xs" value={c().id}>

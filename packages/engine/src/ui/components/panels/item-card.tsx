@@ -35,16 +35,16 @@ export interface ItemCardProps {
   primary: string;
   /** The second button's text (Drop, Sell); empty hides it. */
   secondary: string;
-  /** The main button is enabled; omitted counts as false (disabled). */
+  /** The main button is enabled; false disables it and the `details` action. Default true. */
   canPrimary?: boolean;
-  /** The second button is enabled; omitted counts as false (disabled). */
+  /** The second button is enabled; false disables it. Default true. */
   canSecondary?: boolean;
   /** Why the main button is refused, as the game words it (Requires level 40); shown in red over the buttons while canPrimary is false. */
   reason?: string;
-  /** The second button pressed: the event only, no key. */
-  onDiscard?: (e: UiEvent, key?: string) => void;
-  /** The main button pressed, or the `details` action (X, pad Y) anywhere on the card: the event only, no key. */
-  onEquip?: (e: UiEvent, key?: string) => void;
+  /** The second button pressed: the event only. */
+  onDiscard?: (e: UiEvent) => void;
+  /** The main button pressed, or the `details` action (X, pad Y) anywhere on the card while the main button is shown and enabled: the event only. */
+  onEquip?: (e: UiEvent) => void;
 }
 
 /**
@@ -71,11 +71,13 @@ export interface ItemCardProps {
 export function ItemCard(props: ItemCardProps) {
   const tier = () => props.rarity || "common";
   const tiered = () => tier() !== "common";
+  const canPrimary = () => props.canPrimary ?? true;
+  const canSecondary = () => props.canSecondary ?? true;
   return (
     <View
       class={`@container/item-card-body group/card relative self-center @Layout.pane w-pane-lg max-w-full ${packClass("ItemCard", "root")} max-h-full gap-3 ${packClass("Panel", "frame")} ${packClass("Card", "rarity", tiered() ? tier() : undefined)} ${props.class ?? ""}`}
       label={props.name}
-      onAction={{ details: (e) => props.onEquip?.(e) }}
+      onAction={props.primary && canPrimary() ? { details: (e) => props.onEquip?.(e) } : undefined}
       data-tier-common={tier() === "common"}
       data-tier-uncommon={tier() === "uncommon"}
       data-tier-rare={tier() === "rare"}
@@ -193,18 +195,18 @@ export function ItemCard(props: ItemCardProps) {
       </Scroll>
       <Show when={props.primary || props.secondary}>
         <View class={`w-full pt-2 ${packClass("ItemCard", "footer")} gap-1`}>
-          <Show when={props.primary && !props.canPrimary && props.reason}>
+          <Show when={props.primary && !canPrimary() && props.reason}>
             <Text class={packClass("ItemCard", "reason")} role="status">{props.reason}</Text>
           </Show>
           <View class="flex-row items-center w-full gap-1">
             <Show when={props.primary}>
-              <Button variant="primary" size="lg" class={`@Layout.action.primary gap-1`} disabled={!props.canPrimary} label={props.primary} onPress={(e) => props.onEquip?.(e)}>
+              <Button variant="primary" size="lg" class={`@Layout.action.primary gap-1`} disabled={!canPrimary()} label={props.primary} onPress={(e) => props.onEquip?.(e)}>
                 <Text glyph="details" class={keyCap} />
                 <Text>{props.primary}</Text>
               </Button>
             </Show>
             <Show when={props.secondary}>
-              <Button size="lg" class={`@Layout.action gap-1 @max-reflow/item-card-body:min-h-control`} disabled={!props.canSecondary} onPress={(e) => props.onDiscard?.(e)}>
+              <Button size="lg" class={`@Layout.action gap-1 @max-reflow/item-card-body:min-h-control`} disabled={!canSecondary()} onPress={(e) => props.onDiscard?.(e)}>
                 <Text>{props.secondary}</Text>
               </Button>
             </Show>

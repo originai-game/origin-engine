@@ -15,8 +15,8 @@ export interface MenuProps {
   submenu: string;
   /** What a screen reader calls it; empty is Menu. */
   label: string;
-  /** The back row pressed (shown only inside a submenu): the event only, no key. */
-  onBack?: (e: UiEvent, key?: string) => void;
+  /** The back row pressed, or the `back` action (Escape, pad B) anywhere in the menu, inside a submenu only: the event only. */
+  onBack?: (e: UiEvent) => void;
   /** An item, check or radio row pressed (not disabled ones, headers or separators; entries with `more` too): the event and the entry's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
 }
@@ -39,7 +39,7 @@ export interface MenuProps {
  */
 export function Menu(props: MenuProps) {
   return (
-    <View class={`@container/menu-body @Layout.pane w-pane-sm max-w-full ${packClass("Menu", "surface")} gap-xxs py-sm ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role="menu" label={props.label || t("component.menu.name")}>
+    <View class={`@container/menu-body @Layout.pane w-pane-sm max-w-full ${packClass("Menu", "surface")} gap-xxs py-sm ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role="menu" label={props.label || t("component.menu.name")} onAction={props.submenu !== "" ? { back: (e) => props.onBack?.(e) } : undefined}>
       <Show when={props.submenu !== ""}>
         <View class={row} role="menuitem" label={t("component.menu.back")} onPress={(e) => props.onBack?.(e)}>
           <View class="flex-row items-center w-full gap-md">
@@ -110,4 +110,4 @@ export const fixtures: Record<string, Partial<MenuProps>> = {
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"choose":"Choose","back":"Back"} as const;
+export const actions = {"confirm":"Choose","back":"Back"} as const;

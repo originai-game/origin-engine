@@ -100,7 +100,7 @@ export interface CharacterSheetProps {
   setBonuses?: ReadonlyArray<CharacterSetBonus>;
   /** A slot tile pressed: the event and the slot's id. */
   onSelectSlot?: (e: UiEvent, slotId: string) => void;
-  /** The selected slot's Swap button pressed (shown for empty slots too): the event and the slot's id. */
+  /** The selected slot's Swap button pressed (shown for empty slots too), or the `details` action (X, pad Y) anywhere on the sheet while a slot is selected: the event and the slot's id. */
   onSwapSlot?: (e: UiEvent, slotId: string) => void;
   /** The selected slot's Unequip button pressed (only shown when it holds an item): the event and the slot's id. */
   onUnequipSlot?: (e: UiEvent, slotId: string) => void;
@@ -160,6 +160,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
     <View
       class={`@container/character-sheet @Layout.fill w-full flex-col gap-md p-md ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.name || t("rpg.sheet.title")}
+      onAction={selectedSlot() ? { details: (e) => props.onSwapSlot?.(e, selectedSlot()!.id) } : undefined}
     >
       <View class="flex-row flex-wrap items-center justify-between gap-md border-b border-border-muted pb-sm px-xs">
         <View class="flex-row items-center gap-md">

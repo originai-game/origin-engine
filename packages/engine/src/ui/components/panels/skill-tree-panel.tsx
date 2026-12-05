@@ -99,7 +99,7 @@ export interface SkillTreePanelProps {
   onBranch?: (e: UiEvent, branchId: string) => void;
   /** Learn (or rank up) the node: the detail card's Learn button (when `canLearn` and not maxed), with the event and the node's id. */
   onUnlock?: (e: UiEvent, nodeId: string) => void;
-  /** Reset pressed: the event. The Reset button is only shown when this is given. */
+  /** Reset pressed, or the `details` action (X, pad Y) anywhere on the panel while Reset is enabled: the event. The Reset button is only shown when this is given. */
   onReset?: (e: UiEvent) => void;
 }
 
@@ -154,6 +154,7 @@ export function SkillTreePanel(props: SkillTreePanelProps) {
     <View
       class={`@container/skill-tree @Layout.fill w-full flex-col gap-md p-md ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={title()}
+      onAction={props.onReset && props.canReset !== false ? { details: (e) => props.onReset?.(e) } : undefined}
     >
       <View class="flex-row flex-wrap items-center justify-between gap-md">
         <View class="flex-row items-center gap-md min-w-0">

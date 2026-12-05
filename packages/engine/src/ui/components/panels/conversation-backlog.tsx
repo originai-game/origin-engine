@@ -18,10 +18,10 @@ export interface ConversationBacklogProps {
   hasOlder?: boolean;
   /** History is loading; earlier-line and replay actions are disabled, close remains available. Default false. */
   loading?: boolean;
-  /** The close button pressed or the `back` action: the event only, no key. Available while loading. */
-  onClose?: (e: UiEvent, key?: string) => void;
-  /** The "load earlier lines" button pressed (shown with `hasOlder`, disabled while loading): the event only, no key. */
-  onOlder?: (e: UiEvent, key?: string) => void;
+  /** The close button pressed or the `back` action: the event only. Available while loading. */
+  onClose?: (e: UiEvent) => void;
+  /** The "load earlier lines" button pressed (shown with `hasOlder`, disabled while loading): the event only. */
+  onOlder?: (e: UiEvent) => void;
   /** A line's Replay button pressed (shown when it `canReplay` and is not playing; disabled while loading): the event and the line's id. */
   onReplay?: (e: UiEvent, key?: string) => void;
   /** The playing line's Stop button pressed: the event and the line's id. */

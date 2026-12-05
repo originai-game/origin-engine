@@ -3,8 +3,8 @@ import type { Texture } from "@origingame/engine";
 import { Badge } from "../../controls/badge";
 import "./tooltip-card.en.strings.ts";
 
-const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
-const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
+const RARITIES = ["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const;
+const rarityOf = (r: string | undefined) => (r && RARITIES.includes(r as never) ? r : "common");
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
 const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg ${packClass("TooltipCard", "key-cap")}`;
@@ -20,7 +20,7 @@ export interface TooltipCardProps {
   title: string;
   /** A line under it (Legendary sword, Passive); empty: none. */
   subtitle: string;
-  /** none, common, uncommon, rare, epic, legendary or mythic: the title's and frame's colour and its pips (one to six, so no tier is told by colour alone). Pips show only with a `subtitle`; empty draws none. */
+  /** none, common, uncommon, rare, epic, legendary or mythic: the title's and frame's colour and its pips (one to six, so no tier is told by colour alone; none or an unknown word draws one). Pips show only with a `subtitle`; empty draws none. */
   rarity: string;
   /** An icon beside the title when there is no image; empty: none. */
   icon: string;
@@ -56,8 +56,9 @@ export interface TooltipCardProps {
  */
 export function TooltipCard(props: TooltipCardProps) {
   const tier = () => props.rarity;
-  const tiered = () =>
-    tier() === "common" || tier() === "uncommon" || tier() === "rare" || tier() === "epic" || tier() === "legendary" || tier() === "mythic";
+  const tiered = () => RARITIES.includes(tier() as never);
+  /** One pip per tier from common (one) to mythic (six); none or an unknown word one, empty none. */
+  const pips = () => (tier() ? RARITIES.indexOf(rarityOf(tier()) as never) + 1 : 0);
   return (
     <View class={`@container/tooltip-card-body w-full max-w-full @Layout.text ${props.class ?? ""}`}>
     <View class={`flex-row flex-wrap items-start max-w-full ${packClass("TooltipCard", "root")} gap-2 @max-reflow/tooltip-card-body:flex-col-reverse @max-reflow/tooltip-card-body:flex-nowrap @max-reflow/tooltip-card-body:items-stretch`} role="tooltip" label={props.title} description={props.body}>
@@ -113,22 +114,22 @@ export function TooltipCard(props: TooltipCardProps) {
             <Show when={props.subtitle}>
               <View class="flex-row flex-wrap items-center gap-y-0.5 gap-x-2 mt-0.5">
                 <View class="flex-row items-center gap-1 ">
-                  <Show when={tier()}>
+                  <Show when={pips() >= 1}>
                     <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
-                  <Show when={tier() && tier() !== "common"}>
+                  <Show when={pips() >= 2}>
                     <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
-                  <Show when={tier() === "rare" || tier() === "epic" || tier() === "legendary" || tier() === "mythic"}>
+                  <Show when={pips() >= 3}>
                     <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
-                  <Show when={tier() === "epic" || tier() === "legendary" || tier() === "mythic"}>
+                  <Show when={pips() >= 4}>
                     <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
-                  <Show when={tier() === "legendary" || tier() === "mythic"}>
+                  <Show when={pips() >= 5}>
                     <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
-                  <Show when={tier() === "mythic"}>
+                  <Show when={pips() >= 6}>
                     <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
                 </View>

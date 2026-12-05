@@ -49,16 +49,16 @@ export interface ConversationProps {
   canAuto?: boolean;
   /** The game's automatic-advance setting; toggleAuto requests a change without advancing dialogue. Default false. */
   auto?: boolean;
-  /** The History button pressed (with `showControls`; disabled unless `canBacklog`): the event only, no key. */
-  onBacklog?: (e: UiEvent, key?: string) => void;
-  /** The box, Continue cue or `confirm` action pressed once the line is whole and there are no replies: the event only, no key. While the line is still typing, the press finishes it instead. */
-  onNext?: (e: UiEvent, key?: string) => void;
+  /** The History button pressed (with `showControls`; disabled unless `canBacklog`): the event only. */
+  onBacklog?: (e: UiEvent) => void;
+  /** The box, Continue cue or `confirm` action pressed once the line is whole and there are no replies: the event only. While the line is still typing, the press finishes it instead. */
+  onNext?: (e: UiEvent) => void;
   /** A reply pressed (used ones too): the event and the reply's id. */
   onReply?: (e: UiEvent, key?: string) => void;
-  /** The Skip button pressed (with `showControls`; disabled unless `canSkip`): the event only, no key. */
-  onSkip?: (e: UiEvent, key?: string) => void;
-  /** The Auto button pressed (with `showControls`; disabled unless `canAuto`): the event only, no key. */
-  onToggleAuto?: (e: UiEvent, key?: string) => void;
+  /** The Skip button pressed (with `showControls`; disabled unless `canSkip`): the event only. */
+  onSkip?: (e: UiEvent) => void;
+  /** The Auto button pressed (with `showControls`; disabled unless `canAuto`): the event only. */
+  onToggleAuto?: (e: UiEvent) => void;
   /** The line is whole, typed out or finished early by a press: once per line, only when `rate` is above 0. */
   onRevealed?: (e: UiEvent) => void;
 }

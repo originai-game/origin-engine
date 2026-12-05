@@ -39,8 +39,6 @@ export interface CraftingRecipe {
   held: string;
   /** How many one craft makes, a count; above 1 shows on the result. Default 1. */
   yield?: number;
-  /** Optional recipe category id matching `tabs`; not read by the panel (the game filters `recipes`). */
-  category?: string;
   /** The result's stats, shown under it; empty or omitted shows none. */
   stats?: ReadonlyArray<CraftingStatPreview>;
 }
@@ -371,10 +369,10 @@ export const fixtures: Record<string, Partial<CraftingPanelProps>> = {
     tab: "potions",
     craftableOnly: false,
     recipes: [
-      { id: "draught", name: "Greater healing draught", icon: "potion", rarity: "rare", description: "Restores 480 health over 4 seconds.", canCraft: true, reason: "", held: "You hold 5", yield: 2, category: "potions", stats: [{ label: "Heal", value: "+480", trend: "up" }, { label: "Duration", value: "4 s" }, { label: "Cooldown", value: "12 s" }] },
-      { id: "tonic", name: "Aether tonic", icon: "drop", rarity: "uncommon", description: "Replenishes 160 mana.", canCraft: true, reason: "", held: "You hold 2", category: "potions" },
-      { id: "elixir", name: "Storm elixir", icon: "bolt", rarity: "epic", description: "Lightning damage +35% for 60 s.", canCraft: false, reason: "Missing Storm crystal", held: "", category: "potions" },
-      { id: "phial", name: "Phoenix phial", icon: "flame", rarity: "legendary", description: "Revive once with half health.", canCraft: false, reason: "Requires Alchemy 8", held: "", category: "potions" },
+      { id: "draught", name: "Greater healing draught", icon: "potion", rarity: "rare", description: "Restores 480 health over 4 seconds.", canCraft: true, reason: "", held: "You hold 5", yield: 2, stats: [{ label: "Heal", value: "+480", trend: "up" }, { label: "Duration", value: "4 s" }, { label: "Cooldown", value: "12 s" }] },
+      { id: "tonic", name: "Aether tonic", icon: "drop", rarity: "uncommon", description: "Replenishes 160 mana.", canCraft: true, reason: "", held: "You hold 2" },
+      { id: "elixir", name: "Storm elixir", icon: "bolt", rarity: "epic", description: "Lightning damage +35% for 60 s.", canCraft: false, reason: "Missing Storm crystal", held: "" },
+      { id: "phial", name: "Phoenix phial", icon: "flame", rarity: "legendary", description: "Revive once with half health.", canCraft: false, reason: "Requires Alchemy 8", held: "" },
     ],
     selected: "draught",
     ingredients: [

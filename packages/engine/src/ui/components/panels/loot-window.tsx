@@ -26,12 +26,12 @@ export interface LootWindowProps {
   busy?: boolean;
   /** The game's collection failure, such as a full inventory; empty hides it. */
   error?: string;
-  /** Close pressed, or the `back` action (Escape, pad B) anywhere in the panel: the event only, no key. */
-  onClose?: (e: UiEvent, key?: string) => void;
+  /** Close pressed, or the `back` action (Escape, pad B) anywhere in the panel: the event only. */
+  onClose?: (e: UiEvent) => void;
   /** An item row pressed (not when unavailable, loading or busy): the event and the item's id. */
   onTake?: (e: UiEvent, key?: string) => void;
-  /** Take all pressed, or the `details` action: the event only, no key. Only when there are items, `canTakeAll` is true and it is neither loading nor busy. */
-  onTakeAll?: (e: UiEvent, key?: string) => void;
+  /** Take all pressed, or the `details` action: the event only. Only when there are items, `canTakeAll` is true and it is neither loading nor busy. */
+  onTakeAll?: (e: UiEvent) => void;
 }
 
 /**

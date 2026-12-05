@@ -59,10 +59,10 @@ export interface BackpackProps {
   onChoose?: (e: UiEvent, key?: string) => void;
   /** A category tab picked: the event and the tab's id. */
   onChoosetab?: (e: UiEvent, key?: string) => void;
-  /** The next-category bumper pressed or the `tabNext` action: the event only, no key. */
-  onTabNext?: (e: UiEvent, key?: string) => void;
-  /** The previous-category bumper pressed or the `tabPrev` action: the event only, no key. */
-  onTabPrev?: (e: UiEvent, key?: string) => void;
+  /** The next-category bumper pressed or the `tabNext` action: the event only. */
+  onTabNext?: (e: UiEvent) => void;
+  /** The previous-category bumper pressed or the `tabPrev` action: the event only. */
+  onTabPrev?: (e: UiEvent) => void;
   /** A tile dropped on another: the dragged item's id and the target's. Not fired when dropped on itself; locked items cannot be dragged. */
   onMove?: (e: UiEvent, move: { dragged: string; target: string }) => void;
 }
@@ -71,8 +71,8 @@ export interface BackpackProps {
  * The player's bag: the items they carry, by category, with stack counts,
  * what is equipped, new, locked or broken, how full it is, its weight and the
  * purse. Header with kicker, title and purse, category tabs, a GameTile grid
- * padded with empty slots (to 18 below 18 items, else to a multiple of 6) on
- * 6/4/3-column layouts, `E` equipped badges, non-truncating `BROKEN` banners,
+ * on 6/4/3-column layouts padded with empty slots to a multiple of 12 (at
+ * least 24), so every row is complete whichever layout the width picks, `E` equipped badges, non-truncating `BROKEN` banners,
  * and a weight meter footer. Tiles can be dragged onto one another.
  *
  * Also known as: inventory, bag, stash, item grid, storage, chest, satchel.
@@ -86,14 +86,15 @@ export function Backpack(props: BackpackProps) {
     datasetKey: () => props.tab,
   });
 
-  // Pad to a clean 3×6 grid (18 slots) on compact bags so rows fit cleanly without bottom half-clipping,
-  // and multiples of 6 above 18 so every row stays complete.
+  // The grid's 6, 4 or 3 columns follow the container's width, unknown here:
+  // pad to a multiple of 12 (divisible by all three) so every row is complete,
+  // and to at least the 18 slots a small bag shows (24, the next multiple).
   const emptyPadCount = () => {
     const n = props.items.length;
     if (n === 0) return 0;
+    const row = 12;
     const minSlots = 18;
-    const target = n <= minSlots ? minSlots : Math.ceil(n / 6) * 6;
-    return Math.max(0, target - n);
+    return Math.ceil(Math.max(n, minSlots) / row) * row - n;
   };
 
   return (

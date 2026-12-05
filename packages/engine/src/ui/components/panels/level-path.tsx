@@ -159,4 +159,4 @@ export const fixtures: Record<string, Partial<LevelPathProps>> = {
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"details":"Play"} as const;
+export const actions = {"details":"Level details"} as const;

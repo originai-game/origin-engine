@@ -26,7 +26,7 @@ export type InventorySortKey = "rarity" | "name" | "recent";
 export interface InventoryItem extends BackpackItem {
   /** Category tab id (e.g. "gear", "armour", "use", "mat"); omitted shows the item under every tab. */
   category?: string;
-  /** Optional item card detail data for the right-hand inspector pane; each field left out comes from the item (name, icon, texture, rarity; kind falls back to the rarity; buttons Equip or Unequip and Drop). */
+  /** Optional item card detail data for the right-hand inspector pane; each field left out comes from the item (name, icon, texture, rarity; buttons Equip or Unequip and Drop), except kind: left out, the card shows no kind line. */
   card?: Partial<Omit<ItemCardProps, "class" | "onEquip" | "onDiscard">>;
   /** Name of the currently equipped item in the same slot; with `compare` on and the item not equipped it shows the comparison banner and the card's deltas, else the deltas are hidden. */
   compareName?: string;
@@ -84,9 +84,9 @@ export interface InventoryPanelProps {
   /** A category picked, by its tab or by the panel's own previous/next cycling: the event and the tab's id. */
   onChoosetab?: (e: UiEvent, key?: string) => void;
   /** The previous-category bumper or `tabPrev` action: the event only. Omitted, the panel steps to the previous tab itself (wrapping) and reports `onChoosetab`. */
-  onTabPrev?: (e: UiEvent, key?: string) => void;
+  onTabPrev?: (e: UiEvent) => void;
   /** The next-category bumper or `tabNext` action: the event only. Omitted, the panel steps to the next tab itself (wrapping) and reports `onChoosetab`. */
-  onTabNext?: (e: UiEvent, key?: string) => void;
+  onTabNext?: (e: UiEvent) => void;
   /** A sort mode picked: the event and the mode. */
   onSort?: (e: UiEvent, sort: InventorySortKey) => void;
   /** The compare switch flipped: the event and the new state. */
@@ -238,9 +238,9 @@ export function InventoryPanel(props: InventoryPanelProps) {
               if (key) localTab.set(key);
               props.onChoosetab?.(e, key);
             }}
-            onTabPrev={(e, key) => {
+            onTabPrev={(e) => {
               if (props.onTabPrev) {
-                props.onTabPrev(e, key);
+                props.onTabPrev(e);
               } else if (props.tabs.length > 0) {
                 const idx = props.tabs.findIndex((tb) => tb.id === activeTab());
                 const prev = props.tabs[(idx - 1 + props.tabs.length) % props.tabs.length]!;
@@ -248,9 +248,9 @@ export function InventoryPanel(props: InventoryPanelProps) {
                 props.onChoosetab?.(e, prev.id);
               }
             }}
-            onTabNext={(e, key) => {
+            onTabNext={(e) => {
               if (props.onTabNext) {
-                props.onTabNext(e, key);
+                props.onTabNext(e);
               } else if (props.tabs.length > 0) {
                 const idx = props.tabs.findIndex((tb) => tb.id === activeTab());
                 const next = props.tabs[(idx + 1) % props.tabs.length]!;
@@ -304,7 +304,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
                     icon={card()?.icon ?? item().icon}
                     art={card()?.art ?? item().texture ?? 0}
                     rarity={card()?.rarity ?? item().rarity}
-                    kind={card()?.kind ?? item().rarity}
+                    kind={card()?.kind ?? ""}
                     {...(card()?.line !== undefined ? { line: card()!.line } : {})}
                     lead={lead()}
                     stats={stats()}

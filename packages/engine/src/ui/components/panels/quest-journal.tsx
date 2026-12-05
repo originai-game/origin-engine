@@ -4,7 +4,7 @@ import { Badge } from "../../controls/badge";
 import { Tab, Tabs } from "../../controls/tabs";
 import { AdaptiveSplit } from "../../layout/adaptive-split";
 import { EmptyState } from "../base/empty-state";
-import { QuestDetail } from "./quest-detail";
+import { QuestDetail, type QuestDetailProps } from "./quest-detail";
 import { QuestLog } from "./quest-log";
 import "./quest-journal.en.strings.ts";
 
@@ -22,7 +22,7 @@ export interface QuestJournalGroup {
 export interface QuestJournalEntry {
   /** Stable key; `selected` and the callbacks name the quest by it. */
   id: string;
-  /** The id of its group; a quest whose group is not in `groups` is left out of the list. */
+  /** The id of its group; a quest whose group is not in `groups` is left out of the list, the counts and the detail pane. */
   group: string;
   /** The quest's name. */
   name: string;
@@ -40,10 +40,10 @@ export interface QuestJournalEntry {
   label?: string;
   /** Narrative summary for the detail pane. */
   summary: string;
-  /** The checklist, keyed rows of { id, text, done, optional, step }: step 0 is a stage, 1 a task under it; done ticks its box; optional tags it. Omitted shows none. */
-  objectives?: ReadonlyArray<{ id: string; text: string; done: boolean; optional: boolean; step: number }>;
-  /** The rewards as item tiles, keyed rows of { id, icon, label, detail }: icon an atlas icon, label its name; detail is not shown by the detail pane. Omitted shows none. */
-  rewards?: ReadonlyArray<{ id: string; icon: string; label: string; detail: string }>;
+  /** The checklist, passed to the detail pane as is: keyed rows of { id, text, done, optional, step, progress }: step 0 is a stage, 1 a task under it; done ticks its box; optional tags it; progress a count as the game words it (1 / 3), empty or omitted hides it. Omitted shows none. */
+  objectives?: NonNullable<QuestDetailProps["objectives"]>;
+  /** The rewards as item tiles, passed to the detail pane as is: keyed rows of { id, icon, label, amount, rarity }: icon an atlas icon, label its name; amount the figure on the tile (1,200), empty or omitted hides it; rarity common, uncommon, rare, epic or legendary (the tile's rim), empty or omitted common. Omitted shows none. */
+  rewards?: NonNullable<QuestDetailProps["rewards"]>;
   /** Show the Track / Stop tracking button; default true, false in a done group. */
   canTrack?: boolean;
   /** Show the Show on map button; default true, false in a done group. */
@@ -91,8 +91,13 @@ export function QuestJournal(props: QuestJournalProps) {
   const activeFilter = () => props.filter ?? localFilter();
 
   const doneGroupIds = createMemo(() => new Set(props.groups.filter((g) => g.done).map((g) => g.id)));
-  const activeCount = createMemo(() => props.quests.filter((q) => !doneGroupIds().has(q.group)).length);
-  const completedCount = createMemo(() => props.quests.filter((q) => doneGroupIds().has(q.group)).length);
+  // Only quests in a known group are listed, so only they are counted.
+  const listedQuests = createMemo(() => {
+    const known = new Set(props.groups.map((g) => g.id));
+    return props.quests.filter((q) => known.has(q.group));
+  });
+  const activeCount = createMemo(() => listedQuests().filter((q) => !doneGroupIds().has(q.group)).length);
+  const completedCount = createMemo(() => listedQuests().filter((q) => doneGroupIds().has(q.group)).length);
 
   const visibleGroups = createMemo(() => {
     const f = activeFilter();
@@ -101,7 +106,7 @@ export function QuestJournal(props: QuestJournalProps) {
 
   const visibleQuests = createMemo(() => {
     const f = activeFilter();
-    return f === "all" ? props.quests : props.quests.filter((q) => q.group === f);
+    return f === "all" ? listedQuests() : props.quests.filter((q) => q.group === f);
   });
 
   const selectedId = createMemo(() => {
@@ -252,9 +257,9 @@ export const fixtures: Record<string, Partial<QuestJournalProps>> = {
           { id: "o3", text: "Speak with Keeper Halden without alerting the patrol", done: false, optional: true, step: 0 },
         ],
         rewards: [
-          { id: "r1", icon: "coin", label: "1,200 Gold", detail: "" },
-          { id: "r2", icon: "sword", label: "Beacon Guard’s Saber", detail: "Unique relic" },
-          { id: "r3", icon: "star", label: "2,400 XP", detail: "" },
+          { id: "r1", icon: "coin", label: "Gold", amount: "1,200" },
+          { id: "r2", icon: "sword", label: "Beacon Guard’s Saber", rarity: "legendary" },
+          { id: "r3", icon: "star", label: "Experience", amount: "2,400" },
         ],
         canTrack: true,
         canLocate: true,
@@ -276,8 +281,8 @@ export const fixtures: Record<string, Partial<QuestJournalProps>> = {
           { id: "a2", text: "Return to Archivist Velen", done: false, optional: false, step: 0 },
         ],
         rewards: [
-          { id: "ar1", icon: "gem", label: "Moonstones ×5", detail: "" },
-          { id: "ar2", icon: "map", label: "Archive Key", detail: "Unlocks vault" },
+          { id: "ar1", icon: "gem", label: "Moonstones", amount: "×5", rarity: "uncommon" },
+          { id: "ar2", icon: "map", label: "Archive Key", rarity: "rare" },
         ],
         canTrack: true,
         canLocate: true,
@@ -294,7 +299,7 @@ export const fixtures: Record<string, Partial<QuestJournalProps>> = {
         label: "Main quest · Completed",
         summary: "You secured safe passage across the ruined bridge and reached Lantern Coast.",
         objectives: [{ id: "f1", text: "Negotiate with the bridge watch", done: true, optional: false, step: 0 }],
-        rewards: [{ id: "fr1", icon: "coin", label: "500 Gold", detail: "" }],
+        rewards: [{ id: "fr1", icon: "coin", label: "Gold", amount: "500" }],
         canTrack: false,
         canLocate: false,
         scenery: 0,
@@ -311,7 +316,7 @@ export const fixtures: Record<string, Partial<QuestJournalProps>> = {
         label: "Main quest · Chapter 3",
         summary: "The Warden holds the harbor chain. Break his hold once the beacons burn.",
         objectives: [{ id: "w1", text: "Light every coastal beacon", done: false, optional: false, step: 0 }],
-        rewards: [{ id: "wr1", icon: "shield", label: "Warden’s Aegis", detail: "Epic shield" }],
+        rewards: [{ id: "wr1", icon: "shield", label: "Warden’s Aegis", rarity: "epic" }],
         canTrack: true,
         canLocate: false,
         scenery: 0,
@@ -328,7 +333,7 @@ export const fixtures: Record<string, Partial<QuestJournalProps>> = {
         label: "Side quest · Hunt",
         summary: "Something gnaws the roots of the salt apples. Farmer Odile pays in cider and coin.",
         objectives: [{ id: "b1", text: "Burn the blighted roots (4 / 6)", done: false, optional: false, step: 0 }],
-        rewards: [{ id: "br1", icon: "coin", label: "300 Gold", detail: "" }],
+        rewards: [{ id: "br1", icon: "coin", label: "Gold", amount: "300" }],
         canTrack: true,
         canLocate: true,
         scenery: 0,
@@ -345,7 +350,7 @@ export const fixtures: Record<string, Partial<QuestJournalProps>> = {
         label: "Side quest · Gathering",
         summary: "Bryn the smith needs moonsilver ore from the old quarry to finish the harbor gate.",
         objectives: [{ id: "s1", text: "Mine moonsilver ore (1 / 8)", done: false, optional: false, step: 0 }],
-        rewards: [{ id: "sr1", icon: "sword", label: "Moonsilver Edge", detail: "Rare blade" }],
+        rewards: [{ id: "sr1", icon: "sword", label: "Moonsilver Edge", rarity: "rare" }],
         canTrack: true,
         canLocate: true,
         scenery: 0,
@@ -361,7 +366,7 @@ export const fixtures: Record<string, Partial<QuestJournalProps>> = {
         label: "Side quest · Completed",
         summary: "You hauled the drowned cargo ashore before the tide turned.",
         objectives: [{ id: "g1", text: "Raise the cargo chests", done: true, optional: false, step: 0 }],
-        rewards: [{ id: "gr1", icon: "gem", label: "Sea Pearls ×3", detail: "" }],
+        rewards: [{ id: "gr1", icon: "gem", label: "Sea Pearls", amount: "×3" }],
         canTrack: false,
         canLocate: false,
         scenery: 0,

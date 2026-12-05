@@ -64,14 +64,14 @@ export interface RevealProps {
   continueLabel?: string;
   /** Prevent opening, skipping, inspecting and continuing. Default false. */
   disabled?: boolean;
-  /** Fires when the player presses Continue (shown once revealed and complete); no key. */
-  onContinue?: (e: UiEvent, key?: string) => void;
+  /** Fires when the player presses Continue (shown once revealed and complete): the event only. */
+  onContinue?: (e: UiEvent) => void;
   /** Fires when the player presses a revealed reward's card; key is the reward's id. */
   onInspect?: (e: UiEvent, key?: string) => void;
-  /** Fires when the player presses Open while the state is sealed; no key: the game moves the state on. */
-  onOpen?: (e: UiEvent, key?: string) => void;
-  /** Fires when the player presses Reveal all (shown with canSkip while opening, or revealed but not complete); no key. */
-  onSkip?: (e: UiEvent, key?: string) => void;
+  /** Fires when the player presses Open while the state is sealed: the event only; the game moves the state on. */
+  onOpen?: (e: UiEvent) => void;
+  /** Fires when the player presses Reveal all (shown with canSkip while opening, or revealed but not complete): the event only. */
+  onSkip?: (e: UiEvent) => void;
 }
 
 /**
@@ -255,9 +255,4 @@ export const fixtures: Record<string, Partial<RevealProps>> = {
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {
-  open: "Open the sealed rewards",
-  skip: "Finish the reveal early",
-  inspect: "Inspect a revealed reward by its key",
-  continue: "Continue after the reveal",
-} as const;
+export const actions = {"confirm":"Choose"} as const;
