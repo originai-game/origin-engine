@@ -3,8 +3,6 @@ import { For, Icon, Image, Show, Text, View, packClass, t, type UiEvent } from "
 import { Avatar } from "../components/base/avatar";
 import { Art } from "../controls/art";
 import { Badge } from "../controls/badge";
-import { Button } from "../controls/button";
-import { InputGlyph } from "../controls/input-glyph";
 import { MenuEntry, MenuList } from "../controls/menu-list";
 import { ScreenFooter } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
@@ -68,10 +66,11 @@ export interface MainMenuScreenProps {
 }
 
 /**
- * Commercial main menu: hero-emphasized Continue/Play primary CTA above the
- * themed menu rail, optional top-right player identity strip (avatar, level,
- * currencies), and rich News merchandising banner with thumbnail, badge, and
- * carousel dots.
+ * The main menu: the game's name or logo over one list of entries, the
+ * first (Continue with its save's line, else New Game) holding the focus.
+ * Every entry is a line of the pack's menu type under one gliding cursor:
+ * none is a button. Optional top-right player identity strip (avatar,
+ * level, currencies) and a news banner beside the list.
  */
 export function MainMenuScreen(props: MainMenuScreenProps) {
   const heroIsContinue = () => Boolean(props.canContinue && props.onContinue);
@@ -226,54 +225,12 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
       </Show>
 
       <View class="flex-col w-pane-md max-w-full gap-sm">
-        <Show when={heroIsContinue()}>
-          <Button
-            variant="primary"
-            size="lg"
-            class="w-full justify-between px-lg py-md shadow-lg"
-            name="Continue"
-            autofocus
-            onPress={(e) => props.onContinue?.(e)}
-          >
-            <View class="flex-row items-center gap-sm @Layout.fill">
-              <Icon class="size-icon-xl @Layout.content" name="play" />
-              <View class="flex-col items-start text-start gap-0 @Layout.text">
-                <Text class={`${packClass("MenuList", "label")} text-2xl text-accent-fill-fg text-shadow-none leading-tight`}>
-                  {t("screen.main-menu.continue")}
-                </Text>
-                <Show when={props.saveLine}>
-                  <Text class="text-sm font-semibold opacity-90 truncate">
-                    {props.saveLine}
-                  </Text>
-                </Show>
-              </View>
-            </View>
-            <InputGlyph class="pointer-coarse:hidden" action="confirm" size="md" />
-          </Button>
-        </Show>
-
-        <Show when={heroIsNewGame()}>
-          <Button
-            variant="primary"
-            size="lg"
-            class="w-full justify-between px-lg py-md shadow-lg"
-            name="NewGame"
-            autofocus
-            onPress={(e) => props.onNewGame?.(e)}
-          >
-            <View class="flex-row items-center gap-sm">
-              <Icon class="size-icon-xl @Layout.content" name="play" />
-              <Text class={`${packClass("MenuList", "label")} text-2xl text-accent-fill-fg text-shadow-none leading-tight`}>
-                {t("screen.main-menu.newGame")}
-              </Text>
-            </View>
-            <InputGlyph class="pointer-coarse:hidden" action="confirm" size="md" />
-          </Button>
-        </Show>
-
-        <MenuList label={t("screen.main-menu.title")} class="w-full stagger-0/0">
-          <Show when={props.onNewGame && !heroIsNewGame()}>
-            <MenuEntry id="newGame" label={t("screen.main-menu.newGame")} onPress={(e) => props.onNewGame?.(e)} />
+        <MenuList label={t("screen.main-menu.title")} class="w-full">
+          <Show when={heroIsContinue()}>
+            <MenuEntry id="continue" label={t("screen.main-menu.continue")} line={props.saveLine} autofocus onPress={(e) => props.onContinue?.(e)} />
+          </Show>
+          <Show when={props.onNewGame}>
+            <MenuEntry id="newGame" label={t("screen.main-menu.newGame")} autofocus={heroIsNewGame()} onPress={(e) => props.onNewGame?.(e)} />
           </Show>
           <Show when={props.onModes}>
             <MenuEntry id="modes" label={t("screen.main-menu.modes")} onPress={(e) => props.onModes?.(e)} />

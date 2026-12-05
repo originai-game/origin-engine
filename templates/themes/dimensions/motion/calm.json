@@ -9,6 +9,7 @@
     "Count.roll": "transition-count duration-600 ease-out",
     "Reward.pop": "animate-rise",
     "Tab.indicator": "transition-layout ease-spring-[300,34] glide-tab",
+    "Cursor.glide": "transition-layout ease-spring-[300,34]",
     "Bar.fill": "transition-layout duration-400 ease-out",
     "Bar.trail": "transition-layout duration-trail delay-trail-hold ease-out",
     "Attention.cue": "animate-nudge",

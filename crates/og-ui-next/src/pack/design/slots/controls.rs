@@ -17,6 +17,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "animate-rise",
     ),
     (
+        "Cursor.glide",
+        "a selection cursor's travel: the bar behind the current entry of a menu, a settings row or a slot list moves on it from the place it leaves to the one it takes (Timing::glide); a stepped pack leaves it empty and the cursor jumps",
+        "",
+    ),
+    (
         "Tab.indicator",
         "the mark under a selected tab or segment, sliding from the one it replaces (Timing::indicator)",
         "",
@@ -75,16 +80,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Button.plate.ghost-faint",
         "a ghost in the faint ink: the least of a set (Skip)",
         "text-fg-subtle hover:text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0",
-    ),
-    (
-        "Button.plate.menu",
-        "a front-end menu entry (MenuEntry: the main menu's, the pause menu's): type, not a box, dim until it is the current one, then in the ink of the MenuList.indicator gliding under it",
-        "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-transparent hover:shadow-none hover:inset-ring-0 active:bg-none active:bg-transparent data-current:text-fg focus-visible:text-fg focus-visible:outline-hairline focus-visible:outline-transparent disabled:bg-none disabled:bg-transparent disabled:text-fg-subtle disabled:inset-ring-0",
-    ),
-    (
-        "Button.plate.menu-danger",
-        "a menu entry that ends something (Quit game): in the danger's ink while current",
-        "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-transparent hover:shadow-none hover:inset-ring-0 active:bg-none active:bg-transparent data-current:text-danger-fg focus-visible:text-danger-fg focus-visible:outline-hairline focus-visible:outline-transparent disabled:bg-none disabled:bg-transparent disabled:text-fg-subtle disabled:inset-ring-0",
     ),
     (
         "Button.spinner",

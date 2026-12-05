@@ -4,6 +4,35 @@
 use super::look::Look;
 use super::recipe::*;
 
+/// What a menu's entries stand in. A dark look sets them straight on the
+/// stage, type over the picture as a console game's front end does; a
+/// light look (paper, pixel windows, candy plastic) keeps its window, whose
+/// dark ink would not read on a scene.
+fn window(look: &Look, gap: &str, panel: &str) -> String {
+    if look.dark {
+        format!("flex-col {gap}")
+    } else {
+        format!("flex-col {gap} p-3 {panel}")
+    }
+}
+
+/// A menu entry: type, never a plate. Dim until it is the current one; the
+/// list's indicator is its only selection mark, so no focus ring is drawn.
+fn entry(look: &Look, pad: &str, radius: &str, current: &str) -> String {
+    let c = &look.c;
+    // A dark look's entries stand on the picture: their ink is the stage's, lifted off it.
+    let ink = if look.dark {
+        "text-stage-muted text-shadow-lift text-shadow-stage"
+    } else {
+        "text-fg-muted"
+    };
+    format!(
+        "relative w-full justify-start {pad} {c} {radius} {ink} {current} focus-visible:outline-hairline focus-visible:outline-transparent disabled:text-fg-subtle"
+    )
+}
+
+const ENTRY_DANGER: &str = "data-current:text-danger focus-visible:text-danger";
+
 pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
     let Look {
         c,
@@ -56,10 +85,7 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
             set("Settings.label", "text-start font-display italic font-bold text-lg leading-tight tracking-wide text-shadow-lift text-shadow-bg".into());
         }
         SelectionKind::Sticker => {
-            set(
-                "MenuList.frame",
-                format!("flex-col gap-2 p-3 {panel_surface}"),
-            );
+            set("MenuList.frame", window(look, "gap-2", panel_surface));
             set(
                 "MenuList.indicator",
                 format!(
@@ -98,17 +124,15 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "text-start text-sm font-semibold text-fg-muted group-data-current/entry:text-fg whitespace-nowrap overflow-hidden".into(),
             );
             set(
-                "Button.plate.menu",
-                format!(
-                    "relative w-full justify-start py-2.5 px-5 {c} {btn_radius} text-fg-muted bg-transparent border-0 shadow-none inset-ring-0 hover:bg-transparent data-current:text-fg data-current:scale-105 focus-visible:text-fg focus-visible:scale-105 disabled:text-fg-subtle"
+                "MenuList.entry",
+                entry(
+                    look,
+                    "py-2.5 px-5",
+                    btn_radius,
+                    "data-current:text-fg data-current:scale-105 focus-visible:text-fg focus-visible:scale-105",
                 ),
             );
-            set(
-                "Button.plate.menu-danger",
-                format!(
-                    "relative w-full justify-start py-2.5 px-5 {c} {btn_radius} text-fg-muted bg-transparent border-0 shadow-none inset-ring-0 hover:bg-transparent data-current:text-danger data-current:scale-105 focus-visible:text-danger disabled:text-fg-subtle"
-                ),
-            );
+            set("MenuList.entry.danger", ENTRY_DANGER.into());
             set(
                 "Row.frame.selected",
                 format!(
@@ -130,10 +154,7 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
         }
         SelectionKind::Cursor => {
-            set(
-                "MenuList.frame",
-                format!("flex-col gap-1 p-3 {panel_surface}"),
-            );
+            set("MenuList.frame", window(look, "gap-1", panel_surface));
             if look.is_pixel {
                 // Pure stepped pixel indicator & pointing arrow (zero smooth gradient or blur).
                 set(
@@ -189,17 +210,15 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "text-start text-sm text-fg-muted group-data-current/entry:text-fg whitespace-nowrap overflow-hidden".into(),
             );
             set(
-                "Button.plate.menu",
-                format!(
-                    "relative w-full justify-start py-2 px-4 {c} rounded-control bg-transparent border-0 shadow-none inset-ring-0 text-fg-muted hover:bg-transparent data-current:text-fg focus-visible:text-fg disabled:text-fg-subtle"
+                "MenuList.entry",
+                entry(
+                    look,
+                    "py-2 px-4",
+                    "rounded-control",
+                    "data-current:text-fg focus-visible:text-fg",
                 ),
             );
-            set(
-                "Button.plate.menu-danger",
-                format!(
-                    "relative w-full justify-start py-2 px-4 {c} rounded-control bg-transparent border-0 shadow-none inset-ring-0 text-fg-muted hover:bg-transparent data-current:text-danger focus-visible:text-danger disabled:text-fg-subtle"
-                ),
-            );
+            set("MenuList.entry.danger", ENTRY_DANGER.into());
             set(
                 "Row.frame.selected",
                 if look.is_pixel {
@@ -227,10 +246,7 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
         }
         SelectionKind::Underline => {
-            set(
-                "MenuList.frame",
-                format!("flex-col gap-1 p-3 {panel_surface}"),
-            );
+            set("MenuList.frame", window(look, "gap-1", panel_surface));
             set(
                 "MenuList.indicator",
                 "absolute inset-0 bg-linear-to-r from-accent/22 to-transparent border-b-2 border-accent shadow-glow-sm shadow-accent/45 pointer-events-none".into(),
@@ -257,17 +273,15 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "text-start text-xs uppercase tracking-label text-fg-muted group-data-current/entry:text-fg whitespace-nowrap overflow-hidden".into(),
             );
             set(
-                "Button.plate.menu",
-                format!(
-                    "relative w-full justify-start py-2 px-4 {c} rounded-control bg-transparent border-0 shadow-none inset-ring-0 text-fg-muted hover:bg-transparent data-current:text-accent-ink focus-visible:text-accent-ink disabled:text-fg-subtle"
+                "MenuList.entry",
+                entry(
+                    look,
+                    "py-2 px-4",
+                    "rounded-control",
+                    "data-current:text-accent-ink focus-visible:text-accent-ink",
                 ),
             );
-            set(
-                "Button.plate.menu-danger",
-                format!(
-                    "relative w-full justify-start py-2 px-4 {c} rounded-control bg-transparent border-0 shadow-none inset-ring-0 text-fg-muted hover:bg-transparent data-current:text-danger focus-visible:text-danger disabled:text-fg-subtle"
-                ),
-            );
+            set("MenuList.entry.danger", ENTRY_DANGER.into());
             set(
                 "Row.frame.selected",
                 format!(
@@ -308,17 +322,15 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "text-start text-xs uppercase tracking-label text-fg-muted group-data-current/entry:text-accent-ink whitespace-nowrap overflow-hidden".into(),
             );
             set(
-                "Button.plate.menu",
-                format!(
-                    "relative w-full justify-start py-2 px-4 {c} rounded-control bg-transparent border-0 shadow-none inset-ring-0 text-fg-muted hover:bg-transparent hover:text-fg data-current:text-fg focus-visible:text-fg disabled:text-fg-subtle"
+                "MenuList.entry",
+                entry(
+                    look,
+                    "py-2 px-4",
+                    "rounded-control",
+                    "hover:text-fg data-current:text-fg focus-visible:text-fg",
                 ),
             );
-            set(
-                "Button.plate.menu-danger",
-                format!(
-                    "relative w-full justify-start py-2 px-4 {c} rounded-control bg-transparent border-0 shadow-none inset-ring-0 text-fg-muted hover:bg-transparent data-current:text-danger focus-visible:text-danger disabled:text-fg-subtle"
-                ),
-            );
+            set("MenuList.entry.danger", ENTRY_DANGER.into());
             set(
                 "Row.frame.selected",
                 format!(

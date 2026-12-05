@@ -9,6 +9,7 @@
     "Count.roll": "",
     "Reward.pop": "animate-pop",
     "Tab.indicator": "glide-tab",
+    "Cursor.glide": "",
     "Bar.fill": "",
     "Bar.trail": "transition-layout duration-0 delay-trail-hold",
     "Attention.cue": "animate-nudge",

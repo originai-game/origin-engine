@@ -358,7 +358,7 @@ pub fn default_pack_json() -> String {
                 "List.cascade" => Timing(&motion).cascade(),
                 "Count.roll" => Timing(&motion).count(),
                 "Tab.indicator" => Timing(&motion).indicator("tab"),
-                "MenuList.indicator" => format!("{dress} {}", Timing(&motion).indicator("menu")),
+                "Cursor.glide" => Timing(&motion).glide(),
                 "Bar.fill" => Timing(&motion).bar(),
                 "Bar.trail" => Timing(&motion).trail(),
                 _ => dress.to_owned(),

@@ -305,14 +305,20 @@ impl Timing<'_> {
         )
     }
 
-    /// `Tab.indicator`, `Menu.indicator`: a selection's indicator, sliding
-    /// on the glide row's spring from the one it replaces (`glide-<name>`).
-    pub(super) fn indicator(&self, name: &str) -> String {
+    /// `Cursor.glide`: a selection cursor's travel, on the glide row's
+    /// spring, from the place it leaves to the one it takes.
+    pub(super) fn glide(&self) -> String {
         let spring = Self::spring(
             self.num("--motion-timing-glide-damping"),
             self.ms("--motion-timing-glide-duration") / 1000.0,
         );
-        format!("transition-layout {spring} glide-{name}")
+        format!("transition-layout {spring}")
+    }
+
+    /// `Tab.indicator`: a selection's indicator, sliding from the one it
+    /// replaces (`glide-<name>`).
+    pub(super) fn indicator(&self, name: &str) -> String {
+        format!("{} glide-{name}", self.glide())
     }
 
     /// `Bar.fill`: a fill easing to a new value on the bar row.

@@ -336,7 +336,7 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
     b.create(3, UiHostTag::View);
     b.class(3, "w-48");
     b.insert(1, 3);
-    for (id, slot) in [(4, "@Button.plate.menu"), (5, "@Button.plate.menu-danger")] {
+    for (id, slot) in [(4, "@MenuList.entry"), (5, "@MenuList.entry.danger")] {
         b.create(id, UiHostTag::View);
         b.class(id, slot);
         b.prop(id, "data-current", "true");

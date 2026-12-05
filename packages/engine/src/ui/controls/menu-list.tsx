@@ -1,5 +1,4 @@
 import { Icon, Show, Text, View, definePrimitive, packClass, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
-import { buttonVariant } from "./button";
 
 type Lit = { id: string; danger?: boolean | undefined; disabled?: boolean | undefined };
 const lit = (s: { current: string | null }, p: { key: string; props: Lit }) => s.current === p.key && p.props.disabled !== true;
@@ -38,8 +37,9 @@ export const MenuListPrimitive = definePrimitive({
     entry: slot<Lit>({
       role: "button",
       focus: "self",
-      class: (_s, p) =>
-        `group/entry flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press min-h-control px-4 gap-2 text-base ${packClass("Button", "plate", buttonVariant(p.props.danger ? "menu-danger" : "menu"))} ${packClass("List", "item")}`,
+      class: `group/entry flex-row items-center font-semibold transition-transform duration-control active:scale-press min-h-control gap-2 text-base ${packClass("List", "item")}`,
+      variant: danger,
+      variants: ["danger"],
       attrs: (s, p) => ({ name: p.key, current: lit(s, p) }),
       state: (s, p) => ({ current: lit(s, p) }),
       on: {
@@ -52,7 +52,7 @@ export const MenuListPrimitive = definePrimitive({
       },
     }),
     // The bar behind the current entry and its leading cursor, present on that entry only, so the bar glides from the entry it leaves.
-    indicator: slot<Lit>({ present: lit, variant: danger, variants: ["danger"] }),
+    indicator: slot<Lit>({ class: `glide-menu ${packClass("Cursor", "glide")}`, present: lit, variant: danger, variants: ["danger"] }),
     cursor: slot<Lit>({ class: "pointer-events-none", present: lit, variant: danger, variants: ["danger"] }),
   }),
 });

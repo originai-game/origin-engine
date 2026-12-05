@@ -2,7 +2,7 @@ import { Icon, Show, Text, View, createSignal, definePrimitive, packClass, type 
 import { InputGlyph } from "./input-glyph";
 
 /** rune-kit's button variants. */
-export type ButtonVariant = "neutral" | "primary" | "danger" | "warning" | "outline" | "contrast" | "ghost" | "ghost-muted" | "ghost-faint" | "menu" | "menu-danger";
+export type ButtonVariant = "neutral" | "primary" | "danger" | "warning" | "outline" | "contrast" | "ghost" | "ghost-muted" | "ghost-faint";
 
 /** Each size's padding, gap and type; the pack scales height with density. */
 const SIZE = {
@@ -75,7 +75,7 @@ export const ButtonPrimitive = definePrimitive({
       class: (_s, p) => `@Layout.content min-w-0 focus-visible:@Focus.ring flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press ${SIZE[p.props.size ?? "md"]}`,
       variant: (_s, p) => buttonVariant(p.props.variant),
       attrs: (s) => ({ busy: s.busy || undefined }),
-      variants: ["primary", "danger", "warning", "outline", "contrast", "ghost", "ghost-muted", "ghost-faint", "menu", "menu-danger"],
+      variants: ["primary", "danger", "warning", "outline", "contrast", "ghost", "ghost-muted", "ghost-faint"],
     }),
     spinner: slot({ present: (s) => s.busy }),
   }),

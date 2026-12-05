@@ -17,8 +17,18 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "MenuList.entry",
+        "a front-end menu's entry (MenuEntry: the main menu's, the pause menu's): type on the stage, not a button, dim until it is the current one, then in the ink of the MenuList.indicator gliding under it; the indicator is its only selection mark, so the focus ring is not drawn on it",
+        "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted data-current:text-fg focus-visible:text-fg focus-visible:outline-hairline focus-visible:outline-transparent disabled:text-fg-subtle",
+    ),
+    (
+        "MenuList.entry.danger",
+        "a menu entry that ends something (Quit game): in the danger's ink while current",
+        "data-current:text-danger-fg focus-visible:text-danger-fg",
+    ),
+    (
         "MenuList.indicator",
-        "the bar behind a menu list's current entry (MenuList): it glides from the entry it leaves to the one hovered or focused (Timing::indicator); the default pack's is a premium console menu's, a warm-white leading bar over a translucent plate that fades out, not a filled block",
+        "the bar behind a menu list's current entry (MenuList): it glides from the entry it leaves to the one hovered or focused (Cursor.glide); the default pack's is a premium console menu's, a warm-white leading bar over a translucent plate that fades out, not a filled block",
         "absolute inset-0 rounded-sm bg-linear-to-r from-sheen to-transparent border-s-4 border-fg shadow-glow shadow-sheen pointer-events-none",
     ),
     (
