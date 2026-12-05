@@ -72,6 +72,23 @@ pub fn og_commands_schedule(
 ) -> Result<crate::host::wire::CommandsReport, String> {
     (|| {
         let eng = engine(world)?;
+        if let Some(frame) = running(world) {
+            // Inside a system the probe is the tick's: the script is checked
+            // now and scheduled at the next tick boundary, from that tick.
+            let steps = og_probe::command::parse(&script).map_err(|e| e.to_string())?;
+            // SAFETY: the frame is published while its system runs, and its
+            // context is read only for the tick's clock.
+            let time = unsafe { frame.ctx() }.time();
+            let next = time.tick + 1;
+            let rate = f64::from(time.rate);
+            let last = steps.iter().map(|s| (s.at * rate).round() as u64).max();
+            eng.state.borrow_mut().queued_scripts.push(script);
+            return Ok(wire::CommandsReport {
+                scheduled: steps.len() as u32,
+                until_tick: (next + last.unwrap_or(0)) as u32,
+                warnings: Vec::new(),
+            });
+        }
         with_probe(&eng, false, |p, w| p.schedule(w, &script))?
             .map(|r| wire::CommandsReport {
                 scheduled: r.scheduled,

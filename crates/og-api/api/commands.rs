@@ -162,7 +162,7 @@ pub fn help(
 ) -> List<CommandInfo> {
 }
 
-/// Schedule a script on simulation time, from the current tick.
+/// Schedule a script on simulation time, from the current tick; inside a system, from the next tick (it is checked at the call and scheduled at the tick boundary, so its unknown actions are logged as warnings then).
 #[og::returns("The report, or the first malformed step.")]
 pub fn schedule(
     /// The world.

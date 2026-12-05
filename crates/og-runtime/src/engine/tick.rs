@@ -21,6 +21,7 @@ fn tick_boundary(eng: &Engine) -> Result<(), String> {
     super::assets::retranscode(eng);
     super::stream::sound_chunks(eng);
     super::stream::resolve(eng);
+    schedule_queued(eng)?;
     if eng.state.borrow().boot_scene.is_some() {
         boot_scene(eng);
     }
@@ -30,6 +31,22 @@ fn tick_boundary(eng: &Engine) -> Result<(), String> {
     let result = run_start(eng);
     trace::preparation("tick boundary", start);
     result
+}
+
+/// The scripts systems scheduled during the last tick (og.commands.schedule
+/// inside a system), handed to the probe from this tick.
+fn schedule_queued(eng: &Engine) -> Result<(), String> {
+    let scripts = std::mem::take(&mut eng.state.borrow_mut().queued_scripts);
+    for script in scripts {
+        let report = rprobe::with_probe(eng, false, |p, w| p.schedule(w, &script))?
+            .map_err(|e| e.to_string())?;
+        let mut st = eng.state.borrow_mut();
+        for text in report.warnings {
+            st.log
+                .push(json!({ "tick": og_ecs::last_tick(), "warning": true, "text": text }));
+        }
+    }
+    Ok(())
 }
 
 /// Whether GameDesc.start is still waiting for what it needs (the boot

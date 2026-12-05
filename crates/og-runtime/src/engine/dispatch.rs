@@ -143,6 +143,10 @@ pub(crate) struct State {
     /// What GameDesc.start threw: the world is half-built, so every later
     /// advance, frame and probe call is refused with it.
     pub start_failed: Option<String>,
+    /// Scripts og.commands.schedule took inside a system (the probe is the
+    /// tick's while it runs), checked as given and scheduled at the next
+    /// tick boundary, from that tick.
+    pub queued_scripts: Vec<String>,
     /// project.ts's game values (CreateOptions.project), for a reload's
     /// assembly, and its `look`, which turns the art contract's runtime
     /// defaults on (`super::art`).

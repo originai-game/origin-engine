@@ -71,6 +71,7 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         start: a.game.start,
         ui_setup: Some(a.game.ui_setup),
         start_failed: None,
+        queued_scripts: Vec::new(),
         project,
         boot_look: (!a.game.look.is_empty()).then(|| a.game.look.clone()),
         boot_flow,
