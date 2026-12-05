@@ -420,9 +420,9 @@ impl Tree {
                             }
                             self.paint = true;
                         }
-                        // A `<Particles>`' emitter, seed, delay and restart
-                        // key (`particles`).
-                        "emitter" | "seed" | "delay" | "restart"
+                        // A `<Particles>`' emitter, seed, delay, restart key
+                        // and px a unit (`particles`).
+                        "emitter" | "seed" | "delay" | "restart" | "unit"
                             if self.els[e as usize].particles.is_some() =>
                         {
                             self.set_particles(e, name, value);

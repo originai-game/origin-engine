@@ -61,8 +61,10 @@ export const Line = host<HostProps & { points: readonly number[]; closed?: boole
  * An engine particle emitter drawn in the UI: `emitter` is an
  * `og.load.emitter` handle (0 none), the same `type particles` asset
  * `og.ParticleSystem` runs in the world. It sits at the centre of the
- * laid-out box, 1 unit a CSS px and +y up (`gravity 0 -600 0` falls down the
- * screen); a `box` shape is the box itself. It starts when the node first
+ * laid-out box, 1 unit `unit` CSS px (1 unless given) and +y up (`gravity 0
+ * -600 0` falls down the screen); a `box` shape is the box itself. An emitter
+ * authored for the world draws at a HUD's size with `unit` the px a metre
+ * should cover. It starts when the node first
  * draws, `delay` seconds later when given, and again whenever `restart`
  * changes; `seed` and the tick it started are its randomness. Its particles
  * are the node's ink (`text-<colour>`) times the emitter's colour, in
@@ -70,7 +72,7 @@ export const Line = host<HostProps & { points: readonly number[]; closed?: boole
  * draws none. What needs the scene (fields, collision, light, trails,
  * meshes) does not draw.
  */
-export const Particles = host<HostProps & { emitter?: ParticleEmitter | 0 | undefined; seed?: number | undefined; delay?: number | undefined; restart?: string | number | undefined }>("particles");
+export const Particles = host<HostProps & { emitter?: ParticleEmitter | 0 | undefined; seed?: number | undefined; delay?: number | undefined; restart?: string | number | undefined; unit?: number | undefined }>("particles");
 /**
  * A text field the player types in: `value` its text, `onChange` each edit (`value` the new text), `placeholder` shown while empty.
  * `type` and `inputMode` choose the on-screen keyboard, `secret` masks what is typed, `multiline` takes several lines, `maxLength` caps its length.

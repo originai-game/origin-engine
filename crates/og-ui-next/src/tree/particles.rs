@@ -5,8 +5,10 @@
 //! tick and paints each living particle as a quad of the tree's arena, in
 //! painter's order where the node stands and under the clip it is drawn in.
 //!
-//! The emitter sits at the centre of the node's laid-out box: 1 unit is 1
-//! CSS px and +y is up, so `gravity 0 -600 0` falls down the screen. A
+//! The emitter sits at the centre of the node's laid-out box: 1 unit is
+//! `unit` CSS px (1 unless given) and +y is up, so `gravity 0 -600 0`
+//! falls down the screen. An emitter authored for the world, in metres,
+//! draws at a HUD's size with `unit` the px a metre should cover. A
 //! `box` shape is the node's box (its x and y half extents are the box's;
 //! particles are born over all of it); any other shape is born at its
 //! centre. It starts when the node first paints (`delay` seconds later
@@ -50,6 +52,8 @@ pub(crate) struct Particles {
     delay: f32,
     /// `restart` as last set: another value starts it again.
     restart: u64,
+    /// `unit`: the CSS px one of the emitter's units covers.
+    unit: f32,
     /// The emitter's description, the node's own copy (a `box` shape's x
     /// and y are written over with the node's box); `None` until resolved
     /// or for a handle the host does not know.
@@ -72,6 +76,7 @@ impl Default for Particles {
             seed: 0,
             delay: 0.0,
             restart: 0,
+            unit: 1.0,
             emitter: None,
             start: None,
             sim: CpuParticles::default(),
@@ -89,7 +94,7 @@ fn key(text: &str) -> u64 {
 }
 
 impl Particles {
-    /// A prop of the node (`emitter`, `seed`, `delay`, `restart`): whether
+    /// A prop of the node (`emitter`, `seed`, `delay`, `restart`, `unit`): whether
     /// `name` is one. `emitter` is the handle's number (empty or 0: none);
     /// a new one, like a new `restart`, starts it again from nothing.
     pub(crate) fn set(&mut self, name: &str, value: &str) -> bool {
@@ -105,6 +110,14 @@ impl Particles {
                 }
             }
             "delay" => self.delay = value.trim().parse::<f32>().unwrap_or(0.0).max(0.0),
+            "unit" => {
+                self.unit = value
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|u| u.is_finite() && *u > 0.0)
+                    .unwrap_or(1.0);
+            }
             "restart" => {
                 let k = key(value);
                 if k != self.restart {
@@ -190,7 +203,8 @@ impl Particles {
             return false;
         };
         if let EmitterShape::Box { half_extents } = &mut e.shape {
-            (half_extents.x, half_extents.y) = (size[0] / 2.0, size[1] / 2.0);
+            (half_extents.x, half_extents.y) =
+                (size[0] / 2.0 / self.unit, size[1] / 2.0 / self.unit);
         }
         let rate = tps.max(1) as f32;
         let start = *self
@@ -205,7 +219,13 @@ impl Particles {
             ..ParticleSystem::new(
                 0,
                 EmitterHandle(0),
-                Mat4::from_translation(Vec3::new(centre[0], -centre[1], 0.0)),
+                // The simulation runs in the emitter's units: the screen
+                // over `unit`, +y up.
+                Mat4::from_translation(Vec3::new(
+                    centre[0] / self.unit,
+                    -centre[1] / self.unit,
+                    0.0,
+                )),
                 // The start is part of the seed: each play differs, and a
                 // replay's are the same.
                 u64::from(self.seed) | start << 32,
@@ -228,6 +248,7 @@ impl Particles {
         let frames = sheet_frames(&e.sheet);
         let texture = e.texture.map(|t| t.to_bits());
         let local = e.space == SimulationSpace::Local;
+        let unit = self.unit;
         let blend = match e.look() {
             FxLook::Emissive { opacity, .. } if opacity < 0.5 => PaintBlend::Add as u32,
             FxLook::Multiply => PaintBlend::Multiply as u32,
@@ -243,12 +264,13 @@ impl Particles {
                 h += (vx * vx + vy * vy).sqrt() * stretch.abs();
                 turn = math::atan2(-vx, vy);
             }
+            let (w, h) = (w * unit, h * unit);
             if w <= 0.0 || h <= 0.0 || alpha <= 0.0 {
                 continue;
             }
             // Where it is on screen: the world of a system here is the
             // screen with +y up.
-            let (mut x, mut y) = (s.pos_age[0], -s.pos_age[1]);
+            let (mut x, mut y) = (s.pos_age[0] * unit, -s.pos_age[1] * unit);
             if local {
                 (x, y) = (x + self.centre[0], y + self.centre[1]);
             }
@@ -298,8 +320,8 @@ impl Particles {
                 for k in 0..TRAIL_POINTS {
                     let at = path[(newest + TRAIL_POINTS - k) % TRAIL_POINTS];
                     let to = [
-                        at[0] + if local { self.centre[0] } else { 0.0 },
-                        -at[1] + if local { self.centre[1] } else { 0.0 },
+                        at[0] * unit + if local { self.centre[0] } else { 0.0 },
+                        -at[1] * unit + if local { self.centre[1] } else { 0.0 },
                     ];
                     let next = (1.0 - (age + k as f32 * interval) / trail.lifetime).max(0.0);
                     let strength = (fade + next) * 0.5;
