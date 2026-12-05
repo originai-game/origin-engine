@@ -2,17 +2,19 @@
 // fixture it exports, under every style pack, generated from the components themselves, and the
 // packs' asset sheets (src/node/gallery-sheets: the icon set at its sizes), which ship nothing.
 //
-//   bun packages/engine/src/node/gallery.ts [--out DIR] [--packs a,b] [--only TEXT] [--size WxH] [--no-art] [--og <og>] [--project ROOT]
+//   bun packages/engine/src/node/gallery.ts [--out DIR] [--work DIR] [--packs a,b] [--only TEXT] [--size WxH] [--no-art] [--og <og>] [--project ROOT]
 //
 // `--project ROOT` (og preview style) reviews a game: its styles (`content/styles/<name>.ts`, column
 // `base/styles/<name>`) join the packs, and its own components that export `fixtures` (under its
-// src/, `game/<path>` pages) join the pages; the gallery project carries a copy of its content,
-// assets and src.
+// src/, `game/<path>` pages) join the pages; the gallery project is a copy of the game under the
+// gallery's entry (its project.ts as `og inspect project` reads it, without its screens, start scene,
+// pack and publishing), so its content cooks as the game cooks it: with its schemas, sources and assets.
 //
-// It writes one project (target/ui-gallery/project), cooks it once and runs it headless once per
+// It writes one project (<work>/project; --work DIR, default target/ui-gallery: two runs at once
+// each need their own), cooks it once and runs it headless once per
 // pack: the project mounts one fixture per page on the stage (the coast key art, or the pack backdrop with --no-art) (a screen stretched to the
 // stage, as mount() gives a game's screen the surface; a piece of a panel, whose module says
-// `export const ground = "panel"`, at its own size inside a panel's frame; a front end's piece, `ground = "veil"`,
+// `export const ground = "panel"`, at its own size on a window's body; a front end's piece, `ground = "veil"`,
 // on the pack's side veil; any other component at its own size, centred over the scene). Beside each
 // pack's frames, sheet-<component>.png lays every state of a component at 1×, each cut to its own laid-out box), the run switches the pack
 // with og.ui.configure and screenshots every page. The frames land in <out>/<pack>/NNNN.png
@@ -23,7 +25,8 @@
 // it and every fixture's art slot empty, so each page stands on its pack's fallback backdrop.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { spawnSync } from "node:child_process";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { inflateSync } from "node:zlib";
 import { encodePng } from "./png.ts";
@@ -67,8 +70,7 @@ export function pages(game?: string): Page[] {
         if (!component || block === undefined) continue;
         const rel = relative(join(game!, "src"), file).split(sep).join("/");
         const place = /^export const ground = "panel"/m.test(code) ? "panel" : /^export const ground = "veil"/m.test(code) ? "veil" : "scene";
-        const names = [...block.matchAll(/(?:^ {2}|[{,]\s*)(?:"([^"]+)"|([A-Za-z_$][\w$]*)):/gm)].map((m) => m[1] ?? m[2]!);
-        for (const fixture of new Set(names)) out.push({ module: `game/${rel}`, name: `game/${rel.replace(/\.tsx$/, "")}`, component, fixture, place });
+        for (const fixture of fixtureNames(block)) out.push({ module: `game/${rel}`, name: `game/${rel.replace(/\.tsx$/, "")}`, component, fixture, place });
       }
       continue;
     }
@@ -81,14 +83,52 @@ export function pages(game?: string): Page[] {
       const rel = area === "sheets" ? `sheets/${relative(sheets, file).split(sep).join("/")}` : relative(ui, file).split(sep).join("/");
       const name = rel.replace(/^components\//, "").replace(/\.tsx$/, "");
       const place = /^export const ground = "panel"/m.test(code) ? "panel" : /^export const ground = "veil"/m.test(code) ? "veil" : area === "screens" || area === "sheets" ? "screen" : "scene";
-      for (const m of block.matchAll(/^ {2}(?:"([^"]+)"|([A-Za-z_$][\w$]*)):/gm)) out.push({ module: area === "sheets" ? rel : `ui/${rel}`, name, component, fixture: m[1] ?? m[2]!, place });
+      for (const fixture of fixtureNames(block)) out.push({ module: area === "sheets" ? rel : `ui/${rel}`, name, component, fixture, place });
     }
   }
   return out;
 }
 
+/**
+ * The names of a `fixtures` object's own entries, from the text between its braces: the keys at its
+ * first level only, so what an entry holds (its props, their objects) names no fixture. Strings in
+ * double quotes and templates are skipped; an apostrophe is text (a caption's `Don't`).
+ */
+export function fixtureNames(block: string): string[] {
+  const names: string[] = [];
+  let depth = 0, quote = "", entry = true;
+  for (let i = 0; i < block.length; i++) {
+    const c = block[i]!;
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = "";
+      continue;
+    }
+    if (c === "/" && block[i + 1] === "/" && (i === 0 || /\s/.test(block[i - 1]!))) {
+      const end = block.indexOf("\n", i);
+      if (end < 0) break;
+      i = end;
+      continue;
+    }
+    if (depth === 0 && entry && !/\s/.test(c)) {
+      const m = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$]*))\s*:/.exec(block.slice(i, i + 200));
+      entry = false;
+      if (m) {
+        names.push(m[1] ?? m[2] ?? m[3]!);
+        i += m[0].length - 1;
+        continue;
+      }
+    }
+    if (c === '"' || c === "`") quote = c;
+    else if (c === "{" || c === "[" || c === "(") depth++;
+    else if (c === "}" || c === "]" || c === ")") depth--;
+    else if (c === "," && depth === 0) entry = true;
+  }
+  return [...new Set(names)];
+}
+
 /** Directories a walk of a game's src/ never enters. */
-const SKIP = new Set(["node_modules", ".og", "cooked", "og-out", "dist", ".git"]);
+const SKIP = new Set(["node_modules", ".og", "cooked", "og-out", "dist", ".git", "og-gallery"]);
 
 /** A game's styles, as their pack IDs (`base/styles/<name>`). */
 export function gameStyles(game: string): string[] {
@@ -124,9 +164,27 @@ export function brokenWords(dump: { elements?: Array<{ brokenWords?: string[] }>
   return [...new Set((dump.elements ?? []).flatMap((e) => e.brokenWords ?? []))];
 }
 
+/** Where the gallery's own modules stand in its project, clear of a game's src/. */
+const HOME = "src/og-gallery";
+
 const PROJECT = `import {defineProject} from '@origingame/engine/author';
-export default defineProject({name:'UI gallery',id:'ui-gallery',entry:'src/main.tsx',create:{form:'2d'},tick:60,seed:1});
+export default defineProject({name:'UI gallery',id:'ui-gallery',entry:'${HOME}/main.tsx',create:{form:'2d'},tick:60,seed:1});
 `;
+
+/**
+ * A game's project as the gallery runs it: what `og inspect project --json` reads of its project.ts,
+ * under the gallery's name and entry. Its screens, start scene, pack and publishing are the game's own
+ * run; everything its content cooks by (its schemas, its look, its UI seeds) stays.
+ */
+function gameProject(game: string, og: string): string {
+  const run = spawnSync(og, ["inspect", "project", "--project", game, "--json"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (run.status !== 0) throw new Error(`og inspect project --project ${game}: ${run.stderr.trim() || run.error?.message || `exit ${run.status}`}`);
+  const read = JSON.parse(run.stdout) as { input: Record<string, unknown> };
+  const { screens: _screens, scene: _scene, scenes: _scenes, publish: _publish, server: _server, ui: gameUi, ...input } = read.input;
+  const { pack: _pack, ...ui } = (gameUi ?? {}) as Record<string, unknown>;
+  const project = { ...input, ...(Object.keys(ui).length ? { ui } : {}), name: "UI gallery", id: "ui-gallery", entry: `${HOME}/main.tsx`, tick: 60, seed: 1 };
+  return `import {defineProject} from '@origingame/engine/author';\nexport default defineProject(${JSON.stringify(project)});\n`;
+}
 
 /** Each built-in pack's ID by its name: the generated code names them, which is what makes the cook bundle them. */
 const packIds = (packNames: string[]) => Object.fromEntries(packNames.filter((p) => p !== "default" && !p.includes("/")).map((p) => [p, `@styles/${p}`]));
@@ -160,7 +218,7 @@ const MAIN = (list: Page[], packNames: string[], noArt: boolean) => `// Generate
 import { og, type World } from "@origingame/engine";
 import { Text, View, createSignal, mount, packClass, untrack, type UiChild } from "@origingame/engine/ui";
 import { Backdrop } from "@origingame/engine/ui/controls/backdrop.tsx";
-${[...new Set(list.map((p) => p.module))].map((m, i) => `import { ${list.find((p) => p.module === m)!.component} as C${i}, fixtures as F${i} } from "${m.startsWith("sheets/") || m.startsWith("game/") ? `./${m}` : `@origingame/engine/${m}`}";`).join("\n")}
+${[...new Set(list.map((p) => p.module))].map((m, i) => `import { ${list.find((p) => p.module === m)!.component} as C${i}, fixtures as F${i} } from "${m.startsWith("sheets/") ? `./${m}` : m.startsWith("game/") ? `../${m.slice(5)}` : `@origingame/engine/${m}`}";`).join("\n")}
 
 type Any = (props: any) => UiChild;
 /** The built-in packs by name; naming their IDs here is what makes the cook bundle them. */
@@ -283,26 +341,23 @@ export default og.game({
 `;
 
 /** Writes the gallery project for `list` under `dir`. */
-export async function generate(dir: string, list: Page[], packNames: string[], noArt = false, game?: string): Promise<void> {
+export async function generate(dir: string, list: Page[], packNames: string[], noArt = false, game?: string, og = "og"): Promise<void> {
   rmSync(dir, { recursive: true, force: true });
-  mkdirSync(join(dir, "src"), { recursive: true });
-  // The game's content and assets as the gallery's own (its styles cook as `base/styles/<name>`), its
-  // src as src/game/ (its components' modules), so a game component draws in its styles.
-  if (game) {
-    for (const d of ["content", "assets"]) if (existsSync(join(game, d))) cpSync(join(game, d), join(dir, d), { recursive: true });
-    cpSync(join(game, "src"), join(dir, "src", "game"), { recursive: true });
-  }
+  // The game as it stands, less what it builds (cooked/, dist/, og-out/): its styles cook as
+  // `base/styles/<name>`, its components draw in them, and the rest of its content cooks as it does in the game.
+  if (game) cpSync(game, dir, { recursive: true, filter: (from) => from === game || !SKIP.has(basename(from)) });
+  mkdirSync(join(dir, HOME), { recursive: true });
   const engine = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).version;
   writeFileSync(join(dir, "og-project.json"), JSON.stringify({engine}) + "\n");
-  writeFileSync(join(dir, "project.ts"), PROJECT);
-  writeFileSync(join(dir, "src", "main.tsx"), MAIN(list, packNames, noArt));
+  writeFileSync(join(dir, "project.ts"), game && existsSync(join(game, "project.ts")) ? gameProject(game, og) : PROJECT);
+  writeFileSync(join(dir, HOME, "main.tsx"), MAIN(list, packNames, noArt));
   // The asset sheets, and the names of the engine's icon set they show (toned icons first).
-  cpSync(sheets, join(dir, "src", "sheets"), { recursive: true });
+  cpSync(sheets, join(dir, HOME, "sheets"), { recursive: true });
   const set = join(repo, "templates", "styles", "shared", "icons");
   const { icons: pairs } = await import(pathToFileURL(join(set, "game-names.ts")).href);
   const icons: string[] = pairs.map(([name]: readonly [string, string]) => name);
   const toned = icons.filter((n) => readFileSync(join(set, "game", `${n}.svg`), "utf8").includes("var(--color-"));
-  writeFileSync(join(dir, "src", "sheets", "names.ts"), `// Generated by packages/engine/src/node/gallery.ts from templates/styles/shared/icons/game.ts.\nexport const TONED: string[] = ${JSON.stringify(toned)};\nexport const INK: string[] = ${JSON.stringify(icons.filter((n) => !toned.includes(n)))};\n`);
+  writeFileSync(join(dir, HOME, "sheets", "names.ts"), `// Generated by packages/engine/src/node/gallery.ts from templates/styles/shared/icons/game.ts.\nexport const TONED: string[] = ${JSON.stringify(toned)};\nexport const INK: string[] = ${JSON.stringify(icons.filter((n) => !toned.includes(n)))};\n`);
   // The fixtures' art, from the template store (bun scripts/assets.ts ensure templates).
   cpSync(join(repo, "templates", "gallery-art"), join(dir, "assets", "gallery-art"), { recursive: true });
   mkdirSync(join(dir, "content", "gallery-art"), { recursive: true });
@@ -587,13 +642,13 @@ async function main(): Promise<number> {
   for (const p of packNames) if (!all.includes(p)) throw new Error(`no pack ${p} (${all.join(", ")})`);
   /** One run each: a pack, and the directory and column it is. */
   const columns = packNames.map((pack) => ({ pack, key: key(pack) }));
-  const work = join(repo, "target", "ui-gallery");
+  const work = resolve(arg("--work") ?? join(repo, "target", "ui-gallery"));
   const project = join(work, "project");
   const out = resolve(arg("--out") ?? join(work, "out"));
   rmSync(join(out, "defects.txt"), { force: true });
   rmSync(join(out, "index.html"), { force: true });
   for (const { key } of columns) rmSync(join(out, key), { recursive: true, force: true });
-  await generate(project, list, all, process.argv.includes("--no-art"), game);
+  await generate(project, list, all, process.argv.includes("--no-art"), game, og);
   const env = { ...process.env, OG_ENGINE_PACKAGE: pkg };
   /** Runs og, its output passed through and kept. */
   const run = async (args: string[], echo = true): Promise<{ ok: boolean; log: string }> => {

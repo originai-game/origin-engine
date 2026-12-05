@@ -74,7 +74,7 @@ export { ENGINE_FACTS, engineFacts, factGet, factPut, factsFile, integrityOf } f
 export { INSTALL_SCRIPT, PLAYER_TRANSPORTS, aspectRatio, headersFile, pageHtml, pngSize, shellCss } from "./web-build-shell.ts";
 
 declare module "node:fs" {
-  export function cpSync(from: string, to: string, options?: { recursive?: boolean }): void;
+  export function cpSync(from: string, to: string, options?: { recursive?: boolean; filter?: (from: string) => boolean }): void;
   export function readdirSync(path: string): string[];
   export function realpathSync(path: string): string;
 }
