@@ -276,6 +276,16 @@ fn loaded(engine: u32, asset: f64) -> Result<Arc<Loaded>, String> {
 
 pub fn og_load_vfx(world: u32, path: String) -> Result<u64, String> {
     crate::engine::engine(world).and_then(|eng| {
+        // Inside a system og.Vfx cannot register: what plays the effect
+        // (og.vfx.spawn, og.destruction's breakVfx) needs it already.
+        if let Some(f) = crate::engine::running(world) {
+            // SAFETY: the frame is published while its system runs.
+            if unsafe { f.ctx() }.id_by_name(COMPONENT).is_err() {
+                return Err(format!(
+                    "og.load.vfx('{path}') inside a system, before og.Vfx is registered: load it in setup, or name og.Vfx in a system's reads or writes"
+                ));
+            }
+        }
         let i = load(&eng, &path)?;
         // Outside a system, og.Vfx registers (og.vfx with it), so what
         // plays it for the game (og.destruction's breakVfx) may write it.

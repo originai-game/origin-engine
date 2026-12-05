@@ -342,7 +342,9 @@ pub(super) fn publish(
         // A composed effect: an og.Vfx, which og.vfx despawns at its end.
         if crate::bind::vfx::index(emitter).is_some() {
             let Some((id, layout)) = &vfx else {
-                continue;
+                return Err(invalid(
+                    "an og.Destructible's breakVfx or hitVfx is a composed effect, but og.Vfx is not registered: load it with og.load.vfx in setup",
+                ));
             };
             let v =
                 json!({ "asset": emitter as f64, "seed": seed.max(1), "startTick": tick as u32 });
