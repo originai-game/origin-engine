@@ -381,7 +381,9 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       abi.og_engine_trace(BEFORE_ENGINE, false);
     }
     // --perf: the engine's per-frame record (guide perf), reported at the end.
-    if (perfDir) boundHost()!.abi.og_engine_perf(engine.id, true);
+    // Release the record even on failure: the resident host serves another run.
+    if (perfDir || asJson) cleanup.push(() => boundHost()!.abi.og_engine_perf(engine.id, false, false));
+    if (perfDir) boundHost()!.abi.og_engine_perf(engine.id, true, true);
     // og.platform: the local store, in memory unless --platform-store names a file;
     // its clock the system's, or with --clock one that starts there and moves with the ticks.
     if (clock !== undefined) engine.setClock(fixedClock(engine, clock));
@@ -896,7 +898,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           frameFailed = answer.reason ?? "the frame failed";
           break;
         }
-        if (asJson && ++framesSeen === 5 && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, true);
+        if (asJson && ++framesSeen === 5 && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, true, false);
         if (asJson && framesSeen > 5) {
           if ((answer.ticks ?? 0) > 0) stepTimes.push(answer.stepMs ?? 0);
           // A profiler's serial frame (its passes timed alone) is not a real frame: the perf record leaves it out, and so do these.
@@ -953,7 +955,6 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     const measured = asJson ? decodeWire<Result<EnginePerfReport>>(boundHost()!.abi.og_engine_perf_report(engine.id, encodeWire({}))) : null;
     if (measured && !measured.ok) throw new Error(measured.reason);
     const recorded = measured?.ok ? measured.value.json?.lines ?? [] : [];
-    if (asJson && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, false);
     if (perfDir) {
       const answered = decodeWire<Result<EnginePerfReport>>(boundHost()!.abi.og_engine_perf_report(engine.id, encodeWire(JSON.parse(budgets))));
       if (!answered.ok) throw new Error(answered.reason);

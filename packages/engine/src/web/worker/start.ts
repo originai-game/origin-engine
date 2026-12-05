@@ -174,7 +174,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     const engine = created.value;
     run.engine = engine;
     // Field telemetry's frames are the performance record's (author/perf.rs), binned by the `telemetry` call.
-    if (data.telemetry) boundHost()?.abi.og_engine_perf(engine.id, true);
+    if (data.telemetry) boundHost()?.abi.og_engine_perf(engine.id, true, false);
     // A dev build serves its bundle's map beside it: the game's spawns name their lines with it (spawn-site.ts).
     const sourceMap = (typeof __OG_PUBLISH__ !== "undefined" && __OG_PUBLISH__) || isPublishBuild() === true ? null : loadOwnSourceMap();
     if (data.trace) {

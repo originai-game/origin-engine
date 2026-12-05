@@ -76,7 +76,7 @@ export function main(game: GameToken, provider?: ShellProviderFactory): void {
     if (answer.drawn) {
       // The player's settings ask for fullscreen: the window carries it out and the next pump reports it.
       if (answer.fullscreen !== undefined && answer.fullscreen !== fullscreen) __og_window_fullscreen((fullscreen = answer.fullscreen));
-      if (++drawn === SETTLE) binding.abi.og_engine_perf(engine.id, true);
+      if (++drawn === SETTLE) binding.abi.og_engine_perf(engine.id, true, true);
     }
     return answer.nextMs;
   };

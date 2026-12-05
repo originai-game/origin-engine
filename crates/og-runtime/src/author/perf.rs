@@ -144,6 +144,8 @@ const EMPTY: Row = Row {
 
 struct Perf {
     rows: Vec<Row>,
+    #[cfg(not(any(target_arch = "wasm32", feature = "publish")))]
+    isolate_passes: bool,
     /// The next row's slot, and rows written in all.
     next: usize,
     written: u64,
@@ -205,7 +207,9 @@ fn on() -> bool {
 }
 
 /// Turns an engine's record on (a fresh ring) or off.
-pub fn set(engine: u32, on: bool) {
+pub fn set(engine: u32, on: bool, isolate_passes: bool) {
+    #[cfg(any(target_arch = "wasm32", feature = "publish"))]
+    let _ = isolate_passes;
     PERF.with(|p| {
         let mut p = p.borrow_mut();
         if on {
@@ -213,6 +217,8 @@ pub fn set(engine: u32, on: bool) {
                 engine,
                 Perf {
                     rows: vec![EMPTY; ROWS],
+                    #[cfg(not(any(target_arch = "wasm32", feature = "publish")))]
+                    isolate_passes,
                     next: 0,
                     written: 0,
                     open: EMPTY,
@@ -235,7 +241,11 @@ pub fn set(engine: u32, on: bool) {
         // does not wait for the GPU, so no frame there is serial.
         #[cfg(not(any(target_arch = "wasm32", feature = "publish")))]
         if !whole_run_serial() {
-            og_render::Renderer::set_gpu_serial(if p.is_empty() { 0 } else { SERIAL_EVERY });
+            og_render::Renderer::set_gpu_serial(if p.values().any(|p| p.isolate_passes) {
+                SERIAL_EVERY
+            } else {
+                0
+            });
         }
     });
 }

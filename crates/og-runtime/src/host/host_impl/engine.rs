@@ -191,8 +191,8 @@ macro_rules! __og_host_bindings_engine {
             fn og_engine_trace_take(&self, engine: u32, last: bool) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::trace_take(engine, last))
             }
-            fn og_engine_perf(&self, engine: u32, on: bool) {
-                $crate::perf_set(engine, on)
+            fn og_engine_perf(&self, engine: u32, on: bool, isolate_passes: bool) {
+                $crate::perf_set(engine, on, isolate_passes)
             }
             fn og_engine_perf_report(&self, engine: u32, budgets: Self::Bytes) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>(

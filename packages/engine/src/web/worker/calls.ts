@@ -119,7 +119,7 @@ export function callsOf(run: Run): Calls {
       if (!run.engine || !abi) return false;
       const a = String(action ?? "report");
       if (a === "start" || a === "stop") {
-        abi.og_engine_perf(run.engine.id, a === "start");
+        abi.og_engine_perf(run.engine.id, a === "start", true);
         return true;
       }
       const answered = decodeWire<Result<EnginePerfReport>>(abi.og_engine_perf_report(run.engine.id, encodeWire(budgets ?? {})));

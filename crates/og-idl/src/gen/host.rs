@@ -623,9 +623,13 @@ const LIFECYCLE: &[LifecycleMember] = &[
     ),
     (
         "og_engine_perf",
-        &[("engine", "u32", "number"), ("on", "bool", "boolean")],
+        &[
+            ("engine", "u32", "number"),
+            ("on", "bool", "boolean"),
+            ("isolate_passes", "bool", "boolean"),
+        ],
         "()",
-        "Turn an engine's performance record on (a fresh one) or off (`og run --perf`, the shell's `perf()`).",
+        "Turn an engine's performance record on (a fresh one) or off. isolate_passes additionally samples serial GPU frames for a profiling report; frame telemetry leaves the queue intact.",
     ),
     (
         "og_engine_perf_report",
