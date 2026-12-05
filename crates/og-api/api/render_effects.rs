@@ -465,7 +465,7 @@ pub struct PostEffects {
     #[og::default(1, 1, 1)]
     pub flashColor: Color,
     #[og::group("Camera shake")]
-    /// Camera shake held at a fixed level (decay it yourself): 0 none, 1 the most (the amplitude is trauma squared). Prefer og.camera.shake, which decays by itself; the frame shakes by the larger of the two. Smooth value noise by the tick, so a replay shakes the same. Visual only.
+    /// Camera shake held at a fixed level (decay it yourself): 0 none, 1 the most (the amplitude is trauma squared). Prefer og.camera.shake, which decays by itself: while this is above 0 the frame shakes by it alone, with these numbers, and og.Camera.trauma (og.camera.shake, a composed effect's shakes) waits. Smooth value noise by the tick, so a replay shakes the same. Visual only.
     #[og::min(0)]
     #[og::max(1)]
     #[og::tunable]
