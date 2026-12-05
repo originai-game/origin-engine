@@ -10,6 +10,7 @@ import { Progress } from "../controls/progress";
 import { Slider } from "../controls/slider";
 import { Switch } from "../controls/switch";
 import { Tab, Tabs } from "../controls/tabs";
+import { RowCursor } from "../controls/row-cursor";
 import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./settings.en.strings.ts";
@@ -184,7 +185,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
         />
       )}
       aside={() => (
-        <View class="@Layout.fill flex-col gap-lg">
+        <View class={`@Layout.fill flex-col gap-lg ${packClass("Screen", "ground")}`}>
           <View class="@Layout.fill min-h-0 flex-col gap-md">
 
             <Show when={inspected()}>
@@ -259,7 +260,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
         />
       )}
     >
-      <View class="@Layout.fill flex-col gap-y-md phone-landscape:gap-y-xs">
+      <View class={`@Layout.fill flex-col gap-y-md phone-landscape:gap-y-xs ${packClass("Screen", "ground")}`}>
         <Show when={props.page}>
           <View class={`flex-row items-center gap-x-sm @Layout.content border-b border-border-muted pb-xs ${props.pages.length > 1 ? "" : "hidden"}`}>
             <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabPrev" size="md" />
@@ -315,6 +316,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                     <View
                       class={`${ROW} ${packClass("Settings", "row")} ${packClass("List", "item")}`}
                       label={entry().description}
+                      focusCursor
                       data-current={current()}
                       data-listening={listening() === entry().id}
                       onFocus={take}
@@ -322,9 +324,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                       onPointerDown={take}
                       onPress={entry().kind === "toggle" ? (e) => change(e, entry().value !== true) : undefined}
                     >
-                      <Show when={current()}>
-                        <View class={packClass("MenuList", "indicator")} />
-                      </Show>
+                      <RowCursor when={current()} />
                       <Text class={`relative @Layout.text truncate ${packClass("Settings", "label")}`}>
                         {entry().name}
                       </Text>

@@ -152,7 +152,13 @@ Spatial topology is kept out of component TSX and skins:
   they hold, so it stays held from one screen to the next.
   A screen has no Back button: its way back is its `back` action, shown as
   a pressable hint in its footer (`ScreenFooter` `hints`), which is the Back
-  control a mouse or a finger has. `defineScreenStack`
+  control a mouse or a finger has. The footer is the screen's legend
+  (`HintBar` `stage`: type along the band `Screen.footer`). No built-in
+  screen draws an action button: a menu's entries are type
+  (`MenuList.entry`), a save slot or a binding acts on confirm, and every
+  other action is a footer hint. The rows of a full-screen list stand on
+  `Screen.ground`: nothing in a dark pack, a window in a light one.
+  `defineScreenStack`
   (`@origingame/engine/ui/layout/screen-stack.ts`) keeps a game's screens as
   a stack in a saved store: `go`, `push` and `back` move it, a world state
   follows its top, and each screen's rule says what holds while it is up
@@ -249,6 +255,13 @@ straight over the scene or art uses the stage roles (`bg-stage`,
 A focus ring takes the focus colour of the nearest surface under its control
 (an ancestor that paints a ground, or a full-cover backdrop); a control with
 no surface under it uses the stage's focus colour.
+
+A list has one cursor. A row that sets `focusCursor` marks the focus
+itself: the control focused inside it draws no ring. `RowCursor` is the bar
+behind the current row (`MenuList.indicator`, as behind a `MenuList`'s
+current entry); one is drawn at a time, and it travels from the row it
+leaves to the one it takes on the pack's `Cursor.glide` (a theme's motion
+sets it; a stepped pack's cursor jumps).
 
 ### 3.3 Pack assets
 

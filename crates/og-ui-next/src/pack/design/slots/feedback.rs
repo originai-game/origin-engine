@@ -176,6 +176,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "flex-row flex-wrap items-center gap-x-6 gap-y-1 w-fit max-w-full px-5 py-2 corner-cut rounded-field bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border font-display text-lg font-semibold text-fg",
     ),
     (
+        "HintBar.stage",
+        "the input hints as a full-screen built-in's legend (ScreenFooter): type along the band at the screen's foot, with no plate of their own; a light pack keeps its plate",
+        "flex-row flex-wrap items-center gap-x-6 gap-y-1 max-w-full font-display text-lg font-semibold text-fg text-shadow-lift text-shadow-bg",
+    ),
+    (
         "HintBar.frame",
         "the input hint bar's plate (matches Hint.bar across every theme)",
         "flex-row flex-wrap items-center gap-x-6 gap-y-1 w-fit max-w-full px-5 py-2 corner-cut rounded-field bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border font-display text-lg font-semibold text-fg",

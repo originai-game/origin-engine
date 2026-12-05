@@ -14,6 +14,8 @@ export interface HintEntry {
 export interface HintBarProps {
   /** The hints, in order. */
   hints: ReadonlyArray<HintEntry>;
+  /** Set as a screen's legend along its footer band (`HintBar.stage`), not on the bar's own plate. */
+  stage?: boolean | undefined;
   /** Classes after its own (its placement). */
   class?: string | undefined;
 }
@@ -29,7 +31,7 @@ export interface HintBarProps {
 export function HintBar(props: HintBarProps) {
   const pressable = () => props.hints.some((h) => h.onPress);
   return (
-    <View class={`pointer-events-none ${pressable() ? "" : "pointer-coarse:hidden"} ${packClass("Hint", "bar")} ${packClass("HintBar", "frame")} ${props.class ?? ""}`}>
+    <View class={`pointer-events-none ${pressable() ? "" : "pointer-coarse:hidden"} ${props.stage ? packClass("HintBar", "stage") : `${packClass("Hint", "bar")} ${packClass("HintBar", "frame")}`} ${props.class ?? ""}`}>
       <For each={props.hints}>
         {(h) => (
           <Show

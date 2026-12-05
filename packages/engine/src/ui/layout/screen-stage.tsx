@@ -197,7 +197,7 @@ export function ScreenStage(props: ScreenStageProps) {
             </Show>
           </View>
           <Show when={hasFooter()}>
-            <View class={`@Layout.content ${chromeWidth()} ${packClass("Screen", "footer")} ${props.footerClass ?? ""}`}>
+            <View class={`@Layout.content ${chromeWidth()} ${props.footerClass ?? ""}`}>
               {props.footer?.()}
             </View>
           </Show>

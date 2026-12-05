@@ -78,8 +78,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Settings.preview",
-        "the focused setting's preview stage filling the details column",
-        "rounded-card bg-well surface-grain inset-ring-hairline inset-ring-border",
+        "the focused setting's preview filling the details column: the game's picture of it, or its medallion and value in their own light, straight on the stage; a light pack's well",
+        "rounded-card",
     ),
     (
         "Settings.preview-glow",
@@ -552,9 +552,14 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
-        "Screen.footer",
-        "the in-flow footer bar of a full-screen stage (ScreenStage, HintBar)",
+        "Screen.ground",
+        "what a full-screen stage's rows, and the preview beside them, stand on (settings, the save slots, the bindings): nothing in the default pack, whose words sit straight on the stage; a light pack's window, where dark ink needs a ground",
         "",
+    ),
+    (
+        "Screen.footer",
+        "the band along the foot of a full-screen stage (ScreenStage), where its legend of input hints stands: a hairline over it",
+        "pt-3 border-t border-fg/15",
     ),
     (
         "Screen.body",
@@ -728,8 +733,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Controls.action",
-        "an action's name on the controls screen",
-        "text-lg font-semibold text-fg group-data-locked/row:text-fg-muted group-data-conflict/row:text-danger",
+        "an action's name on the controls screen, over the row label's type (Settings.label): faint when its binding is fixed, red on a conflict",
+        "group-data-locked/row:text-fg-subtle group-data-conflict/row:text-danger",
     ),
     (
         "Controls.cell",
@@ -738,18 +743,18 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Controls.device",
-        "a device column's header plate (keyboard, gamepad)",
-        "bg-linear-to-b from-raised-hi to-raised-lo surface-bevel text-fg inset-ring-hairline inset-ring-border-strong",
+        "a device column's heading (keyboard, gamepad): type over its column",
+        "text-fg-muted",
     ),
     (
         "Controls.row",
-        "a binding row: a dark plate, ringed red on a conflict and in the accent while rebinding",
-        "bg-linear-to-b from-plate-hi to-plate-lo text-fg inset-ring-hairline inset-ring-border transition duration-control hover:brightness-110 focus-within:inset-ring-regular focus-within:inset-ring-focus data-conflict:inset-ring-regular data-conflict:inset-ring-danger data-conflict:bg-danger/10 data-listening:inset-ring-regular data-listening:inset-ring-accent data-listening:shadow-glow-sm data-listening:shadow-accent/40",
+        "a binding's row: type on the stage, dim until the focus is in it (data-current), which the MenuList.indicator stands behind; its name is red on a conflict",
+        "rounded-button text-fg-muted transition duration-control data-current:text-fg",
     ),
     (
         "SaveLoad.slot",
-        "a save slot: a bevelled plate, lit in the accent when selected; an empty one a dashed-looking recessed well",
-        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border transition duration-control hover:brightness-110 data-selected:from-select-hi data-selected:to-select-lo data-selected:inset-ring-regular data-selected:inset-ring-accent data-selected:shadow-glow-sm data-selected:shadow-accent/40 data-empty-slot:bg-none data-empty-slot:bg-well/70 data-empty-slot:shadow-sunk",
+        "a save slot's row: type and its picture on the stage, not a card, dim until it is the current one (data-current), which the MenuList.indicator stands behind",
+        "rounded-button text-fg-muted transition duration-control data-current:text-fg",
     ),
     (
         "Calibration.test",

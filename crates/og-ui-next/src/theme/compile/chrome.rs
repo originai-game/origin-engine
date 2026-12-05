@@ -38,7 +38,34 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
         ),
     };
     set("Hint.bar", hint_bar.clone());
-    set("HintBar.frame", hint_bar);
+    set("HintBar.frame", hint_bar.clone());
+    // On a screen's footer the hints are its legend: type along a band at
+    // the screen's foot in a dark look, with no plate of their own. A light
+    // look's dark ink keeps its plate.
+    let legend_type = match (look.frame, look.material) {
+        (FrameKind::Edge, _) => "text-sm font-semibold uppercase tracking-label",
+        (FrameKind::Line, _) => "text-sm font-bold uppercase tracking-label",
+        (_, MaterialKind::Wood) => "text-lg font-display font-semibold",
+        _ => "text-lg font-semibold",
+    };
+    set(
+        "HintBar.stage",
+        if look.dark {
+            format!(
+                "flex-row flex-wrap items-center gap-x-6 gap-y-1 max-w-full {legend_type} text-fg text-shadow-lift text-shadow-stage"
+            )
+        } else {
+            hint_bar
+        },
+    );
+    set(
+        "Screen.footer",
+        if look.dark {
+            "pt-3 border-t border-fg/15".into()
+        } else {
+            String::new()
+        },
+    );
 
     // A hint a pointer presses: the plain hint at rest, lit in the bar's own accent.
     let hint_lit = match (look.frame, look.material) {
@@ -107,14 +134,9 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
             "Screen.vignette",
             "bg-transparent inset-ring-thick inset-ring-stage/85".into(),
         );
-        set(
-            "Screen.veil.side",
-            "bg-stage/82 border-e-thick border-border-strong portrait:border-e-0 portrait:border-t-thick phone:border-e-0 phone:border-t-thick".into(),
-        );
-        set(
-            "Screen.veil.foot",
-            "bg-stage/82 border-t-thick border-border-strong".into(),
-        );
+        // A pixel menu is a window over the picture: no veil darkens the scene behind it.
+        set("Screen.veil.side", String::new());
+        set("Screen.veil.foot", String::new());
     } else {
         set(
             "Screen.vignette",
@@ -140,6 +162,14 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
             "backdrop-blur-regular backdrop-saturate-50".into()
         },
     );
+    // The frosted wash behind the screens that browse over the game: a
+    // light look's glass is paper, which its stage headings would not read
+    // on, so it frosts the picture under the dark scrim instead.
+    if look.is_pixel {
+        set("Screen.glass", "bg-scrim backdrop-saturate-50".into());
+    } else if !look.dark {
+        set("Screen.glass", "bg-scrim backdrop-blur-regular".into());
+    }
     let prompt_font = if look.heavy_display {
         "font-rounded"
     } else {

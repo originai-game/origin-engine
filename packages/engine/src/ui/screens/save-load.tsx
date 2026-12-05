@@ -2,7 +2,7 @@ import type { Texture } from "@origingame/engine";
 import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatDuration, t } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Badge } from "../controls/badge";
-import { Button } from "../controls/button";
+import { RowCursor } from "../controls/row-cursor";
 import { AdaptiveSplit } from "../layout/adaptive-split";
 import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
@@ -15,42 +15,61 @@ export interface SaveLoadScreenProps {
   mode: string;
   /** The saves: { title, place, played (seconds), date (text), auto (bool), empty (bool), thumb (texture) }. */
   slots: ReadonlyArray<{ auto: boolean; date: string; empty: boolean; id: string; place: string; played: number; thumb: Texture | 0; title: string }>;
-  /** The stable collection key selected now. */
+  /** The slot the cursor is on: the game holds it (each `onSelect` writes it back). */
   selected: string;
   /** Content the caller supplies (was the preview snippet). */
   preview?: (() => JSX.Element) | undefined;
   /** The back event, with the row's key where it comes from a row. */
   onBack?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The delete event, with the row's key where it comes from a row. */
+  /** Delete the current filled slot (the footer's hint), with its key. */
   onDelete?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The load event, with the row's key where it comes from a row. */
+  /** Confirm on a filled slot while loading, with its key. */
   onLoad?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The newSlot event, with the row's key where it comes from a row. */
+  /** Confirm on an empty slot while saving, with its key; left out, `onSave` gets it. */
   onNewSlot?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The save event, with the row's key where it comes from a row. */
+  /** Confirm on a slot while saving, with its key. */
   onSave?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** The select event, with the row's key where it comes from a row. */
+  /** The cursor moved to a slot, with its key. */
   onSelect?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * Saving or loading: the slots with their title, place, time played, date
- * and thumbnail (autosaves marked, empty slots offered for a new save), the
- * selected one's preview, and Save; confirm on the selected filled slot
- * loads it, and Delete is the footer's hint on `details` while a filled
- * slot is selected. The game writes the saves.
+ * Saving or loading: the slots as rows on the stage, each with its
+ * thumbnail, title, place, time played and date (autosaves marked, an empty
+ * slot offered for a new save), and the current slot's picture and details
+ * beside them. The cursor is on one slot at a time and the selection
+ * follows it (`onSelect`); confirm on a slot acts on it: loads it, or saves
+ * to it (`onNewSlot` on an empty one where the game passes it, else
+ * `onSave`). Delete is the footer's hint on `details` while a filled slot
+ * is current. No button is drawn: every action is the cursor's row or a
+ * footer hint. The game writes the saves, and confirms an overwrite.
  */
 export function SaveLoadScreen(props: SaveLoadScreenProps) {
-  const selectedFull = () => props.slots.some((s) => s.id === props.selected && !s.empty);
-  const loading = () => props.mode !== "save" && props.onLoad !== undefined;
+  const current = () => props.slots.find((s) => s.id === props.selected);
+  const selectedFull = () => current() !== undefined && !current()!.empty;
+  const saving = () => props.mode === "save";
   const remove = (e: UiEvent) => {
-    if (selectedFull()) props.onDelete?.(e);
+    if (selectedFull()) props.onDelete?.(e, props.selected);
   };
-  // Confirm on the selected filled slot loads it; on any other slot it selects that one.
-  const press = (e: UiEvent, id: string) => {
-    if (loading() && id === props.selected && selectedFull()) props.onLoad?.(e, id);
-    else props.onSelect?.(e, id);
+  const take = (e: UiEvent, id: string) => {
+    if (id !== props.selected) props.onSelect?.(e, id);
   };
+  const act = (e: UiEvent, id: string) => {
+    const slot = props.slots.find((s) => s.id === id);
+    if (!slot) return;
+    take(e, id);
+    if (saving()) {
+      if (slot.empty && props.onNewSlot) props.onNewSlot(e, id);
+      else props.onSave?.(e, id);
+    } else if (!slot.empty) props.onLoad?.(e, id);
+  };
+  // What confirm does on the current slot, as its hint reads.
+  const verb = () =>
+    saving()
+      ? t("screen.save-load.save")
+      : selectedFull()
+        ? t("screen.save-load.load")
+        : t("screen.common.select");
   return (
     <ScreenStage
       stageClass="@container/save-load-stage"
@@ -61,15 +80,12 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
       mainClass="@container/save-load-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e), details: remove }}
       header={() => (
-        <ScreenHeader
-          title={props.mode === "save" ? t("screen.save-load.saveTitle") : t("screen.save-load.loadTitle")}
-          divider
-        />
+        <ScreenHeader title={saving() ? t("screen.save-load.saveTitle") : t("screen.save-load.loadTitle")} />
       )}
       footer={() => (
         <ScreenFooter
           hints={[
-            { action: "confirm", label: loading() && selectedFull() ? t("screen.save-load.load") : t("screen.common.select") },
+            { action: "confirm", label: verb(), onPress: (e) => act(e, props.selected) },
             { action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) },
             ...(props.onDelete && selectedFull() ? [{ action: "details", label: t("screen.save-load.delete"), onPress: remove }] : []),
           ]}
@@ -82,60 +98,72 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
         stackedRows="start-fill"
         gridClass="gap-x-8 @max-md:gap-y-3"
         start={() => (
-          <Scroll class="p-1 -m-1 mask-scroll-y">
-            <View class={`gap-y-2 ${packClass("List", "cascade")}`} focusGroup="stop" role="listbox">
+          <Scroll class={`mask-scroll-y ${packClass("Screen", "ground")}`}>
+            <View class={`gap-y-xxs ${packClass("List", "cascade")}`} focusGroup="stop" role="listbox">
               <For each={props.slots}>
                 {(s) => (
                   <View
                     role="option"
                     selected={s().id === props.selected}
-                    class={`relative flex-row group/slot items-center gap-x-lg p-sm corner-cut focus-visible:@Focus.ring data-empty-slot:justify-center data-empty-slot:min-h-4xl ${packClass("SaveLoad", "slot")} ${packClass("List", "item")}`}
-                    onPress={(e) => press(e, s().id)}
+                    class={`relative flex-row group/slot items-center gap-x-lg py-xs px-panel min-h-row ${packClass("SaveLoad", "slot")} ${packClass("List", "item")}`}
+                    onPress={(e) => act(e, s().id)}
+                    onFocus={(e) => take(e, s().id)}
                     tabIndex={0}
-                    data-selected={s().id === props.selected}
+                    focusCursor
+                    autofocus={s().id === props.selected}
+                    data-current={s().id === props.selected}
                     data-empty-slot={s().empty}
                   >
-                    <Show when={!s().empty}>
+                    <RowCursor when={s().id === props.selected} />
+                    <Show
+                      when={!s().empty}
+                      fallback={
+                        <View class="relative @Layout.content w-3xl aspect-89/50 @max-reflow/save-load-body:w-xxl items-center justify-center">
+                          <Icon class="size-icon-lg" name="plus" />
+                        </View>
+                      }
+                    >
                       <Show
                         when={s().thumb !== 0}
                         fallback={
-                          <View class={`@Layout.content w-4xl aspect-89/50 @max-reflow/save-load-body:w-xxl rounded-control overflow-hidden items-center justify-center relative ${packClass("Well", "frame")}`}>
-                            <View class="absolute inset-0 bg-radial from-accent-surface via-transparent to-transparent" />
-                            <Icon class="relative size-icon-xl text-accent" name={s().auto ? "clock" : "map"} />
+                          <View class={`relative @Layout.content w-3xl aspect-89/50 @max-reflow/save-load-body:w-xxl rounded-control overflow-hidden items-center justify-center ${packClass("Well", "frame")}`}>
+                            <Icon class="relative size-icon-lg text-accent" name={s().auto ? "clock" : "map"} />
                           </View>
                         }
                       >
-                        <Art class="w-4xl aspect-89/50 h-auto object-cover rounded-control @max-reflow/save-load-body:w-xxl" kind="saveThumb" src={s().thumb} />
+                        <Art class="relative w-3xl aspect-89/50 h-auto object-cover rounded-control @max-reflow/save-load-body:w-xxl" kind="saveThumb" src={s().thumb} />
                       </Show>
                     </Show>
-                    <View class="@Layout.fill gap-y-0.5 pe-12 group-data-empty-slot/slot:pe-0 @max-reflow/save-load-body:pe-0">
+                    <View class="relative @Layout.fill gap-y-xxs">
                       <Show
                         when={s().empty}
                         fallback={
                           <>
-                            <Text class="font-display text-2xl leading-tight font-bold line-clamp-1 text-ellipsis @max-reflow/save-load-body:text-lg">{s().title}</Text>
-                            <Text class="line-clamp-1 text-ellipsis text-base text-fg-muted">{s().place}</Text>
-                            <View class="flex-row flex-wrap gap-x-3">
-                              <Text class="text-sm font-semibold tabular-nums text-fg-muted @max-reflow/save-load-body:whitespace-nowrap">
+                            <View class="flex-row items-center gap-x-sm">
+                              <Text class={`@Layout.text line-clamp-1 text-ellipsis ${packClass("Settings", "label")}`}>{s().title}</Text>
+                              <Show when={s().auto}>
+                                <Badge tone="accent" variant="soft" class="@Layout.content">
+                                  {t("screen.save-load.auto")}
+                                </Badge>
+                              </Show>
+                            </View>
+                            <View class="flex-row flex-wrap gap-x-md">
+                              <Show when={s().place !== ""}>
+                                <Text class="line-clamp-1 text-ellipsis text-sm">{s().place}</Text>
+                              </Show>
+                              <Text class="text-sm tabular-nums whitespace-nowrap">
                                 {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
                               </Text>
-                              <Text class="text-sm font-semibold tabular-nums text-fg-muted @max-reflow/save-load-body:whitespace-nowrap">{s().date}</Text>
+                              <Show when={s().date !== ""}>
+                                <Text class="text-sm tabular-nums whitespace-nowrap">{s().date}</Text>
+                              </Show>
                             </View>
                           </>
                         }
                       >
-                        <View class="flex-row items-center gap-sm"><Icon class="size-icon-lg text-fg-muted" name="plus" /><Text class="font-display text-xl font-bold text-fg-muted">{t("screen.save-load.empty")}</Text></View>
+                        <Text class={packClass("Settings", "label")}>{t("screen.save-load.empty")}</Text>
                       </Show>
                     </View>
-                    <Show when={s().auto}>
-                      <Badge
-                        tone="accent"
-                        variant="soft"
-                        class="absolute top-sm end-md @max-reflow/save-load-body:end-auto @max-reflow/save-load-body:start-sm"
-                      >
-                        {t("screen.save-load.auto")}
-                      </Badge>
-                    </Show>
                   </View>
                 )}
               </For>
@@ -143,93 +171,53 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
           </Scroll>
         )}
         end={() => (
-          <Scroll
-            class={`${packClass("Panel", "frame", "preview")}`}
-            contentClass="gap-sm"
-            data-blank={props.selected === ""}
-          >
-            <For each={props.slots}>
+          <View class={`@Layout.fill flex-col gap-md @max-md:hidden ${packClass("Screen", "ground")}`}>
+            <Show when={current()}>
               {(s) => (
-                <Show when={s().id === props.selected}>
-                  <View class="flex-col @max-md:flex-row @max-md:items-center gap-sm w-full">
-                    <Show
-                      when={s().thumb !== 0}
-                      fallback={
-                        <View class={`w-full aspect-89/50 @max-md:w-xxl @max-md:@Layout.content rounded-card overflow-hidden items-center justify-center relative ${packClass("Well", "frame")}`}>
-                          <View class="absolute inset-0 bg-radial from-accent-surface via-transparent to-transparent" />
-                          <Icon class="relative size-icon-art @max-md:size-icon-lg text-fg-subtle opacity-dim" name={s().empty ? "plus" : s().auto ? "clock" : "map"} />
+                <View class="flex-col gap-md w-full" cue="pop" cueKey={s().id}>
+                  <Show
+                    when={s().thumb !== 0}
+                    fallback={
+                      <View class={`relative w-full aspect-89/50 overflow-hidden items-center justify-center ${packClass("Settings", "preview")}`}>
+                        <View class={`absolute inset-0 pointer-events-none ${packClass("Settings", "preview-glow")}`} />
+                        <View class={`relative size-xxl clip-hex items-center justify-center ${packClass("Settings", "medallion")}`}>
+                          <Icon class="size-icon-display" name={s().empty ? "plus" : s().auto ? "clock" : "map"} />
                         </View>
+                      </View>
+                    }
+                  >
+                    <Art class="w-full aspect-89/50 h-auto object-cover rounded-card" kind="saveThumb" src={s().thumb} />
+                  </Show>
+                  <View class="flex-col gap-xs">
+                    <Show
+                      when={s().empty}
+                      fallback={
+                        <>
+                          <Text class="font-display text-2xl leading-snug font-bold text-fg line-clamp-2">{s().title}</Text>
+                          <Show when={s().place !== ""}>
+                            <Text class="text-base text-fg-muted @Layout.break line-clamp-2">{s().place}</Text>
+                          </Show>
+                          <View class="flex-row flex-wrap gap-x-md gap-y-xxs">
+                            <Text class="text-base font-semibold tabular-nums text-fg-muted">
+                              {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
+                            </Text>
+                            <Show when={s().date !== ""}>
+                              <Text class="text-base font-semibold tabular-nums text-fg-muted">{s().date}</Text>
+                            </Show>
+                          </View>
+                        </>
                       }
                     >
-                      <Art class="w-full aspect-89/50 @max-md:w-xxl @max-md:@Layout.content h-auto object-cover rounded-card inset-ring-hairline inset-ring-border" kind="saveThumb" src={s().thumb} />
+                      <Text class="font-display text-2xl leading-snug font-bold text-fg">{t("screen.save-load.empty")}</Text>
                     </Show>
-                    <View class="flex-col gap-xs @Layout.text">
-                      <Show
-                        when={s().empty}
-                        fallback={
-                          <>
-                            <Text class="font-display text-4xl @max-md:text-xl leading-tight font-bold line-clamp-2">{s().title}</Text>
-                            <View class="flex-row flex-wrap gap-x-md gap-y-xxs">
-                              <Text class="text-base @max-md:text-sm tabular-nums text-fg-muted @Layout.viewport @Layout.break line-clamp-2">{s().place}</Text>
-                              <Text class="text-base font-semibold tabular-nums text-fg-muted">
-                                {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
-                              </Text>
-                              <Text class="text-base font-semibold tabular-nums text-fg-muted">{s().date}</Text>
-                            </View>
-                          </>
-                        }
-                      >
-                        <Text class="text-base text-fg-muted">{t("screen.save-load.empty")}</Text>
-                      </Show>
-                    </View>
                   </View>
-                </Show>
+                </View>
               )}
-            </For>
+            </Show>
             <Show when={props.preview}>
               <View>{props.preview?.()}</View>
             </Show>
-            <Show
-              when={props.mode === "save"}
-              fallback={
-                <Show when={selectedFull() && (props.onLoad || props.onDelete)}>
-                  <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 border-t border-border-muted @max-md:pt-2">
-                    <Show when={props.onDelete}>
-                      <Button variant="danger" size="md" class="@Layout.action.intrinsic" onPress={(e) => props.onDelete?.(e, props.selected)}>
-                        <Icon class="size-icon-xs" name="close" />
-                        <Text>{t("screen.save-load.delete")}</Text>
-                      </Button>
-                    </Show>
-                    <Show when={props.onLoad}>
-                      <Button variant="primary" size="lg" class="@Layout.action.intrinsic min-w-4xl" onPress={(e) => props.onLoad?.(e, props.selected)}>
-                        <Icon class="size-icon" name="play" />
-                        <Text>{t("screen.save-load.load")}</Text>
-                      </Button>
-                    </Show>
-                  </View>
-                </Show>
-              }
-            >
-              <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 border-t border-border-muted @max-md:pt-2">
-                <Show when={selectedFull() && props.onDelete}>
-                  <Button variant="danger" size="md" class="@Layout.action.intrinsic" onPress={(e) => props.onDelete?.(e, props.selected)}>
-                    <Icon class="size-icon-xs" name="close" />
-                    <Text>{t("screen.save-load.delete")}</Text>
-                  </Button>
-                </Show>
-                <Show when={props.onNewSlot}>
-                  <Button class="@Layout.action.intrinsic w-action" onPress={(e) => props.onNewSlot?.(e)}>
-                    <Text>{t("screen.save-load.new")}</Text>
-                  </Button>
-                </Show>
-                <Show when={props.onSave}>
-                  <Button variant="primary" size="lg" class="@Layout.action.intrinsic min-w-4xl" onPress={(e) => props.onSave?.(e)}>
-                    <Text>{t("screen.save-load.save")}</Text>
-                  </Button>
-                </Show>
-              </View>
-            </Show>
-          </Scroll>
+          </View>
         )}
       />
     </ScreenStage>
@@ -244,7 +232,7 @@ export const fixtures: Record<string, Partial<SaveLoadScreenProps>> = {
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"confirm":"Select","back":"Back","details":"Delete"} as const;
+export const actions = {"confirm":"Save or load","back":"Back","details":"Delete"} as const;
 
 /** How the screen mounts: its layer, first focus, what lies under it, input, pause and back. */
 export const screen = {"name":"save-load","layer":"menu","focus":"Body/Slots/List","under":"dim","input":"menu","pause":false,"capture":true,"remember":true,"back":"pop"} as const;

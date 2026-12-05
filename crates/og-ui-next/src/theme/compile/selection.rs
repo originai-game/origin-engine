@@ -34,6 +34,22 @@ fn entry(look: &Look, pad: &str, radius: &str, current: &str) -> String {
 const ENTRY_DANGER: &str = "data-current:text-danger focus-visible:text-danger";
 
 pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
+    // A full-screen stage's rows and the preview beside them: on the stage
+    // in a dark look, in the pack's window in a light one.
+    set(
+        "Screen.ground",
+        if look.dark {
+            String::new()
+        } else {
+            format!("p-lg {}", look.panel_surface)
+        },
+    );
+    if !look.dark {
+        set(
+            "Settings.preview",
+            "rounded-card bg-well surface-grain inset-ring-hairline inset-ring-border".into(),
+        );
+    }
     let Look {
         c,
         btn_radius,

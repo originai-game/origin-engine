@@ -80,8 +80,9 @@ export interface ScreenFooterProps {
 }
 
 /**
- * Canonical full-screen footer: input hints, optional metadata, and trailing
- * action cluster in normal document flow.
+ * A full-screen built-in's footer: its legend of input hints (`HintBar`
+ * `stage`), optional metadata, and trailing actions, set on the stage's
+ * footer band (`Screen.footer`).
  */
 export function ScreenFooter(props: ScreenFooterProps): UiChild {
   const rowAlign = () => {
@@ -99,7 +100,7 @@ export function ScreenFooter(props: ScreenFooterProps): UiChild {
         <Show when={(props.hints?.length ?? 0) > 0 || props.meta !== undefined}>
           <View class="flex-row flex-wrap items-center gap-md @Layout.content">
             <Show when={(props.hints?.length ?? 0) > 0}>
-              <HintBar hints={props.hints!} />
+              <HintBar hints={props.hints!} stage />
             </Show>
             <Show when={props.meta !== undefined}>
               <View class="flex-row items-center gap-sm @Layout.content">

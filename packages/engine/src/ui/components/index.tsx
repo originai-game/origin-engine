@@ -203,6 +203,7 @@ export { OptionCycle, OptionCyclePrimitive, type OptionCycleOption, type OptionC
 export { Panel, type PanelProps, type PanelVariant } from "../controls/panel";
 export { Popover, PopoverPrimitive } from "../controls/popover";
 export { Progress } from "../controls/progress";
+export { RowCursor, type RowCursorProps } from "../controls/row-cursor";
 export { RichText, type RichSpan, type RichTextProps, type RichTone } from "../controls/rich-text";
 export { SegmentedControl, SegmentedControlPrimitive, type SegmentedOption } from "../controls/segmented-control";
 export { Select, SelectPrimitive } from "../controls/select";

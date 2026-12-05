@@ -11,7 +11,6 @@ export default file.strings({
     "screen.save-load.empty": "Empty slot",
     "screen.save-load.load": "Load",
     "screen.save-load.loadTitle": "Load game",
-    "screen.save-load.new": "New slot",
     "screen.save-load.save": "Save",
     "screen.save-load.saveTitle": "Save game"
   },

@@ -1,8 +1,7 @@
-import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
-import { Button } from "../controls/button";
-import { TextField } from "../controls/field";
+import { For, Icon, Scroll, Show, Text, View, createSignal, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { InputGlyph } from "../controls/input-glyph";
 import { KeybindCapture } from "../controls/keybind-capture";
-import { Panel } from "../controls/panel";
+import { RowCursor } from "../controls/row-cursor";
 import { Tab, Tabs } from "../controls/tabs";
 import { EmptyState } from "../components/base/empty-state";
 import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
@@ -35,8 +34,6 @@ export interface ControlsScreenProps {
   bindings?: ReadonlyArray<ControlsBinding> | undefined;
   /** The category shown; empty shows all. The game owns it (each `onCategory` writes it back). */
   category?: string | undefined;
-  /** The search text; the screen lists the rows whose label contains it. */
-  search?: string | undefined;
   /** The binding waiting for an input, as `id:key` or `id:pad`: that cell reads Press a key. */
   listening?: string | undefined;
   /** Hide the gamepad column (a keyboard-only game). */
@@ -46,17 +43,18 @@ export interface ControlsScreenProps {
   /** Clear a binding (the clear button on the cell being rebound). */
   onClear?: ((e: UiEvent, id: string, device: ControlsDevice) => void) | undefined;
   onCategory?: ((e: UiEvent, category: string) => void) | undefined;
-  onSearch?: ((e: UiEvent, text: string) => void) | undefined;
-  /** Restore the game's default bindings. */
+  /** Restore the game's default bindings (the footer's hint on `details`). */
   onReset?: ((e: UiEvent) => void) | undefined;
   onBack?: ((e: UiEvent) => void) | undefined;
 }
 
 /**
- * The control rebinding screen: every action as a plate row with its
- * keyboard and gamepad bindings as keycap plates under device column
- * headers, a conflict marked in red on its row, the row waiting for an
- * input pulsing in the accent, a category bar and a search. Pressing a cell asks the game to
+ * The control rebinding screen: every action as a row on the stage with its
+ * keyboard and gamepad bindings as keycaps under their device's heading,
+ * the cursor's bar behind the row the focus is in, a conflict marked in red
+ * on its row, the cell waiting for an input pulsing in the accent, and the
+ * categories as tabs the shoulder buttons step (`tabPrev`, `tabNext`).
+ * Reset and Back are the footer's hints. Pressing a cell asks the game to
  * listen (`onRebind`); the game captures the next input, resolves any
  * conflict as it chooses and writes the binding back. The screen never
  * decides a binding.
@@ -67,18 +65,20 @@ export function ControlsScreen(props: ControlsScreenProps) {
     for (const b of props.bindings ?? []) if (b.category && !seen.includes(b.category)) seen.push(b.category);
     return seen;
   };
-  const rows = () => {
-    const query = (props.search ?? "").trim().toLowerCase();
-    return (props.bindings ?? []).filter(
-      (b) => (!props.category || b.category === props.category) && (!query || b.label.toLowerCase().includes(query)),
-    );
-  };
+  const rows = () => (props.bindings ?? []).filter((b) => !props.category || b.category === props.category);
   const ALL_TAB = "__all__";
+  const stepCategory = (e: UiEvent, delta: number) => {
+    const all = ["", ...categories()];
+    const i = Math.max(0, all.indexOf(props.category ?? ""));
+    props.onCategory?.(e, all[(i + delta + all.length) % all.length]!);
+  };
+  // The row the focus is in: the cursor's.
+  const at = createSignal("");
   const cell = (b: ControlsBinding, device: ControlsDevice) => {
     const value = () => (device === "key" ? b.key : b.pad) ?? "";
     const listening = () => props.listening === `${b.id}:${device}`;
     return (
-      <View class={`flex-row items-center justify-center w-5xl @max-reflow/controls-body:w-auto ${packClass("Controls", "cell")}`} data-listening={listening()}>
+      <View class={`relative flex-row items-center justify-center w-4xl @max-reflow/controls-body:w-auto ${packClass("Controls", "cell")}`} data-listening={listening()}>
         <KeybindCapture
           action={b.id}
           slot={device === "key" ? 0 : 1}
@@ -97,6 +97,12 @@ export function ControlsScreen(props: ControlsScreenProps) {
       </View>
     );
   };
+  const device = (icon: string, name: string) => (
+    <View class={`w-4xl @max-reflow/controls-body:w-xxl flex-row items-center justify-center gap-sm ${packClass("Controls", "device")}`}>
+      <Icon class="size-icon" name={icon} />
+      <Text class="text-sm font-bold @max-reflow/controls-body:hidden">{name}</Text>
+    </View>
+  );
   return (
     <ScreenStage
       stageClass="@container/controls-stage"
@@ -104,60 +110,51 @@ export function ControlsScreen(props: ControlsScreenProps) {
       measure="xl"
       veil="full"
       class={props.class}
-      mainClass="@container/controls-body @Layout.fill gap-y-4"
-      onAction={{ back: (e) => props.onBack?.(e), details: (e) => props.onReset?.(e) }}
-      header={() => (
-        <ScreenHeader
-          title={t("screen.controls.title")}
-          divider
-          actions={props.onReset ? () => (
-            <Button size="md" variant="neutral" action="details" leadingIcon="refresh" onPress={(e) => props.onReset?.(e)}>
-              <Text>{t("screen.controls.reset")}</Text>
-            </Button>
-          ) : undefined}
+      mainClass="@container/controls-body @Layout.fill"
+      onAction={{
+        back: (e) => props.onBack?.(e),
+        details: (e) => props.onReset?.(e),
+        tabPrev: (e) => stepCategory(e, -1),
+        tabNext: (e) => stepCategory(e, 1),
+      }}
+      header={() => <ScreenHeader title={t("screen.controls.title")} />}
+      footer={() => (
+        <ScreenFooter
+          hints={[
+            { action: "confirm", label: t("screen.controls.change") },
+            { action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) },
+            ...(categories().length > 0 ? [{ action: "tabNext", label: t("screen.controls.group") }] : []),
+            ...(props.onReset ? [{ action: "details", label: t("screen.controls.reset"), onPress: (e: UiEvent) => props.onReset?.(e) }] : []),
+          ]}
         />
       )}
-      footer={() => <ScreenFooter hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />}
     >
-      <Panel variant="tight" class="@Layout.fill min-h-0" bodyClass="gap-y-3">
-        <View class="@Layout.content flex-row flex-wrap items-end gap-x-4 gap-y-2">
-          <Tabs
-            scrollable
-            value={props.category || ALL_TAB}
-            onValueChange={(v, d) => props.onCategory?.(d.event!, v === ALL_TAB ? "" : v)}
-          >
-            <Tab value={ALL_TAB}><Text>{t("screen.controls.all")}</Text></Tab>
-            <For each={categories()}>
-              {(c) => <Tab value={c()}><Text>{c()}</Text></Tab>}
-            </For>
-          </Tabs>
-          <View class="@Layout.viewport" />
-          <Show when={props.onSearch}>
-            <TextField
-              class="w-6xl @max-reflow/controls-body:w-full"
-              type="search"
-              label={t("screen.controls.search")}
-              placeholder={t("screen.controls.searchHint")}
-              value={props.search ?? ""}
-              onValueChange={(v, d) => props.onSearch?.(d.event!, v)}
-            />
-          </Show>
-        </View>
-        <View class="@Layout.content flex-row items-end gap-x-lg px-lg">
-          <Text class="@Layout.fill font-display text-xl font-bold text-fg-muted">{t("screen.controls.action")}</Text>
-          <View class={`w-5xl @max-reflow/controls-body:w-xxl flex-row items-center justify-center gap-sm py-xs corner-cut ${packClass("Controls", "device")}`}>
-            <Icon class="size-icon-lg" name="key" />
-            <Text class="font-display text-lg font-bold @max-reflow/controls-body:hidden">{t("screen.controls.keyboard")}</Text>
+      <View class={`@Layout.fill min-h-0 flex-col gap-y-sm ${packClass("Screen", "ground")}`}>
+        <View class="@Layout.content flex-row items-end gap-x-lg px-panel border-b border-border-muted pb-xs">
+          <View class="@Layout.fill min-w-0 flex-row items-center gap-x-sm">
+            <Show when={categories().length > 0}>
+              <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabPrev" size="md" />
+              <Tabs
+                scrollable
+                bumpers={false}
+                class="border-b-0 gap-x-xs"
+                label={t("screen.controls.title")}
+                value={props.category || ALL_TAB}
+                onValueChange={(v, d) => props.onCategory?.(d.event!, v === ALL_TAB ? "" : v)}
+              >
+                <Tab class="@Layout.content" value={ALL_TAB}><Text class="whitespace-nowrap text-base">{t("screen.controls.all")}</Text></Tab>
+                <For each={categories()}>
+                  {(c) => <Tab class="@Layout.content" value={c()}><Text class="whitespace-nowrap text-base">{c()}</Text></Tab>}
+                </For>
+              </Tabs>
+              <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabNext" size="md" />
+            </Show>
           </View>
-          <Show when={!props.hidePad}>
-            <View class={`w-5xl @max-reflow/controls-body:w-xxl flex-row items-center justify-center gap-sm py-xs corner-cut ${packClass("Controls", "device")}`}>
-              <Icon class="size-icon-lg" name="gamepad" />
-              <Text class="font-display text-lg font-bold @max-reflow/controls-body:hidden">{t("screen.controls.gamepad")}</Text>
-            </View>
-          </Show>
+          {device("key", t("screen.controls.keyboard"))}
+          <Show when={!props.hidePad}>{device("gamepad", t("screen.controls.gamepad"))}</Show>
         </View>
-        <Scroll class="@Layout.fill mask-scroll-y p-1 -m-1">
-          <View class={`gap-y-sm ${packClass("List", "cascade")}`} focusGroup="stop">
+        <Scroll class="@Layout.fill mask-scroll-y p-0">
+          <View class={`gap-y-xxs ${packClass("List", "cascade")}`} focusGroup="stop">
             <Show
               when={rows().length > 0}
               fallback={<EmptyState icon="gear" title={t("screen.controls.none")} />}
@@ -165,14 +162,19 @@ export function ControlsScreen(props: ControlsScreenProps) {
               <For each={rows()} key={(b) => b.id}>
                 {(b) => (
                   <View
-                    class={`group/row flex-row items-center gap-x-lg min-h-control-lg py-xs px-lg corner-cut ${packClass("Controls", "row")} ${packClass("List", "item")}`}
+                    class={`relative group/row flex-row items-center gap-x-lg min-h-row py-xs px-panel ${packClass("Controls", "row")} ${packClass("List", "item")}`}
+                    focusCursor
+                    data-current={at() === b().id}
                     data-conflict={b().conflict === true}
                     data-listening={props.listening?.startsWith(`${b().id}:`) === true}
                     data-locked={b().locked === true}
+                    onFocus={() => at.set(b().id)}
+                    onPointerEnter={() => at.set(b().id)}
                   >
-                    <View class="@Layout.fill min-w-0 flex-col gap-xxs">
+                    <RowCursor when={at() === b().id} danger={b().conflict === true} />
+                    <View class="relative @Layout.fill min-w-0 flex-col gap-xxs">
                       <View class="flex-row items-center gap-x-sm">
-                        <Text class={`truncate ${packClass("Controls", "action")}`}>{b().label}</Text>
+                        <Text class={`truncate ${packClass("Settings", "label")} ${packClass("Controls", "action")}`}>{b().label}</Text>
                         <Show when={b().locked}>
                           <Icon class="@Layout.content size-icon-sm text-fg-subtle" name="lock" />
                         </Show>
@@ -195,7 +197,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
             </Show>
           </View>
         </Scroll>
-      </Panel>
+      </View>
     </ScreenStage>
   );
 }
@@ -220,16 +222,15 @@ export const fixtures: Record<string, Partial<ControlsScreenProps>> = {
     onRebind: press,
     onClear: press,
     onCategory: press,
-    onSearch: press,
     onReset: press,
     onBack: press,
   },
   keyboard: { hidePad: true, bindings: [{ id: "jump", label: "Jump", category: "Movement", key: "Space" }], onBack: press },
-  empty: { bindings: [], search: "zzz", onSearch: press, onBack: press },
+  empty: { bindings: [], onBack: press },
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = { confirm: "Rebind", back: "Back", details: "Reset" } as const;
+export const actions = { confirm: "Rebind", back: "Back", details: "Reset", tabPrev: "Previous group", tabNext: "Next group" } as const;
 
 /** How the screen mounts: its layer, first focus, what lies under it, input, pause and back. */
 export const screen = { name: "controls", layer: "menu", focus: "", under: "dim", input: "menu", pause: true, capture: true, remember: true, back: "pop" } as const;
