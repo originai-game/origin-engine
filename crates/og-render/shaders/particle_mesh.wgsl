@@ -35,7 +35,9 @@ fn vs_mesh(p: ParticleIn, m: MeshIn) -> ParticleOut {
     vel = (emitter.transform * vec4<f32>(vel, 0.0)).xyz;
   }
   var pos = m.position * vec3<f32>(size.x, size.y, size.x);
-  var nrm = m.normal;
+  // A normal turns by the scale's inverse transpose: (1/w, 1/h, 1/w), the
+  // same direction as (h, w, h), which a flat piece (no height) keeps.
+  var nrm = m.normal * vec3<f32>(size.y, size.x, size.y);
   let speed = length(vel);
   let align = particle_align();
   if (align >= 2u) {
