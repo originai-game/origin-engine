@@ -87,8 +87,8 @@ function platformerStep(e: Engine): void {
 function budgetsStep(e: Engine): void {
   const problems: string[] = [];
   // Two recipes a game might write. The pixel type sets its text in Fusion Pixel, a face of @styles/cjk/ that also carries Latin: its own face, not a CJK fallback.
-  const pixel = '{"about":"Retro pixel.","color":{"source":"#257a2e","accent":"#ffd23d","neutral":"#6b3415","variant":"fidelity","tone":"light"},"material":"pixel","shape":"pixel","type":"pixel","motion":"stepped","effects":"pixel-burst","sound":"chiptune","icons":"pixel","frame":"flat","selection":"cursor","pattern":"scanlines","heading":"outline","layout":"compact"}';
-  const candy = '{"about":"Glossy toy plastic.","color":{"source":"#e0185f","accent":"#ffd23a","neutral":"#5b3fb0","variant":"vibrant","tone":"light"},"material":"plastic","shape":"round","type":"bubble","motion":"bouncy","ornament":"none","effects":"sheen","sound":"cute","icons":"sticker","density":"touch","frame":"lipped","selection":"sticker","pattern":"stripes","heading":"drop","layout":"centered"}';
+  const pixel = '{"about":"Retro pixel.","color":{"source":"#257a2e","accent":"#ffd23d","neutral":"#6b3415","variant":"fidelity","tone":"light","neutralChroma":0.084},"shape":"pixel","type":"pixel","motion":"stepped","effects":"pixel-burst","sound":"chiptune","icons":"pixel","layout":"compact"}';
+  const candy = '{"about":"Glossy toy plastic.","color":{"source":"#e0185f","accent":"#ffd23a","neutral":"#5b3fb0","variant":"vibrant","tone":"light","neutralChroma":0.068},"shape":"round","type":"bubble","motion":"bouncy","effects":"sheen","sound":"cute","icons":"sticker","density":"touch","layout":"centered"}';
   const cases = [["en-pixel", "en", pixel, /FusionPixel12-/], ["en-candy", "en", candy, null], ["zh", "zh", candy, null]] as const;
   for (const [name, lang, recipe, textFace] of cases) {
     run(e, [...e.og, "create", name, "--name", name, ...(e.release ? ["--engine", e.version] : []), "--lang", lang, "--no-prompt"], e.work);

@@ -1,12 +1,10 @@
 import { file } from '@origingame/engine/author';
 export default file.theme({
   "about": "Military instrument: brushed metal, cut corners, stencil display type, snappy motion.",
-  "color": { "source": "#d9a531", "accent": "#e8c25a", "neutral": "#4c5643", "variant": "tonal", "tone": "dark" },
-  "material": "metal",
+  "color": { "source": "#d9a531", "accent": "#e8c25a", "neutral": "#4c5643", "variant": "tonal", "tone": "dark", "neutralChroma": 0.045 },
   "shape": "cut",
   "type": "condensed-stencil",
   "motion": "snappy",
-  "ornament": { "panel": "brackets", "plate": "studs" },
   "effects": "spark",
   "sound": "mechanical",
   "icons": "plate",

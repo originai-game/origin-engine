@@ -29,17 +29,11 @@ fn slug(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// The dimensions a recipe picks one value of, and what each decides. A
-/// value is one file, `dimensions/<dimension>/<value>.json`.
-pub const DIMENSIONS: [(&str, &str); 14] = [
-    (
-        "material",
-        "What the surfaces are made of: the tone they are drawn for, each face's lightness and chroma, their grain and rim, and a panel's header band.",
-    ),
-    (
-        "shape",
-        "The corners: round, cut, stepped or brushed, and the radius of every size.",
-    ),
+/// The token dimensions a recipe picks one value of, and what each decides.
+/// A value is one file, `dimensions/<dimension>/<value>.json`. No dimension
+/// writes a surface: a recipe's surfaces are its `pack.variants`.
+pub const DIMENSIONS: [(&str, &str); 8] = [
+    ("shape", "The corner radius of every size."),
     (
         "type",
         "The typefaces: the font files, the family of each role, the CJK fallback, tracking and the display sizes.",
@@ -49,28 +43,8 @@ pub const DIMENSIONS: [(&str, &str); 14] = [
         "How things move: the animation of every motion slot and the HUD's duration, scale and opacity steps.",
     ),
     (
-        "frame",
-        "How controls stand on their drawn parts: panels, buttons, tabs, ranges, checks, bars, tooltips, toasts, rows and the prompt.",
-    ),
-    (
-        "selection",
-        "How the current choice is shown: the menu's current entry and a selected row.",
-    ),
-    (
-        "pattern",
-        "The stage's ground behind the screens: its backdrop, glow and texture.",
-    ),
-    (
-        "heading",
-        "The display lettering: the screen heading, the title wordmark and the note.",
-    ),
-    (
         "layout",
         "The spatial defaults: the HUD band, how screens are arranged and what changes at each breakpoint. (project.ts `ui.layout` names a `file.layout` instead and wins over it.)",
-    ),
-    (
-        "ornament",
-        "The marks on surfaces: one name for all, or one each for `button`, `panel`, `plate`, `slot` and `chip`.",
     ),
     (
         "effects",
@@ -172,6 +146,7 @@ pub struct Style {
 
 #[cfg(test)]
 mod tests {
+    use super::{Source, theme};
     use serde_json::Value;
     use std::path::{Path, PathBuf};
 
@@ -306,17 +281,20 @@ mod tests {
                 bad.push(format!("{at}: sets other motion slots than {slots:?}"));
             }
         }
-        // the slot dimensions: any declared variants must exist in the default pack
-        for dim in og_ui_next::theme::SLOT_DIMENSIONS {
-            for (name, v) in values(dim) {
-                let at = format!("{dim}/{name}");
-                if let Some(vars) = v.get("variants") {
-                    unknown(&mut bad, &at, vars, &pack["variants"]);
-                }
-            }
+        for (name, v) in values("layout") {
+            unknown(
+                &mut bad,
+                &format!("layout/{name}"),
+                &v["variants"],
+                &pack["variants"],
+            );
         }
-        for (name, v) in values("shape") {
-            if keys(&v["radius"]) != keys(&pack["theme"]["radius"]) {
+        // shape: the radius table each value compiles to is the default pack's
+        for (name, _) in values("shape") {
+            let recipe = serde_json::Map::from_iter([("shape".to_owned(), Value::from(&*name))]);
+            let mut read = |src: &Source| super::read_engine(src, &mut Vec::new());
+            let theme = theme::compile(&recipe, &mut read).unwrap();
+            if keys(&theme.pack["theme"]["radius"]) != keys(&pack["theme"]["radius"]) {
                 bad.push(format!(
                     "shape/{name}: radius keys differ from the default pack's"
                 ));

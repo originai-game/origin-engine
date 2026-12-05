@@ -5,9 +5,9 @@ import { file, ref } from '@origingame/engine/author';
 // grounds.
 export default file.theme({
   "about": "Candy: glossy squircle toy plastic with 3D lip and top catchlight, berry-pink primary, sunny gold accents, bouncy motion on sunlit sugar-lavender grounds.",
-  "color": { "source": "#e0185f", "accent": "#ffd23a", "neutral": "#5b3fb0", "variant": "vibrant", "tone": "light" },
-  "material": "plastic", "shape": "round", "type": "bubble", "motion": "bouncy", "ornament": "none", "effects": "sheen", "sound": "cute", "icons": "sticker", "density": "touch",
-  "frame": "lipped", "selection": "sticker", "pattern": "stripes", "heading": "drop", "layout": "centered",
+  "color": { "source": "#e0185f", "accent": "#ffd23a", "neutral": "#5b3fb0", "variant": "vibrant", "tone": "light", "neutralChroma": 0.068 },
+  "shape": "round", "type": "bubble", "motion": "bouncy", "effects": "sheen", "sound": "cute", "icons": "sticker", "density": "touch",
+  "layout": "centered",
   "pack": {
     "images": { "celebrate-crest": { "src": ref('base/styles/fx/reward-crest'), "slice": 0 } },
     "materials": { "celebrate-light": ref('base/styles/fx/reward') },

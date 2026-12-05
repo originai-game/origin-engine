@@ -1,12 +1,10 @@
 import { file } from '@origingame/engine/author';
 export default file.theme({
   "about": "Anime RPG: dark translucent glass with a lit top edge, soft corners, a clean sans, standard motion (Honkai: Star Rail, Genshin Impact).",
-  "color": { "source": "#e8c37a", "accent": "#7fd4ff", "neutral": "#3a4a6b", "variant": "tonal", "tone": "dark" },
-  "material": "glass",
+  "color": { "source": "#e8c37a", "accent": "#7fd4ff", "neutral": "#3a4a6b", "variant": "tonal", "tone": "dark", "neutralChroma": 0.068 },
   "shape": "soft",
   "type": "sans",
   "motion": "standard",
-  "ornament": { "panel": "hairline" },
   "effects": "glow",
   "sound": "glass",
   "icons": "glow",

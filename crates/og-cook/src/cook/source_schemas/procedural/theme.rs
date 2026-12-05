@@ -4,8 +4,9 @@ use super::{ContentRef, InputSchema, JsonSchema, OnceLock};
 use crate::cook::source_schemas::world::pack::PackInput;
 use serde::Deserialize;
 
-/// A UI recipe: the palette's colours, one value per dimension and a pack
-/// patch over what they compile to, laid over the engine's default pack.
+/// A UI recipe: the palette's colours, one value per token dimension and a
+/// pack patch over what they compile to, laid over the engine's default pack.
+/// The recipe's surfaces are slot classes in its pack patch (`variants`).
 /// project.ts `ui.pack` names the recipe the game is drawn in. `og api list
 /// --kind dimension` lists the dimensions with their values. The game writes
 /// its recipe: the engine ships none.
@@ -20,8 +21,6 @@ pub struct ThemeInput {
     pub extends: Option<ContentRef>,
     /// The colours the palette is derived from.
     pub color: Option<ThemeColor>,
-    /// One value of the `material` dimension.
-    pub material: Option<String>,
     /// One value of the `shape` dimension.
     pub shape: Option<String>,
     /// One value of the `type` dimension.
@@ -29,8 +28,6 @@ pub struct ThemeInput {
     pub typeface: Option<String>,
     /// One value of the `motion` dimension.
     pub motion: Option<String>,
-    /// One value of the `ornament` dimension for every piece, or one per piece.
-    pub ornament: Option<OrnamentInput>,
     /// One value of the `effects` dimension.
     pub effects: Option<String>,
     /// One value of the `sound` dimension.
@@ -39,19 +36,12 @@ pub struct ThemeInput {
     pub icons: Option<String>,
     /// One value of the `density` dimension.
     pub density: Option<String>,
-    /// One value of the `frame` dimension.
-    pub frame: Option<String>,
-    /// One value of the `selection` dimension.
-    pub selection: Option<String>,
-    /// One value of the `pattern` dimension.
-    pub pattern: Option<String>,
-    /// One value of the `heading` dimension.
-    pub heading: Option<String>,
     /// One value of the `layout` dimension.
     pub layout: Option<String>,
     /// What no dimension value has, laid last: images, materials, emitters,
-    /// slot classes (`variants`) and theme tokens. Colours written here win
-    /// over the palette `color` derives.
+    /// slot classes (`variants`: the recipe's surfaces, over the default
+    /// pack's slots) and theme tokens. Colours written here win over the
+    /// palette `color` derives.
     pub pack: Option<PackInput>,
 }
 
@@ -76,24 +66,11 @@ input! {
         /// Whether the theme's one palette is a dark or a light one: how the
         /// palette engine derives it. Unset is dark.
         tone: Option<ThemeTone>,
+        /// The OKLCH chroma the neutral surfaces may carry, so they take the
+        /// neutral seed's tint (warm wood, parchment, violet dusk). Unset is
+        /// the `variant`'s own.
+        #[schemars(range(min = 0, max = 0.14))]
+        neutral_chroma: Option<f32>,
     }
 }
 words!(ThemeTone { Light, Dark });
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(untagged)]
-pub enum OrnamentInput {
-    All(String),
-    Slots(OrnamentSlots),
-}
-input! {
-    /// Per-piece names from the ornament dimension, not arbitrary object keys.
-    OrnamentSlots {
-        button: Option<String>,
-        panel: Option<String>,
-        plate: Option<String>,
-        slot: Option<String>,
-        chip: Option<String>,
-    }
-}

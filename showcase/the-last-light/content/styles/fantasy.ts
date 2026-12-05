@@ -1,12 +1,10 @@
 import { file } from '@origingame/engine/author';
 export default file.theme({
   "about": "High fantasy: planed wood with a bevel, round corners, a classic serif, standard motion, runes on panels (CRPG inventories, tavern boards).",
-  "color": { "source": "#c8902e", "accent": "#e3b65a", "neutral": "#7a5233", "variant": "tonal", "tone": "dark" },
-  "material": "wood",
+  "color": { "source": "#c8902e", "accent": "#e3b65a", "neutral": "#7a5233", "variant": "tonal", "tone": "dark", "neutralChroma": 0.088 },
   "shape": "round",
   "type": "classic-serif",
   "motion": "standard",
-  "ornament": { "panel": "runes", "plate": "studs" },
   "effects": "dust",
   "sound": "wood",
   "icons": "sticker",

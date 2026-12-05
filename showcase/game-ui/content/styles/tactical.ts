@@ -8,9 +8,9 @@ import { file } from '@origingame/engine/author';
 // engine's neutral defaults.
 export default file.theme({
   "about": "Tactical telemetry glass: smoked steel glass with 45° micro-chamfers, GPU corner brackets and telemetry ticks, a signal-orange primary and ice-cyan telemetry accent, condensed technical capitals and snappy motion.",
-  "color": { "source": "#ff6422", "accent": "#38e8ff", "neutral": "#1b222c", "danger": "#ff4757", "variant": "fidelity", "tone": "dark" },
-  "material": "glass", "shape": "cut4", "type": "condensed-tech", "motion": "snappy", "ornament": { "panel": "brackets", "plate": "brackets", "slot": "brackets" }, "effects": "dust", "sound": "mechanical", "icons": "plate", "density": "comfortable",
-  "frame": "edge", "selection": "bar", "pattern": "grid", "heading": "outline", "layout": "compact",
+  "color": { "source": "#ff6422", "accent": "#38e8ff", "neutral": "#1b222c", "danger": "#ff4757", "variant": "fidelity", "tone": "dark", "neutralChroma": 0.068 },
+  "shape": "cut4", "type": "condensed-tech", "motion": "snappy", "effects": "dust", "sound": "mechanical", "icons": "plate", "density": "comfortable",
+  "layout": "compact",
   "pack": {
     "variants": {
       "Celebrate.title": "font-display text-display-3xl phone:text-display-xl font-bold uppercase tracking-label leading-flat text-fg text-shadow-tag animate-[fade-out_100ms_1300ms]",

@@ -19,7 +19,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
     );
     write(
         "modules/north/content/parent.ts",
-        "import {file} from '@origingame/engine/author';import {gap} from '../lib/options.ts';import {ref} from '@origingame/engine/author';export default file.theme({color:{source:'#e0185f',accent:'#ffd23a',neutral:'#5b3fb0',tone:'light'},material:'plastic',shape:'round',type:'bubble',frame:'lipped',pack:{emitters:{confetti:ref('@styles/shared/fx/confetti.particles.ts')},theme:{radius:{asym:gap}}}});",
+        "import {file} from '@origingame/engine/author';import {gap} from '../lib/options.ts';import {ref} from '@origingame/engine/author';export default file.theme({color:{source:'#e0185f',accent:'#ffd23a',neutral:'#5b3fb0',tone:'light'},shape:'round',type:'bubble',pack:{emitters:{confetti:ref('@styles/shared/fx/confetti.particles.ts')},theme:{radius:{asym:gap}}}});",
     );
     write("modules/north/lib/options.ts", "export const gap=7;");
     let child = "import {file,ref} from '@origingame/engine/author';export default file.theme({extends:ref('north/parent'),pack:{images:{panel:{src:ref('north/paint'),slice:[1,0,2,0],width:[3,4,5,6]}},theme:{colors:{choice:'#123456'}}}});";
@@ -47,13 +47,8 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         assert_eq!(layer.images["panel"].width, Some([3., 4., 5., 6.]));
         assert_eq!(layer.theme["colors"]["choice"], "#123456");
         assert!(!layer.fonts.is_empty());
-        assert!(
-            layer
-                .variants
-                .get("Button.plate")
-                .is_some_and(|v| v.contains("corner-squircle")),
-            "a round, lipped recipe should emit GPU corner-squircle Surface Recipe slots"
-        );
+        // The parent's `shape` reaches the child through `extends`.
+        assert_eq!(layer.theme["radius"]["panel"].as_f64(), Some(22.));
         for image in layer.images.values() {
             assert!(bundle.read(&image.src).is_ok(), "{}", image.src);
         }
@@ -116,11 +111,11 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
     // faces must still be readable out of the stream transport's pack.
     write(
         "content/unused.ts",
-        "import {file} from '@origingame/engine/author';export default file.theme({material:'glass'});",
+        "import {file} from '@origingame/engine/author';export default file.theme({shape:'sharp'});",
     );
     write(
         "content/lazy.ts",
-        "import {file,ref} from '@origingame/engine/author';export default file.theme({material:'plastic',shape:'round',type:'bubble',pack:{images:{private:{src:ref('base/paint'),slice:[1,1,1,1]}}}});",
+        "import {file,ref} from '@origingame/engine/author';export default file.theme({shape:'round',type:'bubble',pack:{images:{private:{src:ref('base/paint'),slice:[1,1,1,1]}}}});",
     );
     write(
         "content/paint.ts",

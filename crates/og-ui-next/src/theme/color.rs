@@ -2,6 +2,7 @@
 //! foreground ink solving for default and compiled themes.
 
 use super::*;
+use serde_json::json;
 
 /// A colour in OKLCH: lightness (`0..1`), chroma (`0..0.4`), hue in degrees (`0..360`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -234,39 +235,6 @@ pub fn solve_ink(start: Lch, grounds: &[String], ratio: f32, prefer_light: bool)
             if w >= ratio {
                 return (candidate, w);
             }
-        }
-    }
-    best
-}
-
-/// An ink in `hue`'s hue that holds `ratio` on every face, and the least
-/// ratio it reaches: a near-white moved lighter or a near-black moved
-/// darker, in OKLCH lightness only (hue and chroma kept); the better
-/// extreme when none holds.
-pub fn solve(hue: Lch, faces: &[String], ratio: f32) -> (String, f32) {
-    let c = hue.c.min(0.025);
-    let worst = |ink: &str| {
-        faces
-            .iter()
-            .map(|f| contrast(ink, f))
-            .fold(f32::MAX, f32::min)
-    };
-    let mut best = (String::new(), 0.0);
-    for (from, step) in [(0.92f32, 0.005f32), (0.28, -0.005)] {
-        let mut l = from;
-        loop {
-            let ink = hex(Lch { l, c, h: hue.h });
-            let w = worst(&ink);
-            if w >= ratio {
-                return (ink, w);
-            }
-            if !(0.0..=1.0).contains(&(l + step)) {
-                if w > best.1 {
-                    best = (ink, w);
-                }
-                break;
-            }
-            l += step;
         }
     }
     best

@@ -263,9 +263,8 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
     });
     let theme = json!({
         "about": "Cold brass", "extends": {"$ogRef": "base/theme/common"},
-        "density": "compact", "type": "editorial", "material": "brass",
-        "color": {"source": "oklch(0.7 0.2 25)", "tone": "dark"},
-        "ornament": {"button": "studs", "panel": "none"},
+        "density": "compact", "type": "editorial", "shape": "cut",
+        "color": {"source": "oklch(0.7 0.2 25)", "tone": "dark", "neutralChroma": 0.06},
         "pack": {
             "tone": "dark", "variants": {"Button.plate": "px-3"},
             "theme": {"duration": {"flash": 160}, "colors": {"accent": "#aa7711"}},
@@ -367,8 +366,8 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
             "/pack",
             json!({"theme": {"duration": {"flash": "fast"}}}),
         ),
-        ("theme", "/ornament", json!({"unknown": "studs"})),
         ("theme", "/color", json!({"tone": "auto"})),
+        ("theme", "/color/neutralChroma", json!(0.5)),
         ("theme", "/extends", json!(12)),
     ] {
         let mut invalid = fixtures.iter().find(|f| f.0 == kind).unwrap().2.clone();
@@ -381,7 +380,9 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
         );
     }
     declarations.push_str(r#"
-const recipe: ThemeInput = { material: "plastic", ornament: "studs" };
+const recipe: ThemeInput = { shape: "round", color: { tone: "light", neutralChroma: 0.07 } };
+// @ts-expect-error A recipe states its surfaces in pack.variants; it picks no material.
+const badThemeMaterial: ThemeInput = { material: "plastic" };
 // @ts-expect-error A recipe extends another recipe of its project by ref; the engine ships none to name.
 const builtinTheme: ThemeInput = { extends: "@themes/candy" };
 // @ts-expect-error A heightfield is structured data, not an embedded script path.
@@ -392,8 +393,6 @@ const badTerrainStamp: TerrainInput = { generate: {}, edits: [{ kind: "stamp", g
 const badTerrainTransform: TerrainInput = { generate: {}, edits: [{ kind: "stamp", geometry: { kind: "boxGeometry", desc: {} }, transform: { position: [1, 2] } }] };
 // @ts-expect-error Pack numerical scales retain E2's input type.
 const badThemePack: ThemeInput = { pack: { theme: { duration: { flash: "fast" } } } };
-// @ts-expect-error Ornament slots are closed, not arbitrary data.
-const badThemeSlot: ThemeInput = { ornament: { unknown: "studs" } };
 // @ts-expect-error Nested author data is readonly.
 validTerrainInput.generate.seed = 2;
 "#);

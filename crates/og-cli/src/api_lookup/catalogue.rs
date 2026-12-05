@@ -161,7 +161,7 @@ pub fn pages(
     out.push(page(
         "theme",
         "default",
-        "The engine's default UI pack: what every game's UI is drawn in until the game states its own. project.ts `ui.seeds` recolours it (`primary`, `accent`, `neutral`, `danger`, `warn`, `success`, `info`, `team`, each `#rrggbb`); a recipe of the game's own restyles it: a `file.theme` in `content/styles/` stating its colours and one value per dimension (`og api show file:theme`, `og api list --kind dimension`), named by project.ts `ui.pack`. The engine ships no recipe: the game writes its own.",
+        "The engine's default UI pack: what every game's UI is drawn in until the game states its own. project.ts `ui.seeds` recolours it (`primary`, `accent`, `neutral`, `danger`, `warn`, `success`, `info`, `team`, each `#rrggbb`); a recipe of the game's own restyles it: a `file.theme` in `content/styles/` stating its colours, one value per dimension (`og api show file:theme`, `og api list --kind dimension`) and its surfaces as slot classes in `pack.variants`, named by project.ts `ui.pack`. The engine ships no recipe: the game writes its own.",
     ));
     for (dimension, what) in og_cook::cook::ui_themes::DIMENSIONS {
         let mut body =

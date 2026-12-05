@@ -5,9 +5,9 @@ import { file, ref } from '@origingame/engine/author';
 // in a rich dark walnut tavern.
 export default file.theme({
   "about": "High fantasy: carved walnut with burnished gold rims and scalloped corners, classic serif typography, themed HintBar & keycaps in dark walnut.",
-  "color": { "source": "#c8902e", "accent": "#e3b65a", "neutral": "#7a5233", "variant": "fidelity", "tone": "dark" },
-  "material": "wood", "shape": "soft", "type": "classic-serif", "motion": "standard", "ornament": { "panel": "runes" }, "effects": "dust", "sound": "wood", "icons": "sticker",
-  "frame": "flat", "selection": "cursor", "pattern": "grain", "heading": "engraved", "layout": "rail",
+  "color": { "source": "#c8902e", "accent": "#e3b65a", "neutral": "#7a5233", "variant": "fidelity", "tone": "dark", "neutralChroma": 0.088 },
+  "shape": "soft", "type": "classic-serif", "motion": "standard", "effects": "dust", "sound": "wood", "icons": "sticker",
+  "layout": "rail",
   "pack": {
     "images": { "celebrate-crest": { "src": ref('base/styles/fx/reward-crest'), "slice": 0 } },
     "materials": { "celebrate-light": ref('base/styles/fx/reward') },

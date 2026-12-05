@@ -38,7 +38,7 @@ fn source_commands_generate_and_edit_checked_declarations() {
             "style",
             "theme",
             "/ui/pack",
-            json!({"material":"plastic","shape":"round"}),
+            json!({"shape":"round","type":"bubble"}),
         ),
     ] {
         let before = std::fs::read(root.join("project.ts")).unwrap();

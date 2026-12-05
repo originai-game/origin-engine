@@ -52,10 +52,12 @@ gets no second border.
 look never changes the UI. UI drawn over the scene uses the stage roles.
 
 Every game starts in the default pack. Its `ui.pack` is a recipe of its own
-(`file.theme`): the palette's colours, one value per dimension
+(`file.theme`): the palette's colours (`color`, with its `tone` and
+`neutralChroma`), one value per token dimension
 (`templates/themes/dimensions/`, `og api list --kind dimension`) and a pack
-patch. The engine ships the dimensions and no recipe: the game writes its
-own in `content/styles/` (`og add style <name> --value <json>`).
+patch, whose `variants` restyle the default pack's slots. The engine ships
+the dimensions and no recipe: the game writes its own in `content/styles/`
+(`og add style <name> --value <json>`).
 
 The default pack's slots are composed from a surface grammar: `Surface.*`
 (window, band, strip, plate, well, slot, rim, face, key, track, fill, row, tag,
