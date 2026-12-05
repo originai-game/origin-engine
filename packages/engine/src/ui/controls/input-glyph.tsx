@@ -50,14 +50,14 @@ export function InputGlyph(props: InputGlyphProps) {
         when={props.action}
         fallback={
           <Text
-            class={`flex items-center justify-center ${CAP[size()]} ${packClass("InputGlyph", "key")} ${props.pad ? (widePad() ? "w-auto px-2.5 rounded-capsule" : `${PAD[size()]} rounded-capsule`) : ""} text-center font-bold whitespace-nowrap transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-none group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
+            class={`flex items-center justify-center ${CAP[size()]} ${packClass("InputGlyph", "key")} ${props.pad ? (widePad() ? "w-auto px-2.5 rounded-capsule" : `${PAD[size()]} rounded-capsule`) : ""} text-center whitespace-nowrap`}
           >
             {props.keyLabel ?? ""}
           </Text>
         }
       >
         <Text
-          class={`${GLYPH[size()]} leading-none text-fg transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:text-accent-ink group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
+          class={`${GLYPH[size()]} leading-none ${packClass("InputGlyph", "glyph")}`}
           glyph={props.action}
         />
       </Show>

@@ -37,9 +37,9 @@ export interface MinimapViewProps {
   square?: boolean;
   /** Its markers, keyed rows in full-map coordinates. Default none. */
   markers?: ReadonlyArray<MinimapViewMarker>;
-  /** The zone's name, a tag under the map and its accessible name; empty uses Minimap and shows no tag. */
+  /** The zone's name, stroked under the map and its accessible name; empty uses Minimap and shows no name. */
   zone?: string;
-  /** A short line on a chip beside the zone (the time of day, 21:40); empty or omitted is none. */
+  /** A short line beside the zone (the time of day, 21:40); empty or omitted is none. */
   detail?: string;
   /** Fires when the player presses the map, with the press event and the place pressed in full-map coordinates ({ x, y }, x right and y down, 0 to 1, held to the map; turned back to north-up when rotate is on); a press from the keyboard or a pad picks the player's position. When omitted the map is not pressable. */
   onPick?: (e: UiEvent, at: { x: number; y: number }) => void;

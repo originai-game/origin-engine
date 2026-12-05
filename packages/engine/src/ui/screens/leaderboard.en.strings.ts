@@ -15,7 +15,6 @@ export default file.strings({
     "screen.leaderboard.friends": "Friends",
     "screen.leaderboard.global": "Global",
     "screen.leaderboard.league": "League",
-    "screen.leaderboard.podium": "Top three",
     "screen.leaderboard.promoteZone": "Promotion zone",
     "screen.leaderboard.title": "Leaderboard",
     "screen.leaderboard.you": "You"

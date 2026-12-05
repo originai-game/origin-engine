@@ -26,7 +26,7 @@ export interface CardFaceProps {
   spans?: ReadonlyArray<RichSpan> | undefined;
   /** Dims the art region and tints the cost gem red while keeping the card plate and text legible; default false (a non-empty lockReason dims it too). */
   dim?: boolean;
-  /** Rims the card in the accent colour, marking a playable card in hand; default false. */
+  /** Lights the card's rim in the accent, marking a playable card in hand; default false. */
   playable?: boolean;
   /** Why the card cannot be played, in the game's words: non-empty shows a lock emblem at the art's corner that announces it, and dims the card as dim does; empty or omitted is none. */
   lockReason?: string | undefined;
@@ -63,8 +63,8 @@ function splitNumericRuns(text: string): InlineRun[] {
 /**
  * One card face up, as the game describes it: its name, cost, art, type line,
  * rarity and rules text, dimmed when the game says it cannot be played. It
- * draws the cost gem (tinted red when unplayable/unaffordable),
- * the art window over its rarity's glow (subtly dimmed with an unobtrusive
+ * draws a raised plate whose rim takes the rarity, the gold cost gem (red
+ * when unplayable/unaffordable), the sunk art window (subtly dimmed with an unobtrusive
  * corner lock emblem when locked, never stamped with an art-blocking banner),
  * the name on its header plate, the type line, and Parley inline rich rules
  * text with numeric highlighting safely line-clamped at any length.
@@ -80,7 +80,7 @@ export function CardFace(props: CardFaceProps) {
   const runs = () => (props.text ? splitNumericRuns(props.text) : []);
   return (
     <View
-      class={`@container/card-face-body group/cardface relative flex-col size-full overflow-hidden @Layout.viewport p-1.5 gap-1 ${packClass("CardFace", "frame")} ${packClass("Card", "frame")} ${packClass("Card", "rarity", rarity())} ${packClass("CardFace", "type")} ${props.playable ? "ring-hairline ring-accent-border" : ""} ${unplayable() ? "border-border-muted" : ""} ${props.class ?? ""}`}
+      class={`@container/card-face-body group/cardface relative flex-col size-full overflow-hidden @Layout.viewport p-1.5 gap-1 ${packClass("Card", "frame")} ${packClass("Card", "rarity", rarity())} ${packClass("CardFace", "frame", props.playable ? "playable" : undefined)} ${packClass("CardFace", "type")} ${props.class ?? ""}`}
       data-framed={props.rarity === "rare" || props.rarity === "epic" || props.rarity === "legendary" || props.rarity === "mythic"}
       data-type-attack={props.type === "attack"}
       data-type-curse={props.type === "curse"}
@@ -102,14 +102,14 @@ export function CardFace(props: CardFaceProps) {
           <Image class={`absolute object-cover inset-0 size-full ${unplayable() ? "opacity-dim" : ""} ${packClass("CardFace", "art")}`} src={props.art} />
         </Show>
         <Show when={unplayable()}>
-          <View class="absolute inset-0 bg-scrim/35 pointer-events-none" />
+          <View class={`absolute inset-0 pointer-events-none ${packClass("CardFace", "veil")}`} />
         </Show>
         <Show when={(props.lockReason ?? "") !== ""}>
           <View
-            class="absolute top-xxs end-xxs flex items-center justify-center size-icon-sm rounded-full bg-stage/90 border-hairline border-danger-border pointer-events-none"
+            class={`absolute top-xxs end-xxs flex items-center justify-center size-icon-sm pointer-events-none ${packClass("CardFace", "lock")}`}
             label={props.lockReason}
           >
-            <Icon class="size-icon-xxs text-stage-danger" name="lock" />
+            <Icon class={`size-icon-xxs ${packClass("CardFace", "lock-icon")}`} name="lock" />
           </View>
         </Show>
       </View>
@@ -132,7 +132,7 @@ export function CardFace(props: CardFaceProps) {
                 <For each={runs()}>
                   {(r) => (
                     <Show when={r().num} fallback={r().text}>
-                      <Text class="font-bold text-accent-ink">{r().text}</Text>
+                      <Text class={packClass("CardFace", "number")}>{r().text}</Text>
                     </Show>
                   )}
                 </For>
@@ -148,10 +148,10 @@ export function CardFace(props: CardFaceProps) {
       </Show>
       <Show when={props.cost}>
         <View
-          class={`flex-row items-center justify-center absolute start-xs top-xs size-sm gap-0 ${packClass("CardFace", "cost")} ${packClass("Card", "cost")} ${unplayable() ? "bg-danger-hi border-danger-border text-danger-fill-fg" : ""}`}
+          class={`flex-row items-center justify-center absolute start-xs top-xs size-sm gap-0 ${unplayable() ? packClass("CardFace", "cost", "unplayable") : packClass("Card", "cost")}`}
           label={t("card.face.cost", { cost: props.cost })}
         >
-          <Text class={`whitespace-nowrap font-bold tabular-nums ${unplayable() ? "text-danger-fill-fg" : packClass("CardFace", "cost-value")}`}>{props.cost}</Text>
+          <Text class={`whitespace-nowrap ${packClass("CardFace", "cost-value")}`}>{props.cost}</Text>
         </View>
       </Show>
     </View>

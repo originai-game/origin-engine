@@ -25,6 +25,7 @@ export default file.strings({
     "meta.news.empty": "暂无更新",
     "meta.news.expand": "展开全文",
     "meta.news.pinned": "置顶",
+    "meta.news.read": "阅读",
     "meta.news.title": "新闻与更新",
     "meta.news.unread": "未读",
     "meta.pass.claimAll": "一键领取 ({count})",

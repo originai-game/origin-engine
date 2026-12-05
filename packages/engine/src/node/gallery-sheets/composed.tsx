@@ -61,7 +61,7 @@ const Inventory = definePrimitive({
   },
   slots: (slot) => ({
     // Every surface is a slot each pack already draws, named with a dotted `pack`: the panel, its title and inside, the item slots.
-    root: slot({ pack: "Panel.frame", class: "flex-col w-fit", use: (api) => [api.grid.group] }),
+    root: slot({ pack: "Panel.window", class: "p-panel w-fit", use: (api) => [api.grid.group] }),
     body: slot({ pack: "Panel.body" }),
     title: slot({ pack: "Panel.title", render: "text" }),
     caption: slot({ render: "text", class: "text-sm font-bold uppercase tracking-label text-fg-muted" }),
@@ -125,7 +125,7 @@ const Wheel = definePrimitive({
     }),
   slots: (slot) => ({
     // The wheel stands in the pack's panel; a sector is the pack's row, and the lit one its selected row.
-    root: slot({ pack: "Panel.frame", class: "relative size-7xl", use: (api) => [api.wheel] }),
+    root: slot({ pack: "Panel.window", class: "relative size-7xl p-panel", use: (api) => [api.wheel] }),
     sector: slot<{ value: number }>({
       pack: "Row.frame",
       variant: (s, p) => (s.highlighted === Number(p.key) ? "selected" : undefined),
@@ -171,7 +171,7 @@ const Finder = definePrimitive({
   api: (ctx) => createListbox(ctx.store, { items: () => LOOT, onPick: (v) => ctx.store.set({ picked: v }) }),
   slots: (slot) => ({
     // The pack's panel, its field, and its rows, the highlighted option its selected row.
-    root: slot({ pack: "Panel.frame", class: "flex-col w-pane-xs" }),
+    root: slot({ pack: "Panel.window", class: "p-panel w-pane-xs" }),
     body: slot({ pack: "Panel.body" }),
     search: slot({ render: "input", pack: "Field.frame", class: "w-full", use: (api) => [api.input] }),
     option: slot<{ value: string }>({

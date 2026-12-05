@@ -1,12 +1,13 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Scroll, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
+import { For, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
+import { Button } from "../../controls/button";
+import { Panel } from "../../controls/panel";
+import { Progress } from "../../controls/progress";
 import { Tab, Tabs } from "../../controls/tabs";
-import { AdaptiveSplit } from "../../layout/adaptive-split";
-import { EmptyState } from "../base/empty-state";
 import { QuestDetail, type QuestDetailProps } from "./quest-detail";
 import { QuestLog } from "./quest-log";
 import "./quest-journal.en.strings.ts";
+import "../hud/rpg.en.strings.ts";
 
 /** One group of quests, also a filter tab. */
 export interface QuestJournalGroup {
@@ -26,29 +27,29 @@ export interface QuestJournalEntry {
   group: string;
   /** The quest's name. */
   name: string;
-  /** The HUD follows this quest: marked in the list; its detail's main button reads Stop tracking. */
+  /** The HUD follows this quest: its diamond lit gold in the list; the foot band's main action reads Stop tracking. */
   tracked: boolean;
-  /** An update the player has not read: a "New" badge in the list (not in a done group). */
+  /** An update the player has not read: a New word on its row (not in a done group). */
   fresh: boolean;
-  /** The quest's type glyph on its log medallion (crown, sword, map). */
+  /** The quest's type glyph before its name in the list (crown, sword, map). */
   icon?: string;
-  /** The region or level line under the name in the log. */
+  /** The region or level line under the name, in the list and the detail. */
   detail?: string;
-  /** Progress through the quest, a 0..1 fraction (clamped), as the game counts it; omitted (or in a done group) draws no bar. */
+  /** Progress through the quest, a 0..1 fraction (clamped), as the game counts it; omitted (or in a done group) draws no meter. */
   progress?: number;
-  /** Quest category label displayed over the detail title (e.g. "Main quest"); omitted uses its group's label. */
+  /** Quest category label, the kicker over the detail's title (e.g. "Main quest"); omitted uses its group's label. */
   label?: string;
   /** Narrative summary for the detail pane. */
   summary: string;
   /** The checklist, passed to the detail pane as is: keyed rows of { id, text, done, optional, step, progress }: step 0 is a stage, 1 a task under it; done ticks its box; optional tags it; progress a count as the game words it (1 / 3), empty or omitted hides it. Omitted shows none. */
   objectives?: NonNullable<QuestDetailProps["objectives"]>;
-  /** The rewards as item tiles, passed to the detail pane as is: keyed rows of { id, icon, label, amount, rarity }: icon an atlas icon, label its name; amount the figure on the tile (1,200), empty or omitted hides it; rarity common, uncommon, rare, epic or legendary (the tile's rim), empty or omitted common. Omitted shows none. */
+  /** The rewards as item slots, passed to the detail pane as is: keyed rows of { id, icon, label, amount, rarity }: icon an atlas icon, label its name; amount the figure on the slot (1,200), empty or omitted hides it; rarity common, uncommon, rare, epic or legendary (the slot's rim), empty or omitted common. Omitted shows none. */
   rewards?: NonNullable<QuestDetailProps["rewards"]>;
-  /** Show the Track / Stop tracking button; default true, false in a done group. */
+  /** Show the Track / Stop tracking foot action while it is selected; default true, false in a done group. */
   canTrack?: boolean;
-  /** Show the Show on map button; default true, false in a done group. */
+  /** Show the Show on map foot action while it is selected; default true, false in a done group. */
   canLocate?: boolean;
-  /** Art for the detail's top band (og.load.texture); 0 or omitted draws a lit gradient. */
+  /** Art for a plate at the head of the detail (og.load.texture); 0 or omitted draws none. */
   scenery?: Texture | 0;
 }
 
@@ -67,9 +68,9 @@ export interface QuestJournalProps {
   filter?: string;
   /** A quest row pressed: the event and the quest's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** Track / Stop tracking pressed in the detail, or the `details` action on a row: the event and the quest's id; the game flips `tracked`. */
+  /** Track / Stop tracking pressed in the foot band, or the `details` action on a row: the event and the quest's id; the game flips `tracked`. */
   onTrack?: (e: UiEvent, key?: string) => void;
-  /** Show on map pressed in the detail: the event and the quest's id. */
+  /** Show on map pressed in the foot band: the event and the quest's id. */
   onLocate?: (e: UiEvent, key?: string) => void;
   /** A filter tab picked: the event and the group id (`"all"` for the All tab). */
   onFilter?: (e: UiEvent, groupId: string) => void;
@@ -78,8 +79,12 @@ export interface QuestJournalProps {
 /**
  * The player's quests by group, how many are active and completed, and the
  * selected quest's story, objectives and rewards, with track and show on map.
- * A filterable `QuestLog` on the start side with the full `QuestDetail`
- * stage on the end side, under a heading with active and completed counts.
+ * A window: its band the title over the active count, its strip the
+ * group tabs with their counts, its body a `QuestLog` of rows (the tracked
+ * quest's diamond gold, the selected row lit) beside the selected quest's
+ * page in a well, its foot band the completed meter at the start and the
+ * keyed Show on map and Track actions at the end. Narrow, the page falls
+ * under the list.
  *
  * Also known as: quest log, journal, mission log, task list, objectives screen, quest book, missions menu.
  */
@@ -117,37 +122,24 @@ export function QuestJournal(props: QuestJournalProps) {
 
   const selectedQuest = createMemo(() => props.quests.find((q) => q.id === selectedId()));
 
-  return (
-    <View
-      class={`@container/quest-journal @Layout.fill w-full flex-col gap-md ${props.class ?? ""}`}
-      label={props.title || t("rpg.journal.title")}
-    >
-      <View class={`flex-row flex-wrap items-center justify-between gap-md px-lg py-md ${packClass("Plate", "frame")}`}>
-        <View class="flex-row items-center gap-md">
-          <View class={`size-xl @Layout.content items-center justify-center clip-octagon ${packClass("QuestJournal", "crest")}`}>
-            <Icon class="size-md" name="compass" />
-          </View>
-          <View class="flex-col gap-xs">
-            <Text class={packClass("QuestJournal", "title")}>
-              {props.title || t("rpg.journal.title")}
-            </Text>
-            <View class="flex-row items-center gap-sm">
-              <Badge tone="gold" variant="soft">
-                <Text class="tabular-nums whitespace-nowrap">
-                  {t("rpg.journal.active", { count: formatNumber(activeCount()) })}
-                </Text>
-              </Badge>
-              <Show when={completedCount() > 0}>
-                <Badge tone="success" variant="soft">
-                  <Text class="tabular-nums whitespace-nowrap">
-                    {t("rpg.journal.completed", { count: formatNumber(completedCount()) })}
-                  </Text>
-                </Badge>
-              </Show>
-            </View>
-          </View>
-        </View>
+  const tracking = () => {
+    const q = selectedQuest();
+    return q ? (q.canTrack ?? !doneGroupIds().has(q.group)) : false;
+  };
+  const locating = () => {
+    const q = selectedQuest();
+    return q ? (q.canLocate ?? !doneGroupIds().has(q.group)) : false;
+  };
+  const total = () => listedQuests().length;
 
+  return (
+    <Panel
+      class={`@Layout.fill w-full ${props.class ?? ""}`}
+      variant="flush"
+      icon="compass"
+      title={props.title || t("rpg.journal.title")}
+      subtitle={t("rpg.journal.active", { count: formatNumber(activeCount()) })}
+      strip={() => (
         <Tabs
           scrollable
           label={t("rpg.journal.filters")}
@@ -157,73 +149,93 @@ export function QuestJournal(props: QuestJournalProps) {
             props.onFilter?.(d.event ?? apiEvent(world, "select"), v);
           }}
         >
-          <Tab class="@Layout.content px-sm" value="all">
-            <Text class="whitespace-nowrap">{t("rpg.journal.all")}</Text>
+          <Tab value="all" badge={formatNumber(total())}>
+            <Text>{t("rpg.journal.all")}</Text>
           </Tab>
           <For each={props.groups} key={(g) => g.id}>
             {(g) => (
-              <Tab class="@Layout.content px-sm" value={g().id}>
-                <Text class="whitespace-nowrap">{g().label}</Text>
+              <Tab value={g().id} badge={formatNumber(listedQuests().filter((q) => q.group === g().id).length)}>
+                <Text>{g().label}</Text>
               </Tab>
             )}
           </For>
         </Tabs>
-      </View>
-
-      <AdaptiveSplit
-        at="md"
-        proportion="wide-end"
-        class="@Layout.fill"
-        gridClass="gap-md"
-        start={() => (
-          <QuestLog
-            class="@Layout.fill"
-            title={props.title || t("rpg.journal.title")}
-            hideTitle
-            groups={visibleGroups()}
-            quests={visibleQuests()}
-            selected={selectedId()}
-            onChoose={(e, key) => {
-              if (key) localSelected.set(key);
-              props.onChoose?.(e, key);
-            }}
-            {...(props.onTrack ? { onTrack: props.onTrack } : {})}
-          />
-        )}
-        end={() => (
-          <Show
-            when={selectedQuest()}
-            fallback={
-              <View class={`@Layout.fill items-center justify-center p-lg ${packClass("Panel", "frame")}`}>
-                <EmptyState icon="flag" title={t("rpg.journal.empty")} />
-              </View>
-            }
-          >
-            {(quest) => {
-              const groupLabel = () => props.groups.find((g) => g.id === quest().group)?.label ?? "";
-              const isDone = () => doneGroupIds().has(quest().group);
-              return (
-                <Scroll class="@Layout.fill min-h-0 mask-scroll-y" contentClass="flex-col">
-                <QuestDetail
-                  name={quest().name}
-                  label={quest().label ?? groupLabel()}
-                  summary={quest().summary}
-                  {...(quest().objectives ? { objectives: quest().objectives } : {})}
-                  {...(quest().rewards ? { rewards: quest().rewards } : {})}
-                  tracked={quest().tracked}
-                  canTrack={quest().canTrack ?? !isDone()}
-                  canLocate={quest().canLocate ?? !isDone()}
-                  scenery={quest().scenery ?? 0}
-                  onTrack={(e) => props.onTrack?.(e, quest().id)}
-                  onLocate={(e) => props.onLocate?.(e, quest().id)}
-                />
-                </Scroll>
-              );
-            }}
+      )}
+      footer={() => (
+        <>
+          <Text class={`whitespace-nowrap ${packClass("QuestJournal", "foot-label")}`}>
+            {t("rpg.journal.completed", { count: formatNumber(completedCount()) })}
+          </Text>
+          <Progress class="w-pane-xs max-w-1/3" value={total() > 0 ? Math.round((completedCount() / total()) * 100) : 0} label={t("rpg.journal.completed", { count: formatNumber(completedCount()) })} />
+          <View class="@Layout.fill" />
+          <Show when={locating()}>
+            <Button size="sm" leadingIcon="map" label={t("rpg.quest.locate")} onPress={(e) => { const q = selectedQuest(); if (q) props.onLocate?.(e, q.id); }}>
+              <Text>{t("rpg.quest.locate")}</Text>
+            </Button>
           </Show>
-        )}
-      />
-    </View>
+          <Show when={tracking()}>
+            <Button
+              size="sm"
+              action="details"
+              variant={selectedQuest()?.tracked ? "neutral" : "primary"}
+              label={selectedQuest()?.tracked ? t("rpg.quest.untrack") : t("rpg.quest.track")}
+              onPress={(e) => { const q = selectedQuest(); if (q) props.onTrack?.(e, q.id); }}
+            >
+              <Text>{selectedQuest()?.tracked ? t("rpg.quest.untrack") : t("rpg.quest.track")}</Text>
+            </Button>
+          </Show>
+        </>
+      )}
+    >
+      <View class="@container/quest-journal-body @Layout.fill min-h-0 w-full">
+        <View class="@Layout.fill min-h-0 w-full flex-row gap-5 p-5 @max-xxl/quest-journal-body:flex-col @max-xxl/quest-journal-body:gap-4 @max-xxl/quest-journal-body:p-4">
+          <View class="w-2/5 shrink-0 min-h-0 min-w-0 @max-xxl/quest-journal-body:w-full @max-xxl/quest-journal-body:h-2/5">
+            <QuestLog
+              class="@Layout.fill"
+              title={props.title || t("rpg.journal.title")}
+              hideTitle
+              groups={visibleGroups()}
+              quests={visibleQuests()}
+              selected={selectedId()}
+              onChoose={(e, key) => {
+                if (key) localSelected.set(key);
+                props.onChoose?.(e, key);
+              }}
+              {...(props.onTrack ? { onTrack: props.onTrack } : {})}
+            />
+          </View>
+          <View class="@Layout.fill min-h-0 min-w-0">
+            <Show
+              when={selectedQuest()}
+              fallback={
+                <View class={`@Layout.fill items-center justify-center p-lg ${packClass("QuestJournal", "empty")}`}>
+                  <Text class="text-center">{t("rpg.journal.empty")}</Text>
+                </View>
+              }
+            >
+              {(quest) => {
+                const groupLabel = () => props.groups.find((g) => g.id === quest().group)?.label ?? "";
+                return (
+                  <QuestDetail
+                    bare
+                    name={quest().name}
+                    label={quest().label ?? groupLabel()}
+                    giver={quest().detail ?? ""}
+                    summary={quest().summary}
+                    {...(quest().objectives ? { objectives: quest().objectives } : {})}
+                    {...(quest().rewards ? { rewards: quest().rewards } : {})}
+                    tracked={quest().tracked}
+                    canTrack={false}
+                    canLocate={false}
+                    scenery={quest().scenery ?? 0}
+                  />
+                );
+              }}
+            </Show>
+          </View>
+        </View>
+      </View>
+    </Panel>
   );
 }
 

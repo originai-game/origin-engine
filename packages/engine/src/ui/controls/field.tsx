@@ -159,7 +159,7 @@ function FieldShell(props: ShellProps): UiChild {
         })}
       >
         <View
-          class={`flex-row items-center gap-sm w-full transition duration-instant ${packClass("Field", "frame")} focus-within:inset-ring-regular focus-within:inset-ring-accent`}
+          class={`flex-row items-center gap-sm w-full transition duration-instant ${packClass("Field", "frame")}`}
           invalid={inst.api.invalid() || undefined}
           disabled={inst.state().disabled || undefined}
         >

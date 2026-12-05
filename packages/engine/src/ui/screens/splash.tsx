@@ -31,7 +31,8 @@ export interface SplashScreenProps {
  * skip them: given the marks, which one is showing, boot progress and status.
  * The boot splash: the studio marks one after another (a texture, or the
  * name set as type), each revealed with a zoom, a glow behind it, a sheen
- * across it and a rule drawn under it; boot progress and what is loading;
+ * across it and a ruled diamond drawn under it; boot progress on a framed
+ * track and what is loading;
  * and Skip, on the
  * pack's designed ground: nothing is behind a game that is still starting.
  * The game moves through the marks.
@@ -52,10 +53,10 @@ export function SplashScreen(props: SplashScreenProps) {
       footer={() => (
         <ScreenFooter
           actions={() => (
-            <View class={`flex-row items-center justify-end gap-sm px-md py-xs ${packClass("Plate", "frame", "tight")} text-sm text-fg`}>
+            <View class="flex-row items-center justify-end gap-sm">
               <InputGlyph class="pointer-coarse:hidden" keyLabel={t("screen.splash.skipKey")} size="sm" />
-              <Text class="pointer-coarse:hidden text-fg">{t("screen.splash.skip")}</Text>
-              <Text class="hidden pointer-coarse:flex text-fg">{t("screen.splash.tap")}</Text>
+              <Text class={`pointer-coarse:hidden ${packClass("Screen", "hint")}`}>{t("screen.splash.skip")}</Text>
+              <Text class={`hidden pointer-coarse:flex ${packClass("Screen", "hint")}`}>{t("screen.splash.tap")}</Text>
             </View>
           )}
         />
@@ -71,7 +72,7 @@ export function SplashScreen(props: SplashScreenProps) {
                   <Show
                     when={m().texture !== 0}
                     fallback={
-                      <Text class={`max-w-full text-center ${packClass("Title", "wordmark")} ${packClass("Splash", "wordmark")} @max-md/splash-body:text-display-md`}>
+                      <Text class={`max-w-full text-center text-display-2xl ${packClass("Title", "wordmark")} @max-md/splash-body:text-display-md`}>
                         {m().name}
                       </Text>
                     }
@@ -80,7 +81,11 @@ export function SplashScreen(props: SplashScreenProps) {
                   </Show>
                   <View class={`absolute inset-y-0 start-0 w-1/4 pointer-events-none animate-[shimmer_1400ms_850ms] ${packClass("Splash", "sheen")}`} />
                 </View>
-                <View class={`w-4xl max-w-full h-line-thick mt-lg animate-[rise_500ms_700ms] ${packClass("Splash", "rule")}`} />
+                <View class="flex-row items-center gap-sm mt-lg animate-[rise_500ms_700ms]">
+                  <View class={`w-4xl ${packClass("Screen", "rule")}`} />
+                  <View class={packClass("Screen", "mark")} />
+                  <View class={`w-4xl ${packClass("Screen", "rule", "end")}`} />
+                </View>
               </View>
             </Show>
           )}
@@ -90,8 +95,8 @@ export function SplashScreen(props: SplashScreenProps) {
             <For each={props.marks}>
               {(m) => (
                 <View
-                  class={`w-xs h-line-thick transition duration-control rounded-capsule ${packClass("Splash", "dot")}`}
-                  data-on={m().id === props.mark}
+                  class={`w-xs h-meter-thin transition duration-control ${packClass("Splash", "dot")}`}
+                  data-on={m().id === props.mark || undefined}
                 />
               )}
             </For>
@@ -102,12 +107,12 @@ export function SplashScreen(props: SplashScreenProps) {
         </Show>
       </View>
       <Show when={props.progress >= 0}>
-        <View class={`gap-y-sm w-full max-w-pane-sm ${packClass("Plate", "frame")}`}>
+        <View class="gap-y-sm w-full max-w-pane-sm">
           <View class="flex-row items-baseline justify-between gap-x-3">
-            <Text class="@Layout.viewport text-sm font-semibold text-fg-muted whitespace-nowrap truncate">
+            <Text class={`@Layout.viewport whitespace-nowrap truncate ${packClass("Screen", "note")}`}>
               {props.status}
             </Text>
-            <Counter class="font-display text-xl font-bold tabular-nums text-fg" value={props.progress > 1 ? 1 : props.progress} format="percent" decimals={0} />
+            <Counter class={`text-xl ${packClass("Splash", "figure")}`} value={props.progress > 1 ? 1 : props.progress} format="percent" decimals={0} />
           </View>
           <Progress size="md" value={100 * (props.progress > 1 ? 1 : props.progress)} label={props.status} />
         </View>

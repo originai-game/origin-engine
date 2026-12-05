@@ -25,6 +25,7 @@ export default file.strings({
     "meta.news.empty": "No updates yet",
     "meta.news.expand": "Read more",
     "meta.news.pinned": "Pinned",
+    "meta.news.read": "Read",
     "meta.news.title": "News and updates",
     "meta.news.unread": "Unread",
     "meta.pass.claimAll": "Claim all ({count})",

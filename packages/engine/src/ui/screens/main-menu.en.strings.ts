@@ -11,7 +11,8 @@ export default file.strings({
     "screen.main-menu.newsEyebrow": "News",
     "screen.main-menu.quit": "Quit",
     "screen.main-menu.settings": "Settings",
-    "screen.main-menu.title": "Main menu"
+    "screen.main-menu.title": "Main menu",
+    "screen.main-menu.version": "Version {version}"
   },
   "fonts": [],
   "locale": "en"

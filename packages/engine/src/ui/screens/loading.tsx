@@ -14,7 +14,7 @@ export interface LoadingScreenProps {
   keyArt: Texture | 0 | "scene";
   /** Where the player is going, the heading under an "entering" eyebrow. */
   place: string;
-  /** A tip or a line of lore, on the plate. */
+  /** A tip or a line of lore, under the Tip kicker. */
   tip: string;
   /** Load progress, a 0..1 fraction (clamped) shown as a bar and a percentage. */
   progress: number;
@@ -28,7 +28,7 @@ export interface LoadingScreenProps {
   lore?: (() => JSX.Element) | undefined;
   /** Fires on Continue or the `confirm` action, only once `ready` and `waits`. */
   onContinue?: (e: UiEvent) => void;
-  /** Fires on a press on the tip plate, Next tip or the `tabNext` action. Absent: no Next tip. */
+  /** Fires on a press on the tip, Next tip or the `tabNext` action. Absent: no Next tip. */
   onNextTip?: (e: UiEvent) => void;
 }
 
@@ -37,7 +37,7 @@ export interface LoadingScreenProps {
  * place, a tip, progress, and whether to wait for a press once ready.
  * The key art fills the screen. At its foot, over a shade that grows with
  * the words: where the player is going (an eyebrow and the place), the tip
- * on a plate, and the progress bar with a spinner and the figure; once
+ * under a diamond, and the framed progress track with a spinner and the figure; once
  * ready, Continue (or nothing, when the game does not wait). Pressing the
  * tip area, Next tip, or the `tabNext` (`Tab`) action advances to the next tip.
  *
@@ -58,9 +58,9 @@ export function LoadingScreen(props: LoadingScreenProps) {
         ...(props.ready && props.waits ? { confirm: (e) => props.onContinue?.(e) } : {}),
       }}
     >
-      <View class="flex-row items-end gap-10 @max-reflow/loading-body:flex-col @max-reflow/loading-body:items-stretch @max-reflow/loading-body:gap-lg">
-        <View class="flex-col gap-xs @Layout.fill transition duration-90 ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:@Layout.pane">
-          <Text class={`${packClass("Screen", "note")} text-sm font-bold text-stage-muted`}>
+      <View class="flex-row items-end gap-10 @max-3xl/loading-body:flex-col @max-3xl/loading-body:items-stretch @max-3xl/loading-body:gap-lg">
+        <View class="flex-col gap-xs @Layout.fill transition duration-90 ease-out starting:opacity-0 starting:translate-y-sm @max-3xl/loading-body:@Layout.pane">
+          <Text class={packClass("Screen", "kicker")}>
             {t("screen.loading.entering")}
           </Text>
           <Text class={`${packClass("Screen", "heading")} text-display-xl @max-reflow/loading-body:text-display-md`}>
@@ -68,18 +68,19 @@ export function LoadingScreen(props: LoadingScreenProps) {
           </Text>
         </View>
         <View
-          class={`flex-col gap-sm w-pane-lg max-w-full transition duration-90 ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:w-full ${packClass("Plate", "frame")}`}
+          class="flex-col gap-sm w-pane-lg max-w-full transition duration-90 ease-out starting:opacity-0 starting:translate-y-sm @max-3xl/loading-body:w-full"
           onPress={props.onNextTip ? (e) => props.onNextTip?.(e) : undefined}
         >
           <View class="flex-row items-center gap-md">
-            <Text class={`@Layout.viewport ${packClass("Screen", "note")} text-sm font-bold text-hud-accent-ink`}>
+            <View class={packClass("Screen", "mark")} />
+            <Text class={`@Layout.viewport ${packClass("Screen", "kicker")}`}>
               {t("screen.loading.tip")}
             </Text>
             <Show when={props.onNextTip}>
               <Button
                 variant="ghost"
                 size="sm"
-                class="text-caption font-semibold"
+                class="text-stage-fg"
                 onPress={(e) => props.onNextTip?.(e)}
                 onAction={{ tabNext: (e) => props.onNextTip?.(e) }}
               >
@@ -88,9 +89,9 @@ export function LoadingScreen(props: LoadingScreenProps) {
               </Button>
             </Show>
           </View>
-          <Text class="text-xl leading-snug font-semibold text-fg">{props.tip}</Text>
+          <Text class={`text-xl leading-snug font-semibold ${packClass("Screen", "line")}`}>{props.tip}</Text>
           <Show when={props.lore}>
-            <View class="text-caption text-fg-muted phone-landscape:hidden">{props.lore?.()}</View>
+            <View class={`text-caption phone-landscape:hidden ${packClass("Screen", "quiet")}`}>{props.lore?.()}</View>
           </Show>
         </View>
       </View>
@@ -101,12 +102,12 @@ export function LoadingScreen(props: LoadingScreenProps) {
         </Show>
         <Progress class="@Layout.viewport" value={percent()} label={props.place} />
         <Show when={!props.ready && props.status}>
-          <Text class={`${packClass("Screen", "note")} text-sm font-semibold`}>
+          <Text class={packClass("Screen", "note")}>
             {props.status}
           </Text>
         </Show>
         <Show when={!(props.ready && props.waits)}>
-          <Text class={`min-w-xl text-end tabular-nums whitespace-nowrap ${packClass("Screen", "heading")} text-display-sm @max-reflow/loading-body:text-title`}>
+          <Text class={`min-w-xl text-end whitespace-nowrap ${packClass("Screen", "figure")} text-display-sm @max-reflow/loading-body:text-title`}>
             {t("screen.loading.Percent", { progress: `${formatNumber(percent(), { decimals: 0 })}%` })}
           </Text>
         </Show>

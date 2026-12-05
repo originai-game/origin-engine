@@ -39,8 +39,9 @@ export interface NodeGraphProps {
 /**
  * A map of connected nodes the player can pick from: a skill tree, a route or
  * mission map, a tech tree, given as nodes with states and the links between
- * them. Drawn on the HUD's smoked glass: links as lines (lit where taken) under
- * nodes on plates, each captioned beneath on a chip of the well. The view
+ * them. Drawn in a recess: links as lines (gilt where taken) under the nodes,
+ * each an outlined slot (locked sunk, available steel, done gilt, the
+ * current one pulsing), captioned beneath. The view
  * fits each axis around the measured node and caption boxes. Captions reserve
  * their word-minimum width; a graph too large for readable text pans instead
  * of compressing boxes into each other. Nodes and link samples use the same

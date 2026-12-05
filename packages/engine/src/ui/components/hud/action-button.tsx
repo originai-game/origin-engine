@@ -95,7 +95,7 @@ export function ActionButton(props: ActionButtonProps) {
         </Show>
       </View>
       <Show when={(props.maxCharges ?? 0) > 1}>
-        <Text class={`absolute -top-xs -end-xs min-w-icon-sm text-center whitespace-nowrap ${packClass("Touch", "charges")} ${packClass("ActionButton", "charges")}`}>
+        <Text class={`absolute -top-xs -end-xs min-w-icon-sm text-center whitespace-nowrap ${packClass("Touch", "charges")}`}>
           {formatNumber(props.charges ?? 0)}
         </Text>
       </Show>

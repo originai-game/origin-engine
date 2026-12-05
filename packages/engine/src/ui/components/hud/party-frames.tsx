@@ -1,6 +1,5 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Show, Text, View, formatNumber, t, type UiEvent, packClass } from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
 import { HudBar } from "./bar";
 import "./rpg.en.strings.ts";
 
@@ -54,11 +53,12 @@ export interface PartyFramesProps {
 
 /**
  * The player's party, member by member: health, shield, mana, level, buffs,
- * ultimate charge and who is down; the player picks a member. Compact
- * commercial portrait-led RPG party strips: portrait bust with level
- * seal, name + compact buff icons, stacked HP/shield & MP bars, and optional
- * radial ultimate-charge badge. Eliminates tall empty card bloat so the
- * party sits cleanly at the edge of gameplay. Reports choose (a member's key).
+ * ultimate charge and who is down; the player picks a member. Rows
+ * straight over the scene, no card behind them: the portrait in its slot
+ * with the level on a tab, the name in stage type with its buffs as small
+ * slots, the framed health and mana meters, and the ultimate's charge as a
+ * round slot filling round its icon; the chosen member's row takes the
+ * selection wash. Reports choose (a member's key).
  *
  * Also known as: party frames, party list, team roster, raid frames, group frames, party members.
  */
@@ -73,12 +73,10 @@ export function PartyFrames(props: PartyFramesProps) {
       <Show
         when={(props.members ?? []).length}
         fallback={
-          <View class={`${packClass("PartyFrames", "empty")} self-start ${packClass("Plate", "frame", "tight")}`} role="status">
-            <Text>{t("rpg.party.empty")}</Text>
-          </View>
+          <Text class={`self-start ${packClass("PartyFrames", "empty")}`} role="status">{t("rpg.party.empty")}</Text>
         }
       >
-        <View class={`flex-col gap-y-2 w-full max-w-pane-sm ${packClass("List", "cascade")}`} role="listbox" label={t("rpg.party.name")}>
+        <View class={`flex-col gap-y-1 w-full max-w-pane-sm ${packClass("List", "cascade")}`} role="listbox" label={t("rpg.party.name")}>
           <For each={props.members ?? []} key={(m) => m.id}>
             {(m) => {
               const selected = () => m().id === props.selected;
@@ -86,7 +84,7 @@ export function PartyFrames(props: PartyFramesProps) {
               const ultReady = () => !m().down && ultCharge() >= 1;
               return (
                 <View
-                  class={`group/member relative flex-row items-center gap-x-2.5 w-full py-1.5 px-2 rounded-card corner-cut bg-gradient-to-r from-surface via-surface/95 to-surface/90 surface-bevel border-hairline ${selected() ? "border-accent shadow-glow-sm" : "border-rim"} ${m().down ? "opacity-soft" : ""} focus-visible:@Focus.ring ${packClass("PartyFrames", "member")} ${packClass("List", "item")}`}
+                  class={`group/member relative flex-row items-center gap-x-2.5 w-full py-1 ps-2 pe-3 focus-visible:@Focus.ring ${packClass("PartyFrames", "member")} ${packClass("List", "item")}`}
                   role="option"
                   tabIndex={0}
                   label={m().name}
@@ -95,12 +93,8 @@ export function PartyFrames(props: PartyFramesProps) {
                   data-down={m().down}
                   onPress={(e) => props.onChoose?.(e, m().id)}
                 >
-                  {/* Active selection edge accent */}
-                  <Show when={selected()}>
-                    <View class="absolute start-0 inset-y-xs w-indicator bg-accent rounded-capsule pointer-events-none" />
-                  </Show>
-                  {/* Portrait bust with corner level seal */}
-                  <View class={`relative @Layout.content size-xl group-data-dense/party:size-portrait rounded-control overflow-hidden flex items-center justify-center border-hairline ${m().down ? "border-danger-border bg-danger-surface opacity-muted" : selected() ? "border-accent-border bg-accent-surface" : "border-rim-strong bg-stage-surface"} ${packClass("PartyFrames", "portrait")}`}>
+                  {/* Portrait in its slot, the level on a tab at its corner */}
+                  <View class={`relative @Layout.content size-xl group-data-dense/party:size-portrait overflow-hidden flex items-center justify-center ${packClass("PartyFrames", "portrait")}`}>
                     <Show
                       when={m().portrait !== 0}
                       fallback={
@@ -111,34 +105,29 @@ export function PartyFrames(props: PartyFramesProps) {
                     >
                       <Image class={`absolute inset-0 size-full object-cover ${packClass("PartyFrames", "portrait-art")}`} src={m().portrait} />
                     </Show>
-                    <Badge
-                      tone={m().down ? "danger" : "neutral"}
-                      variant="solid"
-                      class="absolute start-0 bottom-0 px-1 py-0"
+                    <View
+                      class={`absolute start-0 bottom-0 flex-row items-center ${packClass("PartyFrames", "level")}`}
                       label={m().down ? t("rpg.party.down") : t("rpg.party.level", { level: m().level })}
                     >
-                      <Show
-                        when={!m().down}
-                        fallback={<Icon class="size-icon-xxs" name="skull" />}
-                      >
-                        <Text class={`text-xs font-bold leading-flat ${packClass("PartyFrames", "level")}`}>{formatNumber(m().level)}</Text>
+                      <Show when={!m().down} fallback={<Icon class="size-icon-xxs" name="skull" />}>
+                        <Text>{formatNumber(m().level)}</Text>
                       </Show>
-                    </Badge>
+                    </View>
                   </View>
-                  {/* Name, buff row, and compact HP+Shield & MP bars */}
+                  {/* Name, buffs, and the health and mana meters */}
                   <View class="@Layout.fill flex-col gap-y-1 min-w-0">
                     <View class="flex-row items-center justify-between gap-x-1.5 min-w-0">
-                      <Text class={`@Layout.text text-start leading-flat ${packClass("PartyFrames", "name")} whitespace-nowrap truncate`}>
+                      <Text class={`@Layout.text text-start whitespace-nowrap truncate ${packClass("PartyFrames", "name")}`}>
                         {m().name}
                       </Text>
                       <Show when={(m().buffs ?? []).length > 0 && !m().down}>
-                        <View class="flex-row items-center gap-x-0.5 @Layout.content">
+                        <View class="flex-row items-center gap-x-1 @Layout.content">
                           <For each={(m().buffs ?? []).slice(0, 4)} key={(b) => b.id}>
                             {(b) => (
-                              <View class="relative flex items-center justify-center size-icon-lg rounded-control bg-stage-surface border-hairline border-accent-border">
-                                <Icon class="size-icon-sm text-accent-ink" name={b().icon} />
+                              <View class={`relative flex items-center justify-center size-icon-lg ${packClass("PartyFrames", "buff")}`}>
+                                <Icon class={`size-icon-sm ${packClass("PartyFrames", "buff-icon")}`} name={b().icon} />
                                 <Show when={(b().stacks ?? 0) > 1}>
-                                  <Text class="absolute -end-xxs -bottom-xxs px-0.5 rounded-control bg-stage text-stage-fg text-xs font-bold leading-flat">
+                                  <Text class={`absolute -end-xxs -bottom-xxs ${packClass("PartyFrames", "buff-stacks")}`}>
                                     {formatNumber(b().stacks ?? 0)}
                                   </Text>
                                 </Show>
@@ -162,20 +151,18 @@ export function PartyFrames(props: PartyFramesProps) {
                       </Show>
                     </View>
                   </View>
-                  {/* Optional ultimate charge indicator */}
+                  {/* The ultimate's charge, a slot filling round its icon */}
                   <Show when={ultCharge() >= 0}>
                     <View
-                      class={`relative @Layout.content size-control-lg rounded-full flex items-center justify-center overflow-hidden bg-stage/90 border-regular ${ultReady() ? "border-fx-gold shadow-glow-sm" : "border-stage-border"}`}
+                      class={`relative @Layout.content size-control-lg flex items-center justify-center overflow-hidden ${packClass("PartyFrames", "ult")}`}
                       role="progressbar"
                       valueMin={0}
                       valueMax={100}
                       valueNow={ultCharge() * 100}
+                      data-ready={ultReady()}
                     >
-                      <View
-                        class={`absolute inset-0 pointer-events-none ${ultReady() ? "bg-fx-gold/35" : "bg-accent/35"}`}
-                        wipe={ultCharge()}
-                      />
-                      <Icon class={`relative size-icon-lg ${ultReady() ? "text-fx-gold" : "text-stage-fg"}`} name={m().ultIcon || "bolt"} />
+                      <View class={`absolute inset-0 pointer-events-none ${packClass("PartyFrames", "ult-fill")}`} data-ready={ultReady()} wipe={ultCharge()} />
+                      <Icon class={`relative size-icon-lg ${packClass("PartyFrames", "ult-icon")}`} data-ready={ultReady()} name={m().ultIcon || "bolt"} />
                     </View>
                   </Show>
                 </View>

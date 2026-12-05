@@ -168,7 +168,7 @@ export function CardHand(props: CardHandProps) {
                   }}
                 >
                   <View
-                    class={`relative flex-row items-stretch size-full justify-stretch p-0 rounded-card ${selected() ? (c().playable ? "ring-regular ring-accent shadow-glow" : "ring-regular ring-border-strong shadow-lift") : ""} ${packClass("CardHand", "card")} focus-visible:@Focus.ring`}
+                    class={`relative flex-row items-stretch size-full justify-stretch p-0 ${packClass("CardHand", "card", selected() ? (c().playable ? "selected" : "held") : undefined)} focus-visible:@Focus.ring`}
                     role="option"
                     tabIndex={0}
                     data-playable={c().playable}
@@ -232,13 +232,13 @@ export function CardHand(props: CardHandProps) {
                   {/* Integrated top quick-play crest on raised selected playable card */}
                   <Show when={selected() && c().playable}>
                     <View
-                      class={`absolute -top-lg inset-x-sm flex-row items-center justify-center gap-1 py-0.5 px-2 rounded-capsule bg-accent text-accent-fg shadow-glow-sm cursor-pointer ${packClass("CardHand", "play")}`}
+                      class={`absolute -top-lg inset-x-sm flex-row items-center justify-center gap-1 py-0.5 px-2 cursor-pointer ${packClass("CardHand", "play")}`}
                       role="button"
                       label={t("card.hand.play")}
                       onPress={(e) => props.onPlay?.(e, c().id)}
                     >
                       <Icon class="size-icon-xxs" name="play" />
-                      <Text class="text-2xs font-bold uppercase tracking-label whitespace-nowrap">{t("card.hand.play")}</Text>
+                      <Text class="whitespace-nowrap">{t("card.hand.play")}</Text>
                     </View>
                   </Show>
                 </View>

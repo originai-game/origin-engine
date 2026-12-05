@@ -6,6 +6,7 @@ import "./avatar.en.strings.ts";
 export type AvatarSize = "sm" | "md" | "lg";
 
 const BOX: Record<AvatarSize, string> = { sm: "w-slot", md: "w-art", lg: "w-4xl" };
+const FRAMES = new Set(["gold", "epic", "legendary", "mythic"]);
 const PLACEHOLDER: Record<AvatarSize, string> = { sm: "size-icon-xl", md: "size-icon-display", lg: "size-xxl" };
 
 export interface AvatarProps {
@@ -19,13 +20,13 @@ export interface AvatarProps {
   portrait?: Texture | 0 | undefined;
   /** Fallback atlas icon when there is no portrait. Default "person". */
   icon?: string;
-  /** The game's level, on a hex badge across the portrait's foot; 0 hides it. Default 0. */
+  /** The game's level, on a tab across the portrait's foot; 0 hides it. Default 0. */
   level?: number;
-  /** online, away, busy or offline: a status light on the rim and the words under the name; any other word reads Offline; empty hides both. */
+  /** online, away, busy or offline: a diamond on the rim and the words under the name; any other word reads Offline; empty hides both. */
   status?: string;
   /** The game's wording of presence; empty uses the standard status label. */
   statusText?: string;
-  /** A frame the game awards (gold, epic, legendary, mythic): a lit ring round the portrait; empty is the plain frame. */
+  /** A frame the game awards: gold is a gilt rim, epic, legendary and mythic the rarity's rim and its glow; empty or any other word is the steel rim. */
   frame?: string;
   /** sm (a list's portrait), md (default) or lg (a profile's hero portrait). */
   size?: AvatarSize;
@@ -36,9 +37,9 @@ export interface AvatarProps {
 /**
  * A player's portrait with their name, level and online presence, from
  * `name`, `portrait`, `level` and `status`, with any frame they have earned
- * lit round it. A portrait in a pack frame (`Avatar.frame`) with the frame
- * the game awarded lit round it (`Avatar.ring.<frame>`), a status light on
- * its rim (`Avatar.light.<status>`), the level on a hex badge across its
+ * as its rim. A portrait sunk in a rim (`Avatar.ring`, steel; `.gold`
+ * gilt; `.epic`, `.legendary`, `.mythic` the rarity's), a diamond on the
+ * rim for presence (`Avatar.light.<status>`), the level on a tab under its
  * foot and the name in the display face under it, presence in words beside
  * colour.
  *
@@ -57,17 +58,14 @@ export function Avatar(props: AvatarProps) {
           : t("base.avatar.offline"));
   return (
     <View
-      class={`@Layout.content items-center gap-sm ${BOX[size()]} ${packClass("Avatar", "root")} ${props.class ?? ""}`}
+      class={`@Layout.content items-center gap-sm ${BOX[size()]} ${(props.showName ?? true) || (props.level ?? 0) <= 0 ? "" : "pb-2.5"} ${packClass("Avatar", "root")} ${props.class ?? ""}`}
       data-frame={props.frame || undefined}
       data-status={props.status || undefined}
       label={props.name || t("base.avatar.unnamed")}
       busy={props.loading ?? false}
     >
       <View class="relative w-full aspect-square">
-        <Show when={props.frame}>
-          <View class={`absolute -inset-xs pointer-events-none ${packClass("Avatar", "ring", props.frame)}`} />
-        </Show>
-        <View class={`relative size-full ${packClass("Avatar", "frame", "circle")}`}>
+        <View class={`relative size-full ${packClass("Avatar", "frame", "circle")} ${packClass("Avatar", "ring", FRAMES.has(props.frame ?? "") ? props.frame : undefined)}`}>
           <View class={`size-full justify-center items-center overflow-hidden ${packClass("Avatar", "portrait")}`}>
             <Show
               when={props.loading ?? false}
@@ -82,11 +80,11 @@ export function Avatar(props: AvatarProps) {
           </View>
         </View>
         <Show when={props.status && !(props.loading ?? false)}>
-          <View class={`absolute top-1/25 end-1/25 size-1/5 ${packClass("Avatar", "light", props.status)}`} />
+          <View class={`absolute top-1/12 end-1/12 size-1/7 ${packClass("Avatar", "light", props.status)}`} />
         </Show>
         <Show when={(props.level ?? 0) > 0}>
           <View
-            class={`absolute bottom-0 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 translate-y-1/3 min-w-2/5 aspect-square items-center justify-center ${packClass("Avatar", "level")}`}
+            class={`absolute bottom-0 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 translate-y-1/2 min-w-1/4 px-1.5 py-0.5 items-center justify-center ${packClass("Avatar", "level")}`}
             label={t("base.avatar.level", { level: props.level ?? 0 })}
           >
             <Text class="whitespace-nowrap">{formatNumber(props.level ?? 0)}</Text>
@@ -94,7 +92,7 @@ export function Avatar(props: AvatarProps) {
         </Show>
       </View>
       <Show when={props.showName ?? true}>
-        <View class="items-center w-full gap-0 pt-xs">
+        <View class="items-center w-full gap-1 pt-sm">
           <Text class={`max-w-full text-center line-clamp-2 ${packClass("Avatar", "name")}`}>{props.name || t("base.avatar.unnamed")}</Text>
           <Show
             when={props.loading ?? false}

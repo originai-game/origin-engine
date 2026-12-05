@@ -41,7 +41,9 @@ export interface BadgeProps {
  * Tells the player a status, rarity or count at a glance: short words (New, Epic), a number capped at `max+`, or a lone dot for something new.
  * A status or rarity tag: words, a count capped at `max+`, or a lone dot,
  * supporting full semantic & medal/rarity tones plus `solid` / `soft` / `outline`
- * variants dressed through `Badge.frame.<tone>` and `Badge.dot.<tone>`.
+ * variants dressed through `Badge.frame.<tone>`, `Badge.soft`, `Badge.outline`
+ * and `Badge.dot.<tone>`: a tag in its tone's word and rim, the word alone
+ * (`soft`), or the rim alone (`outline`); the dot is a diamond mark.
  *
  * Also known as: tag, chip, pill, label, notification dot, unread count, rarity tag, new marker.
  */
@@ -49,9 +51,9 @@ export function Badge(props: BadgeProps) {
   const tone = () => (props.tone && props.tone !== "neutral" ? props.tone : undefined);
   const variantSlot = () =>
     props.variant === "soft"
-      ? packClass("Badge", "frame", "soft")
+      ? packClass("Badge", "soft")
       : props.variant === "outline"
-        ? packClass("Badge", "frame", "outline")
+        ? packClass("Badge", "outline")
         : "";
   const max = () => props.max ?? 99;
   const hasCount = () => props.count !== undefined;

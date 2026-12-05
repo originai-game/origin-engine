@@ -50,6 +50,7 @@ function HintRow(props: { hold?: boolean | undefined; hint: string; action: stri
   const held = () => progress() > 0;
   return (
     <Button
+      variant="ghost"
       class={`relative flex-row items-center gap-2 min-h-control max-w-full py-0.5 px-2.5 overflow-hidden ${packClass("ActionHints", "hint")} pointer-coarse:min-h-control pointer-coarse:px-3`}
       label={props.hint}
       hold={props.hold ? 0.8 : undefined}

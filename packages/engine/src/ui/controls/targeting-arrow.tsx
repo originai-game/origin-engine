@@ -1,4 +1,4 @@
-import { Line, Show, Text, View, createMemo, type UiChild } from "@origingame/engine/ui";
+import { Line, Show, Text, View, createMemo, packClass, type UiChild } from "@origingame/engine/ui";
 
 export type TargetingArrowTone = "accent" | "danger" | "warn" | "success" | "gold" | "info";
 
@@ -175,7 +175,7 @@ export function TargetingArrow(props: TargetingArrowProps): UiChild {
           class={`absolute inset-0 size-full pointer-events-none ${STROKE_MAIN[tone()]} ${props.locked ? "stroke-4" : "stroke-3"}`}
         />
         <View
-          class={`absolute size-dot-lg -translate-x-1/2 -translate-y-1/2 rounded-capsule ${DOT_BG[tone()]} shadow-glow-sm`}
+          class={`absolute -translate-x-1/2 -translate-y-1/2 ${packClass("TargetingArrow", "origin")} ${DOT_BG[tone()]}`}
           style={{ left: `${props.from[0]}px`, top: `${props.from[1]}px` }}
         />
         <Show when={showReticle()}>
@@ -186,10 +186,10 @@ export function TargetingArrow(props: TargetingArrowProps): UiChild {
         </Show>
         <Show when={props.label}>
           <View
-            class={`absolute -translate-x-1/2 -translate-y-full -mt-3 px-sm py-xxs rounded-capsule bg-surface-raised inset-ring-hairline inset-ring-border-strong shadow-float`}
+            class={`absolute -translate-x-1/2 -translate-y-full -mt-3 ${packClass("TargetingArrow", "label")}`}
             style={{ left: `${props.to[0]}px`, top: `${props.to[1]}px` }}
           >
-            <Text class="font-display text-base font-bold uppercase tabular-nums whitespace-nowrap text-fg">
+            <Text class="whitespace-nowrap">
               {props.label}
             </Text>
           </View>

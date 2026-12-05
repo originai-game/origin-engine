@@ -9,7 +9,6 @@ export default file.strings({
     "hud.boss-bar.loading": "加载中",
     "hud.boss-bar.name": "首领",
     "hud.boss-bar.stagger": "失衡",
-    "hud.boss-bar.tag": "首领",
     "hud.boss-bar.value": "{value, number} / {max, number}",
     "hud.boss-bar.weak": "弱点：{name}"
   },

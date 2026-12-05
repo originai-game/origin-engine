@@ -48,7 +48,7 @@ export interface StatBarProps {
 /**
  * One stat as a labelled bar with its figure: health, mana or stamina from
  * `value` and `max`, with an optional shield, pending heal and the
- * trailing chunk of a hit. On a tactical HUD plate (bare: none), as wide
+ * trailing chunk of a hit. On a minimal HUD plate (bare: none), as wide
  * as its contents: its icon, short name, a segmented bar of a readable
  * width, and its figure large after it, popping as it changes. All track
  * geometry is HudBar's.
@@ -64,9 +64,9 @@ export function StatBar(props: StatBarProps) {
   const text = () => props.valueText || t("component.stat-bar.value", { value: props.value, max: max() });
   const body = () => (
     <>
-      <Show when={props.icon}><Icon class="size-icon-lg @Layout.content text-shadow-tag" name={props.icon} /></Show>
+      <Show when={props.icon}><Icon class={`size-icon-lg @Layout.content ${packClass("StatBar", "icon")}`} name={props.icon} /></Show>
       <Show when={props.label}>
-        <Text class={`@Layout.text ${packClass("StatBar", "label-type")} ${packClass("StatBar", "label")}`}>{props.label}</Text>
+        <Text class={`@Layout.text ${packClass("StatBar", "label")}`}>{props.label}</Text>
       </Show>
       <HudBar
         class="w-6xl max-w-full shrink" value={props.value} max={max()} kind={props.kind}
@@ -76,7 +76,7 @@ export function StatBar(props: StatBarProps) {
         thick showValue={props.showValue && props.valueInside} valueAtEnd valueText={text()}
       />
       <Show when={props.showValue && !props.valueInside}>
-        <Text class={`@Layout.content whitespace-nowrap ${packClass("StatBar", "value-type")} ${packClass("StatBar", "value")}`} cue="pop" cueKey={props.value}>{text()}</Text>
+        <Text class={`@Layout.content whitespace-nowrap ${packClass("StatBar", "value")}`} cue="pop" cueKey={props.value}>{text()}</Text>
       </Show>
     </>
   );
@@ -85,7 +85,7 @@ export function StatBar(props: StatBarProps) {
       <Show
         when={props.bare}
         fallback={
-          <HudPlate variant="tactical" row class={`gap-1.5 ${packClass("StatBar", "body")}`}>
+          <HudPlate variant="minimal" row class={`gap-1.5 ${packClass("StatBar", "body")}`}>
             {body()}
           </HudPlate>
         }

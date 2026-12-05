@@ -56,7 +56,7 @@ export function StarBar(props: StarBarProps) {
       valueMax={max()}
       valueNow={Math.min(Math.max(value(), 0), max())}
     >
-      <View class={`flex-col min-w-0 max-w-full items-center ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}`}>
+      <View class="flex-col min-w-0 max-w-full items-center gap-0.5">
         <Show when={(props.label ?? "") !== "" && !compact()}>
           <Text class={packClass("StarBar", "label")}>{props.label}</Text>
         </Show>
@@ -71,7 +71,7 @@ export function StarBar(props: StarBarProps) {
             <View class="absolute inset-x-0 top-0 flex-row pointer-events-none">
               <View class="basis-0" style={{ flexGrow: Math.min(Math.max(star().at, 0), 1) }} />
               <View
-                class={`@Layout.content size-icon-xl ${packClass("StarBar", "star")} flex-row items-center justify-center group-data-compact/starbar:size-icon-lg ${lit(star().at) ? packClass("StarBar", "star", "lit") : packClass("StarBar", "star", "unlit")}`}
+                class={`@Layout.content size-icon-xl ${packClass("StarBar", "star")} flex-row items-center justify-center group-data-compact/starbar:size-icon-lg ${lit(star().at) ? packClass("StarBar", "star", "lit") : ""}`}
                 data-lit={lit(star().at)}
               >
                 <Icon class={`size-37/50 ${lit(star().at) ? packClass("StarBar", "star-icon", "lit") : packClass("StarBar", "star-icon", "unlit")}`} name="star" />

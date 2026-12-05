@@ -110,7 +110,7 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
     std::fs::remove_file(root.join("assets/old.ogt")).unwrap();
     // A style pack pulls in a typed built-in declaration and its imported names,
     // using the same VM and native baker as the game's own content.
-    let pack = "import {file,ref} from '@origingame/engine/author'; export default file.pack({iconSet:ref('@styles/shared/icons/game.ts'),variants:{'Layout.pane':'p-4','Panel.frame':'@Layout.pane hover:@Layout.pane'}});";
+    let pack = "import {file,ref} from '@origingame/engine/author'; export default file.pack({iconSet:ref('@styles/shared/icons/game.ts'),variants:{'Layout.pane':'p-4','Panel.window':'@Layout.pane hover:@Layout.pane'}});";
     write("content/styles/test.ts", pack);
     for _ in 0..2 {
         let out = cook();
@@ -127,7 +127,7 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
     for (classes, diagnostic) in [
         ("@Missing.slot", "@Missing.slot"),
         ("nine-missing-art", "nine-missing-art"),
-        ("@Panel.frame", "@Layout.pane"),
+        ("@Panel.window", "@Layout.pane"),
     ] {
         write(
             "content/styles/test.ts",

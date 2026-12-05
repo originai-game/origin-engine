@@ -5,7 +5,7 @@ import "../hud/rpg.en.strings.ts";
 export interface LockOnProps {
   /** Classes after its own on the root (the page's placement over the target). */
   class?: string;
-  /** The locked target's name, on the plate under the reticle; empty hides everything (nothing is locked). */
+  /** The locked target's name, stroked under the reticle; empty hides everything (nothing is locked). */
   target: string;
   /** The target's level or rank as the game words it (Lv 34 · Elite), before the name; empty hides it. */
   level: string;
@@ -26,8 +26,8 @@ const CORNERS = [
  * The target the player has locked on to: its name, level or rank and
  * health, under a reticle the page centres on it. Four lit corner brackets
  * round a turning ring of arcs and a centre diamond, snapping in when the
- * lock lands, and under it a plate with the target's level, name and health
- * bar. The game decides what is locked, where it stands on screen and its
+ * lock lands, and under it the target's level and name in stroked type over
+ * a slim framed health meter. The game decides what is locked, where it stands on screen and its
  * health; read only.
  *
  * Also known as: target lock, lock-on reticle, targeting reticle, target marker, z-targeting, soft lock.
@@ -52,13 +52,13 @@ export function LockOn(props: LockOnProps) {
             <View class={`size-dot-lg ${packClass("LockOn", "core")}`} />
           </View>
         </View>
-        <View class={`flex-col items-stretch gap-1 w-6xl group-data-compact/dock-rpg-lock-on:w-4xl ${packClass("LockOn", "plate")}`}>
+        <View class={`flex-col items-stretch gap-1 w-6xl group-data-compact/dock-rpg-lock-on:w-4xl ${packClass("LockOn", "caption")}`}>
           <Show when={props.level}>
             <Text class={`max-w-full text-center whitespace-nowrap overflow-hidden text-ellipsis ${packClass("LockOn", "level")}`}>{props.level}</Text>
           </Show>
           <Text class={`max-w-full text-center whitespace-nowrap overflow-hidden text-ellipsis ${packClass("LockOn", "name")}`}>{props.target}</Text>
           <Show when={props.health >= 0}>
-            <View class={`relative w-full h-meter-lg overflow-hidden ${packClass("LockOn", "track")}`} role="progressbar" label={t("rpg.lock.health")} valueMin={0} valueMax={100} valueNow={share() * 100}>
+            <View class={`relative w-full h-meter overflow-hidden ${packClass("LockOn", "track")}`} role="progressbar" label={t("rpg.lock.health")} valueMin={0} valueMax={100} valueNow={share() * 100}>
               <View class={`absolute inset-y-0 start-0 ${packClass("LockOn", "fill")}`} style={{ width: `${share() * 100}%` }} />
             </View>
           </Show>

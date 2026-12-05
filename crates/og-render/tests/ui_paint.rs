@@ -175,7 +175,7 @@ fn a_translucent_fill_blends_in_encoded_srgb_as_css_does() {
 #[test]
 #[ignore = "requires GPU"]
 fn a_backdrop_filter_captures_and_composites_the_underlying_paint() {
-    // Panel.frame and Plate.frame take this capture path. Its bind group
+    // A surface with a backdrop filter takes this capture path. Its bind group
     // must be complete even though the capture operation uses textureLoad:
     // the filter shader also declares a sampler for its other operations.
     for to in [To::Offscreen, To::Plain, To::View, To::Float] {

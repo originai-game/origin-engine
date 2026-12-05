@@ -13,55 +13,56 @@ export interface EmptyStateProps {
   hint?: string;
   /** The emblem's icon; empty hides it. Default "bag". */
   icon?: string;
-  /** The optional action's words; empty hides the button. */
+  /** The optional action's words, on a key hint the player presses; empty hides it. */
   actionLabel?: string;
-  /** The action button is shown but cannot be pressed. Default false. */
+  /** The action's hint is shown but cannot be pressed. Default false. */
   disabled?: boolean;
-  /** Fires when the player presses the action button, with the press event; a caller that needs a key closes over its own. */
+  /** Fires when the player presses the action's hint, with the press event; a caller that needs a key closes over its own. */
   onActivate?: (e: UiEvent) => void;
 }
 
 /**
  * Tells the player a list or area has nothing in it yet and why, from `title`
  * and `body`, with an optional hint and one action that fills it.
- * Where content would be: a large emblem on an octagon medallion over a
- * soft glow, the heading in the display face, why the area is empty, and
- * the one gold action that fills it.
+ * Where content would be, quietly: the icon in a sunk diamond, one line in
+ * the display face, why the area is empty, and the one action that fills
+ * it as a key hint. It draws no box of its own: it sits in its window.
  *
  * Also known as: empty list, no results, placeholder, zero state, blank slate, nothing found.
  */
 export function EmptyState(props: EmptyStateProps) {
   return (
     <View
-      class={`@Layout.content items-center text-center p-xl gap-lg ${packClass("EmptyState", "frame")} ${packClass("EmptyState", "root")} ${props.class ?? ""}`}
+      class={`@Layout.content items-center text-center p-lg gap-md ${packClass("EmptyState", "frame")} ${packClass("EmptyState", "root")} ${props.class ?? ""}`}
       role="status"
       label={props.title || t("base.empty.title")}
     >
       <Show when={props.icon ?? "bag"}>
-        <View class="relative items-center justify-center size-3xl">
-          <View class={`absolute inset-0 ${packClass("EmptyState", "glow")}`} />
-          <View class={`items-center justify-center size-xxl ${packClass("EmptyState", "icon-well")}`}>
-            <Icon class={`size-icon-display ${packClass("EmptyState", "icon")}`} name={props.icon ?? "bag"} />
-          </View>
+        <View class="relative items-center justify-center size-xl">
+          <View class={`absolute inset-1/6 ${packClass("EmptyState", "icon-well")}`} />
+          <Icon class={`relative size-1/2 ${packClass("EmptyState", "icon")}`} name={props.icon ?? "bag"} />
         </View>
       </Show>
-      <View class="items-center max-w-pane-sm gap-xs">
-        <Text class={packClass("EmptyState", "title")}>{props.title || t("base.empty.title")}</Text>
+      <View class="items-center w-full max-w-pane-sm gap-xs">
+        <Text class={`max-w-full text-center ${packClass("EmptyState", "title")}`}>{props.title || t("base.empty.title")}</Text>
         <Show when={props.body}>
-          <Text class={`text-center ${packClass("EmptyState", "body")}`}>{props.body}</Text>
+          <Text class={`max-w-full text-center ${packClass("EmptyState", "body")}`}>{props.body}</Text>
         </Show>
         <Show when={props.hint}>
-          <Text class={`text-center ${packClass("EmptyState", "hint")}`}>{props.hint}</Text>
+          <Text class={`max-w-full text-center ${packClass("EmptyState", "hint")}`}>{props.hint}</Text>
         </Show>
       </View>
       <Show when={props.actionLabel}>
-        <Button variant="primary" size="lg" class="max-w-full min-w-action" disabled={props.disabled ?? false} onPress={(e) => props.onActivate?.(e)}>
+        <Button variant="ghost" size="sm" action="confirm" class="max-w-full" disabled={props.disabled ?? false} onPress={(e) => props.onActivate?.(e)}>
           <Text class="whitespace-normal">{props.actionLabel}</Text>
         </Button>
       </Show>
     </View>
   );
 }
+
+/** Where it belongs: a piece of a panel, drawn on the panel's ground and never straight over the scene; the gallery mounts it inside a panel's frame. */
+export const ground = "panel" as const;
 
 export const fixtures: Record<string, Partial<EmptyStateProps>> = {
   default: { title: "No saved builds", body: "Save your equipment to switch builds between matches.", hint: "Your current equipment will not change.", icon: "inventory", actionLabel: "Save this build", disabled: false },

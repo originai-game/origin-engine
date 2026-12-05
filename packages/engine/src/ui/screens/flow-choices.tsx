@@ -1,6 +1,5 @@
 import { For, Show, Text, View, createMemo, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { CheckView, FlowView, QteView, TextSpan } from "@origingame/engine";
-import { Badge } from "../controls/badge";
 import { Progress } from "../controls/progress";
 import { Button } from "../controls/button";
 import "./flow-choices.en.strings.ts";
@@ -137,7 +136,7 @@ function buildState(view: FlowView | null, box?: VideoBox) {
  * - The countdown bar hides automatically when `window.held` (held or looping segments).
  * - Choice plates surface `reason`, `visited`, `check`, `defaultChoice`, and all QTE
  *   types (`press`, `hold`, `mash`, `timing` zone bar, `sequence`, `swipe`, `drag`),
- *   styled through the active UI pack's Button, Chip, Plate, Qte, Hold and Flow slots.
+ *   styled through the active UI pack's Button, Qte, Hold and Flow slots.
  *
  * Also known as: dialogue choices, branching choices, decision timer, quick time event, qte prompt, hotspots, timed choice.
  */
@@ -176,7 +175,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                   }}
                 >
                   <Show when={s().kind === "inspect" && s().label}>
-                    <Text class={`text-sm font-semibold ${packClass("Plate", "frame", "tag")}`}>
+                    <Text class={packClass("Flow", "hotspot-label")}>
                       {s().label}
                     </Text>
                   </Show>
@@ -186,7 +185,7 @@ export function FlowChoices(props: FlowChoicesProps) {
           </View>
         </Show>
         <Show when={now().open}>
-          <View class="absolute inset-x-0 bottom-0 items-center pointer-events-none bg-linear-to-t from-shade-deep to-transparent pt-12 pb-hud px-hud">
+          <View class={`absolute inset-x-0 bottom-0 items-center pointer-events-none pt-12 pb-hud px-hud ${packClass("Flow", "scrim")}`}>
             <View class="w-full items-center pb-xl px-12 @max-md/flow-choices:px-4 pointer-events-none">
               <View class="w-full max-w-pane-lg gap-2 pointer-events-none" role="group" label={t("screen.flow-choices.label")}>
                 <Show when={!now().held}>
@@ -197,7 +196,8 @@ export function FlowChoices(props: FlowChoicesProps) {
                     {(c) => (
                       <Button
                         variant={c().chosen ? "primary" : "neutral"}
-                        class={`@Layout.viewport flex-col w-action min-h-control-lg items-center justify-center gap-1 py-2 px-3 pointer-events-auto transition-transform duration-control active:scale-press disabled:opacity-100 disabled:grayscale disabled:brightness-75 @max-md/flow-choices:@Layout.pane ${c().isDefault ? "ring-regular ring-gold" : ""}`}
+                        class={`@Layout.viewport flex-col w-action min-h-control-lg items-center justify-center gap-1 py-2 px-3 pointer-events-auto @max-md/flow-choices:@Layout.pane ${packClass("Flow", "choice")}`}
+                        data-default={c().isDefault || undefined}
                         current={c().chosen}
                         disabled={!c().enabled || now().locked}
                         onPress={(e) => {
@@ -215,24 +215,24 @@ export function FlowChoices(props: FlowChoicesProps) {
                             </View>
                           </Show>
                           <Show when={c().qte && (c().qte!.kind === "swipe" || c().qte!.kind === "drag")}>
-                            <Text class="text-sm font-bold text-gold">
+                            <Text class={packClass("Flow", "cue")}>
                               {`${t(qtePromptKey(c().qte!.kind))} ${DIR_ARROW[c().qte!.direction] ?? c().qte!.direction}`}
                             </Text>
                           </Show>
-                          <Text class="text-lg font-semibold leading-snug text-center">{c().text}</Text>
+                          <Text class={`text-lg text-center ${packClass("Flow", "choice-text")}`}>{c().text}</Text>
                           <Show when={c().check}>
-                            <Badge tone="accent" variant="soft">
+                            <Text class={`whitespace-nowrap ${packClass("Flow", "tag")}`} data-check>
                               {`${c().check!.stat} ${Math.round(c().check!.chance * 100)}%`}
-                            </Badge>
+                            </Text>
                           </Show>
                           <Show when={c().visited}>
-                            <Badge tone="neutral" variant="soft">
+                            <Text class={`whitespace-nowrap ${packClass("Flow", "tag")}`}>
                               {t("screen.flow-choices.visited")}
-                            </Badge>
+                            </Text>
                           </Show>
                         </View>
                         <Show when={!c().enabled && c().reason}>
-                          <Text class="text-xs leading-snug text-center text-fg-muted">{c().reason}</Text>
+                          <Text class={`text-xs text-center ${packClass("Flow", "reason")}`}>{c().reason}</Text>
                         </Show>
                         <Show when={c().qte !== null}>
                           <Show
@@ -271,7 +271,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                             </View>
                           </Show>
                           <Show when={c().qte!.grade}>
-                            <Text class="text-sm font-bold text-gold">
+                            <Text class={packClass("Flow", "cue")}>
                               {c().qte!.grade}
                             </Text>
                           </Show>

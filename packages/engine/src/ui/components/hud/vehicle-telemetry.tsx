@@ -1,7 +1,7 @@
 import { For, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { HudCounter, HudLabel, HudPlate } from "./hud-plate";
+import { HudCounter, HudLabel } from "./hud-plate";
 
 /** The rev strip's light segments, left to right. */
 const SEGMENTS = Array.from({ length: 24 }, (_, i) => i);
@@ -13,7 +13,7 @@ export interface VehicleTelemetryProps {
   speed: number;
   /** The speed's unit as the game words it (km/h, mph); shown under the figure and read with it. */
   units: string;
-  /** The gear as the game names it (R, N, 1 to 8), on a tag in the HUD's accent; empty hides it. */
+  /** The gear as the game names it (R, N, 1 to 8), large in a socket (red while shift); empty hides it. */
   gear: string;
   /** The gearbox's mode as the game words it (Auto, Manual), under the gear; empty hides it, as does shift. */
   mode: string;
@@ -34,12 +34,11 @@ export interface VehicleTelemetryProps {
 /**
  * The player's speed, gear and engine revs, with the shift lights and the
  * cue to change up, from `speed`, `gear`, `rpm` and `lights`. At the bottom
- * right on a glass plate lit down its end
- * (HudPlate tactical): the revs as a leaning strip of light segments, white
- * up to the engine speed and red past the redline, the dial's figures
+ * right, straight on the scene: the revs as a leaning framed strip of
+ * segments, lit up to the engine speed and red past the redline, the dial's figures
  * under it at their engine speeds, the shift lights over it (seven cells,
  * green to amber to red), then the speed huge and slanted in the game's
- * units beside the gear on a lit badge with the gearbox's mode (or Shift).
+ * units beside the gear in a socket with the gearbox's mode (or Shift).
  * The game decides every figure, the lights and the shift cue; read only.
  *
  * Also known as: speedometer, tachometer, rev counter, gear indicator, shift lights, dashboard, rpm gauge.
@@ -58,7 +57,7 @@ export function VehicleTelemetry(props: VehicleTelemetryProps) {
       data-shift={props.shift}
       data-redline={props.redline > 0 && props.rpm >= props.redline}
     >
-      <HudPlate variant="tactical" accent="end" tone={props.shift ? "danger" : "accent"} class="w-full gap-y-1.5">
+      <View class="flex-col w-full gap-y-1.5 px-2 py-1">
         <Show when={(props.lights ?? -1) >= 0}>
           <View
             class="flex-row items-center justify-center gap-x-1 w-full"
@@ -142,12 +141,12 @@ export function VehicleTelemetry(props: VehicleTelemetryProps) {
                   <HudLabel class="max-w-xxl overflow-hidden">{props.mode}</HudLabel>
                 </Show>
               }>
-                <Text role="status" class={`whitespace-nowrap ${packClass("Hud", "label")} ${packClass("VehicleTelemetry", "shift")}`}>{t("racing.telemetry.shift")}</Text>
+                <Text role="status" class={`whitespace-nowrap ${packClass("VehicleTelemetry", "shift")}`}>{t("racing.telemetry.shift")}</Text>
               </Show>
             </View>
           </Show>
         </View>
-      </HudPlate>
+      </View>
     </View>
   );
 }

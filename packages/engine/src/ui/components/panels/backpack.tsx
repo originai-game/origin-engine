@@ -1,9 +1,9 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Scroll, Show, Text, View, apiEvent, createVirtualizer, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, apiEvent, createVirtualizer, formatNumber, packClass, t, useWorld, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "../../controls/input-glyph";
 import { ListWindow } from "../../controls/list";
+import { Panel } from "../../controls/panel";
 import { Tab, Tabs } from "../../controls/tabs";
-import { EmptyState } from "../base/empty-state";
 import { GameTile } from "../base/game-tile";
 import "./backpack.en.strings.ts";
 import "../../controls/tabs.en.strings.ts";
@@ -28,7 +28,7 @@ export interface BackpackItem {
   fresh: boolean;
   /** Cannot be picked or moved: the tile is disabled, shows a lock and cannot be dragged. */
   locked: boolean;
-  /** Broken: shows a "Broken" banner across the tile's foot. */
+  /** Broken: the word Broken across the tile's foot. */
   broken: boolean;
 }
 
@@ -37,7 +37,7 @@ export interface BackpackProps {
   class?: string;
   /** The bag's heading (Backpack, Stash, a chest's name). */
   title: string;
-  /** A small line over the title naming the screen (Inventory); empty hides it. */
+  /** A small line under the title naming the screen (Inventory); empty hides it. */
   kicker: string;
   /** The category tabs, each { id, label, count }; a count above 0 is shown beside its label. Empty hides the tab row. */
   tabs: ReadonlyArray<{ id: string; label: string; count: number }>;
@@ -51,7 +51,7 @@ export interface BackpackProps {
   capacity: string;
   /** The load as the game words it (92.4 / 120); empty hides it. */
   weight: string;
-  /** The load as a 0..1 fraction of the limit, filling the weight bar; above 1 fills it and shows the overburdened warning. Only shown with `weight`. */
+  /** The load as a 0..1 fraction of the limit, filling the weight meter; above 1 fills it and shows the overburdened warning. Only shown with `weight`. */
   load: number;
   /** The purse as the game formats it; empty hides it. */
   gold: string;
@@ -70,15 +70,123 @@ export interface BackpackProps {
 /**
  * The player's bag: the items they carry, by category, with stack counts,
  * what is equipped, new, locked or broken, how full it is, its weight and the
- * purse. Header with kicker, title and purse, category tabs, a GameTile grid
- * on 6/4/3-column layouts padded with empty slots to a multiple of 12 (at
- * least 24), so every row is complete whichever layout the width picks, `E` equipped badges, non-truncating `BROKEN` banners,
- * and a weight meter footer. Tiles can be dragged onto one another.
+ * purse. A window: the band with the bag's name and the purse in a well,
+ * the category tabs in the strip between the bumper keys, a grid of item
+ * slots on 6, 4 or 3 columns padded with sunk empty slots to a multiple of
+ * 12 (at least 24) so every row is complete whichever layout the width picks,
+ * and the weight meter and capacity in the foot band. Tiles can be dragged
+ * onto one another.
  *
  * Also known as: inventory, bag, stash, item grid, storage, chest, satchel.
  */
 export function Backpack(props: BackpackProps) {
+  return (
+    <Panel
+      class={`@Layout.fill max-w-full ${props.class ?? ""}`}
+      variant="tight"
+      icon="bag"
+      title={props.title}
+      subtitle={props.kicker}
+      headerActions={props.gold ? () => <BackpackPurse gold={props.gold} /> : undefined}
+      strip={props.tabs.length ? () => <BackpackTabs tabs={props.tabs} tab={props.tab} onChoosetab={props.onChoosetab} onTabPrev={props.onTabPrev} onTabNext={props.onTabNext} /> : undefined}
+      footer={props.weight || props.capacity ? () => <BackpackWeight weight={props.weight} load={props.load} capacity={props.capacity} /> : undefined}
+    >
+      <BackpackGrid label={props.title} items={props.items} tab={props.tab} selected={props.selected} onChoose={props.onChoose} onMove={props.onMove} />
+    </Panel>
+  );
+}
+
+/** The purse at a bag's band end: a coin and the figure in a well. */
+export function BackpackPurse(props: { gold: string }): UiChild {
+  return (
+    <View class={`@Layout.content ${packClass("Backpack", "purse")}`} role="status" label={t("rpg.backpack.gold", { gold: props.gold })}>
+      <Icon class={`size-icon-lg ${packClass("Backpack", "purse-icon")}`} name="coin" />
+      <Text class={`whitespace-nowrap ${packClass("Backpack", "purse-figure")}`}>{props.gold}</Text>
+    </View>
+  );
+}
+
+/** A bag's category tabs between the bumper keys, each label with its count raised after it; `end` sits at the strip's end (a sort). */
+export function BackpackTabs(props: {
+  tabs: ReadonlyArray<{ id: string; label: string; count: number }>;
+  tab: string;
+  label?: string | undefined;
+  end?: UiChild;
+  onChoosetab?: ((e: UiEvent, key?: string) => void) | undefined;
+  onTabPrev?: ((e: UiEvent) => void) | undefined;
+  onTabNext?: ((e: UiEvent) => void) | undefined;
+}): UiChild {
   const world = useWorld();
+  return (
+    <View class="@Layout.fill flex-row items-center gap-sm" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
+      <View role="button" label={t("control.tabs.previous")} class={`@Layout.content pointer-coarse:hidden ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabPrev?.(e)}>
+        <InputGlyph action="tabPrev" />
+      </View>
+      <View class="@Layout.text">
+        <Tabs scrollable bumpers={false} label={props.label ?? t("rpg.backpack.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v)}>
+          <For each={props.tabs} key={(c) => c.id}>
+            {(c) => (
+              <Tab class="@Layout.content px-sm gap-xs" value={c().id}>
+                <Text class="whitespace-nowrap">{c().label}</Text>
+                <Show when={c().count > 0}>
+                  <Text class={packClass("Tab", "count")}>{formatNumber(c().count)}</Text>
+                </Show>
+              </Tab>
+            )}
+          </For>
+        </Tabs>
+      </View>
+      <View role="button" label={t("control.tabs.next")} class={`@Layout.content pointer-coarse:hidden ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabNext?.(e)}>
+        <InputGlyph action="tabNext" />
+      </View>
+      <Show when={props.end !== undefined}>
+        <View class="@Layout.content flex-row items-center gap-sm ms-auto">{props.end}</View>
+      </Show>
+    </View>
+  );
+}
+
+/** A bag's load for its foot band: the words, a meter that warns past the limit, the figure, and the capacity after. */
+export function BackpackWeight(props: { weight: string; load: number; capacity: string }): UiChild {
+  const over = () => props.load > 1;
+  return (
+    <View class="@Layout.text flex-row flex-wrap items-center gap-x-3 gap-y-1">
+      <Show when={props.weight}>
+        <Icon class={`size-icon ${packClass("Backpack", "weight-icon")}`} name="strength" />
+        <Text class={`whitespace-nowrap ${packClass("Backpack", "weight-label")}`}>{t("rpg.backpack.weight")}</Text>
+        <View
+          class={`@Layout.content w-6xl max-w-full ${packClass("Backpack", "meter")}`}
+          role="meter"
+          label={t("rpg.backpack.weight")}
+          valueText={props.weight}
+          data-over={over()}
+        >
+          <View class={`absolute start-0 inset-y-0 ${packClass("Backpack", "meter-fill")}`} data-over={over()} style={{ width: `${100 * (over() ? 1 : Math.max(0, props.load))}%` }} />
+        </View>
+        <Text class={`whitespace-nowrap ${packClass("Backpack", "weight")}`} data-over={over()}>
+          {props.weight}
+        </Text>
+        <Show when={over()}>
+          <Text class={packClass("Backpack", "over")} role="status">{t("rpg.backpack.over")}</Text>
+        </Show>
+      </Show>
+      <Show when={props.capacity}>
+        <Text class={`whitespace-nowrap ${packClass("Backpack", "capacity")}`}>{props.capacity}</Text>
+      </Show>
+    </View>
+  );
+}
+
+/** A bag's slot grid: the items as rarity-rimmed slots, padded with sunk empty slots so every row is complete; draggable onto one another. */
+export function BackpackGrid(props: {
+  label: string;
+  items: ReadonlyArray<BackpackItem>;
+  tab: string;
+  selected: string;
+  class?: string;
+  onChoose?: ((e: UiEvent, key?: string) => void) | undefined;
+  onMove?: ((e: UiEvent, move: { dragged: string; target: string }) => void) | undefined;
+}): UiChild {
   const virtual = createVirtualizer({
     count: () => props.items.length,
     size: 64,
@@ -89,164 +197,70 @@ export function Backpack(props: BackpackProps) {
   // The grid's 6, 4 or 3 columns follow the container's width, unknown here:
   // pad to a multiple of 12 (divisible by all three) so every row is complete,
   // and to at least the 18 slots a small bag shows (24, the next multiple).
-  const emptyPadCount = () => {
-    const n = props.items.length;
-    if (n === 0) return 0;
-    const row = 12;
-    const minSlots = 18;
-    return Math.ceil(Math.max(n, minSlots) / row) * row - n;
-  };
+  const emptyPadCount = () => Math.ceil(Math.max(props.items.length, 18) / 12) * 12 - props.items.length;
 
   return (
-    <View
-      class={`@container/backpack-body @Layout.fill gap-sm ${packClass("Backpack", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
-      label={props.title}
-    >
-      <View class={`flex-row flex-wrap items-end min-h-control ${packClass("Backpack", "header")} w-full py-xs px-lg gap-md @max-reflow/backpack-body:py-xs`}>
-        <View class="@Layout.viewport w-action gap-xxs">
-          <Show when={props.kicker}>
-            <Text class={`${packClass("Backpack", "kicker")} whitespace-nowrap text-ellipsis overflow-hidden`}>
-              {props.kicker}
-            </Text>
-          </Show>
-          <Text class={`${packClass("Backpack", "title")} line-clamp-2 overflow-hidden`} label={props.title}>
-            {props.title}
-          </Text>
-        </View>
-        <Show when={props.gold}>
-          <View class={`flex-row items-center gap-xs ${packClass("Chip", "frame")}`} label={t("rpg.backpack.gold", { gold: props.gold })}>
-            <Icon class={`size-icon-sm ${packClass("Backpack", "gold-icon")}`} name="coin" />
-            <Text class={`${packClass("Backpack", "gold")} whitespace-nowrap`}>{props.gold}</Text>
-          </View>
-        </Show>
-      </View>
-
-      <Show when={props.tabs.length}>
-        <View class="flex-row items-center w-full gap-xs" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
-          <View role="button" label={t("control.tabs.previous")} class={`@Layout.content pointer-coarse:hidden ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabPrev?.(e)}>
-            <InputGlyph action="tabPrev" size="lg" />
-          </View>
-          <View class="@Layout.fill">
-            <Tabs scrollable bumpers={false} label={t("rpg.backpack.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v)}>
-              <For each={props.tabs} key={(c) => c.id}>
-                {(c) => (
-                  <Tab class="@Layout.content px-sm gap-xs" value={c().id}>
-                    <Text class="whitespace-nowrap">{c().label}</Text>
-                    <Show when={c().count > 0}>
-                      <Text class={packClass("Tab", "count")}>{formatNumber(c().count)}</Text>
-                    </Show>
-                  </Tab>
-                )}
-              </For>
-            </Tabs>
-          </View>
-          <View role="button" label={t("control.tabs.next")} class={`@Layout.content pointer-coarse:hidden ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabNext?.(e)}>
-            <InputGlyph action="tabNext" size="lg" />
-          </View>
-        </View>
+    <View class={`@container/backpack-body @Layout.fill w-full gap-sm ${props.class ?? ""}`}>
+      <Show when={!props.items.length}>
+        <Text class={`px-xs ${packClass("Backpack", "empty-note")}`} role="status">{t("rpg.backpack.empty")}</Text>
       </Show>
-
-      <Show when={props.capacity}>
-        <Text class={`${packClass("Backpack", "capacity")} px-xs`}>{props.capacity}</Text>
-      </Show>
-
-      <Show
-        when={props.items.length}
-        fallback={
-          <View class="@Layout.fill justify-center items-center w-full" role="status">
-            <EmptyState icon="bag" title={t("rpg.backpack.empty")} />
-          </View>
-        }
-      >
-        <Scroll class="@Layout.fill w-full mask-scroll-y" onScroll={virtual.onScroll}>
-          <View
-            class="@Layout.grid grid-cols-6 @max-md/backpack-body:grid-cols-4 @max-xs/backpack-body:grid-cols-3 w-full p-xs gap-sm"
-            role="grid"
-            focusGroup="stop"
-            label={props.title}
-            onLayout={virtual.offset("list")}
-          >
-            <ListWindow each={props.items} virtual={virtual} key={(i) => i.id}>
-              {(i, _index, measure) => (
-                <View
-                  onLayout={measure}
-                  class="relative w-full aspect-square min-w-control"
-                  role="gridcell"
-                  draggable={i().locked ? undefined : i().id}
-                  dropTarget={i().id}
-                  onDrop={(e) => {
-                    if (e.key !== i().id) props.onMove?.(e, { dragged: e.key, target: i().id });
-                  }}
+      <Scroll class="@Layout.fill w-full mask-scroll-y" onScroll={virtual.onScroll}>
+        <View
+          class="@Layout.grid grid-cols-6 @max-md/backpack-body:grid-cols-4 @max-xs/backpack-body:grid-cols-3 w-full p-xs gap-sm"
+          role="grid"
+          focusGroup="stop"
+          label={props.label}
+          onLayout={virtual.offset("list")}
+        >
+          <ListWindow each={props.items} virtual={virtual} key={(i) => i.id}>
+            {(i, _index, measure) => (
+              <View
+                onLayout={measure}
+                class="relative w-full aspect-square min-w-control"
+                role="gridcell"
+                draggable={i().locked ? undefined : i().id}
+                dropTarget={i().id}
+                onDrop={(e) => {
+                  if (e.key !== i().id) props.onMove?.(e, { dragged: e.key, target: i().id });
+                }}
+              >
+                <GameTile
+                  size="fit"
+                  icon={i().icon}
+                  image={i().texture}
+                  label={i().name}
+                  rarity={i().rarity || "common"}
+                  count={i().count > 1 ? i().count : undefined}
+                  selected={i().id === props.selected}
+                  equipped={i().equipped}
+                  equippedMark={t("rpg.backpack.equippedMark")}
+                  locked={i().locked}
+                  onPress={(e) => props.onChoose?.(e, i().id)}
                 >
-                  <GameTile
-                    size="fit"
-                    icon={i().icon}
-                    image={i().texture}
-                    label={i().name}
-                    rarity={i().rarity || "common"}
-                    count={i().count > 1 ? i().count : undefined}
-                    selected={i().id === props.selected}
-                    equipped={i().equipped}
-                    equippedMark={t("rpg.backpack.equippedMark")}
-                    locked={i().locked}
-                    onPress={(e) => props.onChoose?.(e, i().id)}
-                  >
-                    <Show when={i().broken}>
-                      <View class="absolute bottom-xxs inset-x-xxs px-xxs py-0 rounded-control bg-danger-hi text-danger-fill-fg items-center justify-center pointer-events-none shadow-sm">
-                        <Text class="text-sm font-bold uppercase tracking-tight leading-tight whitespace-nowrap">
-                          {t("rpg.backpack.broken")}
-                        </Text>
-                      </View>
-                    </Show>
-                    <Show when={i().fresh}>
-                      <View
-                        class={`${packClass("Backpack", "new-dot")} absolute end-xs top-xs size-dot-xs pointer-events-none ${i().equipped ? "end-lg" : ""}`}
-                        label={t("rpg.backpack.new")}
-                      />
-                    </Show>
-                  </GameTile>
-                </View>
-              )}
-            </ListWindow>
-            <For each={Array.from({ length: emptyPadCount() }, (_, idx) => idx)} key={(idx) => idx}>
-              {() => (
-                <View class={`relative w-full aspect-square min-w-control pointer-events-none ${packClass("Backpack", "empty")}`}>
-                  <GameTile size="fit" empty />
-                </View>
-              )}
-            </For>
-          </View>
-        </Scroll>
-      </Show>
-
-      <Show when={props.weight}>
-        <View class={`w-full pt-sm pb-0 ${packClass("Backpack", "footer")} px-xs gap-xs`}>
-          <View class="flex-row items-baseline gap-sm">
-            <Text class={`@Layout.fill ${packClass("Backpack", "weight-label")}`}>
-              {t("rpg.backpack.weight")}
-            </Text>
-            <Text class={`${packClass("Backpack", "weight")} whitespace-nowrap`} data-over={props.load > 1}>
-              {props.weight}
-            </Text>
-          </View>
-          <View
-            class={`${packClass("Backpack", "meter")} h-meter mx-xs overflow-hidden`}
-            role="meter"
-            label={t("rpg.backpack.weight")}
-            valueText={props.weight}
-            data-over={props.load > 1}
-          >
-            <View
-              class={`${packClass("Backpack", "meter-fill")} absolute start-0 inset-y-0`}
-              data-over={props.load > 1}
-              style={{ width: `${100 * (props.load > 1 ? 1 : Math.max(0, props.load))}%` }}
-            />
-          </View>
-          <Show when={props.load > 1}>
-            <Text class={packClass("Backpack", "over")}>{t("rpg.backpack.over")}</Text>
-          </Show>
+                  <Show when={i().broken}>
+                    <View class="absolute bottom-xxs inset-x-xxs items-center justify-center pointer-events-none">
+                      <Text class={`whitespace-nowrap ${packClass("Backpack", "broken")}`}>{t("rpg.backpack.broken")}</Text>
+                    </View>
+                  </Show>
+                  <Show when={i().fresh}>
+                    <View
+                      class={`absolute top-xs size-dot pointer-events-none ${i().equipped ? "start-xs" : "end-xs"} ${packClass("Backpack", "new-dot")}`}
+                      label={t("rpg.backpack.new")}
+                    />
+                  </Show>
+                </GameTile>
+              </View>
+            )}
+          </ListWindow>
+          <For each={Array.from({ length: emptyPadCount() }, (_, idx) => idx)} key={(idx) => idx}>
+            {() => (
+              <View class="relative w-full aspect-square min-w-control pointer-events-none">
+                <GameTile size="fit" empty />
+              </View>
+            )}
+          </For>
         </View>
-      </Show>
+      </Scroll>
     </View>
   );
 }

@@ -3,9 +3,7 @@ export default file.strings({
   "base": false,
   "direction": "ltr",
   "entries": {
-    "rpg.card.current": "Equipped",
-    "rpg.card.stat": "Stat",
-    "rpg.card.this": "This"
+    "rpg.card.current": "Equipped"
   },
   "fonts": [],
   "locale": "en"

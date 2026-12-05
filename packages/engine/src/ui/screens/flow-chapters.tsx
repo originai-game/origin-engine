@@ -3,7 +3,8 @@ import type { Texture } from "@origingame/engine";
 import { EmptyState } from "../components/base/empty-state";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
-import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
+import { HintBar } from "../controls/hint-bar";
+import { Panel } from "../controls/panel";
 import { ScreenStage } from "../layout/screen-stage";
 import "./flow-chapters.en.strings.ts";
 
@@ -23,7 +24,7 @@ export interface FlowChaptersScreenProps {
 /**
  * Lets the player replay the story from a chapter they have reached: given
  * the chapters in order with their posters, which are locked, and the selection.
- * A chapter select: the story's chapters in order with their thumbnails,
+ * A chapter select: one window, the story's chapters in order as sockets with their thumbnails,
  * the selected one shown, and Back. It reports onSelect with the chapter's
  * key.
  *
@@ -38,31 +39,32 @@ export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
       class={props.class}
       mainClass="@container/flow-chapters-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e) }}
-      header={() => (
-        <ScreenHeader
-          title={t("screen.flow-chapters.title")}
-        />
-      )}
-      footer={() => <ScreenFooter hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />}
     >
-      <Scroll class="@Layout.fill p-md -m-md mask-scroll-y">
+      <Panel
+        class="@Layout.fill w-full min-h-0"
+        title={t("screen.flow-chapters.title")}
+        icon="book"
+        footer={() => <HintBar class="ms-auto" hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />}
+        bodyClass="p-0"
+      >
+      <Scroll class="@Layout.fill mask-scroll-y" contentClass="p-panel">
         <Show when={props.chapters.length} fallback={<EmptyState icon="map" title={t("screen.flow-chapters.title")} />}>
           <View class={`@Layout.grid grid-cols-3 @max-lg/flow-chapters-body:grid-cols-2 @max-md/flow-chapters-body:grid-cols-2 items-start gap-lg @max-md/flow-chapters-body:gap-md ${packClass("List", "cascade")}`} focusGroup="stop">
             <For each={props.chapters} key={(c) => c.id}>
               {(c, i) => (
-              <Button variant="ghost" class={`group/card flex-col items-stretch text-start p-0 gap-0 overflow-hidden corner-cut ${packClass("Flow", "card")} ${packClass("List", "item")}`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-selected={c().id === props.selected}>
+              <Button variant="ghost" class={`group/card flex-col items-stretch text-start p-0 gap-0 overflow-hidden ${packClass("Flow", "card")} ${packClass("List", "item")}`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-selected={c().id === props.selected}>
                 <View class={`relative w-full aspect-16/9 overflow-hidden ${packClass("Flow", "card-art")}`}>
                   <Show when={c().locked} fallback={
                       <Show when={c().thumb} fallback={
                         <FlowCardArt index={i()}>
-                          <Text class="font-display text-display-md font-bold leading-none tabular-nums">{i() + 1}</Text>
+                          <Text class={`text-display-md ${packClass("Flow", "card-mark")}`}>{i() + 1}</Text>
                         </FlowCardArt>
                       }>
                         <Art class="absolute object-cover inset-0 size-full" kind="saveThumb" src={c().thumb} />
                       </Show>
                   }>
-                    <View class="absolute items-center justify-center bg-shade-deep inset-0 size-full">
-                      <Icon class="text-fg-muted size-icon-xxl" name="lock" />
+                    <View class={`absolute items-center justify-center inset-0 size-full ${packClass("Flow", "card-lock")}`}>
+                      <Icon class="size-icon-xxl" name="lock" />
                     </View>
                   </Show>
                   
@@ -78,6 +80,7 @@ export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
           </View>
         </Show>
       </Scroll>
+      </Panel>
     </ScreenStage>
   );
 }
@@ -89,7 +92,7 @@ const SKIES = ["dawn", "dusk", "night", "ember"] as const;
  * given the card's place in the list (`index`, from 0) and its mark as children.
  * A chapter or ending card's stand-in picture where the game has no poster:
  * a painted sky in one of four tones by its place in the list, a low sun, a
- * horizon band and a gold hex crest carrying the card's mark.
+ * horizon band and a gilt hex crest carrying the card's mark.
  *
  * Also known as: placeholder art, poster placeholder, card thumbnail, fallback thumbnail, missing poster.
  */

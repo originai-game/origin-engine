@@ -107,7 +107,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Flourish.target",
         "the opaque foreground protecting content from every effect",
-        "rounded-panel bg-raised-pressed text-fg",
+        "",
     ),
     ("Flourish.pose", "the target's per-kind motion", ""),
     (
@@ -173,17 +173,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Hint.bar",
         "the footer of input hints a full-screen built-in shows (A Select · B Back): a bevelled plate with display words",
-        "flex-row flex-wrap items-center gap-x-6 gap-y-1 w-fit max-w-full px-5 py-2 corner-cut rounded-field bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border font-display text-lg font-semibold text-fg",
+        "flex-row flex-wrap items-center gap-x-6 gap-y-1 w-fit max-w-full @Type.label text-base text-fg",
     ),
     (
         "HintBar.stage",
         "the input hints as a full-screen built-in's legend (ScreenFooter): type along the band at the screen's foot, with no plate of their own; a light pack keeps its plate",
-        "flex-row flex-wrap items-center gap-x-6 gap-y-1 max-w-full font-display text-lg font-semibold text-fg text-shadow-lift text-shadow-bg",
+        "flex-row flex-wrap items-center gap-x-6 gap-y-1 max-w-full @Type.label @Type.stage text-base",
     ),
     (
         "HintBar.frame",
         "the input hint bar's plate (matches Hint.bar across every theme)",
-        "flex-row flex-wrap items-center gap-x-6 gap-y-1 w-fit max-w-full px-5 py-2 corner-cut rounded-field bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border font-display text-lg font-semibold text-fg",
+        "flex-row flex-wrap items-center gap-x-6 gap-y-1 w-fit max-w-full @Type.label text-base text-fg",
     ),
     (
         "Hint.item",
@@ -203,7 +203,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebrate.title",
         "the reward heading, clearing before the crest's exit",
-        "text-display-3xl phone:text-display-xl font-display font-bold uppercase leading-flat text-gold-hi text-stroke-2 text-stroke-raised-lo text-shadow-tag animate-[fade-out_100ms_1300ms]",
+        "@Type.stage @Type.title text-display-3xl phone:text-display-xl text-accent-hi leading-flat animate-[fade-out_100ms_1300ms]",
     ),
     (
         "Celebrate.stage",
@@ -248,7 +248,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebrate.value",
         "the protected level number, clearing before the crest's exit",
-        "font-display text-display-4xl phone:text-display-3xl font-bold leading-flat text-gold-hi text-shadow-tag animate-[fade-out_100ms_1300ms]",
+        "@Type.figure @Type.stage text-display-4xl phone:text-display-3xl text-accent-hi animate-[fade-out_100ms_1300ms]",
     ),
     (
         "Celebrate.crest",
@@ -258,17 +258,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Results.metric",
         "One result metric, including score, race-player summary and combo; the pack owns its padding",
-        "min-h-row rounded-card bg-plate-hi text-fg p-md",
+        "ps-md py-xs border-s border-border-strong",
     ),
     (
         "Results.row",
         "A classification or judgement row in the single canonical result board; the pack owns its padding",
-        "min-h-row p-sm rounded-card bg-layer-2 text-fg data-player:bg-hud-accent data-player:text-hud-accent-fg data-dnf:text-fg-muted data-dsq:text-fg-muted data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:opacity-quiet",
+        "@Surface.row min-h-row p-sm text-fg data-player:@Surface.row.selected data-dnf:text-fg-muted data-dsq:text-fg-muted data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:opacity-quiet",
     ),
     (
         "Results.actions",
         "Spacing of the pinned results action row; controls remain Button primitives",
-        "gap-sm",
+        "gap-sm pt-md border-t border-outline inset-shadow-lit",
     ),
     (
         "Toast.stack.inline",
@@ -298,62 +298,27 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Notification.frame.toast",
         "a game notification banner (ToastStack): a bevelled plate led by its medallion that slides in from the trailing edge and slides back out",
-        "@Plate.frame.flush w-pane-sm max-w-full min-h-control-lg ps-2 pe-3 py-2 gap-4 corner-cut pointer-events-auto surface-bevel starting:translate-x-12 starting:translate-y-0 rtl:starting:-translate-x-12 data-leaving:translate-x-12 rtl:data-leaving:-translate-x-12 data-leaving:opacity-0",
+        "@Surface.plate w-pane-sm max-w-full min-h-control-lg ps-2 pe-4 py-2 gap-3 pointer-events-auto starting:translate-x-12 starting:translate-y-0 rtl:starting:-translate-x-12 data-leaving:translate-x-12 rtl:data-leaving:-translate-x-12 data-leaving:opacity-0",
     ),
     (
         "Notification.frame.notice",
         "Notification.frame.notice",
-        "@Plate.frame.flush max-w-90 ps-4 pe-1 py-2 pointer-events-auto",
+        "@Surface.plate max-w-90 ps-4 pe-1 py-2 overflow-hidden pointer-events-auto",
     ),
     (
         "Notification.frame.compact",
         "Notification.frame.compact",
-        "@Plate.frame.flush w-auto max-w-full ps-4 pe-3 py-2 min-h-control pointer-events-auto ease-exit data-leaving:translate-x-8 rtl:data-leaving:-translate-x-8 data-leaving:opacity-0",
+        "@Surface.plate w-auto max-w-full ps-4 pe-3 py-2 min-h-control overflow-hidden pointer-events-auto ease-exit data-leaving:translate-x-8 rtl:data-leaving:-translate-x-8 data-leaving:opacity-0",
     ),
     (
         "Notification.frame.banner",
         "Notification.frame.banner",
-        "@Plate.frame pointer-events-none starting:-translate-y-3 data-leaving:opacity-0 data-leaving:-translate-y-3",
+        "justify-center @Surface.scrim.center px-20 py-2 pointer-events-none starting:-translate-y-3 data-leaving:opacity-0 data-leaving:-translate-y-3",
     ),
     (
         "Notification.frame.announcement",
         "Notification.frame.announcement",
-        "@Plate.frame flex-col max-w-140 gap-1 items-center text-center pointer-events-none duration-slow starting:scale-enter",
-    ),
-    (
-        "Notification.border",
-        "Notification.border",
-        "inset-ring-border",
-    ),
-    (
-        "Notification.border.neutral",
-        "a neutral notification's rim",
-        "inset-ring-border",
-    ),
-    (
-        "Notification.border.success",
-        "Notification.border.success",
-        "inset-ring-success",
-    ),
-    (
-        "Notification.border.danger",
-        "Notification.border.danger",
-        "inset-ring-danger",
-    ),
-    (
-        "Notification.border.warn",
-        "a notification's rim in the warning's colour",
-        "inset-ring-warn",
-    ),
-    (
-        "Notification.border.info",
-        "a notification's rim in the info colour",
-        "inset-ring-info",
-    ),
-    (
-        "Notification.border.legendary",
-        "a reward notification's rim: gold, with its glow",
-        "inset-ring-legendary shadow-glow-md shadow-legendary/45",
+        "flex-col max-w-140 gap-2 items-center text-center pointer-events-none duration-slow starting:scale-enter",
     ),
     ("Notification.ink", "Notification.ink", "text-info"),
     (
@@ -397,49 +362,74 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-legendary",
     ),
     (
+        "Notification.stage-ink",
+        "a notification's tone as ink over the scene (a banner, an announcement): the stage inks, luminous whatever the palette's tone",
+        "text-stage-info",
+    ),
+    (
+        "Notification.stage-ink.neutral",
+        "the neutral tone over the scene",
+        "text-stage-muted",
+    ),
+    (
+        "Notification.stage-ink.info",
+        "the info tone over the scene",
+        "text-stage-info",
+    ),
+    (
+        "Notification.stage-ink.accent",
+        "the accent tone over the scene",
+        "text-hud-accent",
+    ),
+    (
+        "Notification.stage-ink.success",
+        "the success tone over the scene",
+        "text-stage-success",
+    ),
+    (
+        "Notification.stage-ink.warn",
+        "the warning tone over the scene",
+        "text-stage-warn",
+    ),
+    (
+        "Notification.stage-ink.danger",
+        "the danger tone over the scene",
+        "text-stage-danger",
+    ),
+    (
+        "Notification.stage-ink.epic",
+        "the epic tone over the scene",
+        "text-stage-epic",
+    ),
+    (
+        "Notification.stage-ink.legendary",
+        "the legendary tone over the scene",
+        "text-stage-legendary",
+    ),
+    (
         "Notification.rail",
         "Notification.rail",
-        "absolute start-0 inset-y-0 w-1 bg-info",
-    ),
-    (
-        "Notification.rail.info",
-        "an info notification's rail",
-        "bg-info",
-    ),
-    (
-        "Notification.rail.success",
-        "Notification.rail.success",
-        "bg-success",
-    ),
-    (
-        "Notification.rail.warn",
-        "Notification.rail.warn",
-        "bg-warn",
-    ),
-    (
-        "Notification.rail.danger",
-        "Notification.rail.danger",
-        "bg-danger",
+        "absolute start-0 inset-y-0 w-1 bg-current",
     ),
     (
         "Notification.socket",
         "the medallion a notification's icon stands in",
-        "@Layout.content flex-row items-center justify-center",
+        "@Layout.content relative size-8 shrink-0 flex-row items-center justify-center",
     ),
     (
         "Notification.socket.notice",
         "Notification.socket.notice",
-        "size-12 rounded-card overflow-hidden bg-tile inset-ring-regular inset-ring-current",
+        "size-12",
     ),
     (
         "Notification.socket.banner",
         "Notification.socket.banner",
-        "size-10 rounded-control bg-raised-lo",
+        "size-12",
     ),
     (
         "Notification.socket.toast",
         "a game notification's medallion: a bevelled octagon plate ringed in the tone's ink",
-        "size-14 shrink-0 clip-octagon bg-radial from-plate-hi to-well surface-bevel inset-ring-thick inset-ring-current shadow-raise animate-pop",
+        "size-12 animate-pop",
     ),
     (
         "Notification.mark",
@@ -454,12 +444,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Notification.mark.toast",
         "the icon in a game notification's medallion",
-        "size-icon-xl",
+        "size-icon-lg",
     ),
     (
         "Notification.image",
         "Notification.image",
-        "size-10 rounded-control",
+        "size-full rounded-control shadow-edge",
     ),
     (
         "Notification.body",
@@ -474,17 +464,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Notification.kicker",
         "the short display word over a notification's title (ACHIEVEMENT, FRIEND)",
-        "@Layout.text font-display text-sm font-bold uppercase tracking-md truncate",
+        "@Layout.text @Type.kicker truncate",
     ),
     (
         "Notification.title",
         "a notification's title",
-        "@Layout.text text-base font-semibold truncate",
+        "@Layout.text @Type.label text-base text-fg truncate",
     ),
     (
         "Notification.title.notice",
         "Notification.title.notice",
-        "text-caption font-bold tracking-label uppercase whitespace-normal",
+        "text-sm whitespace-normal",
     ),
     (
         "Notification.title.compact",
@@ -494,12 +484,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Notification.title.toast",
         "a game notification's title: display words in the foreground ink",
-        "font-display text-xl font-bold leading-tight text-fg whitespace-normal",
+        "text-lg leading-tight whitespace-normal",
+    ),
+    (
+        "Notification.title.banner",
+        "a banner's title: stage type over the banner's shade",
+        "@Type.stage text-stroke-2",
     ),
     (
         "Notification.title.announcement",
-        "Notification.title.announcement",
-        "font-display text-7xl @max-reflow/notification:text-display-md font-bold leading-tight text-stroke-3 text-stroke-bg text-shadow-lift text-shadow-bg text-balance whitespace-normal text-center",
+        "an announcement's title: stage type, large and centred on the scene",
+        "@Type.stage text-7xl phone:text-display-md leading-tight tracking-wide text-balance whitespace-normal text-center",
     ),
     (
         "Notification.description",
@@ -514,22 +509,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Notification.description.banner",
         "Notification.description.banner",
-        "truncate",
+        "truncate text-stage-muted",
     ),
     (
         "Notification.description.announcement",
         "Notification.description.announcement",
-        "text-reading font-semibold tracking-label uppercase text-gold text-balance text-center text-stroke-3 text-stroke-bg text-shadow-lift text-shadow-bg",
+        "@Type.stage @Type.kicker text-hud-accent text-reading phone:text-sm text-balance text-center",
     ),
     (
         "Notification.rule",
         "Notification.rule",
-        "w-32 h-0.75 rounded-capsule bg-linear-to-r from-transparent via-gold to-transparent",
+        "@Surface.rule w-64 via-accent",
     ),
     (
         "Notification.dismiss",
         "Notification.dismiss",
-        "@Layout.content focus-visible:@Focus.ring self-start flex-row items-center justify-center size-control-sm rounded-control text-fg-muted hover:bg-hover hover:text-fg active:bg-pressed",
+        "@Layout.content @Surface.key focus-visible:@Focus.ring self-center flex-row items-center justify-center size-6 hover:brightness-110 active:brightness-90",
     ),
     (
         "Notification.press",
@@ -545,5 +540,35 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Notification.motion",
         "how a notification enters and leaves",
         "transition duration-base ease-out starting:opacity-0 starting:-translate-y-sm starting:scale-95 exit:opacity-0 exit:-translate-y-sm exit:duration-fast data-leaving:opacity-0 data-leaving:-translate-y-sm",
+    ),
+    (
+        "Notification.emblem",
+        "the diamond emblem that holds a notification's glyph",
+        "@Surface.slot rotate-45 rounded-control",
+    ),
+    (
+        "Notification.emblem.legendary",
+        "the emblem of a legendary notice: gilt",
+        "@Surface.slot.selected rotate-45 rounded-control",
+    ),
+    (
+        "Celebrate.underline",
+        "the rule under the level-up's title, capped with diamonds",
+        "animate-[fade-out_100ms_1300ms]",
+    ),
+    (
+        "Celebrate.mark",
+        "a diamond capping each end of the title's rule",
+        "@Surface.mark size-3",
+    ),
+    (
+        "Celebrate.rule",
+        "the gilt rule under the title",
+        "relative @Surface.rule h-0.5 via-accent",
+    ),
+    (
+        "Celebrate.sweep",
+        "the sheen sweeping along the title's rule",
+        "bg-linear-to-r from-transparent via-fx-sheen to-transparent animate-shimmer",
     ),
 ];

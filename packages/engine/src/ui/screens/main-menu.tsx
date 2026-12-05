@@ -2,7 +2,6 @@ import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Avatar } from "../components/base/avatar";
 import { Art } from "../controls/art";
-import { Badge } from "../controls/badge";
 import { MenuEntry, MenuList } from "../controls/menu-list";
 import { ScreenFooter } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
@@ -11,13 +10,13 @@ import "./main-menu.en.strings.ts";
 export interface MainMenuPlayer {
   /** The player's name, beside the portrait and its accessible name. */
   name: string;
-  /** The level as the game words it (Lv. 24), under the name; empty or absent: none. */
+  /** The level as the game words it (Lv. 24), on a tag at the portrait's foot; empty or absent: none. */
   level?: string;
   /** A loaded portrait texture (og.load.texture); 0 or absent: the fallback icon. */
   avatar?: Texture | 0;
   /** Atlas icon shown when there is no portrait; default "person". */
   icon?: string;
-  /** Wallet chips, keyed rows of { id, icon (atlas name), amount (preformatted), label (accessible name; default the amount) }; empty or absent: none. */
+  /** The wallet, each currency in a well under the name: keyed rows of { id, icon (atlas name), amount (preformatted), label (accessible name; default the amount) }; empty or absent: none. */
   currencies?: ReadonlyArray<{ id: string; icon: string; amount: string; label?: string }>;
 }
 
@@ -28,11 +27,11 @@ export interface MainMenuScreenProps {
   canContinue?: boolean;
   /** Under Continue: where the last save stands (chapter, time played). */
   saveLine: string;
-  /** The build's version, shown small in the corner. */
+  /** The build's version, shown small at the foot's trailing corner; empty: none. */
   version: string;
   /** A line for the news card (empty: no card). */
   news: string;
-  /** Badge beside the news eyebrow (e.g. "EVENT", "PATCH 2.0"); empty or absent: none. */
+  /** A badge over the news card's picture (e.g. "LIVE", "PATCH 2.0"); empty or absent: none. */
   newsBadge?: string | undefined;
   /** Thumbnail texture for the news card (og.load.texture); 0 or absent: `newsIcon`. */
   newsImage?: Texture | 0 | undefined;
@@ -42,7 +41,7 @@ export interface MainMenuScreenProps {
   newsSlides?: number | undefined;
   /** The lit dot, a 0-based index clamped to the dots; default 0. */
   newsIndex?: number | undefined;
-  /** The player identity strip at the top right (portrait, name, level, currencies); absent: none. */
+  /** The player plate at the top end (framed portrait, name, level, currencies); absent: none. */
   player?: MainMenuPlayer | undefined;
   /** What the menu stands on: the key art's texture (og.load.texture), 0 for the pack's designed backdrop (Screen.backdrop), or "scene" for the running scene. */
   keyArt: Texture | 0 | "scene";
@@ -50,6 +49,8 @@ export interface MainMenuScreenProps {
   logo: Texture | 0;
   /** The game's name, set as a wordmark where there is no logo (empty: the logo slot's placeholder). */
   name: string;
+  /** A line under the wordmark, set between the rule's diamonds (Chronicles of the Sunken Reach); empty or absent: the rule alone. */
+  tagline?: string | undefined;
   /** Content drawn over the key art, behind the menu; absent: none. */
   background?: (() => JSX.Element) | undefined;
   /** Content at the end of the menu list, after Quit; absent: none. */
@@ -77,8 +78,8 @@ export interface MainMenuScreenProps {
  * The main menu: the game's name or logo over one list of entries, the
  * first (Continue with its save's line, else New Game) holding the focus.
  * Every entry is a line of the pack's menu type under one gliding cursor:
- * none is a button. Optional top-right player identity strip (avatar,
- * level, currencies) and a news banner beside the list. An entry shows
+ * none is a button. Optional player plate at the top end (framed portrait,
+ * level, currencies in wells) and a news plate at the bottom end. An entry shows
  * only when its handler is given.
  *
  * Also known as: start menu, home screen, front end menu, lobby menu, game menu, landing menu.
@@ -92,6 +93,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
   return (
     <ScreenStage
       screen="main-menu"
+      measure="lg"
       keyArt={props.keyArt}
       background={props.background}
       veil="side"
@@ -102,39 +104,32 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
         props.player
           ? () => (
               <View class="flex-row items-center justify-end w-full gap-sm">
-                <View class={`flex-row flex-wrap items-center gap-md px-md py-xs ${packClass("Plate", "frame", "tight")}`}>
-                  <View class="flex-row items-center gap-sm">
-                    <Avatar
-                      class="w-control"
-                      showName={false}
-                      name={props.player!.name}
-                      portrait={props.player!.avatar ?? 0}
-                      {...(props.player!.icon ? { icon: props.player!.icon } : {})}
-                    />
-                    <View class="flex-col gap-0">
-                      <Text class="text-sm font-bold text-fg leading-tight whitespace-nowrap">
-                        {props.player!.name}
-                      </Text>
-                      <Show when={props.player!.level}>
-                        <Text class="text-xs font-semibold text-gold tabular-nums whitespace-nowrap">
-                          {props.player!.level}
-                        </Text>
-                      </Show>
-                    </View>
-                  </View>
+                <View class="items-end gap-xs @Layout.content">
+                  <Text class={`whitespace-nowrap ${packClass("MainMenu", "name")}`}>{props.player!.name}</Text>
                   <Show when={(props.player!.currencies ?? []).length > 0}>
                     <View class="flex-row items-center gap-xs">
                       <For each={props.player!.currencies ?? []} key={(c) => c.id}>
                         {(c) => (
-                          <View class={`flex-row items-center gap-xs ${packClass("Chip", "frame")}`} label={c().label ?? c().amount}>
-                            <Icon class="size-icon-xs text-gold" name={c().icon} />
-                            <Text class="text-xs font-bold tabular-nums text-fg whitespace-nowrap">
-                              {c().amount}
-                            </Text>
+                          <View class={`flex-row items-center ${packClass("MainMenu", "wallet")}`} label={c().label ?? c().amount}>
+                            <Icon class="size-icon-sm" name={c().icon} />
+                            <Text class={`whitespace-nowrap ${packClass("MainMenu", "amount")}`}>{c().amount}</Text>
                           </View>
                         )}
                       </For>
                     </View>
+                  </Show>
+                </View>
+                <View class="relative @Layout.content items-center">
+                  <Avatar
+                    class="w-xl"
+                    frame="gold"
+                    showName={false}
+                    name={props.player!.name}
+                    portrait={props.player!.avatar ?? 0}
+                    {...(props.player!.icon ? { icon: props.player!.icon } : {})}
+                  />
+                  <Show when={props.player!.level}>
+                    <Text class={`absolute -bottom-xs whitespace-nowrap ${packClass("MainMenu", "level")}`}>{props.player!.level}</Text>
                   </Show>
                 </View>
               </View>
@@ -149,50 +144,39 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
                 tabIndex={props.onNews ? 0 : -1}
                 label={t("screen.main-menu.newsEyebrow")}
                 description={props.news}
-                class={`flex-col text-start gap-sm p-sm w-pane-sm max-w-full transition duration-control ${packClass("Plate", "frame")} ${props.onNews ? "hover:bg-surface-hover active:scale-press focus-visible:@Focus.ring" : ""}`}
+                class={`flex-col text-start w-pane-sm max-w-full overflow-hidden ${packClass("MainMenu", "news")}`}
                 onPress={props.onNews ? (e) => props.onNews?.(e) : undefined}
               >
-                <View class="flex-row items-center gap-md w-full">
-                  <View class={`relative size-xl @Layout.content rounded-card overflow-hidden items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", "epic")}`}>
-                    <Show
-                      when={(props.newsImage ?? 0) !== 0}
-                      fallback={<Icon class="size-icon-xl text-gold" name={props.newsIcon || "star"} />}
-                    >
-                      <Image class="absolute inset-0 size-full object-cover" src={props.newsImage} />
-                    </Show>
-                  </View>
-                  <View class="gap-xs @Layout.viewport">
-                    <View class="flex-row flex-wrap items-center gap-xs">
-                      <Text class="text-sm font-bold text-hud-accent-ink">
-                        {t("screen.main-menu.newsEyebrow")}
-                      </Text>
-                      <Show when={props.newsBadge}>
-                        <Badge tone="gold" variant="solid">
-                          <Text class="whitespace-nowrap">{props.newsBadge}</Text>
-                        </Badge>
-                      </Show>
+                <View class={`relative h-3xl w-full items-center justify-center overflow-hidden ${packClass("MainMenu", "news-art")}`}>
+                  <Show
+                    when={(props.newsImage ?? 0) !== 0}
+                    fallback={<Icon class={`size-icon-xl ${packClass("MainMenu", "news-icon")}`} name={props.newsIcon || "star"} />}
+                  >
+                    <Image class="absolute inset-0 size-full object-cover" src={props.newsImage} />
+                  </Show>
+                  <View class={`absolute inset-0 ${packClass("MainMenu", "news-shade")}`} />
+                  <Show when={props.newsBadge}>
+                    <View class={`absolute top-sm start-sm flex-row items-center ${packClass("MainMenu", "news-badge")}`}>
+                      <Text class="whitespace-nowrap">{props.newsBadge}</Text>
                     </View>
-                    <Text class="text-base leading-snug font-semibold text-fg line-clamp-2">
-                      {props.news}
-                    </Text>
-                  </View>
-                  <Show when={props.onNews}>
-                    <Icon class="size-icon text-fg-muted @Layout.content rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
                   </Show>
                 </View>
-                <Show when={slideCount() > 1}>
-                  <View class="flex-row items-center justify-center gap-xs pt-xxs">
-                    <For each={Array.from({ length: slideCount() }, (_, i) => i)}>
-                      {(i) => (
-                        <View
-                          class={`h-dot-xs rounded-capsule transition duration-control ${
-                            i() === activeSlide() ? "w-md bg-gold" : "w-dot-xs bg-border-strong"
-                          }`}
-                        />
-                      )}
-                    </For>
+                <View class="flex-col gap-xs px-md pb-md pt-xs w-full">
+                  <View class="flex-row items-center gap-sm w-full">
+                    <Text class="@Layout.viewport truncate @Type.kicker">{t("screen.main-menu.newsEyebrow")}</Text>
+                    <Show when={props.onNews}>
+                      <Icon class={`size-icon-sm @Layout.content rtl:-scale-x-100 rtl:scale-y-100 ${packClass("MainMenu", "news-icon")}`} name="chevronRight" />
+                    </Show>
                   </View>
-                </Show>
+                  <Text class={`line-clamp-2 ${packClass("MainMenu", "news-title")}`}>{props.news}</Text>
+                  <Show when={slideCount() > 1}>
+                    <View class="flex-row items-center gap-xs pt-xxs w-full">
+                      <For each={Array.from({ length: slideCount() }, (_, i) => i)}>
+                        {(i) => <View class={`@Layout.fill h-meter-thin ${packClass("MainMenu", "news-dot")}`} data-on={i() === activeSlide() || undefined} />}
+                      </For>
+                    </View>
+                  </Show>
+                </View>
               </View>
             )
           : undefined
@@ -200,13 +184,9 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
       footer={() => (
         <ScreenFooter
           hints={[{ action: "confirm", label: t("screen.common.select") }]}
-          meta={
+          actions={
             props.version !== ""
-              ? () => (
-                  <Text class={`tabular-nums text-caption font-semibold ${packClass("Plate", "frame", "tag")}`}>
-                    {props.version}
-                  </Text>
-                )
+              ? () => <Text class={`tabular-nums ${packClass("Screen", "note")}`}>{t("screen.main-menu.version", { version: props.version })}</Text>
               : undefined
           }
         />
@@ -222,15 +202,20 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
           />
         }
       >
-        <View class="self-start flex-col gap-sm max-w-full @max-md/main-menu-body:self-center @max-md/main-menu-body:items-center">
+        <View class="self-start flex-col gap-md max-w-full @max-md/main-menu-body:self-center @max-md/main-menu-body:items-center">
           <Text
-            class={`max-w-full ${packClass("Title", "wordmark")} text-display-3xl leading-none @max-md/main-menu-body:text-center @max-md/main-menu-body:text-display-xl phone-landscape:text-display-lg`}
+            class={`max-w-full ${packClass("Title", "wordmark")} text-display-3xl @max-md/main-menu-body:text-center @max-md/main-menu-body:text-display-xl phone-landscape:text-display-lg`}
           >
             {props.name}
           </Text>
-          <View class="flex-row items-center gap-sm phone-landscape:hidden">
-            <View class="size-xs rotate-45 bg-gold shadow-glow-sm shadow-gold" />
-            <View class="w-5xl max-w-full h-line bg-linear-to-r from-gold to-transparent" />
+          <View class="flex-row items-center gap-sm max-w-full phone-landscape:hidden">
+            <View class={`w-4xl portrait:hidden ${packClass("Screen", "rule")}`} />
+            <View class={packClass("Screen", "mark")} />
+            <Show when={props.tagline}>
+              <Text class={`@Layout.text truncate ${packClass("Title", "tagline")}`}>{props.tagline}</Text>
+              <View class={packClass("Screen", "mark")} />
+            </Show>
+            <View class={`w-4xl portrait:hidden ${packClass("Screen", "rule", "end")}`} />
           </View>
         </View>
       </Show>
@@ -276,6 +261,7 @@ export const fixtures: Record<string, Partial<MainMenuScreenProps>> = {
     keyArt: 0,
     logo: 0,
     name: "Lantern Coast",
+    tagline: "Chronicles of the Sunken Reach",
     news: "Season of Embers is live — claim exclusive storm relics",
     newsBadge: "LIVE",
     newsIcon: "fire",

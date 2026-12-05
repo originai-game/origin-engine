@@ -1,10 +1,10 @@
 import { For, Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
+import { InputGlyph } from "../../controls/input-glyph";
+import { Panel } from "../../controls/panel";
 import "./menu.en.strings.ts";
 
-/** One entry row: dim type on the pack's row, lit by the hover ground and its leading edge under the pointer, the keys or the focus; a disabled row faint and shadowless. */
-const row =
-  `group/row w-full h-auto min-h-control px-lg py-xs ${packClass("Menu", "row")} ${packClass("Row", "frame")}`;
+/** One entry row: quiet text on the window, lit by the selection bar under the pointer, the keys or the focus; a disabled row faint. */
+const row = `group/row w-full h-auto min-h-control px-lg py-xs ${packClass("Menu", "row")}`;
 
 export interface MenuProps {
   /** Caller classes, applied last to the root. */
@@ -23,12 +23,11 @@ export interface MenuProps {
 
 /**
  * A list of commands the player can choose from, with checks, radio choices,
- * shortcuts and submenus, given as `entries` and the open `submenu`. A dense
- * smoked plate with a lit top edge, its rows dim type that
- * wash in the accent from a lit leading edge under the pointer, the keys
- * or the focus, a shortcut on a dark key chip, a check drawn in the
- * accent, the chosen radio a lit diamond, a destructive command in the
- * danger ink and a disabled row faint. A submenu's rows show in place of
+ * shortcuts and submenus, given as `entries` and the open `submenu`. A
+ * window of text rows in the label face, the one under the pointer, the
+ * keys or the focus lit by the selection bar; a shortcut on a keycap, a
+ * check drawn in the accent, the chosen radio a gold diamond, a
+ * destructive command in the danger ink and a disabled row faint. A submenu's rows show in place of
  * the menu's under a back row, and a header or a separator parts the
  * entries. Reports choose (an entry's key) and back.
  *
@@ -39,7 +38,7 @@ export interface MenuProps {
  */
 export function Menu(props: MenuProps) {
   return (
-    <View class={`@container/menu-body @Layout.pane w-pane-sm max-w-full ${packClass("Menu", "surface")} gap-xxs py-sm ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role="menu" label={props.label || t("component.menu.name")} onAction={props.submenu !== "" ? { back: (e) => props.onBack?.(e) } : undefined}>
+    <Panel class={`w-pane-sm max-w-full ${props.class ?? ""}`} variant="flush" bodyClass="gap-xxs py-sm" role="menu" label={props.label || t("component.menu.name")} onAction={props.submenu !== "" ? { back: (e) => props.onBack?.(e) } : undefined}>
       <Show when={props.submenu !== ""}>
         <View class={row} role="menuitem" label={t("component.menu.back")} onPress={(e) => props.onBack?.(e)}>
           <View class="flex-row items-center w-full gap-md">
@@ -49,7 +48,7 @@ export function Menu(props: MenuProps) {
             </Text>
           </View>
         </View>
-        <View class={`w-auto self-stretch h-line ${packClass("Menu", "rule")} my-1 mx-4`} role="separator" />
+        <View class={`w-auto self-stretch ${packClass("Menu", "rule")} my-1 mx-4`} role="separator" />
       </Show>
       <For each={props.entries}>
         {(e) => (
@@ -81,9 +80,7 @@ export function Menu(props: MenuProps) {
                       {e().label}
                     </Text>
                     <Show when={e().shortcut}>
-                      <Badge tone="neutral" variant="soft" class={packClass("Menu", "key")}>
-                        {e().shortcut}
-                      </Badge>
+                      <InputGlyph keyLabel={e().shortcut} size="sm" />
                     </Show>
                     <Show when={e().more}>
                       <Icon class="size-icon rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
@@ -91,17 +88,17 @@ export function Menu(props: MenuProps) {
                   </View>
                 </View>
               }>
-                <Text class={`${packClass("Menu", "heading")} pt-sm pb-xxs px-lg`}>
+                <Text class={`${packClass("Menu", "heading")} pt-sm pb-xs px-lg`}>
                   {e().label}
                 </Text>
               </Show>
             }>
-              <View class={`w-auto self-stretch h-line ${packClass("Menu", "rule")} my-1 mx-4`} role="separator" />
+              <View class={`w-auto self-stretch ${packClass("Menu", "rule")} my-1 mx-4`} role="separator" />
             </Show>
           </Show>
         )}
       </For>
-    </View>
+    </Panel>
   );
 }
 

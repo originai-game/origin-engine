@@ -1,6 +1,6 @@
-import { For, Icon, Image, Show, Text, View, packClass, t } from "@origingame/engine/ui";
+import { For, Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
-import { Badge } from "../../controls/badge";
+import { GameTile } from "../base/game-tile";
 import "./tooltip-card.en.strings.ts";
 
 const RARITIES = ["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const;
@@ -9,9 +9,8 @@ const rarityOf = (r: string | undefined) => (r && RARITIES.includes(r as never) 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
 const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg ${packClass("TooltipCard", "key-cap")}`;
 
-/** One stat row of either card: its words left, its figure right, a hairline rule under all but the last. */
-const statRow =
-  `group/row flex-row flex-wrap items-baseline gap-y-0.5 gap-x-2 ${packClass("TooltipCard", "stat-row")} w-full justify-end py-1 px-0`;
+/** One stat row of either card: its words at the start, its figure (and change) at the end. */
+const statRow = "flex-row flex-wrap items-baseline justify-end w-full gap-x-2 gap-y-0.5 py-1";
 
 export interface TooltipCardProps {
   /** Caller classes, applied last to the root. */
@@ -20,7 +19,7 @@ export interface TooltipCardProps {
   title: string;
   /** A line under it (Legendary sword, Passive); empty: none. */
   subtitle: string;
-  /** none, common, uncommon, rare, epic, legendary or mythic: the title's and frame's colour and its pips (one to six, so no tier is told by colour alone; none or an unknown word draws one). Pips show only with a `subtitle`; empty draws none. */
+  /** none, common, uncommon, rare, epic, legendary or mythic: the title's ink, the plate's rim and the glow behind its heading, and its diamond pips (one to six, so no tier is told by colour alone; none or an unknown word draws one). Pips show only with a `subtitle`; empty draws none. */
   rarity: string;
   /** An icon beside the title when there is no image; empty: none. */
   icon: string;
@@ -28,9 +27,9 @@ export interface TooltipCardProps {
   image: Texture | 0;
   /** The body text; empty: none. */
   body: string;
-  /** Keyed { id, label, value, delta, deltaText, better, change? } comparison facts supplied by the game. Signed delta and its arrow describe the numeric direction (0 or absent hides the delta; deltaText is the words shown); better true means lower is better, flipping the colours. Optional change is added or removed; absent means both items have the stat. Added shows value without delta; removed shows the compared value muted. Presence is translated and exposed as data-change, never inferred from strings. Empty hides the rows. */
+  /** Keyed { id, label, value, delta, deltaText, better, change? } comparison facts supplied by the game. Signed delta and its arrow describe the numeric direction (0 or absent hides the delta; deltaText is the words shown); better true means lower is better, flipping the colours. Optional change is added or removed; absent means both items have the stat. Added shows the value and the word Added in green; removed shows the compared value muted and the word Removed. Presence is translated and exposed as data-change, never inferred from strings. Empty hides the rows. */
   stats: ReadonlyArray<{ id: string; label: string; value: string; delta?: number; deltaText?: string; better?: boolean; change?: string }>;
-  /** The heading over a second card of what is equipped (Equipped); empty draws no second card. */
+  /** The heading over a second, plainer plate of what is equipped (Equipped); empty draws none. */
   compareTitle: string;
   /** The equipped item's stat rows, { id, label, value }; only shown with a `compareTitle`. */
   compareStats: ReadonlyArray<{ id: string; label: string; value: string }>;
@@ -43,14 +42,14 @@ export interface TooltipCardProps {
 /**
  * What the player sees on hovering an item or ability: its name, rarity,
  * stats compared with what is equipped, description, price line and action
- * hints. A tooltip card: a dense smoked plate lit along its top in its
- * rarity's colour, its icon in an octagon socket of that colour, the title and the
- * one-to-six rarity pips, its stats (label, figure, a signed delta in the
- * better green or the worse red with its triangle, an added or removed
- * stat a chip), the body, a footer line and the action hints with their
- * key caps; what is equipped stands beside it on a plainer plate, and
- * under it on a narrow screen. A long name or stat wraps between words.
- * Read only.
+ * hints. A compact plate rimmed in its rarity: the heading over a glow of
+ * that rarity (its icon in a slot, the title in the rarity's ink, the
+ * one-to-six diamond pips and the line under it), a ruled list of its stats
+ * (label, figure, a triangle and the signed change in the better green or
+ * the worse red, an added or removed stat said in words), the body, a
+ * footer line and the action hints with their key caps; what is equipped
+ * stands beside it on a plainer plate, and under it on a narrow screen. A
+ * long name or stat wraps between words. Read only.
  *
  * Also known as: item tooltip, hover card, item comparison, stat tooltip, ability tooltip, popover, item info.
  */
@@ -61,140 +60,99 @@ export function TooltipCard(props: TooltipCardProps) {
   const pips = () => (tier() ? RARITIES.indexOf(rarityOf(tier()) as never) + 1 : 0);
   return (
     <View class={`@container/tooltip-card-body w-full max-w-full @Layout.text ${props.class ?? ""}`}>
-    <View class={`flex-row flex-wrap items-start max-w-full ${packClass("TooltipCard", "root")} gap-2 @max-reflow/tooltip-card-body:flex-col-reverse @max-reflow/tooltip-card-body:flex-nowrap @max-reflow/tooltip-card-body:items-stretch`} role="tooltip" label={props.title} description={props.body}>
-      <Show when={props.compareTitle !== ""}>
-        <View class={`w-pane-xs max-w-full gap-sm mt-xl opacity-90 @max-reflow/tooltip-card-body:w-auto @max-reflow/tooltip-card-body:mt-0 ${packClass("Panel", "frame", "tight")}`}>
-          <Text class={packClass("TooltipCard", "compare-title")}>
-            {props.compareTitle}
-          </Text>
-          <View class={`w-full h-line ${packClass("TooltipCard", "rule")}`} role="separator" />
-          <View class="gap-y-0 gap-x-0.5 w-full p-0">
-            <For each={props.compareStats}>
-              {(s, i) => (
-                <View class={`${statRow}`} data-last={i() === props.compareStats.length - 1}>
-                  <Text class={`@Layout.viewport w-xxl ${packClass("TooltipCard", "stat-label")}`}>
-                    {s().label}
-                  </Text>
-                  <Text class={`${packClass("TooltipCard", "stat-value")} whitespace-nowrap`}>
-                    {s().value}
-                  </Text>
-                </View>
-              )}
-            </For>
+      <View class="flex-row flex-wrap items-start max-w-full gap-2 @max-reflow/tooltip-card-body:flex-col-reverse @max-reflow/tooltip-card-body:flex-nowrap @max-reflow/tooltip-card-body:items-stretch" role="tooltip" label={props.title} description={props.body}>
+        <Show when={props.compareTitle !== ""}>
+          <View class={`w-pane-xs max-w-full gap-sm mt-xl p-panel-tight @max-reflow/tooltip-card-body:w-auto @max-reflow/tooltip-card-body:mt-0 ${packClass("TooltipCard", "compare")}`}>
+            <Text class={packClass("TooltipCard", "compare-title")}>{props.compareTitle}</Text>
+            <View class={`w-full ${packClass("TooltipCard", "rule")}`} role="separator" />
+            <View class="w-full">
+              <For each={props.compareStats}>
+                {(s) => (
+                  <View class={statRow}>
+                    <Text class={`@Layout.viewport w-xxl ${packClass("TooltipCard", "stat-label")}`}>{s().label}</Text>
+                    <Text class={`whitespace-nowrap ${packClass("TooltipCard", "stat-value")}`}>{s().value}</Text>
+                  </View>
+                )}
+              </For>
+            </View>
           </View>
-        </View>
-      </Show>
-      <View
-        class={`group/card relative ${packClass("TooltipCard", "tier")} w-pane-sm max-w-full gap-sm @max-reflow/tooltip-card-body:w-auto overflow-hidden ${packClass("Panel", "frame", "tight")} ${tiered() ? packClass("Card", "rarity", rarityOf(tier())) : ""}`}
-        data-common={tier() === "common"}
-        data-uncommon={tier() === "uncommon"}
-        data-rare={tier() === "rare"}
-        data-epic={tier() === "epic"}
-        data-legendary={tier() === "legendary"}
-        data-mythic={tier() === "mythic"}
-      >
-        <Show when={tiered()}>
-          <View class={`absolute inset-x-0 top-0 h-xl ${packClass("TooltipCard", "wash")} pointer-events-none`} />
-          <View class={`absolute inset-x-0 top-0 h-line-thick ${packClass("TooltipCard", "edge")} pointer-events-none`} />
         </Show>
-        <View class="relative flex-row items-center gap-y-2 gap-x-3 w-full">
-          <Show when={props.image || props.icon}>
-            <View class={`@Layout.content flex-row items-center justify-center size-xl clip-octagon overflow-hidden ${packClass("Tile", "frame")} ${tiered() ? packClass("Tile", "rarity", rarityOf(tier())) : ""}`}>
-              <Show when={props.image} fallback={
-                <Icon class={`relative ${packClass("TooltipCard", "icon")} size-3/5`} name={props.icon} />
-              }>
-                <Image class="relative size-full " src={props.image} />
+        <View class={`relative w-pane-sm max-w-full @max-reflow/tooltip-card-body:w-auto ${packClass("TooltipCard", "plate", tiered() ? rarityOf(tier()) : undefined)}`}>
+          <View class="relative flex-row items-center w-full gap-3 px-panel-tight pt-panel-tight pb-3">
+            <Show when={tiered()}>
+              <View class={`absolute inset-0 pointer-events-none ${packClass("TooltipCard", "glow", rarityOf(tier()))}`} />
+            </Show>
+            <Show when={props.image || props.icon}>
+              <GameTile size="sm" icon={props.icon} image={props.image} rarity={tiered() ? rarityOf(tier()) : ""} label={props.title} />
+            </Show>
+            <View class="@Layout.fill gap-1">
+              <Text class={packClass("TooltipCard", "title", tiered() ? rarityOf(tier()) : undefined)}>{props.title}</Text>
+              <Show when={props.subtitle}>
+                <View class="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <View class="flex-row items-center gap-1.5 ps-0.5">
+                    <For each={Array.from({ length: pips() }, (_, i) => i)}>
+                      {() => <View class={`size-dot ${packClass("TooltipCard", "pip", tiered() ? rarityOf(tier()) : undefined)}`} />}
+                    </For>
+                  </View>
+                  <Text class={packClass("TooltipCard", "subtitle")}>{props.subtitle}</Text>
+                </View>
               </Show>
             </View>
-          </Show>
-          <View class="@Layout.fill gap-0.5">
-            <Text class={packClass("TooltipCard", "title")}>
-              {props.title}
-            </Text>
-            <Show when={props.subtitle}>
-              <View class="flex-row flex-wrap items-center gap-y-0.5 gap-x-2 mt-0.5">
-                <View class="flex-row items-center gap-1 ">
-                  <Show when={pips() >= 1}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
-                  </Show>
-                  <Show when={pips() >= 2}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
-                  </Show>
-                  <Show when={pips() >= 3}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
-                  </Show>
-                  <Show when={pips() >= 4}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
-                  </Show>
-                  <Show when={pips() >= 5}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
-                  </Show>
-                  <Show when={pips() >= 6}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
-                  </Show>
-                </View>
-                <Text class={packClass("TooltipCard", "subtitle")}>
-                  {props.subtitle}
-                </Text>
+          </View>
+          <View class={`w-full ${packClass("TooltipCard", "rule")}`} role="separator" />
+          <View class="w-full gap-sm px-panel-tight pt-2 pb-panel-tight">
+            <Show when={props.stats.length}>
+              <View class="w-full">
+                <For each={props.stats}>
+                  {(s) => {
+                    const delta = () => s().delta ?? 0;
+                    const good = () => (s().better ? delta() < 0 : delta() > 0);
+                    return (
+                      <View class={statRow} data-removed={s().change === "removed"}>
+                        <Text class={`@Layout.viewport w-xxl ${packClass("TooltipCard", "stat-label")}`} data-removed={s().change === "removed"}>{s().label}</Text>
+                        <Text class={`whitespace-nowrap ${packClass("TooltipCard", "stat-value")}`} data-removed={s().change === "removed"}>{s().value}</Text>
+                        <Show when={s().change === "added" || s().change === "removed"} fallback={
+                          <Show when={delta() !== 0}>
+                            <View class={`@Layout.content flex-row items-center gap-1 ${packClass("TooltipCard", "delta")}`} data-good={good()} data-bad={!good()}>
+                              <View class={`size-0 ${packClass("TooltipCard", "triangle")}`} data-rise-good={delta() > 0 && good()} data-rise-bad={delta() > 0 && !good()} data-fall-good={delta() < 0 && good()} data-fall-bad={delta() < 0 && !good()} />
+                              <Text class="whitespace-nowrap">{s().deltaText}</Text>
+                            </View>
+                          </Show>
+                        }>
+                          <Text class={`@Layout.content whitespace-nowrap ${packClass("TooltipCard", "change")}`} data-added={s().change === "added"}>
+                            {s().change === "added" ? t("tooltip.change.added") : t("tooltip.change.removed")}
+                          </Text>
+                        </Show>
+                      </View>
+                    );
+                  }}
+                </For>
+              </View>
+            </Show>
+            <Show when={props.body}>
+              <Text class={packClass("TooltipCard", "body")}>{props.body}</Text>
+            </Show>
+            <Show when={props.footer}>
+              <Text class={packClass("TooltipCard", "footer")}>{props.footer}</Text>
+            </Show>
+            <Show when={props.hints.length}>
+              <View class={`w-full ${packClass("TooltipCard", "rule")}`} role="separator" />
+              <View class="flex-row flex-wrap items-center w-full gap-x-4 gap-y-1">
+                <For each={props.hints}>
+                  {(h) => (
+                    <View class={`flex-row items-center gap-2 ${packClass("TooltipCard", "hint")}`}>
+                      <Show when={h().action}>
+                        <Text glyph={h().action} class={keyCap} />
+                      </Show>
+                      <Text class="whitespace-nowrap">{h().text}</Text>
+                    </View>
+                  )}
+                </For>
               </View>
             </Show>
           </View>
         </View>
-        <View class={`w-full h-line ${packClass("TooltipCard", "rule")} relative`} role="separator" />
-        <Show when={props.stats.length}>
-          <View class="gap-y-0 gap-x-0.5 w-full p-0">
-            <For each={props.stats}>
-              {(s, i) => (
-                <View class={statRow} data-last={i() === props.stats.length - 1} data-change-removed={(s().change) === "removed"}>
-                  <Text class={`@Layout.viewport w-xxl ${packClass("TooltipCard", "stat-label")}`}>
-                    {s().label}
-                  </Text>
-                  <Text class={`${packClass("TooltipCard", "stat-value")} whitespace-nowrap`}>
-                    {s().value}
-                  </Text>
-                  <Show when={s().change === "added" || s().change === "removed"} fallback={
-                    <Show when={(s().delta ?? 0) !== 0}>
-                      <View class={`flex-row items-center @Layout.content justify-end ${packClass("TooltipCard", "delta")} gap-0.5`} data-good={s().better ? (s().delta ?? 0) < 0 : (s().delta ?? 0) > 0} data-bad={s().better ? (s().delta ?? 0) > 0 : (s().delta ?? 0) < 0}>
-                        <Icon name="play" class="size-dot-lg -rotate-90 data-bad:rotate-90" data-bad={(s().delta ?? 0) < 0} />
-                        <Text class={`${packClass("TooltipCard", "delta-value")} whitespace-nowrap`}>
-                          {s().deltaText}
-                        </Text>
-                      </View>
-                    </Show>
-                  }>
-                    <Badge tone={s().change === "added" ? "success" : "neutral"} variant="soft">
-                      {s().change === "added" ? t("tooltip.change.added") : t("tooltip.change.removed")}
-                    </Badge>
-                  </Show>
-                </View>
-              )}
-            </For>
-          </View>
-        </Show>
-        <Show when={props.body}>
-          <Text class={packClass("TooltipCard", "body")}>{props.body}</Text>
-        </Show>
-        <Show when={props.footer}>
-          <Text class={packClass("TooltipCard", "footer")}>
-            {props.footer}
-          </Text>
-        </Show>
-        <Show when={props.hints.length}>
-          <View class={`flex-row flex-wrap items-center gap-y-1 gap-x-3 w-full pt-2 pb-0 ${packClass("TooltipCard", "hints")} px-0`}>
-            <For each={props.hints}>
-              {(h) => (
-                <View class={`flex-row items-center ${packClass("TooltipCard", "hint")} p-0 gap-1`}>
-                  <Show when={h().action}>
-                    <Text glyph={h().action} class={keyCap} />
-                  </Show>
-                  <Text class={`whitespace-nowrap ${packClass("TooltipCard", "hint-text")}`}>{h().text}</Text>
-                </View>
-              )}
-            </For>
-          </View>
-        </Show>
       </View>
-    </View>
     </View>
   );
 }

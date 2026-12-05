@@ -79,20 +79,20 @@ interface Entry {
 
 function renderEntries(entries: () => Entry[]) {
   return (
-    <View class={`items-center gap-sm max-w-pane-xl px-xl py-sm rounded-panel ${packClass("Plate", "frame")}`}>
+    <View class={`items-center gap-sm max-w-pane-xl px-3xl py-md ${packClass("Subtitles", "scrim")}`}>
       <For each={entries()} key={(l) => l.id}>
         {(l) => (
           <View class="group/line items-center gap-0.5" data-past={l().past}>
             <Show when={l().speaker}>
-              <Text class="font-display text-xl font-bold text-gold text-shadow-lift text-shadow-bg group-data-past/line:text-base">{l().speaker}</Text>
+              <Text class={`text-lg group-data-past/line:text-sm ${packClass("Subtitles", "speaker")}`}>{l().speaker}</Text>
             </Show>
             <Show
               when={l().runs.length > 1 || l().runs[0]?.bold || l().runs[0]?.italic || Boolean(l().runs[0]?.color)}
               fallback={
-                <Text class="text-3xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-lg group-data-past/line:text-fg-muted @max-md/subtitles:text-xl">{l().text}</Text>
+                <Text class={`text-3xl text-center group-data-past/line:text-lg @max-md/subtitles:text-xl ${packClass("Subtitles", "line")}`}>{l().text}</Text>
               }
             >
-              <Text class="text-3xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-lg group-data-past/line:text-fg-muted @max-md/subtitles:text-xl">
+              <Text class={`text-3xl text-center group-data-past/line:text-lg @max-md/subtitles:text-xl ${packClass("Subtitles", "line")}`}>
                 <For each={l().runs} key={(r) => r.key}>
                   {(r) => (
                     <Text
@@ -116,8 +116,8 @@ function renderEntries(entries: () => Entry[]) {
  * Shows the player what is being said, with who says it: given the game's own
  * dialogue lines and the captions of the timelines playing.
  * The latest lines at the foot (or top, for `position: "top"` WebVTT cues) of
- * the screen, centred in HUD type on the theme's plate: the speaker in gold
- * small capitals over the words, with rich inline spans. Only older
+ * the screen, centred in outlined stage type on a soft shade that fades into
+ * the scene: the speaker in gold small capitals over the words, with rich inline spans. Only older
  * history entries in `lines` step back smaller; simultaneous caption tracks
  * (such as bilingual subtitles) draw at full legibility together. With
  * no lines and no captions nothing is drawn.

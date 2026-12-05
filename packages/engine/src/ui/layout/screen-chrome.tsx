@@ -36,19 +36,19 @@ export function ScreenHeader(props: ScreenHeaderProps): UiChild {
       <View class="flex-row items-center gap-md w-full min-w-0">
         <View class="flex-col @Layout.viewport min-w-0 gap-xxs">
           <Show when={props.eyebrow}>
-            <Text class="text-sm font-bold text-stage-muted truncate">
+            <Text class={`truncate ${packClass("Screen", "kicker")}`}>
               {props.eyebrow}
             </Text>
           </Show>
           <Text
-            class={`${packClass("Screen", "heading")} leading-snug truncate`}
+            class={`${packClass("Screen", "heading")} truncate`}
             role="heading"
             level={props.level ?? 1}
           >
             {props.title}
           </Text>
           <Show when={props.subtitle}>
-            <Text class="text-sm leading-snug text-stage-muted truncate">{props.subtitle}</Text>
+            <Text class={`text-sm leading-snug truncate ${packClass("Screen", "quiet")}`}>{props.subtitle}</Text>
           </Show>
         </View>
         <Show when={props.actions !== undefined}>

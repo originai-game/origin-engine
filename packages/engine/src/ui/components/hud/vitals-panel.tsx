@@ -14,7 +14,7 @@ export interface VitalsPanelProps {
   name?: string | undefined;
   /** A head-and-shoulders texture; 0 or unset draws the person glyph. */
   portrait?: Texture | 0 | undefined;
-  /** The level: a crest on the portrait (rpg) or a label beside the name (shooter); 0 or unset is none. */
+  /** The level, worded Lv 12: a tab on the portrait (rpg) or a label beside the name (shooter); 0 or unset is none. */
   level?: number | undefined;
   /** The level as the game words it (Lv 12), in place of the level's own figure. */
   levelText?: string | undefined;
@@ -36,7 +36,7 @@ export interface VitalsPanelProps {
   healthMaximumText?: string | undefined;
   /** Health before the last hit, in health's units: the trailing chunk of the hit. */
   ghost?: number | undefined;
-  /** Low health: the health bar takes its danger look and the plate glows. */
+  /** Low health: the health bar takes its danger look. */
   low?: boolean | undefined;
   /** Current mana, in manaMax's units. Default 0. */
   mana?: number | undefined;
@@ -61,9 +61,10 @@ export interface VitalsPanelProps {
 /**
  * A character's vitals: portrait, name and level, health with the trailing
  * chunk of a hit, and optional shield and mana bars. Shared vitals
- * composition on its own emblem plate (HudPlate emblem): the
- * portrait with its level crest at the start, a thick primary health bar,
- * and the thinner shield and mana bars stepped under it. The numbers alone
+ * composition over the scene (HudPlate emblem): the
+ * portrait in its rim with its level tab at the start, the name in stage
+ * type, a thick framed health meter with its figure at the end, and the
+ * thinner shield and mana meters stepped under it. The numbers alone
  * draw it: it words the labels and figures itself unless the game gives its own.
  *
  * Also known as: unit frame, player frame, character frame, health panel, player status, hp panel.
@@ -72,19 +73,19 @@ export function VitalsPanel(props: VitalsPanelProps) {
   const slot = useDockedHudSlot();
   const compact = () => slot?.().compact || props.compact === true;
   const appearance = () => props.appearance ?? "rpg";
-  const levelText = () => props.levelText ?? ((props.level ?? 0) !== 0 ? formatNumber(props.level ?? 0) : "");
+  const levelText = () => props.levelText ?? ((props.level ?? 0) !== 0 ? t("component.vitals-panel.level", { level: formatNumber(props.level ?? 0) }) : "");
   const figure = (now: number, max: number) => t("component.vitals-panel.figure", { now: formatNumber(now), max: formatNumber(max) });
   const healthText = () => props.healthText ?? figure(props.health, props.healthMax);
   const manaText = () => props.manaText ?? figure(props.mana ?? 0, props.manaMax ?? 0);
-  const barClass = () => `max-w-full ${packClass("Vitals", "bar")} ${packClass("Vitals", "bar", appearance())}`;
+  const barClass = () => `max-w-full ${packClass("Vitals", "bar")}`;
   return (
     <View
       class={`@container/vitals group/vitals relative w-full @Layout.text ${packClass("VitalsPanel", "root")} ${packClass("Vitals", "frame")} ${packClass("Vitals", "frame", appearance())} ${props.class ?? ""}`}
       role="group" label={props.label ?? (props.name || t("component.vitals-panel.name"))} data-compact={compact()} data-down={props.down} data-low={props.low}
     >
-      <HudPlate variant="emblem" accent={props.low ? "glow" : "none"} tone="danger" compact={compact()} class="w-full py-2.5 gap-x-3 group-data-compact/vitals:py-1.5 group-data-compact/vitals:gap-x-2">
+      <HudPlate variant="emblem" compact={compact()} class="w-full items-start gap-x-3 group-data-compact/vitals:gap-x-2">
         <View class="relative @Layout.content flex-col items-center pb-2 group-data-compact/vitals:pb-0">
-          <View class={`relative @Layout.content size-portrait @max-sm/vitals:size-control-sm group-data-compact/vitals:size-control-sm ${packClass("Vitals", "portrait")} ${packClass("Vitals", "portrait", appearance())}`}>
+          <View class={`relative @Layout.content size-xl @max-sm/vitals:size-control-sm group-data-compact/vitals:size-control-sm ${packClass("Vitals", "portrait")} ${packClass("Vitals", "portrait", appearance())}`}>
             <View class={`size-full overflow-hidden items-center justify-center ${packClass("VitalsPanel", "portrait")} ${packClass("Vitals", "face")} ${packClass("Vitals", "face", appearance())}`}>
               <Show when={(props.portrait ?? 0) !== 0} fallback={<Icon class={`size-1/2 ${packClass("VitalsPanel", "portrait-icon")}`} name="person" />}>
                 <Image class="size-full object-cover object-top" src={props.portrait ?? 0} />
@@ -92,14 +93,14 @@ export function VitalsPanel(props: VitalsPanelProps) {
             </View>
           </View>
           <Show when={appearance() === "rpg" && levelText()}>
-            <Text class={`absolute bottom-0 start-1/2 -translate-x-1/2 shadow-plate ${packClass("VitalsPanel", "level")} ${packClass("Chip", "frame")} ${packClass("Chip", "frame", "tight")} ${packClass("VitalsPanel", "level-shape")} text-2xs leading-tight px-1.5 py-0`}>{levelText()}</Text>
+            <Text class={`absolute bottom-0 start-1/2 -translate-x-1/2 whitespace-nowrap ${packClass("VitalsPanel", "level")}`}>{levelText()}</Text>
           </Show>
         </View>
-        <View class="@Layout.fill min-w-0 flex-col gap-1.5 py-0.5">
+        <View class="@Layout.fill min-w-0 flex-col gap-1.5 pt-1">
           <Show when={(props.name && (!compact() || appearance() === "shooter")) || props.healthSummary || (appearance() === "shooter" && levelText())}>
             <View class="flex-row flex-wrap items-baseline gap-x-2">
               <Show when={props.name && (!compact() || appearance() === "shooter")}>
-                <Text class={`@Layout.text ${packClass("VitalsPanel", "name")} truncate ${packClass("Vitals", "name")}`}>{props.name}</Text>
+                <Text class={`@Layout.text ${packClass("VitalsPanel", "name")} truncate`}>{props.name}</Text>
               </Show>
               <Show when={appearance() === "shooter" && levelText()}>
                 <HudLabel class="@Layout.content">{levelText()}</HudLabel>
@@ -112,7 +113,7 @@ export function VitalsPanel(props: VitalsPanelProps) {
               </Show>
             </View>
           </Show>
-          <HudBar value={props.health} max={props.healthMax} ghost={props.ghost} low={props.low} name={props.healthLabel ?? t("component.vitals-panel.health")} valueText={healthText()} thick={!compact()} showValue={appearance() === "rpg" && !compact()} class={barClass()} />
+          <HudBar value={props.health} max={props.healthMax} ghost={props.ghost} low={props.low} name={props.healthLabel ?? t("component.vitals-panel.health")} valueText={healthText()} thick={!compact()} showValue={appearance() === "rpg" && !compact()} valueAtEnd class={barClass()} />
           <Show when={(props.shieldMax ?? 0) > 0}>
             <HudBar value={props.shield ?? 0} max={props.shieldMax} kind="shield" segment={props.segment} name={props.shieldLabel ?? t("component.vitals-panel.shield")} class={`w-full ${barClass()}`} />
           </Show>

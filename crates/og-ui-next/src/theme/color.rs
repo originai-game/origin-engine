@@ -578,6 +578,11 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         put("key-hi", n_at(0.32, 0.85));
         put("key-lo", n_at(0.24, 0.85));
         put("key-fg", fg.clone());
+        // A raised part's black outline and its lit steel edge.
+        put("outline", n_at(0.11, 0.6));
+        put("edge-hi", n_at(0.74, 0.55));
+        put("edge", n_at(0.45, 0.6));
+        put("edge-lo", n_at(0.29, 0.6));
     } else {
         put("hover", n_alpha(0.26, 0.5, 0.07));
         put("pressed", n_alpha(0.26, 0.5, 0.14));
@@ -603,8 +608,9 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         put("material-control-hover", n_alpha(0.48, 0.5, 0.09));
         put("scrim", n_alpha(0.14, 0.6, 0.42));
         put("scrim-heavy", n_alpha(0.14, 0.6, 0.62));
-        // Theatrical dark scrim over live scenes and key art (never milky white fog).
-        put("veil", n_alpha(0.12, 0.65, 0.56));
+        // The shade a full-screen built-in's words stand on over the picture:
+        // stage type is light in every tone, so it is as dark as on a dark palette.
+        put("veil", n_alpha(0.09, 0.8, 0.62));
         put("rim", n_at(0.80, 0.68));
         put("rim-soft", n_at(0.88, 0.58));
         put("rim-strong", n_at(0.56, 0.70));
@@ -626,6 +632,10 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         put("key-hi", n_at(0.965, 0.35));
         put("key-lo", n_at(0.905, 0.55));
         put("key-fg", fg.clone());
+        put("outline", n_at(0.24, 0.8));
+        put("edge-hi", n_at(0.99, 0.2));
+        put("edge", n_at(0.80, 0.6));
+        put("edge-lo", n_at(0.62, 0.7));
     }
 
     // 3. Primary / Accent full tonal ramp (rich depth, never flat blinding white!).
@@ -731,6 +741,23 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     put("accent-fg", accent_fg);
     put("accent-hi", accent_hi);
     put("accent-lo", accent_lo);
+    // The gilt edge of what is chosen: the accent's own metal.
+    put(
+        "accent-edge-hi",
+        hex(Lch {
+            l: if dark { 0.95 } else { 0.90 },
+            c: p_c * 0.5,
+            h: primary_seed.h,
+        }),
+    );
+    put(
+        "accent-edge-lo",
+        hex(Lch {
+            l: if dark { 0.46 } else { 0.42 },
+            c: p_c * 0.8,
+            h: primary_seed.h,
+        }),
+    );
     put("accent-fill-fg", accent_fill_fg);
     put("accent-hover", accent_hover);
     put("accent-active", accent_active);
@@ -1040,25 +1067,25 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     put("stage-raised", n_at(0.24, 0.90));
     put("stage-border", n_at(0.32, 0.90));
     put("stage-fg", n_at(0.96, 0.25));
-    put("stage-muted", n_at(0.74, 0.35));
-    put("stage-danger", "#ff646e".into());
+    put("stage-muted", n_at(0.81, 0.35));
+    put("stage-danger", "#ff858d".into());
 
     // 10. Emitted FX, toned game icons, and rhythm chart tiers.
     for (k, v) in [
-        ("icon-gold", "#ffc53a"),
-        ("icon-red", "#f2414f"),
-        ("icon-blue", "#3d9bff"),
-        ("icon-green", "#4ed15c"),
-        ("icon-purple", "#b25cf5"),
-        ("icon-orange", "#ff8a2a"),
-        ("icon-steel", "#b9c3d6"),
-        ("icon-wood", "#a9673b"),
-        ("icon-glass", "#d6ebff"),
-        ("icon-outline", "#181c36"),
-        ("icon-shadow", "#00000059"),
-        ("icon-shade", "#0000003d"),
-        ("icon-gloss", "#ffffff45"),
-        ("icon-mark", "#ffffff"),
+        ("icon-gold", "#f2c24f"),
+        ("icon-red", "#d1343c"),
+        ("icon-blue", "#4a86d8"),
+        ("icon-green", "#5cb85a"),
+        ("icon-purple", "#9a5fd6"),
+        ("icon-orange", "#e0862f"),
+        ("icon-steel", "#a9a9ba"),
+        ("icon-wood", "#8a5a36"),
+        ("icon-glass", "#d9e4ea"),
+        ("icon-outline", "#050507"),
+        ("icon-shadow", "#00000073"),
+        ("icon-shade", "#00000047"),
+        ("icon-gloss", "#ffffff38"),
+        ("icon-mark", "#f4efe3"),
         ("fx-gold", "#ffcf5a"),
         ("fx-spark", "#fff2c4"),
         ("fx-common", "#dce5f5"),
@@ -1082,8 +1109,41 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         put(k, v.to_owned());
     }
 
+    // 11. Stage inks: the status, rarity and team inks as the dark tone solves
+    // them, so type over the scene keeps its meaning's colour in a light palette.
+    let dark_tone = (!dark).then(|| generate_palette(spec, true));
+    for name in STAGE_INKS {
+        let ink = dark_tone.as_ref().unwrap_or(&out).get(name).cloned();
+        if let Some(ink) = ink {
+            out.insert(format!("stage-{name}"), ink);
+        }
+    }
+
     out
 }
+
+/// The ink roles that have a `stage-` twin: the role as the dark tone solves
+/// it, whatever the palette's tone.
+pub const STAGE_INKS: [&str; 18] = [
+    "success",
+    "warn",
+    "info",
+    "gold",
+    "common",
+    "uncommon",
+    "rare",
+    "epic",
+    "legendary",
+    "mythic",
+    "team1",
+    "team2",
+    "team3",
+    "team4",
+    "team5",
+    "team6",
+    "team7",
+    "team8",
+];
 
 /// The palette, dark or light (`dark`), from `--seed-*` CSS (used by
 /// `Pack::new` and `design::colors` whenever a game or pack supplies seed

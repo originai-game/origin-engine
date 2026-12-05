@@ -45,7 +45,7 @@ export function Backdrop(props: BackdropProps) {
         <View class={`absolute inset-0 ${packClass("Screen", "vignette")}`} />
       </Show>
       <Show when={veil() === "side"}>
-        <View class={`absolute inset-y-0 start-0 w-3/4 @max-reflow/backdrop:w-full ${packClass("Screen", "veil", "side")}`} />
+        <View class={`absolute inset-y-0 start-0 w-3/4 @max-reflow/backdrop:w-full portrait:w-full ${packClass("Screen", "veil", "side")}`} />
       </Show>
       <Show when={veil() === "foot"}>
         <View class={`absolute inset-x-0 bottom-0 h-3/5 @max-reflow/backdrop:h-3/4 ${packClass("Screen", "veil", "foot")}`} />

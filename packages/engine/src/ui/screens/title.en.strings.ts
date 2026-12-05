@@ -4,7 +4,8 @@ export default file.strings({
   "direction": "ltr",
   "entries": {
     "screen.title.press": "Press any button",
-    "screen.title.tap": "Tap to start"
+    "screen.title.tap": "Tap to start",
+    "screen.title.version": "Version {version}"
   },
   "fonts": [],
   "locale": "en"

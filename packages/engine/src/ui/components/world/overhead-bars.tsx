@@ -50,7 +50,7 @@ function parsePoint(at: string): [number, number, number] {
 /**
  * Shows the health of many units at once, each over its head, from `bars`
  * giving each unit's health, side and an optional mana or energy line.
- * A health bar over every unit: a thick dark-rimmed well cut in quarters,
+ * A health bar over every unit: a slim framed meter cut in quarters,
  * the fill in the side's colour with a draining trail ghost, and an
  * optional resource line under it, each anchored over its own unit and
  * grouped in one list. Read only.
@@ -81,7 +81,7 @@ export function OverheadBars(props: OverheadBarsProps) {
               maxDistance={props.maxDistance}
               class="-translate-x-1/2 pointer-events-none flex-col items-center gap-y-0.5"
             >
-              <View class={`relative h-meter-thick w-4xl max-w-full overflow-hidden ${packClass("OverheadBars", "track")}`}>
+              <View class={`relative h-meter-lg w-4xl max-w-full overflow-hidden ${packClass("OverheadBars", "track")}`}>
                 <View
                   class={`absolute start-0 top-0 h-full ${packClass("OverheadBars", "trail")} ${packClass("Bar", "ghost")} ${packClass("Bar", "trail")}`}
                   style={{ width: `${share() * 100}%` }}
@@ -98,7 +98,7 @@ export function OverheadBars(props: OverheadBarsProps) {
                 <View class={`absolute top-0 bottom-0 start-3/4 ${packClass("Bar", "tick")}`} />
               </View>
               <Show when={(b().resourceMax ?? 0) > 0}>
-                <View class={`relative h-meter-lg w-4xl max-w-full overflow-hidden ${packClass("OverheadBars", "track")}`}>
+                <View class={`relative h-meter w-4xl max-w-full overflow-hidden ${packClass("OverheadBars", "track")}`}>
                   <View
                     class={`absolute start-0 top-0 h-full ${packClass("OverheadBars", "resource")} ${packClass("Bar", "fill")}`}
                     style={{ width: `${resourceShare() * 100}%` }}

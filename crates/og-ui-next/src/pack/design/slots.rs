@@ -14,6 +14,7 @@ mod card;
 /// reason: the lists, tables and feeds that sit over the scene.
 mod controls;
 mod feedback;
+mod grammar;
 mod hud;
 mod items;
 mod panels;
@@ -24,6 +25,7 @@ mod world;
 
 /// The slots, by area.
 pub const SLOTS: &[&[(&str, &str, &str)]] = &[
+    grammar::SLOTS,
     controls::SLOTS,
     surfaces::SLOTS,
     feedback::SLOTS,

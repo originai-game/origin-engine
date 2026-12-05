@@ -1,6 +1,5 @@
 import { Icon, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import type { Entity } from "@origingame/engine";
-import { Badge } from "../../controls/badge";
 import { HudBar } from "../hud/bar";
 import "./world.en.strings.ts";
 
@@ -17,13 +16,13 @@ export interface NameplateProps {
   name: string;
   /** A line under it in small capitals (a role, a guild); empty is none. */
   title?: string;
-  /** Its level on a chip as the game words it (32); empty is none, a boss's empty level draws a skull. */
+  /** Its level as the game words it (32), a figure before the name; empty is none, a boss's empty level draws a skull. */
   level?: string;
   /** Its colour: neutral (empty), friendly, hostile or player; the health bar takes it too (hostile red, neutral amber, friendly and player in the health colour). */
   reaction?: string;
   /** Health 0 to 1 for a skewed bar cut in quarters under the name; negative draws none (a friendly NPC that cannot be hurt). When it drops, a cream ghost of what was lost holds 400 ms and drains in 300 ms. At 0.25 or less the rim turns danger and breathes, and the percent shows. */
   health?: number;
-  /** An absorb after the health, 0 to 1, in cyan; 0 or omitted: none. */
+  /** An absorb after the health, 0 to 1, in the shield's colour; 0 or omitted: none. */
   shield?: number;
   /** The spell it is casting; empty is nothing. A boss or a caster sits above the interaction prompt when plates overlap. */
   castName?: string;
@@ -35,7 +34,7 @@ export interface NameplateProps {
   castState?: string;
   /** A class, quest or role icon before the name; empty is none. */
   icon?: string;
-  /** An elite: a gold level chip, gold wings at the bar's ends and a gold rim. Default false. */
+  /** An elite: a gold level figure and a gold rim on the health meter. Default false. */
   elite?: boolean;
   /** A boss: as an elite, with its name in tracked capitals, a longer bar and the percent. Default false. */
   boss?: boolean;
@@ -71,11 +70,11 @@ function parsePoint(at?: string): [number, number, number] {
 /**
  * Names a character or creature over its head and shows its health, level
  * and the spell it is casting, from `name`, `health`, `level` and `castName`.
- * A unit's plate over its head: the level chip and the name in its
- * reaction's ink, its title in small capitals, its health as a bar cut in
- * quarters (a bright ghost of a hit, the shield after the fill) and the
- * cast row (the spell and its time over a thin bar), frameless over the
- * scene in large outlined type that reads at a distance (`Hud.text`).
+ * A unit's plate over its head: the level figure and the name in its
+ * reaction's ink, its title under it, its health as a slim framed meter cut
+ * in quarters (a bright ghost of a hit, the shield after the fill) and the
+ * cast row (the spell and its time over a thin framed meter), frameless over
+ * the scene in stroked type that reads at a distance.
  *
  * Also known as: name tag, enemy health bar, unit frame, overhead name, mob plate, cast bar, floating health bar.
  */
@@ -110,7 +109,7 @@ export function Nameplate(props: NameplateProps) {
       scaleAt={props.scaleAt}
       scaleMin={props.scaleMin}
       scaleMax={props.scaleMax}
-      class={`@container/nameplate group -translate-x-1/2 -translate-y-full pointer-events-none flex-col items-center gap-y-0.5 w-max max-w-full ${packClass("Nameplate", "root")} ${packClass("Hud", "text")} ${props.class ?? ""}`}
+      class={`@container/nameplate group -translate-x-1/2 -translate-y-full pointer-events-none flex-col items-center gap-y-0.5 w-max max-w-full ${packClass("Nameplate", "root")} ${props.class ?? ""}`}
       label={props.name}
       data-boss={props.boss}
       data-compact={props.compact}
@@ -126,22 +125,15 @@ export function Nameplate(props: NameplateProps) {
         <View class="flex-row items-center justify-center gap-x-1.5 max-w-full @Layout.text">
           <Show when={level() !== ""} fallback={
             <Show when={props.boss}>
-              <Badge tone="gold" variant="solid" class="px-1 py-0" label={t("world.nameplate.boss")}>
-                <Icon class="size-icon-sm" name="skull" />
-              </Badge>
+              <View class="@Layout.content" label={t("world.nameplate.boss")}>
+                <Icon class={`size-icon-lg ${packClass("Nameplate", "boss")}`} name="skull" />
+              </View>
             </Show>
           }>
-            <Badge
-              tone={elite() ? "gold" : "neutral"}
-              variant={elite() ? "solid" : "soft"}
-              class={`px-1.5 py-0 ${packClass("Nameplate", "level")}`}
-              label={t("world.nameplate.level", { level: level() })}
-            >
-              {level()}
-            </Badge>
+            <Text class={`@Layout.content ${packClass("Nameplate", "level")}`} label={t("world.nameplate.level", { level: level() })}>{level()}</Text>
           </Show>
           <Show when={icon() !== ""}>
-            <Icon class="@Layout.content size-icon-lg text-shadow-tag" name={icon()} />
+            <Icon class={`@Layout.content size-icon-lg ${packClass("Nameplate", "icon")}`} name={icon()} />
           </Show>
           <Text class={`@Layout.text max-w-6xl whitespace-nowrap truncate group-data-boss:max-w-7xl ${packClass("Nameplate", "name")}`}>{props.name}</Text>
         </View>
@@ -166,7 +158,7 @@ export function Nameplate(props: NameplateProps) {
               shieldMax={(props.shield ?? 0) > 0 ? 1 : 0}
               name={t("world.nameplate.health")}
               valueText={`${formatNumber(hp() * 100, { decimals: 0 })}%`}
-              class={`w-5xl h-meter-thick group-data-boss:w-7xl group-data-compact:h-meter-lg group-data-compact:w-3xl ${props.targeted ? (elite() ? packClass("Nameplate", "health", "targeted-elite") : packClass("Nameplate", "health", "targeted")) : elite() ? packClass("Nameplate", "health", "elite") : ""}`}
+              class={`w-5xl h-meter-lg group-data-boss:w-7xl group-data-compact:h-meter group-data-compact:w-3xl ${props.targeted ? (elite() ? packClass("Nameplate", "health", "targeted-elite") : packClass("Nameplate", "health", "targeted")) : elite() ? packClass("Nameplate", "health", "elite") : ""}`}
             />
             <Show when={low()}>
               <View class={`absolute inset-0 ${packClass("Nameplate", "low")} pointer-events-none`} />

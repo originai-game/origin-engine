@@ -5,7 +5,7 @@ import "./pips.en.strings.ts";
 export interface PipsProps {
   /** The resource's name; empty uses Resource (hidden visually in compact `value`/`max` shorthand when omitted). Also each unit's accessible name when it has none. */
   label?: string;
-  /** The atlas icon for a unit: heart, bullet, bolt or a game's own icon. Default "heart". */
+  /** The atlas icon for a unit: heart, bullet, bolt or a game's own icon; empty draws the motif's diamond, a sunk socket that fills. Default "heart". */
   icon?: string;
   /** Keyed units { id, value, label }: value is the filled fraction, 0 to 1; label names the unit for accessibility. */
   items?: ReadonlyArray<{ id: string; value: number; label?: string }>;
@@ -33,8 +33,9 @@ const FILL: Record<string, string> = {
 /**
  * A small count of whole units the player has, such as lives, hearts, ammo or
  * action points, from `items` or `value` of `max`, each unit full, part or empty.
- * A counted resource on one line: optional label, then one icon per unit,
- * each beating when the game fills it and shaking when it empties.
+ * A counted resource on one line: optional label, then one icon per unit
+ * (or the motif's diamond, filling a sunk socket), each beating when the
+ * game fills it and shaking when it empties.
  * Supports keyed `items` or compact `value`/`max` shorthand.
  *
  * Also known as: lives, hearts, health hearts, ammo pips, charges, action points, segment counter.
@@ -90,12 +91,24 @@ export function Pips(props: PipsProps) {
                       cue={item().value > 0 ? "beat" : "shake"}
                       cueKey={`${item().value}`}
                     >
-                      <Icon class="absolute inset-0 size-full grayscale opacity-muted" name={props.icon ?? "heart"} />
+                      <Show
+                        when={(props.icon ?? "heart") !== ""}
+                        fallback={<View class={`absolute inset-1/5 ${packClass("Pips", "socket")}`} />}
+                      >
+                        <Icon class={`absolute inset-0 size-full ${packClass("Pips", "spent")}`} name={props.icon ?? "heart"} />
+                      </Show>
                       <View
                         class={`absolute inset-y-0 start-0 overflow-hidden ${FILL[props.tone ?? ""] ?? packClass("Pips", "fill")}`}
                         style={{ width: `${Math.min(Math.max(item().value, 0), 1) * 100}%` }}
                       >
-                        <Icon class={`aspect-square h-full ${packClass("Pips", "icon")}`} name={props.icon ?? "heart"} />
+                        <View class="absolute top-0 start-0 h-full aspect-square items-center justify-center">
+                          <Show
+                            when={(props.icon ?? "heart") !== ""}
+                            fallback={<View class={`size-1/2 ${packClass("Pips", "mark")}`} />}
+                          >
+                            <Icon class={`size-full ${packClass("Pips", "icon")}`} name={props.icon ?? "heart"} />
+                          </Show>
+                        </View>
                       </View>
                     </View>
                   )}
@@ -103,9 +116,7 @@ export function Pips(props: PipsProps) {
               </View>
             </Show>
             <Show when={props.disabled ?? false}>
-              <View class={`${packClass("Pips", "disabled")} py-0 px-2`}>
-                <Text class={packClass("Pips", "disabled-text")}>{t("base.pips.disabled")}</Text>
-              </View>
+              <Text class={packClass("Pips", "disabled")}>{t("base.pips.disabled")}</Text>
             </Show>
           </>
         }
@@ -127,6 +138,7 @@ export const ground = "panel" as const;
 export const fixtures: Record<string, Partial<PipsProps>> = {
   default: { label: "Lives", icon: "heart", tone: "", items: [{ id: "life-a", value: 1, label: "First life" }, { id: "life-b", value: 0.5, label: "Second life" }, { id: "life-c", value: 0, label: "Third life" }], loading: false, disabled: false },
   shorthand: { value: 2, max: 4, icon: "star", tone: "primary" },
+  marks: { label: "Charges", value: 2.5, max: 5, icon: "" },
   full: { label: "Action points", icon: "bolt", tone: "warn", items: [{ id: "ap-a", value: 1 }, { id: "ap-b", value: 1 }, { id: "ap-c", value: 1 }] },
   empty: { label: "Lives", items: [] },
   depleted: { label: "Lives", items: [{ id: "last", value: 0 }] },

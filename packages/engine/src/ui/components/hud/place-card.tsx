@@ -16,7 +16,7 @@ export interface PlaceCardProps {
   picture: Texture | 0;
   /** The glyph on the band when there is no picture (default map). */
   glyph?: string;
-  /** A suggested level or danger as the game words it (Lv 20–24), on a tag; empty hides it. */
+  /** A suggested level or danger as the game words it (Lv 20–24), a red word beside the name; empty hides it. */
   level: string;
   /** What fast travel costs, as the game words it (120 gold), on the travel button; empty hides it. */
   cost: string;
@@ -34,9 +34,9 @@ export interface PlaceCardProps {
  * A place the player picked on the map: its name, region, suggested level,
  * a line about it and what fast travel costs; the player marks it or
  * travels there. As a game card: an art band (its picture, or
- * a lit gradient with a glyph) with its region on a tag and a corner flag
- * when marked; under it its name in display type over a gold rule, its
- * level tag, a line about it, and the actions: a square steel flag button
+ * a lit gradient with a glyph) with its region stroked in a corner and a corner flag
+ * when marked; under it its name in display type over a rule, its
+ * level in red, a line about it, and the actions: a square steel flag button
  * (Mark or Unmark) and the gold Fast travel plate with its cost. Reports
  * mark and travel.
  *
@@ -74,7 +74,7 @@ export function PlaceCard(props: PlaceCardProps) {
             <Text class={`@Layout.content whitespace-nowrap ${packClass("PlaceCard", "level")}`}>{props.level}</Text>
           </Show>
         </View>
-        <View class={`w-full h-line-thick @Layout.content ${packClass("PlaceCard", "rule")}`} />
+        <View class={`w-full @Layout.content ${packClass("PlaceCard", "rule")}`} />
         <Show when={props.about}>
           <Text class={`line-clamp-3 ${packClass("PlaceCard", "about")}`}>{props.about}</Text>
         </Show>

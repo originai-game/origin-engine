@@ -2,7 +2,6 @@ import { Icon, Show, Text, View, packClass, t, useHudSlot, type HostProps } from
 import { Button } from "../../controls/button";
 import { InputGlyph } from "../../controls/input-glyph";
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { HudGround } from "../hud/hud-plate";
 import "./world.en.strings.ts";
 
 export interface PromptRendererProps {
@@ -51,14 +50,14 @@ export function PromptRenderer(props: PromptRendererProps) {
   const wideKey = () => (props.keyLabel?.trim().length ?? 0) > 3;
   return (
     <View {...props.root} onPress={undefined}
-      class={`@container/prompt @Layout.content group/prompt relative flex-row items-center justify-center ${wideKey() ? "gap-2" : "gap-1"} min-w-0 max-w-full ${packClass("Prompt", "ink")} ${packClass("Prompt", "root")} ${props.root?.class ?? ""} ${props.class ?? ""}`}
+      class={`@container/prompt @Layout.content group/prompt relative flex-row items-center justify-center gap-2 min-w-0 max-w-full ${packClass("Prompt", "ink")} ${packClass("Prompt", "root")} ${props.root?.class ?? ""} ${props.class ?? ""}`}
       role="status" label={`${props.text}${props.name ? ` ${props.name}` : ""}`}
       disabled={props.disabled}
       description={props.disabled ? props.reason ?? "" : ""}
       data-world={props.world} data-pad={props.pad} data-pressed={lit()} data-disabled={props.disabled} data-compact={slot().compact}>
       <Show when={props.text !== ""}>
         <Show when={props.keyLabel || props.action || (props.progress ?? -1) >= 0}>
-          <View class={`relative z-1 @Layout.content flex-row items-center justify-center overflow-hidden ${wideKey() ? "min-w-prompt-key max-w-3xl min-h-prompt-key" : "size-prompt-key -me-2.5"} ${props.glyphClass ?? ""}`}>
+          <View class={`relative z-1 @Layout.content flex-row items-center justify-center overflow-hidden ${wideKey() ? "min-w-prompt-key max-w-3xl min-h-prompt-key" : "size-prompt-key"} ${props.glyphClass ?? ""}`}>
             <Show when={(props.progress ?? -1) >= 0}>
               <View class={`absolute inset-0 ${packClass("Prompt", "hold-track")}`} />
               <View class={`absolute inset-0 ${packClass("Prompt", "hold-fill")}`}
@@ -72,17 +71,16 @@ export function PromptRenderer(props: PromptRendererProps) {
               }
             >
               <Text
-                class={`z-1 min-w-glyph-lg max-w-full px-2 py-0.5 text-xs leading-tight text-center font-bold whitespace-nowrap truncate overflow-hidden ${packClass("InputGlyph", "key")} ${lit() ? "bg-none bg-accent text-accent-fg shadow-glow" : ""} ${props.disabled ? "grayscale brightness-75" : ""}`}
+                class={`z-1 min-w-glyph-lg max-w-full px-2 py-0.5 text-xs leading-tight text-center font-bold whitespace-nowrap truncate overflow-hidden ${packClass("InputGlyph", "key")} ${lit() ? packClass("Prompt", "key-lit") : ""} ${props.disabled ? packClass("Prompt", "key-off") : ""}`}
               >
                 {props.keyLabel}
               </Text>
             </Show>
           </View>
         </Show>
-        <View class={`relative @Layout.text flex-col items-start gap-0 ${packClass("Hud", "plate")} ${packClass("Hud", "plate", "ribbon")} ${packClass("Prompt", "body")} min-w-0 max-w-prompt overflow-hidden ${wideKey() ? "px-4" : "ps-5 pe-4"}`}>
-          <HudGround variant="ribbon" side="center" />
+        <View class={`relative @Layout.text flex-col items-start gap-0 min-w-0 max-w-prompt overflow-hidden ${packClass("Prompt", "body")}`}>
           <Text class={`@Layout.text min-w-0 max-w-full whitespace-nowrap truncate overflow-hidden ${packClass("Prompt", "verb")}`}>{props.text}</Text>
-          <Show when={props.name}><Text class={`@Layout.text min-w-0 max-w-full whitespace-nowrap truncate overflow-hidden ${packClass("Hud", "label")}`}>{props.name}</Text></Show>
+          <Show when={props.name}><Text class={`@Layout.text min-w-0 max-w-full whitespace-nowrap truncate overflow-hidden ${packClass("Prompt", "name")}`}>{props.name}</Text></Show>
           <Show when={props.disabled && props.reason}>
             <View class={`@Layout.text min-w-0 max-w-full flex-row items-center gap-1 ${packClass("Prompt", "reason")}`}>
               <Show when={props.world}><Icon class="@Layout.content size-icon-sm" name="lock" /></Show>

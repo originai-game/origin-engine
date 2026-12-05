@@ -1,5 +1,6 @@
 import { For, Icon, Particles, Show, Text, View, packClass } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { HudCounter } from "./hud-plate";
 
 export interface FlourishProps {
   /** Which one: reward (stars, rays and a ring of light thrown from it), levelUp (a column of light, a screen wash, stars rising and a ring), purchase (a fountain of spinning coins, the target popping), reveal (a charge drawn in, then a rarity's burst: richer from common to legendary), collect (coins flying from `from` into it, a counter, which flashes as they land) or highlight (an aura in the pack's primary colour pulsing, a sheen sweeping it and stars twinkling, while it shows). */
@@ -198,10 +199,10 @@ const ICON = (name: string) => () => (
 
 export const fixtures: Record<string, Partial<FlourishProps>> = {
   reward: { kind: "reward", shots: [{ id: "1" }], children: ICON("chest") },
-  levelUp: { kind: "levelUp", shots: [{ id: "1" }], children: () => <View class="px-6 py-2 rounded-panel bg-glass"><Text class="text-display-md font-bold text-gold">LV 12</Text></View> },
-  purchase: { kind: "purchase", shots: [{ id: "1" }], children: () => <View class="flex-row items-center gap-1 ps-2 pe-4 h-control rounded-capsule bg-glass"><Icon class="size-icon-lg" name="coin" /><Text class="text-lg font-bold text-fg">12,480</Text></View> },
+  levelUp: { kind: "levelUp", shots: [{ id: "1" }], children: () => <HudCounter class="px-6 py-2">LV 12</HudCounter> },
+  purchase: { kind: "purchase", shots: [{ id: "1" }], children: () => <View class="flex-row items-center gap-1.5 px-2"><Icon class="size-icon-lg" name="coin" /><HudCounter>12,480</HudCounter></View> },
   reveal: { kind: "reveal", rarity: "epic", shots: [{ id: "1" }], children: ICON("gem") },
-  collect: { kind: "collect", from: [0, 260], shots: [{ id: "1" }], children: () => <View class="flex-row items-center gap-1 ps-2 pe-4 h-control rounded-capsule bg-glass"><Icon class="size-icon-lg" name="coin" /><Text class="text-lg font-bold text-fg">12,480</Text></View> },
+  collect: { kind: "collect", from: [0, 260], shots: [{ id: "1" }], children: () => <View class="flex-row items-center gap-1.5 px-2"><Icon class="size-icon-lg" name="coin" /><HudCounter>12,480</HudCounter></View> },
   revealLegendary: { kind: "reveal", rarity: "legendary", shots: [{ id: "1" }], children: ICON("crown") },
   highlight: { kind: "highlight", children: () => <Button variant="primary" class="h-lg w-5xl" onPress={() => {}}><Text>Claim</Text></Button> },
 };

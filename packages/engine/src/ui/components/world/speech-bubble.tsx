@@ -1,6 +1,5 @@
 import { Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import type { Entity } from "@origingame/engine";
-import { HudPlate } from "../hud/hud-plate";
 import "./world.en.strings.ts";
 
 export interface SpeechBubbleProps {
@@ -46,8 +45,8 @@ function parsePoint(at?: string): [number, number, number] {
 /**
  * Shows what a character says in the world, over their head, from `text` and
  * the `speaker`'s name, with a shout style and the time the line has left.
- * A line spoken over a head: a frosted glass plate, the speaker in their
- * colour, the line wrapping cleanly and a thin line of the time left.
+ * A line spoken over a head: a raised plate with its outline and a tail
+ * toward the speaker, the speaker's name in their colour, the line wrapping cleanly and a thin line of the time left.
  * Bubbles stack clear of each other (the anchor's declutter).
  *
  * Also known as: chat bubble, dialogue bubble, speech balloon, bark, overhead text, npc chatter.
@@ -74,9 +73,9 @@ export function SpeechBubble(props: SpeechBubbleProps) {
       data-reaction-neutral={reaction() === "neutral"}
       data-reaction-player={reaction() === "player"}
     >
-      <HudPlate variant="tactical" class={`overflow-hidden gap-y-0.5 @Layout.text max-w-speech ${packClass("SpeechBubble", "plate")}`}>
+      <View class={`relative z-10 flex-col overflow-hidden gap-y-0.5 px-3 pt-2 pb-2.5 @Layout.text max-w-speech ${packClass("SpeechBubble", "plate")}`}>
         <Show when={speaker() !== ""}>
-          <Text class={`@Layout.text max-w-full whitespace-nowrap truncate ${packClass("Hud", "label")} ${packClass("SpeechBubble", "speaker")}`}>{speaker()}</Text>
+          <Text class={`@Layout.text max-w-full whitespace-nowrap truncate ${packClass("SpeechBubble", "speaker")}`}>{speaker()}</Text>
         </Show>
         <Text class={`@Layout.text ${packClass("SpeechBubble", "line")}`}>{props.text}</Text>
         <Show when={left() >= 0}>
@@ -84,7 +83,7 @@ export function SpeechBubble(props: SpeechBubbleProps) {
             <View class={`h-full ${packClass("SpeechBubble", "timer-fill")}`} style={{ width: `${Math.min(Math.max(left(), 0), 1) * 100}%` }} />
           </View>
         </Show>
-      </HudPlate>
+      </View>
       <View class={`size-icon-xxs -mt-1.5 ${packClass("SpeechBubble", "tail")}`} />
     </View>
   );

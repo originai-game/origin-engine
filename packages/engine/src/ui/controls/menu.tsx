@@ -268,14 +268,14 @@ export const fixtures: Record<string, Partial<MenuProps>> = {
     open: true,
     label: "Hero actions",
     onOpenChange: press,
-    trigger: () => <Button variant="outline" size="sm"><Text>Actions</Text><Icon name="chevronDown" class="size-icon-sm" /></Button>,
+    trigger: () => <Button variant="neutral" size="sm"><Text>Actions</Text><Icon name="chevronDown" class="size-icon-sm" /></Button>,
     children: items,
   },
   closed: {
     open: false,
     label: "Hero actions",
     onOpenChange: press,
-    trigger: () => <Button variant="outline" size="sm"><Text>Actions</Text><Icon name="chevronDown" class="size-icon-sm" /></Button>,
+    trigger: () => <Button variant="neutral" size="sm"><Text>Actions</Text><Icon name="chevronDown" class="size-icon-sm" /></Button>,
     children: items,
   },
 };

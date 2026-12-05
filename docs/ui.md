@@ -42,7 +42,9 @@ are type, rows act on confirm, and every other action is a footer hint.
 Built-in components use named theme steps and roles, never raw lengths.
 `og check` rejects unknown utilities, inline styles and impossible variants
 (OG91xx errors). A slot that paints a ground owns its ink; text over the scene
-needs a plate; an art frame gets no second border.
+is stage type (`Type.stage`: stroked, in the stage inks and on a dark scrim
+where it needs one, whatever the palette's tone), never a slab; an art frame
+gets no second border.
 
 ### 3.2 Packs and palettes
 
@@ -54,6 +56,14 @@ Every game starts in the default pack. Its `ui.pack` is a recipe of its own
 (`templates/themes/dimensions/`, `og api list --kind dimension`) and a pack
 patch. The engine ships the dimensions and no recipe: the game writes its
 own in `content/styles/` (`og add style <name> --value <json>`).
+
+The default pack's slots are composed from a surface grammar: `Surface.*`
+(window, band, strip, plate, well, slot, rim, face, key, track, fill, row, tag,
+rule, mark, scrim) and `Type.*` (title, kicker, label, figure, stage). Every
+other slot names them with `@Surface.…` and adds only its own layout, so a
+recipe that redraws the grammar in its `variants`, and retunes the depth
+tokens in its `theme` (`shadow`), redraws every built-in. A built-in window is
+a band, an optional strip, a body and a foot (`Panel`).
 
 ### 3.3 Pack assets
 

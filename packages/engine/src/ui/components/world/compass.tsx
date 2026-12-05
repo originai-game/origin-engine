@@ -75,11 +75,11 @@ function edgeFade(pct: number): number {
 /**
  * Which way the player faces and where points of interest lie, from `heading`
  * and `pois` with their bearing, kind and distance, on a strip across the screen.
- * A game compass strip over the top of the scene: a smoke band fading out
- * at both ends with lit edges, ticks every 15 degrees (tall each 45),
- * big outlined cardinal letters (north in the HUD's accent), the heading in
- * degrees on a lit tag that nudges as it crosses a tick, and the points of
- * interest as icons or pips in their kind's colour with elevation chevrons
+ * A game compass strip over the top of the scene: a ruled smoke band fading
+ * out at both ends, ticks every 15 degrees (tall each 45), big stroked
+ * cardinal letters (north in the accent), the heading in stroked degrees
+ * that nudges as it crosses a tick, and the points of interest as icons or
+ * diamond pips in their kind's colour with elevation chevrons
  * and distances. Every mark fades softly toward the ends. It draws only the
  * marks inside its 120 degree window. Read only.
  *
@@ -140,11 +140,11 @@ export function Compass(props: CompassProps) {
       valueText={degText()}
     >
       <View class="flex-col items-center relative z-1 -mb-1">
-        <Text class={`py-1 px-2.5 ${packClass("Compass", "heading")}`} cue="nudge" cueKey={Math.round(headingDeg() / 15)}>
+        <Text class={`px-2.5 ${packClass("Compass", "heading")}`} cue="nudge" cueKey={Math.round(headingDeg() / 15)}>
           {degText()}
         </Text>
       </View>
-      <View class={`relative w-full h-4xl overflow-hidden ${packClass("Hud", "text")}`}>
+      <View class="relative w-full h-4xl overflow-hidden">
         <View class={`absolute inset-x-0 top-0 h-xxl pointer-events-none ${packClass("Compass", "ground")}`} />
         <View class={`absolute inset-x-0 top-panel h-line ${packClass("Compass", "horizon")}`} />
         <For each={visibleTicks()} key={(tk) => tk.deg}>
@@ -184,7 +184,7 @@ export function Compass(props: CompassProps) {
                 <View class={`size-dot-lg ${packClass("Compass", "below")}`} />
               </Show>
               <Show when={(item().poi.distance ?? -1) >= 0}>
-                <Text class={`px-2 py-0 whitespace-nowrap ${packClass("Compass", "distance")}`}>
+                <Text class={`whitespace-nowrap ${packClass("Compass", "distance")}`}>
                   {`${formatNumber(item().poi.distance ?? 0, { decimals: 0 })}${props.units ?? ""}`}
                 </Text>
               </Show>

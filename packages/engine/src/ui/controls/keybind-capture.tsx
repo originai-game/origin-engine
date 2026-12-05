@@ -206,7 +206,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
           when={mode() === "listening"}
           fallback={
             <Button
-              variant={mode() === "conflict" ? "warning" : "outline"}
+              variant={mode() === "conflict" ? "warning" : "neutral"}
               size="sm"
               disabled={props.disabled}
               label={props.label ?? props.action}
@@ -215,7 +215,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
             >
               <Show
                 when={mode() !== "unbound" && boundGlyph() !== ""}
-                fallback={<Text class="text-sm font-semibold text-fg-subtle">{t("control.keybindCapture.unbound")}</Text>}
+                fallback={<Text class="text-sm font-semibold text-fg-muted">{t("control.keybindCapture.unbound")}</Text>}
               >
                 <Show
                   when={props.keyLabel}
@@ -262,7 +262,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
       </View>
 
       <Show when={mode() === "conflict"}>
-        <View class={`flex-row flex-wrap items-center gap-sm px-sm py-xs rounded-control bg-warn-surface inset-ring-hairline inset-ring-warn-border ${packClass("Well", "frame")}`}>
+        <View class={packClass("KeybindCapture", "conflict")}>
           <View class="flex-row items-center gap-xs grow min-w-0">
             <Icon name="warning" class="size-icon shrink-0 text-warn" />
             <Text class="text-sm font-semibold text-fg truncate">

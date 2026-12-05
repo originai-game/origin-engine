@@ -25,17 +25,17 @@ export interface LootLabelProps {
   icon?: string;
   /** A stack's size, a count, shown as ×n from 2. Default 0. */
   count?: number;
-  /** Its tier: common (empty), uncommon, rare, epic, legendary or mythic: drives crest, border glow, and vertical light pillar (rare and up); any other word is drawn as common. */
+  /** Its tier: common (empty), uncommon, rare, epic, legendary or mythic: drives its diamond, edge and ink, and the light pillar (rare and up); any other word is drawn as common. */
   rarity?: string;
-  /** Aimed at or under the pointer (the chip takes :hover too): it lifts 1.06 times, its rim goes all round and the pick-up key shows. Default false. */
+  /** Aimed at or under the pointer (the chip takes :hover too): it lifts 1.06 times, its shade deepens and the pick-up key shows. Default false. */
   hovered?: boolean;
-  /** The input action whose bound key shows on a hovered chip (og.input.defineAction); empty shows none. */
+  /** The input action whose bound key shows on a hovered label (og.input.defineAction); empty shows none. */
   action?: string;
-  /** A chip standing for this many more items the game folded into one (+n), with a dot per tier in tiers; 0 is an item's own chip, and a +n chip has no beam. Default 0. */
+  /** A label standing for this many more items the game folded into one (+n), with a dot per tier in tiers; 0 is an item's own label, and a +n label has no beam. Default 0. */
   more?: number;
-  /** The folded items' tiers, keyed rows of { id, rarity }, a dot each on a +n chip. */
+  /** The folded items' tiers, keyed rows of { id, rarity }, a diamond each on a +n label. */
   tiers?: ReadonlyArray<LootTier>;
-  /** Fires when the player presses the chip, with the press event: the game owns what is picked up. */
+  /** Fires when the player presses the label, with the press event: the game owns what is picked up. */
   onPick?: (e: UiEvent) => void;
   /** Hidden beyond this distance from the camera, in world units; zero or omitted is unlimited. */
   maxDistance?: number;
@@ -63,43 +63,25 @@ function defaultLootIcon(rarity: string): string {
   return "bag";
 }
 
-function pillarOuterClass(rarity: string): string {
-  if (rarity === "mythic") return "w-md h-5xl bg-gradient-to-t from-fx-mythic/60 via-fx-mythic/18 to-transparent";
-  if (rarity === "legendary") return "w-md h-5xl bg-gradient-to-t from-fx-legendary/60 via-fx-legendary/18 to-transparent";
-  if (rarity === "epic") return "w-sm h-4xl bg-gradient-to-t from-fx-epic/50 via-fx-epic/15 to-transparent";
-  return "w-xs h-3xl bg-gradient-to-t from-fx-rare/45 via-fx-rare/12 to-transparent";
+function pillarSize(rarity: string): string {
+  if (rarity === "mythic" || rarity === "legendary") return "w-md h-5xl";
+  if (rarity === "epic") return "w-sm h-4xl";
+  return "w-xs h-3xl";
 }
 
-function pillarCoreClass(rarity: string): string {
-  if (rarity === "mythic") return "bg-gradient-to-t from-fx-spark via-fx-mythic/85 to-transparent";
-  if (rarity === "legendary") return "bg-gradient-to-t from-fx-spark via-fx-legendary/85 to-transparent";
-  if (rarity === "epic") return "bg-gradient-to-t from-fx-spark via-fx-epic/80 to-transparent";
-  return "bg-gradient-to-t from-fx-spark via-fx-rare/75 to-transparent";
-}
-
-function groundRingClass(rarity: string): string {
-  if (rarity === "mythic") return "w-xxl h-sm border-fx-mythic/80 bg-fx-mythic/25 shadow-glow-sm shadow-mythic";
-  if (rarity === "legendary") return "w-xxl h-sm border-fx-legendary/80 bg-fx-legendary/25 shadow-glow-sm shadow-gold";
-  if (rarity === "epic") return "w-xl h-xs border-fx-epic/75 bg-fx-epic/20 shadow-glow-sm shadow-xp";
-  return "w-lg h-dot-lg border-fx-rare/70 bg-fx-rare/18";
-}
-
-function crestDotClass(rarity: string): string {
-  if (rarity === "mythic") return "bg-fx-mythic shadow-glow-sm";
-  if (rarity === "legendary") return "bg-fx-legendary shadow-glow-sm";
-  if (rarity === "epic") return "bg-fx-epic";
-  if (rarity === "rare") return "bg-fx-rare";
-  if (rarity === "uncommon") return "bg-fx-uncommon";
-  return "bg-fx-common";
+function groundSize(rarity: string): string {
+  if (rarity === "mythic" || rarity === "legendary") return "w-xxl h-sm";
+  if (rarity === "epic") return "w-xl h-xs";
+  return "w-lg h-dot-lg";
 }
 
 /**
  * Names an item lying in the world and lets the player pick it up: its `name`,
- * tier, icon and stack count, or a +n chip for several folded into one.
- * An item on the ground: a chip in large type in its tier's ink with the
- * item's icon, a lit tier bar down its edge, a glow round epic and better and
- * a shimmer across legendary and mythic, over a tall beam of light and a
- * ground flare for rare, epic, legendary and mythic drops. Reports
+ * tier, icon and stack count, or a +n label for several folded into one.
+ * An item on the ground: its tier's diamond, icon and name stroked on the
+ * scene in the tier's ink, a lit tier edge down its start, a shimmer across
+ * legendary and mythic, over a tall beam of light and a ground flare for
+ * rare, epic, legendary and mythic drops. Reports
  * pick; the game owns what is picked up.
  *
  * Also known as: loot tag, item label, drop label, ground item name, loot beam, item nameplate, pickup label.
@@ -130,7 +112,7 @@ export function LootLabel(props: LootLabelProps) {
       data-mythic={rarity() === "mythic"}
     >
       <Button variant="ghost" size="sm"
-        class={`group/chip relative overflow-hidden flex-row items-center gap-x-2 ps-3.5 pe-3 py-1.5 @Layout.content max-w-full whitespace-nowrap ${packClass("LootLabel", "chip")} ${packClass("Chip", "frame")} `}
+        class={`group/chip relative overflow-hidden flex-row items-center gap-x-2 ps-3.5 pe-3 py-1.5 @Layout.content max-w-full whitespace-nowrap ${packClass("LootLabel", "chip")}`}
         data-more={more() > 0}
         data-hovered={props.hovered}
         label={more() > 0 ? t("world.loot.moreName", { n: more() }) : name()}
@@ -152,24 +134,24 @@ export function LootLabel(props: LootLabelProps) {
         <Show when={more() === 0}>
           {/* Rarity crest + item icon */}
           <View class="relative @Layout.content flex-row items-center gap-1 pointer-events-none">
-            <View class={`size-dot-lg rotate-45 ${crestDotClass(rarity())}`} />
-            <Icon class={`size-icon-lg ${packClass("LootLabel", "name")}`} name={props.icon || defaultLootIcon(rarity())} />
+            <View class={`size-dot-lg ${packClass("LootLabel", "crest")}`} />
+            <Icon class={`size-icon-lg ${packClass("LootLabel", "icon")}`} name={props.icon || defaultLootIcon(rarity())} />
           </View>
           <Text class={`relative @Layout.text max-w-6xl truncate ${packClass("LootLabel", "name")}`}>{name()}</Text>
           <Show when={(props.count ?? 0) > 1}>
-            <Text class={`relative @Layout.content font-bold tabular-nums ${packClass("LootLabel", "count")}`}>{t("world.loot.count", { count: props.count ?? 0 })}</Text>
+            <Text class={`relative @Layout.content ${packClass("LootLabel", "count")}`}>{t("world.loot.count", { count: props.count ?? 0 })}</Text>
           </Show>
         </Show>
       </Button>
       {/* Tapered vertical light pillar radiating upward from a glowing ground ring */}
       <Show when={hasPillar()}>
         <View class="relative flex-col items-center pointer-events-none">
-          <View class={`-mt-xxs size-dot-lg rotate-45 ${crestDotClass(rarity())}`} />
-          <View class={`relative flex-col items-center justify-end ${packClass("LootLabel", "beam")} bg-none bg-transparent shadow-none opacity-100 ${pillarOuterClass(rarity())}`}>
-            <View class={`w-indicator h-full ${pillarCoreClass(rarity())}`} />
+          <View class={`-mt-xxs size-dot-lg ${packClass("LootLabel", "crest")}`} />
+          <View class={`relative flex-col items-center justify-end ${pillarSize(rarity())} ${packClass("LootLabel", "beam")}`}>
+            <View class={`w-indicator h-full ${packClass("LootLabel", "beam-core")}`} />
           </View>
-          <View class={`relative -mt-xxs flex items-center justify-center rounded-full border-hairline ${groundRingClass(rarity())}`}>
-            <View class="w-1/2 h-dot-xs rounded-full bg-fx-spark/90" />
+          <View class={`relative -mt-xxs flex items-center justify-center ${groundSize(rarity())} ${packClass("LootLabel", "ground")}`}>
+            <View class={`w-1/2 h-dot-xs ${packClass("LootLabel", "spark")}`} />
           </View>
         </View>
       </Show>

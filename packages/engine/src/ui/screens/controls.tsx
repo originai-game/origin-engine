@@ -4,7 +4,8 @@ import { KeybindCapture } from "../controls/keybind-capture";
 import { RowCursor } from "../controls/row-cursor";
 import { Tab, Tabs } from "../controls/tabs";
 import { EmptyState } from "../components/base/empty-state";
-import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
+import { HintBar } from "../controls/hint-bar";
+import { Panel } from "../controls/panel";
 import { ScreenStage } from "../layout/screen-stage";
 import "./controls.en.strings.ts";
 
@@ -58,7 +59,8 @@ export interface ControlsScreenProps {
  * the cursor's bar behind the row the focus is in, a conflict marked in red
  * on its row, the cell waiting for an input pulsing in the accent, and the
  * categories as tabs the shoulder buttons step (`tabPrev`, `tabNext`).
- * Reset and Back are the footer's hints. Pressing a cell captures the
+ * One window: the categories as its strip's tabs, the rows in its body
+ * with rules between. Reset and Back are the foot band's hints. Pressing a cell captures the
  * next input of its device for that action through `og.input`, and the
  * cell's `KeybindCapture` applies it to the engine itself (a conflict asks
  * Swap, Replace or Cancel first); `onRebind` fires after, and the game
@@ -108,7 +110,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
   const device = (icon: string, name: string) => (
     <View class={`w-4xl @max-reflow/controls-body:w-xxl flex-row items-center justify-center gap-sm ${packClass("Controls", "device")}`}>
       <Icon class="size-icon" name={icon} />
-      <Text class="text-sm font-bold @max-reflow/controls-body:hidden">{name}</Text>
+      <Text class="@max-reflow/controls-body:hidden">{name}</Text>
     </View>
   );
   return (
@@ -125,87 +127,104 @@ export function ControlsScreen(props: ControlsScreenProps) {
         tabPrev: (e) => stepCategory(e, -1),
         tabNext: (e) => stepCategory(e, 1),
       }}
-      header={() => <ScreenHeader title={t("screen.controls.title")} />}
-      footer={() => (
-        <ScreenFooter
-          hints={[
-            { action: "confirm", label: t("screen.controls.change") },
-            { action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) },
-            ...(categories().length > 0 ? [{ action: "tabNext", label: t("screen.controls.group") }] : []),
-            ...(props.onReset ? [{ action: "details", label: t("screen.controls.reset"), onPress: (e: UiEvent) => props.onReset?.(e) }] : []),
-          ]}
-        />
-      )}
     >
-      <View class={`@Layout.fill min-h-0 flex-col gap-y-sm ${packClass("Screen", "ground")}`}>
-        <View class="@Layout.content flex-row items-end gap-x-lg px-panel border-b border-border-muted pb-xs">
-          <View class="@Layout.fill min-w-0 flex-row items-center gap-x-sm">
-            <Show when={categories().length > 0}>
-              <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabPrev" size="md" />
-              <Tabs
-                scrollable
-                bumpers={false}
-                class="border-b-0 gap-x-xs"
-                label={t("screen.controls.title")}
-                value={props.category || ALL_TAB}
-                onValueChange={(v, d) => props.onCategory?.(d.event!, v === ALL_TAB ? "" : v)}
-              >
-                <Tab class="@Layout.content" value={ALL_TAB}><Text class="whitespace-nowrap text-base">{t("screen.controls.all")}</Text></Tab>
-                <For each={categories()}>
-                  {(c) => <Tab class="@Layout.content" value={c()}><Text class="whitespace-nowrap text-base">{c()}</Text></Tab>}
-                </For>
-              </Tabs>
-              <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabNext" size="md" />
-            </Show>
-          </View>
+      <Panel
+        class="@Layout.fill w-full min-h-0"
+        title={t("screen.controls.title")}
+        icon="gamepad"
+        strip={
+          categories().length > 0
+            ? () => (
+                <View class="flex-row items-center gap-x-sm w-full">
+                  <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabPrev" size="md" />
+                  <View class="@Layout.fill min-w-0">
+                    <Tabs
+                      scrollable
+                      bumpers={false}
+                      class="border-b-0 gap-x-xs"
+                      label={t("screen.controls.title")}
+                      value={props.category || ALL_TAB}
+                      onValueChange={(v, d) => props.onCategory?.(d.event!, v === ALL_TAB ? "" : v)}
+                    >
+                      <Tab class="@Layout.content" value={ALL_TAB}><Text class="whitespace-nowrap">{t("screen.controls.all")}</Text></Tab>
+                      <For each={categories()}>
+                        {(c) => <Tab class="@Layout.content" value={c()}><Text class="whitespace-nowrap">{c()}</Text></Tab>}
+                      </For>
+                    </Tabs>
+                  </View>
+                  <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabNext" size="md" />
+                </View>
+              )
+            : undefined
+        }
+        footer={() => (
+          <HintBar
+            class="ms-auto"
+            hints={[
+              { action: "confirm", label: t("screen.controls.change") },
+              { action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) },
+              ...(categories().length > 0 ? [{ action: "tabNext", label: t("screen.controls.group") }] : []),
+              ...(props.onReset ? [{ action: "details", label: t("screen.controls.reset"), onPress: (e: UiEvent) => props.onReset?.(e) }] : []),
+            ]}
+          />
+        )}
+        bodyClass="gap-y-xs"
+      >
+        <View class="@Layout.content flex-row items-end gap-x-lg px-md">
+          <View class="@Layout.fill" />
           {device("key", t("screen.controls.keyboard"))}
           <Show when={!props.hidePad}>{device("gamepad", t("screen.controls.gamepad"))}</Show>
         </View>
         <Scroll class="@Layout.fill mask-scroll-y p-0">
-          <View class={`gap-y-xxs ${packClass("List", "cascade")}`} focusGroup="stop">
+          <View class={`gap-y-0 ${packClass("List", "cascade")}`} focusGroup="stop">
             <Show
               when={rows().length > 0}
               fallback={<EmptyState icon="gear" title={t("screen.controls.none")} />}
             >
               <For each={rows()} key={(b) => b.id}>
-                {(b) => (
-                  <View
-                    class={`relative group/row flex-row items-center gap-x-lg min-h-row py-xs px-panel ${packClass("Controls", "row")} ${packClass("List", "item")}`}
-                    focusCursor
-                    data-current={at() === b().id}
-                    data-conflict={b().conflict === true}
-                    data-listening={props.listening?.startsWith(`${b().id}:`) === true}
-                    data-locked={b().locked === true}
-                    onFocus={() => at.set(b().id)}
-                    onPointerEnter={() => at.set(b().id)}
-                  >
-                    <RowCursor when={at() === b().id} danger={b().conflict === true} />
-                    <View class="relative @Layout.fill min-w-0 flex-col gap-xxs">
-                      <View class="flex-row items-center gap-x-sm">
-                        <Text class={`truncate ${packClass("Settings", "label")} ${packClass("Controls", "action")}`}>{b().label}</Text>
-                        <Show when={b().locked}>
-                          <Icon class="@Layout.content size-icon-sm text-fg-subtle" name="lock" />
+                {(b, i) => (
+                  <View class="flex-col w-full">
+                    <Show when={i() > 0}>
+                      <View class={`mx-md ${packClass("Settings", "rule")}`} />
+                    </Show>
+                    <View
+                      class={`relative group/row flex-row items-center gap-x-lg min-h-row py-xs px-md ${packClass("Controls", "row")} ${packClass("List", "item")}`}
+                      focusCursor
+                      data-current={at() === b().id}
+                      data-conflict={b().conflict === true}
+                      data-listening={props.listening?.startsWith(`${b().id}:`) === true}
+                      data-locked={b().locked === true}
+                      onFocus={() => at.set(b().id)}
+                      onPointerEnter={() => at.set(b().id)}
+                    >
+                      <RowCursor when={at() === b().id} danger={b().conflict === true} />
+                      <View class="relative @Layout.fill min-w-0 flex-col gap-xxs">
+                        <View class="flex-row items-center gap-x-sm">
+                          <Text class={`truncate ${packClass("Settings", "label")} ${packClass("Controls", "action")}`}>{b().label}</Text>
+                          <Show when={b().locked}>
+                            <Icon class={`@Layout.content size-icon-sm ${packClass("Controls", "lock")}`} name="lock" />
+                          </Show>
+                        </View>
+                        <Show when={b().conflict}>
+                          <View class={`flex-row items-center gap-xs ${packClass("Controls", "conflict")}`}>
+                            <Icon class="size-icon-sm" name="info" />
+                            <Text>{t("screen.controls.conflict")}</Text>
+                          </View>
+                        </Show>
+                        <Show when={props.listening?.startsWith(`${b().id}:`)}>
+                          <Text class={packClass("Controls", "listening")}>{t("screen.controls.listening")}</Text>
                         </Show>
                       </View>
-                      <Show when={b().conflict}>
-                        <View class="flex-row items-center gap-xs text-danger">
-                          <Icon class="size-icon-sm" name="info" />
-                          <Text class="text-sm font-bold">{t("screen.controls.conflict")}</Text>
-                        </View>
-                      </Show>
-                      <Show when={props.listening?.startsWith(`${b().id}:`)}>
-                        <Text class="text-sm font-bold text-accent animate-pulse">{t("screen.controls.listening")}</Text>
-                      </Show>
+                      {cell(b(), "key")}
+                      <Show when={!props.hidePad}>{cell(b(), "pad")}</Show>
                     </View>
-                    {cell(b(), "key")}
-                    <Show when={!props.hidePad}>{cell(b(), "pad")}</Show>
                   </View>
                 )}
               </For>
             </Show>
           </View>
         </Scroll>
-      </View>
+      </Panel>
     </ScreenStage>
   );
 }

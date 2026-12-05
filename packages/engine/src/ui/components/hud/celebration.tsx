@@ -36,7 +36,8 @@ const SHELLS = [
  * burst, fireworks or a level badge, played once for each new shot id. A
  * reward over the HUD. The level badge is
  * an opaque foreground above every ray and particle: anticipation, impact,
- * then a still number under settling light. Celebrate's slots own its frame,
+ * then a still number under settling light, the title in stage type over a
+ * gilt rule capped with diamonds, a sheen sweeping along it. Celebrate's slots own its frame,
  * keyframe timing, backlight material and all four emitter resources. Packs
  * replace the treatment, not just its tint. Reduced motion keeps the badge
  * readable without particles or scale movement.
@@ -83,6 +84,13 @@ export function Celebration(props: CelebrationProps) {
                     <Text class={`relative max-w-full text-center ${packClass("Celebrate", "title")}`}>
                       {props.title || t("component.celebration.level-up")}
                     </Text>
+                    <View class={`relative flex-row items-center w-full gap-3 mt-2 ${packClass("Celebrate", "underline")}`}>
+                      <View class={packClass("Celebrate", "mark")} />
+                      <View class={`flex-1 overflow-hidden ${packClass("Celebrate", "rule")}`}>
+                        <View class={`absolute inset-y-0 start-0 w-1/3 ${packClass("Celebrate", "sweep")}`} />
+                      </View>
+                      <View class={packClass("Celebrate", "mark")} />
+                    </View>
                   </View>
                 </View>
               </View>

@@ -9,11 +9,11 @@ export interface AmmoCounterProps {
   class?: string;
   /** The weapon's name. */
   weapon: string;
-  /** Its fire mode: auto, burst or single (beside the name in words, and as three leaning pips: all lit for auto, two for burst, one for single); any other value shows no word and no lit pip. Default auto. */
+  /** Its fire mode: auto, burst or single (beside the name in words, and as three diamonds: all lit for auto, two for burst, one for single); any other value shows no word and no lit diamond. Default auto. */
   mode?: string;
   /** Rounds in the magazine, the large count; 0 or less is empty (danger ink, a shake, and Empty while not reloading). */
   magazine: number;
-  /** Rounds a full magazine holds: a leaning tick per round under the count, lit for each round left (a continuous strip past 60); 0 or less draws no ticks. */
+  /** Rounds a full magazine holds: a tick per round under the count, lit for each round left (a continuous strip past 60); 0 or less draws no ticks. */
   capacity: number;
   /** Rounds carried beyond the magazine. */
   reserve: number;
@@ -21,7 +21,7 @@ export interface AmmoCounterProps {
   reloading?: number;
   /** The fraction of capacity at or under which a non-empty magazine turns low (danger ink). Default 0.25. */
   low?: number;
-  /** The weapon held in reserve, on a small plate over the readout; empty hides it. */
+  /** The weapon held in reserve, on a line over the readout; empty hides it. */
   secondary?: string;
   /** The reserve weapon's rounds; negative hides the figure. Default -1. */
   secondaryAmmo?: number;
@@ -32,11 +32,11 @@ export interface AmmoCounterProps {
 /**
  * The player's ammunition: rounds in the magazine and in reserve, the
  * weapon's name and fire mode, reload progress and a reserve weapon. At
- * the screen's bottom corner on a tactical HUD plate lit at
- * its end: the reserve weapon on a small tag above, the weapon's name and
- * fire-mode pips as a caption, the magazine as the HUD's largest figure
- * with the reserve smaller beside it, and a tick per round under the count
- * (lit while loaded). Low and empty change the count's
+ * the screen's bottom corner straight over the scene (HudPlate minimal):
+ * the reserve weapon on a line above, the weapon's name as a kicker with
+ * its fire-mode diamonds, the magazine as the HUD's largest figure in stage
+ * type with the reserve smaller beside it, and a tick per round under the
+ * count (lit while loaded). Low and empty change the count's
  * ink and say so; a reload shows its progress. The game owns every count;
  * read only. The ticks' mask has no TSX surface: the ticks are separate
  * views.
@@ -61,7 +61,7 @@ export function AmmoCounter(props: AmmoCounterProps) {
       data-empty={empty()}
     >
       <Show when={(props.secondary ?? "") != ""}>
-        <View class={`flex-row items-center gap-1 max-w-full @Layout.text ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}`}>
+        <View class="flex-row items-center gap-1.5 max-w-full pe-3 @Layout.text">
           <Text class={`${packClass("AmmoCounter", "secondary")} whitespace-nowrap truncate @Layout.text`}>{props.secondary}</Text>
           <Show when={(props.secondaryAmmo ?? -1) >= 0}>
             <Text class={`@Layout.content ${packClass("AmmoCounter", "secondary-ammo")} whitespace-nowrap`}>{formatNumber(props.secondaryAmmo ?? 0)}</Text>
@@ -71,11 +71,11 @@ export function AmmoCounter(props: AmmoCounterProps) {
           </Show>
         </View>
       </Show>
-      <HudPlate variant="tactical" accent="end" tone={low() || empty() ? "danger" : "accent"} class="items-end max-w-full pe-4 gap-y-1">
+      <HudPlate variant="minimal" class="items-end max-w-full gap-y-1">
         <View class="flex-row items-center justify-end gap-x-1.5 max-w-full @Layout.text">
-          <View class="flex-row @Layout.content gap-x-0.75 @max-xs/ammo:hidden group-data-compact/ammo:hidden" data-auto={(props.mode ?? "auto") == "auto"} data-burst={(props.mode ?? "auto") == "burst"} data-single={(props.mode ?? "auto") == "single"}>
+          <View class="flex-row items-center @Layout.content gap-x-1 @max-xs/ammo:hidden group-data-compact/ammo:hidden" data-auto={(props.mode ?? "auto") == "auto"} data-burst={(props.mode ?? "auto") == "burst"} data-single={(props.mode ?? "auto") == "single"}>
             <For each={[0, 1, 2]}>
-              {(i) => <View class={`w-dot-lg h-meter-thin ${packClass("AmmoCounter", "mode-pip")}`} data-lit={lit(i())} />}
+              {(i) => <View class={packClass("AmmoCounter", "mode-pip")} data-lit={lit(i())} />}
             </For>
           </View>
           <Text class={`@Layout.text ${packClass("AmmoCounter", "weapon")} whitespace-nowrap truncate`}>{props.weapon}</Text>
@@ -114,7 +114,7 @@ export function AmmoCounter(props: AmmoCounterProps) {
         </Show>
         <Show when={(props.reloading ?? -1) >= 0}>
           <View class="flex-row items-center gap-x-1.5 w-full">
-            <HudLabel class={`@Layout.content ${packClass("AmmoCounter", "reloading")}`}>{t("shooter.ammo.reloading")}</HudLabel>
+            <HudLabel class="@Layout.content">{t("shooter.ammo.reloading")}</HudLabel>
             <View role="progressbar" label={t("shooter.ammo.reloading")} valueMin={0} valueMax={1} valueNow={reload()} class={`@Layout.fill h-meter-thin ${packClass("AmmoCounter", "reload-track")} overflow-hidden`}>
               <View class={`h-full ${packClass("AmmoCounter", "reload-fill")}`} style={{ width: `${reload() * 100}%` }} />
             </View>

@@ -1,5 +1,6 @@
-import { Show, Text, View, createChange, createEffect, createRepeat, createSignal, definePrimitive, snap, stepKey, untrack, useClock, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Show, Text, View, createChange, createEffect, createRepeat, createSignal, definePrimitive, snap, stepKey, t, untrack, useClock, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
+import "./number-input.en.strings.ts";
 
 export interface NumberInputOptions {
   /** The number. Given, the game owns it: a step, key, or typed commit reports the next one with `onValueChange`. Left out, the input keeps its own, from `defaultValue`. */
@@ -187,7 +188,7 @@ export function NumberInput(props: NumberInputProps): UiChild {
               disabled={inst.state().disabled || inst.state().value <= inst.api.lo()}
               onPress={(e) => inst.api.set(inst.api.lo(), { reason: "quick", event: e })}
             >
-              Min
+              {t("control.numberInput.min")}
             </Button>
           </Show>
           <Show when={hasMin() && hasMax()}>
@@ -198,7 +199,7 @@ export function NumberInput(props: NumberInputProps): UiChild {
               disabled={inst.state().disabled || inst.state().value === halfValue()}
               onPress={(e) => inst.api.set(halfValue(), { reason: "quick", event: e })}
             >
-              Half
+              {t("control.numberInput.half")}
             </Button>
           </Show>
           <Show when={hasMax()}>
@@ -209,7 +210,7 @@ export function NumberInput(props: NumberInputProps): UiChild {
               disabled={inst.state().disabled || inst.state().value >= inst.api.hi()}
               onPress={(e) => inst.api.set(inst.api.hi(), { reason: "quick", event: e })}
             >
-              Max
+              {t("control.numberInput.max")}
             </Button>
           </Show>
         </View>

@@ -33,7 +33,7 @@ export interface CreditsScreenProps {
  * Rolls the game's credits, which the player can speed up or leave: given
  * the sections of names and roles, how far the roll has run, and the logo.
  * The credits: a roll over the key art's veil, the logo or wordmark at its
- * head, each section's heading in large display type between gold rules and
+ * head, each section's heading between ruled diamonds and
  * its people beneath (role over name, two columns for a long section), then
  * the end and licences the caller supplies.
  * The game moves the roll (offset); it reports onBack and onFaster.
@@ -64,18 +64,18 @@ export function CreditsScreen(props: CreditsScreenProps) {
         <View class="absolute top-0 inset-x-0 items-center gap-y-section pt-section pb-section px-xl" style={{ translate: `0 ${-props.offset}px` }}>
           <Show when={props.logo === 0} fallback={<Art class="w-full max-w-pane-sm aspect-12/5 h-auto object-contain" kind="logo" src={props.logo} />}>
             <Show when={props.name}>
-              <Text class={`text-center max-w-full ${packClass("Title", "wordmark")} @max-md/credits-body:text-display-xl`}>{props.name}</Text>
+              <Text class={`text-center max-w-full text-display-2xl ${packClass("Title", "wordmark")} @max-md/credits-body:text-display-xl`}>{props.name}</Text>
             </Show>
           </Show>
           <For each={[...props.sections, ...engineCredits.map((s) => ({ ...s, title: t(s.title) }))]}>
             {(s) => (
             <View class="w-full max-w-pane-lg items-center text-center gap-y-lg">
               <View class="flex-row items-center justify-center gap-md w-full">
-                <View class={`@Layout.fill max-w-xxl h-line-thick ${packClass("Credits", "rule")}`} />
-                <View class={`size-dot-lg rotate-45 ${packClass("Credits", "stud")}`} />
-                <Text class={`${packClass("Credits", "heading")} @max-md/credits-body:text-display-sm`}>{s().title}</Text>
-                <View class={`size-dot-lg rotate-45 ${packClass("Credits", "stud")}`} />
-                <View class={`@Layout.fill max-w-xxl h-line-thick ${packClass("Credits", "rule-end")}`} />
+                <View class={`@Layout.fill max-w-xxl ${packClass("Screen", "rule")}`} />
+                <View class={packClass("Screen", "mark")} />
+                <Text class={`text-display-sm @max-md/credits-body:text-title ${packClass("Credits", "heading")}`}>{s().title}</Text>
+                <View class={packClass("Screen", "mark")} />
+                <View class={`@Layout.fill max-w-xxl ${packClass("Screen", "rule", "end")}`} />
               </View>
               <View class={`w-full gap-x-xxl gap-y-lg ${s().names.length > 3 ? "@Layout.grid grid-cols-2 @max-md/credits-body:grid-cols-1" : "flex-col items-center"}`}>
                 <For each={s().names}>
@@ -84,7 +84,7 @@ export function CreditsScreen(props: CreditsScreenProps) {
                       <Show when={n().role}>
                         <Text class={packClass("Credits", "role")}>{n().role}</Text>
                       </Show>
-                      <Text class={`${packClass("Credits", "name")} @max-md/credits-body:text-2xl`}>{n().name}</Text>
+                      <Text class={`text-3xl @max-md/credits-body:text-2xl ${packClass("Credits", "name")}`}>{n().name}</Text>
                     </View>
                   )}
                 </For>

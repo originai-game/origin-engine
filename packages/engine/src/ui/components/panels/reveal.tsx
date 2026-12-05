@@ -1,6 +1,6 @@
 import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
-import { EmptyState } from "../base/empty-state";
+import { GameTile } from "../base/game-tile";
 import { Spinner } from "../base/spinner";
 import { Flourish } from "../hud/flourish";
 import "./meta.en.strings.ts";
@@ -20,15 +20,15 @@ function rarityLabel(tier: string): string {
 export interface RevealReward {
   /** The reward's key, reported with inspect; a new key pops in with its burst and sound. */
   id: string;
-  /** Its name on the card, clamped to three lines. */
+  /** Its name under its slot, clamped to two lines. */
   name: string;
-  /** Its icon, large on the card. */
+  /** Its icon, large on its slot. */
   icon: string;
   /** The game's formatted amount (×3, 1,250); empty hides it. */
   amount: string;
-  /** common, uncommon, rare, epic, legendary or mythic (any other word is common): its frame, glow, burst and the word on the card. */
+  /** common, uncommon, rare, epic, legendary or mythic (any other word is common): its slot's rim, its burst and the word under it. */
   rarity: string;
-  /** New to the player: a gold New banner. */
+  /** New to the player: a gold New kicker under its slot. */
   fresh: boolean;
 }
 
@@ -43,7 +43,7 @@ export interface RevealProps {
   body?: string;
   /** The sealed prize's icon (chest, crate, gift, lootBag); empty or omitted uses the chest. */
   icon?: string;
-  /** The prize's rarity (common, uncommon, rare, epic, legendary, mythic): the medallion's frame and the colour of its light; empty, omitted or any other word is legendary. */
+  /** The prize's rarity (common, uncommon, rare, epic, legendary, mythic): the emblem's rim and the colour of its light; empty, omitted or any other word is legendary. */
   rarity?: string;
   /**
    * The stage, which the game drives: sealed (the prize waits, Open), loading
@@ -64,27 +64,29 @@ export interface RevealProps {
   continueLabel?: string;
   /** Prevent opening, skipping, inspecting and continuing. Default false. */
   disabled?: boolean;
-  /** Fires when the player presses Continue (shown once revealed and complete): the event only. */
+  /** Fires when the player presses Continue or `confirm` (once revealed and complete): the event only. */
   onContinue?: (e: UiEvent) => void;
-  /** Fires when the player presses a revealed reward's card; key is the reward's id. */
+  /** Fires when the player presses a revealed reward's slot; key is the reward's id. */
   onInspect?: (e: UiEvent, key?: string) => void;
-  /** Fires when the player presses Open while the state is sealed: the event only; the game moves the state on. */
+  /** Fires when the player presses Open or `confirm` while the state is sealed: the event only; the game moves the state on. */
   onOpen?: (e: UiEvent) => void;
-  /** Fires when the player presses Reveal all (shown with canSkip while opening, or revealed but not complete): the event only. */
+  /** Fires when the player presses Reveal all or `details` (with canSkip while opening, or revealed but not complete): the event only. */
   onSkip?: (e: UiEvent) => void;
 }
 
 /**
  * Shows the player what they won from a chest, crate or gift as the game
  * reveals it: the sealed prize to open, then each reward with its rarity.
- * A reward ceremony on a dark stage that reads over any theme: the sealed
- * prize as a large medallion centre-stage over a radial glow and turning
- * rays, breathing while it waits for a gold Open; a charge and burst while
+ * A reward ceremony staged on a dark scrim over the scene: a ruled title
+ * capped with diamonds under its kicker; the sealed prize as a large
+ * diamond emblem in its rarity's rim over gilt sweeps and its rarity's
+ * light, breathing while it waits for the keyed gold Open; a charge while
  * the game opens it; then the rewards it passes arrive one after another
- * as tall cards in their rarity's frame and light (a burst, the reward
- * sound and a pop for each), the game's total under them and a gold
- * Continue. The game drives every stage through `state` and `rewards`;
- * the component decides no contents.
+ * as rarity-rimmed slots (a burst, the reward sound and a pop for each)
+ * with their names and rarity in its ink, a New kicker on a fresh one, the
+ * game's total as a gold figure and the keyed Continue. The game drives
+ * every stage through `state` and `rewards`; the component decides no
+ * contents.
  *
  * Also known as: loot box, chest opening, gacha pull, unboxing, loot drop, reward ceremony.
  */
@@ -96,63 +98,56 @@ export function Reveal(props: RevealProps) {
   const revealed = () => state() === "revealed";
   const complete = () => revealed() && (props.complete ?? true);
   const title = () => props.title || t("meta.reveal.title");
+  const skippable = () => (opening() || (revealed() && !complete())) && (props.canSkip ?? true);
+  const disabled = () => props.disabled ?? false;
 
   const medallion = (size: string) => (
     <View class={`relative items-center justify-center ${size}`}>
       <View class={`absolute -inset-xxl ${packClass("Reveal", "rays")}`} />
       <View class={`absolute -inset-xl ${packClass("Reveal", "glow", prize())}`} />
-      <View class={`relative size-full items-center justify-center ${packClass("Reveal", "emblem", prize())} ${opening() ? packClass("Reveal", "emblem-charge") : packClass("Reveal", "emblem-idle")}`}>
-        <Icon class={`size-3/5 ${packClass("Reveal", "emblem-icon")}`} name={props.icon || "chest"} />
+      <View class={`absolute inset-0 items-center justify-center ${opening() ? packClass("Reveal", "emblem-charge") : packClass("Reveal", "emblem-idle")}`}>
+        <View class={`absolute inset-1/8 ${packClass("Reveal", "emblem")} ${packClass("Tile", "rarity", prize())}`} />
+        <Icon class={`relative size-1/2 ${packClass("Reveal", "emblem-icon")}`} name={props.icon || "chest"} />
       </View>
     </View>
   );
 
-  const rewardCard = (reward: () => RevealReward) => {
+  const rewardSlot = (reward: () => RevealReward) => {
     const tier = () => rarityOf(reward().rarity);
     return (
-      <View class={`w-5xl max-w-full @max-reflow/reveal-body:w-full ${packClass("List", "item")}`}>
-        <Flourish kind="reveal" rarity={tier()} shots={[{ id: reward().id }]} class="w-full">
-          <Button
-            variant="ghost"
-            class={`group/reward relative w-full p-0 ${packClass("Reveal", "reward")}`}
-            disabled={props.disabled ?? false}
-            label={t("meta.reveal.reward", { name: reward().name, rarity: rarityLabel(tier()) })}
-            onPress={(e) => props.onInspect?.(e, reward().id)}
-            sound="reward"
-            cue="pop"
-            cueKey={reward().id}
-            data-rarity={tier()}
-          >
-            <View class={`relative w-full flex-col items-center text-center overflow-hidden normal-case tracking-normal ${packClass("Reveal", "card")} ${packClass("Card", "rarity", tier())}`}>
-              <View class={`absolute inset-0 ${packClass("Reveal", "card-glow", tier())}`} />
-              <View class="relative w-full aspect-square items-center justify-center">
-                <Icon class={`size-3/5 ${packClass("Reveal", "reward-icon")}`} name={reward().icon} />
-                <Show when={reward().amount}>
-                  <Text class={`absolute bottom-xs end-sm ${packClass("Reveal", "reward-amount")}`}>{reward().amount}</Text>
-                </Show>
-              </View>
-              <View class={`relative w-full items-center gap-xxs px-sm py-sm ${packClass("Reveal", "card-foot")}`}>
-                <Text class={`max-w-full line-clamp-3 text-center ${packClass("Reveal", "reward-name")}`}>{reward().name}</Text>
-                <Text class={`${packClass("Reveal", "reward-tier", tier())}`}>{rarityLabel(tier())}</Text>
-              </View>
-              <Show when={reward().fresh}>
-                <View class={`absolute top-sm start-0 ps-sm pe-md py-xxs ${packClass("Reveal", "new")}`}>
-                  <Text class="whitespace-nowrap">{t("meta.new")}</Text>
-                </View>
+      <View class={`@Layout.content w-action items-center gap-1 ${packClass("List", "item")}`} data-rarity={tier()}>
+        <Show when={reward().fresh} fallback={<View class="h-xs" />}>
+          <Text class={`h-xs mb-1 ${packClass("Reveal", "new")}`}>{t("meta.new")}</Text>
+        </Show>
+        <Flourish kind="reveal" rarity={tier()} shots={[{ id: reward().id }]}>
+          <View class="relative" sound="reward" cue="pop" cueKey={reward().id}>
+            <GameTile
+              size="lg"
+              icon={reward().icon}
+              name={reward().name}
+              label={t("meta.reveal.reward", { name: reward().name, rarity: rarityLabel(tier()) })}
+              rarity={tier()}
+              disabled={disabled()}
+              onPress={(e) => props.onInspect?.(e, reward().id)}
+            >
+              <Show when={reward().amount}>
+                <Text class={`absolute bottom-xxs end-xs ${packClass("Reveal", "reward-amount")}`}>{reward().amount}</Text>
               </Show>
-            </View>
-          </Button>
+            </GameTile>
+          </View>
         </Flourish>
+        <Text class={`max-w-full line-clamp-2 text-center ${packClass("Reveal", "reward-name")}`}>{reward().name}</Text>
+        <Text class={packClass("Reveal", "reward-tier", tier())}>{rarityLabel(tier())}</Text>
       </View>
     );
   };
 
   const grid = () => (
     <View
-      class={`flex-row flex-wrap justify-center items-start w-full p-md gap-lg @max-reflow/reveal-body:@Layout.grid @max-reflow/reveal-body:grid-cols-2 @max-reflow/reveal-body:gap-md ${packClass("List", "cascade")}`}
+      class={`flex-row flex-wrap justify-center items-start w-full p-md gap-x-lg gap-y-md ${packClass("List", "cascade")}`}
       label={title()}
     >
-      <For each={rewards()} key={(r) => r.id}>{(r) => rewardCard(r)}</For>
+      <For each={rewards()} key={(r) => r.id}>{(r) => rewardSlot(r)}</For>
     </View>
   );
 
@@ -161,14 +156,28 @@ export function Reveal(props: RevealProps) {
       class={`@container/reveal-body relative @Layout.fill w-full items-center gap-md p-lg overflow-hidden ${packClass("Reveal", "root")} ${props.class ?? ""}`}
       label={title()}
       busy={state() === "loading" || opening()}
+      onAction={{
+        confirm: (e) => {
+          if (disabled()) return;
+          if (state() === "sealed") props.onOpen?.(e);
+          else if (complete()) props.onContinue?.(e);
+        },
+        details: (e) => { if (!disabled() && skippable()) props.onSkip?.(e); },
+      }}
     >
       <View class={`absolute inset-0 pointer-events-none ${packClass("Reveal", "stage")}`} />
 
-      <View class="relative w-full items-center text-center gap-xxs">
+      <View class="relative w-full items-center text-center gap-sm">
         <Show when={props.kicker}>
           <Text class={packClass("Reveal", "kicker")}>{props.kicker}</Text>
         </Show>
-        <Text class={packClass("Reveal", "title")}>{title()}</Text>
+        <View class="flex-row items-center justify-center gap-md w-full">
+          <View class={`@Layout.fill max-w-3xl ${packClass("Reveal", "rule")}`} />
+          <View class={`size-dot-lg @Layout.content ${packClass("Reveal", "cap")}`} />
+          <Text class={`min-w-0 ${packClass("Reveal", "title")}`}>{title()}</Text>
+          <View class={`size-dot-lg @Layout.content ${packClass("Reveal", "cap")}`} />
+          <View class={`@Layout.fill max-w-3xl ${packClass("Reveal", "rule")}`} />
+        </View>
       </View>
 
       <Show
@@ -199,8 +208,9 @@ export function Reveal(props: RevealProps) {
         <Show
           when={rewards().length}
           fallback={
-            <View class="relative @Layout.fill items-center justify-center w-full">
-              <EmptyState title={t("meta.reveal.empty")} icon={props.icon || "chest"} />
+            <View class="relative @Layout.fill items-center justify-center w-full gap-lg">
+              {medallion("size-4xl")}
+              <Text class={packClass("Reveal", "body")}>{t("meta.reveal.empty")}</Text>
             </View>
           }
         >
@@ -218,17 +228,17 @@ export function Reveal(props: RevealProps) {
 
       <View class="relative flex-row flex-wrap items-center justify-center w-full gap-md pt-xs">
         <Show when={state() === "sealed"}>
-          <Button variant="primary" size="lg" class="min-w-6xl px-xl" disabled={props.disabled ?? false} label={t("meta.reveal.open")} onPress={(e) => props.onOpen?.(e)}>
+          <Button variant="primary" size="lg" action="confirm" class="min-w-6xl px-xl" disabled={disabled()} label={t("meta.reveal.open")} onPress={(e) => props.onOpen?.(e)}>
             <Text class="whitespace-nowrap">{t("meta.reveal.open")}</Text>
           </Button>
         </Show>
-        <Show when={(opening() || (revealed() && !complete())) && (props.canSkip ?? true)}>
-          <Button size="lg" class="min-w-action px-xl" disabled={props.disabled ?? false} label={t("meta.reveal.revealAll")} onPress={(e) => props.onSkip?.(e)}>
+        <Show when={skippable()}>
+          <Button size="lg" action="details" class="min-w-action px-xl" disabled={disabled()} label={t("meta.reveal.revealAll")} onPress={(e) => props.onSkip?.(e)}>
             <Text class="whitespace-nowrap">{t("meta.reveal.revealAll")}</Text>
           </Button>
         </Show>
         <Show when={complete()}>
-          <Button variant="primary" size="lg" class="min-w-6xl px-xl" disabled={props.disabled ?? false} label={props.continueLabel || t("meta.continue")} onPress={(e) => props.onContinue?.(e)}>
+          <Button variant="primary" size="lg" action="confirm" class="min-w-6xl px-xl" disabled={disabled()} label={props.continueLabel || t("meta.continue")} onPress={(e) => props.onContinue?.(e)}>
             <Text class="whitespace-nowrap">{props.continueLabel || t("meta.continue")}</Text>
           </Button>
         </Show>
@@ -255,4 +265,4 @@ export const fixtures: Record<string, Partial<RevealProps>> = {
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"confirm":"Choose"} as const;
+export const actions = {"confirm":"Continue","details":"Reveal all"} as const;

@@ -1,8 +1,9 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
-import { Toolbar } from "../../controls/toolbar";
-import { EmptyState } from "../base/empty-state";
+import { Panel } from "../../controls/panel";
+import { GameTile } from "../base/game-tile";
+import { ItemDelta } from "./item-card";
 import "./shooter.en.strings.ts";
 
 export interface LoadoutCategory {
@@ -53,7 +54,7 @@ export interface LoadoutSlot {
   image?: Texture | 0;
   /** An icon of the style's atlas (default sword; a lock while locked). */
   icon?: string;
-  /** common, uncommon, rare, epic, legendary or mythic: its rim and glow, and a rarity tag on the weapon in view; any other word rims as common, empty shows no tag. */
+  /** common, uncommon, rare, epic, legendary or mythic: its slot's rim and glow, and a rarity kicker over the weapon in view's name; any other word rims as common, empty shows no kicker. */
   rarity?: string;
   /** A short line under the name (ammunition, class). */
   detail?: string;
@@ -61,11 +62,11 @@ export interface LoadoutSlot {
   stats?: ReadonlyArray<LoadoutWeaponStat>;
   /** Its attachment points; empty hides them. */
   attachments?: ReadonlyArray<LoadoutAttachment>;
-  /** It is carried now: an Equipped tag, and Equip reads Equipped and is disabled. */
+  /** It is carried now: a gilt diamond and the word Equipped on its art, and Equip reads Equipped and is disabled. */
   equipped?: boolean;
-  /** It cannot be chosen yet (veiled, its art a lock, shown with its cost); Equip is disabled. */
+  /** It cannot be chosen yet (dimmed, its art a lock, shown with its cost); Equip is disabled. */
   locked?: boolean;
-  /** Its cost text, with a coin on the card's corner; empty is none. */
+  /** Its cost text, in gold figures with a coin after its line; empty is none. */
   cost?: string;
 }
 
@@ -74,9 +75,9 @@ export interface LoadoutProps {
   class?: string;
   /** The page's heading; empty takes the kit's (Loadout). */
   title?: string;
-  /** Buy-phase credits as the game words them; empty hides the wallet. */
+  /** Buy-phase credits as the game words them, in a well at the band's end; empty hides it. */
   credits?: string;
-  /** A second economy line (Min next round: 2,400), in the wallet; empty hides it. */
+  /** A second economy line (Min next round: 2,400), the band's kicker under the heading while credits are shown; empty hides it. */
   minNextRound?: string;
   /** The slot groups in order, each a heading over the slots whose category is its id. */
   categories?: ReadonlyArray<LoadoutCategory>;
@@ -99,7 +100,6 @@ export interface LoadoutProps {
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
 const rarity = (r: string | undefined) => (RARITIES.has(r ?? "") ? (r as string) : "common");
 const pct = (v: number, max: number) => `${Math.min(Math.max(v / Math.max(max, 1e-9), 0), 1) * 100}%`;
-const KEY = `@Layout.content pointer-coarse:hidden ${packClass("Loadout", "key")}`;
 
 function Art(props: { slot: LoadoutSlot; iconClass: string }) {
   return (
@@ -112,13 +112,17 @@ function Art(props: { slot: LoadoutSlot; iconClass: string }) {
 /**
  * The player's weapons to carry: each by category with its cost and rarity,
  * the one in view's stats against the equipped one and its attachments; the
- * player equips one. A shooter's loadout: the wallet up top, the weapons as
- * cards grouped by category (big weapon art on a rarity-rimmed card, name,
- * ammunition line, cost, Equipped tag, a locked card veiled), and beside
- * them the weapon in view large: its art, rarity, stat bars showing the
- * game's gain or loss against the equipped weapon, its attachment slots, and
- * a big gold Equip (also the details action, X or pad Y). The game owns
- * prices, stats and comparisons.
+ * player equips one. A shooter's loadout in one window: the heading and the
+ * economy line on the band, the credits in a well at its end; in the body
+ * the weapons as plates grouped under category kickers (the weapon's art in
+ * a rarity-rimmed slot, a gilt diamond and the word on the equipped one, a
+ * lock on a locked one, the name, its line and its cost in gold figures),
+ * and beside them the weapon in view in a well: its art large, its rarity as
+ * a kicker, its name, a ruled list of stat bars with the gain or loss against
+ * the equipped weapon (a triangle and the figure in green or red), and its
+ * attachment slots. The foot holds Back (the back action) and a gold Equip
+ * (the details action, X or pad Y). The game owns prices, stats and
+ * comparisons.
  *
  * Also known as: armory, weapon select, buy menu, gunsmith, arsenal, class setup.
  */
@@ -129,32 +133,57 @@ export function Loadout(props: LoadoutProps) {
   const categoryLabel = (c: LoadoutCategory) => (c.label ?? "") != "" ? c.label : t(`shooter.loadout.category.${c.id}`);
   const canEquip = () => (props.canEquip ?? true) && selected() !== undefined && !selected()?.locked && !selected()?.equipped;
   const equip = (e: UiEvent) => { if (canEquip()) props.onEquip?.(e, props.selected ?? ""); };
+  const equipLabel = () => (selected()?.equipped ? t("shooter.loadout.equipped") : t("shooter.loadout.equip"));
   return (
-    <View class={`@container/loadout-body w-full h-full max-w-full flex-col gap-y-4 ${packClass("Loadout", "root")} ${props.class ?? ""}`} role="group" label={heading()} onAction={{ details: equip }}>
-      <View class="@Layout.content flex-row flex-wrap items-center justify-between gap-3 w-full">
-        <Text role="heading" level={2} class={`@Layout.text truncate ${packClass("Loadout", "heading")}`}>{heading()}</Text>
-        <Show when={(props.credits ?? "") !== ""}>
-          <View class={`@Layout.content flex-row items-center gap-x-3 ${packClass("Loadout", "wallet")}`} role="status" label={t("shooter.loadout.credits")}>
-            <Icon class={`size-icon-xl ${packClass("Loadout", "cost-icon")}`} name="coin" />
-            <Text class={`${packClass("Loadout", "credits")} ${packClass("Count", "roll")}`}>{props.credits}</Text>
-            <Show when={(props.minNextRound ?? "") !== ""}>
-              <Text class={packClass("Loadout", "floor")}>{props.minNextRound}</Text>
-            </Show>
-          </View>
-        </Show>
-      </View>
-      <View class="@Layout.fill flex-row items-stretch gap-5 min-h-0 w-full @max-reflow/loadout-body:flex-col @max-reflow/loadout-body:gap-3">
-        <Scroll class={`@Layout.fill min-w-0 ${packClass("Loadout", "list")}`} contentClass="w-full flex-col gap-y-4 p-1 pb-4">
-          <Show when={slots().length > 0} fallback={<EmptyState icon="shield" title={t("shooter.loadout.empty")} />}>
+    <Panel
+      onAction={{ details: equip, back: (e) => props.onBack?.(e) }}
+      variant="tight"
+      icon="sword"
+      title={heading()}
+      subtitle={(props.credits ?? "") !== "" ? props.minNextRound : ""}
+      class={`w-full h-full max-w-full ${props.class ?? ""}`}
+      headerActions={(props.credits ?? "") !== "" ? () => (
+        <View class={`@Layout.content ${packClass("Loadout", "wallet")}`} role="status" label={t("shooter.loadout.credits")}>
+          <Icon class={`size-icon-lg ${packClass("Loadout", "wallet-icon")}`} name="coin" />
+          <Text class={`whitespace-nowrap ${packClass("Loadout", "credits")} ${packClass("Count", "roll")}`}>{props.credits}</Text>
+        </View>
+      ) : undefined}
+      footer={() => (
+        <View class="flex-row items-center justify-end w-full gap-md">
+          <Button size="lg" action="back" class="gap-2" label={t("shooter.loadout.back")} onPress={(e) => props.onBack?.(e)}>
+            <Text>{t("shooter.loadout.back")}</Text>
+          </Button>
+          <Show when={selected()}>
+            <Button size="lg" variant="primary" action="details" class="min-w-6xl gap-2" label={equipLabel()} disabled={!canEquip()} onPress={equip}>
+              <Text>{equipLabel()}</Text>
+            </Button>
+          </Show>
+        </View>
+      )}
+    >
+      <View class="@container/loadout-body @Layout.fill w-full min-h-0">
+      <View class="@Layout.fill w-full min-h-0 flex-row items-stretch gap-md @max-xxl/loadout-body:flex-col">
+        <Scroll class="@Layout.fill min-w-0 min-h-0 mask-scroll-y" contentClass="w-full flex-col gap-md p-xxs pb-md">
+          <Show
+            when={slots().length > 0}
+            fallback={
+              <View class={`w-full min-h-3xl items-center justify-center p-lg ${packClass("Loadout", "empty")}`}>
+                <Text class={packClass("Loadout", "empty-text")}>{t("shooter.loadout.empty")}</Text>
+              </View>
+            }
+          >
             <For each={props.categories ?? []} key={(c) => c.id}>
               {(c) => (
-                <View class="flex-col gap-y-2 w-full" role="group" label={categoryLabel(c())}>
-                  <Text role="heading" level={3} class={packClass("Loadout", "category")}>{categoryLabel(c())}</Text>
-                  <View class={`@Layout.grid grid-cols-fill-tile gap-3 ${packClass("List", "cascade")}`} role="listbox" label={categoryLabel(c())}>
+                <View class="flex-col gap-sm w-full" role="group" label={categoryLabel(c())}>
+                  <View class="flex-row items-center gap-sm w-full">
+                    <Text role="heading" level={3} class={`@Layout.content ${packClass("Loadout", "category")}`}>{categoryLabel(c())}</Text>
+                    <View class={`@Layout.fill ${packClass("Loadout", "rule")}`} />
+                  </View>
+                  <View class={`@Layout.grid grid-cols-fill-tile gap-sm ${packClass("List", "cascade")}`} role="listbox" label={categoryLabel(c())}>
                     <For each={slots().filter((s) => s.category == c().id)} key={(s) => s.id}>
                       {(s) => (
                         <View
-                          class={`group/item relative flex-col overflow-hidden min-w-0 ${packClass("Loadout", "card")} ${packClass("Card", "rarity", rarity(s().rarity))} ${s().id == props.selected ? packClass("Loadout", "card", "selected") : ""} ${s().locked ? packClass("State", "locked") : ""} ${packClass("List", "item")}`}
+                          class={`group/item relative flex-col gap-xs min-w-0 ${packClass("List", "item")} ${packClass("Loadout", "card")}`}
                           role="option"
                           label={s().name}
                           description={[s().detail ?? "", s().equipped ? t("shooter.loadout.equipped") : "", s().locked ? t("shooter.loadout.locked") : "", s().cost ?? ""].filter((x) => x !== "").join(" · ")}
@@ -164,20 +193,26 @@ export function Loadout(props: LoadoutProps) {
                           data-locked={s().locked === true}
                         >
                           <View class={`relative w-full aspect-5/2 flex-row items-center justify-center overflow-hidden ${packClass("Loadout", "art", rarity(s().rarity))}`}>
+                            <View class={`absolute inset-0 ${packClass("Loadout", "glow", rarity(s().rarity))}`} />
                             <Art slot={s()} iconClass={`size-icon-display ${packClass("Loadout", "icon")}`} />
                             <Show when={s().equipped}>
-                              <Text class={`absolute top-xs start-xs ${packClass("Loadout", "equipped")}`}>{t("shooter.loadout.equipped")}</Text>
-                            </Show>
-                            <Show when={(s().cost ?? "") != ""}>
-                              <View class={`absolute bottom-xs end-xs flex-row items-center gap-x-1 ${packClass("Loadout", "price")}`}>
-                                <Icon class={`size-icon-sm ${packClass("Loadout", "cost-icon")}`} name="coin" />
-                                <Text class={`whitespace-nowrap ${packClass("Loadout", "cost")}`}>{s().cost}</Text>
+                              <View class="absolute top-xs start-xs flex-row items-center gap-xs">
+                                <View class={`size-dot ${packClass("Loadout", "mark")}`} />
+                                <Text class={packClass("Loadout", "equipped")}>{t("shooter.loadout.equipped")}</Text>
                               </View>
                             </Show>
                           </View>
-                          <View class={`flex-col gap-y-0.5 px-2.5 py-2 w-full ${packClass("Loadout", "plate")}`}>
+                          <View class="flex-col gap-xxs w-full px-xxs">
                             <Text class={`w-full truncate ${packClass("Loadout", "name")}`}>{s().name}</Text>
-                            <Text class={`w-full truncate ${packClass("Loadout", "detail")}`}>{s().detail}</Text>
+                            <View class="flex-row items-center w-full gap-xs">
+                              <Text class={`@Layout.fill truncate ${packClass("Loadout", "detail")}`}>{s().detail}</Text>
+                              <Show when={(s().cost ?? "") != ""}>
+                                <View class="@Layout.content flex-row items-center gap-xxs">
+                                  <Icon class={`size-icon-sm ${packClass("Loadout", "cost-icon")}`} name="coin" />
+                                  <Text class={`whitespace-nowrap ${packClass("Loadout", "cost")}`}>{s().cost}</Text>
+                                </View>
+                              </Show>
+                            </View>
                           </View>
                         </View>
                       )}
@@ -188,90 +223,79 @@ export function Loadout(props: LoadoutProps) {
             </For>
           </Show>
         </Scroll>
-        <View class="w-pane-sm max-w-full flex-col justify-end gap-y-4 min-h-0 @max-reflow/loadout-body:w-full">
-          <Show when={selected()} keyed>
-            {(w) => (
-              <View class={`@Layout.fill w-full flex-col gap-3 min-h-0 ${packClass("Loadout", "inspector")}`} role="region" label={t("shooter.loadout.stats")}>
-                <View class={`relative w-full aspect-3/1 flex-row items-center justify-center overflow-hidden ${packClass("Loadout", "hero", rarity(w().rarity))}`} cue="pop" cueKey={w().id}>
-                  <Art slot={w()} iconClass={`size-xxl ${packClass("Loadout", "icon")}`} />
-                  <Show when={(w().rarity ?? "") !== ""}>
-                    <Text class={`absolute top-sm end-sm ${packClass("Loadout", "rarity", rarity(w().rarity))}`}>{t(`shooter.loadout.rarity.${rarity(w().rarity)}`)}</Text>
-                  </Show>
-                </View>
-                <View class="flex-col w-full">
-                  <Text class={`w-full line-clamp-2 overflow-hidden ${packClass("Loadout", "hero-name")}`}>{w().name}</Text>
-                  <Show when={(w().detail ?? "") !== ""}>
-                    <Text class={`w-full truncate ${packClass("Loadout", "detail")}`}>{w().detail}</Text>
-                  </Show>
-                </View>
-                <Scroll class={`@Layout.fill w-full ${packClass("Loadout", "list")}`} contentClass="w-full flex-col gap-3">
-                  <View class="flex-col gap-y-2.5 w-full" role="list" label={t("shooter.loadout.stats")}>
-                    <For each={w().stats ?? []} key={(st) => st.id}>
-                      {(st) => {
-                        const max = () => st().max ?? 100;
-                        const other = () => st().compare ?? st().value;
-                        const up = () => st().value > other();
-                        const low = () => Math.min(st().value, other());
-                        const high = () => Math.max(st().value, other());
-                        return (
-                          <View class="flex-row items-center gap-3 w-full" role="listitem" label={st().label} description={[st().display ?? String(st().value), st().deltaText ?? ""].filter((x) => x !== "").join(" ")}>
-                            <Text class={`@Layout.content w-3xl truncate ${packClass("Loadout", "stat-label")}`}>{st().label}</Text>
-                            <View class={`@Layout.fill relative h-meter-lg overflow-hidden ${packClass("Loadout", "track")}`} aria-hidden="true">
-                              <View class={`absolute inset-y-0 start-0 ${packClass("Loadout", "fill")}`} style={{ width: pct(low(), max()) }} />
-                              <Show when={other() !== st().value}>
-                                <View class={`absolute inset-y-0 ${packClass("Loadout", "gain", up() ? "up" : "down")}`} style={{ left: pct(low(), max()), width: pct(high() - low(), max()) }} />
-                              </Show>
-                            </View>
-                            <View class="@Layout.content w-xxl flex-row items-baseline justify-end gap-1.5">
-                              <Text class={packClass("Loadout", "stat-value")}>{st().display ?? String(st().value)}</Text>
-                              <Show when={(st().deltaText ?? "") !== "" && other() !== st().value}>
-                                <Text class={packClass("Loadout", "delta", up() ? "up" : "down")} cue="pop" cueKey={`${w().id}:${st().deltaText}`}>{st().deltaText}</Text>
-                              </Show>
-                            </View>
+        <Show when={selected()} keyed>
+          {(w) => (
+            <View class={`w-pane-sm max-w-full flex-col gap-sm min-h-0 p-md @max-xxl/loadout-body:w-full @max-xxl/loadout-body:h-1/2 ${packClass("Loadout", "inspector")}`} role="region" label={t("shooter.loadout.stats")}>
+              <View class={`@Layout.content relative w-full aspect-3/1 flex-row items-center justify-center overflow-hidden @max-xxl/loadout-body:h-3xl ${packClass("Loadout", "art", rarity(w().rarity))}`} cue="pop" cueKey={w().id}>
+                <View class={`absolute inset-0 ${packClass("Loadout", "glow", rarity(w().rarity))}`} />
+                <Art slot={w()} iconClass={`size-xxl ${packClass("Loadout", "icon")}`} />
+              </View>
+              <View class="@Layout.content flex-col w-full gap-xxs">
+                <Show when={(w().rarity ?? "") !== ""}>
+                  <Text class={packClass("Loadout", "rarity", rarity(w().rarity))}>{t(`shooter.loadout.rarity.${rarity(w().rarity)}`)}</Text>
+                </Show>
+                <Text class={`w-full line-clamp-2 overflow-hidden ${packClass("Loadout", "hero-name")}`}>{w().name}</Text>
+                <Show when={(w().detail ?? "") !== ""}>
+                  <Text class={`w-full truncate ${packClass("Loadout", "detail")}`}>{w().detail}</Text>
+                </Show>
+              </View>
+              <View class={`@Layout.content w-full ${packClass("Loadout", "rule")}`} role="separator" />
+              <Scroll class="@Layout.fill w-full min-h-0 mask-scroll-y" contentClass="w-full flex-col gap-sm">
+                <View class="flex-col w-full" role="list" label={t("shooter.loadout.stats")}>
+                  <For each={w().stats ?? []} key={(st) => st.id}>
+                    {(st) => {
+                      const max = () => st().max ?? 100;
+                      const other = () => st().compare ?? st().value;
+                      const up = () => st().value > other();
+                      const low = () => Math.min(st().value, other());
+                      const high = () => Math.max(st().value, other());
+                      return (
+                        <View class="flex-row items-center gap-sm w-full min-h-control" role="listitem" label={st().label} description={[st().display ?? String(st().value), st().deltaText ?? ""].filter((x) => x !== "").join(" ")}>
+                          <Text class={`@Layout.content w-3xl truncate ${packClass("Loadout", "stat-label")}`}>{st().label}</Text>
+                          <View class={`@Layout.fill relative h-meter overflow-hidden ${packClass("Loadout", "track")}`} aria-hidden="true">
+                            <View class={`absolute inset-y-0 start-0 ${packClass("Loadout", "fill")}`} style={{ width: pct(low(), max()) }} />
+                            <Show when={other() !== st().value}>
+                              <View class={`absolute inset-y-0 ${packClass("Loadout", "gain")}`} data-up={up()} data-down={!up()} style={{ left: pct(low(), max()), width: pct(high() - low(), max()) }} />
+                            </Show>
                           </View>
-                        );
-                      }}
+                          <Text class={`@Layout.content w-lg text-end ${packClass("Loadout", "stat-value")}`}>{st().display ?? String(st().value)}</Text>
+                          <View class="@Layout.content flex-row justify-end w-xl" cue="pop" cueKey={`${w().id}:${st().deltaText}`}>
+                            <Show when={(st().deltaText ?? "") !== "" && other() !== st().value}>
+                              <ItemDelta text={st().deltaText!} trend={up() ? "up" : "down"} />
+                            </Show>
+                          </View>
+                        </View>
+                      );
+                    }}
+                  </For>
+                </View>
+                <Show when={(w().attachments ?? []).length > 0}>
+                  <Text class={packClass("Loadout", "section")}>{t("shooter.loadout.attachments")}</Text>
+                  <View class="flex-row flex-wrap gap-sm w-full" role="group" label={t("shooter.loadout.attachments")}>
+                    <For each={w().attachments ?? []} key={(a) => a.id}>
+                      {(a) => (
+                        <GameTile
+                          size="sm"
+                          icon={a().locked ? "lock" : (a().name ?? "") !== "" ? (a().icon || "gear") : undefined}
+                          empty={(a().name ?? "") === "" && !a().locked}
+                          emptyIcon="plus"
+                          locked={a().locked || w().locked}
+                          caption={a().slot}
+                          label={a().slot}
+                          valueText={(a().name ?? "") !== "" ? a().name : t("shooter.loadout.emptySlot")}
+                          onPress={(e) => props.onAttachment?.(e, w().id, a().id)}
+                        />
+                      )}
                     </For>
                   </View>
-                  <Show when={(w().attachments ?? []).length > 0}>
-                    <Text class={packClass("Loadout", "section")}>{t("shooter.loadout.attachments")}</Text>
-                    <Toolbar class="grid grid-cols-4 gap-2 w-full" label={t("shooter.loadout.attachments")}>
-                      <For each={w().attachments ?? []} key={(a) => a.id}>
-                        {(a) => (
-                          <Button
-                            variant="ghost"
-                            class={`flex-col items-center gap-y-1 p-1.5 min-w-0 ${packClass("Tile", "frame")} ${(a().name ?? "") === "" ? packClass("Loadout", "socket", "empty") : ""}`}
-                            label={a().slot}
-                            description={(a().name ?? "") !== "" ? a().name : t("shooter.loadout.emptySlot")}
-                            disabled={a().locked || w().locked}
-                            onPress={(e) => props.onAttachment?.(e, w().id, a().id)}
-                          >
-                            <Icon class={`size-icon-xl ${packClass("Loadout", "socket-icon")}`} name={a().locked ? "lock" : (a().name ?? "") !== "" ? (a().icon || "gear") : "plus"} />
-                            <Text class={`w-full text-center truncate ${packClass("Loadout", "socket-slot")}`}>{a().slot}</Text>
-                          </Button>
-                        )}
-                      </For>
-                    </Toolbar>
-                  </Show>
-                </Scroll>
-              </View>
-            )}
-          </Show>
-        <Toolbar class="@Layout.content self-end flex-row flex-wrap justify-end gap-3 max-w-full @max-reflow/loadout-body:self-stretch" label={heading()}>
-          <Button size="lg" variant="ghost" class="min-h-header @max-reflow/loadout-body:@Layout.action" label={t("shooter.loadout.back")} onPress={(e) => props.onBack?.(e)} onAction={{ back: (e) => props.onBack?.(e) }}>
-            <Text class={KEY} glyph="back" />
-            <Text>{t("shooter.loadout.back")}</Text>
-          </Button>
-          <Show when={selected()}>
-            <Button size="lg" variant="primary" class="min-w-6xl min-h-header @max-reflow/loadout-body:@Layout.action" label={selected()?.equipped ? t("shooter.loadout.equipped") : t("shooter.loadout.equip")} disabled={!canEquip()} onPress={equip}>
-              <Text class={KEY} glyph="details" />
-              <Text class={packClass("Loadout", "equip")}>{selected()?.equipped ? t("shooter.loadout.equipped") : t("shooter.loadout.equip")}</Text>
-            </Button>
-          </Show>
-        </Toolbar>
-        </View>
+                </Show>
+              </Scroll>
+            </View>
+          )}
+        </Show>
       </View>
-    </View>
+      </View>
+    </Panel>
   );
 }
 

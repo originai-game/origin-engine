@@ -27,7 +27,8 @@ export interface CombatLogProps {
  * Tells the player what just happened in a fight, line by line (who hit,
  * healed or was stunned, and for how much), from the game's log lines. The
  * combat feed: the newest few lines straight over the scene, each on
- * a shade fading into it, its words inked by its tone (damage red, heal
+ * the pack's scrim fading into it with an edge in its tone, its words in
+ * stage type inked by its tone (damage red, heal
  * green, crit amber and bold, status plain) and its figure large at its
  * end. New lines slide in at the foot; older ones fade as they climb.
  * As wide as a narrow column, never a block over the screen. Read only.
@@ -53,7 +54,7 @@ export function CombatLog(props: CombatLogProps) {
             data-tone-crit={l().tone === "crit"}
           >
             <View class={`absolute inset-0 pointer-events-none ${packClass("CombatLog", "fade")}`} />
-            <View class="absolute inset-y-xs start-0 w-indicator rounded-capsule bg-current pointer-events-none" />
+            <View class={`absolute inset-y-0 start-0 pointer-events-none ${packClass("CombatLog", "edge")}`} />
             <Text class={`relative flex-1 min-w-0 ${packClass("CombatLog", "text")}`}>{l().text}</Text>
             <Show when={l().detail}>
               <Text class={`relative shrink-0 whitespace-nowrap ${packClass("CombatLog", "detail")}`} cue={l().tone === "crit" ? "stamp" : "pop"}>{l().detail}</Text>

@@ -8,6 +8,7 @@ export default file.strings({
     "screen.game-over.Left": "{value}",
     "screen.game-over.Revive": "复活 · {price}",
     "screen.game-over.Value": "{value, number}",
+    "screen.game-over.actions": "本局结束",
     "screen.game-over.checkpoint": "上一检查点",
     "screen.game-over.decline": "不用了",
     "screen.game-over.newBest": "新纪录！",

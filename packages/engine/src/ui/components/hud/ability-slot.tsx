@@ -43,7 +43,7 @@ export interface AbilitySlotProps {
   disabled?: boolean;
   /** An ultimate's charge, a 0..1 fraction: larger, a gold ring filling round it and a percent (Ready at 1); negative is no charge: a plain slot, or with kind ultimate the large slot alone, with no ring or percent (a lit ring while active). Default -1. */
   ultimate?: number;
-  /** Ranks learnt (lit pips right under it), out of maxLevel. */
+  /** Ranks learnt (lit diamonds under its key cap), out of maxLevel. */
   level: number;
   /** It fills the place it is given (a strip's), rather than standing at the theme's ability size. Default false. */
   fit?: boolean;
@@ -74,7 +74,7 @@ export function AbilitySlot(props: AbilitySlotProps) {
   const off = () => props.locked || props.disabled;
   const sizeClass = () => props.fit ? "" : ult() ? "size-ultimate" : isItem() ? "size-lg" : "size-ability";
   return (
-    <View class={`max-w-full items-center gap-0.5 data-fit:w-full data-ultimate:gap-y-2 ${props.class ?? ""}`} data-fit={props.fit} data-ultimate={ult()}>
+    <View class={`max-w-full items-center gap-0.5 data-fit:w-full ${props.class ?? ""}`} data-fit={props.fit} data-ultimate={ult()}>
       <Button
         class={`relative p-0 ${sizeClass()} ${packClass("Ability", "box")} ${ult() ? packClass("Ability", "box", "ultimate") : ""} ${ult() ? packClass("Ability", "frame", "ultimate") : packClass("Ability", "frame")} ${props.active && !ult() ? packClass("Ability", "frame", "ready") : ""} ${off() ? packClass("Ability", "frame", "disabled") : ""} data-fit:w-full data-fit:h-auto data-fit:aspect-square`}
         onPress={(e) => props.onUse?.(e)}
@@ -112,28 +112,30 @@ export function AbilitySlot(props: AbilitySlotProps) {
             charges={props.charges}
             chargesMax={!props.locked && props.maxCharges > 1 ? props.maxCharges : 0}
             countText={props.count > 0 ? formatNumber(props.count) : undefined}
+            chargesClass={packClass("Ability", "chip", "charges")}
+            chargePipClass={packClass("Ability", "charge")}
             countClass={packClass("Ability", "chip", "count")}
           />
         </View>
         <Show when={ult() && charged() && !cooling() && !off()}>
-          <View class="absolute inset-x-0 -bottom-sm flex-row justify-center pointer-events-none">
+          <View class="absolute inset-x-0 -top-sm flex-row justify-center pointer-events-none">
             <Show when={!full()} fallback={<Text class={`whitespace-nowrap ${packClass("Ability", "chip", "ready")}`}>{t("component.ability-slot.ready")}</Text>}>
               <Text class={`whitespace-nowrap ${packClass("Ability", "chip", "ult")}`}>{`${formatNumber(charge() * 100, { decimals: 0 })}%`}</Text>
             </Show>
           </View>
         </Show>
       </Button>
+      <Show when={props.hotkey || props.action}>
+        <Text class={`relative -mt-3 max-w-full whitespace-nowrap overflow-hidden ${packClass("Ability", "chip", "key")}`} glyph={props.hotkey ? undefined : props.action}>
+          {props.hotkey}
+        </Text>
+      </Show>
       <Show when={props.maxLevel > 0}>
         <View class="flex-row gap-0.5" role="meter" valueMin={0} valueMax={props.maxLevel} valueNow={props.level}>
           <For each={Array.from({ length: props.maxLevel }, (_, i) => i)}>
             {(i) => <View class={`${packClass("Ability", "pip")} ${i() < props.level ? packClass("Ability", "pip", "on") : ""}`} />}
           </For>
         </View>
-      </Show>
-      <Show when={props.hotkey || props.action}>
-        <Text class={`max-w-full whitespace-nowrap overflow-hidden ${packClass("Ability", "chip", "key")}`} glyph={props.hotkey ? undefined : props.action}>
-          {props.hotkey}
-        </Text>
       </Show>
     </View>
   );

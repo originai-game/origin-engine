@@ -1,8 +1,10 @@
 import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
-import { EmptyState } from "../base/empty-state";
+import { HintBar } from "../../controls/hint-bar";
+import { Panel } from "../../controls/panel";
+import { Progress } from "../../controls/progress";
+import { GameTile } from "../base/game-tile";
 import { Spinner } from "../base/spinner";
-import { Flourish } from "../hud/flourish";
 import "./general.en.strings.ts";
 
 export interface DailyQuestsProps {
@@ -23,74 +25,86 @@ export interface DailyQuestsProps {
 /**
  * The player's daily quests: each one's task and progress, its reward and
  * whether it waits to be claimed, with when the quests refresh.
- * A quest board: the title with the reset clock, then one bevelled quest
- * plate per quest entering in turn: its icon on an octagon socket, the
- * name in the display face over a thick bar with the count large beside
- * it, and the prize as a reward tile with a big amount. A done quest
- * lights gold, its tile glows and a gold Claim stands beside it; a claimed
- * one dims under a stamp. The game owns progress, rewards and the clock.
+ * A window of ruled quest rows entering in turn: the quest's icon in a
+ * slot, its name over a framed meter with the count beside it, and the
+ * prize as a reward slot with its figure at the row's end. A done quest's
+ * row lights, its slot takes the gilt rim and a gold Claim stands beside
+ * it; a claimed one goes quiet with a gilt mark on its slot. The foot band
+ * carries the reset clock and the keyed Claim. The game owns progress,
+ * rewards and the clock.
  *
  * Also known as: daily missions, daily challenges, dailies, quest board, daily tasks, objectives.
  */
 export function DailyQuests(props: DailyQuestsProps) {
   const title = () => (props.title !== "" ? props.title : t("general.quests.name"));
+  const claimable = () => props.quests.some((q) => q.state === "done");
   return (
-    <View class={`@container/daily-quests-body @Layout.content w-full max-w-pane-lg max-h-full gap-md ${packClass("DailyQuests", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={title()} busy={props.loading}>
-      <View class={`flex-row flex-wrap items-center w-full gap-md pb-sm ${packClass("DailyQuests", "header")}`}>
-        <Icon class="size-icon-xxl" name="quest" />
-        <Text class={`@Layout.viewport ${packClass("DailyQuests", "title")}`}>{title()}</Text>
-        <Show when={props.refresh}>
-          <View class={`flex-row items-center gap-xs ${packClass("Chip", "frame")}`} role="timer" label={props.refresh}>
-            <Icon class="size-icon" name="hourglass" />
-            <Text class={packClass("DailyQuests", "refresh")}>{props.refresh}</Text>
-          </View>
-        </Show>
-      </View>
+    <Panel
+      class={`@container/daily-quests-body @Layout.content w-full max-w-pane-lg max-h-full ${props.class ?? ""}`}
+      variant="flush"
+      icon="quest"
+      title={title()}
+      busy={props.loading}
+      footer={props.refresh || claimable() ? () => (
+        <>
+          <Show when={props.refresh}>
+            <View class="flex-row items-center gap-xs min-w-0" role="timer" label={props.refresh}>
+              <Icon class={`size-icon @Layout.content ${packClass("DailyQuests", "refresh-icon")}`} name="hourglass" />
+              <Text class={`truncate ${packClass("DailyQuests", "refresh")}`}>{props.refresh}</Text>
+            </View>
+          </Show>
+          <View class="@Layout.fill" />
+          <Show when={claimable()}>
+            <HintBar hints={[{ action: "confirm", label: t("general.quests.claim") }]} />
+          </Show>
+        </>
+      ) : undefined}
+    >
       <Show when={!props.loading} fallback={<View class="@Layout.fill min-h-5xl items-center justify-center" role="status"><Spinner size="lg" name={t("general.quests.loading")} /></View>}>
-        <Show when={props.quests.length} fallback={<View class="@Layout.fill min-h-5xl items-center justify-center"><EmptyState icon="quest" title={t("general.quests.empty")} /></View>}>
-          <Scroll class="@Layout.viewport mask-scroll-y" contentClass={`gap-sm p-xs ${packClass("List", "cascade")}`} label={title()}>
+        <Show when={props.quests.length} fallback={<View class="@Layout.fill min-h-5xl items-center justify-center"><Text class={packClass("DailyQuests", "empty")}>{t("general.quests.empty")}</Text></View>}>
+          <Scroll class="@Layout.viewport mask-scroll-y" contentClass={`px-3 py-3 gap-0 ${packClass("List", "cascade")}`} label={title()}>
             <For each={props.quests} key={(q) => q.id}>
-              {(q) => {
+              {(q, i) => {
                 const done = () => q().state === "done";
                 const claimed = () => q().state === "claimed";
                 const progress = () => Math.min(Math.max(q().progress, 0), 1);
                 return (
-                  <View
-                    class={`relative flex-row items-center w-full gap-md p-sm @max-reflow/daily-quests-body:flex-wrap ${packClass("DailyQuests", "row")} ${packClass("DailyQuests", "row", done() ? "done" : claimed() ? "claimed" : undefined)} ${packClass("List", "item")}`}
-                    role="group"
-                    label={q().name}
-                  >
-                    <View class={`@Layout.content size-xl items-center justify-center @max-reflow/daily-quests-body:hidden ${packClass("DailyQuests", "icon-well", done() ? "done" : undefined)}`}>
-                      <Icon class="size-icon-art" name={claimed() ? "check" : q().icon} />
-                    </View>
-                    <View class="@Layout.fill min-w-0 gap-xs">
-                      <Text class={`text-start ${packClass("DailyQuests", "name")}`}>{q().name}</Text>
-                      <View class="flex-row items-center w-full gap-md" role="progressbar" label={q().name} valueMin={0} valueMax={100} valueNow={progress() * 100} valueText={q().progressText}>
-                        <View class={`@Layout.fill h-meter-lg overflow-hidden ${packClass("DailyQuests", "track")}`}>
-                          <View class={`h-full ${packClass("DailyQuests", "fill", done() || claimed() ? "done" : undefined)}`} style={{ width: `${progress() * 100}%` }} />
+                  <View class={`w-full ${packClass("List", "item")}`}>
+                    <Show when={i() > 0}>
+                      <View class={`mx-3 ${packClass("DailyQuests", "rule")}`} />
+                    </Show>
+                    <View
+                      class={`group/row flex-row items-center w-full gap-md px-3 py-3 @max-reflow/daily-quests-body:flex-wrap ${packClass("DailyQuests", "row")}`}
+                      role="group"
+                      label={q().name}
+                      data-done={done()}
+                      data-claimed={claimed()}
+                    >
+                      <GameTile class="@max-reflow/daily-quests-body:hidden" size="sm" icon={claimed() ? "check" : q().icon} name={q().name} />
+                      <View class="@Layout.fill min-w-0 gap-2">
+                        <Text class={`text-start ${packClass("DailyQuests", "name")}`}>{q().name}</Text>
+                        <View class="flex-row items-center w-full gap-md">
+                          <Progress class="@Layout.fill" size="md" value={progress() * 100} label={q().name} />
+                          <Text class={`@Layout.content whitespace-nowrap ${packClass("DailyQuests", "progress-text")} ${packClass("Count", "roll")}`}>{q().progressText}</Text>
                         </View>
-                        <Text class={`@Layout.content whitespace-nowrap ${packClass("DailyQuests", "progress-text", done() ? "done" : undefined)} ${packClass("Count", "roll")}`}>{q().progressText}</Text>
                       </View>
-                    </View>
-                    <View class="@Layout.content flex-row items-center gap-sm">
-                      <View class={`relative w-art h-xl items-center justify-center gap-0 ${packClass("Tile", "frame")} ${done() ? packClass("Tile", "rarity", "legendary") : ""} ${packClass("DailyQuests", "reward", claimed() ? "claimed" : undefined)}`} label={t("general.quests.reward", { reward: q().reward })}>
-                        <Icon class="size-icon-xxl" name={q().rewardIcon} />
-                        <Text class={packClass("DailyQuests", "reward-amount")}>{q().reward}</Text>
-                        <Show when={claimed()}>
-                          <View class="absolute inset-0 items-center justify-center pointer-events-none">
-                            <View class={`px-sm py-xxs ${packClass("DailyQuests", "claimed")}`} cue="stamp" cueKey={`${q().id}-claimed`}>
-                              <Text class="whitespace-nowrap">{t("general.quests.claimed")}</Text>
+                      <View class="@Layout.content flex-row items-center gap-md">
+                        <View class="relative" label={t("general.quests.reward", { reward: q().reward })}>
+                          <GameTile size="sm" icon={q().rewardIcon} rarity={done() ? "legendary" : "common"} name={q().reward} selected={done()} disabled={claimed()}>
+                            <Text class={`absolute bottom-xxs end-xs ${packClass("DailyQuests", "reward-amount")}`}>{q().reward}</Text>
+                          </GameTile>
+                          <Show when={claimed()}>
+                            <View class={`absolute -top-xs -start-xs size-sm items-center justify-center pointer-events-none`} label={t("general.quests.claimed")} cue="stamp" cueKey={`${q().id}-claimed`}>
+                              <View class={`size-icon-xs ${packClass("DailyQuests", "claimed")}`} />
                             </View>
-                          </View>
-                        </Show>
-                      </View>
-                      <Show when={done()}>
-                        <Flourish kind="highlight">
-                          <Button variant="primary" size="lg" class={packClass("DailyQuests", "claim")} label={`${t("general.quests.claim")}: ${q().name}`} onPress={(e) => props.onClaim?.(e, q().id)}>
+                          </Show>
+                        </View>
+                        <Show when={done()}>
+                          <Button variant="primary" size="md" class={packClass("DailyQuests", "claim")} label={`${t("general.quests.claim")}: ${q().name}`} onPress={(e) => props.onClaim?.(e, q().id)}>
                             <Text>{t("general.quests.claim")}</Text>
                           </Button>
-                        </Flourish>
-                      </Show>
+                        </Show>
+                      </View>
                     </View>
                   </View>
                 );
@@ -99,7 +113,7 @@ export function DailyQuests(props: DailyQuestsProps) {
           </Scroll>
         </Show>
       </Show>
-    </View>
+    </Panel>
   );
 }
 

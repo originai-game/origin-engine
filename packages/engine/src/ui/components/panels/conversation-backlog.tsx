@@ -1,7 +1,8 @@
-import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { HintBar } from "../../controls/hint-bar";
 import { IconButton } from "../../controls/icon-button";
-import { EmptyState } from "../base/empty-state";
+import { Panel } from "../../controls/panel";
 import { Spinner } from "../base/spinner";
 import "./dialogue.en.strings.ts";
 
@@ -31,73 +32,75 @@ export interface ConversationBacklogProps {
 /**
  * The lines already spoken in a conversation, for the player to read back and
  * replay voiced ones: the game gives the history, which line is playing and
- * whether older lines exist. A scrolling log: each line a plate with the
- * speaker's name in gold display type beside a portrait mark, the line in
- * large type, narration quiet and in italics; the line replaying lit gold
- * with a pulsing bar and Stop, a replayable one offering Replay. Load
- * earlier lines heads the log. Reports close, older, replay and stop (an
- * entry's key) and answers back.
+ * whether older lines exist. A window of ruled lines: each the speaker's
+ * name as a kicker over the line in large type, narration quiet and in
+ * italics; the line replaying lit by the selection bar with Stop, a
+ * replayable one offering Replay. Load earlier lines heads the log; the
+ * foot band carries the keyed close. Reports close, older, replay and stop
+ * (an entry's key) and answers back.
  *
  * Also known as: dialogue log, backlog, chat history, message log, transcript, text history.
  */
 export function ConversationBacklog(props: ConversationBacklogProps) {
+  const title = () => props.title || t("rpg.talk.history");
   return (
-    <View class={`@container/conversation-backlog-body @Layout.pane w-pane-lg max-w-full max-h-full gap-md ${packClass("ConversationBacklog", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
-      <View class={`flex-row items-center gap-md pb-sm ${packClass("ConversationBacklog", "header")}`}>
-        <Icon class="size-icon-xl text-gold" name="book" />
-        <Text class={`@Layout.viewport ${packClass("ConversationBacklog", "title")}`}>
-          {props.title || t("rpg.talk.history")}
-        </Text>
-        <IconButton size="lg" icon="close" label={t("rpg.talk.close")} onPress={(e) => props.onClose?.(e)} />
-      </View>
-      <Show when={(props.loading ?? false)}>
-        <View class={`flex-row items-center gap-sm p-sm ${packClass("ConversationBacklog", "status")} ${packClass("Well", "frame")}`} role="status">
-          <Spinner name={t("rpg.talk.historyLoading")} />
+    <Panel
+      onAction={{ back: (e) => props.onClose?.(e) }}
+      class={`w-pane-lg max-w-full max-h-full ${props.class ?? ""}`}
+      variant="flush"
+      icon="book"
+      title={title()}
+      busy={props.loading ?? false}
+      headerActions={() => <IconButton icon="close" label={t("rpg.talk.close")} onPress={(e) => props.onClose?.(e)} />}
+      footer={() => <><View class="@Layout.fill" /><HintBar hints={[{ action: "back", label: t("rpg.talk.close"), onPress: (e) => props.onClose?.(e) }]} /></>}
+    >
+      <Show when={props.loading ?? false}>
+        <View class={`flex-row items-center gap-sm mx-5 mt-4 px-4 py-2 ${packClass("ConversationBacklog", "status")}`} role="status">
+          <Spinner size="sm" name={t("rpg.talk.historyLoading")} />
           <Text>{t("rpg.talk.historyLoading")}</Text>
         </View>
       </Show>
-      <Scroll class="@Layout.fill mask-scroll-y" contentClass={`w-full gap-sm ${packClass("List", "cascade")}`} role="log" label={t("rpg.talk.history")}>
-        <Show when={(props.hasOlder ?? false)}>
-          <Button size="md" variant="ghost" leadingIcon="chevronDown" class="self-center" disabled={(props.loading ?? false)} onPress={(e) => props.onOlder?.(e)}>
+      <Scroll class="@Layout.fill min-h-0 mask-scroll-y" contentClass={`w-full px-3 py-3 gap-0 ${packClass("List", "cascade")}`} role="log" label={t("rpg.talk.history")}>
+        <Show when={props.hasOlder ?? false}>
+          <Button size="sm" variant="ghost-muted" leadingIcon="chevronUp" class="self-center mb-2" disabled={props.loading ?? false} onPress={(e) => props.onOlder?.(e)}>
             <Text>{t("rpg.talk.older")}</Text>
           </Button>
         </Show>
-        <For each={(props.lines ?? [])} key={(entry) => entry.id}>
-          {(entry) => (
-            <View
-              class={`group/row relative flex-row items-start gap-md py-md ps-lg pe-md corner-cut ${packClass("ConversationBacklog", "entry")} ${packClass("List", "item")}`}
-              data-playing={entry().id === props.playing}
-              data-narration={!entry().speaker}
-            >
-              <View class={`absolute start-0 inset-y-0 w-indicator ${packClass("ConversationBacklog", "rail")}`} />
-              <View class={`size-lg @Layout.content items-center justify-center clip-octagon ${packClass("ConversationBacklog", "mark")}`}>
-                <Show when={entry().speaker} fallback={<Icon class="size-icon-lg" name="book" />}>
-                  <Text class="font-display text-2xl font-bold">{Array.from(entry().speaker)[0] ?? ""}</Text>
-                </Show>
-              </View>
-              <View class="@Layout.fill min-w-0 gap-xs">
-                <Text class={packClass("ConversationBacklog", "speaker")} data-narration={!entry().speaker}>
-                  {entry().speaker || t("rpg.talk.narration")}
-                </Text>
-                <Text class={packClass("ConversationBacklog", "text")} data-narration={!entry().speaker}>
-                  {entry().text}
-                </Text>
-              </View>
-              <Show when={entry().id === props.playing} fallback={
-                <Show when={entry().canReplay}>
-                  <IconButton size="md" icon="play" label={t("rpg.talk.replay", { speaker: entry().speaker || t("rpg.talk.narration") })} disabled={(props.loading ?? false)} onPress={(e) => props.onReplay?.(e, entry().id)} />
-                </Show>
-              }>
-                <IconButton size="md" variant="primary" icon="pause" label={t("rpg.talk.stop")} onPress={(e) => props.onStop?.(e, entry().id)} />
+        <For each={props.lines ?? []} key={(entry) => entry.id}>
+          {(entry, i) => (
+            <View class={`w-full ${packClass("List", "item")}`}>
+              <Show when={i() > 0}>
+                <View class={`mx-3 ${packClass("ConversationBacklog", "rule")}`} />
               </Show>
+              <View
+                class={`group/row flex-row items-center gap-md py-3 ps-4 pe-3 ${packClass("ConversationBacklog", "entry")}`}
+                selected={entry().id === props.playing}
+                data-narration={!entry().speaker}
+              >
+                <View class="@Layout.fill min-w-0 gap-1.5">
+                  <Text class={packClass("ConversationBacklog", "speaker")} data-narration={!entry().speaker}>
+                    {entry().speaker || t("rpg.talk.narration")}
+                  </Text>
+                  <Text class={packClass("ConversationBacklog", "text")} data-narration={!entry().speaker}>
+                    {entry().text}
+                  </Text>
+                </View>
+                <Show when={entry().id === props.playing} fallback={
+                  <Show when={entry().canReplay}>
+                    <IconButton size="md" icon="play" label={t("rpg.talk.replay", { speaker: entry().speaker || t("rpg.talk.narration") })} disabled={props.loading ?? false} onPress={(e) => props.onReplay?.(e, entry().id)} />
+                  </Show>
+                }>
+                  <IconButton size="md" variant="primary" icon="pause" label={t("rpg.talk.stop")} onPress={(e) => props.onStop?.(e, entry().id)} />
+                </Show>
+              </View>
             </View>
           )}
         </For>
         <Show when={!(props.lines ?? []).length && !(props.loading ?? false)}>
-          <EmptyState icon="book" title={t("rpg.talk.historyEmpty")} />
+          <Text class={`self-center py-6 ${packClass("ConversationBacklog", "empty")}`}>{t("rpg.talk.historyEmpty")}</Text>
         </Show>
       </Scroll>
-    </View>
+    </Panel>
   );
 }
 

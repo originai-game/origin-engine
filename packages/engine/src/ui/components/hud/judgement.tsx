@@ -1,5 +1,4 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 
@@ -27,10 +26,12 @@ export interface JudgementProps {
 /**
  * How the player hit the last note and their running combo: the judgement
  * (perfect to miss), early or late with the offset, and a full-combo mark,
- * from `judgement` and `combo`. At the play field's centre, on a frameless soft shade (HudPlate minimal):
- * the running combo as the hero figure with its word (Combo broken when it
- * breaks, Full combo or All perfect while the run holds one), and under it the last hit's judgement as a huge slanted
- * word in its own lit gradient, with Early or Late and the offset. A new
+ * from `judgement` and `combo`. At the play field's centre, straight over the
+ * scene in stage type: the running combo as the hero figure with its word
+ * (Combo broken when it breaks; Full combo or All perfect between two
+ * diamonds while the run holds one), and under it the last hit's judgement
+ * as a huge slanted outlined word in its own lit gradient, with Early or
+ * Late and the offset. A new
  * hit id pops the word and the count again. The game owns timing windows, judging and counting;
  * this only shows what it was told. Read only; not a live region.
  *
@@ -55,25 +56,24 @@ export function Judgement(props: JudgementProps) {
           <Show when={!props.broken}>
             <Show when={hitKey()} keyed>
               {() => (
-              <Text class={`px-3 rounded-capsule bg-stage/60 pe-3 text-shadow-soft ${packClass("Judgement", "combo")} whitespace-nowrap ${packClass("Hud", "text")} text-stage-fg`}>
+              <Text class={`pe-3 whitespace-nowrap ${packClass("Judgement", "combo")}`}>
                 {formatNumber(props.combo)}
               </Text>
               )}
             </Show>
           </Show>
           <View class="flex-col items-center gap-1 @max-reflow/judgement-body:flex-row @max-reflow/judgement-body:flex-wrap @max-reflow/judgement-body:items-center @max-reflow/judgement-body:gap-2">
-            <View class={`px-2.5 py-0.5 rounded-capsule ${packClass("Judgement", "pill")} bg-stage/85`}>
-              <Text
-                class={`text-shadow-lift ${packClass("Judgement", "combo-label")} whitespace-nowrap ${props.broken ? "text-stage-danger" : "text-stage-fg"}`}
-                data-broken={props.broken}
-              >
-                {props.broken ? t("rhythm.judge.broken") : t("rhythm.judge.combo")}
-              </Text>
-            </View>
+            <Text class={`whitespace-nowrap ${packClass("Judgement", "combo-label")}`} data-broken={props.broken}>
+              {props.broken ? t("rhythm.judge.broken") : t("rhythm.judge.combo")}
+            </Text>
             <Show when={!props.broken && mark() !== ""}>
-              <Badge tone="gold" variant="solid">
-                {mark() === "allPerfect" ? t("rhythm.judge.allPerfect") : t("rhythm.judge.fullCombo")}
-              </Badge>
+              <View class="flex-row items-center gap-1.5">
+                <View class={packClass("Judgement", "diamond")} />
+                <Text class={`whitespace-nowrap ${packClass("Judgement", "mark")}`}>
+                  {mark() === "allPerfect" ? t("rhythm.judge.allPerfect") : t("rhythm.judge.fullCombo")}
+                </Text>
+                <View class={packClass("Judgement", "diamond")} />
+              </View>
             </Show>
           </View>
         </View>
@@ -82,7 +82,7 @@ export function Judgement(props: JudgementProps) {
         {() => (
         <View class={`flex-col items-center max-w-full mt-3 @max-reflow/judgement-body:mt-2 gap-1 ${packClass("Judgement", "stamp")}`}>
           <Text
-            class={`max-w-full @Layout.text px-3 rounded-capsule bg-stage/65 text-shadow-soft ${packClass("Judgement", "verdict")} text-center whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Hud", "text")} ${packClass("Judgement", "verdict-grade")} ${judgement() === "miss" ? "text-stage-danger" : judgement() === "perfect" ? "text-fx-gold" : "text-stage-fg"}`}
+            class={`max-w-full @Layout.text px-3 text-center whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Judgement", "verdict")} ${packClass("Judgement", "verdict-grade")}`}
             data-judgement-great={judgement() === "great"}
             data-judgement-good={judgement() === "good"}
             data-judgement-bad={judgement() === "bad"}
@@ -91,10 +91,10 @@ export function Judgement(props: JudgementProps) {
             {props.label !== "" ? props.label : (judgement() === "perfect" ? t("rhythm.judge.perfect") : (judgement() === "great" ? t("rhythm.judge.great") : (judgement() === "good" ? t("rhythm.judge.good") : (judgement() === "bad" ? t("rhythm.judge.bad") : t("rhythm.judge.miss")))))}
           </Text>
           <Show when={timing() !== "" || props.offset !== ""}>
-            <View class={`flex-row items-baseline justify-center gap-1.5 px-2.5 py-0.5 rounded-capsule ${packClass("Judgement", "pill")} bg-stage/85`}>
+            <View class="flex-row items-baseline justify-center gap-1.5">
               <Show when={timing() !== ""}>
                 <Text
-                  class={`text-shadow-lift ${packClass("Judgement", "timing")} text-stage-fg data-timing-early:text-fx-rare data-timing-late:text-fx-gold whitespace-nowrap`}
+                  class={`whitespace-nowrap ${packClass("Judgement", "timing")}`}
                   data-timing-early={timing() === "early"}
                   data-timing-late={timing() === "late"}
                 >
@@ -103,7 +103,7 @@ export function Judgement(props: JudgementProps) {
               </Show>
               <Show when={props.offset !== ""}>
                 <Text
-                  class={`text-shadow-lift ${packClass("Judgement", "offset")} text-stage-fg data-timing-early:text-stage-fg data-timing-late:text-stage-fg whitespace-nowrap`}
+                  class={`whitespace-nowrap ${packClass("Judgement", "offset")}`}
                   data-timing-early={props.timing === "early"}
                   data-timing-late={props.timing === "late"}
                 >

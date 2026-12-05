@@ -23,10 +23,9 @@ export interface ComboProps {
 /**
  * Shows the player's running combo: the hit count, the score multiplier,
  * the time left to extend the chain and when it breaks. The combo readout,
- * frameless over a soft shade (HudPlate minimal): the
- * heading as a caption, the count as a huge slanted figure lit with a
- * gradient while the chain runs, its multiplier beside it, a broken-chain
- * cue in danger when broken, and the window's progress while it runs. A
+ * straight over the scene in stage type: the heading as a caption, the
+ * count as a huge slanted figure, gold while the chain runs, its
+ * multiplier beside it, a broken-chain cue in danger when broken, and the window's progress while it runs. A
  * status: its changes announce. Read only; the game owns the count and the
  * window.
  *
@@ -44,19 +43,15 @@ export function Combo(props: ComboProps) {
         data-broken={state() === "broken"}
         data-idle={state() === "idle"}
       >
-        <View class="absolute inset-0 pointer-events-none bg-gradient-to-r from-stage/85 via-stage/70 to-transparent rounded-panel" />
-        <Show when={state() === "broken"}>
-          <View class="absolute inset-x-0 top-0 h-indicator bg-danger pointer-events-none rounded-capsule" />
-        </Show>
-        <HudLabel class={`relative text-shadow-lift ${packClass("Combo", "label")} text-stage-muted`}>{props.label || t("hud.combo.name")}</HudLabel>
+        <HudLabel class={`relative ${packClass("Combo", "label")}`}>{props.label || t("hud.combo.name")}</HudLabel>
         <View class="relative flex-row flex-wrap items-baseline gap-x-2 max-w-full">
-          <Text cue="beat" cueKey={state() === "active" ? props.count ?? 0 : 0} class={`text-shadow-soft ${packClass("Count", "roll")} ${packClass("Combo", "count")} pe-1 ${packClass("Combo", "count-type")} text-stage-fg whitespace-nowrap`}>
+          <Text cue="beat" cueKey={state() === "active" ? props.count ?? 0 : 0} class={`${packClass("Count", "roll")} ${packClass("Combo", "count")} pe-1 whitespace-nowrap`}>
             {formatNumber(Math.max(props.count ?? 0, 0))}
           </Text>
-          <Text class={`text-shadow-lift ${packClass("Combo", "multiplier")} ${packClass("Combo", "multiplier-type")} text-fx-gold whitespace-nowrap`}>{t("hud.combo.multiplier", { value: props.multiplier ?? 1 })}</Text>
+          <Text class={`${packClass("Combo", "multiplier")} whitespace-nowrap`}>{t("hud.combo.multiplier", { value: props.multiplier ?? 1 })}</Text>
         </View>
         <Show when={state() === "broken"}>
-          <HudLabel class={`relative text-shadow-lift ${packClass("Combo", "broken")} text-stage-danger animate-shake`}>{t("hud.combo.broken")}</HudLabel>
+          <HudLabel class={`relative ${packClass("Combo", "broken")}`}>{t("hud.combo.broken")}</HudLabel>
         </Show>
         <Show when={(props.remaining ?? -1) >= 0}>
           <Progress size="sm" value={Math.min(Math.max(props.remaining ?? 0, 0), 1) * 100} label={t("hud.combo.window")} class="relative w-full mt-0.5" />

@@ -202,8 +202,8 @@ export function FlowScreen(props: FlowScreenProps) {
       />
       <Show when={view()?.buffering}>
         <View class="absolute inset-0 items-center justify-center pointer-events-none">
-          <View class={`items-center gap-sm rounded-panel ${packClass("Plate", "frame")}`}>
-            <Text class="text-sm font-semibold text-fg">{t("screen.flow-screen.buffering")}</Text>
+          <View class={`items-center gap-sm ${packClass("Plate", "frame")}`}>
+            <Text class={packClass("Flow", "buffering")}>{t("screen.flow-screen.buffering")}</Text>
             <Progress value={(view()?.bufferProgress ?? 0) * 100} class="w-3xl" />
           </View>
         </View>

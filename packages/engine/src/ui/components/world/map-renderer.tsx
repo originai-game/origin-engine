@@ -137,7 +137,7 @@ function MapMarker(props: { marker: MapGlyph; round: boolean; rim: number; clipO
     <View class={`absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none ${packClass("Map", "pin")} ${props.class ?? ""}`}
       style={{ left: `${at().x * 100}%`, top: `${at().y * 100}%` }} data-edge={edge()} role="image" label={m().label}>
       <View
-        class={`relative size-dot data-boss:size-icon-xxs data-objective:size-icon-xxs data-base:size-dot-lg data-player:size-icon-xxs data-ping:size-icon-sm data-alert:size-icon-sm data-car:size-icon-xxs data-arrow:size-0 data-start:w-icon-xxs data-start:h-dot-xs ${packClass("Map", "glyph")} ${packClass("Map", "marker")} ${m().class ?? ""}`}
+        class={`relative size-dot data-boss:size-icon-xxs data-objective:size-icon-xxs data-base:size-dot-lg data-player:size-icon-xxs data-ping:size-icon-sm data-alert:size-icon-sm data-car:size-icon-xxs data-arrow:size-0 data-start:w-icon-xxs data-start:h-dot-xs ${packClass("Map", "glyph")} ${m().class ?? ""}`}
         style={{ backgroundColor: m().color || undefined, transform: m().heading === undefined ? undefined : `rotate(${m().heading}deg)` }}
         data-ally={m().kind === "ally"} data-own={m().kind === "own"} data-foe={m().kind === "foe" || m().kind === "enemy"}
         data-boss={m().kind === "boss"} data-objective={m().kind === "objective"} data-loot={m().kind === "loot"}
@@ -163,7 +163,7 @@ function MapMarker(props: { marker: MapGlyph; round: boolean; rim: number; clipO
 
 /**
  * Draws a map of the play area with markers on it, from a `texture` crop and
- * `markers` placed in it, with the player's arrow, a north badge and a zone name.
+ * `markers` placed in it, with the player's arrow, a north letter and a zone name.
  * The single map surface: crop, projection, pinning, paths, overlays and hit
  * target. Semantic adapters supply facts only.
  *
@@ -187,23 +187,23 @@ export function MapRenderer(props: MapRendererProps) {
     props.onPick?.(e, { x: clamp01(0.5 + dx * Math.cos(a) + dy * Math.sin(a)), y: clamp01(0.5 - dx * Math.sin(a) + dy * Math.cos(a)) });
   };
   return (
-    <View class={`@container/map @Layout.content flex-col items-center gap-y-1 w-minimap max-w-full data-compact:w-minimap-compact ${packClass("Map", "ink")} ${packClass("Map", "root")} ${props.class ?? ""}`}
+    <View class={`@container/map @Layout.content flex-col items-center gap-y-1 w-minimap max-w-full data-compact:w-minimap-compact ${props.class ?? ""}`}
       style={{ width: props.width === undefined ? undefined : `${props.width}px` }}
       role={props.label ? "group" : undefined} label={props.label || undefined} data-compact={slot().compact}>
-      <View class={`relative w-full ${props.track ? "aspect-13/11" : "aspect-square"} ${props.bezel ? `p-1.25 ${packClass("Map", "bezel")}` : ""} ${packClass("Map", "shape", props.round ? "round" : undefined)} ${packClass("Map", "frame")}`}>
-        <View class={`relative size-full ${packClass("Map", "shape", props.round ? "round" : undefined)} ${props.track ? "" : `overflow-hidden ${packClass("Map", "glass")}`}`}>
+      <View class={`relative w-full ${props.track ? "aspect-13/11" : "aspect-square"} ${props.bezel ? `p-1.25 ${packClass("Map", "bezel")}` : ""} ${packClass("Map", "shape", props.round ? "round" : undefined)}`}>
+        <View class={`relative size-full ${packClass("Map", "shape", props.round ? "round" : undefined)} overflow-hidden ${packClass("Map", "glass")}`}>
           <View class="absolute inset-0 pointer-events-none" style={{ transform: props.rotation ? `rotate(${props.rotation}deg)` : undefined }}>
             <Show when={(props.texture ?? 0) > 0} fallback={
               <Show when={!props.track}>
-                <View class="absolute inset-0 bg-well/80 pointer-events-none">
+                <View class={`absolute inset-0 pointer-events-none ${packClass("Map", "ground")}`}>
                   <For each={Array.from({ length: props.grid ?? 5 }, (_, k) => (k + 1) / ((props.grid ?? 5) + 1))} key={(p) => p}>
                     {(p) => <>
-                      <View class={`absolute top-0 bottom-0 w-line bg-rim-soft/55 ${packClass("Map", "grid")}`} style={{ left: `${p() * 100}%` }} />
-                      <View class={`absolute left-0 right-0 h-line bg-rim-soft/55 ${packClass("Map", "grid")}`} style={{ top: `${p() * 100}%` }} />
+                      <View class={`absolute top-0 bottom-0 w-line ${packClass("Map", "grid")}`} style={{ left: `${p() * 100}%` }} />
+                      <View class={`absolute left-0 right-0 h-line ${packClass("Map", "grid")}`} style={{ top: `${p() * 100}%` }} />
                     </>}
                   </For>
-                  <View class="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-line bg-rim/65" />
-                  <View class="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-line bg-rim/65" />
+                  <View class={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-line ${packClass("Map", "axis")}`} />
+                  <View class={`absolute left-0 right-0 top-1/2 -translate-y-1/2 h-line ${packClass("Map", "axis")}`} />
                 </View>
               </Show>
             }>
@@ -235,8 +235,8 @@ export function MapRenderer(props: MapRendererProps) {
           <Show when={props.cone}>
             <View class={`absolute inset-0 pointer-events-none ${packClass("Map", "cone")}`}
               style={{ transform: `rotate(${props.playerHeading ?? 0}deg)` }}>
-              <View class="absolute left-1/2 bottom-1/2 -translate-x-1/2 w-2/5 h-1/2 bg-gradient-to-t from-hud-accent/30 via-hud-accent/15 to-transparent rounded-t-capsule" />
-              <Line class="absolute inset-0 size-full text-hud-accent/55" viewBox={[0, 0, 100, 100]} points={[26, 8, 50, 50, 74, 8]} />
+              <View class={`absolute left-1/2 bottom-1/2 -translate-x-1/2 w-2/5 h-1/2 ${packClass("Map", "cone-beam")}`} />
+              <Line class={`absolute inset-0 size-full ${packClass("Map", "cone-edge")}`} viewBox={[0, 0, 100, 100]} points={[26, 8, 50, 50, 74, 8]} />
             </View>
           </Show>
           <Show when={props.playerHeading !== undefined}>
@@ -254,7 +254,7 @@ export function MapRenderer(props: MapRendererProps) {
         </View>
         <Show when={props.north}>
           <View class="absolute inset-0 pointer-events-none" style={{ transform: props.rotation ? `rotate(${props.rotation}deg)` : undefined }}>
-            <Text class={`absolute top-0 left-1/2 -translate-x-1/2 whitespace-nowrap ${packClass("Map", "north-badge")} ${packClass("Chip", "frame")} ${packClass("Map", "north")}`}
+            <Text class={`absolute top-0 left-1/2 -translate-x-1/2 whitespace-nowrap ${packClass("Map", "north-badge")}`}
               data-bezel={props.bezel}
               style={{ transform: `translateX(-50%) rotate(${-(props.rotation ?? 0)}deg)` }}>{props.north}</Text>
           </View>
@@ -262,8 +262,8 @@ export function MapRenderer(props: MapRendererProps) {
       </View>
       <Show when={props.caption || props.detail}>
         <View class="flex-row flex-wrap items-center justify-center gap-1 max-w-full @Layout.text">
-          <Show when={props.caption}><Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Map", "zone")} ${packClass("Plate", "frame", "tag")} ${packClass("Map", "caption")}`}>{props.caption}</Text></Show>
-          <Show when={props.detail}><Text class={`@Layout.content max-w-1/2 whitespace-nowrap truncate ${packClass("Map", "detail")} ${packClass("Chip", "frame")}`} label={props.detailLabel}>{props.detail}</Text></Show>
+          <Show when={props.caption}><Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Map", "zone")}`}>{props.caption}</Text></Show>
+          <Show when={props.detail}><Text class={`@Layout.content max-w-1/2 whitespace-nowrap truncate ${packClass("Map", "detail")}`} label={props.detailLabel}>{props.detail}</Text></Show>
         </View>
       </Show>
     </View>

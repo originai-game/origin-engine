@@ -26,7 +26,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
     write("content/styles/child.ts", child);
     write(
         "content/styles/plain.ts",
-        "import {file,ref} from '@origingame/engine/author';export default file.pack({theme:{fontSize:{shared:[23,1.75],step:[29,1.6]}},icons:{coin:ref('north/paint')},haptics:{press:'tap','Button.plate':{hover:'none'}},sounds:{press:{volume:0}},variants:{'Panel.frame':'bg-glass text-fg'}});",
+        "import {file,ref} from '@origingame/engine/author';export default file.pack({theme:{fontSize:{shared:[23,1.75],step:[29,1.6]}},icons:{coin:ref('north/paint')},haptics:{press:'tap','Button.plate':{hover:'none'}},sounds:{press:{volume:0}},variants:{'Panel.window':'bg-glass text-fg'}});",
     );
     write(
         "modules/north/content/paint.ts",

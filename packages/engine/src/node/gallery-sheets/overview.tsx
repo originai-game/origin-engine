@@ -22,7 +22,7 @@ const change = () => {};
 
 function Menu() {
   return (
-    <MenuList label="Main menu" class={`w-full ${packClass("Panel", "frame", "tight")}`}>
+    <MenuList label="Main menu" class="w-full">
       <MenuEntry id="continue" label="Continue" line="Chapter 3 · 4h 12m" onPress={press} autofocus />
       <MenuEntry id="newGame" label="New game" onPress={press} />
       <MenuEntry id="settings" label="Settings" onPress={press} />
@@ -59,10 +59,15 @@ function Settings() {
 function Feedback() {
   return (
     <View class="flex-col gap-4 w-full">
-      <View class={`flex-col gap-3 ${packClass("Dialog", "frame")} w-full`}>
-        <Text class={packClass("Dialog", "title")}>Leave the match?</Text>
-        <Text class={packClass("Dialog", "body")}>Your team plays on without you, and the match counts as a loss.</Text>
+      <View class={`${packClass("Dialog", "frame")} w-full`}>
+        <View class={packClass("Dialog", "header")}>
+          <Text class={packClass("Dialog", "title")}>Leave the match?</Text>
+        </View>
+        <View class={packClass("Dialog", "content")}>
+          <Text class={packClass("Dialog", "body")}>Your team plays on without you, and the match counts as a loss.</Text>
+        </View>
         <View class={packClass("Dialog", "actions")}>
+          <View class="@Layout.fill" />
           <Button variant="ghost-muted" onPress={press}><Text>Stay</Text></Button>
           <Button variant="danger" onPress={press}><Text>Leave</Text></Button>
         </View>
@@ -96,6 +101,7 @@ function Hud() {
 export function OverviewSheet(props: OverviewSheetProps) {
   return props.layout === "portrait" ? (
     <View class="absolute inset-0 flex-col gap-3 p-4 overflow-hidden">
+      <View class={`absolute inset-0 ${packClass("Screen", "veil", "foot")}`} />
       <Text class={`self-center text-center ${packClass("Title", "wordmark")} text-display-xl`}>Lantern Coast</Text>
       <Menu />
       <Settings />
@@ -104,6 +110,7 @@ export function OverviewSheet(props: OverviewSheetProps) {
     </View>
   ) : (
     <View class="absolute inset-0 flex-row gap-8 p-8 overflow-hidden">
+      <View class={`absolute inset-y-0 start-0 w-1/2 ${packClass("Screen", "veil", "side")}`} />
       <View class="flex-col gap-6 w-7xl shrink-0">
         <Text class={`${packClass("Title", "wordmark")} text-display-xl`}>Lantern Coast</Text>
         <Menu />

@@ -61,11 +61,11 @@ export interface GameTileProps {
   pips?: number | undefined;
   /** Total pips below the tile, a count (>0 renders pip row). Default 0. */
   maxPips?: number | undefined;
-  /** Selected state (renders corner focus reticle without overriding rarity border). */
+  /** Selected state: a gilt rim in place of the rarity's, and corner marks. */
   selected?: boolean | undefined;
-  /** Equipped marker badge (`E`) in top-end corner. */
+  /** Equipped: a small gilt diamond on the top-end corner. */
   equipped?: boolean | undefined;
-  /** Optional custom equipped mark text (defaults to `"E"`). */
+  /** Words on a gilt tab in place of the equipped diamond (E, 2H); empty: the diamond. */
   equippedMark?: string | undefined;
   /** Active / toggled / ready highlight. */
   active?: boolean | undefined;
@@ -93,10 +93,12 @@ export interface GameTileProps {
  * One item, ability or command as a square tile: its icon, rarity, stack
  * count, cost, charges, hotkey and cooldown, with selected, equipped and
  * locked states. Unified game tile for inventory slots, equipment, abilities, strategy
- * commands and puzzle boosters: a rarity frame (`Tile.rarity.<rarity>`) with
+ * commands and puzzle boosters: a rarity rim (`Tile.rarity.<rarity>`) with
  * the rarity's light rising from the tile's foot (`GameTile.glow.<rarity>`),
- * a recessed well when empty, a 4-corner reticle when selected, a gold
- * equipped mark and native radial `wipe` cooldowns.
+ * a sunk well with a dull diamond when empty, a gilt rim and corner marks
+ * when selected, a gilt diamond when equipped, stroked figures for the
+ * count, cost and charges, a keycap for the hotkey and native radial
+ * `wipe` cooldowns.
  *
  * Also known as: inventory slot, ability icon, skill button, action slot, hotbar slot, item icon, equipment slot.
  */
@@ -114,7 +116,7 @@ export function GameTile(props: GameTileProps): UiChild {
   const rarityKey = () => (empty() || !props.rarity ? undefined : RARITIES.has(props.rarity) ? props.rarity : "common");
   const raritySlot = () => (rarityKey() ? packClass("Tile", "rarity", rarityKey()) : "");
   const frameClasses = () =>
-    `relative group/tile p-0 overflow-hidden ${packClass("GameTile", "tile")} ${BOX_SIZE[size()]} ${packClass("Tile", "frame")} ${raritySlot()} ${packClass("GameTile", "tile-state")}`;
+    `relative group/tile p-0 ${packClass("GameTile", "tile")} ${BOX_SIZE[size()]} ${packClass("Tile", "frame")} ${raritySlot()} ${packClass("GameTile", "tile-state")}`;
 
   const innerContent = () => (
     <>
@@ -127,7 +129,7 @@ export function GameTile(props: GameTileProps): UiChild {
             when={!empty()}
             fallback={
               <View class={`size-full items-center justify-center ${packClass("GameTile", "empty-well")}`}>
-                <Show when={props.emptyIcon}>
+                <Show when={props.emptyIcon} fallback={<View class={`pointer-events-none ${packClass("GameTile", "empty-mark")}`} />}>
                   <Icon
                     name={props.emptyIcon!}
                     class={`${ICON_SIZE[size()]} pointer-events-none ${packClass("GameTile", "placeholder")}`}
@@ -162,7 +164,7 @@ export function GameTile(props: GameTileProps): UiChild {
             wipeCcw
           />
           <View class="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <Text class={`${packClass("GameTile", "cooldown-text")} whitespace-nowrap ${packClass("Tile", "count")}`}>
+            <Text class={`${packClass("GameTile", "cooldown-text")} whitespace-nowrap`}>
               {(props.cooldown ?? 0) < 10
                 ? formatNumber(props.cooldown ?? 0, { decimals: 1 })
                 : formatDuration(props.cooldown ?? 0)}
@@ -180,9 +182,9 @@ export function GameTile(props: GameTileProps): UiChild {
       </View>
 
       <Show when={(props.hotkey || props.action) && !loading()}>
-        <View class={`absolute top-xs start-xs pointer-events-none ${packClass("Tile", "badge")}`}>
+        <View class={`absolute top-xxs start-xxs px-1 py-0.5 items-center pointer-events-none ${packClass("GameTile", "hotkey")}`}>
           <Text
-            class={`${packClass("GameTile", "hotkey")} whitespace-nowrap`}
+            class="whitespace-nowrap"
             glyph={props.hotkey ? undefined : props.action}
           >
             {props.hotkey ?? ""}
@@ -191,27 +193,30 @@ export function GameTile(props: GameTileProps): UiChild {
       </Show>
 
       <Show when={(props.maxCharges ?? 0) > 1 && !empty() && !locked() && !loading()}>
-        <View class={`absolute top-xs end-xs pointer-events-none ${packClass("Tile", "badge")}`}>
+        <View class="absolute top-xxs end-xs pointer-events-none">
           <Text class={`${packClass("GameTile", "charges")} whitespace-nowrap`}>{formatNumber(props.charges ?? 0)}</Text>
         </View>
       </Show>
 
       <Show when={props.equipped && (props.maxCharges ?? 0) <= 1 && !empty() && !loading()}>
-        <View class={`absolute top-xs end-xs pointer-events-none flex items-center justify-center min-w-icon-lg h-icon-lg px-xxs ${packClass("GameTile", "equipped")}`}>
-          <Text class="leading-none whitespace-nowrap">
-            {props.equippedMark ?? "E"}
-          </Text>
-        </View>
+        <Show
+          when={props.equippedMark}
+          fallback={<View class={`absolute top-0 end-0 pointer-events-none ${packClass("GameTile", "equipped")}`} />}
+        >
+          <View class={`absolute top-0 end-0 px-1 py-0.5 pointer-events-none ${packClass("GameTile", "equipped-tab")}`}>
+            <Text class="whitespace-nowrap">{props.equippedMark}</Text>
+          </View>
+        </Show>
       </Show>
 
       <Show when={props.cost && !cooling() && !empty() && !locked() && !loading()}>
-        <View class={`absolute bottom-xs start-xs pointer-events-none ${packClass("Tile", "badge")} ${packClass("GameTile", "cost-ink", props.unaffordable ? "unaffordable" : undefined)}`}>
-          <Text class={`${packClass("GameTile", "cost")} whitespace-nowrap`}>{props.cost}</Text>
+        <View class="absolute bottom-xxs start-xs pointer-events-none">
+          <Text class={`${packClass("GameTile", "cost")} ${packClass("GameTile", "cost-ink", props.unaffordable ? "unaffordable" : undefined)} whitespace-nowrap`}>{props.cost}</Text>
         </View>
       </Show>
 
       <Show when={(props.count ?? 0) > 1 && !empty() && !loading()}>
-        <View class={`absolute bottom-xs end-xs pointer-events-none ${packClass("Tile", "badge")}`}>
+        <View class="absolute bottom-xxs end-xs pointer-events-none">
           <Text class={`${packClass("GameTile", "count")} whitespace-nowrap`}>{formatNumber(props.count ?? 0)}</Text>
         </View>
       </Show>
@@ -244,6 +249,7 @@ export function GameTile(props: GameTileProps): UiChild {
             data-empty={empty() || undefined}
             data-locked={locked() || undefined}
             data-equipped={props.equipped || undefined}
+            data-selected={props.selected || undefined}
             data-rarity={props.rarity || undefined}
           >
             {innerContent()}
@@ -262,6 +268,7 @@ export function GameTile(props: GameTileProps): UiChild {
           data-empty={empty() || undefined}
           data-locked={locked() || undefined}
           data-equipped={props.equipped || undefined}
+          data-selected={props.selected || undefined}
           data-rarity={props.rarity || undefined}
         >
           {innerContent()}

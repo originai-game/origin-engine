@@ -1,13 +1,10 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Show, Text, View, apiEvent, createMemo, createSignal, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
+import { For, Icon, Show, Text, View, createMemo, createSignal, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
-import { SegmentedControl } from "../../controls/segmented-control";
-import { Switch } from "../../controls/switch";
-import { AdaptiveSplit } from "../../layout/adaptive-split";
-import { EmptyState } from "../base/empty-state";
+import { HintBar } from "../../controls/hint-bar";
+import { Panel } from "../../controls/panel";
 import { GameTile } from "../base/game-tile";
-import { Backpack, type BackpackItem } from "./backpack";
+import { BackpackGrid, BackpackPurse, BackpackTabs, BackpackWeight, type BackpackItem } from "./backpack";
 import { ItemCard, type ItemCardProps } from "./item-card";
 import "./inventory-panel.en.strings.ts";
 
@@ -32,7 +29,7 @@ export interface InventoryItem extends BackpackItem {
   compareName?: string;
 }
 
-/** One equipped slot in the loadout strip. */
+/** One equipped slot in the row of what is worn, over the grid. */
 export interface InventoryLoadoutSlot {
   /** Stable key. */
   id: string;
@@ -53,31 +50,31 @@ export interface InventoryLoadoutSlot {
 export interface InventoryPanelProps {
   /** Caller classes, applied last to the root. */
   class?: string;
-  /** Heading for the backpack grid (default "Inventory"). */
+  /** The window's heading (default "Inventory"). */
   title?: string;
-  /** Small kicker above the heading; omitted or empty hides it. */
+  /** The small line under the heading (whose bag, where); omitted or empty hides it. */
   kicker?: string;
-  /** Category tabs for filtering the backpack grid, each { id, label, count }; an id of `"all"` shows every item. Empty hides the tab row. */
+  /** Category tabs for filtering the backpack grid, each { id, label, count }; an id of `"all"` shows every item. Empty hides the tabs; the sort stays in the strip. */
   tabs: ReadonlyArray<{ id: string; label: string; count: number }>;
   /** Controlled active tab id; omitted, the panel tracks it itself from the first tab (or `"all"`). */
   tab?: string;
   /** Items in the backpack with optional rich `card` metadata for inspection/compare. */
   items: ReadonlyArray<InventoryItem>;
-  /** Compact equipped loadout summary strip above the grid; omitted or empty hides it. */
+  /** What is worn: a row of slots over the grid; omitted or empty hides it. */
   loadout?: ReadonlyArray<InventoryLoadoutSlot>;
   /** Controlled selected item id; omitted, the panel tracks it itself. An unknown id falls back to the first shown item. */
   selected?: string;
-  /** Controlled sort mode: `"rarity"` (mythic first, the default), `"name"` (alphabetical) or `"recent"` (the order of `items`). */
+  /** Controlled sort mode, stepped by the sort at the strip's end: `"rarity"` (mythic first, the default), `"name"` (alphabetical) or `"recent"` (the order of `items`). */
   sort?: InventorySortKey;
-  /** Controlled compare-against-equipped toggle; omitted, the panel tracks it itself, starting on. */
+  /** Controlled compare-against-equipped, toggled by its hint in the foot band; omitted, the panel tracks it itself, starting on. */
   compare?: boolean;
-  /** Capacity readout (`"12 / 36 slots"`); omitted or empty hides it. */
+  /** Capacity readout (`"12 / 36 slots"`) in the foot band; omitted or empty hides it. */
   capacity?: string;
-  /** Carry weight readout (`"92.4 / 120"`); omitted or empty hides the weight footer. */
+  /** Carry weight readout (`"92.4 / 120"`), with its meter at the foot band's start; omitted or empty hides them. */
   weight?: string;
   /** Carry weight as a 0..1 fraction of the limit; above 1 is overburdened. Default 0. */
   load?: number;
-  /** Gold / purse display string; omitted or empty hides it. */
+  /** Gold / purse display string, in a well at the band's end; omitted or empty hides it. */
   gold?: string;
   /** An item tile, or a loadout slot with an `itemId`, pressed: the event and the item's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
@@ -87,9 +84,9 @@ export interface InventoryPanelProps {
   onTabPrev?: (e: UiEvent) => void;
   /** The next-category bumper or `tabNext` action: the event only. Omitted, the panel steps to the next tab itself (wrapping) and reports `onChoosetab`. */
   onTabNext?: (e: UiEvent) => void;
-  /** A sort mode picked: the event and the mode. */
+  /** The sort stepped to its next mode: the event and the mode. */
   onSort?: (e: UiEvent, sort: InventorySortKey) => void;
-  /** The compare switch flipped: the event and the new state. */
+  /** The compare hint pressed: the event and the new state. */
   onToggleCompare?: (e: UiEvent, compare: boolean) => void;
   /** The item card's main button (Equip, Unequip, Use) or `details` action: the event and the selected item's id. */
   onEquip?: (e: UiEvent, key?: string) => void;
@@ -102,15 +99,17 @@ export interface InventoryPanelProps {
 /**
  * The player's whole inventory: what they carry by category, what they have
  * equipped, and the selected item's details compared with their gear, with
- * equip and drop. A split panel: equipped loadout quick-strip, sort &
- * compare-equipped toolbar, `Backpack` grid on the start side (filtered by
- * tab and sorted here), and a live `ItemCard` detail & stat-comparison
- * inspector on the end side.
+ * equip and drop. One window: the band with its emblem, heading, kicker and
+ * the purse in a well; the category tabs between the bumper keys in the
+ * strip, with the sort at its end; the body split into the row of what is
+ * worn over the slot grid (filtered by tab and sorted here) and the
+ * selected item's `ItemCard`; and the foot band with the carry weight meter
+ * and capacity at its start and the keyed hints (equip, compare) at its end.
+ * Narrow, the card stacks under the grid.
  *
  * Also known as: inventory screen, bag, items menu, equipment screen, gear screen, stash, loot management.
  */
 export function InventoryPanel(props: InventoryPanelProps) {
-  const world = useWorld();
   const localTab = createSignal(props.tab ?? props.tabs[0]?.id ?? "all");
   const localSelected = createSignal(props.selected ?? props.items[0]?.id ?? "");
   const localSort = createSignal<InventorySortKey>(props.sort ?? "rarity");
@@ -139,134 +138,126 @@ export function InventoryPanel(props: InventoryPanelProps) {
 
   const selectedItem = createMemo(() => props.items.find((i) => i.id === activeSelectedId()));
 
-  const sortOptions = () => [
-    { value: "rarity", label: t("rpg.inventory.sortRarity") },
-    { value: "name", label: t("rpg.inventory.sortName") },
-    { value: "recent", label: t("rpg.inventory.sortRecent") },
-  ];
+  const SORTS: InventorySortKey[] = ["rarity", "name", "recent"];
+  const sortLabel = (s: InventorySortKey) => t(s === "name" ? "rpg.inventory.sortName" : s === "recent" ? "rpg.inventory.sortRecent" : "rpg.inventory.sortRarity");
+  const stepSort = (e: UiEvent) => {
+    const next = SORTS[(SORTS.indexOf(activeSort()) + 1) % SORTS.length]!;
+    localSort.set(next);
+    props.onSort?.(e, next);
+  };
+  const toggleCompare = (e: UiEvent) => {
+    const next = !compareOn();
+    localCompare.set(next);
+    props.onToggleCompare?.(e, next);
+  };
+  const stepTab = (e: UiEvent, delta: number) => {
+    if (props.tabs.length === 0) return;
+    const idx = props.tabs.findIndex((tb) => tb.id === activeTab());
+    const next = props.tabs[(idx + delta + props.tabs.length) % props.tabs.length]!;
+    localTab.set(next.id);
+    props.onChoosetab?.(e, next.id);
+  };
+  const primaryLabel = () => {
+    const item = selectedItem();
+    if (!item) return "";
+    return item.card?.primary ?? (item.equipped ? t("rpg.inventory.unequip") : t("rpg.inventory.equip"));
+  };
+  const canPrimary = () => {
+    const item = selectedItem();
+    return Boolean(item) && (item?.card?.canPrimary ?? !item?.broken);
+  };
 
   return (
-    <View
-      class={`@container/inventory-panel @Layout.fill w-full flex-col gap-md ${props.class ?? ""}`}
-      label={props.title || t("rpg.inventory.title")}
-    >
-      <View class={`flex-row flex-wrap items-center justify-between gap-md px-md py-sm rounded-card ${packClass("Plate", "frame", "tight")}`}>
-        <Show when={(props.loadout ?? []).length > 0}>
-          <View class="flex-row flex-wrap items-center gap-sm" role="group" label={t("rpg.inventory.loadout")}>
-            <Text class="font-display text-lg font-bold text-gold whitespace-nowrap">
-              {t("rpg.inventory.loadout")}
-            </Text>
-            <View class="flex-row flex-wrap items-center gap-xs">
-              <For each={props.loadout ?? []} key={(slot) => slot.id}>
-                {(slot) => (
-                  <GameTile
-                    size="sm"
-                    empty={!slot().icon && !slot().texture}
-                    icon={slot().icon}
-                    image={slot().texture}
-                    name={slot().name || slot().slotLabel}
-                    rarity={slot().rarity}
-                    selected={Boolean(slot().itemId && slot().itemId === activeSelectedId())}
-                    equipped={Boolean(slot().icon || slot().texture)}
-                    onPress={(e) => {
-                      if (slot().itemId) {
-                        localSelected.set(slot().itemId!);
-                        props.onChoose?.(e, slot().itemId!);
-                      }
-                    }}
-                  />
-                )}
-              </For>
-            </View>
-          </View>
-        </Show>
-
-        <View class="flex-row flex-wrap items-center gap-md ms-auto">
-          <View class="flex-row items-center gap-xs">
-            <Text class="text-sm font-semibold text-fg-muted whitespace-nowrap">
-              {t("rpg.inventory.sort")}
-            </Text>
-            <SegmentedControl
-              label={t("rpg.inventory.sort")}
-              value={activeSort()}
-              options={sortOptions()}
-              onValueChange={(v, d) => {
-                const next = v as InventorySortKey;
-                localSort.set(next);
-                props.onSort?.(d.event ?? apiEvent(world, "select"), next);
-              }}
-            />
-          </View>
-          <View class="flex-row items-center gap-xs">
-            <Text class="text-sm font-semibold text-fg-muted whitespace-nowrap">
-              {t("rpg.inventory.compare")}
-            </Text>
-            <Switch
-              checked={compareOn()}
-              label={t("rpg.inventory.compare")}
-              onCheckedChange={(checked, d) => {
-                localCompare.set(checked);
-                props.onToggleCompare?.(d.event ?? apiEvent(world, "select"), checked);
-              }}
-            />
-          </View>
-        </View>
-      </View>
-
-      <AdaptiveSplit
-        at="md"
-        proportion="wide-start"
-        class="@Layout.fill"
-        gridClass="gap-md"
-        start={() => (
-          <Backpack
-            title={props.title || t("rpg.inventory.title")}
-            kicker={props.kicker ?? ""}
-            tabs={props.tabs}
-            tab={activeTab()}
-            items={visibleItems()}
-            selected={activeSelectedId()}
-            capacity={props.capacity ?? ""}
-            weight={props.weight ?? ""}
-            load={props.load ?? 0}
-            gold={props.gold ?? ""}
-            onChoose={(e, key) => {
-              if (key) localSelected.set(key);
-              props.onChoose?.(e, key);
-            }}
-            onChoosetab={(e, key) => {
-              if (key) localTab.set(key);
-              props.onChoosetab?.(e, key);
-            }}
-            onTabPrev={(e) => {
-              if (props.onTabPrev) {
-                props.onTabPrev(e);
-              } else if (props.tabs.length > 0) {
-                const idx = props.tabs.findIndex((tb) => tb.id === activeTab());
-                const prev = props.tabs[(idx - 1 + props.tabs.length) % props.tabs.length]!;
-                localTab.set(prev.id);
-                props.onChoosetab?.(e, prev.id);
-              }
-            }}
-            onTabNext={(e) => {
-              if (props.onTabNext) {
-                props.onTabNext(e);
-              } else if (props.tabs.length > 0) {
-                const idx = props.tabs.findIndex((tb) => tb.id === activeTab());
-                const next = props.tabs[(idx + 1) % props.tabs.length]!;
-                localTab.set(next.id);
-                props.onChoosetab?.(e, next.id);
-              }
-            }}
-            {...(props.onMove ? { onMove: props.onMove } : {})}
+    <Panel
+      class={`@Layout.fill w-full ${props.class ?? ""}`}
+      variant="tight"
+      icon="bag"
+      title={props.title || t("rpg.inventory.title")}
+      subtitle={props.kicker ?? ""}
+      headerActions={props.gold ? () => <BackpackPurse gold={props.gold!} /> : undefined}
+      strip={() => (
+        <BackpackTabs
+          tabs={props.tabs}
+          tab={activeTab()}
+          onChoosetab={(e, key) => {
+            if (key) localTab.set(key);
+            props.onChoosetab?.(e, key);
+          }}
+          onTabPrev={(e) => (props.onTabPrev ? props.onTabPrev(e) : stepTab(e, -1))}
+          onTabNext={(e) => (props.onTabNext ? props.onTabNext(e) : stepTab(e, 1))}
+          end={
+            <>
+              <Text class={`whitespace-nowrap ${packClass("InventoryPanel", "sort-label")}`}>{t("rpg.inventory.sort")}</Text>
+              <Button size="sm" class="gap-2" label={`${t("rpg.inventory.sort")}: ${sortLabel(activeSort())}`} onPress={stepSort}>
+                <Text class="whitespace-nowrap">{sortLabel(activeSort())}</Text>
+                <View class={`size-0 ${packClass("InventoryPanel", "sort-mark")}`} />
+              </Button>
+            </>
+          }
+        />
+      )}
+      footer={() => (
+        <>
+          <BackpackWeight weight={props.weight ?? ""} load={props.load ?? 0} capacity={props.capacity ?? ""} />
+          <HintBar
+            class="ms-auto"
+            hints={[
+              ...(primaryLabel() && canPrimary() ? [{ action: "details", label: primaryLabel(), onPress: (e: UiEvent) => props.onEquip?.(e, activeSelectedId()) }] : []),
+              { label: compareOn() ? t("rpg.inventory.compareHide") : t("rpg.inventory.compare"), onPress: toggleCompare },
+            ]}
           />
-        )}
-        end={() => (
+        </>
+      )}
+    >
+      <View class="@container/inventory-body @Layout.fill w-full min-h-0">
+        <View class="@Layout.fill w-full min-h-0 flex-row gap-lg @max-xxl/inventory-body:flex-col @max-xxl/inventory-body:gap-md">
+          <View class="@Layout.fill min-w-0 min-h-0 flex-col">
+          <View class="@Layout.fill w-full gap-sm">
+            <Show when={(props.loadout ?? []).length > 0}>
+              <View class="flex-row flex-wrap items-center gap-sm px-xs" role="group" label={t("rpg.inventory.loadout")}>
+                <Text class={`whitespace-nowrap ${packClass("InventoryPanel", "loadout-label")}`}>{t("rpg.inventory.loadout")}</Text>
+                <View class="flex-row flex-wrap items-center gap-xs">
+                  <For each={props.loadout ?? []} key={(slot) => slot.id}>
+                    {(slot) => (
+                      <GameTile
+                        size="sm"
+                        empty={!slot().icon && !slot().texture}
+                        icon={slot().icon}
+                        image={slot().texture}
+                        name={slot().name || slot().slotLabel}
+                        rarity={slot().rarity}
+                        selected={Boolean(slot().itemId && slot().itemId === activeSelectedId())}
+                        onPress={(e) => {
+                          if (slot().itemId) {
+                            localSelected.set(slot().itemId!);
+                            props.onChoose?.(e, slot().itemId!);
+                          }
+                        }}
+                      />
+                    )}
+                  </For>
+                </View>
+              </View>
+            </Show>
+            <BackpackGrid
+              label={props.title || t("rpg.inventory.title")}
+              items={visibleItems()}
+              tab={activeTab()}
+              selected={activeSelectedId()}
+              onChoose={(e, key) => {
+                if (key) localSelected.set(key);
+                props.onChoose?.(e, key);
+              }}
+              onMove={props.onMove}
+            />
+          </View>
+          </View>
+          <View class="w-2/5 min-w-0 min-h-0 flex-col @max-xxl/inventory-body:w-full @max-xxl/inventory-body:h-1/2">
           <Show
             when={selectedItem()}
             fallback={
-              <View class={`@Layout.fill items-center justify-center p-lg ${packClass("Panel", "frame")}`}>
-                <EmptyState icon="bag" title={t("rpg.inventory.emptyInspect")} />
+              <View class={`@Layout.fill items-center justify-center p-lg ${packClass("InventoryPanel", "empty")}`} role="status">
+                <Text class={`text-center ${packClass("InventoryPanel", "empty-text")}`}>{t("rpg.inventory.emptyInspect")}</Text>
               </View>
             }
           >
@@ -286,20 +277,15 @@ export function InventoryPanel(props: InventoryPanelProps) {
               return (
                 <View class="@Layout.fill flex-col gap-xs">
                   <Show when={showingCompare()}>
-                    <View class={`flex-row items-center justify-between gap-sm px-md py-xs rounded-card ${packClass("Well", "frame")}`}>
-                      <View class="flex-row items-center gap-xs @Layout.text">
-                        <Icon class="size-icon-xs text-accent @Layout.content" name="shield" />
-                        <Text class="text-sm font-semibold text-fg-muted truncate">
-                          {t("rpg.inventory.equippedWith", { name: item().compareName! })}
-                        </Text>
-                      </View>
-                      <Badge tone="accent" variant="soft">
-                        <Text class="whitespace-nowrap">{t("rpg.inventory.compare")}</Text>
-                      </Badge>
+                    <View class="flex-row items-center gap-xs px-xs">
+                      <Icon class={`size-icon-xs @Layout.content ${packClass("InventoryPanel", "compare-icon")}`} name="shield" />
+                      <Text class={`truncate ${packClass("InventoryPanel", "compare")}`}>
+                        {t("rpg.inventory.equippedWith", { name: item().compareName! })}
+                      </Text>
                     </View>
                   </Show>
                   <ItemCard
-                    class="@Layout.fill max-w-full"
+                    class="@Layout.fill w-full max-w-full"
                     name={card()?.name ?? item().name}
                     icon={card()?.icon ?? item().icon}
                     art={card()?.art ?? item().texture ?? 0}
@@ -321,9 +307,10 @@ export function InventoryPanel(props: InventoryPanelProps) {
               );
             }}
           </Show>
-        )}
-      />
-    </View>
+          </View>
+        </View>
+      </View>
+    </Panel>
   );
 }
 

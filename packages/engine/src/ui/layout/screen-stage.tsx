@@ -80,8 +80,8 @@ const MEASURE_CLASS: Record<UiLayoutMeasure, string> = {
 };
 
 const BODY_CLASS: Record<UiScreenArrangement, string> = {
-  "rail-start": "flex-row items-center justify-between",
-  "rail-end": "flex-row-reverse items-center justify-between",
+  "rail-start": "flex-row items-center justify-between portrait:flex-col portrait:items-stretch",
+  "rail-end": "flex-row-reverse items-center justify-between portrait:flex-col portrait:items-stretch",
   center: "flex-col items-center justify-center-safe overflow-y-auto",
   split: "flex-row items-stretch justify-center",
   "bottom-stack": "flex-col items-stretch justify-end",

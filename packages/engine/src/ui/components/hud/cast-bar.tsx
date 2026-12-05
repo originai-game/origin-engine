@@ -33,7 +33,7 @@ export interface CastBarProps {
  * fill follows `elapsed / duration` (drains for a channel). The game owns
  * the timing and the states; the bar shows `locked` and `interrupted`
  * through `data-locked` and `data-interrupted`. The remaining time reads
- * tenths under ten seconds. On a tactical HUD plate (HudPlate), dressed by
+ * tenths under ten seconds. On a minimal HUD plate (HudPlate), dressed by
  * `CastBar.frame`, `CastBar.track` and `CastBar.fill`.
  *
  * Also known as: casting bar, channel bar, spell bar, progress bar, interaction timer, revive bar, action timer.
@@ -57,7 +57,7 @@ export function CastBar(props: CastBarProps) {
       data-locked={props.locked === true}
       data-interrupted={props.interrupted === true}
     >
-      <HudPlate variant="tactical" accent={props.interrupted ? "start" : "none"} tone="danger" class={`w-full ${packClass("CastBar", "frame")}`}>
+      <HudPlate variant="minimal" class={`w-full ${packClass("CastBar", "frame")}`}>
         <View class="flex-row items-center gap-x-2 @Layout.text">
           <Show when={props.icon} fallback={
             <Show when={props.glyph}>

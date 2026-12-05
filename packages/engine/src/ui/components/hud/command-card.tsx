@@ -1,4 +1,3 @@
-import { Badge } from "../../controls/badge";
 import { InputGlyph } from "../../controls/input-glyph";
 import { Panel } from "../../controls/panel";
 import { Toolbar } from "../../controls/toolbar";
@@ -38,9 +37,9 @@ export interface CommandCardItem {
   active: boolean;
   /** What the command does, in the game's words, on the info card; empty none. */
   detail: string;
-  /** The cooldown's length in the game's words (Cooldown 45 s), on a tag in the info card; empty none. */
+  /** The cooldown's length in the game's words (Cooldown 45 s), as a word in the info card; empty none. */
   cooldownText: string;
-  /** When it is ready again in the game's words (Ready in 18 s), on a gold tag in the info card; empty none. */
+  /** When it is ready again in the game's words (Ready in 18 s), as a gold word in the info card; empty none. */
   readyText: string;
   /** Why it cannot be used now (Need a Blacksmith), on the info card and read with the tile; empty none. */
   reason: string;
@@ -51,7 +50,7 @@ export interface CommandCardProps {
   class?: string;
   /** The command card in grid order, four to a row, keyed rows of { id, name, icon, glyph, key, action, enabled, affordable, cost, costIcon, cooldown, time, active, detail, cooldownText, readyText, reason }: name for a reader and the info card's title, empty draws an empty cell; icon the command's picture (og.load.texture), 0 draws glyph (an icon of the atlas); key the hotkey as the game names it (A), or action the input action whose bound glyph the cap shows (og.input.defineAction), both empty hide it, hidden under a touch screen; enabled false greys it and it sends nothing; affordable false greys it and tints cost in danger; cost and costIcon the price as the game words it (200, shown on the tile while ready and in the info card) and the resource's picture; cooldown 0 to 1 still to run, a dark sweep over the art, with time its figure (18); active a toggle that is on or the order in hand, its edge lit; detail, cooldownText and readyText the info card's words (Cooldown 45 s, Ready in 18 s); reason why it cannot be used now (Need a Blacksmith), on the info card. */
   commands?: ReadonlyArray<CommandCardItem>;
-  /** The id of the command whose info card stands over the grid (the one under the pointer, as the game decides); empty shows none and gives each tile a tooltip instead. A phone shows no card. */
+  /** The id of the command whose info card heads the window over the grid (the one under the pointer, as the game decides); empty shows none and gives each tile a tooltip instead. A phone shows no card. */
   focused: string;
   /** Fires with the event and the command's id when its tile is pressed, unless it is disabled or unaffordable. */
   onCommand?: (e: UiEvent, id: string) => void;
@@ -92,10 +91,10 @@ function CommandDetails(props: { command: CommandCardItem }) {
             </View>
           </Show>
           <Show when={c().cooldownText}>
-            <Badge tone="neutral" variant="soft">{c().cooldownText}</Badge>
+            <Text class={`whitespace-nowrap ${packClass("CommandCard", "timing")}`}>{c().cooldownText}</Text>
           </Show>
           <Show when={c().readyText}>
-            <Badge tone="gold" variant="soft">{c().readyText}</Badge>
+            <Text class={`whitespace-nowrap ${packClass("CommandCard", "timing", "ready")}`}>{c().readyText}</Text>
           </Show>
         </View>
       </Show>
@@ -111,30 +110,28 @@ function CommandDetails(props: { command: CommandCardItem }) {
 /**
  * The commands the player can give: abilities, orders and buildings with
  * their hotkeys, costs, cooldowns and why one cannot be used, from
- * `commands`. At the bottom right as GameTile cells four to a row on the
- * pack's low HUD tray (`Hud.tray`), with Tooltip inspection and an optional
- * pinned focused info card.
+ * `commands`. A docked window at the bottom right: GameTile slots four to a
+ * row, with Tooltip inspection, and the focused command's info card in a
+ * well over the grid.
  *
  * Also known as: command card, ability grid, build menu, action bar, order panel, unit commands, hotkey grid.
  */
 export function CommandCard(props: CommandCardProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-strategy-commands @container/strategy-commands w-fit max-w-full @Layout.text flex-col items-stretch ${packClass("CommandCard", "frame")} gap-y-2 ${props.class ?? ""}`} data-compact={dock?.().compact}>
+    <View class={`group/dock-strategy-commands @container/strategy-commands w-fit max-w-full @Layout.text flex-col items-stretch ${props.class ?? ""}`} data-compact={dock?.().compact}>
+      <Panel variant="tight" class="max-w-full">
       <For each={props.commands ?? []} key={(c) => c.id}>
         {(c) => (
           <Show when={c().id === props.focused && c().name}>
-            <Panel
-              variant="tight"
-              class="w-5xl max-w-full @Layout.text group-data-compact/dock-strategy-commands:hidden"
-            >
+            <View class={`self-stretch group-data-compact/dock-strategy-commands:hidden ${packClass("CommandCard", "info")}`}>
               <CommandDetails command={c()} />
-            </Panel>
+            </View>
           </Show>
         )}
       </For>
       <Toolbar
-        class={`group/grid @Layout.grid grid-cols-4 gap-2 justify-start self-end group-data-compact/dock-strategy-commands:self-stretch ${packClass("Hud", "tray")}`}
+        class="group/grid @Layout.grid grid-cols-4 gap-2 justify-start self-end group-data-compact/dock-strategy-commands:self-stretch"
         label={t("strategy.commands.name")}
       >
         <For each={props.commands ?? []} key={(c) => c.id}>
@@ -185,6 +182,7 @@ export function CommandCard(props: CommandCardProps) {
           }}
         </For>
       </Toolbar>
+      </Panel>
     </View>
   );
 }

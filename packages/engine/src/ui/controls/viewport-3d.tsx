@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { Icon, Image, Show, Text, View, createEffect, createSignal, t, untrack, useClock, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Image, Show, Text, View, createEffect, createSignal, packClass, t, untrack, useClock, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { IconButton } from "./icon-button";
 import { InputGlyph } from "./input-glyph";
 import "./viewport-3d.en.strings.ts";
@@ -147,7 +147,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
       tabIndex={0}
       keys="ArrowLeft ArrowRight ArrowUp ArrowDown Equal Minus NumpadAdd NumpadSubtract KeyR"
       data-dragging={dragging() || undefined}
-      class={`relative overflow-hidden rounded-panel bg-stage inset-ring-hairline inset-ring-stage-border focus-visible:@Focus.ring select-none ${props.class ?? "w-pane-sm h-6xl"}`}
+      class={`relative overflow-hidden focus-visible:@Focus.ring select-none ${packClass("Viewport3D", "frame")} ${props.class ?? "w-pane-sm h-6xl"}`}
       onPointerDown={(e) => {
         dragging.set(true);
         lastDrag = { x: e.x, y: e.y };
@@ -242,7 +242,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
       </Show>
 
       <Show when={showHint()}>
-        <View class="absolute bottom-sm start-1/2 -translate-x-1/2 flex-row items-center gap-xs px-sm py-xxs rounded-capsule bg-stage/85 border border-stage-border text-stage-fg pointer-events-none">
+        <View class={`absolute bottom-sm start-1/2 -translate-x-1/2 flex-row items-center gap-xs pointer-events-none ${packClass("Viewport3D", "hint")}`}>
           <Show when={props.rotateAction} fallback={<Icon name="refresh" class="size-icon-xs text-stage-muted" />}>
             <InputGlyph action={props.rotateAction} size="sm" />
           </Show>
@@ -276,7 +276,7 @@ export const fixtures: Record<string, Partial<Viewport3DProps>> = {
     placeholderLabel: "Sunfire Greatsword",
     overlay: () => (
       <View class="flex-col gap-xxs">
-        <Text class="font-display text-base font-bold uppercase text-legendary">Mythic Weapon</Text>
+        <Text class="font-display text-base font-bold uppercase text-stage-legendary">Mythic Weapon</Text>
         <Text class="font-display text-lg font-bold text-stage-fg">Sunfire Greatsword</Text>
       </View>
     ),

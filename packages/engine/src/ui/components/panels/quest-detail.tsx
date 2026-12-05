@@ -1,160 +1,197 @@
 import { Button } from "../../controls/button";
+import { Panel } from "../../controls/panel";
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Image, packClass, Scroll, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
+import { For, Image, packClass, Scroll, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
+import { GameTile } from "../base/game-tile";
 import "../hud/rpg.en.strings.ts";
 
 export interface QuestDetailProps {
-  /** Classes after its own on the card (a placement, a size). */
+  /** Classes after its own on the window (a placement, a size). */
   class?: string;
-  /** The quest's name, on the art band; also the card's label. */
+  /** The quest's name, its heading; also the window's label. */
   name: string;
   /** Its story so far, as the game writes it; empty hides it. */
   summary: string;
-  /** The checklist, keyed rows of { id, text, done, optional, step, progress }: step 0 is a stage, 1 a task under it; done ticks its box; optional tags it; progress a count as the game words it (1 / 3), empty hides it. */
+  /** The checklist, keyed rows of { id, text, done, optional, step, progress }: step 0 is a stage, 1 a task under it; done fills its diamond and strikes it; optional says so; progress a count as the game words it (1 / 3), empty hides it. */
   objectives?: ReadonlyArray<{ id: string; text: string; done: boolean; optional: boolean; step: number; progress?: string }>;
-  /** The rewards as item tiles, keyed rows of { id, icon, label, amount, rarity }: amount the figure on the tile (1,200), empty hides it; rarity common, uncommon, rare, epic or legendary (the tile's rim), empty or absent common. Empty hides the rewards. */
+  /** The rewards as item slots, keyed rows of { id, icon, label, amount, rarity }: amount the figure on the slot (1,200), empty hides it; rarity common, uncommon, rare, epic or legendary (the slot's rim), empty or absent common. Empty hides the rewards. */
   rewards?: ReadonlyArray<{ id: string; icon: string; label: string; amount?: string; rarity?: string }>;
-  /** What kind of quest it is, as the game words it (Main quest), on a gold tag over the name; empty hides it. */
+  /** What kind of quest it is, as the game words it (Main quest), the kicker over its name; empty hides it. */
   label: string;
   /** Who gives it and where, as the game words it (Abbot Hale · Caer Velin); empty hides it. */
   giver?: string;
   /** The quest is offered, not yet taken: the main action reads Accept and reports accept. Default false. */
   offered?: boolean;
-  /** The HUD follows this quest: the main action reads Stop tracking on a steel plate (unless offered). */
+  /** The HUD follows this quest: the main action reads Stop tracking on a steel face (unless offered). */
   tracked: boolean;
   /** Show the main action (Accept, Track or Stop tracking). */
   canTrack: boolean;
   /** Show the Show on map action, which reports locate. */
   canLocate: boolean;
-  /** Art for the band at the top (og.load.texture); 0 draws a lit gradient with a glyph (a flag when offered, a crown otherwise). */
+  /** Art for a plate at the head of the page (og.load.texture); 0 draws none. */
   scenery: Texture | 0;
-  /** Track or Stop tracking: fires when the player presses the main action of a quest not offered. */
+  /** Draw the page alone in a well, without its window or its actions, where a host window holds it and offers them (QuestJournal). Default false. */
+  bare?: boolean;
+  /** Track or Stop tracking: fires when the player presses the main action of a quest not offered, or the `details` action. */
   onTrack?: (e: UiEvent) => void;
-  /** Accept the offered quest: fires when the player presses the main action while offered. */
+  /** Accept the offered quest: fires when the player presses the main action, or `details`, while offered. */
   onAccept?: (e: UiEvent) => void;
   /** Show on map: fires when the player presses Show on map. */
   onLocate?: (e: UiEvent) => void;
 }
 
+function section(title: string) {
+  return (
+    <View class="flex-row items-center gap-3" role="heading" level={3}>
+      <Text class={`whitespace-nowrap ${packClass("QuestDetail", "section")}`}>{title}</Text>
+      <View class={`@Layout.fill ${packClass("QuestDetail", "rule")}`} />
+    </View>
+  );
+}
+
+function Objectives(props: QuestDetailProps) {
+  const firstStage = () => (props.objectives ?? []).findIndex((o) => o.step === 0 && !o.done);
+  return (
+    <Show when={(props.objectives ?? []).length}>
+      <View class="flex-col gap-2" role="group" label={t("rpg.quest.objectives")}>
+        {section(t("rpg.quest.objectives"))}
+        <View class={`flex-col gap-1 ${packClass("List", "cascade")}`} role="list">
+          <For each={props.objectives ?? []} key={(o) => o.id}>
+            {(o, i) => (
+              <View class={`group/obj flex-row items-baseline gap-3 py-1 data-step1:ms-6 ${packClass("List", "item")}`} role="listitem" label={o().text} checked={o().done} data-step1={o().step === 1} data-current={i() === firstStage()} data-done={o().done}>
+                <View class={`@Layout.content size-dot-lg data-step1:size-dot ${packClass("QuestDetail", "check")}`} data-step1={o().step === 1} data-current={i() === firstStage()} data-done={o().done} cue="stamp" cueKey={o().done ? 1 : 0} />
+                <Text class={`@Layout.fill ${packClass("QuestDetail", "objective-text")}`}>{o().text}</Text>
+                <Show when={o().optional}>
+                  <Text class={`@Layout.content whitespace-nowrap ${packClass("QuestDetail", "optional")}`}>{t("rpg.quest.optional")}</Text>
+                </Show>
+                <Show when={o().progress}>
+                  <Text class={`@Layout.content whitespace-nowrap ${packClass("QuestDetail", "progress")}`}>{o().progress}</Text>
+                </Show>
+              </View>
+            )}
+          </For>
+        </View>
+      </View>
+    </Show>
+  );
+}
+
+function Rewards(props: QuestDetailProps) {
+  return (
+    <Show when={(props.rewards ?? []).length}>
+      <View class="flex-col gap-3" role="group" label={t("rpg.quest.rewards")}>
+        {section(t("rpg.quest.rewards"))}
+        <View class={`flex-row flex-wrap gap-3 ${packClass("List", "cascade")}`} role="list">
+          <For each={props.rewards ?? []} key={(r) => r.id}>
+            {(r) => (
+              <View class={`w-art items-center gap-xs ${packClass("List", "item")}`} role="listitem" label={r().amount ? `${r().amount} ${r().label}` : r().label}>
+                <GameTile icon={r().icon} name={r().label} rarity={r().rarity || "common"} size="md">
+                  <Show when={r().amount}>
+                    <Text class={`absolute bottom-xxs end-xs ${packClass("QuestDetail", "reward-amount")}`}>{r().amount}</Text>
+                  </Show>
+                </GameTile>
+                <Text class={`max-w-full line-clamp-2 text-center ${packClass("QuestDetail", "reward-name")}`}>{r().label}</Text>
+              </View>
+            )}
+          </For>
+        </View>
+      </View>
+    </Show>
+  );
+}
+
+function Scenery(props: QuestDetailProps) {
+  return (
+    <Show when={props.scenery !== 0}>
+      <View class={`relative w-full h-4xl @Layout.content overflow-hidden ${packClass("QuestDetail", "art")}`}>
+        <Image class="absolute inset-0 size-full object-cover" src={props.scenery} />
+      </View>
+    </Show>
+  );
+}
+
 /**
  * One quest in full: its name, giver, story so far, objectives checklist and
- * rewards; the player accepts, tracks or locates it. As a card: an art band
- * with its kind on a gold tag, its name and who gives it; under it the story
- * so far and the objectives as a checklist (a ticked box when done, the
- * first open stage lit gold, tasks indented under their stage, a count at
- * the end); beside it the rewards as item tiles with their figures and
- * rarity rims, and at its foot Show on map (steel) and the one gold action:
- * Accept for an offered quest, Track, or Stop tracking (steel) once tracked.
- * Reports accept, track and locate. Narrow, the rewards fall under the
- * checklist.
+ * rewards; the player accepts, tracks or locates it. A window whose band
+ * carries the quest's name under its kind; its body the story and the
+ * objectives on diamond bullets (a done one filled gilt and struck, the
+ * first open stage ringed gold, tasks indented under their stage, a count
+ * at the end) beside a well of rewards as item slots with their figures and
+ * rarity rims; its foot band Show on map and the one gold action, keyed:
+ * Accept for an offered quest, Track, or Stop tracking (steel) once
+ * tracked. Reports accept, track and locate. Narrow, the rewards fall
+ * under the checklist. `bare` draws the page alone in a well.
  *
  * Also known as: quest log, quest journal, mission details, quest info, quest window, objectives.
  */
 export function QuestDetail(props: QuestDetailProps) {
-  const firstStage = () => (props.objectives ?? []).findIndex((o) => o.step === 0 && !o.done);
   const main = () => props.offered ? t("rpg.quest.accept") : props.tracked ? t("rpg.quest.untrack") : t("rpg.quest.track");
+  const act = (e: UiEvent) => (props.offered ? props.onAccept?.(e) : props.onTrack?.(e));
   return (
-    <View class={`@container/quest-detail-body group/frame flex-col size-full @Layout.pane overflow-hidden ${packClass("Panel", "frame")} ${packClass("Panel", "frame", "flush")} ${packClass("QuestDetail", "frame")} ${props.class ?? ""}`} label={props.name} sound="open">
-      {/* Art band */}
-      <View class={`relative @Layout.content w-full min-h-4xl @max-reflow/quest-detail-body:min-h-3xl overflow-hidden ${packClass("QuestDetail", "band")}`}>
-        <Show when={props.scenery !== 0}>
-          <Image class="absolute inset-0 size-full object-cover" src={props.scenery} />
-        </Show>
-        <Show when={props.scenery === 0}>
-          <Icon class={`absolute end-lg top-1/2 -translate-y-1/2 size-4xl ${packClass("QuestDetail", "band-glyph")}`} name={props.offered ? "flag" : "crown"} />
-        </Show>
-        <View class={`absolute inset-0 ${packClass("QuestDetail", "band-shade")}`} />
-        <View class="absolute bottom-0 start-0 end-0 flex-col items-start gap-1.5 px-6 pb-4 @max-reflow/quest-detail-body:px-4">
-          <Show when={props.label}>
-            <View class={`flex-row items-center gap-1.5 ${packClass("QuestDetail", "kind")}`}>
-              <Icon class="size-icon-sm" name="star" />
-              <Text class="whitespace-nowrap">{props.label}</Text>
-            </View>
-          </Show>
-          <Text class={`max-w-full ${packClass("QuestDetail", "name")}`} role="heading" level={2}>{props.name}</Text>
-          <Show when={props.giver}>
-            <Text class={`max-w-full ${packClass("QuestDetail", "giver")}`}>{props.giver}</Text>
-          </Show>
-        </View>
-      </View>
-      {/* Body: checklist and rewards */}
-      <View class="flex-row @max-reflow/quest-detail-body:flex-col items-stretch w-full @Layout.fill">
-        <View class="relative @Layout.fill">
-          <Scroll class="absolute inset-0 mask-scroll-y" contentClass="@Layout.content w-full">
-            <View class="flex-col gap-4 pt-4 px-6 pb-5 @max-reflow/quest-detail-body:px-4">
-              <Show when={props.summary}>
-                <Text class={`max-w-pane-md ${packClass("QuestDetail", "summary")}`}>{props.summary}</Text>
+    <Show
+      when={!props.bare}
+      fallback={
+        <View class={`@Layout.fill min-h-0 ${packClass("QuestDetail", "page")} ${props.class ?? ""}`} label={props.name}>
+          <Scroll class="@Layout.fill mask-scroll-y" contentClass="flex-col gap-5 p-5">
+            <Scenery {...props} />
+            <View class="flex-col gap-2">
+              <Show when={props.label}>
+                <Text class={packClass("QuestDetail", "kind")}>{props.label}</Text>
               </Show>
-              <Show when={(props.objectives ?? []).length}>
-                <View class="flex-col gap-2" role="group" label={t("rpg.quest.objectives")}>
-                  <Text class={packClass("QuestDetail", "section")} role="heading" level={3}>{t("rpg.quest.objectives")}</Text>
-                  <View class={`flex-col gap-1.5 ${packClass("List", "cascade")}`} role="list">
-                    <For each={props.objectives ?? []} key={(o) => o.id}>
-                      {(o, i) => (
-                        <View class={`group/obj flex-row items-center gap-3 px-3 py-2 data-step1:ms-8 ${packClass("QuestDetail", "objective")} ${packClass("List", "item")}`} role="listitem" label={o().text} checked={o().done} data-step1={o().step === 1} data-current={i() === firstStage()} data-done={o().done}>
-                          <View class={`@Layout.content size-icon-xl group-data-step1/obj:size-icon-lg flex-row items-center justify-center ${packClass("QuestDetail", "check")}`} cue="stamp" cueKey={o().done ? 1 : 0}>
-                            <Show when={o().done}>
-                              <Icon class="size-icon-lg group-data-step1/obj:size-icon-sm" name="check" />
-                            </Show>
-                          </View>
-                          <Text class={`@Layout.fill ${packClass("QuestDetail", "objective-text")}`}>{o().text}</Text>
-                          <Show when={o().optional}>
-                            <Text class={`@Layout.content whitespace-nowrap ${packClass("QuestDetail", "optional")}`}>{t("rpg.quest.optional")}</Text>
-                          </Show>
-                          <Show when={o().progress}>
-                            <Text class={`@Layout.content whitespace-nowrap ${packClass("QuestDetail", "progress")}`}>{o().progress}</Text>
-                          </Show>
-                        </View>
-                      )}
-                    </For>
-                  </View>
-                </View>
+              <Text class={packClass("QuestDetail", "name")} role="heading" level={2}>{props.name}</Text>
+              <Show when={props.giver}>
+                <Text class={packClass("QuestDetail", "giver")}>{props.giver}</Text>
               </Show>
             </View>
+            <Show when={props.summary}>
+              <Text class={`max-w-pane-md ${packClass("QuestDetail", "summary")}`}>{props.summary}</Text>
+            </Show>
+            <Objectives {...props} />
+            <Rewards {...props} />
           </Scroll>
         </View>
-        <View class={`flex-col w-2/5 max-w-pane-sm @max-reflow/quest-detail-body:w-full @max-reflow/quest-detail-body:max-w-full @Layout.content gap-4 p-5 @max-reflow/quest-detail-body:p-4 ${packClass("QuestDetail", "aside")}`}>
+      }
+    >
+      <Panel
+        sound="open"
+        onAction={props.canTrack ? { details: act } : undefined}
+        class={`@container/quest-detail-body size-full ${props.class ?? ""}`}
+        variant="flush"
+        icon={props.offered ? "flag" : "quest"}
+        title={props.name}
+        subtitle={[props.label, props.giver].filter(Boolean).join(" · ")}
+        footer={props.canTrack || props.canLocate ? () => (
+          <>
+            <View class="@Layout.fill" />
+            <Show when={props.canLocate}>
+              <Button size="sm" leadingIcon="map" label={t("rpg.quest.locate")} onPress={(e) => props.onLocate?.(e)}>
+                <Text>{t("rpg.quest.locate")}</Text>
+              </Button>
+            </Show>
+            <Show when={props.canTrack}>
+              <Button size="sm" action="details" variant={props.tracked && !props.offered ? "neutral" : "primary"} label={main()} onPress={act}>
+                <Text>{main()}</Text>
+              </Button>
+            </Show>
+          </>
+        ) : undefined}
+      >
+        <View class="@Layout.fill min-h-0 flex-row @max-xxl/quest-detail-body:flex-col items-stretch w-full">
+          <Scroll class="@Layout.fill min-h-0 min-w-0 mask-scroll-y" contentClass="flex-col gap-5 p-5 @max-xxl/quest-detail-body:p-4">
+            <Scenery {...props} />
+            <Show when={props.summary}>
+              <Text class={`max-w-pane-md ${packClass("QuestDetail", "summary")}`}>{props.summary}</Text>
+            </Show>
+            <Objectives {...props} />
+          </Scroll>
           <Show when={(props.rewards ?? []).length}>
-            <View class="flex-col gap-2" role="group" label={t("rpg.quest.rewards")}>
-              <Text class={packClass("QuestDetail", "section")} role="heading" level={3}>{t("rpg.quest.rewards")}</Text>
-              <View class={`flex-row flex-wrap gap-3 ${packClass("List", "cascade")}`} role="list">
-                <For each={props.rewards ?? []} key={(r) => r.id}>
-                  {(r) => (
-                    <View class={`group/reward flex-col items-center gap-1 w-art ${packClass("List", "item")}`} role="listitem" label={r().amount ? `${r().amount} ${r().label}` : r().label}>
-                      <View class={`relative size-art flex-row items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", r().rarity || "common")} ${packClass("QuestDetail", "reward")}`} data-rarity={r().rarity}>
-                        <Icon class={`size-icon-display ${packClass("QuestDetail", "reward-icon")}`} name={r().icon} />
-                        <Show when={r().amount}>
-                          <Text class={`absolute bottom-xxs end-xs ${packClass("QuestDetail", "reward-amount")}`}>{r().amount}</Text>
-                        </Show>
-                      </View>
-                      <Text class={`max-w-full text-center line-clamp-2 ${packClass("QuestDetail", "reward-name")}`}>{r().label}</Text>
-                    </View>
-                  )}
-                </For>
-              </View>
-            </View>
-          </Show>
-          <View class="@Layout.fill" />
-          <Show when={props.canTrack || props.canLocate}>
-            <View class="flex-col gap-2 w-full @Layout.content">
-              <Show when={props.canTrack}>
-                <Button class="w-full min-h-control-lg flex-row items-center justify-center gap-2" variant={props.tracked && !props.offered ? "neutral" : "primary"} label={main()}
-                  onPress={(e) => props.offered ? props.onAccept?.(e) : props.onTrack?.(e)}>
-                  <Icon class="size-icon-lg" name={props.offered ? "check" : "flag"} />
-                  <Text class={packClass("QuestDetail", "action-label")}>{main()}</Text>
-                </Button>
-              </Show>
-              <Show when={props.canLocate}>
-                <Button class="w-full min-h-control flex-row items-center justify-center gap-2" variant="neutral" label={t("rpg.quest.locate")} onPress={(e) => props.onLocate?.(e)}>
-                  <Icon class="size-icon-lg" name="map" />
-                  <Text class={packClass("QuestDetail", "action-label")}>{t("rpg.quest.locate")}</Text>
-                </Button>
-              </Show>
+            <View class={`@Layout.content w-2/5 max-w-pane-sm @max-xxl/quest-detail-body:w-auto @max-xxl/quest-detail-body:max-w-full m-5 ms-0 @max-xxl/quest-detail-body:m-4 @max-xxl/quest-detail-body:mt-0 p-4 ${packClass("QuestDetail", "aside")}`}>
+              <Rewards {...props} />
             </View>
           </Show>
         </View>
-      </View>
-    </View>
+      </Panel>
+    </Show>
   );
 }
 

@@ -1,13 +1,13 @@
-import { For, Icon, Scroll, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Scroll, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
-import { Badge } from "../../controls/badge";
-import { EmptyState } from "../base/empty-state";
+import { HintBar } from "../../controls/hint-bar";
+import { Panel } from "../../controls/panel";
+import { GameTile } from "../base/game-tile";
 import { Spinner } from "../base/spinner";
 import "./economy.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
 const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg ${packClass("LootWindow", "key-cap")}`;
-
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
 const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
 
@@ -16,7 +16,7 @@ export interface LootWindowProps {
   class?: string;
   /** The source's name; empty uses Loot. */
   title?: string;
-  /** Keyed { id, name, icon, count, description, available, reason, rarity }. rarity is common, uncommon, rare, epic, legendary or mythic (empty is common): the row's edge, the icon's socket and the name take its colour. The game supplies legality/capacity and removes collected rows after take or takeAll. Default []. */
+  /** Keyed { id, name, icon, count, description, available, reason, rarity }. rarity is common, uncommon, rare, epic, legendary or mythic (empty is common): the bar at the row's start, the item's slot and the name take its colour. The game supplies legality/capacity and removes collected rows after take or takeAll. Default []. */
   items?: ReadonlyArray<{ id: string; name: string; icon: string; count: number; description: string; available: boolean; reason: string; rarity: string }>;
   /** The game permits taking the displayed items together. Empty/loading/busy never sends takeAll. Default false. */
   canTakeAll?: boolean;
@@ -36,14 +36,15 @@ export interface LootWindowProps {
 
 /**
  * What a chest, a body or a reward holds for the player to take: each item
- * with its count and rarity, why it cannot be taken, and Take all. A band
- * with the source's name and
- * how many things it holds; each item a plate that is itself the Take
- * press (its icon on a rarity-framed tile with the stack count, the name in
- * the rarity's colour over what it is or, when the game refuses it, why);
- * and Close beside a gold Take all. The game decides what can be taken; the
- * panel reports take (an item's key), takeAll and close (Close, or Escape
- * and pad B anywhere in it). The rows scroll inside the height given.
+ * with its count and rarity, why it cannot be taken, and Take all. A small
+ * window: the band with the source's name and how many things it holds;
+ * each item a row that is itself the Take press (a bar of its rarity at the
+ * start, its icon in a rarity-rimmed slot with the stack count, the name in
+ * the rarity's ink over what it is or, when the game refuses it, why, in
+ * red); and the foot band with Close and the gold Take all, each with its
+ * key. The game decides what can be taken; the window reports take (an
+ * item's key), takeAll and close (Close, or Escape and pad B anywhere in
+ * it). The rows scroll inside the height given.
  *
  * Also known as: loot window, chest contents, pickup list, rewards, spoils, drops, container.
  */
@@ -51,94 +52,83 @@ export function LootWindow(props: LootWindowProps) {
   const items = () => props.items ?? [];
   const loading = () => props.loading ?? false;
   const busy = () => props.busy ?? false;
+  const canTakeAll = () => items().length > 0 && Boolean(props.canTakeAll) && !loading() && !busy();
   return (
-    <View
-      class={`@container/loot-body relative @Layout.pane w-pane-md max-w-full max-h-full gap-3 ${packClass("LootWindow", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
-      label={props.title || t("rpg.loot.title")}
+    <Panel
+      class={`@Layout.pane w-pane-md max-w-full max-h-full ${props.class ?? ""}`}
+      variant="flush"
+      icon="bag"
+      title={props.title || t("rpg.loot.title")}
+      subtitle={items().length ? t("rpg.loot.kicker", { count: formatNumber(items().length) }) : ""}
       busy={loading() || busy()}
-      onAction={{ back: (e) => props.onClose?.(e), details: (e) => { if (props.canTakeAll && !loading() && !busy()) props.onTakeAll?.(e); } }}
+      footer={() => (
+        <>
+          <HintBar class="me-auto" hints={[{ action: "back", label: t("rpg.economy.close"), onPress: (e) => props.onClose?.(e) }]} />
+          <Button variant="primary" action="details" class="gap-2" disabled={!canTakeAll()} onPress={(e) => props.onTakeAll?.(e)}>
+            <Text>{t("rpg.loot.all")}</Text>
+          </Button>
+        </>
+      )}
     >
-      <View class={`absolute start-lg end-3/10 top-0 h-line ${packClass("LootWindow", "sheen")} pointer-events-none`} />
-      <View class={`${packClass("LootWindow", "header")} w-full py-1 px-4 gap-0.5`}>
-        <Text class={`${packClass("LootWindow", "kicker")} whitespace-nowrap`}>
-          {items().length ? t("rpg.loot.kicker", { count: formatNumber(items().length) }) : t("rpg.loot.title")}
-        </Text>
-        <Text class={packClass("LootWindow", "title")}>
-          {props.title || t("rpg.loot.title")}
-        </Text>
-      </View>
-      <Show when={props.error}>
-        <Text class={`${packClass("LootWindow", "error")} py-1 px-2`} role="alert">
-          {props.error}
-        </Text>
-      </Show>
-      <Show when={loading() || busy()}>
-        <View class={`flex-row items-center p-2 gap-2 ${packClass("Well", "frame")}`} role="status">
-          <Spinner name={busy() ? t("rpg.economy.busy") : t("rpg.economy.loading")} />
-          <Text class="">{busy() ? t("rpg.economy.busy") : t("rpg.economy.loading")}</Text>
-        </View>
-      </Show>
-      <Show when={items().length} fallback={
-        <Show when={!loading()}>
-          <EmptyState icon="bag" title={t("rpg.loot.empty")} />
+      <View
+        class="@container/loot-body @Layout.fill w-full"
+        onAction={{ back: (e) => props.onClose?.(e), details: (e) => { if (canTakeAll()) props.onTakeAll?.(e); } }}
+      >
+        <Show when={props.error}>
+          <Text class={`px-panel-tight pt-sm ${packClass("LootWindow", "error")}`} role="alert">{props.error}</Text>
         </Show>
-      }>
-        <Scroll class="@Layout.fill mask-scroll-y" contentClass={`p-0 gap-1.5 ${packClass("List", "cascade")}`}>
-          <For each={items()}>
-            {(item) => {
-              const tier = () => rarityOf(item().rarity);
-              return (
-              <View
-                class={`group/row relative flex-row items-center gap-md pe-md ps-sm py-sm corner-cut ${packClass("LootWindow", "row")} ${packClass("List", "item")}`}
-                role="button"
-                tabIndex={0}
-                label={t("rpg.loot.takeItem", { name: item().name })}
-                disabled={!item().available || loading() || busy()}
-                onPress={(e) => props.onTake?.(e, item().id)}
-                data-not-available={!item().available}
-                data-tier={tier()}
-              >
-                <View class={`relative @Layout.content items-center justify-center size-slot @max-xs/loot-body:size-lg ${packClass("LootWindow", "icon-well")} ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
-                  <Icon class={`relative size-icon-xl ${packClass("LootWindow", "icon")}`} name={item().icon} />
-                  <Show when={item().count > 1}>
-                    <Text class={`absolute bottom-xxs end-xs ${packClass("LootWindow", "count")}`}>{formatNumber(item().count)}</Text>
-                  </Show>
-                </View>
-                <View class="@Layout.fill gap-0.5">
-                  <View class="flex-row items-baseline gap-2 @Layout.text">
-                    <Text class={`@Layout.fill ${packClass("LootWindow", "name")} line-clamp-2 overflow-hidden`} label={item().name}>
-                      {item().name}
-                    </Text>
-                  </View>
-                  <Show when={!item().available} fallback={
-                    <Show when={item().description}>
-                      <Text class={`${packClass("LootWindow", "description")} @max-xs/loot-body:line-clamp-2 @max-xs/loot-body:overflow-hidden`}>
-                        {item().description}
-                      </Text>
-                    </Show>
-                  }>
-                    <Badge tone="danger" variant="soft" class="self-start">
-                      {item().reason || t("rpg.economy.unavailable")}
-                    </Badge>
-                  </Show>
-                </View>
-                <Text glyph="confirm" class={`hidden group-focus-visible/row:flex ${keyCap}`} />
-              </View>
-              );
-            }}
-          </For>
-        </Scroll>
-      </Show>
-      <View class="flex-row items-center w-full mt-auto gap-2">
-        <Button size="lg" variant="ghost" class={`@Layout.action gap-1`} label={t("rpg.economy.close")} onPress={(e) => props.onClose?.(e)}>
-          <Text glyph="back" class={keyCap} />
-          <Text>{t("rpg.economy.close")}</Text>
-        </Button>
-        <Button variant="primary" size="lg" action="details" class={`@Layout.action.primary gap-1`} disabled={!items().length || !props.canTakeAll || loading() || busy()} onPress={(e) => props.onTakeAll?.(e)}>
-          <Text>{t("rpg.loot.all")}</Text>
-        </Button>
+        <Show when={loading() || busy()}>
+          <View class="flex-row items-center gap-sm px-panel-tight pt-sm" role="status">
+            <Spinner size="sm" name={busy() ? t("rpg.economy.busy") : t("rpg.economy.loading")} />
+            <Text class={packClass("LootWindow", "status")}>{busy() ? t("rpg.economy.busy") : t("rpg.economy.loading")}</Text>
+          </View>
+        </Show>
+        <Show when={items().length} fallback={
+          <Show when={!loading()}>
+            <Text class={`px-panel-tight py-md ${packClass("LootWindow", "empty")}`} role="status">{t("rpg.loot.empty")}</Text>
+          </Show>
+        }>
+          <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="w-full p-xs">
+            <View class="w-full" role="list">
+              <For each={items()}>
+                {(item, i) => {
+                  const tier = () => rarityOf(item().rarity);
+                  return (
+                    <>
+                      <Show when={i() > 0}>
+                        <View class={`mx-sm ${packClass("LootWindow", "rule")}`} />
+                      </Show>
+                      <View
+                        class={`group/row relative flex-row items-center gap-md ps-md pe-sm py-xs ${packClass("LootWindow", "row")}`}
+                        role="button"
+                        tabIndex={0}
+                        label={t("rpg.loot.takeItem", { name: item().name })}
+                        disabled={!item().available || loading() || busy()}
+                        onPress={(e) => props.onTake?.(e, item().id)}
+                      >
+                        <View class={`absolute start-0 inset-y-xs w-line-thick ${packClass("LootWindow", "edge", tier())}`} />
+                        <GameTile size="sm" icon={item().icon} rarity={tier()} count={item().count} disabled={!item().available} label={item().name} />
+                        <View class="@Layout.fill gap-0.5">
+                          <Text class={`line-clamp-2 overflow-hidden ${packClass("LootWindow", "name", tier())}`} data-unavailable={!item().available}>{item().name}</Text>
+                          <Show when={!item().available} fallback={
+                            <Show when={item().description}>
+                              <Text class={`@max-xs/loot-body:line-clamp-2 @max-xs/loot-body:overflow-hidden ${packClass("LootWindow", "description")}`}>{item().description}</Text>
+                            </Show>
+                          }>
+                            <Text class={packClass("LootWindow", "reason")}>{item().reason || t("rpg.economy.unavailable")}</Text>
+                          </Show>
+                        </View>
+                        <Text glyph="confirm" class={`hidden group-focus-visible/row:flex ${keyCap}`} />
+                      </View>
+                    </>
+                  );
+                }}
+              </For>
+            </View>
+          </Scroll>
+        </Show>
       </View>
-    </View>
+    </Panel>
   );
 }
 

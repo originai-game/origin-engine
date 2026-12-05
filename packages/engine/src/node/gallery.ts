@@ -219,7 +219,7 @@ function page(world: World, n: number): void {
             {/* A front end's piece (\`export const ground = "veil"\`) stands on the pack's side veil over the art, as a menu screen puts it. */}
             {place === "veil" ? <View class={\`absolute inset-0 \${packClass("Screen", "veil", "side")}\`} /> : null}
             {place === "panel" ? (
-              <View class={\`max-w-lg \${packClass("Panel", "frame")}\`}>
+              <View class={\`max-w-lg \${packClass("Panel", "window")}\`}>
                 {/* The sheet crops to what this body holds, on the panel's face: min-w-6xl only gives a control that fills its row (a bar, a divider) a row to fill. */}
                 <View class={\`w-full max-w-full min-w-6xl items-center \${packClass("Panel", "body")}\`}>{Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}</View>
               </View>

@@ -10,7 +10,7 @@ export interface SlotFaceContentProps {
   iconClass?: string | undefined;
   /** Optional wrapper classes around the fallback icon glyph. */
   glyphWrapperClass?: string | undefined;
-  /** Whether the slot is currently cooling down (dims art, renders sweep and centered pill). */
+  /** Whether the slot is currently cooling down (dims art, renders sweep and centered seconds). */
   cooling?: boolean | undefined;
   /** Remaining cooldown fraction (0..1) for the radial sweep. */
   cooldownFraction?: number | undefined;
@@ -32,11 +32,11 @@ export interface SlotFaceContentProps {
   slashClass?: string | undefined;
   /** Resource cost string (e.g. "25", "60"), placed in the top-start corner so it never collides with bottom-end count. */
   cost?: string | undefined;
-  /** Highlights the cost/shortage pill in danger fill. */
+  /** The cost is short: a drop stands for it when no cost is given. */
   unaffordable?: boolean | undefined;
-  /** Controls visibility of the cost/shortage pill. */
+  /** Controls visibility of the cost or shortage. */
   showCost?: boolean | undefined;
-  /** Pack slot class for the cost or shortage chip (geometry/corner only; background/ink stay contrast-safe). */
+  /** Pack slot class for the cost or shortage figure. */
   costChipClass?: string | undefined;
   /** Current charges held. */
   charges?: number | undefined;
@@ -44,9 +44,13 @@ export interface SlotFaceContentProps {
   chargesMax?: number | undefined;
   /** Accessible label for the charges meter. */
   chargesLabel?: string | undefined;
+  /** Pack slot class for the charges holder (its pips, or its figure past 4). */
+  chargesClass?: string | undefined;
+  /** Pack slot class for one charge pip; a held charge has data-on. */
+  chargePipClass?: string | undefined;
   /** Formatted stack/item count (e.g. "×12,345" or "9"), placed in the bottom-end corner. */
   countText?: string | undefined;
-  /** Pack slot class for the count badge (geometry/corner preserved; background/ink stay contrast-safe). */
+  /** Pack slot class for the stack count figure. */
   countClass?: string | undefined;
   /** Optional bottom-center charge percent inside the slot face (for ultimate charging when no count is shown). */
   innerChargeText?: string | undefined;
@@ -60,8 +64,8 @@ export interface SlotFaceContentProps {
  * Shared internal renderer for ability/item/cooldown slot face layers:
  * - dims underlying icon/image cleanly while cooling (`opacity-faint`) so centered
  *   cooldown numerals never fight with icon strokes;
- * - renders a crisp semi-opaque dark circular/pill backing behind the centered
- *   cooldown numeral for high contrast on every light and dark theme;
+ * - draws the cooldown's seconds as a figure centred over the sweep, a long
+ *   time a step smaller;
  * - separates cost (top-start), charges (top-end), cooldown (center), and count
  *   (bottom-end) into dedicated non-overlapping flex zones with truncation.
  *
@@ -82,9 +86,9 @@ export function SlotFaceContent(props: SlotFaceContentProps) {
   const artOpacity = () => (cooling() ? "opacity-faint" : props.dimmed ? "opacity-dim" : "");
   const cooldownSizeClass = () => {
     const len = cooldownText().length;
-    if (len > 5) return "text-2xs";
-    if (len > 3) return "text-xs";
-    return "text-base";
+    if (len > 5) return "text-xs";
+    if (len > 3) return "text-base";
+    return "";
   };
 
   return (
@@ -103,15 +107,11 @@ export function SlotFaceContent(props: SlotFaceContentProps) {
       </Show>
 
       <Show when={props.dangerWash}>
-        <View class={`absolute inset-0 pointer-events-none bg-danger-surface border-hairline border-danger-border ${props.dangerWashClass ?? ""}`} />
+        <View class={`absolute inset-0 pointer-events-none ${props.dangerWashClass ?? ""}`} />
       </Show>
 
       <Show when={cooling() && cooldownFraction() > 0}>
-        <View
-          class={`absolute inset-0 opacity-sweep pointer-events-none ${props.sweepClass ?? ""}`}
-          wipe={cooldownFraction()}
-          wipeCcw
-        />
+        <View class={`absolute inset-0 pointer-events-none ${props.sweepClass ?? ""}`} wipe={cooldownFraction()} wipeCcw />
       </Show>
 
       <Show when={props.slash}>
@@ -120,44 +120,31 @@ export function SlotFaceContent(props: SlotFaceContentProps) {
         </View>
       </Show>
 
-      {/* Top non-overlapping corner row: cost/shortage at top-start, charges at top-end */}
+      {/* Top corners: the cost at the start, the charges at the end */}
       <Show when={showTopRow()}>
-        <View class="absolute inset-x-xxs top-xxs flex-row items-center justify-between gap-0.5 pointer-events-none">
+        <View class="absolute inset-x-xxs top-xxs flex-row items-start justify-between gap-0.5 pointer-events-none">
           <Show when={showCost()}>
-            <View
-              class={`min-w-0 max-w-full flex-row items-center gap-0.5 px-1 py-0.5 rounded-control ${props.costChipClass ?? ""} nine-none bg-none inset-ring-0 ${props.unaffordable ? "bg-danger-lo text-danger-fill-fg border-0" : "bg-stage/90 text-stage-fg border-hairline border-stage-border/60"}`}
-            >
+            <View class={`min-w-0 max-w-full flex-row items-center gap-0.5 ${props.costChipClass ?? ""}`}>
               <Show when={props.unaffordable && (props.cost ?? "") === ""}>
                 <Icon class="size-icon-xxs shrink-0" name="drop" />
               </Show>
               <Show when={(props.cost ?? "") !== ""}>
-                <Text class="min-w-0 max-w-full truncate text-2xs font-bold tabular-nums leading-flat whitespace-nowrap text-inherit">
-                  {props.cost}
-                </Text>
+                <Text class="min-w-0 max-w-full truncate whitespace-nowrap">{props.cost}</Text>
               </Show>
             </View>
           </Show>
           <Show when={showCharges()}>
             <View
-              class="shrink-0 ms-auto flex-row items-center gap-0.5 px-1 py-0.5 rounded-control nine-none bg-none bg-stage/90 border-hairline border-stage-border/60"
+              class={`shrink-0 ms-auto flex-row items-center ${props.chargesClass ?? ""}`}
               role={props.chargesLabel ? "meter" : undefined}
               label={props.chargesLabel}
               valueMin={props.chargesLabel ? 0 : undefined}
               valueMax={props.chargesLabel ? chargesMax() : undefined}
               valueNow={props.chargesLabel ? Math.max(charges(), 0) : undefined}
             >
-              <Show
-                when={chargesMax() <= 4}
-                fallback={
-                  <Text class="text-2xs font-bold tabular-nums leading-flat text-fx-gold whitespace-nowrap">
-                    {formatNumber(charges())}
-                  </Text>
-                }
-              >
+              <Show when={chargesMax() <= 4} fallback={<Text class="whitespace-nowrap">{formatNumber(charges())}</Text>}>
                 <For each={Array.from({ length: chargesMax() }, (_, i) => i)} key={(i) => i}>
-                  {(i) => (
-                    <View class={`size-dot-xs rounded-full ${i() < charges() ? "bg-fx-gold" : "bg-stage-border"}`} />
-                  )}
+                  {(i) => <View class={props.chargePipClass ?? ""} data-on={i() < charges()} />}
                 </For>
               </Show>
             </View>
@@ -165,36 +152,24 @@ export function SlotFaceContent(props: SlotFaceContentProps) {
         </View>
       </Show>
 
-      {/* Centered cooldown numeral with crisp semi-opaque dark circular/pill backing */}
+      {/* The cooldown's seconds, centred over the sweep */}
       <Show when={showCooldownText()}>
         <View class="absolute inset-0 flex-row items-center justify-center px-0.5 pointer-events-none">
-          <View class="max-w-full min-w-icon-lg px-1.5 py-0.5 rounded-capsule nine-none bg-none bg-stage/90 border-hairline border-stage-border/70 shadow-plate flex-row items-center justify-center">
-            <Text
-              class={`min-w-0 max-w-full truncate text-center font-bold tabular-nums leading-none whitespace-nowrap ${props.cooldownTextClass ?? ""} ${cooldownSizeClass()} text-stage-fg text-shadow-none text-stroke-0`}
-            >
-              {cooldownText()}
-            </Text>
-          </View>
+          <Text class={`min-w-0 max-w-full truncate text-center whitespace-nowrap ${props.cooldownTextClass ?? ""} ${cooldownSizeClass()}`}>
+            {cooldownText()}
+          </Text>
         </View>
       </Show>
 
-      {/* Bottom non-overlapping row: stack/item count at bottom-end, or ultimate charge % centered */}
+      {/* Bottom end: the stack count, or an ultimate's charge centred */}
       <Show when={showCount()}>
         <View class="absolute inset-x-xxs bottom-xxs flex-row items-center justify-end pointer-events-none">
-          <Text
-            class={`min-w-0 max-w-full truncate px-1 rounded-control text-2xs font-bold tabular-nums leading-flat whitespace-nowrap ${props.countClass ?? ""} nine-none bg-none inset-ring-0 bg-stage/90 text-stage-fg border-hairline border-stage-border/60`}
-          >
-            {props.countText}
-          </Text>
+          <Text class={`min-w-0 max-w-full truncate whitespace-nowrap ${props.countClass ?? ""}`}>{props.countText}</Text>
         </View>
       </Show>
       <Show when={showInnerCharge()}>
         <View class="absolute inset-x-xxs bottom-xxs flex-row items-center justify-center pointer-events-none">
-          <Text
-            class={`min-w-0 max-w-full truncate px-1 rounded-control text-2xs font-bold tabular-nums leading-flat whitespace-nowrap ${props.innerChargeClass ?? ""} nine-none bg-none bg-stage/90 text-stage-fg border-hairline border-stage-border/60`}
-          >
-            {props.innerChargeText}
-          </Text>
+          <Text class={`min-w-0 max-w-full truncate whitespace-nowrap ${props.innerChargeClass ?? ""}`}>{props.innerChargeText}</Text>
         </View>
       </Show>
     </>

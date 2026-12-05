@@ -69,6 +69,9 @@ export function HintBar(props: HintBarProps) {
 
 const press = () => {};
 
+/** The gallery mounts it inside a panel: a window's foot band, where a game puts it. */
+export const ground = "panel";
+
 export const fixtures: Record<string, Partial<HintBarProps>> = {
   default: { hints: [{ action: "confirm", label: "Select" }, { action: "back", label: "Back" }] },
   pressable: {

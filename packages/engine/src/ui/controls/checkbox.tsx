@@ -19,8 +19,9 @@ export interface CheckboxOptions {
 
 /**
  * The checkbox's primitive (ui-sdk's `checkboxPrimitive`): `Root` (role
- * checkbox, the press target), `Indicator` (the box), `Mark` (the check)
- * and `Dash` (the indeterminate bar), built on `createToggle`.
+ * checkbox, the press target), `Indicator` (the socket), `Mark` (the mark
+ * set in it while checked) and `Dash` (the indeterminate bar), built on
+ * `createToggle`.
  */
 export const CheckboxPrimitive = definePrimitive({
   name: "Checkbox",
@@ -50,7 +51,7 @@ export const CheckboxPrimitive = definePrimitive({
     root: slot({
       role: "checkbox",
       focus: "self",
-      class: "@Layout.content focus-visible:@Focus.ring group/checkbox flex-row items-center gap-4 min-h-control-lg py-xs px-3 -mx-3 rounded-control text-lg font-semibold transition duration-instant hover:bg-hover disabled:text-fg-subtle",
+      class: "@Layout.content focus-visible:@Focus.ring group/checkbox flex-row items-center justify-between gap-4 min-h-control-lg py-xs px-3 -mx-3 text-lg font-semibold transition duration-instant",
       attrs: (s) => ({ haptic: "tick", invalid: s.invalid }),
       use: (api) => [api.control],
     }),
@@ -58,7 +59,7 @@ export const CheckboxPrimitive = definePrimitive({
       attrs: (s) => ({ checked: s.checked, disabled: s.disabled, invalid: s.invalid, hidden: true }),
     }),
     dash: slot({ class: "animate-stamp", present: (s) => s.checked === "mixed" }),
-    mark: slot({ render: "icon", class: "animate-stamp", present: (s) => s.checked === true, attrs: () => ({ name: "check" }) }),
+    mark: slot({ class: "animate-stamp", present: (s) => s.checked === true }),
   }),
   agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
 });
@@ -72,27 +73,28 @@ export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof Ch
   description?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
-  /** The label after the box. */
+  /** The label, at the row's start, before the socket. */
   children?: any;
 }
 
 /**
  * Lets the player turn one option on or off by pressing it, holding a checked, unchecked or indeterminate value with its label beside the box.
  * A control that is checked, unchecked or indeterminate, sized for a pad
- * and a TV: a chunky recessed socket that lights into a gold plate with a
- * stamped check while checked (`Checkbox.indicator`, `.mark`, `.dash`),
- * then its label; the whole row is the press target.
+ * and a TV, as a settings row: its label at the start and, at the end, a
+ * recessed socket where a gold mark is set while checked and a gold bar
+ * while indeterminate (`Checkbox.root`, `.indicator`, `.mark`, `.dash`);
+ * the whole row is the press target and takes the selection bar.
  *
  * Also known as: tick box, check box, checkmark, option toggle, opt in, select all.
  */
 export function Checkbox(props: CheckboxProps): UiChild {
   return (
     <CheckboxPrimitive.Root {...props}>
+      {props.children}
       <CheckboxPrimitive.Indicator>
         <CheckboxPrimitive.Dash />
         <CheckboxPrimitive.Mark />
       </CheckboxPrimitive.Indicator>
-      {props.children}
     </CheckboxPrimitive.Root>
   );
 }

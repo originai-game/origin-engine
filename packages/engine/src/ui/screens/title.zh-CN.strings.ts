@@ -4,7 +4,8 @@ export default file.strings({
   "direction": "ltr",
   "entries": {
     "screen.title.press": "按任意键",
-    "screen.title.tap": "点击开始"
+    "screen.title.tap": "点击开始",
+    "screen.title.version": "版本 {version}"
   },
   "fonts": [],
   "locale": "zh-CN"

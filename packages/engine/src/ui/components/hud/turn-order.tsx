@@ -1,7 +1,6 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
-import { HudCounter } from "./hud-plate";
 import "./rpg.en.strings.ts";
 
 export interface TurnOrderEntry {
@@ -28,7 +27,7 @@ export interface TurnOrderEntry {
 export interface TurnOrderProps {
   /** Classes after its own on the root (a placement, a width). */
   class?: string;
-  /** The round, on the plate under the portraits (Round 3). */
+  /** The round, between rules under the portraits (Round 3). */
   round: number;
   /** Keyed rows in the order they act: side ally, enemy or neutral; acting the one whose turn it is; portrait a texture, 0 draws a role icon fallback; optional av (Action Value) & roundDividerAfter. */
   turns?: ReadonlyArray<TurnOrderEntry>;
@@ -60,10 +59,9 @@ export function TurnOrder(props: TurnOrderProps) {
       data-compact={dock?.().compact}
     >
       <View class="flex-row items-center justify-center gap-1.5 w-full">
-        {/* Decorative start end-rule */}
         <View class="@Layout.content flex-row items-center gap-1 pointer-events-none">
           <View class={`w-md h-line ${packClass("TurnOrder", "rule")}`} />
-          <View class="size-dot rotate-45 bg-gold shadow-glow-sm" />
+          <View class={`size-dot ${packClass("TurnOrder", "mark")}`} />
         </View>
         <View class="flex-row items-center justify-center gap-2 py-0.5 px-1" role="list">
           <For each={props.turns ?? []} key={(u) => u.id}>
@@ -76,16 +74,15 @@ export function TurnOrder(props: TurnOrderProps) {
                   data-acting={u().acting}
                   data-down={u().down}
                   data-foe={u().side === "enemy"}
+                  data-ally={u().side === "ally"}
                   current={u().acting}
                 >
-                  <View
-                    class={`relative overflow-hidden flex items-center justify-center p-0.5 ${u().acting ? "size-xxl border-thick border-gold-hi shadow-glow" : "size-xl border-regular"} ${u().side === "enemy" ? "border-foe bg-danger-surface" : u().side === "ally" ? "border-ally bg-accent-surface" : "border-border-strong bg-stage-surface"} ${u().down ? "opacity-dim" : ""} ${packClass("TurnOrder", "portrait-frame")}`}
-                  >
+                  <View class={`relative overflow-hidden flex items-center justify-center ${packClass("TurnOrder", "portrait-frame")}`}>
                     <Show
                       when={u().portrait !== 0}
                       fallback={
-                        <View class={`size-full rounded-full flex items-center justify-center ${u().acting ? "bg-transparent text-accent-fg" : u().side === "enemy" ? "bg-surface text-foe-ink" : u().side === "ally" ? "bg-surface text-ally-ink" : "bg-surface text-fg"}`}>
-                          <Icon class={u().acting ? "size-icon-display" : "size-icon-xl"} name={fallbackIcon(u().side, u().icon)} />
+                        <View class={`size-full flex items-center justify-center ${packClass("TurnOrder", "portrait-well")}`}>
+                          <Icon class={`${u().acting ? "size-icon-display" : "size-icon-xl"} ${packClass("TurnOrder", "icon")}`} name={fallbackIcon(u().side, u().icon)} />
                         </View>
                       }
                     >
@@ -93,35 +90,34 @@ export function TurnOrder(props: TurnOrderProps) {
                     </Show>
                   </View>
                   <Show when={u().av !== undefined}>
-                    <Text class={`text-sm font-bold tabular-nums leading-flat px-2 py-0.5 rounded-control bg-stage/90 text-shadow-lift ${u().acting ? "text-fx-gold" : "text-stage-fg"}`}>
+                    <Text class={`whitespace-nowrap ${packClass("TurnOrder", "av")}`}>
                       {t("rpg.turns.av", { av: formatNumber(u().av ?? 0) })}
                     </Text>
                   </Show>
                 </View>
                 <Show when={u().roundDividerAfter}>
                   <View class="flex-col items-center justify-center gap-0.5 px-1 pointer-events-none" role="separator">
-                    <View class="w-line h-sm bg-gold-border" />
-                    <Text class="px-2 py-0.5 rounded-capsule bg-stage/85 text-xs font-bold uppercase text-fx-gold text-shadow-lift whitespace-nowrap">
+                    <View class={`w-line h-sm ${packClass("TurnOrder", "next-line")}`} />
+                    <Text class={`whitespace-nowrap ${packClass("TurnOrder", "next")}`}>
                       {t("rpg.turns.nextRound")}
                     </Text>
-                    <View class="w-line h-sm bg-gold-border" />
+                    <View class={`w-line h-sm ${packClass("TurnOrder", "next-line")}`} />
                   </View>
                 </Show>
               </View>
             )}
           </For>
         </View>
-        {/* Decorative end-rule */}
         <View class="@Layout.content flex-row items-center gap-1 pointer-events-none">
-          <View class="size-dot rotate-45 bg-gold shadow-glow-sm" />
+          <View class={`size-dot ${packClass("TurnOrder", "mark")}`} />
           <View class={`w-md h-line ${packClass("TurnOrder", "rule-end")}`} />
         </View>
       </View>
       <View class="flex-row items-center w-full max-w-pane-sm gap-2">
         <View class={`@Layout.viewport h-line ${packClass("TurnOrder", "rule")}`} role="separator" />
-        <HudCounter class={`px-3 py-0.5 rounded-capsule bg-stage/85 font-display text-xl font-bold uppercase text-shadow-lift ${packClass("TurnOrder", "round")} text-stage-fg`}>
+        <Text class={`whitespace-nowrap ${packClass("TurnOrder", "round")}`}>
           {t("rpg.turns.round", { round: props.round })}
-        </HudCounter>
+        </Text>
         <View class={`@Layout.viewport h-line ${packClass("TurnOrder", "rule-end")}`} role="separator" />
       </View>
     </View>

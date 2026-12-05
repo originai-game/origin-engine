@@ -39,27 +39,27 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Button.plate",
         "a button's body: a solid steel plate with a lit top bevel, a dark lip under it and a press that sinks it (hover, pressed, aria-pressed, selected, disabled, aria-busy)",
-        "font-display uppercase tracking-md corner-cut rounded-button transition duration-instant active:translate-y-px text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-bevel surface-lip shadow-raise inset-ring-regular inset-ring-border-strong hover:from-raised-hover-hi hover:to-raised-hover-lo hover:inset-ring-accent active:bg-none active:bg-raised-pressed active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:inset-ring-accent selected:bg-none selected:bg-accent-surface selected:inset-ring-accent disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-none disabled:inset-ring-border aria-busy:cursor-wait",
+        "@Surface.face @Type.label transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo hover:shadow-raise-hover active:translate-y-0.5 active:bg-none active:bg-raised-pressed active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:text-accent-ink selected:bg-none selected:bg-accent-surface selected:text-accent-ink disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-edge aria-busy:cursor-wait",
     ),
     (
         "Button.plate.primary",
         "the main action: a gold plate with a bright bevel, a deep lip, its dark ink and a glow while hovered",
-        "text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-bevel surface-lip shadow-raise inset-ring-regular inset-ring-lit hover:brightness-110 hover:shadow-glow-md hover:shadow-accent-lo/50 active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95 selected:bg-linear-to-b aria-pressed:bg-linear-to-b",
+        "@Surface.face.accent text-shadow-none hover:from-accent-hi hover:via-accent-hover hover:to-accent-lo hover:brightness-105 hover:shadow-raise-hover active:bg-linear-to-b active:from-accent-active active:to-accent-lo aria-pressed:bg-linear-to-b selected:bg-linear-to-b aria-pressed:text-accent-fill-fg selected:text-accent-fill-fg",
     ),
     (
         "Button.plate.danger",
         "a destructive action: a crimson plate with a bevel, a deep lip and a glow while hovered",
-        "text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-bevel surface-lip shadow-raise inset-ring-regular inset-ring-lit hover:brightness-110 hover:shadow-glow-md hover:shadow-danger/45 active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95 selected:bg-linear-to-b aria-pressed:bg-linear-to-b",
+        "@Surface.face.danger hover:from-danger-hi hover:to-danger-lo hover:brightness-110 active:bg-linear-to-b active:brightness-90 aria-pressed:bg-linear-to-b selected:bg-linear-to-b aria-pressed:text-danger-fill-fg selected:text-danger-fill-fg",
     ),
     (
         "Button.plate.warning",
         "an action with a cost or a risk: an amber plate with a bevel and a lip",
-        "text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-bevel surface-lip shadow-raise inset-ring-regular inset-ring-lit hover:brightness-110 active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95 selected:bg-linear-to-b aria-pressed:bg-linear-to-b",
+        "text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo hover:from-warn-hi hover:to-warn-lo hover:brightness-110 active:bg-linear-to-b active:brightness-90 aria-pressed:bg-linear-to-b selected:bg-linear-to-b",
     ),
     (
         "Button.plate.contrast",
         "the inverse of the page: a bright steel plate on a dark page",
-        "text-fg-inverse bg-none bg-linear-to-b from-fg to-fg-muted surface-bevel surface-lip shadow-raise inset-ring-0 hover:brightness-110 active:brightness-95",
+        "text-fg-inverse bg-linear-to-b from-fg to-fg-muted hover:from-fg hover:to-fg-muted hover:brightness-110 active:bg-linear-to-b active:brightness-90",
     ),
     (
         "Button.plate.outline",
@@ -69,17 +69,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Button.plate.ghost",
         "no plate until hovered or pressed",
-        "text-fg bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0",
+        "text-fg bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0 disabled:shadow-none",
     ),
     (
         "Button.plate.ghost-muted",
         "a ghost in the muted ink: a secondary action beside others",
-        "text-fg-muted hover:text-fg bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0",
+        "text-fg-muted hover:text-fg bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0 disabled:shadow-none",
     ),
     (
         "Button.plate.ghost-faint",
         "a ghost in the faint ink: the least of a set (Skip)",
-        "text-fg-subtle hover:text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0",
+        "text-fg-subtle hover:text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0 disabled:shadow-none",
     ),
     (
         "Button.spinner",
@@ -94,7 +94,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Button.cost",
         "what a button's action costs, after its label: a darker inlay on the plate with the currency's icon and the figure",
-        "@Layout.content flex-row items-center gap-1 ms-1 px-2 py-0.5 corner-cut rounded-control bg-shade-deep/30 font-display text-base font-bold tabular-nums leading-tight whitespace-nowrap",
+        "@Layout.content flex-row items-center gap-1 ms-1 px-2 py-0.5 rounded-control bg-shade-deep/30 font-display text-base font-bold tabular-nums leading-tight whitespace-nowrap",
     ),
     (
         "Button.cost-icon",
@@ -104,92 +104,92 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Button.badge",
         "a short tag at a button's trailing edge (NEW, x2): a lit danger tag that pops in",
-        "@Layout.content ms-1 px-1.5 py-0.5 corner-cut rounded-control bg-linear-to-b from-danger-hi to-danger-lo text-danger-fill-fg font-display text-xs font-bold uppercase tracking-md leading-tight whitespace-nowrap shadow-raise animate-pop",
+        "@Layout.content @Surface.face @Surface.face.danger @Type.label ms-1 px-1.5 py-0.5 rounded-control text-xs animate-pop",
     ),
     (
         "Checkbox.indicator",
         "a checkbox's box: a chunky recessed socket that lights into a gold plate while checked; checked: and indeterminate: follow the checkbox",
-        "flex items-center justify-center size-8 shrink-0 corner-cut rounded-control bg-well shadow-sunk inset-ring-regular inset-ring-border-strong text-accent-fill-fg transition duration-instant group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-linear-to-b checked:from-accent-hi checked:to-accent-lo checked:inset-ring-lit checked:shadow-glow-sm checked:shadow-accent/50 indeterminate:bg-linear-to-b indeterminate:from-accent-hi indeterminate:to-accent-lo indeterminate:inset-ring-lit aria-invalid:inset-ring-danger disabled:opacity-50",
+        "flex items-center justify-center size-8 shrink-0 @Surface.well rounded-control transition duration-instant group-hover/checkbox:inset-ring-regular group-hover/checkbox:inset-ring-accent-border group-active/checkbox:scale-press checked:inset-ring-regular checked:inset-ring-accent-border indeterminate:inset-ring-regular indeterminate:inset-ring-accent-border aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger disabled:opacity-50",
     ),
     (
         "Checkbox.mark",
         "the check stamped into a checked checkbox",
-        "size-6 text-accent-fill-fg",
+        "size-3.5 @Surface.mark shadow-glow-sm",
     ),
     (
         "Checkbox.dash",
         "the bar inside an indeterminate checkbox",
-        "w-4 h-1 rounded-capsule bg-accent-fill-fg",
+        "w-3.5 h-1 rounded-capsule bg-accent shadow-edge",
     ),
     (
         "Switch.track",
         "a switch's slot: a wide recessed track with ticks the lever plate slides along; checked: follows the switch",
-        "relative flex-row items-center w-28 h-10 shrink-0 corner-cut rounded-control bg-well surface-ticks shadow-sunk inset-ring-regular inset-ring-border-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent-lo disabled:opacity-50",
+        "relative flex-row items-center w-28 h-10 shrink-0 @Surface.well rounded-control transition duration-200 group-hover/switch:inset-ring-regular group-hover/switch:inset-ring-accent-border group-active/switch:scale-press disabled:opacity-50",
     ),
     (
         "Switch.range",
         "the glow the track takes while on, behind the lever; checked: follows the switch",
-        "absolute inset-1 corner-cut rounded-control bg-linear-to-r from-transparent to-accent/40 opacity-0 checked:opacity-100 transition-opacity duration-200",
+        "absolute top-1/2 -translate-y-1/2 end-5 size-2 @Surface.mark bg-fg-subtle/40 transition duration-200 checked:end-auto checked:start-5 checked:size-2.5 checked:bg-accent checked:shadow-glow-sm",
     ),
     (
         "Switch.thumb",
         "the lever: a bevelled plate half the track wide that names the state (OFF in steel at the start, ON lit gold at the end)",
-        "absolute top-1 start-1 flex-row items-center justify-center w-13 h-8 corner-cut rounded-control bg-linear-to-b from-raised-hi to-raised-lo surface-bevel surface-lip shadow-raise inset-ring-regular inset-ring-border-strong text-fg transition-transform ease-spring-[520,32] group-active/switch:scale-95 checked:translate-x-13 rtl:checked:-translate-x-13 checked:from-accent-hi checked:to-accent-lo checked:text-accent-fill-fg checked:inset-ring-lit checked:shadow-glow-sm checked:shadow-accent/50",
+        "absolute top-1 start-1 flex-row items-center justify-center w-13 h-8 @Surface.face rounded-control transition-transform ease-spring-[520,32] group-active/switch:scale-95 checked:translate-x-13 rtl:checked:-translate-x-13 checked:@Surface.face.accent",
     ),
     (
         "Switch.state",
         "the word on the lever (ON, OFF)",
-        "font-display text-sm font-bold uppercase tracking-md leading-none",
+        "@Type.label text-sm",
     ),
     (
         "Tab.list",
         "a game tab bar: a plate the tabs sit on, the lit plate sliding behind the selected one",
-        "flex-row items-stretch gap-1 p-1 corner-cut rounded-field bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border",
+        "flex-row items-stretch gap-1",
     ),
     (
         "Tab.list.underline",
         "a lighter tab row inside a panel: no plate, a rule under it",
-        "p-0 gap-2 nine-none bg-none bg-transparent shadow-none inset-ring-0 border-b border-border-muted",
+        "",
     ),
     (
         "Tab.list.pills",
         "a row of filter chips: no plate of its own",
-        "p-0 gap-2 nine-none bg-none bg-transparent shadow-none inset-ring-0",
+        "gap-2",
     ),
     (
         "Tab.item",
         "a tab of a tab bar: big display words, dim until selected, then in the lit plate's ink",
-        "flex-row items-center justify-center gap-2 min-h-control-lg px-5 shrink-0 whitespace-nowrap corner-cut rounded-control font-display text-lg font-bold uppercase tracking-md text-fg-muted transition duration-instant hover:text-fg hover:bg-hover active:bg-pressed selected:text-accent-fill-fg selected:hover:bg-transparent disabled:text-fg-subtle disabled:opacity-60",
+        "relative flex-row items-center justify-center gap-2 min-h-control-lg px-4 shrink-0 whitespace-nowrap @Type.label text-lg text-fg-subtle transition duration-instant hover:text-fg active:text-fg selected:text-fg selected:text-shadow-glow disabled:text-fg-subtle disabled:opacity-60",
     ),
     (
         "Tab.item.underline",
         "a tab of a lighter tab row: lit in the foreground ink over the bar under it",
-        "min-h-control px-4 text-base selected:text-fg",
+        "min-h-control text-base",
     ),
     (
         "Tab.item.pills",
         "a filter chip: a steel plate, lit gold while selected",
-        "min-h-control px-4 text-base bg-linear-to-b from-raised-hi to-raised-lo surface-bevel shadow-raise inset-ring-regular inset-ring-border-strong hover:inset-ring-accent selected:from-accent-hi selected:to-accent-lo selected:inset-ring-lit selected:shadow-glow-sm selected:shadow-accent/40",
+        "@Surface.face min-h-control px-4 text-base text-fg hover:from-raised-hover-hi hover:to-raised-hover-lo selected:bg-linear-to-b selected:from-accent-hi selected:via-accent selected:to-accent-lo selected:text-accent-fill-fg selected:text-shadow-none",
     ),
     (
         "Tab.mark",
         "the selected tab's lit plate, behind its words (Tab.indicator is how it slides)",
-        "inset-0 corner-cut rounded-control bg-linear-to-b from-accent-hi to-accent-lo surface-bevel shadow-glow-sm shadow-accent/45 inset-ring-regular inset-ring-lit",
+        "inset-x-2 top-auto bottom-0 h-0.75 rounded-capsule bg-linear-to-r from-transparent via-accent to-transparent shadow-glow-sm",
     ),
     (
         "Tab.mark.underline",
         "the selected tab's bar under a lighter tab row",
-        "inset-x-2 top-auto bottom-0 h-1 bg-none bg-accent shadow-glow-sm shadow-accent/60 inset-ring-0",
+        "",
     ),
     (
         "Tab.count",
         "a count beside a tab's words, on its own inlay (darker on the lit tab)",
-        "min-w-6 px-1.5 corner-cut rounded-control bg-layer-4 font-display text-sm font-bold leading-snug tabular-nums text-center text-fg tracking-normal group-selected/tab:bg-shade-deep/30 group-selected/tab:text-accent-fill-fg",
+        "font-display text-xs font-bold leading-none tabular-nums tracking-normal -mt-2 opacity-muted",
     ),
     (
         "Tab.dot",
         "the mark of something new behind a tab",
-        "size-2.5 shrink-0 rounded-capsule bg-danger shadow-glow-sm shadow-danger/60 animate-pulse",
+        "size-2 shrink-0 @Surface.mark bg-danger shadow-glow-sm shadow-danger/60 animate-pulse",
     ),
     (
         "Tab.bumper",
@@ -199,17 +199,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Toggle.item",
         "a toggle button, alone or in a toggle group, and a segmented control's segment: a steel plate that lights gold while on; aria-pressed: is a toggle that is on, checked: the chosen segment",
-        "flex-row items-center justify-center gap-2 min-h-control min-w-control px-5 corner-cut rounded-control font-display text-base font-bold uppercase tracking-md text-fg-muted bg-linear-to-b from-raised-hi to-raised-lo surface-bevel shadow-raise inset-ring-regular inset-ring-border transition duration-instant hover:text-fg hover:inset-ring-border-strong active:translate-y-px active:shadow-held aria-pressed:from-accent-hi aria-pressed:to-accent-lo aria-pressed:text-accent-fill-fg aria-pressed:inset-ring-lit aria-pressed:shadow-glow-sm aria-pressed:shadow-accent/40 checked:from-accent-hi checked:to-accent-lo checked:text-accent-fill-fg checked:inset-ring-lit checked:shadow-glow-sm checked:shadow-accent/40 disabled:text-fg-subtle disabled:opacity-60",
+        "flex-row items-center justify-center gap-2 min-h-control min-w-control px-5 @Surface.face @Type.label rounded-control text-base text-fg-muted transition duration-instant hover:text-fg hover:from-raised-hover-hi hover:to-raised-hover-lo active:translate-y-px active:shadow-held aria-pressed:@Surface.face.accent checked:@Surface.face.accent disabled:text-fg-subtle disabled:opacity-60",
     ),
     (
         "ToggleGroup.frame",
         "a toggle group's and a segmented control's box: the recessed slot its plates sit in",
-        "flex-row items-stretch gap-1 p-1 corner-cut rounded-field bg-well shadow-sunk inset-ring-regular inset-ring-border",
+        "flex-row items-stretch gap-2",
     ),
     (
         "Toolbar.frame",
         "a toolbar's bar: a bevelled plate",
-        "flex-row items-center gap-1.5 p-1.5 corner-cut rounded-field bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border",
+        "@Surface.plate flex-row items-center gap-1.5 p-1.5 rounded-field",
     ),
     (
         "Toolbar.separator",
@@ -219,12 +219,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Slider.track",
         "a slider's thick recessed track",
-        "relative grow h-4 corner-cut rounded-control bg-well shadow-sunk inset-ring-regular inset-ring-border disabled:opacity-50",
+        "relative grow h-3 @Surface.track disabled:opacity-50",
     ),
     (
         "Slider.range",
         "the lit part of a slider's track, from its start (or its centre mark) to the thumb",
-        "absolute top-0 h-full corner-cut rounded-control bg-linear-to-b from-accent-hi to-accent-lo surface-bevel shadow-glow-sm shadow-accent/40",
+        "absolute top-0 h-full @Surface.fill",
     ),
     (
         "Slider.segment",
@@ -234,37 +234,37 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Slider.thumb",
         "a slider's thumb: an upright bevelled plate with a lit grip line, ringed in the accent while focused",
-        "absolute top-1/2 flex items-center justify-center w-5 h-9 -translate-x-1/2 -translate-y-1/2 corner-cut rounded-control bg-linear-to-b from-raised-hover-hi to-raised-lo surface-bevel surface-lip shadow-raise inset-ring-regular inset-ring-lit transition-transform duration-instant group-hover/slider:scale-105 group-active/slider:scale-110 group-focus-visible/slider:inset-ring-accent group-focus-visible/slider:shadow-glow-sm group-focus-visible/slider:shadow-accent/60 disabled:opacity-50",
+        "absolute top-1/2 flex items-center justify-center w-4 h-8 -translate-x-1/2 -translate-y-1/2 @Surface.face rounded-control transition-transform duration-instant group-hover/slider:scale-105 group-active/slider:scale-110 group-focus-visible/slider:@Surface.face.accent disabled:opacity-50",
     ),
     (
         "Slider.grip",
         "the grip line on a slider's thumb",
-        "w-0.5 h-4 rounded-capsule bg-accent-hi",
+        "w-0.5 h-3.5 rounded-capsule bg-shade-deep/70",
     ),
     (
         "Slider.value",
         "a slider's value beside its track: a big tabular figure",
-        "@Layout.content min-w-16 text-end font-display text-2xl font-bold leading-none tabular-nums text-fg",
+        "@Layout.content @Type.figure min-w-16 text-end text-2xl",
     ),
     (
         "Slider.bubble",
         "the value readout above a slider's thumb while it is dragged or focused",
-        "px-2.5 py-1 corner-cut rounded-control bg-linear-to-b from-surface-raised to-surface surface-bevel font-display text-lg font-bold tabular-nums text-fg shadow-float inset-ring-regular inset-ring-border-strong",
+        "@Surface.plate @Type.figure px-2.5 py-1 rounded-control text-lg shadow-float",
     ),
     (
         "OptionCycle.frame",
         "an option cycle (OptionCycle, a console game's `‹ High ›`), the game's default value picker: a recessed slot around its arrow plates and value; disabled: greyed",
-        "gap-2 min-h-control-lg p-1 corner-cut rounded-field bg-well shadow-sunk inset-ring-regular inset-ring-border text-fg transition duration-instant hover:inset-ring-border-strong disabled:text-fg-subtle disabled:opacity-50",
+        "gap-2 min-h-control-lg text-fg transition duration-instant disabled:text-fg-subtle disabled:opacity-50",
     ),
     (
         "OptionCycle.arrow",
         "an option cycle's previous or next arrow: a bevelled steel plate a pointer presses, lit gold while the cycle has the focus",
-        "flex items-center justify-center size-control shrink-0 corner-cut rounded-control bg-linear-to-b from-raised-hi to-raised-lo surface-bevel surface-lip shadow-raise inset-ring-regular inset-ring-border-strong text-fg transition duration-instant hover:inset-ring-accent hover:text-accent-ink active:translate-y-px active:shadow-held group-focus-visible/cycle:from-accent-hi group-focus-visible/cycle:to-accent-lo group-focus-visible/cycle:text-accent-fill-fg group-focus-visible/cycle:inset-ring-lit disabled:text-fg-subtle disabled:opacity-40",
+        "flex items-center justify-center size-control-sm shrink-0 @Surface.face rounded-control transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo active:translate-y-px active:shadow-held group-focus-visible/cycle:@Surface.face.accent disabled:text-fg-subtle disabled:opacity-40",
     ),
     (
         "OptionCycle.value",
         "an option cycle's chosen option, between its arrows: big display words",
-        "font-display text-3xl font-bold uppercase tracking-md text-center leading-tight",
+        "@Type.label text-2xl text-center",
     ),
     (
         "OptionCycle.detail",
@@ -274,32 +274,32 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "OptionCycle.pips",
         "the row of position pips under an option cycle's value, one per option (twelve or fewer)",
-        "flex-row items-center justify-center gap-1",
+        "flex-row items-center justify-center gap-2 h-2.5",
     ),
     (
         "OptionCycle.pip",
         "one option's pip: a short bar",
-        "h-1.5 w-5 corner-cut rounded-capsule bg-fg-subtle/35 transition duration-instant",
+        "size-1.5 rotate-45 bg-fg-subtle/40 transition duration-instant",
     ),
     (
         "OptionCycle.pip.on",
         "the chosen option's pip, lit",
-        "bg-accent shadow-glow-sm shadow-accent/60",
+        "size-2 @Surface.mark shadow-glow-sm",
     ),
     (
         "NumberInput.frame",
         "a quantity stepper's slot, around its figure and step plates",
-        "flex-row items-center gap-1 p-1 corner-cut rounded-field bg-well shadow-sunk inset-ring-regular inset-ring-border focus-within:inset-ring-accent disabled:opacity-50",
+        "flex-row items-center gap-1 p-1 @Surface.well focus-within:inset-ring-regular focus-within:inset-ring-accent-border disabled:opacity-50",
     ),
     (
         "NumberInput.field",
         "a quantity stepper's figure: big and tabular; the slot's rim is the one focus ring",
-        "grow min-w-0 px-2 text-center font-display text-2xl font-bold tabular-nums text-fg focus-visible:bg-hover",
+        "grow min-w-0 px-2 text-center @Type.figure text-2xl focus-visible:bg-hover",
     ),
     (
         "NumberInput.step",
         "a quantity stepper's minus and plus: bevelled steel plates",
-        "flex items-center justify-center size-control shrink-0 corner-cut rounded-control bg-linear-to-b from-raised-hi to-raised-lo surface-bevel surface-lip shadow-raise inset-ring-regular inset-ring-border-strong font-display text-xl font-bold text-fg transition duration-instant hover:inset-ring-accent hover:text-accent-ink focus-visible:inset-ring-accent active:translate-y-px active:shadow-held disabled:text-fg-subtle disabled:opacity-40",
+        "flex items-center justify-center size-control shrink-0 @Surface.face rounded-control font-display text-xl font-bold transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo focus-visible:@Surface.face.accent active:translate-y-px active:shadow-held disabled:text-fg-subtle disabled:opacity-40",
     ),
     (
         "Scrollbar.track",
@@ -324,52 +324,52 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Select.trigger",
         "a select: a cycler slot showing its value between two arrow plates (Left and Right step it, a press opens its list)",
-        "flex-row items-center gap-2 min-h-control-lg p-1 corner-cut rounded-field bg-well shadow-sunk inset-ring-regular inset-ring-border text-fg transition duration-instant hover:inset-ring-border-strong aria-expanded:inset-ring-accent aria-invalid:inset-ring-danger disabled:text-fg-subtle disabled:opacity-50",
+        "flex-row items-center gap-2 min-h-control-lg text-fg transition duration-instant aria-expanded:text-accent-ink aria-invalid:text-danger disabled:text-fg-subtle disabled:opacity-50 aria-invalid:inset-shadow-underline aria-invalid:inset-shadow-danger",
     ),
     (
         "Select.arrow",
         "a select's previous or next arrow, which a pointer presses to step it without opening the list: a bevelled steel plate, lit while the select has the focus",
-        "flex items-center justify-center size-control-sm shrink-0 corner-cut rounded-control bg-linear-to-b from-raised-hi to-raised-lo surface-bevel shadow-raise inset-ring-regular inset-ring-border-strong text-fg transition duration-instant hover:inset-ring-accent hover:text-accent-ink active:translate-y-px active:shadow-held group-focus-visible/select:from-accent-hi group-focus-visible/select:to-accent-lo group-focus-visible/select:text-accent-fill-fg group-focus-visible/select:inset-ring-lit",
+        "flex items-center justify-center size-control-sm shrink-0 @Surface.face rounded-control transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo active:translate-y-px active:shadow-held group-focus-visible/select:@Surface.face.accent",
     ),
     (
         "Select.value",
         "a select's chosen option between its arrows",
-        "font-display text-lg font-bold uppercase tracking-md text-center leading-tight",
+        "@Type.label text-lg text-center",
     ),
     (
         "Select.list",
         "a select's open list of options: an opaque bevelled plate so scene imagery never muddies rows",
-        "flex-col gap-0.5 p-1.5 corner-cut rounded-card bg-linear-to-b from-surface-raised to-surface surface-bevel text-fg shadow-float inset-ring-regular inset-ring-border-strong transition duration-instant ease-out starting:opacity-0 starting:-translate-y-1 exit:opacity-0",
+        "@Surface.plate flex-col gap-0.5 p-1.5 shadow-float transition duration-instant ease-out starting:opacity-0 starting:-translate-y-1 exit:opacity-0",
     ),
     (
         "Select.option",
         "an option of a select's list: the chosen one lit from its leading edge",
-        "flex-row items-center gap-3 min-h-control px-4 corner-cut rounded-control text-base font-semibold text-fg-muted hover:bg-hover hover:text-fg focus:bg-hover focus:text-fg active:bg-pressed selected:bg-linear-to-r selected:from-accent/30 selected:to-transparent selected:text-fg selected:font-bold disabled:text-fg-subtle disabled:opacity-60",
+        "flex-row items-center gap-3 min-h-control px-4 @Surface.row text-base font-semibold hover:@Surface.row.selected focus:@Surface.row.selected active:bg-pressed selected:text-fg selected:font-bold disabled:text-fg-subtle disabled:opacity-60",
     ),
     (
         "Title.wordmark",
         "a game's name set in type where it has no logo (a title or main menu's wordmark): the pack's display face, size and treatment",
-        "font-display text-display-3xl leading-tight font-bold tracking-tight text-fg bg-linear-to-b from-fg via-fg to-fg-muted bg-clip-text text-shadow-soft text-shadow-bg",
+        "font-display font-bold uppercase tracking-wide leading-none text-stage-fg bg-linear-to-b from-stage-fg via-gold-hi to-hud-accent bg-clip-text text-shadow-soft",
     ),
     (
         "InputGlyph.key",
         "a keyboard keycap or pad button cap: a raised bevelled key with a deep bottom lip, its legend in bold display type",
-        "px-2 py-0.5 corner-cut rounded-control bg-linear-to-b from-key-hi to-key-lo surface-bevel surface-lip text-key-fg shadow-key inset-ring-regular inset-ring-border-strong font-display font-bold uppercase",
+        "@Surface.key px-2 py-0.5 uppercase transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-none group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75",
     ),
     (
         "Card.frame",
         "a playing card or item card outer frame on an opaque elevated surface so scene art never muddies card text",
-        "flex-col overflow-hidden rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border",
+        "@Surface.plate flex-col overflow-hidden",
     ),
     (
         "Card.header",
         "a card's title header strip with generous clearance from outer borders",
-        "px-3 py-1.5 bg-layer-3/85 border-b border-border-muted font-display font-bold text-sm text-fg",
+        "@Surface.band rounded-control px-3 py-1.5",
     ),
     (
         "Card.art",
         "a card's illustration window",
-        "overflow-hidden bg-tile",
+        "@Surface.well rounded-control overflow-hidden",
     ),
     (
         "Card.rules",
@@ -379,52 +379,47 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Card.cost",
         "a card's resource cost medallion",
-        "px-1.5 py-0.5 rounded-capsule bg-accent text-accent-fg font-bold tabular-nums shadow-raise",
+        "@Type.figure text-sm @Surface.face.accent rounded-full",
     ),
     (
         "Card.rarity",
-        "a card's frame by the rarity of what it shows (ItemCard): common's, over Panel.frame",
+        "a card's frame by the rarity of what it shows (ItemCard): common's",
         "",
     ),
     (
         "Card.rarity.common",
         "a common card's subtle frame",
-        "inset-ring-hairline inset-ring-border",
+        "border-regular border-gradient-[linear-gradient(180deg,var(--color-edge-hi),var(--color-edge-lo))]",
     ),
     (
         "Card.rarity.uncommon",
         "an uncommon card's frame: a rim in the rarity's colour",
-        "inset-ring-regular inset-ring-uncommon shadow-glow shadow-uncommon/40",
+        "border-regular @Surface.rim.uncommon",
     ),
     (
         "Card.rarity.rare",
         "a rare card's frame: a rim in the rarity's colour",
-        "inset-ring-regular inset-ring-rare shadow-glow shadow-rare/40",
+        "border-regular @Surface.rim.rare",
     ),
     (
         "Card.rarity.epic",
         "an epic card's frame: a metallic gradient rim and glow in the rarity's colour",
-        "border-regular border-gradient-[linear-gradient(135deg,#e5a6ff,#af52de,#6d28d9)] shadow-glow shadow-epic/70",
+        "border-regular @Surface.rim.epic shadow-glow shadow-epic/40",
     ),
     (
         "Card.rarity.legendary",
         "a legendary card's frame: a burnished gold metallic gradient rim and glow",
-        "border-regular border-gradient-[linear-gradient(135deg,#ffe680,#f5b800,#9e6c00)] shadow-glow shadow-legendary/70",
+        "border-regular @Surface.rim.legendary shadow-glow shadow-legendary/45",
     ),
     (
         "Card.rarity.mythic",
         "a mythic card's frame: a prismatic crimson metallic gradient rim and glow",
-        "border-regular border-gradient-[linear-gradient(135deg,#ff80a8,#ff3b73,#b31240)] shadow-glow shadow-mythic/70",
+        "border-regular @Surface.rim.mythic shadow-glow shadow-mythic/50",
     ),
     (
         "Plate.frame",
         "a plate over the scene or inside a panel (the second translucent glass layer), including the room inside its art",
-        "px-plate-x py-plate-y rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-border",
-    ),
-    (
-        "Plate.frame.tight",
-        "a small counter or compact plate body",
-        "px-plate-tight-x py-plate-tight-y",
+        "@Surface.plate px-plate-x py-plate-y",
     ),
     (
         "Plate.frame.tag",
@@ -432,14 +427,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "px-plate-tag-x py-plate-tag-y",
     ),
     (
-        "Plate.frame.flush",
-        "an image or map whose content reaches its plate's inner edge",
-        "p-0",
-    ),
-    (
         "Tile.frame",
         "a unified game tile container (inventory slot, ability tile, booster, equipment)",
-        "rounded-card bg-tile text-fg shadow-sunk inset-ring-hairline inset-ring-border transition duration-control hover:inset-ring-rim-strong hover:brightness-105 active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-accent selected:shadow-slot-selected",
+        "@Surface.slot transition duration-control hover:brightness-115 active:bg-tile-pressed selected:@Surface.slot.selected",
     ),
     (
         "Tile.face",
@@ -454,32 +444,32 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Tile.rarity.common",
         "common rarity rim on a game tile",
-        "inset-ring-hairline inset-ring-border",
+        "border-gradient-[linear-gradient(180deg,var(--color-edge-hi),var(--color-edge-lo))]",
     ),
     (
         "Tile.rarity.uncommon",
         "uncommon rarity rim and subtle glow on a game tile",
-        "inset-ring-regular inset-ring-uncommon shadow-glow-sm shadow-uncommon/35",
+        "@Surface.rim.uncommon",
     ),
     (
         "Tile.rarity.rare",
         "rare rarity rim and subtle glow on a game tile",
-        "inset-ring-regular inset-ring-rare shadow-glow-sm shadow-rare/40",
+        "@Surface.rim.rare",
     ),
     (
         "Tile.rarity.epic",
         "epic rarity rim and glow on a game tile",
-        "inset-ring-regular inset-ring-epic shadow-glow shadow-epic/50",
+        "@Surface.rim.epic",
     ),
     (
         "Tile.rarity.legendary",
         "legendary rarity rim and glow on a game tile",
-        "inset-ring-regular inset-ring-legendary shadow-glow shadow-legendary/55",
+        "@Surface.rim.legendary",
     ),
     (
         "Tile.rarity.mythic",
         "mythic rarity rim and glow on a game tile",
-        "inset-ring-regular inset-ring-mythic shadow-glow shadow-mythic/60",
+        "@Surface.rim.mythic shadow-glow-sm shadow-mythic/50",
     ),
     (
         "Tile.badge",
@@ -497,14 +487,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-lg leading-none font-bold tabular-nums text-fg text-shadow-tag",
     ),
     (
-        "Well.frame",
-        "a recessed description, details or preview well inside a panel",
-        "p-md rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border-muted",
-    ),
-    (
         "Avatar.frame",
         "a player or character portrait frame",
-        "overflow-hidden rounded-card bg-tile text-fg-muted shadow-sunk inset-ring-hairline inset-ring-border",
+        "@Surface.slot overflow-hidden text-fg-muted",
     ),
     (
         "Avatar.frame.circle",
@@ -519,21 +504,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "EmptyState.frame",
         "a centered empty-state container plate",
-        "flex-col items-center justify-center gap-2 p-xl rounded-panel bg-layer-2/70 text-fg-muted inset-ring-hairline inset-ring-border-muted",
+        "text-fg-muted",
     ),
-    (
-        "Spinner.ring",
-        "a density-scaled spinning progress indicator",
-        "size-icon shrink-0 rounded-capsule border-regular border-current border-t-transparent animate-spin",
-    ),
-    (
-        "Spinner.ring.xs",
-        "extra-small spinner ring",
-        "size-icon-xs",
-    ),
-    ("Spinner.ring.sm", "small spinner ring", "size-icon-sm"),
-    ("Spinner.ring.md", "medium spinner ring", "size-icon"),
-    ("Spinner.ring.lg", "large spinner ring", "size-icon-lg"),
     (
         "State.locked",
         "visual filter treatment for locked or unearned content (--filter-locked)",
@@ -547,97 +519,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Counter.value",
         "a counter's number: bold display figures, tabular so a count does not jitter",
-        "font-display font-bold tabular-nums",
-    ),
-    (
-        "Chip.frame",
-        "a tag, badge or chip, and the room inside it: a small cut plate; what stands on it takes no pad of its own",
-        "px-2.5 py-0.5 corner-cut rounded-control bg-layer-3 surface-bevel text-sm font-semibold text-fg inset-ring-regular inset-ring-border",
-    ),
-    (
-        "Chip.frame.tight",
-        "a count badge on a corner of a tile: a closer room inside the same chip",
-        "px-1 py-0",
-    ),
-    (
-        "Chip.frame.neutral",
-        "a neutral semantic chip",
-        "nine-none bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
-    ),
-    (
-        "Chip.frame.accent",
-        "an accent semantic chip with guaranteed paired ink",
-        "nine-none bg-accent text-accent-fg inset-ring-0",
-    ),
-    (
-        "Chip.frame.success",
-        "a success semantic chip with guaranteed paired ink",
-        "nine-none bg-success text-success-fg inset-ring-0",
-    ),
-    (
-        "Chip.frame.warn",
-        "a warning semantic chip with guaranteed paired ink",
-        "nine-none bg-warn text-warn-fg inset-ring-0",
-    ),
-    (
-        "Chip.frame.danger",
-        "a danger semantic chip with guaranteed paired ink",
-        "nine-none bg-danger text-danger-fg inset-ring-0",
-    ),
-    (
-        "Chip.frame.info",
-        "an info semantic chip with guaranteed paired ink",
-        "nine-none bg-info text-info-fg inset-ring-0",
-    ),
-    (
-        "Chip.frame.gold",
-        "a gold highlight/best chip with guaranteed paired ink",
-        "nine-none bg-gold-fill text-gold-fill-fg inset-ring-0",
-    ),
-    (
-        "Chip.frame.silver",
-        "a silver award chip with guaranteed paired ink",
-        "nine-none bg-silver text-silver-fg inset-ring-0",
-    ),
-    (
-        "Chip.frame.bronze",
-        "a bronze award chip with guaranteed paired ink",
-        "nine-none bg-bronze text-bronze-fg inset-ring-0",
-    ),
-    (
-        "Chip.frame.epic",
-        "an epic rarity chip with guaranteed paired ink",
-        "nine-none bg-epic text-epic-fg inset-ring-0",
-    ),
-    (
-        "Chip.frame.legendary",
-        "a legendary rarity chip with guaranteed paired ink",
-        "nine-none bg-legendary text-legendary-fg inset-ring-0",
-    ),
-    (
-        "Chip.frame.mythic",
-        "a mythic rarity chip with guaranteed paired ink",
-        "nine-none bg-mythic text-mythic-fg inset-ring-0",
-    ),
-    (
-        "Chip.frame.muted",
-        "a subdued muted chip",
-        "nine-none bg-layer-2 text-fg-muted inset-ring-hairline inset-ring-border-muted",
+        "@Type.figure",
     ),
     (
         "Field.frame",
         "a text field or input's box (an Input's own, by default): a deep recessed slot, its focus, invalid value, read-only and disabled states",
-        "min-h-control-lg px-4 py-2 corner-cut rounded-field bg-well shadow-sunk text-lg text-fg inset-ring-regular inset-ring-border placeholder:text-fg-subtle data-readonly:bg-transparent data-readonly:shadow-none data-readonly:inset-ring-border-muted aria-invalid:inset-ring-danger focus:inset-ring-accent focus-visible:inset-ring-thick focus-visible:inset-ring-focus disabled:opacity-50",
+        "@Surface.well min-h-control-lg px-4 py-2 text-lg placeholder:text-fg-subtle data-readonly:bg-transparent data-readonly:shadow-none data-readonly:inset-ring-hairline data-readonly:inset-ring-border-muted aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger focus:inset-ring-regular focus:inset-ring-accent focus-within:inset-ring-regular focus-within:inset-ring-accent focus-visible:inset-ring-thick focus-visible:inset-ring-focus disabled:opacity-50",
     ),
     (
         "Field.area",
         "a multi-line text field's box (an Input with multiline or rows, by default), in the same states",
-        "min-h-control-lg px-4 py-2 corner-cut rounded-field bg-well shadow-sunk text-lg text-fg inset-ring-regular inset-ring-border placeholder:text-fg-subtle data-readonly:bg-transparent data-readonly:shadow-none data-readonly:inset-ring-border-muted aria-invalid:inset-ring-danger focus:inset-ring-accent focus-visible:inset-ring-thick focus-visible:inset-ring-focus disabled:opacity-50",
+        "@Surface.well min-h-control-lg px-4 py-2 text-lg placeholder:text-fg-subtle data-readonly:bg-transparent data-readonly:shadow-none data-readonly:inset-ring-hairline data-readonly:inset-ring-border-muted aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger focus:inset-ring-regular focus:inset-ring-accent focus-visible:inset-ring-thick focus-visible:inset-ring-focus disabled:opacity-50",
     ),
     (
         "Field.label",
         "a labelled field's label (TextField, TextArea)",
-        "text-base font-bold text-fg",
+        "@Type.label text-sm text-fg-muted",
     ),
     (
         "Field.hint",
@@ -652,87 +549,73 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Badge.frame",
         "a status tag: words or a count (Badge): a small cut plate with display type",
-        "min-w-6 h-6 px-2 corner-cut rounded-control font-display text-xs font-bold uppercase tracking-md whitespace-nowrap bg-layer-3 surface-bevel text-fg inset-ring-regular inset-ring-border",
+        "@Surface.tag @Type.label min-w-6 h-6 px-2 text-xs whitespace-nowrap",
     ),
-    (
-        "Badge.frame.neutral",
-        "a neutral badge",
-        "nine-none bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
-    ),
+    ("Badge.frame.neutral", "a neutral badge", ""),
     (
         "Badge.frame.accent",
         "an accent badge",
-        "nine-none bg-accent surface-rim text-accent-fg inset-ring-0",
+        "text-accent-ink inset-ring-accent-border",
     ),
     (
         "Badge.frame.success",
         "a success badge",
-        "nine-none bg-success surface-rim text-success-fg inset-ring-0",
+        "text-success inset-ring-success-border",
     ),
     (
         "Badge.frame.warn",
         "a warning badge",
-        "nine-none bg-warn surface-rim text-warn-fg inset-ring-0",
+        "text-warn inset-ring-warn-border",
     ),
     (
         "Badge.frame.danger",
         "a danger badge (unread, alert)",
-        "nine-none bg-danger surface-rim text-danger-fg inset-ring-0",
+        "text-danger inset-ring-danger-border",
     ),
     (
         "Badge.frame.info",
         "an informational badge",
-        "nine-none bg-info surface-rim text-info-fg inset-ring-0",
+        "text-info inset-ring-info-border",
     ),
     (
         "Badge.frame.gold",
         "a gold badge (1st place, best, premium)",
-        "nine-none bg-gold-fill surface-rim text-gold-fill-fg inset-ring-0",
+        "text-gold inset-ring-gold-border",
     ),
     (
         "Badge.frame.silver",
         "a silver badge (2nd place, medal)",
-        "nine-none bg-silver surface-rim text-silver-fg inset-ring-0",
+        "text-silver inset-ring-silver-border",
     ),
     (
         "Badge.frame.bronze",
         "a bronze badge (3rd place, medal)",
-        "nine-none bg-bronze surface-rim text-bronze-fg inset-ring-0",
+        "text-bronze inset-ring-bronze-border",
     ),
     (
         "Badge.frame.epic",
         "an epic rarity badge",
-        "nine-none bg-epic surface-rim text-epic-fg inset-ring-0",
+        "text-epic inset-ring-epic/45",
     ),
     (
         "Badge.frame.legendary",
         "a legendary rarity badge",
-        "nine-none bg-legendary-fill surface-rim text-legendary-fill-fg inset-ring-0",
+        "text-legendary inset-ring-legendary/45",
     ),
     (
         "Badge.frame.mythic",
         "a mythic rarity badge",
-        "nine-none bg-mythic surface-rim text-mythic-fg inset-ring-0",
+        "text-mythic inset-ring-mythic/45",
     ),
     (
         "Badge.frame.muted",
         "a muted secondary badge",
-        "nine-none bg-layer-2 text-fg-muted inset-ring-hairline inset-ring-border-muted",
-    ),
-    (
-        "Badge.frame.soft",
-        "soft translucent tinted badge modifier",
-        "nine-none bg-none bg-layer-2/85 text-fg inset-ring-hairline inset-ring-border",
-    ),
-    (
-        "Badge.frame.outline",
-        "transparent outlined badge modifier",
-        "nine-none bg-none bg-transparent text-fg inset-ring-hairline inset-ring-border-strong",
+        "bg-layer-2 text-fg-muted inset-ring-border-muted",
     ),
     (
         "Badge.dot",
         "a badge that is only a dot: a lit gem",
-        "size-3 rounded-capsule bg-fg-muted ring-regular ring-bg shadow-glow-sm",
+        "size-2.5 @Surface.mark bg-fg-muted",
     ),
     ("Badge.dot.neutral", "a neutral dot", "bg-fg-muted"),
     ("Badge.dot.accent", "an accent dot", "bg-accent"),
@@ -750,12 +633,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Divider.line",
         "a divider's rule: bright in its middle, fading to its ends",
-        "bg-linear-to-r from-transparent via-border-strong to-transparent",
+        "@Surface.rule h-auto",
     ),
     (
         "Divider.label",
         "the words centred on a divider: short display words",
-        "font-display text-sm font-bold uppercase tracking-md text-fg-muted",
+        "@Type.label text-sm text-fg-muted",
     ),
     (
         "IconButton.frame",
@@ -770,26 +653,116 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RichText.gloss",
         "the tooltip that explains a keyword",
-        "flex-col gap-0.5 py-2 px-3 rounded-block bg-surface-overlay text-sm text-fg shadow-overlay inset-ring-hairline inset-ring-border",
+        "@Surface.plate flex-col gap-0.5 py-2 px-3 text-sm shadow-float",
     ),
     (
         "Row.frame",
         "a row of a list, table or feed",
-        "rounded-control bg-layer-3 text-fg",
+        "@Surface.row text-fg border-b border-border-muted",
     ),
     (
         "Row.frame.selected",
         "the chosen row, or the local player's, found at a glance among its neighbours: a plate in the accent, strongest at its leading edge, and the accent's glow; a fill and a glow rather than an edge, since themes frame rows with nine-slice art",
-        "rounded-control bg-linear-to-r from-accent/18 to-accent/5 text-fg shadow-glow shadow-accent/50",
+        "@Surface.row.selected",
     ),
     (
         "Row.frame.muted",
         "a row out of play (disconnected, locked, spent)",
-        "rounded-control bg-layer-3 text-fg-muted",
+        "text-fg-muted",
     ),
     (
-        "Head.frame",
-        "a table or list's head row",
-        "rounded-control bg-surface text-fg-muted",
+        "Checkbox.root",
+        "a checkbox's row: its label at the start, its socket at the end; the selection bar while hovered or focused",
+        "@Surface.row hover:@Surface.row.selected focus-visible:@Surface.row.selected disabled:text-fg-subtle",
+    ),
+    (
+        "Switch.root",
+        "a switch's row: its label at the start, its socket at the end; the selection bar while hovered or focused",
+        "@Surface.row hover:@Surface.row.selected focus-visible:@Surface.row.selected disabled:text-fg-subtle",
+    ),
+    (
+        "SegmentedControl.root",
+        "a segmented control: its options as a strip of words",
+        "flex-row items-stretch gap-1",
+    ),
+    (
+        "SegmentedControl.item",
+        "one option of a segmented control: a word, lit and underlined in gold while chosen",
+        "relative flex-row items-center justify-center px-3 @Type.label text-base text-fg-subtle transition duration-instant hover:text-fg checked:text-fg checked:text-shadow-glow checked:inset-shadow-underline disabled:text-fg-subtle disabled:opacity-60",
+    ),
+    (
+        "Slider.center",
+        "the notch a centred slider fills from",
+        "rounded-capsule bg-fg shadow-edge",
+    ),
+    (
+        "Select.mark",
+        "the mark on the chosen option of an open select",
+        "size-2 @Surface.mark",
+    ),
+    (
+        "Tab.gem",
+        "the diamond on the selected tab's bar",
+        "absolute start-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-2 @Surface.mark",
+    ),
+    (
+        "Progress.ghost",
+        "the damage a progress bar is draining: the trail behind its fill",
+        "rounded-capsule bg-danger-hi/65",
+    ),
+    (
+        "Progress.notch",
+        "a notch cutting a progress bar into segments",
+        "w-line bg-bg/55",
+    ),
+    (
+        "Progress.fill.critical",
+        "a progress bar's fill below its critical share: red and pulsing",
+        "bg-none bg-danger-hi animate-pulse",
+    ),
+    (
+        "KeybindCapture.conflict",
+        "the warning under a key binding that another action already uses, with its choices",
+        "@Surface.well flex-row flex-wrap items-center gap-sm px-sm py-xs inset-ring-hairline inset-ring-warn-border",
+    ),
+    (
+        "InputGlyph.glyph",
+        "the pack's glyph for an action on the device used last: it sinks and lights while held, greys when the action cannot be taken",
+        "text-fg transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:text-accent-ink group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75",
+    ),
+    (
+        "Tab.mark.vertical",
+        "the bar beside the selected tab of a vertical list, at its start edge",
+        "inset-x-auto start-0 top-2 bottom-2 w-0.75 h-auto bg-linear-to-b",
+    ),
+    (
+        "Badge.soft",
+        "a badge as its tone's word alone, without its tag: a status said in colour",
+        "bg-none bg-transparent shadow-none inset-ring-0 px-0 min-w-0",
+    ),
+    (
+        "Badge.outline",
+        "a badge as its tone's rim alone, on no fill",
+        "bg-none bg-transparent",
+    ),
+    (
+        "TargetingArrow.origin",
+        "the diamond where a targeting arrow starts, in its tone",
+        "size-3 @Surface.mark shadow-glow-sm",
+    ),
+    (
+        "TargetingArrow.label",
+        "the words over a targeting arrow's target: what the play does",
+        "@Surface.plate @Type.label px-sm py-xxs rounded-control text-base tabular-nums shadow-float",
+    ),
+    (
+        "Viewport3D.frame",
+        "a 3D view's frame: a recess the model stands in",
+        "@Surface.well rounded-card bg-stage",
+    ),
+    (
+        "Viewport3D.hint",
+        "the line under a 3D view saying how to turn it, and its angle",
+        "@Surface.tag px-sm py-xxs bg-stage/85 text-stage-fg",
     ),
 ];

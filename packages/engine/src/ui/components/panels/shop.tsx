@@ -1,14 +1,12 @@
-import { For, Icon, Image, Scroll, Show, Text, View, apiEvent, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Image, Scroll, Show, Text, View, createSignal, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
-import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
-import { InputGlyph } from "../../controls/input-glyph";
-import { Tab, Tabs } from "../../controls/tabs";
-import { EmptyState } from "../base/empty-state";
+import { HintBar } from "../../controls/hint-bar";
+import { Panel } from "../../controls/panel";
 import { Spinner } from "../base/spinner";
 import { Flourish } from "../hud/flourish";
+import { BackpackTabs } from "./backpack";
 import "./general.en.strings.ts";
-import "../../controls/tabs.en.strings.ts";
 
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
 
@@ -17,17 +15,17 @@ export interface ShopProps {
   class?: string | undefined;
   /** The shop's heading; empty takes the group's (Shop). */
   title: string;
-  /** A small line over the title naming the place (Store, a merchant's town); empty or omitted hides it. */
+  /** A small line under the title naming the place (Store, a merchant's town); empty or omitted hides it. */
   kicker?: string;
-  /** The store's rotation countdown as the game words it (Refreshes in 14h 22m); the game counts it down. Empty or omitted hides it. */
+  /** The store's rotation countdown as the game words it (Refreshes in 14h 22m), at the foot band's start; the game counts it down. Empty or omitted hides it. */
   refresh?: string;
-  /** The player's balances shown in the band, keyed rows of { id, icon, label, amount }: amount as the game formats it, popping as it changes; label the currency's name for a screen reader. Empty hides the wallet. */
+  /** The player's balances in wells at the band's end, keyed rows of { id, icon, label, amount }: amount as the game formats it, popping as it changes; label the currency's name for a screen reader. Empty hides the wallet. */
   wallet: ReadonlyArray<{ id: string; icon: string; label: string; amount: string }>;
   /** The categories, keyed rows of { id, label, count }: count above 0 shows beside the label. Empty hides the tab bar. */
   tabs: ReadonlyArray<{ id: string; label: string; count: number }>;
   /** The id of the category shown, its tab chosen; the game passes that category's offers. */
   tab: string;
-  /** The offers in the shown category, in the game's order, keyed rows of { id, name, icon, image, detail, rarity, badge, badgeTone, featured, soldOut, owned, affordable }: image a painted picture (og.load.texture) in place of the icon, 0 or omitted shows the icon; detail a line under the name, empty hides it; rarity common, uncommon, rare, epic, legendary or mythic frames the art (any other word is common); badge a tag as the game words it (−30%, New), empty hides it, badgeTone success green and any other gold; featured spans two columns as a hero banner; soldOut, owned or affordable false refuse Buy and say Sold out, Owned or Not enough. Empty says Nothing for sale here right now. */
+  /** The offers in the shown category, in the game's order, keyed rows of { id, name, icon, image, detail, rarity, badge, badgeTone, featured, soldOut, owned, affordable }: image a painted picture (og.load.texture) in place of the icon, 0 or omitted shows the icon; detail a line under the name, empty hides it; rarity common, uncommon, rare, epic, legendary or mythic frames the art (any other word is common); badge a tag as the game words it (−30%, New) on the art's corner, empty hides it, badgeTone success green and any other gold; featured spans two columns as a hero banner under a Featured kicker; soldOut, owned or affordable false refuse Buy and say Sold out, Owned or Not enough in words. Empty says Nothing for sale here right now. */
   offers: ReadonlyArray<{ id: string; name: string; icon: string; image?: Texture | 0; detail: string; rarity: string; badge: string; badgeTone: string; featured: boolean; soldOut: boolean; owned: boolean; affordable: boolean }>;
   /** Every offer's price, one row per currency, keyed rows of { id, offer, icon, label, amount, was, short }: offer the id of the offer it prices; amount as the game formats it beside the currency's icon; was an old price struck before it (empty none); label the currency's name for a screen reader; short marks a currency the player lacks (data-short). */
   prices: ReadonlyArray<{ id: string; offer: string; icon: string; label: string; amount: string; was: string; short: boolean }>;
@@ -56,402 +54,212 @@ export interface ShopProps {
 /**
  * A shop for the player: their balances, the offers of the chosen category with
  * prices and what refuses a purchase, to buy or inspect, and when stock rotates.
- * A storefront: the title with the rotation clock and the wallet's large
- * rolling balances, category tabs, then a grid of offer cards entering in
- * turn: tall rarity-framed art with the rarity's light, the name in the
- * display face, big prices with their currency icons and a gold Buy;
- * featured offers span two columns as hero banners. Owned, sold-out and
- * unaffordable offers say so; every offer can be pressed: one the player
- * can buy reports buy, any other inspect.
+ * A window: the band with the shop's name and the balances in wells, the
+ * category tabs between the bumper keys in the strip, then a grid of offer
+ * plates entering in turn (the art in a slot rimmed in its rarity with the
+ * rarity's light and a tag on its corner, the name, the prices as gold
+ * figures beside their currency icons, and a gold Purchase); featured offers
+ * span two columns as hero banners. Owned, sold-out and unaffordable offers
+ * say so in words; every offer can be pressed: one the player can buy
+ * reports buy, any other inspect. The rotation clock sits in the foot band.
  *
  * Also known as: store, storefront, item shop, merchant, cash shop, marketplace.
  */
 export function Shop(props: ShopProps) {
-  const world = useWorld();
   const localSelected = createSignal("");
   const activeSelected = () => props.selected ?? localSelected();
+  const name = () => (props.title !== "" ? props.title : t("general.shop.name"));
 
   return (
-    <View
-      class={`@container/shop-body @Layout.fill w-full gap-sm ${packClass("Shop", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
-      label={props.title !== "" ? props.title : t("general.shop.name")}
+    <Panel
+      class={`@Layout.fill w-full ${props.class ?? ""}`}
+      variant="tight"
+      icon="coin"
+      title={name()}
+      subtitle={props.kicker ?? ""}
       busy={props.loading}
-    >
-      <View class={`flex-row flex-wrap items-end min-h-control ${packClass("Shop", "header")} w-full py-xs px-lg gap-md`}>
-        <View class="@Layout.viewport w-action gap-xxs @max-reflow/shop-body:@Layout.break">
-          <Show when={props.kicker}>
-            <Text class={`${packClass("Shop", "kicker")} whitespace-nowrap text-ellipsis overflow-hidden`}>
-              {props.kicker}
-            </Text>
-          </Show>
-          <Text class={`${packClass("Shop", "title")} line-clamp-2 overflow-hidden`}>
-            {props.title !== "" ? props.title : t("general.shop.name")}
-          </Text>
+      headerActions={props.wallet.length ? () => (
+        <View class="flex-row flex-wrap items-center justify-end gap-sm" label={t("general.shop.wallet")}>
+          <For each={props.wallet}>
+            {(w) => (
+              <View class={`@Layout.content ${packClass("Shop", "wallet")}`} label={t("general.shop.amount", { amount: w().amount, currency: w().label })}>
+                <Icon class={`size-icon-lg ${packClass("Shop", "wallet-icon")}`} name={w().icon} />
+                <Text class={`whitespace-nowrap ${packClass("Shop", "wallet-amount")}`} cue="pop" cueKey={w().amount}>{w().amount}</Text>
+              </View>
+            )}
+          </For>
         </View>
-        <View class="flex-row flex-wrap items-center justify-end max-w-full gap-xs @max-reflow/shop-body:justify-start">
+      ) : undefined}
+      strip={props.tabs.length ? () => (
+        <BackpackTabs label={t("general.shop.tabs")} tabs={props.tabs} tab={props.tab} onChoosetab={props.onChoosetab} onTabPrev={props.onTabPrev} onTabNext={props.onTabNext} />
+      ) : undefined}
+      footer={props.refresh || props.offers.length ? () => (
+        <>
           <Show when={props.refresh}>
-            <View class={`flex-row items-center gap-xs ${packClass("Chip", "frame")}`} role="timer" label={props.refresh}>
-              <Icon class="size-icon" name="hourglass" />
-              <Text class={`whitespace-nowrap ${packClass("Shop", "refresh")}`}>
-                {props.refresh}
-              </Text>
+            <View class="flex-row items-center gap-xs me-auto" role="timer" label={props.refresh}>
+              <Icon class={`size-icon ${packClass("Shop", "refresh-icon")}`} name="hourglass" />
+              <Text class={`whitespace-nowrap ${packClass("Shop", "refresh")}`}>{props.refresh}</Text>
             </View>
           </Show>
-          <Show when={props.wallet.length}>
-            <View class="flex-row flex-wrap items-center justify-end max-w-full p-0 gap-xs @max-reflow/shop-body:justify-start" label={t("general.shop.wallet")}>
-              <For each={props.wallet}>
-                {(w) => (
-                  <View
-                    class={`flex-row items-center max-w-full gap-xs ${packClass("Chip", "frame")}`}
-                    label={t("general.shop.amount", { amount: w().amount, currency: w().label })}
-                  >
-                    <Icon class={`size-icon-xl ${packClass("Shop", "wallet-icon")}`} name={w().icon} />
-                    <Text class={`${packClass("Shop", "wallet-amount")} whitespace-nowrap ${packClass("Count", "roll")}`} cue="pop" cueKey={w().amount}>
-                      {w().amount}
-                    </Text>
-                  </View>
-                )}
-              </For>
+          <Show when={props.offers.length > 0 && !props.loading && props.error === ""}>
+            <HintBar class="ms-auto" hints={[{ action: "confirm", label: t("general.shop.buy") }]} />
+          </Show>
+        </>
+      ) : undefined}
+    >
+      <View class="@container/shop-body @Layout.fill w-full">
+        <Show
+          when={props.error === ""}
+          fallback={
+            <View class="@Layout.fill justify-center items-center w-full p-lg gap-md" role="alert">
+              <Text class={`text-center ${packClass("Shop", "error")}`}>{props.error}</Text>
+              <Button variant="primary" size="lg" onPress={(e) => props.onRetry?.(e)}>
+                <Text>{t("general.shop.retry")}</Text>
+              </Button>
             </View>
+          }
+        >
+          <Show
+            when={!props.loading}
+            fallback={
+              <View class="@Layout.fill justify-center items-center w-full p-lg" role="status">
+                <Spinner size="lg" name={t("general.shop.loading")} />
+              </View>
+            }
+          >
+            <Show
+              when={props.offers.length}
+              fallback={
+                <View class={`@Layout.fill justify-center items-center w-full p-lg ${packClass("Shop", "empty")}`} role="status">
+                  <Text class={`text-center ${packClass("Shop", "empty-text")}`}>{t("general.shop.empty")}</Text>
+                </View>
+              }
+            >
+              <Scroll class="w-full @Layout.fill mask-scroll-y" contentClass="w-full pb-sm">
+                <View
+                  class={`${packClass("List", "cascade")} @Layout.grid grid-cols-4 @max-lg/shop-body:grid-cols-3 @max-md/shop-body:grid-cols-2 @max-xs/shop-body:grid-cols-1 auto-rows-auto items-stretch content-start w-full p-xs gap-md`}
+                  role="grid"
+                  label={name()}
+                >
+                  <For each={props.offers}>
+                    {(o) => (
+                      <ShopOffer
+                        offer={o()}
+                        prices={props.prices.filter((p) => p.offer === o().id)}
+                        purchases={(props.purchases ?? []).filter((b) => b.offer === o().id)}
+                        selected={o().id === activeSelected()}
+                        autofocus={o().id === activeSelected() || (activeSelected() === "" && o().id === props.offers[0]?.id)}
+                        onPress={(e, buyable) => {
+                          localSelected.set(o().id);
+                          if (buyable && props.onBuy) props.onBuy(e, o().id);
+                          else props.onInspect?.(e, o().id);
+                        }}
+                        onBuy={(e) => props.onBuy?.(e, o().id)}
+                      />
+                    )}
+                  </For>
+                </View>
+              </Scroll>
+            </Show>
+          </Show>
+        </Show>
+      </View>
+    </Panel>
+  );
+}
+
+type Offer = ShopProps["offers"][number];
+type Price = ShopProps["prices"][number];
+
+/** One offer: a plate with its art in a rarity-rimmed slot, its name, its prices and Purchase or the word that refuses it; a featured one is a two-column banner. */
+function ShopOffer(props: {
+  offer: Offer;
+  prices: ReadonlyArray<Price>;
+  purchases: ReadonlyArray<{ id: string; offer: string }>;
+  selected: boolean;
+  autofocus: boolean;
+  onPress: (e: UiEvent, buyable: boolean) => void;
+  onBuy: (e: UiEvent) => void;
+}) {
+  const o = () => props.offer;
+  const buyable = () => !o().soldOut && !o().owned && o().affordable;
+  const tier = () => (RARITIES.has(o().rarity) ? o().rarity : "common");
+  const status = () => (o().soldOut ? t("general.shop.soldOut") : o().owned ? t("general.shop.owned") : t("general.shop.short"));
+  const featured = () => o().featured;
+  return (
+    <View
+      class={`${packClass("List", "item")} group/offer relative w-full min-w-0 data-featured:col-span-2 @max-xs/shop-body:data-featured:col-span-1 ${featured() ? "flex-row @max-md/shop-body:flex-col gap-lg" : "flex-col gap-sm"} ${packClass("Shop", "offer")}`}
+      role="gridcell"
+      tabIndex={0}
+      autofocus={props.autofocus}
+      selected={props.selected}
+      label={buyable() ? o().name : t("general.shop.refused", { name: o().name, status: status() })}
+      onPress={(e) => props.onPress(e, buyable())}
+      data-featured={featured()}
+      data-selected={props.selected}
+    >
+      <Flourish kind="purchase" shots={props.purchases} class={featured() ? "w-2/5 @max-md/shop-body:w-full @Layout.content" : "w-full"}>
+        <View class={`relative justify-center items-center w-full overflow-hidden ${featured() ? "@Layout.fill min-h-3xl @max-md/shop-body:h-4xl" : "h-4xl"} ${packClass("Shop", "art", tier())}`}>
+          <View class={`absolute inset-0 ${packClass("Shop", "glow", tier())}`} />
+          <Show
+            when={o().image}
+            fallback={<Icon class={`${featured() ? "size-4xl @max-md/shop-body:size-xxl" : "size-xxl @max-reflow/shop-body:size-xl"} ${packClass("Shop", "picture", buyable() ? undefined : "refused")}`} name={o().icon} />}
+          >
+            <Image class={`absolute inset-0 size-full object-cover ${packClass("Shop", "picture", buyable() ? undefined : "refused")}`} src={o().image} />
+          </Show>
+          <Show when={o().badge}>
+            <Text class={`absolute top-xs end-xs whitespace-nowrap ${packClass("Shop", "badge")}`} data-success={o().badgeTone === "success"}>{o().badge}</Text>
+          </Show>
+        </View>
+      </Flourish>
+      <View class={`@Layout.fill min-w-0 justify-between gap-sm ${featured() ? "py-xs" : ""}`}>
+        <View class="w-full gap-xxs">
+          <Show when={featured()}>
+            <Text class={packClass("Shop", "featured")}>{t("general.shop.featured")}</Text>
+          </Show>
+          <Text class={`text-start ${featured() ? "line-clamp-2" : "line-clamp-1"} ${packClass("Shop", "name", featured() ? "featured" : undefined)}`} data-refused={!buyable()}>{o().name}</Text>
+          <Show when={o().detail}>
+            <Text class={`text-start ${featured() ? "line-clamp-3" : "line-clamp-2"} ${packClass("Shop", "detail")}`}>{o().detail}</Text>
+          </Show>
+        </View>
+        <View class={`w-full ${packClass("Shop", "rule")}`} />
+        <View class="flex-row flex-wrap items-center justify-between w-full gap-xs" label={t("general.shop.price")}>
+          <View class="flex-row flex-wrap items-center min-w-0 gap-x-sm gap-y-xxs">
+            <For each={props.prices}>
+              {(p) => (
+                <View class="flex-row flex-wrap items-center min-w-0 gap-xxs">
+                  <Icon class={`@Layout.content ${featured() ? "size-icon-xl" : "size-icon-lg"}`} name={p().icon} />
+                  <Show when={p().was}>
+                    <Text class={`whitespace-nowrap ${packClass("Shop", "was")}`}>{p().was}</Text>
+                  </Show>
+                  <Text
+                    class={`whitespace-nowrap ${packClass("Shop", "amount", featured() ? "featured" : undefined)}`}
+                    data-short={p().short}
+                    label={p().was ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was }) : t("general.shop.amount", { amount: p().amount, currency: p().label })}
+                  >
+                    {p().amount}
+                  </Text>
+                </View>
+              )}
+            </For>
+          </View>
+          <Show
+            when={buyable()}
+            fallback={
+              <View class="@Layout.content flex-row items-center gap-xxs">
+                <Show when={o().owned && !o().soldOut}>
+                  <Icon class={`size-icon-xs ${packClass("Shop", "status-mark")}`} name="check" />
+                </Show>
+                <Text class={`whitespace-nowrap ${packClass("Shop", "status")}`} data-owned={o().owned && !o().soldOut} data-short={!o().soldOut && !o().owned}>{status()}</Text>
+              </View>
+            }
+          >
+            <Button variant="primary" size={featured() ? "lg" : "md"} class={featured() ? "px-xl" : ""} onPress={(e) => props.onBuy(e)}>
+              <Text class="whitespace-nowrap">{t("general.shop.buy")}</Text>
+            </Button>
           </Show>
         </View>
       </View>
-
-      <Show when={props.tabs.length}>
-        <View class="flex-row items-center w-full gap-sm" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
-          <View role="button" tabIndex={-1} label={t("control.tabs.previous")} class={`@Layout.content ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabPrev?.(e)}>
-            <InputGlyph action="tabPrev" size="lg" />
-          </View>
-          <View class="@Layout.fill">
-            <Tabs scrollable bumpers={false} label={t("general.shop.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v)}>
-              <For each={props.tabs} key={(c) => c.id}>
-                {(c) => (
-                  <Tab class="@Layout.content px-sm gap-xs" value={c().id}>
-                    <Text class="whitespace-nowrap">{c().label}</Text>
-                    <Show when={c().count > 0}>
-                      <Text class={packClass("Tab", "count")}>{formatNumber(c().count)}</Text>
-                    </Show>
-                  </Tab>
-                )}
-              </For>
-            </Tabs>
-          </View>
-          <View role="button" tabIndex={-1} label={t("control.tabs.next")} class={`@Layout.content ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabNext?.(e)}>
-            <InputGlyph action="tabNext" size="lg" />
-          </View>
-        </View>
-      </Show>
-
-      <Show
-        when={props.error !== ""}
-        fallback={
-          <Show
-            when={props.loading}
-            fallback={
-              <Show
-                when={props.offers.length}
-                fallback={
-                  <View class="@Layout.fill justify-center items-center w-full p-lg" role="status">
-                    <EmptyState icon="bag" title={t("general.shop.empty")} />
-                  </View>
-                }
-              >
-                <Scroll class="w-full @Layout.fill mask-scroll-y" contentClass="w-full gap-sm pb-sm">
-                  <View
-                    class={`${packClass("List", "cascade")} @Layout.grid grid-cols-4 @max-lg/shop-body:grid-cols-3 @max-md/shop-body:grid-cols-2 @max-xs/shop-body:grid-cols-1 auto-rows-auto items-stretch content-start w-full p-xs gap-md`}
-                    role="grid"
-                    label={props.title !== "" ? props.title : t("general.shop.name")}
-                  >
-                    <For each={props.offers}>
-                      {(o) => {
-                        const buyable = () => !o().soldOut && !o().owned && o().affordable;
-                        const tier = () => (RARITIES.has(o().rarity) ? o().rarity : "common");
-                        const offerPrices = () => props.prices.filter((p) => p.offer === o().id);
-                        const isSelected = () => o().id === activeSelected();
-
-                        const handleOfferPress = (e: UiEvent) => {
-                          localSelected.set(o().id);
-                          if (buyable() && props.onBuy) {
-                            props.onBuy(e, o().id);
-                          } else if (props.onInspect) {
-                            props.onInspect(e, o().id);
-                          } else if (props.onBuy && buyable()) {
-                            props.onBuy(e, o().id);
-                          }
-                        };
-
-                        return (
-                          <View
-                            class={`${packClass("List", "item")} group/offer relative flex-col w-full min-w-0 data-featured:col-span-2 @max-xs/shop-body:data-featured:col-span-1 ${packClass("Shop", "offer")} focus-visible:@Focus.ring ${packClass("Shop", "offer-hover", buyable() ? "buyable" : undefined)} ${packClass("Plate", "frame", "tight")}`}
-                            role="gridcell"
-                            tabIndex={0}
-                            // The shop opens on its selected offer (else its first), not on the bar above it.
-                            autofocus={isSelected() || (activeSelected() === "" && o().id === props.offers[0]?.id)}
-                            selected={isSelected()}
-                            label={
-                              buyable()
-                                ? o().name
-                                : t("general.shop.refused", {
-                                    name: o().name,
-                                    status: o().soldOut ? t("general.shop.soldOut") : o().owned ? t("general.shop.owned") : t("general.shop.short"),
-                                  })
-                            }
-                            onPress={handleOfferPress}
-                            data-sold-out={o().soldOut}
-                            data-owned={o().owned}
-                            data-affordable={o().affordable}
-                            data-featured={o().featured}
-                            data-refused={!buyable()}
-                            data-selected={isSelected()}
-                            data-tier-common={tier() === "common"}
-                            data-tier-uncommon={tier() === "uncommon"}
-                            data-tier-rare={tier() === "rare"}
-                            data-tier-epic={tier() === "epic"}
-                            data-tier-legendary={tier() === "legendary"}
-                            data-tier-mythic={tier() === "mythic"}
-                          >
-                            <Show
-                              when={o().featured}
-                              fallback={
-                                <View class="flex-col justify-between w-full gap-sm">
-                                  <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-full">
-                                    <View
-                                      class={`relative justify-center items-center w-full h-4xl ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
-                                    >
-                                      <View class={`absolute ${packClass("Shop", "offer-glow")} inset-0`} />
-                                      <Show
-                                        when={o().image}
-                                        fallback={
-                                          <Icon
-                                            class={`size-xxl @max-reflow/shop-body:size-xl ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
-                                            name={o().icon}
-                                          />
-                                        }
-                                      >
-                                        <Image
-                                          class={`absolute inset-0 size-full object-cover ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
-                                          src={o().image}
-                                        />
-                                      </Show>
-                                    </View>
-                                  </Flourish>
-                                  <Show when={o().badge}>
-                                    <Badge
-                                      tone={o().badgeTone === "success" ? "success" : "gold"}
-                                      variant="solid"
-                                      class={`absolute top-sm end-sm ${packClass("Shop", "offer-badge")}`}
-                                    >
-                                      <Text class="whitespace-nowrap">{o().badge}</Text>
-                                    </Badge>
-                                  </Show>
-                                  <View class="w-full gap-xxs">
-                                    <Text class={`${packClass("Shop", "offer-name")} text-start line-clamp-1`}>
-                                      {o().name}
-                                    </Text>
-                                    <Show when={o().detail}>
-                                      <Text class={`${packClass("Shop", "offer-detail")} text-start line-clamp-2`}>
-                                        {o().detail}
-                                      </Text>
-                                    </Show>
-                                  </View>
-                                  <View
-                                    class={`flex-row flex-wrap items-center justify-between w-full mt-auto pt-xs ${packClass("Shop", "price-row")} gap-xs`}
-                                    label={t("general.shop.price")}
-                                  >
-                                    <View class="flex-row flex-wrap items-center gap-x-sm gap-y-xxs">
-                                      <For each={offerPrices()}>
-                                        {(p) => (
-                                          <View class={`flex-row items-center ${packClass("Shop", "price")} gap-xxs`} data-short={p().short}>
-                                            <Icon class="size-icon-lg @Layout.content" name={p().icon} />
-                                            <Show when={p().was}>
-                                              <Text class={`${packClass("Shop", "was")} whitespace-nowrap`}>
-                                                {p().was}
-                                              </Text>
-                                            </Show>
-                                            <Text
-                                              class={`${packClass("Shop", "amount")} whitespace-nowrap`}
-                                              label={
-                                                p().was
-                                                  ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was })
-                                                  : t("general.shop.amount", { amount: p().amount, currency: p().label })
-                                              }
-                                            >
-                                              {p().amount}
-                                            </Text>
-                                          </View>
-                                        )}
-                                      </For>
-                                    </View>
-                                    <Show
-                                      when={buyable()}
-                                      fallback={
-                                        <>
-                                          <Show when={o().soldOut}>
-                                            <Badge tone="neutral" variant="soft" class="@Layout.content whitespace-nowrap">
-                                              <Text class="whitespace-nowrap">{t("general.shop.soldOut")}</Text>
-                                            </Badge>
-                                          </Show>
-                                          <Show when={o().owned && !o().soldOut}>
-                                            <Badge tone="success" variant="solid" class="@Layout.content whitespace-nowrap">
-                                              <Icon class="size-icon-xxs" name="check" />
-                                              <Text class="whitespace-nowrap">{t("general.shop.owned")}</Text>
-                                            </Badge>
-                                          </Show>
-                                          <Show when={!o().affordable && !o().soldOut && !o().owned}>
-                                            <Badge tone="danger" variant="solid" class="@Layout.content whitespace-nowrap">
-                                              <Text class="whitespace-nowrap">{t("general.shop.short")}</Text>
-                                            </Badge>
-                                          </Show>
-                                        </>
-                                      }
-                                    >
-                                      <Button
-                                        variant="primary"
-                                        size="md"
-                                        onPress={(e) => props.onBuy?.(e, o().id)}
-                                      >
-                                        <Text class="whitespace-nowrap font-bold">{t("general.shop.buy")}</Text>
-                                      </Button>
-                                    </Show>
-                                  </View>
-                                </View>
-                              }
-                            >
-                              <View class="@Layout.fill flex-row @max-md/shop-body:flex-col w-full gap-lg p-xs items-stretch">
-                                <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-2/5 @max-md/shop-body:w-full @Layout.content">
-                                  <View
-                                    class={`relative @Layout.fill justify-center items-center w-full min-h-3xl @max-md/shop-body:h-4xl ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
-                                  >
-                                    <View class={`absolute ${packClass("Shop", "offer-glow")} inset-0`} />
-                                    <Show
-                                      when={o().image}
-                                      fallback={
-                                        <Icon
-                                          class={`size-4xl @max-md/shop-body:size-xxl ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
-                                          name={o().icon}
-                                        />
-                                      }
-                                    >
-                                      <Image
-                                        class={`absolute inset-0 size-full object-cover ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
-                                        src={o().image}
-                                      />
-                                    </Show>
-                                  </View>
-                                </Flourish>
-
-                                <View class="@Layout.fill min-w-0 flex-col justify-between gap-sm py-xs">
-                                  <View class="gap-xs">
-                                    <View class="flex-row flex-wrap items-center gap-xs">
-                                      <Badge tone="accent" variant="solid">
-                                        <Text class="whitespace-nowrap">{t("general.shop.featured")}</Text>
-                                      </Badge>
-                                      <Show when={o().badge}>
-                                        <Badge tone={o().badgeTone === "success" ? "success" : "gold"} variant="solid">
-                                          <Text class="whitespace-nowrap">{o().badge}</Text>
-                                        </Badge>
-                                      </Show>
-                                    </View>
-                                    <Text class={`text-start line-clamp-2 ${packClass("Shop", "featured-name")}`}>
-                                      {o().name}
-                                    </Text>
-                                    <Show when={o().detail}>
-                                      <Text class={`${packClass("Shop", "offer-detail")} text-start line-clamp-3`}>
-                                        {o().detail}
-                                      </Text>
-                                    </Show>
-                                  </View>
-
-                                  <View
-                                    class={`flex-row flex-wrap items-center justify-between w-full pt-sm ${packClass("Shop", "price-row")} gap-sm`}
-                                    label={t("general.shop.price")}
-                                  >
-                                    <View class="flex-row flex-wrap items-center gap-x-md gap-y-xxs">
-                                      <For each={offerPrices()}>
-                                        {(p) => (
-                                          <View class={`flex-row items-center ${packClass("Shop", "price")} gap-xs`} data-short={p().short}>
-                                            <Icon class="size-icon-xl @Layout.content" name={p().icon} />
-                                            <Show when={p().was}>
-                                              <Text class={`${packClass("Shop", "was")} whitespace-nowrap`}>
-                                                {p().was}
-                                              </Text>
-                                            </Show>
-                                            <Text
-                                              class={`${packClass("Shop", "amount", "featured")} whitespace-nowrap`}
-                                              label={
-                                                p().was
-                                                  ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was })
-                                                  : t("general.shop.amount", { amount: p().amount, currency: p().label })
-                                              }
-                                            >
-                                              {p().amount}
-                                            </Text>
-                                          </View>
-                                        )}
-                                      </For>
-                                    </View>
-
-                                    <Show
-                                      when={buyable()}
-                                      fallback={
-                                        <Badge
-                                          tone={o().owned && !o().soldOut ? "success" : o().soldOut ? "neutral" : "danger"}
-                                          variant={o().soldOut ? "soft" : "solid"}
-                                          class="@Layout.content whitespace-nowrap"
-                                        >
-                                          <Show when={o().owned && !o().soldOut}>
-                                            <Icon class="size-icon-xxs" name="check" />
-                                          </Show>
-                                          <Text class="whitespace-nowrap">
-                                            {o().soldOut
-                                              ? t("general.shop.soldOut")
-                                              : o().owned
-                                                ? t("general.shop.owned")
-                                                : t("general.shop.short")}
-                                          </Text>
-                                        </Badge>
-                                      }
-                                    >
-                                      <Button
-                                        variant="primary"
-                                        size="lg"
-                                        class="px-xl"
-                                        onPress={(e) => props.onBuy?.(e, o().id)}
-                                      >
-                                        <Text class="whitespace-nowrap font-bold">{t("general.shop.buy")}</Text>
-                                      </Button>
-                                    </Show>
-                                  </View>
-                                </View>
-                              </View>
-                            </Show>
-
-                            <Show when={isSelected()}>
-                              <View class={`absolute pointer-events-none inset-0 ${packClass("Shop", "selected-ring")}`} />
-                            </Show>
-                          </View>
-                        );
-                      }}
-                    </For>
-                  </View>
-                </Scroll>
-              </Show>
-            }
-          >
-            <View class="@Layout.fill justify-center items-center w-full p-lg gap-sm" role="status">
-              <Spinner size="lg" name={t("general.shop.loading")} />
-            </View>
-          </Show>
-        }
-      >
-        <View class="@Layout.fill justify-center items-center w-full p-lg gap-sm" role="alert">
-          <Icon class={`size-xxl ${packClass("Shop", "error-icon")}`} name="alert" />
-          <Text class={`text-center ${packClass("Shop", "error")}`}>{props.error}</Text>
-          <Button variant="primary" size="lg" onPress={(e) => props.onRetry?.(e)}>
-            <Text>{t("general.shop.retry")}</Text>
-          </Button>
-        </View>
-      </Show>
     </View>
   );
 }

@@ -1,9 +1,8 @@
 import { og, type Texture } from "@origingame/engine";
 import { For, Icon, Scroll, Show, Text, View, createEffect, createSignal, onCleanup, packClass, t, useClock, useWorld, type UiEvent } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
-import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
-import type { HintEntry } from "../controls/hint-bar";
+import { HintBar, type HintEntry } from "../controls/hint-bar";
 import { InputGlyph } from "../controls/input-glyph";
 import { OptionCycle } from "../controls/option-cycle";
 import { Progress } from "../controls/progress";
@@ -11,7 +10,7 @@ import { Slider } from "../controls/slider";
 import { Switch } from "../controls/switch";
 import { Tab, Tabs } from "../controls/tabs";
 import { RowCursor } from "../controls/row-cursor";
-import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
+import { Panel } from "../controls/panel";
 import { ScreenStage } from "../layout/screen-stage";
 import "./settings.en.strings.ts";
 
@@ -49,7 +48,7 @@ export interface SettingsEntry {
 export interface SettingsScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** A line under the title (Some changes apply after a restart); empty: none. */
+  /** A line under the details column (Some changes apply after a restart); empty: none. */
   note: string;
   /** The settings' pages as a keyed collection of { id, name, icon? (atlas name) }; tabs show only with more than one. */
   pages: ReadonlyArray<{ id: string; name: string; icon?: string }>;
@@ -57,7 +56,7 @@ export interface SettingsScreenProps {
   entries: ReadonlyArray<SettingsEntry>;
   /** The id of the page shown; empty: no tree of pages, the `tree` content alone. */
   page: string;
-  /** Changes wait to be applied: a pending badge shows and Apply and Revert take presses; default false. */
+  /** Changes wait to be applied: a pending mark shows on the band and Apply and Revert take presses; default false. */
   pending?: boolean;
   /** Content after the page's rows (alone when `page` is empty); absent: none. */
   tree?: (() => JSX.Element) | undefined;
@@ -95,11 +94,12 @@ function settingIcon(kind: string): string {
 /**
  * Lets the player change the game's options page by page (toggles, sliders,
  * choices, key bindings) and apply or revert them: given the pages and entries.
- * Settings: rows set straight on the stage, with the pages' tabs over them
- * where there is more than one page; beside them the focused setting's
- * preview (the game's picture of it, or a lit medallion with the value in
- * display type), its name and help. Back, Defaults, Apply and Revert are
- * the footer's hints, each pressable, with their glyphs. A binding row
+ * Settings: one window, the pages' tabs on its strip where there is more
+ * than one page, the rows in its body (name at the start, control at the
+ * end, rules between, a bar on the focused one) and beside them the focused
+ * setting's preview (the game's picture of it, or a medallion with the value
+ * in display type), its name and help. Back, Defaults, Apply and Revert are
+ * the foot band's hints, each pressable, with their glyphs. A binding row
  * captures the next control pressed; Back cancels the capture.
  *
  * Also known as: options menu, preferences, configuration, game options, audio video settings, key rebinding, control remapping.
@@ -167,17 +167,76 @@ export function SettingsScreen(props: SettingsScreenProps) {
   ];
 
   const ROW =
-    "relative group/row @Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-lg min-h-row phone-landscape:min-h-control-sm py-xs phone-landscape:py-xxs px-panel @max-reflow/settings-body:gap-x-md";
+    "relative group/row @Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-lg min-h-row phone-landscape:min-h-control-sm py-xs phone-landscape:py-xxs px-md @max-reflow/settings-body:gap-x-md";
+
+  const details = () => (
+    <View class="w-pane-sm max-w-full @Layout.content flex-col gap-lg @max-3xl/settings-stage:hidden">
+      <Show when={inspected()}>
+        {(item) => {
+          const rangePercent = () => {
+            const min = item().min ?? 0;
+            const max = item().max ?? 100;
+            const v = typeof item().value === "number" ? (item().value as number) : min;
+            return max > min ? Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100)) : 0;
+          };
+          return (
+            <View class="@Layout.fill flex-col gap-md">
+              <View class={`relative @Layout.fill min-h-4xl flex-col items-center justify-center p-lg gap-md overflow-hidden ${packClass("Settings", "preview")}`} cue="pop" cueKey={item().id}>
+                <Show when={item().preview}>
+                  <Art class="absolute inset-0 size-full object-cover" kind="levelThumb" src={item().preview!} />
+                </Show>
+                <View class={`absolute inset-0 pointer-events-none ${packClass("Settings", "preview-glow")}`} />
+                <Show when={!item().preview}>
+                  <View class={`size-xxl clip-hex items-center justify-center ${packClass("Settings", "medallion")}`}>
+                    <Icon class="size-icon-display" name={settingIcon(item().kind)} />
+                  </View>
+                </Show>
+                <View class="relative items-center gap-xs w-full">
+                  <Show when={item().kind === "toggle"}>
+                    <Text class={`text-display-md ${packClass("Settings", "value")}`} data-off={item().value !== true} cue="stamp" cueKey={String(item().value)}>
+                      {item().value === true ? t("screen.settings.on") : t("screen.settings.off")}
+                    </Text>
+                  </Show>
+                  <Show when={item().kind === "range"}>
+                    <Text class={`text-display-lg ${packClass("Settings", "value")} ${packClass("Count", "roll")}`}>{rangeText(item())}</Text>
+                    <Progress class="w-full" size="md" value={rangePercent()} label={item().name} />
+                  </Show>
+                  <Show when={item().kind === "select"}>
+                    <Text class={`text-display-sm ${packClass("Settings", "value")}`} cue="pop" cueKey={String(item().value)}>{String(item().value)}</Text>
+                  </Show>
+                  <Show when={item().kind === "binding"}>
+                    <InputGlyph action={item().action} keyLabel={String(item().value)} size="lg" />
+                  </Show>
+                </View>
+              </View>
+              <View class="flex-col gap-xs">
+                <Text class={packClass("Settings", "name")}>{item().name}</Text>
+                <Show when={item().description}>
+                  <Text class={`text-base leading-relaxed ${packClass("Settings", "help")}`}>{item().description}</Text>
+                </Show>
+              </View>
+            </View>
+          );
+        }}
+      </Show>
+      <Show when={props.note !== ""}>
+        <View class="flex-row items-start gap-sm">
+          <Icon class={`size-icon-sm @Layout.content mt-xxs ${packClass("Settings", "note-icon")}`} name="info" />
+          <Text class={`text-sm leading-normal @Layout.text ${packClass("Settings", "help")}`}>{props.note}</Text>
+        </View>
+      </Show>
+    </View>
+  );
 
   return (
     <ScreenStage
       stageClass="@container/settings-stage"
       screen="settings"
-      arrangement="split"
+      arrangement="center"
+      measure="xl"
       veil="full"
       class={props.class}
-      mainClass="@container/settings-body @Layout.fill grow-2 max-h-full gap-y-md phone-landscape:gap-y-xs transition duration-base ease-out starting:opacity-0 starting:translate-y-lg"
-      asideClass="w-pane-sm max-w-full @max-md/settings-stage:hidden"
+      mainClass="@Layout.fill max-h-full transition duration-base ease-out starting:opacity-0 starting:translate-y-lg"
       onAction={{
         back,
         cancel: revert,
@@ -186,223 +245,159 @@ export function SettingsScreen(props: SettingsScreenProps) {
         rotate: defaults,
         details: apply,
       }}
-      header={() => (
-        <ScreenHeader
-          title={t("screen.settings.title")}
-          actions={
-            props.pending
-              ? () => (
-                  <Badge tone="gold" variant="soft">
-                    <Text class="whitespace-nowrap">{t("screen.settings.pending")}</Text>
-                  </Badge>
-                )
-              : undefined
-          }
-        />
-      )}
-      aside={() => (
-        <View class={`@Layout.fill flex-col gap-lg ${packClass("Screen", "ground")}`}>
-          <View class="@Layout.fill min-h-0 flex-col gap-md">
-
-            <Show when={inspected()}>
-              {(item) => {
-                const rangePercent = () => {
-                  const min = item().min ?? 0;
-                  const max = item().max ?? 100;
-                  const v = typeof item().value === "number" ? (item().value as number) : min;
-                  return max > min ? Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100)) : 0;
-                };
-                return (
-                  <View class="@Layout.fill flex-col gap-lg">
-                    <View class={`relative @Layout.fill min-h-4xl flex-col items-center justify-center p-lg gap-md overflow-hidden ${packClass("Settings", "preview")}`} cue="pop" cueKey={item().id}>
-                      <Show when={item().preview}>
-                        <Art class="absolute inset-0 size-full object-cover" kind="levelThumb" src={item().preview!} />
-                      </Show>
-                      <View class={`absolute inset-0 pointer-events-none ${packClass("Settings", "preview-glow")}`} />
-                      <Show when={!item().preview}>
-                        <View class={`size-xxl clip-hex items-center justify-center ${packClass("Settings", "medallion")}`}>
-                          <Icon class="size-icon-display" name={settingIcon(item().kind)} />
+    >
+      <Panel
+        class="@Layout.fill w-full min-h-0"
+        title={t("screen.settings.title")}
+        icon="settings"
+        headerActions={
+          props.pending
+            ? () => (
+                <View class="flex-row items-center gap-sm">
+                  <View class={packClass("Screen", "mark")} />
+                  <Text class={`whitespace-nowrap ${packClass("Settings", "pending")}`}>{t("screen.settings.pending")}</Text>
+                </View>
+              )
+            : undefined
+        }
+        strip={
+          props.page && props.pages.length > 1
+            ? () => (
+                <View class="flex-row items-center gap-x-sm w-full">
+                  <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabPrev" size="md" />
+                  <View class="@Layout.fill">
+                    <Tabs
+                      scrollable
+                      bumpers={false}
+                      class="border-b-0 gap-x-xs"
+                      label={t("screen.settings.title")}
+                      value={props.page}
+                      onValueChange={(v, d) => props.onPage?.(d.event!, v)}
+                    >
+                      <For each={props.pages}>
+                        {(p) => (
+                          <Tab class="@Layout.content gap-x-xs" value={p().id}>
+                            <Show when={p().icon}>
+                              <Icon class="size-icon-sm" name={p().icon!} />
+                            </Show>
+                            <Text class="whitespace-nowrap">{p().name}</Text>
+                          </Tab>
+                        )}
+                      </For>
+                    </Tabs>
+                  </View>
+                  <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabNext" size="md" />
+                </View>
+              )
+            : undefined
+        }
+        footer={() => <HintBar class="ms-auto" hints={hints()} />}
+        bodyClass="flex-row gap-lg phone-landscape:gap-md"
+      >
+        <View class="@container/settings-body @Layout.fill min-w-0 flex-col gap-y-md phone-landscape:gap-y-xs">
+          <Show when={props.page}>
+            <Scroll class={`p-0 mask-scroll-y ${packClass("List", "cascade")}`} contentClass="gap-y-0">
+              <For each={pageEntries()} key={(entry) => entry.id}>
+                {(entry, idx) => {
+                  const current = () => inspected()?.id === entry().id;
+                  const take = () => activeEntryId.set(entry().id);
+                  const change = (e: UiEvent, value: boolean | number | string) => {
+                    take();
+                    props.onChange?.(e, entry().id, value);
+                  };
+                  const showSection = () => {
+                    const sec = entry().section;
+                    if (!sec) return false;
+                    const prev = pageEntries()[idx() - 1];
+                    return !prev || prev.section !== sec;
+                  };
+                  return (
+                    <View class="flex-col w-full">
+                      <Show when={showSection()} fallback={<Show when={idx() > 0}><View class={`mx-md ${packClass("Settings", "rule")}`} /></Show>}>
+                        <View class="flex-row items-center gap-sm px-md pt-md pb-xs">
+                          <Text class={`whitespace-nowrap ${packClass("Settings", "section")}`}>{entry().section}</Text>
+                          <View class={`@Layout.fill ${packClass("Settings", "rule")}`} />
                         </View>
                       </Show>
-                      <View class="relative items-center gap-xs w-full">
-                        <Show when={item().kind === "toggle"}>
-                          <Text class={`text-display-md ${packClass("Settings", "value")}`} data-off={item().value !== true} cue="stamp" cueKey={String(item().value)}>
-                            {item().value === true ? t("screen.settings.on") : t("screen.settings.off")}
-                          </Text>
-                        </Show>
-                        <Show when={item().kind === "range"}>
-                          <Text class={`text-display-lg ${packClass("Settings", "value")} ${packClass("Count", "roll")}`}>{rangeText(item())}</Text>
-                          <Progress class="w-full" size="md" value={rangePercent()} label={item().name} />
-                        </Show>
-                        <Show when={item().kind === "select"}>
-                          <Text class={`text-display-sm ${packClass("Settings", "value")}`} cue="pop" cueKey={String(item().value)}>{String(item().value)}</Text>
-                        </Show>
-                        <Show when={item().kind === "binding"}>
-                          <InputGlyph action={item().action} keyLabel={String(item().value)} size="lg" />
-                        </Show>
+                      <View
+                        class={`${ROW} ${packClass("Settings", "row")} ${packClass("List", "item")}`}
+                        label={entry().description}
+                        focusCursor
+                        data-current={current()}
+                        data-listening={listening() === entry().id}
+                        onFocus={take}
+                        onPointerEnter={take}
+                        onPointerDown={take}
+                        onPress={entry().kind === "toggle" ? (e) => change(e, entry().value !== true) : undefined}
+                      >
+                        <RowCursor when={current()} />
+                        <Text class={`relative @Layout.text truncate ${packClass("Settings", "label")}`}>
+                          {entry().name}
+                        </Text>
+                        <View class="relative @Layout.text flex-row items-center justify-end gap-x-lg @max-reflow/settings-body:gap-x-sm">
+                          <Show when={entry().kind === "toggle"}>
+                            <Switch label={entry().name} checked={entry().value === true} onCheckedChange={(on, d) => change(d.event!, on)} />
+                          </Show>
+                          <Show when={entry().kind === "range"}>
+                            <Slider
+                              class="@Layout.viewport"
+                              value={typeof entry().value === "number" ? (entry().value as number) : (entry().min ?? 0)}
+                              min={entry().min}
+                              max={entry().max}
+                              step={entry().step}
+                              label={entry().name}
+                              formatValue={() => rangeText(entry())}
+                              onValueChange={(v, d) => change(d.event!, v)}
+                            />
+                          </Show>
+                          <Show when={entry().kind === "select"}>
+                            <OptionCycle
+                              class="w-full"
+                              label={entry().name}
+                              value={String(entry().value)}
+                              options={(entry().options ?? []).map((o) => ({ value: o, label: o }))}
+                              onValueChange={(v, d) => change(d.event!, v)}
+                            />
+                          </Show>
+                          <Show when={entry().kind === "binding"}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              label={entry().name}
+                              class={packClass("Settings", "bind")}
+                              data-listening={listening() === entry().id}
+                              onPress={(e) => {
+                                const row = entry();
+                                take();
+                                const was = listening() === row.id;
+                                cancelBinding();
+                                if (was || !row.action) return;
+                                const started = og.input.startCapture(world, { action: row.action });
+                                if (!started.ok) throw new Error(started.reason);
+                                bindingEvent = e;
+                                listening.set(row.id);
+                              }}
+                            >
+                              <Show when={listening() === entry().id} fallback={<InputGlyph action={entry().action} size="lg" />}>
+                                <Text class="font-semibold whitespace-nowrap">{t("screen.settings.pressAKey")}</Text>
+                              </Show>
+                            </Button>
+                          </Show>
+                        </View>
                       </View>
                     </View>
-
-                    <View class="flex-col gap-xs">
-                      <Text class="font-display text-2xl font-bold leading-snug text-fg">
-                        {item().name}
-                      </Text>
-                      <Show when={item().description}>
-                        <Text class="text-base leading-relaxed text-fg-muted">
-                          {item().description}
-                        </Text>
-                      </Show>
-                    </View>
-                  </View>
-                );
-              }}
-            </Show>
-
-            <Show when={props.note !== ""}>
-              <View class={`flex-row items-start gap-sm p-sm rounded-card ${packClass("Well", "frame")}`}>
-                <Icon class="size-icon-sm text-accent @Layout.content mt-xxs" name="info" />
-                <Text class="text-sm leading-normal text-fg-muted @Layout.text">
-                  {props.note}
-                </Text>
-              </View>
-            </Show>
-          </View>
-
+                  );
+                }}
+              </For>
+            </Scroll>
+          </Show>
+          {props.tree?.()}
         </View>
-      )}
-      footer={() => (
-        <ScreenFooter
-          hints={hints()}
-        />
-      )}
-    >
-      <View class={`@Layout.fill flex-col gap-y-md phone-landscape:gap-y-xs ${packClass("Screen", "ground")}`}>
         <Show when={props.page}>
-          <View class={`flex-row items-center gap-x-sm @Layout.content border-b border-border-muted pb-xs ${props.pages.length > 1 ? "" : "hidden"}`}>
-            <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabPrev" size="md" />
-            <View class="@Layout.fill">
-              <Tabs
-                scrollable
-                bumpers={false}
-                class="border-b-0 gap-x-xs"
-                label={t("screen.settings.title")}
-                value={props.page}
-                onValueChange={(v, d) => props.onPage?.(d.event!, v)}
-              >
-                <For each={props.pages}>
-                  {(p) => (
-                    <Tab class="@Layout.content gap-x-xs" value={p().id}>
-                      <Show when={p().icon}>
-                        <Icon class="size-icon-sm" name={p().icon!} />
-                      </Show>
-                      <Text class="whitespace-nowrap text-base">{p().name}</Text>
-                    </Tab>
-                  )}
-                </For>
-              </Tabs>
-            </View>
-            <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabNext" size="md" />
-          </View>
-
-          <Scroll class={`p-0 mask-scroll-y ${packClass("List", "cascade")}`} contentClass="gap-y-xxs">
-            <For each={pageEntries()} key={(entry) => entry.id}>
-              {(entry, idx) => {
-                const current = () => inspected()?.id === entry().id;
-                const take = () => activeEntryId.set(entry().id);
-                const change = (e: UiEvent, value: boolean | number | string) => {
-                  take();
-                  props.onChange?.(e, entry().id, value);
-                };
-                const showSection = () => {
-                  const sec = entry().section;
-                  if (!sec) return false;
-                  const prev = pageEntries()[idx() - 1];
-                  return !prev || prev.section !== sec;
-                };
-                return (
-                  <View class="flex-col w-full">
-                    <Show when={showSection()}>
-                      <View class="flex-row items-center gap-sm px-panel pt-md pb-xs">
-                        <Text class="text-sm font-bold text-fg-subtle whitespace-nowrap">
-                          {entry().section}
-                        </Text>
-                        <View class="@Layout.fill h-line bg-border-muted" />
-                      </View>
-                    </Show>
-                    <View
-                      class={`${ROW} ${packClass("Settings", "row")} ${packClass("List", "item")}`}
-                      label={entry().description}
-                      focusCursor
-                      data-current={current()}
-                      data-listening={listening() === entry().id}
-                      onFocus={take}
-                      onPointerEnter={take}
-                      onPointerDown={take}
-                      onPress={entry().kind === "toggle" ? (e) => change(e, entry().value !== true) : undefined}
-                    >
-                      <RowCursor when={current()} />
-                      <Text class={`relative @Layout.text truncate ${packClass("Settings", "label")}`}>
-                        {entry().name}
-                      </Text>
-                      <View class="relative @Layout.text flex-row items-center justify-end gap-x-lg @max-reflow/settings-body:gap-x-sm">
-                        <Show when={entry().kind === "toggle"}>
-                          <Switch label={entry().name} checked={entry().value === true} onCheckedChange={(on, d) => change(d.event!, on)} />
-                        </Show>
-                        <Show when={entry().kind === "range"}>
-                          <Slider
-                            class="@Layout.viewport"
-                            value={typeof entry().value === "number" ? (entry().value as number) : (entry().min ?? 0)}
-                            min={entry().min}
-                            max={entry().max}
-                            step={entry().step}
-                            label={entry().name}
-                            formatValue={() => rangeText(entry())}
-                            onValueChange={(v, d) => change(d.event!, v)}
-                          />
-                        </Show>
-                        <Show when={entry().kind === "select"}>
-                          <OptionCycle
-                            class="w-full"
-                            label={entry().name}
-                            value={String(entry().value)}
-                            options={(entry().options ?? []).map((o) => ({ value: o, label: o }))}
-                            onValueChange={(v, d) => change(d.event!, v)}
-                          />
-                        </Show>
-                        <Show when={entry().kind === "binding"}>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            label={entry().name}
-                            class="data-listening:bg-hud-accent data-listening:text-hud-accent-fg"
-                            data-listening={listening() === entry().id}
-                            onPress={(e) => {
-                              const row = entry();
-                              take();
-                              const was = listening() === row.id;
-                              cancelBinding();
-                              if (was || !row.action) return;
-                              const started = og.input.startCapture(world, { action: row.action });
-                              if (!started.ok) throw new Error(started.reason);
-                              bindingEvent = e;
-                              listening.set(row.id);
-                            }}
-                          >
-                            <Show when={listening() === entry().id} fallback={<InputGlyph action={entry().action} size="lg" />}>
-                              <Text class="font-semibold whitespace-nowrap">{t("screen.settings.pressAKey")}</Text>
-                            </Show>
-                          </Button>
-                        </Show>
-                      </View>
-                    </View>
-                  </View>
-                );
-              }}
-            </For>
-          </Scroll>
+          <View class={`w-line self-stretch @max-3xl/settings-stage:hidden ${packClass("Settings", "split")}`} />
+          {details()}
         </Show>
-        {props.tree?.()}
-      </View>
+      </Panel>
     </ScreenStage>
   );
 }

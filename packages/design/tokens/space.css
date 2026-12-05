@@ -20,12 +20,12 @@
   --space-gutter: 24px;
   --space-section: 40px;
   --radius-control: 4px;
-  --radius-field: 6px;
-  --radius-block: 6px;
-  --radius-card: 8px;
-  --radius-panel: 12px;
-  --radius-sheet: 12px;
-  --radius-button: 8px;
+  --radius-field: 5px;
+  --radius-block: 5px;
+  --radius-card: 7px;
+  --radius-panel: 10px;
+  --radius-sheet: 10px;
+  --radius-button: 6px;
   --radius-capsule: 9999px;
   /* Icon, avatar and art sizes (`--size-*`); `touch` is the smallest target a
      finger gets. */

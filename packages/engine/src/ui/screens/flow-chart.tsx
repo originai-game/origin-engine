@@ -1,7 +1,8 @@
 import { Show, Text, type UiEvent, type ViewportValue, View, packClass, t } from "@origingame/engine/ui";
 import { NodeGraph } from "../components/panels/node-graph";
 import { Button } from "../controls/button";
-import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
+import { HintBar } from "../controls/hint-bar";
+import { Panel } from "../controls/panel";
 import { ScreenStage } from "../layout/screen-stage";
 import "./flow-chart.en.strings.ts";
 
@@ -32,7 +33,7 @@ export interface FlowChartScreenProps {
   panY: number;
   /** The node picked (its id); empty is none. */
   selected: string;
-  /** What the picked node is, as the game words it (its chapter, or Not seen yet); empty hides the panel. */
+  /** What the picked node is, as the game words it (its chapter, or Not seen yet), on the foot band; empty hides it and Play from here. */
   detail: string;
   /** The picked node can be played from (a chapter the player has saved at): Play from here takes presses. */
   canPlay: boolean;
@@ -47,10 +48,10 @@ export interface FlowChartScreenProps {
 /**
  * Maps the story's branches so the player can see what they have seen and
  * replay from a node: given og.flow.chart's nodes and links, the pick and its detail.
- * The story so far over the dimmed flow: a band with Back and the title,
- * the chart of flow nodes (seen ones done, the one playing current, the
- * rest locked), and the picked node on a plate lit in the accent, its words
- * beside Play from here, which drops under them where the plate is narrow.
+ * The story so far over the dimmed flow: one window, the chart of flow
+ * nodes in its body (seen ones done, the one playing current, the rest
+ * locked), and on its foot band the picked node's words beside Play from
+ * here and the Back hint.
  *
  * Also known as: story map, branch map, flowchart, story tree, route map, decision tree, scene select.
  */
@@ -62,42 +63,42 @@ export function FlowChartScreen(props: FlowChartScreenProps) {
       class={props.class}
       mainClass="@container/flow-chart-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e) }}
-      header={() => (
-        <ScreenHeader
-          title={t("screen.flow-chart.title")}
-        />
-      )}
-      footer={() => (
-        <View class="flex-col w-full gap-sm">
-        <Show when={props.detail !== ""}>
-        <View class={`flex-row flex-wrap items-center gap-x-lg gap-y-sm @Layout.content ${packClass("Plate", "frame")}`}>
-          <View class="@Layout.viewport w-4xl gap-y-0.5">
-            <Text class="text-sm font-bold text-accent-ink">{t("screen.flow-chart.selected")}</Text>
-            <Text class="text-xl font-semibold leading-snug">{props.detail}</Text>
-          </View>
-          <Button variant="primary" class="ms-auto min-w-action @max-reflow/flow-chart-body:@Layout.break" disabled={!props.canPlay} onPress={(e) => { if (props.canPlay) props.onPlay?.(e); }}>
-            <Text>{t("screen.flow-chart.play")}</Text>
-          </Button>
-        </View>
-        </Show>
-        <ScreenFooter hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />
-        </View>
-      )}
     >
-      <NodeGraph
-        id={props.id}
-        nodes={props.nodes}
-        links={props.links}
-        view={props.view}
-        zoom={props.zoom}
-        panX={props.panX}
-        panY={props.panY}
-        selected={props.selected}
-        name={t("screen.flow-chart.title")}
-        onPick={(e, id) => props.onPick?.(e, id)}
-        minZoom={props.minZoom} maxZoom={props.maxZoom} panStep={props.panStep}
-        onViewportChange={props.onViewportChange}
-      />
+      <Panel
+        class="@Layout.fill w-full min-h-0"
+        title={t("screen.flow-chart.title")}
+        icon="map"
+        variant="flush"
+        footer={() => (
+          <>
+            <Show when={props.detail !== ""}>
+              <View class="@Layout.viewport min-w-0 gap-y-xxs">
+                <Text class="@Type.kicker">{t("screen.flow-chart.selected")}</Text>
+                <Text class={`truncate ${packClass("FlowChart", "detail")}`}>{props.detail}</Text>
+              </View>
+              <Button variant="primary" class="min-w-action" disabled={!props.canPlay} onPress={(e) => { if (props.canPlay) props.onPlay?.(e); }}>
+                <Text>{t("screen.flow-chart.play")}</Text>
+              </Button>
+            </Show>
+            <HintBar class="ms-auto" hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />
+          </>
+        )}
+      >
+        <NodeGraph
+          id={props.id}
+          nodes={props.nodes}
+          links={props.links}
+          view={props.view}
+          zoom={props.zoom}
+          panX={props.panX}
+          panY={props.panY}
+          selected={props.selected}
+          name={t("screen.flow-chart.title")}
+          onPick={(e, id) => props.onPick?.(e, id)}
+          minZoom={props.minZoom} maxZoom={props.maxZoom} panStep={props.panStep}
+          onViewportChange={props.onViewportChange}
+        />
+      </Panel>
     </ScreenStage>
   );
 }

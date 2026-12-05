@@ -398,4 +398,28 @@ mod tests {
             "crates/og-ui-next/default/pack.json is stale: run crates/og-ui-next/scripts/gen-pack.sh"
         );
     }
+
+    /// A recipe's classes are checked when it cooks; the default pack's are checked here.
+    #[test]
+    fn every_default_slot_is_made_of_classes() {
+        let pack = crate::pack::Pack::new(&[crate::pack::Layer::default_pack()]);
+        let (mut classes, ignored) =
+            crate::classes::Classes::new(Some(&pack.theme_json())).expect("the default theme");
+        assert!(ignored.is_empty(), "the default theme: {ignored:?}");
+        classes.set_variants(pack.variants().clone());
+        classes.set_effects(&pack, |_| None, |_| None);
+        classes.set_images(
+            pack.images()
+                .iter()
+                .map(|(name, image)| (name.clone(), crate::classes::nine_slice(image, 0)))
+                .collect(),
+        );
+        let mut unknown = Vec::new();
+        for (key, class) in pack.variants() {
+            for u in classes.unknown(class) {
+                unknown.push(format!("{key}: `{u}`"));
+            }
+        }
+        assert!(unknown.is_empty(), "not classes: {}", unknown.join("; "));
+    }
 }

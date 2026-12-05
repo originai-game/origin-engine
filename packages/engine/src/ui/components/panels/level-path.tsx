@@ -1,4 +1,5 @@
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
+import { Panel } from "../../controls/panel";
 import "./puzzle.en.strings.ts";
 
 export interface LevelPathProps {
@@ -19,15 +20,14 @@ export interface LevelPathProps {
 /**
  * The level map of a puzzle game: its chapters and levels along a road, which
  * are locked, open, next to play or done with their stars, to pick one to play.
- * A scrolling level map over the game's own map art, which the component
- * leaves at full brightness: chapters in order, each under a ribbon banner
- * with its name, its stars and a gold bar of them, then its levels as discs on
- * a road, each at the place across the path the game gives (x). The road
- * is lit gold up to the level to play and pale past it. A disc shows its
- * number, a lock when it is locked, its stars on a dark capsule at its
- * foot once done, and the Play plate under the current one, the road running
- * on behind it; the chosen
- * one is ringed and says Selected, an open one says Open. Reports choose
+ * A window holding a scrolling level map: chapters in order, each under a
+ * plate with its name, its stars and a framed meter of them, then its
+ * levels as slots on a road, each at the place across the path the game
+ * gives (x). The road is a sunk track lit gold up to the level to play. A
+ * slot shows its number, a sunk well with a lock when it is locked, its
+ * stars on a small plate at its foot once done, and the gold Play face
+ * under the current one, which wears the gilt rim; the chosen one is
+ * rimmed gilt and says Selected, an open one says Open. Reports choose
  * (a level's key; a locked level is disabled and sends nothing) and, with
  * X or pad Y on the focused disc, details. The game decides what is open
  * and counts the stars. The path opens scrolled to the level to play,
@@ -37,7 +37,7 @@ export interface LevelPathProps {
  */
 export function LevelPath(props: LevelPathProps) {
   return (
-    <View class={`@container/level-path-body @Layout.fill w-full max-w-full gap-2 ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("puzzle.path.name")}>
+    <Panel class={`@container/level-path-body @Layout.fill w-full max-w-full ${props.class ?? ""}`} variant="flush" icon="map" title={t("puzzle.path.name")} bodyClass="min-h-0">
       <Show when={(props.levels ?? []).length && (props.chapters ?? []).length} fallback={
           <View class={`@Layout.fill justify-center items-center p-6 gap-2`} role="status">
             <Text class={`text-center py-2 px-3 ${packClass("LevelPath", "empty")}`}>
@@ -45,13 +45,13 @@ export function LevelPath(props: LevelPathProps) {
             </Text>
           </View>
       }>
-        <Scroll class="mask-scroll-y" contentClass="pt-2 pb-16 px-2 gap-2">
+        <Scroll class="@Layout.fill min-h-0 mask-scroll-y" contentClass="w-full pt-4 pb-16 px-4 gap-2">
           <For each={props.chapters}>
             {(c) => (
             <View class="mb-4 gap-0" label={c().label}>
               <View class={`sticky top-0 z-1 w-full gap-1.5 ${packClass("LevelPath", "banner")}`}>
                 <View class="flex-row items-center w-full gap-1">
-                  <Text class={`@Layout.fill text-start whitespace-nowrap overflow-hidden ${packClass("LevelPath", "chapter")}`}>
+                  <Text class={`@Layout.fill min-w-0 text-start truncate ${packClass("LevelPath", "chapter")}`}>
                     {c().label}
                   </Text>
                   <View class={`flex-row items-center py-0.5 px-2 gap-0.5 ${packClass("LevelPath", "chapter-stars")}`} label={t("puzzle.path.chapterStarsName", { earned: c().earned, total: c().total })}>
@@ -146,7 +146,7 @@ export function LevelPath(props: LevelPathProps) {
           </For>
         </Scroll>
       </Show>
-    </View>
+    </Panel>
   );
 }
 

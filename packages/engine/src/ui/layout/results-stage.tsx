@@ -1,7 +1,7 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Scroll, Show, Text, View, apiEvent, formatCompact, packClass, useWorld, type HostProps, type UiEvent } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
-import { Badge as UiBadge, type BadgeTone } from "../controls/badge";
+import type { BadgeTone } from "../controls/badge";
 import { Button, type ButtonProps } from "../controls/button";
 import { Counter } from "../controls/counter";
 import { InputGlyph } from "../controls/input-glyph";
@@ -66,17 +66,11 @@ export interface ResultsStageProps {
 }
 
 function ResultBadgePill(props: ResultBadge) {
-  if (props.tone) {
-    return (
-      <UiBadge tone={props.tone} class={`uppercase ${props.attrs?.class ?? ""}`}>
-        {props.text}
-      </UiBadge>
-    );
-  }
   return (
     <Text
       {...(props.attrs ?? {})}
-      class={`@Layout.text text-sm font-bold uppercase ${packClass("Chip", "frame")} ${props.attrs?.class ?? ""}`}
+      data-tone={props.tone}
+      class={`@Layout.text ${packClass("Results", "tag")} ${props.attrs?.class ?? ""}`}
     >
       {props.text}
     </Text>
@@ -89,7 +83,7 @@ function ResultBadgePill(props: ResultBadge) {
  * medallion with a sound, the progression rising in with its level popping,
  * the metrics entering one after another with counted figures, and the
  * rewards revealed one by one in their rarity frames with the reward sound;
- * the actions stay pinned at the foot.
+ * the keyed actions stay pinned on the foot band.
  */
 export function ResultsStage(props: ResultsStageProps) {
   const world = useWorld();
@@ -107,19 +101,19 @@ export function ResultsStage(props: ResultsStageProps) {
       {...(props.attrs ?? {})}
       label={props.attrs?.label ?? props.title}
       name="Panel"
-      class={`group/results-stage @container/results-stage @Layout.content flex-col w-full max-h-full gap-lg p-panel @max-reflow/results-stage:p-md text-fg ${packClass("Panel", "frame")} ${props.attrs?.class ?? ""} ${props.class ?? ""}`}
+      class={`group/results-stage @container/results-stage @Layout.content flex-col w-full max-h-full gap-lg p-panel @max-reflow/results-stage:p-md ${packClass("Panel", "window")} ${props.attrs?.class ?? ""} ${props.class ?? ""}`}
     >
       <Scroll class="w-full max-h-full mask-scroll-y" contentClass="gap-lg pt-sm px-xs pb-xs">
         <View class="@Layout.content flex-row flex-wrap items-center justify-center gap-xxl @max-reflow/results-stage:gap-lg">
           <View class="min-w-0 items-center gap-sm">
-            <View class={`w-5xl max-w-full h-line-thick ${packClass("ResultsStage", "rule")}`} />
+            <View class={`w-5xl max-w-full ${packClass("ResultsStage", "rule")}`} />
             <Text
               role="heading"
               class={`@Layout.text text-center animate-stamp ${packClass("ResultsStage", "verdict")} @max-reflow/results-stage:text-display-lg`}
             >
               {props.title}
             </Text>
-            <View class={`w-5xl max-w-full h-line-thick ${packClass("ResultsStage", "rule")}`} />
+            <View class={`w-5xl max-w-full ${packClass("ResultsStage", "rule")}`} />
             <Show when={props.badges?.length}>
               <View class="flex-row flex-wrap justify-center gap-sm">
                 <For each={props.badges ?? []}>{(badge) => <ResultBadgePill {...badge()} />}</For>
@@ -140,7 +134,7 @@ export function ResultsStage(props: ResultsStageProps) {
                 </Text>
               </View>
               <Show when={props.gradeLabel}>
-                <Text class="text-base font-bold text-gold text-shadow-bg">{props.gradeLabel}</Text>
+                <Text class={packClass("ResultsStage", "grade-label")}>{props.gradeLabel}</Text>
               </Show>
             </View>
           </Show>
@@ -150,17 +144,17 @@ export function ResultsStage(props: ResultsStageProps) {
           {(progression) => (
             <View class={`@Layout.content flex-row items-center gap-md p-md animate-[rise_400ms_500ms] ${packClass("ResultsStage", "progression")}`}>
               <View
-                class={`@Layout.content min-w-control-lg min-h-control-lg px-sm rounded-card bg-accent text-accent-fg items-center justify-center shadow-glow-sm`}
+                class={`@Layout.content min-w-control-lg min-h-control-lg px-sm items-center justify-center ${packClass("ResultsStage", "level")}`}
                 label={progression().label}
               >
-                <Text class={`@Layout.text text-center text-title leading-flat font-bold tabular-nums ${packClass("Count", "roll")}`} cue="pop" cueKey={progression().level}>
+                <Text class={`@Layout.text text-center text-title ${packClass("ResultsStage", "level-figure")} ${packClass("Count", "roll")}`} cue="pop" cueKey={progression().level}>
                   {progression().level}
                 </Text>
               </View>
               <View class="@Layout.fill min-w-0 gap-xs">
                 <View class="flex-row flex-wrap justify-between gap-sm">
-                  <Text class="font-display text-xl font-bold text-fg">{progression().label}</Text>
-                  <Text class={`font-display text-xl font-bold tabular-nums text-gold ${packClass("Count", "roll")}`}>{progression().gained}</Text>
+                  <Text class={packClass("ResultsStage", "level-label")}>{progression().label}</Text>
+                  <Text class={`${packClass("ResultsStage", "gained")} ${packClass("Count", "roll")}`}>{progression().gained}</Text>
                 </View>
                 <Progress class="w-full" size="md" value={progression().value} />
               </View>
@@ -204,7 +198,7 @@ export function ResultsStage(props: ResultsStageProps) {
                     class={`@Layout.text gap-sm ${packClass("Results", "metric")} ${packClass("List", "item")} ${metric().attrs?.class ?? ""}`}
                   >
                     <View class="flex-row flex-wrap items-center justify-between gap-sm">
-                      <Text class="@Layout.text text-base font-semibold text-fg-muted">
+                      <Text class={`@Layout.text ${packClass("Results", "metric-label")}`}>
                         {metric().label}
                       </Text>
                       <Show when={metric().badge} keyed>
@@ -215,14 +209,14 @@ export function ResultsStage(props: ResultsStageProps) {
                       when={metric().count !== undefined}
                       fallback={
                         <Text
-                          class={`@Layout.text text-display-md @max-reflow/results-stage:text-title leading-flat font-bold tabular-nums ${packClass("Count", "roll")}`}
+                          class={`@Layout.text text-display-md @max-reflow/results-stage:text-title ${packClass("Results", "figure")} ${packClass("Count", "roll")}`}
                         >
                           {metric().value}
                         </Text>
                       }
                     >
                       <Counter
-                        class="@Layout.text text-display-md @max-reflow/results-stage:text-title leading-flat font-bold"
+                        class={`@Layout.text text-display-md @max-reflow/results-stage:text-title ${packClass("Results", "figure")}`}
                         value={metric().count?.value ?? 0}
                         from="0"
                         format={metric().count?.format}
@@ -230,7 +224,7 @@ export function ResultsStage(props: ResultsStageProps) {
                       />
                     </Show>
                     <Show when={metric().note}>
-                      <Text class="@Layout.text text-sm text-fg-muted">{metric().note}</Text>
+                      <Text class={`@Layout.text text-sm ${packClass("Results", "note")}`}>{metric().note}</Text>
                     </Show>
                   </View>
                 )}
@@ -244,7 +238,7 @@ export function ResultsStage(props: ResultsStageProps) {
                 <Show
                   when={board().rows.length}
                   fallback={
-                    <Text role="status" class="@Layout.text text-center text-fg-muted p-md">
+                    <Text role="status" class={`@Layout.text text-center p-md ${packClass("Results", "note")}`}>
                       {board().empty}
                     </Text>
                   }
@@ -255,7 +249,7 @@ export function ResultsStage(props: ResultsStageProps) {
                   >
                     <For each={board().columns}>
                       {(column) => (
-                        <Text class="@Layout.text text-sm font-semibold text-fg-muted">
+                        <Text class={`@Layout.text ${packClass("Results", "column")}`}>
                           {column().label}
                         </Text>
                       )}
@@ -274,12 +268,12 @@ export function ResultsStage(props: ResultsStageProps) {
                           <For each={row().cells}>
                             {(cell, index) => (
                               <View class="@Layout.text w-full min-w-0 gap-xs">
-                                <Text class="hidden @max-reflow/results-stage:flex text-sm text-fg-muted">
+                                <Text class={`hidden @max-reflow/results-stage:flex ${packClass("Results", "column")}`}>
                                   {board().columns[index()]?.label}
                                 </Text>
                                 <Text
                                   {...(cell().attrs ?? {})}
-                                  class={`@Layout.text font-semibold tabular-nums ${cell().attrs?.class ?? ""}`}
+                                  class={`@Layout.text ${packClass("Results", "cell")} ${cell().attrs?.class ?? ""}`}
                                 >
                                   {cell().text}
                                 </Text>
@@ -299,7 +293,7 @@ export function ResultsStage(props: ResultsStageProps) {
                   </View>
                 </Show>
                 <Show when={board().note}>
-                  <Text class="@Layout.text text-sm">{board().note}</Text>
+                  <Text class={`@Layout.text text-sm ${packClass("Results", "note")}`}>{board().note}</Text>
                 </Show>
               </View>
             )}
@@ -307,7 +301,7 @@ export function ResultsStage(props: ResultsStageProps) {
 
           <Show when={props.rewards?.length}>
             <View class="@Layout.content gap-sm pb-xs">
-              <Text class="font-display text-2xl font-bold text-fg">{props.rewardsLabel}</Text>
+              <Text class={packClass("Results", "heading")}>{props.rewardsLabel}</Text>
               <View class={`flex-row flex-wrap gap-md ${packClass("List", "cascade")}`} sound="reward">
                 <For each={props.rewards ?? []} key={(reward) => reward.id}>
                   {(reward) => {
@@ -320,12 +314,12 @@ export function ResultsStage(props: ResultsStageProps) {
                             <Icon class="relative size-icon-art text-fg" name={reward().icon ?? ""} />
                           </Show>
                           <View class={`absolute bottom-xxs end-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
-                            <Text class={`text-base font-bold tabular-nums text-gold whitespace-nowrap ${packClass("Count", "roll")}`}>
+                            <Text class={`whitespace-nowrap ${packClass("Results", "amount")} ${packClass("Count", "roll")}`}>
                               {props.rewardAmount?.(formatCompact(reward().amount)) ?? formatCompact(reward().amount)}
                             </Text>
                           </View>
                         </View>
-                        <Text class="@Layout.text w-full text-center text-sm leading-snug font-semibold line-clamp-2">
+                        <Text class={`@Layout.text w-full text-center text-sm line-clamp-2 ${packClass("Results", "reward-name")}`}>
                           {reward().name}
                         </Text>
                       </View>
@@ -340,7 +334,7 @@ export function ResultsStage(props: ResultsStageProps) {
 
       <View
         name="Footer"
-        class={`@Layout.content flex-row flex-wrap justify-end gap-sm pt-sm border-t border-border-muted transition duration-90 ease-out starting:opacity-0 starting:translate-y-xs ${props.actions.length <= 2 ? "@max-reflow/results-stage:flex-nowrap" : ""} ${packClass("Results", "actions")}`}
+        class={`@Layout.content flex-row flex-wrap justify-end gap-sm transition duration-90 ease-out starting:opacity-0 starting:translate-y-xs ${props.actions.length <= 2 ? "@max-reflow/results-stage:flex-nowrap" : ""} ${packClass("Results", "actions")}`}
       >
         <For each={props.actions} key={(action) => action.id}>
           {(action) => (

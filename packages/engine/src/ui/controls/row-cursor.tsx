@@ -21,6 +21,7 @@ export function RowCursor(props: RowCursorProps): UiChild {
   return (
     <Show when={props.when}>
       <View class={`${packClass("MenuList", "indicator", props.danger ? "danger" : undefined)} glide-row ${packClass("Cursor", "glide")}`} />
+      <View class={packClass("MenuList", "cursor", props.danger ? "danger" : undefined)} />
     </Show>
   );
 }

@@ -1,4 +1,4 @@
-import { For, Icon, Portal, Scroll, Show, Text, createChange, createPopup, definePrimitive, packClass, t, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { For, Icon, Portal, Scroll, Show, Text, View, createChange, createPopup, definePrimitive, packClass, t, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
 import { popupBounds } from "./popup-bounds";
 import "./select.en.strings.ts";
 
@@ -112,7 +112,7 @@ export const SelectPrimitive = definePrimitive({
     option: slot<{ value: string; disabled?: boolean | undefined }>({
       role: "option",
       focus: "roving",
-      class: "focus:bg-hover focus-visible:bg-hover focus-visible:inset-ring-regular focus-visible:inset-ring-focus py-xs transition duration-instant active:scale-nudge",
+      class: "py-xs transition duration-instant active:scale-nudge",
       attrs: (s, p) => ({ selected: s.value === p.key, autofocus: s.value === p.key, disabled: p.props.disabled }),
       press: (e, c) => {
         c.api.pick(c.key, { reason: "item-press", event: e });
@@ -134,11 +134,11 @@ export interface SelectProps extends SelectOptions {
 
 /**
  * Lets the player pick one value from a list (a server region, a quality level), stepping it with arrows or opening the whole list; holds the chosen option's value.
- * One value picked from a list, as a console game draws it: a cycler, the
- * value in display words between two arrow plates that step it (Left and
- * Right, the d-pad's too); a press or `confirm` opens the whole list
- * under it, the chosen option lit, in a popover `<Portal>` mounted only
- * while open. Supports `placeholder`, `invalid` and `error`.
+ * One value picked from a list, as a console game draws it: `‹ value ›`,
+ * the value in display words between two arrow keys that step it (Left
+ * and Right, the d-pad's too); a press or `confirm` opens the whole list
+ * under it on a plate, rows with the selection bar and a gold mark on the
+ * chosen option, in a popover `<Portal>` mounted only while open. Supports `placeholder`, `invalid` and `error`.
  *
  * Also known as: dropdown, combo box, picker, drop down list, choice list, list box.
  */
@@ -190,7 +190,7 @@ export function Select(props: SelectProps): UiChild {
                               return [
                                 <Text class="@Layout.viewport truncate">{o().label}</Text>,
                                 <Show when={inst.state().value === o().value}>
-                                  <Icon name="check" class="size-icon text-accent animate-pop @Layout.content" />
+                                  <View class={`animate-pop @Layout.content ${packClass("Select", "mark")}`} />
                                 </Show>,
                               ];
                             },

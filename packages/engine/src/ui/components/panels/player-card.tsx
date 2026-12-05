@@ -12,21 +12,21 @@ export interface PlayerCardProps {
   portrait?: Texture | 0;
   /** An icon shown while no portrait is set; empty takes a person. */
   icon?: string;
-  /** The rank as the game words it (Gold II, 1840 SR); empty hides the emblem. */
+  /** The rank as the game words it (Gold II, 1840 SR); empty hides it and its icon. */
   rank?: string;
-  /** The rank emblem's icon; empty takes a star. */
+  /** The rank's icon before its words; empty takes a star. */
   rankIcon?: string;
-  /** The player's side: a, b, or empty (or any other word) for none (its colour on the portrait rim). */
+  /** The player's side: a, b, or empty (or any other word) for none (its colour on the portrait's rim). */
   team?: string;
-  /** ready, waiting (default), declined, offline, or open (an empty seat, a searching plate): the light's and the word's colour. */
+  /** ready, waiting (default), declined, offline, or open (an empty seat, a sunk well): the ready mark's and the word's colour. */
   state?: string;
-  /** The state in words (Ready, Not ready, Waiting); empty hides the word, the light stays. */
+  /** The state in words (Ready, Not ready, Waiting); empty hides the word, the mark stays. */
   stateText?: string;
-  /** The player hosts: a Host tag with a crown. Default false. */
+  /** The player hosts: a crown emblem on the portrait's corner. Default false. */
   host?: boolean;
-  /** The local player's card, lit and tagged You. Default false. */
+  /** The local player's seat: the selection wash and a You kicker. Default false. */
   local?: boolean;
-  /** A portrait-led upright card (ready checks, player strips) instead of the wide seat. Default false. */
+  /** A portrait-led upright seat (ready checks, player strips) instead of the wide one. Default false. */
   compact?: boolean;
   /** Fires when the player presses Invite, with the event; an open seat offers Invite only when this is given. */
   onInvite?: ((e: UiEvent) => void) | undefined;
@@ -35,9 +35,11 @@ export interface PlayerCardProps {
 /**
  * One player in a lobby, ready check or team list: their `name`, portrait,
  * rank, team and whether they are ready, or an open seat to invite someone to.
- * A player's seat card: the portrait in its team's rim, the name, the rank
- * on a hex emblem, Host and You tags, and a ready light that pops when the
- * game turns it ready. An open seat is a dim searching plate that offers
+ * A player's seat as a plate: the portrait in a socket rimmed in its team's
+ * colour with a crown emblem on its corner for the host, the name, the rank
+ * as a kicker, and the ready mark, a diamond that turns gilt and pops when
+ * the game turns it ready, beside the state's word. The local player's seat
+ * carries the selection wash. An open seat is a sunk well that offers
  * Invite when the game allows it. The game owns every state; read only
  * apart from Invite.
  *
@@ -57,61 +59,46 @@ export function PlayerCard(props: PlayerCardProps) {
       data-compact={props.compact === true}
       data-open={open()}
     >
-      <View class="@Layout.content relative size-art group-data-compact/card:size-xxl">
-        <View class={`size-full ${packClass("PlayerCard", "portrait", team())}`}>
-          <View class={`size-full overflow-hidden flex-row items-center justify-center ${packClass("PlayerCard", "portrait-ground")}`}>
-            <Show when={!open() && (props.portrait ?? 0) != 0} fallback={
-              <Icon class={`size-icon-display group-data-compact/card:size-icon-art ${open() ? packClass("PlayerCard", "searching-icon") : packClass("PlayerCard", "portrait-icon")}`} name={open() ? "person" : (props.icon || "person")} />
-            }>
-              <Image class="size-full object-cover" src={props.portrait ?? 0} />
-            </Show>
-          </View>
+      <View class="@Layout.content relative size-slot group-data-compact/card:size-xxl">
+        <View class={`size-full overflow-hidden flex-row items-center justify-center ${packClass("PlayerCard", "portrait", open() ? "open" : team())}`}>
+          <Show when={!open() && (props.portrait ?? 0) != 0} fallback={
+            <Icon class={`size-icon-art ${open() ? packClass("PlayerCard", "searching-icon") : packClass("PlayerCard", "portrait-icon")}`} name={open() ? "person" : (props.icon || "person")} />
+          }>
+            <Image class="size-full object-cover" src={props.portrait ?? 0} />
+          </Show>
         </View>
-        <Show when={!open()}>
-          <View
-            class={`absolute bottom-0 end-0 size-icon ${packClass("PlayerCard", "light", state())}`}
-            cue="pop"
-            cueKey={state() == "ready" ? 1 : 0}
-            aria-hidden="true"
-          />
+        <Show when={!open() && props.host}>
+          <View class="absolute -top-xs -start-xs size-icon-lg items-center justify-center" label={t("arena.lobby.host")}>
+            <View class={`absolute inset-xxs ${packClass("PlayerCard", "host")}`} />
+            <Icon class={`relative size-icon-xs ${packClass("PlayerCard", "host-icon")}`} name="crown" />
+          </View>
         </Show>
       </View>
-      <View class="@Layout.fill flex-col gap-y-1 group-data-compact/card:items-center group-data-compact/card:w-full">
+      <View class="@Layout.fill flex-col gap-y-1.5 min-w-0 group-data-compact/card:items-center group-data-compact/card:w-full">
         <Show when={!open()} fallback={
           <Text class={`@Layout.text ${packClass("PlayerCard", "searching")}`}>{t("arena.card.searching")}</Text>
         }>
           <Text class={`@Layout.text w-full truncate group-data-compact/card:text-center ${packClass("PlayerCard", "name")}`}>{props.name}</Text>
-          <Show when={(props.rank ?? "") != ""}>
-            <View class="flex-row items-center gap-x-1.5 min-w-0">
-              <View class={`@Layout.content size-icon-xl flex-row items-center justify-center ${packClass("PlayerCard", "emblem")}`}>
-                <Icon class={`size-icon-sm ${packClass("PlayerCard", "emblem-icon")}`} name={props.rankIcon || "star"} />
-              </View>
-              <Text class={`@Layout.text truncate ${packClass("PlayerCard", "rank")}`}>{props.rank}</Text>
-            </View>
-          </Show>
-          <Show when={props.host || props.local}>
-            <View class="flex-row flex-wrap gap-1">
-              <Show when={props.host}>
-                <View class={`flex-row items-center gap-x-1 ${packClass("PlayerCard", "tag", "host")}`}>
-                  <Icon class="size-icon-xs" name="crown" />
-                  <Text>{t("arena.lobby.host")}</Text>
-                </View>
+          <Show when={(props.rank ?? "") != "" || props.local}>
+            <View class="flex-row items-center gap-x-1.5 min-w-0 max-w-full">
+              <Show when={(props.rank ?? "") != ""}>
+                <Icon class={`@Layout.content size-icon-sm ${packClass("PlayerCard", "rank-icon")}`} name={props.rankIcon || "star"} />
+                <Text class={`@Layout.text truncate ${packClass("PlayerCard", "rank")}`}>{props.rank}</Text>
               </Show>
               <Show when={props.local}>
-                <Text class={packClass("PlayerCard", "tag", "you")}>{t("arena.you")}</Text>
+                <Text class={`@Layout.content whitespace-nowrap ${packClass("PlayerCard", "you")}`}>{t("arena.you")}</Text>
               </Show>
             </View>
           </Show>
         </Show>
       </View>
-      <Show when={!open() && (props.stateText ?? "") != ""}>
-        <Text
-          class={`@Layout.content whitespace-nowrap ${packClass("PlayerCard", "state", state())}`}
-          cue="pop"
-          cueKey={state() == "ready" ? 1 : 0}
-        >
-          {props.stateText}
-        </Text>
+      <Show when={!open()}>
+        <View class="@Layout.content flex-row items-center gap-x-2.5">
+          <Show when={(props.stateText ?? "") != ""}>
+            <Text class={`whitespace-nowrap ${packClass("PlayerCard", "state", state())}`}>{props.stateText}</Text>
+          </Show>
+          <View class={`size-icon-xxs ${packClass("PlayerCard", "mark", state())}`} cue="pop" cueKey={state() == "ready" ? 1 : 0} aria-hidden="true" />
+        </View>
       </Show>
       <Show when={open() && props.onInvite}>
         <Button size="sm" variant="neutral" leadingIcon="plus" class="@Layout.content" label={t("arena.lobby.invite")} onPress={(e) => props.onInvite?.(e)}>

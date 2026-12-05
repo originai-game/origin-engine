@@ -11,7 +11,8 @@ export default file.strings({
     "screen.main-menu.newsEyebrow": "新闻",
     "screen.main-menu.quit": "退出",
     "screen.main-menu.settings": "设置",
-    "screen.main-menu.title": "主菜单"
+    "screen.main-menu.title": "主菜单",
+    "screen.main-menu.version": "版本 {version}"
   },
   "fonts": [],
   "locale": "zh-CN"

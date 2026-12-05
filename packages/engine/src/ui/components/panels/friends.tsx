@@ -1,6 +1,8 @@
-import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, formatNumber, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { HintBar } from "../../controls/hint-bar";
 import { IconButton } from "../../controls/icon-button";
+import { Panel } from "../../controls/panel";
 import { EmptyState } from "../base/empty-state";
 import "./general.en.strings.ts";
 
@@ -14,8 +16,8 @@ export interface FriendsProps {
   /**
    * The friends in the game's order: keyed { id, name, avatar, level, status, activity, canInvite, invited }: level the game's level words (Lv 42), empty hides it;
    * status online, ingame, away or offline, shown in words and by a light; activity what they are doing (Ranked match), empty hides it;
-   * canInvite the game will send an invite (shows Invite); invited one is pending (shows Invited in its place).
-   * Any other status reads as offline; away and offline friends dim. Empty says No friends yet, with Add friend.
+   * canInvite the game will send an invite (Invite is offered while the friend is chosen); invited one is pending (the row reads Invited).
+   * Any other status reads as offline; away and offline friends dim. Empty says No friends yet.
    */
   friends: ReadonlyArray<{ id: string; name: string; avatar: string; level: string; status: string; activity: string; canInvite: boolean; invited: boolean }>;
   /** The friend the game marks as chosen (data-selected, aria-current); empty is none. */
@@ -24,13 +26,13 @@ export interface FriendsProps {
   online?: string;
   /** Fires when the player presses Accept on a request; key is the request's id. */
   onAccept?: (e: UiEvent, key?: string) => void;
-  /** Fires when the player presses Add friend, in the header or in an empty list: the event only. */
+  /** Fires when the player presses Add friend on the band: the event only. */
   onAdd?: (e: UiEvent) => void;
-  /** Fires when the player presses a friend's card; key is the friend's id. */
+  /** Fires when the player presses or confirms a friend's row; key is the friend's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
   /** Fires when the player presses a request's decline cross; key is the request's id. */
   onDecline?: (e: UiEvent, key?: string) => void;
-  /** Fires when the player presses Invite on a friend (shown while canInvite and not invited); key is the friend's id. */
+  /** Fires when the player invites the chosen friend (the Invite hint or the details action, offered while it canInvite and is not invited); key is the friend's id. */
   onInvite?: (e: UiEvent, key?: string) => void;
 }
 
@@ -39,13 +41,16 @@ const PRESENCE = new Set(["online", "ingame", "away", "offline"]);
 /**
  * The player's friends: each one's presence, level and what they are doing,
  * with invites to play, friend requests to answer and Add friend.
- * A squad screen: the title with the online count and Add friend, the
- * friend requests as gold-edged cards with a gold Accept and a steel
- * Decline, then a grid of portrait cards entering one after another: a
- * large portrait with a status light on its rim and the level on its
- * foot, the name in the display face, presence in words and colour, what
- * they are doing, and a quick Invite. Away and offline friends dim. The
- * game owns the list, presence and whether an invite may go.
+ * A friends window: the online count as the band's kicker and Add friend at
+ * its end; friend requests first, each a row with Accept and Decline; then
+ * the friends in two sections under kickered rules, online (playing, online
+ * and away) and offline, each friend a row: a framed portrait with the
+ * level on a tab at its foot, the name, a presence mark and its word in
+ * presence's colour, and what they are doing. The chosen friend carries the
+ * selection bar; away and offline friends dim. The foot band keys Open
+ * (confirm) and, while the chosen friend can be invited, Invite (details,
+ * X or pad Y); an invited friend reads Invited. The game owns the list,
+ * presence and whether an invite may go.
  *
  * Also known as: friend list, buddy list, social panel, contacts, squad, roster.
  */
@@ -54,106 +59,129 @@ export function Friends(props: FriendsProps) {
   const presence = (s: string) => (PRESENCE.has(s) ? s : "offline");
   const presenceWords = (s: string) =>
     s === "ingame" ? t("general.friends.ingame") : s === "online" ? t("general.friends.online") : s === "away" ? t("general.friends.away") : t("general.friends.offline");
-  return (
-    <View class={`@container/friends-body @Layout.content w-full max-h-full gap-md ${packClass("Friends", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={title()}>
-      <View class={`flex-row flex-wrap items-center w-full gap-md pb-sm ${packClass("Friends", "header")}`}>
-        <Text class={packClass("Friends", "title")}>{title()}</Text>
-        <Show when={props.online}>
-          <View class="flex-row items-center gap-xs">
-            <View class={`size-dot-lg ${packClass("Friends", "light", "online")}`} />
-            <Text class={packClass("Friends", "online")}>{props.online}</Text>
+  const online = () => props.friends.filter((f) => presence(f.status) !== "offline");
+  const offline = () => props.friends.filter((f) => presence(f.status) === "offline");
+  const chosen = () => props.friends.find((f) => f.id === props.selected);
+  const invitable = () => chosen()?.canInvite === true && chosen()?.invited !== true;
+  const invite = (e: UiEvent) => { const f = chosen(); if (f && f.canInvite && !f.invited) props.onInvite?.(e, f.id); };
+  const section = (label: string, count: number) => (
+    <View class="flex-col gap-y-1.5 w-full pt-sm">
+      <View class="flex-row items-center gap-x-2">
+        <Text class={packClass("Friends", "section")}>{label}</Text>
+        <Text class={packClass("Friends", "section-count")}>{formatNumber(count)}</Text>
+      </View>
+      <View class={`w-full ${packClass("Friends", "rule")}`} />
+    </View>
+  );
+  const portrait = (avatar: string, level: string) => (
+    <View class="@Layout.content relative size-lg">
+      <View class={`size-full items-center justify-center overflow-hidden ${packClass("Friends", "portrait")}`}>
+        <Icon class="size-icon-xl" name={avatar} />
+      </View>
+      <Show when={level}>
+        <View class={`absolute -bottom-sm start-1/2 -translate-x-1/2 rtl:translate-x-1/2 px-1 ${packClass("Friends", "level")}`}>
+          <Text class="whitespace-nowrap">{level}</Text>
+        </View>
+      </Show>
+    </View>
+  );
+  const row = (f: () => FriendsProps["friends"][number]) => {
+    const p = () => presence(f().status);
+    const isChosen = () => f().id === props.selected;
+    return (
+      <View
+        class={`flex-row items-center gap-x-3 w-full min-h-row ${packClass("Friends", "row")} ${packClass("Friends", "row", isChosen() ? "selected" : p() === "away" || p() === "offline" ? "away" : undefined)} ${packClass("List", "item")}`}
+        role="listitem"
+        tabIndex={0}
+        selected={isChosen()}
+        current={isChosen()}
+        data-selected={isChosen()}
+        label={`${f().name}, ${presenceWords(p())}`}
+        onPress={(e) => props.onChoose?.(e, f().id)}
+      >
+        {portrait(f().avatar, f().level)}
+        <View class="@Layout.fill min-w-0 gap-y-1.5">
+          <Text class={`truncate ${packClass("Friends", "name")}`}>{f().name}</Text>
+          <View class="flex-row items-center gap-x-2 min-w-0">
+            <View class={`@Layout.content size-dot-lg ${packClass("Friends", "mark", p())}`} />
+            <Text class={`@Layout.content whitespace-nowrap ${packClass("Friends", "status")} ${packClass("Friends", "presence-ink", p())}`}>{presenceWords(p())}</Text>
+            <Show when={f().activity}>
+              <Text class={`@Layout.fill truncate ${packClass("Friends", "activity")}`}>{f().activity}</Text>
+            </Show>
+          </View>
+        </View>
+        <Show when={f().invited}>
+          <View class={`@Layout.content flex-row items-center gap-x-1.5 ${packClass("Friends", "invited")}`} cue="stamp" cueKey={`${f().id}-invited`} label={t("general.friends.invitedName", { name: f().name })}>
+            <Icon class="size-icon-sm" name="hourglass" />
+            <Text class="whitespace-nowrap">{t("general.friends.invited")}</Text>
           </View>
         </Show>
-        <View class="@Layout.fill" />
-        <Button onPress={(e) => props.onAdd?.(e)}>
-          <Icon class="size-icon-lg" name="friends" />
+      </View>
+    );
+  };
+  return (
+    <Panel
+      class={`@container/friends-body w-full max-h-full ${props.class ?? ""}`}
+      icon="friends"
+      title={title()}
+      subtitle={props.online ?? ""}
+      headerActions={() => (
+        <Button size="sm" leadingIcon="plus" onPress={(e) => props.onAdd?.(e)}>
           <Text>{t("general.friends.add")}</Text>
         </Button>
-      </View>
-      <Scroll class="@Layout.viewport mask-scroll-y" contentClass="gap-lg p-xs">
+      )}
+      footer={props.friends.length ? () => (
+        <HintBar
+          class="ms-auto"
+          hints={[
+            { action: "confirm", label: t("general.friends.open") },
+            ...(invitable() ? [{ action: "details", label: t("general.friends.invite"), onPress: invite }] : []),
+          ]}
+        />
+      ) : undefined}
+    >
+      <Scroll class="@Layout.viewport mask-scroll-y" contentClass="w-full gap-y-1 p-xs" onAction={{ details: invite }}>
         <Show when={props.requests.length}>
-          <View class="w-full gap-sm" label={t("general.friends.requests")}>
-            <Text class={packClass("Friends", "section")}>{t("general.friends.requests")}</Text>
-            <View class={`@Layout.grid grid-cols-2 @max-md/friends-body:grid-cols-1 w-full gap-md ${packClass("List", "cascade")}`}>
-              <For each={props.requests} key={(r) => r.id}>
-                {(r) => (
-                  <View class={`flex-row items-center gap-md p-sm ${packClass("Friends", "request")} ${packClass("List", "item")}`} label={r().name}>
-                    <View class={`@Layout.content size-xl items-center justify-center ${packClass("Avatar", "frame", "circle")} ${packClass("Friends", "request-avatar")}`}>
-                      <Icon class="size-icon-art" name={r().avatar} />
-                    </View>
-                    <View class="@Layout.fill min-w-0 gap-xxs">
-                      <Text class={`truncate ${packClass("Friends", "name")}`}>{r().name}</Text>
-                      <Show when={r().note}>
-                        <Text class={`truncate ${packClass("Friends", "note")}`}>{r().note}</Text>
-                      </Show>
-                    </View>
-                    <View class="@Layout.content flex-row items-center gap-xs">
-                      <IconButton variant="neutral" icon="close" label={t("general.friends.declineName", { name: r().name })} onPress={(e) => props.onDecline?.(e, r().id)} />
-                      <Button variant="primary" label={t("general.friends.acceptName", { name: r().name })} onPress={(e) => props.onAccept?.(e, r().id)}>
-                        <Icon class="size-icon" name="check" />
-                        <Text class="@max-reflow/friends-body:hidden">{t("general.friends.accept")}</Text>
-                      </Button>
-                    </View>
+          <View class="w-full gap-y-1" role="list" label={t("general.friends.requests")}>
+            {section(t("general.friends.requests"), props.requests.length)}
+            <For each={props.requests} key={(r) => r.id}>
+              {(r) => (
+                <View class={`flex-row items-center gap-x-3 w-full min-h-row ${packClass("Friends", "row")} ${packClass("List", "item")}`} role="listitem" label={r().name}>
+                  {portrait(r().avatar, "")}
+                  <View class="@Layout.fill min-w-0 gap-y-1.5">
+                    <Text class={`truncate ${packClass("Friends", "name")}`}>{r().name}</Text>
+                    <Show when={r().note}>
+                      <Text class={`truncate ${packClass("Friends", "activity")}`}>{r().note}</Text>
+                    </Show>
                   </View>
-                )}
-              </For>
-            </View>
+                  <View class="@Layout.content flex-row items-center gap-x-2">
+                    <IconButton variant="neutral" icon="close" label={t("general.friends.declineName", { name: r().name })} onPress={(e) => props.onDecline?.(e, r().id)} />
+                    <Button variant="primary" size="sm" label={t("general.friends.acceptName", { name: r().name })} onPress={(e) => props.onAccept?.(e, r().id)}>
+                      <Icon class="size-icon" name="check" />
+                      <Text class="@max-reflow/friends-body:hidden">{t("general.friends.accept")}</Text>
+                    </Button>
+                  </View>
+                </View>
+              )}
+            </For>
           </View>
         </Show>
-        <View class="w-full gap-sm" label={t("general.friends.list")}>
-          <Show when={props.requests.length && props.friends.length}>
-            <Text class={packClass("Friends", "section")}>{t("general.friends.list")}</Text>
-          </Show>
-          <Show when={props.friends.length} fallback={<EmptyState icon="friends" title={t("general.friends.empty")} actionLabel={t("general.friends.add")} onActivate={(e) => props.onAdd?.(e)} />}>
-            <View class={`@Layout.grid grid-cols-5 @max-lg/friends-body:grid-cols-4 @max-md/friends-body:grid-cols-3 @max-xs/friends-body:grid-cols-2 w-full gap-md ${packClass("List", "cascade")}`} role="list" label={t("general.friends.list")}>
-              <For each={props.friends} key={(f) => f.id}>
-                {(f) => {
-                  const p = () => presence(f().status);
-                  const chosen = () => f().id === props.selected;
-                  return (
-                    <View class={`relative items-center gap-sm p-sm ${packClass("Friends", "card")} ${packClass("Friends", "card", chosen() ? "selected" : p() === "away" || p() === "offline" ? "away" : undefined)} ${packClass("List", "item")}`} role="listitem" data-selected={chosen()}>
-                      <Button variant="ghost" class="w-full p-0 flex-col items-center gap-sm" current={chosen()} label={`${f().name}, ${presenceWords(p())}`} onPress={(e) => props.onChoose?.(e, f().id)}>
-                        <View class="relative size-xxl">
-                          <View class={`size-full items-center justify-center ${packClass("Avatar", "frame", "circle")} ${packClass("Friends", "avatar")}`}>
-                            <Icon class="size-icon-display" name={f().avatar} />
-                          </View>
-                          <View class={`absolute top-0 end-0 size-1/4 ${packClass("Friends", "light", p())}`} />
-                          <Show when={f().level}>
-                            <View class={`absolute -bottom-xs start-1/2 -translate-x-1/2 rtl:translate-x-1/2 px-sm ${packClass("Friends", "level")}`}>
-                              <Text class="whitespace-nowrap">{f().level}</Text>
-                            </View>
-                          </Show>
-                        </View>
-                        <View class="w-full items-center gap-0 pt-xs">
-                          <Text class={`max-w-full truncate ${packClass("Friends", "name")}`}>{f().name}</Text>
-                          <Text class={`${packClass("Friends", "status")} ${packClass("Friends", "presence-ink", p())}`}>{presenceWords(p())}</Text>
-                          <Show when={f().activity}>
-                            <Text class={`max-w-full truncate ${packClass("Friends", "activity")}`}>{f().activity}</Text>
-                          </Show>
-                        </View>
-                      </Button>
-                      <Show when={f().invited} fallback={
-                        <Show when={f().canInvite}>
-                          <Button size="sm" class="w-full" label={t("general.friends.inviteName", { name: f().name })} onPress={(e) => props.onInvite?.(e, f().id)}>
-                            <Icon class="size-icon" name="team" />
-                            <Text>{t("general.friends.invite")}</Text>
-                          </Button>
-                        </Show>
-                      }>
-                        <View class={`w-full flex-row items-center justify-center gap-xs py-xs ${packClass("Friends", "invited")}`} cue="stamp" cueKey={`${f().id}-invited`}>
-                          <Icon class="size-icon" name="hourglass" />
-                          <Text>{t("general.friends.invited")}</Text>
-                        </View>
-                      </Show>
-                    </View>
-                  );
-                }}
-              </For>
+        <Show when={props.friends.length} fallback={<EmptyState icon="friends" title={t("general.friends.empty")} />}>
+          <Show when={online().length}>
+            <View class="w-full gap-y-1" role="list" label={t("general.friends.online")}>
+              {section(t("general.friends.online"), online().length)}
+              <For each={online()} key={(f) => f.id}>{(f) => row(f)}</For>
             </View>
           </Show>
-        </View>
+          <Show when={offline().length}>
+            <View class="w-full gap-y-1" role="list" label={t("general.friends.offline")}>
+              {section(t("general.friends.offline"), offline().length)}
+              <For each={offline()} key={(f) => f.id}>{(f) => row(f)}</For>
+            </View>
+          </Show>
+        </Show>
       </Scroll>
-    </View>
+    </Panel>
   );
 }
 

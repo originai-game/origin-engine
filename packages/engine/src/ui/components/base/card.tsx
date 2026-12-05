@@ -15,7 +15,7 @@ export interface CardProps {
   icon?: string | undefined;
   /** common, uncommon, rare, epic, legendary or mythic: its frame and the glow under its art; empty or any other word is plain. */
   rarity?: string | undefined;
-  /** A tag on a corner banner (New, -20%); empty: none. */
+  /** A tag at the art's top corner (New, -20%); empty: none. */
   badge?: string | undefined;
   /** Content the caller supplies in a row under the body (buttons); omitted: no row. */
   actions?: (() => JSX.Element) | undefined;
@@ -28,8 +28,9 @@ const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "my
 /**
  * One item, offer or unlock shown as a card the player can open: its `title`,
  * art, `rarity`, a corner tag and a line of text, with optional actions under it.
- * A tall art window (the picture or a large icon over the rarity's glow), its
- * title in the display face over a shade at the art's foot, a corner banner,
+ * A raised plate whose rim takes the rarity (`Card.rarity.<rarity>`): a
+ * sunk art window (the picture or a large icon over the rarity's glow), its
+ * title in the display face over a shade at the art's foot, a corner tag,
  * a body line and optional actions. It is one button when `onOpen` is given.
  *
  * Also known as: item card, shop card, offer card, collectible card, reward card, product tile.
@@ -55,7 +56,7 @@ export function Card(props: CardProps) {
         <View class={`absolute inset-x-0 bottom-0 h-1/2 ${packClass("Card", "shade")}`} />
         <Text class={`absolute inset-x-0 bottom-0 px-md pb-sm text-start line-clamp-2 ${packClass("Card", "title")}`}>{props.title}</Text>
         <Show when={props.badge}>
-          <View class={`absolute top-sm end-0 ps-md pe-sm py-xxs ${packClass("Card", "badge")}`}>
+          <View class={`absolute top-sm end-sm px-sm py-xxs ${packClass("Card", "badge")}`}>
             <Text class="whitespace-nowrap">{props.badge}</Text>
           </View>
         </Show>
@@ -67,7 +68,7 @@ export function Card(props: CardProps) {
   );
 
   return (
-    <View class={`@container/card w-tile max-w-full overflow-hidden ${packClass("Card", "root")} ${packClass("Panel", "frame", "flush")} ${tier() ? packClass("Card", "rarity", tier()) : ""} ${props.class ?? ""}`} data-rarity={tier()}>
+    <View class={`@container/card w-tile max-w-full overflow-hidden ${packClass("Card", "root")} ${tier() ? packClass("Card", "rarity", tier()) : ""} ${props.class ?? ""}`} data-rarity={tier()}>
       <Show when={props.onOpen !== undefined} fallback={face()}>
         <Button variant="ghost" class={`w-full p-0 text-start ${packClass("Card", "button")}`} onPress={(e) => props.onOpen?.(e)} label={props.title}>
           {face()}

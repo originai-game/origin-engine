@@ -3,7 +3,8 @@ import type { Texture } from "@origingame/engine";
 import { EmptyState } from "../components/base/empty-state";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
-import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
+import { HintBar } from "../controls/hint-bar";
+import { Panel } from "../controls/panel";
 import { ScreenStage } from "../layout/screen-stage";
 import { FlowCardArt } from "./flow-chapters";
 import "./flow-gallery.en.strings.ts";
@@ -24,7 +25,7 @@ export interface FlowGalleryScreenProps {
 /**
  * Lets the player rewatch the endings they have reached: given the endings in
  * order with their posters, which are still locked, and the selection.
- * An endings gallery: the endings reached and locked, with their
+ * An endings gallery: one window, the endings reached and locked as sockets with their
  * thumbnails, the selected one shown, and Back. It reports onSelect with
  * the ending's key.
  *
@@ -39,19 +40,20 @@ export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
       class={props.class}
       mainClass="@container/flow-gallery-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e) }}
-      header={() => (
-        <ScreenHeader
-          title={t("screen.flow-gallery.title")}
-        />
-      )}
-      footer={() => <ScreenFooter hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />}
     >
-      <Scroll class="@Layout.fill p-md -m-md mask-scroll-y">
+      <Panel
+        class="@Layout.fill w-full min-h-0"
+        title={t("screen.flow-gallery.title")}
+        icon="crown"
+        footer={() => <HintBar class="ms-auto" hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />}
+        bodyClass="p-0"
+      >
+      <Scroll class="@Layout.fill mask-scroll-y" contentClass="p-panel">
         <Show when={props.endings.length} fallback={<EmptyState icon="crown" title={t("screen.flow-gallery.title")} />}>
           <View class={`@Layout.grid grid-cols-3 @max-lg/flow-gallery-body:grid-cols-2 @max-md/flow-gallery-body:grid-cols-2 items-start gap-lg @max-md/flow-gallery-body:gap-md ${packClass("List", "cascade")}`} focusGroup="stop">
             <For each={props.endings} key={(c) => c.id}>
               {(c, i) => (
-              <Button variant="ghost" class={`group/card flex-col items-stretch text-start p-0 gap-0 overflow-hidden corner-cut ${packClass("Flow", "card")} ${packClass("List", "item")}`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-selected={c().id === props.selected}>
+              <Button variant="ghost" class={`group/card flex-col items-stretch text-start p-0 gap-0 overflow-hidden ${packClass("Flow", "card")} ${packClass("List", "item")}`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-selected={c().id === props.selected}>
                 <View class={`relative w-full aspect-16/9 overflow-hidden ${packClass("Flow", "card-art")}`}>
                   <Show when={c().locked} fallback={
                       <Show when={c().thumb} fallback={
@@ -62,15 +64,15 @@ export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
                         <Art class="absolute object-cover inset-0 size-full" kind="keyArt" src={c().thumb} />
                       </Show>
                   }>
-                    <View class="absolute items-center justify-center bg-shade-deep inset-0 size-full">
-                      <Icon class="text-fg-muted size-icon-xxl" name="lock" />
+                    <View class={`absolute items-center justify-center inset-0 size-full ${packClass("Flow", "card-lock")}`}>
+                      <Icon class="size-icon-xxl" name="lock" />
                     </View>
                   </Show>
                   
                 </View>
                 <View class="flex-row items-center gap-x-sm px-md py-sm">
                   <Show when={!c().locked}>
-                    <View class="self-center rotate-45 bg-gold shadow-glow-sm shadow-gold size-dot-lg @Layout.content" />
+                    <View class={`self-center @Layout.content ${packClass("Screen", "mark")}`} />
                   </Show>
                   <Text class={`@Layout.fill truncate ${packClass("Flow", "card-title")}`} data-locked={c().locked}>
                     {c().locked ? t("screen.flow-gallery.locked") : c().title}
@@ -82,6 +84,7 @@ export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
           </View>
         </Show>
       </Scroll>
+      </Panel>
     </ScreenStage>
   );
 }

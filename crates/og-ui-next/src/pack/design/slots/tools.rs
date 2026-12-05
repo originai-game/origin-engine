@@ -4,22 +4,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "NodeGraph.caption",
         "a node's caption under it: bold type with a shade behind it so it reads over the graph, locked nodes too",
-        "text-fg text-shadow-bg px-xs",
-    ),
-    (
-        "FlowChart.heading",
-        "the chart heading in the screen ground's ink, not accent hover ink",
-        "text-fg",
+        "text-shadow-lift px-xs",
     ),
     (
         "Flow.card-title",
         "a chapter or ending card's title; muted while locked",
-        "font-display text-xl font-bold leading-snug text-fg data-locked:text-fg-muted",
+        "@Type.label text-lg text-fg data-locked:text-fg-muted",
     ),
     (
         "Flow.card-art",
         "a chapter or ending card's picture area under its poster or lock",
-        "bg-well",
+        "@Surface.well rounded-none",
     ),
     (
         "Flow.card-sky",
@@ -59,12 +54,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Flow.card-crest",
         "the gold hex crest at the heart of a card's stand-in picture: its number or mark",
-        "bg-linear-to-b from-gold-hi to-gold surface-bevel text-gold-fg shadow-glow shadow-gold/40",
+        "@Surface.face @Surface.face.accent shadow-glow shadow-accent/40",
     ),
     (
         "Flow.card",
         "a chapter or ending card: a bevelled plate, rimmed gold and glowing when selected, greyed when locked",
-        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border-strong transition duration-control hover:-translate-y-xxs hover:brightness-110 data-selected:inset-ring-thick data-selected:inset-ring-gold data-selected:shadow-glow-md data-selected:shadow-gold/50 disabled:grayscale disabled:text-fg-muted",
+        "@Surface.slot text-fg transition duration-control hover:-translate-y-xxs hover:brightness-110 data-selected:@Surface.slot.selected disabled:text-fg-muted",
     ),
     (
         "Flow.letterbox",
@@ -74,12 +69,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Flow.hotspot",
         "a choice hotspot over interactive film footage",
-        "ring-regular ring-gold bg-material-thin hover:bg-material-regular disabled:opacity-dim disabled:ring-rim",
+        "ring-regular ring-accent-border bg-material-thin hover:bg-material-regular disabled:opacity-dim disabled:ring-rim",
     ),
     (
         "Flow.hotspot.inspect",
         "a non-cutting inspect hotspot over interactive film footage",
-        "ring-regular ring-accent bg-material-thin hover:bg-material-regular",
+        "ring-regular ring-fg/60 bg-material-thin hover:bg-material-regular",
     ),
     (
         "Flow.hotspot.inspected",
@@ -89,16 +84,71 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Flow.timing-track",
         "the timing QTE bar track in interactive film choices",
-        "rounded-capsule bg-material-regular",
+        "@Surface.track",
     ),
     (
         "Flow.timing-zone",
         "the target hit zone inside a timing QTE bar",
-        "bg-gold",
+        "@Surface.fill rounded-none",
     ),
     (
         "Flow.timing-cursor",
         "the moving cursor inside a timing QTE bar",
-        "bg-fg",
+        "bg-fg shadow-edge",
+    ),
+    (
+        "Flow.card-lock",
+        "the shade and lock over a card not reached yet",
+        "bg-shade-deep text-fg-muted",
+    ),
+    (
+        "Flow.card-mark",
+        "the number on a chapter's stand-in crest",
+        "@Type.figure text-accent-fill-fg",
+    ),
+    (
+        "FlowChart.detail",
+        "the picked node's words on the foot band",
+        "@Type.label text-lg text-fg",
+    ),
+    (
+        "Flow.hotspot-label",
+        "an inspect hotspot's words",
+        "@Surface.tag @Type.label text-xs px-2 py-1",
+    ),
+    (
+        "Flow.scrim",
+        "the shade the choice window stands on at the foot of the film",
+        "@Surface.scrim bg-linear-to-t",
+    ),
+    (
+        "Flow.choice",
+        "a choice's plate; the default one is ringed, a closed one dims",
+        "transition-transform duration-control active:scale-press disabled:opacity-100 disabled:grayscale disabled:brightness-75 data-default:ring-regular data-default:ring-accent",
+    ),
+    (
+        "Flow.choice-text",
+        "a choice's words",
+        "@Type.label leading-snug",
+    ),
+    (
+        "Flow.tag",
+        "a small label on a choice (Seen, a check's odds)",
+        "@Surface.tag @Type.label text-xs px-1.5 py-0.5 data-check:text-accent-ink",
+    ),
+    (
+        "Flow.reason",
+        "why a choice is closed",
+        "leading-snug text-fg-muted",
+    ),
+    (
+        "Flow.cue",
+        "a quick-time cue's words and its grade",
+        "@Type.label text-sm text-accent-ink",
+    ),
+    (
+        "Flow.buffering",
+        "the word over the buffering track",
+        "@Type.kicker text-fg",
     ),
 ];

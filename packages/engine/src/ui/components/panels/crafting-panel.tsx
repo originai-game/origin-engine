@@ -1,8 +1,8 @@
 import { For, Icon, Scroll, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
-import { Switch } from "../../controls/switch";
+import { Panel } from "../../controls/panel";
 import { Tab, Tabs } from "../../controls/tabs";
-import { EmptyState } from "../base/empty-state";
+import { GameTile } from "../base/game-tile";
 import { Spinner } from "../base/spinner";
 import "./economy.en.strings.ts";
 
@@ -70,11 +70,11 @@ export interface CraftingPanelProps {
   tabs?: ReadonlyArray<{ id: string; label: string; icon?: string; count?: number }>;
   /** Controlled active category tab id; omitted, the panel tracks it itself from the first tab. */
   tab?: string;
-  /** Controlled `Craftable only` filter state; omitted hides the filter. Disabled while loading or busy. */
+  /** Controlled `Craftable only` filter state, a toggle at the strip's end; omitted hides it. Disabled while loading or busy. */
   craftableOnly?: boolean;
-  /** Keyed recipes, already filtered by the game for the tab and filter. Default []; empty shows an empty state (a spinner while loading). */
+  /** Keyed recipes, already filtered by the game for the tab and filter. Default []; empty says No recipes available (a spinner while loading). */
   recipes?: ReadonlyArray<CraftingRecipe>;
-  /** The selected recipe id; omitted, empty or unknown shows a "choose a recipe" prompt instead of the bench. */
+  /** The selected recipe id; omitted, empty or unknown asks for a recipe in place of the bench. */
   selected?: string;
   /** What the selected recipe at this batch size needs. Default []. */
   ingredients?: ReadonlyArray<CraftingIngredient>;
@@ -92,33 +92,39 @@ export interface CraftingPanelProps {
   loading?: boolean;
   /** A craft is in progress: Craft shows busy and the recipe rows, filter, stepper and Craft are disabled (tabs stay live). Default false. */
   busy?: boolean;
-  /** The game's failure message, shown as an alert under the tabs; empty or omitted hides it. */
+  /** The game's failure message, a red line over the recipes; empty or omitted hides it. */
   error?: string;
   /** Counter that replays the result's reveal (with the reward sound when above 0) each time it changes; bump it when a craft succeeds. */
   crafted?: number;
   /** A category tab picked: the event and the tab's id. */
   onChoosetab?: (e: UiEvent, key?: string) => void;
-  /** The `Craftable only` switch flipped: the event and the new state. */
+  /** The `Craftable only` toggle pressed: the event and the new state. */
   onToggleCraftableOnly?: (e: UiEvent, enabled: boolean) => void;
   /** A recipe row pressed: the event and the recipe's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
   /** Craft pressed (or held for `hold` seconds) when the recipe `canCraft`: the event and the recipe's id. */
   onCraft?: (e: UiEvent, key?: string) => void;
-  /** The minus button pressed: the event and the selected recipe's id. */
+  /** The less stepper pressed: the event and the selected recipe's id. */
   onDecrease?: (e: UiEvent, key?: string) => void;
-  /** The plus button pressed: the event and the selected recipe's id. */
+  /** The more stepper pressed: the event and the selected recipe's id. */
   onIncrease?: (e: UiEvent, key?: string) => void;
 }
 
 /**
  * Where the player makes items from recipes: what they can craft, what each
  * needs against what they hold, the batch size and cost, and a Craft button.
- * A crafting station: the recipe book down the side as rarity-framed item
- * rows; in the middle the selected result as a big item on a rarity glow,
- * its stats, and its ingredients as item tiles that show have / need (short
- * ones in red); at the foot the batch stepper, the cost and a big gold
- * Craft (optionally hold-to-craft). The game decides every verdict and
- * count; the panel reports choose, tab, filter, quantity and craft.
+ * A window: the band with the station's name, the category tabs between the
+ * bumper keys in the strip with the Craftable only toggle at its end; the
+ * recipe book down the start as ruled rows (each result in a rarity-rimmed
+ * slot, its name in the rarity's ink, Ready to craft or why not in words);
+ * at the end the bench in a well: the result (its slot with the yield, its
+ * rarity, name, what it does, what the player holds, its figures as a ruled
+ * list) and its ingredients as slots that show have / need (short ones in
+ * red) leading along an arrow rule to the result's slot; and in the foot
+ * band the batch stepper `< ×n >`, the cost and a gold Craft (optionally
+ * hold-to-craft, its fill the craft meter). Narrow, the bench stacks under
+ * the book. The game decides every verdict and count; the panel reports
+ * choose, tab, filter, quantity and craft.
  *
  * Also known as: crafting menu, recipe book, workbench, forge, alchemy, smithing, cooking, item creation.
  */
@@ -132,227 +138,227 @@ export function CraftingPanel(props: CraftingPanelProps) {
   const title = () => props.title || t("rpg.craft.title");
 
   return (
-    <View
-      class={`@container/crafting @Layout.fill w-full flex-col gap-md ${packClass("Panel", "frame")} ${props.class ?? ""}`}
-      label={title()}
+    <Panel
+      class={`@Layout.fill w-full ${props.class ?? ""}`}
+      variant="tight"
+      icon="gear"
+      title={title()}
       busy={locked()}
-    >
-      <View class="flex-row flex-wrap items-center justify-between gap-md">
-        <View class="flex-row items-center gap-md">
-          <View class={`size-lg items-center justify-center clip-hex ${packClass("CraftingPanel", "crest")}`}>
-            <Icon class="size-icon-lg" name="gear" />
-          </View>
-          <Text class={packClass("CraftingPanel", "title")}>{title()}</Text>
-        </View>
-        <Show when={props.craftableOnly !== undefined}>
-          <View class="flex-row items-center gap-sm">
-            <Text class="text-sm font-semibold text-fg-muted whitespace-nowrap">{t("rpg.craft.craftableOnly")}</Text>
-            <Switch
-              checked={props.craftableOnly === true}
-              label={t("rpg.craft.craftableOnly")}
+      strip={(props.tabs ?? []).length > 0 || props.craftableOnly !== undefined ? () => (
+        <>
+          <Show when={(props.tabs ?? []).length > 0}>
+            <Tabs
+              scrollable
+              class="@Layout.text"
+              label={t("rpg.craft.tabs")}
+              value={activeTab()}
+              onValueChange={(v, d) => {
+                localTab.set(v);
+                props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v);
+              }}
+            >
+              <For each={props.tabs ?? []} key={(c) => c.id}>
+                {(c) => (
+                  <Tab class="@Layout.content px-sm gap-xs" value={c().id}>
+                    <Show when={c().icon}>
+                      <Icon class="size-icon" name={c().icon!} />
+                    </Show>
+                    <Text class="whitespace-nowrap">{c().label}</Text>
+                    <Show when={(c().count ?? 0) > 0}>
+                      <Text class={packClass("Tab", "count")}>{formatNumber(c().count ?? 0)}</Text>
+                    </Show>
+                  </Tab>
+                )}
+              </For>
+            </Tabs>
+          </Show>
+          <Show when={props.craftableOnly !== undefined}>
+            <Button
+              size="sm"
+              class="ms-auto gap-2"
+              pressed={props.craftableOnly === true}
               disabled={locked()}
-              onCheckedChange={(checked, d) => props.onToggleCraftableOnly?.(d.event ?? apiEvent(world, "select"), checked)}
-            />
+              label={t("rpg.craft.craftableOnly")}
+              onPress={(e) => props.onToggleCraftableOnly?.(e, props.craftableOnly !== true)}
+            >
+              <View class={`size-dot ${packClass("CraftingPanel", "filter-mark")}`} data-on={props.craftableOnly === true} />
+              <Text class="whitespace-nowrap">{t("rpg.craft.craftableOnly")}</Text>
+            </Button>
+          </Show>
+        </>
+      ) : undefined}
+      footer={selectedRecipe() ? () => (
+        <>
+          <View class="flex-row items-center gap-sm" role="group" label={t("rpg.economy.quantity", { quantity: props.quantity ?? 1 })}>
+            <Button size="md" label={t("rpg.economy.less")} disabled={!(props.canDecrease ?? false) || locked()} onPress={(e) => props.onDecrease?.(e, selectedRecipe()!.id)}>
+              <View class={`size-0 ${packClass("CraftingPanel", "step", "less")}`} />
+            </Button>
+            <Text class={`min-w-control text-center ${packClass("CraftingPanel", "quantity")}`} cue="beat" cueKey={props.quantity}>
+              {`×${formatNumber(props.quantity ?? 1)}`}
+            </Text>
+            <Button size="md" label={t("rpg.economy.more")} disabled={!(props.canIncrease ?? false) || locked()} onPress={(e) => props.onIncrease?.(e, selectedRecipe()!.id)}>
+              <View class={`size-0 ${packClass("CraftingPanel", "step", "more")}`} />
+            </Button>
+          </View>
+          <Show when={props.cost}>
+            <View class="flex-row items-center gap-xs">
+              <Icon class={`size-icon-lg ${packClass("CraftingPanel", "cost-icon")}`} name="coin" />
+              <Text class={packClass("CraftingPanel", "cost")}>{props.cost}</Text>
+            </View>
+          </Show>
+          <Button
+            variant="primary"
+            size="lg"
+            class="ms-auto min-w-4xl"
+            action="confirm"
+            busy={props.busy}
+            hold={props.hold}
+            disabled={!selectedRecipe()!.canCraft || locked()}
+            label={t("rpg.craft.make")}
+            onPress={(e) => props.onCraft?.(e, selectedRecipe()!.id)}
+          >
+            <Text class="whitespace-nowrap">{(props.hold ?? 0) > 0 ? t("rpg.craft.hold") : t("rpg.craft.make")}</Text>
+          </Button>
+        </>
+      ) : undefined}
+    >
+      <View class="@container/crafting @Layout.fill w-full gap-sm">
+        <Show when={props.error}>
+          <View class="flex-row items-center gap-sm px-xs" role="alert">
+            <Icon class={`size-icon ${packClass("CraftingPanel", "error-icon")}`} name="info" />
+            <Text class={packClass("CraftingPanel", "error")}>{props.error}</Text>
           </View>
         </Show>
-      </View>
 
-      <Show when={(props.tabs ?? []).length > 0}>
-        <Tabs
-          scrollable
-          label={t("rpg.craft.tabs")}
-          value={activeTab()}
-          onValueChange={(v, d) => {
-            localTab.set(v);
-            props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v);
-          }}
+        <Show
+          when={recipes().length > 0}
+          fallback={
+            <View class={`@Layout.fill items-center justify-center ${packClass("CraftingPanel", "empty")}`} role="status">
+              <Show when={props.loading} fallback={<Text class={packClass("CraftingPanel", "empty-text")}>{t("rpg.craft.empty")}</Text>}>
+                <Spinner name={t("rpg.economy.loading")} />
+              </Show>
+            </View>
+          }
         >
-          <For each={props.tabs ?? []} key={(c) => c.id}>
-            {(c) => (
-              <Tab class="@Layout.content px-md gap-sm" value={c().id}>
-                <Show when={c().icon}>
-                  <Icon class="size-icon" name={c().icon!} />
-                </Show>
-                <Text class="whitespace-nowrap">{c().label}</Text>
-                <Show when={(c().count ?? 0) > 0}>
-                  <Text class={packClass("Tab", "count")}>{formatNumber(c().count ?? 0)}</Text>
-                </Show>
-              </Tab>
-            )}
-          </For>
-        </Tabs>
-      </Show>
-
-      <Show when={props.error}>
-        <View class={`flex-row items-center gap-sm px-md py-sm ${packClass("CraftingPanel", "error")}`} role="alert">
-          <Icon class="size-icon" name="info" />
-          <Text class="text-base font-semibold">{props.error}</Text>
-        </View>
-      </Show>
-
-      <Show
-        when={recipes().length > 0}
-        fallback={
-          <View class="@Layout.fill items-center justify-center">
-            <Show when={props.loading} fallback={<EmptyState icon="gear" title={t("rpg.craft.empty")} />}>
-              <Spinner name={t("rpg.economy.loading")} />
-            </Show>
-          </View>
-        }
-      >
-        <View class="@Layout.fill min-h-0 flex-row gap-lg @max-lg/crafting:flex-col">
-          <Scroll
-            class="w-pane-xs @max-lg/crafting:w-full @max-lg/crafting:max-h-2/5 @Layout.content mask-scroll-y"
-            contentClass={`gap-sm ${packClass("List", "cascade")}`}
-            role="listbox"
-            label={t("rpg.craft.recipes")}
-          >
-            <For each={recipes()} key={(r) => r.id}>
-              {(recipe) => (
-                <View
-                  class={`group/row flex-row items-center gap-md p-sm ${packClass("CraftingPanel", "recipe")} ${packClass("List", "item")}`}
-                  role="option"
-                  tabIndex={0}
-                  selected={recipe().id === props.selected}
-                  disabled={locked()}
-                  label={recipe().name}
-                  valueText={recipe().canCraft ? undefined : recipe().reason || t("rpg.economy.unavailable")}
-                  onPress={(e) => props.onChoose?.(e, recipe().id)}
-                  data-selected={recipe().id === props.selected}
-                  data-not-can={!recipe().canCraft}
-                >
-                  <View class={`size-slot @max-md/crafting:size-lg @Layout.content items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", rarityOf(recipe().rarity))}`}>
-                    <Icon class={`size-icon-xl ${packClass("CraftingPanel", "recipe-icon")}`} name={recipe().icon} />
-                  </View>
-                  <View class="@Layout.text gap-xxs">
-                    <Text class={packClass("CraftingPanel", "name")} data-tier={rarityOf(recipe().rarity)}>{recipe().name}</Text>
-                    <Show when={!recipe().canCraft} fallback={<Text class="text-sm text-success font-semibold">{t("rpg.craft.ready")}</Text>}>
-                      <Text class="text-sm text-danger font-semibold">{recipe().reason || t("rpg.economy.unavailable")}</Text>
+          <View class="@Layout.fill min-h-0 flex-row gap-lg @max-xxl/crafting:flex-col">
+            <Scroll
+              class="w-pane-xs @max-xxl/crafting:w-full @max-xxl/crafting:max-h-2/5 @Layout.content mask-scroll-y"
+              contentClass={`w-full ${packClass("List", "cascade")}`}
+              role="listbox"
+              label={t("rpg.craft.recipes")}
+            >
+              <For each={recipes()} key={(r) => r.id}>
+                {(recipe, i) => (
+                  <>
+                    <Show when={i() > 0}>
+                      <View class={`mx-sm ${packClass("CraftingPanel", "rule")}`} />
                     </Show>
-                  </View>
-                </View>
-              )}
-            </For>
-          </Scroll>
+                    <View
+                      class={`group/row flex-row items-center gap-md px-sm py-xs ${packClass("CraftingPanel", "recipe")} ${packClass("List", "item")}`}
+                      role="option"
+                      tabIndex={0}
+                      selected={recipe().id === props.selected}
+                      disabled={locked()}
+                      label={recipe().name}
+                      valueText={recipe().canCraft ? undefined : recipe().reason || t("rpg.economy.unavailable")}
+                      onPress={(e) => props.onChoose?.(e, recipe().id)}
+                    >
+                      <GameTile size="sm" icon={recipe().icon} rarity={rarityOf(recipe().rarity)} disabled={!recipe().canCraft} label={recipe().name} />
+                      <View class="@Layout.text gap-xxs">
+                        <Text class={packClass("CraftingPanel", "name", rarityOf(recipe().rarity))}>{recipe().name}</Text>
+                        <Text class={packClass("CraftingPanel", "verdict")} data-ready={recipe().canCraft}>
+                          {recipe().canCraft ? t("rpg.craft.ready") : recipe().reason || t("rpg.economy.unavailable")}
+                        </Text>
+                      </View>
+                    </View>
+                  </>
+                )}
+              </For>
+            </Scroll>
 
-          <Show
-            when={selectedRecipe()}
-            fallback={
-              <View class={`@Layout.fill items-center justify-center ${packClass("Well", "frame")}`}>
-                <EmptyState icon="gear" title={t("rpg.craft.choose")} />
-              </View>
-            }
-          >
-            {(recipe) => {
-              const tier = () => rarityOf(recipe().rarity);
-              return (
-                <View class={`@Layout.fill min-w-0 flex-col gap-md p-lg ${packClass("CraftingPanel", "bench")}`}>
-                  <Scroll class="@Layout.fill min-h-0 w-full mask-scroll-y" contentClass="gap-lg">
-                    <View class="flex-row items-center gap-xl @max-md/crafting:flex-col @max-md/crafting:text-center">
-                      <View class="relative size-5xl @max-md/crafting:size-4xl @Layout.content items-center justify-center" cue="pop" cueKey={`${recipe().id}:${props.crafted ?? 0}`} sound={props.crafted ? "reward" : undefined}>
-                        <View class={`absolute inset-0 rounded-full ${packClass("CraftingPanel", "glow")}`} data-tier={tier()} />
-                        <View class={`relative size-4xl @max-md/crafting:size-3xl items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
-                          <Icon class="size-icon-display" name={recipe().icon} />
-                          <Show when={(recipe().yield ?? 1) > 1}>
-                            <Text class={`absolute bottom-xs end-xs px-sm ${packClass("CraftingPanel", "yield")}`}>{`×${formatNumber(recipe().yield ?? 1)}`}</Text>
+            <Show
+              when={selectedRecipe()}
+              fallback={
+                <View class={`@Layout.fill items-center justify-center p-lg ${packClass("CraftingPanel", "bench")}`}>
+                  <Text class={`text-center ${packClass("CraftingPanel", "empty-text")}`}>{t("rpg.craft.choose")}</Text>
+                </View>
+              }
+            >
+              {(recipe) => {
+                const tier = () => rarityOf(recipe().rarity);
+                return (
+                  <View class={`@Layout.fill min-w-0 ${packClass("CraftingPanel", "bench")}`}>
+                    <Scroll class="@Layout.fill min-h-0 w-full mask-scroll-y" contentClass="w-full gap-md p-lg @max-md/crafting:p-md">
+                      <View class="flex-row items-center w-full gap-lg">
+                        <View class="relative @Layout.content" cue="pop" cueKey={`${recipe().id}:${props.crafted ?? 0}`} sound={props.crafted ? "reward" : undefined}>
+                          <View class={`absolute -inset-md ${packClass("CraftingPanel", "glow", tier())}`} />
+                          <GameTile size="lg" icon={recipe().icon} rarity={tier()} count={recipe().yield ?? 1} label={recipe().name} />
+                        </View>
+                        <View class="@Layout.fill min-w-0 gap-xs">
+                          <Text class={packClass("CraftingPanel", "rarity", tier())}>{t(`rpg.craft.rarity.${tier()}`)}</Text>
+                          <Text class={packClass("CraftingPanel", "hero-name")}>{recipe().name}</Text>
+                          <Show when={recipe().description}>
+                            <Text class={packClass("CraftingPanel", "description")}>{recipe().description}</Text>
+                          </Show>
+                          <Show when={recipe().held}>
+                            <Text class={packClass("CraftingPanel", "held")}>{recipe().held}</Text>
                           </Show>
                         </View>
                       </View>
-                      <View class="@Layout.fill min-w-0 gap-sm @max-md/crafting:items-center">
-                        <Text class={packClass("CraftingPanel", "rarity")} data-tier={tier()}>{t(`rpg.craft.rarity.${tier()}`)}</Text>
-                        <Text class={packClass("CraftingPanel", "hero-name")} data-tier={tier()}>{recipe().name}</Text>
-                        <Show when={recipe().description}>
-                          <Text class="text-base text-fg-muted leading-relaxed">{recipe().description}</Text>
-                        </Show>
-                        <Show when={recipe().held}>
-                          <Text class="text-sm font-semibold text-fg-muted">{recipe().held}</Text>
-                        </Show>
-                        <Show when={(recipe().stats ?? []).length > 0}>
-                          <View class="flex-row flex-wrap gap-sm pt-xs">
-                            <For each={recipe().stats ?? []}>
-                              {(s) => (
-                                <View class={`flex-col px-md py-xs ${packClass("CraftingPanel", "stat")}`}>
-                                  <Text class="text-sm text-fg-muted">{s().label}</Text>
-                                  <Text class={packClass("CraftingPanel", "stat-value")} data-trend={s().trend}>{s().value}</Text>
-                                </View>
-                              )}
-                            </For>
-                          </View>
-                        </Show>
-                      </View>
-                    </View>
-
-                    <Show when={(props.ingredients ?? []).length > 0}>
-                      <View class="gap-sm">
-                        <Text class={packClass("CraftingPanel", "section")}>{t("rpg.craft.ingredients")}</Text>
-                        <View class={`flex-row flex-wrap gap-md ${packClass("List", "cascade")}`}>
-                          <For each={props.ingredients ?? []} key={(i) => i.id}>
-                            {(ing) => (
-                              <View
-                                class={`group/ingredient items-center gap-xs w-action ${packClass("List", "item")}`}
-                                label={t("rpg.craft.ingredient", { name: ing().name, have: formatNumber(ing().have), need: formatNumber(ing().need) })}
-                                data-short={!ing().sufficient}
-                              >
-                                <View class={`relative size-slot items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", rarityOf(ing().rarity))} ${packClass("CraftingPanel", "ingredient")}`}>
-                                  <Icon class="size-icon-xl" name={ing().icon} />
-                                  <Show when={!ing().sufficient}>
-                                    <View class={`absolute -top-xs -end-xs size-icon-lg rounded-full items-center justify-center ${packClass("CraftingPanel", "short-mark")}`}>
-                                      <Icon class="size-icon-xs" name="close" />
-                                    </View>
-                                  </Show>
-                                </View>
-                                <View class="flex-row items-baseline gap-xxs">
-                                  <Text class={packClass("CraftingPanel", "have")}>{formatNumber(ing().have)}</Text>
-                                  <Text class="text-base font-bold text-fg-muted tabular-nums">{`/ ${formatNumber(ing().need)}`}</Text>
-                                </View>
-                                <Text class="text-sm text-fg text-center leading-tight line-clamp-2">{ing().name}</Text>
+                      <Show when={(recipe().stats ?? []).length > 0}>
+                        <View class={`w-full ${packClass("CraftingPanel", "rule")}`} />
+                        <View class="w-full" role="list">
+                          <For each={recipe().stats ?? []}>
+                            {(s) => (
+                              <View class="flex-row items-center w-full min-h-control gap-sm" role="listitem" label={s().label}>
+                                <Text class={`@Layout.fill ${packClass("CraftingPanel", "stat-name")}`}>{s().label}</Text>
+                                <Text class={`whitespace-nowrap ${packClass("CraftingPanel", "stat-value")}`} data-up={s().trend === "up"} data-down={s().trend === "down"}>{s().value}</Text>
                               </View>
                             )}
                           </For>
                         </View>
-                      </View>
-                    </Show>
-                  </Scroll>
+                      </Show>
 
-                  <View class={`flex-row flex-wrap items-center gap-md pt-md ${packClass("CraftingPanel", "footer")}`}>
-                    <View class={`flex-row items-center gap-xs p-xxs ${packClass("CraftingPanel", "stepper")}`} role="group" label={t("rpg.economy.quantity", { quantity: props.quantity ?? 1 })}>
-                      <Button size="md" variant="ghost" label={t("rpg.economy.less")} disabled={!(props.canDecrease ?? false) || locked()} onPress={(e) => props.onDecrease?.(e, recipe().id)}>
-                        <Text class="font-display text-2xl font-bold leading-none">{t("rpg.economy.minus")}</Text>
-                      </Button>
-                      <Text class="min-w-control text-center font-display text-2xl font-bold tabular-nums" cue="beat" cueKey={props.quantity}>
-                        {`×${formatNumber(props.quantity ?? 1)}`}
-                      </Text>
-                      <Button size="md" variant="ghost" label={t("rpg.economy.more")} disabled={!(props.canIncrease ?? false) || locked()} onPress={(e) => props.onIncrease?.(e, recipe().id)}>
-                        <Text class="font-display text-2xl font-bold leading-none">{t("rpg.economy.plus")}</Text>
-                      </Button>
-                    </View>
-                    <Show when={props.cost}>
-                      <View class="flex-row items-center gap-xs">
-                        <Icon class="size-icon-lg text-gold" name="coin" />
-                        <Text class="font-display text-2xl font-bold tabular-nums text-fg">{props.cost}</Text>
-                      </View>
-                    </Show>
-                    <Button
-                      variant="primary"
-                      size="lg"
-                      class="@Layout.fill min-w-4xl"
-                      action="confirm"
-                      busy={props.busy}
-                      hold={props.hold}
-                      disabled={!recipe().canCraft || locked()}
-                      label={t("rpg.craft.make")}
-                      onPress={(e) => props.onCraft?.(e, recipe().id)}
-                    >
-                      <Text class="whitespace-nowrap">{(props.hold ?? 0) > 0 ? t("rpg.craft.hold") : t("rpg.craft.make")}</Text>
-                    </Button>
+                      <Show when={(props.ingredients ?? []).length > 0}>
+                        <View class={`w-full ${packClass("CraftingPanel", "rule")}`} />
+                        <Text class={packClass("CraftingPanel", "section")}>{t("rpg.craft.ingredients")}</Text>
+                        <View class="flex-row flex-wrap items-start w-full gap-md">
+                          <View class={`flex-row flex-wrap gap-md ${packClass("List", "cascade")}`}>
+                            <For each={props.ingredients ?? []} key={(i) => i.id}>
+                              {(ing) => (
+                                <View
+                                  class={`items-center gap-xs w-action ${packClass("List", "item")}`}
+                                  label={t("rpg.craft.ingredient", { name: ing().name, have: formatNumber(ing().have), need: formatNumber(ing().need) })}
+                                >
+                                  <GameTile size="md" icon={ing().icon} rarity={rarityOf(ing().rarity)} label={ing().name} />
+                                  <View class="flex-row items-baseline gap-xxs">
+                                    <Text class={packClass("CraftingPanel", "have")} data-short={!ing().sufficient}>{formatNumber(ing().have)}</Text>
+                                    <Text class={packClass("CraftingPanel", "need")}>{`/ ${formatNumber(ing().need)}`}</Text>
+                                  </View>
+                                  <Text class={`text-center line-clamp-2 ${packClass("CraftingPanel", "ingredient-name")}`}>{ing().name}</Text>
+                                </View>
+                              )}
+                            </For>
+                          </View>
+                          <View class="@Layout.fill min-w-xl flex-row items-center h-slot gap-0">
+                            <View class={`@Layout.fill ${packClass("CraftingPanel", "arrow-rule")}`} />
+                            <View class={`size-0 ${packClass("CraftingPanel", "arrow-head")}`} />
+                          </View>
+                          <View class="items-center gap-xs w-action">
+                            <GameTile size="md" icon={recipe().icon} rarity={tier()} count={(recipe().yield ?? 1) * (props.quantity ?? 1)} label={recipe().name} />
+                            <Text class={`text-center line-clamp-2 ${packClass("CraftingPanel", "ingredient-name")}`}>{recipe().name}</Text>
+                          </View>
+                        </View>
+                      </Show>
+                    </Scroll>
                   </View>
-                </View>
-              );
-            }}
-          </Show>
-        </View>
-      </Show>
-    </View>
+                );
+              }}
+            </Show>
+          </View>
+        </Show>
+      </View>
+    </Panel>
   );
 }
 

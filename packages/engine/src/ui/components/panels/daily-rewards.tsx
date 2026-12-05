@@ -1,6 +1,7 @@
 import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
-import { Flourish } from "../hud/flourish";
+import { Panel } from "../../controls/panel";
+import { GameTile } from "../base/game-tile";
 import "./general.en.strings.ts";
 
 export interface DailyRewardsProps {
@@ -10,126 +11,123 @@ export interface DailyRewardsProps {
   title: string;
   /** When the next day's reward opens, as the game words it (Next reward in 9h 40m); empty hides it. The game counts it down. */
   refresh: string;
-  /** The calendar's days in order: { id, label, icon, amount, state, milestone }; label the day's name (Day 4); amount the reward as the game words it (×300) under its icon; state claimed, missed, today or upcoming (any other word draws as upcoming); milestone a grand prize under a Grand Prize banner. More than ten days scroll. */
+  /** The calendar's days in order: { id, label, icon, amount, state, milestone }; label the day's name (Day 4); amount the reward as the game words it (×300) under its slot; state claimed, missed, today or upcoming (any other word draws as upcoming); milestone a grand prize with a legendary rim and a Grand Prize kicker. Days that do not fit scroll sideways. */
   days: ReadonlyArray<{ id: string; label: string; icon: string; amount: string; state: string; milestone: boolean }>;
-  /** Today's reward is waiting: today's tile carries a gold Claim; otherwise nothing is claimable. Default false. */
+  /** Today's reward is waiting: the foot band carries a gold Claim, which today's slot and `confirm` also press; otherwise nothing is claimable. Default false. */
   canClaim?: boolean;
-  /** Its place is narrow: the tiles shrink and today's stops spanning two columns. The place decides, not the screen. Default false. */
+  /** Its place is narrow: the slots shrink. The place decides, not the screen. Default false. */
   compact?: boolean;
-  /** Fires when the player presses Claim on today's tile (shown while canClaim); key is today's id. */
+  /** Fires when the player presses Claim, today's slot or `confirm` (while canClaim); key is today's id. */
   onClaim?: (e: UiEvent, key?: string) => void;
 }
 
 /**
  * A login reward calendar: each day's reward and whether it was claimed, missed
  * or is still to come, with today's reward to claim.
- * A login calendar with a claim moment: today's tile is twice the size,
- * lit gold with a breathing aura, its reward icon large over a big amount
- * and a gold Claim; claimed days wear a green stamp over their dimmed
- * reward; missed days a red cross; a grand prize is framed in epic light
- * with its own banner. The game owns the days and what a claim grants.
+ * A window holding a reward track: one column per day, its name as a kicker
+ * over its reward slot and figure, standing on a framed track whose fill
+ * runs to today with a diamond at each day. Claimed days carry a gilt mark
+ * on a quiet slot, a missed one a red cross on a sunk slot, today's slot
+ * the gilt rim and glow of the chosen one, a grand prize its legendary rim
+ * and a Grand Prize kicker. The foot band carries when the next reward
+ * opens and the keyed gold Claim. More days than fit scroll sideways. The
+ * game owns the days and what a claim grants.
  *
  * Also known as: login calendar, daily login, login rewards, daily bonus, sign-in rewards, streak rewards.
  */
 export function DailyRewards(props: DailyRewardsProps) {
   const title = () => (props.title !== "" ? props.title : t("general.rewards.name"));
-  const grid = () => (
-    <View class={`@Layout.grid grid-cols-5 @max-lg/daily-rewards-body:grid-cols-4 @max-md/daily-rewards-body:grid-cols-3 @max-xs/daily-rewards-body:grid-cols-2 w-full p-xs gap-md ${packClass("List", "cascade")}`} role="list" label={title()}>
-      <For each={props.days} key={(d) => d.id}>
-        {(d) => {
-          const today = () => d().state === "today";
-          const claimable = () => today() && props.canClaim === true;
-          const stateText = () =>
-            claimable()
-              ? t("general.rewards.claim")
-              : d().state === "claimed"
-                ? t("general.rewards.claimed")
-                : d().state === "missed"
-                  ? t("general.rewards.missed")
-                  : today()
-                    ? t("general.rewards.today")
-                    : t("general.rewards.upcoming");
-          const big = () => today() && props.compact !== true;
-          return (
-            <View
-              class={`group/cell relative flex-col items-center text-center overflow-hidden ${big() ? "col-span-2 row-span-2" : ""} ${packClass("DailyRewards", "cell")} ${packClass("DailyRewards", "cell", today() ? "today" : d().milestone ? "milestone" : d().state === "upcoming" ? undefined : d().state)} ${packClass("List", "item")}`}
-              role="listitem"
-              current={today()}
-              label={t("general.rewards.day", { day: d().label, reward: d().amount, state: stateText() })}
-            >
-              <Show when={today()}>
-                <View class={`absolute inset-0 pointer-events-none ${packClass("DailyRewards", "today-glow")}`} />
-              </Show>
-              <View class={`relative w-full flex-row items-center justify-center gap-xs py-xs px-sm ${packClass("DailyRewards", "day")}`}>
-                <Text class={`truncate ${packClass("DailyRewards", "day-label")}`}>{d().label}</Text>
-              </View>
-              <Show when={d().milestone}>
-                <View class={`relative mt-xs px-md py-xxs ${packClass("DailyRewards", "milestone")}`}>
-                  <Text class="whitespace-nowrap">{t("general.rewards.milestone")}</Text>
-                </View>
-              </Show>
-              <View class="relative @Layout.fill w-full items-center justify-center gap-xs py-sm px-sm">
-                <Show
-                  when={claimable()}
-                  fallback={<Icon class={`${big() ? "size-4xl" : "size-xl"} ${packClass("DailyRewards", "icon")}`} name={d().icon} />}
-                >
-                  <Flourish kind="highlight">
-                    <Icon class={`${big() ? "size-4xl" : "size-xl"} ${packClass("DailyRewards", "icon")}`} name={d().icon} />
-                  </Flourish>
-                </Show>
-                <Text class={`max-w-full truncate ${packClass("DailyRewards", "amount")} ${big() ? packClass("DailyRewards", "amount", "today") : ""}`}>{d().amount}</Text>
-              </View>
-              <Show when={d().state === "claimed"}>
-                <View class={`absolute inset-0 items-center justify-center pointer-events-none`}>
-                  <View class={`px-md py-xs ${packClass("DailyRewards", "stamp")}`}>
-                    <Icon class="size-icon-lg" name="check" />
-                  </View>
-                </View>
-              </Show>
-              <Show when={d().state === "missed"}>
-                <View class="absolute inset-0 items-center justify-center pointer-events-none">
-                  <Icon class={`size-xl ${packClass("DailyRewards", "missed")}`} name="close" />
-                </View>
-              </Show>
-              <Show
-                when={claimable()}
-                fallback={
-                  <Show when={today()}>
-                    <Text class={`relative w-full py-xs ${packClass("DailyRewards", "status")}`}>{stateText()}</Text>
-                  </Show>
-                }
-              >
-                <View class="relative w-full p-sm">
-                  <Button variant="primary" size="lg" class="w-full" label={t("general.rewards.day", { day: d().label, reward: d().amount, state: stateText() })} onPress={(e) => props.onClaim?.(e, d().id)}>
-                    <Text>{t("general.rewards.claim")}</Text>
-                  </Button>
-                </View>
-              </Show>
-            </View>
-          );
-        }}
-      </For>
-    </View>
-  );
-
+  const todayIndex = () => props.days.findIndex((d) => d.state === "today");
+  const today = () => props.days[todayIndex()];
+  const claim = (e: UiEvent) => {
+    const d = today();
+    if (d && props.canClaim === true) props.onClaim?.(e, d.id);
+  };
   return (
-    <View
-      class={`@container/daily-rewards-body @Layout.content w-full max-h-full gap-md ${packClass("DailyRewards", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
-      label={title()}
+    <Panel
+      onAction={props.canClaim === true ? { confirm: claim } : undefined}
+      class={`@container/daily-rewards-body @Layout.content w-full max-h-full ${props.class ?? ""}`}
+      variant="flush"
+      icon="calendar"
+      title={title()}
+      footer={props.refresh || (props.canClaim === true && today()) ? () => (
+        <>
+          <Show when={props.refresh}>
+            <View class="flex-row items-center gap-xs min-w-0" role="timer" label={props.refresh}>
+              <Icon class={`size-icon @Layout.content ${packClass("DailyRewards", "refresh-icon")}`} name="hourglass" />
+              <Text class={`truncate ${packClass("DailyRewards", "refresh")}`}>{props.refresh}</Text>
+            </View>
+          </Show>
+          <View class="@Layout.fill" />
+          <Show when={props.canClaim === true && today()}>
+            <Button variant="primary" size="md" action="confirm" class={packClass("DailyRewards", "claim")} label={t("general.rewards.day", { day: today()!.label, reward: today()!.amount, state: t("general.rewards.claim") })} onPress={claim}>
+              <Text>{t("general.rewards.claim")}</Text>
+            </Button>
+          </Show>
+        </>
+      ) : undefined}
     >
-      <View class={`flex-row flex-wrap items-center w-full gap-md pb-sm ${packClass("DailyRewards", "header")}`}>
-        <Text class={`@Layout.viewport ${packClass("DailyRewards", "title")}`}>{title()}</Text>
-        <Show when={props.refresh}>
-          <View class={`flex-row items-center gap-xs ${packClass("Chip", "frame")}`} role="timer" label={props.refresh}>
-            <Icon class="size-icon" name="hourglass" />
-            <Text class={packClass("DailyRewards", "refresh")}>{props.refresh}</Text>
-          </View>
-        </Show>
-      </View>
-      <Show when={props.days.length > 10} fallback={grid()}>
-        <Scroll class="w-full max-h-full mask-scroll-y">{grid()}</Scroll>
-      </Show>
-    </View>
+      <Scroll class="w-full mask-scroll-x" scrollbar={false} contentClass={`flex-row items-stretch px-4 pt-5 pb-4 gap-0 min-w-full justify-center ${packClass("List", "cascade")}`} label={title()}>
+        <For each={props.days} key={(d) => d.id}>
+          {(d, i) => {
+            const isToday = () => d().state === "today";
+            const claimable = () => isToday() && props.canClaim === true;
+            const stateText = () =>
+              claimable()
+                ? t("general.rewards.claim")
+                : d().state === "claimed"
+                  ? t("general.rewards.claimed")
+                  : d().state === "missed"
+                    ? t("general.rewards.missed")
+                    : isToday()
+                      ? t("general.rewards.today")
+                      : t("general.rewards.upcoming");
+            const reached = (k: number) => todayIndex() >= 0 && k <= todayIndex();
+            return (
+              <View
+                class={`group/cell @Layout.content flex-col items-center gap-2 ${props.compact === true ? "w-art" : "w-action"} ${packClass("List", "item")}`}
+                role="listitem"
+                current={isToday()}
+                label={t("general.rewards.day", { day: d().label, reward: d().amount, state: stateText() })}
+                data-state={d().state}
+              >
+                <Show when={d().milestone} fallback={<View class="h-xs" />}>
+                  <Text class={`h-xs whitespace-nowrap ${packClass("DailyRewards", "milestone")}`}>{t("general.rewards.milestone")}</Text>
+                </Show>
+                <Text class={`max-w-full truncate ${packClass("DailyRewards", "day-label")}`} data-today={isToday()}>{d().label}</Text>
+                <View class="relative">
+                  <GameTile
+                    size={props.compact === true ? "sm" : "md"}
+                    icon={d().icon}
+                    name={d().label}
+                    rarity={d().milestone ? "legendary" : "common"}
+                    selected={isToday()}
+                    disabled={d().state === "claimed" || d().state === "missed"}
+                    {...(claimable() ? { onPress: claim } : {})}
+                  />
+                  <Show when={d().state === "claimed"}>
+                    <View class={`absolute -top-xs -start-xs size-sm items-center justify-center pointer-events-none`}>
+                      <View class={`size-icon-xs ${packClass("DailyRewards", "stamp")}`} />
+                    </View>
+                  </Show>
+                  <Show when={d().state === "missed"}>
+                    <View class="absolute inset-0 items-center justify-center pointer-events-none">
+                      <Icon class={`size-icon-xl ${packClass("DailyRewards", "missed")}`} name="close" />
+                    </View>
+                  </Show>
+                </View>
+                <Text class={`max-w-full truncate ${packClass("DailyRewards", "amount")}`} data-today={isToday()}>{d().amount}</Text>
+                <View class="relative flex-row items-center w-full h-sm mt-1">
+                  <View class={`@Layout.fill h-meter-thick ${i() === 0 ? "opacity-0" : packClass("DailyRewards", "rail")}`} data-lit={reached(i())} />
+                  <View class={`@Layout.content size-icon-xxs data-today:size-icon-sm ${packClass("DailyRewards", "node")}`} data-lit={reached(i())} data-today={isToday()} />
+                  <View class={`@Layout.fill h-meter-thick ${i() === props.days.length - 1 ? "opacity-0" : packClass("DailyRewards", "rail")}`} data-lit={reached(i() + 1)} />
+                </View>
+              </View>
+            );
+          }}
+        </For>
+      </Scroll>
+    </Panel>
   );
 }
 

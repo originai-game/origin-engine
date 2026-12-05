@@ -13,13 +13,13 @@ export interface WaypointProps {
   height?: number;
   /** What it is: objective (empty, gold), ping (cyan, a ripple), danger (red), ally (green) or loot (violet). */
   kind?: string;
-  /** An atlas icon on the medallion; empty is the kind's own (star, eye, skull, shield, bag). */
+  /** An atlas icon on the diamond; empty is the kind's own (star, eye, skull, shield, bag). */
   icon?: string;
   /** Optional vertical elevation indicator relative to the player: above or below draws a chevron on that side; level or omitted none. */
   elevation?: "above" | "below" | "level";
-  /** Its name on a HUD plate under the diamond (The Ninefold Gate); empty is none. It drops when far. */
+  /** Its name, stroked under the diamond (The Ninefold Gate); empty is none. It drops when far. */
   label?: string;
-  /** How far it is as the game words it (412), on a dark tag; empty is none. */
+  /** How far it is as the game words it (412), stroked large; empty is none. */
   distance?: string;
   /** The distance's unit, smaller after it (m); empty is none. */
   units?: string;
@@ -54,10 +54,10 @@ const KIND_ICON: Record<string, string> = { objective: "star", ping: "eye", dang
 /**
  * Marks a place or thing in the world the player should head for, from its
  * `kind`, `label` and `distance`, staying at the screen's edge with a chevron
- * when off screen. A place to go: a lit medallion in the kind's colour round its icon (the
+ * when off screen. A place to go: a lit diamond in the kind's colour round its icon (the
  * kind's own when the game names none) with a point under it toward the
  * place, larger when near, a ripple for a ping, elevation chevrons, the
- * distance large on a dark tag and its name outlined under it. Off screen,
+ * distance large and its name under it, both stroked on the scene. Off screen,
  * a chevron points the way and clamp="edge" holds it inside the screen.
  *
  * Also known as: objective marker, quest marker, map pin, ping, world marker, navigation marker, poi marker.
@@ -121,7 +121,7 @@ export function Waypoint(props: WaypointProps) {
       <Show when={(label() !== "" && range() !== "far") || (distance() !== "")}>
         <View class="flex-col items-center gap-y-1 @Layout.text group-data-way-left:items-start group-data-edge-left:items-start group-data-way-right:items-end group-data-edge-right:items-end">
           <Show when={distance() !== ""}>
-            <View class={`@Layout.content flex-row items-baseline gap-x-0.5 py-1 px-2.5 ${packClass("Waypoint", "distance")}`}>
+            <View class="@Layout.content flex-row items-baseline gap-x-0.5">
               <Text class={`whitespace-nowrap ${packClass("Waypoint", "figure")}`}>{distance()}</Text>
               <Show when={units() !== ""}>
                 <Text class={packClass("Waypoint", "units")}>{units()}</Text>

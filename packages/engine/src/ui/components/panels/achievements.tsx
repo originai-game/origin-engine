@@ -1,6 +1,8 @@
-import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, createMemo, createSignal, formatNumber, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
-import { EmptyState } from "../base/empty-state";
+import { Panel } from "../../controls/panel";
+import { Progress } from "../../controls/progress";
+import { Tab, Tabs } from "../../controls/tabs";
 import "./general.en.strings.ts";
 
 export interface AchievementsProps {
@@ -8,16 +10,16 @@ export interface AchievementsProps {
   class?: string;
   /** The screen's heading; empty takes the group's (Achievements). */
   title: string;
-  /** The overall count as the game words it (34 / 120); empty hides it with its ring. */
+  /** The overall count as the game words it (34 / 120), at the band's end; empty hides it with the foot band's meter. */
   summary: string;
-  /** The overall share unlocked, a 0..1 fraction (clamped), for the summary ring (shown only with summary). */
+  /** The overall share unlocked, a 0..1 fraction (clamped), for the foot band's meter (shown only with summary). */
   done: number;
   /**
    * The achievements in the game's order: { id, name, about, icon, state, progress, progressText, date, hidden, rarity, tier, claimable, claimed }.
-   * state locked, progress or unlocked; progress 0 to 1 fills the medal's ring; rarity the share of players who hold it as the game words it (1.2%);
-   * tier common, rare, epic or legendary frames the medal (any other word is common); hidden keeps a locked one secret.
+   * state locked, progress or unlocked (it also sorts it under the strip's tabs); progress 0 to 1 fills its meter; rarity the share of players who hold it as the game words it (1.2%);
+   * tier common, rare, epic or legendary, named in its ink beside the name (any other word is common); hidden keeps a locked one secret.
    * about says what earns it; progressText (64 / 100) shows while in progress; date the unlock date as the game words it (empty says Unlocked);
-   * claimable and not claimed shows Claim; claimed wears a Claimed stamp. Empty says No achievements yet.
+   * claimable and not claimed shows Claim; claimed wears a gilt mark. Empty says No achievements yet.
    */
   achievements: ReadonlyArray<{ id: string; name: string; about: string; icon: string; state: string; progress: number; progressText: string; date: string; hidden: boolean; rarity: string; tier: string; claimable: boolean; claimed: boolean }>;
   /** Fires when the player presses Claim on an achievement that is claimable and not yet claimed; key is the achievement's id. */
@@ -33,99 +35,137 @@ function tierLabel(tier: string): string {
 
 const TIERS = new Set(["common", "rare", "epic", "legendary"]);
 
+const FILTERS = ["all", "unlocked", "progress", "locked"] as const;
+
+function filterLabel(filter: string): string {
+  if (filter === "unlocked") return t("general.achievements.unlocked");
+  if (filter === "progress") return t("general.achievements.progress");
+  if (filter === "locked") return t("general.achievements.locked");
+  return t("general.achievements.all");
+}
+
 /**
  * The player's achievements: each one's name, what earns it, its progress or
  * unlock date, its tier and how rare it is among players, with rewards to claim.
- * A trophy room: the overall count large beside a gold ring, then a grid of
- * medal cards entering one after another. Each card is a medal (its icon on
- * an octagon in its tier's frame) inside a progress ring that fills as the
- * game reports progress, the name in the display face, the progress or
- * unlock date, and the share of players who hold it on a tier-coloured
- * plate. A claimable medal glows and carries a gold Claim; a claimed one
- * wears a stamp; a locked one is greyed, a hidden one a lock.
+ * A window whose band carries the overall count at its end and whose strip
+ * sorts them (All, Unlocked, In progress, Locked, each with its count);
+ * then ruled rows entering one after another: an emblem slot (rimmed gilt
+ * once earned, sunk while locked, a lock when hidden), the name with its
+ * tier in the tier's ink, what earns it, and at the end a framed meter with
+ * the count while in progress, or the unlock date, and the share of players
+ * who hold it. A claimable one carries a gold Claim; a claimed one a gilt
+ * mark. The foot band carries the overall meter.
  *
  * Also known as: trophies, trophy room, badges, accomplishments, feats, medals.
  */
 export function Achievements(props: AchievementsProps) {
   const title = () => (props.title !== "" ? props.title : t("general.achievements.name"));
+  const filter = createSignal<string>("all");
+  const stateOf = (a: AchievementsProps["achievements"][number]) => (a.state === "unlocked" || a.state === "progress" ? a.state : "locked");
+  const shown = createMemo(() => (filter() === "all" ? props.achievements : props.achievements.filter((a) => stateOf(a) === filter())));
+  const count = (f: string) => (f === "all" ? props.achievements.length : props.achievements.filter((a) => stateOf(a) === f).length);
+  const done = () => Math.min(Math.max(props.done, 0), 1);
   return (
-    <View class={`@container/achievements-body @Layout.content w-full max-h-full gap-md ${packClass("Achievements", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={title()}>
-      <View class={`flex-row flex-wrap items-center w-full gap-lg pb-sm ${packClass("Achievements", "header")}`}>
-        <Text class={`@Layout.fill ${packClass("Achievements", "title")}`}>{title()}</Text>
-        <Show when={props.summary}>
-          <View class="flex-row items-center gap-md" role="progressbar" label={title()} valueMin={0} valueMax={100} valueNow={props.done * 100} valueText={props.summary}>
-            <View class="relative size-xl items-center justify-center">
-              <View class={`absolute inset-0 ${packClass("Achievements", "ring-track")}`} />
-              <View class={`absolute inset-0 ${packClass("Achievements", "ring", "gold")}`} wipe={Math.min(Math.max(props.done, 0), 1)} />
-              <Icon class="size-icon-xxl" name="trophy" />
-            </View>
-            <Text class={`whitespace-nowrap ${packClass("Achievements", "summary")} ${packClass("Count", "roll")}`} cue="beat" cueKey={props.summary}>{props.summary}</Text>
-          </View>
-        </Show>
-      </View>
+    <Panel
+      class={`@container/achievements-body @Layout.content w-full max-h-full ${props.class ?? ""}`}
+      variant="flush"
+      icon="trophy"
+      title={title()}
+      headerActions={props.summary ? () => (
+        <View class="flex-row items-center gap-sm" label={title()}>
+          <Icon class={`size-icon-xl ${packClass("Achievements", "summary-icon")}`} name="trophy" />
+          <Text class={`whitespace-nowrap ${packClass("Achievements", "summary")} ${packClass("Count", "roll")}`} cue="beat" cueKey={props.summary}>{props.summary}</Text>
+        </View>
+      ) : undefined}
+      strip={props.achievements.length ? () => (
+        <Tabs scrollable label={title()} value={filter()} onValueChange={(v) => filter.set(v)}>
+          <For each={FILTERS}>
+            {(f) => (
+              <Tab value={f()} badge={formatNumber(count(f()))}>
+                <Text>{filterLabel(f())}</Text>
+              </Tab>
+            )}
+          </For>
+        </Tabs>
+      ) : undefined}
+      footer={props.summary ? () => (
+        <>
+          <Progress class="w-pane-xs max-w-1/2" value={done() * 100} label={title()} />
+          <Text class={`whitespace-nowrap ${packClass("Achievements", "foot-figure")}`}>{props.summary}</Text>
+        </>
+      ) : undefined}
+    >
       <Show
         when={props.achievements.length}
-        fallback={<View class="@Layout.fill min-h-5xl justify-center items-center w-full"><EmptyState icon="trophy" title={t("general.achievements.empty")} /></View>}
+        fallback={<View class="@Layout.fill min-h-5xl justify-center items-center w-full"><Text class={packClass("Achievements", "empty")}>{t("general.achievements.empty")}</Text></View>}
       >
-        <Scroll class="@Layout.viewport w-full mask-scroll-y" contentClass="p-xs pb-lg">
-          <View class={`@Layout.grid grid-cols-4 @max-lg/achievements-body:grid-cols-3 @max-md/achievements-body:grid-cols-2 @max-xs/achievements-body:grid-cols-1 w-full gap-md ${packClass("List", "cascade")}`} role="list" label={title()}>
-            <For each={props.achievements} key={(a) => a.id}>
-              {(a) => {
+        <Scroll class="@Layout.viewport w-full mask-scroll-y" contentClass={`w-full px-3 py-3 gap-0 ${packClass("List", "cascade")}`}>
+          <View class="w-full gap-0" role="list" label={title()}>
+            <For each={shown()} key={(a) => a.id}>
+              {(a, i) => {
                 const secret = () => a().hidden && a().state !== "unlocked";
                 const tier = () => (TIERS.has(a().tier) ? a().tier : "common");
                 const ready = () => a().claimable && !a().claimed;
-                const ring = () => (a().state === "unlocked" ? 1 : a().state === "progress" ? Math.min(Math.max(a().progress, 0), 1) : 0);
+                const progress = () => Math.min(Math.max(a().progress, 0), 1);
                 return (
-                  <View
-                    class={`group/medal relative items-center text-center gap-xs px-md pt-md pb-sm ${packClass("Achievements", "card")} ${packClass("Achievements", "card", ready() ? "ready" : a().state === "locked" ? "locked" : undefined)} ${packClass("List", "item")}`}
-                    role="listitem"
-                    label={secret() ? t("general.achievements.hidden") : a().name}
-                    data-tier={tier()}
-                    data-claimed={a().claimed}
-                  >
-                    <View class="relative size-xl items-center justify-center">
-                      <View class={`absolute inset-0 ${packClass("Achievements", "ring-track")}`} />
-                      <View class={`absolute inset-0 ${packClass("Achievements", "ring", tier())}`} wipe={ring()} />
-                      <View class={`size-4/5 items-center justify-center ${packClass("Achievements", "medal", a().state === "locked" ? "locked" : tier())}`}>
-                        <Icon class="size-3/5" name={secret() ? "lock" : a().icon} />
-                      </View>
-                      <Show when={a().claimed}>
-                        <View class={`absolute -bottom-xs start-1/2 -translate-x-1/2 rtl:translate-x-1/2 px-sm py-xxs ${packClass("Achievements", "claimed")}`}>
-                          <Text class="whitespace-nowrap">{t("general.achievements.claimed")}</Text>
-                        </View>
-                      </Show>
-                    </View>
-                    <View class="w-full items-center gap-xxs">
-                      <Text class={`max-w-full line-clamp-2 text-center ${packClass("Achievements", "name")}`}>{secret() ? t("general.achievements.hidden") : a().name}</Text>
-                      <Text class={`max-w-full line-clamp-2 text-center ${packClass("Achievements", "description")}`}>{secret() ? t("general.achievements.hiddenAbout") : a().about}</Text>
-                    </View>
-                    <Show
-                      when={a().state === "progress"}
-                      fallback={
-                        <Text class={`${packClass("Achievements", "status")} ${packClass("Achievements", "status", a().state === "unlocked" ? "unlocked" : undefined)}`}>
-                          {a().state === "unlocked"
-                            ? a().date ? t("general.achievements.unlockedOn", { date: a().date }) : t("general.achievements.unlocked")
-                            : t("general.achievements.locked")}
-                        </Text>
-                      }
+                  <View class={`w-full ${packClass("List", "item")}`}>
+                    <Show when={i() > 0}>
+                      <View class={`mx-3 ${packClass("Achievements", "rule")}`} />
+                    </Show>
+                    <View
+                      class={`group/row flex-row flex-wrap items-center gap-x-md gap-y-sm px-3 py-3 ${packClass("Achievements", "card")}`}
+                      role="listitem"
+                      label={secret() ? t("general.achievements.hidden") : a().name}
+                      data-tier={tier()}
+                      data-locked={stateOf(a()) === "locked"}
+                      data-ready={ready()}
+                      data-claimed={a().claimed}
                     >
-                      <Text class={packClass("Achievements", "progress-text")} label={t("general.achievements.progress")}>{a().progressText}</Text>
-                    </Show>
-                    <View class="flex-row items-center justify-center flex-wrap gap-xs mt-auto">
-                      <View class={`px-sm py-xxs ${packClass("Achievements", "tier", tier())}`}>
-                        <Text class="whitespace-nowrap">{tierLabel(tier())}</Text>
+                      <View class="relative @Layout.content">
+                        <View class={`size-slot items-center justify-center ${packClass("Achievements", "medal", stateOf(a()))}`}>
+                          <Icon class="size-icon-art" name={secret() ? "lock" : a().icon} />
+                        </View>
+                        <Show when={a().claimed}>
+                          <View class="absolute -top-xs -start-xs size-sm items-center justify-center pointer-events-none" label={t("general.achievements.claimed")}>
+                            <View class={`size-icon-xs ${packClass("Achievements", "claimed")}`} />
+                          </View>
+                        </Show>
                       </View>
-                      <Show when={a().rarity}>
-                        <Text class={`whitespace-nowrap ${packClass("Achievements", "rarity")}`} label={t("general.achievements.rarity", { percent: a().rarity })}>
-                          {t("general.achievements.rarity", { percent: a().rarity })}
-                        </Text>
+                      <View class="@Layout.fill min-w-pane-xs gap-1">
+                        <View class="flex-row flex-wrap items-baseline gap-x-sm gap-y-0">
+                          <Text class={`min-w-0 ${packClass("Achievements", "name")}`}>{secret() ? t("general.achievements.hidden") : a().name}</Text>
+                          <Text class={`whitespace-nowrap ${packClass("Achievements", "tier", tier())}`}>{tierLabel(tier())}</Text>
+                        </View>
+                        <Text class={`max-w-full ${packClass("Achievements", "description")}`}>{secret() ? t("general.achievements.hiddenAbout") : a().about}</Text>
+                      </View>
+                      <View class="@Layout.content w-pane-xs max-w-full @max-reflow/achievements-body:w-full gap-1.5">
+                        <Show
+                          when={a().state === "progress"}
+                          fallback={
+                            <Text class={`${packClass("Achievements", "status")} ${packClass("Achievements", "status", a().state === "unlocked" ? "unlocked" : undefined)}`}>
+                              {a().state === "unlocked"
+                                ? a().date ? t("general.achievements.unlockedOn", { date: a().date }) : t("general.achievements.unlocked")
+                                : t("general.achievements.locked")}
+                            </Text>
+                          }
+                        >
+                          <View class="flex-row items-center gap-sm">
+                            <Progress class="@Layout.fill" value={progress() * 100} label={t("general.achievements.progress")} />
+                            <Text class={`whitespace-nowrap ${packClass("Achievements", "progress-text")}`}>{a().progressText}</Text>
+                          </View>
+                        </Show>
+                        <Show when={a().rarity}>
+                          <Text class={`whitespace-nowrap ${packClass("Achievements", "rarity")}`} label={t("general.achievements.rarity", { percent: a().rarity })}>
+                            {t("general.achievements.rarity", { percent: a().rarity })}
+                          </Text>
+                        </Show>
+                      </View>
+                      <Show when={ready()}>
+                        <Button variant="primary" size="sm" class={packClass("Achievements", "claim")} label={t("general.achievements.claim")} onPress={(e) => props.onClaim?.(e, a().id)}>
+                          <Text>{t("general.achievements.claim")}</Text>
+                        </Button>
                       </Show>
                     </View>
-                    <Show when={ready()}>
-                      <Button variant="primary" class={`w-full ${packClass("Achievements", "claim")}`} label={t("general.achievements.claim")} onPress={(e) => props.onClaim?.(e, a().id)}>
-                        <Text>{t("general.achievements.claim")}</Text>
-                      </Button>
-                    </Show>
                   </View>
                 );
               }}
@@ -133,7 +173,7 @@ export function Achievements(props: AchievementsProps) {
           </View>
         </Scroll>
       </Show>
-    </View>
+    </Panel>
   );
 }
 

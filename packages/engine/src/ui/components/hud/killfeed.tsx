@@ -42,8 +42,8 @@ const KIND_ICON: Record<string, string> = {
  * Who eliminated whom and with what: a feed of kill rows (killer, weapon,
  * victim, headshot), newest first. At the screen's top corner: each row
  * the killer, the weapon icon and name, and the victim, a headshot tag,
- * names in their side's colour, each row its own compact translucent
- * capsule (HudPlate ribbon) with a start mark in the killer's side's
+ * names in their side's colour in stage type, each row a short strip on
+ * the pack's scrim (HudPlate ribbon) with an edge in the killer's side's
  * colour (the HUD's accent for the player's own rows). Read only.
  *
  * Also known as: kill log, elimination feed, frag feed, death feed, kill ticker.
@@ -73,14 +73,14 @@ export function Killfeed(props: KillfeedProps) {
               accent="start"
               tone={r().self ? "accent" : team() === "ally" ? "ally" : team() === "enemy" ? "foe" : "accent"}
               compact
-              class={`items-center @Layout.text max-w-full overflow-hidden ps-3 ${packClass("Feed", "row")} ${r().self ? packClass("Feed", "row", "self") : ""}`}
+              class={`items-center @Layout.text max-w-full overflow-hidden ps-3 ${packClass("Feed", "row")}`}
               label={t("shooter.killfeed.row", { killer: r().killer, victim: r().victim, weapon: r().weapon ?? "" })}
             >
               <Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Feed", "name")} ${killerTone()}`}>
                 {r().killer}
               </Text>
               <Show when={kindIcon() !== ""}>
-                <Icon class={`@Layout.content size-icon-xl ${packClass("Killfeed", "weapon")}`} name={kindIcon()} />
+                <Icon class={`@Layout.content size-icon-lg ${packClass("Killfeed", "weapon")}`} name={kindIcon()} />
               </Show>
               <Show when={(r().weapon ?? "") !== ""}>
                 <Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Feed", "weapon")}`}>{r().weapon ?? ""}</Text>
@@ -89,7 +89,7 @@ export function Killfeed(props: KillfeedProps) {
                 {r().victim}
               </Text>
               <Show when={r().headshot}>
-                <Text class={`@Layout.content ${packClass("Killfeed", "headshot")} whitespace-nowrap ${packClass("Chip", "frame")}`}>
+                <Text class={`@Layout.content ${packClass("Killfeed", "headshot")} whitespace-nowrap`}>
                   {t("shooter.killfeed.hs")}
                 </Text>
               </Show>

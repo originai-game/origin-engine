@@ -1,25 +1,24 @@
-import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import { Button } from "../../controls/button";
+import { GameTile } from "../base/game-tile";
 import "./item-card.en.strings.ts";
+
+const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
 const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg ${packClass("ItemCard", "key-cap")}`;
-
-/** A change chip: the delta in the trend's colour with its triangle; plain (no trend) it is muted type with no ground. */
-const deltaChip =
-  `group/delta flex-row items-center ${packClass("ItemCard", "delta")} py-0.5 px-1.5 gap-0.5`;
 
 export interface ItemCardProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** The item's name. */
   name: string;
-  /** Its icon in the style's or the game's atlas, drawn large at the top. */
+  /** Its icon in the style's or the game's atlas, in the art slot beside the name. */
   icon: string;
-  /** A painted picture of the item (og.load.texture) shown large in place of its icon; 0 shows the icon. */
+  /** A painted picture of the item (og.load.texture) shown in the art slot in place of its icon; 0 shows the icon. */
   art: Texture | 0;
-  /** common, uncommon, rare, epic, legendary or mythic; the name and the art take its ink. Empty is common. */
+  /** common, uncommon, rare, epic, legendary or mythic: the card's rim, the glow behind its heading and the kind line's ink. Empty is common. */
   rarity: string;
   /** The rarity and kind line as the game words it (Legendary · Longsword), a kicker over the name in the rarity's ink. */
   kind: string;
@@ -27,7 +26,7 @@ export interface ItemCardProps {
   line?: string;
   /** The headline figure, zero or one row of { id, icon, label, value, delta, trend, current }: value is this item's figure, current the equipped one's; trend is up, down or none; delta and current are text, empty hides them. */
   lead: ReadonlyArray<{ id: string; icon: string; label: string; value: string; delta: string; trend: string; current: string }>;
-  /** The other figures, keyed rows of { id, icon, label, value, delta, trend, current } as in `lead`; empty hides the table. Narrow, the current column is dropped. */
+  /** The other figures, keyed rows of { id, icon, label, value, delta, trend, current } as in `lead`: a ruled list of the figure and its change; the equipped figure is read out with the row. Empty hides the list. */
   stats: ReadonlyArray<{ id: string; icon: string; label: string; value: string; delta: string; trend: string; current: string }>;
   /** The flavour text; empty hides it. Hidden on narrow cards. */
   lore: string;
@@ -50,169 +49,151 @@ export interface ItemCardProps {
 /**
  * One item in detail for the player to weigh up: name, rarity, figures
  * compared with what is equipped, lore, and up to two actions (equip, drop).
- * Its art large over a glow of its rarity, the rarity
- * and kind as a kicker in the rarity's ink over the name, the headline
- * figure large with its change against what is equipped, the other figures
- * as rows (this, change, now), the lore under a rule of the rarity, and up
- * to two buttons, with the reason the main one is refused in words. The
- * game words every figure and decides the trend; the card reports equip
+ * A plate rimmed in its rarity: the heading over a glow of that rarity (the
+ * item's art in a slot, the rarity and kind as a kicker in the rarity's ink,
+ * the name, its line), then under a rule the headline figure large with its
+ * change and the equipped figure at the end, the other figures as a ruled
+ * list (icon, name, figure, a triangle and the change in the better green or
+ * the worse red), the lore beside a bar of the rarity, and up to two
+ * buttons at its foot, with the reason the main one is refused in words.
+ * The game words every figure and decides the trend; the card reports equip
  * (the main button, X or pad Y) and discard (the second button). It fills
- * the height it is given: the figures and the lore scroll when needed; the
- * buttons stay at its foot; the art and the name scroll with the figures.
- * Narrow, the art sits in a socket beside the name and the rows drop the
- * equipped column.
- *
- * Dropped against the .svelte: the art's drop-shadow filter and the hero
- * glow's radial shape (a linear wash stands in; filters and radial
- * gradients have no surface here).
+ * the height it is given: the heading, the figures and the lore scroll when
+ * needed; the buttons stay at its foot.
  *
  * Also known as: item tooltip, item details, item inspector, loot card, gear comparison, equipment card, item info.
  */
 export function ItemCard(props: ItemCardProps) {
-  const tier = () => props.rarity || "common";
-  const tiered = () => tier() !== "common";
+  const tier = () => (RARITIES.has(props.rarity) ? props.rarity : "common");
   const canPrimary = () => props.canPrimary ?? true;
   const canSecondary = () => props.canSecondary ?? true;
   return (
     <View
-      class={`@container/item-card-body group/card relative self-center @Layout.pane w-pane-lg max-w-full ${packClass("ItemCard", "root")} max-h-full gap-3 ${packClass("Panel", "frame")} ${packClass("Card", "rarity", tiered() ? tier() : undefined)} ${props.class ?? ""}`}
+      class={`@container/item-card-body relative self-center @Layout.pane w-pane-lg max-w-full max-h-full ${packClass("ItemCard", "root", tier())} ${props.class ?? ""}`}
       label={props.name}
       onAction={props.primary && canPrimary() ? { details: (e) => props.onEquip?.(e) } : undefined}
-      data-tier-common={tier() === "common"}
-      data-tier-uncommon={tier() === "uncommon"}
-      data-tier-rare={tier() === "rare"}
-      data-tier-epic={tier() === "epic"}
-      data-tier-legendary={tier() === "legendary"}
-      data-tier-mythic={tier() === "mythic"}
     >
-      <View class={`absolute inset-x-panel-tight top-sm h-dot ${packClass("ItemCard", "tier-rail")} pointer-events-none`} />
-      <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-2">
-        <View class="w-full gap-0 @max-reflow/item-card-body:flex-row @max-reflow/item-card-body:items-center @max-reflow/item-card-body:gap-2">
-          <View class={`group/hero justify-center items-center w-full ${packClass("ItemCard", "hero")} gap-2 @max-reflow/item-card-body:relative @max-reflow/item-card-body:@Layout.content @max-reflow/item-card-body:w-auto`}>
-            <View class={`absolute inset-0 ${packClass("ItemCard", "hero-wash")} @max-reflow/item-card-body:hidden`} />
-            <View class={`absolute inset-0 ${packClass("ItemCard", "hero-glow")} @max-reflow/item-card-body:hidden`} />
-            <Show when={props.art} fallback={
-              <Icon class="relative size-4xl my-lg @max-reflow/item-card-body:size-icon-art @max-reflow/item-card-body:my-0" name={props.icon} />
-            }>
-              <Image class="relative object-contain size-4xl my-lg @max-reflow/item-card-body:size-icon-art @max-reflow/item-card-body:my-0" src={props.art} />
-            </Show>
-          </View>
-          <View class={`min-h-control pt-2 pb-1 ${packClass("ItemCard", "heading")} w-full px-4 gap-0.5 @max-reflow/item-card-body:@Layout.fill @max-reflow/item-card-body:p-0`}>
+      <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="w-full">
+        <View class="relative flex-row items-center w-full gap-4 px-5 py-4 @max-reflow/item-card-body:gap-3 @max-reflow/item-card-body:px-4 @max-reflow/item-card-body:py-3">
+          <View class={`absolute inset-0 pointer-events-none ${packClass("ItemCard", "glow", tier())}`} />
+          <GameTile size="md" icon={props.icon} image={props.art} rarity={tier()} label={props.name} />
+          <View class="@Layout.fill gap-1.5">
             <Show when={props.kind}>
-              <Text class={`${packClass("ItemCard", "kind")} @max-reflow/item-card-body:whitespace-nowrap @max-reflow/item-card-body:text-ellipsis @max-reflow/item-card-body:overflow-hidden`} label={props.kind}>
-                {props.kind}
-              </Text>
+              <Text class={`truncate ${packClass("ItemCard", "kind", tier())}`}>{props.kind}</Text>
             </Show>
-            <Text class={`${packClass("ItemCard", "name")} @max-reflow/item-card-body:line-clamp-2 @max-reflow/item-card-body:overflow-hidden`} label={props.name}>
+            <Text class={`line-clamp-2 overflow-hidden ${packClass("ItemCard", "name")}`} role="heading" level={3}>
               {props.name}
             </Text>
             <Show when={props.line}>
-              <Text class={`${packClass("ItemCard", "line")} @max-reflow/item-card-body:whitespace-nowrap @max-reflow/item-card-body:text-ellipsis @max-reflow/item-card-body:overflow-hidden`} label={props.line}>
-                {props.line}
-              </Text>
+              <Text class={`truncate ${packClass("ItemCard", "line")}`}>{props.line}</Text>
             </Show>
           </View>
         </View>
-        <For each={props.lead}>
-          {(s) => (
-            <View class={`flex-row flex-wrap items-end py-2 px-3 gap-x-3 gap-y-0.5 ${packClass("Well", "frame")}`} label={s().label}>
-              <View class="@Layout.viewport gap-0.5">
-                <Text class={packClass("ItemCard", "kicker")}>{s().label}</Text>
-                <View class="flex-row items-center flex-wrap gap-1">
-                  <Text class={`${packClass("ItemCard", "value")} whitespace-nowrap`}>
-                    {s().value}
-                  </Text>
-                  <Show when={s().delta}>
-                    <View class={deltaChip} data-trend-down={(s().trend) === "down"} data-trend-up={(s().trend) === "up"}>
-                      <Icon name="play" class="hidden size-dot-lg group-data-trend-up/delta:flex -rotate-90 group-data-trend-down/delta:flex group-data-trend-down/delta:rotate-90" />
-                      <Text class="whitespace-nowrap ">{s().delta}</Text>
-                    </View>
-                  </Show>
+        <Show when={props.lead.length || props.stats.length || props.lore}>
+        <View class={`w-full ${packClass("ItemCard", "rule")}`} role="separator" />
+        <View class="w-full px-5 py-3 gap-1 @max-reflow/item-card-body:px-4">
+          <For each={props.lead}>
+            {(s) => (
+              <View class="flex-row flex-wrap items-end w-full gap-x-3 gap-y-1 pb-2" label={s().label}>
+                <View class="@Layout.content gap-1">
+                  <Text class={packClass("ItemCard", "lead-label")}>{s().label}</Text>
+                  <Text class={`whitespace-nowrap ${packClass("ItemCard", "lead-value")}`}>{s().value}</Text>
                 </View>
-              </View>
-              <Show when={s().current}>
-                <View class="ms-auto items-end text-end gap-0.5">
-                  <Text class={packClass("ItemCard", "kicker")}>
-                    {t("rpg.card.current")}
-                  </Text>
-                  <Text class={`${packClass("ItemCard", "current")} whitespace-nowrap`}>
-                    {s().current}
-                  </Text>
-                </View>
-              </Show>
-            </View>
-          )}
-        </For>
-        <Show when={props.stats.length}>
-          <View role="table" label={props.name}>
-            <View class="flex-row items-center gap-y-0.5 gap-x-1 py-0.5 @max-reflow/item-card-body:hidden" role="row">
-              <Text class={`${packClass("ItemCard", "kicker")} @Layout.fill items-center ps-7`} role="columnheader" label={t("rpg.card.stat")} />
-              <View class="flex-row items-center ms-auto gap-1">
-                <Text class={`${packClass("ItemCard", "kicker")} text-end whitespace-nowrap w-lg`} role="columnheader">
-                  {t("rpg.card.this")}
-                </Text>
-                <View class="w-xl" />
-                <Text class={`${packClass("ItemCard", "kicker")} text-end whitespace-nowrap w-xxl @max-reflow/item-card-body:hidden`} role="columnheader">
-                  {t("rpg.card.current")}
-                </Text>
-              </View>
-            </View>
-            <For each={props.stats}>
-              {(s) => (
-                <View class={`flex-row items-center gap-y-0.5 gap-x-1 ${packClass("ItemCard", "stat-row")} flex-wrap min-h-control py-1`} role="row">
-                  <View class={`flex-row items-center @Layout.viewport w-xl ${packClass("ItemCard", "stat-label")} gap-1`}>
-                    <Icon class="size-icon-lg" name={s().icon} />
-                    <Text class={`${packClass("ItemCard", "stat-name")} whitespace-nowrap`} role="rowheader">{s().label}</Text>
+                <Show when={s().delta}>
+                  <ItemDelta class="pb-1" size="lead" text={s().delta} trend={s().trend} />
+                </Show>
+                <Show when={s().current}>
+                  <View class="ms-auto items-end gap-1 pb-1">
+                    <Text class={packClass("ItemCard", "lead-label")}>{t("rpg.card.current")}</Text>
+                    <Text class={`whitespace-nowrap ${packClass("ItemCard", "current")}`}>{s().current}</Text>
                   </View>
-                  <View class="flex-row items-center ms-auto gap-1">
-                    <Text class={`${packClass("ItemCard", "stat-value")} w-lg text-end whitespace-nowrap`} role="cell">
-                      {s().value}
-                    </Text>
-                    <View class="flex-row items-center justify-center w-xl " role="cell">
-                      <Show when={s().delta}>
-                        <View class={deltaChip} data-trend-down={(s().trend) === "down"} data-trend-up={(s().trend) === "up"}>
-                          <Icon name="play" class="hidden size-dot-lg group-data-trend-up/delta:flex -rotate-90 group-data-trend-down/delta:flex group-data-trend-down/delta:rotate-90" />
-                          <Text class="whitespace-nowrap ">{s().delta}</Text>
-                        </View>
-                      </Show>
-                    </View>
-                    <Text class={`${packClass("ItemCard", "stat-current")} w-xxl text-end whitespace-nowrap @max-reflow/item-card-body:hidden`} role="cell">
-                      {s().current}
-                    </Text>
-                  </View>
-                </View>
-              )}
-            </For>
-          </View>
-        </Show>
-        <Show when={props.lore}>
-          <View class={`ps-2 ${packClass("ItemCard", "lore-rule")} gap-2 @max-reflow/item-card-body:hidden`}>
-            <Text class={packClass("ItemCard", "lore")}>
-              {props.lore}
-            </Text>
-          </View>
+                </Show>
+              </View>
+            )}
+          </For>
+          <Show when={props.stats.length}>
+            <Show when={props.lead.length}>
+              <View class={`w-full ${packClass("ItemCard", "rule")}`} role="separator" />
+            </Show>
+            <View class="w-full" role="list" label={props.name}>
+              <For each={props.stats}>
+                {(s) => (
+                  <ItemStat icon={s().icon} label={s().label} value={s().value} delta={s().delta} trend={s().trend} current={s().current} />
+                )}
+              </For>
+            </View>
+          </Show>
+          <Show when={props.lore}>
+            <View class={`w-full my-1 ${packClass("ItemCard", "rule")} @max-reflow/item-card-body:hidden`} role="separator" />
+            <View class="flex-row w-full gap-2.5 @max-reflow/item-card-body:hidden">
+              <View class={`@Layout.content w-line-thick ${packClass("ItemCard", "lore-bar", tier())}`} />
+              <Text class={`@Layout.fill ${packClass("ItemCard", "lore")}`}>{props.lore}</Text>
+            </View>
+          </Show>
+        </View>
         </Show>
       </Scroll>
       <Show when={props.primary || props.secondary}>
-        <View class={`w-full pt-2 ${packClass("ItemCard", "footer")} gap-1`}>
+        <View class="w-full px-5 pb-5 pt-1 gap-2 @max-reflow/item-card-body:px-4 @max-reflow/item-card-body:pb-4">
           <Show when={props.primary && !canPrimary() && props.reason}>
             <Text class={packClass("ItemCard", "reason")} role="status">{props.reason}</Text>
           </Show>
-          <View class="flex-row items-center w-full gap-1">
+          <View class="flex-row items-center w-full gap-3">
             <Show when={props.primary}>
-              <Button variant="primary" size="lg" class={`@Layout.action.primary gap-1`} disabled={!canPrimary()} label={props.primary} onPress={(e) => props.onEquip?.(e)}>
+              <Button variant="primary" size="lg" class="@Layout.action.primary gap-2" disabled={!canPrimary()} label={props.primary} onPress={(e) => props.onEquip?.(e)}>
                 <Text glyph="details" class={keyCap} />
                 <Text>{props.primary}</Text>
               </Button>
             </Show>
             <Show when={props.secondary}>
-              <Button size="lg" class={`@Layout.action gap-1 @max-reflow/item-card-body:min-h-control`} disabled={!canSecondary()} onPress={(e) => props.onDiscard?.(e)}>
+              <Button size="lg" class="@Layout.action gap-2" disabled={!canSecondary()} onPress={(e) => props.onDiscard?.(e)}>
                 <Text>{props.secondary}</Text>
               </Button>
             </Show>
           </View>
         </View>
       </Show>
+    </View>
+  );
+}
+
+/** A change against what is equipped: a triangle and the figure, in the better green going up, the worse red going down; no trend is plain muted type. */
+export function ItemDelta(props: { text: string; trend: string; size?: "lead" | undefined; class?: string | undefined }): UiChild {
+  const up = () => props.trend === "up";
+  const down = () => props.trend === "down";
+  return (
+    <View
+      class={`@Layout.content flex-row items-center gap-1 ${packClass("ItemCard", "delta", props.size)} ${props.class ?? ""}`}
+      data-up={up()}
+      data-down={down()}
+    >
+      <Show when={up() || down()}>
+        <View class={`size-0 ${packClass("ItemCard", "triangle", props.size)}`} data-up={up()} data-down={down()} />
+      </Show>
+      <Text class="whitespace-nowrap">{props.text}</Text>
+    </View>
+  );
+}
+
+/** One row of a ruled figure list: an icon, the figure's name, the figure, and its change; `current`, the equipped figure, is read out with it. */
+export function ItemStat(props: { icon?: string | undefined; label: string; value: string; delta?: string | undefined; trend?: string | undefined; current?: string | undefined }): UiChild {
+  return (
+    <View
+      class="flex-row items-center w-full min-h-control gap-2.5"
+      role="listitem"
+      label={props.label}
+      description={[props.value, props.current ? `${t("rpg.card.current")} ${props.current}` : ""].filter((x) => x !== "").join(" · ")}
+    >
+      <Show when={props.icon}>
+        <Icon class={`@Layout.content size-icon ${packClass("ItemCard", "stat-icon")}`} name={props.icon!} />
+      </Show>
+      <Text class={`@Layout.fill ${packClass("ItemCard", "stat-name")}`}>{props.label}</Text>
+      <Text class={`@Layout.content whitespace-nowrap text-end ${packClass("ItemCard", "stat-value")}`}>{props.value}</Text>
+      <View class="@Layout.content flex-row justify-end w-xl">
+        <Show when={props.delta}>
+          <ItemDelta text={props.delta!} trend={props.trend ?? "none"} />
+        </Show>
+      </View>
     </View>
   );
 }

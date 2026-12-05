@@ -25,7 +25,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CardFace.name",
         "the card's name",
-        "text-caption @max-xs/card-face-body:text-xs font-bold leading-tight text-fg",
+        "font-display text-caption @max-xs/card-face-body:text-xs font-bold leading-tight text-fg",
     ),
     (
         "CardFace.kind",
@@ -37,12 +37,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the card's rules text",
         "text-xs leading-snug text-fg",
     ),
-    (
-        "CardFace.cost",
-        "the card's cost figure",
-        "text-base font-bold",
-    ),
-    ("CardFace.cost-value", "the cost's number", "tabular-nums"),
+    ("CardFace.cost", "the card's cost figure", ""),
+    ("CardFace.cost-value", "the cost's number", ""),
     (
         "CardHand.frame",
         "the hand's ink",
@@ -51,7 +47,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CardHand.empty",
         "the empty hand's message",
-        "text-sm font-semibold text-fg-muted",
+        "@Type.stage text-stroke-2 text-sm font-semibold text-stage-muted",
     ),
     (
         "CardHand.slot",
@@ -61,12 +57,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CardHand.card",
         "a card in the hand; ringed when selected",
-        "rounded-card transition duration-control group-data-selected/card:ring-regular group-data-selected/card:ring-accent group-data-selected/card:shadow-glow-sm",
+        "rounded-card transition duration-control",
     ),
     (
         "CardHand.play",
         "the play button under the selected card",
-        "shadow-overlay",
+        "@Surface.face.accent rounded-control @Type.label text-2xs",
     ),
     (
         "CardPiles.frame",
@@ -76,22 +72,67 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CardPiles.under",
         "the deepest card under a pile's top",
-        "rounded-control bg-layer-2 inset-ring-hairline inset-ring-border",
+        "@Surface.plate rounded-control opacity-dim",
     ),
     (
         "CardPiles.under-near",
         "the card just under a pile's top",
-        "rounded-control bg-layer-3 inset-ring-hairline inset-ring-border",
+        "@Surface.plate rounded-control",
     ),
     (
         "CardPiles.top",
         "a pile's top card; an empty pile is only an outline",
-        "rounded-control bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border-strong group-data-empty/stack:bg-none group-data-empty/stack:bg-transparent group-data-empty/stack:shadow-none group-data-empty/stack:inset-ring-regular group-data-empty/stack:inset-ring-border",
+        "@Surface.plate rounded-control",
     ),
     ("CardPiles.icon", "a pile's glyph", "text-fg-muted"),
     (
         "CardPiles.count",
         "a pile's count tag; red for the discard pile",
-        "rounded-control bg-fg text-fg-inverse font-display text-base font-bold tabular-nums shadow-plate group-data-kind-discard/pile:bg-none group-data-kind-discard/pile:bg-danger group-data-empty/stack:bg-none group-data-empty/stack:text-fg-muted",
+        "@Type.figure text-base text-stroke-3 text-stroke-outline text-stage-fg group-data-empty/stack:text-stage-muted",
+    ),
+    (
+        "CardFace.frame.playable",
+        "a card the game says can be played: its rim lit in the accent",
+        "ring-regular ring-accent-border",
+    ),
+    (
+        "CardFace.veil",
+        "the shade over the art of a card that cannot be played",
+        "bg-scrim/35",
+    ),
+    (
+        "CardFace.lock",
+        "the socket of the lock on a card that cannot be played",
+        "rounded-full bg-well shadow-edge",
+    ),
+    (
+        "CardFace.lock-icon",
+        "the lock on a card that cannot be played",
+        "text-danger",
+    ),
+    (
+        "CardFace.number",
+        "a number in the rules text",
+        "font-bold text-accent-ink",
+    ),
+    (
+        "CardFace.cost.unplayable",
+        "the cost gem of a card that cannot be played",
+        "@Type.figure text-sm @Surface.well rounded-full text-danger",
+    ),
+    (
+        "CardHand.card.selected",
+        "the picked-up card that can be played: a gilt ring and its glow",
+        "ring-regular ring-accent shadow-slot-selected",
+    ),
+    (
+        "CardHand.card.held",
+        "the picked-up card that cannot be played",
+        "ring-regular ring-border-strong shadow-lift",
+    ),
+    (
+        "CardPiles.top.empty",
+        "an empty pile: a sunk outline where its card would be",
+        "@Surface.well rounded-control",
     ),
 ];

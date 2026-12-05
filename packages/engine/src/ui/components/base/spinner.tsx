@@ -23,9 +23,10 @@ export interface SpinnerProps {
 
 /**
  * Tells the player something is loading or being waited on, with an optional
- * name a screen reader announces. A game loader, not a web ring: a dim rune track, a gold arc running round
- * it, a counter-turning inner arc and a breathing diamond core
- * (`Spinner.track`, `Spinner.arc`, `Spinner.inner`, `Spinner.core`).
+ * name a screen reader announces. A game loader, not a web ring: a sunk
+ * track, a gold arc running round it, a counter-turning inner arc and the
+ * motif's diamond breathing at its core (`Spinner.track`, `Spinner.arc`,
+ * `Spinner.inner`, `Spinner.core`).
  *
  * Also known as: loader, loading indicator, busy indicator, throbber, wait icon, loading ring.
  */
@@ -40,9 +41,9 @@ export function Spinner(props: SpinnerProps) {
       label={props.name || t("component.spinner.name")}
     >
       <View class={`absolute inset-0 ${packClass("Spinner", "track", stage())}`} />
-      <View class={`absolute inset-0 ${packClass("Spinner", "arc", stage())}`} />
+      <View class={`absolute inset-0 ${packClass("Spinner", "arc")}`} />
       <View class={`absolute inset-1/5 ${packClass("Spinner", "inner")}`} />
-      <View class={`size-1/3 ${packClass("Spinner", "core")}`} />
+      <View class={`size-1/4 ${packClass("Spinner", "core")}`} />
     </View>
   );
 }

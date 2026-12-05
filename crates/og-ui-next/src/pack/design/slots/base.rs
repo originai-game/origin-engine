@@ -10,42 +10,42 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Avatar.placeholder",
         "the stand-in icon when there is no picture",
-        "text-fg-muted",
+        "text-fg-subtle",
     ),
     (
         "Avatar.ring",
         "the awarded frame lit round the portrait",
-        "rounded-full ring-thick ring-rim-strong",
+        "border-thick border-gradient-[linear-gradient(180deg,var(--color-edge-hi),var(--color-edge)_45%,var(--color-edge-lo))] shadow-plate",
     ),
     (
         "Avatar.ring.gold",
         "a gold awarded frame",
-        "ring-gold shadow-glow-sm shadow-gold/50",
+        "@Surface.slot.selected rounded-full",
     ),
     (
         "Avatar.ring.epic",
         "an epic awarded frame",
-        "ring-epic shadow-glow-md shadow-epic/55",
+        "@Surface.rim.epic shadow-glow shadow-epic/45",
     ),
     (
         "Avatar.ring.legendary",
         "a legendary awarded frame",
-        "ring-legendary shadow-glow-md shadow-legendary/60",
+        "@Surface.rim.legendary shadow-glow shadow-legendary/45",
     ),
     (
         "Avatar.ring.mythic",
         "a mythic awarded frame",
-        "ring-mythic shadow-glow-lg shadow-mythic/60",
+        "@Surface.rim.mythic shadow-glow-lg shadow-mythic/50",
     ),
     (
         "Avatar.light",
         "the status light on the portrait's rim",
-        "rounded-full ring-regular ring-surface bg-fg-subtle",
+        "@Surface.mark bg-fg-subtle",
     ),
     (
         "Avatar.light.online",
         "the status light while online",
-        "bg-success shadow-glow-sm shadow-success/60",
+        "bg-success",
     ),
     (
         "Avatar.light.away",
@@ -65,18 +65,14 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Avatar.level",
         "the level on a gold hex badge across the portrait's foot",
-        "clip-hex bg-linear-to-b from-gold-hi to-gold-fill text-gold-fill-fg surface-bevel shadow-glow-sm shadow-gold/50 font-display text-lg font-bold tabular-nums",
+        "@Surface.plate rounded-control inset-ring-accent-border @Type.figure text-sm text-accent-ink",
     ),
     (
         "Avatar.name",
         "the name under the portrait",
-        "font-display text-lg font-bold leading-tight text-fg",
+        "@Type.label text-lg text-fg",
     ),
-    (
-        "Avatar.status",
-        "presence in words",
-        "text-sm font-semibold",
-    ),
+    ("Avatar.status", "presence in words", "@Type.kicker"),
     (
         "Avatar.status-ink",
         "presence words while offline",
@@ -105,14 +101,18 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Card.root",
         "the card's own ink and states, over its frame",
-        "disabled:text-fg-subtle transition duration-control hover:-translate-y-xxs",
+        "@Surface.plate disabled:text-fg-subtle transition duration-control hover:-translate-y-xxs",
     ),
     (
         "Card.button",
         "the card's press target when it opens",
-        "rounded-panel focus-visible:inset-ring-regular focus-visible:inset-ring-focus",
+        "rounded-card focus-visible:inset-ring-regular focus-visible:inset-ring-focus",
     ),
-    ("Card.image", "the card's art window", "bg-tile"),
+    (
+        "Card.image",
+        "the card's art window",
+        "bg-tile inset-shadow-sunk",
+    ),
     (
         "Card.glow",
         "the light rising in the card's art, by rarity",
@@ -157,12 +157,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Card.title",
         "the card's title over its art",
-        "font-display text-2xl font-bold uppercase leading-tight text-fg text-shadow-lift",
+        "@Type.title text-2xl tracking-md leading-tight",
     ),
     (
         "Card.badge",
         "the corner banner",
-        "font-display text-sm font-bold uppercase tracking-md corner-cut bg-gold text-gold-fg shadow-glow-sm shadow-gold/50",
+        "@Surface.tag @Type.label text-xs text-accent-ink",
     ),
     (
         "Card.body",
@@ -172,73 +172,63 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Currency.root",
         "the currency readout's own ink and states, over its plate",
-        "disabled:text-fg-subtle",
-    ),
-    (
-        "Currency.icon-well",
-        "the coin socket overlapping the plate's start",
-        "rounded-full bg-linear-to-b from-raised-hi to-raised-lo surface-bevel shadow-raise inset-ring-hairline inset-ring-gold-border",
+        "@Surface.well rounded-capsule disabled:text-fg-subtle",
     ),
     (
         "Currency.name",
         "the resource's name",
-        "text-xs font-semibold text-fg-muted",
+        "@Type.kicker text-fg-muted",
     ),
-    (
-        "Currency.amount",
-        "the amount",
-        "font-display text-2xl font-bold tabular-nums leading-none text-fg",
-    ),
+    ("Currency.amount", "the amount", "@Type.figure text-2xl"),
     (
         "Currency.capacity",
         "the capacity",
-        "text-sm tabular-nums text-fg-muted",
+        "@Type.figure text-sm text-fg-muted",
     ),
     (
         "Currency.full",
         "the Full tag",
-        "text-xs font-bold uppercase tracking-md corner-cut bg-warn text-warn-fg animate-pop",
+        "@Type.kicker text-warn animate-pop",
     ),
     (
         "Currency.rate",
         "the earning rate chip",
-        "text-sm font-semibold rounded-control bg-raised-lo text-success inset-ring-hairline inset-ring-border",
+        "@Type.figure text-sm text-success",
     ),
     (
         "Currency.status",
         "Loading or Unavailable",
-        "text-lg font-semibold text-fg-muted",
+        "@Type.label text-base text-fg-muted",
     ),
     (
         "EmptyState.root",
         "the empty state's own ink, bevelled plate and entrance",
-        "text-fg bg-linear-to-b from-plate-hi/90 to-plate-lo/90 surface-bevel shadow-plate disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
-    ),
-    (
-        "EmptyState.glow",
-        "the soft light behind the emblem",
-        "rounded-full bg-radial from-accent/25 via-accent/6 to-transparent to-70%",
+        "disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
     ),
     (
         "EmptyState.icon-well",
         "the emblem's octagon medallion",
-        "clip-octagon bg-linear-to-b from-raised-hi to-raised-lo surface-bevel surface-lip shadow-raise",
+        "@Surface.slot rotate-45 rounded-control",
     ),
-    ("EmptyState.icon", "the emblem's icon", "text-fg-muted"),
+    (
+        "EmptyState.icon",
+        "the emblem's icon",
+        "text-fg-muted grayscale opacity-muted",
+    ),
     (
         "EmptyState.title",
         "the empty state's title",
-        "font-display text-3xl font-bold uppercase tracking-md text-fg",
+        "@Type.label text-lg text-fg-muted",
     ),
     (
         "EmptyState.body",
         "why the area is empty",
-        "text-lg text-fg-muted",
+        "text-base text-fg-subtle",
     ),
     (
         "EmptyState.hint",
         "the next step, quieter",
-        "text-base text-fg-subtle",
+        "text-sm text-fg-subtle",
     ),
     (
         "GameTile.tile",
@@ -248,47 +238,47 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.tile-state",
         "the tile's active, empty, locked and disabled looks over the pack's tile",
-        "data-active:ring-regular data-active:ring-accent data-active:shadow-glow-sm data-active:shadow-accent/50 data-empty:bg-well data-empty:shadow-sunk data-locked:opacity-quiet disabled:opacity-muted",
+        "data-selected:@Surface.slot.selected data-active:ring-regular data-active:ring-accent data-active:shadow-glow-sm disabled:opacity-muted data-locked:opacity-100",
     ),
     (
         "GameTile.glow",
         "the rarity's light rising from the tile's foot",
-        "bg-linear-to-t from-transparent to-transparent",
+        "bg-linear-to-t from-transparent to-transparent to-75%",
     ),
     (
         "GameTile.glow.common",
         "the rarity's light rising from the tile's foot, common",
-        "from-common/40",
+        "from-common/25",
     ),
     (
         "GameTile.glow.uncommon",
         "the rarity's light rising from the tile's foot, uncommon",
-        "from-uncommon/40",
+        "from-uncommon/45",
     ),
     (
         "GameTile.glow.rare",
         "the rarity's light rising from the tile's foot, rare",
-        "from-rare/40",
+        "from-rare/45",
     ),
     (
         "GameTile.glow.epic",
         "the rarity's light rising from the tile's foot, epic",
-        "from-epic/40",
+        "from-epic/45",
     ),
     (
         "GameTile.glow.legendary",
         "the rarity's light rising from the tile's foot, legendary",
-        "from-legendary/40",
+        "from-legendary/50",
     ),
     (
         "GameTile.glow.mythic",
         "the rarity's light rising from the tile's foot, mythic",
-        "from-mythic/40",
+        "from-mythic/50",
     ),
     (
         "GameTile.empty-well",
         "an empty slot's recessed well",
-        "rounded-control bg-well shadow-sunk inset-ring-hairline inset-ring-border-muted",
+        "@Surface.well rounded-control",
     ),
     (
         "GameTile.placeholder",
@@ -314,7 +304,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.cooldown-text",
         "the cooldown figure",
-        "tabular-nums",
+        "@Type.figure text-xl text-stroke-3 text-stroke-outline text-stage-fg",
     ),
     (
         "GameTile.lock-veil",
@@ -324,27 +314,27 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.lock-icon",
         "the lock over a locked tile",
-        "text-gold",
+        "text-fg-muted grayscale opacity-muted",
     ),
     (
         "GameTile.hotkey",
         "the hotkey glyph",
-        "font-display text-sm font-bold tabular-nums leading-none",
+        "@Surface.key min-w-4 text-xs leading-none tabular-nums",
     ),
     (
         "GameTile.charges",
         "the charges figure",
-        "tabular-nums leading-none",
+        "@Type.figure text-sm text-stroke-3 text-stroke-outline text-stage-fg",
     ),
     (
         "GameTile.equipped",
         "the gold equipped mark",
-        "clip-hex bg-linear-to-b from-gold-hi to-gold-fill text-gold-fill-fg font-display text-sm font-bold shadow-glow-sm shadow-gold/50",
+        "@Surface.mark size-3",
     ),
     (
         "GameTile.cost",
         "a cost figure",
-        "tabular-nums leading-none",
+        "@Type.figure text-sm text-stroke-3 text-stroke-outline text-stage-fg",
     ),
     ("GameTile.cost-ink", "the cost badge's ink", ""),
     (
@@ -355,17 +345,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.count",
         "a stack count",
-        "font-display text-sm font-bold tabular-nums leading-none",
+        "@Type.figure text-base text-stroke-3 text-stroke-outline text-stage-fg",
     ),
     (
         "GameTile.reticle",
         "the selection reticle's corners",
-        "border-gold-hi",
+        "border-accent-hi",
     ),
     (
         "GameTile.caption",
         "the tile's caption",
-        "text-sm font-semibold text-fg",
+        "@Type.label text-sm text-fg",
     ),
     (
         "Pips.root",
@@ -380,86 +370,112 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Pips.empty",
         "the pips' empty message",
-        "text-sm text-fg-muted",
+        "@Type.label text-xs text-fg-subtle",
     ),
     (
         "Pips.loading",
         "the pips' loading message",
-        "text-sm text-fg-muted",
+        "@Type.label text-xs text-fg-muted",
     ),
     (
         "Pips.disabled",
         "the disabled chip",
-        "text-sm rounded-capsule bg-raised-lo inset-ring-hairline inset-ring-border text-fg",
-    ),
-    (
-        "Pips.disabled-text",
-        "the disabled chip's words",
-        "font-semibold",
+        "@Type.kicker text-fg-subtle",
     ),
     (
         "Spinner.track",
         "the loader's dim rune track",
-        "rounded-full border-thick border-track",
+        "rounded-full border-thick border-track shadow-sunk",
     ),
     (
         "Spinner.track.stage",
         "the loader's track over the scene",
-        "border-stage-border",
+        "border-outline",
     ),
     (
         "Spinner.arc",
         "the gold arc running round the track",
-        "rounded-full border-thick border-transparent border-t-gold border-e-gold animate-spin",
-    ),
-    (
-        "Spinner.arc.stage",
-        "the arc over the scene",
-        "border-t-stage-fg border-e-stage-fg",
+        "rounded-full border-thick border-transparent border-t-accent border-e-accent animate-spin",
     ),
     (
         "Spinner.inner",
         "the counter-turning inner arc",
-        "rounded-full border-regular border-transparent border-b-accent animate-[spin_1600ms]",
+        "rounded-full border-regular border-transparent border-b-accent-lo animate-[spin_1600ms]",
     ),
     (
         "Spinner.core",
         "the breathing diamond core",
-        "clip-diamond bg-gold shadow-glow-sm shadow-gold/60 animate-breathe",
+        "@Surface.mark animate-breathe",
     ),
     (
         "ErrorState.root",
         "the error state's own ink, bevelled plate and entrance",
-        "text-fg bg-linear-to-b from-plate-hi/90 to-plate-lo/90 surface-bevel shadow-plate disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
-    ),
-    (
-        "ErrorState.glow",
-        "the red light behind the warning",
-        "rounded-full bg-radial from-danger/30 via-danger/8 to-transparent to-70%",
+        "disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
     ),
     (
         "ErrorState.icon-well",
         "the crimson warning medallion",
-        "clip-octagon bg-linear-to-b from-danger-hi to-danger-lo surface-bevel surface-lip shadow-glow-md shadow-danger/45",
+        "@Surface.slot rotate-45 rounded-control border-gradient-[linear-gradient(180deg,var(--color-danger-hi),var(--color-danger-lo))]",
     ),
-    (
-        "ErrorState.icon",
-        "the warning's icon",
-        "text-danger-fill-fg",
-    ),
+    ("ErrorState.icon", "the warning's icon", "text-danger"),
     (
         "ErrorState.title",
         "the error state's title",
-        "font-display text-3xl font-bold uppercase tracking-md text-fg",
+        "@Type.label text-lg text-fg",
     ),
     (
         "ErrorState.body",
         "the game's explanation",
-        "text-lg text-fg-muted",
+        "text-base text-fg-muted",
     ),
     (
         "ErrorState.code",
         "the support code",
-        "text-sm font-semibold tabular-nums rounded-control bg-well text-fg-muted",
+        "@Type.figure text-xs tracking-md text-fg-muted",
+    ),
+    (
+        "GameTile.empty-mark",
+        "the dull diamond at the heart of an empty slot",
+        "@Surface.mark size-1.5 bg-rim-strong opacity-quiet",
+    ),
+    (
+        "GameTile.equipped-tab",
+        "the gilt tab that carries the game's equipped words in place of the diamond",
+        "@Surface.face @Surface.face.accent rounded-control @Type.label text-2xs",
+    ),
+    (
+        "Currency.root.plain",
+        "the bare icon and figure, with no capsule",
+        "bg-transparent shadow-none",
+    ),
+    (
+        "Currency.amount.compact",
+        "the amount on the one-line capsule",
+        "text-xl",
+    ),
+    (
+        "Currency.rate.drain",
+        "a rate whose sign is minus",
+        "text-danger",
+    ),
+    (
+        "Pips.spent",
+        "a unit's icon while it is spent: the empty silhouette under the fill",
+        "grayscale opacity-muted",
+    ),
+    (
+        "Pips.socket",
+        "the sunk diamond socket a mark unit fills",
+        "@Surface.well rounded-none rotate-45",
+    ),
+    (
+        "Pips.mark",
+        "a mark unit's filled diamond, in the fill's colour",
+        "@Surface.mark bg-current",
+    ),
+    (
+        "Currency.amount.plain",
+        "the bare amount, outlined so it reads on any ground",
+        "text-xl @Type.stage",
     ),
 ];

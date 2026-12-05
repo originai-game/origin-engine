@@ -16,8 +16,9 @@ export interface SwitchOptions {
 
 /**
  * The switch's primitive (ui-sdk's `switchPrimitive`): `Root` (role
- * switch, the press target), `Track` (the slot), `Range` (its glow while
- * on) and `Thumb` (the lever plate that slides along it), built on
+ * switch, the press target), `Track` (the socket), `Range` (the mark in
+ * the socket's free end, gold while on) and `Thumb` (the lever plate that
+ * slides along it), built on
  * `createToggle`.
  * Compose a switch of another shape from it; `Switch` is the built-in.
  */
@@ -39,7 +40,7 @@ export const SwitchPrimitive = definePrimitive({
     root: slot({
       role: "switch",
       focus: "self",
-      class: "@Layout.content focus-visible:@Focus.ring group/switch flex-row items-center justify-between gap-6 min-h-control-lg py-xs px-3 -mx-3 rounded-control text-lg font-semibold transition duration-instant hover:bg-hover disabled:text-fg-subtle",
+      class: "@Layout.content focus-visible:@Focus.ring group/switch flex-row items-center justify-between gap-6 min-h-control-lg py-xs px-3 -mx-3 text-lg font-semibold transition duration-instant",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.control],
     }),
@@ -75,9 +76,11 @@ export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof Switch
 /**
  * Lets the player turn one setting on or off at once (vibration, subtitles), holding a boolean, with its label before a lever that says ON or OFF.
  * A setting that is on or off and takes effect at once, as a game's
- * options screen draws it: its label, then a wide slot whose lever plate
- * says the state (OFF in steel at the start, ON lit at the end) and slides
- * across on a press (`Switch.track`, `.range`, `.thumb`, `.state`).
+ * options screen draws it: a row with its label at the start and, at the
+ * end, a recessed socket whose lever plate says the state (OFF in steel at
+ * the start, ON in gold at the end, a gold mark set in the end it leaves)
+ * and slides across on a press; the row takes the selection bar
+ * (`Switch.root`, `.track`, `.range`, `.thumb`, `.state`).
  *
  * Also known as: toggle switch, on off switch, setting toggle, lever, flip switch.
  */

@@ -8,6 +8,7 @@ export default file.strings({
     "screen.game-over.Left": "{value}",
     "screen.game-over.Revive": "Revive · {price}",
     "screen.game-over.Value": "{value, number}",
+    "screen.game-over.actions": "Run over",
     "screen.game-over.checkpoint": "Last checkpoint",
     "screen.game-over.decline": "No thanks",
     "screen.game-over.newBest": "New best!",

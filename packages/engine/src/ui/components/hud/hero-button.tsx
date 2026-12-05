@@ -46,7 +46,7 @@ export function HeroButton(props: HeroButtonProps) {
   const action = () => (props.action ?? "").trim();
   return (
     <Button
-      class={`group/hero relative flex-row items-center justify-center ${packClass("Hero", "frame")} ${tone() && tone() !== "primary" ? packClass("Hero", "frame", tone()) : ""} ${ready() ? packClass("Hero", "frame", "ready") : ""} ${props.class ?? ""}`}
+      class={`group/hero relative flex-row items-center justify-center ${packClass("Hero", "frame")} ${packClass("Hero", "frame", tone() || "primary")} ${ready() ? packClass("Hero", "ready") : ""} ${props.class ?? ""}`}
       label={props.label}
       description={props.detail}
       disabled={props.disabled}
@@ -65,14 +65,14 @@ export function HeroButton(props: HeroButtonProps) {
         <InputGlyph class={packClass("HeroButton", "key")} action={action() || undefined} keyLabel={key() || undefined} size="lg" disabled={props.disabled} />
       </Show>
       <View class="flex-col items-center gap-y-1 min-w-0">
-        <Text class={`whitespace-nowrap truncate max-w-full ${packClass("Hero", "label")} ${packClass("HeroButton", "label")}`}>{props.label}</Text>
+        <Text class={`whitespace-nowrap truncate max-w-full ${packClass("Hero", "label")}`}>{props.label}</Text>
         <Show when={props.detail}>
           <Text class={`whitespace-nowrap truncate max-w-full ${packClass("HeroButton", "detail")}`}>{props.detail}</Text>
         </Show>
       </View>
       <Show when={charge() >= 0}>
         <View class={packClass("Hero", "charge")} role="meter" valueMin={0} valueMax={100} valueNow={Math.min(charge(), 1) * 100}>
-          <View class={`${packClass("HeroButton", "charge-fill")} ${packClass("Hero", "charge", "fill")}`} style={{ width: `${Math.min(Math.max(charge(), 0), 1) * 100}%` }} />
+          <View class={packClass("HeroButton", "charge-fill")} style={{ width: `${Math.min(Math.max(charge(), 0), 1) * 100}%` }} />
         </View>
       </Show>
     </Button>

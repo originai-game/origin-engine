@@ -1,7 +1,8 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Scroll, Show, Text, createSignal, packClass, type UiEvent, View, t, useViewport } from "@origingame/engine/ui";
+import { For, Scroll, Show, Text, createSignal, packClass, type UiEvent, View, t, useViewport } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
+import { Panel } from "../controls/panel";
 import "./tutorial.en.strings.ts";
 
 export interface TutorialScreenProps {
@@ -23,13 +24,13 @@ export interface TutorialScreenProps {
   y: number;
   /** The step's art (og.load.texture), over the title; 0: none. */
   texture: Texture | 0;
-  /** An icon on the step's badge (dodge, map); default info. */
+  /** An icon in the window's emblem (dodge, map); default info. */
   icon?: string;
   /** The `name` of the element the step points at, anywhere in the UI (name a `View` around an `Icon`): the rest of the screen dims and takes every press, the element stays lit and takes its own, and the card stands under it in place of x and y. Empty: nothing is dimmed and the card stands at x and y. While no element of that name shows, nothing is dimmed and the card stands at x and y. */
   target?: string;
   /** Content drawn over the whole screen, under the spotlight and card; absent: none. */
   highlight?: (() => JSX.Element) | undefined;
-  /** Content on the card under the words, above Skip and Next; absent: none. */
+  /** Content in the window under the words, above Skip and Next; absent: none. */
   hint?: (() => JSX.Element) | undefined;
   /** Fires on Next (the `confirm` action), shown only while the step does not wait. */
   onNext?: (e: UiEvent) => void;
@@ -38,8 +39,9 @@ export interface TutorialScreenProps {
 }
 
 /**
- * A tutorial step's card: a single retained card with the step count and
- * progress bar/pips, the step's art, its words, and Skip beside Next. It
+ * A tutorial step's window: the step's icon and title on its band with the
+ * count under them, its pips, art and words in the body, and Skip beside
+ * Next on the foot band. It
  * anchors cleanly below the spotlight target (with offset clearance so it
  * never covers the target) or at the game's x and y when no target is lit.
  */
@@ -62,53 +64,50 @@ function StepCard(props: TutorialScreenProps) {
         lift={target() ? [0, 1, 0] : [0, 0, 0]}
         clamp="edge"
         clampMargin={margin()}
-        class={`@container/tutorial-card @Layout.pane w-pane-md max-w-full max-h-full transition duration-base ease-out absolute starting:opacity-0 starting:scale-enter pointer-events-auto data-target:mt-4 ${packClass("Panel", "frame")} ${packClass("Tutorial", "card")}`}
-        contentClass="gap-md"
+        class="@container/tutorial-card @Layout.pane w-pane-md max-w-full max-h-full transition duration-base ease-out absolute starting:opacity-0 starting:scale-enter pointer-events-auto data-target:mt-4"
         data-target={target() !== ""}
         style={{
           maxWidth: `${Math.max(0, viewport().width - 2 * margin())}px`,
           maxHeight: `${Math.max(0, viewport().height - 2 * margin())}px`,
         }}
       >
-        <View class="flex-row items-center gap-x-md">
-          <View class={`size-lg @Layout.content items-center justify-center clip-hex ${packClass("Tutorial", "badge")}`}>
-            <Icon class="size-icon-lg" name={props.icon ?? "info"} />
-          </View>
-          <View class="@Layout.fill min-w-0 gap-xs">
-            <Text class="text-sm font-bold tabular-nums text-accent whitespace-nowrap">
-              {t("screen.tutorial.Step", { step: props.step, steps: props.steps })}
-            </Text>
-            <Show when={props.steps > 1}>
-              <View class="flex-row items-center gap-xs" role="progressbar" valueText={t("screen.tutorial.Step", { step: props.step, steps: props.steps })} label={`${pct()}%`}>
-                <For each={Array.from({ length: props.steps }, (_, i) => i)}>
-                  {(i) => <View class={`@Layout.fill h-line-thick rounded-capsule ${packClass("Tutorial", "pip")}`} data-on={i() < props.step} />}
-                </For>
-              </View>
-            </Show>
-          </View>
-        </View>
-        <Show when={props.texture !== 0}>
-          <Art kind="tutorial" src={props.texture} />
-        </Show>
-        <Text class="font-display text-4xl leading-tight font-bold text-fg text-shadow-lift">
-          {props.title}
-        </Text>
-        <Text class="text-lg leading-relaxed text-fg">
-          {props.text}
-        </Text>
-        <Show when={props.hint}>
-          <View>{props.hint?.()}</View>
-        </Show>
-        <View class="flex-row flex-wrap items-center justify-between gap-2 pt-1">
-          <Button variant="ghost" size="md" action="back" onPress={(e) => props.onSkip?.(e)}>
-            <Text>{t("screen.tutorial.skip")}</Text>
-          </Button>
-          <Show when={!props.waits}>
-            <Button variant="primary" size="lg" action="confirm" class="ms-auto min-w-4xl" onPress={(e) => props.onNext?.(e)}>
-              <Text>{t("screen.tutorial.next")}</Text>
-            </Button>
+        <Panel
+          class="w-full"
+          icon={props.icon ?? "info"}
+          title={props.title}
+          subtitle={t("screen.tutorial.Step", { step: props.step, steps: props.steps })}
+          footer={() => (
+            <>
+              <Button variant="ghost" size="md" action="back" onPress={(e) => props.onSkip?.(e)}>
+                <Text>{t("screen.tutorial.skip")}</Text>
+              </Button>
+              <Show when={!props.waits}>
+                <Button variant="primary" size="lg" action="confirm" class="ms-auto min-w-4xl" onPress={(e) => props.onNext?.(e)}>
+                  <Text>{t("screen.tutorial.next")}</Text>
+                </Button>
+              </Show>
+            </>
+          )}
+        >
+          <Show when={props.steps > 1}>
+            <View class="flex-row items-center gap-xs" role="progressbar" valueText={t("screen.tutorial.Step", { step: props.step, steps: props.steps })} label={`${pct()}%`}>
+              <For each={Array.from({ length: props.steps }, (_, i) => i)}>
+                {(i) => <View class={`@Layout.fill h-meter ${packClass("Tutorial", "pip")}`} data-on={i() < props.step || undefined} />}
+              </For>
+            </View>
           </Show>
-        </View>
+          <Show when={props.texture !== 0}>
+            <View class={`overflow-hidden ${packClass("Tutorial", "art")}`}>
+              <Art kind="tutorial" src={props.texture} />
+            </View>
+          </Show>
+          <Text class={`text-lg leading-relaxed ${packClass("Tutorial", "text")}`}>
+            {props.text}
+          </Text>
+          <Show when={props.hint}>
+            <View>{props.hint?.()}</View>
+          </Show>
+        </Panel>
       </Scroll>
     </>
   );
@@ -117,7 +116,7 @@ function StepCard(props: TutorialScreenProps) {
 /**
  * Teaches the player one step at a time and lets them go on or skip: given
  * the step's title, words, art, place in the lesson and an element to spotlight.
- * A tutorial step: a single card with the step's title, what to do, its art
+ * A tutorial step: a small window with the step's title, what to do, its art
  * and progress, and Next (hidden while the step waits for the player) and
  * Skip. Given a target that shows, a translucent spotlight scrim dims around
  * that element while keeping the scene visible, and the card anchors cleanly
@@ -133,7 +132,7 @@ export function TutorialScreen(props: TutorialScreenProps) {
           <View class="absolute inset-0">{props.highlight?.()}</View>
         </Show>
         <View
-          class="group/spot absolute inset-0 data-lit:bg-scrim data-lit:pointer-events-auto"
+          class={`group/spot absolute inset-0 data-lit:pointer-events-auto ${packClass("Tutorial", "spot")}`}
           spotlight={props.target || undefined}
         >
           <StepCard {...props} />

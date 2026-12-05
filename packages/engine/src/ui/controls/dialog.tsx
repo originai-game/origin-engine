@@ -53,7 +53,7 @@ export const ModalPrimitive = definePrimitive({
 export interface DialogProps extends DialogOptions {
   /** A stable id: the probe's `#id`. */
   id?: string | undefined;
-  /** Optional emblem, crest, or warning medallion rendered above the dialog header. */
+  /** Optional emblem, crest, or warning medallion at the top of its body, over the description. */
   emblem?: UiChild | (() => UiChild) | undefined;
   /** Its heading, which screen readers name it by; empty or absent: none. */
   title?: string | undefined;
@@ -77,26 +77,28 @@ export interface DialogProps extends DialogOptions {
   confirmVariant?: ButtonVariant | undefined;
   /** Fires when the built-in confirm / hold-to-confirm button completes. */
   onConfirm?: ((e: UiEvent) => void) | undefined;
-  /** Optional input-hint strip rendered along the bottom of the dialog (`HintBar`). */
+  /** Input hints in a strip under its foot (`HintBar`). */
   hints?: ReadonlyArray<HintEntry> | undefined;
-  /** The buttons, in a row at its foot. */
+  /** The buttons, at the end of its foot. */
   actions?: any;
-  /** What it holds between its header and its buttons (scrolls independently of header/footer). */
+  /** What it holds between its band and its foot, under the description; it scrolls while they stay. */
   children?: any;
 }
 
 /**
  * Asks the player to read or answer something before play goes on, given a title, a description, content and buttons; nothing behind it takes input while `open`.
- * A dialog over a translucent blurred scrim, mounted on the `modal` `<Portal>`
- * ONLY while open. Supports an optional top `emblem`, pinned header/actions,
- * `confirmHold` destructive hold-to-confirm button, and integrated `hints` bar.
+ * A window over a translucent blurred scrim, mounted on the `modal` `<Portal>`
+ * ONLY while open: its title on a band, then an optional `emblem`, the
+ * description and its content, then a foot with its buttons at the end
+ * (`confirmHold` adds a hold-to-confirm one) and, under it, its `hints`.
  * The built-in confirm button takes the focus when there are no `actions`.
  *
  * Also known as: modal, popup, confirm dialog, alert, message box, prompt, window.
  */
 export function Dialog(props: DialogProps): UiChild {
   const canClose = () => props.dismissible !== false && props.showClose !== false;
-  const hasHeader = () => Boolean(props.title || props.description || canClose());
+  const hasHeader = () => Boolean(props.title || canClose());
+  const hasHints = () => Boolean(props.hints && props.hints.length > 0);
   const hasConfirmButton = () => Boolean((props.confirmHold ?? 0) > 0 || props.onConfirm);
   const renderEmblem = () => (typeof props.emblem === "function" ? props.emblem() : props.emblem);
   return (
@@ -110,40 +112,43 @@ export function Dialog(props: DialogProps): UiChild {
             description={props.description}
             class={`${packClass("Dialog", "frame")} ${packClass("Modal", "frame")} ${SIZE_CLASS[props.size ?? "md"]} @Layout.pane max-w-full max-h-full overflow-hidden ${props.panelClass ?? ""}`}
           >
-            <Show when={props.emblem !== undefined}>
-              <View class="@Layout.content flex-row items-center justify-center pb-xs">
-                {renderEmblem()}
-              </View>
-            </Show>
             <Show when={hasHeader()}>
-              <View class={`flex-row items-start justify-between gap-md @Layout.content ${packClass("Dialog", "header")}`}>
-                <View class="flex-col @Layout.viewport min-w-0 gap-xs">
-                  <Show when={props.title}>
-                    <Text class={packClass("Dialog", "title")} role="heading" level={2}>{props.title}</Text>
-                  </Show>
-                  <Show when={props.description}>
-                    <Text class={packClass("Dialog", "body")}>{props.description}</Text>
-                  </Show>
-                </View>
+              <View class={`@Layout.content ${packClass("Dialog", "header")}`}>
+                <Show when={props.title}>
+                  <Text class={`@Layout.viewport min-w-0 ${packClass("Dialog", "title")}`} role="heading" level={2}>{props.title}</Text>
+                </Show>
                 <Show when={canClose()}>
                   <IconButton
                     variant="ghost-muted"
                     size="sm"
                     icon="close"
                     label="Close"
-                    class={`@Layout.content ${packClass("Dialog", "close")}`}
+                    class={`@Layout.content ms-auto ${packClass("Dialog", "close")}`}
                     onPress={(e) => props.onClose?.(e)}
                   />
                 </Show>
               </View>
             </Show>
-            <Show when={props.children !== undefined}>
-              <Scroll class="@Layout.fill min-h-0 mask-scroll-y" contentClass="gap-md">
-                {props.children}
-              </Scroll>
+            <Show when={props.emblem !== undefined || props.description || props.children !== undefined}>
+              <View class={`@Layout.fill min-h-0 ${packClass("Dialog", "content")}`}>
+                <Show when={props.emblem !== undefined}>
+                  <View class="@Layout.content flex-row items-center justify-center">
+                    {renderEmblem()}
+                  </View>
+                </Show>
+                <Show when={props.description}>
+                  <Text class={`@Layout.content ${packClass("Dialog", "body")}`}>{props.description}</Text>
+                </Show>
+                <Show when={props.children !== undefined}>
+                  <Scroll class="@Layout.fill min-h-0 mask-scroll-y" contentClass="gap-md">
+                    {props.children}
+                  </Scroll>
+                </Show>
+              </View>
             </Show>
             <Show when={props.actions !== undefined || hasConfirmButton()}>
-              <View class={`${packClass("Dialog", "actions")} @Layout.content`}>
+              <View class={`@Layout.content ${packClass("Dialog", "actions")}`}>
+                <View class="@Layout.fill" />
                 {props.actions}
                 <Show when={hasConfirmButton()}>
                   <Button
@@ -157,8 +162,8 @@ export function Dialog(props: DialogProps): UiChild {
                 </Show>
               </View>
             </Show>
-            <Show when={props.hints && props.hints.length > 0}>
-              <View class="@Layout.content pt-xs border-t border-border-muted flex-row justify-center">
+            <Show when={hasHints()}>
+              <View class={`@Layout.content justify-center ${packClass("Dialog", "actions")}`}>
                 <HintBar hints={props.hints!} />
               </View>
             </Show>
@@ -185,8 +190,9 @@ export const fixtures: Record<string, Partial<DialogProps>> = {
   destructive: {
     open: true,
     emblem: () => (
-      <View class="size-lg rounded-capsule bg-danger-surface inset-ring-regular inset-ring-danger-border flex items-center justify-center">
-        <Icon name="warning" class="size-icon-lg text-danger" />
+      <View class="relative size-xl items-center justify-center">
+        <View class={`absolute inset-1/6 ${packClass("ErrorState", "icon-well")}`} />
+        <Icon name="alert" class={`relative size-1/2 ${packClass("ErrorState", "icon")}`} />
       </View>
     ),
     title: "Dismantle Relic?",

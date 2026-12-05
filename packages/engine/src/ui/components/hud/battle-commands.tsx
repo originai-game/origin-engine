@@ -31,13 +31,13 @@ export function BattleCommands(props: BattleCommandsProps) {
       class={`group/dock-rpg-commands @container/commands-body @Layout.content flex-col items-center w-full gap-y-1 ${props.class ?? ""}`}
       label={t("rpg.commands.name")} data-compact={dock?.().compact}
     >
-            <View class={`max-w-full ${packClass("Hud", "tray")}`}>
+      <View class="max-w-full">
       <Toolbar class={`@Layout.grid grid-flow-col auto-cols-fr gap-2 @max-reflow/commands-body:grid-flow-row group-data-compact/dock-rpg-commands:grid-flow-row @max-reflow/commands-body:grid-cols-3 group-data-compact/dock-rpg-commands:grid-cols-3`}  label={t("rpg.commands.name")}>
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
           <Button
             class={`flex-row items-center justify-center gap-1 group/cmd flex h-xxl min-w-art @Layout.text px-3 py-0 ${packClass("BattleCommands", "command")}`}
-            variant={c().id === props.selected ? "primary" : undefined}
+            variant="ghost"
             label={c().label}
             selected={c().id === props.selected}
             disabled={!c().enabled}

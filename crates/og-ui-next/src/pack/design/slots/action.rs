@@ -2,14 +2,9 @@
 
 pub const SLOTS: &[(&str, &str, &str)] = &[
     (
-        "ActionButton.charges",
-        "the badge counting an action's charges",
-        "bg-surface-raised text-fg inset-ring-hairline inset-ring-border-strong shadow-plate rounded-capsule",
-    ),
-    (
         "ActionHints.hint",
         "a hint's key-and-action button",
-        "rounded-control transition duration-control text-fg bg-raised-lo shadow-raise inset-shadow-sunk inset-ring-hairline inset-ring-border active:bg-none active:bg-raised-pressed",
+        "rounded-control transition duration-control active:translate-y-0.5",
     ),
     (
         "ActionHints.glyph",
@@ -19,34 +14,38 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "ActionHints.label",
         "a hint's action label",
-        "text-sm font-semibold text-fg-muted",
+        "@Type.label @Type.stage text-sm",
     ),
-    ("ActionHints.hold", "a hint's hold progress line", "bg-fg"),
-    ("AmmoCounter.root", "the ammo readout's ink", "text-fg"),
+    (
+        "ActionHints.hold",
+        "a hint's hold progress line",
+        "@Surface.fill",
+    ),
+    ("AmmoCounter.root", "the ammo readout's ink", ""),
     (
         "AmmoCounter.secondary",
         "the reserve weapon's name on its tag",
-        "text-sm font-semibold text-fg-muted",
+        "@Type.stage text-stroke-2 text-sm font-semibold text-stage-muted",
     ),
     (
         "AmmoCounter.secondary-ammo",
         "the reserve weapon's rounds",
-        "text-base font-bold tabular-nums text-fg @max-xs/ammo:text-caption group-data-compact/ammo:text-caption",
+        "@Type.figure @Type.stage text-stroke-2 text-base @max-xs/ammo:text-caption group-data-compact/ammo:text-caption",
     ),
     (
         "AmmoCounter.mode-pip",
         "a fire-mode pip; data-lit: is a lit one",
-        "-skew-x-22 rounded-capsule bg-sheen data-lit:bg-hud-accent data-lit:shadow-glow-sm",
+        "@Surface.mark size-1.5 bg-track data-lit:bg-accent",
     ),
     (
         "AmmoCounter.weapon",
         "the weapon's name",
-        "font-display text-lg font-bold uppercase tracking-sm text-fg",
+        "@Type.stage text-stroke-2 @Type.kicker text-sm text-hud-accent",
     ),
     (
         "AmmoCounter.magazine",
         "the magazine count; turns with low and empty",
-        "text-8xl leading-flat group-data-low/ammo:text-warn group-data-empty/ammo:text-foe-ink @max-xs/ammo:text-5xl group-data-compact/ammo:text-5xl",
+        "text-8xl group-data-low/ammo:text-stage-warn group-data-empty/ammo:text-stage-danger @max-xs/ammo:text-5xl group-data-compact/ammo:text-5xl",
     ),
     (
         "AmmoCounter.divider",
@@ -56,38 +55,37 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "AmmoCounter.reserve",
         "the reserve rounds",
-        "text-2xl text-fg-muted @max-xs/ammo:text-base group-data-compact/ammo:text-base",
+        "text-3xl text-stage-muted @max-xs/ammo:text-base group-data-compact/ammo:text-base",
     ),
     (
         "AmmoCounter.tick",
         "a round's tick under the count; data-on: is a loaded round",
-        "-skew-x-22 rounded-control bg-track data-on:bg-fg group-data-low/ammo:data-on:bg-warn",
+        "rounded-control bg-track shadow-edge data-on:bg-stage-fg group-data-low/ammo:data-on:bg-warn",
     ),
     (
         "AmmoCounter.strip",
         "the continuous rounds strip's track",
-        "rounded-capsule bg-track",
+        "@Surface.track",
     ),
     (
         "AmmoCounter.strip-fill",
         "the continuous rounds strip's fill",
-        "rounded-capsule bg-fg group-data-low/ammo:bg-warn transition-layout duration-fast ease-out",
+        "@Surface.fill group-data-low/ammo:from-warn-hi group-data-low/ammo:to-warn-lo transition-layout duration-fast ease-out",
     ),
-    ("AmmoCounter.reloading", "the reloading caption", "text-fg"),
     (
         "AmmoCounter.reload-track",
         "the reload progress track",
-        "rounded-capsule bg-track",
+        "@Surface.track",
     ),
     (
         "AmmoCounter.reload-fill",
         "the reload progress fill",
-        "rounded-capsule bg-hud-accent shadow-glow-sm transition-layout duration-fast ease-out",
+        "@Surface.fill transition-layout duration-fast ease-out",
     ),
     (
         "AmmoCounter.empty",
         "the empty-magazine warning",
-        "text-foe-ink animate-pulse",
+        "text-stage-danger animate-pulse",
     ),
     (
         "BossBar.root",
@@ -97,53 +95,59 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "BossBar.mark",
         "the diamond before the boss's name",
-        "rotate-45 bg-foe",
+        "@Surface.mark size-2.5",
     ),
     (
         "BossBar.name",
         "the boss's name",
-        "font-display text-3xl leading-tight font-bold tracking-label uppercase",
+        "@Type.title @Type.stage text-3xl tracking-label",
     ),
     (
         "BossBar.name-small",
         "the boss's name at small size",
-        "@max-sm/boss:text-reading group-data-compact/boss:text-reading",
+        "@max-sm/boss:text-xl group-data-compact/boss:text-xl",
     ),
     (
         "BossBar.epithet",
         "the boss's epithet under its name",
-        "text-xs font-semibold tracking-label uppercase",
-    ),
-    ("BossBar.epithet-ink", "the epithet's ink", "text-fg-muted"),
-    (
-        "BossBar.phase",
-        "a phase marker on the bar; data-passed: is one behind",
-        "rotate-45 data-passed:opacity-muted",
+        "@Type.label @Type.stage text-stroke-2 text-xs tracking-kicker text-stage-muted",
     ),
     (
         "BossBar.icon-frame",
         "the frame round a boss's icon",
-        "inset-ring-hairline inset-ring-danger-border",
+        "@Surface.slot rounded-control",
     ),
-    ("BossBar.icon", "a boss's icon glyph", "text-fg"),
+    (
+        "BossBar.icon",
+        "a boss's icon glyph",
+        "text-accent-ink group-data-fire/weak:text-danger group-data-frost/weak:text-info group-data-shock/weak:text-gold group-data-poison/weak:text-success group-data-dark/weak:text-epic",
+    ),
     ("BossBar.image", "a boss's picture", "rounded-control"),
-    ("CastBar.icon", "the cast's icon glyph", "text-fg"),
+    (
+        "CastBar.icon",
+        "the cast's icon glyph",
+        "text-stage-fg text-shadow-lift",
+    ),
     ("CastBar.image", "the cast's picture", "rounded-control"),
-    ("CastBar.name", "the cast's name", "text-sm font-semibold"),
+    (
+        "CastBar.name",
+        "the cast's name",
+        "@Type.stage text-stroke-2 @Type.label text-sm",
+    ),
     (
         "CastBar.clock",
         "the clock glyph by the time",
-        "text-fg-muted",
+        "text-stage-muted",
     ),
     (
         "CastBar.time",
         "a cast's time left",
-        "text-sm font-bold tabular-nums text-fg",
+        "@Type.figure @Type.stage text-stroke-2 text-sm",
     ),
     (
         "CastBar.interrupted",
         "the interrupted word",
-        "font-display text-base font-bold uppercase text-danger",
+        "@Type.stage text-stroke-2 @Type.label text-sm text-stage-danger",
     ),
     (
         "Celebration.ink.gold",
@@ -175,52 +179,58 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CombatLog.tone.damage",
         "a damage line's ink",
-        "text-danger",
+        "text-stage-danger",
     ),
-    ("CombatLog.tone.heal", "a heal line's ink", "text-success"),
-    ("CombatLog.tone.crit", "a critical line's ink", "text-warn"),
-    ("CombatLog.tone.plain", "a plain line's ink", "text-fg"),
+    (
+        "CombatLog.tone.heal",
+        "a heal line's ink",
+        "text-stage-success",
+    ),
+    (
+        "CombatLog.tone.crit",
+        "a critical line's ink",
+        "text-stage-warn",
+    ),
+    (
+        "CombatLog.tone.plain",
+        "a plain line's ink",
+        "text-stage-muted",
+    ),
     (
         "CombatLog.title",
         "the combat feed's small heading",
-        "text-sm font-bold text-fg-muted text-shadow-tag",
+        "@Type.stage text-stroke-2 @Type.kicker text-hud-accent",
     ),
     (
         "CombatLog.text",
         "a feed line over the scene, inked by its tone",
-        "text-sm font-semibold leading-snug text-shadow-tag group-data-tone-damage/line:text-danger group-data-tone-heal/line:text-success group-data-tone-crit/line:text-warn group-data-tone-crit/line:font-bold",
+        "@Type.stage text-stroke-2 text-sm font-semibold leading-snug group-data-tone-damage/line:text-stage-danger group-data-tone-heal/line:text-stage-success group-data-tone-crit/line:text-stage-warn group-data-tone-crit/line:font-bold",
     ),
     (
         "CombatLog.detail",
         "a feed line's figure (42), large and in its tone",
-        "font-display text-lg font-black italic leading-none tabular-nums text-fg text-shadow-tag group-data-tone-damage/line:text-danger group-data-tone-heal/line:text-success group-data-tone-crit/line:text-warn",
+        "@Type.figure @Type.stage text-stroke-2 text-lg group-data-tone-damage/line:text-stage-danger group-data-tone-heal/line:text-stage-success group-data-tone-crit/line:text-stage-warn",
     ),
     (
         "CombatLog.fade",
         "a feed line's ground: a shade fading into the scene, solid at its start",
-        "bg-linear-to-r from-plate-lo/80 via-plate-lo/45 to-transparent",
+        "@Surface.scrim",
     ),
     (
         "CombatLog.line",
         "a feed line: how it slides in and fades out",
-        "rounded-control transition duration-base ease-out starting:-translate-x-4 exit:opacity-0",
+        "transition duration-base ease-out starting:-translate-x-4 exit:opacity-0",
     ),
     (
         "Combo.label",
         "the combo's caption; turns when broken",
-        "group-data-broken/combo:text-danger",
+        "group-data-broken/combo:text-stage-danger",
     ),
     (
-        "Combo.count-type",
-        "the combo count's display type; lit while active, turns when broken",
-        "font-display text-display-xl leading-none italic group-data-compact/hud-plate:text-display-sm group-data-active/combo:bg-linear-to-b group-data-active/combo:from-gold-hi group-data-active/combo:to-hud-accent group-data-active/combo:bg-clip-text group-data-broken/combo:text-danger",
+        "Combo.broken",
+        "the combo-broken caption",
+        "text-stage-danger animate-shake",
     ),
-    (
-        "Combo.multiplier-type",
-        "the multiplier's slant; muted when broken",
-        "italic group-data-broken/combo:text-fg-muted",
-    ),
-    ("Combo.broken", "the combo-broken caption", "text-danger"),
     (
         "Cooldown.button",
         "a cooldown's button; data-ready: is ready to use",
@@ -229,17 +239,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Crosshair.tick",
         "a hit tick; data-headshot:, data-kill: and data-shieldbreak: by the hit",
-        "rounded-capsule bg-fg ring ring-shade-deep data-headshot:bg-foe data-headshot:shadow-glow-sm data-headshot:shadow-foe data-kill:bg-foe data-kill:shadow-glow-sm data-kill:shadow-foe data-shieldbreak:bg-ally data-shieldbreak:shadow-glow-sm data-shieldbreak:shadow-ally animate-pop",
+        "rounded-capsule bg-stage-fg shadow-edge data-headshot:bg-critical data-headshot:shadow-glow-sm data-headshot:shadow-foe data-kill:bg-critical data-kill:shadow-glow-sm data-kill:shadow-foe data-shieldbreak:bg-ally data-shieldbreak:shadow-glow-sm data-shieldbreak:shadow-ally animate-pop",
     ),
     (
         "Crosshair.arm",
         "a reticle arm; data-aimed: rests on an enemy",
-        "bg-fg ring ring-shade-deep data-aimed:bg-foe",
+        "rounded-capsule bg-stage-fg shadow-edge data-aimed:bg-foe",
     ),
     (
         "Crosshair.circle",
         "the reticle's ring shape",
-        "rounded-full border-regular border-fg ring ring-shade-deep data-aimed:border-foe",
+        "rounded-full border-regular border-stage-fg shadow-edge data-aimed:border-foe",
     ),
     (
         "Crosshair.reload-track",
@@ -254,7 +264,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Crosshair.dot",
         "the reticle's centre dot",
-        "rounded-full bg-fg ring ring-shade-deep data-aimed:bg-foe",
+        "rounded-full bg-stage-fg shadow-edge data-aimed:bg-foe",
     ),
     (
         "Flourish.flight",
@@ -274,12 +284,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Flourish.counter",
         "the counter a flourish flies to",
-        "rounded-field bg-tile border-regular border-border-strong",
-    ),
-    (
-        "HeroButton.label",
-        "a hero button's words by its look: the plate's ink with a lit edge under it",
-        "text-shadow-lift group-data-secondary/hero:text-fg",
+        "@Surface.slot",
     ),
     (
         "HeroButton.key",
@@ -289,7 +294,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HeroButton.detail",
         "the short line under a hero button's words (2 actions left)",
-        "text-sm font-semibold leading-none opacity-quiet",
+        "@Type.label text-xs opacity-quiet",
     ),
     (
         "HeroButton.sheen",
@@ -299,7 +304,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HeroButton.charge-fill",
         "a hero button's charge fill: how it eases to a new value",
-        "transition-layout duration-base ease-out",
+        "h-full @Surface.fill transition-layout duration-base ease-out",
     ),
     (
         "HoldButton.glyph",
@@ -309,42 +314,42 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HoldButton.face",
         "a hold button's face: a big icon disc the hold fills round, above its words",
-        "size-xxl rounded-full items-center justify-center",
+        "@Surface.well size-xxl rounded-full items-center justify-center",
     ),
     (
         "HoldButton.ring",
         "the hold's track round the icon",
-        "corner-round rounded-full border-thick border-shade-deep/50",
+        "corner-round rounded-full border-thick border-outline/70",
     ),
     (
         "HoldButton.ring-fill",
         "the hold filling round the icon, clockwise from the top",
-        "corner-round rounded-full border-thick border-current transition-layout duration-instant ease-out",
+        "corner-round rounded-full border-thick border-accent transition-layout duration-instant ease-out",
     ),
     (
         "HoldButton.wash",
         "the face filling from the bottom as the hold runs",
-        "absolute inset-x-0 bottom-0 bg-current opacity-veil pointer-events-none",
+        "absolute inset-x-0 bottom-0 bg-accent opacity-veil pointer-events-none",
     ),
     (
         "HoldButton.icon",
         "a hold button's big icon",
-        "size-icon-xxl",
+        "size-icon-xxl text-fg text-shadow-lift",
     ),
     (
         "HoldButton.label",
         "a hold button's words",
-        "font-display text-xl font-bold uppercase tracking-md leading-none",
+        "@Type.label text-xl",
     ),
     (
         "HoldButton.flash",
         "the ring of light that bursts when a hold confirms",
-        "rounded-full inset-ring-regular inset-ring-current animate-ping pointer-events-none",
+        "rounded-full inset-ring-regular inset-ring-accent animate-ping pointer-events-none",
     ),
     (
         "HoldButton.hint",
         "the line under a hold button saying what holding does: large display type, outlined so it reads over any scene",
-        "font-display text-xl font-bold leading-tight text-fg text-stroke-3 text-stroke-shade-deep text-shadow-tag",
+        "@Type.label @Type.stage text-base",
     ),
     (
         "HudTimer.root",
@@ -359,91 +364,66 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HudTimer.ring-fill",
         "the timer ring's fill by warning",
-        "corner-round rounded-full border-regular border-gold group-data-warn/hudtimer:border-warn group-data-critical/hudtimer:border-danger transition-layout duration-fast ease-out",
+        "corner-round rounded-full border-regular border-accent group-data-warn/hudtimer:border-warn group-data-critical/hudtimer:border-danger transition-layout duration-fast ease-out",
     ),
     (
         "HudTimer.time",
         "the timer's figure: warning and critical inks, beating in its last seconds",
-        "text-display-md data-warn:text-warn data-critical:text-danger data-paused:animate-pulse",
+        "text-display-md data-warn:text-stage-warn data-critical:text-stage-danger data-paused:animate-pulse",
     ),
     (
         "HudTimer.label",
         "the timer's caption (Round 2), as large as a couch reads it",
-        "text-xl text-fg",
+        "text-base text-stage-fg",
     ),
-    ("Killfeed.root", "the killfeed's ink", "text-fg"),
+    ("Killfeed.root", "the killfeed's ink", ""),
     (
         "Killfeed.ink.self",
         "the player's own name in a kill",
-        "text-hud-accent-ink",
+        "text-hud-accent",
     ),
-    (
-        "Killfeed.ink.ally",
-        "an ally's name in a kill",
-        "text-ally-ink",
-    ),
-    (
-        "Killfeed.ink.foe",
-        "an enemy's name in a kill",
-        "text-foe-ink",
-    ),
+    ("Killfeed.ink.ally", "an ally's name in a kill", "text-ally"),
+    ("Killfeed.ink.foe", "an enemy's name in a kill", "text-foe"),
     (
         "Killfeed.ink.neutral",
         "a killer's name with no team",
-        "text-fg",
+        "text-stage-fg",
     ),
     (
         "Killfeed.ink.victim",
         "a victim's name with no team",
-        "text-fg-muted",
+        "text-stage-muted",
     ),
     (
         "Killfeed.weapon",
         "the weapon or kind glyph in a kill",
-        "text-fg-muted",
+        "text-stage-muted",
     ),
     (
         "Killfeed.headshot",
         "a kill's headshot mark",
-        "text-sm font-black uppercase text-foe-ink text-shadow-none",
-    ),
-    ("ObjectiveList.root", "the objectives' ink", "text-fg"),
-    (
-        "ObjectiveList.heading.quest",
-        "the quest objectives' heading",
-        "text-gold",
-    ),
-    (
-        "ObjectiveList.heading.accent",
-        "the objectives' heading",
-        "text-hud-accent-ink",
+        "@Type.label @Type.stage text-stroke-2 text-xs text-stage-danger",
     ),
     (
         "ObjectiveList.title",
         "the quest's name",
-        "font-display text-2xl font-bold leading-tight",
+        "@Type.stage text-stroke-2 font-display text-2xl font-bold leading-tight",
     ),
     (
         "ObjectiveList.distance",
         "the distance badge",
-        "tabular-nums",
-    ),
-    (
-        "ObjectiveList.item",
-        "an objective; data-current: is the current one",
-        "text-fg-muted data-current:text-fg",
-    ),
-    (
-        "ObjectiveList.mark",
-        "the diamond before an objective",
-        "rotate-45",
+        "@Type.figure @Type.stage text-stroke-2 text-sm text-stage-muted",
     ),
     (
         "ObjectiveList.text",
         "an objective's line",
-        "text-lg font-semibold group-data-done/objective:line-through",
+        "@Type.stage text-stroke-2 text-base font-semibold leading-snug text-stage-muted group-data-current/objective:text-stage-fg group-data-done/objective:line-through",
     ),
-    ("ObjectiveList.tag", "an objective's tag", "tabular-nums"),
+    (
+        "ObjectiveList.tag",
+        "an objective's tag",
+        "@Type.figure @Type.stage text-stroke-2 text-sm text-hud-accent",
+    ),
     (
         "OrbMeter.sheen",
         "the orb's top sheen",
@@ -474,31 +454,26 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a pickup line's entrance: it slides in from the side (a transform only, no subtree fade, so a busy feed adds no offscreen layers)",
         "transition-transform duration-base ease-out starting:translate-x-lg",
     ),
-    ("PickupFeed.icon", "a pickup's icon glyph", "text-fg"),
+    ("PickupFeed.icon", "a pickup's icon glyph", "text-stage-fg"),
     (
         "PickupFeed.name",
         "a pickup's name",
-        "text-xl font-bold text-fg",
+        "@Type.stage text-stroke-2 text-base font-semibold",
     ),
     (
         "PickupFeed.detail",
         "a pickup's detail",
-        "text-base text-fg-muted",
+        "@Type.stage text-stroke-2 text-sm text-stage-muted",
     ),
     (
         "PickupFeed.quantity",
         "a pickup's amount, large; data-down: is a loss",
-        "font-display text-3xl font-black italic tabular-nums text-success data-down:text-danger",
+        "@Type.figure @Type.stage text-stroke-2 text-xl text-stage-success data-down:text-stage-danger",
     ),
     (
         "PickupFeed.note",
         "the feed's empty or loading note",
-        "text-sm",
-    ),
-    (
-        "PickupFeed.note-ink",
-        "the empty or loading note's ink",
-        "text-fg-muted",
+        "@Type.stage text-stroke-2 text-sm text-stage-muted",
     ),
     (
         "ProgressRing.fill",
@@ -508,17 +483,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "QtePrompt.state.success",
         "a quick-time prompt's ink once passed",
-        "text-success",
+        "text-stage-success",
     ),
     (
         "QtePrompt.state.failed",
         "a quick-time prompt's ink once failed",
-        "text-danger",
+        "text-stage-danger",
     ),
     (
         "QtePrompt.state.waiting",
         "a quick-time prompt's ink while waiting",
-        "text-fg-muted",
+        "text-stage-muted",
     ),
     (
         "QtePrompt.root",
@@ -528,22 +503,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "QtePrompt.label",
         "the prompt's words",
-        "font-display text-xl font-bold text-fg text-shadow-tag",
+        "@Type.label @Type.stage text-xl",
     ),
     (
         "QtePrompt.key-glyph",
         "the key's glyph on its cap",
-        "text-2xl font-bold",
+        "text-2xl",
     ),
     (
         "QtePrompt.key",
         "the key's words on its cap",
-        "text-lg leading-none font-black text-shadow-none",
+        "@Type.label text-lg font-black",
     ),
     (
         "QtePrompt.mode",
         "how to press it (Hold, Mash)",
-        "text-sm font-bold uppercase text-hud-accent-ink",
+        "@Type.kicker text-sm text-stroke-2 text-stroke-outline text-shadow-lift text-hud-accent",
     ),
     (
         "QtePrompt.remaining",
@@ -553,7 +528,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "QtePrompt.result",
         "the pass or fail caption",
-        "text-caption font-semibold",
+        "@Type.label @Type.stage text-base",
     ),
     ("RadialMenu.root", "the radial menu's disc", "rounded-full"),
     ("RadialMenu.clip", "the radial menu's ring", "rounded-full"),
@@ -577,23 +552,19 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RadialMenu.icon",
         "an item's icon",
-        "text-fg group-data-chosen/radialitem:text-accent-fg group-data-disabled/radialitem:opacity-dim",
+        "text-fg group-data-chosen/radialitem:text-accent-fill-fg group-data-disabled/radialitem:opacity-dim",
     ),
     (
         "RadialMenu.label",
         "an item's label",
-        "text-caption @max-xs/radial-menu:text-xs leading-none text-fg group-data-chosen/radialitem:text-accent-fg group-data-chosen/radialitem:font-bold group-data-disabled/radialitem:opacity-dim",
+        "@Type.label text-caption @max-xs/radial-menu:text-xs text-fg group-data-chosen/radialitem:text-accent-fill-fg group-data-disabled/radialitem:opacity-dim",
     ),
     (
         "RadialMenu.cost-icon",
         "an item's cost glyph",
         "text-fg group-data-chosen/radialitem:text-accent-fg",
     ),
-    (
-        "RadialMenu.cost",
-        "an item's cost",
-        "text-xs leading-none font-bold tabular-nums",
-    ),
+    ("RadialMenu.cost", "an item's cost", "@Type.figure text-xs"),
     (
         "RadialMenu.cost-ink.short",
         "a cost the player cannot pay",
@@ -612,7 +583,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RadialMenu.hub-label",
         "the chosen item's name in the hub",
-        "text-caption @max-xs/radial-menu:text-xs font-semibold text-fg",
+        "@Type.label text-caption @max-xs/radial-menu:text-xs text-fg",
     ),
     (
         "RadialMenu.hub-detail",
@@ -627,115 +598,99 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "StarBar.label",
         "a star bar's label",
-        "text-caption text-fg-muted",
+        "@Type.stage text-stroke-2 @Type.label text-xs tracking-label text-stage-muted",
     ),
     (
         "StarBar.value",
         "a star bar's figure",
-        "text-display-sm font-bold tabular-nums text-fg group-data-compact/starbar:text-xl",
+        "@Type.figure @Type.stage text-display-sm group-data-compact/starbar:text-xl",
     ),
     (
         "StarBar.track",
         "the track joining the stars",
-        "rounded-capsule bg-bg-subtle",
+        "@Surface.track",
     ),
-    ("StarBar.fill", "the fill along the track", "bg-gold"),
+    (
+        "StarBar.fill",
+        "the fill along the track",
+        "@Surface.fill rounded-none",
+    ),
     (
         "StarBar.star",
         "a star's disc",
-        "rounded-full border bg-gold-fg",
+        "@Surface.slot rounded-full",
     ),
     (
         "StarBar.star.lit",
         "a reached star's edge",
-        "border-gold data-lit:animate-beat",
-    ),
-    (
-        "StarBar.star.unlit",
-        "an unreached star's edge",
-        "border-rim-strong",
+        "@Surface.slot.selected data-lit:animate-beat",
     ),
     (
         "StarBar.star-icon.lit",
         "a reached star's glyph",
-        "text-gold",
+        "text-accent",
     ),
     (
         "StarBar.star-icon.unlit",
         "an unreached star's glyph",
-        "text-fg-muted",
+        "text-track",
     ),
-    (
-        "StatBar.label-type",
-        "a stat's short name",
-        "font-display text-base font-bold text-fg",
-    ),
-    (
-        "StatBar.value-type",
-        "a stat's figure: big, tabular",
-        "font-display text-2xl font-black italic leading-none tabular-nums text-fg",
-    ),
-    ("StatBar.root", "a stat bar's ink", "text-fg"),
+    ("StatBar.root", "a stat bar's ink", ""),
     (
         "StatusGrid.edge.magic",
         "a magic debuff's edge",
-        "inset-ring-info",
+        "inset-ring-regular inset-ring-info",
     ),
-    ("StatusGrid.edge.curse", "a curse's edge", "inset-ring-epic"),
+    (
+        "StatusGrid.edge.curse",
+        "a curse's edge",
+        "inset-ring-regular inset-ring-epic",
+    ),
     (
         "StatusGrid.edge.poison",
         "a poison's edge",
-        "inset-ring-success",
+        "inset-ring-regular inset-ring-success",
     ),
     (
         "StatusGrid.edge.disease",
         "a disease's edge",
-        "inset-ring-warn",
+        "inset-ring-regular inset-ring-warn",
     ),
     (
         "StatusGrid.edge.bleed",
         "a bleed's edge",
-        "inset-ring-danger",
+        "inset-ring-regular inset-ring-danger",
     ),
     (
         "StatusGrid.edge.debuff",
         "a debuff's edge of no named type",
-        "inset-ring-danger",
+        "inset-ring-regular inset-ring-danger",
     ),
-    (
-        "StatusGrid.edge.buff",
-        "a buff's edge",
-        "inset-ring-border-strong",
-    ),
+    ("StatusGrid.edge.buff", "a buff's edge", ""),
     (
         "StatusGrid.tile",
         "an effect tile",
-        "rounded-control bg-linear-to-b from-raised-lo to-surface ring ring-shade-deep inset-ring-hairline",
+        "@Surface.slot rounded-control bg-radial from-raised-lo to-tile",
     ),
     (
         "StatusGrid.icon",
         "an effect's glyph; pulses while expiring",
-        "text-fg text-shadow-tag group-data-expiring/statusgrid:animate-pulse",
+        "text-shadow-lift group-data-expiring/statusgrid:animate-pulse",
     ),
     (
         "StatusGrid.sweep",
         "the shade sweeping an effect's time away",
-        "nine-tile bg-shade-deep",
-    ),
-    (
-        "StatusGrid.badge",
-        "an effect's stacks or time badge",
-        "bg-raised-pressed inset-ring-hairline inset-ring-border rounded-control text-xs font-bold tabular-nums text-fg text-shadow-lift",
+        "nine-tile bg-scrim-heavy",
     ),
     (
         "StatusGrid.more",
         "the tile counting effects not shown",
-        "rounded-control bg-linear-to-b from-raised-lo to-surface ring ring-shade-deep inset-ring-hairline inset-ring-border-strong",
+        "@Surface.slot rounded-control",
     ),
     (
         "StatusGrid.more-count",
         "the count of effects not shown",
-        "text-reading font-bold tabular-nums text-fg text-shadow-lift",
+        "@Type.figure text-sm",
     ),
     (
         "TouchControls.pad-arm",
@@ -766,47 +721,87 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "TouchControls.pad-rim",
         "the d-pad's rim",
-        "nine-cross-rim bg-rim-soft",
+        "nine-cross-rim bg-outline",
     ),
     (
         "VitalsPanel.root",
         "the vitals' ink; data-down: is downed",
-        "text-fg data-down:opacity-dim",
+        "data-down:opacity-dim",
     ),
     ("VitalsPanel.portrait", "the portrait's ground", "bg-tile"),
     (
         "VitalsPanel.portrait-icon",
         "the portrait's fallback glyph",
-        "text-fg-muted",
+        "text-stage-muted",
     ),
     (
         "VitalsPanel.level",
         "the level badge",
-        "text-caption font-bold tabular-nums",
-    ),
-    (
-        "VitalsPanel.level-shape",
-        "the level badge's shape",
-        "rounded-capsule",
+        "@Surface.tag @Type.figure text-xs text-accent-ink px-2 py-0.5 shadow-edge inset-ring-accent-border group-data-compact/vitals:text-2xs group-data-compact/vitals:px-1 group-data-compact/vitals:py-0",
     ),
     (
         "VitalsPanel.name",
         "the player's name",
-        "font-display text-lg font-bold uppercase tracking-sm",
+        "@Type.title @Type.stage text-2xl tracking-wide",
     ),
     (
         "VitalsPanel.health",
         "the health figure; turns when low",
-        "text-title group-data-low/vitals:text-danger",
+        "text-3xl group-data-low/vitals:text-stage-danger",
     ),
     (
         "VitalsPanel.health-max",
         "the health maximum",
-        "text-caption tabular-nums text-fg-muted",
+        "@Type.figure @Type.stage text-stroke-2 text-base text-stage-muted",
     ),
     (
         "VitalsPanel.mana",
         "the mana figure",
-        "text-caption leading-none font-semibold tabular-nums text-fg-muted",
+        "@Type.figure @Type.stage text-stroke-2 text-sm text-stage-muted",
+    ),
+    (
+        "QtePrompt.halo",
+        "the ring that closes on the key as time runs out",
+        "rounded-capsule border-thick border-accent/70",
+    ),
+    (
+        "QtePrompt.disc",
+        "the sunk dish the key sits in",
+        "@Surface.well rounded-capsule min-w-24 min-h-24 p-3",
+    ),
+    (
+        "QtePrompt.disc.resolved",
+        "the dish once the prompt has its verdict or cannot be answered",
+        "opacity-soft",
+    ),
+    (
+        "QtePrompt.hold",
+        "the share of a hold already held, swept round the dish",
+        "rounded-capsule bg-accent/35",
+    ),
+    (
+        "QtePrompt.ring-track",
+        "the countdown ring's sunk track round the dish",
+        "nine-capsule-ring bg-outline/80",
+    ),
+    (
+        "QtePrompt.ring",
+        "the countdown ring: the time left, gold",
+        "nine-capsule-ring bg-accent transition-layout duration-fast ease-out",
+    ),
+    (
+        "QtePrompt.ring.urgent",
+        "the countdown ring when time is short",
+        "bg-foe",
+    ),
+    (
+        "QtePrompt.ring.success",
+        "the ring once the prompt is answered",
+        "bg-success",
+    ),
+    (
+        "QtePrompt.ring.failed",
+        "the ring once the prompt failed or ran out",
+        "bg-danger",
     ),
 ];

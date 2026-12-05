@@ -1,6 +1,7 @@
 import { For, Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { ProgressRing } from "../components/hud/progress-ring";
 import { Button } from "../controls/button";
+import { MenuEntry, MenuList } from "../controls/menu-list";
 import { ScreenFooter } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./game-over.en.strings.ts";
@@ -25,7 +26,7 @@ export interface GameOverScreenProps {
   score: number;
   /** The best score, beside the run's. */
   best: number;
-  /** A revive is offered: its panel shows, Revive takes the focus and Retry is no longer the main action; default false. */
+  /** A revive is offered: its plate shows and Revive takes the focus from Retry; default false. */
   offer?: boolean;
   /** The revive's price, as text in the Revive button (50 gems, Watch an ad). */
   price: string;
@@ -35,19 +36,19 @@ export interface GameOverScreenProps {
   maxLeft?: number | undefined;
   /** A checkpoint exists: Checkpoint shows when `onCheckpoint` is given; default false. */
   checkpoint?: boolean;
-  /** Content in the revive panel above its buttons (only while `offer`); absent: none. */
+  /** Content in the revive plate above its buttons (only while `offer`); absent: none. */
   offerArt?: (() => JSX.Element) | undefined;
-  /** The run's figures as tiles under the score (Time, Kills, Wave), each game-formatted; empty or absent: none. */
+  /** The run's figures, set between rules under the score (Time, Kills, Wave), each game-formatted; empty or absent: none. */
   stats?: ReadonlyArray<GameOverStat> | undefined;
   /** Fires on Checkpoint (shown only with `checkpoint`). */
   onCheckpoint?: ((e: UiEvent) => void) | undefined;
-  /** Fires on the revive panel's decline. Absent: no decline. */
+  /** Fires on the revive plate's decline. Absent: no decline. */
   onDecline?: ((e: UiEvent) => void) | undefined;
   /** Fires on Quit. Absent: no Quit. */
   onQuit?: ((e: UiEvent) => void) | undefined;
-  /** Fires on Retry (or the `confirm` action when no revive is offered). Absent: no Retry. */
+  /** Fires on Retry (the menu's first entry, focused when no revive is offered). Absent: no Retry. */
   onRetry?: ((e: UiEvent) => void) | undefined;
-  /** Fires on Revive in the offer panel. Absent: no Revive button. */
+  /** Fires on Revive in the offer plate. Absent: no Revive button. */
   onRevive?: ((e: UiEvent) => void) | undefined;
 }
 
@@ -56,10 +57,10 @@ export interface GameOverScreenProps {
  * checkpoint or quit: given the score, best, run stats and any revive offer.
  * A defeat screen: the title huge in the defeat colour between red rules,
  * stamped in with a sound; the run's score rolling up with the best beside
- * it; the run's stats as tiles rising one after another; then a revive
- * offer with its countdown ring when the game makes one, and Retry as the
- * gold main action with Checkpoint and Quit beneath. A button shows only
- * when its handler is given.
+ * it; the run's stats as figures between rules, rising one after another;
+ * then the menu (Retry, Checkpoint, Quit) beside a revive offer with its
+ * countdown ring when the game makes one. An entry shows only when its
+ * handler is given.
  *
  * Also known as: death screen, defeat screen, you died, continue screen, retry screen, fail screen, lose screen.
  */
@@ -81,50 +82,71 @@ export function GameOverScreen(props: GameOverScreenProps) {
       footer={() => <ScreenFooter align="center" hints={[{ action: "confirm", label: t("screen.common.select") }]} />}
     >
       <View class="flex-col items-center gap-md max-w-full">
-        <View class={`w-6xl max-w-full h-line-thick ${packClass("GameOver", "rule")}`} />
+        <View class={`w-6xl max-w-full ${packClass("GameOver", "rule")}`} />
         <Text
           sound="error"
           class={`max-w-full text-center ${packClass("GameOver", "title")} animate-stamp @max-reflow/game-over-body:text-display-xl phone-landscape:text-display-lg`}
         >
           {props.title}
         </Text>
-        <View class={`w-6xl max-w-full h-line-thick ${packClass("GameOver", "rule")}`} />
+        <View class={`w-6xl max-w-full ${packClass("GameOver", "rule")}`} />
       </View>
 
-      <View class="flex-row flex-wrap items-end justify-center gap-xxl animate-[pop_260ms_180ms] phone-landscape:gap-lg">
-        <View class="items-center gap-xxs">
-          <Text class="text-lg font-semibold text-stage-muted text-shadow-bg">{t("screen.game-over.score")}</Text>
+      <View class="flex-row flex-wrap items-end justify-center gap-x-xxl gap-y-sm animate-[pop_260ms_180ms] phone-landscape:gap-x-lg">
+        <View class="items-center gap-xs">
+          <Text class={packClass("Screen", "kicker")}>{t("screen.game-over.score")}</Text>
           <Text class={`${packClass("Screen", "figure")} ${packClass("Count", "roll")} @max-reflow/game-over-body:text-display-xl`}>
             {t("screen.game-over.Value", { value: props.score })}
           </Text>
         </View>
-        <View class={`flex-row items-center gap-sm px-lg py-sm corner-cut ${packClass("GameOver", "best")}`} data-new={newBest()}>
-          <Icon class="size-icon-lg" name="crown" />
-          <Text class="font-display text-2xl font-bold tabular-nums">
+        <View class={`flex-row items-center gap-sm pb-sm ${packClass("GameOver", "best")}`} data-new={newBest() || undefined}>
+          <Icon class="size-icon" name="crown" />
+          <Text class="tabular-nums whitespace-nowrap">
             {newBest() ? t("screen.game-over.newBest") : t("screen.game-over.Best", { best: props.best })}
           </Text>
         </View>
       </View>
 
       <Show when={(props.stats ?? []).length > 0}>
-        <View class={`flex-row flex-wrap justify-center gap-md max-w-full ${packClass("List", "cascade")}`}>
-          <For each={props.stats ?? []} key={(s) => s.id}>
-            {(s) => (
-              <View class={`w-action items-center gap-xxs px-md py-md corner-cut ${packClass("GameOver", "stat")} ${packClass("List", "item")}`} label={`${s().label} ${s().value}`}>
-                <Show when={s().icon}>
-                  <Icon class="size-icon-lg text-fg-muted" name={s().icon!} />
+        <View class={`flex-row flex-wrap justify-center items-stretch max-w-full ${packClass("List", "cascade")}`}>
+          <For each={props.stats ?? []}>
+            {(s, i) => (
+              <>
+                <Show when={i() > 0}>
+                  <View class={`w-line self-stretch ${packClass("GameOver", "stat-rule")}`} />
                 </Show>
-                <Text class="font-display text-3xl font-bold tabular-nums text-fg leading-flat">{s().value}</Text>
-                <Text class="text-sm font-semibold text-fg-muted text-center">{s().label}</Text>
-              </View>
+                <View class={`min-w-action items-center gap-xs px-lg py-xs ${packClass("List", "item")}`} label={`${s().label} ${s().value}`}>
+                  <View class="flex-row items-center gap-xs">
+                    <Show when={s().icon}>
+                      <Icon class={`size-icon-sm ${packClass("GameOver", "stat-icon")}`} name={s().icon!} />
+                    </Show>
+                    <Text class={packClass("GameOver", "stat")}>{s().value}</Text>
+                  </View>
+                  <Text class={`text-center ${packClass("GameOver", "stat-label")}`}>{s().label}</Text>
+                </View>
+              </>
             )}
           </For>
         </View>
       </Show>
 
-      <View class="flex-row flex-wrap items-stretch justify-center gap-lg w-pane-xl max-w-full @max-md/game-over-body:flex-col">
+      <View class="flex-row flex-wrap items-center justify-center gap-xl w-pane-xl max-w-full @max-md/game-over-body:flex-col @max-md/game-over-body:items-stretch">
+        <Show when={props.onRetry || props.onQuit || (props.checkpoint && props.onCheckpoint)}>
+          <MenuList label={t("screen.game-over.actions")} class="w-pane-xs max-w-full @max-md/game-over-body:w-full">
+            <Show when={props.onRetry}>
+              <MenuEntry id="Retry" size="md" label={t("screen.game-over.retry")} autofocus={!props.offer} onPress={(e) => props.onRetry?.(e)} />
+            </Show>
+            <Show when={props.checkpoint && props.onCheckpoint}>
+              <MenuEntry id="Checkpoint" size="md" label={t("screen.game-over.checkpoint")} onPress={(e) => props.onCheckpoint?.(e)} />
+            </Show>
+            <Show when={props.onQuit}>
+              <MenuEntry id="Quit" size="md" minor label={t("screen.game-over.quit")} onPress={(e) => props.onQuit?.(e)} />
+            </Show>
+          </MenuList>
+        </Show>
+
         <Show when={props.offer}>
-          <View class={`@Layout.fill min-w-0 flex-row items-center gap-md p-md corner-cut ${packClass("GameOver", "offer")}`}>
+          <View class={`w-pane-sm max-w-full flex-row items-center gap-md p-md ${packClass("GameOver", "offer")}`}>
             <ProgressRing
               class="@Layout.content"
               value={ringShare()}
@@ -132,7 +154,7 @@ export function GameOverScreen(props: GameOverScreenProps) {
               tone="danger"
             />
             <View class="@Layout.fill min-w-0 gap-sm">
-              <Text class="font-display text-xl font-bold text-fg">{t("screen.game-over.revive")}</Text>
+              <Text class={packClass("GameOver", "offer-title")}>{t("screen.game-over.revive")}</Text>
               <Show when={props.offerArt}>
                 <View class="self-stretch">{props.offerArt?.()}</View>
               </Show>
@@ -149,33 +171,6 @@ export function GameOverScreen(props: GameOverScreenProps) {
             </View>
           </View>
         </Show>
-
-        <View class="@Layout.fill min-w-0 flex-col justify-center gap-sm">
-        <Show when={props.onRetry}>
-          <Button
-            variant={props.offer ? "neutral" : "primary"}
-            size="lg"
-            action={props.offer ? undefined : "confirm"}
-            leadingIcon="refresh"
-            onPress={(e) => props.onRetry?.(e)}
-            autofocus={!props.offer}
-          >
-            <Text>{t("screen.game-over.retry")}</Text>
-          </Button>
-        </Show>
-        <View class="flex-row gap-sm">
-          <Show when={props.checkpoint && props.onCheckpoint}>
-            <Button class="@Layout.fill" size="md" leadingIcon="flag" onPress={(e) => props.onCheckpoint?.(e)}>
-              <Text>{t("screen.game-over.checkpoint")}</Text>
-            </Button>
-          </Show>
-          <Show when={props.onQuit}>
-            <Button class="@Layout.fill" size="md" leadingIcon="home" onPress={(e) => props.onQuit?.(e)}>
-              <Text>{t("screen.game-over.quit")}</Text>
-            </Button>
-          </Show>
-        </View>
-        </View>
       </View>
     </ScreenStage>
   );

@@ -7,9 +7,9 @@ export interface QuestTrackerProps {
   label: string;
   /** The quest's name under the heading; empty hides the tracker. */
   name: string;
-  /** The quest's steps in order, each { id, text, done, tag? }: id a stable key, text its words, done once finished, tag a short badge after it (1 / 3; empty is none). The first not done is current and stays shown when compact. */
+  /** The quest's steps in order, each { id, text, done, tag? }: id a stable key, text its words, done once finished, tag a short figure after it (1 / 3; empty is none). The first not done is current and stays shown when compact. */
   steps: ReadonlyArray<{ id: string; text: string; done: boolean; tag?: string }>;
-  /** How far to the quest's goal as the game words it (312 m), on a badge beside its name; empty is none. */
+  /** How far to the quest's goal as the game words it (312 m), beside its name; empty is none. */
   distance: string;
   /** Caller classes, applied last to the root. */
   class?: string | undefined;

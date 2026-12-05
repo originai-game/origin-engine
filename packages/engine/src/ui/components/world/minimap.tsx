@@ -31,7 +31,7 @@ export interface MinimapProps {
   size?: number;
   /** Its markers, keyed rows positioned in the shown region. Default none. */
   markers?: ReadonlyArray<MinimapMarker>;
-  /** The zone's name, a tag under the map and its accessible name; empty: none. */
+  /** The zone's name, stroked under the map and its accessible name; empty: none. */
   label?: string;
   /** Caller classes, applied last to the root. */
   class?: string;

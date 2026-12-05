@@ -32,9 +32,9 @@ export interface PickupFeedProps {
 /**
  * What the player just picked up or spent: a feed of items, each with its
  * icon, name, caption and signed quantity, under a heading. Straight over
- * the scene: the heading as a caption, then the entries, each a compact
- * translucent capsule (HudPlate ribbon) with a start mark in its trend's
- * colour. The game owns ordering, expiry and retention, and the empty
+ * the scene: the heading as a caption, then the entries, each a short
+ * strip on the pack's scrim (HudPlate ribbon) with a start edge in its
+ * trend's colour. The game owns ordering, expiry and retention, and the empty
  * state says so. Read only.
  *
  * Also known as: item feed, loot feed, pickup log, inventory toast, resource gain, item notification.
@@ -44,7 +44,7 @@ export function PickupFeed(props: PickupFeedProps) {
   return (
     <Show when={!hidden()}>
       <View class={`flex-col items-start max-w-full ${packClass("Feed", "plate")} ${props.class ?? ""}`} label={(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")} busy={props.loading}>
-        <HudLabel class="max-w-full truncate normal-case tracking-normal">{(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")}</HudLabel>
+        <HudLabel class="max-w-full truncate">{(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")}</HudLabel>
         <Show when={props.loading} fallback={
           <>
             <View class="flex-col items-start max-w-full gap-y-1" role="log" live="polite">
@@ -58,12 +58,12 @@ export function PickupFeed(props: PickupFeedProps) {
                     class={`items-center max-w-full gap-x-2 ps-3 ${packClass("PickupFeed", "item")}`}
                   >
                     <Show when={item().icon}>
-                      <Icon class={`@Layout.content size-icon-xl ${packClass("PickupFeed", "icon")}`} name={item().icon} />
+                      <Icon class={`@Layout.content size-icon-lg ${packClass("PickupFeed", "icon")}`} name={item().icon} />
                     </Show>
-                    <View class="flex-col @Layout.text min-w-0">
-                      <Text class={`${packClass("PickupFeed", "name")} whitespace-nowrap truncate`}>{item().name}</Text>
+                    <View class="flex-row items-baseline gap-x-2 @Layout.text min-w-0">
+                      <Text class={`@Layout.text ${packClass("PickupFeed", "name")} whitespace-nowrap truncate`}>{item().name}</Text>
                       <Show when={item().detail}>
-                        <Text class={`${packClass("PickupFeed", "detail")} truncate`}>{item().detail}</Text>
+                        <Text class={`@Layout.text ${packClass("PickupFeed", "detail")} whitespace-nowrap truncate`}>{item().detail}</Text>
                       </Show>
                     </View>
                     <Text class={`@Layout.content ${packClass("PickupFeed", "quantity")} whitespace-nowrap`} data-down={(item().quantity ?? 0) < 0} cue="pop" sound={(item().quantity ?? 0) < 0 ? "purchase" : "reward"}>
@@ -74,13 +74,13 @@ export function PickupFeed(props: PickupFeedProps) {
               </For>
             </View>
             <Show when={(props.items ?? []).length === 0}>
-              <Text class={`${packClass("PickupFeed", "note")} ${packClass("Hud", "text")} ${packClass("PickupFeed", "note-ink")}`}>{t("hud.pickup-feed.empty")}</Text>
+              <Text class={`${packClass("PickupFeed", "note")}`}>{t("hud.pickup-feed.empty")}</Text>
             </Show>
           </>
         }>
           <View class="flex-row items-center gap-x-2">
             <Spinner name={t("hud.pickup-feed.loading")} />
-            <Text class={`${packClass("PickupFeed", "note")} ${packClass("Hud", "text")} ${packClass("PickupFeed", "note-ink")}`} role="status">{t("hud.pickup-feed.loading")}</Text>
+            <Text class={`${packClass("PickupFeed", "note")}`} role="status">{t("hud.pickup-feed.loading")}</Text>
           </View>
         </Show>
       </View>

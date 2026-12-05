@@ -10,14 +10,15 @@ export type HudPlateTone = "accent" | "danger" | "warn" | "gold" | "ally" | "foe
 
 export interface HudPlateProps {
   /**
-   * minimal: no frame, only a soft shade under the figures (boss health,
-   * judgements, compass); tactical: a light glass plate in the pack's
-   * corner and marks (ammo, radar, status); ribbon: a compact strip as wide
-   * as its contents (resources, queues, timers); emblem: a portrait-led
-   * plate for vitals. Default tactical.
+   * minimal: nothing under the figures, stage type on the scene (ammo,
+   * judgements, compass); tactical: the pack's scrim fading away from the
+   * docked edge, for readouts with words (objectives, status); ribbon: a
+   * compact scrim strip as wide as its contents (feeds, resources, timers);
+   * emblem: a portrait-led readout with nothing under it (vitals). Default
+   * tactical.
    */
   variant?: HudPlateVariant | undefined;
-  /** A lit edge on one side (start, end, top), or a glow round the plate; none draws no edge. Default none. */
+  /** A lit edge: start (on the docked side: the end when docked at an end), end, top, or glow (the start edge glowing); none draws no edge. Default none. */
   accent?: HudPlateAccent | undefined;
   /** The accent's colour role: accent, danger, warn, gold, ally or foe; unused while accent is none. Default accent (the HUD's own accent). */
   tone?: HudPlateTone | undefined;
@@ -46,9 +47,9 @@ export interface HudPlateProps {
  * the scene on the theme's ground, with an optional lit edge; it lays out
  * whatever it is given. The shared ground of an in-play HUD readout: a scene-first sibling of
  * Panel. Its room is `Hud.plate.<variant>`; its look is a separate ground
- * layer under the content (`Hud.ground.<variant>`), so a pack can skew it,
- * cut it, fade it into the scene away from the docked edge and trim it with
- * light, while the figures on it stay upright. Every theme dresses every HUD
+ * layer under the content (`Hud.ground.<variant>`: none, or a scrim fading
+ * into the scene away from the docked edge), so a pack can redress it while
+ * the figures on it stay upright. Every theme dresses every HUD
  * readout this way; the component only lays its content. Read only.
  *
  * Also known as: hud panel, hud frame, hud backing, readout panel, hud box, overlay panel.
@@ -163,7 +164,7 @@ export function HudDivider(props: HudDividerProps) {
 }
 
 export const fixtures: Record<string, Partial<HudPlateProps>> = {
-  tactical: { variant: "tactical", accent: "start", children: () => [<HudLabel>Objective</HudLabel>, <Text class="text-lg font-semibold text-fg">Hold the relay until extraction</Text>] },
+  tactical: { variant: "tactical", accent: "start", children: () => [<HudLabel>Objective</HudLabel>, <Text class={`text-lg font-semibold ${packClass("Hud", "text")}`}>Hold the relay until extraction</Text>] },
   minimal: { variant: "minimal", children: () => [<HudLabel>Score</HudLabel>, <HudCounter>12,480</HudCounter>] },
   ribbon: { variant: "ribbon", children: () => [<HudLabel>Wave</HudLabel>, <HudCounter>7</HudCounter>, <HudDivider />, <HudLabel>Gold</HudLabel>, <HudCounter>2,310</HudCounter>] },
   emblem: { variant: "emblem", accent: "top", tone: "gold", children: () => [<HudLabel>Level</HudLabel>, <HudCounter>42</HudCounter>] },

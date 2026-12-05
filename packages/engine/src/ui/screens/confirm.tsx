@@ -1,4 +1,4 @@
-import { Icon, Show, Text, type UiEvent, View, t } from "@origingame/engine/ui";
+import { Icon, Show, Text, type UiEvent, View, packClass, t } from "@origingame/engine/ui";
 import { Button } from "../controls/button";
 import { Dialog } from "../controls/dialog";
 import "./confirm.en.strings.ts";
@@ -29,8 +29,9 @@ export interface ConfirmProps {
  * deleting a save: given the question, what follows from it and the two
  * buttons' words. A dialog on its own panel over the pack's scrim, which
  * dims the screen while the panel pops in: the question as its heading,
- * what follows from it, and Cancel and Confirm (the danger variant, with a
- * cannot-be-undone warning, when confirming destroys something). Cancel
+ * what follows from it, and Cancel and Confirm, each with its key (the
+ * danger variant, under a cannot-be-undone line, when confirming destroys
+ * something). Cancel
  * has first focus. The game closes it.
  *
  * Also known as: confirmation dialog, are you sure prompt, yes no prompt, alert dialog, quit prompt, delete prompt.
@@ -56,11 +57,9 @@ export function Confirm(props: ConfirmProps) {
       ]}
     >
       <Show when={props.danger}>
-        <View class="flex-row items-center gap-x-md px-md py-sm corner-cut rounded-card bg-danger/15 inset-ring-regular inset-ring-danger/60 text-danger">
-          <View class="size-control @Layout.content items-center justify-center clip-octagon bg-danger text-danger-fg">
-            <Icon class="size-icon-lg" name="skull" />
-          </View>
-          <Text class="text-base font-bold">{t("screen.confirm.undone")}</Text>
+        <View class={`flex-row items-center gap-x-sm ${packClass("Confirm", "warning")}`}>
+          <Icon class="size-icon @Layout.content" name="skull" />
+          <Text class="@Layout.text">{t("screen.confirm.undone")}</Text>
         </View>
       </Show>
     </Dialog>

@@ -1,6 +1,8 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Scroll, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { HintBar } from "../../controls/hint-bar";
+import { Panel } from "../../controls/panel";
 import { EmptyState } from "../base/empty-state";
 import { ErrorState } from "../base/error-state";
 import { Spinner } from "../base/spinner";
@@ -9,7 +11,7 @@ import "./meta.en.strings.ts";
 export interface NewsEntry {
   /** The article's key, reported with choose and open and matched against selected. */
   id: string;
-  /** Its headline: huge on the hero banner, clamped to two lines on a card. */
+  /** Its headline: large on the featured plate, clamped to two lines on a row. */
   title: string;
   /** When it was posted, as the game words it (16 Nov 2026). */
   date: string;
@@ -23,11 +25,11 @@ export interface NewsEntry {
   body: string;
   /** A loaded texture handle (og.load.texture) filling the article's art, or 0 for the icon. */
   image: Texture | 0;
-  /** Not read yet: an unread light on its card (the hero banner shows none). */
+  /** Not read yet: an unread diamond on its row (the featured plate shows none). */
   unread: boolean;
-  /** Pinned by the game: a star beside the hero banner's kind (a card shows none). */
+  /** Pinned by the game: a star before the featured plate's kicker (a row shows none). */
   pinned: boolean;
-  /** The article's action (Play the event, Open the shop), a button under its body while it is open; empty hides it. */
+  /** The article's action (Play the event, Open the shop): while it is open, the keyed primary action on the foot band (the details action); empty hides it. */
   actionLabel: string;
 }
 
@@ -36,7 +38,7 @@ export interface NewsProps {
   class?: string;
   /** Heading; empty or omitted uses News and updates. */
   title?: string;
-  /** Articles in the game's order; the first is the hero banner. Empty says No updates yet. Default []. */
+  /** Articles in the game's order; the first is the featured plate, the rest rows. Empty says No updates yet. Default []. */
   entries?: ReadonlyArray<NewsEntry>;
   /** Open article id, game-owned: its body shows. A press reports choose with that key; the game may clear it to close. Empty or omitted is none open. */
   selected?: string;
@@ -46,9 +48,9 @@ export interface NewsProps {
   disabled?: boolean;
   /** Failure explanation, shown with Retry in place of the articles; empty or omitted is no error. */
   error?: string;
-  /** Fires when the player presses the hero banner or an article card (not while disabled); key is the article's id. */
+  /** Fires when the player presses the featured plate or an article's row (not while disabled); key is the article's id. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** Fires when the player presses the open article's action button; key is the article's id. */
+  /** Fires when the player presses the open article's action, or uses the details action; key is the article's id. */
   onOpen?: (e: UiEvent, key?: string) => void;
   /** Fires when the player presses Retry under the error: the event only. */
   onRetry?: (e: UiEvent) => void;
@@ -57,13 +59,14 @@ export interface NewsProps {
 /**
  * The game's news for the player: articles with their kind, date and summary,
  * the first as a banner, one opened to read with its action.
- * A news hub: the first article as a hero banner (its picture or a large
- * emblem over a radial light, its kind on a ribbon, its title huge in the
- * display face over a shade), and beside it the others as a column of
- * article cards entering in turn, each with its picture, kind, date, an
- * unread light and its title; in a narrow container the column moves under
- * the banner. The open article's body and gold action unfold under the
- * banner. The game owns the articles.
+ * A news window: the first article as a featured plate, its picture (or a
+ * large emblem over a radial light) fading into the plate, its kind and
+ * date as a kicker, its title and summary, and a page pip for each article
+ * with the open one lit; beside it the others as rows, each with a small
+ * socket for its picture, the kind and date kicker, the title and an
+ * unread diamond. In a narrow window the rows move under the plate. The
+ * open article's words unfold in a well under the plate with its keyed
+ * action (the details action, X or pad Y). The game owns the articles.
  *
  * Also known as: news feed, announcements, patch notes, message of the day, event banner, updates.
  */
@@ -76,83 +79,98 @@ export function News(props: NewsProps) {
     </Show>
   );
   const open = () => entries().find((e) => e.id === props.selected);
+  const lit = () => Math.max(0, entries().findIndex((e) => e.id === props.selected));
+  const act = (e: UiEvent) => { const a = open(); if (a && a.actionLabel && !(props.disabled ?? false)) props.onOpen?.(e, a.id); };
+  const kicker = (e: NewsEntry) => [e.kind, e.date].filter((w) => w).join(" · ");
   return (
-    <View class={`@container/news-body @Layout.fill w-full gap-md ${packClass("News", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={title()} busy={props.loading ?? false}>
-      <View class={`flex-row items-center w-full gap-md pb-sm ${packClass("News", "header")}`}>
-        <Icon class="size-icon-xxl" name="megaphone" />
-        <Text class={packClass("News", "title")}>{title()}</Text>
-      </View>
+    <Panel
+      class={`@container/news-body @Layout.fill w-full ${props.class ?? ""}`}
+      icon="megaphone"
+      title={title()}
+      busy={props.loading ?? false}
+      footer={entries().length && !(props.loading ?? false) && !props.error ? () => (
+        <View class="flex-row flex-wrap items-center gap-3 w-full">
+          <HintBar class="ms-auto" hints={[{ action: "confirm", label: t("meta.news.read") }]} />
+          <Show when={open()?.actionLabel}>
+            <Button variant="primary" action="details" disabled={props.disabled ?? false} onPress={act}>
+              <Text class="whitespace-normal">{open()?.actionLabel}</Text>
+            </Button>
+          </Show>
+        </View>
+      ) : undefined}
+    >
       <Show when={!(props.loading ?? false)} fallback={<View class="@Layout.fill items-center justify-center" role="status"><Spinner size="lg" name={t("meta.loading")} /></View>}>
         <Show when={!props.error} fallback={<View class="@Layout.fill items-center justify-center"><ErrorState body={props.error ?? ""} onRetry={(e) => props.onRetry?.(e)} /></View>}>
           <Show when={entries()[0]} fallback={<View class="@Layout.fill items-center justify-center"><EmptyState title={t("meta.news.empty")} icon="megaphone" /></View>}>
             {(hero) => (
-              <View class="@Layout.fill flex-row @max-md/news-body:flex-col w-full min-h-0 gap-lg">
-                <Scroll class="@Layout.fill min-w-0 mask-scroll-y" contentClass="gap-lg p-xs min-h-full">
-                  <Button
-                    variant="ghost"
-                    class={`relative @Layout.fill w-full p-0 flex-col items-stretch overflow-hidden ${packClass("News", "hero")}`}
+              <View class="@Layout.fill flex-row @max-xxl/news-body:flex-col w-full min-h-0 gap-lg" onAction={{ details: act }}>
+                <Scroll class="@Layout.fill min-w-0 mask-scroll-y" contentClass="w-full gap-md p-xs min-h-full">
+                  <View
+                    class={`relative @Layout.fill shrink-0 w-full flex-col overflow-hidden ${packClass("News", "hero")}`}
+                    role="button"
+                    tabIndex={0}
+                    selected={hero().id === props.selected}
                     expanded={hero().id === props.selected}
                     disabled={props.disabled ?? false}
                     label={hero().title}
                     onPress={(e) => props.onChoose?.(e, hero().id)}
                   >
-                    <View class="relative @Layout.fill w-full min-h-pane-sm @max-md/news-body:min-h-7xl justify-end normal-case tracking-normal">
+                    <View class="relative @Layout.fill w-full min-h-3xl items-center justify-center overflow-hidden">
                       <View class={`absolute inset-0 ${packClass("News", "hero-light")}`} />
-                      <View class="absolute inset-y-0 end-0 w-1/2 items-center justify-center @max-md/news-body:w-full">{picture(hero(), "size-5xl @max-md/news-body:size-3xl")}</View>
+                      {picture(hero(), "size-5xl @max-xxl/news-body:size-3xl")}
                       <View class={`absolute inset-0 ${packClass("News", "hero-shade")}`} />
-                      <View class="relative w-full items-start gap-sm p-xl @max-md/news-body:p-md">
-                        <View class="flex-row items-center gap-sm">
-                          <View class={`px-md py-xxs ${packClass("News", "kind", "hero")}`}><Text class="whitespace-nowrap">{hero().kind}</Text></View>
-                          <Show when={hero().pinned}><Icon class={`size-icon-lg ${packClass("News", "pin")}`} name="star" label={t("meta.news.pinned")} /></Show>
-                          <Text class={packClass("News", "date")}>{hero().date}</Text>
-                        </View>
-                        <Text class={`max-w-pane-md text-start ${packClass("News", "hero-title")}`}>{hero().title}</Text>
-                        <Show when={hero().summary}><Text class={`max-w-pane-sm text-start ${packClass("News", "hero-summary")}`}>{hero().summary}</Text></Show>
-                      </View>
                     </View>
-                  </Button>
+                    <View class={`relative @Layout.content w-full items-start gap-y-2 px-lg pb-lg ${packClass("News", "hero-foot")}`}>
+                      <View class="flex-row items-center gap-x-2 max-w-full">
+                        <Show when={hero().pinned}><Icon class={`@Layout.content size-icon-sm ${packClass("News", "pin")}`} name="star" label={t("meta.news.pinned")} /></Show>
+                        <Text class={`@Layout.text truncate ${packClass("News", "kicker")}`}>{kicker(hero())}</Text>
+                      </View>
+                      <Text class={`max-w-pane-md text-start ${packClass("News", "hero-title")}`}>{hero().title}</Text>
+                      <Show when={hero().summary}><Text class={`max-w-pane-sm text-start ${packClass("News", "hero-summary")}`}>{hero().summary}</Text></Show>
+                      <Show when={entries().length > 1}>
+                        <View class="flex-row items-center gap-x-1.5 w-full pt-xs" aria-hidden="true">
+                          <For each={entries()}>
+                            {(_e, i) => <View class={`@Layout.fill h-dot ${packClass("News", "pip", i() === lit() ? "on" : undefined)}`} />}
+                          </For>
+                        </View>
+                      </Show>
+                    </View>
+                  </View>
                   <Show when={open()}>
                     {(a) => (
-                      <View class={`w-full gap-md p-lg ${packClass("News", "article")}`} label={a().title} cue="pop" cueKey={a().id}>
-                        <Text class={packClass("News", "article-title")}>{a().title}</Text>
-                        <Text class={packClass("News", "body")}>{a().body}</Text>
-                        <Show when={a().actionLabel}>
-                          <Button variant="primary" size="lg" class="self-start" disabled={props.disabled ?? false} onPress={(e) => props.onOpen?.(e, a().id)}>
-                            <Text class="whitespace-normal">{a().actionLabel}</Text>
-                          </Button>
+                      <View class={`w-full gap-y-3 p-lg ${packClass("News", "article")}`} label={a().title} cue="pop" cueKey={a().id}>
+                        <Show when={a().id !== hero().id}>
+                          <Text class={packClass("News", "kicker")}>{kicker(a())}</Text>
+                          <Text class={packClass("News", "article-title")}>{a().title}</Text>
+                          <View class={`w-full ${packClass("News", "rule")}`} />
                         </Show>
+                        <Text class={packClass("News", "body")}>{a().body}</Text>
                       </View>
                     )}
                   </Show>
                 </Scroll>
                 <Show when={entries().length > 1}>
-                  <Scroll class="@Layout.content w-pane-sm @max-md/news-body:w-full @max-md/news-body:h-6xl mask-scroll-y" contentClass={`gap-md p-xs min-h-full ${packClass("List", "cascade")}`} role="list" label={title()}>
+                  <Scroll class="@Layout.content w-pane-sm @max-xxl/news-body:w-full @max-xxl/news-body:@Layout.fill mask-scroll-y" contentClass={`w-full gap-y-1 p-xs ${packClass("List", "cascade")}`} role="list" label={title()}>
                     <For each={entries().slice(1)} key={(e) => e.id}>
                       {(e) => (
-                        <View class={`@Layout.fill min-h-3xl w-full ${packClass("List", "item")}`} role="listitem">
-                          <Button
-                            variant="ghost"
-                            class={`relative @Layout.fill w-full p-0 flex-col items-stretch overflow-hidden ${packClass("News", "card")} ${packClass("News", "card", e().id === props.selected ? "selected" : undefined)}`}
-                            expanded={e().id === props.selected}
-                            disabled={props.disabled ?? false}
-                            label={e().unread ? `${e().title}, ${t("meta.news.unread")}` : e().title}
-                            onPress={(ev) => props.onChoose?.(ev, e().id)}
-                          >
-                            <View class="@Layout.fill flex-row items-stretch w-full normal-case tracking-normal">
-                              <View class={`@Layout.content relative w-3xl items-center justify-center overflow-hidden ${packClass("News", "card-art")}`}>
-                                {picture(e(), "size-xxl")}
-                                <Show when={e().unread}><View class={`absolute top-sm end-sm size-dot-lg ${packClass("News", "unread")}`} /></Show>
-                              </View>
-                              <View class="@Layout.fill min-w-0 items-start justify-center gap-xs p-md">
-                                <View class="flex-row items-center gap-sm">
-                                  <View class={`ps-sm pe-md py-xxs ${packClass("News", "kind")}`}><Text class="whitespace-nowrap">{e().kind}</Text></View>
-                                  <Text class={packClass("News", "date")}>{e().date}</Text>
-                                </View>
-                                <Text class={`w-full line-clamp-2 text-start ${packClass("News", "entry-title")}`}>{e().title}</Text>
-                                <Show when={e().summary}><Text class={`w-full line-clamp-2 text-start ${packClass("News", "summary")}`}>{e().summary}</Text></Show>
-                              </View>
-                            </View>
-                          </Button>
+                        <View
+                          class={`flex-row items-center gap-x-3 w-full min-h-row ${packClass("News", "row")} ${packClass("News", "row", e().id === props.selected ? "selected" : undefined)} ${packClass("List", "item")}`}
+                          role="listitem"
+                          tabIndex={0}
+                          selected={e().id === props.selected}
+                          expanded={e().id === props.selected}
+                          disabled={props.disabled ?? false}
+                          label={e().unread ? `${e().title}, ${t("meta.news.unread")}` : e().title}
+                          onPress={(ev) => props.onChoose?.(ev, e().id)}
+                        >
+                          <View class={`@Layout.content relative size-slot items-center justify-center overflow-hidden ${packClass("News", "socket")}`}>
+                            {picture(e(), "size-icon-art")}
+                          </View>
+                          <View class="@Layout.fill min-w-0 items-start gap-y-1.5">
+                            <Text class={`w-full truncate ${packClass("News", "kicker")}`}>{kicker(e())}</Text>
+                            <Text class={`w-full line-clamp-2 text-start ${packClass("News", "entry-title")}`}>{e().title}</Text>
+                          </View>
+                          <View class={`@Layout.content size-dot-lg ${packClass("News", "unread", e().unread ? "on" : undefined)}`} label={e().unread ? t("meta.news.unread") : undefined} />
                         </View>
                       )}
                     </For>
@@ -163,7 +181,7 @@ export function News(props: NewsProps) {
           </Show>
         </Show>
       </Show>
-    </View>
+    </Panel>
   );
 }
 

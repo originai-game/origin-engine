@@ -1,7 +1,7 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import { HudTimer } from "./hud-timer";
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { HudDivider, HudPlate } from "./hud-plate";
+import { HudDivider } from "./hud-plate";
 import "../panels/arena.en.strings.ts";
 
 export interface RoundHudProps {
@@ -19,7 +19,7 @@ export interface RoundHudProps {
   scoreA?: number;
   /** The second team's score as the game counts it; a change beats. Default 0. */
   scoreB?: number;
-  /** The local player's team, a or b (its plate is marked You); empty is a spectator. */
+  /** The local player's team, a or b (its side is marked You); empty is a spectator. */
   localTeam?: string;
   /** Seconds left in the round as the game counts them (a HudTimer); negative hides it. Default -1. */
   timeLeft?: number;
@@ -44,12 +44,11 @@ const BAR = `self-stretch h-meter-lg group-data-compact/round-hud:h-meter ${pack
  * from `scoreA`, `scoreB`, `round` and `timeLeft`, with a won or lost callout
  * on `outcome`.
  *
- * The round HUD along the top of a match: one compact strip centred on
- * the screen (HudPlate ribbon), each team's name small over its score set
- * large in its team ink with a lit bar under it, the round and its timer
+ * The round HUD along the top of a match, drawn straight on the scene in
+ * stroked type: each team's name small over its score set large in its
+ * team ink with a lit bar under it, the round and its timer
  * (HudTimer, as the game counts it) between them, the local team marked
- * You. When the game ends a round it sets outcome: a frameless callout
- * (HudPlate minimal) says Round won, Round lost or Round drawn in a huge
+ * You. When the game ends a round it sets outcome: a frameless callout says Round won, Round lost or Round drawn in a huge
  * slanted gradient word (a status announced at once), its entrance
  * replayed for a new id. The game counts the score and the time and
  * decides the outcome; read only. The team inks are the default blue and
@@ -64,7 +63,7 @@ export function RoundHud(props: RoundHudProps) {
   const ended = () => props.outcome == "won" || props.outcome == "lost" || props.outcome == "draw";
   return (
     <View class={`@container/round-hud-body group/round-hud @Layout.content w-full flex-col items-center gap-y-xl max-w-full pointer-events-none ${packClass("RoundHud", "root")} data-compact:gap-y-2 ${props.class ?? ""}`} role="group" label={t("arena.round.name")} data-compact={slot?.().compact}>
-      <HudPlate variant="ribbon" accent="top" class="gap-x-6 px-6 py-2 items-stretch @max-reflow/round-hud-body:gap-x-2 group-data-compact/round-hud:gap-x-2">
+      <View class="flex-row max-w-full gap-x-6 px-6 py-2 items-stretch @max-reflow/round-hud-body:gap-x-2 group-data-compact/round-hud:gap-x-2">
         <View class={`${TEAM} items-end`} role="group" label={nameA()} data-local={props.localTeam == "a"}>
           <View class="flex-row items-center justify-end gap-x-1 max-w-full @Layout.text">
             <Show when={props.localTeam == "a"}>
@@ -99,10 +98,10 @@ export function RoundHud(props: RoundHudProps) {
           </Text>
           <View class={`${BAR} ${packClass("RoundHud", "bar-b")}`} />
         </View>
-      </HudPlate>
+      </View>
       <View class="w-full flex-row justify-center" role="status" live="assertive">
         <Show when={ended() ? `${props.outcome}:${props.at ?? 0}` : false} keyed>
-          <HudPlate variant="minimal" class={`items-center max-w-full px-12 ${packClass("RoundHud", "outcome-plate")}`}>
+          <View class={`flex-col items-center max-w-full px-12 ${packClass("RoundHud", "outcome-plate")}`}>
             <Text
               class={`max-w-full pe-2 text-center ${packClass("RoundHud", "outcome")}`}
               data-lost={props.outcome == "lost"}
@@ -111,9 +110,9 @@ export function RoundHud(props: RoundHudProps) {
               {props.outcome == "won" ? t("arena.round.won") : props.outcome == "lost" ? t("arena.round.lost") : t("arena.round.draw")}
             </Text>
             <Show when={(props.detail ?? "") != ""}>
-              <Text class={`max-w-full text-center ${packClass("RoundHud", "detail")} ${packClass("Hud", "text")}`}>{props.detail}</Text>
+              <Text class={`max-w-full text-center ${packClass("RoundHud", "detail")}`}>{props.detail}</Text>
             </Show>
-          </HudPlate>
+          </View>
         </Show>
       </View>
     </View>

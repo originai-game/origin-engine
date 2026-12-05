@@ -1,10 +1,9 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Scroll, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
+import { Panel } from "../../controls/panel";
 import { Progress } from "../../controls/progress";
 import { Tab, Tabs } from "../../controls/tabs";
-import { AdaptiveSplit } from "../../layout/adaptive-split";
-import { EmptyState } from "../base/empty-state";
+import { GameTile } from "../base/game-tile";
 import "./codex-panel.en.strings.ts";
 
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
@@ -28,7 +27,7 @@ export interface CodexStat {
   label: string;
   /** The figure as the game formats it (18,400). */
   value: string;
-  /** Colour of the value: neutral (default), gold, accent, success or danger. */
+  /** Ink of the value: neutral (default), gold, accent, success or danger. */
   tone?: "neutral" | "gold" | "accent" | "success" | "danger";
 }
 
@@ -40,7 +39,7 @@ export interface CodexDrop {
   name: string;
   /** Atlas icon. */
   icon: string;
-  /** Item rarity; legendary and epic tint the badge, anything else (or omitted) is plain. */
+  /** Item rarity, the rim of its slot: common, uncommon, rare, epic, legendary or mythic; omitted or unknown is common. */
   rarity?: string;
 }
 
@@ -60,19 +59,19 @@ export interface CodexEntry {
   image?: Texture | 0;
   /** Found by the player: false hides the name, art and dossier behind a lock and shows `hint`. */
   discovered: boolean;
-  /** Newly discovered: shows a "new" badge on its card (only when discovered). Default false. */
+  /** Newly discovered: a New word at its row's end (only when discovered). Default false. */
   fresh?: boolean;
-  /** Rarity frame: common, uncommon, rare, epic, legendary or mythic; omitted or unknown is common. */
+  /** Rarity rim of its slot and art plate: common, uncommon, rare, epic, legendary or mythic; omitted or unknown is common. */
   rarity?: string;
-  /** Where it is found, a badge in the dossier; omitted hides it. */
+  /** Where it is found, a line under its name on the page; omitted hides it. */
   location?: string;
-  /** How many times the player has defeated it, a count; 0 or omitted hides the badge. */
+  /** How many times the player has defeated it, a count beside where it is found; 0 or omitted hides it. */
   defeated?: number;
-  /** Weaknesses, one badge each (Fire, Frost); empty or omitted hides the section. */
+  /** Weaknesses, one word each in the danger ink (Fire, Frost); empty or omitted hides the section. */
   weaknesses?: ReadonlyArray<string>;
   /** Items it drops; empty or omitted hides the section. */
   drops?: ReadonlyArray<CodexDrop>;
-  /** Figures in a two-column grid; empty or omitted hides the section. */
+  /** Figures as ruled rows in two columns; empty or omitted hides the section. */
   stats?: ReadonlyArray<CodexStat>;
   /** The lore paragraph, shown once discovered. */
   lore: string;
@@ -85,11 +84,11 @@ export interface CodexPanelProps {
   class?: string;
   /** Codex heading (default "Codex"). */
   title?: string;
-  /** Optional small kicker above the heading; omitted or empty hides it. */
+  /** Optional kicker under the heading on the band; omitted or empty hides it. */
   kicker?: string;
-  /** Category filter tabs (e.g. Bestiary, Relics, Regions), after a built-in "All" tab. */
+  /** Category filter tabs in the strip, each with its count (e.g. Bestiary, Relics, Regions), after a built-in "All" tab. */
   categories: ReadonlyArray<CodexCategory>;
-  /** Controlled active category id (`"all"` or a category id); omitted, the panel tracks it itself from `"all"`. The discovery bar counts the shown category. */
+  /** Controlled active category id (`"all"` or a category id); omitted, the panel tracks it itself from `"all"`. The foot band's discovery meter counts the shown category. */
   category?: string;
   /** All codex entries across categories. */
   entries: ReadonlyArray<CodexEntry>;
@@ -97,24 +96,31 @@ export interface CodexPanelProps {
   selected?: string;
   /** A category tab picked: the event and the category id (`"all"` for the All tab). */
   onCategory?: (e: UiEvent, categoryId: string) => void;
-  /** An entry card pressed (discovered or not): the event and the entry's id. */
+  /** An entry row pressed (discovered or not): the event and the entry's id. */
   onSelect?: (e: UiEvent, entryId: string) => void;
 }
 
-function statTone(tone: CodexStat["tone"]): string {
-  if (tone === "gold") return "text-gold";
-  if (tone === "accent") return "text-accent";
-  if (tone === "success") return "text-success";
-  if (tone === "danger") return "text-danger";
-  return "text-fg";
+function section(title: string) {
+  return (
+    <View class="flex-row items-center gap-3" role="heading" level={3}>
+      <Text class={`whitespace-nowrap ${packClass("CodexPanel", "section")}`}>{title}</Text>
+      <View class={`@Layout.fill ${packClass("CodexPanel", "rule")}`} />
+    </View>
+  );
 }
 
 /**
  * The player's encyclopaedia of the creatures, relics and places found:
  * entries by category, how much is discovered, and the selected entry's
- * lore, stats, weaknesses and drops. Category tabs, a discovery percentage
- * bar, an entry grid with recessed locked silhouettes for undiscovered
- * entries, and a full dossier inspector (stats, weaknesses, drops and lore).
+ * lore, stats, weaknesses and drops. A window: category tabs with their
+ * counts in its strip; its body the entries as rows (a slot with the
+ * entry's art, its name and line, the selected one lit by the selection
+ * bar; an undiscovered one a sunk slot with a lock and a quiet name) beside
+ * the entry's page in a well: an art plate, its name and line, where it is
+ * found and how often defeated, its weaknesses in the danger ink, its
+ * dossier as ruled figure rows, its lore and its drops as item slots; an
+ * undiscovered page only a lock and how to find it. The foot band carries
+ * the discovery meter. Narrow, the page falls under the list.
  *
  * Also known as: bestiary, encyclopedia, lore book, compendium, monster book, collection log, glossary, almanac.
  */
@@ -146,312 +152,220 @@ export function CodexPanel(props: CodexPanelProps) {
     const pct = total > 0 ? Math.round((count / total) * 100) : 0;
     return { count, total, pct };
   });
+  const title = () => props.title || t("rpg.codex.title");
 
   return (
-    <View
-      class={`@container/codex-panel @Layout.fill w-full flex-col gap-md p-md ${packClass("Panel", "frame")} ${props.class ?? ""}`}
-      label={props.title || t("rpg.codex.title")}
+    <Panel
+      class={`@container/codex-panel @Layout.fill w-full ${props.class ?? ""}`}
+      variant="flush"
+      icon="book"
+      title={title()}
+      subtitle={props.kicker ?? ""}
+      strip={() => (
+        <Tabs
+          scrollable
+          label={title()}
+          value={activeCategory()}
+          onValueChange={(v, d) => {
+            localCategory.set(v);
+            props.onCategory?.(d.event ?? apiEvent(world, "select"), v);
+          }}
+        >
+          <Tab value="all" badge={formatNumber(props.entries.length)}>
+            <Text>{t("rpg.codex.all")}</Text>
+          </Tab>
+          <For each={props.categories} key={(c) => c.id}>
+            {(c) => (
+              <Tab value={c().id} badge={formatNumber(props.entries.filter((e) => e.category === c().id).length)}>
+                <Show when={c().icon}>
+                  <Icon class="size-icon" name={c().icon!} />
+                </Show>
+                <Text>{c().label}</Text>
+              </Tab>
+            )}
+          </For>
+        </Tabs>
+      )}
+      footer={() => (
+        <>
+          <Text class={`whitespace-nowrap ${packClass("CodexPanel", "foot-label")}`}>
+            {t("rpg.codex.discovered", { count: formatNumber(discovery().count), total: formatNumber(discovery().total) })}
+          </Text>
+          <Progress class="w-pane-xs max-w-1/3" value={discovery().pct} label={title()} />
+          <Text class={`whitespace-nowrap ${packClass("CodexPanel", "foot-figure")}`}>{`${discovery().pct}%`}</Text>
+        </>
+      )}
     >
-      <View class={`flex-row flex-wrap items-center justify-between gap-md px-md py-sm rounded-card ${packClass("Plate", "frame", "tight")}`}>
-        <View class="flex-row items-center gap-md">
-          <View class="size-control rounded-card bg-accent text-accent-fg items-center justify-center shadow-glow-sm">
-            <Icon class="size-icon" name="book" />
-          </View>
-          <View class="flex-col gap-0">
-            <Show when={props.kicker}>
-              <Text class="font-display text-lg font-bold text-fg-muted">
-                {props.kicker}
-              </Text>
-            </Show>
-            <Text class="font-display text-xl font-bold text-fg leading-tight">
-              {props.title || t("rpg.codex.title")}
-            </Text>
-          </View>
-        </View>
-
-        <View class="flex-row flex-wrap items-center gap-md">
-          <View class="w-4xl gap-xxs">
-            <View class="flex-row items-center justify-between gap-xs">
-              <Text class="text-sm font-semibold text-fg-muted">
-                {t("rpg.codex.discovered", {
-                  count: formatNumber(discovery().count),
-                  total: formatNumber(discovery().total),
-                })}
-              </Text>
-              <Text class="text-sm font-bold tabular-nums text-gold">
-                {`${discovery().pct}%`}
-              </Text>
-            </View>
-            <Progress size="sm" value={discovery().pct} label={props.title || t("rpg.codex.title")} />
-          </View>
-
-          <Tabs
-            scrollable
-            variant="pills"
-            label={props.title || t("rpg.codex.title")}
-            value={activeCategory()}
-            onValueChange={(v, d) => {
-              localCategory.set(v);
-              props.onCategory?.(d.event ?? apiEvent(world, "select"), v);
-            }}
-          >
-            <Tab class="@Layout.content px-sm gap-xs" value="all">
-              <Text class="whitespace-nowrap">{t("rpg.codex.all")}</Text>
-            </Tab>
-            <For each={props.categories} key={(c) => c.id}>
-              {(c) => (
-                <Tab class="@Layout.content px-sm gap-xs" value={c().id}>
-                  <Show when={c().icon}>
-                    <Icon class="size-icon-xs" name={c().icon!} />
-                  </Show>
-                  <Text class="whitespace-nowrap">{c().label}</Text>
-                </Tab>
-              )}
-            </For>
-          </Tabs>
-        </View>
-      </View>
-
       <Show
         when={visibleEntries().length > 0}
         fallback={
-          <View class="@Layout.fill items-center justify-center p-lg">
-            <EmptyState icon="book" title={t("rpg.codex.empty")} />
+          <View class="@Layout.fill min-h-5xl items-center justify-center p-lg">
+            <Text class={packClass("CodexPanel", "empty")}>{t("rpg.codex.empty")}</Text>
           </View>
         }
       >
-        <AdaptiveSplit
-          at="md"
-          proportion="even"
-          class="@Layout.fill"
-          gridClass="gap-md"
-          start={() => (
-            <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="p-xxs">
-              <View class="@Layout.grid grid-cols-3 @max-md/codex-panel:grid-cols-2 auto-rows-auto content-start gap-sm w-full" role="listbox" label={props.title || t("rpg.codex.title")}>
-                <For each={visibleEntries()} key={(entry) => entry.id}>
-                  {(entry) => {
-                    const isSelected = () => entry().id === activeSelectedId();
-                    const tier = () => rarityOf(entry().rarity);
-                    return (
-                      <View
-                        role="option"
-                        tabIndex={0}
-                        selected={isSelected()}
-                        label={entry().discovered ? entry().name : t("rpg.codex.undiscovered")}
-                        class={`relative flex-col items-center text-center p-sm gap-xs rounded-card transition duration-control focus-visible:@Focus.ring ${
-                          entry().discovered
-                            ? `${packClass("Plate", "frame", "tight")} ${isSelected() ? "ring-regular ring-focus bg-surface-raised" : "hover:bg-surface-hover"}`
-                            : `bg-well/80 border border-border shadow-sunk ${isSelected() ? "ring-regular ring-focus" : "hover:bg-surface-hover/50"}`
-                        }`}
-                        onPress={(e) => {
-                          localSelected.set(entry().id);
-                          props.onSelect?.(e, entry().id);
-                        }}
-                      >
+        <View class="@container/codex-body @Layout.fill min-h-0 w-full">
+          <View class="@Layout.fill min-h-0 w-full flex-row gap-5 p-5 @max-xxl/codex-body:flex-col @max-xxl/codex-body:gap-4 @max-xxl/codex-body:p-4">
+            <View class="w-1/2 shrink-0 min-h-0 min-w-0 @max-xxl/codex-body:w-full @max-xxl/codex-body:h-2/5">
+              <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-0.5 py-1">
+                <View class="w-full gap-0.5" role="listbox" label={title()}>
+                  <For each={visibleEntries()} key={(entry) => entry.id}>
+                    {(entry) => {
+                      const isSelected = () => entry().id === activeSelectedId();
+                      return (
                         <View
-                          class={`relative size-xxl items-center justify-center overflow-hidden ${
-                            entry().discovered
-                              ? `${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`
-                              : "rounded-control border border-border-muted"
-                          }`}
+                          role="option"
+                          tabIndex={0}
+                          selected={isSelected()}
+                          label={entry().discovered ? entry().name : t("rpg.codex.undiscovered")}
+                          class={`group/row flex-row items-center gap-md ps-2 pe-3 py-2 ${packClass("CodexPanel", "entry")}`}
+                          data-locked={!entry().discovered}
+                          onPress={(e) => {
+                            localSelected.set(entry().id);
+                            props.onSelect?.(e, entry().id);
+                          }}
                         >
-                          <Show
-                            when={entry().discovered}
-                            fallback={
-                              <>
-                                <Icon class="size-icon-xxl text-fg-subtle opacity-20" name={entry().icon} />
-                                <View class="absolute inset-0 items-center justify-center pointer-events-none">
-                                  <Icon class="size-icon text-fg-muted" name="lock" />
-                                </View>
-                              </>
-                            }
-                          >
+                          <GameTile
+                            size="sm"
+                            icon={entry().icon}
+                            {...((entry().image ?? 0) !== 0 && entry().discovered ? { image: entry().image } : {})}
+                            name={entry().discovered ? entry().name : t("rpg.codex.undiscovered")}
+                            rarity={entry().discovered ? rarityOf(entry().rarity) : ""}
+                            locked={!entry().discovered}
+                          />
+                          <View class="@Layout.fill min-w-0 gap-1">
+                            <Text class={`truncate ${packClass("CodexPanel", "name")}`}>
+                              {entry().discovered ? entry().name : t("rpg.codex.lockedName")}
+                            </Text>
+                            <Text class={`truncate ${packClass("CodexPanel", "line")}`}>
+                              {entry().discovered ? (entry().subtitle ?? "") : t("rpg.codex.undiscovered")}
+                            </Text>
+                          </View>
+                          <Show when={entry().discovered && entry().fresh}>
+                            <Text class={`@Layout.content ${packClass("CodexPanel", "new")}`}>{t("rpg.codex.new")}</Text>
+                          </Show>
+                        </View>
+                      );
+                    }}
+                  </For>
+                </View>
+              </Scroll>
+            </View>
+            <View class="@Layout.fill min-h-0 min-w-0">
+              <Show
+                when={selectedEntry()}
+                fallback={
+                  <View class={`@Layout.fill items-center justify-center p-lg ${packClass("CodexPanel", "page")}`}>
+                    <Text class={packClass("CodexPanel", "empty")}>{t("rpg.codex.selectPrompt")}</Text>
+                  </View>
+                }
+              >
+                {(entry) => (
+                  <View class={`@Layout.fill min-h-0 ${packClass("CodexPanel", "page")}`}>
+                    <Show
+                      when={entry().discovered}
+                      fallback={
+                        <View class="@Layout.fill flex-col items-center justify-center text-center gap-md p-lg">
+                          <GameTile size="lg" icon={entry().icon} name={t("rpg.codex.undiscovered")} locked />
+                          <Text class={packClass("CodexPanel", "kicker")}>{t("rpg.codex.undiscovered")}</Text>
+                          <Text class={packClass("CodexPanel", "title")}>{t("rpg.codex.lockedName")}</Text>
+                          <Text class={`max-w-pane-sm text-center ${packClass("CodexPanel", "lore")}`}>{entry().hint || t("rpg.codex.lockedBody")}</Text>
+                        </View>
+                      }
+                    >
+                      <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-5 p-5">
+                        <View class="flex-row items-center gap-md">
+                          <View class={`relative size-3xl @Layout.content items-center justify-center overflow-hidden ${packClass("CodexPanel", "art")} ${packClass("Tile", "rarity", rarityOf(entry().rarity))}`}>
                             <Show
                               when={(entry().image ?? 0) !== 0}
-                              fallback={<Icon class="size-icon-xxl text-fg" name={entry().icon} />}
+                              fallback={<Icon class="size-icon-display" name={entry().icon} />}
                             >
                               <Image class="absolute inset-0 size-full object-cover" src={entry().image} />
                             </Show>
-                          </Show>
-                        </View>
-
-                        <Text class={`text-sm font-bold line-clamp-1 max-w-full ${entry().discovered ? "text-fg" : "text-fg-subtle"}`}>
-                          {entry().discovered ? entry().name : t("rpg.codex.lockedName")}
-                        </Text>
-
-                        <Show when={entry().discovered && entry().subtitle}>
-                          <Text class="text-sm text-fg-muted line-clamp-1 max-w-full">
-                            {entry().subtitle}
-                          </Text>
-                        </Show>
-                        <Show when={!entry().discovered}>
-                          <Text class="text-sm text-fg-subtle">
-                            {t("rpg.codex.undiscovered")}
-                          </Text>
-                        </Show>
-
-                        <Show when={entry().discovered && entry().fresh}>
-                          <Badge tone="gold" variant="solid" class="absolute top-xs end-xs pointer-events-none">
-                            <Text class="text-sm whitespace-nowrap">
-                              {t("rpg.codex.new")}
-                            </Text>
-                          </Badge>
-                        </Show>
-                      </View>
-                    );
-                  }}
-                </For>
-              </View>
-            </Scroll>
-          )}
-          end={() => (
-            <Show
-              when={selectedEntry()}
-              fallback={
-                <View class={`@Layout.fill items-center justify-center p-lg rounded-card ${packClass("Well", "frame")}`}>
-                  <EmptyState icon="book" title={t("rpg.codex.selectPrompt")} />
-                </View>
-              }
-            >
-              {(entry) => (
-                <View class={`@Layout.fill flex-col gap-md p-md rounded-card ${packClass("Well", "frame")}`}>
-                  <Show
-                    when={entry().discovered}
-                    fallback={
-                      <View class="@Layout.fill flex-col items-center justify-center text-center gap-md p-lg">
-                        <View class="relative size-3xl rounded-capsule border border-border items-center justify-center shadow-sunk">
-                          <Icon class="size-icon-display text-fg-subtle opacity-20" name={entry().icon} />
-                          <View class="absolute inset-0 items-center justify-center">
-                            <Icon class="size-icon-xl text-fg-muted" name="lock" />
                           </View>
-                        </View>
-                        <Badge tone="neutral" variant="soft">
-                          <Text class="whitespace-nowrap">
-                            {t("rpg.codex.undiscovered")}
-                          </Text>
-                        </Badge>
-                        <Text class="font-display text-xl font-bold text-fg-muted">
-                          {t("rpg.codex.lockedName")}
-                        </Text>
-                        <Text class="text-sm text-fg-muted max-w-md text-center">
-                          {entry().hint || t("rpg.codex.lockedBody")}
-                        </Text>
-                      </View>
-                    }
-                  >
-                    <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-md">
-                      <View class="flex-row items-center gap-md pb-sm border-b border-border-muted">
-                        <View
-                          class={`relative size-3xl @Layout.content items-center justify-center overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", rarityOf(entry().rarity))}`}
-                        >
-                          <Show
-                            when={(entry().image ?? 0) !== 0}
-                            fallback={<Icon class="size-icon-display text-fg" name={entry().icon} />}
-                          >
-                            <Image class="absolute inset-0 size-full object-cover" src={entry().image} />
-                          </Show>
-                        </View>
-                        <View class="@Layout.fill min-w-0 gap-xs">
-                          <Text class="font-display text-xl font-bold text-fg leading-tight truncate">
-                            {entry().name}
-                          </Text>
-                          <Show when={entry().subtitle}>
-                            <Text class="text-sm font-semibold text-fg-muted">
-                              {entry().subtitle}
-                            </Text>
-                          </Show>
-                          <View class="flex-row flex-wrap items-center gap-xs">
-                            <Show when={entry().location}>
-                              <Badge tone="neutral" variant="soft">
-                                <Icon class="size-icon-xxs" name="map" />
-                                <Text class="whitespace-nowrap">{entry().location}</Text>
-                              </Badge>
+                          <View class="@Layout.fill min-w-0 gap-2">
+                            <Show when={entry().subtitle}>
+                              <Text class={packClass("CodexPanel", "kicker")}>{entry().subtitle}</Text>
                             </Show>
-                            <Show when={(entry().defeated ?? 0) > 0}>
-                              <Badge tone="gold" variant="soft">
-                                <Icon class="size-icon-xxs" name="skull" />
-                                <Text class="tabular-nums whitespace-nowrap">
-                                  {t("rpg.codex.defeated", { count: formatNumber(entry().defeated ?? 0) })}
-                                </Text>
-                              </Badge>
-                            </Show>
-                          </View>
-                        </View>
-                      </View>
-
-                      <Show when={(entry().weaknesses ?? []).length > 0}>
-                        <View class="flex-col gap-xs">
-                          <Text class="font-display text-lg font-bold text-gold">
-                            {t("rpg.codex.weaknesses")}
-                          </Text>
-                          <View class="flex-row flex-wrap gap-xs">
-                            <For each={entry().weaknesses ?? []}>
-                              {(w) => (
-                                <Badge tone="danger" variant="soft">
-                                  <Icon class="size-icon-xxs" name="flame" />
-                                  <Text class="whitespace-nowrap">{w()}</Text>
-                                </Badge>
-                              )}
-                            </For>
-                          </View>
-                        </View>
-                      </Show>
-
-                      <Show when={(entry().stats ?? []).length > 0}>
-                        <View class="flex-col gap-xs">
-                          <Text class="font-display text-lg font-bold text-gold">
-                            {t("rpg.codex.stats")}
-                          </Text>
-                          <View class="@Layout.grid grid-cols-2 gap-x-md gap-y-xs">
-                            <For each={entry().stats ?? []} key={(s) => s.id}>
-                              {(s) => (
-                                <View class="flex-row items-baseline justify-between gap-sm px-sm py-xs rounded-control bg-surface/65 border border-border-muted/70 min-w-0">
-                                  <Text class="text-sm text-fg-muted truncate">{s().label}</Text>
-                                  <Text class={`text-sm font-bold tabular-nums whitespace-nowrap shrink-0 ${statTone(s().tone)}`}>
-                                    {s().value}
-                                  </Text>
+                            <Text class={packClass("CodexPanel", "title")} role="heading" level={2}>{entry().name}</Text>
+                            <View class="flex-row flex-wrap items-center gap-x-md gap-y-xs">
+                              <Show when={entry().location}>
+                                <View class="flex-row items-center gap-xs">
+                                  <Icon class={`size-icon-sm ${packClass("CodexPanel", "fact-icon")}`} name="map" />
+                                  <Text class={`whitespace-nowrap ${packClass("CodexPanel", "fact")}`}>{entry().location}</Text>
                                 </View>
-                              )}
-                            </For>
+                              </Show>
+                              <Show when={(entry().defeated ?? 0) > 0}>
+                                <View class="flex-row items-center gap-xs">
+                                  <Icon class={`size-icon-sm ${packClass("CodexPanel", "fact-icon")}`} name="skull" />
+                                  <Text class={`whitespace-nowrap ${packClass("CodexPanel", "fact")}`}>{t("rpg.codex.defeated", { count: formatNumber(entry().defeated ?? 0) })}</Text>
+                                </View>
+                              </Show>
+                            </View>
                           </View>
                         </View>
-                      </Show>
 
-                      <View class="flex-col gap-xs">
-                        <Text class="font-display text-lg font-bold text-gold">
-                          {t("rpg.codex.lore")}
-                        </Text>
-                        <Text class="text-sm leading-relaxed text-fg">
-                          {entry().lore}
-                        </Text>
-                      </View>
-
-                      <Show when={(entry().drops ?? []).length > 0}>
-                        <View class="flex-col gap-xs">
-                          <Text class="font-display text-lg font-bold text-gold">
-                            {t("rpg.codex.drops")}
-                          </Text>
-                          <View class="flex-row flex-wrap gap-xs">
-                            <For each={entry().drops ?? []} key={(d) => d.id}>
-                              {(d) => (
-                                <Badge tone={d().rarity === "legendary" ? "gold" : d().rarity === "epic" ? "epic" : "neutral"} variant="soft">
-                                  <Icon class="size-icon-xxs" name={d().icon} />
-                                  <Text class="whitespace-nowrap">{d().name}</Text>
-                                </Badge>
-                              )}
-                            </For>
+                        <Show when={(entry().weaknesses ?? []).length > 0}>
+                          <View class="flex-col gap-2">
+                            {section(t("rpg.codex.weaknesses"))}
+                            <View class="flex-row flex-wrap gap-x-md gap-y-xs">
+                              <For each={entry().weaknesses ?? []}>
+                                {(w) => (
+                                  <View class="flex-row items-center gap-xs">
+                                    <View class={`size-dot-lg ${packClass("CodexPanel", "weakness-mark")}`} />
+                                    <Text class={`whitespace-nowrap ${packClass("CodexPanel", "weakness")}`}>{w()}</Text>
+                                  </View>
+                                )}
+                              </For>
+                            </View>
                           </View>
+                        </Show>
+
+                        <Show when={(entry().stats ?? []).length > 0}>
+                          <View class="flex-col gap-2">
+                            {section(t("rpg.codex.stats"))}
+                            <View class="@Layout.grid grid-cols-2 @max-md/codex-panel:grid-cols-1 gap-x-lg gap-y-0">
+                              <For each={entry().stats ?? []} key={(s) => s.id}>
+                                {(s) => (
+                                  <View class={`flex-row items-baseline justify-between gap-sm py-1.5 min-w-0 ${packClass("CodexPanel", "stat")}`}>
+                                    <Text class={`truncate ${packClass("CodexPanel", "stat-label")}`}>{s().label}</Text>
+                                    <Text class={`whitespace-nowrap shrink-0 ${packClass("CodexPanel", "stat-value", s().tone ?? "neutral")}`}>{s().value}</Text>
+                                  </View>
+                                )}
+                              </For>
+                            </View>
+                          </View>
+                        </Show>
+
+                        <View class="flex-col gap-2">
+                          {section(t("rpg.codex.lore"))}
+                          <Text class={packClass("CodexPanel", "lore")}>{entry().lore}</Text>
                         </View>
-                      </Show>
-                    </Scroll>
-                  </Show>
-                </View>
-              )}
-            </Show>
-          )}
-        />
+
+                        <Show when={(entry().drops ?? []).length > 0}>
+                          <View class="flex-col gap-3">
+                            {section(t("rpg.codex.drops"))}
+                            <View class="flex-row flex-wrap gap-md">
+                              <For each={entry().drops ?? []} key={(d) => d.id}>
+                                {(d) => (
+                                  <View class="w-art items-center">
+                                    <GameTile size="sm" icon={d().icon} name={d().name} caption={d().name} showName rarity={rarityOf(d().rarity)} />
+                                  </View>
+                                )}
+                              </For>
+                            </View>
+                          </View>
+                        </Show>
+                      </Scroll>
+                    </Show>
+                  </View>
+                )}
+              </Show>
+            </View>
+          </View>
+        </View>
       </Show>
-    </View>
+    </Panel>
   );
 }
 

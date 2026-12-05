@@ -12,7 +12,7 @@ export interface NotificationItem {
   title: string;
   /** A second, quieter line; empty omits it. */
   description?: string | undefined;
-  /** neutral (default), info, success, warn, danger or legendary: its rim and ink; a danger toast is announced as an alert. */
+  /** neutral (default), info, success, warn, danger or legendary: the ink of its kicker, glyph and rail (legendary also gilds the emblem); a danger toast is announced as an alert. */
   tone?: string | undefined;
 }
 
@@ -54,8 +54,7 @@ export const NotificationPrimitive = definePrimitive({
       role: (_s, p) => (p.props.presentation ?? "toast") === "toast" && p.props.tone === "danger" ? "alert" : "status",
       variant: (_s, p) => p.props.presentation ?? "toast",
       variants: ["toast", "notice", "compact", "banner", "announcement"],
-      class: (_s, p) =>
-        `@container/notification @Layout.content ${packClass("Notification", "motion")} ${packClass("Notification", "border", p.props.tone ?? "neutral")}`,
+      class: `@container/notification @Layout.content ${packClass("Notification", "motion")}`,
       attrs: (_s, p) => ({ sound: p.props.soundCue === false ? undefined : p.props.soundCue ?? "notify" }),
       on: {
         swipe: (e, c) => {
@@ -124,19 +123,19 @@ export function NotificationStack(props: NotificationStackProps): UiChild {
 }
 
 export interface NotificationProps extends NotificationItem {
-  /** toast (default), notice, compact, banner or announcement; notice and compact add a tone rail, banner always has a medallion, announcement a rule under the title. */
+  /** toast (default), notice, compact, banner or announcement: a toast, notice or compact is a plate (notice and compact add a tone rail), a banner a strip of shade across the scene that always has an emblem, an announcement words on the scene with a rule under the title. */
   presentation?: NotificationPresentation | undefined;
   /** A short display word over the title (ACHIEVEMENT, SAVED); empty omits it. */
   kicker?: string | undefined;
-  /** A picture in the medallion, in place of the glyph; 0: none. */
+  /** A picture in the emblem's place, in place of the glyph; 0: none. */
   icon?: Texture | 0 | undefined;
-  /** An atlas icon in the medallion when there is no picture; empty: none. */
+  /** An atlas icon in the diamond emblem when there is no picture; empty: none. */
   glyph?: string | undefined;
   /** It is leaving: the pack slides it back out. Default false. */
   leaving?: boolean | undefined;
   /** The sound cue it plays as it appears; false plays none. Default "notify". */
   sound?: HostProps["sound"] | false | undefined;
-  /** close (a close button), press (the whole card is one button) or none (default). Press-to-dismiss is the compact notification's whole-card target. */
+  /** close (a small keycap that closes it), press (the whole notification is one button) or none (default). Press-to-dismiss is the compact notification's whole-card target. */
   dismissal?: "close" | "press" | "none" | undefined;
   /** The close button's accessible name. Default "Dismiss". */
   dismissLabel?: string | undefined;
@@ -151,7 +150,10 @@ export interface NotificationProps extends NotificationItem {
 /**
  * One message to the player, such as an achievement, a friend coming online
  * or a lost connection: its `title`, kicker, line and tone, which they can dismiss.
- * Shared card, mark, body and dismissal; presentation differences belong to the pack.
+ * A game notice, not a web toast: a plate (or a strip of shade, or bare
+ * words on the scene) led by the motif's diamond emblem holding its glyph,
+ * a display kicker in its tone and its title. Shared emblem, body and
+ * dismissal; presentation differences belong to the pack.
  *
  * Also known as: toast, notice, alert, banner, announcement, popup message.
  */
@@ -159,7 +161,8 @@ export function Notification(props: NotificationProps): UiChild {
   const presentation = () => props.presentation ?? "toast";
   /** The presentation as a pack variant: the pack dresses some presentations of each slot, and the others take the slot's own. */
   const dress = (): string => presentation();
-  const ink = () => packClass("Notification", "ink", props.tone ?? "neutral");
+  /** Over the scene (a banner, an announcement) the tone is a stage ink; on a plate it is the palette's. */
+  const ink = () => packClass("Notification", presentation() === "banner" || presentation() === "announcement" ? "stage-ink" : "ink", props.tone ?? "neutral");
   return (
     <NotificationPrimitive.Toast
       id={props.id} tone={props.tone} presentation={presentation()}
@@ -168,14 +171,17 @@ export function Notification(props: NotificationProps): UiChild {
       class={props.class}
     >
       <Show when={presentation() === "notice" || presentation() === "compact"}>
-        <View class={packClass("Notification", "rail", props.tone ?? "info")} />
+        <View class={`${packClass("Notification", "rail")} ${packClass("Notification", "ink", props.tone ?? "info")}`} />
       </Show>
       <Show when={props.icon || props.glyph || presentation() === "banner"}>
         <View class={`${packClass("Notification", "socket", dress())} ${ink()}`}>
           <Show when={props.icon} fallback={
-            <Show when={props.glyph}>
-              <Icon name={props.glyph} class={packClass("Notification", "mark", dress())} />
-            </Show>
+            <>
+              <View class={`absolute inset-1/6 ${packClass("Notification", "emblem", props.tone === "legendary" ? "legendary" : undefined)}`} />
+              <Show when={props.glyph}>
+                <Icon name={props.glyph} class={`relative ${packClass("Notification", "mark", dress())}`} />
+              </Show>
+            </>
           }>
             <Image src={props.icon as Texture} class={packClass("Notification", "image", dress())} />
           </Show>

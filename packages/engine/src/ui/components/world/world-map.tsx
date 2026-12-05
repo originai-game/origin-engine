@@ -1,4 +1,5 @@
 import { Button } from "../../controls/button";
+import { Panel } from "../../controls/panel";
 import { og, type Texture } from "@origingame/engine";
 import { For, Image, Line, Match, packClass, Show, Switch, t, Text, View, ViewportPrimitive, type UiEvent, type UiNode, type ViewportValue } from "@origingame/engine/ui";
 import "../hud/rpg.en.strings.ts";
@@ -61,8 +62,8 @@ function LegendMark(props: { kind: string }) {
  * The world map with its quest, waypoint, danger and player markers, a
  * legend and where the player is; the player pans, zooms and picks a marker.
  * A map with its markers, a one-line legend and an optional caption. The
- * map's art is the screen: no panel lies over it, only each marker's name on
- * a small cut plate, the legend and the caption. A marker's kind is its
+ * map's art is the screen: only the legend's small window lies over it, with
+ * each marker's name and the caption stroked on the map. A marker's kind is its
  * shape as well as its colour (a quest a gold diamond, a waypoint a cyan
  * ring, danger a red triangle, the player a cyan disc with an arrow); its
  * name is white at any kind. The chosen marker is ringed and larger. The map
@@ -137,7 +138,7 @@ export function WorldMap(props: WorldMapProps) {
                       </Match>
                     </Switch>
                   </View>
-                  <Text class={`absolute left-1/2 -translate-x-1/2 top-full whitespace-nowrap ${packClass("WorldMap", "label")} @max-reflow/world-map-body:hidden @max-reflow/world-map-body:group-data-selected/marker:block group-data-selected/marker:top-section ${packClass("Chip", "frame")}`}>
+                  <Text class={`absolute left-1/2 -translate-x-1/2 top-full whitespace-nowrap ${packClass("WorldMap", "label")} @max-reflow/world-map-body:hidden @max-reflow/world-map-body:group-data-selected/marker:block group-data-selected/marker:top-section`}>
                     {m().label}
                   </Text>
                 </Button>
@@ -147,13 +148,14 @@ export function WorldMap(props: WorldMapProps) {
         </View>
       </ViewportPrimitive.Root>
       <Show when={props.here}>
-        <View class={`absolute start-sm top-sm flex-row items-center gap-1 @max-reflow/world-map-body:start-xs @max-reflow/world-map-body:top-xs ${packClass("Plate", "frame")}`}>
+        <View class={`absolute start-sm top-sm flex-row items-center gap-1 @max-reflow/world-map-body:start-xs @max-reflow/world-map-body:top-xs`}>
           <View class={`size-icon-xs ${packClass("WorldMap", "here-mark")}`} />
           <Text class={`${packClass("WorldMap", "here")} whitespace-nowrap`}>{props.here}</Text>
         </View>
       </Show>
       <Show when={(props.legend ?? []).length}>
-        <View class={`absolute start-sm bottom-sm max-w-47/50 flex-row flex-wrap items-center gap-x-2 gap-y-1 ${packClass("WorldMap", "legend")} @max-reflow/world-map-body:start-xs @max-reflow/world-map-body:end-xs @max-reflow/world-map-body:bottom-xs @max-reflow/world-map-body:flex-nowrap @max-reflow/world-map-body:justify-center ${packClass("Plate", "frame")}`} role="group" label={t("rpg.map.legend")}>
+        <Panel variant="tight" label={t("rpg.map.legend")} class="absolute start-sm bottom-sm max-w-47/50 @max-reflow/world-map-body:start-xs @max-reflow/world-map-body:end-xs @max-reflow/world-map-body:bottom-xs">
+          <View class={`flex-row flex-wrap items-center gap-x-3 gap-y-1 @max-reflow/world-map-body:flex-nowrap @max-reflow/world-map-body:justify-center ${packClass("WorldMap", "legend")}`} role="group" label={t("rpg.map.legend")}>
           <For each={props.legend ?? []} key={(l) => l.id}>
             {(l) => (
               <View class={`@Layout.content flex-row items-center gap-1 whitespace-nowrap`}>
@@ -162,7 +164,8 @@ export function WorldMap(props: WorldMapProps) {
               </View>
             )}
           </For>
-        </View>
+          </View>
+        </Panel>
       </Show>
     </View>
   );

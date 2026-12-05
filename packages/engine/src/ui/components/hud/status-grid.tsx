@@ -61,20 +61,20 @@ function EffectTile(props: { effect: StatusGridEffect; debuff: boolean }) {
       data-type-bleed={props.effect.type === "bleed"}
     >
       <View
-        class={`relative size-md overflow-hidden rounded-control bg-well/90 shadow-raise ${packClass("StatusGrid", "tile")} flex-col items-center justify-center ${edge()}`}
+        class={`relative size-md overflow-hidden flex-col items-center justify-center ${packClass("StatusGrid", "tile")} ${edge()}`}
       >
         <Icon class={`size-icon-lg ${packClass("StatusGrid", "icon")}`} name={props.effect.icon} />
         <Show when={duration() > 0 && remaining() < duration()}>
-          <View class={`absolute inset-0 pointer-events-none opacity-sweep ${packClass("StatusGrid", "sweep")}`} wipe={Math.min(Math.max(1 - remaining() / duration(), 0), 1)} />
+          <View class={`absolute inset-0 pointer-events-none ${packClass("StatusGrid", "sweep")}`} wipe={Math.min(Math.max(1 - remaining() / duration(), 0), 1)} />
         </Show>
         <Show when={stacks() > 1}>
-          <Text class={`absolute end-0 bottom-0 px-0.5 rounded-tl-control ${packClass("StatusGrid", "badge")} bg-stage text-stage-fg text-2xs font-bold tabular-nums leading-flat pointer-events-none`}>
+          <Text class={`absolute end-xxs bottom-0 pointer-events-none ${packClass("StatusGrid", "stacks")}`}>
             {t("component.status-grid.stacks", { count: stacks() })}
           </Text>
         </Show>
       </View>
       <Show when={remaining() > 0}>
-        <Text class={`px-1 rounded-control ${packClass("StatusGrid", "badge")} bg-stage/90 text-2xs font-bold tabular-nums leading-flat text-shadow-lift whitespace-nowrap ${props.effect.expiring ? "text-fx-gold" : "text-stage-fg"}`}>
+        <Text class={`whitespace-nowrap ${packClass("StatusGrid", "time")}`} data-expiring={props.effect.expiring === true}>
           {effectTime(remaining())}
         </Text>
       </Show>
@@ -85,10 +85,10 @@ function EffectTile(props: { effect: StatusGridEffect; debuff: boolean }) {
 /**
  * The buffs and debuffs on a character: one tile each with its icon,
  * stacks and time left, debuffs in their own row rimmed by their type.
- * Frameless floating tiles directly over the scene: buffs and debuffs in
- * clean rows, type-coloured rims, corner-pinned stack counts, and crisp
- * outlined timers beneath each tile, expiring ones pulsing and a tile's
- * time sweeping as it runs out. The style wipes the time round the tile
+ * Small outlined slots straight over the scene: buffs and debuffs in
+ * rows, a debuff's slot rimmed in its type's colour, its stacks as a figure
+ * in the corner and its time in stage type beneath, expiring ones pulsing
+ * and a slot's time sweeping dark as it runs out. The style wipes the time round the tile
  * (an SVG ring); here it is the pack's tile sweep, the time already run
  * darkened clockwise. The type notch is dropped (the rim carries the
  * type). Read only.
@@ -106,8 +106,8 @@ export function StatusGrid(props: StatusGridProps) {
         </For>
         <Show when={(props.more ?? 0) > 0}>
           <View class="flex-col items-center gap-y-0.5 min-w-md">
-            <View class={`relative size-md overflow-hidden rounded-control ${packClass("StatusGrid", "more")} bg-stage/90 border-hairline border-stage-border shadow-raise flex-row items-center justify-center`}>
-              <Text class={`text-xs font-bold text-shadow-lift whitespace-nowrap ${packClass("StatusGrid", "more-count")} text-stage-fg`}>{`+${formatNumber(props.more ?? 0)}`}</Text>
+            <View class={`relative size-md overflow-hidden flex-row items-center justify-center ${packClass("StatusGrid", "more")}`}>
+              <Text class={`whitespace-nowrap ${packClass("StatusGrid", "more-count")}`}>{`+${formatNumber(props.more ?? 0)}`}</Text>
             </View>
           </View>
         </Show>

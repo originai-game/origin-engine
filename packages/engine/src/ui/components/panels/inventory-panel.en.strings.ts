@@ -4,6 +4,7 @@ export default file.strings({
   "direction": "ltr",
   "entries": {
     "rpg.inventory.compare": "Compare equipped",
+    "rpg.inventory.compareHide": "Hide comparison",
     "rpg.inventory.drop": "Drop",
     "rpg.inventory.emptyInspect": "Select an item to inspect its stats and actions.",
     "rpg.inventory.equip": "Equip",

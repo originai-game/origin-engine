@@ -123,12 +123,12 @@ export function Progress(props: ProgressProps) {
     >
       <Show when={effectiveTrail() > 0}>
         <View
-          class="absolute inset-y-0 start-0 rounded-capsule bg-danger-hi/65 pointer-events-none"
+          class={`absolute inset-y-0 start-0 pointer-events-none ${packClass("Progress", "ghost")}`}
           style={{ width: `${effectiveTrail()}%` }}
         />
       </Show>
       <View
-        class={`relative h-full min-w-dot-lg ${packClass("Progress", "fill")} ${packClass("Bar", "fill")} data-empty:hidden ${isCritical() ? "bg-none bg-danger-hi animate-pulse" : ""} ${props.indeterminate ? `w-1/3 bg-linear-to-r from-accent/60 via-accent to-accent/60 animate-shimmer ${packClass("Progress", "indeterminate")}` : ""}`}
+        class={`relative h-full min-w-dot-lg ${packClass("Progress", "fill", isCritical() ? "critical" : undefined)} ${packClass("Bar", "fill")} data-empty:hidden ${props.indeterminate ? packClass("Progress", "indeterminate") : ""}`}
         data-empty={!props.indeterminate && percent() <= 0}
         style={props.indeterminate ? undefined : { width: `${percent()}%` }}
       />
@@ -136,7 +136,7 @@ export function Progress(props: ProgressProps) {
         <For each={notchFractions()} key={(x) => x}>
           {(x) => (
             <View
-              class="absolute inset-y-0 w-line bg-bg/55 pointer-events-none"
+              class={`absolute inset-y-0 pointer-events-none ${packClass("Progress", "notch")}`}
               style={{ start: `${x()}%` }}
             />
           )}

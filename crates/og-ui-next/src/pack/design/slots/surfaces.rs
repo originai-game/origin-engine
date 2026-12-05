@@ -19,37 +19,37 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "MenuList.entry",
         "a front-end menu's entry (MenuEntry: the main menu's, the pause menu's): type on the stage, not a button, dim until it is the current one, then in the ink of the MenuList.indicator gliding under it; the indicator is its only selection mark, so the focus ring is not drawn on it",
-        "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted data-current:text-fg focus-visible:text-fg focus-visible:outline-hairline focus-visible:outline-transparent disabled:text-fg-subtle",
+        "relative w-full justify-start py-2 px-4 @Surface.row text-stage-muted data-current:text-stage-fg focus-visible:text-stage-fg focus-visible:outline-hairline focus-visible:outline-transparent disabled:text-stage-muted/60",
     ),
     (
         "MenuList.entry.danger",
         "a menu entry that ends something (Quit game): in the danger's ink while current",
-        "data-current:text-danger-fg focus-visible:text-danger-fg",
+        "data-current:text-stage-danger focus-visible:text-stage-danger",
     ),
     (
         "MenuList.indicator",
         "the bar behind a menu list's current entry (MenuList): it glides from the entry it leaves to the one hovered or focused (Cursor.glide); the default pack's is a premium console menu's, a warm-white leading bar over a translucent plate that fades out, not a filled block",
-        "absolute inset-0 rounded-sm bg-linear-to-r from-sheen to-transparent border-s-4 border-fg shadow-glow shadow-sheen pointer-events-none",
+        "absolute inset-0 pointer-events-none @Surface.row.selected",
     ),
     (
         "MenuList.indicator.danger",
         "the bar behind a current entry that ends something (Quit game)",
-        "from-danger/40 border-danger",
+        "from-danger/35 to-danger/5 inset-shadow-danger",
     ),
     (
         "MenuList.cursor",
         "the mark beside a menu list's current entry (MenuList): a pack's pointer, arrow or glint at the entry's leading edge, over the indicator; none in the default pack, whose indicator is the selection",
-        "hidden",
+        "absolute -start-1.5 top-1/2 -translate-y-1/2 size-3 @Surface.mark pointer-events-none",
     ),
     (
         "MenuList.cursor.danger",
         "the mark beside a current entry that ends something (Quit game)",
-        "",
+        "bg-danger",
     ),
     (
         "MenuList.label",
         "a menu entry's words (MenuEntry): the main menu's size; the pack sets the face, case and treatment",
-        "text-start text-menu @sm/menu:text-menu-wide leading-tight font-semibold text-shadow-lift text-shadow-bg",
+        "@Type.label text-start text-menu @sm/menu:text-menu-wide text-shadow-lift",
     ),
     (
         "MenuList.label.md",
@@ -59,42 +59,42 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "MenuList.line",
         "the line under a menu entry's words (where the last save stands)",
-        "text-start text-base font-medium text-fg-muted group-data-current/entry:text-fg text-shadow-lift text-shadow-bg whitespace-nowrap overflow-hidden",
+        "@Type.stage text-stroke-2 @Type.kicker text-hud-accent text-start mt-1.5 whitespace-nowrap overflow-hidden",
     ),
     (
         "MenuList.chevron",
         "the chevron at a major menu entry's trailing end, shown while it is the current one",
-        "relative opacity-0 size-4 transition-opacity duration-control group-data-current/entry:opacity-100 rtl:-scale-x-100 rtl:scale-y-100",
+        "hidden",
     ),
     (
         "Settings.label",
         "a settings row's name, in the face and case of the pack's menu entries, a size under the pause menu's",
-        "text-start text-lg leading-tight font-semibold text-shadow-lift text-shadow-bg",
+        "@Type.label text-start text-base",
     ),
     (
         "Settings.medallion",
         "the focused setting's icon medallion when it has no picture",
-        "bg-linear-to-b from-accent-hi to-accent-lo surface-bevel text-accent-fill-fg shadow-glow-lg shadow-accent/50",
+        "@Surface.face @Surface.face.accent shadow-glow shadow-accent/50",
     ),
     (
         "Settings.preview",
         "the focused setting's preview filling the details column: the game's picture of it, or its medallion and value in their own light, straight on the stage; a light pack's well",
-        "rounded-card",
+        "@Surface.well",
     ),
     (
         "Settings.preview-glow",
         "the light behind the preview's medallion and value",
-        "bg-radial from-accent/25 to-transparent to-70%",
+        "bg-radial from-accent/20 to-transparent to-70%",
     ),
     (
         "Settings.row",
         "a settings screen's row (a name and its control), drawn as the pack's menu entries are: type, not a card, dim until it is the current one (data-current), which the MenuList.indicator stands behind",
-        "rounded-button text-fg-muted transition duration-control data-current:text-fg",
+        "@Surface.row transition duration-control data-current:text-fg",
     ),
     (
         "Settings.value",
         "the focused setting's value in display type: gold, muted when off",
-        "font-display font-bold leading-flat tabular-nums text-gold text-shadow-lift text-shadow-bg data-off:text-fg-muted",
+        "@Type.figure text-accent-ink text-shadow-lift data-off:text-fg-muted",
     ),
     (
         "Dialog.scrim",
@@ -104,22 +104,23 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Dialog.frame",
         "a dialog's board, over Modal.scrim (Modal.frame is how it pops in)",
-        "@Layout.pane flex-col gap-3 w-pane-sm max-w-full max-h-full overflow-hidden m-auto p-xl rounded-panel corner-cut bg-linear-to-b from-glass-hi to-glass-lo surface-bevel surface-brackets text-fg shadow-overlay inset-ring-regular inset-ring-border-strong",
+        "@Layout.pane @Surface.window flex-col w-pane-sm max-w-full max-h-full overflow-hidden m-auto shadow-overlay",
     ),
     (
         "Dialog.header",
-        "a dialog's pinned header row outside its scroll viewport",
-        "flex-row items-start justify-between gap-3 shrink-0",
+        "a dialog's band: its title, and its close button at the end",
+        "@Surface.band flex-row items-center gap-3 min-h-12 ps-5 pe-3 py-2",
     ),
     (
         "Dialog.close",
         "a dialog's dismiss icon button",
         "size-control-sm shrink-0 rounded-control text-fg-muted hover:bg-hover hover:text-fg active:bg-pressed",
     ),
+    ("Dialog.title", "a dialog's heading", "@Type.title"),
     (
-        "Dialog.title",
-        "a dialog's heading",
-        "font-display text-title font-bold uppercase tracking-sm leading-tight text-fg",
+        "Dialog.content",
+        "a dialog's body: its emblem, its description and what it holds",
+        "flex-col gap-3 px-5 py-4",
     ),
     (
         "Dialog.body",
@@ -128,13 +129,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Dialog.actions",
-        "the row of a dialog's buttons",
-        "flex-row flex-wrap justify-end gap-2 pt-2",
+        "a dialog's foot: its buttons at the end; its input hints stand in a second one",
+        "@Surface.strip @Surface.strip.foot flex-row flex-wrap items-center gap-2 min-h-12 px-5 py-2",
     ),
     (
         "Sheet.frame",
         "a sheet's panel at the bottom of the screen",
-        "@Layout.pane flex-col gap-md w-full max-w-pane-lg max-h-full mx-auto mt-auto px-safe-gutter pt-sm pb-safe-gutter overflow-hidden rounded-t-sheet bg-linear-to-b from-glass-hi to-glass-lo surface-rim text-fg shadow-overlay inset-ring-hairline inset-ring-border transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
+        "@Layout.pane @Surface.window flex-col gap-md w-full max-w-pane-lg max-h-full mx-auto mt-auto px-safe-gutter pt-sm pb-safe-gutter overflow-hidden rounded-none rounded-t-sheet shadow-overlay transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
     ),
     (
         "Sheet.frame.start",
@@ -152,11 +153,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "self-center w-10 h-1.5 my-xs rounded-capsule bg-fg-subtle opacity-dim",
     ),
     (
-        "Popover.frame",
-        "a popover's panel by its trigger",
-        "@Layout.pane flex-col gap-2 w-pane-xs overflow-hidden p-3 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 starting:-translate-y-1 exit:opacity-0 exit:duration-90",
-    ),
-    (
         "Menu.backdrop",
         "the outside-dismiss backdrop behind a popup menu",
         "absolute inset-0 bg-transparent",
@@ -164,12 +160,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Menu.frame",
         "a menu's popup by its trigger, around its items",
-        "@Layout.pane flex-col w-pane-xs overflow-hidden p-1 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 starting:-translate-y-1 exit:opacity-0 exit:duration-90",
+        "@Layout.pane @Surface.plate flex-col w-pane-xs overflow-hidden p-1 shadow-float transition duration-instant ease-out starting:opacity-0 starting:scale-95 starting:-translate-y-1 exit:opacity-0 exit:duration-90",
     ),
     (
         "Menu.item",
         "an item of a menu; focus: is the one the keys are on",
-        "flex-row items-center gap-2.5 min-h-control px-3 rounded-control text-sm font-semibold text-fg transition duration-90 hover:bg-hover focus:bg-hover active:bg-pressed disabled:text-fg-subtle",
+        "flex-row items-center gap-2.5 min-h-control px-3 @Surface.row text-sm font-semibold transition duration-90 hover:@Surface.row.selected focus:@Surface.row.selected active:bg-pressed disabled:text-fg-subtle",
     ),
     (
         "Menu.item.danger",
@@ -189,57 +185,32 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Menu.separator",
         "a line between groups of a menu's items",
-        "h-px my-1 mx-2 bg-border",
+        "@Surface.rule my-1 mx-2",
     ),
     (
         "Menu.label",
         "a group's heading in a menu",
-        "px-3 pt-2 pb-1 text-sm font-bold text-fg-muted",
+        "@Type.kicker px-3 pt-2 pb-1",
     ),
     (
         "Tooltip.frame",
         "a tooltip's bevelled plate, its words at body size",
-        "max-w-pane-xs px-3 py-2 corner-cut rounded-control bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg text-sm font-semibold leading-snug shadow-float inset-ring-regular inset-ring-border-strong transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
+        "@Surface.plate max-w-pane-xs px-3 py-2 rounded-control text-sm font-semibold leading-snug shadow-float transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
     ),
     (
         "Tooltip.arrow",
         "a tooltip's directional pointer beak",
-        "size-2 rotate-45 bg-plate-lo inset-ring-hairline inset-ring-border",
-    ),
-    (
-        "Panel.frame",
-        "a window or panel's frame: a solid gunmetal board, cut corners, a lit bevel and corner brackets, and the room inside it",
-        "p-panel rounded-panel corner-cut bg-linear-to-b from-glass-hi to-glass-lo surface-bevel surface-brackets text-fg shadow-panel inset-ring-regular inset-ring-border-strong",
-    ),
-    (
-        "Panel.frame.tight",
-        "a panel that holds a toolbar, a tool pane or a small card: a closer room inside the same frame",
-        "p-panel-tight",
-    ),
-    (
-        "Panel.frame.flush",
-        "a panel whose rows, table or picture run to its frame's inner edge: no room inside the rim",
-        "p-0",
-    ),
-    (
-        "Panel.frame.plate",
-        "a nested plate inside a panel: a darker inset board",
-        "p-panel-tight rounded-card corner-cut bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border-strong",
+        "size-2 rotate-45 bg-plate-lo inset-ring-hairline inset-ring-rim",
     ),
     (
         "Panel.header",
         "a panel's header row over an accent rule",
-        "flex-row items-center justify-between gap-3 pb-3 border-b-regular border-accent/40",
+        "@Surface.band flex-row items-center gap-4 min-h-14 px-5 py-2",
     ),
     (
         "Panel.footer",
         "a panel v2 footer row",
-        "flex-row items-center justify-end gap-2 pt-3 border-t border-border-muted",
-    ),
-    (
-        "Panel.frame.preview",
-        "an optional preview pane: folds into its document when narrow or data-blank, removing the frame and its room together",
-        "@max-md:nine-none @max-md:border-0 @max-md:p-0 @max-md:bg-none @max-md:bg-transparent @max-md:shadow-none @max-md:inset-ring-0 data-blank:nine-none data-blank:border-0 data-blank:p-0 data-blank:bg-none data-blank:bg-transparent data-blank:shadow-none data-blank:inset-ring-0",
+        "@Surface.strip @Surface.strip.foot flex-row flex-wrap items-center gap-3 min-h-11 px-5 py-1.5",
     ),
     (
         "Screen.veil",
@@ -249,7 +220,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.veil.full",
         "the atmospheric translucent shade over the whole picture (a pause menu or modal screen over the running game)",
-        "bg-scrim",
+        "bg-veil",
     ),
     (
         "Screen.hold",
@@ -289,17 +260,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.heading",
         "a full-screen built-in's title set straight over the game or the key art (Paused, Settings, You died): the pack's display face and the treatment that keeps it legible on any picture",
-        "font-display text-display-lg leading-tight font-bold uppercase text-fg text-shadow-soft text-shadow-bg",
+        "@Type.title @Type.stage text-display-lg",
     ),
     (
         "Screen.note",
         "small words set straight over the picture: a legal line, a version, a key hint",
-        "text-xs text-fg-muted text-shadow-lift text-shadow-bg",
+        "font-display text-xs font-bold uppercase tracking-kicker leading-none text-stage-muted text-shadow-lift",
     ),
     (
         "Title.crest",
         "the hex emblem crest above a title screen's wordmark",
-        "bg-linear-to-b from-gold-hi to-gold text-gold-fg surface-bevel shadow-glow shadow-gold/60",
+        "@Surface.face @Surface.face.accent shadow-glow shadow-accent/50",
     ),
     (
         "Title.halo",
@@ -309,17 +280,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Title.prompt-halo",
         "the pulsing glow around a title screen's press-to-start plate",
-        "rounded-panel shadow-glow-lg shadow-gold/60 animate-pulse",
+        "bg-radial from-stage-surface/80 via-stage-surface/40 to-transparent to-70%",
     ),
     (
         "Screen.prompt",
         "a title screen's call to start (Press any button): its plate, if any, and its type",
-        "flex-row items-center gap-x-md py-md px-xl font-display text-2xl font-bold text-fg text-shadow-soft text-shadow-bg inset-ring-regular inset-ring-gold/60",
+        "@Type.label @Type.stage flex-row items-center gap-x-md text-2xl animate-breathe",
     ),
     (
         "Screen.backdrop",
         "what a full-screen built-in stands on where the game has no key art (the art slot is empty): the pack's own ground, a gradient in its palette, never a flat colour; the default pack grades it cool to warm",
-        "bg-layer-2 bg-linear-to-br from-info/40 via-layer-2 to-warn/35",
+        "bg-stage-surface bg-linear-to-br from-info/40 via-stage-surface to-warn/35",
     ),
     (
         "Screen.glow",
@@ -354,17 +325,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.veil.side",
         "the shade behind a menu set down the leading third of the screen (a main menu over its key art); in portrait it rises from the foot",
-        "bg-linear-to-r from-stage/85 via-scrim to-transparent portrait:bg-linear-to-t phone:bg-linear-to-t",
+        "@Surface.scrim portrait:bg-linear-to-t phone:bg-linear-to-t",
     ),
     (
         "Screen.veil.foot",
         "the shade under words set along the screen's foot (a loading screen's place and tip)",
-        "bg-linear-to-t from-stage/85 via-scrim via-40% to-transparent",
+        "@Surface.scrim bg-linear-to-t",
     ),
     (
         "Screen.figure",
         "a headline number set over the picture (a game over's score): the pack's display face at its largest",
-        "font-display text-display-3xl leading-none font-bold tabular-nums text-fg text-shadow-soft text-shadow-bg",
+        "@Type.figure @Type.stage text-display-3xl",
     ),
     (
         "MenuList.frame",
@@ -373,53 +344,43 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Panel.body",
-        "a titled panel's inside (Panel): the gap between its parts (Panel.frame is the room around them)",
-        "flex-col gap-4",
+        "a titled panel's inside (Panel): the room around its parts and the gap between them",
+        "flex-col gap-md p-panel",
     ),
     (
         "Panel.title",
         "a titled panel's heading (Panel): its words or the band they sit on",
-        "font-display text-title font-bold uppercase tracking-sm leading-tight text-fg",
+        "@Type.title",
     ),
     (
         "Hero.frame",
         "a hero action's large button (End turn, Ultimate): a big cut gold plate with a bevel and a deep lip, glowing under a pointer and sinking while held",
-        "min-h-16 min-w-5xl max-w-full px-8 py-3 gap-x-4 corner-cut rounded-card overflow-hidden bg-linear-to-b from-accent-hi to-accent-lo surface-bevel surface-lip text-accent-fill-fg shadow-raise inset-ring-regular inset-ring-lit transition duration-fast hover:brightness-110 hover:shadow-glow hover:shadow-accent/50 active:translate-y-0.5 active:brightness-95 active:shadow-held disabled:bg-none disabled:bg-fill disabled:text-fg-subtle disabled:shadow-none disabled:inset-ring-border",
+        "@Surface.face min-h-16 min-w-5xl max-w-full px-8 py-3 gap-x-4 overflow-hidden transition duration-fast hover:brightness-110 active:translate-y-0.5 active:shadow-held disabled:bg-none disabled:bg-raised-pressed disabled:text-fg-subtle disabled:shadow-edge",
     ),
     (
         "Hero.frame.premium",
         "a premium hero action: a richer gold plate with its own glow",
-        "bg-linear-to-b from-gold-hi to-gold text-gold-fg shadow-glow-sm shadow-gold/50",
+        "@Surface.slot.selected @Surface.face.accent shadow-slot-selected",
     ),
     (
         "Hero.frame.secondary",
         "a secondary hero action: a steel plate",
-        "bg-linear-to-b from-raised-hi to-raised-lo text-fg inset-ring-border-strong",
+        "text-fg",
     ),
     (
         "Hero.frame.danger",
         "a destructive hero action: a crimson plate",
-        "bg-linear-to-b from-danger-hi to-danger-lo text-danger-fill-fg",
-    ),
-    (
-        "Hero.frame.ready",
-        "a hero action that is ready (its charge full, or the game says so): lit, and breathing while it waits",
-        "shadow-glow-lg shadow-accent/60 animate-breathe",
+        "@Surface.face.danger",
     ),
     (
         "Hero.label",
         "a hero action's words: big condensed capitals",
-        "font-display text-2xl font-black uppercase tracking-md leading-none text-center",
+        "@Type.label text-2xl font-black text-center",
     ),
     (
         "Hero.charge",
         "the track a hero action's charge fills along its foot",
-        "absolute inset-x-4 bottom-1.5 h-1.5 rounded-capsule bg-shade-deep/60 overflow-hidden",
-    ),
-    (
-        "Hero.charge.fill",
-        "the charge filling it, bright against the plate",
-        "h-full rounded-capsule bg-linear-to-r from-accent-fill-fg/60 to-accent-fill-fg",
+        "absolute inset-x-4 bottom-1.5 h-1.5 @Surface.track overflow-hidden",
     ),
     (
         "Layout.stack",
@@ -542,14 +503,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
-        "Screen.ground",
-        "what a full-screen stage's rows, and the preview beside them, stand on (settings, the save slots, the bindings): nothing in the default pack, whose words sit straight on the stage; a light pack's window, where dark ink needs a ground",
-        "",
-    ),
-    (
         "Screen.footer",
         "the band along the foot of a full-screen stage (ScreenStage), where its legend of input hints stands: a hairline over it",
-        "pt-3 border-t border-fg/15",
+        "pt-sm",
     ),
     (
         "Screen.body",
@@ -564,62 +520,47 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameOver.best",
         "the best score plate under the score: muted, or gold and glowing on a new best",
-        "bg-well text-fg-muted inset-ring-hairline inset-ring-border data-new:bg-gold data-new:text-gold-fg data-new:shadow-glow-md data-new:shadow-gold/60 data-new:animate-breathe",
+        "@Type.label @Type.stage text-xl text-stage-muted data-new:text-hud-accent data-new:animate-breathe",
     ),
     (
         "GameOver.offer",
         "the revive offer: a dark board edged in the defeat colour",
-        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-regular inset-ring-danger/70 shadow-glow-sm shadow-danger/40",
+        "@Surface.plate inset-ring-regular inset-ring-danger/70",
     ),
     (
         "GameOver.rule",
         "the red rules above and below the defeat title",
-        "bg-linear-to-r from-transparent via-stage-danger to-transparent",
+        "h-line-thick bg-linear-to-r from-transparent via-stage-danger to-transparent",
     ),
     (
         "GameOver.stat",
         "a stat tile of the run",
-        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border-strong",
+        "@Type.figure @Type.stage text-3xl",
     ),
     (
         "GameOver.title",
         "the defeat title, huge in the stage's danger colour",
-        "font-display text-display-3xl leading-none font-bold uppercase text-stage-danger text-shadow-soft text-shadow-bg",
+        "@Type.title @Type.stage text-display-3xl text-stage-danger",
     ),
     (
         "Credits.heading",
         "a credits section's heading: large display type in gold over the key art",
-        "font-display text-display-md font-bold uppercase leading-tight text-gold text-shadow-soft text-shadow-bg whitespace-nowrap",
+        "@Type.title @Type.stage text-hud-accent tracking-xl whitespace-nowrap",
     ),
     (
         "Credits.name",
         "a person's name in the credits",
-        "font-display text-3xl font-bold leading-tight text-stage-fg text-shadow-lift text-shadow-bg",
+        "@Type.stage font-display font-bold leading-tight",
     ),
     (
         "Credits.role",
         "a person's role over their name in the credits",
-        "text-base font-semibold text-stage-muted text-shadow-bg",
-    ),
-    (
-        "Credits.rule",
-        "the gold rule leading into a credits heading",
-        "bg-linear-to-r from-transparent to-gold/70",
-    ),
-    (
-        "Credits.rule-end",
-        "the gold rule trailing a credits heading",
-        "bg-linear-to-l from-transparent to-gold/70",
-    ),
-    (
-        "Credits.stud",
-        "the diamond studs beside a credits heading",
-        "bg-gold shadow-glow-sm shadow-gold/60",
+        "@Type.kicker text-stage-muted text-shadow-lift",
     ),
     (
         "Splash.dot",
         "a mark's dot under the splash: lit and long for the mark showing",
-        "bg-stage-border data-on:w-md data-on:bg-accent data-on:shadow-glow-sm data-on:shadow-accent/60",
+        "@Surface.track data-on:w-md data-on:@Surface.fill",
     ),
     (
         "Splash.glow",
@@ -627,99 +568,69 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "bg-radial from-accent/30 to-transparent to-60%",
     ),
     (
-        "Splash.rule",
-        "the rule drawn under a splash mark",
-        "bg-linear-to-r from-transparent via-accent to-transparent",
-    ),
-    (
         "Splash.sheen",
         "the sheen that sweeps once across a splash mark",
         "bg-linear-to-r from-transparent via-fx-sheen/60 to-transparent",
     ),
     (
-        "Splash.wordmark",
-        "a splash mark set as type: display size over the ground",
-        "text-display-2xl text-stage-fg text-shadow-soft text-shadow-bg",
-    ),
-    (
         "ResultsStage.grade-letter",
         "the grade's letter on its medallion: gold, red on a loss",
-        "font-display font-bold leading-flat text-gold-fg group-data-outcome-lost/results-stage:text-danger-fg",
+        "@Type.figure text-accent-fill-fg group-data-outcome-lost/results-stage:text-danger-fill-fg",
     ),
     (
         "ResultsStage.medallion",
         "the grade's octagon medallion, stamped in after the verdict: gold and glowing, red on a loss",
-        "bg-linear-to-b from-gold-hi to-gold surface-bevel shadow-glow-lg shadow-gold/60 group-data-outcome-lost/results-stage:from-danger-hi group-data-outcome-lost/results-stage:to-danger group-data-outcome-lost/results-stage:shadow-danger/50",
+        "@Surface.face @Surface.face.accent shadow-glow-lg shadow-accent/50 group-data-outcome-lost/results-stage:@Surface.face.danger group-data-outcome-lost/results-stage:via-danger group-data-outcome-lost/results-stage:shadow-danger/50",
     ),
     (
         "ResultsStage.progression",
         "the level and XP strip after the match",
-        "rounded-card bg-well inset-ring-hairline inset-ring-border",
+        "@Surface.well",
     ),
     (
         "ResultsStage.rule",
         "the rules above and below the verdict",
-        "bg-linear-to-r from-transparent via-gold to-transparent group-data-outcome-lost/results-stage:via-danger",
+        "h-line-thick bg-linear-to-r from-transparent via-accent to-transparent group-data-outcome-lost/results-stage:via-danger",
     ),
     (
         "ResultsStage.verdict",
         "the verdict (Victory, Defeat) in huge display type: gold on a win, red on a loss",
-        "font-display text-display-2xl font-bold leading-flat uppercase text-fg text-shadow-soft text-shadow-bg group-data-outcome-won/results-stage:text-gold-hi group-data-outcome-lost/results-stage:text-danger",
+        "@Type.title @Type.stage text-display-2xl leading-flat group-data-outcome-won/results-stage:text-hud-accent group-data-outcome-lost/results-stage:text-stage-danger",
     ),
     (
         "Leaderboard.league",
         "the league banner over the leaderboard",
-        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-regular inset-ring-gold/50",
-    ),
-    (
-        "Leaderboard.me",
-        "the player's own row pinned at the foot: lit in the accent",
-        "bg-linear-to-b from-select-hi to-select-lo surface-bevel text-fg shadow-glow-sm shadow-accent/40 inset-ring-regular inset-ring-accent",
-    ),
-    (
-        "Leaderboard.place",
-        "the place figure on a podium step: gold, silver or bronze",
-        "text-fg text-shadow-lift data-[rank=1]:text-gold-fg data-[rank=2]:text-silver-fg data-[rank=3]:text-bronze-fg",
+        "@Surface.well",
     ),
     (
         "Leaderboard.portrait",
         "a player's portrait medallion, rimmed gold, silver or bronze on the podium",
-        "bg-well text-fg-muted inset-ring-regular inset-ring-rim data-[rank=1]:inset-ring-gold data-[rank=1]:shadow-glow-md data-[rank=1]:shadow-gold/60 data-[rank=2]:inset-ring-silver data-[rank=3]:inset-ring-bronze",
+        "@Surface.slot rounded-full text-fg-muted data-[rank=1]:@Surface.slot.selected",
     ),
     (
         "Leaderboard.rank",
         "a rank figure in the list",
-        "font-display text-2xl font-bold tabular-nums text-fg-muted data-[rank=1]:text-gold data-[rank=2]:text-silver data-[rank=3]:text-bronze",
+        "@Type.figure text-xl text-fg-muted data-[rank=1]:text-gold-fg data-[rank=2]:text-silver-fg data-[rank=3]:text-bronze-fg",
     ),
     (
         "Leaderboard.row",
         "a ranked row: a dark plate, the player's own lit in the accent, promotion and demotion edged",
-        "bg-linear-to-b from-plate-hi to-plate-lo text-fg inset-ring-hairline inset-ring-border transition duration-control hover:brightness-110 focus-visible:@Focus.ring data-selected:inset-ring-regular data-selected:inset-ring-focus data-you:from-select-hi data-you:to-select-lo data-you:inset-ring-regular data-you:inset-ring-accent data-you:shadow-glow-sm data-you:shadow-accent/40 data-promote:border-s-thick data-promote:border-success data-demote:border-s-thick data-demote:border-danger",
+        "@Surface.row transition duration-control hover:bg-hover focus-visible:@Focus.ring data-selected:@Surface.row.selected data-you:@Surface.row.selected data-you:text-fg data-promote:inset-shadow-bar data-promote:text-fg data-demote:text-fg-subtle",
     ),
     (
         "Leaderboard.score",
         "a score figure",
-        "font-display font-bold tabular-nums leading-flat text-fg text-end whitespace-nowrap text-shadow-bg",
-    ),
-    (
-        "Leaderboard.step",
-        "a podium step: gold for first, silver, bronze",
-        "bg-linear-to-b from-raised-hi to-raised-lo surface-bevel shadow-plate data-[rank=1]:from-gold-hi data-[rank=1]:to-gold data-[rank=1]:shadow-glow-md data-[rank=1]:shadow-gold/50 data-[rank=2]:from-silver-hi data-[rank=2]:to-silver data-[rank=3]:from-bronze-hi data-[rank=3]:to-bronze",
+        "@Type.figure text-end whitespace-nowrap text-fg",
     ),
     (
         "ModeSelect.art",
         "the bright glow behind a mode's medallion when it has no picture; grey when locked",
-        "bg-radial from-accent/45 via-accent/15 to-transparent to-75% group-data-selected/mode:from-gold/50 group-data-locked/mode:from-border-muted/20 group-data-locked/mode:via-transparent",
+        "bg-radial from-fg/10 via-transparent to-transparent to-75% group-data-selected/mode:from-accent/35 group-data-locked/mode:from-transparent",
     ),
     (
         "ModeSelect.medallion",
         "a mode's icon medallion: a lit accent hex, gold when chosen, steel when locked",
-        "bg-linear-to-b from-accent-hi to-accent-lo surface-bevel text-accent-fill-fg shadow-glow-lg shadow-accent/60 transition duration-base group-hover/mode:scale-105 group-data-selected/mode:from-gold-hi group-data-selected/mode:to-gold group-data-selected/mode:text-gold-fg group-data-selected/mode:shadow-gold/60 group-data-locked/mode:from-raised-hi group-data-locked/mode:to-raised-lo group-data-locked/mode:text-fg-muted group-data-locked/mode:shadow-none",
-    ),
-    (
-        "ModeSelect.rim",
-        "a mode card's rim: gold and glowing when chosen",
-        "inset-shadow-lit inset-ring-hairline inset-ring-stage-border group-data-selected/mode:inset-ring-thick group-data-selected/mode:inset-ring-gold group-data-selected/mode:shadow-glow-md group-data-selected/mode:shadow-gold/50",
+        "@Surface.face text-fg transition duration-base group-hover/mode:scale-105 group-data-selected/mode:@Surface.face.accent group-data-selected/mode:shadow-glow group-data-selected/mode:shadow-accent/50 group-data-locked/mode:text-fg-subtle group-data-locked/mode:brightness-75",
     ),
     (
         "Controls.action",
@@ -728,37 +639,515 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Controls.cell",
-        "a binding cell holding its keycap plate: pulses in the accent while waiting for an input",
-        "rounded-control data-listening:bg-accent/20 data-listening:inset-ring-regular data-listening:inset-ring-accent data-listening:animate-pulse",
+        "a binding cell holding its keycap plate: ringed in the accent while waiting for an input",
+        "rounded-control data-listening:inset-ring-regular data-listening:inset-ring-accent-border",
     ),
     (
         "Controls.device",
         "a device column's heading (keyboard, gamepad): type over its column",
-        "text-fg-muted",
+        "@Type.kicker text-fg-muted",
     ),
     (
         "Controls.row",
         "a binding's row: type on the stage, dim until the focus is in it (data-current), which the MenuList.indicator stands behind; its name is red on a conflict",
-        "rounded-button text-fg-muted transition duration-control data-current:text-fg",
+        "@Surface.row transition duration-control data-current:text-fg",
     ),
     (
         "SaveLoad.slot",
         "a save slot's row: type and its picture on the stage, not a card, dim until it is the current one (data-current), which the MenuList.indicator stands behind",
-        "rounded-button text-fg-muted transition duration-control data-current:text-fg",
+        "@Surface.plate text-fg-muted transition duration-control hover:brightness-110 focus-visible:@Focus.ring data-current:text-fg data-current:inset-ring-accent-border",
     ),
     (
         "Tutorial.pip",
         "a step segment of a tutorial's progress: lit for steps done",
-        "bg-border-strong data-on:bg-accent data-on:shadow-glow-sm data-on:shadow-accent/50",
+        "@Surface.track data-on:@Surface.fill",
     ),
     (
-        "Tutorial.card",
-        "a tutorial card's rim and glow over its panel: lit in the accent so it reads as a coach mark",
-        "shadow-overlay inset-ring-regular inset-ring-accent shadow-glow-md shadow-accent/30",
+        "Panel.window",
+        "the window a panel stands in: its bands run edge to edge",
+        "@Surface.window flex-col overflow-hidden",
     ),
     (
-        "Tutorial.badge",
-        "the step's hex badge on a tutorial card",
-        "bg-linear-to-b from-accent-hi to-accent-lo surface-bevel text-accent-fill-fg shadow-glow-sm shadow-accent/50",
+        "Panel.window.plate",
+        "a panel as a card inside another window",
+        "@Surface.plate flex-col overflow-hidden",
+    ),
+    (
+        "Panel.header.plate",
+        "a card's heading row: no band",
+        "flex-row items-center gap-3 px-panel-tight pt-panel-tight",
+    ),
+    (
+        "Panel.emblem",
+        "the emblem before the heading: the motif, with the panel's icon in it",
+        "relative size-10 items-center justify-center",
+    ),
+    (
+        "Panel.emblem.plate",
+        "a card's emblem: the icon alone",
+        "relative size-6 items-center justify-center",
+    ),
+    (
+        "Panel.emblem-edge",
+        "the emblem's gilt edge",
+        "@Surface.mark.gilt absolute inset-0.5 rounded-control",
+    ),
+    (
+        "Panel.emblem-edge.plate",
+        "a card has no emblem edge",
+        "hidden",
+    ),
+    (
+        "Panel.emblem-well",
+        "the emblem's dark centre",
+        "absolute inset-1.25 rotate-45 rounded-sm bg-layer-1",
+    ),
+    (
+        "Panel.emblem-well.plate",
+        "a card has no emblem centre",
+        "hidden",
+    ),
+    (
+        "Panel.emblem-icon",
+        "the icon in the emblem",
+        "size-5 text-accent-ink",
+    ),
+    (
+        "Panel.emblem-icon.plate",
+        "a card's icon",
+        "size-5 text-fg-muted",
+    ),
+    (
+        "Panel.subtitle",
+        "the line under the heading",
+        "@Type.kicker",
+    ),
+    (
+        "Panel.strip",
+        "the row under the band: tabs, a sort, a filter",
+        "@Surface.strip flex-row items-center gap-2 min-h-11 px-5",
+    ),
+    ("Panel.body.tight", "a closer body", "p-panel-tight gap-sm"),
+    ("Panel.body.flush", "a body to the window's edges", "p-0"),
+    (
+        "Screen.kicker",
+        "the small accent line on the scene over or under a heading",
+        "@Type.stage text-stroke-2 @Type.kicker text-hud-accent",
+    ),
+    (
+        "Screen.line",
+        "running text set on the scene",
+        "text-stage-fg text-shadow-lift",
+    ),
+    (
+        "Screen.mark",
+        "the diamond on the scene: a bullet, the middle or ends of a ruled line",
+        "@Surface.mark size-2 shrink-0",
+    ),
+    (
+        "Screen.rule",
+        "a short accent rule that fades in toward a mark",
+        "h-px bg-linear-to-r from-transparent to-accent",
+    ),
+    (
+        "Screen.rule.end",
+        "the rule on the far side of the mark, fading out the other way",
+        "bg-linear-to-l",
+    ),
+    (
+        "Screen.divider",
+        "a rule between groups set on the scene",
+        "@Surface.rule",
+    ),
+    (
+        "Title.tagline",
+        "the line under a wordmark, set between the rule's diamonds",
+        "@Type.stage text-stroke-2 @Type.kicker text-hud-accent text-base tracking-xl",
+    ),
+    (
+        "MainMenu.name",
+        "the player's name on the plate at the top end",
+        "@Type.label @Type.stage text-xl",
+    ),
+    (
+        "MainMenu.wallet",
+        "a currency's well under the player's name",
+        "@Surface.well rounded-capsule gap-1.5 h-7 ps-1 pe-2.5",
+    ),
+    (
+        "MainMenu.amount",
+        "a currency's amount in its well",
+        "@Type.figure text-base",
+    ),
+    (
+        "MainMenu.level",
+        "the level's tag at the portrait's foot",
+        "@Surface.tag @Type.figure text-xs text-accent-ink px-1.5 py-0.5",
+    ),
+    (
+        "MainMenu.news",
+        "the news plate at the bottom end; it lifts when pressable",
+        "@Surface.plate transition duration-control hover:brightness-110 active:scale-press focus-visible:@Focus.ring",
+    ),
+    (
+        "MainMenu.news-art",
+        "the news picture's well across the plate's top",
+        "@Surface.well rounded-none",
+    ),
+    (
+        "MainMenu.news-shade",
+        "the shade that fades the picture into the plate",
+        "bg-linear-to-t from-plate-lo via-transparent to-transparent pointer-events-none",
+    ),
+    (
+        "MainMenu.news-icon",
+        "the news icon where there is no picture, and the chevron",
+        "text-accent-ink",
+    ),
+    (
+        "MainMenu.news-badge",
+        "the badge over the news picture (Live)",
+        "@Surface.face @Surface.face.danger @Type.label text-xs h-6 px-2 rounded-control",
+    ),
+    (
+        "MainMenu.news-title",
+        "the news line under its kicker",
+        "font-display text-2xl font-bold leading-tight text-fg",
+    ),
+    (
+        "MainMenu.news-dot",
+        "a news slide's segment; the lit one is filled",
+        "@Surface.track data-on:@Surface.fill",
+    ),
+    (
+        "Title.shade",
+        "the soft shade at the screen's middle, under the lockup",
+        "bg-radial from-stage/70 via-scrim/45 via-45% to-transparent to-85%",
+    ),
+    (
+        "Title.shade-top",
+        "the shade that darkens the top of the key art",
+        "bg-linear-to-b from-stage/55 via-transparent via-30% to-transparent",
+    ),
+    (
+        "Title.shade-foot",
+        "the shade that grounds the foot of the key art",
+        "bg-linear-to-t from-stage via-scrim via-25% to-transparent to-65%",
+    ),
+    (
+        "Title.legal",
+        "the legal line at the foot",
+        "text-caption text-stage-muted text-shadow-lift",
+    ),
+    (
+        "Screen.title",
+        "a heading set on the scene under a kicker: an objective, a place",
+        "@Type.label @Type.stage text-display-sm leading-snug",
+    ),
+    (
+        "Screen.step",
+        "a step's line on the scene; a done one is struck through and quiet",
+        "text-stage-fg font-medium text-shadow-lift data-done:line-through data-done:text-stage-muted data-done:font-normal",
+    ),
+    (
+        "Screen.done",
+        "the check before a done step",
+        "text-stage-success",
+    ),
+    (
+        "Screen.hint",
+        "what a control does, beside its glyph on the scene",
+        "@Type.label @Type.stage text-base",
+    ),
+    (
+        "Hero.frame.primary",
+        "the face of the one big action at rest: the accent",
+        "@Surface.face.accent",
+    ),
+    (
+        "GameOver.stat-label",
+        "what a run figure counts, under it",
+        "@Type.kicker text-stage-muted text-shadow-lift",
+    ),
+    (
+        "GameOver.stat-icon",
+        "the icon before a run figure",
+        "text-stage-muted",
+    ),
+    (
+        "GameOver.stat-rule",
+        "the upright rule between two run figures",
+        "bg-linear-to-b from-transparent via-border-strong to-transparent",
+    ),
+    (
+        "GameOver.offer-title",
+        "the revive offer's question",
+        "@Type.label text-lg text-fg",
+    ),
+    (
+        "ModeSelect.card",
+        "a mode's socket; the selected one takes the gilt rim, a locked one stays put",
+        "@Surface.slot rounded-panel transition duration-control focus-visible:@Focus.ring hover:-translate-y-xxs active:scale-press data-selected:@Surface.slot.selected data-locked:hover:translate-y-0",
+    ),
+    (
+        "ModeSelect.ground",
+        "the ground behind a mode's picture or medallion",
+        "bg-linear-to-b from-stage-raised via-stage-surface to-stage",
+    ),
+    (
+        "ModeSelect.shade",
+        "the shade that lets a mode's words read over its picture",
+        "bg-linear-to-b from-transparent from-40% via-stage/70 via-70% to-stage",
+    ),
+    (
+        "ModeSelect.tag",
+        "a mode's small label in its corner (Ranked, New), or its lock",
+        "@Surface.tag @Type.label text-xs px-2 py-1",
+    ),
+    (
+        "ModeSelect.name",
+        "a mode's name",
+        "@Type.title @Type.stage leading-tight",
+    ),
+    (
+        "ModeSelect.line",
+        "a mode's line under its name",
+        "text-stage-fg text-shadow-lift",
+    ),
+    (
+        "ModeSelect.reason",
+        "why a mode is locked, with its lock",
+        "@Type.label text-sm text-warn text-shadow-lift",
+    ),
+    (
+        "Settings.name",
+        "the focused setting's name over its help",
+        "@Type.label text-2xl text-fg",
+    ),
+    (
+        "Settings.help",
+        "a setting's help and the screen's note",
+        "text-fg-muted",
+    ),
+    (
+        "Settings.note-icon",
+        "the icon before the screen's note",
+        "text-accent-ink",
+    ),
+    (
+        "Settings.pending",
+        "the words on the band while changes wait to be applied",
+        "@Type.kicker",
+    ),
+    (
+        "Settings.section",
+        "a section's name over its run of rows",
+        "@Type.kicker text-fg-subtle",
+    ),
+    (
+        "Settings.rule",
+        "the rule between two rows, and after a section's name",
+        "@Surface.rule",
+    ),
+    (
+        "Settings.split",
+        "the upright rule between the rows and the details column",
+        "bg-linear-to-b from-transparent via-border-strong to-transparent",
+    ),
+    (
+        "Settings.bind",
+        "a binding's capture button; it lights while it listens",
+        "data-listening:@Surface.face data-listening:@Surface.face.accent",
+    ),
+    (
+        "Controls.lock",
+        "the lock beside an action the player cannot rebind",
+        "text-fg-subtle",
+    ),
+    (
+        "Controls.conflict",
+        "the warning under an action bound twice",
+        "@Type.label text-sm text-danger",
+    ),
+    (
+        "Controls.listening",
+        "the line under an action while it waits for an input",
+        "@Type.label text-sm text-accent-ink animate-pulse",
+    ),
+    (
+        "Hero.ready",
+        "the big action when the game says it is the moment: a gilt glow that breathes",
+        "shadow-slot-selected animate-breathe",
+    ),
+    (
+        "SaveLoad.thumb",
+        "the well a save's picture sits in",
+        "@Surface.well",
+    ),
+    (
+        "SaveLoad.thumb-icon",
+        "the icon in a save's well where it has no picture (a plus on a free slot)",
+        "text-accent-ink group-data-empty-slot/slot:text-fg-subtle",
+    ),
+    (
+        "SaveLoad.title",
+        "a save's title; a free slot's words are quieter",
+        "@Type.label text-lg text-fg data-empty-slot:text-fg-muted",
+    ),
+    (
+        "SaveLoad.tag",
+        "the Auto tag beside an autosave's title",
+        "@Surface.tag @Type.label text-xs px-1.5 py-0.5 text-accent-ink",
+    ),
+    (
+        "SaveLoad.meta",
+        "a save's place, time played and date",
+        "text-sm tabular-nums text-fg-muted",
+    ),
+    (
+        "Leaderboard.medal",
+        "the diamond under a top-three place: gilt, silver or bronze",
+        "rotate-45 rounded-control shadow-raise data-[rank=1]:bg-linear-to-b data-[rank=1]:from-accent-edge-hi data-[rank=1]:via-accent-active data-[rank=1]:to-accent-edge-lo data-[rank=2]:bg-linear-to-b data-[rank=2]:from-silver-hi data-[rank=2]:to-silver data-[rank=3]:bg-linear-to-b data-[rank=3]:from-bronze-hi data-[rank=3]:to-bronze",
+    ),
+    (
+        "Leaderboard.name",
+        "a player's name on their row and on the foot band",
+        "@Type.label text-lg text-fg",
+    ),
+    (
+        "Leaderboard.cut",
+        "the words on a league's promotion or demotion line",
+        "@Type.kicker data-[zone=promote]:text-success data-[zone=demote]:text-danger",
+    ),
+    (
+        "Leaderboard.cut-rule",
+        "a league's promotion or demotion line",
+        "h-px data-[zone=promote]:bg-success/60 data-[zone=demote]:bg-danger/60",
+    ),
+    (
+        "Leaderboard.league-icon",
+        "the league's trophy on its banner",
+        "text-accent-ink",
+    ),
+    (
+        "Leaderboard.league-name",
+        "the league's name on its banner",
+        "@Type.title text-2xl text-accent-ink",
+    ),
+    (
+        "Leaderboard.league-line",
+        "the league's rule of promotion and its clock",
+        "text-fg-muted",
+    ),
+    (
+        "Confirm.warning",
+        "the line that says confirming cannot be undone",
+        "@Type.label text-base text-danger",
+    ),
+    (
+        "Tutorial.art",
+        "the well the step's picture sits in",
+        "@Surface.well",
+    ),
+    (
+        "Tutorial.text",
+        "what the step asks the player to do",
+        "text-fg",
+    ),
+    (
+        "Tutorial.spot",
+        "the shade over the rest of the screen while a step lights an element",
+        "data-lit:bg-scrim",
+    ),
+    (
+        "ResultsStage.grade-label",
+        "the word under the grade's medallion",
+        "@Type.kicker",
+    ),
+    (
+        "ResultsStage.level",
+        "the level's plate at the head of the progression",
+        "@Surface.face @Surface.face.accent",
+    ),
+    (
+        "ResultsStage.level-figure",
+        "the level's figure on its plate",
+        "@Type.figure text-accent-fill-fg",
+    ),
+    (
+        "ResultsStage.level-label",
+        "the level's words beside its bar",
+        "@Type.label text-lg text-fg",
+    ),
+    (
+        "ResultsStage.gained",
+        "the XP gained, at the bar's end",
+        "@Type.figure text-xl text-accent-ink",
+    ),
+    (
+        "Results.tag",
+        "a small label on a figure or a row (Best); its tone colours it",
+        "@Surface.tag @Type.label text-xs px-1.5 py-0.5 data-[tone=gold]:text-accent-ink data-[tone=success]:text-success data-[tone=danger]:text-danger data-[tone=warn]:text-warn",
+    ),
+    (
+        "Results.metric-label",
+        "what a metric counts, over its figure",
+        "@Type.kicker text-fg-muted",
+    ),
+    ("Results.figure", "a metric's figure", "@Type.figure"),
+    (
+        "Results.note",
+        "a quiet line under a metric or the board",
+        "text-fg-muted",
+    ),
+    (
+        "Results.column",
+        "a board column's name",
+        "@Type.kicker text-fg-muted",
+    ),
+    (
+        "Results.cell",
+        "a board cell's words",
+        "font-semibold tabular-nums",
+    ),
+    (
+        "Results.heading",
+        "a section's heading on the results (Rewards)",
+        "@Type.label text-xl text-fg",
+    ),
+    (
+        "Results.amount",
+        "a reward's amount on its slot",
+        "@Type.figure text-base text-accent-ink text-shadow-lift",
+    ),
+    (
+        "Results.reward-name",
+        "a reward's name under its slot",
+        "font-semibold leading-snug text-fg",
+    ),
+    (
+        "Screen.quiet",
+        "quiet running text on the scene: lore, a legal line",
+        "text-stage-muted text-shadow-lift",
+    ),
+    (
+        "Splash.figure",
+        "the boot progress figure over its track",
+        "@Type.figure @Type.stage",
+    ),
+    (
+        "Subtitles.scrim",
+        "the soft shade behind the lines; it fades into the scene at every edge",
+        "bg-radial from-stage-surface/60 via-stage-surface/30 via-45% to-transparent to-70%",
+    ),
+    (
+        "Subtitles.speaker",
+        "who speaks, over their words",
+        "@Type.label @Type.stage text-hud-accent",
+    ),
+    (
+        "Subtitles.line",
+        "the spoken words; an older line steps back quieter",
+        "@Type.stage font-semibold leading-snug group-data-past/line:text-stage-muted",
     ),
 ];

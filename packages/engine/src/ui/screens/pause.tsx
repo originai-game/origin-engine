@@ -102,9 +102,9 @@ function pauseRows(props: PauseScreenProps): Entry[] {
 /**
  * Stops play and lets the player resume, change settings, save, load or quit:
  * given the objective and its steps, time played, controls and the game's own rows.
- * Commercial pause menu: left menu rail paired with a structured right-hand
- * summary panel (active quest objectives, session duration, and quick controls
- * reference) so the right side of the viewport carries clear, actionable game context.
+ * A menu rail at the start over the held scene, and at the end the summary
+ * set straight on the scene (the active objective, its steps on diamonds,
+ * time played, the game's controls) so that side carries the game's context.
  * A built-in row shows only when its handler is given; Resume has first focus.
  * On a narrow screen the summary panel is hidden and the objective and time
  * played sit on a plate above the menu.
@@ -127,10 +127,10 @@ export function PauseScreen(props: PauseScreenProps) {
         <Show when={hasObjectiveContent()}>
           <View class="flex-col gap-sm">
             <Show when={props.objective !== ""}>
-              <Text class="text-sm font-bold text-gold text-shadow-lift">
+              <Text class={packClass("Screen", "kicker")}>
                 {t("screen.pause.objectiveLabel")}
               </Text>
-              <Text class="font-display text-display-sm leading-snug font-bold text-stage-fg text-shadow-lift">
+              <Text class={packClass("Screen", "title")}>
                 {props.objective}
               </Text>
             </Show>
@@ -139,11 +139,10 @@ export function PauseScreen(props: PauseScreenProps) {
                 <For each={props.objectives ?? []} key={(step) => step.id}>
                   {(step) => (
                     <View class="flex-row items-center gap-sm">
-                      <Icon
-                        class={`size-icon-xs @Layout.content ${step().done ? "text-success" : "text-gold"}`}
-                        name={step().done ? "check" : "star"}
-                      />
-                      <Text class={`text-base @Layout.text text-shadow-lift ${step().done ? "line-through text-stage-muted" : "text-stage-fg font-medium"}`}>
+                      <Show when={step().done} fallback={<View class={`mx-xxs ${packClass("Screen", "mark")}`} />}>
+                        <Icon class={`size-icon-xs @Layout.content ${packClass("Screen", "done")}`} name="check" />
+                      </Show>
+                      <Text class={`text-base @Layout.text ${packClass("Screen", "step")}`} data-done={step().done || undefined}>
                         {step().text}
                       </Text>
                     </View>
@@ -152,7 +151,7 @@ export function PauseScreen(props: PauseScreenProps) {
               </View>
             </Show>
             <Show when={props.played > 0}>
-              <Text class="text-caption tabular-nums text-stage-muted text-shadow-lift">
+              <Text class={`tabular-nums pt-xs ${packClass("Screen", "note")}`}>
                 {t("screen.pause.Played", { played: formatDuration(props.played) })}
               </Text>
             </Show>
@@ -165,7 +164,7 @@ export function PauseScreen(props: PauseScreenProps) {
               {(h) => (
                 <View class="flex-row items-center gap-sm">
                   <InputGlyph action={h().action} size="sm" />
-                  <Text class="text-base font-semibold text-stage-fg text-shadow-lift truncate">{h().label}</Text>
+                  <Text class={`truncate ${packClass("Screen", "hint")}`}>{h().label}</Text>
                 </View>
               )}
             </For>
@@ -182,7 +181,7 @@ export function PauseScreen(props: PauseScreenProps) {
       <Show when={props.objective !== "" || props.played > 0}>
         <View class={`hidden @max-md/pause-stage:flex flex-col gap-y-xs w-full phone-landscape:hidden ${packClass("Plate", "frame")}`}>
           <Show when={props.objective !== ""}>
-            <Text class="font-display text-lg font-bold text-fg">
+            <Text class="@Type.kicker">
               {t("screen.pause.objectiveLabel")}
             </Text>
             <Text class="text-base leading-snug font-semibold line-clamp-2">
@@ -190,7 +189,7 @@ export function PauseScreen(props: PauseScreenProps) {
             </Text>
           </Show>
           <Show when={props.played > 0}>
-            <Text class="text-caption tabular-nums text-fg-muted">
+            <Text class="tabular-nums @Type.kicker text-fg-muted">
               {t("screen.pause.Played", { played: formatDuration(props.played) })}
             </Text>
           </Show>
@@ -201,7 +200,7 @@ export function PauseScreen(props: PauseScreenProps) {
           {(r) => (
             <>
               <Show when={r().apart}>
-                <View class="col-span-full h-line bg-border-muted my-md phone-landscape:my-xs" role="separator" />
+                <View class={`col-span-full w-full my-md phone-landscape:my-xs ${packClass("Screen", "divider")}`} role="separator" />
               </Show>
               <MenuEntry
                 id={r().name}

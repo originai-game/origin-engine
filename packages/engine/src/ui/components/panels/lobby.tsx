@@ -1,7 +1,7 @@
 import { For, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import { Button } from "../../controls/button";
-import { Toolbar } from "../../controls/toolbar";
+import { Panel } from "../../controls/panel";
 import { EmptyState } from "../base/empty-state";
 import { PlayerCard } from "./player-card";
 import "./arena.en.strings.ts";
@@ -66,16 +66,23 @@ export interface LobbyProps {
   onStart?: (e: UiEvent) => void;
 }
 
-const KEYCAP = `@Layout.content pointer-coarse:hidden ${packClass("Lobby", "keycap")}`;
-const ACTION = "@Layout.content min-w-6xl min-h-header max-w-full @max-reflow/lobby-body:@Layout.action @max-reflow/lobby-body:min-w-0";
+const ACTION = "@Layout.content min-w-action max-w-full @max-xxl/lobby-body:@Layout.fill @max-xxl/lobby-body:min-w-0";
 
 function Column(props: { team: "a" | "b" | "none"; name: string; slots: ReadonlyArray<LobbySlot>; canInvite: boolean; onInvite?: ((e: UiEvent, id: string) => void) | undefined }) {
+  const side = () => (props.team === "none" ? undefined : props.team);
   return (
-    <View class="@Layout.fill flex-col gap-y-2 min-w-0 @max-reflow/lobby-body:@Layout.content" role="group" label={props.name}>
+    <View class="@Layout.fill flex-col gap-y-2 min-w-0 @max-xxl/lobby-body:@Layout.content" role="group" label={props.name}>
       <Show when={props.team != "none"}>
-        <Text role="heading" level={3} class={`${packClass("Lobby", "team", props.team)} ${props.team == "b" ? "text-end" : "text-start"}`}>{props.name}</Text>
+        <View class="flex-col gap-y-1.5 w-full">
+          <View class="flex-row items-center gap-x-2 w-full">
+            <View class={`@Layout.content size-dot-lg ${packClass("Lobby", "team-mark", side())}`} />
+            <Text role="heading" level={3} class={`@Layout.fill truncate ${packClass("Lobby", "team", side())}`}>{props.name}</Text>
+            <Text class={`@Layout.content whitespace-nowrap ${packClass("Lobby", "team-count")}`}>{t("arena.lobby.seats", { taken: props.slots.filter((s) => !s.open).length, total: props.slots.length })}</Text>
+          </View>
+          <View class={`w-full ${packClass("Lobby", "rule")}`} />
+        </View>
       </Show>
-      <View class={`${props.team == "none" ? "grid grid-cols-2 gap-2 @max-reflow/lobby-body:grid-cols-1" : "flex-col gap-y-2"} ${packClass("List", "cascade")}`} role="list" label={props.name}>
+      <View class={`${props.team == "none" ? "grid grid-cols-2 gap-2 @max-xxl/lobby-body:grid-cols-1" : "flex-col gap-y-2"} ${packClass("List", "cascade")}`} role="list" label={props.name}>
         <For each={props.slots} key={(s) => s.id}>
           {(s) => (
             <PlayerCard
@@ -102,14 +109,15 @@ function Column(props: { team: "a" | "b" | "none"; name: string; slots: Readonly
 /**
  * Shows who has joined a match and who is ready before it starts, from the
  * seats in `slots` by team, and lets the player ready up, invite and, as host, start.
- * A match lobby laid out like a game's: the match's name and line, a big
- * countdown when the game runs one, the seats as player cards in team
- * columns facing across a VS (or one roster when the seats have no team),
- * each with its portrait, rank emblem, Host and You tags and a ready light
- * that pops when the game turns it on; an open seat is a searching plate
- * offering Invite. Big Ready up or Cancel ready (also the details action,
- * X or pad Y) and, for the host, a gold Start match. The game decides who
- * is ready and when the match can start.
+ * A lobby window: the match's name on the band with its mode and map line
+ * as the kicker and the countdown at the band's end when the game runs
+ * one; the seats as plates in team columns facing across a VS (or one
+ * roster when the seats have no team), each with its portrait, rank, the
+ * host's crown emblem and a ready diamond that turns gilt and pops when the
+ * game turns it on; an open seat is a sunk well offering Invite. The foot
+ * band counts who is ready and holds Ready up or Cancel ready (keyed to the
+ * details action, X or pad Y) and, for the host, Start match. The game
+ * decides who is ready and when the match can start.
  *
  * Also known as: pregame lobby, match lobby, party lobby, waiting room, team lobby, game room.
  */
@@ -117,61 +125,70 @@ export function Lobby(props: LobbyProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("arena.lobby.title");
   const slots = () => props.slots ?? [];
   const teamed = () => slots().some((s) => s.team == "a" || s.team == "b");
+  const shown = () => (teamed() ? slots().filter((s) => s.team == "a" || s.team == "b") : slots());
   const nameA = () => props.nameA || t("arena.team.a");
   const nameB = () => props.nameB || t("arena.team.b");
   const ready = (e: UiEvent) => { if (props.canReady) (props.isReady ? props.onUnready : props.onReady)?.(e); };
   return (
-    <View class={`@container/lobby-body w-full h-full max-w-full flex-col gap-y-4 ${packClass("Lobby", "root")} ${props.class ?? ""}`} label={heading()}>
-      <View class="@Layout.content flex-row flex-wrap items-center justify-between gap-x-6 gap-y-2 w-full">
-        <View class="@Layout.fill flex-col gap-y-1 min-w-0">
-          <Text role="heading" level={2} class={`@Layout.text ${packClass("Lobby", "heading")}`}>{heading()}</Text>
-          <Show when={(props.detail ?? "") != ""}>
-            <Text class={`@Layout.text ${packClass("Lobby", "detail")}`}>{props.detail}</Text>
-          </Show>
+    <Panel
+      class={`@container/lobby-body w-full h-full max-w-full ${props.class ?? ""}`}
+      icon="team"
+      title={heading()}
+      subtitle={props.detail ?? ""}
+      headerActions={(props.countdown ?? "") != "" ? () => (
+        <View class="flex-row items-center gap-x-3" role="timer" label={t("arena.lobby.startsIn")}>
+          <Text class={`whitespace-nowrap ${packClass("Lobby", "countdown-label")}`}>{t("arena.lobby.startsIn")}</Text>
+          <Text class={packClass("Lobby", "countdown")} cue="beat" cueKey={props.countdown} sound="countdown">{props.countdown}</Text>
         </View>
-        <Show when={(props.countdown ?? "") != ""}>
-          <View class={`@Layout.content flex-col items-center ${packClass("Lobby", "countdown-plate")}`} role="timer" label={t("arena.lobby.startsIn")}>
-            <Text class={packClass("Lobby", "countdown-label")}>{t("arena.lobby.startsIn")}</Text>
-            <Text class={packClass("Lobby", "countdown")} cue="beat" cueKey={props.countdown} sound="countdown">{props.countdown}</Text>
+      ) : undefined}
+      footer={() => (
+        <View class="flex-row flex-wrap items-center gap-x-4 gap-y-2 w-full" onAction={{ details: ready }}>
+          <Show when={shown().length}>
+            <View class="@Layout.content flex-row items-center gap-x-2">
+              <Text class={packClass("Lobby", "ready-count")}>{t("arena.lobby.readyCount", { ready: shown().filter((s) => !s.open && s.ready).length, total: shown().filter((s) => !s.open).length })}</Text>
+            </View>
+          </Show>
+          <View class="@Layout.content ms-auto flex-row flex-wrap justify-end gap-3 max-w-full @max-xxl/lobby-body:w-full" role="group" label={heading()}>
+            <Show when={props.isHost}>
+              <Button size="lg" variant={props.canStart ? "primary" : "neutral"} class={ACTION} label={t("arena.lobby.start")} disabled={!(props.canStart ?? false)} onPress={(e) => props.onStart?.(e)}>
+                <Text>{t("arena.lobby.start")}</Text>
+              </Button>
+            </Show>
+            <Button
+              size="lg"
+              variant={props.isReady || (props.isHost && props.canStart) ? "neutral" : "primary"}
+              class={ACTION}
+              action="details"
+              label={props.isReady ? t("arena.lobby.unready") : t("arena.lobby.readyUp")}
+              pressed={props.isReady === true}
+              disabled={!(props.canReady ?? false)}
+              onPress={ready}
+            >
+              <Text>{props.isReady ? t("arena.lobby.unready") : t("arena.lobby.readyUp")}</Text>
+            </Button>
           </View>
-        </Show>
-      </View>
+        </View>
+      )}
+    >
       <Show when={slots().length} fallback={<EmptyState icon="people" title={t("arena.lobby.empty")} />}>
-        <Scroll class={`@Layout.fill w-full ${packClass("Lobby", "list")}`} contentClass="flex-row items-start gap-x-4 w-full pb-2 @max-reflow/lobby-body:flex-col @max-reflow/lobby-body:items-stretch @max-reflow/lobby-body:gap-y-3">
+        <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="flex-row items-start gap-x-5 w-full pb-2 @max-xxl/lobby-body:flex-col @max-xxl/lobby-body:items-stretch @max-xxl/lobby-body:gap-y-4">
           <Show when={teamed()} fallback={
             <Column team="none" name={t("arena.lobby.players")} slots={slots()} canInvite={props.canInvite === true} onInvite={props.onInvite} />
           }>
             <Column team="a" name={nameA()} slots={slots().filter((s) => s.team == "a")} canInvite={props.canInvite === true} onInvite={props.onInvite} />
-            <View class="@Layout.content self-center flex-row items-center justify-center" aria-hidden="true">
+            <View class="@Layout.content self-stretch flex-col items-center justify-center gap-y-2 pt-8 @max-xxl/lobby-body:flex-row @max-xxl/lobby-body:pt-0" aria-hidden="true">
+              <View class={`size-dot-lg ${packClass("Lobby", "vs-mark")}`} />
               <Text class={packClass("Lobby", "vs")}>{t("arena.versus.vs")}</Text>
+              <View class={`size-dot-lg ${packClass("Lobby", "vs-mark")}`} />
             </View>
             <Column team="b" name={nameB()} slots={slots().filter((s) => s.team == "b")} canInvite={props.canInvite === true} onInvite={props.onInvite} />
           </Show>
         </Scroll>
       </Show>
-      <Toolbar class="@Layout.content self-end flex-row flex-wrap justify-end gap-3 max-w-full @max-reflow/lobby-body:self-stretch" label={heading()}>
-        <Button
-          size="lg"
-          variant={props.isReady || (props.isHost && props.canStart) ? "neutral" : "primary"}
-          class={ACTION}
-          label={props.isReady ? t("arena.lobby.unready") : t("arena.lobby.readyUp")}
-          pressed={props.isReady === true}
-          disabled={!(props.canReady ?? false)}
-          onPress={ready}
-          onAction={{ details: ready }}
-        >
-          <Text class={KEYCAP} glyph="details" />
-          <Text class={packClass("Lobby", "button-label")}>{props.isReady ? t("arena.lobby.unready") : t("arena.lobby.readyUp")}</Text>
-        </Button>
-        <Show when={props.isHost}>
-          <Button size="lg" variant={props.canStart ? "primary" : "neutral"} class={ACTION} label={t("arena.lobby.start")} disabled={!(props.canStart ?? false)} onPress={(e) => props.onStart?.(e)}>
-            <Text class={packClass("Lobby", "button-label")}>{t("arena.lobby.start")}</Text>
-          </Button>
-        </Show>
-      </Toolbar>
-    </View>
+    </Panel>
   );
 }
+
 
 export const fixtures: Record<string, Partial<LobbyProps>> = {
   default: { title: "", detail: "Ranked · 3 v 3 · Foundry", nameA: "", nameB: "", countdown: "0:24", canInvite: true, isReady: false, canReady: true, isHost: true, canStart: false, slots: [

@@ -14,7 +14,7 @@ export interface UnitSelectionProps {
   kind: string;
   /** Its class line as the game words it (Heavy infantry · Veteran II), under the name; empty none. */
   line: string;
-  /** What it is doing as the game words it (Holding, Under construction), on a tag before the stats; empty none. */
+  /** What it is doing as the game words it (Holding, Under construction), a gold word before the stats; empty none. */
   status: string;
   /** Its portrait (og.load.texture) in a tile with a lit edge; 0 draws icon instead. */
   portrait: Texture | 0;
@@ -24,9 +24,9 @@ export interface UnitSelectionProps {
   health: number;
   /** Its whole health in the same points; 0 or less hides the bar and the figures. Default 1. */
   healthMax?: number;
-  /** Its stats on tags, keyed rows of { id, label, value }: label short as the game words it (ATK), value its figure (12). Empty or absent shows none. */
+  /** Its stats as label and figure pairs, keyed rows of { id, label, value }: label short as the game words it (ATK), value its figure (12). Empty or absent shows none. */
   stats?: ReadonlyArray<{ id: string; label: string; value: string }>;
-  /** Each unit or subgroup selected, as cards in the game's order (shown when there are two or more; two rows, then they scroll), keyed rows of { id, name, kind, portrait, icon, count, health, healthMax }: portrait a texture, 0 draws icon from the atlas; count shown above 1 on a tag; health over healthMax a bar on the card, green, gold when hurt (60% or less) and red when low (30% or less), empty when healthMax is 0. A phone shows the first four and a +n tag. */
+  /** Each unit or subgroup selected, as cards in the game's order (shown when there are two or more; two rows, then they scroll), keyed rows of { id, name, kind, portrait, icon, count, health, healthMax }: portrait a texture, 0 draws icon from the atlas; count shown above 1 as a figure in the corner; health over healthMax a bar on the card, green, gold when hurt (60% or less) and red when low (30% or less), empty when healthMax is 0. A phone shows the first four and a +n tag. */
   units?: ReadonlyArray<{ id: string; name: string; kind: string; portrait: Texture | 0; icon: string; count: number; health: number; healthMax: number }>;
   /** The id of the card whose unit or subgroup the panel shows (its edge lit, aria-selected); empty none. */
   focused: string;
@@ -40,7 +40,7 @@ export interface UnitSelectionProps {
  * from `name`, `stats` and `units`. At the foot: the portrait in a tile with a lit edge,
  * its health as a bar and in figures under it; the name large with how
  * many are selected, its class line in small capitals, what it is doing
- * and its stats on tags; and every unit selected as a card with its health,
+ * and its stats as label and figure; and every unit selected as a card with its health,
  * the focused one lit. Reports choose (a card's id: show that unit or
  * subgroup). The game owns every figure and what the panel shows.
  *
@@ -49,7 +49,7 @@ export interface UnitSelectionProps {
 export function UnitSelection(props: UnitSelectionProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-strategy-selection @container/strategy-selection flex-row items-start gap-x-lg w-full @Layout.text ${packClass("UnitSelection", "frame")} ${props.class ?? ""}`} label={props.name !== "" ? props.name : t("strategy.selection.title")} data-kind-unit={props.kind === "unit"} data-kind-building={props.kind === "building"} data-compact={dock?.().compact}>
+    <View class={`group/dock-strategy-selection @container/strategy-selection flex-row items-start gap-x-lg w-full @Layout.text ${props.class ?? ""}`} label={props.name !== "" ? props.name : t("strategy.selection.title")} data-kind-unit={props.kind === "unit"} data-kind-building={props.kind === "building"} data-compact={dock?.().compact}>
       <Show when={props.name !== ""} fallback={
           <Text class={`@Layout.fill py-4 text-center ${packClass("UnitSelection", "empty")}`} role="status">
             {t("strategy.selection.empty")}
@@ -108,17 +108,18 @@ export function UnitSelection(props: UnitSelectionProps) {
               </Show>
             </View>
             <Show when={(props.stats ?? []).length || props.status !== ""}>
-              <View class={`flex-row flex-wrap items-center justify-start gap-x-1.5 gap-y-1 @Layout.text`} role="list" label={t("strategy.selection.stats")}>
+              <View class={`flex-row flex-wrap items-baseline justify-start gap-x-4 gap-y-1 @Layout.text self-stretch max-w-full`} role="list" label={t("strategy.selection.stats")}>
                 <Show when={props.status !== ""}>
-                  <Text class={`@Layout.text ${packClass("UnitSelection", "status")} truncate whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="status">
+                  <Text class={`@Layout.text max-w-full ${packClass("UnitSelection", "status")} truncate whitespace-nowrap overflow-hidden`} role="status">
                     {props.status}
                   </Text>
                 </Show>
                 <For each={props.stats ?? []} key={(s) => s.id}>
                   {(s) => (
-                  <Text class={`@Layout.text ${packClass("UnitSelection", "stat")} truncate whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="listitem" label={t("strategy.selection.stat", { label: s().label, value: s().value })}>
-                    {t("strategy.selection.stat", { label: s().label, value: s().value })}
-                  </Text>
+                  <View class="flex-row items-baseline gap-x-1 max-w-full @Layout.content" role="listitem" label={t("strategy.selection.stat", { label: s().label, value: s().value })}>
+                    <Text class={`${packClass("UnitSelection", "stat")} whitespace-nowrap`}>{s().label}</Text>
+                    <Text class={`@Layout.text ${packClass("UnitSelection", "stat-value")} truncate whitespace-nowrap overflow-hidden`}>{s().value}</Text>
+                  </View>
                   )}
                 </For>
               </View>
@@ -130,7 +131,7 @@ export function UnitSelection(props: UnitSelectionProps) {
               <For each={props.units ?? []} key={(u) => u.id}>
                 {(u, i) => (
                 <View
-                  class={`flex-row items-center justify-center gap-1 p-0.5 size-lg group-data-compact/dock-strategy-selection:size-xl group-data-compact/dock-strategy-selection:data-past:hidden ${u().id === props.focused ? packClass("UnitSelection", "unit-focused") : packClass("Button", "plate")}`}
+                  class={`flex-row items-center justify-center gap-1 p-0.5 size-lg group-data-compact/dock-strategy-selection:size-xl group-data-compact/dock-strategy-selection:data-past:hidden ${u().id === props.focused ? packClass("UnitSelection", "unit", "focused") : packClass("UnitSelection", "unit")}`}
                   role="option"
                   label={u().name}
                   description={t("strategy.selection.unitValue", { count: u().count, now: u().health, max: u().healthMax })}
@@ -142,14 +143,14 @@ export function UnitSelection(props: UnitSelectionProps) {
                 >
                   <View class="relative size-full overflow-hidden">
                     <Show when={u().portrait} fallback={
-                        <View class={`absolute inset-0 flex-row items-center justify-center ${packClass("UnitSelection", "unit-ground")}`}>
-                          <Icon class={`size-3/5`} name={u().icon} />
+                        <View class="absolute inset-0 flex-row items-center justify-center">
+                          <Icon class={`size-3/5 ${packClass("UnitSelection", "unit-icon")}`} name={u().icon} />
                         </View>
                     }>
                       <Image class="absolute inset-0 size-full" src={u().portrait} />
                     </Show>
                     <Show when={u().count > 1}>
-                      <Text class={`absolute end-0 top-0 ${packClass("UnitSelection", "unit-count")} whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
+                      <Text class={`absolute end-0 top-0 ${packClass("UnitSelection", "unit-count")} whitespace-nowrap`}>
                         {t("strategy.selection.count", { count: u().count })}
                       </Text>
                     </Show>
@@ -165,7 +166,7 @@ export function UnitSelection(props: UnitSelectionProps) {
                 )}
               </For>
               <Show when={(props.units ?? []).length > 4}>
-                <View class={`hidden group-data-compact/dock-strategy-selection:flex-row group-data-compact/dock-strategy-selection:items-center group-data-compact/dock-strategy-selection:justify-center group-data-compact/dock-strategy-selection:size-md ${packClass("UnitSelection", "more")} whitespace-nowrap ${packClass("Chip", "frame")}`} role="status" label={t("strategy.selection.more", { n: (props.units ?? []).length - 4 })}>
+                <View class={`hidden group-data-compact/dock-strategy-selection:flex-row group-data-compact/dock-strategy-selection:items-center group-data-compact/dock-strategy-selection:justify-center group-data-compact/dock-strategy-selection:size-md ${packClass("UnitSelection", "more")} whitespace-nowrap`} role="status" label={t("strategy.selection.more", { n: (props.units ?? []).length - 4 })}>
                   <Text>{t("strategy.selection.moreCount", { n: (props.units ?? []).length - 4 })}</Text>
                 </View>
               </Show>

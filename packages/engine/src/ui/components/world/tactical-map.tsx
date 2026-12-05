@@ -54,7 +54,7 @@ const MinimapPrimitive = definePrimitive({
 /**
  * Where the player's, allied and enemy units and buildings are, where the
  * camera looks and where alerts are; pressing moves the camera, a long
- * press pings. A square map on the pack's plate: named unit/building dots, a camera
+ * press pings. A square map in a steel rim: named unit/building dots, a camera
  * rectangle and alert rings. Click/drag navigates; a long press pings.
  * The probe's `navigate` and `ping` take `"x y"` normalized map coordinates,
  * clamped to 0..1; only actions with callbacks are published. The game
@@ -79,7 +79,7 @@ export function TacticalMap(props: TacticalMapProps) {
         id={props.id}
         onNavigate={props.onNavigate}
         onPing={props.onPing}
-        class={`@container/strategy-map @Layout.content w-minimap data-compact:w-minimap-compact max-w-full ${packClass("Plate", "frame", "flush")} ${packClass("TacticalMap", "bezel")} ${props.class ?? ""}`}
+        class={`@container/strategy-map @Layout.content w-minimap data-compact:w-minimap-compact max-w-full p-1 ${packClass("TacticalMap", "bezel")} ${props.class ?? ""}`}
         data-compact={slot().compact}
         label={t("strategy.minimap.name")}
         valueText={t("strategy.minimap.view", { x: clamp01(props.viewX), y: clamp01(props.viewY), width: clamp01(props.viewWidth), height: clamp01(props.viewHeight) })}

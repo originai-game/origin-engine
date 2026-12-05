@@ -1,7 +1,7 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import { HudTimer } from "./hud-timer";
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { HudCounter, HudDivider, HudLabel, HudPlate } from "./hud-plate";
+import { HudCounter, HudDivider, HudLabel } from "./hud-plate";
 import "./racing.en.strings.ts";
 
 export interface LapHudProps {
@@ -25,13 +25,13 @@ export interface LapHudProps {
   last: string;
   /** The split's name as the game words it (Sector 2), shown beside the delta; empty reads Split. */
   sector: string;
-  /** The split delta as the game words it (−0.412, +1.204), on a green tag ahead and a red one behind; empty hides the row. */
+  /** The split delta as the game words it (−0.412, +1.204), green ahead and red behind; empty hides the row. */
   split: string;
-  /** ahead (a green tag), behind (a red tag) or even (a plain tag): the delta's sense, read with it; any other word reads as even. Default "even". */
+  /** ahead (green), behind (red) or even (plain): the delta's sense, read with it; any other word reads as even. Default "even". */
   splitState?: string;
-  /** The last lap was a new best: a Best lap tag stands on the last row. */
+  /** The last lap was a new best: Best lap stands in violet on the last row. */
   freshBest: boolean;
-  /** The player is on the final lap: the lap plate reads Final lap (data-final). */
+  /** The player is on the final lap: the lap reads Final lap in gold (data-final). */
   finalLap: boolean;
   /** Seconds left to the next checkpoint or the session's end (HudTimer); negative hides it. Default -1. */
   timeLeft?: number;
@@ -46,11 +46,10 @@ const CAPTION = `@Layout.text ${packClass("LapHud", "caption")} truncate whitesp
 /**
  * The player's place in the race, the lap they are on, and their running,
  * last and best lap times with the split delta, all as the game gives them.
- * At the top left: the place huge and slanted
- * over a small field size on a glass plate lit down its start (HudPlate
- * tactical), the lap and the lap time running beside it and the places
- * gained under them; below, a compact plate with the last and best laps
- * and the split delta on a green or red tag. Every figure and time comes
+ * At the top left, in stroked type straight on the scene: the place huge
+ * and slanted over a small field size, the lap and the lap time running
+ * beside it and the places gained under them; below a rule, the last and
+ * best laps and the split delta in green ahead or red behind. Every figure and time comes
  * from the game, formatted; read only.
  *
  * Also known as: lap counter, lap timer, race position, place indicator, split time, sector time, race hud.
@@ -60,7 +59,7 @@ export function LapHud(props: LapHudProps) {
   return (
     <View class={`@container/lap-hud-body group/lap-hud @Layout.content flex-col items-start gap-y-1.5 w-full max-w-pane-xs ${packClass("LapHud", "root")} data-compact:gap-y-1 ${props.class ?? ""}`} label={t("racing.lap.name")} data-compact={slot?.().compact}>
       {/* Head: the place, then the lap and the lap time. */}
-      <HudPlate variant="tactical" accent="start" row class="items-center gap-x-3 max-w-full">
+      <View class="flex-row items-center gap-x-3 max-w-full">
         <Show when={props.racers > 0}>
           <View
             class="@Layout.content flex-row items-baseline gap-x-0.5"
@@ -105,23 +104,23 @@ export function LapHud(props: LapHudProps) {
             </View>
           </Show>
         </View>
-      </HudPlate>
-      {/* Times: a compact plate, so the rows read over a bright scene in every pack. */}
-      <HudPlate variant="tactical" compact class="gap-y-0.5 w-6xl max-w-full">
+      </View>
+      {/* Times: stroked rows straight on the scene, ruled from the head. */}
+      <View class={`w-6xl max-w-full ${packClass("LapHud", "rule")}`} />
+      <View class="flex-col gap-y-0.5 w-6xl max-w-full">
         <View class="flex-col gap-y-0.5 w-full" role="list" label={t("racing.lap.times")}>
           <View class="group/lastrow flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">
             <Text class={CAPTION}>{t("racing.lap.last")}</Text>
             <View class="flex-row items-baseline gap-x-1.5">
               <Show when={props.freshBest}>
-                {/* A tag in the best lap's own colour (the fixed dark well and the violet ink): the pack's neutral chip does not dress it. */}
-                <Text class={`@Layout.content py-0 px-1.25 ${packClass("LapHud", "new-best")} whitespace-nowrap`}>{t("racing.lap.newBest")}</Text>
+                <Text class={`@Layout.content ${packClass("LapHud", "new-best")} whitespace-nowrap`}>{t("racing.lap.newBest")}</Text>
               </Show>
               <Text class={`${packClass("LapHud", "last")} whitespace-nowrap`}>{props.last !== "" ? props.last : t("racing.lap.none")}</Text>
             </View>
           </View>
           <View class="flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">
             <Text class={CAPTION}>{t("racing.lap.best")}</Text>
-            <Text class={`@Layout.content py-0 px-1.5 ${packClass("LapHud", "best")} whitespace-nowrap`}>{props.best !== "" ? props.best : t("racing.lap.none")}</Text>
+            <Text class={`@Layout.content ${packClass("LapHud", "best")} whitespace-nowrap`}>{props.best !== "" ? props.best : t("racing.lap.none")}</Text>
           </View>
           <Show when={props.split !== ""}>
             <View
@@ -137,14 +136,14 @@ export function LapHud(props: LapHudProps) {
             >
               <Text class={CAPTION}>{props.sector !== "" ? props.sector : t("racing.lap.split")}</Text>
               <Text
-                class={`@Layout.content ${packClass("LapHud", "split")} whitespace-nowrap ${(props.splitState ?? "even") === "ahead" ? packClass("Chip", "frame", "success") : (props.splitState ?? "even") === "behind" ? packClass("Chip", "frame", "danger") : packClass("Chip", "frame")}`}
+                class={`@Layout.content ${packClass("LapHud", "split", (props.splitState ?? "even") === "ahead" ? "ahead" : (props.splitState ?? "even") === "behind" ? "behind" : "even")} whitespace-nowrap`}
               >
                 {props.split}
               </Text>
             </View>
           </Show>
         </View>
-      </HudPlate>
+      </View>
       <Show when={(props.timeLeft ?? -1) >= 0}>
         <View class="self-start">
           <HudTimer seconds={props.timeLeft ?? 0} total={props.timeTotal} countdown warnAt={props.warnAt ?? 10} paused={false} label={t("racing.lap.timeLeft")} />

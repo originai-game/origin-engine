@@ -105,9 +105,10 @@ function segmentFractions(segments: number | undefined, min: number, max: number
 /**
  * Lets the player set a number within a range (a volume, a field of view, a balance) by dragging along a track or stepping it, holding the chosen value.
  * A value picked along a track, as a game's options screen draws it: a
- * thick recessed track cut into segments, lit from its start (or from its
- * `centerMark`) to an upright plate thumb with a grip, and the value as a
- * big figure beside it (`readout`). Hold-accelerated keys and d-pad step
+ * framed recessed track cut into segments, its gold fill lit from its
+ * start (or from its `centerMark`) to an upright steel plate thumb with a
+ * grip that turns gold while focused, and the value as a big figure beside
+ * it (`readout`). Hold-accelerated keys and d-pad step
  * it; it fills its width, inset so the thumb never clips.
  *
  * Also known as: range slider, volume slider, scrubber, track bar, fader, setting slider.
@@ -150,7 +151,7 @@ export function Slider(props: SliderProps): UiChild {
           </For>,
           <Show when={centerFraction() !== null}>
             <View
-              class="absolute inset-y-0 w-line-thick -translate-x-1/2 rtl:translate-x-1/2 rounded-capsule bg-fg pointer-events-none"
+              class={`absolute inset-y-0 w-line-thick -translate-x-1/2 rtl:translate-x-1/2 pointer-events-none ${packClass("Slider", "center")}`}
               style={{ start: `${(centerFraction() ?? 0.5) * 100}%` }}
             />
           </Show>,

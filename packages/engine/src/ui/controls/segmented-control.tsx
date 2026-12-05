@@ -22,8 +22,8 @@ export interface SegmentedControlOptions {
 
 /**
  * The segmented control's primitive (ui-sdk's `segmentedControlPrimitive`):
- * `Root` (role radiogroup, one stop of Tab at the chosen segment, a well
- * the segments sit in) and `Item` (one segment, keyed by `value`, role
+ * `Root` (role radiogroup, one stop of Tab at the chosen segment, the
+ * strip the segments sit in) and `Item` (one segment, keyed by `value`, role
  * radio). The arrows and the d-pad choose each segment they reach
  * (`createValueGroup` with `followFocus`): a view switch (Day, Week, All
  * time), a difficulty row, a map filter.
@@ -48,7 +48,6 @@ export const SegmentedControlPrimitive = definePrimitive({
   },
   slots: (slot) => ({
     root: slot({
-      pack: "ToggleGroup.frame",
       role: "radiogroup",
       // Wrap within this control's available width, independently of the device.
       class: "flex-wrap @Layout.text disabled:opacity-50",
@@ -56,7 +55,6 @@ export const SegmentedControlPrimitive = definePrimitive({
       use: (api) => [api.nav.region],
     }),
     item: slot<{ value: string; disabled?: boolean | undefined }>({
-      pack: "Toggle.item",
       role: "radio",
       focus: "roving",
       class: "@Layout.pane min-w-0 py-xs focus-visible:@Focus.ring min-h-control transition duration-instant active:scale-press",
@@ -80,10 +78,10 @@ export interface SegmentedControlProps extends SegmentedControlOptions, HostProp
 
 /**
  * Lets the player choose one of a few options shown side by side (Day, Week, All time; a difficulty), holding the chosen option's value.
- * One of a few options, side by side in a well (ui-sdk's
- * `SegmentedControl`, rune-kit's segmented control), the
- * `SegmentedControlPrimitive` dressed by the pack as a toggle group
- * (`ToggleGroup.frame`, `Toggle.item`, `checked:` on the chosen one).
+ * One of a few options, side by side as a strip of words like a tab
+ * strip (ui-sdk's `SegmentedControl`, rune-kit's segmented control): the
+ * chosen one lit and underlined in gold (`SegmentedControl.root`, `.item`,
+ * `checked:` on the chosen one).
  *
  * Also known as: segmented buttons, button group, radio buttons, toggle buttons, view switcher, pill tabs.
  */

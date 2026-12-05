@@ -102,12 +102,9 @@ export const TabsPrimitive = definePrimitive({
       bind: (_node, part) => part.api.register(part.key, () => Boolean(part.props.disabled)),
     }),
     mark: slot<{ value: string }>({
-      class: (s) =>
-        s.orientation === "vertical" && s.variant === "underline"
-          ? `absolute pointer-events-none inset-y-sm start-0 inset-x-auto bottom-auto w-indicator h-auto ${packClass("Tab", "indicator")}`
-          : `absolute pointer-events-none ${packClass("Tab", "indicator")}`,
-      variant: (s) => (s.variant === "underline" ? "underline" : undefined),
-      variants: ["underline"],
+      class: `absolute pointer-events-none ${packClass("Tab", "indicator")}`,
+      variant: (s) => (s.orientation === "vertical" ? "vertical" : s.variant === "underline" ? "underline" : undefined),
+      variants: ["underline", "vertical"],
       present: (s, p) => s.variant !== "pills" && s.value === p.key,
     }),
     panel: slot<{ value: string }>({
@@ -231,9 +228,9 @@ export interface TabProps extends HostProps {
   value: string;
   /** It cannot be selected: it refuses presses, and `tabPrev` / `tabNext` skip it. Default false. */
   disabled?: boolean | undefined;
-  /** Optional count or short badge pill shown inside the tab (`Tab.count`); empty: none, while 0 shows. */
+  /** Optional count shown as a superscript after the tab's words (`Tab.count`); empty: none, while 0 shows. */
   badge?: string | number | undefined;
-  /** Unread/new notification indicator dot. Default false. */
+  /** Something new behind it: a small mark after its words (`Tab.dot`). Default false. */
   dot?: boolean | undefined;
   /** What a screen reader calls it when its children have no text that says it (an icon). */
   label?: string | undefined;
@@ -249,14 +246,16 @@ export interface TabProps extends HostProps {
  * One section the player can switch to in a `Tabs` bar, given its value and words, with an optional count and a dot for something new.
  * One tab of a `Tabs` bar: the pack dresses it (`Tab.item`, `.underline`,
  * `.pills`), the lit mark behind it while selected (`Tab.mark`, sliding by
- * `Tab.indicator`), its count (`Tab.count`) and its new-things dot (`Tab.dot`).
+ * `Tab.indicator`, with its diamond, `Tab.gem`), its count (`Tab.count`) and its new-things dot (`Tab.dot`).
  *
  * Also known as: tab button, tab item, section tab, category tab, filter chip.
  */
 export function Tab(props: TabProps): UiChild {
   return (
     <TabsPrimitive.Item {...props}>
-      <TabsPrimitive.Mark value={props.value} />
+      <TabsPrimitive.Mark value={props.value}>
+        <View class={packClass("Tab", "gem")} />
+      </TabsPrimitive.Mark>
       <View class="relative flex-row items-center gap-2">{props.children}</View>
       <Show when={props.badge !== undefined && props.badge !== ""}>
         <Text class={packClass("Tab", "count")}>{String(props.badge)}</Text>
@@ -268,6 +267,8 @@ export function Tab(props: TabProps): UiChild {
   );
 }
 
+/** The gallery mounts it inside a panel, where a game puts it: a window's strip. */
+export const ground = "panel";
 
 export const fixtures: Record<string, Partial<TabsProps>> = {
   bar: {

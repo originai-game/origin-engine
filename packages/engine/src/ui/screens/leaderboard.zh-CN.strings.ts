@@ -15,7 +15,6 @@ export default file.strings({
     "screen.leaderboard.friends": "好友",
     "screen.leaderboard.global": "全球",
     "screen.leaderboard.league": "联赛",
-    "screen.leaderboard.podium": "前三名",
     "screen.leaderboard.promoteZone": "晋级区",
     "screen.leaderboard.title": "排行榜",
     "screen.leaderboard.you": "你"

@@ -1,6 +1,5 @@
 import { t } from "@origingame/engine/ui";
 import { MapRenderer } from "./map-renderer";
-import { HudPlate } from "../hud/hud-plate";
 import "../hud/racing.en.strings.ts";
 
 export interface TrackMapProps {
@@ -27,20 +26,20 @@ export interface TrackMapProps {
 /**
  * Where the player and their rivals are on the circuit, and how much of the
  * lap they have driven, from `path`, `driven` and `cars`. Circuit band,
- * driven line, start line and cars on a light glass plate (HudPlate
- * tactical); geometry remains in the game's coordinate box.
+ * driven line, start line and cars in a steel rim over a sunk ground;
+ * geometry remains in the game's coordinate box.
  *
  * Also known as: minimap, circuit map, course map, race map, track overview, mini map.
  */
 export function TrackMap(props: TrackMapProps) {
-  return <HudPlate variant="tactical" compact class={`items-center ${props.class ?? ""}`}><MapRenderer slot="track-map" label={props.name || t("racing.map.name")}
+  return <MapRenderer slot="track-map" bezel label={props.name || t("racing.map.name")}
     track={{ path: props.path, driven: props.driven }} caption={props.name} detail={props.length}
     detailLabel={`${t("racing.map.length")} ${props.length}`}
     markers={[
       ...(props.path ? [{ id: "start-line", x: props.startX / 260, y: props.startY / 220, heading: props.startAngle, kind: "start" }] : []),
       ...(props.cars ?? []).filter((c) => !c.player).map((c) => ({ id: c.id, x: c.x / 260, y: c.y / 220, kind: "car", color: c.color, label: c.name })),
       ...(props.cars ?? []).filter((c) => c.player).map((c) => ({ id: c.id, x: c.x / 260, y: c.y / 220, kind: "arrow", heading: c.heading, label: c.name })),
-    ]} class="w-track-map data-compact:w-track-map-compact" /></HudPlate>;
+    ]} class={`w-track-map data-compact:w-track-map-compact ${props.class ?? ""}`} />;
 }
 
 export const fixtures: Record<string, Partial<TrackMapProps>> = {
