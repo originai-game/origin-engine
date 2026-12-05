@@ -12,16 +12,16 @@ export interface ModeSelectScreenProps {
   class?: string | undefined;
   /** The modes as cards: { id, name, line, tag (a badge; empty: none), locked (bool), reason (why locked; empty: none), texture, icon }; without a texture the card shows `icon` on a lit medallion (locked: a lock; absent: map, sword, trophy, star, flag by position). */
   modes: ReadonlyArray<{ id: string; line: string; locked: boolean; name: string; reason: string; tag: string; texture: Texture | 0; icon?: string }>;
-  /** The `id` of the mode ringed as selected; Play is disabled while that mode is locked. */
+  /** The `id` of the mode ringed as selected; Play is disabled while that mode is locked or no mode has this `id`. */
   selected: string;
   /** What the screen stands on, under its veil: the key art's texture (og.load.texture), "scene" for the running scene under the pack's grade, or 0 for whatever is under the screen, veiled. */
   keyArt: Texture | 0 | "scene";
   /** Content under the cards, for the selected mode's detail; absent: none. */
   detail?: (() => JSX.Element) | undefined;
-  /** Fires on the Back hint or the `back` action; the key is never given. */
-  onBack?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Play or the `confirm` action while the selected mode is not locked; the key is never given. Absent: no Play. */
-  onPlay?: ((e: UiEvent, key?: string) => void) | undefined;
+  /** Fires on the Back hint or the `back` action. */
+  onBack?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Play or the `confirm` action while `selected` names a mode that is not locked. Absent: no Play. */
+  onPlay?: ((e: UiEvent) => void) | undefined;
   /** Fires when a mode card is pressed, with the mode's `id`. */
   onSelect?: (e: UiEvent, key?: string) => void;
 }
@@ -40,7 +40,10 @@ const FALLBACK_ICONS = ["map", "sword", "trophy", "star", "flag"] as const;
  */
 export function ModeSelectScreen(props: ModeSelectScreenProps) {
   const selectedMode = () => props.modes.find((m) => m.id === props.selected);
-  const canPlay = () => props.modes.length > 0 && !selectedMode()?.locked;
+  const canPlay = () => {
+    const mode = selectedMode();
+    return mode !== undefined && !mode.locked;
+  };
   return (
     <ScreenStage
       stageClass="@container/mode-select-stage"

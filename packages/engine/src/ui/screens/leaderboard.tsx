@@ -19,7 +19,7 @@ export interface LeaderboardRow {
   id: string;
   /** The player's name. */
   name: string;
-  /** Their place, 1-based: 1 to 3 stand on the podium, above 3 in the list; 0 or less: not shown. */
+  /** Their place, 1-based: 1 to 3 stand on the podium, above 3 in the list; 0 or less: unranked, listed after the ranked rows in the game's order, with no place figure and outside the league's zones. */
   rank: number;
   /** Their score, a number formatted for the locale. */
   score: number;
@@ -66,10 +66,10 @@ export interface LeaderboardScreenProps {
   league: LeaderboardLeague;
   /** Content at the top of the scrolling list, above the ranked rows; absent: none. */
   board?: (() => JSX.Element) | undefined;
-  /** Fires on the Back hint or the `back` action; the key is never given. */
-  onBack?: (e: UiEvent, key?: string) => void;
-  /** Fires on the period button, for the game to change `period`; the key is never given. */
-  onPeriod?: (e: UiEvent, key?: string) => void;
+  /** Fires on the Back hint or the `back` action. */
+  onBack?: (e: UiEvent) => void;
+  /** Fires on the period button, for the game to change `period`. */
+  onPeriod?: (e: UiEvent) => void;
   /** Fires when a podium place or a row is pressed, with its `id`. */
   onRow?: (e: UiEvent, key?: string) => void;
   /** A tab pressed, with its key (global, friends or league): the game sets `tab`. */
@@ -82,14 +82,15 @@ export interface LeaderboardScreenProps {
  * A leaderboard: global, friends and league tabs; the top three on a podium
  * (the champion raised in the middle, gold, silver and bronze medallions,
  * portraits and big scores); the rest as a ranked list with the player's own
- * row lit and the league's promotion and demotion lines; and the player's
+ * row lit and the league's promotion and demotion lines, unranked rows
+ * (rank 0 or less) after them with no place; and the player's
  * row pinned at the foot. The game owns the rows and the ranks.
  *
  * Also known as: high scores, rankings, ladder, scoreboard, top players, league table, hall of fame.
  */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
   const podium = () => props.rows.filter((r) => r.rank >= 1 && r.rank <= 3);
-  const rest = () => props.rows.filter((r) => r.rank > 3);
+  const rest = () => [...props.rows.filter((r) => r.rank > 3), ...props.rows.filter((r) => r.rank <= 0)];
   const podiumOrder = () => [2, 1, 3].map((rank) => podium().find((r) => r.rank === rank)).filter((r): r is LeaderboardRow => r !== undefined);
   const virtual = createVirtualizer({
     count: () => rest().length,
@@ -225,11 +226,11 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
             <ListWindow each={rest()} virtual={virtual}>
               {(r, index, measure) => {
                 const isLeague = () => props.tab === "league";
-                const inPromote = () => isLeague() && props.league.promote > 0 && r().rank <= props.league.promote;
+                const inPromote = () => isLeague() && props.league.promote > 0 && r().rank > 0 && r().rank <= props.league.promote;
                 const inDemote = () => isLeague() && props.league.demote > 0 && r().rank >= props.league.demote;
                 const prevRow = () => (index() > 0 ? rest()[index() - 1] : undefined);
                 const nextRow = () => (index() + 1 < rest().length ? rest()[index() + 1] : undefined);
-                const showPromoteCut = () => inPromote() && nextRow() !== undefined && nextRow()!.rank > props.league.promote;
+                const showPromoteCut = () => inPromote() && nextRow() !== undefined && (nextRow()!.rank > props.league.promote || nextRow()!.rank <= 0);
                 const showDemoteCut = () => inDemote() && (prevRow() === undefined || prevRow()!.rank < props.league.demote);
                 return (
                   <View class="flex-col gap-xs" onLayout={measure}>
@@ -244,7 +245,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
                       class={`group/row flex-row items-center gap-lg pe-lg ps-sm py-xs corner-cut ${packClass("Leaderboard", "row")} ${entrance()}`}
                       role="button"
                       tabIndex={0}
-                      label={`${ordinal(r().rank)} ${r().name}`}
+                      label={r().rank > 0 ? `${ordinal(r().rank)} ${r().name}` : r().name}
                       selected={r().id === props.selected}
                       onPress={(e) => props.onRow?.(e, r().id)}
                       data-you={r().you}
@@ -252,7 +253,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
                       data-promote={inPromote()}
                       data-demote={inDemote()}
                     >
-                      <Text class={`min-w-xl text-center ${packClass("Leaderboard", "rank")}`}>{t("screen.leaderboard.RowRank", { value: ordinal(r().rank) })}</Text>
+                      <Text class={`min-w-xl text-center ${packClass("Leaderboard", "rank")}`}>{r().rank > 0 ? t("screen.leaderboard.RowRank", { value: ordinal(r().rank) }) : ""}</Text>
                       <View class={`size-lg @max-reflow/leaderboard-body:size-md items-center justify-center overflow-hidden clip-octagon ${packClass("Leaderboard", "portrait")}`}>
                         <Art class="absolute inset-0 object-cover" kind="emblem" src={r().texture} />
                         <Show when={r().texture === 0}>
@@ -295,7 +296,7 @@ export const fixtures: Record<string, Partial<LeaderboardScreenProps>> = {
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"confirm":"Profile","back":"Back","tabNext":"Next tab","tabPrev":"Previous tab"} as const;
+export const actions = {"confirm":"Select","back":"Back","tabNext":"Next tab","tabPrev":"Previous tab"} as const;
 
 /** How the screen mounts: its layer, first focus, what lies under it, input, pause and back. */
 export const screen = {"name":"leaderboard","layer":"menu","focus":"Body/List","under":"dim","input":"menu","pause":false,"capture":true,"remember":true,"back":"pop"} as const;

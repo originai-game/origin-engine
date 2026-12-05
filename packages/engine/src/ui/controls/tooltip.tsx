@@ -10,7 +10,7 @@ export interface TooltipOptions {
   defaultOpen?: boolean | undefined;
   /** Hover open delay in seconds of world time (default 0.4). */
   delay?: number | undefined;
-  /** Hover close delay in seconds of world time (default 0.1; 0.25 when `interactive`). */
+  /** Hover close delay in seconds of world time (default 0.1; 0.25 when `interactive` or `pinned`). */
   closeDelay?: number | undefined;
   /** Render a directional arrow/beak via `Tooltip.arrow` (default true). */
   arrow?: boolean | undefined;
@@ -41,7 +41,7 @@ export const TooltipPrimitive = definePrimitive({
       id: ctx.id,
       open: () => ctx.store().open,
       setOpen: (open, why) => {
-        if (!open && ctx.options().pinned === true && (why.reason === "hover" || why.reason === "focus-out")) {
+        if (!open && ctx.options().pinned === true && (why.reason === "trigger-hover" || why.reason === "focus-out")) {
           return false;
         }
         return change("open", open, why);
@@ -54,8 +54,11 @@ export const TooltipPrimitive = definePrimitive({
       dismissOutside: () => ctx.options().pinned === true,
       dismissBack: () => true,
       hover: {
-        delay: ctx.options().delay ?? 0.4,
-        closeDelay: ctx.options().closeDelay ?? (ctx.options().interactive ? 0.25 : 0.1),
+        get delay() { return ctx.options().delay ?? 0.4; },
+        get closeDelay() {
+          const o = ctx.options();
+          return o.closeDelay ?? (o.interactive === true || o.pinned === true ? 0.25 : 0.1);
+        },
       },
       now,
     });

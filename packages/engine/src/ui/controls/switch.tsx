@@ -23,7 +23,7 @@ export interface SwitchOptions {
  */
 export const SwitchPrimitive = definePrimitive({
   name: "Switch",
-  options: { checked: "boolean", defaultChecked: "boolean", readOnly: "boolean", onCheckedChange: "callback" },
+  options: { checked: "boolean", defaultChecked: "boolean", disabled: "boolean", readOnly: "boolean", onCheckedChange: "callback" },
   state: (o: SwitchOptions) => ({ checked: o.checked ?? o.defaultChecked ?? false, disabled: o.disabled === true, readOnly: o.readOnly === true }),
   sync: (o) => ({ disabled: o.disabled === true, readOnly: o.readOnly === true, ...(o.checked === undefined ? {} : { checked: o.checked }) }),
   api: (ctx) => {

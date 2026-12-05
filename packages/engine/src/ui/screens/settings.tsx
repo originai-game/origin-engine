@@ -67,14 +67,14 @@ export interface SettingsScreenProps {
   onChange?: (e: UiEvent, id: string, value: boolean | number | string) => void;
   /** Fires once a binding's capture completes, with the binding entry's id and the captured control (KeyE, mouse.left, pad.a, etc.). */
   onRebind?: (e: UiEvent, id: string, key: string) => void;
-  /** Fires on the Apply hint or the `details` action, only while `pending` and not capturing; the key is never given. Absent: no hint. */
-  onApply?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on the Back hint or the `back` action; while a binding is capturing, these cancel the capture instead. The key is never given. */
-  onBack?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on the Defaults hint or the `rotate` action, not while capturing; the key is never given. Absent: no hint. */
-  onDefaults?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on the Revert hint or the `cancel` action, only while `pending` and not capturing; the key is never given. Absent: no hint. */
-  onRevert?: ((e: UiEvent, key?: string) => void) | undefined;
+  /** Fires on the Apply hint or the `details` action, only while `pending` and not capturing. Absent: no hint. */
+  onApply?: ((e: UiEvent) => void) | undefined;
+  /** Fires on the Back hint or the `back` action; while a binding is capturing, these cancel the capture instead. */
+  onBack?: ((e: UiEvent) => void) | undefined;
+  /** Fires on the Defaults hint or the `rotate` action, not while capturing. Absent: no hint. */
+  onDefaults?: ((e: UiEvent) => void) | undefined;
+  /** Fires on the Revert hint or the `cancel` action, only while `pending` and not capturing. Absent: no hint. */
+  onRevert?: ((e: UiEvent) => void) | undefined;
 }
 
 /** A range's value as the player reads it. */

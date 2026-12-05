@@ -31,12 +31,12 @@ export interface ResultsScreenProps {
   graph?: (() => JSX.Element) | undefined;
   /** The page shown when `tab` is board (a scoreboard); absent: an empty page. */
   scores?: (() => JSX.Element) | undefined;
-  /** Fires on Play again; the key is never given. Absent: no button. */
-  onAgain?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Continue, the main action, or the `confirm` action; the key is never given. Absent: no button. */
-  onContinue?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Replay (watch the match back); the key is never given. Absent: no button. */
-  onReplay?: ((e: UiEvent, key?: string) => void) | undefined;
+  /** Fires on Play again. Absent: no button. */
+  onAgain?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Continue, the main action, or the `confirm` action. Absent: no button. */
+  onContinue?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Replay (watch the match back). Absent: no button. */
+  onReplay?: ((e: UiEvent) => void) | undefined;
   /** Fires when a tab is picked, with its value (summary, graphs or board). Without it no tab row is drawn, and the page shows `tab`. */
   onTab?: (e: UiEvent, value: string) => void;
 }

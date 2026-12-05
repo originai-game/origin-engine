@@ -25,8 +25,8 @@ export interface TitleScreenProps {
   emblem?: string | (() => JSX.Element) | undefined;
   /** Content drawn over the key art and under the shading and title; absent: none. */
   background?: (() => JSX.Element) | undefined;
-  /** Fires on a press anywhere on the screen or the `confirm` action; the key is never given. Absent: no press-to-start prompt. */
-  onStart?: ((e: UiEvent, key?: string) => void) | undefined;
+  /** Fires on a press anywhere on the screen or the `confirm` action. Absent: no press-to-start prompt. */
+  onStart?: ((e: UiEvent) => void) | undefined;
 }
 
 /**

@@ -28,7 +28,6 @@ export interface ButtonOptions {
    * main action), `danger`, `warning`, `contrast` (the inverse of the
    * page), `outline` (a rim, no fill) and the ghosts `ghost`,
    * `ghost-muted` and `ghost-faint` (no plate until hovered).
-   * `menu` is a front-end menu entry and `menu-danger` one that ends something.
    */
   variant?: ButtonVariant | undefined;
   /** Its padding and type: `sm`, `md` (the default) or `lg`. The pack's control sizes follow density; touch density keeps at least 44 px. */

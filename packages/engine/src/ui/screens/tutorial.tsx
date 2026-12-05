@@ -31,10 +31,10 @@ export interface TutorialScreenProps {
   highlight?: (() => JSX.Element) | undefined;
   /** Content on the card under the words, above Skip and Next; absent: none. */
   hint?: (() => JSX.Element) | undefined;
-  /** Fires on Next (the `confirm` action), shown only while the step does not wait; the key is never given. */
-  onNext?: (e: UiEvent, key?: string) => void;
-  /** Fires on Skip (the `back` action); the key is never given. */
-  onSkip?: (e: UiEvent, key?: string) => void;
+  /** Fires on Next (the `confirm` action), shown only while the step does not wait. */
+  onNext?: (e: UiEvent) => void;
+  /** Fires on Skip (the `back` action). */
+  onSkip?: (e: UiEvent) => void;
 }
 
 /**

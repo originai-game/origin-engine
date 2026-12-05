@@ -14,8 +14,8 @@ export interface FlowChaptersScreenProps {
   chapters: ReadonlyArray<{ id: string; title: string; thumb: Texture | 0; locked: boolean }>;
   /** The `id` of the chapter selected now, marked on its card. */
   selected: string;
-  /** Fires on the Back hint or the `back` action; the key is never given. */
-  onBack?: (e: UiEvent, key?: string) => void;
+  /** Fires on the Back hint or the `back` action. */
+  onBack?: (e: UiEvent) => void;
   /** Fires when an unlocked chapter's card is pressed, with its `id` as the key. */
   onSelect?: (e: UiEvent, key?: string) => void;
 }

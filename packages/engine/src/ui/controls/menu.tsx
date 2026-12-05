@@ -216,14 +216,26 @@ export function MenuItem(props: MenuItemProps): UiChild {
   );
 }
 
+export interface MenuSeparatorProps {
+  /** Classes after its own (a margin). */
+  class?: string | undefined;
+}
+
 /**
  * Shows the player where one group of a menu's items ends and the next begins.
  * A line between groups of a menu's items (`Menu.separator`), never a focus stop.
  *
  * Also known as: menu divider, menu rule, menu line, separator.
  */
-export function MenuSeparator(props: { /** Classes after its own (a margin). */ class?: string | undefined }): UiChild {
+export function MenuSeparator(props: MenuSeparatorProps): UiChild {
   return <View role="separator" class={`${packClass("Menu", "separator")} ${props.class ?? ""}`} />;
+}
+
+export interface MenuLabelProps {
+  /** Classes after its own. */
+  class?: string | undefined;
+  /** Its words. */
+  children?: any;
 }
 
 /**
@@ -232,7 +244,7 @@ export function MenuSeparator(props: { /** Classes after its own (a margin). */ 
  *
  * Also known as: menu heading, menu group title, menu section, menu header.
  */
-export function MenuLabel(props: { /** Classes after its own. */ class?: string | undefined; /** Its words. */ children?: any }): UiChild {
+export function MenuLabel(props: MenuLabelProps): UiChild {
   return <Text class={`${packClass("Menu", "label")} ${props.class ?? ""}`}>{props.children}</Text>;
 }
 

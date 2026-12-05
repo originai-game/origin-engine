@@ -66,6 +66,7 @@ export interface RangeOptions {
   setValue: (value: number, why: Why) => boolean;
   /** The change ended (a drag let go, a key's step): once. */
   onCommit?: ((value: number, why: Why) => void) | undefined;
+  /** It refuses every change, by the pointer, the keys or `set`, `increment` and `decrement`. */
   disabled?: (() => boolean) | undefined;
   vertical?: (() => boolean) | undefined;
   /** World time in seconds for hold-accelerated arrow/d-pad stepping. */
@@ -85,6 +86,7 @@ export interface RangeOptions {
 export function createRange(options: RangeOptions) {
   const vertical = () => options.vertical?.() ?? false;
   const set = (v: number, why: Why) => {
+    if (options.disabled?.()) return false;
     const next = snap(v, options.min(), options.max(), options.step());
     return next !== options.value() && options.setValue(next, why);
   };

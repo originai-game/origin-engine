@@ -15,9 +15,9 @@ export interface ControlsBinding {
   label: string;
   /** The group it is listed under (Movement, Combat); empty lists it under All only. */
   category?: string;
-  /** The keyboard or mouse binding's words (Space, E, LMB); empty: the action's live glyph, or Unbound when it has none. */
+  /** The keyboard or mouse binding's words (Space, E, LMB); empty: the action's live keyboard or mouse glyph, or Unbound when it has none there. */
   key?: string;
-  /** The gamepad binding's words (A, RB); empty: the action's live glyph, or Unbound when it has none. */
+  /** The gamepad binding's words (A, RB); empty: the action's live gamepad glyph, or Unbound when it has no gamepad binding. */
   pad?: string;
   /** The binding is fixed (pause, the menu key): shown with a lock, its cells disabled; default false. */
   locked?: boolean;
@@ -38,9 +38,9 @@ export interface ControlsScreenProps {
   listening?: string | undefined;
   /** Hide the gamepad column (a keyboard-only game); default false. */
   hidePad?: boolean | undefined;
-  /** Fires after a cell's capture has applied a new binding to the engine (a conflict first asks Swap or Replace), with the action's id and the cell's device; the game writes `key`/`pad` back. */
+  /** Fires after a cell's `KeybindCapture` has applied the new binding itself through `og.input` (a conflict first asks Swap or Replace), with the action's id and the cell's device; the game only writes `key`/`pad` back. */
   onRebind?: ((e: UiEvent, id: string, device: ControlsDevice) => void) | undefined;
-  /** Fires after the hold-to-clear button, on the `listening` cell when it has a binding and is not locked, has cleared that slot, with the action's id and device. Absent: no clear button. */
+  /** Fires after the hold-to-clear button has cleared that slot itself through `og.input`, with the action's id and device. The button stands beside each bound, unlocked cell of the row the cursor is in, while that cell is not listening. Absent: no clear button. */
   onClear?: ((e: UiEvent, id: string, device: ControlsDevice) => void) | undefined;
   /** Fires when a category tab is picked or `tabPrev`/`tabNext` steps (wrapping through All), with the category; "" is All. */
   onCategory?: ((e: UiEvent, category: string) => void) | undefined;
@@ -59,9 +59,11 @@ export interface ControlsScreenProps {
  * on its row, the cell waiting for an input pulsing in the accent, and the
  * categories as tabs the shoulder buttons step (`tabPrev`, `tabNext`).
  * Reset and Back are the footer's hints. Pressing a cell captures the
- * next input of its device for that action through `og.input` and applies
- * it (a conflict asks Swap, Replace or Cancel first); `onRebind` then
- * reports it and the game writes the binding's words back.
+ * next input of its device for that action through `og.input`, and the
+ * cell's `KeybindCapture` applies it to the engine itself (a conflict asks
+ * Swap, Replace or Cancel first); `onRebind` fires after, and the game
+ * only writes the binding's words back. A cell with no words shows the
+ * action's live binding on that cell's device, or Unbound.
  *
  * Also known as: key bindings, rebind keys, remap controls, input mapping, keybinds, button mapping, control scheme.
  */
@@ -95,7 +97,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
           })}
           keyLabel={value() || undefined}
           disabled={b.locked === true}
-          allowUnbind={Boolean(props.onClear) && Boolean(value()) && !b.locked && listening()}
+          allowUnbind={Boolean(props.onClear) && Boolean(value()) && !b.locked && at() === b.id}
           previewState={listening() ? "listening" : undefined}
           onRebind={(_control, _conflicts, e) => props.onRebind?.(e!, b.id, device)}
           onUnbind={(e) => props.onClear?.(e!, b.id, device)}

@@ -18,10 +18,10 @@ export interface ConfirmProps {
   danger?: boolean;
   /** Classes after the dialog layer's own, on its root. */
   class?: string | undefined;
-  /** Fires on Cancel, its close button, Escape, `back` or a press on the scrim; the key is never given. */
-  onCancel?: (e: UiEvent, key?: string) => void;
-  /** Fires when Confirm is pressed; the key is never given. */
-  onConfirm?: (e: UiEvent, key?: string) => void;
+  /** Fires on Cancel, its close button, Escape, `back` or a press on the scrim. */
+  onCancel?: (e: UiEvent) => void;
+  /** Fires when Confirm is pressed. */
+  onConfirm?: (e: UiEvent) => void;
 }
 
 /**

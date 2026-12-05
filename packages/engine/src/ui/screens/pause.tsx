@@ -40,20 +40,20 @@ export interface PauseScreenProps {
   onRow?: ((e: UiEvent, key: string) => void) | undefined;
   /** Content that replaces the summary panel (objective, steps, time played, controls); absent: that panel. */
   side?: (() => JSX.Element) | undefined;
-  /** Fires on Controls; the key is never given. Absent: no Controls row. */
-  onControls?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Load; the key is never given. Absent: no Load row. */
-  onLoad?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Quit (the game), a danger row after the separator; the key is never given. Absent: no Quit row. */
-  onQuit?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Quit to menu, after the separator; the key is never given. Absent: no row. */
-  onQuitToMenu?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Resume or the `back` action; the key is never given. Absent: no Resume row. */
-  onResume?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Save; the key is never given. Absent: no Save row. */
-  onSave?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Settings; the key is never given. Absent: no Settings row. */
-  onSettings?: ((e: UiEvent, key?: string) => void) | undefined;
+  /** Fires on Controls. Absent: no Controls row. */
+  onControls?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Load. Absent: no Load row. */
+  onLoad?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Quit (the game), a danger row after the separator. Absent: no Quit row. */
+  onQuit?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Quit to menu, after the separator. Absent: no row. */
+  onQuitToMenu?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Resume or the `back` action. Absent: no Resume row. */
+  onResume?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Save. Absent: no Save row. */
+  onSave?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Settings. Absent: no Settings row. */
+  onSettings?: ((e: UiEvent) => void) | undefined;
 }
 
 /** A row of the pause menu: a game's own (PauseScreenProps.rows), drawn as the built-in ones are. */

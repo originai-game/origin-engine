@@ -23,10 +23,10 @@ export interface CreditsScreenProps {
   end?: (() => JSX.Element) | undefined;
   /** Content after `end`, for licence texts; absent: none. */
   licences?: (() => JSX.Element) | undefined;
-  /** Fires on the Back hint or the `back` action; the key is never given. */
-  onBack?: (e: UiEvent, key?: string) => void;
-  /** Fires on a press anywhere on the screen or the `confirm` action, asking the game to speed the roll; the key is never given. */
-  onFaster?: (e: UiEvent, key?: string) => void;
+  /** Fires on the Back hint or the `back` action. */
+  onBack?: (e: UiEvent) => void;
+  /** Fires on a press anywhere on the screen or the `confirm` action, asking the game to speed the roll. */
+  onFaster?: (e: UiEvent) => void;
 }
 
 /**

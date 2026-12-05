@@ -1,4 +1,4 @@
-import { og, type BindingConflict, type CaptureAccept, type ConflictPolicy } from "@origingame/engine";
+import { og, type BindingConflict, type CaptureAccept, type ConflictPolicy, type InputDevice, type World } from "@origingame/engine";
 import { Icon, Show, Text, View, createEffect, createSignal, onCleanup, packClass, t, untrack, useClock, useRead, useWorld, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { InputGlyph } from "./input-glyph";
@@ -13,7 +13,7 @@ export interface KeybindCaptureProps {
   slot?: number | undefined;
   /** Optional composite part (`"up"`, `"down"`, `"left"`, `"right"`, `"negative"`, `"positive"`); absent: the whole binding. */
   part?: string | undefined;
-  /** Which devices capture accepts: `"any"` (the default), `"keyboardMouse"` or `"gamepad"`. */
+  /** Which devices capture accepts: `"any"` (the default), `"keyboardMouse"` or `"gamepad"`. The cap shows the action's binding on that device (with `"any"`, on the device used last), or Unbound when it has none there. */
   accept?: CaptureAccept | undefined;
   /**
    * Automatic conflict resolution policy (`"swap"`, `"replace"`, `"allow"`;
@@ -23,7 +23,7 @@ export interface KeybindCaptureProps {
   policy?: ConflictPolicy | undefined;
   /** Accessible label for the binding control (defaults to `action`). */
   label?: string | undefined;
-  /** Optional static key cap text when previewing without a live action binding; given, it is shown instead of the action's binding, even after a rebind. */
+  /** Optional static key cap text when previewing without a live action binding; when non-empty, it is shown instead of the action's binding, even after a rebind. */
   keyLabel?: string | undefined;
   /** Show a hold-to-unbind button beside the binding cap (default `true`). */
   allowUnbind?: boolean | undefined;
@@ -59,7 +59,20 @@ export interface KeybindCaptureProps {
 export function KeybindCapture(props: KeybindCaptureProps): UiChild {
   const world = useWorld();
   const clock = useClock();
-  const bound = useRead((world) => og.input.glyph(world, props.action)?.text ?? "");
+  /** The device the cap shows the binding of: the accepted one, the pad family used last for a pad; undefined, the device used last. */
+  const shown = (world: World): InputDevice | undefined => {
+    const accept = props.accept ?? "any";
+    if (accept === "any") return undefined;
+    if (accept === "keyboardMouse") return "keyboardMouse";
+    const last = og.input.device(world);
+    return last === "keyboardMouse" || last === "touch" ? "gamepad" : last;
+  };
+  const bound = useRead((world) => og.input.glyph(world, props.action, shown(world))?.text ?? "");
+  /** The device used last is the one shown, so the action's live glyph draws it. */
+  const lastShown = useRead((world) => {
+    const device = shown(world);
+    return device === undefined || device === og.input.device(world);
+  });
   const listening = createSignal(false);
   const unboundLocal = createSignal(false);
   const conflictState = createSignal<{ control: string; conflicts: readonly BindingConflict[] } | null>(null);
@@ -206,7 +219,11 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
               >
                 <Show
                   when={props.keyLabel}
-                  fallback={<InputGlyph action={props.action} size="md" />}
+                  fallback={
+                    <Show when={lastShown()} fallback={<InputGlyph keyLabel={bound()} size="md" />}>
+                      <InputGlyph action={props.action} size="md" />
+                    </Show>
+                  }
                 >
                   <InputGlyph keyLabel={props.keyLabel} size="md" />
                 </Show>

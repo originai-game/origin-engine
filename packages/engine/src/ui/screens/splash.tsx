@@ -22,8 +22,8 @@ export interface SplashScreenProps {
   status: string;
   /** Content drawn under the mark and its dots; absent: none. */
   custom?: (() => JSX.Element) | undefined;
-  /** Fires on a press anywhere on the screen or the `confirm` action; the key is never given. The Skip hint shows either way. */
-  onSkip?: (e: UiEvent, key?: string) => void;
+  /** Fires on a press anywhere on the screen or the `confirm` action. The Skip hint shows either way. */
+  onSkip?: (e: UiEvent) => void;
 }
 
 /**

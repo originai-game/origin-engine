@@ -39,16 +39,16 @@ export interface GameOverScreenProps {
   offerArt?: (() => JSX.Element) | undefined;
   /** The run's figures as tiles under the score (Time, Kills, Wave), each game-formatted; empty or absent: none. */
   stats?: ReadonlyArray<GameOverStat> | undefined;
-  /** Fires on Checkpoint (shown only with `checkpoint`); the key is never given. */
-  onCheckpoint?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on the revive panel's decline; the key is never given. Absent: no decline. */
-  onDecline?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Quit; the key is never given. Absent: no Quit. */
-  onQuit?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Retry (or the `confirm` action when no revive is offered); the key is never given. Absent: no Retry. */
-  onRetry?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Revive in the offer panel; the key is never given. Absent: no Revive button. */
-  onRevive?: ((e: UiEvent, key?: string) => void) | undefined;
+  /** Fires on Checkpoint (shown only with `checkpoint`). */
+  onCheckpoint?: ((e: UiEvent) => void) | undefined;
+  /** Fires on the revive panel's decline. Absent: no decline. */
+  onDecline?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Quit. Absent: no Quit. */
+  onQuit?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Retry (or the `confirm` action when no revive is offered). Absent: no Retry. */
+  onRetry?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Revive in the offer panel. Absent: no Revive button. */
+  onRevive?: ((e: UiEvent) => void) | undefined;
 }
 
 /**

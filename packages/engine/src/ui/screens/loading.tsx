@@ -26,10 +26,10 @@ export interface LoadingScreenProps {
   status?: string;
   /** Content under the tip, small (hidden on a landscape phone); absent: none. */
   lore?: (() => JSX.Element) | undefined;
-  /** Fires on Continue or the `confirm` action, only once `ready` and `waits`; the key is never given. */
-  onContinue?: (e: UiEvent, key?: string) => void;
-  /** Fires on a press on the tip plate, Next tip or the `tabNext` action; the key is never given. Absent: no Next tip. */
-  onNextTip?: (e: UiEvent, key?: string) => void;
+  /** Fires on Continue or the `confirm` action, only once `ready` and `waits`. */
+  onContinue?: (e: UiEvent) => void;
+  /** Fires on a press on the tip plate, Next tip or the `tabNext` action. Absent: no Next tip. */
+  onNextTip?: (e: UiEvent) => void;
 }
 
 /**

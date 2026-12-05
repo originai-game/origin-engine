@@ -63,10 +63,10 @@ export const SelectPrimitive = definePrimitive({
       shift: () => true,
       matchWidth: () => ctx.options().matchTriggerWidth !== false,
     });
-    const pick = (value: string, why = {}) => change("value", value, why);
+    const pick = (value: string, why = {}) => !ctx.store.peek().disabled && change("value", value, why);
     const step = (by: number, why = {}) => {
       const list = live();
-      if (!list.length) return false;
+      if (ctx.store.peek().disabled || !list.length) return false;
       const at = Math.max(0, list.findIndex((o) => o.value === ctx.store.peek().value));
       return pick(list[(at + by + list.length) % list.length]!.value, why);
     };

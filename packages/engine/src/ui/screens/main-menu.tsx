@@ -54,20 +54,20 @@ export interface MainMenuScreenProps {
   background?: (() => JSX.Element) | undefined;
   /** Content at the end of the menu list, after Quit; absent: none. */
   extra?: (() => JSX.Element) | undefined;
-  /** Fires on Continue; the key is never given. Continue shows only with this and `canContinue`. */
-  onContinue?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Credits; the key is never given. Absent: no Credits entry. */
-  onCredits?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on the game modes entry; the key is never given. Absent: no entry. */
-  onModes?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on New Game; the key is never given. Absent: no New Game entry. */
-  onNewGame?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on a press on the news card; the key is never given. Absent: the card is not pressable. */
-  onNews?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Quit; the key is never given. Absent: no Quit entry. */
-  onQuit?: ((e: UiEvent, key?: string) => void) | undefined;
-  /** Fires on Settings; the key is never given. Absent: no Settings entry. */
-  onSettings?: ((e: UiEvent, key?: string) => void) | undefined;
+  /** Fires on Continue. Continue shows only with this and `canContinue`. */
+  onContinue?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Credits. Absent: no Credits entry. */
+  onCredits?: ((e: UiEvent) => void) | undefined;
+  /** Fires on the game modes entry. Absent: no entry. */
+  onModes?: ((e: UiEvent) => void) | undefined;
+  /** Fires on New Game. Absent: no New Game entry. */
+  onNewGame?: ((e: UiEvent) => void) | undefined;
+  /** Fires on a press on the news card. Absent: the card is not pressable. */
+  onNews?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Quit. Absent: no Quit entry. */
+  onQuit?: ((e: UiEvent) => void) | undefined;
+  /** Fires on Settings. Absent: no Settings entry. */
+  onSettings?: ((e: UiEvent) => void) | undefined;
 }
 
 /**

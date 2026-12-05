@@ -24,7 +24,7 @@ export interface CheckboxOptions {
  */
 export const CheckboxPrimitive = definePrimitive({
   name: "Checkbox",
-  options: { checked: "boolean", defaultChecked: "boolean", indeterminate: "boolean", readOnly: "boolean", onCheckedChange: "callback" },
+  options: { checked: "boolean", defaultChecked: "boolean", indeterminate: "boolean", disabled: "boolean", readOnly: "boolean", onCheckedChange: "callback" },
   state: (o: CheckboxOptions) => ({
     checked: (o.indeterminate ? "mixed" : (o.checked ?? o.defaultChecked ?? false)) as Checked,
     disabled: o.disabled === true,

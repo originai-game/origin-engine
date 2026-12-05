@@ -19,8 +19,8 @@ export interface SaveLoadScreenProps {
   selected: string;
   /** Content under the current slot's picture and details (hidden on a narrow screen); absent: none. */
   preview?: (() => JSX.Element) | undefined;
-  /** Fires on the Back hint or the `back` action; the key is never given. */
-  onBack?: ((e: UiEvent, key?: string) => void) | undefined;
+  /** Fires on the Back hint or the `back` action. */
+  onBack?: ((e: UiEvent) => void) | undefined;
   /** Fires on the Delete hint or the `details` action while a filled slot is current, with its key. Absent: no hint. */
   onDelete?: ((e: UiEvent, key?: string) => void) | undefined;
   /** Fires on confirm or a press on a filled slot while loading, with its key; an empty slot does nothing. */

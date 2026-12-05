@@ -2,8 +2,9 @@ import { Text, createChange, createSpatialNav, createToggle, definePrimitive, ty
 
 /**
  * A row of toggles' primitive: `Root` (role toolbar), one stop of Tab at
- * the item the focus last left, the arrows moving among its items without
- * pressing them (`createSpatialNav`, one stop).
+ * its first pressed toggle, else the one the focus last left, else its
+ * first; the arrows move among its items without pressing them
+ * (`createSpatialNav`, one stop).
  */
 export const ToggleGroupPrimitive = definePrimitive({
   name: "ToggleGroup",
@@ -26,9 +27,9 @@ export interface ToggleGroupProps extends HostProps {
 /**
  * Lets the player switch several options on or off side by side (map filters, view options), given its `Toggle`s, each holding its own value.
  * A row of `Toggle`s (NSH base's `ToggleGroup`); one pressed at a time is
- * a `SegmentedControl`. One stop of Tab, at its first pressed toggle; the
- * arrows move among its toggles without pressing them (WAI-ARIA's
- * toolbar). The pack draws its well (`ToggleGroup.frame`).
+ * a `SegmentedControl`. One stop of Tab, at its first pressed toggle,
+ * else the one the focus last left, else its first; the arrows move among
+ * its toggles without pressing them (WAI-ARIA's toolbar). The pack draws its well (`ToggleGroup.frame`).
  *
  * Also known as: filter toggles, toggle buttons, multi select buttons, chip group, button group, filter bar.
  */
@@ -50,7 +51,7 @@ export interface ToggleOptions {
 /** The toggle button's primitive (ui-sdk's `togglePrimitive`): one part, `Root` (role button, `pressed`), built on `createToggle`. */
 export const TogglePrimitive = definePrimitive({
   name: "Toggle",
-  options: { pressed: "boolean", defaultPressed: "boolean", onPressedChange: "callback" },
+  options: { pressed: "boolean", defaultPressed: "boolean", disabled: "boolean", onPressedChange: "callback" },
   state: (o: ToggleOptions) => ({ pressed: o.pressed ?? o.defaultPressed ?? false, disabled: o.disabled === true }),
   sync: (o) => ({ disabled: o.disabled === true, ...(o.pressed === undefined ? {} : { pressed: o.pressed }) }),
   api: (ctx) => {

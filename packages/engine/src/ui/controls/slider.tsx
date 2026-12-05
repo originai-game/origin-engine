@@ -30,7 +30,7 @@ const finite = (v: number | undefined, or: number) => (v !== undefined && Number
  */
 export const SliderPrimitive = definePrimitive({
   name: "Slider",
-  options: { value: "number", defaultValue: "number", min: "number", max: "number", step: "number", onValueChange: "callback", onValueCommit: "callback" },
+  options: { value: "number", defaultValue: "number", min: "number", max: "number", step: "number", disabled: "boolean", onValueChange: "callback", onValueCommit: "callback" },
   state: (o: SliderOptions) => ({ value: finite(o.value ?? o.defaultValue, finite(o.min, 0)), disabled: o.disabled === true }),
   sync: (o) => ({ disabled: o.disabled === true, ...(o.value === undefined ? {} : { value: finite(o.value, finite(o.min, 0)) }) }),
   api: (ctx) => {
