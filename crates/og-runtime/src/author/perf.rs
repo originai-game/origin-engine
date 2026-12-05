@@ -772,12 +772,14 @@ fn sites(frames: usize) -> (Vec<EnginePerfSite>, String) {
         |s| s.ms,
         12,
     );
+    // The latest first: the ones a played frame waited for, not the many
+    // a loading screen's frames made ahead.
     section(
         "pipelines made after the first frames",
         Kind::Pipeline,
         Some(true),
-        |s| s.ms,
-        20,
+        |s| s.last_frame as f64 + s.ms.min(999.0) / 1000.0,
+        24,
     );
     if lost > 0 {
         text += &format!("({lost} events past the site table)\n");
