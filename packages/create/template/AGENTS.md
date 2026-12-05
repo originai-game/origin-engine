@@ -42,7 +42,7 @@ With no declaration the menus have only the UI pack's interaction sounds. A paus
 Look things up when you need them instead of guessing:
 
 - `og api find <words>`: search the API, file types and UI components.
-- `og api show <name>`: one entry, e.g. `og api show og.physics`,
+- `og api show <name>`: one entry, e.g. `og api show physics`,
   `og api show file:terrain`, or a component name.
 - `og api list --kind <kind>`: enumerate modules, file types, components, behaviors and built-in catalogues; use kinds `module`, `file`, `component`, `behavior`, `screen`, `control`, `layout`, `system`, `kit`, `look`, `theme`, `sfx`, `vfx` or `font`. `og api find <words> --kind <kind>` narrows a search.
 - `og api show creation` and `og api show commands`: creation choices and the timed-command vocabulary.
@@ -62,7 +62,7 @@ Dev, run, test and build cook assets themselves.
 
 ## Rules
 
-- Fix UI warnings from `og check` (OG91xx) to zero; each names the token to use instead.
+- `og check` reports UI misuse as errors (OG91xx); each names what to use instead. Fix them all.
 - Use the built-in UI components and the engine's default UI pack before writing your own UI. A look is optional: without one the engine renders realistically, with no stylised art contract. Genre never implies a look. Only apply a stylised look when the game asks for that style.
 - For a component the built-ins lack (a drag grid, a radial menu, a skill tree), compose it from `og.ui` behaviors with `definePrimitive` (`og api find behavior`); do not eject a component or hand-write focus, gamepad navigation, selection or drag.
 - Simulation is deterministic: use the engine's seeded randomness and tick

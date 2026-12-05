@@ -4,6 +4,8 @@ use std::{path::PathBuf, process::ExitCode};
 
 mod catalogue;
 mod schema;
+#[cfg(test)]
+mod template;
 
 pub use catalogue::commands;
 

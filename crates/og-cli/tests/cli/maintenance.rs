@@ -347,3 +347,38 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Every `og api show <name>` example in the project template's AGENTS.md
+/// (guidance the platform mounts into every game) shows the entry it names,
+/// by its exact name: a case-folded neighbour is not the example's entry.
+#[test]
+fn template_api_show_examples_name_real_entries() {
+    let template =
+        std::fs::read_to_string(repo().join("packages/create/template/AGENTS.md")).unwrap();
+    let names: Vec<&str> = template
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter_map(|span| span.strip_prefix("og api show "))
+        .filter(|name| !name.starts_with('<') && !name.contains(' '))
+        .collect();
+    assert!(
+        !names.is_empty(),
+        "the template shows no `og api show` example"
+    );
+    for name in names {
+        let out = og()
+            .args(["api", "show", name, "--json"])
+            .current_dir(repo())
+            .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+            .env_remove("OG_WIKI_DIR")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "og api show {name}: {}", text(&out));
+        let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            value["entries"][0]["name"], name,
+            "`og api show {name}` in the template shows another entry"
+        );
+    }
+}
