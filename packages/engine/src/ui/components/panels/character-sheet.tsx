@@ -275,7 +275,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
                           </View>
                         </View>
                         <Show when={s().bar !== undefined}>
-                          <View class={`relative w-full h-meter-sm overflow-hidden ${packClass("CharacterSheet", "track")}`} role="meter" label={s().label} valueMin={0} valueMax={100} valueNow={clampPct(s().bar)}>
+                          <View class={`relative w-full h-meter-thin overflow-hidden ${packClass("CharacterSheet", "track")}`} role="meter" label={s().label} valueMin={0} valueMax={100} valueNow={clampPct(s().bar)}>
                             <View class={`absolute inset-y-0 start-0 ${packClass("CharacterSheet", "fill", toneOf(s().tone))}`} style={{ width: `${clampPct(s().bar)}%` }} />
                           </View>
                         </Show>
