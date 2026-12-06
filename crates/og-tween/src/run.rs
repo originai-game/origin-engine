@@ -4,18 +4,18 @@ use crate::buckets::{Buckets, NodeBucket, WriteBucket};
 use crate::leaf::{Lane, Leaf, TweenVec, quat_mul, quat_normalize};
 use crate::state::{State, lock};
 use crate::{Group, GroupKind, Node, TweenCompleted, TweenEvent, timeline};
-use og_core::{Error, Result, Str64};
+use og_core::{Error, ErrorKind, Result, Str64};
 use og_ecs::{Entity, SchemaId, SystemContext};
 use std::sync::Mutex;
 
 /// Captures a leaf's start and end from its target's current value (its
-/// first write); `false` when the target is gone.
-fn begin_leaf(ctx: &SystemContext<'_>, leaf: &mut Leaf) -> bool {
-    let Some(bytes) = target_bytes(ctx, leaf) else {
-        return false;
+/// first write); `Ok(false)` when the target is gone.
+fn begin_leaf(ctx: &SystemContext<'_>, leaf: &mut Leaf) -> Result<bool> {
+    let Some(bytes) = target_bytes(ctx, leaf)? else {
+        return Ok(false);
     };
     let Some(current) = leaf.target.read(&bytes) else {
-        return false;
+        return Ok(false);
     };
     leaf.start = match &leaf.from {
         Some(f) => leaf.widen(f),
@@ -45,22 +45,25 @@ fn begin_leaf(ctx: &SystemContext<'_>, leaf: &mut Leaf) -> bool {
         to
     };
     leaf.started = true;
-    true
+    Ok(true)
 }
 
-fn target_bytes(ctx: &SystemContext<'_>, leaf: &Leaf) -> Option<Vec<u8>> {
+fn target_bytes(ctx: &SystemContext<'_>, leaf: &Leaf) -> Result<Option<Vec<u8>>> {
     let e = Entity::from_bits(leaf.target.entity);
     let id = SchemaId::from_index(leaf.target.component);
-    if ctx.is_alive(e) {
-        ctx.get_bytes(e, id).ok()
-    } else {
-        None
+    if !ctx.is_alive(e) {
+        return Ok(None);
+    }
+    match ctx.get_bytes(e, id) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == ErrorKind::Access => Err(e),
+        Err(_) => Ok(None),
     }
 }
 
-/// Writes `value` into a leaf's target; `false` when it is gone.
+/// Writes `value` into a leaf's target; `Ok(false)` when it is gone.
 fn write_leaf(ctx: &SystemContext<'_>, leaf: &Leaf, value: &TweenVec) -> Result<bool> {
-    let Some(mut bytes) = target_bytes(ctx, leaf) else {
+    let Some(mut bytes) = target_bytes(ctx, leaf)? else {
         return Ok(false);
     };
     leaf.target.write(&mut bytes, value);
@@ -80,7 +83,7 @@ fn step_leaf(ctx: &SystemContext<'_>, leaf: &mut Leaf, dt: f32, alive: &mut bool
     if waiting && leaf.from.is_none() {
         return Ok(false);
     }
-    if !leaf.started && !begin_leaf(ctx, leaf) {
+    if !leaf.started && !begin_leaf(ctx, leaf)? {
         *alive = false;
         return Ok(false);
     }
@@ -103,7 +106,13 @@ struct WorldIo<'a, 'b> {
 
 impl timeline::Io for WorldIo<'_, '_> {
     fn begin(&mut self, leaf: &mut Leaf) -> bool {
-        begin_leaf(self.ctx, leaf)
+        match begin_leaf(self.ctx, leaf) {
+            Ok(ok) => ok,
+            Err(e) => {
+                self.error.get_or_insert(e);
+                false
+            }
+        }
     }
 
     fn write(&mut self, leaf: &Leaf, value: &TweenVec) {
@@ -174,7 +183,9 @@ fn step_group_mixed(
 ) -> Result<bool> {
     if bucket == WriteBucket::Transform {
         g.aborted = false;
-        g.carry_dt = dt;
+        if g.kind == GroupKind::Sequence {
+            g.carry_dt += dt;
+        }
     }
     if g.aborted {
         if bucket == WriteBucket::Custom {
@@ -233,13 +244,16 @@ fn step_group_mixed(
             if bucket != WriteBucket::Custom {
                 return Ok(false);
             }
-            g.carry_dt = 0.0;
             if g.aborted {
                 *alive = false;
                 g.aborted = false;
+                g.carry_dt = 0.0;
                 return Ok(false);
             }
             let done = g.current as usize >= g.children.len();
+            if done {
+                g.carry_dt = 0.0;
+            }
             finish_group_run(g, done)
         }
     }
@@ -259,12 +273,26 @@ fn finish_group_run(g: &mut Group, done: bool) -> Result<bool> {
     Ok(done)
 }
 
+fn node_has_pending_grant(node: &Node, buckets: &Buckets) -> bool {
+    if buckets.pending.is_empty() {
+        return false;
+    }
+    let mut pending = false;
+    node.visit_leaves(&mut |l| {
+        if buckets.is_pending(l.target.component) {
+            pending = true;
+        }
+    });
+    pending
+}
+
 pub(crate) fn run(
     ctx: &mut SystemContext<'_>,
     shared: &Mutex<State>,
-    buckets: &Buckets,
+    buckets: &Mutex<Buckets>,
     bucket: WriteBucket,
 ) -> Result<()> {
+    let buckets = buckets.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let scaled = ctx.scaled_dt();
     let raw = ctx.time().dt();
     let groups = ctx.time_groups();
@@ -273,7 +301,10 @@ pub(crate) fn run(
     let mut completed: Vec<TweenCompleted> = Vec::new();
     let mut events: Vec<TweenEvent> = Vec::new();
     for (&handle, r) in st.running.iter_mut() {
-        let node_bucket = r.node.bucket(buckets);
+        if node_has_pending_grant(&r.node, &buckets) {
+            continue;
+        }
+        let node_bucket = r.node.bucket(&buckets);
         let mixed = match node_bucket {
             NodeBucket::Single(b) if b == bucket => false,
             NodeBucket::Single(_) => continue,
@@ -291,7 +322,7 @@ pub(crate) fn run(
             Node::Leaf(l) => step_leaf(ctx, l, dt, &mut alive)?,
             Node::Group(g) => {
                 if mixed {
-                    step_group_mixed(ctx, g, dt, bucket, buckets, &mut alive)?
+                    step_group_mixed(ctx, g, dt, bucket, &buckets, &mut alive)?
                 } else {
                     step_group(ctx, g, dt, &mut alive)?
                 }
@@ -310,7 +341,7 @@ pub(crate) fn run(
                         error: None,
                     };
                     let done = if mixed {
-                        t.step_mixed(&mut io, dt, bucket, buckets)
+                        t.step_mixed(&mut io, dt, bucket, &buckets)
                     } else {
                         t.step(&mut io, dt)
                     };

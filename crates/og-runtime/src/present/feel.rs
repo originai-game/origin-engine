@@ -44,6 +44,7 @@ pub use tiles::*;
 use tiles::{TileBlock, tilemap_system};
 pub(crate) use timelines::TimelineRef;
 pub use timelines::*;
+pub(crate) use tweens::apply_pending_tween_grants;
 pub use tweens::*;
 
 mod camera;
@@ -142,6 +143,9 @@ pub(crate) struct FeelShared {
     /// Per entity: the last squash and flash tween, cancelled by the next.
     pub squash: IdMap<u64, u64>,
     pub flash: IdMap<u64, u64>,
+    /// Component names queued from inside running systems to be granted to
+    /// their tween write bucket at the next tick boundary.
+    pub pending_custom_grants: BTreeSet<String>,
 }
 
 /// A map an og.Tilemap uses, with its tilesets and their textures.

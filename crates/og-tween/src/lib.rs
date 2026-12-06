@@ -186,6 +186,7 @@ pub struct Running {
 #[derive(Clone)]
 pub struct TweenSystem {
     shared: Arc<Mutex<State>>,
+    buckets: Arc<Mutex<Buckets>>,
 }
 
 /// Registers `og.TweenCompleted` and `og.TweenEvent` and schedules the three
@@ -218,16 +219,23 @@ pub fn install(world: &mut World, custom_components: &[String]) -> Result<TweenS
     }
 
     let mut custom_writes = Vec::new();
+    let mut custom = Vec::new();
     for name in custom_components {
         if !is_builtin_bucket_component(name)
-            && world.id_by_name(name).is_ok()
+            && let Ok(id) = world.id_by_name(name)
             && !custom_writes.iter().any(|existing| existing == name)
         {
             custom_writes.push(name.clone());
+            custom.push(id.index());
         }
     }
 
-    let buckets = Arc::new(Buckets { transform, visual });
+    let buckets = Arc::new(Mutex::new(Buckets {
+        transform,
+        visual,
+        custom,
+        pending: Default::default(),
+    }));
 
     for (sys_name, bucket, mut writes) in [
         (SYSTEM_TRANSFORM, WriteBucket::Transform, transform_writes),
@@ -244,10 +252,55 @@ pub fn install(world: &mut World, custom_components: &[String]) -> Result<TweenS
     }
 
     world.add_state_block(SYSTEM_NAME, Box::new(TweenState(shared.clone())))?;
-    Ok(TweenSystem { shared })
+    Ok(TweenSystem { shared, buckets })
 }
 
 impl TweenSystem {
+    /// Whether this world's tween systems already hold write access to
+    /// component schema index `component`.
+    pub fn has_access(&self, component: u32) -> bool {
+        self.buckets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .has_access(component)
+    }
+
+    /// Marks `component` as waiting on a tick-boundary grant so running
+    /// tweens targeting it wait for the next tick rather than failing or
+    /// terminating in the current tick.
+    pub fn defer_grant(&self, component: u32) {
+        let mut b = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+        if !b.has_access(component) {
+            b.pending.insert(component);
+        }
+    }
+
+    /// Grants write access for `component` to its owning tween bucket system
+    /// and clears any deferred-grant hold for it.
+    pub fn grant(&self, world: &mut World, component: &str) -> Result<()> {
+        let id = world.id_by_name(component)?;
+        let idx = id.index();
+        {
+            let mut b = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+            if b.has_access(idx) {
+                b.pending.remove(&idx);
+                return Ok(());
+            }
+        }
+        grant_custom(world, component)?;
+        let mut b = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+        if component == "og.Transform" {
+            b.transform = Some(idx);
+        } else if VISUAL_COMPONENTS.contains(&component) {
+            if !b.visual.contains(&idx) {
+                b.visual.push(idx);
+            }
+        } else if !b.custom.contains(&idx) {
+            b.custom.push(idx);
+        }
+        b.pending.remove(&idx);
+        Ok(())
+    }
     /// Starts a tween or a group; the handle (never 0) names it in
     /// [`TweenCompleted`], [`Self::cancel`] and [`Self::is_active`]. It
     /// first moves in the next run of `og.tween` (this tick, when started by

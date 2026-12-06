@@ -5,8 +5,8 @@ use og_core::Reflect;
 use og_core::glam::{Quat, Vec3};
 use og_ecs::{World, WorldDesc};
 use og_tween::{
-    Child, Ease, Item, Leaf, Node, SYSTEM_CUSTOM, SYSTEM_TRANSFORM, SYSTEM_VISUAL, Target,
-    Timeline, grant_custom, install,
+    Child, Ease, GroupKind, Item, Leaf, Node, SYSTEM_CUSTOM, SYSTEM_TRANSFORM, SYSTEM_VISUAL,
+    Target, Timeline, VISUAL_COMPONENTS, grant_custom, install,
 };
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -412,4 +412,113 @@ fn tween_vec_preserves_f64_and_i32_precision_without_f32_truncation() {
     let fin = world.get::<BigNumbers>(e).unwrap();
     assert_eq!(fin.score, end_score);
     assert_eq!(fin.epoch, end_epoch);
+}
+
+#[test]
+fn visual_components_list_contains_real_visual_types_and_no_phantoms() {
+    for expected in [
+        "og.Sprite",
+        "og.Mesh",
+        "og.Model",
+        "og.DirectionalLight",
+        "og.PointLight",
+        "og.SpotLight",
+        "og.RectLight",
+        "og.VirtualCamera",
+    ] {
+        assert!(
+            VISUAL_COMPONENTS.contains(&expected),
+            "expected real visual component '{expected}' in VISUAL_COMPONENTS"
+        );
+    }
+    for bogus in ["og.Light", "og.Material", "og.PostEffects", "og.Camera"] {
+        assert!(
+            !VISUAL_COMPONENTS.contains(&bogus),
+            "phantom/resource name '{bogus}' must not appear in VISUAL_COMPONENTS"
+        );
+    }
+}
+
+#[test]
+fn mixed_bucket_sequence_preserves_carry_dt_across_backward_bucket_transition() {
+    #[derive(Clone, Copy, Default, Reflect)]
+    #[reflect(name = "og.Transform")]
+    struct TestTransform {
+        position: Vec3,
+    }
+
+    #[derive(Clone, Copy, Default, Reflect)]
+    #[reflect(name = "og.Sprite")]
+    struct TestSprite {
+        opacity: f32,
+    }
+
+    let mut world = World::new(&WorldDesc {
+        tick_rate: 10, // dt = 0.1s
+        seed: 7,
+    })
+    .unwrap();
+    let tf_id = world.register::<TestTransform>().unwrap();
+    let sp_id = world.register::<TestSprite>().unwrap();
+    let tweens = install(&mut world, &[]).unwrap();
+
+    let e = world
+        .spawn((
+            TestTransform {
+                position: Vec3::ZERO,
+            },
+            TestSprite { opacity: 1.0 },
+        ))
+        .unwrap();
+
+    let tf_schema = <TestTransform as Reflect>::schema();
+    let sp_schema = <TestSprite as Reflect>::schema();
+
+    // Sequence: Visual (0.05s) -> Transform (0.20s).
+    // Tick 1 (dt = 0.10s): Visual finishes at 0.05s leaving carry_dt = 0.05s for Transform.
+    // Tick 2 (dt = 0.10s): Transform receives 0.05 + 0.10 = 0.15s -> position.x = 7.5 (75% of 10.0).
+    // Tick 3 (dt = 0.10s): Transform receives 0.10s -> elapsed 0.25 >= 0.20 -> completes at 10.0.
+    let seq = Node::group(
+        GroupKind::Sequence,
+        vec![
+            Leaf::new(
+                Target::resolve(&sp_schema, sp_id.index(), e.to_bits(), "opacity").unwrap(),
+                [0.0_f64],
+            )
+            .duration(0.05)
+            .ease(Ease::Linear),
+            Leaf::new(
+                Target::resolve(&tf_schema, tf_id.index(), e.to_bits(), "position.x").unwrap(),
+                [10.0_f64],
+            )
+            .duration(0.20)
+            .ease(Ease::Linear),
+        ],
+        0,
+    );
+    let handle = tweens.start(seq, false, 0).unwrap();
+
+    // Tick 1: Visual completes, carry_dt (0.05s) preserved across bucket boundary.
+    world.step().unwrap();
+    assert!((world.get::<TestSprite>(e).unwrap().opacity - 0.0).abs() < 1e-5);
+    assert!(tweens.is_active(handle));
+
+    // Snapshot & restore right after Tick 1 to verify carry_dt survives persistence.
+    let snap = world.snapshot();
+    world.restore(&snap).unwrap();
+
+    // Tick 2: Transform advances by carry_dt (0.05) + dt (0.10) = 0.15 -> 7.5.
+    world.step().unwrap();
+    let x_after_2 = world.get::<TestTransform>(e).unwrap().position.x;
+    assert!(
+        (x_after_2 - 7.5).abs() < 1e-4,
+        "expected Transform to receive carried 0.05s + 0.10s = 0.15s (x=7.5), got {x_after_2}"
+    );
+    assert!(tweens.is_active(handle));
+
+    // Tick 3: Transform completes at 10.0.
+    world.step().unwrap();
+    let x_after_3 = world.get::<TestTransform>(e).unwrap().position.x;
+    assert!((x_after_3 - 10.0).abs() < 1e-4, "got {x_after_3}");
+    assert!(!tweens.is_active(handle));
 }

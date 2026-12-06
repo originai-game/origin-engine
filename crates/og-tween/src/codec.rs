@@ -159,6 +159,7 @@ pub(crate) fn encode(state: &State, out: &mut Vec<u8>) {
                 w.i32(g.loops);
                 w.u32(g.current);
                 w.u32(g.runs);
+                w.f32(g.carry_dt);
                 w.u32(g.children.len() as u32);
                 for c in &g.children {
                     leaf(w, c);
@@ -407,6 +408,10 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<State> {
                 let loops = r.i32()?;
                 let current = r.u32()?;
                 let runs = r.u32()?;
+                let carry_dt = r.f32()?;
+                if !carry_dt.is_finite() || carry_dt < 0.0 {
+                    return Err(bad("invalid group carry_dt"));
+                }
                 let m = r.count(MIN_LEAF_BYTES)?;
                 let children = (0..m).map(|_| r.leaf()).collect::<Result<Vec<_>>>()?;
                 Node::Group(Group {
@@ -420,7 +425,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<State> {
                     current,
                     runs,
                     aborted: false,
-                    carry_dt: 0.0,
+                    carry_dt,
                 })
             }
             3 => Node::Timeline(Box::new(r.timeline(0)?)),

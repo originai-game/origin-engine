@@ -21,6 +21,7 @@ fn tick_boundary(eng: &Engine) -> Result<(), String> {
     super::assets::retranscode(eng);
     super::stream::sound_chunks(eng);
     super::stream::resolve(eng);
+    crate::present::feel::apply_pending_tween_grants(eng)?;
     schedule_queued(eng)?;
     if eng.state.borrow().boot_scene.is_some() {
         boot_scene(eng);

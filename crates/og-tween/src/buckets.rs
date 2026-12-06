@@ -3,24 +3,41 @@
 
 use og_core::Result;
 use og_ecs::World;
+use std::collections::BTreeSet;
 
 /// System writing `og.Transform` tweens.
 pub const SYSTEM_TRANSFORM: &str = "og.tween.transform";
-/// System writing visual engine component tweens (`og.Sprite`, `og.Mesh`,
-/// `og.Model`, `og.Material`, `og.Light`, `og.Camera`, `og.PostEffects`).
+/// System writing visual engine component tweens (sprites, meshes, models,
+/// lights, decals, particles, trails, cameras, etc.).
 pub const SYSTEM_VISUAL: &str = "og.tween.visual";
-/// System writing custom/game-defined component tweens.
+/// System writing custom/game-defined and on-demand engine component tweens.
 pub const SYSTEM_CUSTOM: &str = "og.tween.custom";
 
 /// Visual engine components handled by [`SYSTEM_VISUAL`].
+/// Every entry matches a real `#[og::component]` in `crates/og-api/api/`.
 pub const VISUAL_COMPONENTS: &[&str] = &[
     "og.Sprite",
     "og.Mesh",
     "og.Model",
-    "og.Material",
-    "og.Light",
-    "og.Camera",
-    "og.PostEffects",
+    "og.DirectionalLight",
+    "og.PointLight",
+    "og.SpotLight",
+    "og.RectLight",
+    "og.Light2D",
+    "og.Decal",
+    "og.ParticleSystem",
+    "og.Trail",
+    "og.EffectMesh",
+    "og.Beam",
+    "og.Lines",
+    "og.Points",
+    "og.Afterimage",
+    "og.ReflectionProbe",
+    "og.CameraView",
+    "og.Mirror",
+    "og.Tilemap",
+    "og.VirtualCamera",
+    "og.FogVolume",
 ];
 
 /// Whether `component` is handled by one of the built-in tween write buckets
@@ -29,13 +46,17 @@ pub fn is_builtin_bucket_component(component: &str) -> bool {
     component == "og.Transform" || VISUAL_COMPONENTS.contains(&component)
 }
 
-/// Grants `og.tween.custom` write access to `component` if it is not already
-/// handled by the built-in `og.tween.transform` or `og.tween.visual` buckets.
+/// Grants write access for `component` to its owning tween bucket system
+/// (`og.tween.transform`, `og.tween.visual`, or `og.tween.custom`).
 pub fn grant_custom(world: &mut World, component: &str) -> Result<()> {
-    if is_builtin_bucket_component(component) {
-        return Ok(());
-    }
-    world.grant(SYSTEM_CUSTOM, &[component])
+    let system = if component == "og.Transform" {
+        SYSTEM_TRANSFORM
+    } else if VISUAL_COMPONENTS.contains(&component) {
+        SYSTEM_VISUAL
+    } else {
+        SYSTEM_CUSTOM
+    };
+    world.grant(system, &[component])
 }
 
 /// Which of the three tween systems owns writes to a target component.
@@ -73,11 +94,14 @@ pub(crate) fn bucket_from_mask(mask: u8) -> NodeBucket {
     }
 }
 
-/// Resolved component schema indices for the built-in write buckets.
+/// Resolved component schema indices for the three write buckets, plus
+/// components waiting on a deferred tick-boundary grant.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Buckets {
     pub(crate) transform: Option<u32>,
     pub(crate) visual: Vec<u32>,
+    pub(crate) custom: Vec<u32>,
+    pub(crate) pending: BTreeSet<u32>,
 }
 
 impl Buckets {
@@ -89,5 +113,15 @@ impl Buckets {
         } else {
             WriteBucket::Custom
         }
+    }
+
+    pub(crate) fn has_access(&self, component: u32) -> bool {
+        self.transform == Some(component)
+            || self.visual.contains(&component)
+            || self.custom.contains(&component)
+    }
+
+    pub(crate) fn is_pending(&self, component: u32) -> bool {
+        self.pending.contains(&component)
     }
 }

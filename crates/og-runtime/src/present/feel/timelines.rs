@@ -258,7 +258,7 @@ fn tweens(
         .or(defaults.component.as_ref())
         .map_or_else(|| "og.Transform".to_string(), |t| t.name.clone());
     let (index, schema) = component_schema(eng, &component)?;
-    ensure_tween_access(eng, &component)?;
+    ensure_tween_access(eng, &component, index)?;
     if v.field.is_empty() {
         return Err("vars.field names the field, such as `position.y`".into());
     }

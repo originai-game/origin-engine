@@ -75,14 +75,46 @@ pub(super) fn lanes(v: Option<OneOf<f32, Vec<f32>>>) -> Option<og_tween::TweenVe
     })
 }
 
-/// Ensures `og.tween.custom` has write permission for a non-builtin component
-/// when called outside a running system.
-pub(super) fn ensure_tween_access(eng: &Engine, name: &str) -> Result<(), String> {
-    if og_tween::is_builtin_bucket_component(name) || running(eng.id).is_some() {
+/// Ensures the owning tween write bucket has write permission for `name`.
+/// When called from inside a running system, queues the grant in
+/// `FeelShared::pending_custom_grants` and defers stepping tweens on `index`
+/// until the next tick boundary applies the grant.
+pub(super) fn ensure_tween_access(eng: &Engine, name: &str, index: u32) -> Result<(), String> {
+    let feel = feel_of(eng)?;
+    if feel.tweens.has_access(index) {
+        return Ok(());
+    }
+    if running(eng.id).is_some() {
+        feel.tweens.defer_grant(index);
+        lock(&feel.shared)
+            .pending_custom_grants
+            .insert(name.to_string());
         return Ok(());
     }
     let world = eng.world()?;
-    og_tween::grant_custom(world, name).map_err(err)
+    feel.tweens.grant(world, name).map_err(err)
+}
+
+/// Applies tween component grants queued from inside running systems before
+/// the next tick steps.
+pub(crate) fn apply_pending_tween_grants(eng: &Engine) -> Result<(), String> {
+    let Ok(feel) = feel_of(eng) else {
+        return Ok(());
+    };
+    let pending: Vec<String> = {
+        let mut shared = lock(&feel.shared);
+        if shared.pending_custom_grants.is_empty() {
+            return Ok(());
+        }
+        std::mem::take(&mut shared.pending_custom_grants)
+            .into_iter()
+            .collect()
+    };
+    let world = eng.world()?;
+    for name in pending {
+        feel.tweens.grant(world, &name).map_err(err)?;
+    }
+    Ok(())
 }
 
 /// A required lane value `what` that was left out.
@@ -99,7 +131,7 @@ fn leaf_of(eng: &Engine, d: TweenDesc) -> Result<Leaf, String> {
         Some(c) => c.name.clone(),
     };
     let (index, schema) = component_schema(eng, &name)?;
-    ensure_tween_access(eng, &name)?;
+    ensure_tween_access(eng, &name, index)?;
     if !has(eng, entity, index)? {
         return Err(format!("entity {entity} has no {name} (or is not alive)"));
     }

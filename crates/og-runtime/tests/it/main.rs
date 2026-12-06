@@ -44,6 +44,8 @@ mod no_renderer;
 mod render_compile;
 #[path = "../tilemap_colliders_nav.rs"]
 mod tilemap_colliders_nav;
+#[path = "../tween_system_access.rs"]
+mod tween_system_access;
 #[path = "../vfx.rs"]
 mod vfx;
 #[path = "../wire.rs"]
