@@ -49,6 +49,10 @@ pub struct MeshOptions {
     /// atlases, `<id>#impostor` and `<id>#impostor-normal`, drawn as the
     /// model's last level far away. Off by default.
     pub impostor: Option<model::ImpostorBake>,
+    /// Dev fast-cook: force LOD0 only, no meshlet clusters, no raycast BVH,
+    /// no collider bake, and no impostor bake even when a model's own options
+    /// request them.
+    pub fast: bool,
 }
 
 impl Default for MeshOptions {
@@ -66,6 +70,7 @@ impl Default for MeshOptions {
             collider_kind: og_physics_data::trimesh::BakeKind::Trimesh,
             conform: None,
             impostor: None,
+            fast: false,
         }
     }
 }
@@ -125,6 +130,14 @@ impl MeshOptions {
                 Collider::Method(ColliderMethod::Convex) => (true, BakeKind::Convex),
                 Collider::Method(ColliderMethod::Vhacd) => (true, BakeKind::Vhacd),
             };
+        }
+        if o.fast {
+            o.lods = None;
+            o.lod_levels = 1;
+            o.clusters = false;
+            o.raycast = false;
+            o.impostor = None;
+            o.collider = false;
         }
         Ok(o)
     }
@@ -317,10 +330,13 @@ impl CookOptions {
         self.fast = fast;
         if fast {
             self.texture.fast = true;
+            self.mesh.fast = true;
+            self.mesh.lods = None;
             self.mesh.lod_levels = 1;
             self.mesh.clusters = false;
             self.mesh.raycast = false;
             self.mesh.impostor = None;
+            self.mesh.collider = false;
         }
         self
     }
@@ -391,8 +407,9 @@ pub(crate) fn mesh_for(s: &Source, options: &CookOptions) -> Result<MeshOptions,
     }
     .map_err(CookError)?;
     // A plant bakes its impostor unless it says otherwise: a wood's far
-    // copies draw as cards (impostor.rs).
-    if let Some(model) = &s.authored_model
+    // copies draw as cards (impostor.rs). Skipped in dev fast-cook.
+    if !m.fast
+        && let Some(model) = &s.authored_model
         && model.grows_plant()
         && model.options().and_then(|o| o.impostor).is_none()
     {

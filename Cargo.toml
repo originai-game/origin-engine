@@ -332,8 +332,6 @@ opt-level = 3
 # about 9 s longer.
 [profile.dev.package.og-runtime]
 opt-level = 1
-[profile.dev.package.og-cook]
-opt-level = 1
 [profile.dev.package.og-text]
 opt-level = 1
 [profile.dev.package.og-css]

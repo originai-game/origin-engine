@@ -29,13 +29,22 @@ const areas: Record<string, string[]> = {
   hlod: ["crates/og-cook/src/cook/systems/hlod"],
 };
 
+const EXCLUDED_ENGINE_FILES = new Set([
+  "packages/engine/src/build-identity.ts",
+  "packages/engine/src/node/gallery.ts",
+  "packages/engine/src/node/probe-capture.ts",
+  "packages/engine/src/node/ui-run.ts",
+  "packages/engine/src/node/ui-check.ts",
+]);
+
 function walk(dir: string): string[] {
   return readdirSync(join(root, dir), { withFileTypes: true }).flatMap(entry => {
     if (["target", "node_modules", ".git", ".og", "cooked", "og-out", "installs", "references"].includes(entry.name) || entry.isSymbolicLink()) return [];
     if (dir === "crates" && ["og-tests", "og-tests-web"].includes(entry.name)) return [];
+    if (dir === "packages/engine/src/node" && ["gallery-sheets", "ui-check"].includes(entry.name)) return [];
     const path = `${dir}/${entry.name}`;
     if (entry.isDirectory()) return walk(path);
-    return /\.(rs|toml|lock|wgsl|ts|tsx|js|json|c|h|cpp|hpp|cxx|inc|inl|css|glsl|html)$/.test(path) && !path.endsWith("og-assets.json") && path !== "packages/engine/src/build-identity.ts" ? [path] : [];
+    return /\.(rs|toml|lock|wgsl|ts|tsx|js|json|c|h|cpp|hpp|cxx|inc|inl|css|glsl|html)$/.test(path) && !path.endsWith("og-assets.json") && !EXCLUDED_ENGINE_FILES.has(path) ? [path] : [];
   });
 }
 const sources = ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", "scripts/build-identity.ts", ...walk("crates"), ...walk("third_party"), ...walk("packages/engine/src"), ...walk("packages/engine/shell")];

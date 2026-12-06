@@ -156,9 +156,9 @@ pub fn cook_for(root: &Path, threads: usize, web: bool, publish: bool) -> Result
     checked_cook(root, &CookOptions { publish, ..options })
 }
 
-/// What the code of the project at `root` reaches: the import graph of a
-/// native bundle of it (the bundle og run makes, from its cache when the
-/// code is as it was). An entry that does not exist reaches nothing.
+/// What the code of the project at `root` reaches, scanned in pure Rust with
+/// `oxc_parser` (`CodeGraph::scan`) without spawning Bun or loading `.node`.
+/// An entry that does not exist reaches nothing.
 pub fn code_graph(root: &Path) -> Result<CodeGraph, String> {
     let p = Project::open(root)?;
     if !p.entry.is_file() {
@@ -166,9 +166,7 @@ pub fn code_graph(root: &Path) -> Result<CodeGraph, String> {
     }
     let package = crate::project::engine_package(Some(&p.root))
         .ok_or_else(|| format!("og cook: {}", crate::project::NO_ENGINE))?;
-    let bundle =
-        crate::project::bundle_native(&p, &package).map_err(|e| format!("og cook: {e}"))?;
-    CodeGraph::read(&crate::project::graph_of(&bundle), &p.root)
+    CodeGraph::scan(&p.entry, &p.root, &package)
 }
 
 /// [`cook_for`] with the code's graph given (`code_graph`, or the one the

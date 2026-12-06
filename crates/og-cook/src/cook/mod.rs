@@ -707,6 +707,7 @@ fn authored(
                         | "layout"
                         | "program"
                         | "material"
+                        | "ui-material"
                         | "sfx"
                         | "particles"
                 )

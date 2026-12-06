@@ -25,6 +25,12 @@ pub struct Source {
     text: String,
 }
 
+impl Source {
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 /// An expected source value (None means absent), and its proposed replacement.
 /// Paths are RFC 6901 JSON Pointers; the empty path names the default export.
 #[derive(Clone, Debug)]

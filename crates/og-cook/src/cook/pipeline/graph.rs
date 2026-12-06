@@ -55,12 +55,6 @@ const TABLE_PREFIX: &str = "@ui/";
 
 impl CodeGraph {
     /// The graph the bundler wrote at `path` for the project at `project`.
-    ///
-    /// A file is the engine's when it sits under the engine package, unless
-    /// the project sits there too and the file is the project's: the deeper
-    /// root owns it. A game in the engine's checkout (its test fixtures)
-    /// keeps its code, and an installed engine
-    /// (`<project>/node_modules/@origingame/engine`) stays the engine's.
     pub fn read(path: &Path, project: &Path) -> Result<CodeGraph, String> {
         #[derive(serde::Deserialize)]
         struct Reached {
@@ -70,20 +64,85 @@ impl CodeGraph {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let reached: Reached =
             serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::from_files(&reached.engine, project, reached.files)
+    }
+
+    /// Scans the module import graph starting at `entry` in pure Rust using
+    /// `oxc_parser`, resolving relative TS/TSX/JS imports and `@origingame/engine`
+    /// package exports without spawning Bun or loading the native addon.
+    pub fn scan(entry: &Path, project: &Path, engine: &Path) -> Result<CodeGraph, String> {
+        let entry = entry
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", entry.display()))?;
+        let engine_dir = engine
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", engine.display()))?;
+        let exports = EngineExports::load(&engine_dir);
+        let mut visited: BTreeSet<PathBuf> = BTreeSet::new();
+        let mut queue: std::collections::VecDeque<PathBuf> = std::collections::VecDeque::new();
+        visited.insert(entry.clone());
+        queue.push_back(entry);
+        while let Some(file) = queue.pop_front() {
+            if !matches!(
+                file.extension().and_then(|e| e.to_str()),
+                Some("ts" | "tsx" | "js" | "jsx" | "mts" | "mjs" | "cts" | "cjs")
+            ) {
+                continue;
+            }
+            let text = match std::fs::read_to_string(&file) {
+                Ok(t) => t,
+                Err(e) => return Err(format!("{}: {e}", file.display())),
+            };
+            for spec in parse_specifiers(&file, &text)? {
+                let resolved = if spec.starts_with('.') {
+                    resolve_relative(&file, &spec)
+                } else if spec == "@origingame/engine" || spec.starts_with("@origingame/engine/") {
+                    exports.resolve(&engine_dir, &spec)
+                } else {
+                    None
+                };
+                if let Some(target) = resolved
+                    && let Ok(canon) = target.canonicalize()
+                    && visited.insert(canon.clone())
+                {
+                    queue.push_back(canon);
+                }
+            }
+        }
+        Self::from_files(&engine_dir, project, visited.into_iter().collect())
+    }
+
+    /// Builds a [`CodeGraph`] from the reached `files` and `engine` package root.
+    ///
+    /// A file is the engine's when it sits under the engine package, unless
+    /// the project sits there too and the file is the project's: the deeper
+    /// root owns it. A game in the engine's checkout (its test fixtures)
+    /// keeps its code, and an installed engine
+    /// (`<project>/node_modules/@origingame/engine`) stays the engine's.
+    pub fn from_files(
+        engine_path: &Path,
+        project: &Path,
+        files: Vec<PathBuf>,
+    ) -> Result<CodeGraph, String> {
         let canonical = |p: &Path| {
             p.canonicalize()
                 .map_err(|e| format!("{}: {e}", p.display()))
         };
-        let (root, engine) = (canonical(project)?, canonical(&reached.engine)?);
+        let (root, engine) = (canonical(project)?, canonical(engine_path)?);
         let in_project = root.starts_with(&engine);
         let engine_code = |file: &Path| {
-            file.starts_with(&reached.engine)
+            (file.starts_with(engine_path) || file.starts_with(&engine))
                 && !(in_project && (file.starts_with(&root) || file.starts_with(project)))
         };
-        let ui = reached.engine.join("src").join("ui");
+        let ui = engine.join("src").join("ui");
+        let ui_raw = engine_path.join("src").join("ui");
         let mut graph = CodeGraph::default();
-        for file in reached.files {
-            if let Ok(rel) = file.strip_prefix(&ui) {
+        for file in files {
+            if let Some(rel) = file
+                .strip_prefix(&ui)
+                .ok()
+                .or_else(|| file.strip_prefix(&ui_raw).ok())
+            {
                 // A table alone (the development inspector's) draws nothing;
                 // the component importing it does.
                 if rel.to_string_lossy().ends_with(".strings.ts") {
@@ -146,6 +205,185 @@ impl CodeGraph {
             }
         }
         Ok(graph)
+    }
+}
+
+/// Extracts value module specifiers (imports, re-exports, static dynamic imports)
+/// from one TS/TSX/JS file using `oxc_parser`.
+fn parse_specifiers(path: &Path, text: &str) -> Result<Vec<String>, String> {
+    use oxc_allocator::Allocator;
+    use oxc_ast::ast::{Expression, ImportExpression, ImportOrExportKind, Statement};
+    use oxc_ast_visit::{Visit, walk};
+    use oxc_parser::Parser;
+    use oxc_span::SourceType;
+
+    let allocator = Allocator::default();
+    let source_type = SourceType::from_path(path).map_err(|e| e.to_string())?;
+    let parsed = Parser::new(&allocator, text, source_type).parse();
+    if !parsed.diagnostics.is_empty() {
+        return Err(format!(
+            "{}: cannot analyse module imports in invalid TypeScript",
+            path.display()
+        ));
+    }
+    struct SpecVisitor {
+        specs: Vec<String>,
+    }
+    impl<'a> Visit<'a> for SpecVisitor {
+        fn visit_import_expression(&mut self, expr: &ImportExpression<'a>) {
+            if let Expression::StringLiteral(s) = expr.source.get_inner_expression()
+                && let Some(v) = s.value.as_str()
+            {
+                self.specs.push(v.to_owned());
+            }
+            walk::walk_import_expression(self, expr);
+        }
+    }
+    let mut visitor = SpecVisitor { specs: Vec::new() };
+    for stmt in &parsed.program.body {
+        match stmt {
+            Statement::ImportDeclaration(d) if d.import_kind != ImportOrExportKind::Type => {
+                if let Some(v) = d.source.value.as_str() {
+                    visitor.specs.push(v.to_owned());
+                }
+            }
+            Statement::ExportFromDeclaration(d)
+                if d.export_kind != ImportOrExportKind::Type =>
+            {
+                if let Some(v) = d.source.value.as_str() {
+                    visitor.specs.push(v.to_owned());
+                }
+            }
+            Statement::ExportAllDeclaration(d) if d.export_kind != ImportOrExportKind::Type => {
+                if let Some(v) = d.source.value.as_str() {
+                    visitor.specs.push(v.to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    visitor.visit_program(&parsed.program);
+    Ok(visitor.specs)
+}
+
+fn probe_file(base: &Path) -> Option<PathBuf> {
+    if base.is_file() {
+        return Some(base.to_path_buf());
+    }
+    // Standard TS ESM imports use `.js`/`.jsx` for `.ts`/`.tsx` sources.
+    if let Some(ext) = base.extension().and_then(|e| e.to_str()) {
+        let alts: &[&str] = match ext {
+            "js" => &["ts", "tsx"],
+            "jsx" => &["tsx", "ts"],
+            "mjs" => &["mts"],
+            "cjs" => &["cts"],
+            _ => &[],
+        };
+        for alt in alts {
+            let p = base.with_extension(alt);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    for ext in ["ts", "tsx", "mts", "js", "jsx", "mjs"] {
+        let mut s = base.as_os_str().to_os_string();
+        s.push(".");
+        s.push(ext);
+        let p = PathBuf::from(s);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if base.is_dir() {
+        for idx in ["index.ts", "index.tsx", "index.js", "index.jsx"] {
+            let p = base.join(idx);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn resolve_relative(from: &Path, spec: &str) -> Option<PathBuf> {
+    let dir = from.parent()?;
+    probe_file(&dir.join(spec))
+}
+
+struct EngineExports {
+    exact: BTreeMap<String, String>,
+    patterns: Vec<(String, String, String)>,
+}
+
+impl EngineExports {
+    fn load(engine: &Path) -> Self {
+        let mut exact = BTreeMap::new();
+        let mut patterns = Vec::new();
+        let Ok(text) = std::fs::read_to_string(engine.join("package.json")) else {
+            return Self { exact, patterns };
+        };
+        let Ok(pkg) = serde_json::from_str::<serde_json::Value>(&text) else {
+            return Self { exact, patterns };
+        };
+        let Some(map) = pkg.get("exports").and_then(|v| v.as_object()) else {
+            return Self { exact, patterns };
+        };
+        let target_of = |v: &serde_json::Value| -> Option<String> {
+            if let Some(s) = v.as_str() {
+                return Some(s.to_owned());
+            }
+            let obj = v.as_object()?;
+            for key in ["og-source", "bun", "import", "default"] {
+                if let Some(s) = obj.get(key).and_then(|x| x.as_str()) {
+                    return Some(s.to_owned());
+                }
+            }
+            None
+        };
+        for (k, v) in map {
+            let Some(target) = target_of(v) else {
+                continue;
+            };
+            if let Some((pre, suf)) = k.split_once('*') {
+                patterns.push((pre.to_owned(), suf.to_owned(), target));
+            } else {
+                exact.insert(k.clone(), target);
+            }
+        }
+        Self { exact, patterns }
+    }
+
+    fn resolve(&self, engine: &Path, spec: &str) -> Option<PathBuf> {
+        let sub = if spec == "@origingame/engine" {
+            ".".to_string()
+        } else {
+            format!("./{}", spec.strip_prefix("@origingame/engine/")?)
+        };
+        if let Some(target) = self.exact.get(&sub) {
+            return probe_file(&engine.join(target));
+        }
+        for (pre, suf, target) in &self.patterns {
+            if let Some(mid) = sub
+                .strip_prefix(pre.as_str())
+                .and_then(|s| s.strip_suffix(suf.as_str()))
+            {
+                let replaced = target.replace('*', mid);
+                if let Some(found) = probe_file(&engine.join(replaced)) {
+                    return Some(found);
+                }
+            }
+        }
+        // Fallback: direct subpath under engine root or src/.
+        if let Some(rest) = spec.strip_prefix("@origingame/engine/") {
+            if let Some(found) = probe_file(&engine.join(rest)) {
+                return Some(found);
+            }
+            if let Some(found) = probe_file(&engine.join("src").join(rest)) {
+                return Some(found);
+            }
+        }
+        None
     }
 }
 

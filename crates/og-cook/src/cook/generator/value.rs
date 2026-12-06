@@ -39,6 +39,20 @@ impl Data {
         Ok(data)
     }
 
+    /// Encode a JSON tree directly into canonical `OGAV` author IR bytes
+    /// (matching `generator_value.js` byte-for-byte: UTF-16 strings, UTF-16
+    /// sorted object keys, `-0.0` normalized to `0.0`).
+    pub fn from_json(json: &Json) -> Result<Self, String> {
+        let mut out = Vec::with_capacity(256);
+        out.extend_from_slice(MAGIC);
+        let mut nodes = 0usize;
+        encode_json(json, 0, &mut nodes, &mut out)?;
+        if out.len() > MAX_BYTES {
+            return Err("author output exceeds 128 MiB; split the content entry".into());
+        }
+        Ok(Self { bytes: out })
+    }
+
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
@@ -414,4 +428,69 @@ impl<'a> Reader<'a> {
             _ => Err(format!("unknown author IR tag {tag}")),
         }
     }
+}
+
+fn write_utf16_str(s: &str, out: &mut Vec<u8>) {
+    let len_u16 = s.encode_utf16().count();
+    out.extend_from_slice(&(len_u16 as u32).to_le_bytes());
+    for unit in s.encode_utf16() {
+        out.extend_from_slice(&unit.to_le_bytes());
+    }
+}
+
+fn encode_json(
+    json: &Json,
+    depth: usize,
+    nodes: &mut usize,
+    out: &mut Vec<u8>,
+) -> Result<(), String> {
+    *nodes += 1;
+    if *nodes > MAX_NODES {
+        return Err("author output exceeds one million nodes; use typed arrays or split the entry".into());
+    }
+    if out.len() > MAX_BYTES {
+        return Err("author output exceeds 128 MiB; split the content entry".into());
+    }
+    match json {
+        Json::Null => out.push(0),
+        Json::Bool(false) => out.push(1),
+        Json::Bool(true) => out.push(2),
+        Json::Number(n) => {
+            let v = n.as_f64().ok_or("non-finite generator output")?;
+            if !v.is_finite() {
+                return Err("non-finite generator output".into());
+            }
+            let v = if v == 0.0 { 0.0 } else { v };
+            out.push(3);
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        Json::String(s) => {
+            out.push(4);
+            write_utf16_str(s, out);
+        }
+        Json::Array(arr) => {
+            if depth >= MAX_DEPTH {
+                return Err("author output nesting exceeds 128".into());
+            }
+            out.push(5);
+            out.extend_from_slice(&(arr.len() as u32).to_le_bytes());
+            for item in arr {
+                encode_json(item, depth + 1, nodes, out)?;
+            }
+        }
+        Json::Object(map) => {
+            if depth >= MAX_DEPTH {
+                return Err("author output nesting exceeds 128".into());
+            }
+            out.push(6);
+            out.extend_from_slice(&(map.len() as u32).to_le_bytes());
+            let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
+            keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+            for key in keys {
+                write_utf16_str(key, out);
+                encode_json(&map[key], depth + 1, nodes, out)?;
+            }
+        }
+    }
+    Ok(())
 }

@@ -24,6 +24,7 @@ pub(super) mod author;
 mod content;
 mod records;
 pub mod source;
+mod static_eval;
 pub mod value;
 
 const BUILTIN: &str = "@origingame/engine/generate";
@@ -152,6 +153,7 @@ fn engine_hash(export: Export) -> Result<blake3::Hasher, String> {
                 hash.update(include_bytes!("generator/author.rs"));
                 hash.update(include_bytes!("generator/content.rs"));
                 hash.update(include_bytes!("generator/records.rs"));
+                hash.update(include_bytes!("generator/static_eval.rs"));
                 for (path, code) in records::modules()? {
                     hash.update(&(path.len() as u64).to_le_bytes());
                     hash.update(path.as_bytes());
@@ -579,6 +581,29 @@ impl Program {
         if let Some((bytes, _)) = store.as_ref().and_then(|s| s.action(&self.key)) {
             return value::Data::from_bytes(bytes).map_err(|e| format!("{}: {e}", self.entry));
         }
+        // Pure-Rust oxc static AST fast-path for self-contained declarative TS files.
+        if matches!(self.export, Export::Value)
+            && self.author_inputs.is_empty()
+            && self.input_dependencies.is_empty()
+            && self.dependencies.len() == 1
+            && self.dependencies[0] == self.entry
+            && let Some(json) =
+                static_eval::try_eval(self.source.text(), &self.entry, &author::kinds())
+        {
+            let data = value::Data::from_json(&json).map_err(|e| format!("{}: {e}", self.entry))?;
+            if let Some(store) = &store {
+                let _ = store.put_action(&self.key, data.as_bytes(), &[]);
+            }
+            return Ok(data);
+        }
+        let data = self.run_ir_quickjs()?;
+        if let Some(store) = &store {
+            let _ = store.put_action(&self.key, data.as_bytes(), &[]);
+        }
+        Ok(data)
+    }
+
+    pub(crate) fn run_ir_quickjs(&self) -> Result<value::Data, String> {
         let rt = Runtime::new().map_err(|e| e.to_string())?;
         // generator/value.rs: four of its largest outputs.
         rt.set_memory_limit(512 * 1024 * 1024);
@@ -696,11 +721,7 @@ impl Program {
             };
             run().catch(&ctx).map_err(|e| format!("{}: {e}", self.entry))
         })?;
-        let value = value::Data::from_bytes(output).map_err(|e| format!("{}: {e}", self.entry))?;
-        if let Some(store) = store {
-            let _ = store.put_action(&self.key, value.as_bytes(), &[]);
-        }
-        Ok(value)
+        value::Data::from_bytes(output).map_err(|e| format!("{}: {e}", self.entry))
     }
 }
 
