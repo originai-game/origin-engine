@@ -9,6 +9,29 @@
 pub const DATA_WIDTH: u32 = 1024;
 const ROW_BYTES: u64 = DATA_WIDTH as u64 * 16;
 
+/// Capacity plan for growing a [`DataTexture`] without ever reallocating once
+/// clamped to the device's `max_texture_dimension_2d * DATA_WIDTH` ceiling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlannedCapacity {
+    /// Target texels to allocate when [`Self::reallocate`] is true.
+    pub target_texels: u32,
+    /// Number of whole texels that fit within device limits (`<= max_texels`).
+    pub clamped_texels: u32,
+    /// Texels past the device ceiling that must be truncated.
+    pub truncated_texels: u32,
+    /// True iff `clamped_texels > current_texels` (false once already at ceiling).
+    pub reallocate: bool,
+}
+
+/// Result of a retained upload into a [`DataTexture`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriteDataOutcome {
+    /// True iff a new GPU texture was allocated (bind groups must rebuild).
+    pub reallocated: bool,
+    /// Non-zero when the payload exceeded the device ceiling and its tail was clamped.
+    pub truncated_texels: u32,
+}
+
 pub struct DataTexture {
     pub texture: wgpu::Texture,
     pub view: wgpu::TextureView,
@@ -17,6 +40,74 @@ pub struct DataTexture {
 }
 
 impl DataTexture {
+    /// Maximum whole texels a data texture can hold for a given 2D dimension limit.
+    #[inline]
+    pub const fn max_texels_for_dim(max_texture_dimension_2d: u32) -> u32 {
+        let rows = if max_texture_dimension_2d == 0 {
+            1
+        } else {
+            max_texture_dimension_2d
+        };
+        rows.saturating_mul(DATA_WIDTH)
+    }
+
+    /// Maximum whole texels a data texture can hold on `device`.
+    #[inline]
+    pub fn max_texels(device: &wgpu::Device) -> u32 {
+        Self::max_texels_for_dim(device.limits().max_texture_dimension_2d)
+    }
+
+    /// Computes a bounded growth plan for `required_texels` against `current_texels`
+    /// and a 2D dimension ceiling `max_texture_dimension_2d`.
+    #[inline]
+    pub const fn planned_capacity_for_dim(
+        max_texture_dimension_2d: u32,
+        current_texels: u32,
+        required_texels: u32,
+    ) -> PlannedCapacity {
+        let max_texels = Self::max_texels_for_dim(max_texture_dimension_2d);
+        let clamped_texels = if required_texels < max_texels {
+            required_texels
+        } else {
+            max_texels
+        };
+        let truncated_texels = required_texels.saturating_sub(max_texels);
+        let reallocate = clamped_texels > current_texels;
+        let target_texels = if reallocate {
+            let next_pow2 = match clamped_texels.checked_next_power_of_two() {
+                Some(v) => v,
+                None => max_texels,
+            };
+            if next_pow2 < max_texels {
+                next_pow2
+            } else {
+                max_texels
+            }
+        } else {
+            current_texels
+        };
+        PlannedCapacity {
+            target_texels,
+            clamped_texels,
+            truncated_texels,
+            reallocate,
+        }
+    }
+
+    /// Computes a bounded growth plan for `required_texels` on `device`.
+    #[inline]
+    pub fn planned_capacity(
+        device: &wgpu::Device,
+        current_texels: u32,
+        required_texels: u32,
+    ) -> PlannedCapacity {
+        Self::planned_capacity_for_dim(
+            device.limits().max_texture_dimension_2d,
+            current_texels,
+            required_texels,
+        )
+    }
+
     /// At least `texels` (one row at least) of `format`, a four-component
     /// 32-bit format (`Rgba32Uint`, `Rgba32Float`), readable as a texture
     /// and with `usage`.
@@ -68,30 +159,21 @@ impl DataTexture {
         label: &str,
         bytes: &[u8],
     ) -> bool {
-        let max_texels = device
-            .limits()
-            .max_texture_dimension_2d
-            .max(1)
-            .saturating_mul(DATA_WIDTH);
-        let texels = ((bytes.len() / 16) as u32).min(max_texels);
-        let grew = texels > self.texels;
-        if grew {
-            let target = texels
-                .checked_next_power_of_two()
-                .unwrap_or(max_texels)
-                .min(max_texels);
+        let required_texels = u32::try_from(bytes.len() / 16).unwrap_or(u32::MAX);
+        let plan = Self::planned_capacity(device, self.texels, required_texels);
+        if plan.reallocate {
             *self = DataTexture::new(
                 device,
                 label,
                 self.texture.format(),
-                target,
+                plan.target_texels,
                 self.texture.usage(),
             );
         }
         if !bytes.is_empty() {
             self.write(queue, 0, bytes);
         }
-        grew
+        plan.reallocate
     }
 
     /// Writes `data` (whole 16-byte texels) from texel `first`: the rest
@@ -169,5 +251,60 @@ pub fn data_entry(
             multisampled: false,
         },
         count: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn planned_capacity_grows_by_power_of_two_within_limit() {
+        let plan = DataTexture::planned_capacity_for_dim(4096, DATA_WIDTH, 1500);
+        assert!(plan.reallocate);
+        assert_eq!(plan.target_texels, 2048);
+        assert_eq!(plan.clamped_texels, 1500);
+        assert_eq!(plan.truncated_texels, 0);
+
+        let same = DataTexture::planned_capacity_for_dim(4096, 2048, 2048);
+        assert!(!same.reallocate);
+        assert_eq!(same.target_texels, 2048);
+        assert_eq!(same.truncated_texels, 0);
+    }
+
+    #[test]
+    fn planned_capacity_never_reallocates_in_loop_when_exceeding_max_texels() {
+        // WebGPU Compat worst case: 4096 * 1024 = 4,194,304 texels (64 MiB).
+        let max_dim = 4096;
+        let max_texels = DataTexture::max_texels_for_dim(max_dim);
+        let oversized = max_texels + 805_696;
+
+        let mut current = DATA_WIDTH;
+        let mut reallocations = 0;
+        for _ in 0..10 {
+            let plan = DataTexture::planned_capacity_for_dim(max_dim, current, oversized);
+            assert_eq!(plan.clamped_texels, max_texels);
+            assert_eq!(plan.truncated_texels, 805_696);
+            if plan.reallocate {
+                reallocations += 1;
+                // Simulate DataTexture::new whole-row clamping.
+                let rows = plan.target_texels.div_ceil(DATA_WIDTH).max(1).min(max_dim);
+                current = rows * DATA_WIDTH;
+            }
+        }
+        assert_eq!(reallocations, 1, "must allocate once at ceiling, never loop");
+        assert_eq!(current, max_texels);
+    }
+
+    #[test]
+    fn planned_capacity_handles_non_pow2_dim_and_u32_max_without_overflow() {
+        let non_pow2 = DataTexture::planned_capacity_for_dim(3000, DATA_WIDTH, u32::MAX);
+        assert!(non_pow2.reallocate);
+        assert_eq!(non_pow2.clamped_texels, 3000 * DATA_WIDTH);
+        assert_eq!(non_pow2.target_texels, 3000 * DATA_WIDTH);
+        assert_eq!(non_pow2.truncated_texels, u32::MAX - 3000 * DATA_WIDTH);
+
+        let steady = DataTexture::planned_capacity_for_dim(3000, 3000 * DATA_WIDTH, u32::MAX);
+        assert!(!steady.reallocate);
     }
 }

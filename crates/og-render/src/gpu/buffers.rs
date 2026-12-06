@@ -48,12 +48,14 @@ pub(crate) struct RetainedUpload {
     /// Or the data texture it writes ([`RetainedUpload::write_data`]).
     texture: Option<wgpu::Texture>,
     bytes: Vec<u8>,
+    /// Truncated texel count last reported by [`RetainedUpload::write_data`].
+    last_truncated: u32,
 }
 
 impl RetainedUpload {
     /// [`RetainedUpload::write`] into a data texture (data_texture.rs)
-    /// of whole-texel elements, grown (twice the texels) when they do not
-    /// fit; returns whether it was made again.
+    /// of whole-texel elements, grown (up to device `max_texture_dimension_2d * DATA_WIDTH`)
+    /// when they do not fit; returns whether it was made again and any truncated tail.
     #[track_caller]
     pub(crate) fn write_data<T: bytemuck::Pod>(
         &mut self,
@@ -62,30 +64,51 @@ impl RetainedUpload {
         texture: &mut crate::gpu::data_texture::DataTexture,
         label: &str,
         values: &[T],
-    ) -> bool {
+    ) -> crate::gpu::data_texture::WriteDataOutcome {
+        let stride = std::mem::size_of::<T>();
+        assert!(stride > 0 && stride.is_multiple_of(16));
         let bytes: &[u8] = bytemuck::cast_slice(values);
-        let texels = (bytes.len() / 16) as u32;
-        let grew = texels > texture.texels;
-        if grew {
+        let required_texels = u32::try_from(bytes.len() / 16).unwrap_or(u32::MAX);
+        let plan = crate::gpu::data_texture::DataTexture::planned_capacity(
+            device,
+            texture.texels,
+            required_texels,
+        );
+        if plan.reallocate {
             *texture = crate::gpu::data_texture::DataTexture::new(
                 device,
                 label,
                 texture.texture.format(),
-                texels.next_power_of_two(),
+                plan.target_texels,
                 texture.texture.usage(),
             );
         }
+        if plan.truncated_texels > 0 && (plan.reallocate || self.last_truncated != plan.truncated_texels)
+        {
+            log::warn!(
+                "RetainedUpload `{label}` truncated {} texels past device DataTexture limit ({})",
+                plan.truncated_texels,
+                texture.texels,
+            );
+        }
+        self.last_truncated = plan.truncated_texels;
+        let clamped_elems = (plan.clamped_texels as usize * 16) / stride;
+        let clamped_values = &values[..clamped_elems];
+        let clamped_bytes: &[u8] = bytemuck::cast_slice(clamped_values);
         let previous =
             (self.texture.as_ref() == Some(&texture.texture)).then_some(self.bytes.as_slice());
-        changed_ranges(previous, values, |range| {
-            texture.write(queue, (range.start / 16) as u32, &bytes[range]);
+        changed_ranges(previous, clamped_values, |range| {
+            texture.write(queue, (range.start / 16) as u32, &clamped_bytes[range]);
         });
         if self.texture.as_ref() != Some(&texture.texture) {
             self.texture = Some(texture.texture.clone());
         }
-        self.bytes.resize(bytes.len(), 0);
-        self.bytes.copy_from_slice(bytes);
-        grew
+        self.bytes.resize(clamped_bytes.len(), 0);
+        self.bytes.copy_from_slice(clamped_bytes);
+        crate::gpu::data_texture::WriteDataOutcome {
+            reallocated: plan.reallocate,
+            truncated_texels: plan.truncated_texels,
+        }
     }
 
     #[track_caller]

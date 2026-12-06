@@ -279,7 +279,7 @@ pub(crate) fn supports_lists(flags: wgpu::DownlevelFlags, limits: &wgpu::Limits)
     // read `sample_mask`, which compatibility mode refuses with it.
     flags.contains(
         wgpu::DownlevelFlags::FRAGMENT_WRITABLE_STORAGE | wgpu::DownlevelFlags::INDEPENDENT_BLEND,
-    ) && limits.max_storage_buffers_per_shader_stage >= 8
+    ) && limits.max_storage_buffers_in_fragment_stage >= 8
 }
 
 /// The bytes the device lets one arena take: the smaller of its largest
@@ -959,4 +959,26 @@ pub fn weighted_order_codes(n: u32, mean: f32, reveal: f32, linear: f32) -> u32 
         1.055 / 2.4 * x.powf(1.0 / 2.4 - 1.0)
     };
     (weighted_order_bound(n, mean, reveal) * slope * 255.0).ceil() as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::supports_lists;
+
+    #[test]
+    fn supports_lists_checks_fragment_stage_storage_limit() {
+        let flags = wgpu::DownlevelFlags::FRAGMENT_WRITABLE_STORAGE
+            | wgpu::DownlevelFlags::INDEPENDENT_BLEND;
+        let mut limits = wgpu::Limits {
+            max_storage_buffers_per_shader_stage: 8,
+            max_storage_buffers_in_fragment_stage: 4,
+            ..wgpu::Limits::default()
+        };
+        assert!(
+            !supports_lists(flags, &limits),
+            "must reject when fragment stage allows fewer than 8 storage buffers"
+        );
+        limits.max_storage_buffers_in_fragment_stage = 8;
+        assert!(supports_lists(flags, &limits));
+    }
 }
