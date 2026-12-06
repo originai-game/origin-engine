@@ -38,23 +38,63 @@ impl ActionMap {
         }
         let claims = self.live_claims();
         let contexts = self.contexts.clone();
-        // A key or button down under a live map's binding is that map's
-        // until it is let go, whatever maps come and go meanwhile.
-        let down = |c: Control| reader.read(c, &ReadOptions::default()).value.x > 0.0;
-        self.taken.retain(|(c, _)| down(*c));
-        for &(c, _) in &claims {
-            if matches!(
+        // A control held under a live map's binding belongs to that map until
+        // it is released, whatever action maps come and go meanwhile.
+        let actions = &self.actions;
+        let is_live = |ctx: &str| {
+            contexts.is_empty() || contexts.iter().any(|c| c == ctx) || ctx == UI_CONTEXT
+        };
+        let held = |c: Control| -> bool {
+            let active = |opts: &ReadOptions| {
+                let v = reader.read(c, opts).value;
+                match c {
+                    Control::Axis2(_) => v.length_squared() > 0.0,
+                    Control::Axis(_, Half::Full) => v.x != 0.0,
+                    _ => v.x > 0.0,
+                }
+            };
+            if !matches!(
                 c,
-                Control::Key(_) | Control::Mouse(_) | Control::PadButton(_)
-            ) && down(c)
-                && !self.taken.iter().any(|(t, _)| *t == c)
-            {
-                let top = claims
-                    .iter()
-                    .filter(|(o, _)| overlaps(*o, c))
-                    .map(|(_, r)| *r)
-                    .min();
-                self.taken.extend(top.map(|r| (c, contexts[r].clone())));
+                Control::Axis(Axis::Pad(_), _) | Control::Axis2(Axis2::PadLeft | Axis2::PadRight)
+            ) {
+                return active(&ReadOptions::default());
+            }
+            let mut has_default = false;
+            let mut min_explicit: Option<f32> = None;
+            for a in actions {
+                if !is_live(&a.desc.context) {
+                    continue;
+                }
+                for b in a.bindings() {
+                    if b.controls().iter().any(|(_, bc)| overlaps(*bc, c)) {
+                        if b.deadzone > 0.0 {
+                            min_explicit =
+                                Some(min_explicit.map_or(b.deadzone, |m| m.min(b.deadzone)));
+                        } else {
+                            has_default = true;
+                        }
+                    }
+                }
+            }
+            match (has_default, min_explicit) {
+                (false, Some(d)) => active(&ReadOptions { deadzone: d }),
+                (true, Some(d)) => {
+                    active(&ReadOptions::default()) || active(&ReadOptions { deadzone: d })
+                }
+                (_, None) => active(&ReadOptions::default()),
+            }
+        };
+        self.taken.retain(|(c, _)| held(*c));
+        for &(c, _) in &claims {
+            for atom in held_atoms(c).into_iter().flatten() {
+                if held(atom) && !self.taken.iter().any(|(t, _)| overlaps(*t, atom)) {
+                    let top = claims
+                        .iter()
+                        .filter(|(o, _)| overlaps(*o, atom))
+                        .map(|(_, r)| *r)
+                        .min();
+                    self.taken.extend(top.map(|r| (atom, contexts[r].clone())));
+                }
             }
         }
         let taken = &self.taken;
@@ -361,5 +401,30 @@ impl ActionMap {
         if keys || mouse {
             self.device = Device::KeyboardMouse;
         }
+    }
+}
+
+/// Decomposes a bound control into the held atoms tracked for cross-map
+/// ownership (`taken`): per-tick deltas and touches yield nothing; full stick
+/// axes split into their signed halves; `Axis2::Dpad` splits into its four
+/// buttons; triggers and 2D sticks stay whole to preserve their deadzones.
+fn held_atoms(c: Control) -> [Option<Control>; 4] {
+    match c {
+        Control::Key(_) | Control::Mouse(_) | Control::PadButton(_) => [Some(c), None, None, None],
+        Control::Axis(Axis::Pad(a), Half::Full) if !a.is_trigger() => [
+            Some(Control::Axis(Axis::Pad(a), Half::Positive)),
+            Some(Control::Axis(Axis::Pad(a), Half::Negative)),
+            None,
+            None,
+        ],
+        Control::Axis(Axis::Pad(_), _) => [Some(c), None, None, None],
+        Control::Axis2(Axis2::Dpad) => [
+            Some(Control::PadButton(12)),
+            Some(Control::PadButton(13)),
+            Some(Control::PadButton(14)),
+            Some(Control::PadButton(15)),
+        ],
+        Control::Axis2(Axis2::PadLeft | Axis2::PadRight) => [Some(c), None, None, None],
+        Control::Touch | Control::Axis(..) | Control::Axis2(Axis2::Mouse) => [None; 4],
     }
 }

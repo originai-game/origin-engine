@@ -292,3 +292,178 @@ fn aimed_button_aims_cancels_and_keeps_its_drag_from_the_look_pad() {
     a.tick(&[]);
     assert!(!a.state("skill").cancelled);
 }
+
+#[test]
+fn taken_ownership_covers_stick_axes_axis2_dpad_and_triggers_across_map_switches() {
+    use og_input::{Device, Gamepad, GamepadState};
+
+    let ctx_action = |name: &str, ctx: &str, kind: ActionKind, binding: Binding| ActionDesc {
+        name: name.into(),
+        context: ctx.into(),
+        kind,
+        bindings: vec![binding],
+        ..ActionDesc::default()
+    };
+
+    let defs = [
+        // Stick Axis2 <-> overlapping Axis & half-axis
+        ctx_action(
+            "play_move",
+            "play",
+            ActionKind::Axis2,
+            Binding::control("pad.leftXY"),
+        ),
+        ctx_action(
+            "menu_steer",
+            "menu",
+            ActionKind::Axis,
+            Binding::control("pad.leftX"),
+        ),
+        ctx_action(
+            "menu_right",
+            "menu",
+            ActionKind::Button,
+            Binding::control("pad.leftX+"),
+        ),
+        ctx_action(
+            "menu_left",
+            "menu",
+            ActionKind::Button,
+            Binding::control("pad.leftX-"),
+        ),
+        // Custom smaller deadzone stick axis
+        ctx_action(
+            "play_fine",
+            "play",
+            ActionKind::Axis,
+            Binding {
+                deadzone: 0.05,
+                ..Binding::control("pad.rightX")
+            },
+        ),
+        ctx_action(
+            "menu_fine",
+            "menu",
+            ActionKind::Axis,
+            Binding {
+                deadzone: 0.05,
+                ..Binding::control("pad.rightX")
+            },
+        ),
+        // D-pad Axis2 <-> individual d-pad buttons
+        ctx_action(
+            "play_dpad",
+            "play",
+            ActionKind::Axis2,
+            Binding::control("pad.dpad"),
+        ),
+        ctx_action(
+            "menu_up",
+            "menu",
+            ActionKind::Button,
+            Binding::control("pad.up"),
+        ),
+        ctx_action(
+            "menu_down",
+            "menu",
+            ActionKind::Button,
+            Binding::control("pad.down"),
+        ),
+        // Trigger
+        ctx_action(
+            "play_fire",
+            "play",
+            ActionKind::Button,
+            Binding::control("pad.rightTrigger"),
+        ),
+        ctx_action(
+            "menu_confirm",
+            "menu",
+            ActionKind::Button,
+            Binding::control("pad.rightTrigger"),
+        ),
+    ];
+
+    let mut rig = Rig::new(&defs);
+    let set_pad = |rig: &mut Rig, buttons: u32, axes: [f32; 4], triggers: [f32; 2]| {
+        assert!(
+            rig.world
+                .resource_mut::<Gamepad>()
+                .unwrap()
+                .apply(&GamepadState {
+                    pad: 0,
+                    connected: true,
+                    buttons,
+                    axes,
+                    triggers,
+                    device: Device::Xbox,
+                })
+        );
+    };
+
+    // 1. Both "play" (higher priority) and "menu" (lower priority) are live, so
+    //    "menu" actions are not suppressed, only claimed/taken by "play".
+    //    Hold left stick right (Axis2), right stick slightly past 0.05 custom
+    //    deadzone, d-pad up (bit 12), and right trigger.
+    rig.map
+        .lock()
+        .unwrap()
+        .set_contexts(vec!["play".into(), "menu".into()]);
+    set_pad(&mut rig, 1 << 12, [0.8, 0.0, 0.1, 0.0], [0.0, 0.9]);
+    rig.tick(&[]);
+    assert!(rig.state("play_move").vector.x > 0.5);
+    assert!(rig.state("play_fine").value > 0.0);
+    assert_eq!(rig.state("play_dpad").vector.y, 1.0);
+    assert!(rig.state("play_fire").down);
+
+    // 2. Pop "play" so only "menu" is live while still holding all four controls:
+    //    every overlapping action in "menu" stays muted by `taken`, while
+    //    pressing unrelated d-pad down (bit 13) fires immediately.
+    rig.map.lock().unwrap().set_contexts(vec!["menu".into()]);
+    set_pad(
+        &mut rig,
+        (1 << 12) | (1 << 13),
+        [0.8, 0.0, 0.1, 0.0],
+        [0.0, 0.9],
+    );
+    rig.tick(&[]);
+    assert_eq!(rig.state("menu_steer").value, 0.0);
+    assert!(!rig.state("menu_right").down);
+    assert_eq!(rig.state("menu_fine").value, 0.0);
+    assert!(!rig.state("menu_up").down);
+    assert!(
+        rig.state("menu_down").down,
+        "unheld d-pad button must not be muted"
+    );
+    assert!(!rig.state("menu_confirm").down);
+
+    // 3. Release all four controls: `taken` clears cleanly.
+    set_pad(&mut rig, 0, [0.0; 4], [0.0; 2]);
+    rig.tick(&[]);
+
+    // 4. Re-engage them in "menu" (with "play" also behind so "play" is unsuppressed):
+    //    all "menu" actions unlock cleanly.
+    rig.map
+        .lock()
+        .unwrap()
+        .set_contexts(vec!["menu".into(), "play".into()]);
+    set_pad(&mut rig, 1 << 12, [0.8, 0.0, 0.1, 0.0], [0.0, 0.9]);
+    rig.tick(&[]);
+    assert!(rig.state("menu_steer").value > 0.5);
+    assert!(rig.state("menu_right").down);
+    assert!(rig.state("menu_fine").value > 0.0);
+    assert!(rig.state("menu_up").down);
+    assert!(rig.state("menu_confirm").down);
+
+    // 5. Full stick axis decomposes into halves: holding menu_steer right (+),
+    //    popping "menu" keeps play_move muted while right is held, but
+    //    flipping directly to left (-) releases the positive half and unlocks play_move.
+    rig.map.lock().unwrap().set_contexts(vec!["play".into()]);
+    set_pad(&mut rig, 0, [0.8, 0.0, 0.0, 0.0], [0.0; 2]);
+    rig.tick(&[]);
+    assert_eq!(rig.state("play_move").vector.x, 0.0);
+
+    set_pad(&mut rig, 0, [-0.8, 0.0, 0.0, 0.0], [0.0; 2]);
+    rig.tick(&[]);
+    assert!(rig.state("play_move").vector.x < -0.5);
+}
