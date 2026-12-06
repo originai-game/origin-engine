@@ -42,9 +42,9 @@ impl Tonemap {
         let bloom = match cx.graph.bloom_spd() {
             Some(spd) if cx.has(FramePass::BloomUp(0)) => spd.output_view(),
             Some(spd) => spd.prefilter_view(),
-            None => cx.view_of(FramePass::BloomPrefilter, "bloom.0"),
+            None => cx.view_of(FramePass::BloomPrefilter, GraphTarget::Bloom(0)),
         };
-        let flare = cx.view_of(FramePass::FlareBlurY, "flare");
+        let flare = cx.view_of(FramePass::FlareBlurY, GraphTarget::Flare);
         Tonemap {
             groups: cx.pair(|slot| cx.post_group("post", cx.source(slot), bloom, slot, flare)),
         }
@@ -61,7 +61,7 @@ impl Tonemap {
         }
         let chained = !chain_passes(&cx.graph.passes).is_empty();
         let (target, pipeline) = match &cx.passes.tonemap_ldr[usize::from(cx.passes.chain_exact)] {
-            Some(to_chain) if chained => (cx.graph.view(&ldr_name(0)), Some(to_chain)),
+            Some(to_chain) if chained => (cx.graph.view(GraphTarget::Ldr(0)), Some(to_chain)),
             _ => (cx.output, cx.passes.tonemap.get()),
         };
         fullscreen_pass(

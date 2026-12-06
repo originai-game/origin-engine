@@ -22,7 +22,7 @@ impl Motion {
                 }),
                 cx.pair(|_| {
                     cx.fx_after_depth(
-                        cx.view("motion.x"),
+                        cx.view(GraphTarget::MotionX),
                         surface,
                         &cx.passes.far_depth,
                         &cx.passes.black,
@@ -30,7 +30,7 @@ impl Motion {
                 }),
                 cx.pair(|_| {
                     cx.fx_after_depth(
-                        cx.view("motion.tile"),
+                        cx.view(GraphTarget::MotionTile),
                         surface,
                         &cx.passes.far_depth,
                         &cx.passes.black,
@@ -38,10 +38,10 @@ impl Motion {
                 }),
                 cx.pair(|slot| {
                     cx.fx_after_depth(
-                        cx.stage(cx.names.after_dof, slot),
+                        cx.stage(cx.targets.after_dof, slot),
                         surface,
                         &cx.passes.far_depth,
-                        cx.view("motion.neighbor"),
+                        cx.view(GraphTarget::MotionNeighbor),
                     )
                 }),
             ],
@@ -50,10 +50,10 @@ impl Motion {
 
     pub fn encode(&self, encoder: &mut crate::Encoder, cx: &PostCx) -> u32 {
         for ((entry, target), groups) in [
-            ("fs_motion_tile_x", "motion.x"),
-            ("fs_motion_tile_y", "motion.tile"),
-            ("fs_motion_neighbor", "motion.neighbor"),
-            ("fs_motion_blur", "hdr.mb"),
+            ("fs_motion_tile_x", GraphTarget::MotionX),
+            ("fs_motion_tile_y", GraphTarget::MotionTile),
+            ("fs_motion_neighbor", GraphTarget::MotionNeighbor),
+            ("fs_motion_blur", GraphTarget::HdrMb),
         ]
         .into_iter()
         .zip(&self.groups)

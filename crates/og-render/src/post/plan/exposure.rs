@@ -2,15 +2,39 @@
 //! adaptation.
 
 use super::*;
+use crate::graph::{BufferAccess, GraphBuffer, GraphTarget, PassKey, PassKind};
 
 pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let lit = cx.lit;
-    let metered = cx.metered.as_str();
-    let name = p.name();
+    let metered = cx.metered;
+    let key = PassKey::Frame(p);
     match p {
-        FramePass::Meter => g.pass(name, &[lit], &["luminance.0"]),
-        FramePass::Reduce(i) => g.pass(name, &[&luminance_name(i)], &[&luminance_name(i + 1)]),
-        FramePass::Adapt => g.pass(name, &[metered], &["exposure"]),
+        FramePass::Meter => {
+            let compute = !cx.has(FramePass::Reduce(0));
+            let kind = if compute {
+                PassKind::Compute
+            } else {
+                PassKind::Raster
+            };
+            let mut b = g.pass(key, kind, &[lit], &[GraphTarget::Luminance(0)]);
+            if compute {
+                b.write_buf(
+                    GraphBuffer::ExposureHistogram,
+                    BufferAccess::StorageReadWrite,
+                );
+            }
+        }
+        FramePass::Reduce(i) => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::Luminance(i as u8)],
+                &[GraphTarget::Luminance(i as u8 + 1)],
+            );
+        }
+        FramePass::Adapt => {
+            g.pass(key, PassKind::Raster, &[metered], &[GraphTarget::Exposure]);
+        }
         _ => unreachable!("{p:?} is not an exposure pass"),
-    };
+    }
 }

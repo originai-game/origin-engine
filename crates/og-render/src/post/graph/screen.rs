@@ -6,23 +6,23 @@ use super::*;
 
 pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
     let black = &cx.passes.black;
-    let names = &cx.names;
+    let targets = &cx.targets;
     Some(match pass {
-        FramePass::DepthRange(0) => cx.pair(|_| cx.fx(cx.view("hdr"), black)),
-        FramePass::DepthRange(1) => cx.pair(|_| cx.fx(cx.view("depth.range0"), black)),
-        FramePass::DepthRange(2) => cx.pair(|_| cx.fx(cx.view("depth.range1"), black)),
+        FramePass::DepthRange(0) => cx.pair(|_| cx.fx(cx.view(GraphTarget::Hdr), black)),
+        FramePass::DepthRange(1) => cx.pair(|_| cx.fx(cx.view(GraphTarget::DepthRange(0)), black)),
+        FramePass::DepthRange(2) => cx.pair(|_| cx.fx(cx.view(GraphTarget::DepthRange(1)), black)),
         FramePass::DepthBands => cx.pair(|_| {
             let range = if cx.has(FramePass::DepthRange(2)) {
-                cx.view("depth.range2")
+                cx.view(GraphTarget::DepthRange(2))
             } else {
                 black
             };
-            cx.fx(cx.view("hdr"), range)
+            cx.fx(cx.view(GraphTarget::Hdr), range)
         }),
-        FramePass::FogOfWar => cx.pair(|_| cx.fx(cx.view(names.banded), &cx.passes.sight.view)),
+        FramePass::FogOfWar => cx.pair(|_| cx.fx(cx.view(targets.banded), &cx.passes.sight.view)),
         FramePass::DofCoc => cx.pair(|slot| {
             cx.fx_after_depth(
-                cx.stage(names.aa, slot),
+                cx.stage(targets.aa, slot),
                 cx.after_depth(),
                 &cx.passes.far_depth,
                 black,
@@ -30,7 +30,7 @@ pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
         }),
         FramePass::DofBlur => cx.pair(|_| {
             cx.fx_after_depth(
-                cx.view("dof.coc"),
+                cx.view(GraphTarget::DofCoc),
                 cx.after_depth(),
                 &cx.passes.far_depth,
                 black,
@@ -38,37 +38,39 @@ pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
         }),
         FramePass::DofFill => cx.pair(|_| {
             cx.fx_after_depth(
-                cx.view("dof.gather"),
+                cx.view(GraphTarget::DofGather),
                 cx.after_depth(),
                 &cx.passes.far_depth,
-                cx.view("dof.coc"),
+                cx.view(GraphTarget::DofCoc),
             )
         }),
         FramePass::DofComposite => cx.pair(|slot| {
             cx.fx_after_depth(
-                cx.stage(names.aa, slot),
+                cx.stage(targets.aa, slot),
                 cx.after_depth(),
                 &cx.passes.far_depth,
-                cx.view("dof.blur"),
+                cx.view(GraphTarget::DofBlur),
             )
         }),
-        FramePass::ScreenBlur => cx.pair(|slot| cx.fx_after(cx.stage(names.after_mb, slot), black)),
+        FramePass::ScreenBlur => {
+            cx.pair(|slot| cx.fx_after(cx.stage(targets.after_mb, slot), black))
+        }
         _ => return None,
     })
 }
 
 pub(super) fn draw(pass: FramePass) -> Option<fx::Draw> {
     Some(match pass {
-        FramePass::DepthBands => ("fs_depth_bands", "hdr.bands"),
-        FramePass::DepthRange(0) => ("fs_depth_range", "depth.range0"),
-        FramePass::DepthRange(1) => ("fs_depth_range_reduce", "depth.range1"),
-        FramePass::DepthRange(2) => ("fs_depth_range_reduce", "depth.range2"),
-        FramePass::FogOfWar => ("fs_sight", "hdr.sight"),
-        FramePass::DofCoc => ("fs_dof_coc", "dof.coc"),
-        FramePass::DofBlur => ("fs_dof_blur", "dof.gather"),
-        FramePass::DofFill => ("fs_dof_fill", "dof.blur"),
-        FramePass::DofComposite => ("fs_dof_composite", "hdr.dof"),
-        FramePass::ScreenBlur => ("fs_screen_blur", "hdr.blur"),
+        FramePass::DepthBands => ("fs_depth_bands", GraphTarget::HdrBands),
+        FramePass::DepthRange(0) => ("fs_depth_range", GraphTarget::DepthRange(0)),
+        FramePass::DepthRange(1) => ("fs_depth_range_reduce", GraphTarget::DepthRange(1)),
+        FramePass::DepthRange(2) => ("fs_depth_range_reduce", GraphTarget::DepthRange(2)),
+        FramePass::FogOfWar => ("fs_sight", GraphTarget::HdrSight),
+        FramePass::DofCoc => ("fs_dof_coc", GraphTarget::DofCoc),
+        FramePass::DofBlur => ("fs_dof_blur", GraphTarget::DofGather),
+        FramePass::DofFill => ("fs_dof_fill", GraphTarget::DofBlur),
+        FramePass::DofComposite => ("fs_dof_composite", GraphTarget::HdrDof),
+        FramePass::ScreenBlur => ("fs_screen_blur", GraphTarget::HdrBlur),
         _ => return None,
     })
 }

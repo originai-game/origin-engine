@@ -34,7 +34,7 @@ impl Renderer {
         volume.seed_depth(
             &self.device,
             encoder,
-            self.graph.view("depth"),
+            self.graph.view(GraphTarget::Depth),
             plan.frame_bind_group,
         );
         stats.draw_calls += 1;

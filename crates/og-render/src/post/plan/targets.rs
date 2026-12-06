@@ -1,7 +1,8 @@
-//! The targets of a frame's graph, declared in one order: the frame's own,
-//! the AO's, what the main pass composes, then the effects'.
+//! The targets and tracked buffers of a frame's graph, declared with
+//! strongly-typed [`GraphTarget`] and [`GraphBuffer`] handles.
 
 use super::*;
+use crate::graph::{GraphBuffer, GraphTarget};
 
 const ATTACH_BIND: wgpu::TextureUsages =
     wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING);
@@ -24,6 +25,7 @@ fn desc(
 }
 
 pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx) {
+    buffers(g);
     frame(g, cx);
     ao(g, cx);
     composed(g, cx);
@@ -31,22 +33,45 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx) {
     under_depth(g, cx);
 }
 
-/// The imported targets, the lit image, the depth, the temporal histories
-/// and the prepass.
+fn buffers(g: &mut RenderGraph) {
+    for b in [
+        GraphBuffer::OitArena,
+        GraphBuffer::GpuCullCommands,
+        GraphBuffer::GpuCullCounts,
+        GraphBuffer::CrowdVisible,
+        GraphBuffer::WindField,
+        GraphBuffer::WaterFields,
+        GraphBuffer::Trails,
+        GraphBuffer::SkyLut,
+        GraphBuffer::CloudShadow,
+        GraphBuffer::VisualSim,
+        GraphBuffer::Surfaces,
+        GraphBuffer::TerrainCorners,
+        GraphBuffer::CoverField,
+        GraphBuffer::GrassBlades,
+        GraphBuffer::ScatterDraw,
+        GraphBuffer::ParticleState,
+        GraphBuffer::GiProbes,
+        GraphBuffer::ExposureHistogram,
+    ] {
+        g.import_buffer(b);
+    }
+}
+
 fn frame(g: &mut RenderGraph, cx: &PlanCx) {
     let cfg = cx.cfg;
     let has = |p| cx.has(p);
     let (msaa, smaa_t2x, gi_copy) = (cx.msaa, cx.smaa_t2x, cx.gi_copy);
     let (w, h) = (cfg.width, cfg.height);
-    g.import("cascades")
-        .import("local-shadows")
-        .import("views")
-        .import("output")
-        .import("particles")
-        .import("froxels")
-        .import("air")
+    g.import(GraphTarget::Cascades)
+        .import(GraphTarget::LocalShadows)
+        .import(GraphTarget::Views)
+        .import(GraphTarget::Output)
+        .import(GraphTarget::Particles)
+        .import(GraphTarget::Froxels)
+        .import(GraphTarget::Air)
         .transient(
-            "hdr",
+            GraphTarget::Hdr,
             desc(
                 w,
                 h,
@@ -61,7 +86,7 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
         );
     if cfg.water {
         g.transient(
-            "scene-copy",
+            GraphTarget::SceneCopy,
             desc(
                 w,
                 h,
@@ -73,7 +98,7 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
     }
     if msaa {
         g.transient(
-            "hdr-msaa",
+            GraphTarget::HdrMsaa,
             desc(
                 w,
                 h,
@@ -83,11 +108,12 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
             ),
         );
     }
-    // Without a prepass the water's view depth under it is read from the
-    // main pass's depth (systems/water/under_depth.rs).
     let water_reads_depth = cfg.water_bodies && !cx.has(FramePass::WaterPrepass);
     if cfg.fog_depth {
-        g.transient("fog-depth", desc(w, h, VIEW_DEPTH_FORMAT, 1, ATTACH_BIND));
+        g.transient(
+            GraphTarget::FogDepth,
+            desc(w, h, VIEW_DEPTH_FORMAT, 1, ATTACH_BIND),
+        );
     }
     let mut depth_usage = if ((cfg.taa || smaa_t2x) && !msaa)
         || cfg.oit == Some(true)
@@ -105,44 +131,46 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
     }
     if cfg.oit.is_some() {
         g.transient(
-            "oit.accum",
+            GraphTarget::OitAccum,
             desc(w, h, crate::oit::ACCUM_FORMAT, cfg.samples, ATTACH_BIND),
         )
         .transient(
-            "oit.reveal",
+            GraphTarget::OitReveal,
             desc(w, h, crate::oit::REVEAL_FORMAT, cfg.samples, ATTACH_BIND),
         )
         .transient(
-            "oit.front",
+            GraphTarget::OitFront,
             desc(w, h, crate::oit::FRONT_FORMAT, cfg.samples, ATTACH_BIND),
         )
         .transient(
-            "oit.emit",
+            GraphTarget::OitEmit,
             desc(w, h, crate::oit::EMIT_FORMAT, cfg.samples, ATTACH_BIND),
         );
     }
     if cfg.fx_half {
         let (hw, hh) = (w.div_ceil(2), h.div_ceil(2));
         g.transient(
-            "fx.half_depth",
+            GraphTarget::FxHalfDepth,
             desc(hw, hh, LINDEPTH_FORMAT, 1, ATTACH_BIND),
         )
-        .transient("fx.half", desc(hw, hh, HDR_FORMAT, 1, ATTACH_BIND));
+        .transient(
+            GraphTarget::FxHalf,
+            desc(hw, hh, HDR_FORMAT, 1, ATTACH_BIND),
+        );
     }
-    // What the main pass drew without a history of its own, which the
-    // temporal resolve trusts its history less under (reactive.rs).
     if cfg.taa {
         g.transient(
-            "reactive",
+            GraphTarget::Reactive,
             desc(w, h, crate::post::reactive::FORMAT, 1, ATTACH_BIND),
         );
     }
-    g.transient("depth", desc(w, h, DEPTH_FORMAT, cfg.samples, depth_usage));
-    // TAA's resolve of the view depth at the post chain's size, copied
-    // into its history for the next frame (`Persistent::resolved_depth`).
+    g.transient(
+        GraphTarget::Depth,
+        desc(w, h, DEPTH_FORMAT, cfg.samples, depth_usage),
+    );
     if cx.resolved_depth() {
         g.transient(
-            "depth.resolved",
+            GraphTarget::DepthResolved,
             desc(
                 cfg.post.0,
                 cfg.post.1,
@@ -153,32 +181,28 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
         );
     }
     if cfg.taa {
-        g.import("history-read")
-            .import("history-write")
-            .import("history-depth-read")
-            .import("history-depth-write");
+        g.import(GraphTarget::HistoryRead)
+            .import(GraphTarget::HistoryWrite)
+            .import(GraphTarget::HistoryDepthRead)
+            .import(GraphTarget::HistoryDepthWrite);
     }
     if cfg.ssr {
-        g.import("ssr");
+        g.import(GraphTarget::Ssr);
     }
-    // The graph's own texture (FrameGraph::depth_mips).
     if has(FramePass::DepthMips) {
-        g.import(crate::post::depth_mips::DEPTH_MIPS_TARGET);
+        g.import(GraphTarget::DepthMips);
     }
     if smaa_t2x {
-        g.import("smaa-read").import("smaa-write");
+        g.import(GraphTarget::SmaaRead)
+            .import(GraphTarget::SmaaWrite);
     }
-    // The GI's and the reflections' own copy of the lit image when there is
-    // no TAA history.
     if gi_copy {
-        g.import("gi-read").import("gi-write");
+        g.import(GraphTarget::GiRead).import(GraphTarget::GiWrite);
     }
     if has(FramePass::Prepass) {
-        // A single-sampled scene's prepass draws into `depth` itself
-        // (shares_prepass_depth).
         if msaa {
             g.transient(
-                "pre-depth",
+                GraphTarget::PreDepth,
                 desc(
                     w,
                     h,
@@ -188,37 +212,43 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
                 ),
             );
         }
-        g.transient("gbuffer", desc(w, h, GBUFFER_FORMAT, 1, ATTACH_BIND))
-            .transient(
-                "lindepth",
-                desc(
-                    w,
-                    h,
-                    LINDEPTH_FORMAT,
-                    1,
-                    // STORAGE_BINDING: the main pass's cards read it
-                    // (impostor_kept.wgsl `imp_view_depth`).
-                    ATTACH_BIND
-                        | wgpu::TextureUsages::COPY_SRC
-                        | if cfg.lindepth_storage {
-                            wgpu::TextureUsages::STORAGE_BINDING
-                        } else {
-                            wgpu::TextureUsages::empty()
-                        },
-                ),
-            )
-            .transient("outline-id", desc(w, h, OUTLINE_FORMAT, 1, ATTACH_BIND))
-            .transient(
-                "motion-depth",
-                desc(w, h, MOTION_DEPTH_FORMAT, 1, ATTACH_BIND),
-            );
+        g.transient(
+            GraphTarget::GBuffer,
+            desc(w, h, GBUFFER_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::LinDepth,
+            desc(
+                w,
+                h,
+                LINDEPTH_FORMAT,
+                1,
+                ATTACH_BIND
+                    | wgpu::TextureUsages::COPY_SRC
+                    | if cfg.lindepth_storage {
+                        wgpu::TextureUsages::STORAGE_BINDING
+                    } else {
+                        wgpu::TextureUsages::empty()
+                    },
+            ),
+        )
+        .transient(
+            GraphTarget::OutlineId,
+            desc(w, h, OUTLINE_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::MotionDepth,
+            desc(w, h, MOTION_DEPTH_FORMAT, 1, ATTACH_BIND),
+        );
         if cfg.object_space {
-            g.transient("object-space", desc(w, h, OBJECT_FORMAT, 1, ATTACH_BIND));
+            g.transient(
+                GraphTarget::ObjectSpace,
+                desc(w, h, OBJECT_FORMAT, 1, ATTACH_BIND),
+            );
         }
     }
 }
 
-/// AO/GI in layer zero and independent contact shadows in layer one.
 fn ao(g: &mut RenderGraph, cx: &PlanCx) {
     let cfg = cx.cfg;
     let has = |p| cx.has(p);
@@ -228,21 +258,17 @@ fn ao(g: &mut RenderGraph, cx: &PlanCx) {
     } else {
         AO_FORMAT
     };
-    // The GI's denoiser (compute) writes its last iteration into the
-    // blurred half or the final layer.
     let denoised = if has(FramePass::GiDenoise) {
         ATTACH_BIND | wgpu::TextureUsages::STORAGE_BINDING
     } else {
         ATTACH_BIND
     };
     if has(FramePass::AoUpsample) {
-        // Searched and blurred at half resolution (each texel the depth's
-        // at twice its coordinate), then upsampled to `ao`.
         let (hw, hh) = (w.div_ceil(2), h.div_ceil(2));
-        g.transient("ao.raw", desc(hw, hh, ao_format, 1, ATTACH_BIND))
-            .transient("ao.blur", desc(hw, hh, ao_format, 1, denoised));
+        g.transient(GraphTarget::AoRaw, desc(hw, hh, ao_format, 1, ATTACH_BIND))
+            .transient(GraphTarget::AoBlur, desc(hw, hh, ao_format, 1, denoised));
     } else if has(FramePass::Ao) {
-        g.transient("ao.raw", desc(w, h, ao_format, 1, ATTACH_BIND));
+        g.transient(GraphTarget::AoRaw, desc(w, h, ao_format, 1, ATTACH_BIND));
     }
     if has(FramePass::Ao) || cx.contact {
         let mut target = desc(w, h, crate::ssgi::GI_FORMAT, 1, denoised);
@@ -250,12 +276,10 @@ fn ao(g: &mut RenderGraph, cx: &PlanCx) {
         if cx.contact {
             target.usage |= wgpu::TextureUsages::STORAGE_BINDING;
         }
-        g.transient("ao", target);
+        g.transient(GraphTarget::Ao, target);
     }
 }
 
-/// What the main pass composes: the 2D lights, the fluids, the planar
-/// reflections, the glow and the clouds.
 fn composed(g: &mut RenderGraph, cx: &PlanCx) {
     let cfg = cx.cfg;
     let has = |p| cx.has(p);
@@ -265,31 +289,49 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
     let (hw, hh) = ((w / 2).max(1), (h / 2).max(1));
     if has(FramePass::Light2d) {
         let (lw, lh) = cfg.lightmap;
-        g.transient("lightmap", desc(lw, lh, HDR_FORMAT, 1, ATTACH_BIND));
+        g.transient(
+            GraphTarget::Lightmap,
+            desc(lw, lh, HDR_FORMAT, 1, ATTACH_BIND),
+        );
         if cfg.lightdir {
-            g.transient("lightdir", desc(lw, lh, HDR_FORMAT, 1, ATTACH_BIND));
+            g.transient(
+                GraphTarget::Lightdir,
+                desc(lw, lh, HDR_FORMAT, 1, ATTACH_BIND),
+            );
         }
     }
     if has(FramePass::Metaballs) {
-        for name in fields {
-            g.transient(*name, desc(w, h, HDR_FORMAT, 1, ATTACH_BIND));
+        for &target in fields {
+            g.transient(target, desc(w, h, HDR_FORMAT, 1, ATTACH_BIND));
         }
     }
     if has(FramePass::Fluid3d) {
-        g.transient("fluid.depth", desc(w, h, LINDEPTH_FORMAT, 1, ATTACH_BIND))
-            .transient(
-                "fluid.zbuf",
-                desc(
-                    w,
-                    h,
-                    DEPTH_FORMAT,
-                    1,
-                    wgpu::TextureUsages::RENDER_ATTACHMENT,
-                ),
-            )
-            .transient("fluid.thick", desc(w, h, HDR_FORMAT, 1, ATTACH_BIND))
-            .transient("fluid.blur", desc(w, h, LINDEPTH_FORMAT, 1, ATTACH_BIND))
-            .transient("fluid.smooth", desc(w, h, LINDEPTH_FORMAT, 1, ATTACH_BIND));
+        g.transient(
+            GraphTarget::FluidDepth,
+            desc(w, h, LINDEPTH_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::FluidZbuf,
+            desc(
+                w,
+                h,
+                DEPTH_FORMAT,
+                1,
+                wgpu::TextureUsages::RENDER_ATTACHMENT,
+            ),
+        )
+        .transient(
+            GraphTarget::FluidThick,
+            desc(w, h, HDR_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::FluidBlur,
+            desc(w, h, LINDEPTH_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::FluidSmooth,
+            desc(w, h, LINDEPTH_FORMAT, 1, ATTACH_BIND),
+        );
     }
     for k in 0..2u8 {
         let Some((rw, rh)) = cfg.reflection[k as usize].filter(|_| has(FramePass::Reflection(k)))
@@ -297,11 +339,11 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
             continue;
         };
         g.transient(
-            reflection_target(k, ""),
+            GraphTarget::Reflection(k),
             desc(rw, rh, HDR_FORMAT, 1, ATTACH_BIND),
         )
         .transient(
-            reflection_target(k, "-depth"),
+            GraphTarget::ReflectionDepth(k),
             desc(
                 rw,
                 rh,
@@ -312,7 +354,7 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
         );
         if msaa {
             g.transient(
-                reflection_target(k, "-msaa"),
+                GraphTarget::ReflectionMsaa(k),
                 desc(
                     rw,
                     rh,
@@ -324,13 +366,12 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
         }
     }
     if has(FramePass::Glow) {
-        g.transient("glow", desc(hw, hh, HDR_FORMAT, 1, ATTACH_BIND));
+        g.transient(GraphTarget::Glow, desc(hw, hh, HDR_FORMAT, 1, ATTACH_BIND));
     }
     if has(FramePass::Clouds) {
-        // Copied into the clouds' history after the resolve (clouds.rs `CloudsTemporal`).
         let (cw, ch) = crate::clouds::low_size(w, h, cfg.cloud_texel);
         g.transient(
-            "clouds",
+            GraphTarget::Clouds,
             desc(
                 cw,
                 ch,
@@ -340,7 +381,7 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
             ),
         )
         .transient(
-            "clouds.depth",
+            GraphTarget::CloudsDepth,
             desc(
                 cw,
                 ch,
@@ -350,109 +391,138 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
             ),
         );
         let (qw, qh) = crate::clouds::quarter_size((cw, ch));
-        g.transient("clouds.quarter", desc(qw, qh, HDR_FORMAT, 1, ATTACH_BIND))
-            .transient(
-                "clouds.quarter_depth",
-                desc(qw, qh, cfg.cloud_depth_format, 1, ATTACH_BIND),
-            );
+        g.transient(
+            GraphTarget::CloudsQuarter,
+            desc(qw, qh, HDR_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::CloudsQuarterDepth,
+            desc(qw, qh, cfg.cloud_depth_format, 1, ATTACH_BIND),
+        );
     }
 }
 
-/// The effects' targets, from the chain after the tonemap back to the
-/// exposure.
 fn effects(g: &mut RenderGraph, cx: &PlanCx) {
     let (passes, cfg) = (cx.passes, cx.cfg);
     let has = |p| cx.has(p);
     let chain = &cx.chain;
     let (w, h) = (cfg.width, cfg.height);
-    // The frame after TAA (the output's under TAAU) and its half.
     let (pw, ph) = cfg.post;
     let (phw, phh) = ((pw / 2).max(1), (ph / 2).max(1));
     if cx.taau_moving() {
-        // TAAU's moving tiles over the scene (taa.wgsl `fs_moving_tiles`).
         let tile = crate::post::TAA_MOVING_TILE;
         let (tw, th) = (w.div_ceil(tile), h.div_ceil(tile));
         g.transient(
-            "taa.moving.tiles",
+            GraphTarget::TaaMovingTiles,
             desc(tw, th, wgpu::TextureFormat::R16Float, 1, ATTACH_BIND),
         )
         .transient(
-            "taa.moving",
+            GraphTarget::TaaMoving,
             desc(tw, th, wgpu::TextureFormat::R8Unorm, 1, ATTACH_BIND),
         );
     }
     for i in 0..chain.len() {
-        g.transient(ldr_name(i), desc(pw, ph, cfg.chain_format, 1, ATTACH_BIND));
+        g.transient(
+            GraphTarget::Ldr(i as u8),
+            desc(pw, ph, cfg.chain_format, 1, ATTACH_BIND),
+        );
     }
     if has(FramePass::SmaaBlend) {
         g.transient(
-            "smaa.edges",
+            GraphTarget::SmaaEdges,
             desc(pw, ph, wgpu::TextureFormat::Rg8Unorm, 1, ATTACH_BIND),
         );
         g.transient(
-            "smaa.weights",
+            GraphTarget::SmaaWeights,
             desc(pw, ph, wgpu::TextureFormat::Rgba8Unorm, 1, ATTACH_BIND),
         );
     }
     if has(FramePass::DepthBands) {
-        g.transient("hdr.bands", desc(w, h, HDR_FORMAT, 1, ATTACH_BIND));
+        g.transient(
+            GraphTarget::HdrBands,
+            desc(w, h, HDR_FORMAT, 1, ATTACH_BIND),
+        );
     }
     if has(FramePass::DepthRange(0)) {
-        for (name, size) in [
-            ("depth.range0", 64),
-            ("depth.range1", 8),
-            ("depth.range2", 1),
+        for (target, size) in [
+            (GraphTarget::DepthRange(0), 64),
+            (GraphTarget::DepthRange(1), 8),
+            (GraphTarget::DepthRange(2), 1),
         ] {
-            g.transient(name, desc(size, size, HDR_FORMAT, 1, ATTACH_BIND));
+            g.transient(target, desc(size, size, HDR_FORMAT, 1, ATTACH_BIND));
         }
     }
     if has(FramePass::FogOfWar) {
-        g.transient("hdr.sight", desc(w, h, HDR_FORMAT, 1, ATTACH_BIND));
+        g.transient(
+            GraphTarget::HdrSight,
+            desc(w, h, HDR_FORMAT, 1, ATTACH_BIND),
+        );
     }
     if has(FramePass::OutlineSeed) {
-        g.transient("outline-jfa.a", desc(w, h, JFA_FORMAT, 1, ATTACH_BIND))
-            .transient("outline-jfa.b", desc(w, h, JFA_FORMAT, 1, ATTACH_BIND));
+        g.transient(
+            GraphTarget::OutlineJfaA,
+            desc(w, h, JFA_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::OutlineJfaB,
+            desc(w, h, JFA_FORMAT, 1, ATTACH_BIND),
+        );
     }
-    for (pass, name) in [
-        (FramePass::Outline, "hdr.outline"),
-        (FramePass::OutlineWide, "hdr.wide"),
-        (FramePass::DofComposite, "hdr.dof"),
-        (FramePass::MotionBlur, "hdr.mb"),
-        (FramePass::ScreenBlur, "hdr.blur"),
+    for (pass, target) in [
+        (FramePass::Outline, GraphTarget::HdrOutline),
+        (FramePass::OutlineWide, GraphTarget::HdrWide),
+        (FramePass::DofComposite, GraphTarget::HdrDof),
+        (FramePass::MotionBlur, GraphTarget::HdrMb),
+        (FramePass::ScreenBlur, GraphTarget::HdrBlur),
     ] {
         if has(pass) {
             let (tw, th) = if pass.after_taa() { (pw, ph) } else { (w, h) };
-            g.transient(name, desc(tw, th, HDR_FORMAT, 1, ATTACH_BIND));
+            g.transient(target, desc(tw, th, HDR_FORMAT, 1, ATTACH_BIND));
         }
     }
     if has(FramePass::ScreenBlur) && cfg.zoom_blur {
-        for name in ["zoom.0", "zoom.1"] {
-            g.transient(name, desc(pw, ph, HDR_FORMAT, 1, ATTACH_BIND));
+        for target in [GraphTarget::Zoom(0), GraphTarget::Zoom(1)] {
+            g.transient(target, desc(pw, ph, HDR_FORMAT, 1, ATTACH_BIND));
         }
     }
     if has(FramePass::DofCoc) {
-        g.transient("dof.coc", desc(phw, phh, HDR_FORMAT, 1, ATTACH_BIND))
-            .transient("dof.gather", desc(phw, phh, HDR_FORMAT, 1, ATTACH_BIND))
-            .transient("dof.blur", desc(phw, phh, HDR_FORMAT, 1, ATTACH_BIND));
+        g.transient(
+            GraphTarget::DofCoc,
+            desc(phw, phh, HDR_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::DofGather,
+            desc(phw, phh, HDR_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::DofBlur,
+            desc(phw, phh, HDR_FORMAT, 1, ATTACH_BIND),
+        );
     }
     if has(FramePass::MotionBlur) {
         let (mw, mh) = (pw.div_ceil(cfg.motion_tile), ph.div_ceil(cfg.motion_tile));
-        g.transient("motion.x", desc(mw, ph, MOTION_TILE_FORMAT, 1, ATTACH_BIND))
-            .transient(
-                "motion.tile",
-                desc(mw, mh, MOTION_TILE_FORMAT, 1, ATTACH_BIND),
-            )
-            .transient(
-                "motion.neighbor",
-                desc(mw, mh, MOTION_TILE_FORMAT, 1, ATTACH_BIND),
-            );
+        g.transient(
+            GraphTarget::MotionX,
+            desc(mw, ph, MOTION_TILE_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::MotionTile,
+            desc(mw, mh, MOTION_TILE_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::MotionNeighbor,
+            desc(mw, mh, MOTION_TILE_FORMAT, 1, ATTACH_BIND),
+        );
     }
     let customs = passes
         .iter()
         .filter(|p| matches!(p, FramePass::CustomPost(_)))
         .count();
-    for &name in &CUSTOM_POST_NAMES[..customs] {
-        g.transient(name, desc(pw, ph, HDR_FORMAT, 1, ATTACH_BIND));
+    for i in 0..customs {
+        g.transient(
+            GraphTarget::CustomPost(i as u8),
+            desc(pw, ph, HDR_FORMAT, 1, ATTACH_BIND),
+        );
     }
     if has(FramePass::Reduce(0)) {
         for (i, (w, h, format)) in [
@@ -463,11 +533,14 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
         .into_iter()
         .enumerate()
         {
-            g.transient(luminance_name(i as u32), desc(w, h, format, 1, ATTACH_BIND));
+            g.transient(
+                GraphTarget::Luminance(i as u8),
+                desc(w, h, format, 1, ATTACH_BIND),
+            );
         }
     } else if has(FramePass::Meter) {
         g.transient(
-            luminance_name(0),
+            GraphTarget::Luminance(0),
             desc(
                 1,
                 1,
@@ -479,15 +552,15 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
     }
     if cfg.compute_bloom {
         if has(FramePass::BloomPrefilter) {
-            g.import(crate::post::bloom_spd::BLOOM_DOWN_TARGET);
+            g.import(GraphTarget::BloomDown);
         }
         if has(FramePass::BloomUp(0)) {
-            g.import(crate::post::bloom_spd::BLOOM_UP_TARGET);
+            g.import(GraphTarget::BloomUp);
         }
     } else {
         for i in 0..bloom_levels(pw, ph) {
             g.transient(
-                bloom_name(i),
+                GraphTarget::Bloom(i as u8),
                 desc(
                     (phw >> i).max(1),
                     (phh >> i).max(1),
@@ -500,26 +573,25 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
     }
     if has(FramePass::Flare) {
         let (fw, fh) = flare_size(cfg.post);
-        for name in ["flare.raw", "flare.x", "flare"] {
-            g.transient(name, desc(fw, fh, FLARE_FORMAT, 1, ATTACH_BIND));
+        for target in [
+            GraphTarget::FlareRaw,
+            GraphTarget::FlareX,
+            GraphTarget::Flare,
+        ] {
+            g.transient(target, desc(fw, fh, FLARE_FORMAT, 1, ATTACH_BIND));
         }
     }
     if has(FramePass::FlareOcclusion) {
         g.transient(
-            "flare.vis",
+            GraphTarget::FlareVis,
             desc(FLARE_LIGHTS as u32, 1, FLARE_VIS_FORMAT, 1, ATTACH_BIND),
         );
     }
     if has(FramePass::Adapt) {
-        g.import("exposure");
+        g.import(GraphTarget::Exposure);
     }
 }
 
-/// The view depth of what lies under the bodies of water (`under-depth`),
-/// which the main pass's water reads: the prepass's, copied by the water's
-/// prepass before it draws the surfaces into it; without a prepass, the
-/// main pass's depth before the water, drawn into it as view depth
-/// (systems/water/under_depth.rs).
 fn under_depth(g: &mut RenderGraph, cx: &PlanCx) {
     let cfg = cx.cfg;
     let (format, usage) = if cx.has(FramePass::WaterPrepass) {
@@ -530,7 +602,7 @@ fn under_depth(g: &mut RenderGraph, cx: &PlanCx) {
         return;
     };
     g.transient(
-        "under-depth",
+        GraphTarget::UnderDepth,
         desc(
             cfg.width,
             cfg.height,

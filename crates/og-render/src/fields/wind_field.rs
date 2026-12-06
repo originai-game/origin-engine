@@ -583,6 +583,12 @@ impl WindFieldSim {
         back
     }
 
+    /// Whether the wind field has GPU compute steps to encode this frame.
+    #[inline]
+    pub(crate) fn has_work(&self) -> bool {
+        self.gpu.is_some() && self.grid[0] != NO_GRID
+    }
+
     /// Records this frame's steps, before any pass that reads the field.
     pub(crate) fn encode(&self, encoder: &mut crate::Encoder) {
         let Some(gpu) = self.gpu.as_ref().filter(|_| self.grid[0] != NO_GRID) else {

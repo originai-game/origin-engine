@@ -19,6 +19,8 @@ bake = ["og-render-data/bake"]
 # timestamp queries, their resolves and readbacks are not built in
 # (timing.rs); the CPU's pass timings stay.
 publish = []
+# Enforce RenderGraph barrier verification panic guard even in release builds.
+graph-validate = []
 
 [dependencies]
 # Reflection: StandardMaterial's schema is og-core's.

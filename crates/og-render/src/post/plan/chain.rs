@@ -1,17 +1,17 @@
 //! The tonemap and the chain after it: SMAA, the painterly and line
-//! filters, the lens, the quantize, FXAA and the upscale, each from one
-//! `ldr` target into the next, the last into the output.
+//! filters, the lens, the quantize, FXAA and the upscale.
 
 use super::*;
+use crate::graph::{GraphTarget, PassKey, PassKind};
 
 pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let (passes, cfg) = (cx.passes, cx.cfg);
     let has = |p| cx.has(p);
     let chain = &cx.chain;
-    let (lit, lum) = (cx.lit, cx.lum.as_str());
+    let (lit, lum) = (cx.lit, cx.lum);
     let (auto, bloom) = (cx.auto, cx.bloom);
     let (prepass, smaa_t2x) = (cx.prepass, cx.smaa_t2x);
-    let name = p.name();
+    let key = PassKey::Frame(p);
     match p {
         FramePass::Tonemap => {
             let mut reads = vec![lit];
@@ -21,45 +21,74 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if bloom {
                 reads.push(if cfg.compute_bloom {
                     if has(FramePass::BloomUp(0)) {
-                        crate::post::bloom_spd::BLOOM_UP_TARGET
+                        GraphTarget::BloomUp
                     } else {
-                        crate::post::bloom_spd::BLOOM_DOWN_TARGET
+                        GraphTarget::BloomDown
                     }
                 } else {
-                    "bloom.0"
+                    GraphTarget::Bloom(0)
                 });
             }
             if has(FramePass::FlareBlurY) {
-                reads.push("flare");
+                reads.push(GraphTarget::Flare);
             }
             if cfg.ui_depth && prepass {
-                reads.push("lindepth");
+                reads.push(GraphTarget::LinDepth);
             }
             let target = if chain.is_empty() {
-                "output".to_string()
+                GraphTarget::Output
             } else {
-                ldr_name(0)
+                GraphTarget::Ldr(0)
             };
-            g.pass(name, &reads, &[target.as_str()])
+            g.pass(key, PassKind::Raster, &reads, &[target]);
         }
         FramePass::SmaaEdges => {
             let i = chain
                 .iter()
                 .position(|&c| c == FramePass::SmaaBlend || c == FramePass::SmaaResolve)
                 .expect("SMAA in chain");
-            g.pass(name, &[&ldr_name(i)], &["smaa.edges"])
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::Ldr(i as u8)],
+                &[GraphTarget::SmaaEdges],
+            );
         }
-        FramePass::SmaaWeights => g.pass(name, &["smaa.edges"], &["smaa.weights"]),
+        FramePass::SmaaWeights => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::SmaaEdges],
+                &[GraphTarget::SmaaWeights],
+            );
+        }
         FramePass::SmaaBlend if smaa_t2x => {
-            g.pass(name, &["ldr.0", "smaa.weights"], &["smaa-write"])
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::Ldr(0), GraphTarget::SmaaWeights],
+                &[GraphTarget::SmaaWrite],
+            );
         }
         FramePass::SmaaResolve => {
-            let mut reads = vec!["smaa-write", "smaa-read", "depth"];
+            let mut reads = vec![
+                GraphTarget::SmaaWrite,
+                GraphTarget::SmaaRead,
+                GraphTarget::Depth,
+            ];
             if prepass {
-                reads.extend(["gbuffer", "lindepth", "motion-depth"]);
+                reads.extend([
+                    GraphTarget::GBuffer,
+                    GraphTarget::LinDepth,
+                    GraphTarget::MotionDepth,
+                ]);
             }
-            let write = if chain.len() == 1 { "output" } else { "ldr.1" };
-            g.pass(name, &reads, &[write])
+            let write = if chain.len() == 1 {
+                GraphTarget::Output
+            } else {
+                GraphTarget::Ldr(1)
+            };
+            g.pass(key, PassKind::Raster, &reads, &[write]);
         }
         FramePass::Paint
         | FramePass::Watercolor
@@ -72,40 +101,38 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         | FramePass::SmaaBlend
         | FramePass::Upscale => {
             let i = chain.iter().position(|&c| c == p).expect("in the chain");
-            let read = ldr_name(i);
+            let read = GraphTarget::Ldr(i as u8);
             let write = if i + 1 == chain.len() {
-                "output".to_string()
+                GraphTarget::Output
             } else {
-                ldr_name(i + 1)
+                GraphTarget::Ldr((i + 1) as u8)
             };
-            // The paint and lines passes bind the prepass
-            // (`Bindings::chain`).
-            let mut reads = vec![read.as_str()];
-            // The quantize and lines passes also read the scene before
-            // exposure and the tone curve (conformed art keeps its colour).
+            let mut reads = vec![read];
             if matches!(p, FramePass::Quantize | FramePass::Lines) {
                 reads.push(untoned(passes));
             }
             if p == FramePass::SmaaBlend {
-                reads.push("smaa.weights");
+                reads.push(GraphTarget::SmaaWeights);
             }
             if matches!(
                 p,
                 FramePass::Paint | FramePass::Watercolor | FramePass::Lines | FramePass::Quantize
             ) && prepass
             {
-                reads.extend(["lindepth", "gbuffer", "outline-id"]);
-                // After TAA, its resolve of the view depth
-                // (`BindCx::after_depth`).
+                reads.extend([
+                    GraphTarget::LinDepth,
+                    GraphTarget::GBuffer,
+                    GraphTarget::OutlineId,
+                ]);
                 if cx.resolved_depth() {
-                    reads.push("depth.resolved");
+                    reads.push(GraphTarget::DepthResolved);
                 }
                 if cfg.object_space {
-                    reads.push("object-space");
+                    reads.push(GraphTarget::ObjectSpace);
                 }
             }
-            g.pass(name, &reads, &[write.as_str()])
+            g.pass(key, PassKind::Raster, &reads, &[write]);
         }
         _ => unreachable!("{p:?} is not a tonemap or chain pass"),
-    };
+    }
 }

@@ -62,7 +62,10 @@ impl Renderer {
                 wgpu::StoreOp::Discard
             }
         };
-        let (outline_store, motion_store) = (stored("outline-id"), stored("motion-depth"));
+        let (outline_store, motion_store) = (
+            stored(GraphTarget::OutlineId),
+            stored(GraphTarget::MotionDepth),
+        );
         let attachment = |view, clear: f64, store| {
             Some(wgpu::RenderPassColorAttachment {
                 view,
@@ -95,14 +98,18 @@ impl Renderer {
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(label),
                     color_attachments: &[
-                        attachment(self.graph.view("gbuffer"), 0.0, wgpu::StoreOp::Store),
                         attachment(
-                            self.graph.view("lindepth"),
+                            self.graph.view(GraphTarget::GBuffer),
+                            0.0,
+                            wgpu::StoreOp::Store,
+                        ),
+                        attachment(
+                            self.graph.view(GraphTarget::LinDepth),
                             post::FAR_DEPTH as f64,
                             wgpu::StoreOp::Store,
                         ),
-                        attachment(self.graph.view("outline-id"), 0.0, outline_store),
-                        attachment(self.graph.view("motion-depth"), 0.0, motion_store),
+                        attachment(self.graph.view(GraphTarget::OutlineId), 0.0, outline_store),
+                        attachment(self.graph.view(GraphTarget::MotionDepth), 0.0, motion_store),
                     ],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: self.graph.view(post::prepass_depth(self.samples)),
@@ -161,10 +168,10 @@ impl Renderer {
         // (gpu/bundle.rs), as the main pass's do (pass_main.rs).
         let target = Target::of(
             &[
-                Some(self.graph.view("gbuffer")),
-                Some(self.graph.view("lindepth")),
-                Some(self.graph.view("outline-id")),
-                Some(self.graph.view("motion-depth")),
+                Some(self.graph.view(GraphTarget::GBuffer)),
+                Some(self.graph.view(GraphTarget::LinDepth)),
+                Some(self.graph.view(GraphTarget::OutlineId)),
+                Some(self.graph.view(GraphTarget::MotionDepth)),
             ],
             Some((self.graph.view(post::prepass_depth(self.samples)), false)),
         );
@@ -325,7 +332,7 @@ impl Renderer {
             let mut p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("stylise object"),
                 color_attachments: &[attachment(
-                    self.graph.view("object-space"),
+                    self.graph.view(GraphTarget::ObjectSpace),
                     0.0,
                     wgpu::StoreOp::Store,
                 )],

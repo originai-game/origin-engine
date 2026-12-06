@@ -1,148 +1,241 @@
-//! The effects over the lit image, each reading what the one before left:
-//! the depth bands and the outlines, TAA and its sharpening, the depth of
-//! field, the motion blur, the screen blur and the custom passes.
+//! The effects over the lit image: depth bands, outlines, TAA, depth of field,
+//! motion blur, screen blur and custom post passes.
 
 use super::*;
+use crate::graph::{GraphTarget, PassKey, PassKind};
 
 pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let cfg = cx.cfg;
-    let names = &cx.names;
+    let targets = &cx.targets;
     let prepass = cx.prepass;
     let (aa, after_dof) = (cx.aa, cx.after_dof);
-    // After TAA its resolve of the view depth too (`depth.resolved`,
-    // `BindCx::after_depth`), which the passes after it bind.
-    let after = |reads: &[&'static str]| {
+    let after = |reads: &[GraphTarget]| {
         let mut reads = reads.to_vec();
         if cx.resolved_depth() {
-            reads.push("depth.resolved");
+            reads.push(GraphTarget::DepthResolved);
         }
         reads
     };
-    let name = p.name();
+    let key = PassKey::Frame(p);
     match p {
         FramePass::DepthRange(0) => {
-            g.pass(name, &["hdr", "lindepth", "gbuffer"], &["depth.range0"])
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[
+                    GraphTarget::Hdr,
+                    GraphTarget::LinDepth,
+                    GraphTarget::GBuffer,
+                ],
+                &[GraphTarget::DepthRange(0)],
+            );
         }
-        FramePass::DepthRange(1) => g.pass(
-            name,
-            &["depth.range0", "lindepth", "gbuffer"],
-            &["depth.range1"],
-        ),
-        FramePass::DepthRange(2) => g.pass(
-            name,
-            &["depth.range1", "lindepth", "gbuffer"],
-            &["depth.range2"],
-        ),
+        FramePass::DepthRange(1) => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[
+                    GraphTarget::DepthRange(0),
+                    GraphTarget::LinDepth,
+                    GraphTarget::GBuffer,
+                ],
+                &[GraphTarget::DepthRange(1)],
+            );
+        }
+        FramePass::DepthRange(2) => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[
+                    GraphTarget::DepthRange(1),
+                    GraphTarget::LinDepth,
+                    GraphTarget::GBuffer,
+                ],
+                &[GraphTarget::DepthRange(2)],
+            );
+        }
         FramePass::DepthBands => {
-            let mut reads = vec!["hdr", "lindepth", "gbuffer"];
+            let mut reads = vec![
+                GraphTarget::Hdr,
+                GraphTarget::LinDepth,
+                GraphTarget::GBuffer,
+            ];
             if cx.has(FramePass::DepthRange(2)) {
-                reads.push("depth.range2");
+                reads.push(GraphTarget::DepthRange(2));
             }
-            g.pass(name, &reads, &["hdr.bands"])
+            g.pass(key, PassKind::Raster, &reads, &[GraphTarget::HdrBands]);
         }
         FramePass::FogOfWar => {
-            let mut reads = vec![names.banded];
+            let mut reads = vec![targets.banded];
             if prepass {
-                reads.push("lindepth");
+                reads.push(GraphTarget::LinDepth);
             }
-            g.pass(name, &reads, &["hdr.sight"])
+            g.pass(key, PassKind::Raster, &reads, &[GraphTarget::HdrSight]);
         }
-        FramePass::Outline => g.pass(
-            name,
-            &[names.lit, "gbuffer", "lindepth", "outline-id"],
-            &["hdr.outline"],
-        ),
-        FramePass::OutlineSeed => g.pass(
-            name,
-            &["lindepth", "gbuffer", "outline-id"],
-            &["outline-jfa.a"],
-        ),
+        FramePass::Outline => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[
+                    targets.lit,
+                    GraphTarget::GBuffer,
+                    GraphTarget::LinDepth,
+                    GraphTarget::OutlineId,
+                ],
+                &[GraphTarget::HdrOutline],
+            );
+        }
+        FramePass::OutlineSeed => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[
+                    GraphTarget::LinDepth,
+                    GraphTarget::GBuffer,
+                    GraphTarget::OutlineId,
+                ],
+                &[GraphTarget::OutlineJfaA],
+            );
+        }
         FramePass::OutlineJump(i) => {
             let (read, write) = jfa_targets(i);
-            g.pass(name, &[read, "gbuffer"], &[write])
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[read, GraphTarget::GBuffer],
+                &[write],
+            );
         }
-        FramePass::OutlineWide => g.pass(
-            name,
-            &["hdr.outline", "outline-jfa.a", "gbuffer"],
-            &["hdr.wide"],
-        ),
-        // With a prepass TAA binds its velocity and view depth, and the
-        // reactive target always (reactive.rs).
-        // Under TAAU with the prepass it marks the tiles near what moves on
-        // its own first (`taa.moving`).
+        FramePass::OutlineWide => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[
+                    GraphTarget::HdrOutline,
+                    GraphTarget::OutlineJfaA,
+                    GraphTarget::GBuffer,
+                ],
+                &[GraphTarget::HdrWide],
+            );
+        }
         FramePass::Taa => {
             let mut reads = vec![
-                names.main,
-                "depth",
-                "history-read",
-                "history-depth-read",
-                "reactive",
+                targets.main,
+                GraphTarget::Depth,
+                GraphTarget::HistoryRead,
+                GraphTarget::HistoryDepthRead,
+                GraphTarget::Reactive,
             ];
             if prepass {
-                reads.extend(["gbuffer", "lindepth", "motion-depth"]);
+                reads.extend([
+                    GraphTarget::GBuffer,
+                    GraphTarget::LinDepth,
+                    GraphTarget::MotionDepth,
+                ]);
             }
-            let mut writes = vec!["history-write", "history-depth-write"];
+            let mut writes = vec![GraphTarget::HistoryWrite, GraphTarget::HistoryDepthWrite];
             if cx.resolved_depth() {
-                writes.push("depth.resolved");
+                writes.push(GraphTarget::DepthResolved);
             }
             if cx.taau_moving() {
-                writes.extend(["taa.moving.tiles", "taa.moving"]);
+                writes.extend([GraphTarget::TaaMovingTiles, GraphTarget::TaaMoving]);
             }
-            g.pass(name, &reads, &writes)
+            g.pass(key, PassKind::Raster, &reads, &writes);
         }
-        // Every effect pass binds the prepass's depth and gbuffer
-        // (`fx_group`), so each declares them: a target written here may
-        // not alias a texture the pass still has bound.
-        FramePass::DofCoc => g.pass(name, &after(&[aa, "lindepth", "gbuffer"]), &["dof.coc"]),
-        FramePass::DofBlur => g.pass(
-            name,
-            &after(&["dof.coc", "lindepth", "gbuffer"]),
-            &["dof.gather"],
-        ),
-        FramePass::DofFill => g.pass(
-            name,
-            &after(&["dof.gather", "dof.coc", "lindepth", "gbuffer"]),
-            &["dof.blur"],
-        ),
-        FramePass::DofComposite => g.pass(
-            name,
-            &after(&[aa, "dof.blur", "lindepth", "gbuffer"]),
-            &["hdr.dof"],
-        ),
-        FramePass::MotionBlur => {
-            let reads = after(&[after_dof, "gbuffer", "lindepth"]);
+        FramePass::DofCoc => {
             g.pass(
-                name,
-                &reads,
-                &["motion.x", "motion.tile", "motion.neighbor", "hdr.mb"],
-            )
+                key,
+                PassKind::Raster,
+                &after(&[aa, GraphTarget::LinDepth, GraphTarget::GBuffer]),
+                &[GraphTarget::DofCoc],
+            );
         }
-        // The prepass's targets are bound when the frame has them
-        // (`fx_group`); the screen blur alone does not ask for one.
+        FramePass::DofBlur => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &after(&[
+                    GraphTarget::DofCoc,
+                    GraphTarget::LinDepth,
+                    GraphTarget::GBuffer,
+                ]),
+                &[GraphTarget::DofGather],
+            );
+        }
+        FramePass::DofFill => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &after(&[
+                    GraphTarget::DofGather,
+                    GraphTarget::DofCoc,
+                    GraphTarget::LinDepth,
+                    GraphTarget::GBuffer,
+                ]),
+                &[GraphTarget::DofBlur],
+            );
+        }
+        FramePass::DofComposite => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &after(&[
+                    aa,
+                    GraphTarget::DofBlur,
+                    GraphTarget::LinDepth,
+                    GraphTarget::GBuffer,
+                ]),
+                &[GraphTarget::HdrDof],
+            );
+        }
+        FramePass::MotionBlur => {
+            let reads = after(&[after_dof, GraphTarget::GBuffer, GraphTarget::LinDepth]);
+            g.pass(
+                key,
+                PassKind::Raster,
+                &reads,
+                &[
+                    GraphTarget::MotionX,
+                    GraphTarget::MotionTile,
+                    GraphTarget::MotionNeighbor,
+                    GraphTarget::HdrMb,
+                ],
+            );
+        }
         FramePass::ScreenBlur => {
-            let after_mb = names.after_mb.unwrap_or("history-write");
-            let outputs: &[&str] = if cfg.zoom_blur {
-                &["zoom.0", "zoom.1", "hdr.blur"]
+            let after_mb = targets.after_mb.unwrap_or(GraphTarget::HistoryWrite);
+            let outputs: &[GraphTarget] = if cfg.zoom_blur {
+                &[
+                    GraphTarget::Zoom(0),
+                    GraphTarget::Zoom(1),
+                    GraphTarget::HdrBlur,
+                ]
             } else {
-                &["hdr.blur"]
+                &[GraphTarget::HdrBlur]
             };
             if prepass {
-                g.pass(name, &after(&[after_mb, "gbuffer", "lindepth"]), outputs)
+                g.pass(
+                    key,
+                    PassKind::Raster,
+                    &after(&[after_mb, GraphTarget::GBuffer, GraphTarget::LinDepth]),
+                    outputs,
+                );
             } else {
-                g.pass(name, &[after_mb], outputs)
+                g.pass(key, PassKind::Raster, &[after_mb], outputs);
             }
         }
         FramePass::CustomPost(i) => {
             let read = match i {
-                0 => names.before_custom.unwrap_or("history-write"),
-                i => CUSTOM_POST_NAMES[i as usize - 1],
+                0 => targets.before_custom.unwrap_or(GraphTarget::HistoryWrite),
+                i => GraphTarget::CustomPost((i - 1) as u8),
             };
             g.pass(
-                name,
-                &[read, "lindepth", "gbuffer"],
-                &[CUSTOM_POST_NAMES[i as usize]],
-            )
+                key,
+                PassKind::Raster,
+                &[read, GraphTarget::LinDepth, GraphTarget::GBuffer],
+                &[GraphTarget::CustomPost(i as u8)],
+            );
         }
         _ => unreachable!("{p:?} is not a screen effect"),
-    };
+    }
 }

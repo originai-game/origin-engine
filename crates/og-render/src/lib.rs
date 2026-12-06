@@ -49,6 +49,7 @@ macro_rules! wgsl_library {
 
 mod fields;
 mod gpu;
+pub mod graph;
 mod media;
 mod mesh;
 mod renderer;
@@ -118,7 +119,6 @@ mod frame;
 use debug::id_pass;
 pub use field::IrradianceRegion;
 use frame::fx;
-pub use frame::graph;
 use frame::origin;
 pub use frame::origin::OriginMemo;
 use frame::quality;
@@ -345,7 +345,11 @@ pub use environment::{
     sh9,
 };
 pub use fluid3d::Fluid3d;
-pub use graph::{GraphError, GraphPlan, RenderGraph, TargetDesc};
+pub use graph::{
+    BarrierGuard, BarrierOp, BufferAccess, GraphBuffer, GraphError, GraphPlan, GraphTarget, NodeId,
+    PassBarriers, PassKey, PassKind, PreGraphPredicates, RenderGraph, RenderNode, TargetDesc,
+    TransientLayoutKey,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use headless::render_to_rgba;
 pub use hooks::{

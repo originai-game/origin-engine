@@ -40,7 +40,7 @@ impl Renderer {
             });
             let depth = self
                 .graph
-                .try_view("lindepth")
+                .try_view(GraphTarget::LinDepth)
                 .unwrap_or(&self.post.far_depth);
             self.ui.upload(
                 &self.device,

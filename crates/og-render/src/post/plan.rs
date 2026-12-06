@@ -1,9 +1,9 @@
-//! The render graph of a frame: its passes ([`FramePass`]), its targets
-//! (`plan/targets.rs`) and, family by family, what each pass reads and
-//! writes. The families are those that bind and encode the passes
-//! (`post/graph/`), with the scene's own beside them.
+//! The render graph of a frame: its passes ([`FramePass`]), its typed
+//! targets (`plan/targets.rs`), its tracked GPU buffers, and family by
+//! family what each pass reads and writes.
 
 use super::*;
+use crate::graph::GraphTarget;
 
 mod ao;
 mod bloom;
@@ -11,29 +11,27 @@ mod chain;
 mod config;
 mod cx;
 mod exposure;
-mod names;
-mod pass;
+pub(crate) mod pass;
 mod scene;
 mod screen;
 mod targets;
 pub(crate) use config::*;
 use cx::PlanCx;
-pub(crate) use names::*;
 pub(crate) use pass::*;
 
 /// Whether the prepass draws into the main pass's `depth`, which the main
-/// pass loads instead of clearing: a frame with a prepass whose scene has
-/// one sample a pixel. Every opaque surface then passes at its own depth
-/// ([`crate::LIT_DEPTH_COMPARE`]) and the hidden ones are never shaded. A
-/// multisampled main pass keeps its own depth, as the prepass draws one
-/// sample.
+/// pass loads instead of clearing.
 pub(crate) fn shares_prepass_depth(prepass: bool, samples: u32) -> bool {
     prepass && samples == 1
 }
 
 /// The depth target the prepass draws into ([`shares_prepass_depth`]).
-pub(crate) fn prepass_depth(samples: u32) -> &'static str {
-    if samples == 1 { "depth" } else { "pre-depth" }
+pub(crate) fn prepass_depth(samples: u32) -> GraphTarget {
+    if samples == 1 {
+        GraphTarget::Depth
+    } else {
+        GraphTarget::PreDepth
+    }
 }
 
 /// The render graph of a frame made of `passes` (in recording order).
@@ -112,6 +110,10 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::FlareBlurX
             | FramePass::FlareBlurY => bloom::declare,
             FramePass::Tonemap
+            | FramePass::SmaaEdges
+            | FramePass::SmaaWeights
+            | FramePass::SmaaBlend
+            | FramePass::SmaaResolve
             | FramePass::Paint
             | FramePass::Watercolor
             | FramePass::PrintToneX
@@ -120,10 +122,6 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::Lens
             | FramePass::Quantize
             | FramePass::Fxaa
-            | FramePass::SmaaEdges
-            | FramePass::SmaaWeights
-            | FramePass::SmaaBlend
-            | FramePass::SmaaResolve
             | FramePass::Upscale => chain::declare,
         };
         family(&mut g, &cx, p);

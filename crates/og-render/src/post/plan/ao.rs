@@ -2,42 +2,86 @@
 //! place) and the contact shadows in a separate layer of its final array.
 
 use super::*;
-use crate::post::depth_mips::DEPTH_MIPS_TARGET;
+use crate::graph::{GraphTarget, PassKey, PassKind};
 
 pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let has = |p| cx.has(p);
-    let mut ao_reads = vec!["lindepth", "gbuffer"];
-    // GTAO's far taps read the chain (depth_mips.rs) in the depth's place.
+    let mut ao_reads = vec![GraphTarget::LinDepth, GraphTarget::GBuffer];
     if has(FramePass::DepthMips) {
-        ao_reads.push(DEPTH_MIPS_TARGET);
+        ao_reads.push(GraphTarget::DepthMips);
     }
-    // The GI reads the previous frame's lit image.
     if cx.cfg.gi {
         ao_reads.push(if cx.cfg.taa {
-            "history-read"
+            GraphTarget::HistoryRead
         } else {
-            "gi-read"
+            GraphTarget::GiRead
         });
     }
-    let name = p.name();
+    let key = PassKey::Frame(p);
     match p {
-        FramePass::DepthMips => g.pass(name, &["lindepth"], &[DEPTH_MIPS_TARGET]),
-        FramePass::Ao => g.pass(name, &ao_reads, &["ao.raw"]),
-        FramePass::AoBlur if has(FramePass::AoUpsample) => {
-            g.pass(name, &["ao.raw", "lindepth", "gbuffer"], &["ao.blur"])
+        FramePass::DepthMips => {
+            g.pass(
+                key,
+                PassKind::Compute,
+                &[GraphTarget::LinDepth],
+                &[GraphTarget::DepthMips],
+            );
         }
-        FramePass::AoBlur => g.pass(name, &["ao.raw", "lindepth", "gbuffer"], &["ao"]),
-        FramePass::GiDenoise => g.pass(
-            name,
-            &[ao_reads[0], "ao.raw", "gbuffer"],
-            &[if has(FramePass::AoUpsample) {
-                "ao.blur"
-            } else {
-                "ao"
-            }],
-        ),
-        FramePass::AoUpsample => g.pass(name, &["ao.blur", "lindepth"], &["ao"]),
-        FramePass::Contact => g.pass(name, &["lindepth", "gbuffer"], &["ao"]),
+        FramePass::Ao => {
+            g.pass(key, PassKind::Raster, &ao_reads, &[GraphTarget::AoRaw]);
+        }
+        FramePass::AoBlur if has(FramePass::AoUpsample) => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[
+                    GraphTarget::AoRaw,
+                    GraphTarget::LinDepth,
+                    GraphTarget::GBuffer,
+                ],
+                &[GraphTarget::AoBlur],
+            );
+        }
+        FramePass::AoBlur => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[
+                    GraphTarget::AoRaw,
+                    GraphTarget::LinDepth,
+                    GraphTarget::GBuffer,
+                ],
+                &[GraphTarget::Ao],
+            );
+        }
+        FramePass::GiDenoise => {
+            g.pass(
+                key,
+                PassKind::Compute,
+                &[ao_reads[0], GraphTarget::AoRaw, GraphTarget::GBuffer],
+                &[if has(FramePass::AoUpsample) {
+                    GraphTarget::AoBlur
+                } else {
+                    GraphTarget::Ao
+                }],
+            );
+        }
+        FramePass::AoUpsample => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::AoBlur, GraphTarget::LinDepth],
+                &[GraphTarget::Ao],
+            );
+        }
+        FramePass::Contact => {
+            g.pass(
+                key,
+                PassKind::Compute,
+                &[GraphTarget::LinDepth, GraphTarget::GBuffer],
+                &[GraphTarget::Ao],
+            );
+        }
         _ => unreachable!("{p:?} is not an AO pass"),
-    };
+    }
 }

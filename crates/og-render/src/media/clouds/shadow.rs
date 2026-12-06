@@ -257,6 +257,12 @@ impl CloudShadow {
         self.rows = Some(([run.x, run.y, side, strength], f32::from(u8::from(held))));
     }
 
+    /// Whether the cloud shadow map has a pending bake band this frame.
+    #[inline]
+    pub(crate) fn is_pending(&self) -> bool {
+        self.pending.is_some() && self.pass.is_some()
+    }
+
     /// Records the bake [`CloudShadow::update`] planned: nothing without one.
     pub(crate) fn encode(
         &mut self,

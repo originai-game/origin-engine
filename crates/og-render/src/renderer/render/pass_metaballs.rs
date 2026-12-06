@@ -29,9 +29,9 @@ impl Pass for MetaballsPass {
 
     fn encode<'f>(st: &Self::State, _: &(), _: FramePass, cx: &mut EncodeCx<'_, 'f>) {
         let r = cx.ctx.r;
-        let fields: Vec<&wgpu::TextureView> = post::FIELD_NAMES
+        let fields: Vec<&wgpu::TextureView> = post::FIELD_TARGETS
             .iter()
-            .map_while(|name| r.graph.try_view(name))
+            .map_while(|&target| r.graph.try_view(target))
             .collect();
         st.encode_field(cx.encoder, &fields, cx.frame_bind_group);
         cx.stats.draw_calls += fields.len() as u32;

@@ -29,7 +29,7 @@ impl Renderer {
         written: bool,
     ) {
         use crate::post::reactive::Marking;
-        let Some(target) = self.graph.try_view("reactive") else {
+        let Some(target) = self.graph.try_view(GraphTarget::Reactive) else {
             return;
         };
         let clear = |encoder: &mut crate::Encoder| {
@@ -81,7 +81,7 @@ impl Renderer {
             })],
             // Tested, never written.
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: self.graph.view("depth"),
+                view: self.graph.view(GraphTarget::Depth),
                 depth_ops: None,
                 stencil_ops: None,
             }),
@@ -90,15 +90,15 @@ impl Renderer {
             multiview_mask: None,
         });
         if oit.is_some()
-            && let Some(reveal) = self.graph.try_view("oit.reveal")
+            && let Some(reveal) = self.graph.try_view(GraphTarget::OitReveal)
         {
             stats.draw_calls += self.post.oit_reactive.draw(&self.device, &mut pass, reveal);
         }
         if half_ready
             && let (Some(full_depth), Some(half_view), Some(half_depth)) = (
-                self.graph.try_view("lindepth"),
-                self.graph.try_view("fx.half"),
-                self.graph.try_view("fx.half_depth"),
+                self.graph.try_view(GraphTarget::LinDepth),
+                self.graph.try_view(GraphTarget::FxHalf),
+                self.graph.try_view(GraphTarget::FxHalfDepth),
             )
         {
             stats.draw_calls += self.particles.gpu.half_res.draw_reactive(

@@ -1,14 +1,14 @@
 //! The bloom pyramid and the lens flare that reads its first level.
 
 use super::*;
-use crate::post::bloom_spd::{BLOOM_DOWN_TARGET, BLOOM_UP_TARGET};
+use crate::graph::{GraphTarget, PassKey, PassKind};
 
 pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let has = |p| cx.has(p);
-    let (lit, lum) = (cx.lit, cx.lum.as_str());
+    let (lit, lum) = (cx.lit, cx.lum);
     let (auto, prepass) = (cx.auto, cx.prepass);
     let compute = cx.cfg.compute_bloom;
-    let name = p.name();
+    let key = PassKey::Frame(p);
     match p {
         FramePass::BloomPrefilter => {
             let mut reads = vec![lit];
@@ -16,40 +16,80 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 reads.push(lum);
             }
             if has(FramePass::Glow) {
-                reads.push("glow");
+                reads.push(GraphTarget::Glow);
             }
-            let out = if compute {
-                BLOOM_DOWN_TARGET
+            let (kind, out) = if compute {
+                (PassKind::Compute, GraphTarget::BloomDown)
             } else {
-                "bloom.0"
+                (PassKind::Raster, GraphTarget::Bloom(0))
             };
-            g.pass(name, &reads, &[out])
+            g.pass(key, kind, &reads, &[out]);
         }
-        FramePass::BloomDown(i) => g.pass(name, &[&bloom_name(i)], &[&bloom_name(i + 1)]),
-        FramePass::BloomUp(_) if compute => g.pass(name, &[BLOOM_DOWN_TARGET], &[BLOOM_UP_TARGET]),
-        FramePass::BloomUp(i) => g.pass(name, &[&bloom_name(i + 1)], &[&bloom_name(i)]),
-        FramePass::FlareOcclusion => g.pass(name, &[lit, "lindepth"], &["flare.vis"]),
-        // Declared before the upsamples, so the last of them (onto
-        // `bloom.0`) waits for it.
+        FramePass::BloomDown(i) => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::Bloom(i as u8)],
+                &[GraphTarget::Bloom(i as u8 + 1)],
+            );
+        }
+        FramePass::BloomUp(_) if compute => {
+            g.pass(
+                key,
+                PassKind::Compute,
+                &[GraphTarget::BloomDown],
+                &[GraphTarget::BloomUp],
+            );
+        }
+        FramePass::BloomUp(i) => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::Bloom(i as u8 + 1)],
+                &[GraphTarget::Bloom(i as u8)],
+            );
+        }
+        FramePass::FlareOcclusion => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[lit, GraphTarget::LinDepth],
+                &[GraphTarget::FlareVis],
+            );
+        }
         FramePass::Flare => {
             let mut reads = vec![if compute {
-                BLOOM_DOWN_TARGET
+                GraphTarget::BloomDown
             } else {
-                "bloom.0"
+                GraphTarget::Bloom(0)
             }];
             if prepass {
-                reads.push("lindepth");
+                reads.push(GraphTarget::LinDepth);
             }
             if auto {
                 reads.push(lum);
             }
             if has(FramePass::FlareOcclusion) {
-                reads.push("flare.vis");
+                reads.push(GraphTarget::FlareVis);
             }
-            g.pass(name, &reads, &["flare.raw"])
+            g.pass(key, PassKind::Raster, &reads, &[GraphTarget::FlareRaw]);
         }
-        FramePass::FlareBlurX => g.pass(name, &["flare.raw"], &["flare.x"]),
-        FramePass::FlareBlurY => g.pass(name, &["flare.x"], &["flare"]),
+        FramePass::FlareBlurX => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::FlareRaw],
+                &[GraphTarget::FlareX],
+            );
+        }
+        FramePass::FlareBlurY => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::FlareX],
+                &[GraphTarget::Flare],
+            );
+        }
         _ => unreachable!("{p:?} is not a bloom or flare pass"),
-    };
+    }
 }

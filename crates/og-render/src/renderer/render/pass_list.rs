@@ -8,9 +8,8 @@ pub(super) struct PassListInputs<'a> {
     pub scene: &'a RenderScene,
     pub camera: &'a Camera,
     pub effects: &'a FrameEffects,
-    /// The crowds culled on the GPU, and GPU culling's counts copied.
-    pub crowd_cull: bool,
-    pub cull_counts: bool,
+    /// Data-driven pre-graph compute activation predicates (0 in pure 2D scenes).
+    pub pre_graph: crate::graph::PreGraphPredicates,
     pub live_sky: bool,
     pub gi_probes: bool,
     pub particles: bool,
@@ -43,8 +42,7 @@ impl Renderer {
             scene,
             camera,
             effects,
-            crowd_cull,
-            cull_counts,
+            pre_graph,
             live_sky,
             gi_probes,
             particles,
@@ -75,8 +73,7 @@ impl Renderer {
         let lens = post_fx.lens_distortion.filter(|l| l.amount != 0.0);
         let passes = schedule::frame_passes(
             &schedule::PassDecisions {
-                crowd_cull,
-                cull_counts,
+                pre_graph,
                 live_sky,
                 gi_probes,
                 cascades,

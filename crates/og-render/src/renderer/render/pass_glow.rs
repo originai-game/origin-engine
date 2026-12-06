@@ -42,7 +42,7 @@ impl Pass for GlowPass {
         let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("glow"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: r.graph.view("glow"),
+                view: r.graph.view(GraphTarget::Glow),
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {

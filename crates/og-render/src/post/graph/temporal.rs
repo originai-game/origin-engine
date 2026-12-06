@@ -20,7 +20,7 @@ impl BindCx<'_> {
             &[
                 tex(current),
                 tex(previous),
-                tex(self.view("depth")),
+                tex(self.view(GraphTarget::Depth)),
                 self.sampler(),
                 self.passes.taa_buffer.as_entire_binding(),
                 wgpu::BindingResource::Sampler(&self.passes.nearest_sampler),
@@ -37,13 +37,13 @@ impl BindCx<'_> {
                     .map_or(&self.passes.far_depth, |(_, view)| view)),
                 tex(self
                     .graph
-                    .try_view("motion-depth")
+                    .try_view(GraphTarget::MotionDepth)
                     .unwrap_or(&self.passes.far_depth)),
                 tex(&self.passes.exposure.pre.view),
                 // TAAU's moving tiles (black, none moving, without them).
                 tex(self
                     .graph
-                    .try_view("taa.moving")
+                    .try_view(GraphTarget::TaaMoving)
                     .unwrap_or(&self.passes.black)),
             ],
         )
@@ -57,7 +57,7 @@ impl BindCx<'_> {
             "taa moving",
             &self.passes.taa_moving_layout,
             &[
-                (2, tex(self.view("depth"))),
+                (2, tex(self.view(GraphTarget::Depth))),
                 (4, self.passes.taa_buffer.as_entire_binding()),
                 (
                     5,
@@ -87,14 +87,14 @@ impl Temporal {
         // (reactive.rs).
         let reactive = cx
             .graph
-            .try_view("reactive")
+            .try_view(GraphTarget::Reactive)
             .filter(|_| cx.has(FramePass::Taa))
             .unwrap_or(&cx.passes.black);
         let taa = history.map(|h| {
             cx.pair(|slot| {
                 cx.temporal(
                     "temporal resolve",
-                    cx.view(cx.names.main),
+                    cx.view(cx.targets.main),
                     &h[1 - slot],
                     reactive,
                 )
@@ -102,11 +102,11 @@ impl Temporal {
         });
         let moving = cx
             .graph
-            .try_view("taa.moving.tiles")
+            .try_view(GraphTarget::TaaMovingTiles)
             .map(|tiles| [cx.taa_moving(&cx.passes.black), cx.taa_moving(tiles)]);
         let depth = cx
             .graph
-            .try_view("depth.resolved")
+            .try_view(GraphTarget::DepthResolved)
             .and(cx.persistent.resolved_depth.as_ref())
             .map(|(_, previous)| {
                 crate::volumetric::bind_at(
@@ -152,12 +152,16 @@ impl Temporal {
                             if let (true, Some(moving), Some(pipelines)) =
                                 (cx.taa_blend, &self.moving, &passes.taa_moving)
                             {
-                                for (k, target) in
-                                    ["taa.moving.tiles", "taa.moving"].iter().enumerate()
+                                for (k, (label, target)) in [
+                                    ("taa.moving.tiles", GraphTarget::TaaMovingTiles),
+                                    ("taa.moving", GraphTarget::TaaMoving),
+                                ]
+                                .into_iter()
+                                .enumerate()
                                 {
                                     fullscreen_pass(
                                         encoder,
-                                        target,
+                                        label,
                                         cx.graph.view(target),
                                         CLEAR,
                                         pipelines[k].get(),
@@ -186,7 +190,7 @@ impl Temporal {
                     &passes.taa_depth,
                     &cx.persistent.resolved_depth,
                 ) {
-                    let resolved = cx.graph.view("depth.resolved");
+                    let resolved = cx.graph.view(GraphTarget::DepthResolved);
                     // The sky's depth while its pipeline compiles.
                     let far = wgpu::LoadOp::Clear(wgpu::Color {
                         r: f64::from(FAR_DEPTH),
@@ -207,7 +211,7 @@ impl Temporal {
                 if !passes.fsr.active()
                     && let Some((_, previous_depth)) = cx.persistent.taa_depth.as_ref()
                 {
-                    let depth = cx.graph.view("depth").texture();
+                    let depth = cx.graph.view(GraphTarget::Depth).texture();
                     encoder.copy_texture_to_texture(
                         depth.as_image_copy(),
                         previous_depth.texture().as_image_copy(),

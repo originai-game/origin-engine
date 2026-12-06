@@ -18,7 +18,7 @@ pub(crate) mod glass;
 mod graph;
 pub(crate) mod incident;
 mod passes;
-mod plan;
+pub(crate) mod plan;
 pub(crate) mod post_custom;
 pub(crate) mod pre_exposure;
 pub(crate) mod reactive;

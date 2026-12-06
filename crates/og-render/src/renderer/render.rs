@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gpu::bundle::{Encode, Target};
+use crate::graph::{GraphTarget, PreGraphPredicates, PreGraphRuntimeFlags};
 
 mod overlay_setup;
 
@@ -160,8 +161,13 @@ mod skinned_pipelines;
 use skinned_pipelines::SkinnedPipelines;
 mod execute;
 use execute::GraphRun;
+#[path = "../graph/blackboard.rs"]
+mod blackboard;
+use blackboard::{CullWorldBoard, EffectsBoard, ScenePrepBoard, UploadGraphBoard};
 mod draw_frame;
 mod frame_stages;
+#[path = "../graph/nodes/mod.rs"]
+mod graph_nodes;
 use frame_stages::Stages;
 mod setup;
 

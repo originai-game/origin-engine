@@ -1,0 +1,461 @@
+//! Stage 4 node: instance/skinned/sprite/UI uploads, frame/fx/view/post
+//! uniforms, data-driven pre-graph predicate evaluation, render graph
+//! compilation, FSR, surface acquisition, and water/fluids prep.
+
+use super::super::*;
+
+impl Renderer {
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    pub(in crate::renderer::render) fn node_upload_and_graph<'f>(
+        &mut self,
+        scene: &'f RenderScene,
+        target: &RenderTarget<'_>,
+        prep: &mut ScenePrepBoard,
+        fx: &EffectsBoard,
+        cw: &mut CullWorldBoard,
+        frames: &mut PassFrames,
+        plans: &mut FramePlans<'f>,
+        stages: &mut Stages,
+    ) -> Result<UploadGraphBoard, RenderError> {
+        let post_fx = &scene.look.post;
+        let scene_water: &[crate::WaterBody] = &scene.world.water;
+        let light = &scene.lighting.light;
+        if cw.cull.skinned_gpu {
+            Self::drop_unseen_pre_skin(
+                &mut prep.skinned,
+                &prep.skinned_batches[..prep.skinned_plain],
+                &mut prep.skinned_data,
+                &cw.frame_cull.vis.cull_passes,
+            );
+        }
+        let transforms = std::mem::take(&mut cw.frame_cull.transforms);
+        let spheres = std::mem::take(&mut prep.spheres);
+        let instance_uploads = self.upload_instances(UploadInstancesInputs {
+            scene,
+            cam: &prep.cam,
+            batches: &prep.batches,
+            transforms,
+            spheres,
+            origins: &cw.frame_cull.origins,
+            debris_instances: &prep.debris_instances,
+            sorted: cw.sorted,
+            vis: &cw.frame_cull.vis,
+            gpu_cull: cw.cull.gpu_cull,
+            max_passes: cw.cull.max_passes,
+            auxiliary_instances: cw.cull.auxiliary_instances,
+            previous_valid: cw.previous_valid,
+            object_motion: cw.cull.object_motion,
+            prepass: fx.effects.prepass,
+            skinned_gpu: cw.cull.skinned_gpu,
+            skinned_batches: &prep.skinned_batches,
+            skinned_plain: prep.skinned_plain,
+            skinned_data: &prep.skinned_data,
+            skinned: &prep.skinned,
+            blended_list: &mut cw.blended_list,
+            content: prep.sorted_content,
+        });
+        stages.end("instance records");
+
+        let moved = ListsMoved {
+            gpu_cull: cw.cull.gpu_cull,
+            sorted: cw.sorted,
+        };
+        ReflectionPass::upload(self, &mut frames.reflection, moved);
+        ProbesPass::upload(self, &mut frames.probes, moved);
+        ViewPass::upload(self, &mut frames.view, moved);
+
+        let uploads = self.upload_frame(UploadFrameInputs {
+            scene,
+            target,
+            crowd_gpu: prep.crowd_gpu,
+            skinned_data: &prep.skinned_data,
+            palette_slots: prep.palette_slots + prep.crowd_frame.previous.len(),
+            joint_matrices: &prep.joint_matrices,
+            prev_joint_matrices: prep
+                .skinned_motion
+                .map(|_| (prep.skinned_section, prep.prev_joint_matrices.as_slice())),
+            crowd_previous_slot: prep
+                .crowd_previous
+                .filter(|_| !prep.crowd_frame.previous.is_empty()),
+            crowd_frame: &prep.crowd_frame,
+            scatter_batches: &mut cw.world_frame.scatter_batches,
+            ribbon_frame: &fx.arenas.ribbon_frame,
+            sprite_instances: &fx.arenas.sprite_instances,
+            overlay_frame: &fx.overlay_frame,
+            overlay_fresh: fx.overlay_fresh,
+            light_slots: &fx.arenas.light_slots,
+        });
+        stages.end("skinned and sprite uploads");
+
+        ParticlesPass::upload(
+            self,
+            &mut frames.particles,
+            ParticlesPlan {
+                frame: &fx.particle_frame,
+                sprites: &fx.arenas.gpu_sprites,
+            },
+        );
+        frames.light_2d = Light2dPass::plan(self, (scene, &fx.arenas.light_slots));
+        Light2dPass::upload(
+            self,
+            &mut frames.light_2d,
+            (scene, &prep.cam, &prep.view_plans, &fx.arenas.light_slots),
+        );
+
+        let frame_uniforms = self.write_frame_uniforms(WriteFrameUniformsInputs {
+            scene,
+            camera: &prep.camera,
+            cam: &prep.cam,
+            light,
+            to_light: cw.to_light,
+            taa: prep.taa,
+            volume_reach: prep.volumetric_fog.as_ref().map_or(0.0, |m| m.reach()),
+            underwater: prep.underwater,
+            scene_water,
+            lights_gpu: &cw.lights_frame.lights_gpu,
+            cascades: &frames.cascade.cascades,
+            cascade_anchor: frames.cascade.anchor,
+            far: frames.far_shadow.view.as_ref(),
+            local_shadows: &cw.lights_frame.local_shadows,
+            shelter: &cw.shadow_inputs.shelter,
+            ground: &cw.shadow_inputs.ground,
+            probe_frame: &prep.probe_frame,
+            active_probes: &prep.active_probes,
+            probe_faces: &prep.probe_faces,
+            reflections: &prep.reflections,
+            ssr: fx.effects.ssr.as_ref(),
+            volumetric_froxels: plans.volumetric.is_some(),
+            aerial_volume: plans.aerial.is_some(),
+        });
+        self.write_sun_and_post(WriteSunAndPostInputs {
+            scene,
+            camera: &prep.camera,
+            cam: &prep.cam,
+            aspect: prep.aspect,
+            light,
+            to_light: cw.to_light,
+            uniform: &frame_uniforms.uniform,
+            post_fx,
+            lens_flare: fx.effects.lens_flare,
+            flare_sources_on: fx.effects.flare_sources_on,
+            glow: fx.glow,
+            taa: prep.taa,
+            sprite_frame: &fx.arenas.sprite_frame,
+        });
+        let fx_frame = self.write_fx_uniforms(WriteFxUniformsInputs {
+            scene,
+            camera: &prep.camera,
+            cam: &prep.cam,
+            view_frustum: &prep.view_frustum,
+            prev_view_proj: cw.world_frame.prev_view_proj,
+            motion_read: fx.effects.motion_read,
+            sun_contact: cw.sun_contact,
+            skinned_motion: prep.skinned_motion,
+            skinned_section: prep.skinned_section,
+            ao_target: fx.effects.ao_target,
+            ao: fx.effects.ao,
+            gi: fx.effects.gi.is_some(),
+            bent: fx.effects.bent,
+            reflection: prep.reflections.first(),
+            reflections: &prep.reflections,
+        });
+        let WriteViewUniformsOutputs { viewport_format } =
+            self.write_view_uniforms(WriteViewUniformsInputs {
+                scene,
+                target,
+                view_plans: &prep.view_plans,
+                uniform: &frame_uniforms.uniform,
+                fx_uniform: &fx_frame.fx_uniform,
+                lights_on: !cw.lights_frame.lights_gpu.is_empty(),
+                light_slots: &fx.arenas.light_slots,
+                fluids: fx.arenas.fluids,
+                particle_soft: fx.particle_frame.soft,
+                post_fx,
+                view_glow_runs: &fx.arenas.view_glow_runs,
+            });
+        let FramePostHistory { gi_copy, taa_blend } =
+            self.write_frame_post_uniforms(WriteFramePostUniformsInputs {
+                cam: &prep.cam,
+                camera: &prep.camera,
+                post_fx,
+                scene,
+                untonemapped: fx.arenas.sprite_frame.untonemapped
+                    || self.has_plate(scene)
+                    || self.authored_environment(scene),
+                ao: fx.effects.ao,
+                gi: fx.effects.gi,
+                dof: fx.effects.dof,
+                motion_blur: fx.effects.motion_blur,
+                depth_bands: fx.effects.depth_bands,
+                screen_blur: fx.effects.screen_blur,
+                contact: cw.lights_frame.contact_rows,
+                ssr: fx.effects.ssr.as_ref(),
+                taa: prep.taa,
+                temporal: prep.temporal,
+                prepass: fx.effects.prepass,
+            });
+        if CloudsPass::runs(scene)
+            && let Some(clouds) = &scene.atmosphere.clouds
+        {
+            let phase = self.phase();
+            let seconds = scene.frame.render_time_s();
+            let sun_dir = clouds.key_direction(scene);
+            self.sky.clouds_low.temporal.prepare(
+                &self.device,
+                &self.queue,
+                (self.width, self.height),
+                crate::clouds::texel_of(&scene.frame.quality),
+                phase,
+                prep.cam.view_proj,
+                scene.frame.origin,
+                seconds,
+                clouds,
+                sun_dir,
+                scene.frame.camera_cut,
+            );
+        }
+        let slot = (self.frame_index % 2) as usize;
+        let gtao = match fx.effects.ao.map(|a| a.method) {
+            Some(AoMethod::Gtao) => true,
+            Some(AoMethod::Ssao | AoMethod::Screen) => false,
+            _ => true,
+        };
+        let lens = post_fx.lens_distortion.filter(|l| l.amount != 0.0);
+        plans.live_sky = LiveSkyPass::bind(self, &mut frames.live_sky, ());
+        plans.clouds = CloudsPass::bind(self, &mut frames.clouds, scene);
+        plans.gi_probes = GiProbesPass::bind(self, &mut frames.gi_probes, ());
+        plans.light_2d = Light2dPass::bind(self, &mut frames.light_2d, scene);
+        let Light2dFrame {
+            size: lightmap_size,
+            lightdir: lightdir_on,
+            written: written_2d,
+        } = frames.light_2d;
+        let lights_2d = written_2d.lights;
+
+        // Data-driven pre-graph compute activation predicates (0 active in pure 2D scenes).
+        let has_visual_meshes = self.world.visual.is_some()
+            && self
+                .cache
+                .meshes
+                .iter()
+                .any(|m| m.surface.as_ref().and_then(|s| s.visual.as_ref()).is_some());
+        let has_deforming_surfaces =
+            self.world.surfaces.is_some() && self.cache.meshes.iter().any(|m| m.surface.is_some());
+        let pre_graph = PreGraphPredicates::evaluate(
+            scene,
+            PreGraphRuntimeFlags {
+                crowd_cull: prep.crowd_gpu,
+                cull_counts: cw.cull.gpu_cull,
+                wind_active: self.world.wind_field.has_work(),
+                trample_active: self.world.trample.has_work(),
+                gpu_trails_active: self.strips.gpu_trails.is_some()
+                    && !scene.effects.trails.is_empty(),
+                sky_lut_pending: self.sky.sky_lut.is_pending(),
+                cloud_shadow_pending: self.sky.cloud_shadow.is_pending(),
+                visual_active: has_visual_meshes || self.world.visual_fluids.is_some(),
+                surfaces_active: has_deforming_surfaces
+                    || (self.world.garments.is_some() && !prep.skinned.garments.is_empty())
+                    || (self.world.pre_skin.is_some() && !prep.skinned.pre_skin.is_empty()),
+                terrain_draws_active: !cw.world_frame.terrain_draws.is_empty(),
+                cover_field_active: cw.world_frame.cover_frame.has_work(),
+                grass_active: self.world.grass.get().is_some() && !scene.world.grass.is_empty(),
+                scatter_active: self.world.scatter.get().is_some()
+                    && (!scene.world.scatters.is_empty() || !scene.objects.crowds.is_empty()),
+            },
+        );
+
+        let passes = self.plan_pass_list(PassListInputs {
+            scene,
+            camera: &prep.camera,
+            effects: &fx.effects,
+            pre_graph,
+            live_sky: plans.live_sky.is_some(),
+            gi_probes: plans.gi_probes.is_some(),
+            particles: fx.particle_frame.any_gpu,
+            light_2d: plans.light_2d.is_some(),
+            metaballs: plans.metaballs.is_some(),
+            froxels: plans.volumetric.is_some(),
+            aerial: plans.aerial.is_some(),
+            cascades: frames.cascade.cascades.len() as u32,
+            far_shadow: frames.far_shadow.drawn(),
+            shelter_redraw: cw.shadow_inputs.shelter_redraw,
+            ground_redraw: cw.shadow_inputs.ground_redraw,
+            local_shadows: &cw.lights_frame.local_shadows,
+            probes: !prep.probe_frame.due.is_empty(),
+            reflections: prep.reflections.len() as u8,
+            views: prep.view_plans.len() as u32,
+            glow: fx.glow,
+            clouds: plans.clouds.is_some(),
+            taa: prep.taa,
+            smaa_t2x: prep.smaa_t2x,
+            after: schedule::AfterGraph {
+                viewport_views: prep
+                    .view_plans
+                    .iter()
+                    .any(|p| matches!(p.dest, views::Dest::Viewport(_))),
+                ui_layers: fx
+                    .overlay_frame
+                    .as_ref()
+                    .is_some_and(|of| !of.layers.is_empty()),
+                overlay: (fx.routed && self.glass_targets.is_some())
+                    || fx.line_frame.overlay.1 > 0
+                    || !scene.ui.paint.is_empty()
+                    || fx
+                        .overlay_frame
+                        .as_ref()
+                        .is_some_and(|of| !of.main_runs().is_empty()),
+                hdr_output: self.display.is_some() && matches!(target, RenderTarget::Surface),
+            },
+        });
+        let PrepareFrameStyliseOutputs { stylise_key } =
+            self.prepare_frame_stylise(PrepareFrameStyliseInputs {
+                scene,
+                camera: &prep.camera,
+                cam: &prep.cam,
+                upscale: prep.upscale,
+                grid_offset: prep.grid_offset,
+                lens,
+                prepass: fx.effects.prepass,
+            });
+        let adjusted = self.prepare_colour_lut(scene);
+        if self.persistent.ensure_history_storage(
+            &self.device,
+            self.history_size(),
+            self.temporal(),
+            self.fsr_history(scene),
+        ) {
+            self.graph.invalidate();
+            self.history.taa_history = None;
+        }
+        self.prepare_graph(PrepareGraphInputs {
+            scene,
+            effects: &fx.effects,
+            fog_depth: prep.volumetric_fog.is_some() && !passes.contains(&FramePass::Prepass),
+            passes,
+            taa: prep.taa,
+            lightmap_size,
+            lightdir_on,
+            gtao,
+            scene_water,
+            distortion: fx.particle_frame.distortion,
+            transmission: cw.transmission,
+            fluids: fx.arenas.fluids,
+            reflections: &prep.reflections,
+            object_space: fx.object_space,
+            oit_mode: cw.oit_mode,
+            fx_half: fx.particle_frame.has_half_res(scene.frame.camera_layers)
+                && fx.effects.prepass,
+            adjusted,
+            lut_index: fx.lut_index,
+            stylise_key,
+        })?;
+        let fsr = self.prepare_fsr(PrepareFsrInputs {
+            scene,
+            cam: &prep.cam,
+            taa: prep.taa,
+            slot,
+        });
+        self.upload_ui(UploadUiInputs {
+            scene,
+            overlay_frame: &fx.overlay_frame,
+            overlay_fresh: fx.overlay_fresh,
+            ui_uniform: uploads.ui_uniform,
+            glass_on: fx.glass_on,
+        });
+        let surface_frame = self.acquire_surface_frame(target, cw.cull.gpu_cull)?;
+        self.update_fx_groups(
+            scene,
+            fx.effects.ao_target || fx.effects.contact,
+            !prep.reflections.is_empty(),
+        );
+        let water_fluids = self.prepare_water_and_fluids(PrepareWaterAndFluidsInputs {
+            scene,
+            cam: &prep.cam,
+            scene_water,
+            reflections: &prep.reflections,
+            prev_view_proj: cw.world_frame.prev_view_proj,
+            water_blur: cw.water_blur && cw.transmission,
+            probe_frame: &prep.probe_frame,
+            probe_faces: &prep.probe_faces,
+            fluids_3d: fx.effects.fluids_3d,
+            face_fluid: fx.face_fluid,
+        });
+        stages.end("uniforms and binds");
+
+        Ok(UploadGraphBoard {
+            instance_uploads,
+            frame_uniforms,
+            fx_frame,
+            viewport_format,
+            gi_copy,
+            taa_blend,
+            slot,
+            gtao,
+            written_2d,
+            lights_2d,
+            fsr,
+            surface_frame,
+            water_fluids,
+        })
+    }
+
+    fn acquire_surface_frame(
+        &mut self,
+        target: &RenderTarget<'_>,
+        gpu_cull: bool,
+    ) -> Result<
+        Option<(
+            wgpu::SurfaceTexture,
+            wgpu::TextureView,
+            Option<wgpu::TextureView>,
+        )>,
+        RenderError,
+    > {
+        let RenderTarget::Surface = target else {
+            return Ok(None);
+        };
+        let (surface, config) = self.surface.as_ref().ok_or_else(|| {
+            RenderError::Unsupported(
+                "RenderTarget::Surface on a renderer created without one".into(),
+            )
+        })?;
+        let asked = self.clock.map(|c| c());
+        let current = surface.get_current_texture();
+        if let (Some(c), Some(t0)) = (self.clock, asked) {
+            self.surface_wait_ms
+                .set(self.surface_wait_ms.get() + c() - t0);
+        }
+        match current {
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
+                let view = t.texture.create_view(&wgpu::TextureViewDescriptor {
+                    format: Some(config.format),
+                    ..Default::default()
+                });
+                let twin = config.view_formats.first().map(|&format| {
+                    t.texture.create_view(&wgpu::TextureViewDescriptor {
+                        format: Some(format),
+                        ..Default::default()
+                    })
+                });
+                Ok(Some((t, view, twin)))
+            }
+            wgpu::CurrentSurfaceTexture::Occluded => {
+                if let Some(gc) = self.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
+                    gc.dropped();
+                }
+                Err(RenderError::SurfaceOccluded)
+            }
+            other => {
+                if let Some(gc) = self.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
+                    gc.dropped();
+                }
+                if let Some(reason) = self.lost() {
+                    return Err(RenderError::DeviceLost(reason));
+                }
+                surface.configure(&self.device, config);
+                Err(RenderError::Surface(format!("{other:?}")))
+            }
+        }
+    }
+}

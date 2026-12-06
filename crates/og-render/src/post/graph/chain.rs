@@ -27,7 +27,9 @@ fn stylise(
         pass,
         FramePass::Paint | FramePass::Watercolor | FramePass::Lines | FramePass::Quantize
     );
-    let prepass = |name: &str, none| tex(cx.graph.try_view(name).filter(|_| lines).unwrap_or(none));
+    let prepass = |target: GraphTarget, none| {
+        tex(cx.graph.try_view(target).filter(|_| lines).unwrap_or(none))
+    };
     // The scene before exposure and the tone curve, which the quantize
     // and lines passes test for conformed colours (the others bind their
     // source).
@@ -52,10 +54,10 @@ fn stylise(
             } else {
                 tex(&passes.far_depth)
             },
-            prepass("gbuffer", &passes.black),
-            prepass("object-space", &passes.no_object),
+            prepass(GraphTarget::GBuffer, &passes.black),
+            prepass(GraphTarget::ObjectSpace, &passes.no_object),
             // The object ids the paint pass keeps its taps within.
-            prepass("outline-id", &passes.black),
+            prepass(GraphTarget::OutlineId, &passes.black),
             tex(cx.stylise.2),
             tex(scene),
         ],
@@ -81,7 +83,7 @@ fn smaa(cx: &BindCx, source: &wgpu::TextureView) -> [(FramePass, wgpu::BindGroup
                 "smaa weights",
                 &smaa.weights_layout,
                 &[
-                    tex(cx.view("smaa.edges")),
+                    tex(cx.view(GraphTarget::SmaaEdges)),
                     cx.sampler(),
                     tex(&smaa.area),
                     tex(&smaa.search),
@@ -94,7 +96,11 @@ fn smaa(cx: &BindCx, source: &wgpu::TextureView) -> [(FramePass, wgpu::BindGroup
             cx.group(
                 "smaa blend",
                 &smaa.blend_layout,
-                &[tex(source), cx.sampler(), tex(cx.view("smaa.weights"))],
+                &[
+                    tex(source),
+                    cx.sampler(),
+                    tex(cx.view(GraphTarget::SmaaWeights)),
+                ],
             ),
         ),
     ]
@@ -106,7 +112,7 @@ impl Chain {
         let untoned = cx.view(untoned(cx.frame));
         let mut groups = HashMap::new();
         for (i, p) in chain_passes(cx.frame).into_iter().enumerate() {
-            let source = cx.view(&ldr_name(i));
+            let source = cx.view(GraphTarget::Ldr(i as u8));
             match p {
                 FramePass::Fxaa => {
                     let g = cx.group("fxaa", &passes.source_layout, &[tex(source), cx.sampler()]);
@@ -140,9 +146,9 @@ impl Chain {
             FramePass::SmaaEdges | FramePass::SmaaWeights => {
                 let smaa = passes.smaa.as_ref().expect("SMAA renderer");
                 let (target, pipeline) = if pass == FramePass::SmaaEdges {
-                    ("smaa.edges", &smaa.edges)
+                    (GraphTarget::SmaaEdges, &smaa.edges)
                 } else {
-                    ("smaa.weights", &smaa.weights)
+                    (GraphTarget::SmaaWeights, &smaa.weights)
                 };
                 fullscreen_pass(
                     encoder,
@@ -196,7 +202,7 @@ impl Chain {
                         let (target, pipeline) = if last {
                             (cx.output, to_output)
                         } else {
-                            (cx.graph.view(&ldr_name(i + 1)), to_chain)
+                            (cx.graph.view(GraphTarget::Ldr((i + 1) as u8)), to_chain)
                         };
                         fullscreen_pass(
                             encoder,

@@ -62,7 +62,7 @@ impl Pass for CloudsPass {
         let depth = r
             .graph
             .depth_mips_view()
-            .or_else(|| r.graph.try_view("lindepth"));
+            .or_else(|| r.graph.try_view(GraphTarget::LinDepth));
         let mut depth_cache = t.depth_cache.borrow_mut();
         let march_group: &wgpu::BindGroup = match depth {
             Some(depth) => depth_cache.get_or_insert_with(depth.clone(), || {
@@ -83,10 +83,10 @@ impl Pass for CloudsPass {
             }),
             None => &t.march_group,
         };
-        let target = r.graph.view("clouds");
-        let target_depth = r.graph.view("clouds.depth");
-        let quarter = r.graph.view("clouds.quarter");
-        let quarter_depth = r.graph.view("clouds.quarter_depth");
+        let target = r.graph.view(GraphTarget::Clouds);
+        let target_depth = r.graph.view(GraphTarget::CloudsDepth);
+        let quarter = r.graph.view(GraphTarget::CloudsQuarter);
+        let quarter_depth = r.graph.view(GraphTarget::CloudsQuarterDepth);
         let (history, history_view) = t.history();
         let (history_depth, history_depth_view) = t.history_depth();
         // Into the colour and the depth: in one pass with a pipeline that writes both, or one pass a target with a

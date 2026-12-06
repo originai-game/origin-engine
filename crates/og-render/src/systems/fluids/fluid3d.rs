@@ -142,14 +142,15 @@ pub(crate) fn views<'a>(
     graph: &'a crate::post::FrameGraph,
     scene_depth: &'a wgpu::TextureView,
 ) -> Option<Fluid3dViews<'a>> {
+    use crate::graph::GraphTarget;
     Some(Fluid3dViews {
         scene_depth,
-        scene_color: graph.try_view("scene-copy")?,
-        depth: graph.try_view("fluid.depth")?,
-        zbuf: graph.try_view("fluid.zbuf")?,
-        thick: graph.try_view("fluid.thick")?,
-        blur: graph.try_view("fluid.blur")?,
-        smooth: graph.try_view("fluid.smooth")?,
+        scene_color: graph.try_view(GraphTarget::SceneCopy)?,
+        depth: graph.try_view(GraphTarget::FluidDepth)?,
+        zbuf: graph.try_view(GraphTarget::FluidZbuf)?,
+        thick: graph.try_view(GraphTarget::FluidThick)?,
+        blur: graph.try_view(GraphTarget::FluidBlur)?,
+        smooth: graph.try_view(GraphTarget::FluidSmooth)?,
     })
 }
 

@@ -144,7 +144,7 @@ impl Renderer {
                     .then(|| {
                         let atlas_view = self.decal_atlas_view();
                         let ao_view = if ao_target || contact {
-                            self.graph.view("ao")
+                            self.graph.view(GraphTarget::Ao)
                         } else {
                             &self.post.white_ao
                         };
@@ -201,25 +201,28 @@ impl Renderer {
         let backface_fx_group = exits.and_then(|_| physical_group(None));
         let scene_depth = self
             .graph
-            .try_view("lindepth")
+            .try_view(GraphTarget::LinDepth)
             .unwrap_or(&self.post.far_depth);
         let particle_group = particle_frame.has_draws().then(|| {
             let copy = self
                 .graph
-                .try_view("scene-copy")
+                .try_view(GraphTarget::SceneCopy)
                 .unwrap_or(&self.post.white);
             self.particles
                 .gpu
                 .draw_group(&self.device, scene_depth, copy)
         });
-        let half_particle_group = self.graph.try_view("fx.half_depth").map(|half_depth| {
-            self.particles
-                .gpu
-                .draw_group(&self.device, half_depth, &self.post.white)
-        });
-        let metaball_groups: Vec<wgpu::BindGroup> = post::FIELD_NAMES
+        let half_particle_group = self
+            .graph
+            .try_view(GraphTarget::FxHalfDepth)
+            .map(|half_depth| {
+                self.particles
+                    .gpu
+                    .draw_group(&self.device, half_depth, &self.post.white)
+            });
+        let metaball_groups: Vec<wgpu::BindGroup> = post::FIELD_TARGETS
             .iter()
-            .map_while(|name| self.graph.try_view(name))
+            .map_while(|&target| self.graph.try_view(target))
             .map(|v| self.world.metaballs.group(&self.device, v))
             .collect();
         let fx_lean = groups.fx_lean.as_ref();

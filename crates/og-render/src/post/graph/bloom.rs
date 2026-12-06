@@ -27,7 +27,7 @@ impl Bloom {
                 up: Vec::new(),
             };
         }
-        let glow = cx.view_of(FramePass::Glow, "glow");
+        let glow = cx.view_of(FramePass::Glow, GraphTarget::Glow);
         if let Some(spd) = cx.graph.bloom_spd() {
             let prefilter = cx.pair(|slot| {
                 cx.passes.bloom_spd.bind_prefilter(
@@ -74,8 +74,9 @@ impl Bloom {
             .filter(|p| matches!(p, FramePass::BloomDown(_)))
             .count() as u32
             + 1;
-        let level =
-            |label: &str, i: u32| cx.post_group(label, cx.view(&bloom_name(i)), black, 0, black);
+        let level = |label: &str, i: u32| {
+            cx.post_group(label, cx.view(GraphTarget::Bloom(i as u8)), black, 0, black)
+        };
         Bloom {
             compute: None,
             prefilter: Some(
@@ -112,7 +113,7 @@ impl Bloom {
             FramePass::BloomPrefilter => fullscreen_pass(
                 encoder,
                 "bloom prefilter",
-                cx.graph.view("bloom.0"),
+                cx.graph.view(GraphTarget::Bloom(0)),
                 CLEAR,
                 passes.prefilter.get(),
                 &self.prefilter.as_ref().expect("bloom bound")[cx.slot],
@@ -120,7 +121,7 @@ impl Bloom {
             FramePass::BloomDown(i) => fullscreen_pass(
                 encoder,
                 "bloom down",
-                cx.graph.view(&bloom_name(i + 1)),
+                cx.graph.view(GraphTarget::Bloom(i as u8 + 1)),
                 CLEAR,
                 passes.down.get(),
                 &self.down[i as usize],
@@ -128,7 +129,7 @@ impl Bloom {
             FramePass::BloomUp(i) => fullscreen_pass(
                 encoder,
                 "bloom up",
-                cx.graph.view(&bloom_name(i)),
+                cx.graph.view(GraphTarget::Bloom(i as u8)),
                 wgpu::LoadOp::Load,
                 passes.up.get(),
                 &self.up[i as usize],

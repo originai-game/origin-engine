@@ -23,7 +23,7 @@ impl Exposure {
             )
         };
         let hist = (auto && !fragment_reduce).then(|| {
-            let out = cx.view("luminance.0");
+            let out = cx.view(GraphTarget::Luminance(0));
             (
                 cx.pair(|slot| passes.exposure_hist.bind(cx.device, cx.source(slot), out)),
                 cx.cfg.post,
@@ -37,7 +37,7 @@ impl Exposure {
         });
         let reduce = if auto && fragment_reduce {
             (0..meter_levels() - 1)
-                .map(|i| source(cx.view(&luminance_name(i)), "reduce"))
+                .map(|i| source(cx.view(GraphTarget::Luminance(i as u8)), "reduce"))
                 .collect()
         } else {
             Vec::new()
@@ -85,7 +85,7 @@ impl Exposure {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("meter votes"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: cx.graph.view("luminance.0"),
+                        view: cx.graph.view(GraphTarget::Luminance(0)),
                         resolve_target: None,
                         depth_slice: None,
                         ops: wgpu::Operations {
@@ -104,7 +104,7 @@ impl Exposure {
             FramePass::Reduce(i) => fullscreen_pass(
                 encoder,
                 "meter reduce",
-                cx.graph.view(&luminance_name(i + 1)),
+                cx.graph.view(GraphTarget::Luminance(i as u8 + 1)),
                 CLEAR,
                 passes.reduce[i as usize].get(),
                 &self.reduce[i as usize],

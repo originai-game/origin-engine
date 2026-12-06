@@ -1,9 +1,10 @@
-//! The passes that draw the scene: the compute before the frame, the
-//! shadow maps, the prepass, what the main pass composes (particles, 2D
-//! lights, fluids, clouds, reflections, views, the froxels), the main pass
-//! itself and what is drawn over the finished frame.
+//! The passes that draw the scene: conditional pre-graph compute passes
+//! (declaring their real GPU buffer accesses), shadows, prepass, composed
+//! passes, main pass (declaring `OitArena` writable storage when OIT is
+//! active), and after-graph overlays.
 
 use super::*;
+use crate::graph::{BufferAccess, GraphBuffer, GraphTarget, PassKey, PassKind};
 
 pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let (passes, cfg) = (cx.passes, cx.cfg);
@@ -11,168 +12,297 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let (prepass, contact) = (cx.prepass, cx.contact);
     let (msaa, gi_copy) = (cx.msaa, cx.gi_copy);
     let fields = cx.fields();
-    let name = p.name();
+    let key = PassKey::Frame(p);
     match p {
-        // Into their own buffers, before every pass: declared first,
-        // reading and writing no graph target, they keep their order at
-        // the frame's start and leave the targets' lifetimes as they are.
-        FramePass::CrowdCull
-        | FramePass::CullCounts
-        | FramePass::Wind
-        | FramePass::WaterFields
-        | FramePass::Trails
-        | FramePass::SkyLut
-        | FramePass::CloudShadow
-        | FramePass::Visual
-        | FramePass::Surfaces
-        | FramePass::TerrainCorners
-        | FramePass::CoverField
-        | FramePass::Grass
-        | FramePass::Scatter => g.pass(name, &[], &[]),
-        // Over the finished frame, after every pass that writes it:
-        // into the output (or the glass source on its way there) and
-        // their own targets, no transient one.
+        // Pre-graph compute passes now declare their real GPU buffer writes
+        // instead of empty `&[], &[]`, so buffer dependency edges and
+        // `touches_transients == false` are derived automatically.
+        FramePass::CrowdCull => {
+            g.add_pass(key, PassKind::Compute)
+                .read_buf(GraphBuffer::GpuCullCommands, BufferAccess::StorageRead)
+                .write_buf(GraphBuffer::CrowdVisible, BufferAccess::StorageWrite);
+        }
+        FramePass::CullCounts => {
+            g.add_pass(key, PassKind::Copy)
+                .read_buf(GraphBuffer::GpuCullCommands, BufferAccess::CopySrc)
+                .read_buf(GraphBuffer::CrowdVisible, BufferAccess::CopySrc)
+                .write_buf(GraphBuffer::GpuCullCounts, BufferAccess::CopyDst);
+        }
+        FramePass::Wind => {
+            g.add_pass(key, PassKind::Compute)
+                .write_buf(GraphBuffer::WindField, BufferAccess::StorageReadWrite);
+        }
+        FramePass::WaterFields => {
+            g.add_pass(key, PassKind::Compute)
+                .write_buf(GraphBuffer::WaterFields, BufferAccess::StorageReadWrite);
+        }
+        FramePass::Trails => {
+            g.add_pass(key, PassKind::Compute)
+                .write_buf(GraphBuffer::Trails, BufferAccess::StorageReadWrite);
+        }
+        FramePass::SkyLut => {
+            g.add_pass(key, PassKind::Compute)
+                .write_buf(GraphBuffer::SkyLut, BufferAccess::StorageWrite);
+        }
+        FramePass::CloudShadow => {
+            g.add_pass(key, PassKind::Compute)
+                .write_buf(GraphBuffer::CloudShadow, BufferAccess::StorageWrite);
+        }
+        FramePass::Visual => {
+            g.add_pass(key, PassKind::Compute)
+                .write_buf(GraphBuffer::VisualSim, BufferAccess::StorageReadWrite);
+        }
+        FramePass::Surfaces => {
+            g.add_pass(key, PassKind::Compute)
+                .read_buf(GraphBuffer::VisualSim, BufferAccess::StorageRead)
+                .write_buf(GraphBuffer::Surfaces, BufferAccess::StorageWrite);
+        }
+        FramePass::TerrainCorners => {
+            g.add_pass(key, PassKind::Compute)
+                .write_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageWrite);
+        }
+        FramePass::CoverField => {
+            g.add_pass(key, PassKind::Compute)
+                .read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead)
+                .write_buf(GraphBuffer::CoverField, BufferAccess::StorageWrite);
+        }
+        FramePass::Grass => {
+            g.add_pass(key, PassKind::Compute)
+                .read_buf(GraphBuffer::WindField, BufferAccess::StorageRead)
+                .read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead)
+                .read_buf(GraphBuffer::CoverField, BufferAccess::StorageRead)
+                .write_buf(GraphBuffer::GrassBlades, BufferAccess::StorageWrite);
+        }
+        FramePass::Scatter => {
+            g.add_pass(key, PassKind::Compute)
+                .read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead)
+                .read_buf(GraphBuffer::CoverField, BufferAccess::StorageRead)
+                .write_buf(GraphBuffer::ScatterDraw, BufferAccess::StorageWrite);
+        }
         FramePass::ViewportViews
         | FramePass::UiLayers
         | FramePass::Overlay
-        | FramePass::HdrOutput => g.pass(name, &[], &["output"]),
+        | FramePass::HdrOutput => {
+            g.pass(key, PassKind::Raster, &[], &[GraphTarget::Output]);
+        }
         FramePass::Cascade(_)
         | FramePass::FarShadow
         | FramePass::Shelter
-        | FramePass::GroundHeights => g.pass(name, &[], &["cascades"]),
-        FramePass::LocalFace(_) => g.pass(name, &[], &["local-shadows"]),
+        | FramePass::GroundHeights => {
+            let mut b = g.pass(key, PassKind::Raster, &[], &[GraphTarget::Cascades]);
+            if has(FramePass::TerrainCorners) {
+                b.read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead);
+            }
+            if has(FramePass::Grass) {
+                b.read_buf(GraphBuffer::GrassBlades, BufferAccess::Indirect);
+            }
+            if has(FramePass::Scatter) {
+                b.read_buf(GraphBuffer::ScatterDraw, BufferAccess::Indirect);
+            }
+        }
+        FramePass::LocalFace(_) => {
+            g.pass(key, PassKind::Raster, &[], &[GraphTarget::LocalShadows]);
+        }
         FramePass::Prepass => {
             let mut writes = vec![
                 prepass_depth(cfg.samples),
-                "gbuffer",
-                "lindepth",
-                "outline-id",
-                "motion-depth",
+                GraphTarget::GBuffer,
+                GraphTarget::LinDepth,
+                GraphTarget::OutlineId,
+                GraphTarget::MotionDepth,
             ];
             if cfg.object_space {
-                writes.push("object-space");
+                writes.push(GraphTarget::ObjectSpace);
             }
-            // Prepass binds `prepass_fx` (placeholder white AO/reflection views)
-            // so `ao` and `reflection` are free to alias with prepass-only scratch.
-            g.pass(name, &[], &writes)
+            let mut b = g.pass(key, PassKind::Raster, &[], &writes);
+            if has(FramePass::TerrainCorners) {
+                b.read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead);
+            }
+            if has(FramePass::Grass) {
+                b.read_buf(GraphBuffer::GrassBlades, BufferAccess::Indirect);
+            }
+            if has(FramePass::Scatter) {
+                b.read_buf(GraphBuffer::ScatterDraw, BufferAccess::Indirect);
+            }
         }
-        // The bodies of water drawn into the prepass's targets over its
-        // depth, after the copy of its view depth they read in the main pass.
-        FramePass::WaterPrepass => g.pass(
-            name,
-            &[
-                prepass_depth(cfg.samples),
-                "gbuffer",
-                "lindepth",
-                "outline-id",
-                "motion-depth",
-            ],
-            &[
-                "under-depth",
-                "gbuffer",
-                "lindepth",
-                "outline-id",
-                "motion-depth",
-            ],
-        ),
-        FramePass::Particles if prepass => g.pass(name, &["lindepth", "gbuffer"], &["particles"]),
-        FramePass::Particles => g.pass(name, &[], &["particles"]),
-        FramePass::Light2d if cfg.lightdir => g.pass(name, &[], &["lightmap", "lightdir"]),
-        FramePass::Light2d => g.pass(name, &[], &["lightmap"]),
-        FramePass::Metaballs => g.pass(name, &[], fields),
-        FramePass::Fluid3d => g.pass(
-            name,
-            &["lindepth"],
-            &[
-                "fluid.depth",
-                "fluid.zbuf",
-                "fluid.thick",
-                "fluid.blur",
-                "fluid.smooth",
-            ],
-        ),
-        // Into the probes' own cubes, not graph targets.
-        FramePass::Probes => g.pass(name, &["cascades", "local-shadows"], &[]),
-        // Into its own cubes and the bound IBL ones.
-        FramePass::LiveSky => g.pass(name, &[], &[]),
-        // With a prepass the march skips foreground-occluded texels and
-        // truncates rays at scene surfaces (the water's among them).
-        FramePass::Clouds if prepass && has(FramePass::DepthMips) => g.pass(
-            name,
-            &[crate::post::depth_mips::DEPTH_MIPS_TARGET],
-            &[
-                "clouds.quarter",
-                "clouds.quarter_depth",
-                "clouds",
-                "clouds.depth",
-            ],
-        ),
-        FramePass::Clouds if prepass => g.pass(
-            name,
-            &["lindepth"],
-            &[
-                "clouds.quarter",
-                "clouds.quarter_depth",
-                "clouds",
-                "clouds.depth",
-            ],
-        ),
-        FramePass::Clouds => g.pass(
-            name,
-            &[],
-            &[
-                "clouds.quarter",
-                "clouds.quarter_depth",
-                "clouds",
-                "clouds.depth",
-            ],
-        ),
-        // Into the irradiance field, sampling cascades for sun visibility.
-        FramePass::GiProbes => g.pass(name, &["cascades"], &[]),
+        FramePass::WaterPrepass => {
+            let mut b = g.pass(
+                key,
+                PassKind::Raster,
+                &[
+                    prepass_depth(cfg.samples),
+                    GraphTarget::GBuffer,
+                    GraphTarget::LinDepth,
+                    GraphTarget::OutlineId,
+                    GraphTarget::MotionDepth,
+                ],
+                &[
+                    GraphTarget::UnderDepth,
+                    GraphTarget::GBuffer,
+                    GraphTarget::LinDepth,
+                    GraphTarget::OutlineId,
+                    GraphTarget::MotionDepth,
+                ],
+            );
+            if has(FramePass::WaterFields) {
+                b.read_buf(GraphBuffer::WaterFields, BufferAccess::StorageRead);
+            }
+        }
+        FramePass::Particles if prepass => {
+            g.add_pass(key, PassKind::Compute)
+                .read_slice(&[GraphTarget::LinDepth, GraphTarget::GBuffer])
+                .write(GraphTarget::Particles)
+                .write_buf(GraphBuffer::ParticleState, BufferAccess::StorageReadWrite);
+        }
+        FramePass::Particles => {
+            g.add_pass(key, PassKind::Compute)
+                .write(GraphTarget::Particles)
+                .write_buf(GraphBuffer::ParticleState, BufferAccess::StorageReadWrite);
+        }
+        FramePass::Light2d if cfg.lightdir => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[],
+                &[GraphTarget::Lightmap, GraphTarget::Lightdir],
+            );
+        }
+        FramePass::Light2d => {
+            g.pass(key, PassKind::Raster, &[], &[GraphTarget::Lightmap]);
+        }
+        FramePass::Metaballs => {
+            g.pass(key, PassKind::Raster, &[], fields);
+        }
+        FramePass::Fluid3d => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::LinDepth],
+                &[
+                    GraphTarget::FluidDepth,
+                    GraphTarget::FluidZbuf,
+                    GraphTarget::FluidThick,
+                    GraphTarget::FluidBlur,
+                    GraphTarget::FluidSmooth,
+                ],
+            );
+        }
+        FramePass::Probes => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::Cascades, GraphTarget::LocalShadows],
+                &[],
+            );
+        }
+        FramePass::LiveSky => {
+            g.pass(key, PassKind::Raster, &[], &[]);
+        }
+        FramePass::Clouds if prepass && has(FramePass::DepthMips) => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::DepthMips],
+                &[
+                    GraphTarget::CloudsQuarter,
+                    GraphTarget::CloudsQuarterDepth,
+                    GraphTarget::Clouds,
+                    GraphTarget::CloudsDepth,
+                ],
+            );
+        }
+        FramePass::Clouds if prepass => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::LinDepth],
+                &[
+                    GraphTarget::CloudsQuarter,
+                    GraphTarget::CloudsQuarterDepth,
+                    GraphTarget::Clouds,
+                    GraphTarget::CloudsDepth,
+                ],
+            );
+        }
+        FramePass::Clouds => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[],
+                &[
+                    GraphTarget::CloudsQuarter,
+                    GraphTarget::CloudsQuarterDepth,
+                    GraphTarget::Clouds,
+                    GraphTarget::CloudsDepth,
+                ],
+            );
+        }
+        FramePass::GiProbes => {
+            g.add_pass(key, PassKind::Compute)
+                .read(GraphTarget::Cascades)
+                .write_buf(GraphBuffer::GiProbes, BufferAccess::StorageReadWrite);
+        }
         FramePass::Reflection(k) => {
-            let mut writes = vec![reflection_target(k, ""), reflection_target(k, "-depth")];
+            let mut writes = vec![GraphTarget::Reflection(k), GraphTarget::ReflectionDepth(k)];
             if msaa {
-                writes.push(reflection_target(k, "-msaa"));
+                writes.push(GraphTarget::ReflectionMsaa(k));
             }
-            g.pass(name, &["cascades", "local-shadows"], &writes)
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::Cascades, GraphTarget::LocalShadows],
+                &writes,
+            );
         }
-        // Views write their own targets (outside the graph); the
-        // imported "views" orders them before the main pass, whose
-        // materials may sample them.
-        FramePass::View(_) => g.pass(name, &["cascades", "local-shadows"], &["views"]),
-        FramePass::Volumetric => g.pass(name, &["cascades", "local-shadows"], &["froxels"]),
-        FramePass::Aerial => g.pass(name, &[], &["air"]),
+        FramePass::View(_) => {
+            g.pass(
+                key,
+                PassKind::Raster,
+                &[GraphTarget::Cascades, GraphTarget::LocalShadows],
+                &[GraphTarget::Views],
+            );
+        }
+        FramePass::Volumetric => {
+            g.pass(
+                key,
+                PassKind::Compute,
+                &[GraphTarget::Cascades, GraphTarget::LocalShadows],
+                &[GraphTarget::Froxels],
+            );
+        }
+        FramePass::Aerial => {
+            g.pass(key, PassKind::Compute, &[], &[GraphTarget::Air]);
+        }
         FramePass::Main => {
-            let mut reads = vec!["cascades", "local-shadows"];
+            let mut reads = vec![GraphTarget::Cascades, GraphTarget::LocalShadows];
             if passes.iter().any(|p| matches!(p, FramePass::View(_))) {
-                reads.push("views");
+                reads.push(GraphTarget::Views);
             }
             if has(FramePass::Volumetric) {
-                reads.push("froxels");
+                reads.push(GraphTarget::Froxels);
             }
             if has(FramePass::Aerial) {
-                reads.push("air");
+                reads.push(GraphTarget::Air);
             }
             if has(FramePass::Ao) || contact {
-                reads.push("ao");
+                reads.push(GraphTarget::Ao);
             }
             if prepass {
-                reads.push("lindepth");
+                reads.push(GraphTarget::LinDepth);
             }
             if has(FramePass::WaterPrepass) {
-                reads.push("under-depth");
+                reads.push(GraphTarget::UnderDepth);
             }
-            // It goes on in the prepass's depth (shares_prepass_depth).
             if shares_prepass_depth(prepass, cfg.samples) {
-                reads.push("depth");
+                reads.push(GraphTarget::Depth);
             }
             if has(FramePass::Particles) {
-                reads.push("particles");
+                reads.push(GraphTarget::Particles);
             }
             if has(FramePass::Light2d) {
-                reads.push("lightmap");
+                reads.push(GraphTarget::Lightmap);
                 if cfg.lightdir {
-                    reads.push("lightdir");
+                    reads.push(GraphTarget::Lightdir);
                 }
             }
             if has(FramePass::Metaballs) {
@@ -180,58 +310,96 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             }
             for k in 0..2u8 {
                 if has(FramePass::Reflection(k)) {
-                    reads.push(reflection_target(k, ""));
+                    reads.push(GraphTarget::Reflection(k));
                 }
             }
             if has(FramePass::Fluid3d) {
-                reads.extend(["fluid.smooth", "fluid.thick"]);
+                reads.extend([GraphTarget::FluidSmooth, GraphTarget::FluidThick]);
             }
             if has(FramePass::Ssr) {
-                reads.push("ssr");
+                reads.push(GraphTarget::Ssr);
             }
             if has(FramePass::Clouds) {
-                reads.extend(["clouds", "clouds.depth"]);
+                reads.extend([GraphTarget::Clouds, GraphTarget::CloudsDepth]);
             }
-            let mut writes = vec!["hdr", "depth"];
+            let mut writes = vec![GraphTarget::Hdr, GraphTarget::Depth];
             if cfg.fog_depth {
-                writes.push("fog-depth");
+                writes.push(GraphTarget::FogDepth);
             }
             if msaa {
-                writes.push("hdr-msaa");
+                writes.push(GraphTarget::HdrMsaa);
             }
             if cfg.water {
-                writes.push("scene-copy");
+                writes.push(GraphTarget::SceneCopy);
             }
-            // Without the water's prepass it draws the view depth under
-            // the water itself (systems/water/under_depth.rs).
             if cfg.water_bodies && !has(FramePass::WaterPrepass) {
-                writes.push("under-depth");
+                writes.push(GraphTarget::UnderDepth);
             }
             if gi_copy {
-                writes.push("gi-write");
+                writes.push(GraphTarget::GiWrite);
             }
             if cfg.oit.is_some() {
-                writes.extend(["oit.accum", "oit.reveal", "oit.front", "oit.emit"]);
+                writes.extend([
+                    GraphTarget::OitAccum,
+                    GraphTarget::OitReveal,
+                    GraphTarget::OitFront,
+                    GraphTarget::OitEmit,
+                ]);
             }
             if cfg.fx_half {
-                writes.extend(["fx.half_depth", "fx.half"]);
+                writes.extend([GraphTarget::FxHalfDepth, GraphTarget::FxHalf]);
             }
             if cfg.taa {
-                writes.push("reactive");
+                writes.push(GraphTarget::Reactive);
             }
-            g.pass(name, &reads, &writes)
+            let mut b = g.pass(key, PassKind::Raster, &reads, &writes);
+            // Declare writable OIT arena storage buffer so the RenderGraph
+            // automatically synthesizes `BarrierOp::RasterStorageBuffer`
+            // for wgpu-flash home-state transitions.
+            if cfg.oit.is_some() {
+                b.write_buf(GraphBuffer::OitArena, BufferAccess::StorageReadWrite);
+            }
+            if has(FramePass::Particles) {
+                b.read_buf(GraphBuffer::ParticleState, BufferAccess::StorageRead);
+            }
+            if has(FramePass::Wind) {
+                b.read_buf(GraphBuffer::WindField, BufferAccess::StorageRead);
+            }
+            if has(FramePass::WaterFields) {
+                b.read_buf(GraphBuffer::WaterFields, BufferAccess::StorageRead);
+            }
+            if has(FramePass::Trails) {
+                b.read_buf(GraphBuffer::Trails, BufferAccess::StorageRead);
+            }
+            if has(FramePass::Grass) {
+                b.read_buf(GraphBuffer::GrassBlades, BufferAccess::Indirect);
+            }
+            if has(FramePass::Scatter) {
+                b.read_buf(GraphBuffer::ScatterDraw, BufferAccess::Indirect);
+            }
+            if has(FramePass::GiProbes) {
+                b.read_buf(GraphBuffer::GiProbes, BufferAccess::StorageRead);
+            }
         }
-        FramePass::Glow => g.pass(name, &[], &["glow"]),
-        // Into the renderer's own targets (`ssr.rs`), the imported `ssr`.
-        FramePass::Ssr => g.pass(
-            name,
-            &[
-                "lindepth",
-                "gbuffer",
-                if cfg.taa { "history-read" } else { "gi-read" },
-            ],
-            &["ssr"],
-        ),
+        FramePass::Glow => {
+            g.pass(key, PassKind::Raster, &[], &[GraphTarget::Glow]);
+        }
+        FramePass::Ssr => {
+            g.pass(
+                key,
+                PassKind::Compute,
+                &[
+                    GraphTarget::LinDepth,
+                    GraphTarget::GBuffer,
+                    if cfg.taa {
+                        GraphTarget::HistoryRead
+                    } else {
+                        GraphTarget::GiRead
+                    },
+                ],
+                &[GraphTarget::Ssr],
+            );
+        }
         _ => unreachable!("{p:?} is not a scene pass"),
-    };
+    }
 }

@@ -52,8 +52,8 @@ impl Pass for SsrPass {
         st.encode(
             &r.device,
             cx.encoder,
-            r.graph.view("lindepth"),
-            r.graph.view("gbuffer"),
+            r.graph.view(GraphTarget::LinDepth),
+            r.graph.view(GraphTarget::GBuffer),
             prev,
             r.phase(),
         );

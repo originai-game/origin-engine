@@ -104,7 +104,7 @@ impl Renderer {
         // The background is drawn in the sky's place, a colour too: it is
         // held in the frame's pre-exposure, which only the shaders know.
         let clear = wgpu::Color::BLACK;
-        let hdr = self.graph.view("hdr");
+        let hdr = self.graph.view(GraphTarget::Hdr);
         let msaa = self.samples > 1;
         let shared_depth = post::shares_prepass_depth(
             self.graph.order().contains(&FramePass::Prepass),
@@ -118,7 +118,7 @@ impl Renderer {
         let overlays = self.world.water.get().filter(|x| x.has_over(water_draws));
         let split = water_copy || transmission_view.is_some();
         let distort = particle_frame.distortion;
-        let fog_depth = self.graph.try_view("fog-depth");
+        let fog_depth = self.graph.try_view(GraphTarget::FogDepth);
         let resolve_depth = |encoder: &mut crate::Encoder, target: &wgpu::TextureView| {
             self.view_depth
                 .get_or_init(|| water::UnderDepth::new(&self.device, &self.frame_layout))
@@ -126,7 +126,7 @@ impl Renderer {
                     &self.device,
                     encoder,
                     frame_bind_group,
-                    self.graph.view("depth"),
+                    self.graph.view(GraphTarget::Depth),
                     self.samples,
                     target,
                 );
@@ -137,7 +137,7 @@ impl Renderer {
         // target beside the HDR one when the frame attaches it (`marked`,
         // post/reactive.rs): cleared by the first such part, loaded by the
         // others.
-        let reactive_view = self.graph.try_view("reactive");
+        let reactive_view = self.graph.try_view(GraphTarget::Reactive);
         let reactive_written = std::cell::Cell::new(false);
         let begin = |encoder: &mut crate::Encoder,
                      first: bool,
@@ -163,7 +163,7 @@ impl Renderer {
             let with_reactive = marked.is_some();
             let (view, resolve_target, store) = if msaa {
                 (
-                    self.graph.view("hdr-msaa"),
+                    self.graph.view(GraphTarget::HdrMsaa),
                     Some(hdr),
                     if keep || fog_depth.is_some() {
                         wgpu::StoreOp::Store
@@ -195,7 +195,7 @@ impl Renderer {
                     label: Some(label),
                     color_attachments: &attachments[..1 + usize::from(with_reactive)],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: self.graph.view("depth"),
+                        view: self.graph.view(GraphTarget::Depth),
                         depth_ops: Some(wgpu::Operations {
                             // The prepass's depth, when it is this pass's
                             // (post::shares_prepass_depth).
@@ -270,9 +270,9 @@ impl Renderer {
         let half_ready =
             if let (Some(half_group), Some(full_depth), Some(half_depth), Some(half_view)) = (
                 half_particle_group,
-                self.graph.try_view("lindepth"),
-                self.graph.try_view("fx.half_depth"),
-                self.graph.try_view("fx.half"),
+                self.graph.try_view(GraphTarget::LinDepth),
+                self.graph.try_view(GraphTarget::FxHalfDepth),
+                self.graph.try_view(GraphTarget::FxHalf),
             ) {
                 let down = self.particles.gpu.half_res.encode_downsample(
                     &self.device,
@@ -353,11 +353,11 @@ impl Renderer {
         // groups 0 and 2 itself.
         let target = Target::of(
             &[Some(if msaa {
-                self.graph.view("hdr-msaa")
+                self.graph.view(GraphTarget::HdrMsaa)
             } else {
                 hdr
             })],
-            Some((self.graph.view("depth"), false)),
+            Some((self.graph.view(GraphTarget::Depth), false)),
         );
         macro_rules! bundled {
             ($part:literal, |$d:ident| $draw:expr) => {{
@@ -439,7 +439,7 @@ impl Renderer {
             || !scatter_batches.impostors.is_empty()
             || !scatter_batches.cards.is_empty();
         let card_depth = (shared_depth && has_scatter_cards)
-            .then(|| self.graph.try_view("lindepth"))
+            .then(|| self.graph.try_view(GraphTarget::LinDepth))
             .flatten()
             .and_then(|v| {
                 self.world
@@ -481,7 +481,7 @@ impl Renderer {
         pass.set_bind_group(2, fx_group, &[]);
         // The clouds the cloud pass marched at half the frame's size, when it ran (pass_clouds.rs): the sky draws
         // them from there.
-        let clouds_view = self.graph.try_view("clouds");
+        let clouds_view = self.graph.try_view(GraphTarget::Clouds);
         let has_clouds_low = clouds_view.is_some();
         // A grounded ground that takes shadows (ground_heights.rs): its own
         // pipeline, the cloud pass's clouds and its openness as group 2.
@@ -521,8 +521,8 @@ impl Renderer {
         let draw_clouds_over_opaque =
             |pass: &mut wgpu::RenderPass, scene_depth: Option<&wgpu::TextureView>| -> u32 {
                 let (Some(clouds), Some(clouds_depth), Some(depth_view), Some(pipeline)) = (
-                    self.graph.try_view("clouds"),
-                    self.graph.try_view("clouds.depth"),
+                    self.graph.try_view(GraphTarget::Clouds),
+                    self.graph.try_view(GraphTarget::CloudsDepth),
                     scene_depth,
                     self.sky.clouds_low.over_opaque.get(),
                 ) else {
@@ -596,12 +596,13 @@ impl Renderer {
             n
         };
         if air && !water_copy {
-            stats.draw_calls += draw_air(&mut pass, self.graph.view("lindepth"));
+            stats.draw_calls += draw_air(&mut pass, self.graph.view(GraphTarget::LinDepth));
         }
         // Without water, composite depth-aware clouds over opaque terrain/meshes
         // before any transmission copy so glass canopies refract the cloud sea.
         if !water_copy && has_clouds_low {
-            stats.draw_calls += draw_clouds_over_opaque(&mut pass, self.graph.try_view("lindepth"));
+            stats.draw_calls +=
+                draw_clouds_over_opaque(&mut pass, self.graph.try_view(GraphTarget::LinDepth));
         }
         if split {
             drop(pass);
@@ -613,7 +614,7 @@ impl Renderer {
                 height: self.height,
                 depth_or_array_layers: 1,
             };
-            if water_copy && let Some(copy) = self.graph.try_view("scene-copy") {
+            if water_copy && let Some(copy) = self.graph.try_view(GraphTarget::SceneCopy) {
                 encoder.copy_texture_to_texture(
                     hdr.texture().as_image_copy(),
                     copy.texture().as_image_copy(),
@@ -624,7 +625,7 @@ impl Renderer {
             // from the depth drawn so far (systems/water/under_depth.rs).
             if !water_draws.is_empty()
                 && !self.graph.order().contains(&FramePass::WaterPrepass)
-                && let Some(target) = self.graph.try_view("under-depth")
+                && let Some(target) = self.graph.try_view(GraphTarget::UnderDepth)
             {
                 resolve_depth(encoder, target);
                 stats.draw_calls += 1;
@@ -677,13 +678,13 @@ impl Renderer {
             // depth (which holds the water's surfaces): the scene copy the
             // water refracted holds none of it.
             if air {
-                stats.draw_calls += draw_air(&mut pass, self.graph.view("lindepth"));
+                stats.draw_calls += draw_air(&mut pass, self.graph.view(GraphTarget::LinDepth));
             }
             // With water, the depth-aware clouds over the opaque surfaces and
             // the water's (so what the water refracts stays clear).
             if water_copy && has_clouds_low {
                 stats.draw_calls +=
-                    draw_clouds_over_opaque(&mut pass, self.graph.try_view("lindepth"));
+                    draw_clouds_over_opaque(&mut pass, self.graph.try_view(GraphTarget::LinDepth));
             }
         }
         // Forward volumetric fog: when 3D froxels are active, apply the volume
@@ -702,7 +703,7 @@ impl Renderer {
                 pass = begin(encoder, false, true, "main (fog)", false);
                 depth
             } else {
-                self.graph.view("lindepth")
+                self.graph.view(GraphTarget::LinDepth)
             };
             self.volumetric
                 .draw_apply(&self.device, &mut pass, frame_bind_group, depth);
@@ -712,9 +713,9 @@ impl Renderer {
         }
         let composite_half_res = |pass: &mut wgpu::RenderPass, marked: bool| {
             let (Some(full_depth), Some(half_view), Some(half_depth)) = (
-                self.graph.try_view("lindepth"),
-                self.graph.try_view("fx.half"),
-                self.graph.try_view("fx.half_depth"),
+                self.graph.try_view(GraphTarget::LinDepth),
+                self.graph.try_view(GraphTarget::FxHalf),
+                self.graph.try_view(GraphTarget::FxHalfDepth),
             ) else {
                 return 0;
             };
@@ -874,7 +875,7 @@ impl Renderer {
                         label: Some("main (oit front)"),
                         color_attachments: &[],
                         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                            view: self.graph.view("depth"),
+                            view: self.graph.view(GraphTarget::Depth),
                             depth_ops: Some(wgpu::Operations {
                                 load: wgpu::LoadOp::Load,
                                 store: wgpu::StoreOp::Store,
@@ -925,13 +926,13 @@ impl Renderer {
                 let mut oit_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("main (oit)"),
                     color_attachments: &[
-                        target("oit.accum", 0.0),
-                        target("oit.reveal", 1.0),
-                        target("oit.front", 0.0),
-                        target("oit.emit", 0.0),
+                        target(GraphTarget::OitAccum, 0.0),
+                        target(GraphTarget::OitReveal, 1.0),
+                        target(GraphTarget::OitFront, 0.0),
+                        target(GraphTarget::OitEmit, 0.0),
                     ],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: self.graph.view("depth"),
+                        view: self.graph.view(GraphTarget::Depth),
                         depth_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Load,
                             store: wgpu::StoreOp::Store,
@@ -1009,7 +1010,7 @@ impl Renderer {
         // behind the shockwave instead of erasing water and smoke.
         if distort {
             drop(pass);
-            if let Some(copy) = self.graph.try_view("scene-copy") {
+            if let Some(copy) = self.graph.try_view(GraphTarget::SceneCopy) {
                 encoder.copy_texture_to_texture(
                     hdr.texture().as_image_copy(),
                     copy.texture().as_image_copy(),
@@ -1086,9 +1087,9 @@ impl Renderer {
         // The lit image for the next frame's GI (`gi-write`).
         if let (true, Some((_, copies))) = (gi_copy, &self.persistent.gi) {
             encoder.copy_texture_to_texture(
-                self.graph.view("hdr").texture().as_image_copy(),
+                self.graph.view(GraphTarget::Hdr).texture().as_image_copy(),
                 copies[cx.slot].texture().as_image_copy(),
-                self.graph.view("hdr").texture().size(),
+                self.graph.view(GraphTarget::Hdr).texture().size(),
             );
         }
     }

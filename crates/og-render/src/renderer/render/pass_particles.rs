@@ -103,7 +103,9 @@ impl Pass for ParticlesPass {
             cx.encoder,
             plan.frame,
             cx.scene_depth,
-            r.graph.try_view("gbuffer").unwrap_or(&r.post.white),
+            r.graph
+                .try_view(GraphTarget::GBuffer)
+                .unwrap_or(&r.post.white),
         );
         st.gpu.expand_sprites(
             &r.device,

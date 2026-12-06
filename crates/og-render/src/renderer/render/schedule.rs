@@ -191,8 +191,7 @@ impl Renderer {
 /// `render` decided from the scene, the quality and the renderer's options.
 #[derive(Default)]
 pub(crate) struct PassDecisions<'a> {
-    pub crowd_cull: bool,
-    pub cull_counts: bool,
+    pub pre_graph: crate::graph::PreGraphPredicates,
     pub live_sky: bool,
     pub gi_probes: bool,
     pub cascades: u32,
@@ -272,28 +271,9 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
             passes.push(p);
         }
     };
-    // The compute before the frame's draws, in the frame encoder's order
-    // (pre_graph.rs): the crowds' cull first, after GPU culling's commands
-    // and before its counts are copied, which the cull writes.
-    if d.crowd_cull {
-        push(FramePass::CrowdCull);
-    }
-    if d.cull_counts {
-        push(FramePass::CullCounts);
-    }
-    for p in [
-        FramePass::Wind,
-        FramePass::WaterFields,
-        FramePass::Trails,
-        FramePass::SkyLut,
-        FramePass::CloudShadow,
-        FramePass::Visual,
-        FramePass::Surfaces,
-        FramePass::TerrainCorners,
-        FramePass::CoverField,
-        FramePass::Grass,
-        FramePass::Scatter,
-    ] {
+    // Data-driven pre-graph compute passes: pure 2D scenes activate zero
+    // 3D world compute passes (`PreGraphPredicates::active_passes()`).
+    for p in d.pre_graph.active_passes() {
         push(p);
     }
     // The live sky's step first: what the frame's passes sample is its

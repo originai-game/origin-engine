@@ -21,8 +21,14 @@ impl Renderer {
             depth_or_array_layers: 1,
         };
         encoder.copy_texture_to_texture(
-            self.graph.view("lindepth").texture().as_image_copy(),
-            self.graph.view("under-depth").texture().as_image_copy(),
+            self.graph
+                .view(GraphTarget::LinDepth)
+                .texture()
+                .as_image_copy(),
+            self.graph
+                .view(GraphTarget::UnderDepth)
+                .texture()
+                .as_image_copy(),
             size,
         );
         let stored = |name| {
@@ -46,10 +52,16 @@ impl Renderer {
         let mut p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("water prepass"),
             color_attachments: &[
-                attachment(self.graph.view("gbuffer"), wgpu::StoreOp::Store),
-                attachment(self.graph.view("lindepth"), wgpu::StoreOp::Store),
-                attachment(self.graph.view("outline-id"), stored("outline-id")),
-                attachment(self.graph.view("motion-depth"), stored("motion-depth")),
+                attachment(self.graph.view(GraphTarget::GBuffer), wgpu::StoreOp::Store),
+                attachment(self.graph.view(GraphTarget::LinDepth), wgpu::StoreOp::Store),
+                attachment(
+                    self.graph.view(GraphTarget::OutlineId),
+                    stored(GraphTarget::OutlineId),
+                ),
+                attachment(
+                    self.graph.view(GraphTarget::MotionDepth),
+                    stored(GraphTarget::MotionDepth),
+                ),
             ],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: self.graph.view(post::prepass_depth(self.samples)),

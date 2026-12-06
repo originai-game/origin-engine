@@ -114,7 +114,9 @@ impl Renderer {
                     frame_bind_group,
                     [
                         scene_depth,
-                        self.graph.try_view("gbuffer").unwrap_or(&self.post.white),
+                        self.graph
+                            .try_view(GraphTarget::GBuffer)
+                            .unwrap_or(&self.post.white),
                     ],
                     false,
                 );
@@ -234,7 +236,7 @@ impl Renderer {
                     &self.frame_layout,
                     encoder,
                     frame_bind_group,
-                    [self.graph.view("depth"), &self.post.white],
+                    [self.graph.view(GraphTarget::Depth), &self.post.white],
                     true,
                 );
             }

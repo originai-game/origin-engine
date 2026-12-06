@@ -61,8 +61,8 @@ impl Pass for CustomPostPass {
             [
                 read,
                 lit,
-                r.graph.view("lindepth"),
-                r.graph.view("gbuffer"),
+                r.graph.view(GraphTarget::LinDepth),
+                r.graph.view(GraphTarget::GBuffer),
                 write,
             ],
             &r.post.exposure.pre.view,

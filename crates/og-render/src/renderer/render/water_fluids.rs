@@ -48,23 +48,20 @@ impl Renderer {
     ) -> PrepareWaterAndFluidsOutputs {
         let scene_depth = self
             .graph
-            .try_view("lindepth")
+            .try_view(GraphTarget::LinDepth)
             .unwrap_or(&self.post.far_depth);
         let reflection_views: Vec<(usize, &wgpu::TextureView)> = reflections
             .iter()
             .enumerate()
             .filter_map(|(k, r)| {
-                Some((
-                    r.0,
-                    self.graph.try_view(post::reflection_target(k as u8, ""))?,
-                ))
+                Some((r.0, self.graph.try_view(GraphTarget::Reflection(k as u8))?))
             })
             .collect();
         // The bodies through the scene's copy, over the view depth of what
         // lies under them (the prepass's before the water's prepass; far
         // without a prepass: the water counts as deep).
         let water_draws = match (
-            self.graph.try_view("scene-copy"),
+            self.graph.try_view(GraphTarget::SceneCopy),
             self.world.water.get_mut(),
         ) {
             (Some(copy), Some(water)) if !scene_water.is_empty() => {
@@ -89,7 +86,7 @@ impl Renderer {
                         blur_mips,
                         under_depth: self
                             .graph
-                            .try_view("under-depth")
+                            .try_view(GraphTarget::UnderDepth)
                             .unwrap_or(&self.post.far_depth),
                         planar: &reflection_views,
                         traced,

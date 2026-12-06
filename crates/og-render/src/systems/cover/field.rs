@@ -166,6 +166,13 @@ pub(crate) struct CoverFieldFrame {
     groups: u32,
 }
 
+impl CoverFieldFrame {
+    #[inline]
+    pub(crate) fn has_work(&self) -> bool {
+        !self.dispatches.is_empty()
+    }
+}
+
 pub(crate) struct CoverField {
     size: FieldSize,
     texels: wgpu::TextureView,

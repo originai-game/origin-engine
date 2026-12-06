@@ -67,7 +67,7 @@ impl BindCx<'_> {
     pub fn fx_after(&self, a: &wgpu::TextureView, b: &wgpu::TextureView) -> wgpu::BindGroup {
         let depth = self
             .graph
-            .try_view("depth.resolved")
+            .try_view(GraphTarget::DepthResolved)
             .unwrap_or_else(|| self.depth());
         self.fx_after_depth(a, depth, &self.passes.far_depth, b)
     }
@@ -85,7 +85,7 @@ impl BindCx<'_> {
 }
 
 /// An effect pass: its entry point and the target it draws into.
-pub(super) type Draw = (&'static str, &'static str);
+pub(super) type Draw = (&'static str, GraphTarget);
 
 /// The effect passes' bind groups.
 pub(super) struct Fx {
@@ -107,8 +107,13 @@ impl Fx {
             .collect();
         let zoom = (cx.has(FramePass::ScreenBlur) && cx.cfg.zoom_blur).then(|| {
             [
-                cx.pair(|_| cx.fx_after(cx.view("zoom.0"), &cx.passes.black)),
-                cx.pair(|slot| cx.fx_after(cx.view("zoom.1"), cx.stage(cx.names.after_mb, slot))),
+                cx.pair(|_| cx.fx_after(cx.view(GraphTarget::Zoom(0)), &cx.passes.black)),
+                cx.pair(|slot| {
+                    cx.fx_after(
+                        cx.view(GraphTarget::Zoom(1)),
+                        cx.stage(cx.targets.after_mb, slot),
+                    )
+                }),
             ]
         });
         Fx { groups, zoom }
@@ -127,9 +132,13 @@ impl Fx {
             && let Some(zoom) = &self.zoom
         {
             for (entry, target, group) in [
-                ("fs_zoom_fine", "zoom.0", &self.groups[&pass][cx.slot]),
-                ("fs_zoom_middle", "zoom.1", &zoom[0][cx.slot]),
-                ("fs_zoom_coarse", "hdr.blur", &zoom[1][cx.slot]),
+                (
+                    "fs_zoom_fine",
+                    GraphTarget::Zoom(0),
+                    &self.groups[&pass][cx.slot],
+                ),
+                ("fs_zoom_middle", GraphTarget::Zoom(1), &zoom[0][cx.slot]),
+                ("fs_zoom_coarse", GraphTarget::HdrBlur, &zoom[1][cx.slot]),
             ] {
                 fullscreen_pass(
                     encoder,

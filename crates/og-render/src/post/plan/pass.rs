@@ -1,10 +1,89 @@
 //! The passes of a frame, as the render graph names them.
 
-use super::*;
+use crate::graph::GraphTarget;
+
+/// The typed [`GraphTarget`]s of the lit image as the effects hand it on:
+/// after the main pass (and outlines), after TAA (`None`: the history),
+/// after depth of field, motion blur, screen blur and custom post passes.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::post) struct LitTargets {
+    pub(in crate::post) banded: GraphTarget,
+    pub(in crate::post) lit: GraphTarget,
+    pub(in crate::post) main: GraphTarget,
+    /// `None` when TAA writes the history.
+    pub(in crate::post) aa: Option<GraphTarget>,
+    pub(in crate::post) after_dof: Option<GraphTarget>,
+    pub(in crate::post) after_mb: Option<GraphTarget>,
+    pub(in crate::post) before_custom: Option<GraphTarget>,
+    pub(in crate::post) last: Option<GraphTarget>,
+}
+
+pub(in crate::post) fn lit_targets(passes: &[FramePass]) -> LitTargets {
+    let has = |p| passes.contains(&p);
+    let banded = if has(FramePass::DepthBands) {
+        GraphTarget::HdrBands
+    } else {
+        GraphTarget::Hdr
+    };
+    let lit = if has(FramePass::FogOfWar) {
+        GraphTarget::HdrSight
+    } else {
+        banded
+    };
+    let main = if has(FramePass::OutlineWide) {
+        GraphTarget::HdrWide
+    } else if has(FramePass::Outline) {
+        GraphTarget::HdrOutline
+    } else {
+        lit
+    };
+    let aa = (!has(FramePass::Taa)).then_some(main);
+    let after_dof = if has(FramePass::DofComposite) {
+        Some(GraphTarget::HdrDof)
+    } else {
+        aa
+    };
+    let after_mb = if has(FramePass::MotionBlur) {
+        Some(GraphTarget::HdrMb)
+    } else {
+        after_dof
+    };
+    let before_custom = if has(FramePass::ScreenBlur) {
+        Some(GraphTarget::HdrBlur)
+    } else {
+        after_mb
+    };
+    let customs = passes
+        .iter()
+        .filter(|p| matches!(p, FramePass::CustomPost(_)))
+        .count();
+    let last = match customs {
+        0 => before_custom,
+        n => Some(GraphTarget::CustomPost((n - 1) as u8)),
+    };
+    LitTargets {
+        banded,
+        lit,
+        main,
+        aa,
+        after_dof,
+        after_mb,
+        before_custom,
+        last,
+    }
+}
+
+/// The metaball field targets, by field.
+pub(crate) const FIELD_TARGETS: [GraphTarget; crate::FIELDS] = [
+    GraphTarget::Metaballs(0),
+    GraphTarget::Metaballs(1),
+    GraphTarget::Metaballs(2),
+    GraphTarget::Metaballs(3),
+];
 
 /// One pass of a frame, as the render graph knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum FramePass {
+pub enum FramePass {
     /// The compute before the frame's draws, which the passes after it
     /// read (renderer/render/pre_graph.rs): the crowds' cull on the GPU,
     /// the GPU culling's counts copied for their readback, the wind
@@ -218,11 +297,11 @@ pub(crate) fn jfa_first(widest: f32) -> u32 {
 /// The jump flood target jump `i` reads and the one it writes: from the
 /// seeds' `outline-jfa.a`, back and forth, the last (an even count) back
 /// in `.a`, which `OutlineWide` reads.
-pub(crate) fn jfa_targets(i: u32) -> (&'static str, &'static str) {
+pub(crate) fn jfa_targets(i: u32) -> (GraphTarget, GraphTarget) {
     if i.is_multiple_of(2) {
-        ("outline-jfa.a", "outline-jfa.b")
+        (GraphTarget::OutlineJfaA, GraphTarget::OutlineJfaB)
     } else {
-        ("outline-jfa.b", "outline-jfa.a")
+        (GraphTarget::OutlineJfaB, GraphTarget::OutlineJfaA)
     }
 }
 
@@ -252,14 +331,9 @@ pub(crate) fn chain_passes(passes: &[FramePass]) -> Vec<FramePass> {
 /// exposure and the tone curve, which the quantize and lines passes read
 /// beside their source to tell conformed art (`Scene::add_conformed_colors`) by the
 /// colour it was drawn in, whatever curve the look draws it through.
-pub(crate) fn untoned(passes: &[FramePass]) -> &'static str {
-    let names = lit_names(passes);
-    names.last.unwrap_or(names.main)
-}
-
-/// The chain's target pass `i` reads (the tonemap writes `ldr.0`).
-pub(in crate::post) fn ldr_name(i: usize) -> String {
-    format!("ldr.{i}")
+pub(crate) fn untoned(passes: &[FramePass]) -> GraphTarget {
+    let targets = lit_targets(passes);
+    targets.last.unwrap_or(targets.main)
 }
 
 impl FramePass {
@@ -375,7 +449,7 @@ impl FramePass {
             FramePass::Clouds => "clouds".into(),
             FramePass::GiProbes => "gi-probes".into(),
             FramePass::Probes => "reflection-probes".into(),
-            FramePass::Reflection(k) => reflection_target(k, "").into(),
+            FramePass::Reflection(k) => GraphTarget::Reflection(k).label(),
             FramePass::View(i) => format!("view-{i}"),
             FramePass::Volumetric => "volumetric".into(),
             FramePass::Aerial => "aerial".into(),

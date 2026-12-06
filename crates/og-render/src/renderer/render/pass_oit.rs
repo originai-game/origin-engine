@@ -568,10 +568,10 @@ impl Renderer {
         let Some((layout, pipeline)) = self.oit.resolver.get(samples, None) else {
             return 0;
         };
-        let accum = self.graph.view("oit.accum");
-        let reveal = self.graph.view("oit.reveal");
-        let front = self.graph.view("oit.front");
-        let emit = self.graph.view("oit.emit");
+        let accum = self.graph.view(GraphTarget::OitAccum);
+        let reveal = self.graph.view(GraphTarget::OitReveal);
+        let front = self.graph.view(GraphTarget::OitFront);
+        let emit = self.graph.view(GraphTarget::OitEmit);
         let key = (
             layout.clone(),
             [accum.clone(), reveal.clone(), front.clone(), emit.clone()],
@@ -619,12 +619,12 @@ impl Renderer {
         let Some((layout, pipeline)) = self.oit.resolver.get(samples, list_limit) else {
             return 0;
         };
-        let accum = self.graph.view("oit.accum");
-        let reveal = self.graph.view("oit.reveal");
-        let front = self.graph.view("oit.front");
-        let emit = self.graph.view("oit.emit");
+        let accum = self.graph.view(GraphTarget::OitAccum);
+        let reveal = self.graph.view(GraphTarget::OitReveal);
+        let front = self.graph.view(GraphTarget::OitFront);
+        let emit = self.graph.view(GraphTarget::OitEmit);
         let list_extra = list.then(|| {
-            let depth = self.graph.view("depth");
+            let depth = self.graph.view(GraphTarget::Depth);
             let arena = self.oit.arena.as_ref().expect("a list frame's arena");
             (depth, &arena.buffer)
         });
@@ -648,9 +648,9 @@ impl Renderer {
             bind_group(&self.device, "oit resolve", layout, &resources)
         });
         let view = if self.samples > 1 {
-            self.graph.view("hdr-msaa")
+            self.graph.view(GraphTarget::HdrMsaa)
         } else {
-            self.graph.view("hdr")
+            self.graph.view(GraphTarget::Hdr)
         };
         let attachments = [
             Some(wgpu::RenderPassColorAttachment {

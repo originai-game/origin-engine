@@ -42,7 +42,7 @@ impl ContactShadows {
             &[
                 (0, passes.fx_buffer.as_entire_binding()),
                 (6, masks.as_entire_binding()),
-                (9, tex(cx.view("ao.layer.1"))),
+                (9, tex(cx.view(GraphTarget::AoLayer(1)))),
             ],
         );
         Some(ContactShadows {

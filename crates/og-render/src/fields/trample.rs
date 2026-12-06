@@ -427,6 +427,12 @@ impl Trample {
         self.stood = pushers.iter().map(|(p, at)| (p.entity, *at)).collect();
     }
 
+    /// Whether the trample map has GPU compute steps to encode this frame.
+    #[inline]
+    pub(crate) fn has_work(&self) -> bool {
+        self.gpu.is_some() && self.steps > 0
+    }
+
     /// Records this frame's steps, before the grass generates.
     pub(crate) fn encode(&self, encoder: &mut crate::Encoder) {
         let Some(gpu) = self.gpu.as_ref().filter(|_| self.steps > 0) else {

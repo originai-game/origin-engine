@@ -230,6 +230,12 @@ impl SkyLut {
         !had
     }
 
+    /// Whether the sky-view LUT has a pending compute update this frame.
+    #[inline]
+    pub(crate) fn is_pending(&self) -> bool {
+        self.pending && self.pass.is_some()
+    }
+
     /// Dispatches the LUT compute pass when dirty and pipeline is compiled.
     pub(crate) fn encode(&mut self, encoder: &mut crate::Encoder) {
         if !self.pending {

@@ -32,8 +32,8 @@ pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
             };
             cx.pair(|slot| cx.fx_ao(previous(slot), cx.depth(), d_mips, black))
         }
-        FramePass::AoBlur => cx.pair(|_| cx.fx(black, cx.view("ao.raw"))),
-        FramePass::AoUpsample => cx.pair(|_| cx.fx(black, cx.view("ao.blur"))),
+        FramePass::AoBlur => cx.pair(|_| cx.fx(black, cx.view(GraphTarget::AoRaw))),
+        FramePass::AoUpsample => cx.pair(|_| cx.fx(black, cx.view(GraphTarget::AoBlur))),
         _ => return None,
     })
 }
@@ -43,16 +43,19 @@ pub(super) fn draw(cx: &PostCx, pass: FramePass) -> Option<fx::Draw> {
     let gi = cx.graph.cfg.is_some_and(|c| c.gi);
     // GTAO with its bent normals: four channels blurred as the GI's.
     let bent = cx.graph.cfg.is_some_and(|c| c.bent);
-    let half = cx.graph.try_view("ao.blur").is_some();
-    let ao = "ao.layer.0";
+    let half = cx.graph.try_view(GraphTarget::AoBlur).is_some();
+    let ao = GraphTarget::AoLayer(0);
     Some(match pass {
-        FramePass::Ao if gi => ("fs_ssgi", "ao.raw"),
-        FramePass::Ao if bent => ("fs_gtao_bent", "ao.raw"),
-        FramePass::Ao => (if cx.gtao { "fs_gtao" } else { "fs_ssao" }, "ao.raw"),
-        FramePass::AoBlur if bent => ("fs_gi_blur", if half { "ao.blur" } else { ao }),
+        FramePass::Ao if gi => ("fs_ssgi", GraphTarget::AoRaw),
+        FramePass::Ao if bent => ("fs_gtao_bent", GraphTarget::AoRaw),
+        FramePass::Ao => (
+            if cx.gtao { "fs_gtao" } else { "fs_ssao" },
+            GraphTarget::AoRaw,
+        ),
+        FramePass::AoBlur if bent => ("fs_gi_blur", if half { GraphTarget::AoBlur } else { ao }),
         // Half resolution: the blur's depth is at twice its texel, which
         // gathers do not read.
-        FramePass::AoBlur if half => ("fs_ao_blur", "ao.blur"),
+        FramePass::AoBlur if half => ("fs_ao_blur", GraphTarget::AoBlur),
         FramePass::AoBlur => (AO_BLUR_GATHER, ao),
         FramePass::AoUpsample if gi || bent => ("fs_gi_upsample", ao),
         FramePass::AoUpsample => ("fs_ao_upsample", ao),

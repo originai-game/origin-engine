@@ -1,0 +1,414 @@
+//! Typed resource, pass, layout-key, and error definitions for RenderGraph v2.
+
+use super::compile::GraphPlan;
+use crate::post::FramePass;
+use std::fmt;
+
+/// Strongly-typed texture target handle in the render graph (replaces all
+/// string literals and `post/plan/names.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum GraphTarget {
+    // Imported persistent targets
+    Cascades,
+    LocalShadows,
+    Views,
+    Output,
+    Particles,
+    Froxels,
+    Air,
+    HistoryRead,
+    HistoryWrite,
+    HistoryDepthRead,
+    HistoryDepthWrite,
+    Ssr,
+    DepthMips,
+    SmaaRead,
+    SmaaWrite,
+    GiRead,
+    GiWrite,
+    BloomDown,
+    BloomUp,
+    Exposure,
+    // Core HDR / depth / prepass transients
+    Hdr,
+    SceneCopy,
+    HdrMsaa,
+    FogDepth,
+    OitAccum,
+    OitReveal,
+    OitFront,
+    OitEmit,
+    FxHalfDepth,
+    FxHalf,
+    Reactive,
+    Depth,
+    DepthResolved,
+    PreDepth,
+    GBuffer,
+    LinDepth,
+    OutlineId,
+    MotionDepth,
+    ObjectSpace,
+    UnderDepth,
+    // AO / GI
+    AoRaw,
+    AoBlur,
+    Ao,
+    AoLayer(u8),
+    // Composed scene targets
+    Lightmap,
+    Lightdir,
+    Metaballs(u8),
+    FluidDepth,
+    FluidZbuf,
+    FluidThick,
+    FluidBlur,
+    FluidSmooth,
+    Reflection(u8),
+    ReflectionDepth(u8),
+    ReflectionMsaa(u8),
+    Glow,
+    Clouds,
+    CloudsDepth,
+    CloudsQuarter,
+    CloudsQuarterDepth,
+    // Post & stylise chain targets
+    TaaMovingTiles,
+    TaaMoving,
+    Ldr(u8),
+    SmaaEdges,
+    SmaaWeights,
+    HdrBands,
+    DepthRange(u8),
+    HdrSight,
+    OutlineJfaA,
+    OutlineJfaB,
+    HdrOutline,
+    HdrWide,
+    HdrDof,
+    HdrMb,
+    HdrBlur,
+    Zoom(u8),
+    DofCoc,
+    DofGather,
+    DofBlur,
+    MotionX,
+    MotionTile,
+    MotionNeighbor,
+    CustomPost(u8),
+    Luminance(u8),
+    Bloom(u8),
+    FlareRaw,
+    FlareX,
+    Flare,
+    FlareVis,
+    /// Arbitrary typed target handle for unit tests or custom sub-graphs.
+    Custom(u16),
+}
+
+impl GraphTarget {
+    /// Human-readable label for diagnostics, errors, and GPU debug markers.
+    pub fn label(self) -> String {
+        match self {
+            Self::Cascades => "cascades".into(),
+            Self::LocalShadows => "local-shadows".into(),
+            Self::Views => "views".into(),
+            Self::Output => "output".into(),
+            Self::Particles => "particles".into(),
+            Self::Froxels => "froxels".into(),
+            Self::Air => "air".into(),
+            Self::HistoryRead => "history-read".into(),
+            Self::HistoryWrite => "history-write".into(),
+            Self::HistoryDepthRead => "history-depth-read".into(),
+            Self::HistoryDepthWrite => "history-depth-write".into(),
+            Self::Ssr => "ssr".into(),
+            Self::DepthMips => "depth-mips".into(),
+            Self::SmaaRead => "smaa-read".into(),
+            Self::SmaaWrite => "smaa-write".into(),
+            Self::GiRead => "gi-read".into(),
+            Self::GiWrite => "gi-write".into(),
+            Self::BloomDown => "bloom.spd.down".into(),
+            Self::BloomUp => "bloom.spd.up".into(),
+            Self::Exposure => "exposure".into(),
+            Self::Hdr => "hdr".into(),
+            Self::SceneCopy => "scene-copy".into(),
+            Self::HdrMsaa => "hdr-msaa".into(),
+            Self::FogDepth => "fog-depth".into(),
+            Self::OitAccum => "oit.accum".into(),
+            Self::OitReveal => "oit.reveal".into(),
+            Self::OitFront => "oit.front".into(),
+            Self::OitEmit => "oit.emit".into(),
+            Self::FxHalfDepth => "fx.half_depth".into(),
+            Self::FxHalf => "fx.half".into(),
+            Self::Reactive => "reactive".into(),
+            Self::Depth => "depth".into(),
+            Self::DepthResolved => "depth.resolved".into(),
+            Self::PreDepth => "pre-depth".into(),
+            Self::GBuffer => "gbuffer".into(),
+            Self::LinDepth => "lindepth".into(),
+            Self::OutlineId => "outline-id".into(),
+            Self::MotionDepth => "motion-depth".into(),
+            Self::ObjectSpace => "object-space".into(),
+            Self::UnderDepth => "under-depth".into(),
+            Self::AoRaw => "ao.raw".into(),
+            Self::AoBlur => "ao.blur".into(),
+            Self::Ao => "ao".into(),
+            Self::AoLayer(i) => format!("ao.layer.{i}"),
+            Self::Lightmap => "lightmap".into(),
+            Self::Lightdir => "lightdir".into(),
+            Self::Metaballs(0) => "metaballs".into(),
+            Self::Metaballs(i) => format!("metaballs.{i}"),
+            Self::FluidDepth => "fluid.depth".into(),
+            Self::FluidZbuf => "fluid.zbuf".into(),
+            Self::FluidThick => "fluid.thick".into(),
+            Self::FluidBlur => "fluid.blur".into(),
+            Self::FluidSmooth => "fluid.smooth".into(),
+            Self::Reflection(0) => "reflection".into(),
+            Self::Reflection(k) => format!("reflection.{k}"),
+            Self::ReflectionDepth(0) => "reflection-depth".into(),
+            Self::ReflectionDepth(k) => format!("reflection.{k}-depth"),
+            Self::ReflectionMsaa(0) => "reflection-msaa".into(),
+            Self::ReflectionMsaa(k) => format!("reflection.{k}-msaa"),
+            Self::Glow => "glow".into(),
+            Self::Clouds => "clouds".into(),
+            Self::CloudsDepth => "clouds.depth".into(),
+            Self::CloudsQuarter => "clouds.quarter".into(),
+            Self::CloudsQuarterDepth => "clouds.quarter_depth".into(),
+            Self::TaaMovingTiles => "taa.moving.tiles".into(),
+            Self::TaaMoving => "taa.moving".into(),
+            Self::Ldr(i) => format!("ldr.{i}"),
+            Self::SmaaEdges => "smaa.edges".into(),
+            Self::SmaaWeights => "smaa.weights".into(),
+            Self::HdrBands => "hdr.bands".into(),
+            Self::DepthRange(i) => format!("depth.range{i}"),
+            Self::HdrSight => "hdr.sight".into(),
+            Self::OutlineJfaA => "outline-jfa.a".into(),
+            Self::OutlineJfaB => "outline-jfa.b".into(),
+            Self::HdrOutline => "hdr.outline".into(),
+            Self::HdrWide => "hdr.wide".into(),
+            Self::HdrDof => "hdr.dof".into(),
+            Self::HdrMb => "hdr.mb".into(),
+            Self::HdrBlur => "hdr.blur".into(),
+            Self::Zoom(i) => format!("zoom.{i}"),
+            Self::DofCoc => "dof.coc".into(),
+            Self::DofGather => "dof.gather".into(),
+            Self::DofBlur => "dof.blur".into(),
+            Self::MotionX => "motion.x".into(),
+            Self::MotionTile => "motion.tile".into(),
+            Self::MotionNeighbor => "motion.neighbor".into(),
+            Self::CustomPost(i) => format!("hdr.post.{i}"),
+            Self::Luminance(i) => format!("luminance.{i}"),
+            Self::Bloom(i) => format!("bloom.{i}"),
+            Self::FlareRaw => "flare.raw".into(),
+            Self::FlareX => "flare.x".into(),
+            Self::Flare => "flare".into(),
+            Self::FlareVis => "flare.vis".into(),
+            Self::Custom(id) => format!("custom.target.{id}"),
+        }
+    }
+}
+
+/// Strongly-typed GPU buffer handle modeled by the render graph for exact
+/// dependency ordering and `wgpu-flash` barrier synthesis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum GraphBuffer {
+    OitArena,
+    GpuCullCommands,
+    GpuCullCounts,
+    CrowdVisible,
+    WindField,
+    WaterFields,
+    Trails,
+    SkyLut,
+    CloudShadow,
+    VisualSim,
+    Surfaces,
+    TerrainCorners,
+    CoverField,
+    GrassBlades,
+    ScatterDraw,
+    ParticleState,
+    GiProbes,
+    ExposureHistogram,
+    Custom(u16),
+}
+
+/// Execution kind of a render graph pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PassKind {
+    Compute,
+    Raster,
+    Copy,
+}
+
+/// How a pass accesses a GPU buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BufferAccess {
+    Uniform,
+    StorageRead,
+    StorageWrite,
+    StorageReadWrite,
+    Indirect,
+    Vertex,
+    Index,
+    CopySrc,
+    CopyDst,
+}
+
+impl BufferAccess {
+    #[inline]
+    pub const fn is_write(self) -> bool {
+        matches!(
+            self,
+            Self::StorageWrite | Self::StorageReadWrite | Self::CopyDst
+        )
+    }
+
+    #[inline]
+    pub const fn to_wgpu_uses(self) -> wgpu::BufferUses {
+        match self {
+            Self::Uniform => wgpu::BufferUses::UNIFORM,
+            Self::StorageRead => wgpu::BufferUses::STORAGE_READ_ONLY,
+            Self::StorageWrite | Self::StorageReadWrite => wgpu::BufferUses::STORAGE_READ_WRITE,
+            Self::Indirect => wgpu::BufferUses::INDIRECT,
+            Self::Vertex => wgpu::BufferUses::VERTEX,
+            Self::Index => wgpu::BufferUses::INDEX,
+            Self::CopySrc => wgpu::BufferUses::COPY_SRC,
+            Self::CopyDst => wgpu::BufferUses::COPY_DST,
+        }
+    }
+}
+
+/// Strongly-typed pass identifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PassKey {
+    Frame(FramePass),
+    Custom(u16),
+}
+
+impl PassKey {
+    pub fn label(self) -> String {
+        match self {
+            Self::Frame(p) => p.name(),
+            Self::Custom(id) => format!("pass.{id}"),
+        }
+    }
+}
+
+/// A texture the graph allocates for one frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TargetDesc {
+    pub width: u32,
+    pub height: u32,
+    /// Array layers; one for an ordinary 2D target.
+    pub layers: u32,
+    pub format: wgpu::TextureFormat,
+    /// 1, or the MSAA sample count.
+    pub samples: u32,
+    pub usage: wgpu::TextureUsages,
+}
+
+impl TargetDesc {
+    /// Whether two texture descriptions can share the same physical allocation
+    /// by unioning their usage flags.
+    ///
+    /// `STORAGE_BINDING` is never merged onto a non-storage target: on Vulkan
+    /// drivers, `VK_IMAGE_USAGE_STORAGE_BIT` disables delta color compression
+    /// (DCC) across every pass that aliases the physical texture.
+    pub(crate) fn compatible_with(self, other: TargetDesc) -> bool {
+        self.width == other.width
+            && self.height == other.height
+            && self.layers == other.layers
+            && self.format == other.format
+            && self.samples == other.samples
+            && self.usage.contains(wgpu::TextureUsages::STORAGE_BINDING)
+                == other.usage.contains(wgpu::TextureUsages::STORAGE_BINDING)
+    }
+}
+
+/// Structural key identifying when transient texture allocation & post `Bindings`
+/// can be reused even if non-transient-writing passes (e.g. dynamic `LocalFace`,
+/// `Cascade`, `Probes`, or pre-graph compute passes) are added or removed.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TransientLayoutKey {
+    pub transient_passes: Vec<FramePass>,
+    pub lut_key: Option<(u64, usize)>,
+    pub stylise_key: u64,
+    pub sight_key: u64,
+}
+
+impl TransientLayoutKey {
+    /// Derives the structural key automatically from a compiled [`GraphPlan`]
+    /// using each pass's computed `touches_transients` bit (zero manual
+    /// `binds_nothing` enumeration).
+    pub fn from_plan(
+        passes: &[FramePass],
+        plan: &GraphPlan,
+        lut_key: Option<(u64, usize)>,
+        stylise_key: u64,
+        sight_key: u64,
+    ) -> Self {
+        let transient_passes = passes
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, &p)| plan.touches_transients(idx).then_some(p))
+            .collect();
+        Self {
+            transient_passes,
+            lut_key,
+            stylise_key,
+            sight_key,
+        }
+    }
+}
+
+/// Why a graph does not compile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GraphError {
+    DuplicateTarget(GraphTarget),
+    DuplicateBuffer(GraphBuffer),
+    DuplicatePass(PassKey),
+    MissingTarget { pass: PassKey, target: GraphTarget },
+    MissingBuffer { pass: PassKey, buffer: GraphBuffer },
+    NeverWritten { target: GraphTarget, pass: PassKey },
+    Cycle(Vec<PassKey>),
+}
+
+impl fmt::Display for GraphError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GraphError::DuplicateTarget(t) => {
+                write!(f, "render graph: target '{}' is declared twice", t.label())
+            }
+            GraphError::DuplicateBuffer(b) => {
+                write!(f, "render graph: buffer '{b:?}' is declared twice")
+            }
+            GraphError::DuplicatePass(p) => {
+                write!(f, "render graph: pass '{}' is declared twice", p.label())
+            }
+            GraphError::MissingTarget { pass, target } => write!(
+                f,
+                "render graph: pass '{}' uses target '{}', which is not declared",
+                pass.label(),
+                target.label()
+            ),
+            GraphError::MissingBuffer { pass, buffer } => write!(
+                f,
+                "render graph: pass '{}' uses buffer '{buffer:?}', which is not declared",
+                pass.label()
+            ),
+            GraphError::NeverWritten { target, pass } => write!(
+                f,
+                "render graph: pass '{}' reads transient target '{}', which no pass writes",
+                pass.label(),
+                target.label()
+            ),
+            GraphError::Cycle(passes) => {
+                let names: Vec<String> = passes.iter().map(|p| p.label()).collect();
+                write!(f, "render graph: cycle {}", names.join(" -> "))
+            }
+        }
+    }
+}
+
+impl std::error::Error for GraphError {}

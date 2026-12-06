@@ -1,0 +1,233 @@
+//! Stage 1 node: world init, batches, crowds, skinned culling, camera,
+//! temporal marking, reflections, and secondary view/probe culling.
+
+use super::super::*;
+
+impl Renderer {
+    #[allow(clippy::too_many_lines)]
+    pub(in crate::renderer::render) fn node_prepare_scene(
+        &mut self,
+        scene: &RenderScene,
+        stages: &mut Stages,
+    ) -> Result<(ScenePrepBoard, Option<crate::deferred::FramePolicy>), RenderError> {
+        self.make_world(scene, false);
+        self.world
+            .wind_field
+            .prepare(&self.device, &self.queue, scene);
+        self.world.trample.prepare(&self.device, &self.queue, scene);
+        self.refresh_foliage_bounds(scene);
+        let samples = self.samples;
+        let (upscale, grid_offset) = self.prepare_frame_resources(scene);
+        let samples_changed = (cfg!(not(target_arch = "wasm32")) && self.samples != samples)
+            .then(|| crate::deferred::FramePolicy::open(true));
+        let (probe_frame, active_probes) = self.prepare_frame_probes(scene);
+        let (mut batches, sorted_instances) = self.build_batches(scene)?;
+        let mut ahead = self.ahead_batches(scene, &batches, &sorted_instances.ahead);
+        if !scene.objects.prepare.is_empty() {
+            let pairs: Vec<instances::Ahead> = scene
+                .objects
+                .prepare
+                .iter()
+                .filter(|(mesh, material)| {
+                    mesh.index() < self.cache.meshes.len()
+                        && material.index() < self.cache.materials.len()
+                })
+                .map(|&(mesh, material)| instances::Ahead {
+                    mesh: mesh.index(),
+                    material: material.index(),
+                    cast: true,
+                    mirrored: false,
+                })
+                .collect();
+            ahead.extend(self.ahead_batches(scene, &[], &pairs));
+        }
+        let instances::Sorted {
+            transforms,
+            mut spheres,
+            submission,
+            mut sphere_box,
+            serial: sorted_serial,
+            changed: sorted_changed,
+            still: sorted_still,
+            objects_moved,
+            content: sorted_content,
+            ..
+        } = sorted_instances;
+        let debris_instances = crate::debris::instances(scene);
+        if !debris_instances.is_empty() {
+            for (s, &i) in submission.iter().enumerate().take(spheres.len()) {
+                if let Some(&(p, _)) = debris_instances.get(&i) {
+                    spheres[s] = scene.objects.debris[p].sphere();
+                }
+            }
+            sphere_box = instances::fold_box(None, spheres.iter().copied());
+            for b in &mut batches {
+                let members = b.first as usize..(b.first + b.count) as usize;
+                if submission[members.clone()]
+                    .iter()
+                    .any(|i| debris_instances.contains_key(i))
+                {
+                    b.reach = instances::fold_box(None, spheres[members].iter().copied());
+                }
+            }
+        }
+        let origins = submission.clone();
+        if let Some(records) = self.visibility.records.as_mut() {
+            let f = records.frame.get_or_insert_default();
+            f.begin(
+                self.frame_index,
+                scene.objects.instances.len(),
+                scene.objects.skinned_instances.len(),
+                scene.sprite.sprites.len(),
+            );
+            self.instances
+                .sorted
+                .record_left_out(scene, &mut f.record.instances);
+        }
+        self.prepare_full_meshes(scene, &batches);
+        stages.end("batches");
+
+        let crowd_motion = self.info.antialias.temporal() || scene.look.post.motion_blur.is_some();
+        let mut crowd_frame = self.build_crowds(scene, crowd_motion)?;
+        stages.end("crowd tables");
+        let mut skinned = self.build_skinned(scene, &crowd_frame.played)?;
+        let palette = &self.instances.palette;
+        crowd_frame.place_clips(&|c| palette.baked_offset(c));
+        stages.end("skinned");
+
+        let scene_water: &[crate::WaterBody] = &scene.world.water;
+        let (aspect, temporal, camera, cam, view_frustum) = self.prepare_frame_camera(scene);
+        let opaque_over = self.has_opaque_plate_over(scene);
+        let taa = self.temporal() == TemporalResolve::Taa && !opaque_over;
+        self.marking = match (
+            taa,
+            self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND),
+        ) {
+            (false, _) => crate::post::reactive::Marking::None,
+            (true, true) => crate::post::reactive::Marking::Attached,
+            (true, false) => crate::post::reactive::Marking::Pass,
+        };
+        let smaa_t2x = self.temporal() == TemporalResolve::SmaaT2x && !opaque_over;
+        let (volumetric_fog, underwater, reflections) = self.prepare_frame_reflections(
+            scene,
+            scene_water,
+            &camera,
+            &cam,
+            &view_frustum,
+            &aspect,
+        );
+        let batches::CrowdPlan {
+            frame: crowd_frame,
+            batches: crowd_batches,
+            previous: crowd_previous,
+            gpu: crowd_gpu,
+            cpu_cards,
+        } = self.plan_crowds(
+            scene,
+            crowd_frame,
+            crowd_motion,
+            probe_frame.due.is_empty(),
+            &mut skinned,
+        )?;
+        skinned.baked_moved |= crowd_frame.moved;
+        let (view_plans, view_skinned) = self.prepare_view_culling(scene, &camera, &mut skinned);
+        let (probe_faces, probe_skinned) =
+            self.prepare_probe_culling(&probe_frame, &active_probes, &camera, &mut skinned);
+        let (mut skinned_visible, skinned_culled) = Self::cull_skinned(
+            &mut skinned,
+            &view_frustum,
+            scene.frame.camera_layers,
+            self.visibility
+                .records
+                .as_mut()
+                .and_then(|r| r.frame.as_mut())
+                .map(|f| &mut f.record.skinned[..]),
+        );
+        let mut skinned_batches = std::mem::take(&mut skinned.batches);
+        let skinned_plain = skinned_batches.len();
+        if crowd_gpu {
+            skinned_batches.extend(crowd_batches.iter().map(|b| Batch { ..*b }));
+            skinned_visible.extend(crowd_batches.iter().map(|b| Batch { ..*b }));
+        }
+        let skinned_data = std::mem::take(&mut skinned.data);
+        let joint_matrices = std::mem::take(&mut skinned.matrices);
+        let skinned_section = skinned.total_slots as u32;
+        let joints_drawn = skinned_section + self.instances.palette.baked_len() as u32;
+        let (prev_joint_matrices, skinned_motion) =
+            if temporal || scene.look.post.motion_blur.is_some() {
+                match skin::build_previous(
+                    &scene.objects.joint_palettes,
+                    &scene.objects.previous_joint_palettes,
+                    &scene.objects.skinned_instances,
+                    &joint_matrices,
+                    &skinned.previous_slots,
+                    skinned.total_slots,
+                ) {
+                    Some((prev, moved)) => (prev, Some(moved)),
+                    None => (Vec::new(), None),
+                }
+            } else {
+                (Vec::new(), None)
+            };
+        let palette_slots = if skinned_motion.is_some() {
+            skinned.total_slots * 2
+        } else {
+            skinned.total_slots
+        };
+        debug_assert!(crowd_previous.is_none_or(|at| at as usize == palette_slots));
+        stages.end("camera, crowd plan, skinned culling");
+
+        Ok((
+            ScenePrepBoard {
+                upscale,
+                grid_offset,
+                probe_frame,
+                active_probes,
+                batches,
+                ahead,
+                transforms,
+                spheres,
+                submission,
+                origins,
+                sphere_box,
+                sorted_serial,
+                sorted_changed,
+                sorted_still,
+                objects_moved,
+                sorted_content,
+                debris_instances,
+                crowd_frame,
+                crowd_previous,
+                crowd_gpu,
+                cpu_cards,
+                skinned,
+                skinned_batches,
+                skinned_plain,
+                skinned_visible,
+                skinned_culled,
+                skinned_data,
+                joint_matrices,
+                prev_joint_matrices,
+                skinned_motion,
+                skinned_section,
+                joints_drawn,
+                palette_slots,
+                aspect,
+                temporal,
+                camera,
+                cam,
+                view_frustum,
+                taa,
+                smaa_t2x,
+                volumetric_fog,
+                underwater,
+                reflections,
+                view_plans,
+                view_skinned,
+                probe_faces,
+                probe_skinned,
+            },
+            samples_changed,
+        ))
+    }
+}

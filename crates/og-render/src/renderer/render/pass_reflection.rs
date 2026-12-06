@@ -64,10 +64,10 @@ impl Renderer {
         let k = k as usize;
         // As the main pass: the background drawn in the sky's place.
         let clear = wgpu::Color::BLACK;
-        let target = self.graph.view(post::reflection_target(k as u8, ""));
+        let target = self.graph.view(GraphTarget::Reflection(k as u8));
         let (view, resolve_target) = if self.samples > 1 {
             (
-                self.graph.view(post::reflection_target(k as u8, "-msaa")),
+                self.graph.view(GraphTarget::ReflectionMsaa(k as u8)),
                 Some(target),
             )
         } else {
@@ -89,7 +89,7 @@ impl Renderer {
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: self.graph.view(post::reflection_target(k as u8, "-depth")),
+                view: self.graph.view(GraphTarget::ReflectionDepth(k as u8)),
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR),
                     store: wgpu::StoreOp::Discard,

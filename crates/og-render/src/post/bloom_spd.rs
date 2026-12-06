@@ -14,9 +14,6 @@ const WGSL: &str = concat!(
 
 const BLOOM_SPD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-pub(crate) const BLOOM_DOWN_TARGET: &str = "bloom-down";
-pub(crate) const BLOOM_UP_TARGET: &str = "bloom-up";
-
 pub(crate) fn source() -> String {
     WGSL.to_string()
 }

@@ -28,7 +28,7 @@ impl Renderer {
                 .as_ref()
                 .map_or(&self.default_white, |a| &a.view);
             let ao_view = if ao {
-                self.graph.view("ao")
+                self.graph.view(GraphTarget::Ao)
             } else {
                 &self.post.white_ao
             };
@@ -49,18 +49,21 @@ impl Renderer {
             // read it (pbr.wgsl `planar_reflection`; fx `reserved` says
             // whether it is there).
             let planar_view = if reflection {
-                self.graph.view("reflection")
+                self.graph.view(GraphTarget::Reflection(0))
             } else {
                 &self.post.white
             };
             let lightmap_view = if scene.sprite.lighting_2d.is_some() {
-                self.graph.view("lightmap")
+                self.graph.view(GraphTarget::Lightmap)
             } else {
                 &self.default_white
             };
             // The lights' directions (normal-mapped receivers), black
             // (none) without.
-            let lightdir_view = self.graph.try_view("lightdir").unwrap_or(&self.post.black);
+            let lightdir_view = self
+                .graph
+                .try_view(GraphTarget::Lightdir)
+                .unwrap_or(&self.post.black);
             let sprite_group = |light: &wgpu::TextureView, dir, label: &str| {
                 bind_group(
                     &self.device,

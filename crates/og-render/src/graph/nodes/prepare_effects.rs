@@ -1,0 +1,315 @@
+//! Stage 2 node: particles, frame effects, pipeline warming, overlay,
+//! lines, sprite/strip arenas, OIT planning, and sprite groups.
+
+use super::super::*;
+
+impl Renderer {
+    #[allow(clippy::too_many_lines)]
+    pub(in crate::renderer::render) fn node_prepare_effects<'f>(
+        &mut self,
+        scene: &'f RenderScene,
+        prep: &mut ScenePrepBoard,
+        frames: &mut PassFrames,
+        plans: &mut FramePlans<'f>,
+        stages: &mut Stages,
+    ) -> Result<EffectsBoard, RenderError> {
+        let post_fx = &scene.look.post;
+        let scene_water: &[crate::WaterBody] = &scene.world.water;
+        let main_oit_capable = self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND)
+            && scene.frame.debug == DebugView::None;
+        let oit_order_free = main_oit_capable
+            && scene.frame.views.is_empty()
+            && scene.lighting.reflection_probes.is_empty();
+        let simulate_particles = self.particles.simulation == ParticleSimulation::Auto
+            && self.runs(FramePass::Particles);
+        let focal = if scene.frame.views.is_empty() && scene.lighting.reflection_probes.is_empty() {
+            crate::scatter_cull::lod_distance(prep.cam.view_proj, self.height)
+        } else {
+            f32::INFINITY
+        };
+        let falls_spray = match self.world.water.get_mut() {
+            Some(w) if !scene_water.is_empty() => w.prepare_falls(
+                &self.device,
+                &self.queue,
+                scene_water,
+                &water::WaterQuality::preset(scene.frame.quality.water),
+                (prep.camera.position, focal),
+            ),
+            _ => &[],
+        };
+        let textures = &self.cache.textures;
+        let particle_frame = self.particles.gpu.prepare(
+            &self.device,
+            &self.queue,
+            scene,
+            simulate_particles,
+            self.info.caps.contains(Caps::INDIRECT),
+            main_oit_capable,
+            oit_order_free,
+            textures.len(),
+            |i| textures[i].alpha_bounds,
+            prep.camera.position,
+            prep.cam.forward,
+            falls_spray,
+        )?;
+        for &m in &particle_frame.meshes {
+            self.ensure_full(scene, m);
+        }
+        {
+            let textures = &self.cache.textures;
+            self.particles.gpu.effects.prepare(
+                &self.device,
+                &self.queue,
+                scene.effect_materials(),
+                scene.shaders(),
+                |t| textures.get(t.index()).map(|g| &g.view),
+            )?;
+        }
+        let effects = self.decide_effects(DecideEffectsInputs {
+            scene,
+            cam: &prep.cam,
+            batches: &prep.batches,
+            skinned_batches: &prep.skinned_batches,
+            skinned: &prep.skinned,
+            skinned_motion: prep.skinned_motion,
+            temporal: prep.temporal,
+            taa_on: prep.temporal,
+            volumetric_fog: &prep.volumetric_fog,
+            particle_frame: &particle_frame,
+            scene_water,
+            objects_moved: prep.objects_moved,
+        });
+        plans.ssr = SsrPass::bind(self, &mut frames.ssr, effects.ssr);
+        if let Some(t) = self.world.terrain.get() {
+            t.start_passes(scene, effects.prepass);
+        }
+        {
+            use crate::deferred::Start;
+            if CloudsPass::runs(scene) {
+                if effects.prepass {
+                    self.sky.clouds_low.march_depth.start();
+                    self.sky.clouds_low.over_opaque.start();
+                } else {
+                    self.sky.clouds_low.march.start();
+                }
+                self.sky.clouds_low.resolve.start();
+                self.sky.sky_look_pipeline.start();
+            }
+            match scene.lighting.background() {
+                Background::Sky
+                    if self.sky.ground.maps.is_some() && ground_heights::wanted(scene) =>
+                {
+                    self.sky.ground.pipeline.start()
+                }
+                _ if CloudsPass::runs(scene) => self.sky.clouds_low.sky.start(),
+                Background::Sky | Background::Color(_) => self.sky.sky_pipeline.start(),
+                Background::Procedural => self.sky.sky_look_pipeline.start(),
+            }
+            if scene.frame.plate.is_some_and(|p| p.active()) {
+                self.sprite.sprite_cover_pipeline.start();
+                self.sprite.plate_pipeline.start();
+            }
+            if scene.frame.plate_over.is_some_and(|p| p.active()) {
+                self.sprite.sprite_cover_pipeline.start();
+                self.sprite.plate_over_pipeline.start();
+            }
+        }
+        self.post.start(self.history.taa_history.is_some());
+        if let Some(w) = self.world.water.get_mut() {
+            w.start(scene_water, self.frame_features);
+        }
+        let (face_fluid, face_depth, object_space) =
+            self.prepare_frame_pipelines(PrepareFramePipelinesInputs {
+                scene,
+                ao: effects.ao_target || effects.contact,
+                batches: &mut prep.batches,
+                ahead: &mut prep.ahead,
+                skinned_batches: &mut prep.skinned_batches,
+                skinned_visible: &mut prep.skinned_visible,
+                view_skinned: &mut prep.view_skinned,
+                probe_skinned: &mut prep.probe_skinned,
+                particle_frame: &particle_frame,
+                view_plans: &prep.view_plans,
+                probe_frame: &prep.probe_frame,
+                fluids_3d: effects.fluids_3d,
+                scene_water,
+                prepass: effects.prepass,
+            });
+        let decals =
+            !scene.effects.decals.is_empty() && !self.info.without.contains(LitFeatures::DECALS);
+        let plain = self.lit.plain_effects;
+        let read = (
+            self.cache.materials.len(),
+            self.cache.meshes.len(),
+            plain,
+            decals,
+        );
+        if self.loaded.0 != read {
+            let (mut loaded, mut skinned) = self.loaded_batches(scene);
+            for b in (loaded.iter_mut().chain(&mut skinned)).filter(|_| plain) {
+                b.effects = true;
+            }
+            self.loaded = (read, loaded, skinned);
+        }
+        for i in 0..self.cache.textures.len() {
+            let f = scene.texture_filter(TextureHandle::from_index(i));
+            if self.cache.filters.len() <= i {
+                self.cache.filters.resize(i + 1, TextureFilter::Linear);
+            }
+            if self.cache.filters[i] != f {
+                self.cache.filters[i] = f;
+                self.cache.sprite_groups[i] = None;
+            }
+        }
+        self.particles.gpu.ensure_pipelines(
+            &self.device,
+            &particle_frame,
+            self.samples,
+            scene.shaders(),
+        );
+        if self.marking.attached() {
+            self.particles.gpu.ensure_pipelines(
+                &self.device,
+                &particle_frame,
+                self.marking.samples(self.samples),
+                scene.shaders(),
+            );
+        }
+        let arrays = &self.cache.texture_arrays;
+        let array_layers = |a: TextureArrayHandle| {
+            scene
+                .contains_texture_array(a)
+                .then(|| arrays.get(a.index()).and_then(Option::as_ref))
+                .flatten()
+                .map(|g| g.info.layers)
+        };
+        let kept_key = scene.ui.overlay.as_ref().and_then(|o| {
+            Some(overlay::KeptOverlay {
+                key: o.key?,
+                width: self.out_width,
+                height: self.out_height,
+                scale: overlay::OverlayRenderer::scale(self.out_height, o).to_bits(),
+                revisions: og_core::hash::hash_words(
+                    scene
+                        .texture_revisions()
+                        .iter()
+                        .chain(scene.texture_array_revisions())
+                        .copied(),
+                ),
+                textures: self.cache.textures.len(),
+            })
+        });
+        let kept_frame = match self.overlay.kept.take() {
+            Some((key, frame)) if Some(key) == kept_key => Some(frame),
+            _ => None,
+        };
+        let overlay_fresh = kept_frame.is_none();
+        let overlay_frame = match (&scene.ui.overlay, kept_frame) {
+            (Some(_), Some(frame)) => Some(frame),
+            (Some(o), None) => Some(overlay::build(
+                o,
+                self.cache.textures.len(),
+                array_layers,
+                |t| scene.target_texture(t),
+                |t| scene.texture_orientation(t),
+                overlay::OverlayTarget {
+                    scale: overlay::OverlayRenderer::scale(self.out_height, o),
+                    width: self.out_width,
+                    height: self.out_height,
+                },
+                {
+                    let atlas = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
+                    og_draw::glyphs::GlyphTier::ALL.map(|t| atlas.pages(t).1.max(1) as f32)
+                },
+            )?),
+            (None, _) => None,
+        };
+        let glass_on = self.prepare_frame_overlay(scene, &overlay_frame);
+        let color_filter = scene
+            .look
+            .color_filter
+            .filter(|_| self.glass_targets.is_some());
+        let routed = glass_on || color_filter.is_some();
+        let line_frame = self.prepare_frame_lines(scene, &prep.cam);
+        let arenas = self.build_sprite_arenas(SpriteArenaInputs {
+            scene,
+            camera: &prep.camera,
+            cam: &prep.cam,
+            aspect: prep.aspect,
+            view_frustum: &prep.view_frustum,
+            view_plans: &prep.view_plans,
+            particle_frame: &particle_frame,
+            probe_frame: &prep.probe_frame,
+            probe_faces: &prep.probe_faces,
+            active_probes: &prep.active_probes,
+            oit_order_free,
+        })?;
+        for samples in [self.samples, self.marking.samples(self.samples)] {
+            self.strips.ensure_hook_pipelines(
+                &self.device,
+                &arenas.ribbon_frame.runs,
+                samples,
+                scene.frame.debug != DebugView::None,
+                scene.shaders(),
+                self.frame_features,
+            );
+        }
+        plans.metaballs = MetaballsPass::bind(self, &mut frames.metaballs, arenas.fluids);
+        let oit = self.plan_oit_frame(PlanOitFrameInputs {
+            scene,
+            batches: &prep.batches,
+            skinned_batches: &prep.skinned_batches,
+            sprite_frame: &arenas.sprite_frame,
+            ribbon_frame: &arenas.ribbon_frame,
+            particle_frame: &particle_frame,
+        });
+        self.prepare_sprite_groups(PrepareSpriteGroupsInputs {
+            scene,
+            sprite_frame: &arenas.sprite_frame,
+            view_sprites: &arenas.view_sprites,
+            view_glow_runs: &arenas.view_glow_runs,
+            face_sprites: &arenas.face_sprites,
+            view_boards: &arenas.view_boards,
+            face_boards: &arenas.face_boards,
+            gpu_sprites: &arenas.gpu_sprites,
+            light_slots: &arenas.light_slots,
+            lit_range: arenas.lit_range,
+            particle_frame: &particle_frame,
+        });
+        let lut_index = post_fx.color_grading.map(|g| g.lut.index());
+        if let Some(g) = post_fx.color_grading
+            && !(scene.contains_lut(g.lut)
+                && self
+                    .cache
+                    .luts
+                    .get(g.lut.index())
+                    .is_some_and(Option::is_some))
+        {
+            return Err(RenderError::InvalidHandle(format!(
+                "colour grading lut {}",
+                g.lut.index()
+            )));
+        }
+        let glow = post_fx.glow.is_some() && !arenas.sprite_frame.glow_runs.is_empty();
+        stages.end("effects, pipelines, sprites");
+
+        Ok(EffectsBoard {
+            particle_frame,
+            effects,
+            face_fluid,
+            face_depth,
+            object_space,
+            kept_key,
+            overlay_frame,
+            overlay_fresh,
+            glass_on,
+            color_filter,
+            routed,
+            line_frame,
+            arenas,
+            oit,
+            lut_index,
+            glow,
+        })
+    }
+}

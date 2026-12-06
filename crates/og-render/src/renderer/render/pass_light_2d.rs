@@ -136,8 +136,8 @@ impl Pass for Light2dPass {
         let r = cx.ctx.r;
         st.encode(
             cx.encoder,
-            r.graph.view("lightmap"),
-            r.graph.try_view("lightdir"),
+            r.graph.view(GraphTarget::Lightmap),
+            r.graph.try_view(GraphTarget::Lightdir),
             plan.size,
             plan.ambient,
         );

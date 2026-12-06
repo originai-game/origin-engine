@@ -41,9 +41,9 @@ impl LensFlare {
             .bloom_spd()
             .map(bloom_spd::BloomSpd::prefilter_view);
         for (p, src) in [
-            (FramePass::Flare, "bloom.0"),
-            (FramePass::FlareBlurX, "flare.raw"),
-            (FramePass::FlareBlurY, "flare.x"),
+            (FramePass::Flare, GraphTarget::Bloom(0)),
+            (FramePass::FlareBlurX, GraphTarget::FlareRaw),
+            (FramePass::FlareBlurY, GraphTarget::FlareX),
         ] {
             if cx.has(p) {
                 let src = if p == FramePass::Flare {
@@ -51,7 +51,7 @@ impl LensFlare {
                 } else {
                     cx.view(src)
                 };
-                let vis = cx.graph.try_view("flare.vis").unwrap_or(black);
+                let vis = cx.graph.try_view(GraphTarget::FlareVis).unwrap_or(black);
                 groups.insert(p, cx.pair(|slot| group(src, vis, slot)));
             }
         }
@@ -66,10 +66,10 @@ impl LensFlare {
     ) -> Option<u32> {
         let flare = &cx.passes.flare;
         let (pipeline, target) = match pass {
-            FramePass::FlareOcclusion => (&flare.occlusion, "flare.vis"),
-            FramePass::Flare => (&flare.flare, "flare.raw"),
-            FramePass::FlareBlurX => (&flare.blur_x, "flare.x"),
-            FramePass::FlareBlurY => (&flare.blur_y, "flare"),
+            FramePass::FlareOcclusion => (&flare.occlusion, GraphTarget::FlareVis),
+            FramePass::Flare => (&flare.flare, GraphTarget::FlareRaw),
+            FramePass::FlareBlurX => (&flare.blur_x, GraphTarget::FlareX),
+            FramePass::FlareBlurY => (&flare.blur_y, GraphTarget::Flare),
             _ => return None,
         };
         fullscreen_pass(

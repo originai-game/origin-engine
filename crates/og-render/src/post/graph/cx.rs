@@ -1,41 +1,33 @@
 //! What the post families bind and encode with: the realized graph, the
-//! post pipelines and the views every family reads the same way (the lit
-//! image at each stage, the exposure, the prepass or its placeholders).
+//! post pipelines and the typed [`GraphTarget`] views every family reads.
 
 use super::*;
+use crate::graph::GraphTarget;
 
 pub(in crate::post) fn tex(v: &wgpu::TextureView) -> wgpu::BindingResource<'_> {
     wgpu::BindingResource::TextureView(v)
 }
 
-/// A pass's bind groups, one per TAA history slot.
 pub(in crate::post) type Pair = [wgpu::BindGroup; 2];
 
-/// What a family's bind groups are made from, for one realization of the
-/// graph.
 pub(in crate::post) struct BindCx<'a> {
     pub device: &'a wgpu::Device,
     pub graph: &'a FrameGraph,
     pub passes: &'a PostPasses,
     pub persistent: &'a Persistent,
-    /// The irradiance field's buffer and moments atlas (field.rs).
     pub field: (&'a wgpu::Buffer, &'a wgpu::TextureView),
-    /// The frame's passes.
     pub frame: &'a [FramePass],
     pub cfg: &'a GraphConfig,
-    /// The grading table.
     pub lut: &'a wgpu::TextureView,
-    /// The stylise chain's palette, canvas and ramp.
     pub stylise: (
         &'a wgpu::TextureView,
         &'a wgpu::TextureView,
         &'a wgpu::TextureView,
     ),
-    pub names: LitNames,
+    pub targets: LitTargets,
 }
 
 impl<'a> BindCx<'a> {
-    /// A bind group of `res` at bindings 0, 1, 2 and so on.
     pub fn group(
         &self,
         label: &str,
@@ -57,7 +49,6 @@ impl<'a> BindCx<'a> {
         })
     }
 
-    /// A group per history slot.
     pub fn pair(&self, f: impl Fn(usize) -> wgpu::BindGroup) -> Pair {
         [f(0), f(1)]
     }
@@ -70,20 +61,18 @@ impl<'a> BindCx<'a> {
         self.frame.contains(&p)
     }
 
-    pub fn view(&self, name: &str) -> &'a wgpu::TextureView {
-        self.graph.view(name)
+    pub fn view(&self, target: GraphTarget) -> &'a wgpu::TextureView {
+        self.graph.view(target)
     }
 
-    /// The target `name` in a frame with `pass`, else black.
-    pub fn view_of(&self, pass: FramePass, name: &str) -> &'a wgpu::TextureView {
+    pub fn view_of(&self, pass: FramePass, target: GraphTarget) -> &'a wgpu::TextureView {
         if self.has(pass) {
-            self.view(name)
+            self.view(target)
         } else {
             &self.passes.black
         }
     }
 
-    /// The TAA history, in a frame with TAA.
     pub fn history(&self) -> Option<&'a [wgpu::TextureView; 2]> {
         self.persistent
             .history
@@ -91,31 +80,26 @@ impl<'a> BindCx<'a> {
             .filter(|_| self.has(FramePass::Taa))
     }
 
-    /// The lit image in frame slot `slot` at a stage ([`LitNames`]).
-    pub fn stage(&self, name: Option<&'static str>, slot: usize) -> &'a wgpu::TextureView {
-        match name {
-            Some(n) => self.view(n),
+    pub fn stage(&self, target: Option<GraphTarget>, slot: usize) -> &'a wgpu::TextureView {
+        match target {
+            Some(t) => self.view(t),
             None => &self.history().expect("TAA history")[slot],
         }
     }
 
-    /// The lit image as the last effect left it.
     pub fn source(&self, slot: usize) -> &'a wgpu::TextureView {
-        self.stage(self.names.last, slot)
+        self.stage(self.targets.last, slot)
     }
 
-    /// The metered luminance's final 1x1 texel (black without metering).
     pub fn metered(&self) -> &'a wgpu::TextureView {
-        let name = if self.has(FramePass::Reduce(0)) {
-            luminance_name(meter_levels() - 1)
+        let target = if self.has(FramePass::Reduce(0)) {
+            GraphTarget::Luminance((meter_levels() - 1) as u8)
         } else {
-            luminance_name(0)
+            GraphTarget::Luminance(0)
         };
-        self.view_of(FramePass::Meter, &name)
+        self.view_of(FramePass::Meter, target)
     }
 
-    /// The exposure the passes of frame slot `slot` read: the adapted one
-    /// this slot writes, or the metered texel.
     pub fn lum(&self, slot: usize) -> &'a wgpu::TextureView {
         if self.has(FramePass::Adapt) {
             &self.passes.exposure.views[slot]
@@ -124,42 +108,34 @@ impl<'a> BindCx<'a> {
         }
     }
 
-    /// The prepass's view depth (far without a prepass).
     pub fn depth(&self) -> &'a wgpu::TextureView {
         self.graph
-            .try_view("lindepth")
+            .try_view(GraphTarget::LinDepth)
             .unwrap_or(&self.passes.far_depth)
     }
 
-    /// The view depth the passes after TAA read: TAA's resolve of the
-    /// visible surface's (`depth.resolved`, temporal.rs) when the frame
-    /// keeps one, which stands still where the frame does; else the
-    /// visible surface's own.
     pub fn after_depth(&self) -> &'a wgpu::TextureView {
         self.graph
-            .try_view("depth.resolved")
+            .try_view(GraphTarget::DepthResolved)
             .unwrap_or_else(|| self.depth())
     }
 
-    /// The prepass's normals and velocity (black without a prepass).
     pub fn gbuffer(&self) -> &'a wgpu::TextureView {
-        self.graph.try_view("gbuffer").unwrap_or(&self.passes.black)
+        self.graph
+            .try_view(GraphTarget::GBuffer)
+            .unwrap_or(&self.passes.black)
     }
 }
 
-/// What a family encodes one of its passes with.
 pub(in crate::post) struct PostCx<'a> {
     pub graph: &'a FrameGraph,
     pub passes: &'a PostPasses,
     pub persistent: &'a Persistent,
-    /// This frame's slot of the two-frame histories.
     pub slot: usize,
-    /// Where the last pass of the frame draws.
     pub output: &'a wgpu::TextureView,
     pub gtao: bool,
     pub taa_blend: bool,
 }
 
-/// The clear every post target starts from.
 pub(in crate::post) const CLEAR: wgpu::LoadOp<wgpu::Color> =
     wgpu::LoadOp::Clear(wgpu::Color::BLACK);
