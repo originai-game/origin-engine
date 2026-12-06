@@ -132,7 +132,7 @@ fn estimate(y_in: vec3<f32>, s_in: Estimate, short_blend: f32) -> Estimate {
 // Distance texel `t` of the probe whose history starts at `at`: its
 // rays' normalized moments blended into what it held.
 fn blend_depth(at: u32, t: u32, moments: vec2<f32>, weight: f32, restart: bool) -> vec2<f32> {
-  let old = moments_history[at + t];
+  let old = select(moments_history[at + t], vec2<f32>(0.0), restart);
   var m = select(old, moments / max(weight, 1e-6), weight > 1e-4);
   if (!restart) { m = mix(old, m, gp.blend.z); }
   moments_history[at + t] = m;
@@ -259,9 +259,10 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   var y = vec3<f32>(0.0);
   if (t < TEXELS) {
     s = load_estimate(word);
-    y = select(s.mean, light / max(light_weight, 1e-6), light_weight > 1e-4);
+    let prev = select(s.mean, vec3<f32>(0.0), restart);
+    y = select(prev, light / max(light_weight, 1e-6), light_weight > 1e-4);
     let now = luma(y);
-    let old = luma(s.mean);
+    let old = luma(prev);
     cache[t].x = select(0.0, 1.0, now > 4.0 * old + 1e-15) - select(0.0, 1.0, old > 4.0 * now + 1e-15);
   }
   workgroupBarrier();

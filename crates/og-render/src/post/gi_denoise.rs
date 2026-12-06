@@ -270,16 +270,14 @@ impl GiDenoisePasses {
         }
     }
 
-    /// The targets at the GI's `size`, made when it changes (the history
-    /// then starts afresh).
+    /// The targets at the GI's `size`, made when it changes (`prepare` checks
+    /// `t.size == size` before marking a frame's history valid, so allocating
+    /// here must not clear `written` for the frame currently being encoded).
     fn targets(&self, device: &wgpu::Device, size: (u32, u32)) -> GiTargets {
         let mut held = self.targets.borrow_mut();
         match &*held {
             Some(t) if t.size == size => t.clone(),
-            _ => {
-                self.written.set(None);
-                held.insert(GiTargets::new(device, size)).clone()
-            }
+            _ => held.insert(GiTargets::new(device, size)).clone(),
         }
     }
 

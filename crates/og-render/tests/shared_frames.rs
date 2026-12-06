@@ -89,11 +89,44 @@ fn read_rgba(
     pixels
 }
 
-fn socket(name: &str) -> std::path::PathBuf {
-    let path =
-        std::env::temp_dir().join(format!("og-frames-test-{name}-{}.sock", std::process::id()));
+/// Temporary Unix socket path that stays within `sun_path` (`SUN_LEN` is 104
+/// bytes on macOS) even when `TMPDIR` lies inside a deep checkout path, and
+/// removes the socket file on drop.
+struct SocketPath(std::path::PathBuf);
+
+impl std::ops::Deref for SocketPath {
+    type Target = std::path::Path;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for SocketPath {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for SocketPath {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn socket(name: &str) -> SocketPath {
+    let file = format!("og-sf-{name}-{}.sock", std::process::id());
+    let candidate = std::env::temp_dir().join(&file);
+    #[cfg(unix)]
+    let path = if candidate.as_os_str().len() < 100 {
+        candidate
+    } else {
+        std::path::PathBuf::from("/tmp").join(&file)
+    };
+    #[cfg(not(unix))]
+    let path = candidate;
     let _ = std::fs::remove_file(&path);
-    path
+    SocketPath(path)
 }
 
 /// What the host saw in a ready slot.
@@ -185,10 +218,10 @@ fn a_host_sees_each_frame_exactly_as_drawn_and_its_resize_reallocates_the_slots(
         "a GPU adapter: a GPU test, run where there is one (OG_RENDERER=none takes it away)",
     );
     let path = socket("frames");
-    let listener = UnixListener::bind(&path).unwrap();
+    let listener = UnixListener::bind(&*path).unwrap();
     let (tx, seen) = mpsc::channel();
     let h = std::thread::spawn(move || host(listener, 2, (80, 48), 6, tx));
-    let mut link = FrameLink::connect(&path, &engine);
+    let mut link = FrameLink::connect(&*path, &engine);
     let scenes = [ball([0.9, 0.2, 0.1, 1.0]), ball([0.1, 0.3, 0.9, 1.0])];
     // What the engine drew for each frame it sent, by sequence.
     let mut drawn = std::collections::BTreeMap::new();

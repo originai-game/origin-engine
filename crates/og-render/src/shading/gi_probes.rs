@@ -1024,8 +1024,8 @@ impl GiProbes {
         );
         let rays = self.trace_desc.map_or(64, |d| rays(&d));
         // A restart must not trace a first bounce through the previous
-        // run's irradiance: the live probes start from zero (the baked
-        // regions before them stay).
+        // run's irradiance or carry over stale estimator/moments history:
+        // the live probes start from zero (the baked regions before them stay).
         if self.frame == 1 {
             let live: usize = self.entries.iter().map(|e| e.grid.probes()).sum();
             encoder.clear_buffer(
@@ -1033,6 +1033,8 @@ impl GiProbes {
                 (self.live_at * 16) as u64,
                 Some((live * RECORD * 16) as u64),
             );
+            encoder.clear_buffer(est_buf, 0, None);
+            encoder.clear_buffer(history_buf, 0, None);
         }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("gi probes"),
