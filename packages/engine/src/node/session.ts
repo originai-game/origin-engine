@@ -2,8 +2,9 @@
 // public probe: stdout/stderr and exit status remain the command's own.
 import { createServer } from "node:net";
 import { freemem } from "node:os";
-import { dirname, join } from "node:path";
-import { rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { realpathSync, rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Console } from "node:console";
 import { Writable } from "node:stream";
 import { native } from "./index.ts";
@@ -18,7 +19,23 @@ declare module "node:os" {
 type Request = { kind: "run" | "ui"; build: string; cwd: string; argv: string[]; env: Record<string, string> };
 type Event = { event: "accepted" | "busy" } | { event: "stdout" | "stderr"; text: string } | { event: "exit"; code: number } | { event: "rejected"; reason: string };
 
-function request(value: unknown): Request {
+/** Flags that require a dedicated process rather than the resident session host.
+ * Kept in exact parity with `REJECTED_SESSION_FLAGS` in `crates/og-cli/src/commands/session.rs`. */
+export const REJECTED_SESSION_FLAGS = [
+  "--handoff",
+  "--port",
+  "--project",
+  "--realtime",
+  "--restore",
+  "--room",
+  "--shared",
+  "--shared-token-file",
+  "--trace-append",
+  "--watch",
+  "--watch-refresh",
+] as const;
+
+export function parseSessionRequest(value: unknown): Request {
   if (typeof value !== "object" || value === null || !("build" in value) || !("cwd" in value) || !("argv" in value) || !("env" in value))
     throw new Error("expected build, cwd, argv and env");
   const kind = "kind" in value ? value.kind : "run";
@@ -32,10 +49,13 @@ function request(value: unknown): Request {
     if (typeof val !== "string") throw new Error("invalid environment value");
     environment[key] = val;
   }
-  if (argv.some((arg) => ["--watch", "--port", "--room", "--handoff", "--restore", "--realtime", "--trace-append"].includes(arg))) throw new Error("interactive, restore and trace-append runs use a dedicated process");
+  if (argv.some((arg) => (REJECTED_SESSION_FLAGS as readonly string[]).includes(arg))) {
+    throw new Error("interactive, shared, restore, project and trace-append runs use a dedicated process");
+  }
   return { kind, build, cwd, argv, env: environment };
 }
 
+function startSession(): void {
 const [socketPath, build] = process.argv.slice(2);
 if (!socketPath || !build) throw new Error("og session requires a socket and build identity");
 const environment = Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined);
@@ -90,7 +110,7 @@ const server = createServer((socket) => {
     let call: Request;
     let frozen: ReturnType<typeof freezeInputs>;
     try {
-      call = request(JSON.parse(input.slice(0, newline)));
+      call = parseSessionRequest(JSON.parse(input.slice(0, newline)));
       input = "";
       if (call.build !== build) throw new Error("session belongs to a different engine build");
       // Native libraries may cache environment settings. Never run a request
@@ -210,3 +230,8 @@ setInterval(() => {
     stop();
   }
 }, 1000);
+}
+
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1]))) {
+  startSession();
+}

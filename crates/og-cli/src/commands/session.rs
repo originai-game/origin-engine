@@ -4,6 +4,22 @@
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
+/// Flags that require a dedicated process rather than the resident session host.
+/// Kept in exact parity with `REJECTED_SESSION_FLAGS` in `packages/engine/src/node/session.ts`.
+pub(crate) const REJECTED_SESSION_FLAGS: &[&str] = &[
+    "--handoff",
+    "--port",
+    "--project",
+    "--realtime",
+    "--restore",
+    "--room",
+    "--shared",
+    "--shared-token-file",
+    "--trace-append",
+    "--watch",
+    "--watch-refresh",
+];
+
 #[cfg(unix)]
 mod local {
     use super::*;
@@ -265,17 +281,10 @@ mod local {
             .skip(1)
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
-        if argv.iter().any(|arg| {
-            [
-                "--port",
-                "--watch",
-                "--room",
-                "--shared",
-                "--handoff",
-                "--realtime",
-            ]
-            .contains(&arg.as_str())
-        }) {
+        if argv
+            .iter()
+            .any(|arg| REJECTED_SESSION_FLAGS.contains(&arg.as_str()))
+        {
             return Ok(None);
         }
         let kind = if command.get_args().next().is_some_and(|script| {
@@ -697,5 +706,54 @@ mod tests {
             None => unsafe { std::env::remove_var("OG_SESSION") },
         }
         assert!(matches!(res, Ok(None)));
+    }
+
+    #[test]
+    fn rejected_session_flags_include_required_set_and_decline_resident_host() {
+        for required in [
+            "--handoff",
+            "--port",
+            "--project",
+            "--realtime",
+            "--restore",
+            "--room",
+            "--shared",
+            "--shared-token-file",
+            "--trace-append",
+            "--watch",
+            "--watch-refresh",
+        ] {
+            assert!(
+                REJECTED_SESSION_FLAGS.contains(&required),
+                "missing rejected session flag {required}"
+            );
+        }
+        assert!(
+            REJECTED_SESSION_FLAGS.windows(2).all(|w| w[0] < w[1]),
+            "REJECTED_SESSION_FLAGS must stay sorted and deduplicated"
+        );
+        // Verify try_run declines every rejected flag even when OG_SESSION != 0
+        // (using a fake package dir containing src/node/session.ts so the guard
+        // runs before connect()).
+        let dir = std::env::temp_dir().join(format!("og-session-flags-{}", std::process::id()));
+        let script = dir.join("src/node/session.ts");
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::write(&script, "").unwrap();
+        let prev = std::env::var_os("OG_SESSION");
+        unsafe { std::env::remove_var("OG_SESSION") };
+        for flag in REJECTED_SESSION_FLAGS {
+            let mut cmd = Command::new("bun");
+            cmd.arg("src/node/run.ts").arg(flag);
+            let res = try_run(&dir, &dir, &cmd);
+            assert!(
+                matches!(res, Ok(None)),
+                "expected try_run to decline {flag}, got {res:?}"
+            );
+        }
+        match prev {
+            Some(v) => unsafe { std::env::set_var("OG_SESSION", v) },
+            None => unsafe { std::env::remove_var("OG_SESSION") },
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
