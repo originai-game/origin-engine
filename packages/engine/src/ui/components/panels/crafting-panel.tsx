@@ -323,8 +323,8 @@ export function CraftingPanel(props: CraftingPanelProps) {
                       <Show when={(props.ingredients ?? []).length > 0}>
                         <View class={`w-full @Surface.rule`} />
                         <Text class={packClass("CraftingPanel", "section")}>{t("rpg.craft.ingredients")}</Text>
-                        <View class="flex-row flex-wrap items-start w-full gap-md">
-                          <View class={`flex-row flex-wrap gap-md ${packClass("List", "cascade")}`}>
+                        <View class="flex-row flex-wrap items-start w-full gap-sm">
+                          <View class={`flex-row flex-wrap gap-sm ${packClass("List", "cascade")}`}>
                             <For each={props.ingredients ?? []} key={(i) => i.id}>
                               {(ing) => (
                                 <View
@@ -341,7 +341,7 @@ export function CraftingPanel(props: CraftingPanelProps) {
                               )}
                             </For>
                           </View>
-                          <View class="@Layout.fill min-w-xl flex-row items-center h-slot gap-0">
+                          <View class="w-xl shrink-0 flex-row items-center h-slot gap-0">
                             <View class={`@Layout.fill ${packClass("CraftingPanel", "arrow-rule")}`} />
                             <View class={`size-0 ${packClass("CraftingPanel", "arrow-head")}`} />
                           </View>

@@ -396,8 +396,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "OrbMeter.sheen",
-        "the orb's top sheen",
-        "rounded-full bg-linear-to-b from-sheen to-transparent to-45%",
+        "the orb's top specular glass crescent",
+        "rounded-full bg-linear-to-b from-sheen/90 via-sheen/20 to-transparent to-50%",
     ),
     (
         "OrbMeter.shade",
@@ -416,8 +416,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "OrbMeter.rim",
-        "the orb's inner rim",
-        "rounded-full inset-ring-hairline inset-ring-border",
+        "the orb's inner glass collar rim",
+        "rounded-full inset-ring-regular inset-ring-rim-strong shadow-edge",
     ),
     (
         "PickupFeed.item",

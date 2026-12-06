@@ -115,12 +115,12 @@ function defaultSlotIcon(slotId: string): string {
   const id = slotId.toLowerCase();
   if (id.includes("weapon") || id.includes("sword")) return "sword";
   if (id.includes("shield") || id.includes("offhand")) return "shield";
-  if (id.includes("helm") || id.includes("head")) return "crown";
+  if (id.includes("helm") || id.includes("head")) return "helm";
   if (id.includes("armor") || id.includes("chest")) return "armor";
-  if (id.includes("glove") || id.includes("hand")) return "attack";
-  if (id.includes("boot") || id.includes("feet")) return "speed";
-  if (id.includes("ring")) return "gem";
-  if (id.includes("amulet") || id.includes("neck")) return "sparkles";
+  if (id.includes("glove") || id.includes("hand")) return "gloves";
+  if (id.includes("boot") || id.includes("feet")) return "boots";
+  if (id.includes("ring")) return "ring";
+  if (id.includes("amulet") || id.includes("neck")) return "amulet";
   return "star";
 }
 
@@ -359,11 +359,11 @@ export const fixtures: Record<string, Partial<CharacterSheetProps>> = {
     slots: [
       { id: "weapon", label: "Weapon", side: "left", item: { id: "blade", name: "Emberwake Blade", icon: "sword", rarity: "legendary", level: "iLvl 60", summary: "248 Attack · +14% Crit · +62 Fire DMG" } },
       { id: "offhand", label: "Shield", side: "left", item: { id: "shield", name: "Warden Shield", icon: "shield", rarity: "epic", level: "iLvl 56", summary: "184 Defense · 42% Block Value" } },
-      { id: "helm", label: "Helm", side: "left", item: { id: "helm", name: "Sun Crown", icon: "crown", rarity: "rare", level: "iLvl 52", summary: "+24 Intellect · +12% Fire Resist" } },
-      { id: "armor", label: "Armor", side: "left", item: { id: "chest", name: "Ashen Plate", icon: "shield", rarity: "epic", level: "iLvl 58", summary: "310 Defense · +420 Max HP" } },
-      { id: "gloves", label: "Gloves", side: "right", item: { id: "gloves", name: "Cinder Grips", icon: "fire", rarity: "rare", level: "iLvl 50", summary: "+8% Attack Speed" } },
-      { id: "boots", label: "Boots", side: "right", item: { id: "boots", name: "Gale Greaves", icon: "bolt", rarity: "uncommon", level: "iLvl 48", summary: "+12% Move Speed" } },
-      { id: "ring", label: "Ring", side: "right", item: { id: "ring", name: "Moonlit Band", icon: "gem", rarity: "legendary", level: "iLvl 60", summary: "+16% Crit DMG · +12 Mana Regen" } },
+      { id: "helm", label: "Helm", side: "left", item: { id: "helm", name: "Sun Crown", icon: "helm", rarity: "rare", level: "iLvl 52", summary: "+24 Intellect · +12% Fire Resist" } },
+      { id: "armor", label: "Armor", side: "left", item: { id: "chest", name: "Ashen Plate", icon: "armor", rarity: "epic", level: "iLvl 58", summary: "310 Defense · +420 Max HP" } },
+      { id: "gloves", label: "Gloves", side: "right", item: { id: "gloves", name: "Cinder Grips", icon: "gloves", rarity: "rare", level: "iLvl 50", summary: "+8% Attack Speed" } },
+      { id: "boots", label: "Boots", side: "right", item: { id: "boots", name: "Gale Greaves", icon: "boots", rarity: "uncommon", level: "iLvl 48", summary: "+12% Move Speed" } },
+      { id: "ring", label: "Ring", side: "right", item: { id: "ring", name: "Moonlit Band", icon: "ring", rarity: "legendary", level: "iLvl 60", summary: "+16% Crit DMG · +12 Mana Regen" } },
       { id: "amulet", label: "Amulet", side: "right" },
     ],
     stats: [

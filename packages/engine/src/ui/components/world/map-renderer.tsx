@@ -191,7 +191,7 @@ export function MapRenderer(props: MapRendererProps) {
       style={{ width: props.width === undefined ? undefined : `${props.width}px` }}
       role={props.label ? "group" : undefined} label={props.label || undefined} data-compact={slot().compact}>
       <View class={`relative w-full ${props.track ? "aspect-13/11" : "aspect-square"} ${props.bezel ? `p-1.25 ${packClass("Map", "bezel")}` : ""} ${packClass("Map", "shape", props.round ? "round" : undefined)}`}>
-        <View class={`relative size-full ${packClass("Map", "shape", props.round ? "round" : undefined)} overflow-hidden ${packClass("Map", "glass")}`}>
+        <View class={`relative size-full overflow-hidden ${packClass("Map", "glass")} ${packClass("Map", "shape", props.round ? "round" : undefined)}`}>
           <View class="absolute inset-0 pointer-events-none" style={{ transform: props.rotation ? `rotate(${props.rotation}deg)` : undefined }}>
             <Show when={(props.texture ?? 0) > 0} fallback={
               <Show when={!props.track}>
@@ -204,6 +204,9 @@ export function MapRenderer(props: MapRendererProps) {
                   </For>
                   <View class={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-line ${packClass("Map", "axis")}`} />
                   <View class={`absolute left-0 right-0 top-1/2 -translate-y-1/2 h-line ${packClass("Map", "axis")}`} />
+                  <Show when={props.round}>
+                    <View class={`absolute inset-1/4 pointer-events-none opacity-soft ${packClass("Map", "range")}`} />
+                  </Show>
                 </View>
               </Show>
             }>

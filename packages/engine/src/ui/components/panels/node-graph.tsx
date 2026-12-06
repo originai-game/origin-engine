@@ -84,6 +84,10 @@ export function NodeGraph(props: NodeGraphProps) {
       label={props.name || t("component.node-graph.name")}
       valueText={t("component.node-graph.zoom", { zoom: props.zoom || 1, x: props.panX ?? 0, y: props.panY ?? 0 })}
     >
+      <View class="absolute inset-0 pointer-events-none items-center justify-center overflow-hidden">
+        <View class="absolute size-7xl rounded-full border border-rim/25" />
+        <View class="absolute size-5xl rounded-full border border-rim/20" />
+      </View>
       <View class="absolute inset-section @max-reflow/node-graph-body:inset-xl items-center justify-center" onLayout={(e) => {
         const b = e.bounds;
         if (b && (b.width !== room().width || b.height !== room().height)) room.set({ width: b.width, height: b.height });

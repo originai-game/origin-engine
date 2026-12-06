@@ -244,8 +244,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Ability.chip.key",
-        "the key cap under an ability",
-        "@Surface.key py-0 px-1.5 text-sm leading-normal text-center",
+        "the compact hotkey badge under an ability",
+        "rounded-control bg-well/90 text-fg shadow-edge inset-ring-hairline inset-ring-rim font-mono font-bold py-0 px-1.5 text-xs leading-normal text-center",
     ),
     (
         "Ability.icon",

@@ -115,10 +115,12 @@ export function Reveal(props: RevealProps) {
   const rewardSlot = (reward: () => RevealReward) => {
     const tier = () => rarityOf(reward().rarity);
     return (
-      <View class={`@Layout.content w-action items-center gap-1 ${packClass("List", "item")}`} data-rarity={tier()}>
-        <Show when={reward().fresh} fallback={<View class="h-xs" />}>
-          <Text class={`h-xs mb-1 ${packClass("Reveal", "new")}`}>{t("meta.new")}</Text>
-        </Show>
+      <View class={`@Layout.content w-action items-center gap-1.5 ${packClass("List", "item")}`} data-rarity={tier()}>
+        <View class="min-h-5 items-center justify-center">
+          <Show when={reward().fresh}>
+            <Text class={packClass("Reveal", "new")}>{t("meta.new")}</Text>
+          </Show>
+        </View>
         <Flourish kind="reveal" rarity={tier()} shots={[{ id: reward().id }]}>
           <View class="relative" sound="reward" cue="pop" cueKey={reward().id}>
             <GameTile
@@ -136,8 +138,10 @@ export function Reveal(props: RevealProps) {
             </GameTile>
           </View>
         </Flourish>
-        <Text class={`max-w-full line-clamp-2 text-center ${packClass("Reveal", "reward-name")}`}>{reward().name}</Text>
-        <Text class={packClass("Reveal", "reward-tier", tier())}>{rarityLabel(tier())}</Text>
+        <View class="w-full items-center gap-0.5 pt-1">
+          <Text class={`max-w-full line-clamp-2 text-center ${packClass("Reveal", "reward-name")}`}>{reward().name}</Text>
+          <Text class={packClass("Reveal", "reward-tier", tier())}>{rarityLabel(tier())}</Text>
+        </View>
       </View>
     );
   };

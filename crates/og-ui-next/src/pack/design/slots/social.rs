@@ -16,8 +16,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ("Lobby.team.b", "the second team's name", "text-team2"),
     (
         "Lobby.vs",
-        "the VS between the team columns",
-        "@Type.label text-xl text-fg-subtle",
+        "the VS crest between the team columns",
+        "@Type.title text-2xl text-accent-ink",
     ),
     (
         "PlayerCard.frame",
@@ -457,8 +457,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Lobby.vs-mark",
-        "the steel diamonds round the VS between the columns",
-        "@Surface.mark bg-rim",
+        "the accent diamonds round the VS between the columns",
+        "@Surface.mark bg-accent shadow-glow-sm",
     ),
     (
         "Lobby.ready-count",

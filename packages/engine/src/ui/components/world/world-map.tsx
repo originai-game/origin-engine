@@ -94,7 +94,27 @@ export function WorldMap(props: WorldMapProps) {
         valueText={t("rpg.map.viewport", { zoom: props.zoom || 1, x: props.panX ?? 0, y: props.panY ?? 0 })}
       >
         <View class="absolute left-0 top-0" style={{ width: `${((props.zoom ?? 1) || 1) * 100}%`, height: `${((props.zoom ?? 1) || 1) * 100}%`, translate: `${props.panX ?? 0}px ${props.panY ?? 0}px` }}>
-          <Image class={`absolute inset-0 size-full`} src={props.map} />
+          <Show
+            when={props.map}
+            fallback={
+              <View class={`absolute inset-0 pointer-events-none ${packClass("Map", "ground")}`}>
+                <For each={[0.2, 0.4, 0.6, 0.8]} key={(p) => p}>
+                  {(p) => (
+                    <>
+                      <View class={`absolute top-0 bottom-0 w-line opacity-soft ${packClass("Map", "grid")}`} style={{ left: `${p() * 100}%` }} />
+                      <View class={`absolute left-0 right-0 h-line opacity-soft ${packClass("Map", "grid")}`} style={{ top: `${p() * 100}%` }} />
+                    </>
+                  )}
+                </For>
+                <View class={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-line opacity-muted ${packClass("Map", "axis")}`} />
+                <View class={`absolute left-0 right-0 top-1/2 -translate-y-1/2 h-line opacity-muted ${packClass("Map", "axis")}`} />
+                <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-6xl opacity-muted ${packClass("Map", "range")}`} />
+                <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-3xl opacity-soft ${packClass("Map", "range")}`} />
+              </View>
+            }
+          >
+            <Image class={`absolute inset-0 size-full`} src={props.map} />
+          </Show>
           <View class="absolute inset-0" role="group" label={t("rpg.map.places")}>
             <For each={props.markers ?? []} key={(m) => m.id}>
               {(m) => (

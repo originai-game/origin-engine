@@ -209,8 +209,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Reveal.new",
-        "the New banner on a fresh reward",
-        "@Type.kicker @Type.stage text-hud-accent",
+        "the New pill badge on a fresh reward",
+        "@Surface.face @Surface.face.accent @Type.label text-2xs px-2 py-0.5 rounded-capsule shadow-edge",
     ),
     (
         "Reveal.total",

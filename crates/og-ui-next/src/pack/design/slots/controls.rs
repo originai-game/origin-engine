@@ -383,8 +383,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Card.cost",
-        "a card's resource cost medallion",
-        "@Type.figure text-sm @Surface.face.accent rounded-full",
+        "a card's dimensional resource cost medallion",
+        "@Type.figure text-sm @Surface.face.accent rounded-full shadow-raise inset-ring-hairline inset-ring-accent-edge-hi",
     ),
     (
         "Card.rarity",

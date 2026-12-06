@@ -9,7 +9,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Compass.ground",
         "a compass strip's band: smoke fading out to nothing at both ends, lit edges above and below",
-        "bg-linear-to-r from-transparent via-stage-surface/30 to-transparent",
+        "bg-linear-to-r from-transparent via-stage-surface/55 to-transparent",
     ),
     (
         "Compass.cardinal",
@@ -128,14 +128,14 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Map.bezel",
         "the ring around a bezelled minimap",
-        "bg-linear-to-b from-rim-strong via-rim-soft to-rim shadow-edge",
+        "bg-linear-to-b from-rim-strong via-rim-soft to-rim shadow-edge inset-ring-hairline inset-ring-sheen/40",
     ),
     ("Map.shape", "a square map's corners", "rounded-card"),
     ("Map.shape.round", "a round map's shape", "rounded-full"),
     (
         "Map.glass",
         "a map's ground under its art and markers",
-        "@Surface.well rounded-none",
+        "@Surface.well",
     ),
     ("Map.grid", "a line of a map's grid", "bg-rim-soft/55"),
     (

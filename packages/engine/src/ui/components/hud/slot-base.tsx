@@ -154,8 +154,8 @@ export function SlotFaceContent(props: SlotFaceContentProps) {
 
       {/* The cooldown's seconds, centred over the sweep */}
       <Show when={showCooldownText()}>
-        <View class="absolute inset-0 flex-row items-center justify-center px-0.5 pointer-events-none">
-          <Text class={`min-w-0 max-w-full truncate text-center whitespace-nowrap ${props.cooldownTextClass ?? ""} ${cooldownSizeClass()}`}>
+        <View class="absolute inset-0 flex-row items-center justify-center pointer-events-none">
+          <Text class={`text-center whitespace-nowrap tabular-nums ${props.cooldownTextClass ?? ""} ${cooldownSizeClass()}`}>
             {cooldownText()}
           </Text>
         </View>
