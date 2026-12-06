@@ -23,6 +23,8 @@ export class PlatformBridge {
   #platform: PlatformHost = localPlatform(storagePersistence(`og.platform:${globalThis.location?.pathname ?? "/"}`));
   #server: ServerHost = noServer;
   #pause: (on: boolean) => void;
+  #tick: number | null = null;
+  #pauseTimer: ReturnType<typeof setInterval> | undefined;
 
   /** `tick` is the tick the Worker last reached; `play` starts or stops the clock, the default pause. */
   constructor(post: (message: Record<string, unknown>) => void, tick: () => number | null, play: (on: boolean) => void) {
@@ -31,21 +33,40 @@ export class PlatformBridge {
     const bridge = this;
     this.#link = {
       get tick() {
-        return tick() ?? 0;
+        return bridge.#tick ?? tick() ?? 0;
       },
       answer: (request: number, answer: PlatformAnswer) => post({ type: "platform-answer", request, answer }),
       notify: (notice: PlatformNotice) => bridge.notify(notice),
-      pause: () => bridge.#pause(true),
-      resume: () => bridge.#pause(false),
+      pause: () => {
+        bridge.#startPauseTimer();
+        bridge.#pause(true);
+      },
+      resume: () => {
+        bridge.#clearPauseTimer();
+        bridge.#pause(false);
+      },
     };
     this.#serverLink = {
       get tick() {
-        return tick() ?? 0;
+        return bridge.#tick ?? tick() ?? 0;
       },
       answer: (request: number, answer: ServerAnswer) => post({ type: "server-answer", request, answer }),
       notify: (notice: ServerNoticePayload) => post({ type: "server-notice", notice }),
-      setHost: (info) => post({ type: "server-host", ...info }),
+      setHost: (info) => post({ type: "server-host", ...info, poll: typeof bridge.#server.poll === "function" }),
     };
+  }
+
+  #startPauseTimer(): void {
+    if (this.#pauseTimer !== undefined) return;
+    this.#pauseTimer = setInterval(() => {
+      this.#platform.poll?.(this.#link);
+    }, 16);
+  }
+
+  #clearPauseTimer(): void {
+    if (this.#pauseTimer === undefined) return;
+    clearInterval(this.#pauseTimer);
+    this.#pauseTimer = undefined;
   }
 
   /** What the platform host may do besides answering: notices, and pausing the game while an ad shows (onPlatformPause). */
@@ -82,6 +103,7 @@ export class PlatformBridge {
       connected: next.connected,
       player: next.player ?? "",
       name: next.name ?? "",
+      poll: typeof next.poll === "function",
     });
     next.attach?.(this.#serverLink);
   }
@@ -115,19 +137,27 @@ export class PlatformBridge {
 
   /** The engine's platform calls (a `platform` message), to the host. */
   calls(calls: PlatformCall[]): void {
+    if (calls.length > 0) this.#tick = calls[calls.length - 1]!.tick;
     this.#platform.handle(calls, this.#link.answer, this.#link);
     this.#platform.poll?.(this.#link);
   }
 
   /** The engine's server calls (a `server` message), to the attached ServerHost. */
   serverCalls(calls: ServerCall[]): void {
+    if (calls.length > 0) this.#tick = calls[calls.length - 1]!.tick;
     this.#server.handle(calls, this.#serverLink.answer, this.#serverLink);
     this.#server.poll?.(this.#serverLink);
   }
 
-  /** The Worker plays on: a host that answers later (an ad's answer after the resume) or sends notices on its own is asked. */
-  beat(): void {
+  /** The Worker pumped og.platform: ask a polling host at the Worker's current tick. */
+  pollPlatform(tick?: number): void {
+    if (typeof tick === "number") this.#tick = tick;
     this.#platform.poll?.(this.#link);
+  }
+
+  /** The Worker pumped og.server: ask a polling server host at the Worker's current tick. */
+  pollServer(tick?: number): void {
+    if (typeof tick === "number") this.#tick = tick;
     this.#server.poll?.(this.#serverLink);
   }
 
@@ -143,12 +173,14 @@ export class PlatformBridge {
 
   /** Shell.setPlatform. */
   setPlatform(host: PlatformHost): void {
+    this.#clearPauseTimer();
     this.#platform = host;
-    this.#post({ type: "platform-host", host: host.host, capabilities: host.capabilities, time: host.time });
+    this.#post({ type: "platform-host", host: host.host, capabilities: host.capabilities, time: host.time, poll: typeof host.poll === "function" });
   }
 
-  /** Close any active server host transport on shell disposal. */
+  /** Close any active server host transport and pause timer on shell disposal. */
   dispose(): void {
+    this.#clearPauseTimer();
     this.#server.close?.();
   }
 }

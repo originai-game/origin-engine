@@ -260,8 +260,6 @@ export class Shell {
       }
       if (m.type === "beat") {
         this.#deadline.beat((m as { tick?: number | null }).tick);
-        // A host that answers later (an ad's answer after the resume) or sends notices on its own.
-        this.#platform.beat();
         return;
       }
       // Fork s61: the stages after "ready" (the first tick, the first frame's pipelines) move the bar too.
@@ -343,8 +341,16 @@ export class Shell {
         this.#platform.calls((m as unknown as { calls: PlatformCall[] }).calls ?? []);
         return;
       }
+      if (m.type === "platform-poll") {
+        this.#platform.pollPlatform((m as unknown as { tick?: number }).tick);
+        return;
+      }
       if (m.type === "server") {
         this.#platform.serverCalls((m as unknown as { calls: ServerCall[] }).calls ?? []);
+        return;
+      }
+      if (m.type === "server-poll") {
+        this.#platform.pollServer((m as unknown as { tick?: number }).tick);
         return;
       }
       if (m.type !== "result" || m.id === undefined) return;

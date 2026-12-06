@@ -110,10 +110,10 @@ export type Message =
   | { type: "resize"; width: number; height: number; viewport: Viewport }
   | { type: "platform-answer"; request: number; answer: PlatformAnswer }
   | { type: "platform-notice"; notice: PlatformNotice }
-  | { type: "platform-host"; host: string; capabilities: string[]; time?: number }
+  | { type: "platform-host"; host: string; capabilities: string[]; time?: number; poll?: boolean }
   | { type: "server-answer"; request: number; answer: import("../../server-host.ts").ServerAnswer }
   | { type: "server-notice"; notice: import("../../server-host.ts").ServerNoticePayload }
-  | { type: "server-host"; host: string; connected: boolean; player: string; name: string }
+  | { type: "server-host"; host: string; connected: boolean; player: string; name: string; poll?: boolean }
   | { type: "room-events"; events: RoomHostEvent[] }
   /** og.load.data's content base, named once the page's platform settled (Shell.setContent); empty: none. */
   | { type: "content"; base: string }

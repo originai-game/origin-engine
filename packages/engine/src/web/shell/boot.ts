@@ -32,6 +32,7 @@ export interface HostError {
 export interface Ready {
   /** The mode the engine got: lanes on with the pool's threads, or why it runs single-threaded. */
   readonly lanes: { readonly on: boolean; readonly threads: number; readonly why: string };
+  readonly rate: number;
   readonly tier: string;
   readonly transport: "ring" | "message";
   readonly rpc: "ring" | "message";
@@ -111,9 +112,11 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
         const s = m as unknown as { id?: string; fraction?: number; label?: string };
         options.onStage?.(s.id ?? "", s.fraction ?? 0, s.label ?? "");
       } else if (m.type === "ready") {
+        if (typeof m.rate !== "number") return failed("the Worker did not report its tick rate");
         settle();
         resolve({
           lanes: m.lanes ?? { on: false, threads: 1, why: "the Worker did not report lanes" },
+          rate: m.rate,
           tier: m.tier ?? "none",
           transport: m.transport ?? "message",
           rpc: m.rpc ?? "message",

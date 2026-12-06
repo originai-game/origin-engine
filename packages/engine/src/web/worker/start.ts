@@ -238,6 +238,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     self.postMessage({
       type: "ready",
       engine: engine.id,
+      rate: engine.rate,
       tier,
       transport: run.ring ? "ring" : "message",
       rpc: run.probes.rings ? "ring" : "message",

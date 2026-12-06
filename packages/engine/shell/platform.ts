@@ -50,7 +50,7 @@
 //                        data: { catalog, version, manifest }, time? }) is a `catalog`
 //                        notice. Notices are hints: the game polls catalog.head.
 
-import { answerLocally, fail, localPlatform, SERVICE_METHODS, type LocalDocument, type LocalPersistence, type PlatformAnswer, type PlatformCall, type PlatformHost } from "../src/platform-local.ts";
+import { answerLocally, fail, localPlatform, SERVICE_METHODS, type LocalDocument, type LocalPersistence, type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink } from "../src/platform-local.ts";
 export { storagePersistence } from "../src/platform-local.ts";
 import type { PlayerResult } from "./player.ts";
 import type { RoomHost } from "../src/web/shell.ts";
@@ -227,10 +227,12 @@ export function playerPlatform(player: PlayerLink, local: LocalPersistence): Pla
  */
 export function deferredPlatform(ready: Promise<PlatformHost>, capabilities: readonly string[]): PlatformHost {
   let real: PlatformHost | null = null;
-  const held: Array<[readonly PlatformCall[], (request: number, result: PlatformAnswer) => void]> = [];
+  const held: Array<[readonly PlatformCall[], (request: number, result: PlatformAnswer) => void, PlatformLink | undefined]> = [];
+  let lastLink: PlatformLink | undefined;
   void ready.then((h) => {
     real = h;
-    for (const [calls, answer] of held.splice(0)) h.handle(calls, answer);
+    for (const [calls, answer, link] of held.splice(0)) h.handle(calls, answer, link);
+    if (lastLink) h.poll?.(lastLink);
   });
   return {
     host: "player",
@@ -238,9 +240,14 @@ export function deferredPlatform(ready: Promise<PlatformHost>, capabilities: rea
     get time() {
       return real?.time;
     },
-    handle(calls, answer) {
-      if (real) real.handle(calls, answer);
-      else held.push([calls, answer]);
+    handle(calls, answer, link) {
+      if (link) lastLink = link;
+      if (real) real.handle(calls, answer, link);
+      else held.push([calls, answer, link]);
+    },
+    poll(link) {
+      lastLink = link;
+      real?.poll?.(link);
     },
   };
 }

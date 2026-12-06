@@ -25,26 +25,74 @@ export function pumpRoom(engine: Engine): void {
 }
 
 /** og.platform's host in the Worker: the calls go to the page (counted), whose answers come back as `platform-answer`. */
-export function toPage(host: string, capabilities: readonly string[], counter: PlatformCounter): PlatformHost {
+export function toPage(host: string, capabilities: readonly string[], counter: PlatformCounter, poll = false): PlatformHost {
+  let pendingTick: number | null = null;
+  let scheduled = false;
+  let polledWithCalls = false;
   return {
     host,
     capabilities,
     handle: (calls) => {
       counter.sent(calls);
+      polledWithCalls = true;
+      pendingTick = null;
       self.postMessage({ type: "platform", calls });
     },
+    ...(poll
+      ? {
+          poll: (link) => {
+            if (polledWithCalls) {
+              polledWithCalls = false;
+              return;
+            }
+            pendingTick = link.tick;
+            if (scheduled) return;
+            scheduled = true;
+            queueMicrotask(() => {
+              scheduled = false;
+              const tick = pendingTick;
+              pendingTick = null;
+              if (tick !== null) self.postMessage({ type: "platform-poll", tick });
+            });
+          },
+        }
+      : {}),
   };
 }
 
 /** og.server's host in the Worker: calls cross to the page, whose answers come back as `server-answer`. */
-export function serverToPage(host: string, connected: boolean, player = "", name = ""): ServerHost {
+export function serverToPage(host: string, connected: boolean, player = "", name = "", poll = false): ServerHost {
+  let pendingTick: number | null = null;
+  let scheduled = false;
+  let polledWithCalls = false;
   return {
     host,
     connected,
     player,
     name,
     handle: (calls) => {
+      polledWithCalls = true;
+      pendingTick = null;
       self.postMessage({ type: "server", calls });
     },
+    ...(poll
+      ? {
+          poll: (link) => {
+            if (polledWithCalls) {
+              polledWithCalls = false;
+              return;
+            }
+            pendingTick = link.tick;
+            if (scheduled) return;
+            scheduled = true;
+            queueMicrotask(() => {
+              scheduled = false;
+              const tick = pendingTick;
+              pendingTick = null;
+              if (tick !== null) self.postMessage({ type: "server-poll", tick });
+            });
+          },
+        }
+      : {}),
   };
 }

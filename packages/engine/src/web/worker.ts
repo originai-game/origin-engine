@@ -156,10 +156,10 @@ export function startWorker(game: GameToken): void {
       run.platformCounter.answered();
     }
     if (data.type === "platform-notice") engine.notifyPlatform(data.notice);
-    if (data.type === "platform-host") engine.attachPlatform({ ...toPage(data.host, data.capabilities, run.platformCounter), time: data.time });
+    if (data.type === "platform-host") engine.attachPlatform({ ...toPage(data.host, data.capabilities, run.platformCounter, data.poll === true), time: data.time });
     if (data.type === "server-answer") engine.answerServer(data.request, data.answer);
     if (data.type === "server-notice") engine.notifyServer(data.notice);
-    if (data.type === "server-host") engine.attachServer(serverToPage(data.host, data.connected, data.player, data.name));
+    if (data.type === "server-host") engine.attachServer(serverToPage(data.host, data.connected, data.player, data.name, data.poll === true));
     if (data.type === "room-host") {
       engine.setRoomHost(data.host, data.join);
       // A Play link's join leaves now, not with the next frame (the page may be behind its gate).
