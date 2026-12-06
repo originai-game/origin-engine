@@ -58,8 +58,7 @@
 //!   tick after its last input: every peer received the same inputs from it
 //!   before its departure, so all agree on that tick.
 //! - **Hashes.** Each peer hashes its world after every confirmed tick
-//!   ([`crate::state::Snapshot::shared_hash`]: everything but the peer's
-//!   own session); every `hashEveryTicks` ticks it sends the hashes since its
+//!   ([`crate::state::shared_hash`]: everything in `StateScope::Sim`); every `hashEveryTicks` ticks it sends the hashes since its
 //!   last batch. It keeps a snapshot only where one is needed: in rollback
 //!   every tick's (a rewind returns to it), in lockstep each batch's last
 //!   tick's. The first tick whose hashes differ is the first divergent

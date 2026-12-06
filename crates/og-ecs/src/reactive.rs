@@ -706,7 +706,7 @@ impl World {
 
     /// Streams reactive state directly into `w` with zero heap allocations
     /// (for [`World::world_hash`]).
-    pub(crate) fn hash_reactive_into(&self, w: &mut og_core::HashWriter) {
+    pub(crate) fn hash_reactive_into(&self, w: &mut og_core::HashWriter, unguarded: bool) {
         let r = &self.reactive;
         w.write_u64(r.change_tick);
         w.write_u64(r.step_start);
@@ -739,7 +739,7 @@ impl World {
                     w.write_u64(e.to_bits());
                     w.write_u64(added);
                     w.write_u64(changed);
-                    if arch.dirty(position, row, false) {
+                    if arch.dirty(position, row, unguarded) {
                         w.write_u8(1);
                         w.write_u64(arch.row_hash(position, row));
                     } else {

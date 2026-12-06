@@ -469,7 +469,6 @@ mod tests {
         ];
         new.resources = vec![(0, floats(&[0.5]))];
         assert_eq!(old.portable_hash(&table), new.portable_hash(&table));
-        assert_ne!(old.shared_hash(), new.shared_hash());
         // A component moved to the other entity is a different world.
         let mut swapped = new.clone();
         swapped.rows[0].components.remove(0);

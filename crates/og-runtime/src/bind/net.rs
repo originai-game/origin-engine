@@ -35,7 +35,6 @@ use crate::host::wire::{
 use og_core::IdMap;
 use og_ecs::{QueryDesc, SystemDesc, World};
 use og_net::protocol::{self, Event, LOCKSTEP_CHANNEL, MAX_MESSAGE, Payload};
-use og_net::state::shared_hash;
 use og_net::{Config, Gate, Lockstep};
 use serde_json::{Value, json};
 use std::cell::RefCell;

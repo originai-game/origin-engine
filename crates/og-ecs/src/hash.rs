@@ -21,16 +21,21 @@ impl World {
     /// Streams all [`StateScope::Sim`] state directly into `w` with zero heap
     /// allocations.
     pub fn hash_sim(&self, w: &mut HashWriter) {
+        self.hash_sim_with(w, None);
+    }
+
+    fn hash_sim_with(&self, w: &mut HashWriter, running: Option<&str>) {
+        let unguarded = running.is_some();
         w.0.write(HASH_MAGIC);
         self.hash_sim_types(w);
-        self.hash_sim_entities(w);
-        self.hash_sim_archetypes(w);
+        self.hash_sim_entities(w, unguarded);
+        self.hash_sim_archetypes(w, unguarded);
         self.hash_sim_resources(w);
         self.hash_sim_events(w);
         self.hash_sim_names(w);
         self.hash_sim_tags(w);
-        self.hash_sim_blocks(w);
-        self.hash_sim_resume(w);
+        self.hash_sim_blocks(w, unguarded);
+        self.hash_sim_resume(w, running);
     }
 
     /// Deterministic 64-bit FNV-1a hash of the world's [`StateScope::Sim`] state.
@@ -38,6 +43,14 @@ impl World {
     pub fn world_hash(&self) -> u64 {
         let mut w = HashWriter::new();
         self.hash_sim(&mut w);
+        w.finish()
+    }
+
+    /// [`Self::world_hash`] from inside a running system, whose columns its
+    /// host holds while it runs ([`crate::SystemContext::world_hash`]).
+    pub(crate) fn world_hash_in_system(&self, system: &str) -> u64 {
+        let mut w = HashWriter::new();
+        self.hash_sim_with(&mut w, Some(system));
         w.finish()
     }
 
@@ -82,20 +95,39 @@ impl World {
         }
     }
 
-    fn hash_sim_entities(&self, w: &mut HashWriter) {
+    fn hash_sim_entities(&self, w: &mut HashWriter, unguarded: bool) {
         let entities = self.entities.borrow();
+        let pending = |i: usize| {
+            unguarded
+                && entities
+                    .locations
+                    .get(i)
+                    .is_some_and(|l| l.archetype == PENDING)
+        };
         w.write_length(entities.alloc.slot_count());
-        for slot in entities.alloc.slots() {
-            w.write_length(slot.generation as usize);
-            w.write_u8(u8::from(slot.alive));
+        let mut freed = Vec::new();
+        for (i, slot) in entities.alloc.slots().enumerate() {
+            if slot.alive && pending(i) {
+                w.write_length(slot.generation as usize + 1);
+                w.write_u8(0);
+                if slot.generation + 1 < og_core::handle::RETIRED_GENERATION {
+                    freed.push(i);
+                }
+            } else {
+                w.write_length(slot.generation as usize);
+                w.write_u8(u8::from(slot.alive));
+            }
         }
-        w.write_length(entities.alloc.free_list().len());
+        w.write_length(entities.alloc.free_list().len() + freed.len());
         for &i in entities.alloc.free_list() {
             w.write_length(i as usize);
         }
+        for i in freed.into_iter().rev() {
+            w.write_length(i);
+        }
     }
 
-    fn hash_sim_archetypes(&self, w: &mut HashWriter) {
+    fn hash_sim_archetypes(&self, w: &mut HashWriter, unguarded: bool) {
         w.write_length(self.archetypes.len());
         for arch in &self.archetypes {
             let sim_count = arch
@@ -118,8 +150,17 @@ impl World {
                     continue;
                 }
                 for c in arch.columns_of(pos) {
-                    let col = arch.columns[c].borrow();
-                    w.0.write(col.bytes());
+                    let cell = &arch.columns[c];
+                    match cell.try_borrow() {
+                        Ok(col) => w.0.write(col.bytes()),
+                        Err(_) if unguarded => {
+                            // SAFETY: only the running system holds a column
+                            // mutably (its typed views), and it is not running
+                            // while this does.
+                            w.0.write(unsafe { &*cell.as_ptr() }.bytes());
+                        }
+                        Err(_) => panic!("a column is borrowed outside a system"),
+                    }
                 }
             }
         }
@@ -242,7 +283,7 @@ impl World {
         }
     }
 
-    fn hash_sim_blocks(&self, w: &mut HashWriter) {
+    fn hash_sim_blocks(&self, w: &mut HashWriter, unguarded: bool) {
         let sim_blocks = self
             .blocks
             .iter()
@@ -264,28 +305,20 @@ impl World {
         }
         if reactive {
             w.write_str(crate::reactive::BLOCK);
-            self.hash_reactive_into(w);
+            self.hash_reactive_into(w, unguarded);
         }
     }
 
-    fn hash_sim_resume(&self, w: &mut HashWriter) {
-        if let Some(sys) = self
-            .resume
-            .and_then(|k| k.checked_sub(1))
-            .and_then(|i| self.systems.get(i))
-        {
+    fn hash_sim_resume(&self, w: &mut HashWriter, running: Option<&str>) {
+        let resume = running.or_else(|| {
+            self.resume
+                .and_then(|k| k.checked_sub(1))
+                .and_then(|i| self.systems.get(i))
+                .map(|s| s.name.as_str())
+        });
+        if let Some(sys) = resume {
             w.0.write(RESUME_TAG);
-            w.write_str(&sys.name);
+            w.write_str(sys);
         }
-    }
-
-    /// Helper used by `hash_sim_entities` / snapshots to identify pending slots.
-    #[allow(dead_code)]
-    pub(crate) fn is_pending_slot(&self, slot: usize) -> bool {
-        self.entities
-            .borrow()
-            .locations
-            .get(slot)
-            .is_some_and(|l| l.archetype == PENDING)
     }
 }

@@ -311,6 +311,12 @@ impl<'w> SystemContext<'w> {
         self.world.snapshot_in_system(&self.system.name)
     }
 
+    /// Deterministic 64-bit hash of the world's `StateScope::Sim` state as
+    /// this system sees it, with zero heap allocations ([`World::world_hash`]).
+    pub fn world_hash(&self) -> u64 {
+        self.world.world_hash_in_system(&self.system.name)
+    }
+
     /// [`World::snapshot_selection`] as this system sees the world.
     pub fn snapshot_selection(
         &self,

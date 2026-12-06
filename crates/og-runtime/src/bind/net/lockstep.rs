@@ -384,7 +384,13 @@ pub fn world_block_forms(
 /// The hash as text, or `error: <reason>`; the host writes it as a JSON
 /// string.
 pub fn og_net_hash(world: u32) -> String {
-    match world_snapshot_bytes(world).and_then(|bytes| shared_hash(&bytes)) {
+    let hash = if let Some(f) = running(world) {
+        // SAFETY: the frame is published while its system runs.
+        Ok(unsafe { f.ctx() }.world_hash())
+    } else {
+        engine_of(world).and_then(|e| e.world().map(|w| w.world_hash()))
+    };
+    match hash {
         Ok(h) => format!("{h:016x}"),
         Err(e) => format!("error: {e}"),
     }
