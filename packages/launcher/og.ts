@@ -665,6 +665,24 @@ async function engineCommand(c: Config, args: string[], out: { report: Report; s
 /** create's options that take a value (packages/create/bin/create.ts). */
 const CREATE_VALUES = new Set(["--name", "--id", "--premise", "--form", "--genre", "--view", "--look", "--variant", "--platform", "--input", "--players", "--lang", "--music"]);
 
+function createSlug(name: string): string {
+  return name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+/** Matches packages/create/bin/create.ts target directory derivation when positional `dir` is omitted. */
+export function resolveCreateDir(args: string[]): string {
+  const positional = args.find((a, i) => !a.startsWith("-") && !CREATE_VALUES.has(args[i - 1] ?? ""));
+  if (positional) return positional;
+  const id = optValue(args, "--id");
+  if (id) return id;
+  const name = optValue(args, "--name");
+  if (name) {
+    const s = createSlug(name);
+    if (s) return s;
+  }
+  return "origin-game";
+}
+
 export async function main(argv: string[]): Promise<number> {
   const out = reporterFor(argv);
   try {
@@ -691,16 +709,48 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
     else process.stdout.write(`og launcher ${LAUNCHER_VERSION}\n`);
     return 0;
   }
+  if (cmd === "--help" || cmd === "-h" || cmd === "help" || cmd === "--version" || cmd === "-V" || cmd === undefined) {
+    const root = projectOf(rest, process.cwd(), cmd);
+    const cached = installed(c);
+    const pinned = root ? pinOf(root) : undefined;
+    const localVersion = pinned ? (cached.includes(pinned) ? pinned : undefined) : cached[0];
+    if (localVersion) {
+      const dist = join(c.cache, "engines", localVersion, c.target);
+      if (root) linkEngine(root, dist);
+      return exec(dist, argv);
+    }
+    if (cmd === "--version" || cmd === "-V") {
+      if (out.stdout) writeResult({ ok: true, launcherVersion: LAUNCHER_VERSION, installed: [] });
+      else process.stdout.write(`og launcher ${LAUNCHER_VERSION} (no engine installed; run \`og engine install\`)\n`);
+      return 0;
+    }
+    const usage = [
+      `og launcher ${LAUNCHER_VERSION} (no engine installed in ${c.cache})`,
+      "usage: og <command> [args...]",
+      "",
+      "commands:",
+      "  create [dir] [--name <name>] [--engine <v>]  Create a new Origin Engine project",
+      "  check / cook / dev / run / test / build      Check, cook, run, test or build a project",
+      "  probe / inspect / render / api               Inspect, probe, render or look up engine APIs",
+      "  upgrade [project] [--to <v>]                 Upgrade a project's pinned engine version",
+      "  engine install|list|path|prune               Manage cached engine distributions",
+      "",
+      "Run `og engine install` to download the latest engine, or `og create` to start a project.",
+    ].join("\n");
+    if (out.stdout) writeResult({ ok: true, launcherVersion: LAUNCHER_VERSION, installed: [], usage });
+    else process.stdout.write(`${usage}\n`);
+    return 0;
+  }
   if (cmd === "create") {
-    const v = await resolveVersion(c, optValue(rest, "--engine") ?? process.env.OG_ENGINE_VERSION ?? "latest", out.report);
+    const v = await resolveVersion(c, optValue(rest, "--engine") ?? (process.env.OG_ENGINE_VERSION || "latest"), out.report);
     const dist = await install(c, v, out.report);
     const args = without(rest, "--engine");
     const create = join(dist, "create", "bin", "create.ts");
     const r = spawnSync("bun", [create, ...args], { stdio: "inherit", env: { ...process.env, OG_ENGINE_PACKAGE: join(dist, "engine") } });
     if (r.error) fail(`cannot start bun (${r.error.message}); the engine runs on bun: https://bun.sh`, "internal");
     if (r.status !== 0) return r.status ?? 1;
-    const dir = args.find((a, i) => !a.startsWith("-") && !CREATE_VALUES.has(args[i - 1] ?? ""));
-    const root = dir ? projectRoot(resolve(dir)) : undefined;
+    const dir = resolveCreateDir(args);
+    const root = projectRoot(resolve(dir));
     if (root) linkEngine(root, dist);
     return 0;
   }

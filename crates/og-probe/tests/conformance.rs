@@ -654,3 +654,58 @@ fn write_evidence(name: &str, value: &Value) {
     std::fs::write(&path, serde_json::to_string_pretty(value).unwrap() + "\n").unwrap();
     println!("wrote {}", path.display());
 }
+
+#[test]
+fn dump_forwards_id_and_args_to_parameterized_subsystem_handlers() {
+    let mut h = build(7, false);
+    h.probe
+        .register_dump(
+            "dump_ai",
+            og_probe::CommandDesc {
+                usage: "dump_ai:<entity>[:path]".into(),
+                doc: "ai state for one entity".into(),
+            },
+            1,
+            |_world, args| Ok(json!({ "entity": args[0], "args": args })),
+        )
+        .unwrap();
+    let mut t = Transcript {
+        h,
+        log: Vec::new(),
+        checks: 0,
+    };
+
+    // Missing required id/args is refused with INVALID_PARAMS naming usage.
+    t.err("dump", json!({"what": "ai"}), INVALID_PARAMS);
+    t.err("dump", json!({"what": "ai", "id": 123}), INVALID_PARAMS);
+    t.err(
+        "dump",
+        json!({"what": "ai", "args": [123]}),
+        INVALID_PARAMS,
+    );
+
+    // Forwarding via `id` (as dump_ai / dump_nav expect).
+    let by_id = t.ok("dump", json!({"what": "ai", "id": "player"}));
+    assert_eq!(
+        by_id,
+        json!({
+            "kind": "subsystem",
+            "name": "ai",
+            "data": { "entity": "player", "args": ["player"] }
+        })
+    );
+
+    // Forwarding via `id` + extra `args`.
+    let with_extra = t.ok(
+        "dump",
+        json!({"what": "ai", "id": "player", "args": ["blackboard"]}),
+    );
+    assert_eq!(
+        with_extra,
+        json!({
+            "kind": "subsystem",
+            "name": "ai",
+            "data": { "entity": "player", "args": ["player", "blackboard"] }
+        })
+    );
+}

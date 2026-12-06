@@ -442,4 +442,43 @@ describe.if(unix)("install events", () => {
     expect(explicit.code).toBe(0);
     expect(explicit.events.at(-1)).toMatchObject({event: "installed", version: "3.5.0"});
   });
+
+  test("offline --help and --version succeed without downloading when cache is empty", async () => {
+    const ch = channel();
+    const cwd = scratch("og-offline-");
+    // Unreachable downloads path: any network/download attempt would fail.
+    const unreachable = "http://127.0.0.1:1/never-reached";
+    for (const args of [["--help", "--json"], ["--version", "--json"], ["-h"], ["-V"]]) {
+      const res = await run(ch, unreachable, args, cwd);
+      expect(res.code).toBe(0);
+      expect(res.events).toEqual([]);
+      expect(installed(ch.c)).toEqual([]);
+    }
+  });
+
+  test("og create --name links @origingame/engine even when positional dir is omitted", async () => {
+    const ch = channel();
+    ch.publish("3.9.0");
+    ch.latest("3.9.0");
+    const cwd = scratch("og-create-name-");
+    // Replace fake create.ts with one that writes og-project.json into the derived slug dir.
+    const dist = await install(ch.c, "3.9.0", () => {});
+    const fakeCreate = join(dist, "create/bin/create.ts");
+    writeFileSync(
+      fakeCreate,
+      `#!/usr/bin/env bun
+import { mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+const dir = resolve("sky-runner");
+mkdirSync(dir, { recursive: true });
+writeFileSync(dir + "/og-project.json", JSON.stringify({ engine: "3.9.0" }));
+console.log(JSON.stringify({ ok: true, dir }));
+`,
+    );
+    const res = await run(ch, ch.dir, ["create", "--name", "Sky Runner", "--no-prompt", "--json"], cwd);
+    expect(res.code).toBe(0);
+    expect(realpathSync(join(cwd, "sky-runner/node_modules/@origingame/engine"))).toBe(
+      realpathSync(join(dist, "engine")),
+    );
+  });
 });

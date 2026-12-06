@@ -294,16 +294,35 @@ fn marks_desc(p: &Value) -> Result<crate::probe::MarksDesc, RpcError> {
     })
 }
 
-/// `dump`'s parameters: what to dump, and the entity's id for an entity.
+/// `dump`'s parameters: what to dump, optional entity/target `id`, and optional
+/// extra positional `args` forwarded to registered subsystem `dump_<what>`
+/// handlers (such as `dump_ai` and `dump_nav`).
 #[cfg(not(feature = "publish"))]
-fn dump_target(p: &Value) -> Result<(&str, &str), RpcError> {
+fn dump_target(p: &Value) -> Result<(&str, Vec<String>), RpcError> {
     let what = string(p, "what")?;
-    let id = if what == "entity" {
-        string(p, "id")?
-    } else {
-        ""
-    };
-    Ok((what, id))
+    let mut args = Vec::new();
+    if what == "entity" {
+        args.push(string(p, "id")?.to_owned());
+    } else if let Some(v) = p.get("id").filter(|v| !v.is_null()) {
+        let id = v
+            .as_str()
+            .ok_or_else(|| RpcError::invalid("id must be a string"))?;
+        if !id.is_empty() {
+            args.push(id.to_owned());
+        }
+    }
+    if let Some(v) = p.get("args").filter(|v| !v.is_null()) {
+        let list = v
+            .as_array()
+            .ok_or_else(|| RpcError::invalid("args must be an array of strings"))?;
+        for item in list {
+            let s = item
+                .as_str()
+                .ok_or_else(|| RpcError::invalid("args entries must be strings"))?;
+            args.push(s.to_owned());
+        }
+    }
+    Ok((what, args))
 }
 
 /// `listen`'s seconds: 0 to 2, 1 when absent.
@@ -487,9 +506,9 @@ impl Probe {
             "restore" => json!(self.restore(world, string(p, "id")?)),
             #[cfg(not(feature = "publish"))]
             "dump" => {
-                let (what, id) = dump_target(p)?;
+                let (what, args) = dump_target(p)?;
                 or_null(
-                    self.dump_named(world, what, id)
+                    self.dump_named(world, what, &args)
                         .map_err(RpcError::invalid)?,
                 )
             }

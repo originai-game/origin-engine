@@ -154,7 +154,7 @@ impl Checks {
                     let out = out.map_err(|e| checker.spawn_error(e))?;
                     checker.report(target, out, t0.elapsed().as_secs_f64() * 1000.0)
                 }))?;
-                crate::check::content(&project, &mut report);
+                crate::check::run_incremental(&project, &mut report);
                 Ok(report)
             })();
             let _ = tx.send((n, result));

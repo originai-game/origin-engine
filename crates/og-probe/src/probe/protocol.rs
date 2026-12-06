@@ -952,20 +952,28 @@ impl Probe {
     /// (`physics`, `render`, `audio`, ...) as a `subsystem` dump. `None` for
     /// an unknown entity or a desync without a lockstep session; an unknown
     /// name, or a handler's failure, is the error.
-    pub fn dump_named(&self, world: &World, what: &str, id: &str) -> Result<Option<Value>, String> {
+    pub fn dump_named(
+        &self,
+        world: &World,
+        what: &str,
+        args: &[String],
+    ) -> Result<Option<Value>, String> {
         match what {
             "world" => Ok(Some(self.dump_world(world))),
-            "entity" => Ok(self
-                .names
-                .resolve(world, id)
-                .map(|e| self.dump_entity(world, e))),
+            "entity" => {
+                let id = args.first().map(String::as_str).unwrap_or("");
+                Ok(self
+                    .names
+                    .resolve(world, id)
+                    .map(|e| self.dump_entity(world, e)))
+            }
             "ui" => Ok(Some(self.dump_ui(world))),
             "ui:layers" => Ok(Some(self.dump_layers(world))),
             "ui:motion" => Ok(Some(self.dump_motion(world))),
             "drawn" => Ok(Some(self.dump_drawn(world))),
             "desync" => match self.dump_handler("desync") {
-                Some(handler) => {
-                    let mut v = handler(world, &[])?;
+                Some((handler, _, _)) => {
+                    let mut v = handler(world, args)?;
                     if let Value::Object(o) = &mut v {
                         o.insert("kind".into(), json!("desync"));
                     }
@@ -974,8 +982,13 @@ impl Probe {
                 None => Ok(None),
             },
             other => {
-                if let Some(handler) = self.dump_handler(other) {
-                    let data = handler(world, &[])?;
+                if let Some((handler, min_args, usage)) = self.dump_handler(other) {
+                    if args.len() < min_args {
+                        return Err(format!(
+                            "dump '{other}' requires at least {min_args} argument(s) (usage: {usage})"
+                        ));
+                    }
+                    let data = handler(world, args)?;
                     return Ok(Some(
                         json!({"kind": "subsystem", "name": other, "data": data}),
                     ));
@@ -1006,15 +1019,14 @@ impl Probe {
         }
     }
 
-    /// The registered `dump_<name>` handler, if any.
-    fn dump_handler(&self, name: &str) -> Option<crate::command::DumpHandler> {
-        match self
-            .commands
-            .registered
-            .get(&format!("dump_{name}"))
-            .map(|r| &r.handler)
-        {
-            Some(Handler::Dump(handler, _)) => Some(handler.clone()),
+    /// The registered `dump_<name>` handler, its minimum required argument count,
+    /// and its usage string, if any.
+    fn dump_handler(&self, name: &str) -> Option<(crate::command::DumpHandler, usize, &str)> {
+        let reg = self.commands.registered.get(&format!("dump_{name}"))?;
+        match &reg.handler {
+            Handler::Dump(handler, path_index) => {
+                Some((handler.clone(), *path_index, reg.desc.usage.as_str()))
+            }
             _ => None,
         }
     }
