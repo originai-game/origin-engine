@@ -32,7 +32,7 @@ pub const COOK: [&str; og_core::build_identity::COOK_COUNT] = [
 
 /// Registers the exact source-derived build identities in `og-core`.
 pub fn init() {
-    og_core::build_identity::register(ENGINE, &COOK);
+    og_core::build_identity::register(ENGINE, ENGINE, &COOK);
 }
 
 #[cfg(test)]

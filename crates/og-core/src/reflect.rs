@@ -711,25 +711,68 @@ impl Layout {
         self.types[field]
     }
 
+    /// Encodes `value` directly into a caller-provided slice of length `self.size`,
+    /// avoiding heap allocations for schemas with <= 64 fields.
+    pub fn encode_into<T: Reflect>(&self, value: &T, dst: &mut [u8]) -> Result<()> {
+        if dst.len() != self.size {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!(
+                    "{}: expected {} bytes, got {}",
+                    T::NAME,
+                    self.size,
+                    dst.len()
+                ),
+            ));
+        }
+        dst.fill(0);
+        let n = self.ranges.len();
+        let mut bad = None;
+        if n <= 64 {
+            let mut mask = 0u64;
+            value.write_fields(&mut |i, bytes| match self.ranges.get(i) {
+                Some(r) if r.len() == bytes.len() && (mask & (1u64 << i)) == 0 => {
+                    dst[r.clone()].copy_from_slice(bytes);
+                    mask |= 1u64 << i;
+                }
+                _ => bad = Some(i),
+            });
+            let expected = if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
+            let missing = if mask == expected {
+                None
+            } else {
+                Some((!mask & expected).trailing_zeros() as usize)
+            };
+            if let Some(i) = bad.or(missing) {
+                return Err(Error::new(
+                    ErrorKind::Schema,
+                    format!("{}: field {i} does not match its schema", T::NAME),
+                ));
+            }
+        } else {
+            let mut written = vec![false; n];
+            value.write_fields(&mut |i, bytes| match self.ranges.get(i) {
+                Some(r) if r.len() == bytes.len() && !written[i] => {
+                    dst[r.clone()].copy_from_slice(bytes);
+                    written[i] = true;
+                }
+                _ => bad = Some(i),
+            });
+            if let Some(i) = bad.or_else(|| written.iter().position(|w| !w)) {
+                return Err(Error::new(
+                    ErrorKind::Schema,
+                    format!("{}: field {i} does not match its schema", T::NAME),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// `value` as packed bytes. Refused if its `write_fields` disagrees with
     /// this layout (a hand-written `Reflect` impl out of sync with its schema).
     pub fn encode<T: Reflect>(&self, value: &T) -> Result<Vec<u8>> {
         let mut out = vec![0u8; self.size];
-        let mut written = vec![false; self.ranges.len()];
-        let mut bad = None;
-        value.write_fields(&mut |i, bytes| match self.ranges.get(i) {
-            Some(r) if r.len() == bytes.len() && !written[i] => {
-                out[r.clone()].copy_from_slice(bytes);
-                written[i] = true;
-            }
-            _ => bad = Some(i),
-        });
-        if let Some(i) = bad.or_else(|| written.iter().position(|w| !w)) {
-            return Err(Error::new(
-                ErrorKind::Schema,
-                format!("{}: field {i} does not match its schema", T::NAME),
-            ));
-        }
+        self.encode_into(value, &mut out)?;
         Ok(out)
     }
 
@@ -747,8 +790,13 @@ impl Layout {
             ));
         }
         let mut bad = None;
-        if self.types.contains(&FieldType::Ease) {
-            T::schema().check_packed(bytes)?;
+        for (i, (&ty, r)) in self.types.iter().zip(self.ranges.iter()).enumerate() {
+            if ty == FieldType::Ease && crate::ease::Ease::from_bytes(&bytes[r.clone()]).is_none() {
+                return Err(Error::new(
+                    ErrorKind::Invalid,
+                    format!("{}: field {i}: not a canonical timing payload", T::NAME),
+                ));
+            }
         }
         let value = T::read_fields(&mut |i, buf| match self.ranges.get(i) {
             Some(r) if r.len() == buf.len() => buf.copy_from_slice(&bytes[r.clone()]),

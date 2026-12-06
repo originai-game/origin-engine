@@ -1,19 +1,36 @@
-//! Source-derived identities shared by every host, independent of target.
+//! Source-derived 3-way build identities shared by every host (Seam 6).
+//!
+//! - [`sim_abi`]: covers strictly deterministic simulation crates + reflection
+//!   layouts (`SIM_ABI_ID`), governing snapshots, replays, and lockstep peers.
+//! - [`host_build`] (also returned by [`engine`]): covers host + JS runtime ABI
+//!   (`HOST_BUILD_ID`), governing CLI <-> `.node`/`.wasm`/`og-host-c` handshakes.
+//! - [`cook`]: 18 Cargo-DAG-derived cook area hashes (`COOK_AREA_ID[18]`).
 //!
 //! Top-level entry points (`og-cli`, `og-host-node`, `og-host-web`, `og-host-c`)
 //! link `og-build-id` and call [`register`] on startup. Standalone library test
-//! binaries that do not link a host fall back to a deterministic fixed-length
-//! test identity so edits never force `og-core` and its dependents to rebuild.
+//! binaries fall back to fixed-length deterministic test identities.
 
 use std::sync::OnceLock;
 
-/// Byte length of the hex-encoded SHA-256 engine build identity.
-pub const ENGINE_LEN: usize = 64;
+/// Byte length of each hex-encoded SHA-256 build identity.
+pub const HASH_LEN: usize = 64;
+
+/// Byte length of the hex-encoded SHA-256 engine host build identity.
+pub const ENGINE_LEN: usize = HASH_LEN;
 
 /// Number of cook source areas tracked by [`cook`].
 pub const COOK_COUNT: usize = 18;
 
-const TEST_ENGINE: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+/// Snapshot of the three-way source-derived build identities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildIdentity {
+    pub sim_abi: &'static str,
+    pub host_build: &'static str,
+    pub cook_areas: &'static [&'static str; COOK_COUNT],
+}
+
+const TEST_SIM_ABI: &str = "0000000000000000000000000000000000000000000000000000000000000001";
+const TEST_HOST_BUILD: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 const TEST_COOK: [&str; COOK_COUNT] = [
     "0000000000000000",
     "0000000000000001",
@@ -35,29 +52,54 @@ const TEST_COOK: [&str; COOK_COUNT] = [
     "0000000000000011",
 ];
 
-static ENGINE_ID: OnceLock<&'static str> = OnceLock::new();
-static COOK_IDS: OnceLock<&'static [&'static str; COOK_COUNT]> = OnceLock::new();
+static IDENTITY: OnceLock<BuildIdentity> = OnceLock::new();
 
-/// Installs the exact source-derived build identities from `og-build-id`.
-pub fn register(engine: &'static str, cook: &'static [&'static str; COOK_COUNT]) {
-    debug_assert_eq!(engine.len(), ENGINE_LEN);
-    let _ = ENGINE_ID.set(engine);
-    let _ = COOK_IDS.set(cook);
+/// Installs the exact 3-way source-derived build identities from `og-build-id`.
+pub fn register(
+    sim_abi: &'static str,
+    host_build: &'static str,
+    cook_areas: &'static [&'static str; COOK_COUNT],
+) {
+    debug_assert_eq!(sim_abi.len(), HASH_LEN);
+    debug_assert_eq!(host_build.len(), HASH_LEN);
+    let _ = IDENTITY.set(BuildIdentity {
+        sim_abi,
+        host_build,
+        cook_areas,
+    });
 }
 
 /// Whether the identities are this build's own ([`register`]), not the test
-/// fallback's, which is the same for every source: a result kept under them
-/// outlives the code that made it.
+/// fallback's, which is the same for every source.
 pub fn registered() -> bool {
-    COOK_IDS.get().is_some()
+    IDENTITY.get().is_some()
 }
 
-/// Exact source-derived identity of this engine build.
+/// Complete 3-way [`BuildIdentity`].
+pub fn identity() -> BuildIdentity {
+    IDENTITY.get().copied().unwrap_or(BuildIdentity {
+        sim_abi: TEST_SIM_ABI,
+        host_build: TEST_HOST_BUILD,
+        cook_areas: &TEST_COOK,
+    })
+}
+
+/// Simulation ABI identity (`SIM_ABI_ID`): governs snapshots, replays, and lockstep peers.
+pub fn sim_abi() -> &'static str {
+    identity().sim_abi
+}
+
+/// Host ABI build identity (`HOST_BUILD_ID`): governs CLI <-> host library handshakes.
+pub fn host_build() -> &'static str {
+    identity().host_build
+}
+
+/// Exact source-derived identity of this host build (`HOST_BUILD_ID`).
 pub fn engine() -> &'static str {
-    ENGINE_ID.get().copied().unwrap_or(TEST_ENGINE)
+    host_build()
 }
 
 /// Content hash of one cook source area (`0..COOK_COUNT`).
 pub fn cook(index: usize) -> &'static str {
-    COOK_IDS.get().copied().unwrap_or(&TEST_COOK)[index]
+    identity().cook_areas[index]
 }
