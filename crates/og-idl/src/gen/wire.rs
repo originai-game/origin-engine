@@ -702,6 +702,11 @@ impl<'a> Gen<'a, '_> {
         );
         let _ = writeln!(
             out,
+            "impl FromPackedValue for {} {{\n    fn from_packed(f: PackedField<'_>) -> Result<Self, String> {{\n        let i = f.u32_at(0)? as usize;\n        if let Some(name) = f.variants.get(i) {{\n            Self::parse(name)\n        }} else {{\n            Self::ALL.get(i).copied().ok_or_else(|| format!(\"{} index {{i}} out of range\"))\n        }}\n    }}\n}}\n",
+            e.name, e.name
+        );
+        let _ = writeln!(
+            out,
             "impl ToJson for {} {{\n    fn to_json(&self) -> Value {{\n        Value::String(self.as_str().into())\n    }}\n}}\n",
             e.name
         );
@@ -1072,7 +1077,7 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
     );
     let _ = writeln!(
         out,
-        "use super::{{FromWire, OneOf, ToJson, ToWire, WireReader, WireWriter, at, unknown_variant, wire_field_over, wire_union_tag, wire_unknown_variant, wire_variant, write_typed_f32, write_typed_f64, write_typed_i32, write_typed_u8, write_typed_u32}};"
+        "use super::{{FromPacked, FromPackedValue, FromWire, OneOf, PackedField, ToJson, ToWire, WireReader, WireWriter, at, unknown_variant, wire_field_over, wire_union_tag, wire_unknown_variant, wire_variant, write_typed_f32, write_typed_f64, write_typed_i32, write_typed_u8, write_typed_u32}};"
     );
     let _ = writeln!(out, "use glam::{{Mat4, Quat, Vec2, Vec3, Vec4}};");
     let _ = writeln!(
@@ -1135,6 +1140,29 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
                     &r.fields,
                     g.wanted.contains(&r.name),
                 );
+                let _ = writeln!(rows, "impl FromPacked for {} {{", r.name);
+                let _ = writeln!(
+                    rows,
+                    "    fn read_packed_field(&mut self, name: &str, f: PackedField<'_>) -> Result<(), String> {{"
+                );
+                if r.fields.is_empty() {
+                    let _ = writeln!(
+                        rows,
+                        "        let _ = (name, f);\n        Ok(())\n    }}\n}}\n"
+                    );
+                } else {
+                    let _ = writeln!(rows, "        match name {{");
+                    for f in &r.fields {
+                        let n = field_name(&f.name);
+                        let _ = writeln!(
+                            rows,
+                            "            {:?} => self.{n} = FromPackedValue::from_packed(f).map_err(|e| at({:?}, e))?,",
+                            f.name, f.name
+                        );
+                    }
+                    let _ = writeln!(rows, "            _ => {{}}");
+                    let _ = writeln!(rows, "        }}\n        Ok(())\n    }}\n}}\n");
+                }
             }
         }
         if rows.is_empty() {

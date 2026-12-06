@@ -30,7 +30,7 @@
 
 use crate::engine::Engine;
 use crate::host::codec::{Layout, RecordKind};
-use crate::host::wire::{ArtLinePlace, ArtProjection, ArtRotation, FromWire, record};
+use crate::host::wire::{ArtLinePlace, ArtProjection, ArtRotation, FromPacked, record};
 use crate::present::extract::RenderState;
 use crate::present::extract::read_resource;
 use glam::{Quat, Vec3};
@@ -190,7 +190,7 @@ pub(crate) fn frame(world: &World, rs: &mut RenderState) {
 fn read(world: &World, rs: &RenderState) -> ArtFrame {
     let l = &rs.draw.fx;
     // An absent resource reads as the IDL's defaults.
-    fn row<T: FromWire + Default>(world: &World, layout: Option<&Layout>) -> T {
+    fn row<T: FromPacked + Default>(world: &World, layout: Option<&Layout>) -> T {
         read_resource(world, layout).unwrap_or_default()
     }
     let pixels: record::ArtPixels = row(world, l.art_pixels.as_ref());
@@ -418,7 +418,7 @@ fn camera_fov(eng: &Engine) -> Option<f32> {
 }
 
 /// A resource as its IDL row (`None` when it is absent or refused).
-fn resource_row<T: FromWire + Default>(eng: &Engine, name: &str) -> Option<T> {
+fn resource_row<T: FromPacked + Default>(eng: &Engine, name: &str) -> Option<T> {
     let st = eng.state.borrow();
     let layout = st
         .layouts

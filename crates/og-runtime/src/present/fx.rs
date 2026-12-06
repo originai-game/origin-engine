@@ -6,7 +6,7 @@
 //! extraction it reads the world and never writes it.
 
 use crate::host::codec::{ColRow, Layout, Rec, Slot};
-use crate::host::wire::{self, FromWire, record};
+use crate::host::wire::{self, FromPacked, record};
 use crate::present::extract::{Hierarchy, RenderState, read_resource};
 use glam::{Mat4, Vec2, Vec3};
 use og_core::IdMap;
@@ -383,7 +383,7 @@ pub(crate) fn gi_allowed(gi: Option<&record::GlobalIllumination>, preset: Option
 }
 
 /// Typed rows in entity order, as [`kept_rows`] draws them.
-pub(crate) fn read_rows<T: FromWire + Default>(
+pub(crate) fn read_rows<T: FromPacked + Default>(
     world: &World,
     layout: Option<&Layout>,
 ) -> Vec<(u64, T)> {
@@ -391,7 +391,7 @@ pub(crate) fn read_rows<T: FromWire + Default>(
 }
 
 /// Typed rows in entity order with extraction's per-call defaults.
-pub(crate) fn read_rows_over<T: FromWire>(
+pub(crate) fn read_rows_over<T: FromPacked>(
     world: &World,
     layout: Option<&Layout>,
     base: impl Fn() -> T,

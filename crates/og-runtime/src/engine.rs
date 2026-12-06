@@ -4,6 +4,7 @@ use og_api::wire::ToJson;
 
 pub(crate) mod invariants;
 pub(crate) mod lazy;
+pub mod parallel_batch;
 
 mod creation;
 pub(crate) use crate::present::extract::extract_layouts;
@@ -20,8 +21,8 @@ pub use creation::{
 use creation::{boot_scene, err, run_start};
 mod dispatch;
 pub(crate) use dispatch::{
-    Engine, Frame, Held, QueryColumn, QueryRec, SceneInstance, State, SystemEntry, Table,
-    ViewRecord, before_structural, call, clear_world_queries, engine, engine_ids, invalidate,
+    Engine, Frame, QueryColumn, QueryRec, SceneInstance, State, SystemEntry, Table, ViewRecord,
+    before_structural, call, clear_world_queries, engine, engine_ids, invalidate,
     queued_structural, running,
 };
 pub use dispatch::{begin_bundle, command};

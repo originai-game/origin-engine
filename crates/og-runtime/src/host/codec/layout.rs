@@ -323,32 +323,39 @@ impl Layout {
         Ok(())
     }
 
-    /// Packed bytes as the IDL's generated row type, without a JSON intermediate.
-    pub fn read<T: crate::host::wire::FromWire + Default>(
+    /// Packed bytes decoded directly into the IDL's generated row type (`FromPacked`),
+    /// with zero `WireWriter`/`WireReader` double serialization and zero JSON intermediate.
+    pub fn read<T: crate::host::wire::FromPacked + Default>(
         &self,
         bytes: &[u8],
     ) -> Result<T, String> {
-        self.read_over(bytes, T::default())
+        self.read_packed_over(bytes, T::default())
     }
 
-    /// A packed row read over an explicit base for fields absent from its layout.
-    pub fn read_over<T: crate::host::wire::FromWire>(
+    /// Packed bytes decoded directly over an explicit base for fields absent from this layout.
+    pub fn read_packed_over<T: crate::host::wire::FromPacked>(
         &self,
         bytes: &[u8],
-        base: T,
+        mut base: T,
     ) -> Result<T, String> {
-        let mut w = crate::host::wire::WireWriter::new();
-        w.begin_map(self.fields.len());
-        let mut at = 0;
+        let mut at = 0usize;
         for f in self.fields.iter() {
             let size = f.ty.size();
-            w.write_key(&f.name);
-            write_field_wire(f, &bytes[at..at + size], &mut w);
+            let slice = bytes
+                .get(at..at + size)
+                .ok_or_else(|| format!("'{}': truncated field '{}'", self.schema, f.name))?;
+            base.read_packed_field(
+                &f.name,
+                crate::host::wire::PackedField {
+                    bytes: slice,
+                    ty: f.ty,
+                    variants: &f.variants,
+                },
+            )
+            .map_err(|e| format!("'{}': {e}", self.schema))?;
             at += size;
         }
-        let packet = w.into_bytes();
-        T::from_wire_over(&mut crate::host::wire::WireReader::new(&packet), base)
-            .map_err(|e| format!("'{}': {e}", self.schema))
+        Ok(base)
     }
 
     /// The value of packed bytes as JSON.

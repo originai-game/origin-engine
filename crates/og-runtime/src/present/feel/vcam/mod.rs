@@ -563,7 +563,7 @@ fn brain_of(layout: &Layout, bytes: &[u8]) -> Result<record::CameraBrain, String
         from_focus_range: 1.0,
         ..Default::default()
     };
-    layout.read_over(bytes, base)
+    layout.read_packed_over(bytes, base)
 }
 
 /// The brain's held pose: an interrupted blend starts from it.
@@ -595,7 +595,7 @@ fn post_focus(ctx: &SystemContext<'_>, l: &Layouts) -> Result<Option<(f32, f32)>
         dof_focus_range: 1.0,
         ..Default::default()
     };
-    let p = pl.read_over(&bytes, base)?;
+    let p = pl.read_packed_over(&bytes, base)?;
     Ok(p.depth_of_field
         .then_some((p.dof_focus_distance, p.dof_focus_range)))
 }

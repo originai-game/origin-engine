@@ -89,7 +89,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Every row of a component in entity order; undeclared system reads fail.
-    pub(crate) fn typed_rows<T: wire::FromWire + Default>(
+    pub(crate) fn typed_rows<T: wire::FromPacked + Default>(
         &self,
         layout: Option<&crate::host::codec::Layout>,
     ) -> Result<Vec<(u64, T)>, String> {
@@ -138,7 +138,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A packed resource read directly into its generated record.
-    pub(crate) fn typed_resource<T: wire::FromWire + Default>(
+    pub(crate) fn typed_resource<T: wire::FromPacked + Default>(
         &self,
         layout: Option<&crate::host::codec::Layout>,
     ) -> Option<T> {
@@ -162,7 +162,7 @@ impl<'a> Reader<'a> {
     /// A packed resource read into its generated record, `None` where the
     /// world has none; in a system, an error where it has one the system
     /// did not declare (so the answer is never made without it).
-    pub(crate) fn declared_resource<T: wire::FromWire + Default>(
+    pub(crate) fn declared_resource<T: wire::FromPacked + Default>(
         &self,
         layout: Option<&crate::host::codec::Layout>,
     ) -> Result<Option<T>, String> {

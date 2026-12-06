@@ -55,14 +55,21 @@ pub(crate) fn spawn_entity(
     spawn(eng, call, desc)
 }
 
-/// A spawn's initial og.Transform, with the IDL defaults already applied.
-pub(super) fn spawn_transform(desc: &wire::SpawnDesc) -> Value {
-    use wire::ToJson;
-    json!({
-        "position": desc.position.to_json(),
-        "quaternion": desc.quaternion.to_json(),
-        "scale": desc.scale.to_json(),
-    })
+/// Packs `og.Transform` directly into 40 little-endian bytes (`position: Vec3`,
+/// `quaternion: Quat`, `scale: Vec3`), zero `serde_json::Value` allocations.
+pub(super) fn pack_spawn_transform(desc: &wire::SpawnDesc) -> Vec<u8> {
+    let mut out = Vec::with_capacity(40);
+    out.extend_from_slice(&desc.position.x.to_le_bytes());
+    out.extend_from_slice(&desc.position.y.to_le_bytes());
+    out.extend_from_slice(&desc.position.z.to_le_bytes());
+    out.extend_from_slice(&desc.quaternion.x.to_le_bytes());
+    out.extend_from_slice(&desc.quaternion.y.to_le_bytes());
+    out.extend_from_slice(&desc.quaternion.z.to_le_bytes());
+    out.extend_from_slice(&desc.quaternion.w.to_le_bytes());
+    out.extend_from_slice(&desc.scale.x.to_le_bytes());
+    out.extend_from_slice(&desc.scale.y.to_le_bytes());
+    out.extend_from_slice(&desc.scale.z.to_le_bytes());
+    out
 }
 
 pub(crate) fn spawn(eng: &Engine, _call: &str, d: &wire::SpawnDesc) -> Result<Entity, String> {
@@ -75,16 +82,16 @@ pub(crate) fn spawn(eng: &Engine, _call: &str, d: &wire::SpawnDesc) -> Result<En
     }
     let mut components = Vec::new();
     if !d.bare {
-        let (layout, id) = component(eng, "og.Transform")?;
-        components.push((id, layout.encode(None, Some(&spawn_transform(d)))?));
+        let (_, id) = component(eng, "og.Transform")?;
+        components.push((id, pack_spawn_transform(d)));
     }
-    if let Some(p) = d.parent.map(|p| p as f64) {
-        let parent = entity(p)?;
+    if let Some(p) = d.parent {
+        let parent = Entity::from_bits(p);
         if !eng.world()?.is_alive(parent) {
             return Err(format!("the parent {parent} is not alive"));
         }
-        let (layout, id) = component(eng, "og.Parent")?;
-        components.push((id, layout.encode(None, Some(&json!({ "entity": p })))?));
+        let (_, id) = component(eng, "og.Parent")?;
+        components.push((id, p.to_le_bytes().to_vec()));
     }
     before_structural(eng);
     let e = eng.world()?.spawn_bytes(components).map_err(err)?;
@@ -129,12 +136,12 @@ pub(super) fn spawn_in_system(
     }
     let mut components = Vec::new();
     if !d.bare {
-        let (layout, id) = running_record(eng, "og.Transform", RecordKind::Component)?;
-        components.push((id, layout.encode(None, Some(&spawn_transform(d)))?));
+        let (_, id) = running_record(eng, "og.Transform", RecordKind::Component)?;
+        components.push((id, pack_spawn_transform(d)));
     }
-    if let Some(p) = d.parent.map(|p| p as f64) {
-        let (layout, id) = running_record(eng, "og.Parent", RecordKind::Component)?;
-        components.push((id, layout.encode(None, Some(&json!({ "entity": p })))?));
+    if let Some(p) = d.parent {
+        let (_, id) = running_record(eng, "og.Parent", RecordKind::Component)?;
+        components.push((id, p.to_le_bytes().to_vec()));
     }
     queued_structural();
     // SAFETY: the frame is published while its system runs.
@@ -189,41 +196,9 @@ pub fn og_world_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
 }
 
 /// `e` and every entity whose og.Parent chain reaches it, children first.
-/// Uses a reverse parent->children adjacency map for O(P + subtree) traversal
-/// instead of O(K^2 + K * P) repeated scans.
+/// Uses `og-ecs`'s persistent bidirectional `HierarchyIndex` for strict `O(subtree_size)` traversal.
 pub(crate) fn with_descendants(world: &World, root: Entity) -> Result<Vec<Entity>, String> {
-    let mut children: og_core::IdMap<u64, Vec<Entity>> = og_core::IdMap::new();
-    if let Ok(id) = world.id_by_name("og.Parent") {
-        let field = world.field_by_id(id, "entity").map_err(err)?;
-        let q = QueryDesc {
-            read: vec!["og.Parent".into()],
-            ..QueryDesc::default()
-        };
-        for a in world.query(&q).map_err(err)? {
-            let p = a.read::<u64>(field).map_err(err)?;
-            for (&child, &parent_bits) in a.entities().iter().zip(p.iter()) {
-                children.entry(parent_bits).or_default().push(child);
-            }
-        }
-    }
-    if children.is_empty() {
-        return Ok(vec![root]);
-    }
-    let mut out = vec![root];
-    let mut seen: og_core::IdMap<u64, ()> = og_core::IdMap::new();
-    seen.insert(root.to_bits(), ());
-    let mut i = 0;
-    while i < out.len() {
-        let cur = out[i].to_bits();
-        if let Some(kids) = children.get(&cur) {
-            for &child in kids {
-                if seen.insert(child.to_bits(), ()).is_none() {
-                    out.push(child);
-                }
-            }
-        }
-        i += 1;
-    }
+    let mut out = world.descendants_of(root);
     out.reverse();
     Ok(out)
 }

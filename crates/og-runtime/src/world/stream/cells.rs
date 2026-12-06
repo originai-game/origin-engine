@@ -29,7 +29,7 @@
 use super::cell_store::{self, Loading, Source, lock};
 use super::kept;
 use crate::engine::Engine;
-use crate::host::wire::{FromWire, record};
+use crate::host::wire::{FromPacked, record};
 use crate::world::assets::{self, Payload, Placement};
 use og_core::math::Pose;
 use og_ecs::{Entity, QueryDesc, World};
@@ -72,7 +72,7 @@ fn layout(eng: &Engine, name: &str) -> Option<crate::host::codec::Layout> {
     eng.state.borrow().layouts.get(name).cloned()
 }
 
-fn row<T: FromWire + Default>(
+fn row<T: FromPacked + Default>(
     world: &World,
     layout: &crate::host::codec::Layout,
     e: Entity,

@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// A resource read directly into its generated IDL record.
-pub(crate) fn read_resource<T: crate::host::wire::FromWire + Default>(
+/// A resource read directly into its generated IDL record (zero OGWire double serialization).
+pub(crate) fn read_resource<T: crate::host::wire::FromPacked + Default>(
     world: &World,
     layout: Option<&Layout>,
 ) -> Option<T> {
@@ -134,7 +134,7 @@ pub(crate) fn rows(world: &World, layout: &Layout) -> Vec<(u64, Value)> {
 }
 
 /// Component rows read directly into their generated IDL records.
-pub(crate) fn read_rows<T: crate::host::wire::FromWire + Default>(
+pub(crate) fn read_rows<T: crate::host::wire::FromPacked + Default>(
     world: &World,
     layout: Option<&Layout>,
 ) -> Vec<(u64, T)> {
@@ -142,7 +142,7 @@ pub(crate) fn read_rows<T: crate::host::wire::FromWire + Default>(
 }
 
 /// Typed component rows with an explicit base for fields absent from the layout.
-pub(crate) fn read_rows_over<T: crate::host::wire::FromWire>(
+pub(crate) fn read_rows_over<T: crate::host::wire::FromPacked>(
     world: &World,
     layout: Option<&Layout>,
     base: impl Fn() -> T,
@@ -156,7 +156,7 @@ pub(crate) fn read_rows_over<T: crate::host::wire::FromWire>(
         .filter_map(|(e, row)| {
             bytes.clear();
             row.pack(&mut bytes);
-            Some((e, layout.read_over(&bytes, base()).ok()?))
+            Some((e, layout.read_packed_over(&bytes, base()).ok()?))
         })
         .collect()
 }

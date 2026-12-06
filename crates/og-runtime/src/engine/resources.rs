@@ -381,10 +381,11 @@ pub fn view_columns(view: u32, component: u32) -> Result<Vec<ColumnPtr>, String>
             .get(component as usize)
             .map_or("an unregistered component", String::as_str);
         // The columns the view may borrow: its system's declared ones of
-        // this component, from the archetype the frame holds.
+        // this component, from the frame's ActiveViewTable (zero 'static transmute).
         let lazy = rec.lazy.and_then(|(system, arch)| {
             let frame = running(*engine_id).filter(|f| f.system == system)?;
-            Some((&st.systems[system].columns, frame, frame.archetypes.get(arch)?))
+            frame.views.borrow().get(arch)?;
+            Some((&st.systems[system].columns, frame, arch))
         });
         let wanted = |c: &&QueryColumn| c.component == component;
         if !lazy.as_ref().is_some_and(|(specs, ..)| specs.iter().any(|c| wanted(&c))) {
@@ -399,30 +400,22 @@ pub fn view_columns(view: u32, component: u32) -> Result<Vec<ColumnPtr>, String>
                 format!("this archetype has no '{name}'")
             });
         }
-        let Some((specs, frame, a)) = lazy else {
+        let Some((specs, frame, arch_slot)) = lazy else {
             return Err(stale.into());
         };
         let mut out = Vec::new();
-        let mut held = frame.held.borrow_mut();
+        let mut active = frame.views.borrow_mut();
+        // SAFETY: the frame is published while its system runs.
+        let ctx = unsafe { frame.ctx() };
         for c in specs.iter().filter(wanted) {
-            let (ptr, guard) = if c.writable {
-                let mut b = a.write_bytes(c.field).map_err(|e| taken(e, name))?;
-                let p = ColumnPtr {
-                    ptr: b.as_mut_ptr(),
-                    len: b.len(),
-                    writable: true,
-                };
-                (p, Held::Write(b))
-            } else {
-                let b = a.read_bytes(c.field).map_err(|e| taken(e, name))?;
-                let p = ColumnPtr {
-                    ptr: b.as_ptr() as *mut u8,
-                    len: b.len(),
-                    writable: false,
-                };
-                (p, Held::Read(b))
+            let entry = active
+                .borrow_column(ctx, arch_slot, component, c.field, c.writable)
+                .map_err(|e| taken(e, name))?;
+            let ptr = ColumnPtr {
+                ptr: entry.ptr,
+                len: entry.len,
+                writable: entry.writable,
             };
-            held.push(guard);
             out.push(ptr);
             rec.columns.push((component, ptr));
         }

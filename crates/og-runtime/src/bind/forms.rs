@@ -9,7 +9,7 @@
 //! (crate::engine::lazy): a world that never names one keeps its type table.
 
 use crate::host::codec::Layout;
-use crate::host::wire::{self, Color, FromWire, record};
+use crate::host::wire::{self, Color, FromPacked, record};
 use glam::{Vec2, Vec3};
 use og_ecs::{Entity, World};
 use og_env::weather::{Fall, WeatherForm, WeatherKind};
@@ -21,7 +21,7 @@ pub(crate) const WEATHER: &str = "og.WeatherForm";
 
 /// The form's record on entity `bits`: none for no entity (0), a dead one,
 /// one without the component, or a world that never named the component.
-pub(crate) fn on<T: FromWire + Default>(
+pub(crate) fn on<T: FromPacked + Default>(
     world: &World,
     layout: Option<&Layout>,
     bits: u64,

@@ -310,25 +310,12 @@ pub(crate) fn engine(id: u32) -> Result<Rc<Engine>, String> {
 }
 
 /// The running system's frame, when one is running on `engine`.
+/// Uses generation-stamped [`crate::data_plane::views::ActiveViewTable`] with zero `'static` transmute.
 pub(crate) struct Frame {
     pub engine: u32,
     pub system: usize,
     pub ctx: *mut (),
-    /// The system's matched archetypes, in its views' order. The lifetime
-    /// is the world's for the system call, as `held`'s.
-    pub archetypes: Vec<og_ecs::ArchetypeView<'static>>,
-    /// The column borrows its views took (`view_columns`), held until the
-    /// system returns: a column is borrowed only once game code takes a
-    /// view of it, so `world.get`/`world.set` reach every column no view
-    /// holds (kestrel-stair FINDINGS #6).
-    pub held: RefCell<Vec<Held>>,
-}
-
-/// One column borrow a view holds. The lifetime is the world's for the
-/// system call: [`run_system`] drops every one before it returns.
-pub(crate) enum Held {
-    Read(#[allow(dead_code)] std::cell::Ref<'static, [u8]>),
-    Write(#[allow(dead_code)] std::cell::RefMut<'static, [u8]>),
+    pub views: RefCell<crate::data_plane::views::ActiveViewTable>,
 }
 
 impl Frame {
@@ -396,34 +383,34 @@ pub(super) fn run_system(
     let callback = eng.state.borrow().systems[index].callback;
     let time = ctx.time();
     let tick = time.tick as u32;
-    let archetypes: Vec<og_ecs::ArchetypeView<'_>> = ctx.query(0)?.collect();
-    let (query, matched) = HANDLES.with(|t| {
+    let mut active_views = crate::data_plane::views::ActiveViewTable::new();
+    active_views.begin_frame();
+    let matched = active_views.populate_query(0, ctx)?;
+    let query = HANDLES.with(|t| {
         let mut t = t.borrow_mut();
         let t = &mut *t;
         let first = t.views.base.wrapping_add(t.views.items.len() as u32);
-        let mut matched = 0;
-        for (k, a) in archetypes.iter().enumerate() {
+        for (k, a) in active_views.archetypes().iter().enumerate() {
             let start = t.view_types.len() as u32;
-            t.view_types.extend(a.types().iter().map(|id| id.index()));
-            matched += a.len() as u32;
+            t.view_types.extend_from_slice(&a.types);
             t.views.push((
                 engine_id,
                 ViewRecord {
-                    count: a.len() as u32,
+                    count: a.count,
                     tick,
-                    entities: a.entities().as_ptr(),
+                    entities: a.entities_ptr,
                     columns: Vec::new(),
-                    types: (start, a.types().len() as u32),
-                    rows: a.filtered().then(|| a.rows()),
+                    types: (start, a.types.len() as u32),
+                    rows: a.rows.clone(),
                     lazy: Some((index, k)),
                 },
             ));
         }
         let rec = QueryRec::Frame {
             first,
-            len: archetypes.len() as u32,
+            len: active_views.archetypes().len() as u32,
         };
-        (t.frame_queries.push((engine_id, rec)), matched)
+        t.frame_queries.push((engine_id, rec))
     });
     // Time is the callback's typed payload; shared memory holds only query metadata.
     let scale = ctx.time_scale();
@@ -473,14 +460,7 @@ pub(super) fn run_system(
         engine: engine_id,
         system: index,
         ctx: ctx as *mut SystemContext<'_> as *mut (),
-        // SAFETY: the views live in the frame, which this call drops before
-        // the world's borrow for the call ends.
-        archetypes: unsafe {
-            std::mem::transmute::<Vec<og_ecs::ArchetypeView<'_>>, Vec<og_ecs::ArchetypeView<'static>>>(
-                archetypes,
-            )
-        },
-        held: RefCell::new(Vec::new()),
+        views: RefCell::new(active_views),
     };
     let prev = FRAME.with(|f| f.replace(&frame));
     let was_stepping = eng.stepping.replace(true);
@@ -523,7 +503,7 @@ pub(super) fn run_system(
     }
     // The borrows end with the system call, after the host has copied
     // writable views back (`invalidate`).
-    frame.held.borrow_mut().clear();
+    frame.views.borrow_mut().end_frame();
     result.map(|_| ()).map_err(fail)
 }
 
@@ -549,8 +529,7 @@ fn run_frame(
         engine: engine_id,
         system: index,
         ctx: ctx as *mut SystemContext<'_> as *mut (),
-        archetypes: Vec::new(),
-        held: RefCell::new(Vec::new()),
+        views: RefCell::new(crate::data_plane::views::ActiveViewTable::new()),
     };
     let prev = FRAME.with(|f| f.replace(&frame));
     let was_stepping = eng.stepping.replace(true);
@@ -570,7 +549,7 @@ fn run_frame(
     FRAME.with(|f| f.set(prev));
     eng.stepping.set(was_stepping);
     invalidate(QUEUED.with(|q| q.replace(false)));
-    frame.held.borrow_mut().clear();
+    frame.views.borrow_mut().end_frame();
     result.map_err(fail)
 }
 

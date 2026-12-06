@@ -98,7 +98,9 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
             },
             ..Default::default()
         };
-        layout.read_over(&world.resource_bytes(id).ok()?, base).ok()
+        layout
+            .read_packed_over(&world.resource_bytes(id).ok()?, base)
+            .ok()
     });
     let settings =
         read_resource::<crate::host::wire::record::RenderSettings>(world, rs.settings.as_ref());

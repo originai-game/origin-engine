@@ -11,7 +11,7 @@
 
 use crate::engine::engine;
 use crate::host::codec::Layout;
-use crate::host::wire::{FromWire, PostError, RenderTargetInfo, record};
+use crate::host::wire::{FromPacked, PostError, RenderTargetInfo, record};
 use crate::present::extract::{Hierarchy, RenderState, read_resource, read_rows};
 use crate::world::assets::{handle, index_of};
 use glam::{Mat4, Vec3};
@@ -271,7 +271,7 @@ fn camera_of(m: Mat4, v: &record::CameraView, settings_exposure: f32) -> og_rend
 }
 
 /// Every component's rows in entity order (views tie on it).
-fn sorted_rows<T: FromWire + Default>(world: &World, layout: Option<&Layout>) -> Vec<(u64, T)> {
+fn sorted_rows<T: FromPacked + Default>(world: &World, layout: Option<&Layout>) -> Vec<(u64, T)> {
     let mut r = read_rows(world, layout);
     og_core::sort::sort_by_key(&mut r, |(e, _)| Entity::from_bits(*e).index());
     r

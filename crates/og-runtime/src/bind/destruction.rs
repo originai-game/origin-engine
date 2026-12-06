@@ -252,7 +252,7 @@ fn jq(q: Quat) -> Value {
 }
 
 /// A row read through its IDL type, with the tick's error type.
-fn row<T: wire::FromWire + Default>(l: &Layout, bytes: &[u8]) -> og_core::Result<T> {
+fn row<T: wire::FromPacked + Default>(l: &Layout, bytes: &[u8]) -> og_core::Result<T> {
     l.read(bytes).map_err(invalid)
 }
 

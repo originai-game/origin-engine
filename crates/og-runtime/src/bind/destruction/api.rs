@@ -6,7 +6,7 @@ use super::*;
 use crate::host::api::{og_world_alive, og_world_has};
 
 /// `e`'s row of `name`, read as world.get reads it.
-pub(super) fn row_of<T: wire::FromWire + Default>(
+pub(super) fn row_of<T: wire::FromPacked + Default>(
     world: u32,
     name: &str,
     e: Entity,

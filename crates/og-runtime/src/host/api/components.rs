@@ -89,8 +89,8 @@ pub fn og_world_get(world: u32, entity_id: f64, comp: String) -> Result<wire::Wi
     component_read_typed(world, entity_id, &comp)
 }
 
-/// Internal typed read with exactly world.get's entity, access and view checks.
-pub(crate) fn component_read_typed<T: wire::FromWire + Default>(
+/// Internal typed read directly from packed ECS bytes (`FromPacked`, zero OGWire double serialization).
+pub(crate) fn component_read_typed<T: wire::FromPacked + Default>(
     world: u32,
     entity_id: f64,
     comp: &str,
@@ -112,6 +112,19 @@ fn component_read<T>(
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
             let (layout, id) = running_record(&eng, comp, RecordKind::Component)?;
+            if f.views.borrow().any_borrowed_component(id) {
+                let (entity, system) = conflict_names(&eng, f, e);
+                return Err(held_by_view(
+                    og_core::Error::with_code(
+                        og_core::ErrorCode::ViewBorrowConflict,
+                        format!("'{comp}' is borrowed"),
+                    ),
+                    comp,
+                    "world.get",
+                    &entity,
+                    &system,
+                ));
+            }
             // SAFETY: the frame is published while its system runs.
             let bytes = unsafe { f.ctx() }.get_bytes(e, id).map_err(|err| {
                 let (entity, system) = conflict_names(&eng, f, e);
@@ -200,6 +213,12 @@ pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: &[u8]) -> R
             let ctx = unsafe { f.ctx() };
             let (entity, system) = conflict_names(&eng, f, e);
             let held = |err| held_by_view(err, &comp, "world.set", &entity, &system);
+            if f.views.borrow().any_borrowed_component(id) {
+                return Err(held(og_core::Error::with_code(
+                    og_core::ErrorCode::ViewBorrowConflict,
+                    format!("'{comp}' is borrowed"),
+                )));
+            }
             let current = ctx.get_bytes(e, id).map_err(held)?;
             let bytes = layout.encode(Some(&current), Some(&value))?;
             crate::data_plane::command_buffer::validate_packed_ranges(&layout, &bytes, u64::MAX)

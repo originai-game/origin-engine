@@ -45,7 +45,7 @@ pub struct ActiveColumnBorrow {
 pub struct ActiveViewTable {
     generation: u64,
     archetypes: Vec<ActiveArchetype>,
-    borrows: BTreeMap<(usize, u32), ActiveColumnBorrow>,
+    borrows: BTreeMap<(usize, u32, u32), ActiveColumnBorrow>,
 }
 
 impl ActiveViewTable {
@@ -94,10 +94,12 @@ impl ActiveViewTable {
     /// Checks whether a column `(slot, component_id)` is currently borrowed by an active view.
     #[inline]
     pub fn is_borrowed(&self, slot: usize, component_id: u32) -> bool {
-        self.borrows.contains_key(&(slot, component_id))
+        self.borrows
+            .keys()
+            .any(|&(s, c, _)| s == slot && c == component_id)
     }
 
-    /// Records a borrowed column pointer for `(slot, component_id)` via the live `SystemContext`.
+    /// Records a borrowed column pointer for `(slot, component_id, field)` via the live `SystemContext`.
     pub fn borrow_column(
         &mut self,
         ctx: &SystemContext<'_>,
@@ -106,7 +108,8 @@ impl ActiveViewTable {
         field: FieldRef,
         writable: bool,
     ) -> Result<ActiveColumnBorrow> {
-        if let Some(&existing) = self.borrows.get(&(slot, component_id)) {
+        let key = (slot, component_id, field.field);
+        if let Some(&existing) = self.borrows.get(&key) {
             if writable && !existing.writable {
                 return Err(Error::with_code(
                     ErrorCode::ViewBorrowConflict,
@@ -147,13 +150,13 @@ impl ActiveViewTable {
                 BorrowMode::Read
             },
         };
-        self.borrows.insert((slot, component_id), entry);
+        self.borrows.insert(key, entry);
         Ok(entry)
     }
 
     /// Releases all active column borrows for a specific archetype slot (`ArchetypeView.release()`).
     pub fn release_slot(&mut self, slot: usize) {
-        self.borrows.retain(|&(s, _), _| s != slot);
+        self.borrows.retain(|&(s, _, _), _| s != slot);
     }
 
     /// Ends the system frame scope, invalidating every archetype and column borrow.
@@ -166,6 +169,6 @@ impl ActiveViewTable {
     /// Helper: returns whether `component` is held by any view in this frame.
     pub fn any_borrowed_component(&self, schema: SchemaId) -> bool {
         let idx = schema.index();
-        self.borrows.keys().any(|&(_, comp)| comp == idx)
+        self.borrows.keys().any(|&(_, comp, _)| comp == idx)
     }
 }

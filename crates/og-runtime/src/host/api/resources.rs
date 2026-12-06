@@ -51,9 +51,8 @@ pub(crate) fn resource_value(eng: &Engine, name: &str) -> Result<Value, String> 
     Ok(layout.decode(&bytes))
 }
 
-/// Generated typed read of a reflected resource with world.resource's access
-/// checks and lazy defaults, without a dynamic reflection intermediate.
-pub(crate) fn resource_read_typed<T: wire::FromWire + Default>(
+/// Generated typed read of a reflected resource directly from packed bytes (zero OGWire double serialization).
+pub(crate) fn resource_read_typed<T: wire::FromPacked + Default>(
     eng: &Engine,
     name: &str,
 ) -> Result<T, String> {

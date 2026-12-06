@@ -79,7 +79,7 @@ pub(crate) struct WaterRow {
 /// One form record's rows by entity, with their packed bytes.
 type Rows<T> = IdMap<u64, (T, Vec<u8>)>;
 
-fn form_rows<T: crate::host::wire::FromWire + Default>(
+fn form_rows<T: crate::host::wire::FromPacked + Default>(
     r: &Reader<'_>,
     layout: Option<&Layout>,
 ) -> Result<Rows<T>, String> {

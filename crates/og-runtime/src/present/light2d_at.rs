@@ -11,7 +11,7 @@
 //! pow, which differ by vendor).
 
 use crate::engine::{engine, running};
-use crate::host::wire::{FromWire, record};
+use crate::host::wire::{FromPacked, record};
 use glam::{Quat, Vec2, Vec3};
 use og_ecs::{Entity, QueryDesc, SchemaId, World};
 
@@ -201,7 +201,7 @@ fn gather(
     r: &impl Reader,
     layouts: &std::collections::BTreeMap<String, crate::host::codec::Layout>,
 ) -> Result<(Vec<Light>, Vec<Occluder>), String> {
-    fn rows<T: FromWire + Default>(
+    fn rows<T: FromPacked + Default>(
         r: &impl Reader,
         layouts: &std::collections::BTreeMap<String, crate::host::codec::Layout>,
         name: &str,
