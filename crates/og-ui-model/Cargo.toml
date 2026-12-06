@@ -4,10 +4,7 @@ version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Origin Engine UI data below og-ui's stages: rectangles, insets, the 2D transforms and the primitives of the UI's saved bytes."
+description = "Origin Engine UI data below og-ui's stages: rectangles, insets, viewports, haptics, and host input routing geometry."
 
 [dependencies]
-# glam's Vec2 in the codec.
 og-core = { path = "../og-core" }
-# Srgba in the codec.
-og-css = { path = "../og-css" }

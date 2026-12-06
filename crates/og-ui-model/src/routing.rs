@@ -1,0 +1,274 @@
+//! Pure UI geometry and routing metadata shared between `og-ui-next` and
+//! `og-runtime`'s pre-tick `HostInputRouter`.
+//!
+//! Nothing in this module depends on `og-input` or ECS simulation state:
+//! `og-ui-next` exports a read-only [`UiInputSnapshot`] after paint, and the
+//! host boundary translates raw pointer/touch/key input into deterministic
+//! simulation deltas before `World::step()`.
+
+use crate::Rect;
+
+/// Semantic UI stacking layer for pointer capture and modal routing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum UiLayer {
+    #[default]
+    Hud = 0,
+    Menu = 1,
+    Modal = 2,
+    Popover = 3,
+    Toast = 4,
+    Tooltip = 5,
+    System = 6,
+}
+
+/// What an on-screen touch control zone reads as.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum UiZoneKind {
+    /// A stick: the finger's offset from the zone's centre (or where its
+    /// finger landed for a floating stick) over its reach, y up, past the
+    /// dead zone.
+    #[default]
+    Stick = 0,
+    /// A d-pad: the nearest of eight directions from the centre, each part
+    /// -1, 0 or 1 (a diagonal holds both), nothing inside its dead zone.
+    Pad = 1,
+    /// A button: 1 while a press that started on it is held.
+    Button = 2,
+    /// A look pad: this tick's drag in CSS px, x right and y up.
+    Look = 3,
+    /// A cancel target: an aimed button whose finger lifts over it releases
+    /// its action as cancelled and feeds its aim nothing while over it.
+    Cancel = 4,
+}
+
+/// Four-way directional focus navigation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum UiNavDir {
+    Up = 0,
+    Down = 1,
+    Left = 2,
+    Right = 3,
+}
+
+/// Canonical FNV-1a 64-bit hash of an action name (`0` for an empty name).
+#[inline]
+pub fn hash_action_name(name: &str) -> u64 {
+    if name.is_empty() {
+        0
+    } else {
+        og_core::hash::hash_bytes(name.as_bytes())
+    }
+}
+
+/// One laid-out on-screen touch control zone in surface CSS pixels.
+///
+/// Exported by `og-ui-next` in stacking paint order (back-to-front: a later
+/// entry sits visually above an earlier entry) and read strictly at the host
+/// boundary by `HostInputRouter`. Never enters `og-input` or ECS simulation.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UiTouchZone {
+    pub node_id: u32,
+    /// Pre-hashed FNV-1a 64-bit action identifier (`0` when `action` is empty).
+    pub action_hash: u64,
+    /// Pre-hashed FNV-1a 64-bit aim action identifier (`0` when `aim_action` is empty).
+    pub aim_action_hash: u64,
+    /// Local player slot (`0..8`, defaults to `0`).
+    pub player: u8,
+    pub action: Box<str>,
+    pub aim_action: Box<str>,
+    pub kind: UiZoneKind,
+    /// Laid-out activation box in surface CSS pixels.
+    pub rect: Rect,
+    /// Dead zone as a ratio of [`Self::effective_reach`]. `0.0` selects the
+    /// kind's default (`0.15` for stick, `0.4` for d-pad).
+    pub dead_zone: f32,
+    /// How far a drag reaches in surface CSS pixels (`0.0` falls back to
+    /// [`Self::radius`]).
+    pub reach: f32,
+    /// When `true`, a stick's centre moves to where the finger landed.
+    pub floating: bool,
+    /// Synthetic normalized input injected by automation/probes (`UiControlOp`).
+    pub synthetic_input: Option<[f32; 2]>,
+}
+
+impl UiTouchZone {
+    /// Whether `(x, y)` (surface CSS px) lies inside the zone's box.
+    #[inline]
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        self.rect.contains(x, y)
+    }
+
+    /// Centre of the zone's box in surface CSS pixels.
+    #[inline]
+    pub fn centre(&self) -> [f32; 2] {
+        let (cx, cy) = self.rect.center();
+        [cx, cy]
+    }
+
+    /// Half of the zone's smaller side, clamped to at least `1.0` CSS px.
+    #[inline]
+    pub fn radius(&self) -> f32 {
+        (self.rect.width.min(self.rect.height) / 2.0).max(1.0)
+    }
+
+    /// Effective drag reach in surface CSS pixels.
+    #[inline]
+    pub fn effective_reach(&self) -> f32 {
+        if self.reach > 0.0 {
+            self.reach
+        } else {
+            self.radius()
+        }
+    }
+}
+
+/// Visual-only touch zone feedback returned from `HostInputRouter` to
+/// `og-ui-next` for knob rendering, `active:` state and `data-dir-*` marks.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UiZoneFeedback {
+    pub node_id: u32,
+    pub held: bool,
+    /// Physical pointer holding this zone, if any (`None` when idle or driven
+    /// solely by synthetic input).
+    pub pointer: Option<u32>,
+    /// Knob offset from the zone centre in surface CSS pixels (y down).
+    pub knob_css: [f32; 2],
+    /// Stick centre in surface CSS pixels (floating stick landing spot or box centre).
+    pub centre_css: [f32; 2],
+    /// Normalized action reading (y up) for `data-dir-*` and a11y `valueText`.
+    pub value_norm: [f32; 2],
+    /// Normalized aim reading (y up) for aimed buttons.
+    pub aim_norm: [f32; 2],
+    pub aiming: bool,
+    pub cancel: bool,
+}
+
+/// One UI pointer-capture region in front-to-back order for exact SDF hit
+/// testing at the host boundary.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UiCaptureRegion {
+    pub node_id: u32,
+    pub layer: UiLayer,
+    /// Pre-transform box `[x, y, w, h]` in surface CSS pixels.
+    pub rect: [f32; 4],
+    /// Clipped visible scissor `[x0, y0, x1, y1]` in surface CSS pixels.
+    pub clip: [f32; 4],
+    /// Inverse 2D affine transform `[a, b, c, d, tx, ty]` mapping surface CSS
+    /// px into local pre-transform coordinates.
+    pub inv_xf: [f32; 6],
+    /// Corner radii `[tl, tr, br, bl]` in local CSS pixels.
+    pub radius: [f32; 4],
+    /// Corner shape tag matching `og_draw::paint::corner_pack`.
+    pub corner_shape: u8,
+    /// Spotlight cutouts pass pointers through to the world underneath.
+    pub is_spotlight_hole: bool,
+}
+
+impl UiCaptureRegion {
+    /// Identity inverse transform `[1, 0, 0, 1, 0, 0]`.
+    pub const IDENTITY_INV_XF: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+    /// Tests whether `(x, y)` in surface CSS pixels hits this region (clip +
+    /// inverse-transformed rounded box SDF).
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        if x < self.clip[0] || x >= self.clip[2] || y < self.clip[1] || y >= self.clip[3] {
+            return false;
+        }
+        let [a, b, c, d, tx, ty] = self.inv_xf;
+        let lx = a * x + c * y + tx;
+        let ly = b * x + d * y + ty;
+        let [rx, ry, rw, rh] = self.rect;
+        if rw <= 0.0 || rh <= 0.0 {
+            return false;
+        }
+        let hx = rw * 0.5;
+        let hy = rh * 0.5;
+        let px = lx - (rx + hx);
+        let py = ly - (ry + hy);
+        if px.abs() > hx || py.abs() > hy {
+            return false;
+        }
+        let r = match (px >= 0.0, py >= 0.0) {
+            (false, false) => self.radius[0],
+            (true, false) => self.radius[1],
+            (true, true) => self.radius[2],
+            (false, true) => self.radius[3],
+        }
+        .min(hx)
+        .min(hy)
+        .max(0.0);
+        if r <= 0.0 {
+            return true;
+        }
+        let qx = px.abs() - (hx - r);
+        let qy = py.abs() - (hy - r);
+        if qx <= 0.0 || qy <= 0.0 {
+            return true;
+        }
+        qx * qx + qy * qy <= r * r
+    }
+}
+
+/// Read-only routing snapshot exported by `og-ui-next::Tree` after paint and
+/// consumed on the next frame by `HostInputRouter` before `World::step()`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UiInputSnapshot {
+    /// Surface CSS px per UI tree unit (1.0 at unit scale).
+    pub unit: f32,
+    pub text_input_focused: bool,
+    pub text_input_composing: bool,
+    pub has_modal: bool,
+    pub modal_layer: Option<UiLayer>,
+    /// Front-to-back pointer-capturing UI regions.
+    pub capture_regions: Vec<UiCaptureRegion>,
+    /// Back-to-front stacking paint order of active on-screen touch zones.
+    pub touch_zones: Vec<UiTouchZone>,
+}
+
+impl Default for UiInputSnapshot {
+    fn default() -> Self {
+        Self {
+            unit: 1.0,
+            text_input_focused: false,
+            text_input_composing: false,
+            has_modal: false,
+            modal_layer: None,
+            capture_regions: Vec::new(),
+            touch_zones: Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_action_name_is_stable_and_zero_for_empty() {
+        assert_eq!(hash_action_name(""), 0);
+        assert_eq!(hash_action_name("a"), 0xaf63_dc4c_8601_ec8c);
+        assert_eq!(hash_action_name("foobar"), 0x8594_4171_f739_67e8);
+    }
+
+    #[test]
+    fn capture_region_respects_clip_and_rounded_corners() {
+        let region = UiCaptureRegion {
+            node_id: 1,
+            layer: UiLayer::Hud,
+            rect: [10.0, 20.0, 100.0, 40.0],
+            clip: [10.0, 20.0, 110.0, 60.0],
+            inv_xf: UiCaptureRegion::IDENTITY_INV_XF,
+            radius: [20.0; 4],
+            corner_shape: 0,
+            is_spotlight_hole: false,
+        };
+        assert!(region.contains(60.0, 40.0));
+        // Extreme corner is rounded off by radius=20.
+        assert!(!region.contains(11.0, 21.0));
+        // Outside clip fails.
+        assert!(!region.contains(5.0, 40.0));
+    }
+}
