@@ -41,19 +41,3 @@ pub enum CameraExposureMode {
 /// A CameraExposureMode field.
 #[og::column(array = Uint32Array, stride = 1, value = CameraExposureMode)]
 pub struct CameraExposureMode;
-
-/// The main camera's resolved projection source.
-pub enum CameraLensStatus {
-    /// The existing fov projection.
-    artistic,
-    /// A valid physical lens or held lens crossfade.
-    physical,
-    /// An incomplete physical lens: projection falls back to fov.
-    invalid,
-    /// Orthographic height owns projection; perspective lens settings are inactive.
-    orthographic,
-}
-
-/// A CameraLensStatus field.
-#[og::column(array = Uint32Array, stride = 1, value = CameraLensStatus)]
-pub struct CameraLensStatus;

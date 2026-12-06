@@ -271,11 +271,6 @@ pub struct Audio {
     #[og::max(1)]
     #[og::tunable]
     pub reverbDamping: f32,
-    /// Seconds from a sample's world time to the speaker, as the host reports it (og.audio.outputLatency).
-    #[og::min(0)]
-    #[og::unit(s)]
-    #[og::readonly]
-    pub outputLatency: f64,
     /// The speed of sound Doppler shifts are computed against (AudioSource.dopplerFactor).
     #[og::default(343.3)]
     #[og::min(1)]
@@ -1045,12 +1040,10 @@ pub fn cue(
 ) -> Result<Void> {
 }
 
-/// How long after its world time a sample leaves the speaker, as the host reports it: on the web the AudioContext's baseLatency and outputLatency and the worklet ring's buffer, natively the device's latency and the mixer's buffer; 0 headless. Host input, written to og.Audio between ticks, so a replay carries it.
-/// Inside a system og.Audio must be among its reads or writes.
-#[og::custom]
-#[og::returns("Seconds; 0 headless.")]
+/// How long after its world time a sample leaves the speaker, as the host reports it: on the web the AudioContext's baseLatency and outputLatency and the worklet ring's buffer, natively the device's latency and the mixer's buffer; 0 headless. Stored on AudioLink (presentation-only, never in ECS or world_hash). Calling inside a simulation tick returns DeterminismViolation.
+#[og::returns("Seconds; 0 headless. Refused with DeterminismViolation inside a simulation tick.")]
 pub fn outputLatency(
     /// The world.
     world: World,
-) -> f64 {
+) -> Result<f64> {
 }

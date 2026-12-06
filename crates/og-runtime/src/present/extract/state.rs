@@ -245,6 +245,8 @@ pub(crate) struct RenderState {
     pub inspector: Option<Box<crate::author::inspector::Inspector>>,
     /// The feel modules' drawing state (`crate::present::feel`).
     pub feel: crate::present::feel::FeelRender,
+    /// Presentation-only camera state (`crate::present::camera_presentation`).
+    pub camera_presentation: crate::present::camera_presentation::SharedCameraPresentation,
     /// The atmosphere's and the physics extras' drawing state (`crate::present::atmosphere`).
     pub atmo: crate::present::atmosphere::AtmoState,
     /// The effect materials loaded (`crate::present::effect`).
@@ -357,6 +359,7 @@ impl RenderState {
             #[cfg(not(feature = "publish"))]
             inspector: None,
             feel: Default::default(),
+            camera_presentation: crate::present::camera_presentation::CameraPresentation::shared(),
             atmo: Default::default(),
             effects: Default::default(),
             pixel: Default::default(),

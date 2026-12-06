@@ -5,7 +5,7 @@
 #[og::value]
 pub const cameras: List<System> = value;
 
-/// og.viewportFit alone: each tick it keeps at least a 4:3 play area across on a narrow (portrait) viewport by zooming og.Camera out, an orthographic camera fully (zoom = aspect / (4/3)), a perspective one no further than its vertical field of view reaching 75° and never under 0.72; at 4:3 or wider the zoom is 1. Usage: `systems: [...og.systems.viewportFit, ...yours]`, or og.systems.rig, which ends with it.
+/// og.viewportFit alone: sets og.Camera.viewportFit to `keep4By3` so presentation extraction keeps at least a 4:3 play area across on narrow (portrait) viewports without mutating ECS state. Usage: `systems: [...og.systems.viewportFit, ...yours]`, or og.systems.rig, which ends with it.
 #[og::value]
 pub const viewportFit: List<System> = value;
 

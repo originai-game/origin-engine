@@ -594,8 +594,11 @@ macro_rules! __og_host_bindings_present {
                     desc.as_deref(),
                 ))
             }
-            fn og_audio_output_latency(&self, world: u32) -> f64 {
-                $crate::og_audio_output_latency(world)
+            fn og_audio_output_latency(&self, world: u32) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>(
+                    $crate::og_audio_output_latency(world)
+                        .map_err(|e| format!("{}: {}", e.code().as_str(), e.reason())),
+                )
             }
             fn og_audio_create_sound(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_audio_create_sound(

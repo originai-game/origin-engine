@@ -14,6 +14,22 @@ pub enum BackgroundFit {
 #[og::column(array = Uint32Array, stride = 1, value = BackgroundFit)]
 pub struct BackgroundFit;
 
+/// How the extracted presentation camera adapts its effective zoom to the host viewport aspect without mutating ECS state.
+pub enum ViewportFit {
+    /// Use Camera.zoom directly with no aspect-dependent zoom scaling (default).
+    none,
+    /// Keep at least a 4:3 play area across on narrow/portrait viewports (applied in extract_frame only).
+    keep4By3,
+    /// Keep vertical framing and scale horizontally to fill wider viewports.
+    expandWidth,
+    /// Keep horizontal framing and scale vertically to fill taller viewports.
+    expandHeight,
+}
+
+/// A ViewportFit field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ViewportFit)]
+pub struct ViewportFit;
+
 /// The camera the frame is rendered from. Rendering reads it after the tick; it never feeds back into the simulation.
 #[og::aliases("main camera, view, PerspectiveCamera, Camera3D")]
 #[og::resource]
@@ -56,6 +72,8 @@ pub struct Camera {
     #[og::min(0.01)]
     #[og::unit(m)]
     pub height: f32,
+    /// Declarative viewport adaptation mode resolved solely in presentation extraction (never mutates ECS zoom).
+    pub viewportFit: ViewportFit,
     #[og::group("Physical lens")]
     /// Artistic keeps fov; physical derives perspective from focalLength and sensorSize. An incomplete lens falls back to fov.
     pub lensMode: CameraLensMode,
@@ -92,9 +110,6 @@ pub struct Camera {
     /// Brain state: resolved vertical focal factor and gate shift x/y, before zoom, at the blend's aspect.
     #[og::readonly]
     pub lensProjection: Vector3,
-    /// Projection status after the camera system resolves its lens: artistic, physical, invalid or orthographic.
-    #[og::readonly]
-    pub lensStatus: CameraLensStatus,
     /// Brain-owned CoC: at most four oldest-first sources, nine numbers each in CameraCocDropped.source order. Empty leaves the direct camera in control; zero-weight entries are inactive.
     #[og::readonly]
     pub cocSources: List<f32, 36>,
@@ -119,12 +134,7 @@ pub struct Camera {
     #[og::tunable]
     pub exposure: f32,
     #[og::group("Shake")]
-    /// Screen shake, 0 to 1, added by og.camera.shake and decayed by traumaDecay every tick (unscaled, so a hit stop still shakes). The offset and roll grow with trauma squared and follow smooth noise of the tick: visual only, a replay shakes the same.
-    #[og::min(0)]
-    #[og::max(1)]
-    #[og::tunable]
-    pub trauma: f32,
-    /// How much trauma drains per second.
+    /// How much presentation camera trauma drains per second (og.camera.shake).
     #[og::default(1.5)]
     #[og::min(0)]
     #[og::unit(perSecond)]
@@ -147,20 +157,13 @@ pub struct Camera {
     #[og::unit(hz)]
     pub shakeFrequency: f32,
     #[og::group("Punch and kick")]
-    /// A zoom punch in progress (og.camera.punch): the view is narrowed by this fraction, decaying by punchDecay. Visual only.
-    #[og::min(-0.9)]
-    #[og::max(4)]
-    pub punch: f32,
-    /// How fast a punch springs back (exponential, per second).
+    /// How fast a presentation zoom punch springs back (exponential, per second).
     #[og::default(8)]
     #[og::min(0)]
     #[og::unit(perSecond)]
     #[og::tunable]
     pub punchDecay: f32,
-    /// A kick in progress (og.camera.kick): the view is offset by this, decaying by kickDecay. Visual only.
-    #[og::unit(m)]
-    pub kick: Vector3,
-    /// How fast a kick returns (exponential, per second).
+    /// How fast a presentation kick returns (exponential, per second).
     #[og::default(12)]
     #[og::min(0)]
     #[og::unit(perSecond)]

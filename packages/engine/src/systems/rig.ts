@@ -71,6 +71,7 @@ interface CameraHandle {
   zoom: number;
   orthographic: boolean;
   height: number;
+  viewportFit: "none" | "keep4By3" | "expandWidth" | "expandHeight";
   lookAt(target: V3): void;
   screenToRay(x: number, y: number): { origin: V3; direction: V3 };
 }
@@ -418,35 +419,18 @@ export function pointerLock(world: World, view: RigView, uiOpen: boolean): void 
 
 export const rigModule = Object.freeze({ info, attach, defineInput, move: move_, aim, setAimLead, setEnabled, pointerLock });
 
-// og.viewportFit: keep at least a 4:3 play area across on portrait screens.
-// An orthographic camera zooms out fully; a perspective one only as far as
-// its vertical field of view reaching 75°, and never under 0.72.
-const MAX_PERSP_VFOV_RAD = (75 * Math.PI) / 360;
-const MIN_PERSP_ZOOM = 0.72;
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-
+// og.viewportFit: declare keep4By3 adaptation on og.Camera so presentation
+// extraction (`CameraPresentation`) applies aspect-dependent zoom scaling
+// without reading host viewport or mutating ECS zoom during simulation ticks.
 export const viewportFitSystem = defineSystem(
   "og.viewportFit",
   { writes: [Camera] },
   (_q: unknown, _time: unknown, world: World) => {
-    const viewport = calls.ui.viewport(world as unknown as W) as { width: number; height: number };
-    const aspect = viewport.width / Math.max(1, viewport.height);
-    const ratio = aspect / (4 / 3);
     const cam = resource<CameraHandle>(world, Camera);
     if (!cam.ok) throw new Error(`og.viewportFit: ${cam.reason}`);
-    const camera = cam.value;
-    if (camera.orthographic) {
-      camera.zoom = Math.min(1, ratio);
-      return;
+    if (cam.value.viewportFit !== "keep4By3") {
+      cam.value.viewportFit = "keep4By3";
     }
-    if (ratio >= 1) {
-      camera.zoom = 1;
-      return;
-    }
-    const halfFov = (clamp(camera.fov, 10, 120) * Math.PI) / 360;
-    const fovFloor = math.tan(halfFov) / math.tan(MAX_PERSP_VFOV_RAD);
-    const minZoom = Math.min(1, Math.max(MIN_PERSP_ZOOM, fovFloor));
-    camera.zoom = clamp(ratio, minZoom, 1);
   },
 );
 

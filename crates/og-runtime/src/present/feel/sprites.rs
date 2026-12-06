@@ -163,12 +163,9 @@ impl StateBlock for SpriteBlock {
 
     fn apply(&mut self, decoded: Option<Box<dyn Any + Send>>) {
         let mut sh = lock(&self.0);
-        let ops = std::mem::take(&mut sh.camera_ops);
         *sh = decoded
             .map(|d| *d.downcast::<FeelShared>().expect("decoded by SpriteBlock"))
             .unwrap_or_default();
-        // The camera ops are the og.camera block's.
-        sh.camera_ops = ops;
     }
 
     /// Per entity: its afterimages (`ghost`, by index, newest first) and

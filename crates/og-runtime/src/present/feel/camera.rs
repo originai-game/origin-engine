@@ -1,11 +1,12 @@
-//! The og.camera system: shake, punch and kick, follow, zones and rails, and its state block.
+//! The og.camera system: rail, zone and virtual camera brain; presentation feel
+//! (shake, punch, kick) lives strictly in `CameraPresentation` outside ECS.
 
 use super::*;
 
 pub(super) fn camera_op(world: u32, op: CameraOp) -> Result<(), String> {
     engine(world).and_then(|eng| {
         let feel = feel_of(&eng)?;
-        lock(&feel.shared).camera_ops.push(op);
+        lock(&feel.camera_presentation).push_op(op);
         Ok(())
     })
 }
@@ -35,52 +36,23 @@ pub fn og_camera_kick(world: u32, direction: &[u8], distance: f64) -> Result<(),
     )
 }
 
-/// Applies the queued ops, decays trauma, punch and kick, moves the
-/// camera along a rail, then lets the brain blend it to the live virtual
-/// camera (vcam).
+/// Steps presentation-only camera feel (trauma/punch/kick) on `CameraPresentation`,
+/// moves the camera along a rail, updates `CameraZone`, and blends the live virtual
+/// camera (vcam). Never reads host viewport or writes presentation feel into ECS.
 pub(super) fn camera_system(
     ctx: &mut SystemContext<'_>,
     engine_id: u32,
-    shared: &Mutex<FeelShared>,
+    presentation: &SharedCameraPresentation,
     r: &Records,
     physics: &og_physics::PhysicsSystem,
 ) -> og_core::Result<()> {
     let (cid, layout) = &r.camera;
-    let ops = std::mem::take(&mut lock(shared).camera_ops);
     let dt = ctx.time().dt();
     let scaled_dt = ctx.scaled_dt();
     let bytes = ctx.resource_bytes(*cid)?;
     let mut cam = layout.decode(&bytes);
-    // The camera as the tick found it: what follows writes only trauma,
-    // punch, kick and the zone fields before reading the rest.
     let row: record::Camera = layout.read(&bytes).map_err(invalid)?;
-    let mut trauma = row.trauma;
-    let mut punch = row.punch;
-    let mut kick = row.kick;
-    for op in &ops {
-        match *op {
-            CameraOp::Shake(t) => trauma = (trauma + t).min(1.0),
-            CameraOp::Punch(p) => punch = (punch + p).clamp(-0.9, 4.0),
-            CameraOp::Kick(k) => kick += k,
-        }
-    }
-    let decay = |v: f32, rate: f32| v * og_core::math::exp(-rate.max(0.0) * dt);
-    // The decay starts the tick after the op, so a shake shows at full strength once.
-    if ops.is_empty() {
-        trauma = (trauma - row.trauma_decay.max(0.0) * dt).max(0.0);
-        punch = decay(punch, row.punch_decay);
-        kick *= og_core::math::exp(-row.kick_decay.max(0.0) * dt);
-    }
-    // Below a thousandth they are invisible: snap to rest.
-    if punch.abs() < 1e-3 {
-        punch = 0.0;
-    }
-    if kick.length_squared() < 1e-6 {
-        kick = Vec3::ZERO;
-    }
-    cam["trauma"] = json!(trauma);
-    cam["punch"] = json!(punch);
-    cam["kick"] = json!({ "x": kick.x, "y": kick.y, "z": kick.z });
+    lock(presentation).step_tick(dt, row.trauma_decay, row.punch_decay, row.kick_decay);
     camera_zone(ctx, r, &mut cam, &row, scaled_dt)?;
     // A rail: the camera eases to the rail point nearest the entity.
     let mut rail: Option<(record::CameraRail, Vec3)> = None;
@@ -134,14 +106,6 @@ pub(super) fn camera_system(
         }
     }
     vcam::brain(ctx, engine_id, r, physics, &mut cam, scaled_dt)?;
-    let lens: record::Camera = layout
-        .read(&layout.encode(Some(&bytes), Some(&cam)).map_err(invalid)?)
-        .map_err(invalid)?;
-    let viewport = crate::bind::modules::viewport_of(engine_id);
-    cam["lensStatus"] = json!(crate::present::lens::status(
-        &lens,
-        viewport.width.max(1.0) / viewport.height.max(1.0),
-    ));
     let out = layout
         .encode(Some(&bytes), Some(&cam))
         .map_err(|e| Error::new(ErrorKind::Invalid, e))?;
@@ -272,72 +236,6 @@ pub(crate) fn rail_nearest(p: &[Vec3], target: Vec3) -> Vec3 {
         step *= 0.5;
     }
     catmull(p, i, t)
-}
-
-pub(super) struct CameraBlock(pub(super) Arc<Mutex<FeelShared>>);
-
-impl StateBlock for CameraBlock {
-    fn scope(&self) -> og_core::StateScope {
-        og_core::StateScope::Sim
-    }
-
-    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
-        let mut buf = Vec::new();
-        let write_into = |out: &mut Vec<u8>| {
-            let sh = lock(&self.0);
-            out.extend_from_slice(&(sh.camera_ops.len() as u32).to_le_bytes());
-            for op in &sh.camera_ops {
-                let (k, v) = match *op {
-                    CameraOp::Shake(t) => (0u32, Vec3::new(t, 0.0, 0.0)),
-                    CameraOp::Punch(p) => (1, Vec3::new(p, 0.0, 0.0)),
-                    CameraOp::Kick(v) => (2, v),
-                };
-                out.extend_from_slice(&k.to_le_bytes());
-                for x in v.to_array() {
-                    out.extend_from_slice(&x.to_le_bytes());
-                }
-            }
-        };
-        write_into(&mut buf);
-        writer
-            .write_all(&buf)
-            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
-    }
-
-    fn decode(&self, bytes: &[u8]) -> og_core::Result<Box<dyn Any + Send>> {
-        let mut r = Reader::new(bytes, "og.camera state block");
-        let n = r.u32()?;
-        let mut ops = Vec::new();
-        for _ in 0..n {
-            let k = r.u32()?;
-            let v = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
-            ops.push(match k {
-                0 => CameraOp::Shake(v.x),
-                1 => CameraOp::Punch(v.x),
-                _ => CameraOp::Kick(v),
-            });
-        }
-        r.finish()?;
-        Ok(Box::new(ops))
-    }
-
-    fn apply(&mut self, decoded: Option<Box<dyn Any + Send>>) {
-        lock(&self.0).camera_ops = decoded
-            .map(|d| {
-                *d.downcast::<Vec<CameraOp>>()
-                    .expect("decoded by CameraBlock")
-            })
-            .unwrap_or_default();
-    }
-
-    /// Queued shakes, punches and kicks: no entity's.
-    fn form(&self, bytes: &[u8]) -> og_core::Result<og_core::block_form::BlockForm> {
-        self.decode(bytes)?;
-        Ok(og_core::block_form::BlockForm::Global)
-    }
-
-    /// Shakes, punches and kicks are offsets: nothing in the world.
-    fn shift(&mut self, _: &og_ecs::Shift) {}
 }
 
 #[cfg(test)]
@@ -486,7 +384,14 @@ mod tests {
         let scroll_before = cam_before["zoneScroll"].as_f64().unwrap();
         let blend_before = brain_before["blend"].as_f64().unwrap();
         let pos_x_before = cam_before["position"]["x"].as_f64().unwrap();
-        let trauma_before = cam_before["trauma"].as_f64().unwrap();
+        let trauma_before = f64::from(
+            lock(
+                &feel_of(&crate::engine::engine(engine).unwrap())
+                    .unwrap()
+                    .camera_presentation,
+            )
+            .trauma,
+        );
         assert!(trauma_before > 0.99);
         assert!(scroll_before < 0.01);
         assert!(blend_before < 0.01);
@@ -498,8 +403,16 @@ mod tests {
 
         let cam_paused = res_json(engine, "og.Camera");
         let brain_paused = res_json(engine, "og.CameraBrain");
+        let trauma_paused = f64::from(
+            lock(
+                &feel_of(&crate::engine::engine(engine).unwrap())
+                    .unwrap()
+                    .camera_presentation,
+            )
+            .trauma,
+        );
         assert!(
-            cam_paused["trauma"].as_f64().unwrap() < trauma_before - 0.3,
+            trauma_paused < trauma_before - 0.3,
             "shake should decay during pause/hitstop"
         );
         assert_eq!(cam_paused["zoneScroll"].as_f64().unwrap(), scroll_before);

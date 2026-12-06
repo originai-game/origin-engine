@@ -2,18 +2,13 @@ import type * as Api from "@origingame/engine";
 import { type Custom, TweenTimeline } from "../generated/calls.ts";
 import { registerCommand } from "./declare.ts";
 import { abi } from "./host.ts";
-import { checkAccess } from "./views.ts";
 import { decodeWire, encodeWire, encodeWireOpt, wireBytesEqual } from "./wire.ts";
 import { uiReactor } from "./world.ts";
 import { math } from "../math.ts";
 
 type W = { readonly id: number };
 
-// ── the `custom` members of the plain modules (IDL `audio`, `commands`, `tween`) ──
-
-export const audioCustom: Custom["audio"] = {
-  outputLatency: (world) => (checkAccess("read", "og.Audio"), abi().og_audio_output_latency(world.id)),
-};
+// ── the `custom` members of the plain modules (IDL `commands`, `tween`) ──
 
 export const commandsCustom: Custom["commands"] = {
   register: (name, handler, desc) => registerCommand(name, handler, desc as never),

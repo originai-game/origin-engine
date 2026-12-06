@@ -289,31 +289,17 @@ pub fn og_audio_play_feedback(world: u32, sound: f64, desc: Option<&[u8]>) -> Re
     })()
 }
 
-/// `og.audio.outputLatency`: og.Audio's `outputLatency`, which the host's
-/// sink reports between ticks (`set_audio_latency`). Inside a system og.Audio
-/// must be among its reads or writes (refused and logged once otherwise: 0).
-pub fn og_audio_output_latency(world: u32) -> f64 {
-    if let Some(frame) = running(world) {
-        // SAFETY: the frame is published while its system runs.
-        return match unsafe { frame.ctx() }.resource::<og_audio::Audio>() {
-            Ok(a) => a.output_latency,
-            Err(_) => {
-                if let Ok(eng) = engine(world) {
-                    undeclared(&eng, frame.system, "read", "og.Audio");
-                }
-                0.0
-            }
-        };
+/// `og.audio.outputLatency`: presentation-only output latency reported by the
+/// host sink into `AudioLink::output_latency_bits` (`set_audio_latency`).
+/// Calling this during a simulation tick returns `ErrorCode::DeterminismViolation`.
+pub fn og_audio_output_latency(world: u32) -> og_core::Result<f64> {
+    if running(world).is_some() {
+        return Err(og_core::Error::with_code(
+            og_core::ErrorCode::DeterminismViolation,
+            "og.audio.outputLatency() reads live hardware audio latency and cannot be called inside a simulation tick",
+        ));
     }
-    engine(world)
-        .and_then(|e| {
-            e.world().and_then(|w| {
-                w.resource::<og_audio::Audio>()
-                    .map_err(err)
-                    .map(|a| a.output_latency)
-            })
-        })
-        .unwrap_or(0.0)
+    Ok(og_audio::link(world).map_or(0.0, |l| l.presentation_output_latency()))
 }
 
 /// `og.audio.createSound`: PCM from the game, clamped to 16 bits and put in
@@ -522,22 +508,14 @@ pub fn og_audio_create_synth_sound(world: u32, desc: Option<&[u8]>) -> Result<u6
 }
 
 /// The host's sink reports its output latency (seconds from a sample's world
-/// time to the speaker: the device's own and the buffering in front of it),
-/// between ticks; it is host input, written to og.Audio like an input event.
+/// time to the speaker: the device's own and the buffering in front of it)
+/// into `AudioLink::output_latency_bits` (presentation-only; never touches ECS).
 pub fn set_audio_latency(engine_id: u32, seconds: f64) -> Result<(), String> {
     if running(engine_id).is_some() {
         return Err("the audio latency is host input: report it between ticks".into());
     }
-    let seconds = if seconds.is_finite() {
-        seconds.clamp(0.0, 10.0)
-    } else {
-        0.0
-    };
-    let eng = engine(engine_id)?;
-    let w = eng.world()?;
-    let a = w.resource_mut::<og_audio::Audio>().map_err(err)?;
-    if a.output_latency != seconds {
-        a.output_latency = seconds;
+    if let Some(link) = og_audio::link(engine_id) {
+        link.report_output_latency(seconds);
     }
     Ok(())
 }

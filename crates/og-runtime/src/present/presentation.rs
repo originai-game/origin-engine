@@ -47,6 +47,8 @@ struct Checkpoint {
     terrain: crate::bind::terrain::TerrainCheckpoint,
     /// The models fading in and what their last step saw.
     reveal: crate::present::reveal::Reveal,
+    /// Presentation-only camera feel (shakes, punch, kick).
+    camera: crate::present::camera_presentation::CameraPresentationCheckpoint,
 }
 
 /// Portable UI presentation state, carried beside the simulation snapshot:
@@ -122,6 +124,11 @@ pub(crate) fn save(rs: &mut RenderState) -> u64 {
             objects: rs.fx.motion_checkpoint(),
             terrain,
             reveal: rs.reveal.clone(),
+            camera: rs
+                .camera_presentation
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .checkpoint(),
         },
     ));
     while c.kept.len() > KEPT {
@@ -164,6 +171,10 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
             rs.fx.restore_motion(&c.objects);
             crate::bind::terrain::restore(rs, &c.terrain);
             rs.reveal = c.reveal.clone();
+            rs.camera_presentation
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .restore(&c.camera);
             rs.checkpoints.kept.insert(at, (k, c));
         }
         None => {
@@ -175,6 +186,10 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
             rs.interp.forget();
             rs.fx.restore_motion(&Default::default());
             rs.reveal.forget();
+            rs.camera_presentation
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .restore(&Default::default());
         }
     }
 }
@@ -229,6 +244,13 @@ pub(crate) fn hash(rs: &RenderState) -> u64 {
         }
     }
     rs.reveal.hash(&mut put);
+    let mut cam_hash = og_core::hash::StableHasher::new();
+    rs.camera_presentation
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .checkpoint()
+        .hash(&mut cam_hash);
+    put(&cam_hash.finish().to_le_bytes());
     h
 }
 

@@ -115,14 +115,10 @@ fn v3(v: &Value, default: Vec3) -> Vec3 {
 
 // ── state ──────────────────────────────────────────────────────────────────
 
-/// A camera effect queued by og.camera.shake / punch / kick, applied by the
-/// og.camera system (in call order).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum CameraOp {
-    Shake(f32),
-    Punch(f32),
-    Kick(Vec3),
-}
+/// Re-exported presentation-only camera ops and state (`present/camera_presentation.rs`).
+pub(crate) use crate::present::camera_presentation::{
+    CameraOp, CameraPresentation, SharedCameraPresentation,
+};
 
 /// A pose an afterimage keeps.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,7 +135,6 @@ pub(crate) struct Ghost {
 
 #[derive(Default)]
 pub(crate) struct FeelShared {
-    pub camera_ops: Vec<CameraOp>,
     pub ghosts: IdMap<u64, Vec<Ghost>>,
     /// Per entity: the last squash and flash tween, cancelled by the next.
     pub squash: IdMap<u64, u64>,
@@ -196,6 +191,9 @@ pub(crate) struct Feel {
     pub flipbooks: FlipbookSystem,
     pub tiles: Arc<Mutex<TileShared>>,
     pub shared: Arc<Mutex<FeelShared>>,
+    /// Presentation-only camera state (shakes/punch/kick/viewportFit/framing).
+    /// Strictly outside ECS StateBlock and world_hash.
+    pub camera_presentation: SharedCameraPresentation,
     /// Per flipbook sheet handle: what its frames are drawn from.
     pub sheet_textures: Arc<Mutex<IdMap<u64, SheetImage>>>,
     /// og.skeleton2d, and per rig handle its texture (an index in RenderState::textures).

@@ -315,14 +315,13 @@ pub(crate) fn mount_back(
                         .map(|n| (n.take_sounds(), n.take_shakes()))
                 })
                 .unwrap_or_default();
-            // An `<Effect>`'s shakes shake the camera as an effect's in the
-            // world do.
+            // An `<Effect>`'s shakes go strictly into CameraPresentation (outside ECS / world_hash).
             if !shakes.is_empty()
                 && let Some(feel) = engine(engine_id)
                     .ok()
                     .and_then(|eng| eng.state.borrow().feel.clone())
             {
-                crate::bind::vfx::lock(&feel.shared).camera_ops.extend(
+                crate::bind::vfx::lock(&feel.camera_presentation).extend_ops(
                     shakes
                         .into_iter()
                         .map(crate::present::feel::CameraOp::Shake),

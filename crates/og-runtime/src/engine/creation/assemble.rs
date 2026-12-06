@@ -110,6 +110,14 @@ pub(crate) struct Assembled {
     pub feel_records: super::feel::Records,
 }
 
+/// Engine-owned records registered as `StateScope::Session` (local peer settings/camera).
+pub(crate) fn schema_scope(name: &str) -> og_core::StateScope {
+    match name {
+        "og.Audio" | "og.Camera" | "og.CameraBrain" => og_core::StateScope::Session,
+        _ => og_core::StateScope::Sim,
+    }
+}
+
 /// Engine-owned records og-probe or og-input register themselves.
 pub(super) const REGISTERED_BY_MODULES: &[&str] = &[
     "og.Input",
@@ -211,7 +219,10 @@ pub(crate) fn assemble(
             continue;
         }
         match Layout::from_decl(decl).and_then(|l| {
-            world.register_schema(l.schema()).map_err(err)?;
+            let scope = schema_scope(&l.schema);
+            world
+                .register_schema_scoped(l.schema(), scope)
+                .map_err(err)?;
             Ok(l)
         }) {
             Ok(layout) => {

@@ -15,6 +15,7 @@ pub(crate) fn install_front(world: &mut World, components: &[String]) -> Result<
         rig_textures: Arc::new(Mutex::new(IdMap::new())),
         tiles: Arc::new(Mutex::new(TileShared::default())),
         shared: Arc::new(Mutex::new(FeelShared::default())),
+        camera_presentation: CameraPresentation::shared(),
         sheet_textures: Arc::new(Mutex::new(IdMap::new())),
     })
 }
@@ -139,7 +140,7 @@ pub(crate) fn install_camera(
     let names =
         |ids: &[&(SchemaId, Layout)]| ids.iter().map(|x| x.1.schema.clone()).collect::<Vec<_>>();
     let camera_physics = physics.clone();
-    let shared = feel.shared.clone();
+    let camera_presentation = feel.camera_presentation.clone();
     let rec = r.clone();
     world
         .add_system(
@@ -163,11 +164,8 @@ pub(crate) fn install_camera(
                 ],
                 ..Default::default()
             },
-            move |ctx| camera_system(ctx, engine_id, &shared, &rec, &camera_physics),
+            move |ctx| camera_system(ctx, engine_id, &camera_presentation, &rec, &camera_physics),
         )
-        .map_err(err)?;
-    world
-        .add_state_block(CAMERA_SYSTEM, Box::new(CameraBlock(feel.shared.clone())))
         .map_err(err)?;
     Ok(())
 }

@@ -19,6 +19,7 @@ use og_core::hash::StableHasher;
 use og_core::{Reflect, Result};
 use og_ecs::{Entity, QueryDesc, SystemContext, SystemDesc, World};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod tick;
@@ -77,6 +78,10 @@ struct LinkState {
     sent: std::collections::BTreeMap<u64, Vec<(u32, u64)>>,
     feedback: Vec<Command>,
     next_feedback: u32,
+    /// Last per-peer local bus gains sent to the sink (og.Audio.{master,music,sfx,ui}
+    /// multiplied by AudioSnapshot gains). Presentation-only: never enters AudioStream
+    /// or world_hash.
+    local_bus_sent: [f32; BUS_COUNT],
 }
 
 /// The ticks a rollback runs again (presentation only: nothing here reaches
@@ -108,6 +113,9 @@ pub struct AudioLink {
     tick_rate: u32,
     listen: crate::listen::Listen,
     mix_stats: Arc<Mutex<Option<crate::mixer::MixStats>>>,
+    /// Presentation-side output latency reported by the host audio sink
+    /// (`f64::to_bits`). Strictly outside ECS/snapshots/world_hash.
+    output_latency_bits: Arc<AtomicU64>,
 }
 
 impl std::fmt::Debug for AudioLink {
@@ -177,6 +185,24 @@ impl AudioLink {
         *self.mix_stats.lock().expect("audio mix stats")
     }
 
+    /// Reports the host audio device + ring buffer latency in seconds (presentation-only).
+    /// Never writes ECS or affects simulation state / `world_hash`.
+    pub fn report_output_latency(&self, seconds: f64) {
+        let clamped = if seconds.is_finite() {
+            seconds.clamp(0.0, 10.0)
+        } else {
+            0.0
+        };
+        self.output_latency_bits
+            .store(clamped.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Presentation-only output latency in seconds (0.0 headless).
+    /// Simulation ticks are forbidden from calling this (enforced by runtime).
+    pub fn presentation_output_latency(&self) -> f64 {
+        f64::from_bits(self.output_latency_bits.load(Ordering::Relaxed))
+    }
+
     pub(crate) fn mix_stats_slot(&self) -> Arc<Mutex<Option<crate::mixer::MixStats>>> {
         self.mix_stats.clone()
     }
@@ -196,6 +222,7 @@ impl AudioLink {
         s.attached = true;
         s.capture = capture;
         s.resync = true;
+        s.local_bus_sent = [-1.0; BUS_COUNT];
         s.packets.clear();
     }
 
@@ -274,7 +301,13 @@ impl AudioLink {
         s.attached && std::mem::take(&mut s.resync)
     }
 
-    fn publish(&self, packet: TickPacket, live: Vec<u32>) {
+    fn publish(
+        &self,
+        packet: TickPacket,
+        live: Vec<u32>,
+        local_gains: [f32; BUS_COUNT],
+        ramp: f64,
+    ) {
         let mut s = self.state.lock().expect("audio link");
         if !s.attached {
             s.last_live = live;
@@ -282,6 +315,31 @@ impl AudioLink {
         }
         let mut packet = packet;
         let tick = packet.tick;
+        let mut local_bus_cmds = Vec::new();
+        for (b, (&g, was)) in local_gains
+            .iter()
+            .zip(s.local_bus_sent.iter_mut())
+            .enumerate()
+        {
+            let g = g.max(0.0);
+            if packet.resync || g.to_bits() != was.to_bits() {
+                let mut c = Command::new(Op::Bus, tick);
+                c.bus = b as u8;
+                c.gain = g;
+                c.position = if packet.resync { 0.0 } else { ramp };
+                local_bus_cmds.push(c);
+                *was = g;
+            }
+        }
+        if !local_bus_cmds.is_empty() {
+            // Replace any sim-level Op::Bus (which carries only AudioSnapshot gain)
+            // with the combined per-peer local volume * snapshot gain, keeping any
+            // leading StopAll first on resync.
+            packet.commands.retain(|c| c.op != Op::Bus);
+            let insert_at =
+                usize::from(packet.commands.first().is_some_and(|c| c.op == Op::StopAll));
+            packet.commands.splice(insert_at..insert_at, local_bus_cmds);
+        }
         let mut name_live = false;
         match s.replay {
             Some(r) if tick < r.until && !packet.resync => {
@@ -398,7 +456,8 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
     world.register::<Parent>()?;
     world.register::<AudioSource>()?;
     world.register::<AudioListener>()?;
-    world.register::<Audio>()?;
+    let audio_id = world.register_scoped::<Audio>(og_core::StateScope::Session)?;
+    world.set_scope(audio_id, og_core::StateScope::Session)?;
     world.register::<SoundStarted>()?;
     world.register::<SoundEnded>()?;
     world.register::<AudioPlayback>()?;
@@ -435,11 +494,15 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
             l.clone()
         }
         _ => AudioLink {
-            state: Arc::new(Mutex::new(LinkState::default())),
+            state: Arc::new(Mutex::new(LinkState {
+                local_bus_sent: [-1.0; BUS_COUNT],
+                ..LinkState::default()
+            })),
             bank: desc.bank.clone().unwrap_or_default(),
             tick_rate,
             listen: crate::listen::Listen::default(),
             mix_stats: Arc::new(Mutex::new(None)),
+            output_latency_bits: Arc::new(AtomicU64::new(0.0f64.to_bits())),
         },
     };
     crate::music::install(world)?;

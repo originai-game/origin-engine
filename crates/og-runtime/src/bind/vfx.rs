@@ -644,10 +644,10 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         sprite: spawned(world, "og.Sprite")?,
         flipbook: spawned(world, "og.Flipbook")?,
     };
-    let feel = crate::engine::engine(mount.id)
+    let camera_presentation = crate::engine::engine(mount.id)
         .ok()
         .and_then(|e| e.state.borrow().feel.clone())
-        .map(|f| f.shared);
+        .map(|f| f.camera_presentation);
     let registry = mount.modules.vfx.0.clone();
     let mut writes: Vec<String> = [
         COMPONENT,
@@ -681,7 +681,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
                 .collect(),
             ..Default::default()
         },
-        move |ctx| system(ctx, &registry, feel.as_deref(), &r),
+        move |ctx| system(ctx, &registry, camera_presentation.as_deref(), &r),
     )?;
     // og.destruction plays an og.Destructible's breakVfx and hitVfx.
     if world.systems().contains(&crate::bind::destruction::SYSTEM) {
@@ -882,7 +882,7 @@ fn patch(
 fn system(
     ctx: &mut SystemContext<'_>,
     registry: &Mutex<Vec<Arc<Loaded>>>,
-    feel: Option<&Mutex<crate::present::feel::FeelShared>>,
+    camera_presentation: Option<&Mutex<crate::present::feel::CameraPresentation>>,
     r: &Records,
 ) -> og_core::Result<()> {
     let mut rows = Vec::new();
@@ -1012,10 +1012,8 @@ fn system(
                     ctx.send_bytes(r.event.0, &b)?;
                 }
                 VfxCue::Shake { trauma } => {
-                    if let Some(f) = feel {
-                        lock(f)
-                            .camera_ops
-                            .push(crate::present::feel::CameraOp::Shake(trauma));
+                    if let Some(cp) = camera_presentation {
+                        lock(cp).push_op(crate::present::feel::CameraOp::Shake(trauma));
                     }
                 }
                 VfxCue::Sound {

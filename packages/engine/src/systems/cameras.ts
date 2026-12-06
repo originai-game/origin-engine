@@ -458,19 +458,9 @@ export const follow2D = defineSystem(
         x = clamp(x, f.boundsMin.x, Math.max(f.boundsMin.x, f.boundsMax.x));
         y = clamp(y, f.boundsMin.y, Math.max(f.boundsMin.y, f.boundsMax.y));
       }
-      // Keep the smoothed camera inside an active CameraZone once settled (skip while
-      // zoneFromActive is scrolling so draw.rs can ease cleanly from the previous zone).
-      if (cam.orthographic && cam.zoneActive && !(cam.zoneFromActive && cam.zoneScroll < 1)) {
-        const view = ui.viewport(world as never) as { width: number; height: number };
-        const aspect = view.height > 0 && view.width > 0 ? view.width / view.height : 1;
-        const halfH = cam.height / Math.max(0.01, cam.zoom) / 2;
-        const halfW = halfH * aspect;
-        const fin = (n: number) => (Number.isFinite(n) ? n : 0);
-        const clampZone = (v: number, lo: number, hi: number, half: number) =>
-          hi - lo <= 2 * half ? (lo + hi) * 0.5 : clamp(v, lo + half, hi - half);
-        x = clampZone(x, fin(cam.zoneMin.x), fin(cam.zoneMax.x), halfW);
-        y = clampZone(y, fin(cam.zoneMin.y), fin(cam.zoneMax.y), halfH);
-      }
+      // Orthographic CameraZone half-viewport clamping runs strictly in
+      // presentation extraction (`CameraPresentation`) so host aspect ratios
+      // never feed back into simulation state.
       set(world, e, Follow2D, { lead: { x: leadX, y: leadY }, last: { x: px, y: py }, primed: true }, "og.follow2D");
       if (x !== c.x || y !== c.y) cam.position = { x, y, z: c.z };
       return;
@@ -681,144 +671,29 @@ export const panCamera = defineSystem(
 );
 
 interface FramingValue {
-  height: number;
-  centre: V3;
-  beats: readonly number[];
-  area: V2;
   ticks: boolean;
   time: number;
   speed: number;
-  vcam: Entity;
 }
-
-/** Numbers per beat in og.FramingCamera.beats: time, screen height, x, y, yaw, pitch. */
-const BEAT = 6;
-
-/** The beats' numbers at clock `s`: eased from the beat at or before it to the next. */
-function framing(beats: readonly number[], s: number): { h: number; x: number; y: number; yaw: number; pitch: number } {
-  const n = Math.floor(beats.length / BEAT);
-  let i = 0;
-  while (i < n - 2 && s >= beats[(i + 1) * BEAT]!) i++;
-  const a = i * BEAT;
-  const b = Math.min(i + 1, n - 1) * BEAT;
-  const span = beats[b]! - beats[a]!;
-  const u = b === a || !(span > 0) ? (s >= beats[b]! ? 1 : 0) : clamp((s - beats[a]!) / span, 0, 1);
-  const e = u * u * (3 - 2 * u);
-  const mix = (k: number) => beats[a + k]! + (beats[b + k]! - beats[a + k]!) * e;
-  // The distance is proportional to 1/h: easing 1/h moves the camera evenly.
-  const inv = 1 / beats[a + 1]! + (1 / beats[b + 1]! - 1 / beats[a + 1]!) * e;
-  return { h: 1 / inv, x: mix(2), y: mix(3), yaw: mix(4) * DEG, pitch: mix(5) * DEG };
-}
-
-const dot = (a: V3, b: V3) => a.x * b.x + a.y * b.y + a.z * b.z;
 
 /**
- * The eye that frames a level rectangle (width across the yawed view, depth along the ground
- * ahead, centred on c): its on-screen bounds fill h of the frame in their tighter direction and
- * their centre sits at (nx, ny), in -1..1 with +y up. Under perspective the near edge projects
- * wider than the far one, so no closed form: the distance along the view is bisected on the fill,
- * and at each distance the sideways and upward shift (which leave every corner's depth alone) is
- * solved for the bounds' centre. Fixed iteration counts keep it deterministic.
+ * og.framingCamera: deterministically advances `FramingCamera.time` in
+ * simulation. Aspect-dependent eye solving runs read-only during frame
+ * extraction (`CameraPresentation`) so host viewports never mutate entity
+ * Transforms or `world_hash()`.
  */
-function frameArea(c: V3, width: number, depth: number, sy: number, cy: number, forward: V3, side: V3, up: V3, tx: number, ty: number, h: number, nx: number, ny: number): V3 {
-  const k: number[] = [];
-  const m: number[] = [];
-  const z: number[] = [];
-  for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-    const v = { x: (-cy * i * width + sy * j * depth) / 2, y: 0, z: (sy * i * width + cy * j * depth) / 2 };
-    k.push(dot(v, side));
-    m.push(dot(v, up));
-    z.push(dot(v, forward));
-  }
-  const near = Math.max(...z.map((v) => -v)) + 1e-3 * (width + depth);
-  let shiftX = 0;
-  let shiftY = 0;
-  const fill = (l: number): number => {
-    const mean = l + (z[0]! + z[1]! + z[2]! + z[3]!) / 4;
-    let w = 0;
-    let t = 0;
-    for (let n = 0; n < 16; n++) {
-      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      for (let q = 0; q < 4; q++) {
-        const d = l + z[q]!;
-        const x = (k[q]! - shiftX) / (d * tx);
-        const y = (m[q]! - shiftY) / (d * ty);
-        x0 = Math.min(x0, x); x1 = Math.max(x1, x);
-        y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-      }
-      w = (x1 - x0) / 2;
-      t = (y1 - y0) / 2;
-      shiftX += ((x0 + x1) / 2 - nx) * mean * tx;
-      shiftY += ((y0 + y1) / 2 - ny) * mean * ty;
-    }
-    return Math.max(w, t);
-  };
-  let lo = near;
-  let hi = near + (width + depth) / (ty < tx ? ty : tx);
-  for (let n = 0; n < 40 && fill(hi) > h; n++) hi = near + (hi - near) * 2;
-  for (let n = 0; n < 48; n++) {
-    const mid = (lo + hi) / 2;
-    if (fill(mid) > h) lo = mid;
-    else hi = mid;
-  }
-  fill(hi);
-  return {
-    x: c.x - hi * forward.x + shiftX * side.x + shiftY * up.x,
-    y: c.y - hi * forward.y + shiftX * side.y + shiftY * up.y,
-    z: c.z - hi * forward.z + shiftX * side.z + shiftY * up.z,
-  };
-}
-
-/** og.framingCamera: the subject's height and place in the frame, and the view's yaw and pitch, per beat. */
 export const framingCamera = defineSystem(
   "og.framingCamera",
-  { phase: "late", reads: [], writes: [Transform, FramingCamera, Camera] },
+  { phase: "late", reads: [Transform], writes: [FramingCamera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       if (a.count === 0) continue;
       const e = a.entity(0) as Entity;
       const f = get<FramingValue>(world, e, FramingCamera);
-      const tr = get<TransformValue>(world, e, Transform);
-      if (!f || !tr) return;
-      const now = f.time;
+      if (!f) return;
       if (time.scaledDt > 0) {
-        set(world, e, FramingCamera, { time: now + f.speed * (f.ticks ? 1 : time.scaledDt) }, "og.framingCamera");
+        set(world, e, FramingCamera, { time: f.time + f.speed * (f.ticks ? 1 : time.scaledDt) }, "og.framingCamera");
       }
-      const beats = f.beats;
-      const cam = camera(world);
-      const area = f.area.x > 0 && f.area.y > 0;
-      if (!cam || cam.orthographic || !(area || f.height > 0) || beats.length < BEAT) return;
-      for (let k = 1; k < beats.length; k += BEAT) if (!(beats[k]! > 0)) return;
-      const b = framing(beats, now);
-      const [sy, cy] = sincos(b.yaw);
-      const [sp, cp] = sincos(b.pitch);
-      const forward = { x: sy * cp, y: sp, z: cy * cp };
-      const side = { x: -cy, y: 0, z: sy };
-      const up = {
-        x: side.y * forward.z - side.z * forward.y,
-        y: side.z * forward.x - side.x * forward.z,
-        z: side.x * forward.y - side.y * forward.x,
-      };
-      const [sf, cf] = sincos((cam.fov * DEG) / 2);
-      const ty = sf / cf;
-      const view = ui.viewport(world as never) as { width: number; height: number };
-      const tx = ty * (view.height > 0 ? view.width / view.height : 1);
-      const nx = 2 * b.x - 1;
-      const ny = 1 - 2 * b.y;
-      const c = { x: tr.position.x + f.centre.x, y: tr.position.y + f.centre.y, z: tr.position.z + f.centre.z };
-      let eye: V3;
-      if (area) {
-        eye = frameArea(c, f.area.x, f.area.y, sy, cy, forward, side, up, tx, ty, b.h, nx, ny);
-      } else {
-        const d = f.height / (2 * ty * b.h);
-        const ray = {
-          x: forward.x + nx * tx * side.x + ny * ty * up.x,
-          y: forward.y + nx * tx * side.y + ny * ty * up.y,
-          z: forward.z + nx * tx * side.z + ny * ty * up.z,
-        };
-        eye = { x: c.x - d * ray.x, y: c.y - d * ray.y, z: c.z - d * ray.z };
-      }
-      deliver(world, f.vcam, eye, { x: eye.x + forward.x, y: eye.y + forward.y, z: eye.z + forward.z }, "og.framingCamera");
       return;
     }
   },

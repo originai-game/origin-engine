@@ -9,7 +9,7 @@ import { shapeCustom } from "../geom.ts";
 import { platformCustom } from "../platform-rooms.ts";
 import { defineGame, defineHook, defineRecord, defineSystem, type FieldSpec } from "./declare.ts";
 import { engineProbeCustom, runtimeProbeCustom } from "./engine.ts";
-import { audioCustom, commandsCustom, tweenTimelineCustom } from "./modules.ts";
+import { commandsCustom, tweenTimelineCustom } from "./modules.ts";
 import { rngCustom } from "./resources.ts";
 import { saveEditCustom, worldCustom } from "./world.ts";
 
@@ -31,7 +31,6 @@ export const custom: Custom = {
   get RuntimeProbe() { return runtimeProbeCustom; },
   get EngineProbe() { return engineProbeCustom; },
   get TweenTimeline() { return tweenTimelineCustom; },
-  get audio() { return audioCustom; },
   get commands() { return commandsCustom; },
   get debug() { return debugCustom; },
   get platform() { return platformCustom; },

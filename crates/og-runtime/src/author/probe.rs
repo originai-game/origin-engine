@@ -904,6 +904,7 @@ pub(crate) fn after_reload(eng: &Engine, swapped: bool) -> Result<(), String> {
     rs.settings = settings;
     rs.draw = draw;
     rs.fx.anim = Some(a.anim.clone());
+    rs.camera_presentation = a.feel.camera_presentation.clone();
     rs.feel.feel = Some((a.feel.clone(), a.feel_records.clone()));
     drop(rs);
     refresh_assets(eng, true, &mut Vec::new());

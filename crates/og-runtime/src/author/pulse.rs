@@ -7,8 +7,6 @@
 //! UI's elements (bounds and a hash of their text) and the last tick's
 //! step and render times. Nothing here changes the world.
 
-use crate::host::codec::{Layout, RecordKind};
-use crate::host::wire::record;
 use og_ecs::World;
 use serde_json::{Value, json};
 
@@ -21,27 +19,20 @@ fn round(x: f32) -> f64 {
     (f64::from(x) * 1e4).round() / 1e4
 }
 
-fn camera(
-    world: &World,
-    layouts: &std::collections::BTreeMap<String, Layout>,
-) -> Option<record::Camera> {
-    let id = world.id_by_name("og.Camera").ok()?;
-    let bytes = world.resource_bytes(id).ok()?;
-    let layout = match layouts.get("og.Camera") {
-        Some(l) => l.clone(),
-        None => Layout::from_schema(world.schema(id).ok()?, RecordKind::Resource),
-    };
-    layout.read(&bytes).ok()
-}
-
 /// The sample, as `dump_pulse` writes it.
 pub(crate) fn pulse(engine: u32, world: &World) -> Result<Value, String> {
     let eng = crate::engine::engine(engine)?;
     let st = eng.state.borrow();
     let time = world.time();
     let scale = world.time_scale();
-    let cam = camera(world, &st.layouts);
-    let kick = cam.as_ref().map_or(glam::Vec3::ZERO, |c| c.kick);
+    let (trauma, punch, kick) = {
+        let rs = eng.render.borrow();
+        let cp = rs
+            .camera_presentation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        (cp.trauma, cp.punch, cp.kick)
+    };
     let kick_len =
         (f64::from(kick.x).powi(2) + f64::from(kick.y).powi(2) + f64::from(kick.z).powi(2)).sqrt();
     let (ghosts, tweens) = match st.feel.as_ref() {
@@ -119,8 +110,8 @@ pub(crate) fn pulse(engine: u32, world: &World) -> Result<Value, String> {
         "tick": time.tick,
         "scale": round(scale.scale),
         "hitStop": scale.hit_stop,
-        "trauma": round(cam.as_ref().map_or(0.0, |c| c.trauma)),
-        "punch": round(cam.as_ref().map_or(0.0, |c| c.punch)),
+        "trauma": round(trauma),
+        "punch": round(punch),
         "kick": round(kick_len as f32),
         "ghosts": ghosts,
         "tweens": tweens,

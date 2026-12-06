@@ -732,24 +732,32 @@ pub(super) fn run(
     let mut live: Vec<u32> = Vec::new();
 
     // Mixer snapshots, then the built-in buses' gains (a snapshot's blend
-    // ramps them across the tick).
+    // ramps them across the tick). Local player bus sliders (og.Audio) are
+    // StateScope::Session and applied only in AudioLink::publish so changing
+    // local volume never mutates AudioStream or world_hash.
     let snap = snapshots(ctx, tick_rate)?;
     let ramp = if snap.moving { -1.0 } else { 0.0 };
-    let mut gains = audio.gains();
-    for (b, g) in gains.iter_mut().enumerate() {
-        *g = g.max(0.0) * snap.gain[b];
+    let sim_gains = [
+        snap.gain[0].max(0.0),
+        snap.gain[1].max(0.0),
+        snap.gain[2].max(0.0),
+        snap.gain[3].max(0.0),
+    ];
+    let mut local_gains = audio.gains();
+    for (b, g) in local_gains.iter_mut().enumerate() {
+        *g = g.max(0.0) * sim_gains[b];
     }
     let sent = stream.bus_sent.to_array();
-    for (b, (&g, &was)) in gains.iter().zip(sent.iter()).enumerate() {
+    for (b, (&g, &was)) in sim_gains.iter().zip(sent.iter()).enumerate() {
         if g != was {
             let mut c = Command::new(Op::Bus, tick);
             c.bus = b as u8;
-            c.gain = g.max(0.0);
+            c.gain = g;
             c.position = ramp;
             commands.push(c);
         }
     }
-    stream.bus_sent = Vec4::from_array(gains.map(|g| g.max(0.0)));
+    stream.bus_sent = Vec4::from_array(sim_gains);
 
     // The listener.
     let mut ear = Ear {
@@ -1317,6 +1325,6 @@ pub(super) fn run(
             resync: false,
         }
     };
-    link.publish(packet, live);
+    link.publish(packet, live, local_gains, ramp);
     Ok(())
 }

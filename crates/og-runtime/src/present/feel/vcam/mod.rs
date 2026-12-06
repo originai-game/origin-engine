@@ -381,8 +381,10 @@ pub(crate) fn brain(
     let prev = entity(brain_row.live);
     let order: Vec<Entity> = shots.iter().map(|s| s.0).collect();
     let index = |e: Entity| order.iter().position(|x| *x == e);
-    let viewport = crate::bind::modules::viewport_of(engine_id);
-    let aspect = viewport.width.max(1.0) / viewport.height.max(1.0);
+    // Canonical aspect inside the tick so host viewport changes never leak into
+    // simulation/ECS state; real aspect is resolved during frame extraction.
+    const CANONICAL_ASPECT: f32 = 16.0 / 9.0;
+    let aspect = CANONICAL_ASPECT;
     let camera: record::Camera = r
         .camera
         .1
