@@ -46,6 +46,7 @@ pub(crate) struct ViewState {
     /// Post passes by Post handle index, and the asset each came from.
     pub posts: Vec<og_render::PostHandle>,
     pub post_paths: BTreeMap<String, usize>,
+    pub post_bundles: BTreeMap<usize, usize>,
     /// The entity of each of the frame's views, by index in
     /// `RenderScene::views` (the probe's `describe` names them).
     pub entities: Vec<u64>,
@@ -128,16 +129,21 @@ pub(crate) fn load_post(eng: &crate::engine::Engine, path: &str) -> Result<usize
     if let Some(&i) = eng.render.borrow().views.post_paths.get(&id) {
         return Ok(i);
     }
-    let post = {
+    let (post, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
-        bundle.post(&id, bytes.bytes()).map_err(|e| e.to_string())?
+        let post = bundle.post(&id, bytes.bytes()).map_err(|e| e.to_string())?;
+        (post, owner)
     };
     let mut rs = eng.render.borrow_mut();
     let h = rs.scene.add_post(post);
     rs.views.posts.push(h);
     let i = rs.views.posts.len() - 1;
     rs.views.post_paths.insert(id, i);
+    if let Some(b) = owner {
+        rs.views.post_bundles.insert(i, b);
+    }
     Ok(i)
 }
 

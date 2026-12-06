@@ -919,15 +919,58 @@ pub(crate) fn buffering_state(eng: &Engine) -> (bool, f32) {
     (buffering, if buffering { progress } else { 1.0 })
 }
 
+fn load_video_tracked(eng: &Engine, path: &str) -> Result<VideoInfo, String> {
+    let id = og_bundle::runtime::asset_id(path).to_string();
+    let owner = eng.assets.borrow().source(&id, None).ok();
+    let info = load_video(eng, path)?;
+    if let (Some(b), Some(idx)) = (owner, assets::index_of(info.video as f64)) {
+        eng.render.borrow_mut().video_bundles.insert(idx, b);
+    }
+    Ok(info)
+}
+
+/// Releases GPU textures, clip buffers, and path cache for loaded video `i`.
+pub(crate) fn release_video_entry(eng: &Engine, rs: &mut RenderState, i: usize) {
+    rs.video_bundles.remove(&i);
+    let Some(v) = rs.videos.get_mut(i) else {
+        return;
+    };
+    let handle = v.info.video;
+    let views = std::mem::take(&mut v.views);
+    let stream = v.stream.take();
+    v.id.clear();
+    for (tex_handle, frames) in views {
+        match frames {
+            Frames::Clip(_) => {
+                if let Some(ti) = assets::index_of(tex_handle as f64)
+                    && let Some(&h) = rs.textures.get(ti)
+                {
+                    rs.scene.remove_texture(h);
+                }
+            }
+            Frames::Stream(mut sv) => {
+                if let Some(s) = &stream {
+                    sv.park(&mut rs.scene, s);
+                }
+                rs.scene.remove_texture(sv.texture);
+            }
+        }
+    }
+    clips(eng)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&handle);
+}
+
 /// A video's og.VideoPlayer.video handle, loaded as og.load.video does (a
 /// timeline's video track).
 pub(crate) fn load_handle(eng: &Engine, path: &str) -> Result<u64, String> {
-    load_video(eng, path).map(|i| i.video)
+    load_video_tracked(eng, path).map(|i| i.video)
 }
 
 /// `og.load.video`.
 pub fn og_load_video(world: u32, path: String) -> Result<crate::host::wire::VideoInfo, String> {
-    engine(world).and_then(|eng| load_video(&eng, &path))
+    engine(world).and_then(|eng| load_video_tracked(&eng, &path))
 }
 
 /// `og.load.videoInfo`.
@@ -936,6 +979,7 @@ pub fn og_load_video_info(world: u32, video: f64) -> Result<crate::host::wire::V
         let rs = eng.render.borrow();
         assets::index_of(video)
             .and_then(|i| rs.videos.get(i))
+            .filter(|v| !v.id.is_empty())
             .map(|v| v.info.clone())
             .ok_or_else(|| format!("video {video} was not loaded by og.load.video"))
     })

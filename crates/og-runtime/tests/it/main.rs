@@ -24,6 +24,8 @@ fn init_project(root: &std::path::Path) {
     }
 }
 
+#[path = "../bundle_release_ownership.rs"]
+mod bundle_release_ownership;
 #[path = "../declared_weather.rs"]
 mod declared_weather;
 #[path = "../default_look.rs"]

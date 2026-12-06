@@ -227,6 +227,8 @@ pub(crate) struct FxState {
     /// Loaded models by asset handle bits, and skin data by model id.
     pub models: IdMap<u64, ModelInfo>,
     pub skins: BTreeMap<String, SkinnedModel>,
+    pub skin_bundles: BTreeMap<String, usize>,
+    pub lut_bundles: BTreeMap<usize, usize>,
     /// The extracted Skeleton asset per entity, and any current draw issue.
     pub pose_sources: IdMap<u64, u64>,
     pub pose_issues: IdMap<u64, Value>,

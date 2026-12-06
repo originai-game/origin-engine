@@ -19,18 +19,23 @@ pub(crate) fn load_shader(eng: &crate::engine::Engine, path: &str) -> Result<usi
     if let Some(&i) = eng.render.borrow().atmo.shader_paths.get(&id) {
         return Ok(i);
     }
-    let shader = {
+    let (shader, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
-        bundle
+        let shader = bundle
             .shader(&id, bytes.bytes())
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        (shader, owner)
     };
     let mut rs = eng.render.borrow_mut();
     let h = rs.scene.add_shader(shader);
     rs.atmo.shaders.push(h);
     let i = rs.atmo.shaders.len() - 1;
     rs.atmo.shader_paths.insert(id, i);
+    if let Some(b) = owner {
+        rs.shader_bundles.insert(i, b);
+    }
     Ok(i)
 }
 
@@ -45,6 +50,7 @@ pub fn og_render_shader_material(
         let given: wire::WireValue = wire::decode(desc, "desc")?;
         let mut rs = eng.render.borrow_mut();
         let s = crate::world::assets::index_of(shader)
+            .filter(|i| !rs.released_shaders.contains(i))
             .and_then(|i| rs.atmo.shaders.get(i).copied())
             .ok_or_else(|| format!("shader {shader} is not loaded in this world"))?;
         let m = crate::host::api::material(
@@ -78,6 +84,7 @@ pub fn og_render_set_material_shader(
             None => None,
             Some(handle) => Some(
                 crate::world::assets::index_of(handle as f64)
+                    .filter(|i| !rs.released_shaders.contains(i))
                     .and_then(|i| rs.atmo.shaders.get(i).copied())
                     .ok_or_else(|| format!("shader {handle} is not loaded in this world"))?,
             ),

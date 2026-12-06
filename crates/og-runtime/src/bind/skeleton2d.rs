@@ -53,12 +53,14 @@ fn load_rig2d(eng: &Engine, path: &str) -> Result<Rig2DInfo, String> {
     if let Some(v) = eng.state.borrow().feel_assets.loaded_rigs.get(&key) {
         return Ok(v.clone());
     }
-    let rig = {
+    let (rig, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
-        bundle
+        let rig = bundle
             .rig2d(&id, bytes.bytes())
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        (rig, owner)
     };
     let texture = crate::world::assets::load_texture(eng, &rig.texture)
         .map_err(|e| format!("{id}: texture {}: {e}", rig.texture))?;
@@ -77,6 +79,10 @@ fn load_rig2d(eng: &Engine, path: &str) -> Result<Rig2DInfo, String> {
     let answer = info(handle, &rig, texture);
     st.feel_assets.rigs.insert(handle, (rig, texture));
     st.feel_assets.loaded_rigs.insert(key, answer.clone());
+    drop(st);
+    if let Some(b) = owner {
+        eng.assets.borrow_mut().rig2d_bundles.insert(handle, b);
+    }
     Ok(answer)
 }
 

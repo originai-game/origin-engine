@@ -167,6 +167,7 @@ pub(crate) struct TerrainState {
     /// their indices by content ID.
     pub instance_sets: Vec<std::sync::Arc<og_render::InstanceSet>>,
     pub instance_ids: BTreeMap<String, usize>,
+    pub instance_bundles: BTreeMap<usize, usize>,
     /// Generated terrains' rivers and lakes placed in the world
     /// (og.TerrainWater), for the tick and the frame.
     pub waters: crate::bind::terrain_water::Placed,

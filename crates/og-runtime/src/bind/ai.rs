@@ -67,15 +67,16 @@ fn insert(
 }
 
 /// A cooked behaviour, with its subtree nodes already resolved.
-fn cooked(world: u32, path: &str) -> Result<Behaviour, String> {
+fn cooked(world: u32, path: &str) -> Result<(Behaviour, Option<usize>), String> {
     let eng = engine(world)?;
     let id = og_bundle::runtime::asset_id(path).to_string();
     let assets = eng.assets.borrow();
+    let owner = assets.source(&id, None).ok();
     let (bytes, bundle) = assets.blob(&id)?;
     let data = bundle
         .behaviour_data(&id, bytes.bytes())
         .map_err(|e| e.to_string())?;
-    Behaviour::from_bytes(&data)
+    Ok((Behaviour::from_bytes(&data)?, owner))
 }
 
 pub fn og_ai_load(world: u32, path: String) -> Result<crate::host::wire::BehaviourInfo, String> {
@@ -90,8 +91,14 @@ pub(crate) fn load(
 ) -> Result<BehaviourInfo, String> {
     (|| {
         let id = og_bundle::runtime::asset_id(path).to_string();
-        let b = cooked(world, &id).map_err(|e| format!("{id}: {e}"))?;
-        insert(world, b, borrowed)
+        let (b, owner) = cooked(world, &id).map_err(|e| format!("{id}: {e}"))?;
+        let answer = insert(world, b, borrowed)?;
+        if let Some(bundle) = owner {
+            crate::bind::agents::with(world, |m| {
+                m.behaviour_bundles.insert(answer.behaviour, bundle);
+            });
+        }
+        Ok(answer)
     })()
 }
 
@@ -104,7 +111,7 @@ pub fn og_ai_create(
     let input: og_ai::definition::Behaviour =
         serde_json::from_value(val.to_json()).map_err(|e| e.to_string())?;
     let behaviour =
-        Behaviour::from_definition(input, &mut |id| Ok((id.clone(), cooked(world, &id)?)))?;
+        Behaviour::from_definition(input, &mut |id| Ok((id.clone(), cooked(world, &id)?.0)))?;
     insert(world, behaviour, None)
 }
 

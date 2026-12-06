@@ -181,6 +181,9 @@ pub(crate) struct RenderState {
     pub texture_arrays: Vec<crate::world::assets::LoadedArray>,
     /// Videos by Video handle index (`og.load.video`), and og.VideoPlayer's layout.
     pub videos: Vec<crate::bind::video::LoadedVideo>,
+    pub video_bundles: BTreeMap<usize, usize>,
+    pub shader_bundles: BTreeMap<usize, usize>,
+    pub released_shaders: std::collections::BTreeSet<usize>,
     pub video_player: Option<Layout>,
     /// A video player with `wait` is playing and its frame is not shown
     /// yet (set by extraction): the next display frame runs no tick, so the
@@ -327,6 +330,9 @@ impl RenderState {
             textures: Vec::new(),
             texture_arrays: Vec::new(),
             videos: Vec::new(),
+            video_bundles: BTreeMap::new(),
+            shader_bundles: BTreeMap::new(),
+            released_shaders: std::collections::BTreeSet::new(),
             video_player: None,
             video_stalled: false,
             camera: None,

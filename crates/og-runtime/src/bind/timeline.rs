@@ -113,6 +113,7 @@ fn jq(q: Quat) -> Value {
 /// (handle and seconds) and, per animation track, the clips it resolved.
 pub(crate) struct Loaded {
     pub id: String,
+    pub bundle: Option<usize>,
     /// The cooked output's hash it was read from (a hot reload reads it
     /// again when the manifest's differs).
     pub hash: u64,
@@ -166,6 +167,49 @@ pub(crate) struct MaterialBase {
 pub(crate) struct ModuleState {
     registry: Arc<Mutex<Registry>>,
     playback: Arc<Mutex<playback::Shared>>,
+}
+
+/// Timeline handles owned by `bundle` in `engine`.
+pub(crate) fn bundle_handles(engine: u32, bundle: usize) -> std::collections::BTreeSet<u64> {
+    let reg = registry(engine);
+    let r = lock(&reg);
+    r.timelines
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| lock(t).bundle == Some(bundle))
+        .map(|(i, _)| TIMELINE_TAG | (i + 1) as u64)
+        .collect()
+}
+
+/// Clears cached timelines owned by `bundle` so re-opening reloads fresh handles.
+pub(crate) fn release_bundle(engine: u32, bundle: usize) {
+    let reg = registry(engine);
+    let mut r = lock(&reg);
+    let released: std::collections::BTreeSet<u64> = r
+        .timelines
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| lock(t).bundle == Some(bundle))
+        .map(|(i, _)| TIMELINE_TAG | (i + 1) as u64)
+        .collect();
+    if released.is_empty() {
+        return;
+    }
+    r.by_id.retain(|_, h| !released.contains(h));
+    for (i, t) in r.timelines.iter().enumerate() {
+        if released.contains(&(TIMELINE_TAG | (i + 1) as u64)) {
+            let mut l = lock(t);
+            l.id.clear();
+            l.bundle = None;
+            l.paths.clear();
+            l.sounds.clear();
+            l.clips.clear();
+            l.nested.clear();
+            l.effects.clear();
+            l.videos.clear();
+            l.scenes.clear();
+        }
+    }
 }
 
 /// Engine `engine`'s registry (a fresh one for an engine that is gone).
@@ -378,12 +422,14 @@ fn output_hash(eng: &Engine, id: &str) -> u64 {
 /// Timeline `id` read from its cooked blob, with its paths, sounds and clips.
 fn decode(eng: &Engine, id: &str, chain: &mut Vec<String>) -> Result<Loaded, String> {
     let hash = output_hash(eng, id);
-    let timeline = {
+    let (timeline, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(id, None).ok();
         let (bytes, bundle) = assets.blob(id)?;
-        bundle
+        let timeline = bundle
             .timeline(id, bytes.bytes())
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        (timeline, owner)
     };
     let mut paths = BTreeMap::new();
     for (name, desc) in &timeline.paths {
@@ -460,6 +506,7 @@ fn decode(eng: &Engine, id: &str, chain: &mut Vec<String>) -> Result<Loaded, Str
     Ok(Loaded {
         scenes,
         id: id.to_string(),
+        bundle: owner,
         hash,
         timeline,
         paths,

@@ -163,11 +163,20 @@ pub(crate) fn load_texture(eng: &Engine, path: &str) -> Result<usize, String> {
     if let Some(&i) = eng.assets.borrow().by_path.get(&format!("texture:{id}")) {
         return Ok(i);
     }
-    let group = eng.assets.borrow().group_of(&id);
+    let (group, owner) = {
+        let assets = eng.assets.borrow();
+        (assets.group_of(&id), assets.source(&id, None).ok())
+    };
     if let Some(group) = group {
         // A placeholder until its group is resident, then the texture.
+        // Record bundle ownership and asset id before upgrade() so bundle
+        // release tears down placeholders cleanly even before streaming completes.
         let mut rs = eng.render.borrow_mut();
         let handle = rs.scene.add_texture(crate::world::stream::placeholder());
+        rs.decoded.ids.insert(handle, id.clone());
+        if let Some(b) = owner {
+            rs.decoded.bundles.insert(handle, b);
+        }
         rs.textures.push(handle);
         let i = rs.textures.len() - 1;
         drop(rs);
@@ -183,6 +192,9 @@ pub(crate) fn load_texture(eng: &Engine, path: &str) -> Result<usize, String> {
     let handle = rs.scene.add_texture_source(data);
     rs.scene.set_texture_orientation(handle, orientation);
     rs.decoded.ids.insert(handle, id.clone());
+    if let Some(b) = owner {
+        rs.decoded.bundles.insert(handle, b);
+    }
     if pending {
         rs.decoded.pending.push((handle, id.clone()));
     }
@@ -228,9 +240,13 @@ fn link_conformed(eng: &Engine, id: &str) {
 /// sprite, tile and 2D rig drawn with it in relief. None without one.
 fn link_normal(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
     let name = format!("{id}#normal");
-    if eng.assets.borrow().blob(&name).is_err() {
-        return;
-    }
+    let owner = {
+        let assets = eng.assets.borrow();
+        if assets.blob(&name).is_err() {
+            return;
+        }
+        assets.source(&name, None).ok()
+    };
     let decoded = decode_texture(eng, &name);
     let mut rs = eng.render.borrow_mut();
     match decoded {
@@ -240,11 +256,49 @@ fn link_normal(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
                 rs.decoded.pending.push((h, name.clone()));
             }
             rs.decoded.ids.insert(h, name);
+            if let Some(b) = owner {
+                rs.decoded.bundles.insert(h, b);
+            }
             rs.scene.set_texture_normal(texture, Some(h));
         }
         Err(e) => rs
             .notes
             .push(format!("{name}: not loaded ({e}); the texture is lit flat")),
+    }
+}
+
+/// Shared texture teardown used by both `close_bundle` and deferred terrain
+/// release: frees the GPU texture and any `#normal`/`#sway`/`#index` sidecars,
+/// clears all `rs.decoded.*` maps, and prunes `assets.by_path["texture:{id}"]`.
+pub(crate) fn remove_texture_entry(
+    rs: &mut crate::present::extract::RenderState,
+    assets: &mut Assets,
+    handle: og_render::TextureHandle,
+) {
+    let mut sidecars = Vec::new();
+    if let Some(normal) = rs.scene.texture_normal(handle) {
+        rs.scene.set_texture_normal(handle, None);
+        sidecars.push(normal);
+    }
+    if let Some(sway) = rs.feel.sway.remove(&handle) {
+        sidecars.push(sway.texture);
+    }
+    if let Some(index) = rs.art.index_of.remove(&handle)
+        && index != handle
+    {
+        sidecars.push(index);
+    }
+    let mut all = Vec::with_capacity(1 + sidecars.len());
+    all.push(handle);
+    all.extend(sidecars);
+    rs.decoded.forget_textures(&all);
+    for h in all {
+        if let Some(id) = rs.decoded.ids.remove(&h) {
+            assets.by_path.remove(&format!("texture:{id}"));
+        }
+        rs.decoded.bundles.remove(&h);
+        rs.decoded.color_normals.remove(&h);
+        rs.scene.remove_texture(h);
     }
 }
 
@@ -341,7 +395,7 @@ pub(crate) struct Decoded {
     pub(super) pending: Vec<(og_render::TextureHandle, String)>,
     /// Texture arrays (by load index) let go of until the host has
     /// transcoded their layers, added again by [`resolve_texture_arrays`].
-    arrays_pending: Vec<usize>,
+    pub(crate) arrays_pending: Vec<usize>,
 }
 
 impl Decoded {
@@ -540,12 +594,16 @@ pub(crate) fn retranscode(eng: &Engine) {
 /// `sway` draws it as its parts in the wind. None without one.
 fn link_sway(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
     let name = og_bundle::runtime::sway_id(id);
-    let parts = {
+    let (parts, owner) = {
         let assets = eng.assets.borrow();
         let Ok((bytes, bundle)) = assets.blob(&name) else {
             return;
         };
-        bundle.sway(&name, bytes.bytes()).map_err(|e| e.to_string())
+        let owner = assets.source(&name, None).ok();
+        (
+            bundle.sway(&name, bytes.bytes()).map_err(|e| e.to_string()),
+            owner,
+        )
     };
     let decoded = decode_texture(eng, &name);
     let mut rs = eng.render.borrow_mut();
@@ -561,6 +619,9 @@ fn link_sway(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
                     .set_texture_filter(added, og_render::TextureFilter::Nearest);
             }
             rs.decoded.ids.insert(added, name);
+            if let Some(b) = owner {
+                rs.decoded.bundles.insert(added, b);
+            }
             rs.feel.sway.insert(
                 texture,
                 crate::present::feel::SwayTexture {
@@ -590,7 +651,10 @@ fn link_index(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
         Some(texture)
     } else {
         let name = format!("{id}#index");
-        let known = eng.assets.borrow().blob(&name).is_ok();
+        let (known, owner) = {
+            let assets = eng.assets.borrow();
+            (assets.blob(&name).is_ok(), assets.source(&name, None).ok())
+        };
         match known.then(|| decode_texture(eng, &name)) {
             Some(Ok((data, pixel, _, pending))) => {
                 let mut rs = eng.render.borrow_mut();
@@ -603,6 +667,9 @@ fn link_index(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
                         .set_texture_filter(h, og_render::TextureFilter::Nearest);
                 }
                 rs.decoded.ids.insert(h, name);
+                if let Some(b) = owner {
+                    rs.decoded.bundles.insert(h, b);
+                }
                 Some(h)
             }
             _ => None,
@@ -715,11 +782,13 @@ fn load_new_texture_array(
     id: &str,
 ) -> Result<crate::host::wire::TextureArrayInfo, String> {
     let id = id.to_string();
+    let owner = eng.assets.borrow().source(&id, None).ok();
     let (added, info) = add_texture_array(eng, &id)?;
     let index = {
         let mut rs = eng.render.borrow_mut();
         rs.texture_arrays.push(LoadedArray {
             id: id.clone(),
+            bundle: owner,
             handle: Some(added),
             layers: info.layers,
             size: (info.width, info.height),
@@ -751,7 +820,7 @@ pub(crate) fn resolve_texture_arrays(eng: &Engine) {
         .texture_arrays
         .iter()
         .enumerate()
-        .filter(|(_, a)| a.handle.is_none())
+        .filter(|(_, a)| a.handle.is_none() && !a.id.is_empty())
         .map(|(i, a)| (i, a.id.clone()))
         .collect();
     for (i, id) in pending {

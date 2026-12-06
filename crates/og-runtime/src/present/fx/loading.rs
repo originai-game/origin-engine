@@ -23,6 +23,7 @@ pub(crate) fn load_lut(eng: &crate::engine::Engine, path: &str) -> Result<usize,
     if let Some(&i) = eng.render.borrow().fx.by_path.get(&key) {
         return Ok(i);
     }
+    let owner = eng.assets.borrow().source(&id, None).ok();
     let h = add_lut(eng, &id)?;
     let mut rs = eng.render.borrow_mut();
     rs.fx.luts.push(LoadedLut {
@@ -31,6 +32,9 @@ pub(crate) fn load_lut(eng: &crate::engine::Engine, path: &str) -> Result<usize,
     });
     let i = rs.fx.luts.len() - 1;
     rs.fx.by_path.insert(key, i);
+    if let Some(b) = owner {
+        rs.fx.lut_bundles.insert(i, b);
+    }
     Ok(i)
 }
 
@@ -44,7 +48,7 @@ pub(crate) fn resolve_luts(eng: &crate::engine::Engine) {
         .luts
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.handle.is_none())
+        .filter(|(_, l)| l.handle.is_none() && !l.id.is_empty())
         .map(|(i, l)| (i, l.id.clone()))
         .collect();
     for (i, id) in pending {

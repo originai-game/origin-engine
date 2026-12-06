@@ -54,9 +54,97 @@ pub(crate) struct AnimAssets {
     retargeted: BTreeMap<(u64, u64, u64, u64, u64, bool), ClipInfo>,
     /// What og.anim.mirror answered per (clip, skeleton).
     mirrored: BTreeMap<(u64, u64), ClipInfo>,
+    /// Source bundle index for cooked animation assets, graphs, and rigs.
+    pub(crate) anim_bundles: BTreeMap<String, usize>,
+    pub(crate) graph_bundles: BTreeMap<u64, usize>,
+    pub(crate) rig_bundles: BTreeMap<u64, usize>,
 }
 
 impl AnimAssets {
+    /// Handle sets owned by `bundle`: `(skeletons, clips, graphs, rigs)`.
+    pub(crate) fn bundle_handles(
+        &self,
+        bundle: usize,
+    ) -> (
+        std::collections::BTreeSet<u64>,
+        std::collections::BTreeSet<u64>,
+        std::collections::BTreeSet<u64>,
+        std::collections::BTreeSet<u64>,
+    ) {
+        let mut skeletons = std::collections::BTreeSet::new();
+        let mut clips = std::collections::BTreeSet::new();
+        for (id, &owner) in &self.anim_bundles {
+            if owner == bundle
+                && let Some(anim) = self.loaded.get(id)
+            {
+                skeletons.insert(anim.skeleton);
+                clips.extend(anim.clips.iter().map(|c| c.clip));
+            }
+        }
+        let graphs: std::collections::BTreeSet<u64> = self
+            .graph_bundles
+            .iter()
+            .filter(|(_, owner)| **owner == bundle)
+            .map(|(&h, _)| h)
+            .collect();
+        let rigs: std::collections::BTreeSet<u64> = self
+            .rig_bundles
+            .iter()
+            .filter(|(_, owner)| **owner == bundle)
+            .map(|(&h, _)| h)
+            .collect();
+        for (&(clip, src, dst, src_rig, dst_rig, _), info) in &self.retargeted {
+            if clips.contains(&clip)
+                || skeletons.contains(&src)
+                || skeletons.contains(&dst)
+                || rigs.contains(&src_rig)
+                || rigs.contains(&dst_rig)
+            {
+                clips.insert(info.clip);
+            }
+        }
+        for (&(clip, skel), info) in &self.mirrored {
+            if clips.contains(&clip) || skeletons.contains(&skel) {
+                clips.insert(info.clip);
+            }
+        }
+        (skeletons, clips, graphs, rigs)
+    }
+
+    /// Removes cached animation assets owned by `bundle`, returning released graph handles.
+    pub(crate) fn release_bundle(&mut self, bundle: usize) -> std::collections::BTreeSet<u64> {
+        let (skeletons, clips, graphs, rigs) = self.bundle_handles(bundle);
+        let anim_ids: Vec<String> = self
+            .anim_bundles
+            .iter()
+            .filter(|(_, owner)| **owner == bundle)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in anim_ids {
+            self.anim_bundles.remove(&id);
+            self.loaded.remove(&id);
+        }
+        for h in &skeletons {
+            self.skeletons.remove(h);
+        }
+        for h in &clips {
+            self.clips.remove(h);
+        }
+        self.retargeted
+            .retain(|_, info| !clips.contains(&info.clip));
+        self.mirrored.retain(|_, info| !clips.contains(&info.clip));
+        self.graph_ids.retain(|_, h| !graphs.contains(h));
+        for h in &graphs {
+            self.graphs.remove(h);
+            self.graph_bundles.remove(h);
+        }
+        self.rig_ids.retain(|_, h| !rigs.contains(h));
+        for h in &rigs {
+            self.rigs.remove(h);
+            self.rig_bundles.remove(h);
+        }
+        graphs
+    }
     fn mint(&mut self) -> u64 {
         self.next += 1;
         self.next | (1u64 << 32)
@@ -395,8 +483,9 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, Stri
     if let Some(v) = eng.state.borrow().anim_assets.loaded.get(&id) {
         return Ok(v.clone());
     }
-    let cooked = {
+    let (cooked, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id).map_err(|e| {
             if e.contains("not in the cooked bundle") {
                 format!("{e} (the cook writes `#anim` only for a glTF with skins, clips or morph targets)")
@@ -404,25 +493,33 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, Stri
                 e
             }
         })?;
-        bundle
+        let cooked = bundle
             .animation(&id, bytes.bytes())
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        (cooked, owner)
     };
     // The skin and morph streams, for drawing the model posed (og-render's
     // skinned path; the copies are made when an entity with og.Skeleton
     // and og.Model of it is first drawn).
-    eng.render.borrow_mut().fx.skins.insert(
-        og_bundle::runtime::asset_id(path)
-            .trim_end_matches("#anim")
-            .to_string(),
-        crate::present::fx::SkinnedModel {
-            skeleton: cooked.skeleton.clone(),
-            streams: cooked.skin_streams.clone(),
-            morphs: cooked.morphs.clone(),
-            meshes: None,
-            levels: Vec::new(),
-        },
-    );
+    let model_id = og_bundle::runtime::asset_id(path)
+        .trim_end_matches("#anim")
+        .to_string();
+    {
+        let mut rs = eng.render.borrow_mut();
+        rs.fx.skins.insert(
+            model_id.clone(),
+            crate::present::fx::SkinnedModel {
+                skeleton: cooked.skeleton.clone(),
+                streams: cooked.skin_streams.clone(),
+                morphs: cooked.morphs.clone(),
+                meshes: None,
+                levels: Vec::new(),
+            },
+        );
+        if let Some(b) = owner {
+            rs.fx.skin_bundles.insert(model_id, b);
+        }
+    }
     let sys = system(eng)?;
     let mut st = eng.state.borrow_mut();
     let assets = &mut st.anim_assets;
@@ -461,7 +558,10 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, Stri
             .collect(),
         morph_targets: cooked.morphs.iter().map(|m| m.names.len()).sum::<usize>() as u32,
     };
-    assets.loaded.insert(id, answer.clone());
+    assets.loaded.insert(id.clone(), answer.clone());
+    if let Some(b) = owner {
+        assets.anim_bundles.insert(id, b);
+    }
     Ok(answer)
 }
 
@@ -475,12 +575,14 @@ pub fn og_load_animgraph(world: u32, path: String) -> Result<u64, String> {
     if let Some(v) = eng.state.borrow().anim_assets.graph_ids.get(&id) {
         return Ok(*v);
     }
-    let source = {
+    let (source, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
-        bundle
+        let source = bundle
             .animgraph(&id, bytes.bytes())
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        (source, owner)
     };
     let mut by_name = BTreeMap::new();
     for b in source.bindings {
@@ -504,11 +606,13 @@ pub fn og_load_animgraph(world: u32, path: String) -> Result<u64, String> {
         }
     }
     let result = register_graph(&eng, asset, source.sprite.then_some(source.clips))?;
-    eng.state
-        .borrow_mut()
-        .anim_assets
-        .graph_ids
-        .insert(id, result);
+    {
+        let mut st = eng.state.borrow_mut();
+        st.anim_assets.graph_ids.insert(id, result);
+        if let Some(b) = owner {
+            st.anim_assets.graph_bundles.insert(result, b);
+        }
+    }
     Ok(result)
 }
 
@@ -621,16 +725,21 @@ pub(crate) fn load_rig(eng: &Engine, path: &str) -> Result<u64, String> {
     if let Some(&h) = eng.state.borrow().anim_assets.rig_ids.get(&id) {
         return Ok(h);
     }
-    let rig = {
+    let (rig, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
-        bundle.rig(&id, bytes.bytes()).map_err(|e| e.to_string())?
+        let rig = bundle.rig(&id, bytes.bytes()).map_err(|e| e.to_string())?;
+        (rig, owner)
     };
     let mut st = eng.state.borrow_mut();
     let assets = &mut st.anim_assets;
     let h = assets.mint();
     assets.rigs.insert(h, rig);
     assets.rig_ids.insert(id, h);
+    if let Some(b) = owner {
+        assets.rig_bundles.insert(h, b);
+    }
     Ok(h)
 }
 

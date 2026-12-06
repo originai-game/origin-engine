@@ -141,6 +141,7 @@ impl std::ops::Deref for LoadedScene {
 
 pub(crate) struct LoadedFont {
     pub id: String,
+    pub bundle: Option<usize>,
     pub info: crate::host::wire::FontInfo,
     /// The font file's bytes: what TSX text is laid out and rastered
     /// from (`crate::present::faces`).
@@ -168,10 +169,18 @@ pub(crate) struct Assets {
     /// Each sound's handle in the engine's audio bank, by `sounds` index:
     /// what og.load.sound answers and AudioSource.sound names.
     pub sound_handles: Vec<u64>,
-    /// og.load.style's styles, by handle index.
+    /// Source bundle index for cooked sounds (keyed by `sounds` index).
+    pub sound_bundles: BTreeMap<usize, usize>,
+    /// og.load.style's styles, by handle index, and their source bundles.
     pub styles: Vec<crate::bind::modules::LoadedStyle>,
-    /// og.load.layout's layouts, by handle index.
+    pub style_bundles: BTreeMap<usize, usize>,
+    /// og.load.layout's layouts, by handle index, and their source bundles.
     pub layouts: Vec<crate::bind::modules::LoadedLayout>,
+    pub layout_bundles: BTreeMap<usize, usize>,
+    /// Source bundle indices for feel assets (keyed by minted handle).
+    pub flipbook_bundles: BTreeMap<u64, usize>,
+    pub tilemap_bundles: BTreeMap<u64, usize>,
+    pub rig2d_bundles: BTreeMap<u64, usize>,
     pub warnings: Vec<String>,
     /// The game bundle's streaming groups.
     pub stream: crate::world::stream::Streams,
@@ -225,6 +234,7 @@ impl ModelShadows {
 /// array while resident.
 pub(crate) struct LoadedArray {
     pub id: String,
+    pub bundle: Option<usize>,
     /// `None` while its streaming group is not resident: released when the
     /// group unloaded, added again once it is resident (`resolve_arrays`).
     pub handle: Option<og_render::TextureArrayHandle>,
@@ -804,10 +814,12 @@ pub(crate) fn load_font(eng: &Engine, path: &str) -> Result<usize, String> {
         }
         assets.fonts.len()
     };
-    let font = {
+    let (font, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
-        bundle.font(&id, bytes.bytes()).map_err(|e| e.to_string())?
+        let font = bundle.font(&id, bytes.bytes()).map_err(|e| e.to_string())?;
+        (font, owner)
     };
     let m = &font.meta;
     let (family, weight, axes) = font
@@ -833,6 +845,7 @@ pub(crate) fn load_font(eng: &Engine, path: &str) -> Result<usize, String> {
     let mut assets = eng.assets.borrow_mut();
     assets.fonts.push(LoadedFont {
         id,
+        bundle: owner,
         info,
         bytes,
         icons: font.names.clone(),

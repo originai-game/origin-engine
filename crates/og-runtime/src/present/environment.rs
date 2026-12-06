@@ -25,6 +25,7 @@ pub(crate) struct EnvState {
     /// By load index: the asset id and its map once added.
     pub maps: Vec<(String, Option<og_render::EnvironmentMapHandle>)>,
     pub by_path: BTreeMap<String, usize>,
+    pub map_bundles: BTreeMap<usize, usize>,
 }
 
 /// Decodes `id` and adds it to the renderer, when its bytes can be read.
@@ -45,7 +46,10 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<usize, String> {
     if let Some(&i) = eng.render.borrow().env.by_path.get(&id) {
         return Ok(i);
     }
-    let group = eng.assets.borrow().group_of(&id);
+    let (group, owner) = {
+        let assets = eng.assets.borrow();
+        (assets.group_of(&id), assets.source(&id, None).ok())
+    };
     let handle = match group {
         // In a streaming group's pack: pending until the group is resident.
         Some(_) => add(eng, &id).ok(),
@@ -55,6 +59,9 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<usize, String> {
     rs.env.maps.push((id.clone(), handle));
     let i = rs.env.maps.len() - 1;
     rs.env.by_path.insert(id, i);
+    if let Some(b) = owner {
+        rs.env.map_bundles.insert(i, b);
+    }
     Ok(i)
 }
 

@@ -117,14 +117,14 @@ fn free(eng: &Engine, i: usize) {
         {
             continue;
         }
-        let Some(k) = assets.by_path.remove(&format!("texture:{asset}")) else {
+        let Some(&k) = assets.by_path.get(&format!("texture:{asset}")) else {
             continue;
         };
         rs.decoded.forget_prepared(std::slice::from_ref(asset));
         if let Some(&h) = rs.textures.get(k) {
-            rs.decoded.forget_textures(&[h]);
-            rs.decoded.ids.remove(&h);
-            rs.scene.remove_texture(h);
+            crate::world::assets::remove_texture_entry(&mut rs, &mut assets, h);
+        } else {
+            assets.by_path.remove(&format!("texture:{asset}"));
         }
     }
 }

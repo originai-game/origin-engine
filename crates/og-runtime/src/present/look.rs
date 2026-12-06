@@ -41,12 +41,14 @@ pub(crate) struct LoadedLook {
 pub(crate) struct LookState {
     pub looks: Vec<LoadedLook>,
     pub by_path: BTreeMap<String, usize>,
+    pub look_bundles: BTreeMap<usize, usize>,
     /// The look last applied.
     pub applied: Option<usize>,
     /// Palettes by load index (`og.load.palette`): the asset id and the
     /// renderer's palette (`None` while its streaming group is not resident).
     pub palettes: Vec<(String, Option<og_render::PaletteHandle>)>,
     pub palette_by_path: BTreeMap<String, usize>,
+    pub palette_bundles: BTreeMap<usize, usize>,
 }
 
 fn handle_value(i: usize) -> Value {
@@ -76,12 +78,16 @@ pub(crate) fn load_palette(eng: &Engine, path: &str) -> Result<usize, String> {
     if let Some(&i) = eng.render.borrow().fx.look.palette_by_path.get(&id) {
         return Ok(i);
     }
+    let owner = eng.assets.borrow().source(&id, None).ok();
     let h = add_palette(eng, &id)?;
     let mut rs = eng.render.borrow_mut();
     let state = &mut rs.fx.look;
     state.palettes.push((id.clone(), Some(h)));
     let i = state.palettes.len() - 1;
     state.palette_by_path.insert(id, i);
+    if let Some(b) = owner {
+        state.palette_bundles.insert(i, b);
+    }
     Ok(i)
 }
 
@@ -188,6 +194,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<usize, String> {
     if let Some(&i) = eng.render.borrow().fx.look.by_path.get(&id) {
         return Ok(i);
     }
+    let owner = eng.assets.borrow().source(&id, None).ok();
     let (file, values) = read(eng, &id)?;
     let mut rs = eng.render.borrow_mut();
     let state = &mut rs.fx.look;
@@ -199,6 +206,9 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<usize, String> {
     });
     let i = state.looks.len() - 1;
     state.by_path.insert(id, i);
+    if let Some(b) = owner {
+        state.look_bundles.insert(i, b);
+    }
     Ok(i)
 }
 
@@ -209,7 +219,7 @@ pub(crate) fn resolve(eng: &Engine) {
         let rs = eng.render.borrow();
         let palettes = rs.fx.look.palettes.iter().enumerate();
         palettes
-            .filter(|(_, (_, h))| h.is_none())
+            .filter(|(_, (id, h))| h.is_none() && !id.is_empty())
             .map(|(i, (id, _))| (i, id.clone()))
             .collect()
     };
@@ -217,7 +227,7 @@ pub(crate) fn resolve(eng: &Engine) {
         let rs = eng.render.borrow();
         let looks = rs.fx.look.looks.iter().enumerate();
         looks
-            .filter(|(_, l)| !l.resident)
+            .filter(|(_, l)| !l.resident && !l.id.is_empty())
             .map(|(i, l)| (i, l.id.clone()))
             .collect()
     };

@@ -639,8 +639,9 @@ pub fn og_nav_load(
     engine(world).and_then(|eng| {
         let id = og_bundle::runtime::asset_id(&path).to_string();
         let want = profile.unwrap_or_default();
-        let (field, tiles, areas, links, profile) = {
+        let (field, tiles, areas, links, profile, owner) = {
             let assets = eng.assets.borrow();
+            let owner = assets.source(&id, None).ok();
             let (bytes, bundle) = assets.blob(&id)?;
             let names = bundle
                 .navmesh_profiles(&id, bytes.bytes())
@@ -674,7 +675,7 @@ pub fn og_nav_load(
             } else {
                 want
             };
-            (field, tiles, areas, links, profile)
+            (field, tiles, areas, links, profile, owner)
         };
         let mesh = NavMesh::from_tiles_with_areas(field, tiles, areas)
             .ok_or_else(|| {
@@ -693,6 +694,14 @@ pub fn og_nav_load(
         let mut info = mesh_info(0, &mesh);
         info.mesh = n.insert(Nav::Mesh(Box::new(mesh)));
         info.profile = profile;
+        drop(n);
+        if let Some(b) = owner {
+            eng.modules
+                .agents
+                .borrow_mut()
+                .nav_bundles
+                .insert(info.mesh, b);
+        }
         Ok(info)
     })
 }
@@ -709,8 +718,9 @@ pub(crate) fn bind_navmesh(eng: &Engine, world: &mut World, path: &str) -> Resul
             return Ok(h);
         }
     }
-    let (field, tiles, areas, links) = {
+    let (field, tiles, areas, links, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
         let bytes = bundle
             .navmesh_profile(&id, bytes.bytes(), "")
@@ -723,7 +733,7 @@ pub(crate) fn bind_navmesh(eng: &Engine, world: &mut World, path: &str) -> Resul
         let links = bundle
             .navmesh_links(&id, bytes)
             .map_err(|e| e.to_string())?;
-        (field, tiles, areas, links)
+        (field, tiles, areas, links, owner)
     };
     let mesh = NavMesh::from_tiles_with_areas(field, tiles, areas)
         .ok_or_else(|| {
@@ -740,6 +750,9 @@ pub(crate) fn bind_navmesh(eng: &Engine, world: &mut World, path: &str) -> Resul
     let mut agents = eng.modules.agents.borrow_mut();
     let h = lock(&agents.navs).insert(Nav::Mesh(Box::new(mesh)));
     agents.nav_assets.insert(id, h);
+    if let Some(b) = owner {
+        agents.nav_bundles.insert(h, b);
+    }
     Ok(h)
 }
 

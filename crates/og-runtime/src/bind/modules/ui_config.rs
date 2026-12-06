@@ -335,10 +335,15 @@ pub(crate) fn load_style(eng: &Engine, path: &str) -> Result<usize, String> {
     if let Some(i) = eng.assets.borrow().styles.iter().position(|s| s.id == id) {
         return Ok(i);
     }
+    let owner = eng.assets.borrow().source(&id, None).ok();
     let style = read_style(eng, &id)?;
     let mut a = eng.assets.borrow_mut();
     a.styles.push(style);
-    Ok(a.styles.len() - 1)
+    let idx = a.styles.len() - 1;
+    if let Some(b) = owner {
+        a.style_bundles.insert(idx, b);
+    }
+    Ok(idx)
 }
 
 pub(super) fn read_style(eng: &Engine, id: &str) -> Result<LoadedStyle, String> {
@@ -365,10 +370,15 @@ pub(crate) fn load_layout(eng: &Engine, path: &str) -> Result<usize, String> {
     if let Some(i) = eng.assets.borrow().layouts.iter().position(|l| l.id == id) {
         return Ok(i);
     }
+    let owner = eng.assets.borrow().source(&id, None).ok();
     let layout = read_layout(eng, &id)?;
     let mut a = eng.assets.borrow_mut();
     a.layouts.push(layout);
-    Ok(a.layouts.len() - 1)
+    let idx = a.layouts.len() - 1;
+    if let Some(b) = owner {
+        a.layout_bundles.insert(idx, b);
+    }
+    Ok(idx)
 }
 
 pub(super) fn read_layout(eng: &Engine, id: &str) -> Result<LoadedLayout, String> {

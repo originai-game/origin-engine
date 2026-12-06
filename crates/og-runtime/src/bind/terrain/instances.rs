@@ -13,18 +13,23 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<u64, String> {
     if let Some(&i) = eng.render.borrow().terrain.instance_ids.get(&id) {
         return Ok(crate::world::assets::handle(i));
     }
-    let set = {
+    let (set, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
-        bundle
+        let set = bundle
             .instance_set(&id, bytes.bytes())
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        (set, owner)
     };
     let index = {
         let mut rs = eng.render.borrow_mut();
         rs.terrain.instance_sets.push(Arc::new(set.clone()));
         let index = rs.terrain.instance_sets.len() - 1;
         rs.terrain.instance_ids.insert(id, index);
+        if let Some(b) = owner {
+            rs.terrain.instance_bundles.insert(index, b);
+        }
         index
     };
     let handle = crate::world::assets::handle(index);

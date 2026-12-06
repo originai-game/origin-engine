@@ -4,7 +4,7 @@ use crate::engine::engine;
 use crate::world::assets::handle;
 use og_render::UiMaterialHandle;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a world's renderer holds of this module.
 #[derive(Default)]
@@ -13,6 +13,7 @@ pub(crate) struct UiDrawState {
     /// and the asset each came from.
     materials: Vec<(UiMaterialHandle, [[f32; 4]; og_render::UI_MATERIAL_PARAMS])>,
     material_paths: BTreeMap<String, (usize, u64)>,
+    material_bundles: BTreeMap<usize, usize>,
 }
 
 /// Loaded material handles, declarations and tuned defaults for retained UI.
@@ -23,6 +24,21 @@ pub(super) type MaterialAssets = Vec<(
 )>;
 
 impl UiDrawState {
+    pub(crate) fn bundle_indices(&self, bundle: usize) -> BTreeSet<usize> {
+        self.material_bundles
+            .iter()
+            .filter(|(_, owner)| **owner == bundle)
+            .map(|(&i, _)| i)
+            .collect()
+    }
+
+    pub(crate) fn release_bundle(&mut self, indices: &BTreeSet<usize>) {
+        self.material_paths.retain(|_, (i, _)| !indices.contains(i));
+        for &i in indices {
+            self.material_bundles.remove(&i);
+        }
+    }
+
     pub(super) fn sync_materials(
         &self,
         scene: &og_render::RenderScene,
@@ -189,12 +205,14 @@ pub(super) fn load_material(eng: &crate::engine::Engine, path: &str) -> Result<u
     if let Some(&(i, _)) = eng.render.borrow().ui_draw.material_paths.get(&id) {
         return Ok(i);
     }
-    let material = {
+    let (material, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
-        bundle
+        let material = bundle
             .ui_material(&id, bytes.bytes())
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        (material, owner)
     };
     let hash = material_hash(eng, &id);
     let defaults = material.defaults();
@@ -204,6 +222,9 @@ pub(super) fn load_material(eng: &crate::engine::Engine, path: &str) -> Result<u
     st.materials.push((h, defaults));
     let i = st.materials.len() - 1;
     st.material_paths.insert(id, (i, hash));
+    if let Some(b) = owner {
+        st.material_bundles.insert(i, b);
+    }
     Ok(i)
 }
 

@@ -29,12 +29,14 @@ pub(crate) fn load_flipbook(eng: &Engine, path: &str) -> Result<FlipbookInfo, St
     if let Some(v) = eng.state.borrow().feel_assets.loaded_sheets.get(&key) {
         return Ok(v.clone());
     }
-    let sheet = {
+    let (sheet, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
-        bundle
+        let sheet = bundle
             .flipbook(&id, bytes.bytes())
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        (sheet, owner)
     };
     // An `array true` sheet draws from the texture array the cook cut its
     // frames into; any other from regions of its texture.
@@ -95,6 +97,10 @@ pub(crate) fn load_flipbook(eng: &Engine, path: &str) -> Result<FlipbookInfo, St
     };
     st.feel_assets.sheets.insert(handle, (sheet, Some(image)));
     st.feel_assets.loaded_sheets.insert(key, answer.clone());
+    drop(st);
+    if let Some(b) = owner {
+        eng.assets.borrow_mut().flipbook_bundles.insert(handle, b);
+    }
     Ok(answer)
 }
 
@@ -192,12 +198,14 @@ fn load_tilemap(eng: &Engine, path: &str) -> Result<TilemapInfo, String> {
     if let Some(v) = eng.state.borrow().feel_assets.loaded_maps.get(&key) {
         return Ok(v.clone());
     }
-    let asset = {
+    let (asset, owner) = {
         let assets = eng.assets.borrow();
+        let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
-        bundle
+        let asset = bundle
             .tilemap(&id, bytes.bytes())
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        (asset, owner)
     };
     let map = build_map(eng, &id, asset)?;
     let feel = feel_of(eng)?;
@@ -207,6 +215,10 @@ fn load_tilemap(eng: &Engine, path: &str) -> Result<TilemapInfo, String> {
     st.feel_assets.maps.insert(handle, map.clone());
     lock(&feel.tiles).maps.insert(handle, map);
     st.feel_assets.loaded_maps.insert(key, answer.clone());
+    drop(st);
+    if let Some(b) = owner {
+        eng.assets.borrow_mut().tilemap_bundles.insert(handle, b);
+    }
     Ok(answer)
 }
 

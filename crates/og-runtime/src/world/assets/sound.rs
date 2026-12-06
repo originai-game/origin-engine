@@ -7,14 +7,21 @@ pub(crate) fn load_sound(eng: &Engine, path: &str) -> Result<usize, String> {
     if let Some(i) = eng.assets.borrow().sounds.iter().position(|s| s.id == id) {
         return Ok(i);
     }
-    let group = eng.assets.borrow().group_of(&id);
+    let (group, owner) = {
+        let assets = eng.assets.borrow();
+        (assets.group_of(&id), assets.source(&id, None).ok())
+    };
     if let Some(group) = group {
         // Silence of its shape until its group is resident.
         let (sound, handle) = crate::world::stream::add_sound(eng, &group, &id)?;
         let mut assets = eng.assets.borrow_mut();
         assets.sounds.push(sound);
         assets.sound_handles.push(handle);
-        return Ok(assets.sounds.len() - 1);
+        let idx = assets.sounds.len() - 1;
+        if let Some(b) = owner {
+            assets.sound_bundles.insert(idx, b);
+        }
+        return Ok(idx);
     }
     let sound = {
         let assets = eng.assets.borrow();
@@ -66,7 +73,11 @@ pub(crate) fn load_sound(eng: &Engine, path: &str) -> Result<usize, String> {
     let mut assets = eng.assets.borrow_mut();
     assets.sounds.push(sound);
     assets.sound_handles.push(handle);
-    Ok(assets.sounds.len() - 1)
+    let idx = assets.sounds.len() - 1;
+    if let Some(b) = owner {
+        assets.sound_bundles.insert(idx, b);
+    }
+    Ok(idx)
 }
 
 /// Natively, a chunk a voice reaches before stream::sound_chunks put it in

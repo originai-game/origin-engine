@@ -24,7 +24,9 @@ use std::sync::Mutex;
 pub(crate) struct Modules {
     pub navs: SharedNavs,
     pub nav_assets: std::collections::BTreeMap<String, u64>,
+    pub nav_bundles: std::collections::BTreeMap<u64, usize>,
     pub behaviours: Arc<Mutex<Behaviours>>,
+    pub behaviour_bundles: std::collections::BTreeMap<u64, usize>,
     pub nav: Option<NavSystem>,
     pub ai: Option<AiSystem>,
     pending_nav: Option<NavSystem>,
