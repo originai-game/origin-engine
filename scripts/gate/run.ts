@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 
 export const NEEDS: Record<string, string[]> = {
-  preflight: [], clippy: [], docrefs: [], "sim-deps": [], "gate-config": [], "rust-build": [],
+  preflight: [], clippy: [], docrefs: [], "sim-deps": [], "gate-config": [], "single-source": [], "rust-build": [],
   "native-ready": ["rust-build"],
   // og-cli's style check bundles a game with the package's own addon.
   "rust-cpu": ["rust-build", "native-ready"], "rust-gpu": ["rust-build"],
@@ -17,7 +17,7 @@ export const NEEDS: Record<string, string[]> = {
   browser: ["web-ready", "engine-typecheck"], "web-reference": ["web-ready"],
   safari: ["wasm-bindgen", "rust-build"], "check-conformance": [], "shape-wasm32": ["preflight"],
 };
-export const QUICK = ["clippy", "engine-typecheck", "docrefs", "sim-deps", "gate-config"];
+export const QUICK = ["clippy", "engine-typecheck", "docrefs", "sim-deps", "gate-config", "single-source"];
 export const FULL = [...QUICK, "rust-cpu", "rust-gpu", "bun-quick", "bun-native", "wasm-check", "bun-web", "fixtures", "showcase", "looks", "browser", "shape-wasm32"];
 // These consumers may cook the same projects: serialize only when selected.
 export const PROJECT_STEPS = new Set(["fixtures", "browser", "web-reference"]);

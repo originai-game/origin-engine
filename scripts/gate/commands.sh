@@ -364,6 +364,16 @@ step_gate_config() {
   bun scripts/gate/gate-config.ts
 }
 
+# Single-source, anti-island, and anti-shim structural invariants (single-source.ts).
+step_single_source() {
+  if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged single-source crates packages scripts/gate/single-source.ts; then
+    SKIP_NOTE="unchanged single-source inputs"
+    echo "SKIPPED single-source: $SKIP_NOTE"
+    return $SKIP
+  fi
+  bun scripts/gate/single-source.ts
+}
+
 step_engine_typecheck() {
   if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged engine-typecheck packages/engine packages/create packages/knowledge packages/launcher packages/design templates; then
     SKIP_NOTE="unchanged TypeScript inputs"

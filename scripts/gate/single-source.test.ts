@@ -1,0 +1,436 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import {
+  checkAll,
+  checkAntiShim,
+  checkAssetLoadersBijection,
+  checkCliSpecAndSessionParity,
+  checkPlatformJournalParity,
+  checkProtocolConstantsParity,
+  checkSingleOwnerMechanisms,
+  evalIntExpr,
+} from "./single-source.ts";
+
+const REPO_ROOT = resolve(import.meta.dir, "../..");
+
+function withTempRepo(files: Record<string, string>, fn: (root: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), "og-single-source-test-"));
+  try {
+    for (const [relPath, content] of Object.entries(files)) {
+      const full = join(dir, relPath);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, content, "utf8");
+    }
+    fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("single-source gate on real repository", () => {
+  test("passes all 6 structural invariants cleanly with zero violations", () => {
+    const { failures } = checkAll(REPO_ROOT);
+    expect(failures).toEqual([]);
+  });
+
+  test("evalIntExpr handles safe integer arithmetic", () => {
+    expect(evalIntExpr("16 * 1024")).toBe(16384);
+    expect(evalIntExpr("4 * MAX_MESSAGE", { MAX_MESSAGE: 16384 })).toBe(65536);
+    expect(evalIntExpr("4 * 16 * 1024")).toBe(65536);
+    expect(evalIntExpr("1 << 16")).toBe(65536);
+    expect(evalIntExpr("65_536")).toBe(65536);
+    expect(evalIntExpr("process.exit(1)")).toBeNull();
+  });
+});
+
+describe("Rule 1: CLI Spec <-> Implementation & Session Reject Parity", () => {
+  const validFixture = {
+    "crates/og-cli/src/spec/catalogue.rs": `
+      const RUN_OPTIONS: &str = "headless port=integer";
+      pub fn commands() {
+        c!("run", "", RUN_OPTIONS, "run", run::run);
+        c!("cook", "", "pack=string fast", "cook", cook::run);
+      }
+    `,
+    "crates/og-cli/src/commands/cook.rs": `
+      pub fn run(args: &[&str]) {
+        for arg in args {
+          match *arg {
+            "--pack" | "--fast" | "--json" | "--help" => {}
+            _ => {}
+          }
+        }
+      }
+    `,
+    "crates/og-cli/src/device.rs": `
+      pub fn parse(arg: Option<&str>) {
+        if let Some("--headless") = arg {}
+      }
+    `,
+    "crates/og-cli/src/commands/session.rs": `
+      pub(crate) const REJECTED_SESSION_FLAGS: &[&str] = &[
+        "--port",
+        "--watch",
+      ];
+    `,
+    "packages/engine/src/node/session.ts": `
+      export const REJECTED_SESSION_FLAGS = [
+        "--port",
+        "--watch",
+      ] as const;
+    `,
+  };
+
+  test("passes on valid CLI spec and matching REJECTED_SESSION_FLAGS", () => {
+    withTempRepo(validFixture, (root) => {
+      expect(checkCliSpecAndSessionParity(root)).toEqual([]);
+    });
+  });
+
+  test("fails when command parses an undeclared CLI flag island", () => {
+    withTempRepo(
+      {
+        ...validFixture,
+        "crates/og-cli/src/commands/cook.rs": `
+          pub fn run(args: &[&str]) {
+            for arg in args {
+              match *arg {
+                "--pack" | "--secret-island" => {}
+                _ => {}
+              }
+            }
+          }
+        `,
+      },
+      (root) => {
+        const failures = checkCliSpecAndSessionParity(root);
+        expect(failures.some((f) => f.includes("cook.rs:5") && f.includes("--secret-island"))).toBe(true);
+      },
+    );
+  });
+
+  test("fails when Rust and TS REJECTED_SESSION_FLAGS drift", () => {
+    withTempRepo(
+      {
+        ...validFixture,
+        "packages/engine/src/node/session.ts": `
+          export const REJECTED_SESSION_FLAGS = [
+            "--port",
+            "--extra-ts-only",
+          ] as const;
+        `,
+      },
+      (root) => {
+        const failures = checkCliSpecAndSessionParity(root);
+        expect(failures.some((f) => f.includes("session.ts") && f.includes("--watch"))).toBe(true);
+        expect(failures.some((f) => f.includes("session.rs") && f.includes("--extra-ts-only"))).toBe(true);
+      },
+    );
+  });
+});
+
+describe("Rule 2: Platform Journal Kinds Parity (Rust <-> TS Replay)", () => {
+  const validFixture = {
+    "crates/og-runtime/src/host/platform.rs": `
+      pub(crate) const JOURNAL_KINDS: &[&str] = &[
+        "host",
+        "answer",
+        "notice",
+      ];
+    `,
+    "crates/og-runtime/src/host/platform/host_side.rs": `
+      fn record(p: &mut P) {
+        p.handed(1, "host", 0, &v);
+        journal_handed(0, 1, "answer", 1, &v);
+      }
+      #[cfg(test)]
+      mod tests {
+        fn bad() { journal_handed(0, 0, "bogus", 0, &v); }
+      }
+    `,
+    "packages/engine/src/node/replay.ts": `
+      export const JOURNAL_KINDS = ["host", "answer", "notice"] as const;
+      export function deliverHanded(abi: any, id: number, e: any) {
+        switch (e.kind) {
+          case "host": return;
+          case "answer": return;
+          case "notice": return;
+          default: throw new Error("unknown kind");
+        }
+      }
+    `,
+  };
+
+  test("passes when Rust calls and TS replay match JOURNAL_KINDS", () => {
+    withTempRepo(validFixture, (root) => {
+      expect(checkPlatformJournalParity(root)).toEqual([]);
+    });
+  });
+
+  test("fails when Rust emits an unknown journal kind outside #[cfg(test)]", () => {
+    withTempRepo(
+      {
+        ...validFixture,
+        "crates/og-runtime/src/host/server.rs": `
+          fn emit() {
+            journal_handed(0, 1, "mystery_kind", 0, &v);
+          }
+        `,
+      },
+      (root) => {
+        const failures = checkPlatformJournalParity(root);
+        expect(failures.some((f) => f.includes("server.rs:3") && f.includes("mystery_kind"))).toBe(true);
+      },
+    );
+  });
+
+  test("fails when replay.ts misses a kind or falls back silently to og_platform_notify", () => {
+    withTempRepo(
+      {
+        ...validFixture,
+        "packages/engine/src/node/replay.ts": `
+          export const JOURNAL_KINDS = ["host", "answer", "notice"] as const;
+          export function deliverHanded(abi: any, id: number, e: any) {
+            switch (e.kind) {
+              case "host": return;
+              case "answer": return;
+              default: abi.og_platform_notify(id, e.value);
+            }
+          }
+        `,
+      },
+      (root) => {
+        const failures = checkPlatformJournalParity(root);
+        expect(failures.some((f) => f.includes("notice"))).toBe(true);
+        expect(failures.some((f) => f.includes("must throw"))).toBe(true);
+        expect(failures.some((f) => f.includes("og_platform_notify"))).toBe(true);
+      },
+    );
+  });
+});
+
+describe("Rule 3: Cross-Language Protocol Constants Parity", () => {
+  const validFixture = {
+    "crates/og-shared/src/protocol.rs": `pub const MAX_MESSAGE: usize = 16 * 1024;`,
+    "crates/og-shared/src/wt.rs": `
+      pub async fn read_frame() {
+        if len > 4 * MAX_MESSAGE { return Err("too long".into()); }
+      }
+    `,
+    "packages/engine/src/web/worker/shared.ts": `export const MAX_FRAME = 4 * 16 * 1024;`,
+  };
+
+  test("passes when Rust WebTransport frame cap and TS MAX_FRAME equal 65536", () => {
+    withTempRepo(validFixture, (root) => {
+      expect(checkProtocolConstantsParity(root)).toEqual([]);
+    });
+  });
+
+  test("fails when TS MAX_FRAME drifts from Rust 4 * MAX_MESSAGE", () => {
+    withTempRepo(
+      {
+        ...validFixture,
+        "packages/engine/src/web/worker/shared.ts": `export const MAX_FRAME = 32 * 1024;`,
+      },
+      (root) => {
+        const failures = checkProtocolConstantsParity(root);
+        expect(failures.some((f) => f.includes("shared.ts:1") && f.includes("32768") && f.includes("65536"))).toBe(
+          true,
+        );
+      },
+    );
+  });
+});
+
+describe("Rule 4: Runtime og.load.* <-> Bundle-Release Registry Completeness", () => {
+  const validFixture = {
+    "crates/og-runtime/src/host/api/loading.rs": `
+      pub fn og_load_texture(world: u32, path: String) -> u64 { 0 }
+      pub fn og_load_status(world: u32, asset: f64) -> String { String::new() }
+    `,
+    "crates/og-runtime/src/world/assets/release.rs": `
+      pub(crate) const ASSET_LOADERS: &[(&str, &str)] = &[
+        ("og_load_texture", "bundle"),
+        ("og_load_status", "static:read-only query"),
+      ];
+    `,
+  };
+
+  test("passes on exact bijection", () => {
+    withTempRepo(validFixture, (root) => {
+      expect(checkAssetLoadersBijection(root)).toEqual([]);
+    });
+  });
+
+  test("fails on unregistered pub fn og_load_* or stale ASSET_LOADERS entry", () => {
+    withTempRepo(
+      {
+        "crates/og-runtime/src/host/api/loading.rs": `
+          pub fn og_load_texture(world: u32, path: String) -> u64 { 0 }
+          pub fn og_load_untracked(world: u32, path: String) -> u64 { 0 }
+        `,
+        "crates/og-runtime/src/world/assets/release.rs": `
+          pub(crate) const ASSET_LOADERS: &[(&str, &str)] = &[
+            ("og_load_texture", "bundle"),
+            ("og_load_deleted_ghost", "bundle"),
+          ];
+        `,
+      },
+      (root) => {
+        const failures = checkAssetLoadersBijection(root);
+        expect(failures.some((f) => f.includes("loading.rs:3") && f.includes("og_load_untracked"))).toBe(true);
+        expect(failures.some((f) => f.includes("release.rs:4") && f.includes("og_load_deleted_ghost"))).toBe(true);
+      },
+    );
+  });
+});
+
+describe("Rule 5: Single-Owner Mechanism Guards", () => {
+  const validFixture = {
+    "crates/og-runtime/src/author/describe.rs": `
+      fn hide(frame: &mut IdFrame, k: usize) {
+        frame.depth[k] = og_render::IdFrame::EMPTY_DEPTH;
+      }
+      #[cfg(all(test, not(feature = "publish")))]
+      mod tests {
+        fn t() { assert_eq!(frame.depth[0], 0.5); }
+      }
+    `,
+    "crates/og-render/src/renderer/uploads/materials.rs": `
+      fn enc(g: G) { material::NormalEncoding::of(g.format, g.normal_ra); }
+    `,
+    "crates/og-tilemap/src/lib.rs": `pub fn build_colliders() {}`,
+    "crates/og-shape/src/tools/surface.rs": `pub fn corner_normals() {}`,
+    "crates/og-runtime/src/host/platform/system.rs": `
+      pub(crate) fn dump(engine: u32) -> Value {
+        let x = v.to_json();
+        x
+      }
+    `,
+    "crates/og-ecs/src/state.rs": `
+      pub mod trailer {
+        pub fn write(out: &mut Vec<u8>, sections: &[(u16, Vec<u8>)]) {
+          if sections.is_empty() { return; }
+          assert!(sections.windows(2).all(|w| w[0].0 < w[1].0));
+        }
+      }
+    `,
+  };
+
+  test("passes on valid single-owner mechanisms", () => {
+    withTempRepo(validFixture, (root) => {
+      expect(checkSingleOwnerMechanisms(root)).toEqual([]);
+    });
+  });
+
+  test("catches every single-owner mechanism violation", () => {
+    withTempRepo(
+      {
+        "crates/og-runtime/src/author/describe.rs": `
+          fn check(frame: &IdFrame, k: usize, z: f32) -> bool {
+            frame.depth[k] < z
+          }
+        `,
+        "crates/og-render/src/renderer/uploads/textures.rs": `
+          fn check(fmt: Fmt) -> bool { fmt.two_channel() }
+        `,
+        "crates/og-tilemap/src/collide.rs": `
+          fn map_regions() {}
+          fn map_colliders() {}
+          fn collision_rects() {}
+        `,
+        "crates/og-shape/src/tools/preview/shade.rs": `
+          const CREASE_DEGREES: f64 = 35.0;
+          fn corner_normals() {}
+        `,
+        "crates/og-runtime/src/host/platform/host_side.rs": `
+          fn save(v: WireValue) { let _ = v.to_json(); }
+        `,
+        "crates/og-ecs/src/state.rs": `
+          pub mod trailer {
+            pub fn write(out: &mut Vec<u8>, sections: &[(u16, Vec<u8>)]) {
+              debug_assert!(sections.windows(2).all(|w| w[0].0 < w[1].0));
+            }
+          }
+        `,
+      },
+      (root) => {
+        const failures = checkSingleOwnerMechanisms(root);
+        expect(failures.some((f) => f.includes("describe.rs:3") && f.includes(".depth[...]"))).toBe(true);
+        expect(failures.some((f) => f.includes("textures.rs:2") && f.includes(".two_channel()"))).toBe(true);
+        expect(failures.some((f) => f.includes("collide.rs:2") && f.includes("map_regions"))).toBe(true);
+        expect(failures.some((f) => f.includes("collide.rs:3") && f.includes("map_colliders"))).toBe(true);
+        expect(failures.some((f) => f.includes("collide.rs:4") && f.includes("collision_rects"))).toBe(true);
+        expect(failures.some((f) => f.includes("shade.rs:2") && f.includes("CREASE_DEGREES"))).toBe(true);
+        expect(failures.some((f) => f.includes("shade.rs:3") && f.includes("corner_normals"))).toBe(true);
+        expect(failures.some((f) => f.includes("host_side.rs:2") && f.includes(".to_json()"))).toBe(true);
+        expect(failures.some((f) => f.includes("state.rs:4") && f.includes("debug_assert!"))).toBe(true);
+      },
+    );
+  });
+});
+
+describe("Rule 6: Anti-Shim / Anti-Backward-Compat Guard", () => {
+  test("catches #[deprecated] and backward-compat shim markers in Rust and TS production sources", () => {
+    withTempRepo(
+      {
+        "crates/og-foo/src/lib.rs": `
+          #[deprecated(note = "old")]
+          pub fn old_api() {}
+          fn backward_compat_loader() {}
+        `,
+        "packages/engine/src/shim.ts": `
+          export function legacy_fallback() {}
+          export const compat_shim = true;
+        `,
+        // Ignored files must not fail.
+        "packages/engine/src/types.d.ts": `export declare const legacy_fallback: boolean;`,
+        "packages/engine/src/api.generated.ts": `export const compat_shim = 1;`,
+      },
+      (root) => {
+        const failures = checkAntiShim(root);
+        expect(failures.some((f) => f.includes("crates/og-foo/src/lib.rs:2") && f.includes("#[deprecated]"))).toBe(
+          true,
+        );
+        expect(
+          failures.some((f) => f.includes("crates/og-foo/src/lib.rs:4") && f.includes("backward_compat")),
+        ).toBe(true);
+        expect(
+          failures.some((f) => f.includes("packages/engine/src/shim.ts:2") && f.includes("legacy_fallback")),
+        ).toBe(true);
+        expect(
+          failures.some((f) => f.includes("packages/engine/src/shim.ts:3") && f.includes("compat_shim")),
+        ).toBe(true);
+        expect(failures.some((f) => f.includes("types.d.ts") || f.includes("api.generated.ts"))).toBe(false);
+      },
+    );
+  });
+
+  test("catches both standalone and snake_case shim markers", () => {
+    withTempRepo(
+      {
+        "crates/og-foo/src/lib.rs": `
+          #[deprecated]
+          pub fn old_api() {}
+          // backward_compat shim
+          const backwards_compat: bool = true;
+        `,
+        "packages/engine/src/shim.ts": `
+          export const compat_shim = 1;
+          export const legacy_fallback = 2;
+        `,
+      },
+      (root) => {
+        const failures = checkAntiShim(root);
+        expect(failures.length).toBe(5);
+        expect(failures.some((f) => f.includes("lib.rs:2"))).toBe(true);
+        expect(failures.some((f) => f.includes("lib.rs:4") && f.includes("backward_compat"))).toBe(true);
+        expect(failures.some((f) => f.includes("lib.rs:5") && f.includes("backwards_compat"))).toBe(true);
+        expect(failures.some((f) => f.includes("shim.ts:2") && f.includes("compat_shim"))).toBe(true);
+        expect(failures.some((f) => f.includes("shim.ts:3") && f.includes("legacy_fallback"))).toBe(true);
+      },
+    );
+  });
+});
