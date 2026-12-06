@@ -513,6 +513,35 @@ fn rgba8_dfd(srgb: bool) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
+/// An uncompressed, single-level RGBA8 KTX2 texture (`SS_NONE`): zero CPU
+/// compression overhead for dev fast-cook textures (the GPU generates mips on upload).
+pub fn write_rgba8_raw(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    srgb: bool,
+    writer: &str,
+) -> Vec<u8> {
+    assert_eq!(rgba.len(), (width * height * 4) as usize);
+    assemble(Parts {
+        vk_format: if srgb {
+            VK_FORMAT_R8G8B8A8_SRGB
+        } else {
+            VK_FORMAT_R8G8B8A8_UNORM
+        },
+        type_size: 1,
+        width,
+        height,
+        supercompression: SS_NONE,
+        dfd: rgba8_dfd(srgb),
+        sgd: Vec::new(),
+        levels: vec![(rgba.to_vec(), rgba.len())],
+        level_align: 1,
+        writer,
+        extra: Vec::new(),
+    })
+}
+
 /// An RGBA8 texture with a box-filtered mip chain, each level zlib-compressed
 /// (deterministic: miniz level 9). Rows top to bottom.
 pub fn write_rgba8_zlib(

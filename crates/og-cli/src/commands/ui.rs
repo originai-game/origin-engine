@@ -155,12 +155,6 @@ fn execute(rest: &[&str], preview: bool) -> ExitCode {
     if let Some(n) = project::pin_notice(&p, &package) {
         eprintln!("UI: {n}");
     }
-    if p.has_assets()
-        && let Err(e) = crate::cook::cook(&p.root, 0, false)
-    {
-        eprintln!("UI: {e}");
-        return ExitCode::FAILURE;
-    }
     let bundle = match project::bundle_native(&p, &package) {
         Ok(b) => b,
         Err(e) => {
@@ -168,6 +162,14 @@ fn execute(rest: &[&str], preview: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if p.has_assets() {
+        let cooked = og_cook::cook::CodeGraph::read(&project::graph_of(&bundle), &p.root)
+            .and_then(|code| crate::cook::cook_with(&p.root, 0, false, false, true, code));
+        if let Err(e) = cooked {
+            eprintln!("UI: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
     let dir = if preview { "ui-preview" } else { "ui-check" };
     let out = out.map_or_else(
         || p.root.join("og-out").join(dir),

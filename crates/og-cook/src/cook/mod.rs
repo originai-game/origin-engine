@@ -228,7 +228,11 @@ impl Source {
         generator::value::decode_file_bytes(&self.bytes)
     }
 
-    fn encoded(&self, per_chunk: Option<u32>) -> Result<std::sync::Arc<audio::Encoded>, CookError> {
+    fn encoded(
+        &self,
+        per_chunk: Option<u32>,
+        fast: bool,
+    ) -> Result<std::sync::Arc<audio::Encoded>, CookError> {
         self.encoded
             .get_or_init(|| {
                 let settings = audio::SoundSettings::from_input(self.settings.sound())?;
@@ -238,12 +242,12 @@ impl Source {
                     audio::decode(&self.path.to_string_lossy(), &self.bytes)
                 };
                 pcm.and_then(|pcm| match settings.codec {
-                    audio::Codec::Opus => audio::encode_opus_chunked(
+                    audio::Codec::Opus if !fast => audio::encode_opus_chunked(
                         &pcm,
                         settings.opus_bitrate(pcm.channels),
                         per_chunk,
                     ),
-                    audio::Codec::Qoa => audio::encode(&pcm, per_chunk),
+                    _ => audio::encode(&pcm, per_chunk),
                 })
                 .map(std::sync::Arc::new)
             })
@@ -695,6 +699,8 @@ fn authored(
                         | "atlas"
                         | "sprite"
                         | "font"
+                        | "font-extension"
+                        | "icons"
                         | "strings"
                         | "theme"
                         | "pack"

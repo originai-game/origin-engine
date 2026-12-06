@@ -39,7 +39,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-const USAGE: &str = "usage: og cook [project] [--pack ID] [--threads N] [--report [out.md|out.json]] [--json] [--watch [--exit-after N]]";
+const USAGE: &str = "usage: og cook [project] [--pack ID] [--threads N] [--report [out.md|out.json]] [--json] [--ui-only] [--fast] [--watch [--exit-after N]]";
 
 /// Where `og cook --report` writes the diagnostics by default, under the
 /// project (`og doctor --project` reads it there).
@@ -135,9 +135,16 @@ pub fn cook(root: &Path, threads: usize, web: bool) -> Result<Report, String> {
     cook_for(root, threads, web, false)
 }
 
-/// A tooling preview cooks its own roots, never the game's entry or boot scene.
+/// Cooks a project in dev fast-cook mode (RGBA8 passthrough, LOD0, fast QOA,
+/// single-stream video): used by `og dev`, `og test`, and local previews.
+pub fn cook_fast(root: &Path, threads: usize) -> Result<Report, String> {
+    let options = options(root, threads, false, code_graph(root)?)?.with_fast(true);
+    checked_cook(root, &options)
+}
+
+/// A tooling preview cooks its own roots in fast mode, never the game's entry or boot scene.
 pub fn cook_roots(root: &Path, roots: Vec<String>) -> Result<Report, String> {
-    let mut options = options(root, 0, false, CodeGraph::default())?;
+    let mut options = options(root, 0, false, CodeGraph::default())?.with_fast(true);
     options.roots = Some(roots);
     checked_cook(root, &options)
 }
@@ -165,15 +172,16 @@ pub fn code_graph(root: &Path) -> Result<CodeGraph, String> {
 }
 
 /// [`cook_for`] with the code's graph given (`code_graph`, or the one the
-/// bundle a run just made wrote).
+/// bundle a run just made wrote). `fast` enables dev fast-cook mode.
 pub fn cook_with(
     root: &Path,
     threads: usize,
     web: bool,
     publish: bool,
+    fast: bool,
     code: CodeGraph,
 ) -> Result<Report, String> {
-    let options = options(root, threads, web, code)?;
+    let options = options(root, threads, web, code)?.with_fast(fast && !publish);
     let options = CookOptions {
         publish,
         entry_only: true,
@@ -187,8 +195,9 @@ fn selected_cook(
     threads: usize,
     pack: Option<&str>,
     ui_only: bool,
+    fast: bool,
 ) -> Result<Report, String> {
-    let mut options = options(root, threads, false, code_graph(root)?)?;
+    let mut options = options(root, threads, false, code_graph(root)?)?.with_fast(fast);
     options.pack = pack.map(str::to_owned);
     options.ui_only = ui_only;
     if ui_only {
@@ -350,6 +359,7 @@ fn watch(
     threads: usize,
     pack: Option<&str>,
     ui_only: bool,
+    fast: bool,
     json: bool,
     exit_after: Option<usize>,
 ) -> ExitCode {
@@ -420,7 +430,7 @@ fn watch(
             .collect();
         // Refresh bootstrap, generated types and the runtime import graph on
         // every edit; keeping the first graph loses newly imported assets.
-        match selected_cook(root, threads, pack, ui_only) {
+        match selected_cook(root, threads, pack, ui_only, fast) {
             Ok(r) if json => {
                 let cooked: Vec<serde_json::Value> = r
                     .cooked_assets()
@@ -492,6 +502,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut json = false;
     let mut watching = false;
     let mut ui_only = false;
+    let mut fast = false;
     let mut exit_after = None;
     let mut i = 0;
     while i < args.len() {
@@ -526,6 +537,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             "--json" => json = true,
             "--watch" => watching = true,
             "--ui-only" => ui_only = true,
+            "--fast" => fast = true,
             "--exit-after" => {
                 let Some(n) = args.get(i + 1).and_then(|v| v.parse().ok()) else {
                     eprintln!("og cook: --exit-after takes a number. {USAGE}");
@@ -553,7 +565,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         eprintln!("og cook: {} has no assets/ to cook", p.root.display());
         return ExitCode::FAILURE;
     }
-    match selected_cook(&p.root, threads, pack, ui_only) {
+    match selected_cook(&p.root, threads, pack, ui_only, fast) {
         Ok(r) => {
             if let Some(path) = report
                 && let Err(e) = std::fs::write(&path, r.to_markdown())
@@ -582,7 +594,7 @@ pub fn run(args: &[&str]) -> ExitCode {
                 if !json {
                     println!("{}", summary(&r));
                 }
-                return watch(&p.root, threads, pack, ui_only, json, exit_after);
+                return watch(&p.root, threads, pack, ui_only, fast, json, exit_after);
             }
             if json {
                 println!("{}", r.to_json());
@@ -602,7 +614,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         // A watch keeps going: the next change may fix the failing asset.
         Err(e) if watching => {
             eprintln!("{e}");
-            watch(&p.root, threads, pack, ui_only, json, exit_after)
+            watch(&p.root, threads, pack, ui_only, fast, json, exit_after)
         }
         Err(e) => {
             eprintln!("{e}");

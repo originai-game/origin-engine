@@ -361,7 +361,7 @@ pub fn commands() -> Vec<CommandSpec> {
         c!(
             "cook",
             "input?",
-            "threads=integer report=string watch exit-after=integer ui-only",
+            "threads=integer report=string watch exit-after=integer ui-only fast",
             "Incrementally prepare project content",
             cook::run
         ),

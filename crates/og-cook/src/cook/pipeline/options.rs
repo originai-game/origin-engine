@@ -192,6 +192,9 @@ pub struct TextureOptions {
     /// ETC1S for derived material and normal maps. Source maps stay UASTC.
     /// Normal maps use RGB = X, alpha = Y.
     pub data_etc1s: bool,
+    /// Dev fast-cook: write uncompressed single-level RGBA8 KTX2 (skipping BasisU,
+    /// RDO, Zstd, and CPU mip chains). GPU generates mips on upload.
+    pub fast: bool,
     /// This texture is a cut-out, the base colour of an alpha-tested material (a glTF material's `alphaMode`
     /// `MASK`), and the least alpha byte the material keeps: its mips are texture.rs `cutout_mips` and
     /// `keep_coverage`, so each level keeps at least the share of texels at or above the cut-off that the
@@ -213,6 +216,7 @@ impl Default for TextureOptions {
             mipmaps: true,
             color_uastc: true,
             data_etc1s: false,
+            fast: false,
             cutout: None,
         }
     }
@@ -228,6 +232,9 @@ impl TextureOptions {
     }
 
     pub(crate) fn describe(&self) -> String {
+        if self.fast {
+            return "fast rgba8".to_string();
+        }
         format!(
             "etc1s {} uastc {} rdo {} zstd {} mips {} normal y in alpha{}{}",
             self.etc1s_quality,
@@ -289,6 +296,10 @@ pub struct CookOptions {
     /// A publish's cook (`og build --publish`): a prefab override that no
     /// longer does anything is refused instead of noted.
     pub publish: bool,
+    /// Dev fast-cook mode (`og run`, `og dev`, `og test`, `og cook --fast`):
+    /// RGBA8 passthrough textures, LOD0 meshes without clusters/BVH/impostors,
+    /// fast QOA audio, and single-stream video without web fallback renditions.
+    pub fast: bool,
     /// A run or entry build cooks its reference closure; catalogue tooling
     /// (`og cook`) still prepares all content for inspection and authoring.
     pub entry_only: bool,
@@ -298,6 +309,21 @@ pub struct CookOptions {
     /// ([`CodeGraph`]): the built-in UI and string tables the cook adds.
     /// Default: code that reaches none of them.
     pub code: CodeGraph,
+}
+
+impl CookOptions {
+    /// Applies dev fast-cook settings (RGBA8 passthrough, LOD0 without clusters/BVH/impostors).
+    pub fn with_fast(mut self, fast: bool) -> Self {
+        self.fast = fast;
+        if fast {
+            self.texture.fast = true;
+            self.mesh.lod_levels = 1;
+            self.mesh.clusters = false;
+            self.mesh.raycast = false;
+            self.mesh.impostor = None;
+        }
+        self
+    }
 }
 
 /// An asset's own conform opt-out (docs/art.md §2.3), in its checked model

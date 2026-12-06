@@ -1123,7 +1123,7 @@ pub fn run(args: &[&str]) -> ExitCode {
                     }
                 }
             }
-            if let Err(e) = crate::cook::cook(&p.root, 0, false) {
+            if let Err(e) = crate::cook::cook_fast(&p.root, 0) {
                 eprintln!("{e}");
                 continue;
             }
@@ -1179,7 +1179,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             continue;
         }
         if assets || src_changed {
-            match crate::cook::cook(&p.root, 0, false) {
+            match crate::cook::cook_fast(&p.root, 0) {
                 Ok(r) => {
                     eprintln!("{}", crate::cook::summary(&r));
                     for line in crate::cook::cooked_lines(&r) {

@@ -147,7 +147,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     if p.has_assets() {
         build_trace("cook-start");
         let cooked = crate::cook::code_graph(&p.entry)
-            .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, code));
+            .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, false, code));
         match cooked {
             Ok(r) => {
                 if !json {

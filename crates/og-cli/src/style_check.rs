@@ -700,7 +700,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let cooked = match crate::cook::cook(&root, 0, false) {
+    let cooked = match crate::cook::cook_fast(&root, 0) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("og inspect art: {e}");

@@ -220,7 +220,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut adapter_errors = std::collections::BTreeSet::new();
     // --no-check skips types, never freshness (unit tests can read cooked data too).
     if p.has_assets()
-        && let Err(e) = crate::cook::cook(&p.root, 0, false)
+        && let Err(e) = crate::cook::cook_fast(&p.root, 0)
     {
         eprintln!("og test: {e}");
         return ExitCode::FAILURE;

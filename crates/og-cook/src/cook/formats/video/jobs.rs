@@ -37,9 +37,11 @@ fn plan_video<'a>(
     match planned {
         Ok((src, src_hash, plan, locale_files)) => {
             let described = plan.describe();
+            let fast_tag: &[u8] = if cx.options.fast { b"fast" } else { b"" };
             let base = [
                 b"video".as_slice(),
                 tex_desc.as_bytes(),
+                fast_tag,
                 &hash,
                 &src_hash.to_le_bytes(),
                 described.as_bytes(),
@@ -52,9 +54,13 @@ fn plan_video<'a>(
                 Box::new(VideoMetaJob(plan.clone())),
             ));
             if plan.decl.stream {
-                // Each stream (the AV1, its 720p & 480p renditions, its HEVC
-                // and H.264 ones): its index and its chunks.
-                for (suffix, sp) in input::streams(&plan) {
+                // In dev fast mode cook only the primary AV1 stream, skipping web fallback renditions.
+                let streams = if cx.options.fast {
+                    vec![("stream".to_string(), (*plan).clone())]
+                } else {
+                    input::streams(&plan)
+                };
+                for (suffix, sp) in streams {
                     let id = format!("{}#{suffix}", s.rel);
                     let st = stamp(
                         &[Area::Video],

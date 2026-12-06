@@ -122,6 +122,9 @@ pub fn longest_side(bytes: &[u8]) -> Option<u32> {
 /// (the default) about ETC1S's own (2.3 s for a 1024x1024 map); pixel art is
 /// not encoded. 0 when the header does not say its size.
 pub(crate) fn encode_cost(bytes: &[u8], k: u32, opts: &TextureOptions) -> u64 {
+    if opts.fast {
+        return 0;
+    }
     let Some((w, h)) = size(bytes) else { return 0 };
     let texel = match k {
         kind::PIXEL => 0,
@@ -750,6 +753,10 @@ pub fn cook_roughness(
     opts: &TextureOptions,
     stamp: u64,
 ) -> Result<(Vec<u8>, String), CookError> {
+    if opts.fast {
+        return cook_with(rough, kind::LINEAR, opts, stamp, 1, None)
+            .map(|b| (b, "fast RGBA8 (roughness mips deferred to GPU)".into()));
+    }
     let (first, levels, note) = spread::fold(rough, normal, scale, factor);
     let note = if !opts.mipmaps {
         "no mips, so no normal map spread to fold into its roughness".to_string()
@@ -827,6 +834,38 @@ fn cook_with(
         return Ok(w.finish());
     }
     let srgb = k == kind::COLOR;
+    if opts.fast {
+        // Dev fast-cook: raw single-level RGBA8 KTX2 (SS_NONE), skipping BasisU,
+        // RDO, Zstd, normal RRRG swizzle (normal_xyra() is false for RGBA8),
+        // transparent dilation, and CPU mip generation (GPU generates mips on upload).
+        let ktx = ktx2::write_rgba8_raw(
+            img.width,
+            img.height,
+            &img.rgba,
+            srgb,
+            crate::format::KTX_WRITER,
+        );
+        let meta = TextureMeta {
+            width: img.width,
+            height: img.height,
+            levels: 1,
+            kind: k,
+            codec: codec::RGBA8,
+            color_space: if srgb { 0 } else { 1 },
+            has_alpha: alpha as u32,
+            supercompression: 0,
+            mean_r: mean[0],
+            mean_g: mean[1],
+            mean_b: mean[2],
+        };
+        let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
+        w.table("meta", &[meta], row_hash::<TextureMeta>())
+            .raw("ktx2", ktx, 16);
+        if orientation != 1 {
+            w.raw("orientation", orientation.to_le_bytes(), 4);
+        }
+        return Ok(w.finish());
+    }
     // Every Basis normal map uses dual-plane RRRG ([X, X, X, Y]): UASTC and
     // ASTC 4x4 assign independent weight grids to RGB (X) and A (Y), while
     // BC5 and EAC RG11 transcode R -> R and A -> G. Shaders reconstruct unit Z
@@ -939,7 +978,9 @@ fn plan_texture<'a>(
                 stamp(&[Area::Texture], &parts)
             };
             let source = s.conformed.as_deref().map_or(&s.bytes[..], |b| &b[..]);
-            match stream.then(|| not_split(source, k, group_of.get(&s.rel))) {
+            match (!options.texture.fast && stream)
+                .then(|| not_split(source, k, group_of.get(&s.rel)))
+            {
                 Some(None) => {
                     let mips = st(b"mips");
                     outs.push((
@@ -1076,18 +1117,22 @@ impl Job for TextureJob<'_> {
                 notes.extend(blocks);
                 return cook(&img, k, &t, stamp).map(|b| (b, notes));
             }
-            let note = format!(
-                "{}x{} {}",
-                img.width,
-                img.height,
-                match *k {
-                    format::kind::NORMAL => "normal (UASTC)",
-                    format::kind::LINEAR => "linear (UASTC)",
-                    format::kind::SINGLE => "single-channel (UASTC)",
-                    format::kind::PIXEL => "pixel art (RGBA8, no mips)",
-                    _ => "colour (ETC1S)",
-                }
-            );
+            let note = if options.texture.fast && *k != format::kind::PIXEL {
+                format!("{}x{} fast (RGBA8)", img.width, img.height)
+            } else {
+                format!(
+                    "{}x{} {}",
+                    img.width,
+                    img.height,
+                    match *k {
+                        format::kind::NORMAL => "normal (UASTC)",
+                        format::kind::LINEAR => "linear (UASTC)",
+                        format::kind::SINGLE => "single-channel (UASTC)",
+                        format::kind::PIXEL => "pixel art (RGBA8, no mips)",
+                        _ => "colour (ETC1S)",
+                    }
+                )
+            };
             cook_oriented(&img, *k, &options.texture, stamp, orientation(bytes))
                 .map(|b| (b, vec![note]))
         })

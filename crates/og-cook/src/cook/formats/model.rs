@@ -1124,8 +1124,8 @@ fn plan_model<'a>(
             }
             with(&[Area::Texture], &parts, &texture_desc, &hash)
         };
-        let not_split =
-            stream_textures.then(|| not_split(&g.images[u.image], u.kind, group_of.get(&s.rel)));
+        let not_split = (!options.texture.fast && stream_textures)
+            .then(|| not_split(&g.images[u.image], u.kind, group_of.get(&s.rel)));
         let gltf_texture = |split| Box::new(GltfTextureJob(s, u.clone(), split));
         match not_split {
             Some(None) => {
@@ -1599,7 +1599,7 @@ fn gltf_image(
         }
         None => (img, k),
     };
-    if off {
+    if off || options.texture.fast {
         return Ok((img, k, mips, notes));
     }
     let (img, note) = texture::whole_blocks(img, k);
