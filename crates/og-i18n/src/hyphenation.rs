@@ -9,12 +9,8 @@
 //! `third_party/hypher/LICENSE-MIT`), reading the dictionary's bytes as
 //! data: a malformed dictionary finds no break instead of panicking.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, RwLock};
-
-/// The installed dictionaries by language (ISO 639-1). A language's
-/// dictionary is the same bytes whichever game ships it.
-static DICTIONARIES: RwLock<BTreeMap<String, Arc<[u8]>>> = RwLock::new(BTreeMap::new());
+use crate::segmenter::SegmenterRegistry;
+use std::sync::Arc;
 
 /// The dictionary language of a BCP 47 tag: its primary subtag, Norwegian
 /// Bokmål and Nynorsk sharing Norwegian's patterns.
@@ -30,18 +26,15 @@ pub fn dictionary_language(tag: &str) -> String {
     }
 }
 
-/// Installs `dictionary` (a compiled `.hyph` file) for language `tag`.
+/// Installs `dictionary` (a compiled `.hyph` file) for language `tag` into
+/// [`SegmenterRegistry::global`].
 pub fn install(tag: &str, dictionary: Arc<[u8]>) {
-    if let Ok(mut d) = DICTIONARIES.write() {
-        d.insert(dictionary_language(tag), dictionary);
-    }
+    SegmenterRegistry::global().install_hyphenation(tag, dictionary);
 }
 
-/// Whether a dictionary is installed for language `tag`.
+/// Whether a dictionary is installed for language `tag` in [`SegmenterRegistry::global`].
 pub fn installed(tag: &str) -> bool {
-    DICTIONARIES
-        .read()
-        .is_ok_and(|d| d.contains_key(&dictionary_language(tag)))
+    SegmenterRegistry::global().has_hyphenation(tag)
 }
 
 /// The fewest characters a language's patterns break before and after
@@ -69,13 +62,18 @@ pub fn hyphenate(
     before: Option<usize>,
     after: Option<usize>,
 ) -> String {
-    let Some(data) = DICTIONARIES
-        .read()
-        .ok()
-        .and_then(|d| d.get(&dictionary_language(tag)).cloned())
-    else {
-        return text.to_owned();
-    };
+    SegmenterRegistry::global().hyphenate(text, tag, word, before, after)
+}
+
+/// Hyphenates `text` using explicit compiled automaton `data`.
+pub(crate) fn hyphenate_with_data(
+    data: &[u8],
+    text: &str,
+    tag: &str,
+    word: usize,
+    before: Option<usize>,
+    after: Option<usize>,
+) -> String {
     let (own_before, own_after) = bounds(tag);
     let (before, after) = (before.unwrap_or(own_before), after.unwrap_or(own_after));
     let letter = |c: char| c.is_alphabetic() || crate::text::is_mark(c);
@@ -91,7 +89,7 @@ pub fn hyphenate(
         if w.contains('\u{ad}') || w.chars().count() < word.max(1) {
             out.push_str(w);
         } else {
-            let breaks = points(&data, w, before.max(1), after.max(1));
+            let breaks = points(data, w, before.max(1), after.max(1));
             let mut from = 0;
             for at in breaks {
                 out.push_str(&w[from..at]);

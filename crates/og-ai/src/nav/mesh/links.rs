@@ -122,6 +122,7 @@ impl NavMesh {
         self.base_links = links.into_iter().collect();
         self.links = self.base_links.clone();
         self.resolve_links();
+        self.asset_hash = self.compute_asset_hash();
         self
     }
 
@@ -211,6 +212,75 @@ impl NavMesh {
             self.link_from.entry(s).or_default().push((id, false));
             if both {
                 self.link_from.entry(e).or_default().push((id, true));
+            }
+        }
+    }
+
+    /// Re-resolves only off-mesh links whose endpoints or search boxes touch `dirty` tiles.
+    pub(in crate::nav::mesh) fn resolve_links_for(&mut self, dirty: &[usize]) {
+        if self.links.is_empty() || dirty.is_empty() {
+            return;
+        }
+        let ext = Vec3::new(1.0, self.field.params.agent_height.max(1.0), 1.0);
+        let ts = self.field.params.tile_size.max(4) as i32;
+        let touches_dirty = |p: Vec3| -> bool {
+            let (x0, z0, x1, z1) = self.cells_of(p - ext, p + ext);
+            for tz in (z0 / ts)..=((z1 - 1).max(0) / ts) {
+                for tx in (x0 / ts)..=((x1 - 1).max(0) / ts) {
+                    if tx < 0 || tz < 0 || tx >= self.tiles_x as i32 || tz >= self.tiles_z as i32 {
+                        continue;
+                    }
+                    let t = (tz as u32 * self.tiles_x + tx as u32) as usize;
+                    if dirty.binary_search(&t).is_ok() {
+                        return true;
+                    }
+                }
+            }
+            false
+        };
+        let mut to_update = Vec::new();
+        for (&id, l) in &self.links {
+            let prev_in_dirty = self.link_ends.get(&id).is_some_and(|&(s, e)| {
+                dirty.binary_search(&split_ref(s).0).is_ok()
+                    || dirty.binary_search(&split_ref(e).0).is_ok()
+            });
+            if prev_in_dirty || touches_dirty(l.start) || touches_dirty(l.end) {
+                to_update.push(id);
+            }
+        }
+        if to_update.is_empty() {
+            return;
+        }
+        for &id in &to_update {
+            if let Some((old_s, old_e)) = self.link_ends.remove(&id) {
+                for p in [old_s, old_e] {
+                    if let Some(list) = self.link_from.get_mut(&p) {
+                        list.retain(|&(lid, _)| lid != id);
+                        if list.is_empty() {
+                            self.link_from.remove(&p);
+                        }
+                    }
+                }
+            }
+        }
+        let mut ends = Vec::new();
+        for &id in &to_update {
+            if let Some(l) = self.links.get(&id)
+                && let (Some((s, _)), Some((e, _))) =
+                    (self.nearest(l.start, ext), self.nearest(l.end, ext))
+            {
+                ends.push((id, s, e, l.bidirectional));
+            }
+        }
+        for (id, s, e, both) in ends {
+            self.link_ends.insert(id, (s, e));
+            let list = self.link_from.entry(s).or_default();
+            list.push((id, false));
+            list.sort_unstable();
+            if both {
+                let list = self.link_from.entry(e).or_default();
+                list.push((id, true));
+                list.sort_unstable();
             }
         }
     }

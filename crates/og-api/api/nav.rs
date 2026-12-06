@@ -1,6 +1,10 @@
 //! Navigation: grids (A* and jump point search, eight-way moves that never cut a blocked corner, line-of-sight smoothing), flow fields for crowds, and navmeshes (cooked, or built at runtime) with funnel paths and box obstacles that rebuild only the tiles they touch.
 //! Agents are entities with an og.NavAgent (and an og.Transform): the og.nav system, after the game's systems and before physics, plans and follows their paths with og.Steering; an og.Velocity gets its velocity written, else the Transform moves. All of it is deterministic and in snapshots. Agents move on x and y in 2D, x and z in 3D.
-#![og::module(nav, split(nav))]
+#![og::module(
+    nav,
+    split(nav),
+    core(NavAgent, Steering, grid, load, findPath, flowField, carve, nearest)
+)]
 
 /// A grid, a navmesh or a flow field agents plan on.
 #[og::handle]
@@ -505,7 +509,9 @@ pub struct SlideBoxDesc {
 }
 
 /// Move a square box from `from` towards `to` on a plane without entering `boxes` or leaving the bounds: in steps of at most maxStep, each along x then along y, each axis clamped to the bounds and pushed back out of every box it would enter, to the side it came from (in list order). For kinematic movers without colliders; a hero with an og.Collider uses og.CharacterController.
-#[og::aliases("2D collision, slide along walls, axis separated move, AABB push out, move and slide 2D")]
+#[og::aliases(
+    "2D collision, slide along walls, axis separated move, AABB push out, move and slide 2D"
+)]
 #[og::host(false)]
 pub fn slideBox(
     /// Where its centre is.

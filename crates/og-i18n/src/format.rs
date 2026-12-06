@@ -238,12 +238,23 @@ fn accent(c: char) -> char {
     }
 }
 
+/// `text` in the pseudo-locale `locale` (`pseudo`, `en-XA`, `ar-XB`), for layout
+/// testing: accents on Latin letters, ~40% expansion in brackets, and for `ar-XB`
+/// RTL isolation (`\u{2067}...\u{2069}`). Rich text tags and `{…}` markup stay intact.
+pub fn pseudo_text_for(text: &str, locale: &str) -> String {
+    pseudo_impl(text, locale, false)
+}
+
 /// `text` in the pseudo-locale, for layout testing (`og inspect ui`'s pseudo
 /// cells): accents on the Latin letters, 40 % longer (padded with the
 /// text's own letters) and in brackets. Rich text tags and `{…}` markup
 /// stay as they are and count for nothing; text without letters (a score,
 /// a time) is data and stays as it is, as does text already in brackets.
 pub fn pseudo_text(text: &str) -> String {
+    pseudo_impl(text, "en-XA", false)
+}
+
+fn pseudo_impl(text: &str, locale: &str, bracket_non_letters: bool) -> String {
     // Its runs: (markup, text) in turn.
     let mut runs: Vec<(bool, &str)> = Vec::new();
     let (mut at, mut start) = (0, 0);
@@ -261,8 +272,24 @@ pub fn pseudo_text(text: &str) -> String {
     runs.push((false, &text[start..]));
     let words: String = runs.iter().filter(|r| !r.0).map(|r| r.1).collect();
     let letters: Vec<char> = words.chars().filter(|c| c.is_alphabetic()).collect();
-    if letters.is_empty() || (words.starts_with('[') && words.ends_with(']')) {
-        return text.to_string();
+    let rtl = canonical(locale) == "ar-XB";
+    let wrap_rtl = |s: String| {
+        if rtl {
+            format!("\u{2067}{s}\u{2069}")
+        } else {
+            s
+        }
+    };
+    if words.starts_with('[') && words.ends_with(']') {
+        return wrap_rtl(text.to_string());
+    }
+    if letters.is_empty() {
+        if !bracket_non_letters {
+            return wrap_rtl(text.to_string());
+        }
+        let extra = (words.chars().count() * 2).div_ceil(5);
+        let pad = "~".repeat(extra);
+        return wrap_rtl(format!("[{text}{pad}]"));
     }
     let accented: String = runs
         .iter()
@@ -278,36 +305,14 @@ pub fn pseudo_text(text: &str) -> String {
     let pad: String = (0..extra)
         .flat_map(|k| accent(letters[k % letters.len()]).to_lowercase())
         .collect();
-    format!("[{accented} {pad}]")
+    wrap_rtl(format!("[{accented} {pad}]"))
 }
 
 fn finish(text: String, locale: &str) -> String {
     if !is_pseudo_locale(locale) {
         return text;
     }
-    let padding = "~".repeat((text.chars().count() * 2).div_ceil(5));
-    let text: String = text
-        .chars()
-        .map(|c| match c {
-            'a' => 'à',
-            'e' => 'ë',
-            'i' => 'ï',
-            'o' => 'ô',
-            'u' => 'ü',
-            'A' => 'À',
-            'E' => 'Ë',
-            'I' => 'Ï',
-            'O' => 'Ô',
-            'U' => 'Ü',
-            other => other,
-        })
-        .collect();
-    let text = format!("[{text}{padding}]");
-    if canonical(locale) == "ar-XB" {
-        format!("\u{2067}{text}\u{2069}")
-    } else {
-        text
-    }
+    pseudo_impl(&text, locale, true)
 }
 
 /// Decimal digits, grouping and signs from CLDR. With no explicit precision,

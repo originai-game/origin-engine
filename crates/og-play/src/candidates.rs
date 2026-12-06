@@ -39,16 +39,32 @@ pub fn candidates(
     points: &[(u64, Vec3)],
     sight: Option<&dyn Fn(u64, Vec3) -> bool>,
 ) -> Vec<Candidate> {
+    candidates_limited(around, points, sight, 0)
+}
+
+/// `O(N log N)` candidate selection with optional `limit` (`0` = unlimited).
+/// Carries world positions directly in the sort tuple (zero `O(N^2)` lookup)
+/// and stops issuing `sight` rays as soon as `limit` visible candidates are found.
+pub fn candidates_limited(
+    around: &Around,
+    points: &[(u64, Vec3)],
+    sight: Option<&dyn Fn(u64, Vec3) -> bool>,
+    limit: u32,
+) -> Vec<Candidate> {
+    if around.range <= 0.0 || !around.range.is_finite() {
+        return Vec::new();
+    }
+    let range_sq = around.range * around.range;
     let cone = around.cone > 0.0 && around.cone < std::f32::consts::PI;
-    let mut out: Vec<Candidate> = points
+    let mut ranked: Vec<(f32, u64, f32, Vec3)> = points
         .iter()
         .filter_map(|&(entity, at)| {
             let to = at - around.from;
-            let distance = to.length();
-            // A NaN distance is out of range too.
-            if distance.is_nan() || distance > around.range || around.range <= 0.0 {
+            let dist_sq = to.length_squared();
+            if dist_sq.is_nan() || dist_sq > range_sq {
                 return None;
             }
+            let distance = dist_sq.sqrt();
             let angle = if distance > 0.0 {
                 math::acos((to.dot(around.forward) / distance).clamp(-1.0, 1.0))
             } else {
@@ -57,26 +73,42 @@ pub fn candidates(
             if cone && angle > around.cone {
                 return None;
             }
-            Some(Candidate {
-                entity,
-                distance,
-                angle,
-                visible: true,
-            })
+            Some((dist_sq, entity, angle, at))
         })
         .collect();
-    out.sort_by(|a, b| {
-        a.distance
-            .total_cmp(&b.distance)
-            .then(a.entity.cmp(&b.entity))
-    });
-    if let Some(sight) = sight {
-        for c in &mut out {
-            let at = points
-                .iter()
-                .find(|p| p.0 == c.entity)
-                .map_or(around.from, |p| p.1);
-            c.visible = sight(c.entity, at);
+    ranked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let cap = if limit == 0 {
+        ranked.len()
+    } else {
+        (limit as usize).min(ranked.len())
+    };
+    let mut out = Vec::with_capacity(cap);
+    let mut visible_count = 0usize;
+    for (dist_sq, entity, angle, at) in ranked {
+        let visible = match sight {
+            Some(f) => f(entity, at),
+            None => true,
+        };
+        if limit > 0 {
+            if visible {
+                out.push(Candidate {
+                    entity,
+                    distance: dist_sq.sqrt(),
+                    angle,
+                    visible: true,
+                });
+                visible_count += 1;
+                if visible_count >= limit as usize {
+                    break;
+                }
+            }
+        } else {
+            out.push(Candidate {
+                entity,
+                distance: dist_sq.sqrt(),
+                angle,
+                visible,
+            });
         }
     }
     out

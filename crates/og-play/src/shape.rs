@@ -141,6 +141,26 @@ impl Solid {
             Solid::Box { centre, .. } => centre,
         }
     }
+
+    /// World-space axis-aligned bounding box `(min, max)` enclosing this solid.
+    pub fn aabb(&self) -> (Vec3, Vec3) {
+        match *self {
+            Solid::Round { a, b, radius } => {
+                let r = Vec3::splat(radius.max(0.0));
+                (a.min(b) - r, a.max(b) + r)
+            }
+            Solid::Box { centre, axes, half } => {
+                let ex =
+                    axes[0].x.abs() * half.x + axes[1].x.abs() * half.y + axes[2].x.abs() * half.z;
+                let ey =
+                    axes[0].y.abs() * half.x + axes[1].y.abs() * half.y + axes[2].y.abs() * half.z;
+                let ez =
+                    axes[0].z.abs() * half.x + axes[1].z.abs() * half.y + axes[2].z.abs() * half.z;
+                let e = Vec3::new(ex, ey, ez);
+                (centre - e, centre + e)
+            }
+        }
+    }
 }
 
 /// The rigid motion from one pose to another as a screw (Chasles): a turn

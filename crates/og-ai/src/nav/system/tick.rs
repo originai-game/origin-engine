@@ -169,11 +169,102 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         None
     };
     let mut scratch = Scratch::default();
+    let mut mesh_scratch = PathScratch::default();
     let mut budget = if desc.plans_per_tick == 0 {
         u32::MAX
     } else {
         desc.plans_per_tick
     };
+    // Round-robin planning pass starting from `state.plan_cursor` so no agent is
+    // starved when more than `plans_per_tick` agents request a repath at once.
+    let n_rows = rows.len();
+    let start_cursor = (state.plan_cursor as usize) % n_rows;
+    let mut next_cursor = start_cursor;
+    let mut planned_this_tick = vec![false; n_rows];
+    for step in 0..n_rows {
+        let i = (start_cursor + step) % n_rows;
+        let row = &rows[i];
+        let agent = row.agent;
+        if !agent.seeking {
+            continue;
+        }
+        let key = row.e.to_bits();
+        let nav = navs.get(agent.nav);
+        if matches!(nav, Some(Nav::Flow { .. })) {
+            continue;
+        }
+        let k = navs.offset(agent.nav, state.origin);
+        let p2 = plane.to_plane(row.pos);
+        let ps = state.paths.entry(key).or_default();
+        if ps.traverse.is_some() {
+            continue;
+        }
+        let version = match nav {
+            Some(Nav::Grid(g)) => g.version(),
+            Some(Nav::Mesh(m)) => m.version(),
+            _ => 0,
+        };
+        let moved = ps.target.distance(agent.target) > agent.repath_distance.max(1e-4);
+        let due = agent.repath_ticks > 0 && ps.age >= agent.repath_ticks;
+        let off = ps.corners.len() >= 2 && {
+            let n = (ps.next as usize).clamp(1, ps.corners.len() - 1);
+            let (a, b) = (
+                plane.to_plane(ps.corners[n - 1]),
+                plane.to_plane(ps.corners[n]),
+            );
+            p2.distance(og_core::math::closest_on_segment(p2, a, b))
+                > OFF_PATH.max(agent.radius * 4.0)
+        };
+        let stale = ps.nav != agent.nav || ps.version != version || ps.corners.is_empty() || off;
+        if moved || due || stale {
+            if budget > 0 {
+                budget -= 1;
+                let filter = row.filter.map(|f| f.filter()).unwrap_or_default();
+                let Plan {
+                    corners,
+                    status: st,
+                    poly,
+                    links,
+                } = match nav {
+                    Some(n) => {
+                        let mut p = plan_with_scratch(
+                            n,
+                            plane,
+                            row.pos - k,
+                            agent.target - k,
+                            &agent,
+                            &filter,
+                            &mut scratch,
+                            &mut mesh_scratch,
+                        );
+                        p.corners
+                            .iter_mut()
+                            .for_each(|c| *c = og_core::math::offset(*c, k));
+                        p
+                    }
+                    None => (vec![row.pos, agent.target], STATUS_MOVING, NO_POLY).into(),
+                };
+                ps.corners = corners;
+                ps.links = links;
+                ps.next = 1.min(ps.corners.len().saturating_sub(1) as u32);
+                ps.target = agent.target;
+                ps.nav = agent.nav;
+                ps.version = version;
+                ps.age = 0;
+                ps.status = st;
+                if poly != NO_POLY || ps.poly == NO_POLY {
+                    ps.poly = poly;
+                }
+                planned_this_tick[i] = true;
+                next_cursor = (i + 1) % n_rows;
+            } else {
+                ps.age += 1;
+            }
+        } else {
+            ps.age += 1;
+        }
+    }
+    state.plan_cursor = next_cursor as u32;
     // Links reached this tick, in agent order (og.NavLinkReached).
     let mut reached: Vec<NavLinkReached> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
@@ -183,11 +274,10 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             pos,
             steer: steering,
             vel,
-            filter,
+            filter: _,
             crowd: crowding,
         } = *row;
         let dt = ctx.group_dt(groups.as_ref(), e, scaled);
-        let filter = filter.map(|f| f.filter()).unwrap_or_default();
         let key = e.to_bits();
         let p2 = plane.to_plane(pos);
         // A body's actual velocity (physics, or the game, may have changed it).
@@ -267,66 +357,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                     agent.remaining = cost.map_or(0.0, |c| c as f32 / 1000.0 * field.cell_size);
                 }
                 _ => {
-                    let version = match nav {
-                        Some(Nav::Grid(g)) => g.version(),
-                        Some(Nav::Mesh(m)) => m.version(),
-                        _ => 0,
-                    };
-                    let moved = ps.target.distance(agent.target) > agent.repath_distance.max(1e-4);
-                    let due = agent.repath_ticks > 0 && ps.age >= agent.repath_ticks;
-                    // Off its path (teleported, knocked away): plan again from here.
-                    let off = ps.corners.len() >= 2 && {
-                        let n = (ps.next as usize).clamp(1, ps.corners.len() - 1);
-                        let (a, b) = (
-                            plane.to_plane(ps.corners[n - 1]),
-                            plane.to_plane(ps.corners[n]),
-                        );
-                        p2.distance(og_core::math::closest_on_segment(p2, a, b))
-                            > OFF_PATH.max(agent.radius * 4.0)
-                    };
-                    let stale = ps.nav != agent.nav
-                        || ps.version != version
-                        || ps.corners.is_empty()
-                        || off;
-                    if (moved || due || stale) && budget > 0 {
-                        budget -= 1;
-                        let Plan {
-                            corners,
-                            status: st,
-                            poly,
-                            links,
-                        } = match nav {
-                            Some(n) => {
-                                let mut p = plan(
-                                    n,
-                                    plane,
-                                    pos - k,
-                                    agent.target - k,
-                                    &agent,
-                                    &filter,
-                                    &mut scratch,
-                                );
-                                p.corners
-                                    .iter_mut()
-                                    .for_each(|c| *c = og_core::math::offset(*c, k));
-                                p
-                            }
-                            None => (vec![pos, agent.target], STATUS_MOVING, NO_POLY).into(),
-                        };
-                        ps.corners = corners;
-                        ps.links = links;
-                        ps.next = 1.min(ps.corners.len().saturating_sub(1) as u32);
-                        ps.target = agent.target;
-                        ps.nav = agent.nav;
-                        ps.version = version;
-                        ps.age = 0;
-                        ps.status = st;
-                        if poly != NO_POLY || ps.poly == NO_POLY {
-                            ps.poly = poly;
-                        }
+                    if planned_this_tick[i] {
                         agent.plans += 1;
-                    } else {
-                        ps.age += 1;
                     }
                     status = ps.status;
                     if ps.corners.len() >= 2 {

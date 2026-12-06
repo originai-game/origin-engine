@@ -20,7 +20,7 @@
 use crate::nav::flow::FlowField;
 use crate::nav::grid::{Algorithm, Grid, Scratch};
 use crate::nav::mesh::{
-    Filter, Link, LinkKind, NONE as NO_POLY, NavMesh, PathLink, PolyRef, Shape,
+    Filter, Link, LinkKind, NONE as NO_POLY, NavMesh, PathLink, PathScratch, PolyRef, Shape,
 };
 use crate::steer;
 use og_core::IdMap;
@@ -554,13 +554,16 @@ impl Navs {
         match nav {
             Nav::Flow { grid, targets, .. } => {
                 let grid = self.name(*grid).unwrap_or_else(|| "none".into());
-                let hash = og_core::hash::hash_bytes(format!("{targets:?}").as_bytes());
-                format!("flow over {grid} to #{hash:016x}")
+                let mut h = og_core::hash::StableHasher::new();
+                h.write_u32(targets.len() as u32);
+                for &(x, y) in targets {
+                    h.write_u32(x);
+                    h.write_u32(y);
+                }
+                format!("flow over {grid} to #{:016x}", h.finish())
             }
-            other => {
-                let hash = og_core::hash::hash_bytes(format!("{other:?}").as_bytes());
-                format!("{} #{hash:016x}", other.kind())
-            }
+            Nav::Grid(g) => format!("grid #{:016x}", g.asset_hash()),
+            Nav::Mesh(m) => format!("navmesh #{:016x}", m.asset_hash()),
         }
     }
 
@@ -681,6 +684,9 @@ struct State {
     /// its shifts): an entry of [`Navs`] is read at
     /// [`Navs::offset`] of it.
     origin: Vec3,
+    /// Round-robin planning cursor persisted across ticks & snapshots to prevent
+    /// `PLANS_PER_TICK` starvation when more than 32 agents repath concurrently.
+    plan_cursor: u32,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -799,6 +805,31 @@ pub fn plan(
     filter: &Filter,
     scratch: &mut Scratch,
 ) -> Plan {
+    let mut mesh_scratch = PathScratch::default();
+    plan_with_scratch(
+        nav,
+        plane,
+        from,
+        to,
+        agent,
+        filter,
+        scratch,
+        &mut mesh_scratch,
+    )
+}
+
+/// [`plan`] reusing both grid [`Scratch`] and navmesh [`PathScratch`].
+#[allow(clippy::too_many_arguments)]
+pub fn plan_with_scratch(
+    nav: &Nav,
+    plane: Plane,
+    from: Vec3,
+    to: Vec3,
+    agent: &NavAgent,
+    filter: &Filter,
+    scratch: &mut Scratch,
+    mesh_scratch: &mut PathScratch,
+) -> Plan {
     let (radius, smooth) = (agent.radius, agent.smooth);
     match nav {
         Nav::Grid(g) => {
@@ -833,7 +864,7 @@ pub fn plan(
         }
         Nav::Mesh(m) => {
             let extent = Vec3::new(2.0, m.field.params.agent_height.max(2.0), 2.0);
-            match m.find_path_filtered(from, to, extent, filter) {
+            match m.find_path_filtered_with_scratch(from, to, extent, filter, mesh_scratch) {
                 Some(p) => {
                     let status = if p.complete {
                         STATUS_MOVING

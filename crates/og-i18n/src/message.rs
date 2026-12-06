@@ -12,8 +12,7 @@ use crate::format::{
     DateStyle, TimeStyle, format_compact, format_currency, format_date, format_integer,
     format_percent, format_time,
 };
-use crate::locale::language;
-use crate::plural::plural_category;
+use crate::plural::{ordinal_category, plural_category};
 use std::collections::BTreeMap;
 
 /// An argument's value.
@@ -68,6 +67,7 @@ enum Part {
     Plural {
         name: String,
         offset: f64,
+        ordinal: bool,
         cases: Vec<(String, Vec<Part>)>,
     },
     Select {
@@ -262,13 +262,14 @@ impl Parser<'_> {
                         self.at += 1;
                         Ok(part)
                     }
-                    "plural" | "select" => {
+                    "plural" | "selectordinal" | "select" => {
                         if self.peek() != Some(',') {
                             return self
                                 .err(format!("'{{{name}, {kind}' needs ', ' then its cases"));
                         }
                         self.at += 1;
-                        let plural = kind == "plural";
+                        let plural = kind == "plural" || kind == "selectordinal";
+                        let ordinal = kind == "selectordinal";
                         let mut offset = 0.0;
                         let mut cases = Vec::new();
                         loop {
@@ -325,6 +326,7 @@ impl Parser<'_> {
                             Part::Plural {
                                 name,
                                 offset,
+                                ordinal,
                                 cases,
                             }
                         } else {
@@ -390,8 +392,7 @@ impl Message {
     /// as `{name}`.
     pub fn format(&self, locale: &str, args: &BTreeMap<String, Arg>) -> String {
         let mut out = String::new();
-        let lang = language(locale);
-        self.format_into(&self.parts, locale, &lang, args, None, &mut out);
+        self.format_into(&self.parts, locale, args, None, &mut out);
         out
     }
 
@@ -399,7 +400,6 @@ impl Message {
         &self,
         parts: &[Part],
         locale: &str,
-        lang: &str,
         args: &BTreeMap<String, Arg>,
         hash: Option<f64>,
         out: &mut String,
@@ -452,6 +452,7 @@ impl Message {
                 Part::Plural {
                     name,
                     offset,
+                    ordinal,
                     cases,
                 } => {
                     let Some(v) = args.get(name).and_then(Arg::as_num) else {
@@ -460,23 +461,32 @@ impl Message {
                         out.push('}');
                         continue;
                     };
-                    let exact = format!("={}", format_number(v, "en").replace(',', ""));
+                    // Exact `=N` comparison BEFORE any decimal rounding (so 0.0001 != `=0`).
                     let case = cases
                         .iter()
-                        .find(|(s, _)| *s == exact)
+                        .find(|(s, _)| {
+                            s.strip_prefix('=')
+                                .and_then(|rest| rest.parse::<f64>().ok())
+                                .is_some_and(|target| target == v)
+                        })
                         .or_else(|| {
-                            let k = plural_category(lang, v - offset).keyword();
+                            let k = if *ordinal {
+                                ordinal_category(locale, v - offset).keyword()
+                            } else {
+                                plural_category(locale, v - offset).keyword()
+                            };
                             cases.iter().find(|(s, _)| s == k)
                         })
                         .or_else(|| cases.iter().find(|(s, _)| s == "other"));
                     if let Some((_, body)) = case {
-                        self.format_into(body, locale, lang, args, Some(v - offset), out);
+                        self.format_into(body, locale, args, Some(v - offset), out);
                     }
                 }
                 Part::Select { name, cases } => {
+                    // Canonical unformatted numeric key (no thousands separators).
                     let key = match args.get(name) {
                         Some(Arg::Str(s)) => s.clone(),
-                        Some(Arg::Num(v)) => format_number(*v, "en"),
+                        Some(Arg::Num(v)) => canonical_select_number(*v),
                         None => String::new(),
                     };
                     let case = cases
@@ -484,10 +494,24 @@ impl Message {
                         .find(|(s, _)| *s == key)
                         .or_else(|| cases.iter().find(|(s, _)| s == "other"));
                     if let Some((_, body)) = case {
-                        self.format_into(body, locale, lang, args, hash, out);
+                        self.format_into(body, locale, args, hash, out);
                     }
                 }
             }
         }
+    }
+}
+
+fn canonical_select_number(v: f64) -> String {
+    if !v.is_finite() {
+        return v.to_string();
+    }
+    if v == 0.0 {
+        return "0".to_string();
+    }
+    if v.fract() == 0.0 && v.abs() <= 9_007_199_254_740_992.0 {
+        format!("{}", v as i64)
+    } else {
+        v.to_string()
     }
 }

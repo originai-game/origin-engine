@@ -80,9 +80,15 @@ fn parse_font_color(tag: &str) -> Option<String> {
     .filter(|s| !s.is_empty())
 }
 
-/// Parses inline SRT/WebVTT markup (`<i>`, `<b>`, `<font color="...">`,
-/// `<v Speaker>`, `{\an8}`) across joined cue lines into plain text, speaker,
-/// top/bottom placement, and Unicode-scalar `CaptionSpan`s.
+/// Parses whitelisted caption markup into plain text, speaker, placement, and
+/// Unicode-scalar `CaptionSpan`s.
+///
+/// Whitelisted tags:
+/// - BBCode: `[b]`, `[/b]`, `[i]`, `[/i]`, `[color=...]`, `[/color]`, `[ruby=...]`, `[/ruby]` (with `\[` escape)
+/// - SRT/WebVTT: `<i>`, `</i>`, `<b>`, `</b>`, `<u>`, `</u>`, `<font color="...">`, `</font>`, `<v Speaker>`, `</v>`
+/// - ASS/SSA override blocks starting with `{\` (e.g. `{\an8}`)
+///
+/// Literal `<...>`, `{...}`, and unknown `[...]` in dialogue are preserved verbatim.
 pub fn parse_markup(raw: &str) -> (String, String, String, Vec<CaptionSpan>) {
     let mut out = String::new();
     let mut speaker = String::new();
@@ -95,7 +101,59 @@ pub fn parse_markup(raw: &str) -> (String, String, String, Vec<CaptionSpan>) {
     let mut i = 0;
     while i < bytes.len() {
         let ch = raw[i..].chars().next().expect("valid utf8");
+        if ch == '\\' && i + 1 < bytes.len() && matches!(bytes[i + 1], b'[' | b']') {
+            out.push(bytes[i + 1] as char);
+            scalar_pos += 1;
+            i += 2;
+            continue;
+        }
+        // Whitelisted BBCode tags: [b], [/b], [i], [/i], [color=...], [/color], [ruby=...], [/ruby].
+        if ch == '['
+            && let Some(end_rel) = raw[i..].find(']')
+        {
+            let inside = &raw[i + 1..i + end_rel];
+            let lower = inside.to_ascii_lowercase();
+            let matched = if lower == "b" {
+                stack.push(("strong".into(), scalar_pos, String::new()));
+                true
+            } else if lower == "/b" {
+                close_span(&mut stack, "strong", scalar_pos, &mut spans);
+                true
+            } else if lower == "i" {
+                stack.push(("emphasis".into(), scalar_pos, String::new()));
+                true
+            } else if lower == "/i" {
+                close_span(&mut stack, "emphasis", scalar_pos, &mut spans);
+                true
+            } else if let Some(val) = inside
+                .strip_prefix("color=")
+                .or_else(|| inside.strip_prefix("COLOR="))
+            {
+                stack.push(("color".into(), scalar_pos, val.trim().to_string()));
+                true
+            } else if lower == "/color" {
+                close_span(&mut stack, "color", scalar_pos, &mut spans);
+                true
+            } else if let Some(val) = inside
+                .strip_prefix("ruby=")
+                .or_else(|| inside.strip_prefix("RUBY="))
+            {
+                stack.push(("ruby".into(), scalar_pos, val.trim().to_string()));
+                true
+            } else if lower == "/ruby" {
+                close_span(&mut stack, "ruby", scalar_pos, &mut spans);
+                true
+            } else {
+                false
+            };
+            if matched {
+                i += end_rel + 1;
+                continue;
+            }
+        }
+        // Only strip ASS/SSA override blocks starting with `{\...}`; preserve literal `{...}`.
         if ch == '{'
+            && raw[i..].starts_with("{\\")
             && let Some(end_rel) = raw[i..].find('}')
         {
             let tag = &raw[i + 1..i + end_rel];
@@ -107,24 +165,33 @@ pub fn parse_markup(raw: &str) -> (String, String, String, Vec<CaptionSpan>) {
             i += end_rel + 1;
             continue;
         }
+        // Only strip whitelisted SRT/WebVTT tags; preserve literal `<...>`.
         if ch == '<'
             && let Some(end_rel) = raw[i..].find('>')
         {
             let inside = raw[i + 1..i + end_rel].trim();
             let lower = inside.to_ascii_lowercase();
-            if lower == "i" {
+            let matched = if lower == "i" {
                 stack.push(("emphasis".into(), scalar_pos, String::new()));
+                true
             } else if lower == "/i" {
                 close_span(&mut stack, "emphasis", scalar_pos, &mut spans);
+                true
             } else if lower == "b" {
                 stack.push(("strong".into(), scalar_pos, String::new()));
+                true
             } else if lower == "/b" {
                 close_span(&mut stack, "strong", scalar_pos, &mut spans);
-            } else if lower.starts_with("font") {
+                true
+            } else if lower == "u" || lower == "/u" || lower == "/v" {
+                true
+            } else if lower == "font" || lower.starts_with("font ") {
                 let color = parse_font_color(inside).unwrap_or_default();
                 stack.push(("color".into(), scalar_pos, color));
+                true
             } else if lower == "/font" {
                 close_span(&mut stack, "color", scalar_pos, &mut spans);
+                true
             } else if let Some(rest) = inside
                 .strip_prefix("v ")
                 .or_else(|| inside.strip_prefix("V "))
@@ -139,9 +206,14 @@ pub fn parse_markup(raw: &str) -> (String, String, String, Vec<CaptionSpan>) {
                 if !name.is_empty() && speaker.is_empty() {
                     speaker = name.to_string();
                 }
+                true
+            } else {
+                false
+            };
+            if matched {
+                i += end_rel + 1;
+                continue;
             }
-            i += end_rel + 1;
-            continue;
         }
         out.push(ch);
         scalar_pos += 1;

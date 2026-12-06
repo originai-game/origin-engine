@@ -207,14 +207,10 @@ pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
                 }
             }
         }
-        for l in s.l.catalog.locales() {
-            let mut c = s.l.catalog.clone();
-            c.request(&[&l]);
-            if let Some(t) = c.active() {
-                for f in &t.fonts {
-                    if !paths.contains(f) {
-                        paths.push(f.clone());
-                    }
+        for t in s.l.catalog.tables() {
+            for f in &t.fonts {
+                if !paths.contains(f) {
+                    paths.push(f.clone());
                 }
             }
         }
@@ -386,9 +382,12 @@ pub(crate) fn ensure_packs(eng: &Engine) {
     };
     let (packs, dictionaries, words) = packs;
     // The hyphenation dictionaries the cook shipped for the game's
-    // locales: a UI made later finds them installed.
+    // locales: install in both the engine-scoped registry and the default bridge.
+    let segs = with(eng.id, |s| std::sync::Arc::clone(&s.l.segmenters));
     for (language, bytes) in dictionaries {
-        og_i18n::hyphenation::install(&language, bytes.into());
+        let shared: std::sync::Arc<[u8]> = bytes.into();
+        segs.install_hyphenation(&language, std::sync::Arc::clone(&shared));
+        og_i18n::hyphenation::install(&language, shared);
     }
     with(eng.id, |s| {
         s.packs = Some(packs);

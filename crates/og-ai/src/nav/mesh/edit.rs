@@ -38,7 +38,51 @@ impl NavMesh {
             None => self.areas.remove(&id),
         };
         bounds.splice(0..0, old.iter().map(|a| a.0.bounds()));
-        self.mark_areas();
+        let tiles = self.tiles_for_bounds(&bounds);
+        self.mark_areas_tiles(&tiles);
+        self.rebuild_bounds(&bounds)
+    }
+
+    /// Applies a full replacement of runtime obstacles and areas in a single
+    /// batched local rebuild (used by snapshot restore to avoid O(N+M) rebuilds).
+    pub fn apply_edits(
+        &mut self,
+        obstacles: BTreeMap<u32, Shape>,
+        areas: BTreeMap<u32, (Shape, u8)>,
+    ) -> Vec<usize> {
+        let mut bounds: Vec<(Vec3, Vec3)> = Vec::new();
+        for (id, old) in &self.obstacles {
+            if obstacles.get(id) != Some(old) {
+                bounds.push(old.bounds());
+            }
+        }
+        for (id, new) in &obstacles {
+            if self.obstacles.get(id) != Some(new) {
+                bounds.push(new.bounds());
+            }
+        }
+        let mut area_bounds: Vec<(Vec3, Vec3)> = Vec::new();
+        for (id, old) in &self.areas {
+            if areas.get(id) != Some(old) {
+                area_bounds.push(old.0.bounds());
+            }
+        }
+        for (id, new) in &areas {
+            if self.areas.get(id) != Some(new) {
+                area_bounds.push(new.0.bounds());
+            }
+        }
+        let areas_changed = !area_bounds.is_empty();
+        bounds.extend(area_bounds);
+        if bounds.is_empty() {
+            return Vec::new();
+        }
+        self.obstacles = obstacles.into_iter().collect();
+        self.areas = areas.into_iter().collect();
+        if areas_changed {
+            let tiles = self.tiles_for_bounds(&bounds);
+            self.mark_areas_tiles(&tiles);
+        }
         self.rebuild_bounds(&bounds)
     }
 
@@ -48,37 +92,10 @@ impl NavMesh {
         self.rebuild_bounds(&[(min, max)])
     }
 
-    fn rebuild_bounds(&mut self, boxes: &[(Vec3, Vec3)]) -> Vec<usize> {
+    fn tiles_for_bounds(&self, boxes: &[(Vec3, Vec3)]) -> Vec<usize> {
         let p = self.field.params;
         let r = p.agent_radius;
         let grow = Vec3::new(r, 0.0, r);
-        // Spans under every obstacle (grown by the radius), from scratch.
-        let mut blocked = vec![false; self.field.spans.len()];
-        for o in self.obstacles.values() {
-            let (min, max) = o.bounds();
-            let (x0, z0, x1, z1) = self.cells_of(min - grow, max + grow);
-            for z in z0..z1 {
-                for x in x0..x1 {
-                    // A box blocks every cell it touches; another shape the
-                    // cells whose centre it covers, grown by the radius.
-                    if !matches!(o, Shape::Box { .. }) {
-                        let cx = self.field.origin.x + (x as f32 + 0.5) * p.cell_size;
-                        let cz = self.field.origin.z + (z as f32 + 0.5) * p.cell_size;
-                        if !o.covers(cx, cz, r) {
-                            continue;
-                        }
-                    }
-                    for s in self.field.column(x, z) {
-                        let sp = self.field.spans[s];
-                        let y = self.field.origin.y + sp.floor as f32 * p.cell_height;
-                        if y + p.agent_height >= min.y && y <= max.y + p.agent_climb {
-                            blocked[s] = true;
-                        }
-                    }
-                }
-            }
-        }
-        self.blocked = blocked;
         let ts = p.tile_size.max(4) as i32;
         let mut tiles = Vec::new();
         for &(bmin, bmax) in boxes {
@@ -99,6 +116,69 @@ impl NavMesh {
             }
         }
         tiles.sort_unstable();
+        tiles
+    }
+
+    fn rebuild_bounds(&mut self, boxes: &[(Vec3, Vec3)]) -> Vec<usize> {
+        let p = self.field.params;
+        let r = p.agent_radius;
+        let grow = Vec3::new(r, 0.0, r);
+        let tiles = self.tiles_for_bounds(boxes);
+        // Clear blocked spans only in the dirty tiles, then re-stamp overlapping obstacles.
+        let mut min_x = i32::MAX;
+        let mut min_z = i32::MAX;
+        let mut max_x = i32::MIN;
+        let mut max_z = i32::MIN;
+        for &t in &tiles {
+            let (x0, z0, x1, z1) = self.tile_rect(t);
+            min_x = min_x.min(x0);
+            min_z = min_z.min(z0);
+            max_x = max_x.max(x1);
+            max_z = max_z.max(z1);
+            for z in z0..z1 {
+                for x in x0..x1 {
+                    for s in self.field.column(x, z) {
+                        self.blocked[s] = false;
+                    }
+                }
+            }
+        }
+        if !tiles.is_empty() {
+            for o in self.obstacles.values() {
+                let (min, max) = o.bounds();
+                let (ox0, oz0, ox1, oz1) = self.cells_of(min - grow, max + grow);
+                let x0 = ox0.max(min_x);
+                let z0 = oz0.max(min_z);
+                let x1 = ox1.min(max_x);
+                let z1 = oz1.min(max_z);
+                if x0 >= x1 || z0 >= z1 {
+                    continue;
+                }
+                for z in z0..z1 {
+                    for x in x0..x1 {
+                        if tiles.binary_search(&self.tile_of(x, z)).is_err() {
+                            continue;
+                        }
+                        // A box blocks every cell it touches; another shape the
+                        // cells whose centre it covers, grown by the radius.
+                        if !matches!(o, Shape::Box { .. }) {
+                            let cx = self.field.origin.x + (x as f32 + 0.5) * p.cell_size;
+                            let cz = self.field.origin.z + (z as f32 + 0.5) * p.cell_size;
+                            if !o.covers(cx, cz, r) {
+                                continue;
+                            }
+                        }
+                        for s in self.field.column(x, z) {
+                            let sp = self.field.spans[s];
+                            let y = self.field.origin.y + sp.floor as f32 * p.cell_height;
+                            if y + p.agent_height >= min.y && y <= max.y + p.agent_climb {
+                                self.blocked[s] = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         for &t in &tiles {
             self.assign_regions(t);
         }
@@ -123,8 +203,8 @@ impl NavMesh {
         for &t in &rebuild {
             self.tiles[t] = self.build_tile(t);
         }
-        self.link();
-        self.resolve_links();
+        self.relink_tiles(&rebuild);
+        self.resolve_links_for(&rebuild);
         self.version += 1;
         rebuild
     }

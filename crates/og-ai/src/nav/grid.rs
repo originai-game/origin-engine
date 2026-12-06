@@ -60,6 +60,8 @@ pub struct Grid {
     weighted: u32,
     /// Bumped by every change, so cached paths and fields know to rebuild.
     version: u64,
+    /// Deterministic binary hash of the grid as constructed.
+    asset_hash: u64,
 }
 
 /// A path through cells, start and goal included.
@@ -114,15 +116,19 @@ impl Scratch {
 impl Grid {
     /// A grid of cost-1 cells.
     pub fn new(width: u32, height: u32, cell_size: f32, origin: Vec2) -> Grid {
+        let cell_size = if cell_size > 0.0 { cell_size } else { 1.0 };
+        let costs = vec![1; (width as usize) * (height as usize)];
+        let asset_hash = Self::hash_grid(width, height, cell_size, origin, &costs);
         Grid {
             width,
             height,
-            cell_size: if cell_size > 0.0 { cell_size } else { 1.0 },
+            cell_size,
             origin,
             rows_down: false,
-            costs: vec![1; (width as usize) * (height as usize)],
+            costs,
             weighted: 0,
             version: 1,
+            asset_hash,
         }
     }
 
@@ -150,16 +156,35 @@ impl Grid {
             return None;
         }
         let weighted = costs.iter().filter(|&&c| c > 1).count() as u32;
+        let cell_size = if cell_size > 0.0 { cell_size } else { 1.0 };
+        let asset_hash = Self::hash_grid(width, height, cell_size, origin, &costs);
         Some(Grid {
             width,
             height,
-            cell_size: if cell_size > 0.0 { cell_size } else { 1.0 },
+            cell_size,
             origin,
             rows_down: false,
             costs,
             weighted,
             version: 1,
+            asset_hash,
         })
+    }
+
+    fn hash_grid(width: u32, height: u32, cell_size: f32, origin: Vec2, costs: &[u8]) -> u64 {
+        let mut h = og_core::hash::StableHasher::new();
+        h.write_u32(width);
+        h.write_u32(height);
+        h.write_u32(cell_size.to_bits());
+        h.write_u32(origin.x.to_bits());
+        h.write_u32(origin.y.to_bits());
+        h.write(costs);
+        h.finish()
+    }
+
+    /// Deterministic binary hash of this grid as constructed.
+    pub fn asset_hash(&self) -> u64 {
+        self.asset_hash
     }
 
     pub fn version(&self) -> u64 {

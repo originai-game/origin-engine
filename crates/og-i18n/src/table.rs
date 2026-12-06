@@ -5,6 +5,10 @@
 use crate::locale::{Direction, canonical, direction_of_locale, language, negotiate};
 use crate::message::{Arg, Message};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+/// Alias for one locale's string table (shared via `Arc<LocaleTable>` inside [`Catalog`]).
+pub type LocaleTable = StringTable;
 
 /// One locale's strings.
 #[derive(Clone, Debug, PartialEq)]
@@ -164,7 +168,7 @@ pub fn check_tables(tables: &[StringTable]) -> Vec<MissingKey> {
 /// A game's tables and the active locale.
 #[derive(Clone, Debug, Default)]
 pub struct Catalog {
-    tables: BTreeMap<String, StringTable>,
+    tables: BTreeMap<String, Arc<StringTable>>,
     authored: BTreeMap<String, BTreeMap<String, (String, Message)>>,
     active: Option<String>,
     requested: Vec<String>,
@@ -172,6 +176,8 @@ pub struct Catalog {
     /// translate the built-in components and are no language of the game,
     /// so the active locale is chosen among the game's own.
     ui: BTreeSet<String>,
+    /// Precomputed fallback lookup chain for the active locale (`Arc` clones only).
+    fallback_chain: Vec<Arc<StringTable>>,
 }
 
 impl Catalog {
@@ -179,8 +185,18 @@ impl Catalog {
     /// renegotiated against the request.
     pub fn insert(&mut self, table: StringTable) {
         self.ui.remove(&table.locale);
-        self.tables.insert(table.locale.clone(), table);
+        self.tables.insert(table.locale.clone(), Arc::new(table));
         self.renegotiate();
+    }
+
+    /// Borrows all installed locale tables without cloning them.
+    pub fn tables(&self) -> impl Iterator<Item = &Arc<StringTable>> {
+        self.tables.values()
+    }
+
+    /// Borrows one locale's table by canonical tag without cloning it.
+    pub fn table(&self, locale: &str) -> Option<&Arc<StringTable>> {
+        self.tables.get(&canonical(locale))
     }
 
     /// Adds authored base strings without replacing a locale's fonts or translations.
@@ -245,16 +261,16 @@ impl Catalog {
             .entry(locale.clone())
             .or_default()
             .extend(entries);
-        self.tables
-            .entry(locale.clone())
-            .or_insert_with(|| StringTable {
+        self.tables.entry(locale.clone()).or_insert_with(|| {
+            Arc::new(StringTable {
                 locale: locale.clone(),
                 fallback: None,
                 base,
                 direction: direction_of_locale(&locale),
                 fonts: Vec::new(),
                 entries: BTreeMap::new(),
-            });
+            })
+        });
         self.renegotiate();
         Ok(())
     }
@@ -284,13 +300,31 @@ impl Catalog {
 
     /// The game's base table: the one marked base, else its English, else
     /// its first; the engine UI's tables only when the game has none.
-    fn base(&self) -> Option<&StringTable> {
-        base_in(
+    fn base(&self) -> Option<&Arc<StringTable>> {
+        fn base_in_arc<'a>(
+            iter: impl Iterator<Item = &'a Arc<StringTable>>,
+        ) -> Option<&'a Arc<StringTable>> {
+            let mut first = None;
+            let mut en = None;
+            for t in iter {
+                if t.base {
+                    return Some(t);
+                }
+                if en.is_none() && t.locale == "en" {
+                    en = Some(t);
+                }
+                if first.is_none() {
+                    first = Some(t);
+                }
+            }
+            en.or(first)
+        }
+        base_in_arc(
             self.tables
                 .values()
                 .filter(|t| !self.ui.contains(&t.locale)),
         )
-        .or_else(|| base_in(self.tables.values()))
+        .or_else(|| base_in_arc(self.tables.values()))
     }
 
     fn renegotiate(&mut self) {
@@ -299,11 +333,12 @@ impl Catalog {
         self.active = negotiate(&req, &available)
             .map(str::to_string)
             .or_else(|| self.base().map(|b| b.locale.clone()));
+        self.rebuild_chain();
     }
 
     /// The active locale (`None` without tables).
     pub fn active(&self) -> Option<&StringTable> {
-        self.tables.get(self.active.as_ref()?)
+        self.tables.get(self.active.as_ref()?).map(Arc::as_ref)
     }
 
     /// The locale requested first (what the host said), canonical.
@@ -311,25 +346,22 @@ impl Catalog {
         self.requested.first().map(String::as_str)
     }
 
-    /// The tables a key is looked up in: the active, its fallback, the base.
-    fn chain(&self) -> Vec<&StringTable> {
-        let mut out: Vec<&StringTable> = Vec::new();
-        let mut next = self.active.as_deref();
+    /// Rebuilds the cached fallback lookup chain (`Arc<StringTable>` clones).
+    fn rebuild_chain(&mut self) {
+        let mut out: Vec<Arc<StringTable>> = Vec::new();
+        let mut next = self.active.clone();
         while let Some(l) = next {
             if out.iter().any(|t| t.locale == l) {
                 break;
             }
-            let Some(t) = self.tables.get(l) else { break };
-            out.push(t);
-            next = t.fallback.as_deref();
+            let Some(t) = self.tables.get(&l) else { break };
+            let fb = t.fallback.clone();
+            out.push(Arc::clone(t));
+            next = fb;
         }
-        // A built-in component's key the game's tables lack: the engine UI's
-        // table of the active language (zh-CN for a game in zh), then its
-        // English. Before the base: the engine's English joins a game's own
-        // English table, which would otherwise answer a game in zh.
         if let Some(active) = self.active.as_deref() {
             let lang = language(active);
-            let ui = |t: &&StringTable| self.ui.contains(&t.locale);
+            let ui = |t: &&Arc<StringTable>| self.ui.contains(&t.locale);
             let pick = self
                 .tables
                 .values()
@@ -339,21 +371,19 @@ impl Catalog {
             if let Some(t) = pick
                 && !out.iter().any(|o| o.locale == t.locale)
             {
-                out.push(t);
+                out.push(Arc::clone(t));
             }
         }
-        // The base table, borrowed: copying every table on each lookup was
-        // most of a tick's og.i18n.t (perf-games, kestrel-stair).
         if let Some(b) = self.base()
             && !out.iter().any(|t| t.locale == b.locale)
         {
-            out.push(b);
+            out.push(Arc::clone(b));
         }
-        out
+        self.fallback_chain = out;
     }
 
     fn entry(&self, key: &str) -> Option<(&str, &(String, Message))> {
-        for t in self.chain() {
+        for t in &self.fallback_chain {
             if let Some(entry) = t
                 .entries
                 .get(key)

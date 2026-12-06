@@ -1,6 +1,6 @@
 //! Localization: one file.strings declaration per locale under content/, messages in a subset of ICU MessageFormat with CLDR plural rules, and the locale the host asks for. The active locale is the best loaded table for the request, else the base table; a key it lacks is read from its fallback table, then the base. It also sets the UI's font chain and direction.
 //! Formatting writes from a CLDR subset built into the engine. A date or time is milliseconds since 1970-01-01 00:00 UTC that the game passes in: nothing reads a clock, so the same value gives the same text on every host and in a replay.
-#![og::module(i18n)]
+#![og::module(i18n, core(load, setLocale, locale, t, has, formatNumber))]
 
 /// How much of a date to write (CLDR's styles; en shown).
 pub enum DateStyle {

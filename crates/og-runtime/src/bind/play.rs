@@ -19,7 +19,6 @@ use og_play::candidates::{Around, candidates};
 use og_play::contact::Contact;
 use og_play::hits::{Colliders, Hurt, Swings, Volume};
 use og_play::shape::{Pose, Shape};
-use serde_json::{Value, json};
 use std::any::Any;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -41,10 +40,79 @@ fn invalid(e: impl Into<String>) -> og_core::Error {
     og_core::Error::new(og_core::ErrorKind::Invalid, e.into())
 }
 
+struct HitOffsets {
+    last_position: Option<usize>,
+    last_quaternion: Option<usize>,
+    was_active: Option<usize>,
+}
+
+struct EventOffsets {
+    size: usize,
+    volume: Option<usize>,
+    owner: Option<usize>,
+    swing: Option<usize>,
+    target: Option<usize>,
+    hurt: Option<usize>,
+    point: Option<usize>,
+    normal: Option<usize>,
+}
+
 struct Layouts {
     hit: (SchemaId, Layout),
     hurt: (SchemaId, Layout),
     event: (SchemaId, Layout),
+    hit_off: HitOffsets,
+    event_off: EventOffsets,
+}
+
+#[inline]
+fn write_u64(buf: &mut [u8], off: Option<usize>, v: u64) {
+    if let Some(o) = off
+        && o + 8 <= buf.len()
+    {
+        buf[o..o + 8].copy_from_slice(&v.to_le_bytes());
+    }
+}
+
+#[inline]
+fn write_u32(buf: &mut [u8], off: Option<usize>, v: u32) {
+    if let Some(o) = off
+        && o + 4 <= buf.len()
+    {
+        buf[o..o + 4].copy_from_slice(&v.to_le_bytes());
+    }
+}
+
+#[inline]
+fn write_bool(buf: &mut [u8], off: Option<usize>, v: bool) {
+    if let Some(o) = off
+        && o < buf.len()
+    {
+        buf[o] = u8::from(v);
+    }
+}
+
+#[inline]
+fn write_vec3(buf: &mut [u8], off: Option<usize>, v: Vec3) {
+    if let Some(o) = off
+        && o + 12 <= buf.len()
+    {
+        buf[o..o + 4].copy_from_slice(&v.x.to_le_bytes());
+        buf[o + 4..o + 8].copy_from_slice(&v.y.to_le_bytes());
+        buf[o + 8..o + 12].copy_from_slice(&v.z.to_le_bytes());
+    }
+}
+
+#[inline]
+fn write_quat(buf: &mut [u8], off: Option<usize>, q: Quat) {
+    if let Some(o) = off
+        && o + 16 <= buf.len()
+    {
+        buf[o..o + 4].copy_from_slice(&q.x.to_le_bytes());
+        buf[o + 4..o + 8].copy_from_slice(&q.y.to_le_bytes());
+        buf[o + 8..o + 12].copy_from_slice(&q.z.to_le_bytes());
+        buf[o + 12..o + 16].copy_from_slice(&q.w.to_le_bytes());
+    }
 }
 
 /// Adds og.play's system, before og.physics (after og-anim has posed the
@@ -67,10 +135,30 @@ pub(crate) fn enable(world: &mut World, mount: Mount<'_>) -> og_core::Result<()>
         };
         Ok((id, layout))
     };
+    let hit = layout(HIT, RecordKind::Component)?;
+    let hurt = layout(HURT, RecordKind::Component)?;
+    let event = layout(EVENT, RecordKind::Event)?;
+    let hit_off = HitOffsets {
+        last_position: hit.1.slot("lastPosition").map(|(_, o)| o),
+        last_quaternion: hit.1.slot("lastQuaternion").map(|(_, o)| o),
+        was_active: hit.1.slot("wasActive").map(|(_, o)| o),
+    };
+    let event_off = EventOffsets {
+        size: event.1.size(),
+        volume: event.1.slot("volume").map(|(_, o)| o),
+        owner: event.1.slot("owner").map(|(_, o)| o),
+        swing: event.1.slot("swing").map(|(_, o)| o),
+        target: event.1.slot("target").map(|(_, o)| o),
+        hurt: event.1.slot("hurt").map(|(_, o)| o),
+        point: event.1.slot("point").map(|(_, o)| o),
+        normal: event.1.slot("normal").map(|(_, o)| o),
+    };
     let ls = Layouts {
-        hit: layout(HIT, RecordKind::Component)?,
-        hurt: layout(HURT, RecordKind::Component)?,
-        event: layout(EVENT, RecordKind::Event)?,
+        hit,
+        hurt,
+        event,
+        hit_off,
+        event_off,
     };
     let swings = Shared::default();
     let state = swings.clone();
@@ -218,10 +306,6 @@ impl Colliders for Physics {
     }
 }
 
-fn vec3(v: Vec3) -> Value {
-    json!({ "x": v.x, "y": v.y, "z": v.z })
-}
-
 fn run(
     ctx: &mut SystemContext<'_>,
     engine_id: u32,
@@ -250,6 +334,7 @@ fn run(
                 team: v.team,
                 swing: v.swing,
                 active: v.active,
+                auto_swing: true,
                 shape,
                 from: (v.active && v.was_active)
                     .then(|| Pose::new(v.last_position, v.last_quaternion)),
@@ -285,7 +370,7 @@ fn run(
     });
     let plain: Vec<Volume> = volumes.iter().map(|(v, _)| *v).collect();
     let found = lock(swings).step(&plain, &hurts, &physics);
-    // The poses this tick leaves, for the next tick's sweep.
+    // Direct Layout byte writes — zero `serde_json::Value` round-trips.
     for ((e, bytes), (v, r)) in hit_rows.iter().zip(&volumes) {
         if r.last_position == v.to.position
             && r.last_quaternion == v.to.rotation
@@ -293,25 +378,25 @@ fn run(
         {
             continue;
         }
-        let mut s = ls.hit.1.decode(bytes);
-        s["lastPosition"] = vec3(v.to.position);
-        s["lastQuaternion"] = json!({ "x": v.to.rotation.x, "y": v.to.rotation.y, "z": v.to.rotation.z, "w": v.to.rotation.w });
-        s["wasActive"] = json!(v.active);
-        let out = ls.hit.1.encode(Some(bytes), Some(&s)).map_err(invalid)?;
+        let mut out = bytes.clone();
+        write_vec3(&mut out, ls.hit_off.last_position, v.to.position);
+        write_quat(&mut out, ls.hit_off.last_quaternion, v.to.rotation);
+        write_bool(&mut out, ls.hit_off.was_active, v.active);
         ctx.set_bytes(*e, ls.hit.0, &out)?;
     }
-    for h in found {
-        let ev = json!({
-            "volume": h.volume,
-            "owner": h.owner,
-            "swing": h.swing,
-            "target": h.target,
-            "hurt": h.hurt,
-            "point": vec3(h.point),
-            "normal": vec3(h.normal),
-        });
-        let bytes = ls.event.1.encode(None, Some(&ev)).map_err(invalid)?;
-        ctx.send_bytes(ls.event.0, &bytes)?;
+    if !found.is_empty() {
+        let mut ev_buf = vec![0u8; ls.event_off.size];
+        for h in found {
+            ev_buf.fill(0);
+            write_u64(&mut ev_buf, ls.event_off.volume, h.volume);
+            write_u64(&mut ev_buf, ls.event_off.owner, h.owner);
+            write_u32(&mut ev_buf, ls.event_off.swing, h.swing);
+            write_u64(&mut ev_buf, ls.event_off.target, h.target);
+            write_u64(&mut ev_buf, ls.event_off.hurt, h.hurt);
+            write_vec3(&mut ev_buf, ls.event_off.point, h.point);
+            write_vec3(&mut ev_buf, ls.event_off.normal, h.normal);
+            ctx.send_bytes(ls.event.0, &ev_buf)?;
+        }
     }
     Ok(())
 }
@@ -353,19 +438,16 @@ impl StateBlock for Block {
     /// bytes, in its layout (og-play keeps the map private).
     fn form(&self, bytes: &[u8]) -> og_core::Result<og_core::block_form::BlockForm> {
         use og_core::block_form::{BlockForm, Field, Record, Records};
-        self.decode(bytes)?;
-        let mut r = og_core::bytes::ByteReader::new(bytes, SYSTEM);
+        let swings = self
+            .decode(bytes)?
+            .downcast::<Swings>()
+            .expect("decoded by Block::decode");
         let mut out = Records::default();
-        for _ in 0..r.u32()? {
-            let owner = r.u64()?;
-            let swing = r.u32()?;
-            let targets = (0..r.u32()?)
-                .map(|_| r.u64())
-                .collect::<og_core::Result<Vec<_>>>()?;
+        for (owner, swing, targets) in swings.iter_struck() {
             out.entities.push(
                 Record::new(owner, "swing")
                     .key(Field::of(&swing))
-                    .field("struck", Field::Entities(targets)),
+                    .field("struck", Field::Entities(targets.to_vec())),
             );
         }
         Ok(BlockForm::Entities(out))

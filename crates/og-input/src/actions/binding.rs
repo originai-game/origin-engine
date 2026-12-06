@@ -1,11 +1,95 @@
 use super::*;
 
-/// One binding of an action: a control, or a composite of parts (A and D
-/// as an axis, WASD as two), with its own sensitivity and dead zone.
+/// How a button action triggers on press/hold/tap/double-tap.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TriggerMode {
+    /// Fires immediately on press edge (tick 0).
+    #[default]
+    Instant,
+    /// Fires once held continuously for `min_ticks` ticks; stays down until release.
+    Hold { min_ticks: u16 },
+    /// Fires on release only if held for at most `max_ticks` ticks (mutually exclusive with Hold).
+    Tap { max_ticks: u16 },
+    /// Fires when pressed a second time within `window_ticks` ticks of the first press.
+    DoubleTap { window_ticks: u16 },
+}
+
+/// A modifier control required to be held for a chord binding (e.g. `"Shift+KeyE"` or `"pad.leftBumper+pad.a"`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModifierControl {
+    Exact(Control),
+    AnyShift,
+    AnyCtrl,
+    AnyAlt,
+    AnyMeta,
+}
+
+impl ModifierControl {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "Shift" => Some(Self::AnyShift),
+            "Control" | "Ctrl" => Some(Self::AnyCtrl),
+            "Alt" => Some(Self::AnyAlt),
+            "Meta" => Some(Self::AnyMeta),
+            other => Control::parse(other).map(Self::Exact),
+        }
+    }
+
+    pub fn is_down(self, r: &Reader, o: &ReadOptions) -> bool {
+        let down = |c: Control| r.read(c, o).value.x >= 0.5;
+        let pair = |a: &str, b: &str| {
+            Control::parse(a).is_some_and(down) || Control::parse(b).is_some_and(down)
+        };
+        match self {
+            Self::Exact(c) => down(c),
+            Self::AnyShift => pair("ShiftLeft", "ShiftRight"),
+            Self::AnyCtrl => pair("ControlLeft", "ControlRight"),
+            Self::AnyAlt => pair("AltLeft", "AltRight"),
+            Self::AnyMeta => pair("MetaLeft", "MetaRight"),
+        }
+    }
+}
+
+/// Splits a chord specification such as `"Shift+KeyE"` or `"pad.leftBumper+pad.a"`
+/// into `(modifiers, primary_control_str)`. Preserves trailing `+` on half-axes
+/// such as `"pad.leftX+"` or `"Shift+pad.leftX+"`.
+pub fn split_chord(spec: &str) -> (Vec<&str>, &str) {
+    let mut parts = Vec::new();
+    let bytes = spec.as_bytes();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'+' && i + 1 < bytes.len() && i > start {
+            parts.push(&spec[start..i]);
+            start = i + 1;
+        }
+        i += 1;
+    }
+    let primary = &spec[start..];
+    (parts, primary)
+}
+
+/// Parses a chord spec into up to 2 modifiers and its primary [`Control`].
+pub fn parse_chord(spec: &str) -> Option<(Vec<ModifierControl>, Control)> {
+    let (mod_strs, primary_str) = split_chord(spec);
+    if mod_strs.len() > 2 {
+        return None;
+    }
+    let primary = Control::parse(primary_str)?;
+    let mut mods = Vec::with_capacity(mod_strs.len());
+    for m in mod_strs {
+        mods.push(ModifierControl::parse(m)?);
+    }
+    Some((mods, primary))
+}
+
+/// One binding of an action: a control (optionally a chord like `"Shift+KeyE"` or
+/// `"pad.leftBumper+pad.a"`), or a composite of parts (A and D as an axis, WASD
+/// as two), with its own sensitivity and dead zone.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Binding {
-    /// The control ([`Control::parse`]); empty for a composite or an
-    /// unbound slot.
+    /// The control ([`Control::parse`] or chord `"Mod+Control"`, up to 2 modifiers);
+    /// empty for a composite or an unbound slot.
     pub control: String,
     /// A one-axis composite's parts.
     pub negative: String,
@@ -69,12 +153,30 @@ pub(super) fn bool_of(v: &Value, key: &str, default: bool) -> Result<bool, Strin
 }
 
 impl Binding {
-    /// A binding of one control.
+    /// A binding of one control (supports chord syntax like `"Shift+KeyE"`).
     pub fn control(name: &str) -> Binding {
         Binding {
             control: name.to_string(),
             ..Binding::default()
         }
+    }
+
+    /// A binding with explicit chord modifiers (up to 2), encoded canonically in `control`.
+    pub fn with_modifiers(control: &str, modifiers: &[&str]) -> Binding {
+        let full = if modifiers.is_empty() {
+            control.to_string()
+        } else {
+            format!("{}+{control}", modifiers.join("+"))
+        };
+        Binding {
+            control: full,
+            ..Binding::default()
+        }
+    }
+
+    /// The chord modifiers parsed from `self.control`, if any.
+    pub fn modifiers(&self) -> Vec<&str> {
+        split_chord(&self.control).0
     }
 
     /// A one-axis composite.
@@ -151,7 +253,7 @@ impl Binding {
     pub fn is_analog(&self) -> bool {
         !self.is_composite()
             && matches!(
-                Control::parse(&self.control),
+                parse_chord(&self.control).map(|(_, c)| c),
                 Some(Control::Axis(..))
                     | Some(Control::Axis2(
                         Axis2::Mouse | Axis2::PadLeft | Axis2::PadRight
@@ -163,7 +265,7 @@ impl Binding {
     /// skipping names that name none.
     pub fn controls(&self) -> Vec<(Option<&'static str>, Control)> {
         let mut out = Vec::new();
-        if let Some(c) = Control::parse(&self.control) {
+        if let Some((_, c)) = parse_chord(&self.control) {
             out.push((None, c));
         }
         for (part, name) in self.parts() {
@@ -174,9 +276,10 @@ impl Binding {
         out
     }
 
-    fn options(&self) -> ReadOptions {
+    fn options(&self, device_mask: DeviceMask) -> ReadOptions {
         ReadOptions {
             deadzone: self.deadzone,
+            device_mask,
         }
     }
 
@@ -196,7 +299,16 @@ impl Binding {
                 .map(Some)
                 .ok_or_else(|| format!("'{name}' names no control: {NO_CONTROL}"))
         };
-        let control = parse(&self.control)?;
+        let control = if self.control.is_empty() {
+            None
+        } else {
+            let (mods, c) = parse_chord(&self.control)
+                .ok_or_else(|| format!("'{}' names no control: {NO_CONTROL}", self.control))?;
+            if mods.len() > 2 {
+                return Err("a chord binding takes at most 2 modifiers".into());
+            }
+            Some(c)
+        };
         let composite = self.is_composite();
         if control.is_some() && composite {
             return Err(format!(
@@ -250,8 +362,21 @@ impl Binding {
         if !v.is_object() {
             return Err("a binding is an object such as { control: \"KeyW\" }".into());
         }
+        let mut control = str_of(v, "control")?;
+        if let Some(Value::Array(a)) = v.get("modifiers") {
+            let mut prefix = Vec::with_capacity(a.len());
+            for m in a {
+                prefix.push(
+                    m.as_str()
+                        .ok_or_else(|| "modifiers is a list of control strings".to_string())?,
+                );
+            }
+            if !prefix.is_empty() && !control.is_empty() {
+                control = format!("{}+{control}", prefix.join("+"));
+            }
+        }
         Ok(Binding {
-            control: str_of(v, "control")?,
+            control,
             negative: str_of(v, "negative")?,
             positive: str_of(v, "positive")?,
             up: str_of(v, "up")?,
@@ -293,14 +418,15 @@ impl Binding {
     }
 
     /// Its reading this tick for an action of `kind` (x for one value),
-    /// with `muted` controls reading nothing.
+    /// with `muted` controls reading nothing, filtered by `device_mask`.
     pub(super) fn read(
         &self,
         kind: ActionKind,
         r: &Reader,
+        device_mask: DeviceMask,
         muted: &dyn Fn(Control) -> bool,
     ) -> Reading {
-        let o = self.options();
+        let o = self.options(device_mask);
         let one = |name: &str| -> Reading {
             match Control::parse(name) {
                 Some(c) if !muted(c) => r.read(c, &o),
@@ -308,7 +434,19 @@ impl Binding {
             }
         };
         if !self.control.is_empty() {
-            let mut out = one(&self.control);
+            let Some((chord_mods, primary)) = parse_chord(&self.control) else {
+                return Reading::default();
+            };
+            for mc in chord_mods {
+                if !mc.is_down(r, &o) {
+                    return Reading::default();
+                }
+            }
+            let mut out = if muted(primary) {
+                Reading::default()
+            } else {
+                r.read(primary, &o)
+            };
             match kind {
                 ActionKind::Button => out.value = Vec2::new(out.value.x.abs().min(1.0), 0.0),
                 ActionKind::Axis => out.value.x *= self.scale,

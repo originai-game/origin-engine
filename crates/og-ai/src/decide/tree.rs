@@ -37,8 +37,10 @@ pub struct NodeMem {
     pub since: u64,
     /// Cooldowns and commands: the first tick it may run again. Patrol and wander: waiting until.
     pub until: u64,
-    /// Wander: the point it heads for.
-    pub point: Vec3,
+    /// Wander: the point it heads for (`None` when not set; avoids `Vec3::ZERO` sentinel bugs).
+    pub point: Option<Vec3>,
+    /// True when `point` is a world-space position that must be shifted on `og.OriginShifted`.
+    pub point_is_world: bool,
 }
 
 /// An agent's memory of its behaviour.
@@ -160,7 +162,7 @@ fn reset(b: &Behaviour, mem: &mut AgentMem, i: usize) {
     n.running = false;
     n.index = 0;
     n.count = 0;
-    for c in b.nodes[i].children.clone() {
+    for &c in &b.nodes[i].children {
         reset(b, mem, c);
     }
 }
@@ -243,8 +245,9 @@ impl Walker<'_, '_> {
     }
 
     fn run(&mut self, i: usize, mem: &mut AgentMem, starting: bool) -> Status {
-        let node = &self.b.nodes[i];
-        let kids = node.children.clone();
+        let b = self.b;
+        let node = &b.nodes[i];
+        let kids: &[usize] = &node.children;
         match &node.kind {
             Kind::Selector => {
                 for (k, &c) in kids.iter().enumerate() {
@@ -294,7 +297,7 @@ impl Walker<'_, '_> {
             }
             Kind::Parallel { all } => {
                 let (mut ok, mut bad) = (0, 0);
-                for &c in &kids {
+                for &c in kids {
                     match self.tick(c, mem) {
                         Status::Success => ok += 1,
                         Status::Failure => bad += 1,
@@ -460,7 +463,8 @@ impl Walker<'_, '_> {
                 let Some(t) = self.point_of(key, mem) else {
                     return Status::Failure;
                 };
-                if pos.distance(t) <= *reach {
+                // Compare planar distance so eye_height > reach never prevents arrival.
+                if s.plane.to_plane(pos).distance(s.plane.to_plane(t)) <= *reach {
                     return Status::Success;
                 }
                 self.go(t, speed, mem);
@@ -527,18 +531,20 @@ impl Walker<'_, '_> {
                 speed,
                 wait,
             } => {
-                if starting || mem.nodes[i].point == Vec3::ZERO {
-                    mem.nodes[i].point = self.wander_point(mem.home, *radius, 0);
+                if starting || mem.nodes[i].point.is_none() {
+                    mem.nodes[i].point = Some(self.wander_point(mem.home, *radius, 0));
+                    mem.nodes[i].point_is_world = true;
                 }
                 if s.tick < mem.nodes[i].until {
                     return Status::Running;
                 }
-                let t = mem.nodes[i].point;
+                let t = mem.nodes[i].point.unwrap_or(mem.home);
                 let stuck = s.nav_status == crate::nav::STATUS_UNREACHABLE
                     && s.nav_target.distance(t) < 0.05;
                 if self.arrived_at(t) || pos.distance(t) <= s.stop_distance.max(0.15) || stuck {
                     mem.nodes[i].point =
-                        self.wander_point(mem.home, *radius, mem.nodes[i].count as u64 + 1);
+                        Some(self.wander_point(mem.home, *radius, mem.nodes[i].count as u64 + 1));
+                    mem.nodes[i].point_is_world = true;
                     mem.nodes[i].count += 1;
                     mem.nodes[i].until = s.tick + self.ticks(*wait);
                     return Status::Running;

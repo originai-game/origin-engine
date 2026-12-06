@@ -21,7 +21,7 @@ og-bundle = { path = "../og-bundle" }
 icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # The data provider and data structures the run-time dictionaries are
 # built from, at icu_segmenter's versions.
-icu_provider = { version = "2.4", default-features = false }
+icu_provider = { version = "2.4", default-features = false, features = ["sync"] }
 icu_collections = { version = "2.4", default-features = false }
 zerotrie = { version = "0.2", default-features = false, features = ["zerovec"] }
 zerovec = { version = "0.11", default-features = false }

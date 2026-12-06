@@ -26,7 +26,10 @@ mod path;
 pub mod segment;
 
 pub use model::*;
-pub use path::{Nearest, Path, PathDesc, PathKind, PathSample, SAMPLES, up_of};
+pub use path::{
+    ArcSample, BakedPath, CubicSegment, Nearest, Path, PathDesc, PathKind, PathSample, SAMPLES,
+    up_of,
+};
 
 /// Standard material and UV controls a timeline drives; all other material
 /// track names address shader parameters. Shared by author validation and
@@ -120,5 +123,76 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    #[test]
+    fn rmf_vertical_loop_has_no_gimbal_flip() {
+        // Vertical rollercoaster loop in the YZ plane going straight up (+Y) and inverted (-Z).
+        let path = Path::new(PathDesc {
+            points: vec![
+                Vec3::new(0.0, 0.0, 0.0),
+                Vec3::new(0.0, 2.0, 4.0),
+                Vec3::new(0.0, 6.0, 4.0),
+                Vec3::new(0.0, 8.0, 0.0),
+                Vec3::new(0.0, 6.0, -4.0),
+                Vec3::new(0.0, 2.0, -4.0),
+            ],
+            closed: true,
+            kind: PathKind::CatmullRom,
+            tension: 0.5,
+        })
+        .expect("valid vertical loop");
+        let steps = 128;
+        let mut prev_up = path.sample(0.0).up;
+        for i in 1..=steps {
+            let s = path.sample(i as f32 / steps as f32);
+            assert!(
+                s.up.dot(s.tangent).abs() < 1e-4,
+                "RMF up must remain orthogonal to tangent"
+            );
+            assert!(
+                s.up.dot(prev_up) > 0.85,
+                "RMF gimbal flip detected at step {i}: dot={}",
+                s.up.dot(prev_up)
+            );
+            prev_up = s.up;
+        }
+    }
+
+    #[test]
+    fn captions_whitelist_preserves_literal_angle_and_curly_brackets() {
+        let (text, speaker, pos, spans) =
+            captions::parse_markup("{\\an8}<v Ada>Press <E> for {gold} [b]now[/b] \\[literal]");
+        assert_eq!(pos, "top");
+        assert_eq!(speaker, "Ada");
+        assert_eq!(text, "Press <E> for {gold} now [literal]");
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].name, "strong");
+    }
+
+    #[test]
+    fn timeline_builder_and_f64_binary_search_eval() {
+        let tl = TimelineBuilder::new("cutscene", 10.0)
+            .transform(
+                "hero",
+                vec![
+                    TransformKey {
+                        time: 8.0,
+                        position: Some(Vec3::new(8.0, 0.0, 0.0)),
+                        ..TransformKey::default()
+                    },
+                    TransformKey {
+                        time: 2.0,
+                        position: Some(Vec3::new(2.0, 0.0, 0.0)),
+                        ..TransformKey::default()
+                    },
+                ],
+            )
+            .build();
+        let Track::Transform(tr) = &tl.tracks[0] else {
+            panic!("expected transform track");
+        };
+        let mid = eval::transform_at_f64(tr, 5.0);
+        assert!((mid.position.unwrap().x - 5.0).abs() < 1e-4);
     }
 }

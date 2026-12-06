@@ -1,7 +1,19 @@
 //! Input as the game sees it: the Input resource for polling, events for edges, og.Pointers for several pointers at once (multi-touch) and og.Gamepad for up to eight pads. All of it is world state, so it replays.
 //! Gameplay actions (og.input.defineAction) name what the player does instead of the keys that do it, in action maps the player rebinds; prompts read each action's glyph (og.input.glyph).
 //! Mouse-look (pointer lock, mouse delta, relative mouse movement): set og.PointerLock.wanted and turn the camera by og.Pointers.movement each tick.
-#![og::module(input, core(Input))]
+#![og::module(
+    input,
+    core(
+        Input,
+        Pointers,
+        Gamepad,
+        defineAction,
+        action,
+        isActionDown,
+        isActionJustPressed,
+        actionVector
+    )
+)]
 
 /// The most pointers og.Pointers tracks at once: ids 0 (the primary pointer) to 4.
 pub const MAX_POINTERS: u32 = 5;

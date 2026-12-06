@@ -31,6 +31,68 @@ use crate::resource::{Gamepad, GamepadAxis, Input, KeySet, Pointers};
 use crate::router::InputSurface;
 use og_core::glam::Vec2;
 
+/// Maximum local players supported by [`ActionMap`] (`PlayerSlot(0..7)`).
+pub const MAX_ACTION_PLAYERS: usize = 8;
+
+/// Local player index (`0..MAX_ACTION_PLAYERS`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PlayerSlot(pub u8);
+
+impl PlayerSlot {
+    pub fn new(slot: u8) -> Option<Self> {
+        ((slot as usize) < MAX_ACTION_PLAYERS).then_some(Self(slot))
+    }
+
+    #[inline]
+    pub fn index(self) -> usize {
+        (self.0 as usize).min(MAX_ACTION_PLAYERS - 1)
+    }
+}
+
+/// Which physical devices drive a [`PlayerSlot`]'s actions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DeviceMask {
+    /// Any keyboard, mouse, touch, or connected gamepad (default for player 0).
+    #[default]
+    Any,
+    /// Keyboard and mouse only.
+    KeyboardMouse,
+    /// Exactly one gamepad slot (`0..8`).
+    Pad(u8),
+    /// Keyboard/mouse plus one specific gamepad slot (`0..8`).
+    KeyboardAndPad(u8),
+    /// Touch virtual actions / touch surface for player slot (`0..8`).
+    Touch(u8),
+}
+
+impl DeviceMask {
+    #[inline]
+    pub fn allows_keyboard_mouse(self) -> bool {
+        matches!(
+            self,
+            DeviceMask::Any | DeviceMask::KeyboardMouse | DeviceMask::KeyboardAndPad(_)
+        )
+    }
+
+    #[inline]
+    pub fn allows_pad(self, pad: u8) -> bool {
+        match self {
+            DeviceMask::Any => true,
+            DeviceMask::Pad(p) | DeviceMask::KeyboardAndPad(p) => p == pad,
+            DeviceMask::KeyboardMouse | DeviceMask::Touch(_) => false,
+        }
+    }
+
+    #[inline]
+    pub fn allows_touch(self, player: u8) -> bool {
+        match self {
+            DeviceMask::Any => player == 0,
+            DeviceMask::Touch(p) => p == player,
+            _ => false,
+        }
+    }
+}
+
 /// A one-axis analog source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Axis {
@@ -336,6 +398,8 @@ pub struct Reading {
 pub struct ReadOptions {
     /// Overrides the pad's dead zone when above 0.
     pub deadzone: f32,
+    /// Restricts reads to the player's assigned devices.
+    pub device_mask: DeviceMask,
 }
 
 impl Reader<'_> {
@@ -372,6 +436,9 @@ impl Reader<'_> {
         let mut r = Reading::default();
         match control {
             Control::Key(i) => {
+                if !o.device_mask.allows_keyboard_mouse() {
+                    return r;
+                }
                 let i = i as usize;
                 let on = self.input.contains(KeySet::Down, i);
                 r.value.x = f32::from(u8::from(on));
@@ -382,6 +449,9 @@ impl Reader<'_> {
                 }
             }
             Control::Mouse(b) => {
+                if !o.device_mask.allows_keyboard_mouse() {
+                    return r;
+                }
                 let bit = b.bit();
                 let on = self.input.buttons & bit != 0;
                 r.value.x = f32::from(u8::from(on));
@@ -393,6 +463,9 @@ impl Reader<'_> {
             }
             Control::PadButton(i) => {
                 for pad in 0..MAX_GAMEPADS as u32 {
+                    if !o.device_mask.allows_pad(pad as u8) {
+                        continue;
+                    }
                     let (held, pressed, released) = self.pads.masks(pad);
                     let bit = 1u32 << i;
                     if held & bit != 0 || pressed & bit != 0 {
@@ -406,6 +479,9 @@ impl Reader<'_> {
                 }
             }
             Control::Touch => {
+                if !matches!(o.device_mask, DeviceMask::Any | DeviceMask::Touch(_)) {
+                    return r;
+                }
                 for id in self.touch_ids() {
                     if self.pointers.down(id) {
                         r.value.x = 1.0;
@@ -419,14 +495,35 @@ impl Reader<'_> {
             }
             Control::Axis(axis, half) => {
                 let (v, device) = match axis {
-                    Axis::MouseX => (self.pointers.movement.x, Device::KeyboardMouse),
-                    Axis::MouseY => (-self.pointers.movement.y, Device::KeyboardMouse),
-                    Axis::WheelX => (self.input.wheel.x / 100.0, Device::KeyboardMouse),
-                    Axis::WheelY => (-self.input.wheel.y / 100.0, Device::KeyboardMouse),
+                    Axis::MouseX => {
+                        if !o.device_mask.allows_keyboard_mouse() {
+                            return r;
+                        }
+                        (self.pointers.movement.x, Device::KeyboardMouse)
+                    }
+                    Axis::MouseY => {
+                        if !o.device_mask.allows_keyboard_mouse() {
+                            return r;
+                        }
+                        (-self.pointers.movement.y, Device::KeyboardMouse)
+                    }
+                    Axis::WheelX => {
+                        if !o.device_mask.allows_keyboard_mouse() {
+                            return r;
+                        }
+                        (self.input.wheel.x / 100.0, Device::KeyboardMouse)
+                    }
+                    Axis::WheelY => {
+                        if !o.device_mask.allows_keyboard_mouse() {
+                            return r;
+                        }
+                        (-self.input.wheel.y / 100.0, Device::KeyboardMouse)
+                    }
                     Axis::Pad(a) => {
                         let mut best = (0.0f32, Device::Xbox);
                         for pad in 0..MAX_GAMEPADS as u32 {
-                            if !self.pads.is_connected(pad) {
+                            if !o.device_mask.allows_pad(pad as u8) || !self.pads.is_connected(pad)
+                            {
                                 continue;
                             }
                             let v = match half {
@@ -456,6 +553,9 @@ impl Reader<'_> {
             }
             Control::Axis2(a) => match a {
                 Axis2::Mouse => {
+                    if !o.device_mask.allows_keyboard_mouse() {
+                        return r;
+                    }
                     let m = self.pointers.movement;
                     r.value = Vec2::new(m.x, -m.y);
                     if r.value != Vec2::ZERO {
@@ -469,7 +569,7 @@ impl Reader<'_> {
                         (GamepadAxis::RightX, GamepadAxis::RightY)
                     };
                     for pad in 0..MAX_GAMEPADS as u32 {
-                        if !self.pads.is_connected(pad) {
+                        if !o.device_mask.allows_pad(pad as u8) || !self.pads.is_connected(pad) {
                             continue;
                         }
                         let raw = Vec2::new(self.pads.axis(ax, pad), -self.pads.axis(ay, pad));

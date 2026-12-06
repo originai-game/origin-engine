@@ -170,25 +170,29 @@ pub fn og_ai_get(world: u32, entity: f64, key: String) -> Option<WireValue> {
 }
 
 pub fn og_ai_set(world: u32, entity: f64, key: String, value: &[u8]) -> Result<(), String> {
-    let r = (|| -> Result<(), String> {
-        if og_ai::BUILTIN_KEYS.contains(&key.as_str()) {
-            return Err(format!(
-                "'{key}' is written by og.ai every think; set a key of your own"
-            ));
-        }
-        let v = from_wire(&wire::decode::<WireValue>(Some(value), "value")?)
-            .ok_or("the value is a number, a boolean, a point {x, y, z} or an entity {entity}")?;
-        let s = system(world).ok_or("this world has no og.ai")?;
-        if s.set(Entity::from_bits(handle(entity)), &key, v) {
-            Ok(())
-        } else {
-            Err("the agent has not thought yet: set its keys from the tick after its first".into())
-        }
-    })();
-    match r {
-        Ok(()) => Ok(()),
-        Err(e) => Err(e),
+    if og_ai::BUILTIN_KEYS.contains(&key.as_str()) {
+        return Err(format!(
+            "'{key}' is written by og.ai every think; set a key of your own"
+        ));
     }
+    let v = from_wire(&wire::decode::<WireValue>(Some(value), "value")?)
+        .ok_or("the value is a number, a boolean, a point {x, y, z} or an entity {entity}")?;
+    let s = system(world).ok_or("this world has no og.ai")?;
+    let e = Entity::from_bits(handle(entity));
+    if s.set(e, &key, v) {
+        return Ok(());
+    }
+    // Spawn-tick `og.ai.set()`: auto-upsert Memory for an alive `og.AiAgent`
+    // entity before its first think rather than failing on the spawn tick.
+    if crate::engine::running(world).is_none() {
+        let eng = engine(world)?;
+        let w = eng.world()?;
+        if !w.is_alive(e) || w.get::<og_ai::AiAgent>(e).is_err() {
+            return Err("the entity is not an alive og.AiAgent".into());
+        }
+    }
+    s.set_upsert(e, &key, v);
+    Ok(())
 }
 
 /// `og.ai.restart`: the agent's behaviour starts afresh at its next think.

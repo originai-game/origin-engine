@@ -27,7 +27,8 @@ use crate::decide::tree::{self, AgentMem, Effects, NodeMem, Senses};
 use crate::nav::Plane;
 use crate::nav::system::Transform;
 use crate::sense::{
-    Hearing, NEVER, Noise, Parent, Perceivable, Perception, Seen, SightRay, lineage, world_position,
+    Hearing, NEVER, Noise, Parent, Perceivable, Perception, Seen, SightRay, SquadBlackboard,
+    ThreatEntry, ThreatTable, lineage, world_position,
 };
 use block::AiBlock;
 use og_core::IdMap;
@@ -81,9 +82,20 @@ struct State {
     /// How far og.WorldOrigin has moved the world's zero (R12): what the
     /// behaviours' authored points are offset by.
     origin: Vec3,
+    /// Shared per-squad key-value blackboards.
+    squads: SquadBlackboard,
+    /// Per-agent multi-target threat tables.
+    threats: IdMap<u64, ThreatTable>,
     commands: Vec<(String, Vec<String>)>,
     warnings: Vec<String>,
     warned: std::collections::BTreeSet<String>,
+}
+
+fn splitmix64(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -94,6 +106,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Debug, Default)]
 pub struct Behaviours {
     pub entries: IdMap<u64, Arc<Behaviour>>,
+    hashes: IdMap<u64, u64>,
     next: u64,
 }
 
@@ -101,16 +114,22 @@ impl Behaviours {
     pub fn insert(&mut self, b: Behaviour) -> u64 {
         self.next += 1;
         let h = self.next | (1u64 << 32);
+        let hash = b.asset_hash();
+        self.hashes.insert(h, hash);
         self.entries.insert(h, Arc::new(b));
         h
     }
 
     /// What handle `h` names, independent of the order behaviours were
-    /// loaded in: the behaviour's name and a hash of what it parsed to
+    /// loaded in: the behaviour's name and a binary hash of its contents
     /// (`patrol #1f…`); `None` for a handle this engine never gave.
     pub fn name(&self, h: u64) -> Option<String> {
         let b = self.entries.get(&h)?;
-        let hash = og_core::hash::hash_bytes(format!("{b:?}").as_bytes());
+        let hash = self
+            .hashes
+            .get(&h)
+            .copied()
+            .unwrap_or_else(|| b.asset_hash());
         Some(format!("{} #{hash:016x}", b.name))
     }
     pub fn get(&self, h: u64) -> Option<Arc<Behaviour>> {
@@ -200,6 +219,65 @@ impl AiSystem {
             }
             None => false,
         }
+    }
+
+    /// Sets a blackboard value, creating an unstarted [`AgentMem`] if the agent
+    /// has not thought yet (spawn-tick `og.ai.set()` support).
+    pub fn set_upsert(&self, e: Entity, key: &str, value: Value) {
+        let mut st = lock(&self.state);
+        st.mems
+            .entry(e.to_bits())
+            .or_default()
+            .keys
+            .insert(key.to_string(), value);
+    }
+
+    /// Writes a key to a shared squad blackboard.
+    pub fn squad_set(&self, squad_id: u32, key: &str, value: Value) {
+        lock(&self.state).squads.set(squad_id, key, value);
+    }
+
+    /// Reads a key from a shared squad blackboard.
+    pub fn squad_get(&self, squad_id: u32, key: &str) -> Option<Value> {
+        lock(&self.state).squads.get(squad_id, key)
+    }
+
+    /// Clears a squad's blackboard entries.
+    pub fn squad_clear(&self, squad_id: u32) {
+        lock(&self.state).squads.clear_squad(squad_id);
+    }
+
+    /// Adds threat for `target` on `agent`'s multi-target [`ThreatTable`].
+    pub fn threat_add(&self, agent: Entity, target: Entity, amount: f32, tick: u64) {
+        lock(&self.state)
+            .threats
+            .entry(agent.to_bits())
+            .or_default()
+            .add_threat(target.to_bits(), amount, tick);
+    }
+
+    /// Decays all threats on `agent`'s [`ThreatTable`].
+    pub fn threat_decay(&self, agent: Entity, dt: f32, rate: f32) {
+        let mut st = lock(&self.state);
+        if let Some(table) = st.threats.get_mut(&agent.to_bits()) {
+            table.decay(dt, rate);
+            if table.is_empty() {
+                st.threats.remove(&agent.to_bits());
+            }
+        }
+    }
+
+    /// Returns the highest-threat entry for `agent`, if any.
+    pub fn threat_top(&self, agent: Entity) -> Option<ThreatEntry> {
+        lock(&self.state)
+            .threats
+            .get(&agent.to_bits())
+            .and_then(ThreatTable::top)
+    }
+
+    /// Clears all threats on `agent`.
+    pub fn threat_clear(&self, agent: Entity) {
+        lock(&self.state).threats.remove(&agent.to_bits());
     }
 
     /// What an agent is doing, for the probe's dumps: its behaviour, state,
@@ -394,13 +472,31 @@ fn run(
     for a in ctx.query(1)? {
         for &e in a.entities() {
             let p = ctx.get::<Perceivable>(e)?;
-            let t = ctx.get::<Transform>(e)?;
+            let wpos = world_position(ctx, e);
             targets.push(Seen {
                 e,
-                pos: t.position + Vec3::Y * p.eye_height,
+                pos: wpos + Vec3::Y * p.eye_height,
                 team: p.team,
             });
         }
+    }
+    let mut max_sight = 0.0f32;
+    for &e in &agents {
+        if let Ok(p) = ctx.get::<Perception>(e)
+            && p.sight.is_finite()
+        {
+            max_sight = max_sight.max(p.sight);
+        }
+    }
+    let cell_size = max_sight.clamp(8.0, 64.0);
+    let mut target_grid: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
+    for (ti, t) in targets.iter().enumerate() {
+        let p2 = plane.to_plane(t.pos);
+        let cell = (
+            (p2.x / cell_size).floor() as i32,
+            (p2.y / cell_size).floor() as i32,
+        );
+        target_grid.entry(cell).or_default().push(ti);
     }
     let mut st = lock(&sys.state);
     // Sounds: spatial sources that started (delivered this tick), and game
@@ -425,6 +521,7 @@ fn run(
         st.forward.clear();
         st.seen_tick.clear();
         st.heard_tick.clear();
+        st.threats.clear();
         return Ok(());
     }
     let alive: std::collections::BTreeSet<u64> =
@@ -433,13 +530,14 @@ fn run(
     st.forward.retain(|k, _| alive.contains(k));
     st.seen_tick.retain(|k, _| alive.contains(k));
     st.heard_tick.retain(|k, _| alive.contains(k));
+    st.threats.retain(|k, _| alive.contains(k));
     let behaviours = lock(&sys.behaviours);
-    for (n, &e) in agents.iter().enumerate() {
+    for &e in &agents {
         let key = e.to_bits();
         let xf = ctx.get::<Transform>(e)?;
-        let pos = xf.position;
+        let pos = world_position(ctx, e);
         let nav = ctx.get::<crate::nav::NavAgent>(e).ok();
-        // 1. Perception.
+        // 1. Perception (spatial hash grid over world-space perceivables).
         if let Ok(mut p) = ctx.get::<Perception>(e) {
             let eye = pos + Vec3::Y * p.eye_height;
             let moving = nav
@@ -466,34 +564,48 @@ fn run(
             };
             let cos_half = og_core::math::cos((p.fov.clamp(0.0, 360.0) * 0.5).to_radians());
             let mut best: Option<(f32, Entity, Vec3)> = None;
-            for t in &targets {
-                if t.e == e || t.team == p.team {
-                    continue;
-                }
-                let d = t.pos - eye;
-                let dist = d.length();
-                if dist > p.sight {
-                    continue;
-                }
-                if p.fov < 360.0 && fwd2 != Vec2::ZERO && dist > 1e-4 {
-                    let dir = plane.to_plane(d).normalize_or_zero();
-                    if dir.dot(fwd2.normalize()) < cos_half {
-                        continue;
+            if p.sight > 0.0 && !target_grid.is_empty() {
+                let eye2 = plane.to_plane(eye);
+                let cx = (eye2.x / cell_size).floor() as i32;
+                let cy = (eye2.y / cell_size).floor() as i32;
+                let reach = (p.sight / cell_size).ceil() as i32;
+                for gy in (cy - reach)..=(cy + reach) {
+                    for gx in (cx - reach)..=(cx + reach) {
+                        let Some(bucket) = target_grid.get(&(gx, gy)) else {
+                            continue;
+                        };
+                        for &ti in bucket {
+                            let t = &targets[ti];
+                            if t.e == e || t.team == p.team {
+                                continue;
+                            }
+                            let d = t.pos - eye;
+                            let dist = d.length();
+                            if dist > p.sight {
+                                continue;
+                            }
+                            if p.fov < 360.0 && fwd2 != Vec2::ZERO && dist > 1e-4 {
+                                let dir = plane.to_plane(d).normalize_or_zero();
+                                if dir.dot(fwd2.normalize()) < cos_half {
+                                    continue;
+                                }
+                            }
+                            if p.occlude
+                                && dist > 1e-4
+                                && let Some(ray) = &desc.ray
+                                && let Some((hd, he)) = ray(eye, d / dist, dist, p.occluder_mask, e)
+                                && he != t.e
+                                && hd < dist - 0.05
+                            {
+                                continue;
+                            }
+                            if best.is_none_or(|(bd, be, _)| {
+                                dist < bd || (dist == bd && t.e.to_bits() < be.to_bits())
+                            }) {
+                                best = Some((dist, t.e, t.pos));
+                            }
+                        }
                     }
-                }
-                if p.occlude
-                    && dist > 1e-4
-                    && let Some(ray) = &desc.ray
-                    && let Some((hd, he)) = ray(eye, d / dist, dist, p.occluder_mask, e)
-                    && he != t.e
-                    && hd < dist - 0.05
-                {
-                    continue;
-                }
-                if best.is_none_or(|(bd, be, _)| {
-                    dist < bd || (dist == bd && t.e.to_bits() < be.to_bits())
-                }) {
-                    best = Some((dist, t.e, t.pos));
                 }
             }
             match best {
@@ -562,7 +674,7 @@ fn run(
             continue;
         };
         let every = agent.think_every_ticks.max(1) as u64;
-        if !(tick + n as u64).is_multiple_of(every) {
+        if (tick % every) != (splitmix64(key) % every) {
             continue;
         }
         let perception = ctx.get::<Perception>(e).ok();
@@ -572,6 +684,11 @@ fn run(
         if !mem.started || mem.behaviour != agent.behaviour || mem.nodes.len() != b.nodes.len() {
             // A first think, another behaviour or a restart: start afresh, at
             // the speed it started with unless this is its first think.
+            let pre_keys = if !mem.started && mem.behaviour == 0 {
+                std::mem::take(&mut mem.keys)
+            } else {
+                BTreeMap::new()
+            };
             let speed = if mem.behaviour != 0 {
                 mem.base_speed
             } else {
@@ -585,16 +702,17 @@ fn run(
             }
             mem = AgentMem {
                 behaviour: agent.behaviour,
+                keys: pre_keys,
                 ..AgentMem::default()
             };
             tree::start(&b, &mut mem, pos, speed, tick);
         }
         let locate = |h: u64| -> Option<Vec3> {
             let t = Entity::from_bits(h);
-            if !ctx.is_alive(t) {
+            if !ctx.is_alive(t) || ctx.get::<Transform>(t).is_err() {
                 return None;
             }
-            ctx.get::<Transform>(t).ok().map(|t| t.position)
+            Some(world_position(ctx, t))
         };
         let elapsed = (tick - mem.state_since) as f64 / rate as f64;
         let resolve = |k: &str, mem: &AgentMem| -> Option<Value> {
@@ -722,4 +840,80 @@ fn run(
         st.mems.insert(key, mem);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::decide::asset::{Action, Check, Kind, Node, Op};
+
+    #[test]
+    fn spawn_tick_set_upsert_survives_first_think() {
+        let mut world = World::new(&og_ecs::WorldDesc::default()).unwrap();
+        let sys = install(
+            &mut world,
+            &[],
+            AiDesc {
+                plane: Plane::Xz,
+                ray: None,
+                sink: None,
+                behaviours: None,
+                hearing: None,
+            },
+        )
+        .unwrap();
+        let b = Behaviour {
+            name: "guard".into(),
+            keys: vec![("alert".into(), Value::Num(0.0))],
+            routes: Vec::new(),
+            nodes: vec![
+                Node {
+                    kind: Kind::Check(Check {
+                        operand: "alert".into(),
+                        op: Op::AtLeast,
+                        value: Value::Num(5.0),
+                        against: None,
+                    }),
+                    name: "check_alert".into(),
+                    children: Vec::new(),
+                },
+                Node {
+                    kind: Kind::Action(Action::Stop),
+                    name: "stop".into(),
+                    children: Vec::new(),
+                },
+                Node {
+                    kind: Kind::Sequence,
+                    name: "root".into(),
+                    children: vec![0, 1],
+                },
+            ],
+            root: Root::Tree(2),
+            subtrees: Vec::new(),
+        };
+        let bh = lock(&sys.behaviours).insert(b);
+        let e = world
+            .spawn((
+                Transform::default(),
+                AiAgent {
+                    behaviour: bh,
+                    ..AiAgent::default()
+                },
+            ))
+            .unwrap();
+        // Spawn-tick upsert BEFORE any tick runs!
+        sys.set_upsert(e, "alert", Value::Num(10.0));
+        sys.squad_set(1, "rally", Value::Vec(Vec3::new(3.0, 0.0, 4.0)));
+        sys.threat_add(e, Entity::from_bits(99), 50.0, 0);
+
+        world.step().unwrap();
+
+        assert_eq!(sys.get(e, "alert"), Some(Value::Num(10.0)));
+        assert_eq!(world.get::<AiAgent>(e).unwrap().status, crate::AI_SUCCESS);
+        assert_eq!(
+            sys.squad_get(1, "rally"),
+            Some(Value::Vec(Vec3::new(3.0, 0.0, 4.0)))
+        );
+        assert_eq!(sys.threat_top(e).map(|t| t.entity), Some(99));
+    }
 }

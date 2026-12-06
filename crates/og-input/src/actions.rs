@@ -19,8 +19,8 @@
 //! action at its threshold and releases it under three quarters of it.
 
 use crate::control::{
-    Axis, Axis2, Control, Half, PadDeadzone, ReadOptions, Reader, Reading, Shape, deadzone,
-    deadzone2,
+    Axis, Axis2, Control, DeviceMask, Half, MAX_ACTION_PLAYERS, PadDeadzone, PlayerSlot,
+    ReadOptions, Reader, Reading, Shape, deadzone, deadzone2,
 };
 use crate::event::{GAMEPAD_BUTTONS, MAX_GAMEPADS, dequantize_subtick, quantize_subtick};
 use crate::glyph::{Device, Glyph};
@@ -330,7 +330,7 @@ struct Capture {
     disarmed: u64,
 }
 
-/// One action's state between ticks.
+/// One action's state between ticks, per player slot.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Runtime {
     state: ActionState,
@@ -346,6 +346,12 @@ struct Runtime {
     /// An aimed touch button of it was over a cancel target at the last
     /// sample: its release then is cancelled.
     cancelling: bool,
+    /// Ticks continuously held while raw is down (for Hold/Tap TriggerMode).
+    hold_ticks: u16,
+    /// True once `TriggerMode::Hold` has triggered during the current press.
+    hold_fired: bool,
+    /// Tick of the previous tap press (for `TriggerMode::DoubleTap`).
+    last_tap_tick: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -358,7 +364,9 @@ struct Action {
     current: Option<Vec<Binding>>,
     /// The player's toggle, when set.
     toggle: Option<bool>,
-    rt: Runtime,
+    /// Trigger mode for button actions (`Instant`, `Hold`, `Tap`, `DoubleTap`).
+    trigger: TriggerMode,
+    rts: [Runtime; MAX_ACTION_PLAYERS],
 }
 
 impl Action {
@@ -489,9 +497,22 @@ fn senses_of(v: &Value) -> Result<Senses, String> {
     Ok(out)
 }
 
+fn default_player_devices() -> [DeviceMask; MAX_ACTION_PLAYERS] {
+    [
+        DeviceMask::Any,
+        DeviceMask::Pad(1),
+        DeviceMask::Pad(2),
+        DeviceMask::Pad(3),
+        DeviceMask::Pad(4),
+        DeviceMask::Pad(5),
+        DeviceMask::Pad(6),
+        DeviceMask::Pad(7),
+    ]
+}
+
 /// Gameplay actions, their bindings and state, and the player's
 /// settings: see the module docs.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct ActionMap {
     actions: Vec<Action>,
     /// Loaded bindings of actions not defined yet, applied when they are.
@@ -499,6 +520,8 @@ pub struct ActionMap {
     pending_toggles: BTreeMap<String, bool>,
     contexts: Vec<String>,
     deadzones: [PadDeadzone; MAX_GAMEPADS],
+    /// Per-player device routing masks (`PlayerSlot(0..7)`).
+    player_devices: [DeviceMask; MAX_ACTION_PLAYERS],
     /// The player's sensitivities of axis actions, by action name (kept
     /// for an action not defined yet, as loaded bindings are).
     senses: BTreeMap<String, Senses>,
@@ -526,6 +549,30 @@ pub struct ActionMap {
     rev: u64,
 }
 
+impl Default for ActionMap {
+    fn default() -> Self {
+        Self {
+            actions: Vec::new(),
+            pending: BTreeMap::new(),
+            pending_toggles: BTreeMap::new(),
+            contexts: Vec::new(),
+            deadzones: [PadDeadzone::default(); MAX_GAMEPADS],
+            player_devices: default_player_devices(),
+            senses: BTreeMap::new(),
+            device: Device::default(),
+            capture: None,
+            captured: CaptureState::default(),
+            tick: 0,
+            deflected: 0,
+            rumble: Vec::new(),
+            surface: InputSurface::default(),
+            virtual_actions: Vec::new(),
+            taken: Vec::new(),
+            rev: 0,
+        }
+    }
+}
+
 /// An [`ActionMap`] shared between its system, its state block and the API.
 pub type SharedActions = Arc<Mutex<ActionMap>>;
 
@@ -551,7 +598,16 @@ impl ActionMap {
 
     /// Defines an action, or redefines one (its state stays when its kind
     /// does, and the player's bindings stay while they fit it).
-    pub fn define(&mut self, mut desc: ActionDesc) -> Result<(), String> {
+    pub fn define(&mut self, desc: ActionDesc) -> Result<(), String> {
+        self.define_with_trigger(desc, TriggerMode::Instant)
+    }
+
+    /// Defines an action with an explicit [`TriggerMode`].
+    pub fn define_with_trigger(
+        &mut self,
+        mut desc: ActionDesc,
+        trigger: TriggerMode,
+    ) -> Result<(), String> {
         if desc.context.is_empty() {
             desc.context = DEFAULT_CONTEXT.into();
         }
@@ -562,12 +618,13 @@ impl ActionMap {
             Some(i) => {
                 let a = &mut self.actions[i];
                 if a.desc.kind != kind {
-                    a.rt = Runtime::default();
+                    a.rts = [Runtime::default(); MAX_ACTION_PLAYERS];
                 }
                 if a.current.as_deref().is_some_and(|c| !fits(c)) {
                     a.current = None;
                 }
                 a.desc = desc;
+                a.trigger = trigger;
                 self.rev += 1;
                 if a.current.as_deref() == Some(a.desc.bindings.as_slice()) {
                     a.current = None;
@@ -589,11 +646,24 @@ impl ActionMap {
                     hash,
                     current,
                     toggle,
-                    rt: Runtime::default(),
+                    trigger,
+                    rts: [Runtime::default(); MAX_ACTION_PLAYERS],
                 });
             }
         }
         Ok(())
+    }
+
+    /// Sets the [`TriggerMode`] for a defined button action.
+    pub fn set_trigger(&mut self, name: &str, trigger: TriggerMode) -> Result<(), String> {
+        let i = self.known(name)?;
+        self.actions[i].trigger = trigger;
+        Ok(())
+    }
+
+    /// Returns the configured [`TriggerMode`] for an action.
+    pub fn trigger(&self, name: &str) -> Option<TriggerMode> {
+        self.find(name).map(|i| self.actions[i].trigger)
     }
 
     /// A count that moves whenever an action's bindings may have changed
@@ -627,19 +697,40 @@ impl ActionMap {
             .collect()
     }
 
-    /// An action's state this tick (`None`: no such action).
-    pub fn state(&self, name: &str) -> Option<ActionState> {
-        self.find(name).map(|i| self.actions[i].rt.state)
+    /// Assigns a physical [`DeviceMask`] to local player `player` (`0..7`).
+    pub fn assign_player_device(&mut self, player: PlayerSlot, mask: DeviceMask) {
+        self.player_devices[player.index()] = mask;
     }
 
-    /// Takes the action's buffered press: true once for a press, in the
+    /// Returns the assigned [`DeviceMask`] for local player `player`.
+    pub fn player_device(&self, player: PlayerSlot) -> DeviceMask {
+        self.player_devices[player.index()]
+    }
+
+    /// An action's state this tick for player 0 (`None`: no such action).
+    pub fn state(&self, name: &str) -> Option<ActionState> {
+        self.state_for(PlayerSlot(0), name)
+    }
+
+    /// An action's state this tick for `player` (`None`: no such action).
+    pub fn state_for(&self, player: PlayerSlot, name: &str) -> Option<ActionState> {
+        self.find(name)
+            .map(|i| self.actions[i].rts[player.index()].state)
+    }
+
+    /// Takes player 0's buffered press: true once for a press, in the
     /// tick it went down or the `bufferTicks` after; false for an unknown
     /// action, one with no press waiting, or a press already taken.
     pub fn consume(&mut self, name: &str) -> bool {
+        self.consume_for(PlayerSlot(0), name)
+    }
+
+    /// Takes `player`'s buffered press for `name`.
+    pub fn consume_for(&mut self, player: PlayerSlot, name: &str) -> bool {
         let Some(i) = self.find(name) else {
             return false;
         };
-        let rt = &mut self.actions[i].rt;
+        let rt = &mut self.actions[i].rts[player.index()];
         let taken = rt.state.buffered;
         rt.unconsumed = None;
         rt.state.buffered = false;
@@ -651,13 +742,13 @@ impl ActionMap {
         self.find(name).map(|i| self.actions[i].bindings())
     }
 
-    /// Every action's state and bindings (what og-ui's actions follow).
+    /// Every action's state and bindings for player 0 (what og-ui's actions follow).
     pub fn feed(&self) -> Vec<ActionFeed> {
         self.actions
             .iter()
             .map(|a| ActionFeed {
                 name: a.desc.name.clone(),
-                state: a.rt.state,
+                state: a.rts[0].state,
                 bindings: a.bindings().to_vec(),
             })
             .collect()

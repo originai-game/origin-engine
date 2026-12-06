@@ -29,12 +29,12 @@ pub mod system;
 pub use flow::FlowField;
 pub use grid::{Algorithm, BLOCKED, Grid, GridPath, Scratch};
 pub use mesh::{
-    Filter, Heightfield, Link, LinkKind, MeshPath, NavMesh, NavParams, Obstacle, PathLink, Poly,
-    PolyRef, Shape, Span, Tile,
+    Filter, Heightfield, Link, LinkKind, MeshPath, NavMesh, NavParams, NavRayHit, Obstacle,
+    PathLink, PathScratch, Poly, PolyRef, Shape, Span, Tile,
 };
 pub use system::{
     Crowd, Nav, NavAgent, NavDesc, NavFilter, NavLinkReached, NavSystem, Navs, OFF_PATH,
     PLANS_PER_TICK, Plan, Plane, Raycaster, STATUS_ARRIVED, STATUS_IDLE, STATUS_MOVING,
     STATUS_ON_LINK, STATUS_PARTIAL, STATUS_UNREACHABLE, SYSTEM_NAME, SharedNavs, Steering,
-    Traverse, enable_crowds, enable_filters, enable_links, install, plan,
+    Traverse, enable_crowds, enable_filters, enable_links, install, plan, plan_with_scratch,
 };

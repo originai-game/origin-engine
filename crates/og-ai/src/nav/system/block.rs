@@ -24,6 +24,8 @@ struct Saved {
     /// grid counted down, or it was written before grids could): each
     /// grid then keeps the way it was made.
     rows_down: Option<Vec<u64>>,
+    /// Round-robin planning cursor.
+    plan_cursor: u32,
 }
 
 /// The edit count each grid or navmesh had when its newest path was
@@ -56,6 +58,8 @@ mod tag {
     /// The grids whose rows game code counts down from the top (a grid
     /// made over a tilemap), when there is one.
     pub const ROWS_DOWN: u16 = 6;
+    /// Round-robin planning cursor (`State::plan_cursor`), when non-zero.
+    pub const PLAN_CURSOR: u16 = 7;
 }
 
 fn put_traverse(w: &mut ByteWriter<'_>, t: &Traverse) {
@@ -356,6 +360,11 @@ impl StateBlock for NavBlock {
                 }
                 sections.push((tag::ROWS_DOWN, b));
             }
+            if st.plan_cursor != 0 {
+                let mut b = Vec::new();
+                ByteWriter::new(&mut b).u32(st.plan_cursor);
+                sections.push((tag::PLAN_CURSOR, b));
+            }
             og_ecs::trailer::write(out, &sections);
         };
         write_into(&mut buf);
@@ -424,10 +433,14 @@ impl StateBlock for NavBlock {
         let mut versions = BTreeMap::new();
         let mut origin = Vec3::ZERO;
         let mut rows_down = None;
+        let mut plan_cursor = 0u32;
         for (t, body) in og_ecs::trailer::read(SYSTEM_NAME, r.rest())? {
             let mut r = ByteReader::new(body, "the og.nav state block");
             if t == tag::ORIGIN {
                 origin = r.vec3()?;
+            }
+            if t == tag::PLAN_CURSOR {
+                plan_cursor = r.u32()?;
             }
             if t == tag::ROWS_DOWN {
                 let mut list = Vec::new();
@@ -508,6 +521,7 @@ impl StateBlock for NavBlock {
             versions,
             origin,
             rows_down,
+            plan_cursor,
         }))
     }
 
@@ -516,9 +530,11 @@ impl StateBlock for NavBlock {
         let Some(saved) = decoded.and_then(|d| d.downcast::<Saved>().ok()) else {
             st.paths.clear();
             st.origin = Vec3::ZERO;
+            st.plan_cursor = 0;
             return;
         };
         st.origin = saved.origin;
+        st.plan_cursor = saved.plan_cursor;
         let mut versions = path_versions(saved.paths.values());
         versions.extend(saved.versions);
         st.paths = saved.paths;
@@ -550,27 +566,17 @@ impl StateBlock for NavBlock {
         }
         for (h, list) in saved.obstacles {
             if let Some(Nav::Mesh(m)) = navs.get_mut(h) {
-                let have: Vec<(u32, Shape)> = m.obstacles().map(|(k, o)| (k, o.clone())).collect();
-                if have != list {
-                    for (k, _) in have {
-                        m.carve(k, None);
-                    }
-                    for (k, o) in list {
-                        m.carve(k, Some(o));
-                    }
-                }
+                let want_obs: BTreeMap<u32, Shape> = list.into_iter().collect();
+                let want_areas: BTreeMap<u32, (Shape, u8)> = saved
+                    .areas
+                    .get(&h)
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(k, s, a)| (k, (s, a)))
+                    .collect();
+                m.apply_edits(want_obs, want_areas);
                 m.restore_links(saved_links.remove(&h));
-                let want = saved.areas.get(&h).cloned().unwrap_or_default();
-                let have: Vec<(u32, Shape, u8)> =
-                    m.areas().map(|(k, (s, a))| (k, s.clone(), *a)).collect();
-                if have != want {
-                    for (k, ..) in have {
-                        m.set_area(k, None);
-                    }
-                    for (k, s, a) in want {
-                        m.set_area(k, Some((s, a)));
-                    }
-                }
             }
         }
         // Rebuilding the grids and meshes above counted edits of its own:

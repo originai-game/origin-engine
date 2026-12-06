@@ -3,6 +3,56 @@
 
 use super::*;
 
+/// Reusable A* scratch buffers for [`NavMesh::find_path_filtered_with_scratch`],
+/// eliminating per-query `BTreeMap` and `BinaryHeap` allocations via generation stamps.
+#[derive(Clone, Debug, Default)]
+pub struct PathScratch {
+    tile_offsets: Vec<usize>,
+    g_stamp: Vec<u32>,
+    closed_stamp: Vec<u32>,
+    via_stamp: Vec<u32>,
+    g_cost: Vec<f32>,
+    parent: Vec<PolyRef>,
+    entry_pos: Vec<Vec3>,
+    via: Vec<(u32, bool)>,
+    epoch: u32,
+    open: BinaryHeap<Reverse<(u32, u32, PolyRef)>>,
+}
+
+impl PathScratch {
+    fn prepare(&mut self, mesh: &NavMesh) {
+        self.tile_offsets.clear();
+        let mut total = 0usize;
+        for tile in &mesh.tiles {
+            self.tile_offsets.push(total);
+            total += tile.polys.len();
+        }
+        if self.g_stamp.len() < total {
+            self.g_stamp.resize(total, 0);
+            self.closed_stamp.resize(total, 0);
+            self.via_stamp.resize(total, 0);
+            self.g_cost.resize(total, 0.0);
+            self.parent.resize(total, NONE);
+            self.entry_pos.resize(total, Vec3::ZERO);
+            self.via.resize(total, (0, false));
+        }
+        self.epoch = self.epoch.wrapping_add(1);
+        if self.epoch == 0 {
+            self.g_stamp.fill(0);
+            self.closed_stamp.fill(0);
+            self.via_stamp.fill(0);
+            self.epoch = 1;
+        }
+        self.open.clear();
+    }
+
+    #[inline]
+    fn idx(&self, r: PolyRef) -> usize {
+        let (t, p) = split_ref(r);
+        self.tile_offsets[t] + p
+    }
+}
+
 impl NavMesh {
     /// The shortest polygon corridor from `start` to `end` (A* over
     /// polygons through edge midpoints), then the funnel's corners.
@@ -20,35 +70,57 @@ impl NavMesh {
         extent: Vec3,
         filter: &Filter,
     ) -> Option<MeshPath> {
+        let mut scratch = PathScratch::default();
+        self.find_path_filtered_with_scratch(start, end, extent, filter, &mut scratch)
+    }
+
+    /// [`Self::find_path_filtered`] reusing `scratch` across queries with zero
+    /// `BTreeMap` allocations.
+    pub fn find_path_filtered_with_scratch(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        extent: Vec3,
+        filter: &Filter,
+        scratch: &mut PathScratch,
+    ) -> Option<MeshPath> {
         let (sref, spt) = self.nearest(start, extent)?;
         let (eref, ept) = self.nearest(end, extent)?;
-        let mut g: BTreeMap<PolyRef, (f32, PolyRef, Vec3)> = BTreeMap::new();
-        let mut closed: BTreeMap<PolyRef, ()> = BTreeMap::new();
-        let mut open: BinaryHeap<Reverse<(u32, u32, PolyRef)>> = BinaryHeap::new();
+        scratch.prepare(self);
+        let epoch = scratch.epoch;
         let key = |x: f32| x.max(0.0).to_bits();
         // The heuristic at the cheapest area's cost, so it never overestimates
         // (1 without a filter: the distance itself).
         let least = filter.least();
         let area_of = |r: PolyRef| self.poly(r).map_or(0, |(_, p)| p.area);
-        g.insert(sref, (0.0, NONE, spt));
-        open.push(Reverse((key(spt.distance(ept) * least), 0, sref)));
+        let si = scratch.idx(sref);
+        scratch.g_stamp[si] = epoch;
+        scratch.g_cost[si] = 0.0;
+        scratch.parent[si] = NONE;
+        scratch.entry_pos[si] = spt;
+        scratch
+            .open
+            .push(Reverse((key(spt.distance(ept) * least), 0, sref)));
         let mut seq = 0u32;
         let mut expanded = 0u32;
         let mut best_end = (spt.distance(ept), sref);
         // Polygons last reached across a link: (link, reversed).
         let links = !self.link_from.is_empty();
-        let mut via: BTreeMap<PolyRef, (u32, bool)> = BTreeMap::new();
+        let mut any_via = false;
         let mut found = false;
-        while let Some(Reverse((_, _, cur))) = open.pop() {
-            if closed.insert(cur, ()).is_some() {
+        while let Some(Reverse((_, _, cur))) = scratch.open.pop() {
+            let ci = scratch.idx(cur);
+            if scratch.closed_stamp[ci] == epoch {
                 continue;
             }
+            scratch.closed_stamp[ci] = epoch;
             expanded += 1;
             if cur == eref {
                 found = true;
                 break;
             }
-            let (gc, _, pos) = g[&cur];
+            let gc = scratch.g_cost[ci];
+            let pos = scratch.entry_pos[ci];
             let h = pos.distance(ept);
             if h < best_end.0 {
                 best_end = (h, cur);
@@ -56,7 +128,11 @@ impl NavMesh {
             let (_, poly) = self.poly(cur).expect("a live polygon");
             let here = filter.cost(poly.area);
             for (e, &nb) in poly.links.iter().enumerate() {
-                if nb == NONE || closed.contains_key(&nb) {
+                if nb == NONE {
+                    continue;
+                }
+                let ni = scratch.idx(nb);
+                if scratch.closed_stamp[ni] == epoch {
                     continue;
                 }
                 let there = area_of(nb);
@@ -72,13 +148,18 @@ impl NavMesh {
                     } else {
                         0.0
                     };
-                if g.get(&nb).is_none_or(|old| ng < old.0) {
-                    g.insert(nb, (ng, cur, mid));
+                if scratch.g_stamp[ni] != epoch || ng < scratch.g_cost[ni] {
+                    scratch.g_stamp[ni] = epoch;
+                    scratch.g_cost[ni] = ng;
+                    scratch.parent[ni] = cur;
+                    scratch.entry_pos[ni] = mid;
                     if links {
-                        via.remove(&nb);
+                        scratch.via_stamp[ni] = 0;
                     }
                     seq += 1;
-                    open.push(Reverse((key(ng + mid.distance(ept) * least), seq, nb)));
+                    scratch
+                        .open
+                        .push(Reverse((key(ng + mid.distance(ept) * least), seq, nb)));
                 }
             }
             if links && let Some(out) = self.link_from.get(&cur) {
@@ -87,7 +168,11 @@ impl NavMesh {
                     let (s, e) = self.link_ends[&id];
                     let nb = if reverse { s } else { e };
                     let there = area_of(nb);
-                    if !l.open || nb == cur || closed.contains_key(&nb) || filter.excludes(there) {
+                    if !l.open || nb == cur || filter.excludes(there) {
+                        continue;
+                    }
+                    let ni = scratch.idx(nb);
+                    if scratch.closed_stamp[ni] == epoch {
                         continue;
                     }
                     let (a, b) = if reverse {
@@ -103,11 +188,18 @@ impl NavMesh {
                         } else {
                             0.0
                         };
-                    if g.get(&nb).is_none_or(|old| ng < old.0) {
-                        g.insert(nb, (ng, cur, b));
-                        via.insert(nb, (id, reverse));
+                    if scratch.g_stamp[ni] != epoch || ng < scratch.g_cost[ni] {
+                        scratch.g_stamp[ni] = epoch;
+                        scratch.g_cost[ni] = ng;
+                        scratch.parent[ni] = cur;
+                        scratch.entry_pos[ni] = b;
+                        scratch.via_stamp[ni] = epoch;
+                        scratch.via[ni] = (id, reverse);
+                        any_via = true;
                         seq += 1;
-                        open.push(Reverse((key(ng + b.distance(ept) * least), seq, nb)));
+                        scratch
+                            .open
+                            .push(Reverse((key(ng + b.distance(ept) * least), seq, nb)));
                     }
                 }
             }
@@ -115,8 +207,12 @@ impl NavMesh {
         let last = if found { eref } else { best_end.1 };
         let mut polys = vec![last];
         let mut at = last;
-        while g[&at].1 != NONE {
-            at = g[&at].1;
+        loop {
+            let p = scratch.parent[scratch.idx(at)];
+            if p == NONE {
+                break;
+            }
+            at = p;
             polys.push(at);
         }
         polys.reverse();
@@ -126,7 +222,7 @@ impl NavMesh {
             let (tile, poly) = self.poly(last).expect("a live polygon");
             Self::closest_on(tile, poly, ept)
         };
-        let (points, crossed) = if via.is_empty() {
+        let (points, crossed) = if !any_via {
             (self.funnel(&polys, spt, goal), Vec::new())
         } else {
             // A stretch of surface per link, funnelled on its own.
@@ -134,9 +230,11 @@ impl NavMesh {
             let mut crossed = Vec::new();
             let (mut first, mut from) = (0usize, spt);
             for i in 1..polys.len() {
-                let Some(&(id, reverse)) = via.get(&polys[i]) else {
+                let pi = scratch.idx(polys[i]);
+                if scratch.via_stamp[pi] != epoch {
                     continue;
-                };
+                }
+                let (id, reverse) = scratch.via[pi];
                 let l = &self.links[&id];
                 let (a, b) = if reverse {
                     (l.end, l.start)

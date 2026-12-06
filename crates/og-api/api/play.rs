@@ -1,5 +1,5 @@
 //! Mechanisms that span domains, as facts. An og.HitVolume (on a bone through og.BoneAttachment, or on any entity) is swept from where it was at the last tick to where it is, so a fast swing meets what it passed through, and strikes each og.HurtVolume of another team, and the colliders on its layers, once a swing: og.HitEvent. og.play.candidates lists what is in range, in a cone and in sight. Damage, prompts and choices are the game's rules.
-#![og::module(play)]
+#![og::module(play, core(HitVolume, HurtVolume, HitEvent, candidates))]
 
 /// A hit or hurt volume's shape: og.HitVolume.shape and og.HurtVolume.shape.
 pub enum VolumeShape {

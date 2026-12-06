@@ -35,24 +35,58 @@ pub fn ordinal_category(locale: &str, n: f64) -> PluralCategory {
     category(locale, n, true)
 }
 
-fn category(locale: &str, n: f64, ordinal: bool) -> PluralCategory {
-    use icu_plurals::{PluralCategory as Icu, PluralOperands, PluralRules};
-    let locale = crate::locale::canonical(locale)
+fn cached_rules(locale: &str, ordinal: bool) -> Option<std::sync::Arc<icu_plurals::PluralRules>> {
+    use icu_plurals::PluralRules;
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, OnceLock, RwLock};
+
+    type RulesCache = BTreeMap<(String, bool), Option<Arc<PluralRules>>>;
+    static CACHE: OnceLock<RwLock<RulesCache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| RwLock::new(BTreeMap::new()));
+    let tag = crate::locale::canonical(locale);
+    let key = (tag.clone(), ordinal);
+    if let Ok(guard) = cache.read()
+        && let Some(found) = guard.get(&key)
+    {
+        return found.clone();
+    }
+    let parsed = tag
         .parse::<icu_locale_core::Locale>()
         .unwrap_or(icu_locale_core::locale!("und"));
-    let rules = if ordinal {
-        PluralRules::try_new_ordinal(locale.into())
+    let built = if ordinal {
+        PluralRules::try_new_ordinal(parsed.into())
+            .ok()
+            .map(Arc::new)
     } else {
-        PluralRules::try_new_cardinal(locale.into())
+        PluralRules::try_new_cardinal(parsed.into())
+            .ok()
+            .map(Arc::new)
     };
-    let Ok(decimal) = n.abs().to_string().parse::<fixed_decimal::Decimal>() else {
+    if let Ok(mut guard) = cache.write() {
+        guard.insert(key, built.clone());
+    }
+    built
+}
+
+fn category(locale: &str, n: f64, ordinal: bool) -> PluralCategory {
+    use icu_plurals::{PluralCategory as Icu, PluralOperands};
+    if !n.is_finite() {
         return PluralCategory::Other;
+    }
+    let abs = n.abs();
+    let decimal = if abs.fract() == 0.0 && abs <= i64::MAX as f64 {
+        fixed_decimal::Decimal::from(abs as i64)
+    } else {
+        let Ok(d) = abs.to_string().parse::<fixed_decimal::Decimal>() else {
+            return PluralCategory::Other;
+        };
+        d
     };
     let operands = PluralOperands::from(&decimal);
-    match rules
-        .map(|r| r.category_for(operands))
-        .unwrap_or(Icu::Other)
-    {
+    let Some(rules) = cached_rules(locale, ordinal) else {
+        return PluralCategory::Other;
+    };
+    match rules.category_for(operands) {
         Icu::Zero => PluralCategory::Zero,
         Icu::One => PluralCategory::One,
         Icu::Two => PluralCategory::Two,

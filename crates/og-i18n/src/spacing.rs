@@ -25,13 +25,33 @@ pub enum Fullwidth {
 /// them (§8.5.3's table, horizontal): Simplified Chinese at the start
 /// side, so closing; Traditional Chinese centred; Korean and Japanese
 /// (and an unknown language) the colon centred and the dots closing.
+fn is_zh_hant(lang: &str) -> bool {
+    let mut parts = lang.split(['-', '_']);
+    if !parts.next().is_some_and(|p| p.eq_ignore_ascii_case("zh")) {
+        return false;
+    }
+    parts.any(|p| {
+        p.eq_ignore_ascii_case("hant")
+            || p.eq_ignore_ascii_case("tw")
+            || p.eq_ignore_ascii_case("hk")
+            || p.eq_ignore_ascii_case("mo")
+    })
+}
+
+fn is_zh(lang: &str) -> bool {
+    let b = lang.as_bytes();
+    b.len() >= 2
+        && b[0].eq_ignore_ascii_case(&b'z')
+        && b[1].eq_ignore_ascii_case(&b'h')
+        && (b.len() == 2 || b[2] == b'-' || b[2] == b'_')
+}
+
 pub fn fullwidth(c: char, lang: Option<&str>) -> Option<Fullwidth> {
     use icu_properties::CodePointMapData;
     use icu_properties::props::GeneralCategory as G;
-    let (colon, dot) = match lang.map(str::to_ascii_lowercase).as_deref() {
-        Some(l) if l.starts_with("zh") => {
-            let hant = ["-hant", "-tw", "-hk", "-mo"].iter().any(|t| l.contains(t));
-            if hant {
+    let (colon, dot) = match lang {
+        Some(l) if is_zh(l) => {
+            if is_zh_hant(l) {
                 (Fullwidth::MiddleDot, Fullwidth::MiddleDot)
             } else {
                 (Fullwidth::Closing, Fullwidth::Closing)

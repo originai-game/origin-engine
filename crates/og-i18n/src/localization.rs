@@ -4,8 +4,10 @@
 //! fonts it applies; a page drawing the UI alone (og-ui-preview) keeps one
 //! as well, so a component's `t()` answers the same on both.
 
+use crate::segmenter::SegmenterRegistry;
 use crate::{Arg, Catalog, StringTable};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// What authored strings are to the catalog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,11 +42,23 @@ impl Authored {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Localization {
     pub catalog: Catalog,
     /// Counts the catalog's rebuilds (`LocaleInfo.generation`).
     pub generation: u32,
+    /// Instance-owned segmentation and hyphenation dictionaries (zero `Box::leak`).
+    pub segmenters: Arc<SegmenterRegistry>,
+}
+
+impl Default for Localization {
+    fn default() -> Self {
+        Self {
+            catalog: Catalog::default(),
+            generation: 0,
+            segmenters: SegmenterRegistry::new(),
+        }
+    }
 }
 
 impl Localization {
@@ -106,11 +120,11 @@ impl Localization {
         }
     }
 
-    /// `text` as shown: the pseudo-locale lengthens it, as a document's
-    /// t() does.
+    /// `text` as shown: the pseudo-locale lengthens it (and isolates RTL for `ar-XB`).
     pub fn shown(&self, text: String) -> String {
-        if crate::is_pseudo_locale(&self.tag()) {
-            crate::pseudo_text(&text)
+        let tag = self.tag();
+        if crate::is_pseudo_locale(&tag) {
+            crate::pseudo_text_for(&text, &tag)
         } else {
             text
         }

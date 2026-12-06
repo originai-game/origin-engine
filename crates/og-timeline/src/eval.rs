@@ -1,15 +1,55 @@
 //! Evaluation at a time: every value a timeline sets is a function of the
 //! time alone (keys eased between, held outside), never a sum over ticks,
 //! so a seek to `t` and playing to `t` give the same values.
+//!
+//! All sorted key tracks use `partition_point` binary search with `f64`
+//! internal timestamp arithmetic (preventing `f32` precision drift past 27 min).
 
 use crate::model::*;
 use og_core::ease::Ease;
 use og_core::glam::{Quat, Vec3};
 use og_core::math;
+use std::collections::BTreeMap;
 
-/// A channel's value at `t`: held at the first key that has it before it,
-/// at the last after it; between two such keys, mixed by the later key's
-/// ease. `None` when no key has the channel.
+/// A channel's value at `t` (`f64` timestamp, binary search via `partition_point`):
+/// held at the first key that has it before it, at the last after it; between
+/// two such keys, mixed by the later key's ease. `None` when no key has the channel.
+pub fn channel_f64<K, T: Copy>(
+    keys: &[K],
+    t: f64,
+    time: impl Fn(&K) -> f64,
+    ease: impl Fn(&K) -> Ease,
+    get: impl Fn(&K) -> Option<T>,
+    mix: impl Fn(T, T, f32) -> T,
+) -> Option<T> {
+    if keys.is_empty() {
+        return None;
+    }
+    let split = keys.partition_point(|k| time(k) <= t);
+    let before = keys[..split]
+        .iter()
+        .rev()
+        .find_map(|k| get(k).map(|v| (time(k), v)));
+    let after = keys[split..]
+        .iter()
+        .find_map(|k| get(k).map(|v| (time(k), ease(k), v)));
+    match (before, after) {
+        (Some((at, a)), Some((bt, e, b))) => {
+            let span = bt - at;
+            let u = if span > 0.0 {
+                ((t - at) / span).clamp(0.0, 1.0) as f32
+            } else {
+                1.0
+            };
+            Some(mix(a, b, e.apply(u)))
+        }
+        (Some((_, a)), None) => Some(a),
+        (None, Some((_, _, b))) => Some(b),
+        (None, None) => None,
+    }
+}
+
+/// A channel's value at `t` (`f32` wrapper over [`channel_f64`]).
 pub fn channel<K, T: Copy>(
     keys: &[K],
     t: f32,
@@ -18,24 +58,7 @@ pub fn channel<K, T: Copy>(
     get: impl Fn(&K) -> Option<T>,
     mix: impl Fn(T, T, f32) -> T,
 ) -> Option<T> {
-    let mut before: Option<(f32, T)> = None;
-    for k in keys {
-        let Some(v) = get(k) else { continue };
-        let kt = time(k);
-        if kt <= t {
-            before = Some((kt, v));
-            continue;
-        }
-        return Some(match before {
-            None => v,
-            Some((at, a)) => {
-                let span = kt - at;
-                let u = if span > 0.0 { (t - at) / span } else { 1.0 };
-                mix(a, v, ease(k).apply(u))
-            }
-        });
-    }
-    before.map(|(_, v)| v)
+    channel_f64(keys, f64::from(t), |k| f64::from(time(k)), ease, get, mix)
 }
 
 pub fn lerp3(a: Vec3, b: Vec3, u: f32) -> Vec3 {
@@ -65,16 +88,20 @@ pub struct CameraAt {
 }
 
 pub fn camera_at(track: &CameraTrack, t: f32) -> CameraAt {
+    camera_at_f64(track, f64::from(t))
+}
+
+pub fn camera_at_f64(track: &CameraTrack, t: f64) -> CameraAt {
     let k = &track.keys;
-    let (time, ease) = (|k: &CameraKey| k.time, |k: &CameraKey| k.ease);
+    let (time, ease) = (|k: &CameraKey| f64::from(k.time), |k: &CameraKey| k.ease);
     CameraAt {
-        position: channel(k, t, time, ease, |k| k.position, lerp3),
-        target: channel(k, t, time, ease, |k| k.target, lerp3),
-        at: channel(k, t, time, ease, |k| k.at, lerp),
-        fov: channel(k, t, time, ease, |k| k.fov, lerp),
-        roll: channel(k, t, time, ease, |k| k.roll, lerp),
-        focus: channel(k, t, time, ease, |k| k.focus, lerp),
-        focus_range: channel(k, t, time, ease, |k| k.focus_range, lerp),
+        position: channel_f64(k, t, time, ease, |k| k.position, lerp3),
+        target: channel_f64(k, t, time, ease, |k| k.target, lerp3),
+        at: channel_f64(k, t, time, ease, |k| k.at, lerp),
+        fov: channel_f64(k, t, time, ease, |k| k.fov, lerp),
+        roll: channel_f64(k, t, time, ease, |k| k.roll, lerp),
+        focus: channel_f64(k, t, time, ease, |k| k.focus, lerp),
+        focus_range: channel_f64(k, t, time, ease, |k| k.focus_range, lerp),
     }
 }
 
@@ -96,15 +123,19 @@ pub fn camera_weight(track: &CameraTrack, t: f32, duration: f32) -> f32 {
 /// The entity a camera keeps in focus at `t`: the last key at or before it
 /// that names one, unless a later such key sets a `focus` distance instead.
 pub fn focus_on_at(track: &CameraTrack, t: f32) -> Option<&str> {
-    let mut on = None;
-    for k in track.keys.iter().take_while(|k| k.time <= t) {
+    focus_on_at_f64(track, f64::from(t))
+}
+
+pub fn focus_on_at_f64(track: &CameraTrack, t: f64) -> Option<&str> {
+    let split = track.keys.partition_point(|k| f64::from(k.time) <= t);
+    for k in track.keys[..split].iter().rev() {
         if let Some(e) = &k.focus_on {
-            on = Some(e.as_str());
+            return Some(e.as_str());
         } else if k.focus.is_some() {
-            on = None;
+            return None;
         }
     }
-    on
+    None
 }
 
 /// How a field moves between two keys.
@@ -122,45 +153,56 @@ pub enum Mix {
 /// set it by the later one's ease (stepped for [`Mix::Step`]), held outside
 /// them. Numbers of different lengths, or a word against numbers, step.
 pub fn field_at(track: &FieldsTrack, field: &str, t: f32, mix: Mix) -> Option<FieldValue> {
+    field_at_f64(track, field, f64::from(t), mix)
+}
+
+pub fn field_at_f64(track: &FieldsTrack, field: &str, t: f64, mix: Mix) -> Option<FieldValue> {
     let get = |k: &FieldKey| {
         k.values
             .iter()
             .find(|(n, _)| n == field)
             .map(|(_, v)| v.clone())
     };
-    let mut before: Option<(f32, FieldValue)> = None;
-    for k in &track.keys {
-        let Some(v) = get(k) else { continue };
-        if k.time <= t {
-            before = Some((k.time, v));
-            continue;
+    let split = track.keys.partition_point(|k| f64::from(k.time) <= t);
+    let before = track.keys[..split]
+        .iter()
+        .rev()
+        .find_map(|k| get(k).map(|v| (f64::from(k.time), v)));
+    let after = track.keys[split..]
+        .iter()
+        .find_map(|k| get(k).map(|v| (f64::from(k.time), k.ease, v)));
+    match (before, after) {
+        (Some((at, a)), Some((bt, ease, v))) => {
+            let span = bt - at;
+            let u = if span > 0.0 {
+                ((t - at) / span).clamp(0.0, 1.0) as f32
+            } else {
+                1.0
+            };
+            let u = ease.apply(u);
+            Some(match (&a, &v, mix) {
+                (FieldValue::Numbers(x), FieldValue::Numbers(y), Mix::Slerp)
+                    if x.len() == 4 && y.len() == 4 =>
+                {
+                    let q = slerp(
+                        Quat::from_xyzw(x[0], x[1], x[2], x[3]).normalize(),
+                        Quat::from_xyzw(y[0], y[1], y[2], y[3]).normalize(),
+                        u,
+                    );
+                    FieldValue::Numbers(vec![q.x, q.y, q.z, q.w])
+                }
+                (FieldValue::Numbers(x), FieldValue::Numbers(y), Mix::Lerp | Mix::Slerp)
+                    if x.len() == y.len() =>
+                {
+                    FieldValue::Numbers(x.iter().zip(y).map(|(a, b)| lerp(*a, *b, u)).collect())
+                }
+                _ => a,
+            })
         }
-        let Some((at, a)) = before else {
-            return Some(v);
-        };
-        let span = k.time - at;
-        let u = if span > 0.0 { (t - at) / span } else { 1.0 };
-        let u = k.ease.apply(u);
-        return Some(match (&a, &v, mix) {
-            (FieldValue::Numbers(x), FieldValue::Numbers(y), Mix::Slerp)
-                if x.len() == 4 && y.len() == 4 =>
-            {
-                let q = slerp(
-                    Quat::from_xyzw(x[0], x[1], x[2], x[3]).normalize(),
-                    Quat::from_xyzw(y[0], y[1], y[2], y[3]).normalize(),
-                    u,
-                );
-                FieldValue::Numbers(vec![q.x, q.y, q.z, q.w])
-            }
-            (FieldValue::Numbers(x), FieldValue::Numbers(y), Mix::Lerp | Mix::Slerp)
-                if x.len() == y.len() =>
-            {
-                FieldValue::Numbers(x.iter().zip(y).map(|(a, b)| lerp(*a, *b, u)).collect())
-            }
-            _ => a,
-        });
+        (Some((_, a)), None) => Some(a),
+        (None, Some((_, _, v))) => Some(v),
+        (None, None) => None,
     }
-    before.map(|(_, v)| v)
 }
 
 /// The nested timeline playing at `t` of a `timeline` track: its key, when
@@ -173,15 +215,32 @@ pub fn nested_at(
     end: f32,
     duration: impl Fn(&NestedKey) -> f32,
 ) -> Option<(usize, f32, f32)> {
-    let i = keys.iter().rposition(|k| k.time <= t)?;
+    nested_at_f64(keys, f64::from(t), f64::from(end), |k| {
+        f64::from(duration(k))
+    })
+    .map(|(i, u, c)| (i, u as f32, c as f32))
+}
+
+pub fn nested_at_f64(
+    keys: &[NestedKey],
+    t: f64,
+    end: f64,
+    duration: impl Fn(&NestedKey) -> f64,
+) -> Option<(usize, f64, f64)> {
+    let split = keys.partition_point(|k| f64::from(k.time) <= t);
+    let i = split.checked_sub(1)?;
     let k = &keys[i];
-    let until = keys.get(i + 1).map_or(end, |n| n.time);
-    Some((i, until, child_time(k, t, duration(k))))
+    let until = keys.get(i + 1).map_or(end, |n| f64::from(n.time));
+    Some((i, until, child_time_f64(k, t, duration(k))))
 }
 
 /// A nested timeline's own time at the parent's `t`.
 pub fn child_time(k: &NestedKey, t: f32, duration: f32) -> f32 {
-    let ct = ((t - k.time) * k.speed).max(0.0);
+    child_time_f64(k, f64::from(t), f64::from(duration)) as f32
+}
+
+pub fn child_time_f64(k: &NestedKey, t: f64, duration: f64) -> f64 {
+    let ct = ((t - f64::from(k.time)) * f64::from(k.speed)).max(0.0);
     if k.looping && duration > 0.0 {
         ct.rem_euclid(duration)
     } else {
@@ -241,21 +300,33 @@ pub struct TransformAt {
 }
 
 pub fn transform_at(track: &TransformTrack, t: f32) -> TransformAt {
+    transform_at_f64(track, f64::from(t))
+}
+
+pub fn transform_at_f64(track: &TransformTrack, t: f64) -> TransformAt {
     let k = &track.keys;
-    let (time, ease) = (|k: &TransformKey| k.time, |k: &TransformKey| k.ease);
+    let (time, ease) = (
+        |k: &TransformKey| f64::from(k.time),
+        |k: &TransformKey| k.ease,
+    );
     TransformAt {
-        position: channel(k, t, time, ease, |k| k.position, lerp3),
-        quaternion: channel(k, t, time, ease, |k| k.quaternion, slerp),
-        scale: channel(k, t, time, ease, |k| k.scale, lerp3),
+        position: channel_f64(k, t, time, ease, |k| k.position, lerp3),
+        quaternion: channel_f64(k, t, time, ease, |k| k.quaternion, slerp),
+        scale: channel_f64(k, t, time, ease, |k| k.scale, lerp3),
     }
 }
 
 /// The animation key in effect at `t` (the last at or before it) and the
 /// clip's own time: `(t - key.time) * speed`, unwrapped.
 pub fn clip_at(track: &AnimationTrack, t: f32) -> Option<(usize, f32)> {
-    let i = track.keys.iter().rposition(|k| k.time <= t)?;
+    clip_at_f64(track, f64::from(t)).map(|(i, v)| (i, v as f32))
+}
+
+pub fn clip_at_f64(track: &AnimationTrack, t: f64) -> Option<(usize, f64)> {
+    let split = track.keys.partition_point(|k| f64::from(k.time) <= t);
+    let i = split.checked_sub(1)?;
     let k = &track.keys[i];
-    Some((i, (t - k.time) * k.speed))
+    Some((i, (t - f64::from(k.time)) * f64::from(k.speed)))
 }
 
 /// The video key playing at `t` and the video's time then: `from + (t −
@@ -265,9 +336,10 @@ pub fn video_at(track: &VideoTrack, t: f32) -> Option<(usize, f32)> {
 }
 
 /// Exact `f64` form of [`video_at`], avoiding `f32` precision drift in long
-/// (>27 min) video timelines.
+/// (>27 min) video timelines via `partition_point`.
 pub fn video_at_f64(track: &VideoTrack, t: f64) -> Option<(usize, f64)> {
-    let i = track.keys.iter().rposition(|k| f64::from(k.time) <= t)?;
+    let split = track.keys.partition_point(|k| f64::from(k.time) <= t);
+    let i = split.checked_sub(1)?;
     let k = &track.keys[i];
     Some((
         i,
@@ -279,7 +351,12 @@ pub fn video_at_f64(track: &VideoTrack, t: f64) -> Option<(usize, f64)> {
 /// at or before it, unless that one names none (`None` before the first
 /// key too).
 pub fn scene_at(keys: &[SceneKey], t: f32) -> Option<usize> {
-    let i = keys.iter().rposition(|k| k.time <= t)?;
+    scene_at_f64(keys, f64::from(t))
+}
+
+pub fn scene_at_f64(keys: &[SceneKey], t: f64) -> Option<usize> {
+    let split = keys.partition_point(|k| f64::from(k.time) <= t);
+    let i = split.checked_sub(1)?;
     (!keys[i].scene.is_empty()).then_some(i)
 }
 
@@ -297,27 +374,58 @@ pub struct HotspotAt<'a> {
 /// The hotspots of a track at `t`, in the order their ids first appear:
 /// each from its key at or before `t` (none before its first or from a
 /// key `off`), moving with the next key's ease to its next key and held
-/// after its last.
+/// after its last. Uses `partition_point` + linear map (eliminating O(K^2)).
 pub fn hotspots_at(keys: &[HotspotKey], t: f32) -> Vec<HotspotAt<'_>> {
-    let mut ids: Vec<&str> = Vec::new();
-    for k in keys {
-        if !ids.contains(&k.id.as_str()) {
-            ids.push(&k.id);
+    hotspots_at_f64(keys, f64::from(t))
+}
+
+pub fn hotspots_at_f64(keys: &[HotspotKey], t: f64) -> Vec<HotspotAt<'_>> {
+    let split = keys.partition_point(|k| f64::from(k.time) <= t);
+    if split == 0 {
+        return Vec::new();
+    }
+    let mut order: Vec<&str> = Vec::new();
+    let mut latest: BTreeMap<&str, usize> = BTreeMap::new();
+    for (idx, k) in keys[..split].iter().enumerate() {
+        let id = k.id.as_str();
+        if !latest.contains_key(id) {
+            order.push(id);
+        }
+        latest.insert(id, idx);
+    }
+    let mut next_key: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut remaining = latest.values().filter(|&&idx| !keys[idx].off).count();
+    if remaining > 0 {
+        for (offset, k) in keys[split..].iter().enumerate() {
+            let id = k.id.as_str();
+            if let Some(&prev_idx) = latest.get(id)
+                && !keys[prev_idx].off
+                && !next_key.contains_key(id)
+            {
+                next_key.insert(id, split + offset);
+                remaining -= 1;
+                if remaining == 0 {
+                    break;
+                }
+            }
         }
     }
     let mut out = Vec::new();
-    for id in ids {
-        let mine = || keys.iter().filter(move |k| k.id == id);
-        let Some(a) = mine().rfind(|k| k.time <= t) else {
-            continue;
-        };
+    for id in order {
+        let Some(&ai) = latest.get(id) else { continue };
+        let a = &keys[ai];
         if a.off {
             continue;
         }
-        // Toward its next key, unless that one ends it.
-        let rect = match mine().find(|k| k.time > t) {
+        let rect = match next_key.get(id).map(|&bi| &keys[bi]) {
             Some(b) if !b.off => {
-                let u = b.ease.apply((t - a.time) / (b.time - a.time));
+                let span = f64::from(b.time) - f64::from(a.time);
+                let frac = if span > 0.0 {
+                    ((t - f64::from(a.time)) / span).clamp(0.0, 1.0) as f32
+                } else {
+                    1.0
+                };
+                let u = b.ease.apply(frac);
                 std::array::from_fn(|i| a.rect[i] + (b.rect[i] - a.rect[i]) * u)
             }
             _ => a.rect,
@@ -340,8 +448,22 @@ pub fn caption_at<'a>(
     locale: &str,
     t: f32,
 ) -> Option<(usize, &'a CaptionKey)> {
-    let showing = |(_, k): &(usize, &CaptionKey)| k.time <= t && t < k.end;
-    track.keys_in(locale).iter().enumerate().rev().find(showing)
+    caption_at_f64(track, locale, f64::from(t))
+}
+
+pub fn caption_at_f64<'a>(
+    track: &'a CaptionTrack,
+    locale: &str,
+    t: f64,
+) -> Option<(usize, &'a CaptionKey)> {
+    let keys = track.keys_in(locale);
+    let split = keys.partition_point(|k| f64::from(k.time) <= t);
+    for i in (0..split).rev() {
+        if t < f64::from(keys[i].end) {
+            return Some((i, &keys[i]));
+        }
+    }
+    None
 }
 
 /// How a transition track covers the screen at a time.
@@ -359,9 +481,14 @@ pub struct CoverAt {
 /// The cover at `t`, from the last transition at or before it; `None` when
 /// nothing covers the screen.
 pub fn cover_at(keys: &[TransitionKey], t: f32) -> Option<CoverAt> {
-    let k = keys.iter().rev().find(|k| k.time <= t)?;
+    cover_at_f64(keys, f64::from(t))
+}
+
+pub fn cover_at_f64(keys: &[TransitionKey], t: f64) -> Option<CoverAt> {
+    let split = keys.partition_point(|k| f64::from(k.time) <= t);
+    let k = &keys[split.checked_sub(1)?];
     let p = if k.duration > 0.0 {
-        ((t - k.time) / k.duration).clamp(0.0, 1.0)
+        (((t - f64::from(k.time)) / f64::from(k.duration)).clamp(0.0, 1.0)) as f32
     } else {
         1.0
     };

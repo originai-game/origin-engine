@@ -1,6 +1,10 @@
 //! Enemy and NPC AI as checked data: file.behaviour TypeScript declarations compile trees and tick state machines to native fields. Perception checks sight cones against physics occlusion and hears spatial sounds and game noises; each agent has a blackboard.
 //! An entity with an og.AiAgent (and an og.Transform) thinks in the og.ai system before the game's systems: perception first, then its tree or machine, whose running action moves it through its og.NavAgent or runs one of the game's commands before the next tick. Deterministic; memories and blackboards are in snapshots.
-#![og::module(ai, split(nav))]
+#![og::module(
+    ai,
+    split(nav),
+    core(AiAgent, Perception, Perceivable, load, get, set, noise)
+)]
 
 /// A loaded behaviour tree or state machine.
 #[og::handle]

@@ -313,6 +313,120 @@ impl NavMesh {
             }
         }
     }
+
+    /// Incrementally relinks polygon edges only for `dirty` tiles and their
+    /// 4-connected neighbour borders, producing results identical to [`Self::link`].
+    pub(in crate::nav::mesh) fn relink_tiles(&mut self, dirty: &[usize]) {
+        if dirty.is_empty() {
+            return;
+        }
+        let mut dirty_sorted = dirty.to_vec();
+        dirty_sorted.sort_unstable();
+        dirty_sorted.dedup();
+
+        // Affected = dirty U 4-neighbours of dirty.
+        let mut affected = dirty_sorted.clone();
+        for &t in &dirty_sorted {
+            let (tx, tz) = (
+                (t as u32 % self.tiles_x) as i32,
+                (t as u32 / self.tiles_x) as i32,
+            );
+            for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                let (nx, nz) = (tx + dx, tz + dz);
+                if nx >= 0 && nz >= 0 && nx < self.tiles_x as i32 && nz < self.tiles_z as i32 {
+                    let n = (nz as u32 * self.tiles_x + nx as u32) as usize;
+                    if affected.binary_search(&n).is_err() {
+                        affected.push(n);
+                        affected.sort_unstable();
+                    }
+                }
+            }
+        }
+
+        let climb = self.field.params.agent_climb + self.field.params.cell_height * 2.0;
+        let mut edges: EdgeMap = BTreeMap::new();
+        for &t in &affected {
+            let tile = &self.tiles[t];
+            for (p, poly) in tile.polys.iter().enumerate() {
+                let n = poly.verts.len();
+                for e in 0..n {
+                    let (a, b) = (poly.verts[e] as usize, poly.verts[(e + 1) % n] as usize);
+                    let y = (tile.verts[a].y + tile.verts[b].y) * 0.5;
+                    edges
+                        .entry((tile.lattice[a], tile.lattice[b]))
+                        .or_default()
+                        .push((poly_ref(t, p), e, y));
+                }
+            }
+        }
+
+        let ts = self.field.params.tile_size.max(4) as i32;
+        for &t in &affected {
+            let is_dirty = dirty_sorted.binary_search(&t).is_ok();
+            let (tx, tz) = (
+                (t as u32 % self.tiles_x) as i32,
+                (t as u32 / self.tiles_x) as i32,
+            );
+            let x_lo = tx * ts;
+            let x_hi = ((tx + 1) * ts).min(self.field.width as i32);
+            let z_lo = tz * ts;
+            let z_hi = ((tz + 1) * ts).min(self.field.depth as i32);
+            let dirty_west = tx > 0
+                && dirty_sorted
+                    .binary_search(&((tz as u32 * self.tiles_x + (tx - 1) as u32) as usize))
+                    .is_ok();
+            let dirty_east = tx + 1 < self.tiles_x as i32
+                && dirty_sorted
+                    .binary_search(&((tz as u32 * self.tiles_x + (tx + 1) as u32) as usize))
+                    .is_ok();
+            let dirty_south = tz > 0
+                && dirty_sorted
+                    .binary_search(&(((tz - 1) as u32 * self.tiles_x + tx as u32) as usize))
+                    .is_ok();
+            let dirty_north = tz + 1 < self.tiles_z as i32
+                && dirty_sorted
+                    .binary_search(&(((tz + 1) as u32 * self.tiles_x + tx as u32) as usize))
+                    .is_ok();
+
+            let poly_count = self.tiles[t].polys.len();
+            for p in 0..poly_count {
+                let n = self.tiles[t].polys[p].verts.len();
+                for e in 0..n {
+                    let tile = &self.tiles[t];
+                    let poly = &tile.polys[p];
+                    let (a, b) = (poly.verts[e] as usize, poly.verts[(e + 1) % n] as usize);
+                    let la = tile.lattice[a];
+                    let lb = tile.lattice[b];
+                    if !is_dirty {
+                        let old = poly.links[e];
+                        let old_in_dirty =
+                            old != NONE && dirty_sorted.binary_search(&split_ref(old).0).is_ok();
+                        let on_dirty_border = (dirty_west && la.0 == x_lo && lb.0 == x_lo)
+                            || (dirty_east && la.0 == x_hi && lb.0 == x_hi)
+                            || (dirty_south && la.1 == z_lo && lb.1 == z_lo)
+                            || (dirty_north && la.1 == z_hi && lb.1 == z_hi);
+                        if !old_in_dirty && !on_dirty_border {
+                            continue;
+                        }
+                    }
+                    let y = (tile.verts[a].y + tile.verts[b].y) * 0.5;
+                    let mut best: Option<(f32, PolyRef)> = None;
+                    if let Some(list) = edges.get(&(lb, la)) {
+                        for &(q, _, qy) in list {
+                            let d = (qy - y).abs();
+                            if q != poly_ref(t, p)
+                                && d <= climb
+                                && best.is_none_or(|(bd, br)| d < bd || (d == bd && q < br))
+                            {
+                                best = Some((d, q));
+                            }
+                        }
+                    }
+                    self.tiles[t].polys[p].links[e] = best.map_or(NONE, |b| b.1);
+                }
+            }
+        }
+    }
 }
 
 /// Douglas–Peucker over each run of wall edges, keeping the outline simple.

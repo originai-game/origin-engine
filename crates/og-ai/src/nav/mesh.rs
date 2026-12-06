@@ -43,6 +43,9 @@ pub use crate::nav::shape::Shape;
 pub use links::{Link, LinkKind, PathLink};
 use og_core::IdMap;
 use og_core::glam::{Vec2, Vec3};
+use og_core::hash::StableHasher;
+pub use path::PathScratch;
+pub use query::NavRayHit;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
@@ -307,6 +310,8 @@ pub struct NavMesh {
     rows: Vec<RegionRows>,
     /// Bumped by every rebuild.
     version: u64,
+    /// Deterministic binary hash of the mesh as constructed (for O(1) naming).
+    asset_hash: u64,
 }
 
 /// Directed lattice edge → the polygon edges on it: (polygon, edge, mid height).
@@ -332,6 +337,7 @@ impl NavMesh {
             mesh.tiles[t] = mesh.build_tile(t);
         }
         mesh.link();
+        mesh.asset_hash = mesh.compute_asset_hash();
         mesh
     }
 
@@ -353,6 +359,7 @@ impl NavMesh {
         mesh.tiles = tiles;
         mesh.link();
         mesh.resolve_links();
+        mesh.asset_hash = mesh.compute_asset_hash();
         Some(mesh)
     }
 
@@ -380,12 +387,66 @@ impl NavMesh {
             span_region: vec![0; spans],
             rows: vec![RegionRows::new(); n],
             version: 1,
+            asset_hash: 0,
         };
         mesh.mark_areas();
         for t in 0..n {
             mesh.assign_regions(t);
         }
         mesh
+    }
+
+    /// Deterministic binary hash of this navmesh as constructed.
+    pub fn asset_hash(&self) -> u64 {
+        self.asset_hash
+    }
+
+    pub(in crate::nav::mesh) fn compute_asset_hash(&self) -> u64 {
+        let mut h = StableHasher::new();
+        let p = &self.field.params;
+        for f in [
+            p.cell_size,
+            p.cell_height,
+            p.agent_height,
+            p.agent_radius,
+            p.agent_climb,
+            p.max_slope,
+            p.max_error,
+            self.field.origin.x,
+            self.field.origin.y,
+            self.field.origin.z,
+        ] {
+            h.write_u32(f.to_bits());
+        }
+        h.write_u32(p.tile_size);
+        h.write_u32(self.field.width);
+        h.write_u32(self.field.depth);
+        h.write_u32(self.field.columns.len() as u32);
+        for &[first, count] in &self.field.columns {
+            h.write_u32(first);
+            h.write_u32(count);
+        }
+        h.write_u32(self.field.spans.len() as u32);
+        for sp in &self.field.spans {
+            h.write_u32(sp.floor);
+            h.write_u32(sp.clear);
+        }
+        h.write_u32(self.base_areas.len() as u32);
+        let mut scratch = Vec::new();
+        for (shape, area) in &self.base_areas {
+            scratch.clear();
+            shape.write(&mut scratch);
+            h.write(&scratch);
+            h.write(&[*area]);
+        }
+        h.write_u32(self.base_links.len() as u32);
+        for (&id, link) in &self.base_links {
+            h.write_u32(id);
+            scratch.clear();
+            link.write(&mut scratch);
+            h.write(&scratch);
+        }
+        h.finish()
     }
 
     pub fn version(&self) -> u64 {
@@ -473,6 +534,63 @@ impl NavMesh {
         self.span_area = marks;
     }
 
+    /// Marks spans in `tiles` with the area of the last area shape over them.
+    pub(in crate::nav::mesh) fn mark_areas_tiles(&mut self, tiles: &[usize]) {
+        if tiles.is_empty() {
+            return;
+        }
+        let p = self.field.params;
+        let mut min_x = i32::MAX;
+        let mut min_z = i32::MAX;
+        let mut max_x = i32::MIN;
+        let mut max_z = i32::MIN;
+        for &t in tiles {
+            let (x0, z0, x1, z1) = self.tile_rect(t);
+            min_x = min_x.min(x0);
+            min_z = min_z.min(z0);
+            max_x = max_x.max(x1);
+            max_z = max_z.max(z1);
+            for z in z0..z1 {
+                for x in x0..x1 {
+                    for s in self.field.column(x, z) {
+                        self.span_area[s] = 0;
+                    }
+                }
+            }
+        }
+        for (shape, area) in self.base_areas.iter().chain(self.areas.values()) {
+            let (min, max) = shape.bounds();
+            let (x0, z0, x1, z1) = self.cells_of(min, max);
+            let x0 = x0.max(min_x);
+            let z0 = z0.max(min_z);
+            let x1 = x1.min(max_x);
+            let z1 = z1.min(max_z);
+            if x0 >= x1 || z0 >= z1 {
+                continue;
+            }
+            for z in z0..z1 {
+                for x in x0..x1 {
+                    let t = self.tile_of(x, z);
+                    if tiles.binary_search(&t).is_err() {
+                        continue;
+                    }
+                    let cx = self.field.origin.x + (x as f32 + 0.5) * p.cell_size;
+                    let cz = self.field.origin.z + (z as f32 + 0.5) * p.cell_size;
+                    if !shape.covers(cx, cz, 0.0) {
+                        continue;
+                    }
+                    for s in self.field.column(x, z) {
+                        let y =
+                            self.field.origin.y + self.field.spans[s].floor as f32 * p.cell_height;
+                        if y >= min.y - p.agent_climb && y <= max.y {
+                            self.span_area[s] = *area;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn walkable(&self, s: usize) -> bool {
         !self.blocked[s]
     }
@@ -498,5 +616,97 @@ impl NavMesh {
             (x0 + ts).min(self.field.width as i32),
             (z0 + ts).min(self.field.depth as i32),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_relink_and_apply_edits_match_full_link() {
+        let params = NavParams {
+            tile_size: 8,
+            cell_size: 0.5,
+            agent_radius: 0.25,
+            ..NavParams::default()
+        };
+        let field = Heightfield::flat(params, Vec3::ZERO, 24, 24);
+        let mut local = NavMesh::build(field.clone());
+        let obs1 = Shape::Box {
+            min: Vec3::new(3.0, 0.0, 3.0),
+            max: Vec3::new(5.0, 2.0, 5.0),
+        };
+        let obs2 = Shape::Box {
+            min: Vec3::new(7.5, 0.0, 7.5),
+            max: Vec3::new(9.0, 2.0, 9.0),
+        };
+        let area1 = (
+            Shape::Box {
+                min: Vec3::new(1.0, 0.0, 6.0),
+                max: Vec3::new(4.5, 2.0, 9.0),
+            },
+            2u8,
+        );
+        local.carve(1, Some(obs1.clone()));
+        local.carve(2, Some(obs2.clone()));
+        local.set_area(10, Some(area1.clone()));
+
+        // Compare against full global relink on the same tiles.
+        let mut full = local.clone();
+        full.link();
+        assert_eq!(local.tiles, full.tiles);
+
+        // Batch apply_edits on a clean mesh must produce identical tiles & links.
+        let mut batched = NavMesh::build(field);
+        let mut obs_map = BTreeMap::new();
+        obs_map.insert(1, obs1);
+        obs_map.insert(2, obs2);
+        let mut area_map = BTreeMap::new();
+        area_map.insert(10, area1);
+        batched.apply_edits(obs_map, area_map);
+        assert_eq!(batched.tiles, full.tiles);
+    }
+
+    #[test]
+    fn navmesh_raycast_and_random_point() {
+        let params = NavParams {
+            tile_size: 8,
+            cell_size: 0.5,
+            agent_radius: 0.25,
+            ..NavParams::default()
+        };
+        let field = Heightfield::flat(params, Vec3::ZERO, 16, 16);
+        let mut mesh = NavMesh::build(field);
+        let filter = Filter::default();
+
+        // Clear ray across flat floor.
+        let clear = mesh
+            .raycast(Vec3::new(1.0, 0.0, 1.0), Vec3::new(6.0, 0.0, 6.0), &filter)
+            .expect("clear ray");
+        assert!(!clear.hit_wall);
+        assert!((clear.t - 1.0).abs() < 1e-4);
+
+        // Carve a wall in the middle; ray should hit the wall before t=1.
+        mesh.carve(
+            1,
+            Some(Shape::Box {
+                min: Vec3::new(3.0, 0.0, 0.5),
+                max: Vec3::new(4.0, 2.0, 7.5),
+            }),
+        );
+        let blocked = mesh
+            .raycast(Vec3::new(1.0, 0.0, 4.0), Vec3::new(6.5, 0.0, 4.0), &filter)
+            .expect("blocked ray");
+        assert!(blocked.hit_wall);
+        assert!(blocked.t > 0.0 && blocked.t < 0.7);
+
+        // Uniform random_point always lands on a valid walkable polygon.
+        let mut rng = 0x1234_5678_9abc_def0u64;
+        for _ in 0..32 {
+            let pt = mesh.random_point(&mut rng, &filter).expect("random point");
+            let near = mesh.nearest(pt, Vec3::splat(0.1)).expect("on mesh");
+            assert!(near.1.distance(pt) < 0.05);
+        }
     }
 }

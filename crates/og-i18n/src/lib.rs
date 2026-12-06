@@ -32,13 +32,16 @@ pub use cooked::{BundleFontPacks, BundleStrings};
 pub use font_pack::FontPack;
 pub use format::{
     DateStyle, TimeStyle, format_compact, format_currency, format_date, format_decimal,
-    format_duration, format_locales, format_time, is_pseudo_locale, pseudo_text,
+    format_duration, format_locales, format_time, is_pseudo_locale, pseudo_text, pseudo_text_for,
 };
 pub use locale::{Direction, direction_of_locale, negotiate};
 pub use localization::{Authored, Localization};
 pub use message::{Arg, Message, MessageError};
-pub use plural::{PluralCategory, format_ordinal, plural_category};
-pub use table::{Catalog, MissingKey, StringTable, base_table, check_tables, merge_locales};
+pub use plural::{PluralCategory, format_ordinal, ordinal_category, plural_category};
+pub use segmenter::SegmenterRegistry;
+pub use table::{
+    Catalog, LocaleTable, MissingKey, StringTable, base_table, check_tables, merge_locales,
+};
 pub use text::{
     WordKind, WordSegment, graphemes, is_bidi_control, is_rtl_char, needs_shaping,
     next_grapheme_byte, paragraph_direction, prev_grapheme_byte, takes_emphasis,
@@ -82,5 +85,48 @@ mod tests {
         assert_eq!(msg.format("en", &args), "Hello Ada, 5 coins");
 
         assert!(Message::parse("unclosed {name").is_err());
+    }
+
+    #[test]
+    fn bcp47_pt_pt_vs_pt_br_plurals_and_exact_zero_and_select_numbers() {
+        let msg = Message::parse("{n, plural, one {one item} other {other items}}").unwrap();
+        let mut args = BTreeMap::new();
+        args.insert("n".into(), Arg::Num(0.0));
+        // CLDR: pt-PT has n=0 -> other; pt-BR (pt) has n=0 -> one.
+        assert_eq!(msg.format("pt-PT", &args), "other items");
+        assert_eq!(msg.format("pt-BR", &args), "one item");
+
+        // Exact =0 must not match 0.0001 (before decimal rounding).
+        let exact = Message::parse("{n, plural, =0 {none} other {some}}").unwrap();
+        args.insert("n".into(), Arg::Num(0.0));
+        assert_eq!(exact.format("en", &args), "none");
+        args.insert("n".into(), Arg::Num(0.0001));
+        assert_eq!(exact.format("en", &args), "some");
+
+        // Select matches unformatted numeric keys (no thousands comma).
+        let sel = Message::parse("{code, select, 1000 {thousand} other {other}}").unwrap();
+        let mut sargs = BTreeMap::new();
+        sargs.insert("code".into(), Arg::Num(1000.0));
+        assert_eq!(sel.format("en", &sargs), "thousand");
+
+        // Unified ar-XB pseudo-text adds RTL isolate U+2067..U+2069.
+        let rtl = pseudo_text_for("Play", "ar-XB");
+        assert!(rtl.starts_with('\u{2067}') && rtl.ends_with('\u{2069}'));
+    }
+
+    #[test]
+    fn segmenter_registry_is_instance_owned_and_drops_cleanly() {
+        let reg1 = SegmenterRegistry::new();
+        let reg2 = SegmenterRegistry::new();
+        // Encode a minimal valid tag-0 Char16Trie payload (empty trie = 2 bytes of zero).
+        let dummy_trie = [0u8, 0, 0];
+        reg1.install_dictionary("cjdict", &dummy_trie).unwrap();
+        assert!(reg1.has_dictionary("cjdict"));
+        assert!(!reg2.has_dictionary("cjdict"));
+        let w = reg1.word();
+        let segs: Vec<usize> = w.as_borrowed().segment_str("hello world").collect();
+        assert!(!segs.is_empty());
+        reg1.clear();
+        assert!(!reg1.has_dictionary("cjdict"));
     }
 }

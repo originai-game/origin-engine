@@ -359,4 +359,266 @@ impl Behaviour {
         }
         out
     }
+
+    /// Deterministic binary content hash (zero debug-format allocation).
+    pub fn asset_hash(&self) -> u64 {
+        let mut h = og_core::hash::StableHasher::new();
+        let write_str = |h: &mut og_core::hash::StableHasher, s: &str| {
+            h.write_u32(s.len() as u32);
+            h.write(s.as_bytes());
+        };
+        let write_u8 = |h: &mut og_core::hash::StableHasher, b: u8| {
+            h.write(&[b]);
+        };
+        let write_vec3 = |h: &mut og_core::hash::StableHasher, v: Vec3| {
+            h.write_u32(v.x.to_bits());
+            h.write_u32(v.y.to_bits());
+            h.write_u32(v.z.to_bits());
+        };
+        let write_val = |h: &mut og_core::hash::StableHasher, v: Value| match v {
+            Value::Num(n) => {
+                write_u8(h, 0);
+                h.write_u64(n.to_bits());
+            }
+            Value::Bool(b) => {
+                write_u8(h, 1);
+                write_u8(h, u8::from(b));
+            }
+            Value::Vec(v) => {
+                write_u8(h, 2);
+                write_vec3(h, v);
+            }
+            Value::Entity(e) => {
+                write_u8(h, 3);
+                h.write_u64(e);
+            }
+        };
+        let write_check = |h: &mut og_core::hash::StableHasher, c: &Check| {
+            write_str(h, &c.operand);
+            write_u8(h, c.op as u8);
+            write_val(h, c.value);
+            match &c.against {
+                Some(a) => {
+                    write_u8(h, 1);
+                    write_str(h, a);
+                }
+                None => write_u8(h, 0),
+            }
+        };
+        let write_speed = |h: &mut og_core::hash::StableHasher, s: &Option<Speed>| match s {
+            None => write_u8(h, 0),
+            Some(Speed::Fixed(f)) => {
+                write_u8(h, 1);
+                h.write_u32(f.to_bits());
+            }
+            Some(Speed::Read(k)) => {
+                write_u8(h, 2);
+                write_str(h, k);
+            }
+        };
+        let write_action = |h: &mut og_core::hash::StableHasher, a: &Action| match a {
+            Action::MoveTo { key, point, speed } => {
+                write_u8(h, 0);
+                match key {
+                    Some(k) => {
+                        write_u8(h, 1);
+                        write_str(h, k);
+                    }
+                    None => write_u8(h, 0),
+                }
+                write_vec3(h, *point);
+                write_speed(h, speed);
+            }
+            Action::Chase { key, speed, reach } => {
+                write_u8(h, 1);
+                write_str(h, key);
+                write_speed(h, speed);
+                h.write_u32(reach.to_bits());
+            }
+            Action::Flee {
+                key,
+                speed,
+                distance,
+            } => {
+                write_u8(h, 2);
+                write_str(h, key);
+                write_speed(h, speed);
+                h.write_u32(distance.to_bits());
+            }
+            Action::Patrol {
+                route,
+                wait,
+                speed,
+                loops,
+            } => {
+                write_u8(h, 3);
+                h.write_u32(*route as u32);
+                h.write_u32(wait.to_bits());
+                write_speed(h, speed);
+                write_u8(h, u8::from(*loops));
+            }
+            Action::Wander {
+                radius,
+                speed,
+                wait,
+            } => {
+                write_u8(h, 4);
+                h.write_u32(radius.to_bits());
+                write_speed(h, speed);
+                h.write_u32(wait.to_bits());
+            }
+            Action::Wait { seconds } => {
+                write_u8(h, 5);
+                h.write_u32(seconds.to_bits());
+            }
+            Action::Stop => write_u8(h, 6),
+            Action::Set { key, value } => {
+                write_u8(h, 7);
+                write_str(h, key);
+                write_val(h, *value);
+            }
+            Action::Command {
+                name,
+                args,
+                cooldown,
+            } => {
+                write_u8(h, 8);
+                write_str(h, name);
+                h.write_u32(args.len() as u32);
+                for arg in args {
+                    write_str(h, arg);
+                }
+                h.write_u32(cooldown.to_bits());
+            }
+            Action::Game { name, args } => {
+                write_u8(h, 9);
+                write_str(h, name);
+                h.write_u32(args.len() as u32);
+                for arg in args {
+                    write_str(h, arg);
+                }
+            }
+        };
+        write_str(&mut h, &self.name);
+        h.write_u32(self.keys.len() as u32);
+        for (k, v) in &self.keys {
+            write_str(&mut h, k);
+            write_val(&mut h, *v);
+        }
+        h.write_u32(self.routes.len() as u32);
+        for (name, pts) in &self.routes {
+            write_str(&mut h, name);
+            h.write_u32(pts.len() as u32);
+            for &p in pts {
+                write_vec3(&mut h, p);
+            }
+        }
+        h.write_u32(self.nodes.len() as u32);
+        for n in &self.nodes {
+            write_str(&mut h, &n.name);
+            h.write_u32(n.children.len() as u32);
+            for &c in &n.children {
+                h.write_u32(c as u32);
+            }
+            match &n.kind {
+                Kind::Selector => write_u8(&mut h, 0),
+                Kind::Sequence => write_u8(&mut h, 1),
+                Kind::Steps => write_u8(&mut h, 2),
+                Kind::Parallel { all } => {
+                    write_u8(&mut h, 3);
+                    write_u8(&mut h, u8::from(*all));
+                }
+                Kind::Invert => write_u8(&mut h, 4),
+                Kind::Succeed => write_u8(&mut h, 5),
+                Kind::Repeat { times } => {
+                    write_u8(&mut h, 6);
+                    h.write_u32(*times);
+                }
+                Kind::Cooldown { seconds } => {
+                    write_u8(&mut h, 7);
+                    h.write_u32(seconds.to_bits());
+                }
+                Kind::Timeout { seconds } => {
+                    write_u8(&mut h, 8);
+                    h.write_u32(seconds.to_bits());
+                }
+                Kind::Check(c) => {
+                    write_u8(&mut h, 9);
+                    write_check(&mut h, c);
+                }
+                Kind::Action(a) => {
+                    write_u8(&mut h, 10);
+                    write_action(&mut h, a);
+                }
+                Kind::Subtree { path } => {
+                    write_u8(&mut h, 11);
+                    write_str(&mut h, path);
+                }
+                Kind::Utility { inertia } => {
+                    write_u8(&mut h, 12);
+                    h.write_u32(inertia.to_bits());
+                }
+                Kind::Option { scores } => {
+                    write_u8(&mut h, 13);
+                    h.write_u32(scores.len() as u32);
+                    for s in scores {
+                        match &s.operand {
+                            Some(o) => {
+                                write_u8(&mut h, 1);
+                                write_str(&mut h, o);
+                            }
+                            None => write_u8(&mut h, 0),
+                        }
+                        h.write_u32(s.constant.to_bits());
+                        write_u8(&mut h, s.curve as u8);
+                        h.write_u32(s.lo.to_bits());
+                        h.write_u32(s.hi.to_bits());
+                    }
+                }
+            }
+        }
+        match &self.root {
+            Root::Tree(r) => {
+                write_u8(&mut h, 0);
+                h.write_u32(*r as u32);
+            }
+            Root::Machine { states, initial } => {
+                write_u8(&mut h, 1);
+                h.write_u32(*initial as u32);
+                h.write_u32(states.len() as u32);
+                for st in states {
+                    write_str(&mut h, &st.name);
+                    h.write_u32(st.enter.len() as u32);
+                    for a in &st.enter {
+                        write_action(&mut h, a);
+                    }
+                    h.write_u32(st.exit.len() as u32);
+                    for a in &st.exit {
+                        write_action(&mut h, a);
+                    }
+                    match st.body {
+                        Some(b) => {
+                            write_u8(&mut h, 1);
+                            h.write_u32(b as u32);
+                        }
+                        None => write_u8(&mut h, 0),
+                    }
+                    h.write_u32(st.transitions.len() as u32);
+                    for tr in &st.transitions {
+                        h.write_u32(tr.to as u32);
+                        h.write_u32(tr.after.to_bits());
+                        h.write_u32(tr.checks.len() as u32);
+                        for c in &tr.checks {
+                            write_check(&mut h, c);
+                        }
+                    }
+                }
+            }
+        }
+        h.write_u32(self.subtrees.len() as u32);
+        for s in &self.subtrees {
+            write_str(&mut h, s);
+        }
+        h.finish()
+    }
 }

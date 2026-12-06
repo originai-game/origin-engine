@@ -183,3 +183,141 @@ pub(crate) struct Seen {
     pub(crate) pos: Vec3,
     pub(crate) team: u32,
 }
+
+/// One entry in an agent's multi-target [`ThreatTable`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ThreatEntry {
+    pub entity: u64,
+    pub threat: f32,
+    pub last_tick: u64,
+}
+
+/// Deterministic bounded multi-target threat table for an agent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ThreatTable {
+    entries: Vec<ThreatEntry>,
+    max_entries: usize,
+}
+
+impl ThreatTable {
+    /// Default maximum tracked threats per agent.
+    pub const DEFAULT_MAX: usize = 16;
+
+    pub fn new(max_entries: usize) -> Self {
+        Self {
+            entries: Vec::new(),
+            max_entries: max_entries.max(1),
+        }
+    }
+
+    fn cap(&self) -> usize {
+        if self.max_entries == 0 {
+            Self::DEFAULT_MAX
+        } else {
+            self.max_entries
+        }
+    }
+
+    fn sort_and_trim(&mut self) {
+        self.entries.sort_by(|a, b| {
+            b.threat
+                .total_cmp(&a.threat)
+                .then_with(|| a.entity.cmp(&b.entity))
+        });
+        let cap = self.cap();
+        if self.entries.len() > cap {
+            self.entries.truncate(cap);
+        }
+    }
+
+    /// Adds `amount` threat for `entity` at `tick` (clamped non-negative).
+    pub fn add_threat(&mut self, entity: u64, amount: f32, tick: u64) {
+        if entity == 0 || !amount.is_finite() {
+            return;
+        }
+        if let Some(e) = self.entries.iter_mut().find(|e| e.entity == entity) {
+            e.threat = (e.threat + amount).max(0.0);
+            e.last_tick = tick;
+        } else if amount > 0.0 {
+            self.entries.push(ThreatEntry {
+                entity,
+                threat: amount,
+                last_tick: tick,
+            });
+        }
+        self.entries.retain(|e| e.threat > 0.0);
+        self.sort_and_trim();
+    }
+
+    /// Decays all threat entries by `rate * dt`, dropping entries that reach 0.
+    pub fn decay(&mut self, dt: f32, rate: f32) {
+        if !dt.is_finite() || !rate.is_finite() || dt <= 0.0 || rate <= 0.0 {
+            return;
+        }
+        let drop = rate * dt;
+        for e in &mut self.entries {
+            e.threat = (e.threat - drop).max(0.0);
+        }
+        self.entries.retain(|e| e.threat > 0.0);
+        self.sort_and_trim();
+    }
+
+    pub fn remove(&mut self, entity: u64) {
+        self.entries.retain(|e| e.entity != entity);
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    pub fn top(&self) -> Option<ThreatEntry> {
+        self.entries.first().copied()
+    }
+
+    pub fn entries(&self) -> &[ThreatEntry] {
+        &self.entries
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+/// Shared key-value blackboard keyed by squad id (`u32`) for coordinated AI.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SquadBlackboard {
+    pub squads: std::collections::BTreeMap<
+        u32,
+        std::collections::BTreeMap<String, crate::decide::asset::Value>,
+    >,
+}
+
+impl SquadBlackboard {
+    pub fn set(
+        &mut self,
+        squad_id: u32,
+        key: impl Into<String>,
+        value: crate::decide::asset::Value,
+    ) {
+        self.squads
+            .entry(squad_id)
+            .or_default()
+            .insert(key.into(), value);
+    }
+
+    pub fn get(&self, squad_id: u32, key: &str) -> Option<crate::decide::asset::Value> {
+        self.squads.get(&squad_id)?.get(key).copied()
+    }
+
+    pub fn clear_squad(&mut self, squad_id: u32) {
+        self.squads.remove(&squad_id);
+    }
+
+    pub fn clear(&mut self) {
+        self.squads.clear();
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.squads.is_empty()
+    }
+}

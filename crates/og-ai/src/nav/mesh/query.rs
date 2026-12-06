@@ -3,6 +3,30 @@
 
 use super::*;
 
+/// Result of [`NavMesh::raycast`] walking polygons from `from` toward `to`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NavRayHit {
+    /// Parametric distance along the segment (`0.0..=1.0`); `1.0` when clear.
+    pub t: f32,
+    /// Point on the navmesh surface where the ray stopped or arrived.
+    pub position: Vec3,
+    /// Horizontal inward normal of the wall hit (`Vec3::ZERO` if clear).
+    pub normal: Vec3,
+    /// The last valid polygon crossed.
+    pub poly: PolyRef,
+    /// `true` if blocked by a navmesh boundary or excluded area before reaching `to`.
+    pub hit_wall: bool,
+}
+
+fn next_unit(rng: &mut u64) -> f32 {
+    *rng = rng.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *rng;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^= z >> 31;
+    og_core::hash::unit24_of64(z)
+}
+
 impl NavMesh {
     // ── queries ──────────────────────────────────────────────────────────
 
@@ -146,5 +170,183 @@ impl NavMesh {
             tile.verts[poly.verts[e] as usize],
             tile.verts[poly.verts[(e + 1) % n] as usize],
         )
+    }
+
+    /// Walks a straight ray along the navmesh polygon corridor from `from` to
+    /// `to`, stopping at the first boundary edge or area excluded by `filter`.
+    /// Returns `None` if `from` does not lie near any walkable polygon.
+    pub fn raycast(&self, from: Vec3, to: Vec3, filter: &Filter) -> Option<NavRayHit> {
+        let extent = Vec3::new(1.0, self.field.params.agent_height.max(1.0), 1.0);
+        let (mut cur, start_pt) = self.nearest(from, extent)?;
+        let (_, start_poly) = self.poly(cur)?;
+        if filter.excludes(start_poly.area) {
+            return None;
+        }
+        let a0 = Self::xz(start_pt);
+        let b = Self::xz(to);
+        let seg = b - a0;
+        let seg_len_sq = seg.length_squared();
+        if seg_len_sq < 1e-10 {
+            return Some(NavRayHit {
+                t: 1.0,
+                position: start_pt,
+                normal: Vec3::ZERO,
+                poly: cur,
+                hit_wall: false,
+            });
+        }
+        let mut a = a0;
+        let mut prev = NONE;
+        for _ in 0..256 {
+            let (tile, poly) = self.poly(cur)?;
+            if Self::inside(tile, poly, b) {
+                let y = Self::height_at(tile, poly, b);
+                return Some(NavRayHit {
+                    t: 1.0,
+                    position: Vec3::new(b.x, y, b.y),
+                    normal: Vec3::ZERO,
+                    poly: cur,
+                    hit_wall: false,
+                });
+            }
+            let n = poly.verts.len();
+            let d = b - a;
+            let mut exit: Option<(bool, f32, usize)> = None;
+            for e in 0..n {
+                let p = Self::xz(tile.verts[poly.verts[e] as usize]);
+                let q = Self::xz(tile.verts[poly.verts[(e + 1) % n] as usize]);
+                let edge = q - p;
+                if edge.perp_dot(b - p) >= 0.0 {
+                    continue;
+                }
+                let den = edge.perp_dot(d);
+                if den.abs() <= 1e-12 {
+                    continue;
+                }
+                let t = (-edge.perp_dot(a - p) / den).clamp(0.0, 1.0);
+                let hit = a + d * t;
+                let len2 = edge.length_squared();
+                let s = if len2 > 0.0 {
+                    (hit - p).dot(edge) / len2
+                } else {
+                    0.0
+                };
+                let on = (-1e-4..=1.0 + 1e-4).contains(&s);
+                let better = match exit {
+                    None => true,
+                    Some((bon, bt, _)) => (on && !bon) || (on == bon && t < bt),
+                };
+                if better {
+                    exit = Some((on, t, e));
+                }
+            }
+            let Some((_, local_t, e)) = exit else {
+                let y = Self::height_at(tile, poly, a);
+                let total_t = ((a - a0).dot(seg) / seg_len_sq).clamp(0.0, 1.0);
+                return Some(NavRayHit {
+                    t: total_t,
+                    position: Vec3::new(a.x, y, a.y),
+                    normal: Vec3::ZERO,
+                    poly: cur,
+                    hit_wall: true,
+                });
+            };
+            let hit = a + d * local_t;
+            let link = poly.links[e];
+            let blocked = link == NONE
+                || link == prev
+                || self
+                    .poly(link)
+                    .is_none_or(|(_, np)| filter.excludes(np.area));
+            if blocked {
+                let p = Self::xz(tile.verts[poly.verts[e] as usize]);
+                let q = Self::xz(tile.verts[poly.verts[(e + 1) % n] as usize]);
+                let along = (q - p).normalize_or_zero();
+                // Counter-clockwise polygon: inward normal is (-along.y, along.x).
+                let normal = Vec3::new(-along.y, 0.0, along.x);
+                let y = Self::height_at(tile, poly, hit);
+                let total_t = ((hit - a0).dot(seg) / seg_len_sq).clamp(0.0, 1.0);
+                return Some(NavRayHit {
+                    t: total_t,
+                    position: Vec3::new(hit.x, y, hit.y),
+                    normal,
+                    poly: cur,
+                    hit_wall: true,
+                });
+            }
+            prev = cur;
+            cur = link;
+            a = hit;
+        }
+        let (tile, poly) = self.poly(cur)?;
+        let y = Self::height_at(tile, poly, a);
+        let total_t = ((a - a0).dot(seg) / seg_len_sq).clamp(0.0, 1.0);
+        Some(NavRayHit {
+            t: total_t,
+            position: Vec3::new(a.x, y, a.y),
+            normal: Vec3::ZERO,
+            poly: cur,
+            hit_wall: true,
+        })
+    }
+
+    /// Samples a uniformly distributed random point over all walkable polygons
+    /// not excluded by `filter`, weighted by polygon surface area on XZ.
+    /// `rng` is mutated deterministically via splitmix64.
+    pub fn random_point(&self, rng: &mut u64, filter: &Filter) -> Option<Vec3> {
+        let mut prefix: Vec<(f32, usize, usize)> = Vec::new();
+        let mut total = 0.0f32;
+        for (ti, tile) in self.tiles.iter().enumerate() {
+            for (pi, poly) in tile.polys.iter().enumerate() {
+                if poly.verts.len() < 3 || filter.excludes(poly.area) {
+                    continue;
+                }
+                let a = Self::xz(tile.verts[poly.verts[0] as usize]);
+                let mut area = 0.0f32;
+                for i in 1..poly.verts.len() - 1 {
+                    let b = Self::xz(tile.verts[poly.verts[i] as usize]);
+                    let c = Self::xz(tile.verts[poly.verts[i + 1] as usize]);
+                    area += 0.5 * (b - a).perp_dot(c - a).abs();
+                }
+                if area > 1e-8 {
+                    total += area;
+                    prefix.push((total, ti, pi));
+                }
+            }
+        }
+        if prefix.is_empty() || total <= 0.0 {
+            return None;
+        }
+        let r_poly = next_unit(rng) * total;
+        let idx = prefix
+            .partition_point(|&(acc, _, _)| acc < r_poly)
+            .min(prefix.len() - 1);
+        let (_, ti, pi) = prefix[idx];
+        let tile = &self.tiles[ti];
+        let poly = &tile.polys[pi];
+        let v0 = tile.verts[poly.verts[0] as usize];
+        let a2 = Self::xz(v0);
+        let mut tri_prefix: Vec<(f32, usize)> = Vec::with_capacity(poly.verts.len() - 2);
+        let mut tri_total = 0.0f32;
+        for i in 1..poly.verts.len() - 1 {
+            let b2 = Self::xz(tile.verts[poly.verts[i] as usize]);
+            let c2 = Self::xz(tile.verts[poly.verts[i + 1] as usize]);
+            tri_total += 0.5 * (b2 - a2).perp_dot(c2 - a2).abs();
+            tri_prefix.push((tri_total, i));
+        }
+        let r_tri = next_unit(rng) * tri_total;
+        let t_idx = tri_prefix
+            .partition_point(|&(acc, _)| acc < r_tri)
+            .min(tri_prefix.len() - 1);
+        let i = tri_prefix[t_idx].1;
+        let v1 = tile.verts[poly.verts[i] as usize];
+        let v2 = tile.verts[poly.verts[i + 1] as usize];
+        let mut u = next_unit(rng);
+        let mut v = next_unit(rng);
+        if u + v > 1.0 {
+            u = 1.0 - u;
+            v = 1.0 - v;
+        }
+        Some(v0 + (v1 - v0) * u + (v2 - v0) * v)
     }
 }

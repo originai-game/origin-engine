@@ -119,10 +119,6 @@ impl CaptureAccept {
             .position(|x| *x == n)
             .map(|i| Self::ALL[i])
     }
-
-    fn name(self) -> &'static str {
-        Self::NAMES[self as usize]
-    }
 }
 
 /// A capture of the player's next input for a binding (IDL
@@ -169,11 +165,6 @@ impl CaptureDesc {
             timeout_ms: f32_of(v, "timeoutMs", 0.0)?.max(0.0),
         })
     }
-
-    pub(super) fn to_json(&self) -> Value {
-        json!({ "action": self.action, "slot": self.slot, "part": self.part, "accept": self.accept.name(),
-            "cancel": self.cancel, "timeoutMs": self.timeout_ms })
-    }
 }
 
 /// Where a capture is (IDL `input.CaptureState`).
@@ -204,32 +195,6 @@ impl CaptureState {
             "action": self.action, "slot": self.slot, "part": self.part, "control": self.control,
             "binding": self.binding.to_json(),
             "conflicts": self.conflicts.iter().map(Conflict::to_json).collect::<Vec<_>>(),
-        })
-    }
-
-    pub(super) fn from_json(v: &Value) -> Result<CaptureState, String> {
-        Ok(CaptureState {
-            active: bool_of(v, "active", false)?,
-            done: bool_of(v, "done", false)?,
-            cancelled: bool_of(v, "cancelled", false)?,
-            action: str_of(v, "action")?,
-            slot: f32_of(v, "slot", 0.0)? as u32,
-            part: str_of(v, "part")?,
-            control: str_of(v, "control")?,
-            binding: Binding::from_json(v.get("binding").unwrap_or(&json!({})))?,
-            conflicts: v["conflicts"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|c| {
-                    Ok(Conflict {
-                        action: str_of(c, "action")?,
-                        slot: f32_of(c, "slot", 0.0)? as u32,
-                        control: str_of(c, "control")?,
-                        context: str_of(c, "actionMap")?,
-                    })
-                })
-                .collect::<Result<_, String>>()?,
         })
     }
 }
@@ -483,7 +448,9 @@ impl ActionMap {
             self.captured.active = false;
             self.captured.cancelled = true;
             for a in &mut self.actions {
-                a.rt.suppressed = true;
+                for rt in &mut a.rts {
+                    rt.suppressed = true;
+                }
             }
         }
     }

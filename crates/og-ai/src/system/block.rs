@@ -9,6 +9,10 @@ pub(super) struct AiBlock(pub(super) AiSystem);
 const TAG_RESULTS: u16 = 1;
 /// The trailer's section of [`State::origin`], when it is not zero.
 const TAG_ORIGIN: u16 = 2;
+/// The trailer's section of [`State::squads`], when non-empty.
+const TAG_SQUADS: u16 = 3;
+/// The trailer's section of [`State::threats`], when non-empty.
+const TAG_THREATS: u16 = 4;
 
 #[derive(Debug)]
 struct Saved {
@@ -18,6 +22,8 @@ struct Saved {
     heard: IdMap<u64, u64>,
     noises: Vec<Noise>,
     origin: Vec3,
+    squads: SquadBlackboard,
+    threats: IdMap<u64, ThreatTable>,
 }
 
 fn put_value(w: &mut ByteWriter<'_>, v: Value) {
@@ -75,7 +81,11 @@ impl StateBlock for AiBlock {
                     w.u32(n.count);
                     w.u64(n.since);
                     w.u64(n.until);
-                    w.vec3(n.point);
+                    w.bool(n.point.is_some());
+                    if let Some(pt) = n.point {
+                        w.vec3(pt);
+                    }
+                    w.bool(n.point_is_world);
                 }
                 w.u32(m.keys.len() as u32);
                 for (k, v) in &m.keys {
@@ -138,6 +148,36 @@ impl StateBlock for AiBlock {
                 bw.vec3(st.origin);
                 sections.push((TAG_ORIGIN, b));
             }
+            if !st.squads.is_empty() {
+                let mut b = Vec::new();
+                let mut bw = ByteWriter::new(&mut b);
+                bw.u32(st.squads.squads.len() as u32);
+                for (&sid, map) in &st.squads.squads {
+                    bw.u32(sid);
+                    bw.u32(map.len() as u32);
+                    for (k, v) in map {
+                        bw.str(k);
+                        put_value(&mut bw, *v);
+                    }
+                }
+                sections.push((TAG_SQUADS, b));
+            }
+            if !st.threats.is_empty() {
+                let mut b = Vec::new();
+                let mut bw = ByteWriter::new(&mut b);
+                bw.u32(st.threats.len() as u32);
+                for (agent, table) in &st.threats {
+                    bw.u64(*agent);
+                    let entries = table.entries();
+                    bw.u32(entries.len() as u32);
+                    for e in entries {
+                        bw.u64(e.entity);
+                        bw.f32(e.threat);
+                        bw.u64(e.last_tick);
+                    }
+                }
+                sections.push((TAG_THREATS, b));
+            }
             og_ecs::trailer::write(o, &sections);
         };
         write_into(&mut buf);
@@ -160,13 +200,22 @@ impl StateBlock for AiBlock {
                 ..AgentMem::default()
             };
             for _ in 0..r.u32()? {
+                let running = r.bool()?;
+                let index = r.u32()?;
+                let count = r.u32()?;
+                let since = r.u64()?;
+                let until = r.u64()?;
+                let has_point = r.bool()?;
+                let point = if has_point { Some(r.vec3()?) } else { None };
+                let point_is_world = r.bool()?;
                 m.nodes.push(NodeMem {
-                    running: r.bool()?,
-                    index: r.u32()?,
-                    count: r.u32()?,
-                    since: r.u64()?,
-                    until: r.u64()?,
-                    point: r.vec3()?,
+                    running,
+                    index,
+                    count,
+                    since,
+                    until,
+                    point,
+                    point_is_world,
                 });
             }
             for _ in 0..r.u32()? {
@@ -204,6 +253,8 @@ impl StateBlock for AiBlock {
             });
         }
         let mut origin = Vec3::ZERO;
+        let mut squads = SquadBlackboard::default();
+        let mut threats = IdMap::new();
         for (tag, body) in og_ecs::trailer::read(SYSTEM_NAME, r.rest())? {
             if tag == TAG_ORIGIN {
                 origin = ByteReader::new(body, "the og.ai state block").vec3()?;
@@ -222,6 +273,33 @@ impl StateBlock for AiBlock {
                     }
                 }
             }
+            if tag == TAG_SQUADS {
+                let mut r = ByteReader::new(body, "the og.ai state block");
+                for _ in 0..r.u32()? {
+                    let sid = r.u32()?;
+                    for _ in 0..r.u32()? {
+                        let k = r.string()?;
+                        let v = read_value(&mut r)?;
+                        squads.set(sid, k, v);
+                    }
+                }
+            }
+            if tag == TAG_THREATS {
+                let mut r = ByteReader::new(body, "the og.ai state block");
+                for _ in 0..r.u32()? {
+                    let agent = r.u64()?;
+                    let mut table = ThreatTable::default();
+                    for _ in 0..r.u32()? {
+                        let entity = r.u64()?;
+                        let threat = r.f32()?;
+                        let last_tick = r.u64()?;
+                        table.add_threat(entity, threat, last_tick);
+                    }
+                    if !table.is_empty() {
+                        threats.insert(agent, table);
+                    }
+                }
+            }
         }
         let [seen, heard] = maps;
         Ok(Box::new(Saved {
@@ -231,6 +309,8 @@ impl StateBlock for AiBlock {
             heard,
             noises,
             origin,
+            squads,
+            threats,
         }))
     }
 
@@ -244,6 +324,8 @@ impl StateBlock for AiBlock {
                 st.heard_tick = s.heard;
                 st.noises = s.noises;
                 st.origin = s.origin;
+                st.squads = s.squads;
+                st.threats = s.threats;
             }
             None => {
                 st.origin = Vec3::ZERO;
@@ -252,6 +334,8 @@ impl StateBlock for AiBlock {
                 st.seen_tick.clear();
                 st.heard_tick.clear();
                 st.noises.clear();
+                st.squads.clear();
+                st.threats.clear();
             }
         }
         st.commands.clear();
@@ -265,7 +349,11 @@ impl StateBlock for AiBlock {
         let mut st = lock(&self.0.state);
         for m in st.mems.values_mut() {
             for n in &mut m.nodes {
-                n.point = s.moved(n.point);
+                if n.point_is_world
+                    && let Some(pt) = &mut n.point
+                {
+                    *pt = s.moved(*pt);
+                }
             }
             m.home = s.moved(m.home);
             for k in ["position", "targetPosition", "lastSeen", "heardAt"] {
@@ -305,7 +393,8 @@ impl StateBlock for AiBlock {
                 .iter()
                 .map(|n| {
                     json!({ "running": n.running, "index": n.index, "count": n.count,
-                            "point": n.point.to_array() })
+                            "point": n.point.map(|p| p.to_array()),
+                            "pointIsWorld": n.point_is_world })
                 })
                 .collect();
             let mut mind = Record::new(*k, "mind");

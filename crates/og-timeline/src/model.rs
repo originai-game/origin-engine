@@ -658,3 +658,201 @@ pub fn euler_degrees(v: Vec3) -> Quat {
     )
     .normalize()
 }
+
+/// Programmatic runtime builder for constructing sorted [`Timeline`] assets
+/// without authoring `.timeline` files.
+#[derive(Clone, Debug, Default)]
+pub struct TimelineBuilder {
+    name: String,
+    duration: f32,
+    paths: Vec<(String, PathDesc)>,
+    tracks: Vec<Track>,
+}
+
+impl TimelineBuilder {
+    pub fn new(name: impl Into<String>, duration: f32) -> Self {
+        Self {
+            name: name.into(),
+            duration: duration.max(0.0),
+            paths: Vec::new(),
+            tracks: Vec::new(),
+        }
+    }
+
+    pub fn path(mut self, name: impl Into<String>, desc: PathDesc) -> Self {
+        self.paths.push((name.into(), desc));
+        self
+    }
+
+    pub fn track(mut self, track: Track) -> Self {
+        self.tracks.push(track);
+        self
+    }
+
+    pub fn camera(self, track: CameraTrack) -> Self {
+        self.track(Track::Camera(track))
+    }
+
+    pub fn transform(self, entity: impl Into<String>, keys: Vec<TransformKey>) -> Self {
+        self.track(Track::Transform(TransformTrack {
+            entity: entity.into(),
+            keys,
+        }))
+    }
+
+    pub fn animation(
+        self,
+        entity: impl Into<String>,
+        model: impl Into<String>,
+        keys: Vec<AnimationKey>,
+    ) -> Self {
+        self.track(Track::Animation(AnimationTrack {
+            entity: entity.into(),
+            model: model.into(),
+            keys,
+        }))
+    }
+
+    pub fn audio(self, keys: Vec<SoundKey>) -> Self {
+        self.track(Track::Audio(keys))
+    }
+
+    pub fn music(self, keys: Vec<MusicKey>) -> Self {
+        self.track(Track::Music(keys))
+    }
+
+    pub fn captions(self, track: CaptionTrack) -> Self {
+        self.track(Track::Caption(track))
+    }
+
+    pub fn events(self, keys: Vec<EventKey>) -> Self {
+        self.track(Track::Event(keys))
+    }
+
+    pub fn transitions(self, keys: Vec<TransitionKey>) -> Self {
+        self.track(Track::Transition(keys))
+    }
+
+    pub fn markers(self, keys: Vec<MarkerKey>) -> Self {
+        self.track(Track::Marker(keys))
+    }
+
+    pub fn fields(self, track: FieldsTrack) -> Self {
+        self.track(Track::Fields(track))
+    }
+
+    /// Finalizes the [`Timeline`], sorting every track's keys by ascending `time`
+    /// so binary search evaluation (`partition_point`) is always valid.
+    pub fn build(mut self) -> Timeline {
+        let mut max_t = self.duration;
+        for track in &mut self.tracks {
+            match track {
+                Track::Camera(c) => {
+                    c.keys.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.keys.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Transform(c) => {
+                    c.keys.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.keys.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Animation(c) => {
+                    c.keys.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.keys.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Audio(c) => {
+                    c.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Music(c) => {
+                    c.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.last() {
+                        max_t = max_t.max(k.end.unwrap_or(k.time));
+                    }
+                }
+                Track::Caption(c) => {
+                    c.keys.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    for (_, lk) in &mut c.locales {
+                        lk.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    }
+                    if let Some(k) = c.keys.last() {
+                        max_t = max_t.max(k.end);
+                    }
+                }
+                Track::Event(c) => {
+                    c.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Transition(c) => {
+                    c.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.last() {
+                        max_t = max_t.max(k.time + k.duration);
+                    }
+                }
+                Track::Marker(c) => {
+                    c.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Fields(f) => {
+                    f.keys.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = f.keys.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Timeline(c) => {
+                    c.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Shot(c) => {
+                    c.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Vfx(c) => {
+                    c.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Video(v) => {
+                    v.keys.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = v.keys.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Hotspot(c) => {
+                    c.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+                Track::Scene(c) => {
+                    c.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    if let Some(k) = c.last() {
+                        max_t = max_t.max(k.time);
+                    }
+                }
+            }
+        }
+        Timeline {
+            name: self.name,
+            duration: max_t,
+            paths: self.paths,
+            tracks: self.tracks,
+        }
+    }
+}

@@ -32,10 +32,11 @@ pub mod sink;
 pub use actions::{
     ACTIONS_BLOCK, ACTIONS_SYSTEM, ActionDesc, ActionFeed, ActionInfo, ActionKind, ActionMap,
     ActionState, ActionsBlock, Binding, CaptureAccept, CaptureDesc, CaptureState, Conflict,
-    ConflictPolicy, RebindAnswer, RebindDesc, Rumble, Sensitivity, SharedActions, UI_CONTEXT,
-    binding_glyphs, combined_glyph, install, overlaps, ui_actions,
+    ConflictPolicy, ModifierControl, OGIA_MAGIC, RebindAnswer, RebindDesc, Rumble, Sensitivity,
+    SharedActions, TriggerMode, UI_CONTEXT, binding_glyphs, combined_glyph, install, overlaps,
+    parse_chord, split_chord, ui_actions,
 };
-pub use control::{Control, PadDeadzone};
+pub use control::{Control, DeviceMask, MAX_ACTION_PLAYERS, PadDeadzone, PlayerSlot};
 pub use event::{
     A11yAct, GAMEPAD_BUTTONS, GamepadState, InjectedInput, KeyAction, MAX_GAMEPADS, MAX_POINTERS,
     Modifiers, PointerAction, PointerButton, dequantize_subtick, gamepad_button, quantize_subtick,
@@ -52,3 +53,137 @@ pub use router::{
     dequantize_q15, hash_action_name, quantize_look_q8, quantize_q15,
 };
 pub use sink::{InputLayer, InputSink, RingReport, WorldInput};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ogia_binary_roundtrip_multiplayer_chords_and_tap_vs_hold() {
+        let mut map = ActionMap::new();
+        map.assign_player_device(PlayerSlot(0), DeviceMask::KeyboardAndPad(0));
+        map.assign_player_device(PlayerSlot(1), DeviceMask::Pad(1));
+
+        // Chord action: Shift+KeyE and pad.leftBumper+pad.a
+        map.define(ActionDesc {
+            name: "special".into(),
+            bindings: vec![
+                Binding::control("Shift+KeyE"),
+                Binding::control("pad.leftBumper+pad.a"),
+            ],
+            ..ActionDesc::default()
+        })
+        .unwrap();
+
+        // Same key Space bound to mutually-exclusive Tap (<=3 ticks) and Hold (>=4 ticks).
+        map.define_with_trigger(
+            ActionDesc {
+                name: "dodge".into(),
+                bindings: vec![Binding::control("Space")],
+                ..ActionDesc::default()
+            },
+            TriggerMode::Tap { max_ticks: 3 },
+        )
+        .unwrap();
+        map.define_with_trigger(
+            ActionDesc {
+                name: "sprint".into(),
+                bindings: vec![Binding::control("Space")],
+                ..ActionDesc::default()
+            },
+            TriggerMode::Hold { min_ticks: 4 },
+        )
+        .unwrap();
+
+        let mut input = Input::default();
+        let pointers = Pointers::default();
+        let mut pads = Gamepad::default();
+        let dt = 1.0 / 60.0;
+
+        // Tick 1: KeyE alone must NOT trigger Shift+KeyE chord; Pad 1 LB+A triggers player 1 only!
+        input.apply(&InjectedInput::Key {
+            key: "KeyE".into(),
+            action: KeyAction::Down,
+            modifiers: Modifiers::default(),
+            subtick_q15: 0,
+        });
+        pads.apply(&GamepadState {
+            pad: 1,
+            connected: true,
+            buttons: (1 << 4) | (1 << 0), // leftBumper (4) + a (0)
+            axes: [0.0; 4],
+            triggers: [0.0; 2],
+            device: Device::Xbox,
+        });
+        map.sample(&input, &pointers, &pads, &[], 1, dt);
+        assert!(!map.state_for(PlayerSlot(0), "special").unwrap().down);
+        assert!(map.state_for(PlayerSlot(1), "special").unwrap().pressed);
+
+        // Tick 2: Add ShiftLeft -> now player 0 chord fires!
+        input.end_tick();
+        input.apply(&InjectedInput::Key {
+            key: "ShiftLeft".into(),
+            action: KeyAction::Down,
+            modifiers: Modifiers::default(),
+            subtick_q15: 0,
+        });
+        map.sample(&input, &pointers, &pads, &[], 2, dt);
+        assert!(map.state_for(PlayerSlot(0), "special").unwrap().pressed);
+
+        // Tap test: press Space on tick 3, hold tick 4, release tick 5 (2 ticks <= 3 -> Tap fires, Hold does NOT).
+        input.end_tick();
+        input.apply(&InjectedInput::Key {
+            key: "Space".into(),
+            action: KeyAction::Down,
+            modifiers: Modifiers::default(),
+            subtick_q15: 0,
+        });
+        map.sample(&input, &pointers, &pads, &[], 3, dt);
+        assert!(!map.state("dodge").unwrap().pressed);
+        assert!(!map.state("sprint").unwrap().down);
+        input.end_tick();
+        map.sample(&input, &pointers, &pads, &[], 4, dt);
+        input.end_tick();
+        input.apply(&InjectedInput::Key {
+            key: "Space".into(),
+            action: KeyAction::Up,
+            modifiers: Modifiers::default(),
+            subtick_q15: 0,
+        });
+        map.sample(&input, &pointers, &pads, &[], 5, dt);
+        assert!(map.state("dodge").unwrap().pressed);
+        assert!(!map.state("sprint").unwrap().pressed);
+
+        // Hold test: press Space on ticks 6..=9 (4 ticks -> Hold fires on tick 9, release tick 10 does NOT fire Tap).
+        input.end_tick();
+        input.apply(&InjectedInput::Key {
+            key: "Space".into(),
+            action: KeyAction::Down,
+            modifiers: Modifiers::default(),
+            subtick_q15: 0,
+        });
+        for t in 6..=9 {
+            map.sample(&input, &pointers, &pads, &[], t, dt);
+            input.end_tick();
+        }
+        assert!(map.state("sprint").unwrap().pressed);
+        assert!(map.state("sprint").unwrap().held);
+        assert!(!map.state("dodge").unwrap().pressed);
+        input.apply(&InjectedInput::Key {
+            key: "Space".into(),
+            action: KeyAction::Up,
+            modifiers: Modifiers::default(),
+            subtick_q15: 0,
+        });
+        map.sample(&input, &pointers, &pads, &[], 10, dt);
+        assert!(map.state("sprint").unwrap().released);
+        assert!(!map.state("dodge").unwrap().pressed);
+
+        // Binary OGIA round-trip verification!
+        let bytes = map.save_state();
+        assert_eq!(&bytes[..4], &OGIA_MAGIC);
+        let restored = map.restore_state(&bytes).expect("OGIA restore");
+        assert_eq!(restored.save_state(), bytes);
+        assert_eq!(restored.player_device(PlayerSlot(1)), DeviceMask::Pad(1));
+    }
+}

@@ -242,6 +242,67 @@ impl Registry {
     }
 }
 
+/// Registers a programmatically constructed [`Timeline`] (via [`og_timeline::TimelineBuilder`])
+/// in the engine's timeline registry (`og.timeline.create` runtime entry point).
+#[allow(dead_code)]
+pub fn create_timeline(world: u32, timeline: Timeline) -> Result<u64, String> {
+    let eng = engine(world)?;
+    let mut paths = BTreeMap::new();
+    for (name, desc) in &timeline.paths {
+        let p = Path::new(desc.clone()).map_err(|e| format!("path '{name}': {e}"))?;
+        paths.insert(name.clone(), Arc::new(p));
+    }
+    let id = format!("runtime/{}", timeline.name);
+    let loaded = Loaded {
+        id: id.clone(),
+        bundle: None,
+        hash: 0,
+        timeline,
+        paths,
+        sounds: BTreeMap::new(),
+        clips: IdMap::new(),
+        nested: BTreeMap::new(),
+        effects: BTreeMap::new(),
+        videos: BTreeMap::new(),
+        scenes: Vec::new(),
+    };
+    let h = {
+        let mut r = lock(&eng.modules.timeline.registry);
+        r.timelines.push(Arc::new(Mutex::new(loaded)));
+        let h = TIMELINE_TAG | r.timelines.len() as u64;
+        r.by_id.insert(id, h);
+        h
+    };
+    grant(&eng, h, None)?;
+    Ok(h)
+}
+
+/// Releases a programmatically created timeline handle from the engine's registry.
+#[allow(dead_code)]
+pub fn destroy_timeline(world: u32, asset: u64) -> bool {
+    let Ok(eng) = engine(world) else {
+        return false;
+    };
+    let mut r = lock(&eng.modules.timeline.registry);
+    let Some(slot) = r.timeline(asset) else {
+        return false;
+    };
+    let mut l = lock(&slot);
+    if !l.id.is_empty() {
+        let id = std::mem::take(&mut l.id);
+        r.by_id.remove(&id);
+    }
+    l.paths.clear();
+    l.sounds.clear();
+    l.clips.clear();
+    l.nested.clear();
+    l.effects.clear();
+    l.videos.clear();
+    l.scenes.clear();
+    l.timeline.tracks.clear();
+    true
+}
+
 /// The path of a handle in an engine (og.CameraRail.path, og.PathFollower).
 pub(crate) fn path_of(engine: u32, h: u64) -> Option<Arc<Path>> {
     lock(&registry(engine)).path(h)
