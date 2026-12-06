@@ -298,3 +298,75 @@ fn chunked_opus_stream_encoder_matches_whole_decode() {
     );
     assert_eq!(whole_pcm, chunked_pcm);
 }
+
+#[test]
+fn chunked_opus_decode_ahead_achieves_100_percent_hit_rate() {
+    use og_audio::opus;
+    let channels = 2usize;
+    let total_frames = 80_000usize; // 4 Opus blocks (23,040 frames each) -> 2 chunks of 2 blocks
+    let pcm: Vec<i16> = (0..total_frames * channels)
+        .map(|i| {
+            let f = (i / channels) as f64;
+            let t = f / f64::from(opus::RATE);
+            (8_000.0 * (std::f64::consts::TAU * 440.0 * t).sin()) as i16
+        })
+        .collect();
+
+    let mut enc = opus::StreamEncoder::new(channels, 96_000).unwrap();
+    enc.push(&pcm).unwrap();
+    let (blocks, encoded_frames) = enc.finish().unwrap();
+    let chunks = opus::split_blocks(&blocks, channels, encoded_frames, 48_000, 96_000, 2).unwrap();
+
+    let bank = SoundBank::new();
+    let h = bank
+        .insert_chunked_opus("chunked_ahead", &chunks[0], 2, chunks.len() as u32)
+        .unwrap();
+    assert!(bank.put_chunk(h, 1, &chunks[1]).unwrap());
+
+    let mut world = World::new(&og_ecs::WorldDesc::default()).unwrap();
+    let link = og_audio::install(
+        &mut world,
+        &og_audio::AudioDesc {
+            bank: Some(bank.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    world.spawn((og_audio::AudioSource::new(h),)).unwrap();
+    let mut sink = HeadlessSink::new(
+        &link,
+        HeadlessMode::Capture {
+            sample_rate: 48_000,
+        },
+    );
+
+    let mut decoded_packets = 0usize;
+    for _ in 0..100 {
+        world.step().unwrap();
+        // Drive Web-style cooperative Opus pre-decoding before the mixer renders.
+        loop {
+            let n = bank.decode_opus_step(64);
+            if n == 0 {
+                break;
+            }
+            decoded_packets += n;
+        }
+        sink.pump();
+    }
+
+    let stats = bank.decode_stats();
+    assert!(
+        decoded_packets > 0,
+        "chunked Opus blocks must be decoded by decode_opus_step()"
+    );
+    assert!(
+        stats.ahead >= 4,
+        "expected all 4 chunked Opus blocks decoded ahead, got {}",
+        stats.ahead
+    );
+    assert_eq!(
+        stats.misses, 0,
+        "expected 0 synchronous mixer misses on chunked Opus, got {}",
+        stats.misses
+    );
+}

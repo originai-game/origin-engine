@@ -82,8 +82,27 @@ impl BlockFile {
     }
 }
 
+/// An Opus block's raw packet slice: borrowed directly from an in-memory Opus
+/// sound or backed by a resident chunk.
+pub(crate) enum OpusBlock<'a> {
+    Borrowed(&'a [u8]),
+    Chunked {
+        chunk: Arc<Chunk>,
+        range: std::ops::Range<usize>,
+    },
+}
+
+impl OpusBlock<'_> {
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        match self {
+            OpusBlock::Borrowed(slice) => slice,
+            OpusBlock::Chunked { chunk, range } => &chunk.bytes[range.clone()],
+        }
+    }
+}
+
 /// The QOA frames or Opus blocks of one chunk: its bytes and each block's byte range.
-struct Chunk {
+pub(crate) struct Chunk {
     bytes: Vec<u8>,
     frames: Vec<(usize, usize)>,
 }
@@ -332,11 +351,23 @@ impl SoundData {
     }
 
     /// An Opus sound's block `k`: its packets and samples per channel.
-    pub(crate) fn opus_block(&self, k: usize) -> Option<(&[u8], u64)> {
+    pub(crate) fn opus_block(&self, k: usize) -> Option<(OpusBlock<'_>, u64)> {
         match &self.storage {
             Storage::Opus { bytes, blocks } => {
                 let &(a, b) = blocks.get(k)?;
-                Some((&bytes[a..b], self.frame_len(k)))
+                Some((OpusBlock::Borrowed(&bytes[a..b]), self.frame_len(k)))
+            }
+            Storage::Chunked(c) if c.codec == ChunkCodec::Opus => {
+                let at = k / c.per_chunk;
+                let chunk = c.chunk(at).or_else(|| self.load_chunk(c, at))?;
+                let &(a, b) = chunk.frames.get(k % c.per_chunk)?;
+                Some((
+                    OpusBlock::Chunked {
+                        chunk,
+                        range: a..b,
+                    },
+                    self.frame_len(k),
+                ))
             }
             _ => None,
         }
@@ -366,7 +397,7 @@ impl SoundData {
         let (qoa, &(offset, size)) = match &self.storage {
             Storage::Opus { .. } => {
                 let (block, len) = self.opus_block(k)?;
-                return opus::decode_block(block, self.channels, len).ok();
+                return opus::decode_block(block.as_slice(), self.channels, len).ok();
             }
             Storage::Qoa { qoa, frames } => (qoa, frames.get(k)?),
             Storage::Chunked(c) => {

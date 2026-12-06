@@ -389,7 +389,7 @@ impl Decoding {
                 self.finish(p.key, None);
                 continue;
             };
-            let mut rest = &block[p.done..];
+            let mut rest = &block.as_slice()[p.done..];
             let (bytes, packets) = (rest.len(), p.decoder.packets());
             let step = p.decoder.step(&mut rest, left);
             p.done += bytes - rest.len();
