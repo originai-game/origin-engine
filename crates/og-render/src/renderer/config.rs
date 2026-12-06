@@ -137,12 +137,10 @@ impl Backend {
     }
 
     fn new_instance(self) -> wgpu::Instance {
-        let mut flags = wgpu::InstanceFlags::from_build_config();
-        if !self.backends().contains(wgpu::Backends::DX12) {
-            flags.remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
-        }
+        let backends = self.backends();
+        let flags = instance_flags(backends, gpu_validation_enabled());
         let descriptor = wgpu::InstanceDescriptor {
-            backends: self.backends(),
+            backends,
             flags,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         };
@@ -154,6 +152,43 @@ impl Backend {
         };
         wgpu::Instance::new(descriptor)
     }
+}
+
+/// Parses `OG_GPU_VALIDATION` values (`1`, `true`, `yes`, case-insensitive).
+pub(crate) fn parse_gpu_validation_flag(raw: Option<&str>) -> bool {
+    raw.map(str::trim).is_some_and(|v| {
+        v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes")
+    })
+}
+
+/// Whether `OG_GPU_VALIDATION=1` is active in the environment (native only).
+pub(crate) fn gpu_validation_enabled() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        parse_gpu_validation_flag(std::env::var("OG_GPU_VALIDATION").ok().as_deref())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        false
+    }
+}
+
+/// Resolves `wgpu::InstanceFlags` for `backends`, enabling driver/GPU-based
+/// and indirect-call validation when `gpu_validation` (`OG_GPU_VALIDATION=1`)
+/// is set.
+pub(crate) fn instance_flags(
+    backends: wgpu::Backends,
+    gpu_validation: bool,
+) -> wgpu::InstanceFlags {
+    let mut flags = wgpu::InstanceFlags::from_build_config();
+    if gpu_validation {
+        flags |= wgpu::InstanceFlags::VALIDATION
+            | wgpu::InstanceFlags::GPU_BASED_VALIDATION
+            | wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
+    } else if !backends.contains(wgpu::Backends::DX12) {
+        flags.remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
+    }
+    flags
 }
 
 /// Antialiasing. [`RenderInfo::antialias`] reports what a renderer resolved
@@ -907,5 +942,33 @@ impl RendererState {
 
     pub fn from_id(id: u64) -> RendererState {
         RendererState { id }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{instance_flags, parse_gpu_validation_flag};
+
+    #[test]
+    fn parse_gpu_validation_flag_recognizes_truthy_values() {
+        assert!(parse_gpu_validation_flag(Some("1")));
+        assert!(parse_gpu_validation_flag(Some("true")));
+        assert!(parse_gpu_validation_flag(Some("TRUE")));
+        assert!(parse_gpu_validation_flag(Some(" yes ")));
+        assert!(!parse_gpu_validation_flag(Some("0")));
+        assert!(!parse_gpu_validation_flag(Some("false")));
+        assert!(!parse_gpu_validation_flag(Some("")));
+        assert!(!parse_gpu_validation_flag(None));
+    }
+
+    #[test]
+    fn instance_flags_enables_full_validation_under_og_gpu_validation() {
+        let off = instance_flags(wgpu::Backends::METAL, false);
+        assert!(!off.contains(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL));
+
+        let on = instance_flags(wgpu::Backends::VULKAN, true);
+        assert!(on.contains(wgpu::InstanceFlags::VALIDATION));
+        assert!(on.contains(wgpu::InstanceFlags::GPU_BASED_VALIDATION));
+        assert!(on.contains(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL));
     }
 }

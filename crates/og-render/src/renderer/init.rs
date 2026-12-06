@@ -429,11 +429,18 @@ impl Renderer {
             caps = caps.without(Caps::TIMESTAMPS);
         }
         info.caps = caps;
-        // Natively a validation error panics, as wgpu-core's default
-        // handler does (LostFlag::watch keeps that until the device is
-        // lost), which is how native hosts and tests fail loudly; logging
-        // instead would leave a silently broken frame. The browser's
-        // WebGPU reports to its own console.
+        // Note: `wgpu-flash` strips wgpu-core's RenderPass and BindGroup
+        // validation and per-resource state tracking across all builds for
+        // zero-overhead submission (see root Cargo.toml). Remaining native
+        // validation errors still panic via wgpu-core's default handler
+        // (LostFlag::watch keeps that until device loss), while full driver
+        // and synchronization validation is opted into via `OG_GPU_VALIDATION=1`
+        // in `Backend::new_instance` (Vulkan Validation + Sync Validation /
+        // Metal API Validation / DX12 Debug Layer). The browser's WebGPU
+        // reports validation errors to its own console.
+        if super::config::gpu_validation_enabled() {
+            log::info!("og-render: OG_GPU_VALIDATION=1 active (driver validation flags enabled)");
+        }
         let max = device.limits().max_texture_dimension_2d;
         let mut surface = surface;
         if let Some((surface, config)) = &mut surface {
