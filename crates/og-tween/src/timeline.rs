@@ -13,7 +13,7 @@
 //! updating, completing or repeating, sends `og.TweenEvent` with the name
 //! (no closure runs in the tick). A seek jumps without sending them.
 
-use crate::{Ease, Leaf};
+use crate::{Buckets, Ease, Leaf, TweenVec, WriteBucket};
 
 /// GSAP's `onStart`, `onUpdate`, `onComplete` and `onRepeat`, as the names
 /// of the `og.TweenEvent`s they send.
@@ -31,7 +31,8 @@ impl Callbacks {
     }
 }
 
-/// What a child is.
+/// What a child is (`Leaf` is stored inline to keep tween children allocation-free).
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     /// A tween of one target (its delay folded into the child's start).
@@ -79,19 +80,27 @@ impl Child {
         }
     }
 
-    pub(crate) fn leaves(&self) -> Vec<&Leaf> {
+    pub(crate) fn visit_leaves(&self, f: &mut impl FnMut(&Leaf)) {
         match &self.item {
-            Item::Tween(l) => vec![l],
-            Item::Call(_) => Vec::new(),
-            Item::Timeline(t) => t.leaves(),
+            Item::Tween(l) => f(l),
+            Item::Call(_) => {}
+            Item::Timeline(t) => t.visit_leaves(f),
         }
     }
 
-    pub(crate) fn leaves_mut(&mut self) -> Vec<&mut Leaf> {
+    pub(crate) fn visit_leaves_mut(&mut self, f: &mut impl FnMut(&mut Leaf)) {
         match &mut self.item {
-            Item::Tween(l) => vec![l],
-            Item::Call(_) => Vec::new(),
-            Item::Timeline(t) => t.leaves_mut(),
+            Item::Tween(l) => f(l),
+            Item::Call(_) => {}
+            Item::Timeline(t) => t.visit_leaves_mut(f),
+        }
+    }
+
+    pub(crate) fn first_entity(&self) -> Option<u64> {
+        match &self.item {
+            Item::Tween(l) => Some(l.target.entity),
+            Item::Call(_) => None,
+            Item::Timeline(t) => t.first_entity(),
         }
     }
 }
@@ -109,7 +118,7 @@ pub(crate) trait Io {
     /// Captures a tween's start and end on its first render; `false` when
     /// its target is gone.
     fn begin(&mut self, leaf: &mut Leaf) -> bool;
-    fn write(&mut self, leaf: &Leaf, value: &[f32]);
+    fn write(&mut self, leaf: &Leaf, value: &TweenVec);
     /// An `og.TweenEvent` named `name` (empty names send nothing).
     fn fire(&mut self, name: &Option<String>, entity: u64, progress: f32);
 }
@@ -129,7 +138,7 @@ pub struct Timeline {
     pub paused: bool,
     pub reversed: bool,
     /// Removed when it completes, instead of staying to be reversed,
-    /// restarted or extended.
+    /// restarted or extended. Defaults to `true`.
     pub auto_kill: bool,
     pub on: Callbacks,
     /// The playhead over every cycle.
@@ -144,6 +153,10 @@ pub struct Timeline {
     pub(crate) dirty: bool,
     /// The span of what was added last (`"<"` and `">"`).
     pub(crate) recent: Option<(f64, f64)>,
+    /// Cached first leaf target entity (avoids per-tick recursive tree walks).
+    pub(crate) primary_entity: u64,
+    /// Ephemeral intra-tick target playhead shared across mixed-bucket passes.
+    pub(crate) pending_mixed_total: Option<f64>,
 }
 
 impl Default for Timeline {
@@ -157,7 +170,7 @@ impl Default for Timeline {
             time_scale: 1.0,
             paused: false,
             reversed: false,
-            auto_kill: false,
+            auto_kill: true,
             on: Callbacks::default(),
             total: 0.0,
             last: None,
@@ -165,6 +178,8 @@ impl Default for Timeline {
             quiet: false,
             dirty: false,
             recent: None,
+            primary_entity: 0,
+            pending_mixed_total: None,
         }
     }
 }
@@ -379,6 +394,7 @@ impl Timeline {
             .fold(f64::NEG_INFINITY, f64::max);
         self.recent = Some((start, stop));
         self.children.extend(children);
+        self.refresh_primary_entity();
         self.dirty = true;
     }
 
@@ -390,15 +406,58 @@ impl Timeline {
         }
     }
 
-    pub(crate) fn leaves(&self) -> Vec<&Leaf> {
-        self.children.iter().flat_map(|c| c.leaves()).collect()
+    pub(crate) fn visit_leaves(&self, f: &mut impl FnMut(&Leaf)) {
+        for c in &self.children {
+            c.visit_leaves(f);
+        }
     }
 
-    pub(crate) fn leaves_mut(&mut self) -> Vec<&mut Leaf> {
-        self.children
-            .iter_mut()
-            .flat_map(|c| c.leaves_mut())
-            .collect()
+    pub(crate) fn visit_leaves_mut(&mut self, f: &mut impl FnMut(&mut Leaf)) {
+        for c in &mut self.children {
+            c.visit_leaves_mut(f);
+        }
+    }
+
+    fn first_entity(&self) -> Option<u64> {
+        for c in &self.children {
+            if let Some(e) = c.first_entity() {
+                return Some(e);
+            }
+        }
+        None
+    }
+
+    /// Recomputes and caches the primary target entity (and nested timelines' caches).
+    pub(crate) fn refresh_primary_entity(&mut self) {
+        for c in &mut self.children {
+            if let Item::Timeline(nested) = &mut c.item {
+                nested.refresh_primary_entity();
+            }
+        }
+        self.primary_entity = self.first_entity().unwrap_or(0);
+    }
+
+    /// Returns `true` when this timeline contains at least one tween leaf and
+    /// every leaf's target entity is dead.
+    pub(crate) fn all_targets_dead(&self, mut is_alive: impl FnMut(u64) -> bool) -> bool {
+        let mut any_leaf = false;
+        let mut any_alive = false;
+        self.visit_leaves(&mut |leaf| {
+            any_leaf = true;
+            if is_alive(leaf.target.entity) {
+                any_alive = true;
+            }
+        });
+        any_leaf && !any_alive
+    }
+
+    /// Bitmask of write buckets referenced by leaves in this timeline.
+    pub(crate) fn bucket_mask(&self, buckets: &Buckets) -> u8 {
+        let mut mask = 0u8;
+        self.visit_leaves(&mut |leaf| {
+            mask |= buckets.of(leaf.target.component).bit();
+        });
+        mask
     }
 
     /// Drops every tween of `entity` (nested ones too); how many.
@@ -415,51 +474,105 @@ impl Timeline {
             }
             _ => true,
         });
+        if n > 0 {
+            self.refresh_primary_entity();
+        }
         n
     }
 
     /// The entity of the first tween (the time group a top-level timeline
-    /// runs in).
+    /// runs in). O(1) via cached `primary_entity`.
     pub(crate) fn entity(&self) -> u64 {
-        self.leaves().first().map_or(0, |l| l.target.entity)
+        self.primary_entity
     }
 
-    /// One run of `og.tween` for a top-level timeline: the playhead moves
-    /// by `dt` and what changed is rendered. `true` when it completed in
-    /// this run.
-    pub(crate) fn step(&mut self, io: &mut dyn Io, dt: f32) -> bool {
+    fn next_total(&self, dt: f32) -> f64 {
         let td = self.total_duration();
         if !self.paused && dt > 0.0 {
             let dir = if self.reversed { -1.0 } else { 1.0 };
-            self.total =
-                (self.total + f64::from(dt) * f64::from(self.time_scale) * dir).clamp(0.0, td);
+            (self.total + f64::from(dt) * f64::from(self.time_scale) * dir).clamp(0.0, td)
+        } else {
+            self.total
         }
+    }
+
+    /// One run of `og.tween` for a single-bucket top-level timeline: the
+    /// playhead moves by `dt` and what changed is rendered. `true` when it
+    /// completed in this run.
+    pub(crate) fn step(&mut self, io: &mut dyn Io, dt: f32) -> bool {
+        self.total = self.next_total(dt);
         let mut completed = false;
         if self.last != Some(self.total) || self.dirty {
             // The first render of a timeline still at 0 (paused, or not
             // yet moved) only writes its from() values.
             let events = !self.quiet && !(self.last.is_none() && self.total == 0.0);
-            completed = self.render(io, self.total, events);
+            completed = self.render(io, self.total, events, None);
         }
         self.quiet = false;
         self.dirty = false;
         completed
     }
 
+    /// One bucket pass for a mixed-bucket top-level timeline. `Transform`
+    /// captures the tick's target playhead; `Transform` and `Visual` render
+    /// only their own leaves; `Custom` renders its leaves, fires calls and
+    /// timeline-level events, and commits playhead state.
+    pub(crate) fn step_mixed(
+        &mut self,
+        io: &mut dyn Io,
+        dt: f32,
+        bucket: WriteBucket,
+        buckets: &Buckets,
+    ) -> bool {
+        let to = match bucket {
+            WriteBucket::Transform => {
+                let target = self.next_total(dt);
+                self.pending_mixed_total = Some(target);
+                target
+            }
+            WriteBucket::Visual => self.pending_mixed_total.unwrap_or(self.total),
+            WriteBucket::Custom => self.pending_mixed_total.take().unwrap_or(self.total),
+        };
+        let mut completed = false;
+        if self.last != Some(to) || self.dirty {
+            let events = !self.quiet && !(self.last.is_none() && to == 0.0);
+            completed = self.render(io, to, events, Some((bucket, buckets)));
+        }
+        if bucket == WriteBucket::Custom {
+            self.quiet = false;
+            self.dirty = false;
+        }
+        completed
+    }
+
     /// Renders playhead `to`, sending callbacks when `events`; `true` when
-    /// it reached its end going forward.
-    pub(crate) fn render(&mut self, io: &mut dyn Io, to: f64, events: bool) -> bool {
+    /// it reached its end going forward. When `filter` is `Some((bucket, _))`,
+    /// only leaves belonging to `bucket` are rendered; `WriteBucket::Custom`
+    /// also fires `Item::Call` and timeline-level callbacks and commits state.
+    pub(crate) fn render(
+        &mut self,
+        io: &mut dyn Io,
+        to: f64,
+        events: bool,
+        filter: Option<(WriteBucket, &Buckets)>,
+    ) -> bool {
+        let commit = filter.is_none_or(|(b, _)| b == WriteBucket::Custom);
         let td = self.total_duration();
         let d = self.duration();
         let prev = self.last;
         let forward = prev.is_none_or(|p| to >= p);
         let entity = self.entity();
-        let progress = |t: &Timeline| t.progress() as f32;
-        if events && forward && prev.is_none_or(|p| p <= 0.0) && to > 0.0 {
+        let progress = |t: &Timeline, at: f64| -> f32 {
+            if d <= 0.0 || !d.is_finite() {
+                return if at > 0.0 { 1.0 } else { 0.0 };
+            }
+            (t.cycle_at(at).1 / d) as f32
+        };
+        if commit && events && forward && prev.is_none_or(|p| p <= 0.0) && to > 0.0 {
             io.fire(&self.on.start, entity, 0.0);
         }
-        // Across a cycle boundary: finish the cycle left, then jump to the
-        // new one's start without callbacks, as GSAP does on a repeat.
+        // Across one or more cycle boundaries: finish each crossed cycle, then
+        // jump to the next cycle's start without callbacks, as GSAP does.
         if let Some(p) = prev
             && d > 0.0
             && d.is_finite()
@@ -467,26 +580,34 @@ impl Timeline {
             let (k0, _) = self.cycle_at(p);
             let (k1, _) = self.cycle_at(to);
             if k1 != k0 {
-                let end_of = |k: i64| if self.yoyo && k % 2 == 1 { 0.0 } else { d };
-                let start_of = |k: i64| if self.yoyo && k % 2 == 1 { d } else { 0.0 };
-                let (edge, enter) = if forward {
-                    (end_of(k0), start_of(k1))
+                let yoyo = self.yoyo;
+                let end_of = |k: i64| if yoyo && k % 2 == 1 { 0.0 } else { d };
+                let start_of = |k: i64| if yoyo && k % 2 == 1 { d } else { 0.0 };
+                if forward {
+                    for k in k0..k1 {
+                        self.render_local(io, end_of(k), events, filter);
+                        if commit && events {
+                            io.fire(&self.on.repeat, entity, progress(self, to));
+                        }
+                        self.render_local(io, start_of(k + 1), false, filter);
+                    }
                 } else {
-                    (start_of(k0), end_of(k1))
-                };
-                self.render_local(io, edge, events);
-                if events && forward {
-                    io.fire(&self.on.repeat, entity, progress(self));
+                    for k in (k1..k0).rev() {
+                        self.render_local(io, start_of(k + 1), events, filter);
+                        self.render_local(io, end_of(k), false, filter);
+                    }
                 }
-                self.render_local(io, enter, false);
             }
         }
         let (_, t) = self.cycle_at(to);
-        self.render_local(io, t, events);
+        self.render_local(io, t, events, filter);
+        if !commit {
+            return false;
+        }
         self.last = Some(to);
         self.total = to;
         if events {
-            io.fire(&self.on.update, entity, progress(self));
+            io.fire(&self.on.update, entity, progress(self, to));
         }
         let done = forward
             && td.is_finite()
@@ -500,7 +621,14 @@ impl Timeline {
     }
 
     /// Renders every child at local time `t`.
-    fn render_local(&mut self, io: &mut dyn Io, t: f64, events: bool) {
+    fn render_local(
+        &mut self,
+        io: &mut dyn Io,
+        t: f64,
+        events: bool,
+        filter: Option<(WriteBucket, &Buckets)>,
+    ) {
+        let commit = filter.is_none_or(|(b, _)| b == WriteBucket::Custom);
         let back = self.last_local.is_some_and(|p| t < p);
         let n = self.children.len();
         for j in 0..n {
@@ -509,6 +637,9 @@ impl Timeline {
             let lt = t - child.start;
             match &mut child.item {
                 Item::Call(name) => {
+                    if !commit {
+                        continue;
+                    }
                     let crossed = match child.last {
                         None => lt >= 0.0,
                         Some(p) => (p < 0.0 && lt >= 0.0) || (lt < 0.0 && p >= 0.0),
@@ -521,6 +652,11 @@ impl Timeline {
                     child.last = Some(if !events && lt == 0.0 { -EPS } else { lt });
                 }
                 Item::Tween(leaf) => {
+                    if let Some((bucket, buckets)) = filter
+                        && buckets.of(leaf.target.component) != bucket
+                    {
+                        continue;
+                    }
                     if child.last.is_none() && lt < 0.0 && !child.immediate {
                         continue;
                     }
@@ -535,7 +671,7 @@ impl Timeline {
                         continue;
                     }
                     let value = if c < 0.0 {
-                        leaf.start.clone()
+                        leaf.start
                     } else {
                         leaf.elapsed = c;
                         leaf.value()
@@ -585,13 +721,17 @@ impl Timeline {
                     if child.last == Some(c) && !tl.dirty {
                         continue;
                     }
-                    tl.render(io, c, events);
-                    tl.dirty = false;
-                    child.last = Some(c);
+                    tl.render(io, c, events, filter);
+                    if commit {
+                        tl.dirty = false;
+                        child.last = Some(c);
+                    }
                 }
             }
         }
-        self.last_local = Some(t);
+        if commit {
+            self.last_local = Some(t);
+        }
     }
 }
 

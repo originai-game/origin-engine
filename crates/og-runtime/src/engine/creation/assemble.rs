@@ -556,14 +556,20 @@ pub(crate) fn assemble(
     // targets), before the UI's end and physics (root motion moves Transforms).
     // Tweens and flipbooks, then og-anim, then tilemaps and camera feel;
     // og.sprite after physics (the poses at the tick's end).
-    // Registered ones only: og.PrefabLink's layout is known before the
-    // world registers it (crate::world::prefab).
-    let components: Vec<String> = layouts
+    // Only game-defined custom components go into `og.tween.custom` up front;
+    // `og.Transform` and visual engine components live in their own buckets
+    // (`og.tween.transform`, `og.tween.visual`), keeping physics/AI/anim/audio
+    // components out of tween write sets.
+    let custom_components: Vec<String> = layouts
         .values()
-        .filter(|l| l.kind == RecordKind::Component && world.id_by_name(&l.schema).is_ok())
+        .filter(|l| {
+            l.kind == RecordKind::Component
+                && !l.schema.starts_with("og.")
+                && world.id_by_name(&l.schema).is_ok()
+        })
         .map(|l| l.schema.clone())
         .collect();
-    let feel = super::feel::install_front(&mut world, &components)?;
+    let feel = super::feel::install_front(&mut world, &custom_components)?;
     for m in crate::registry::MIDDLE {
         m(&mut world, &modules)?;
     }

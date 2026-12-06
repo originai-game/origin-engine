@@ -68,11 +68,21 @@ pub(super) fn ease_of(n: &str, default: Ease) -> Result<Ease, String> {
 }
 
 /// A lane value (`to`, `from`): one number for every lane, or one per lane.
-pub(super) fn lanes(v: Option<OneOf<f32, Vec<f32>>>) -> Option<Vec<f32>> {
+pub(super) fn lanes(v: Option<OneOf<f32, Vec<f32>>>) -> Option<og_tween::TweenVec> {
     v.map(|v| match v {
-        OneOf::A(n) => vec![n],
-        OneOf::B(list) => list,
+        OneOf::A(n) => og_tween::TweenVec::from(n),
+        OneOf::B(list) => og_tween::TweenVec::from_f32_slice(&list),
     })
+}
+
+/// Ensures `og.tween.custom` has write permission for a non-builtin component
+/// when called outside a running system.
+pub(super) fn ensure_tween_access(eng: &Engine, name: &str) -> Result<(), String> {
+    if og_tween::is_builtin_bucket_component(name) || running(eng.id).is_some() {
+        return Ok(());
+    }
+    let world = eng.world()?;
+    og_tween::grant_custom(world, name).map_err(err)
 }
 
 /// A required lane value `what` that was left out.
@@ -89,6 +99,7 @@ fn leaf_of(eng: &Engine, d: TweenDesc) -> Result<Leaf, String> {
         Some(c) => c.name.clone(),
     };
     let (index, schema) = component_schema(eng, &name)?;
+    ensure_tween_access(eng, &name)?;
     if !has(eng, entity, index)? {
         return Err(format!("entity {entity} has no {name} (or is not alive)"));
     }

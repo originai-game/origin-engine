@@ -1,18 +1,23 @@
 //! The `og.tween` state block: every running tween, little-endian, in
 //! handle order, so equal state gives equal bytes.
 
+use crate::state::State;
 use crate::timeline::{Callbacks, Child, Item, Timeline};
-use crate::{Ease, Group, GroupKind, Lane, Leaf, Node, Running, State, StepPosition, Target};
+use crate::{Ease, Group, GroupKind, Lane, Leaf, Node, Running, StepPosition, Target, TweenVec};
 use og_core::bytes::{ByteReader, ByteWriter};
 use og_core::{Error, ErrorKind, Result};
 
 /// How deep timelines nest in a state block.
 const MAX_DEPTH: u32 = 16;
 
-fn floats(w: &mut ByteWriter<'_>, v: &[f32]) {
-    w.u32(v.len() as u32);
-    for x in v {
-        w.f32(*x);
+/// Minimum encoded bytes of one `Leaf` (used to bound collection counts against remaining bytes).
+const MIN_LEAF_BYTES: usize = 64;
+
+fn vec_f64(w: &mut ByteWriter<'_>, v: &TweenVec) {
+    let slice = v.as_slice();
+    w.u32(slice.len() as u32);
+    for &x in slice {
+        w.f64(x);
     }
 }
 
@@ -95,10 +100,10 @@ fn leaf(w: &mut ByteWriter<'_>, l: &Leaf) {
     w.u32(t.offset);
     w.u32(lane_code(t.lane));
     w.u32(t.lanes);
-    floats(w, &l.to);
+    vec_f64(w, &l.to);
     match &l.from {
         None => w.u32(u32::MAX),
-        Some(f) => floats(w, f),
+        Some(f) => vec_f64(w, f),
     }
     w.u32(l.relative as u32);
     w.f32(l.duration);
@@ -132,8 +137,8 @@ fn leaf(w: &mut ByteWriter<'_>, l: &Leaf) {
     w.f32(l.repeat_delay);
     w.f64(l.elapsed);
     w.u32(l.started as u32);
-    floats(w, &l.start);
-    floats(w, &l.end);
+    vec_f64(w, &l.start);
+    vec_f64(w, &l.end);
 }
 
 pub(crate) fn encode(state: &State, out: &mut Vec<u8>) {
@@ -224,8 +229,8 @@ impl Reader<'_> {
         if depth > MAX_DEPTH {
             return Err(bad("timelines nest too deep"));
         }
-        let n = self.u32()?;
-        let mut children = Vec::new();
+        let n = self.count(28)?;
+        let mut children = Vec::with_capacity(n);
         for _ in 0..n {
             let start = self.f64()?;
             let immediate = self.u32()? != 0;
@@ -245,12 +250,12 @@ impl Reader<'_> {
                 last,
             });
         }
-        let n = self.u32()?;
-        let mut labels = Vec::new();
+        let n = self.count(12)?;
+        let mut labels = Vec::with_capacity(n);
         for _ in 0..n {
             labels.push((self.string()?, self.f64()?));
         }
-        Ok(Timeline {
+        let mut tl = Timeline {
             children,
             labels,
             repeat: self.i32()?,
@@ -271,18 +276,29 @@ impl Reader<'_> {
                 let r = (self.f64()?, self.f64()?);
                 some.then_some(r)
             },
-        })
+            primary_entity: 0,
+            pending_mixed_total: None,
+        };
+        tl.refresh_primary_entity();
+        Ok(tl)
     }
-    fn floats(&mut self) -> Result<Vec<f32>> {
+    fn vec_f64(&mut self) -> Result<TweenVec> {
         let n = self.u32()?;
-        self.floats_of(n)
+        self.vec_f64_of(n)
     }
-    /// `n` floats, the count already read.
-    fn floats_of(&mut self, n: u32) -> Result<Vec<f32>> {
-        if n > 16 {
-            return Err(bad("a value list is too long"));
+    /// `n` f64 lanes, the count already read.
+    fn vec_f64_of(&mut self, n: u32) -> Result<TweenVec> {
+        if n > 4 {
+            return Err(bad("a value list has more than 4 lanes"));
         }
-        (0..n).map(|_| self.f32()).collect()
+        let mut lanes = [0.0; 4];
+        for slot in lanes.iter_mut().take(n as usize) {
+            *slot = self.f64()?;
+        }
+        Ok(TweenVec {
+            lanes,
+            len: n as u8,
+        })
     }
     fn leaf(&mut self) -> Result<Leaf> {
         let entity = self.u64()?;
@@ -297,11 +313,14 @@ impl Reader<'_> {
             _ => return Err(bad("unknown lane")),
         };
         let lanes = self.u32()?;
-        let to = self.floats()?;
+        if lanes == 0 || lanes > 4 {
+            return Err(bad("invalid lane count"));
+        }
+        let to = self.vec_f64()?;
         let from = {
             match self.u32()? {
                 u32::MAX => None,
-                n => Some(self.floats_of(n)?),
+                n => Some(self.vec_f64_of(n)?),
             }
         };
         let relative = self.u32()? != 0;
@@ -338,11 +357,11 @@ impl Reader<'_> {
         let loops = self.i32()?;
         let yoyo = self.u32()? != 0;
         let repeat_delay = self.f32()?;
-        let elapsed = f64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes"));
+        let elapsed = self.f64()?;
         let started = self.u32()? != 0;
-        let start = self.floats()?;
-        let end = self.floats()?;
-        Ok(Leaf {
+        let start = self.vec_f64()?;
+        let end = self.vec_f64()?;
+        let leaf = Leaf {
             target: Target {
                 entity,
                 component,
@@ -363,7 +382,9 @@ impl Reader<'_> {
             started,
             start,
             end,
-        })
+        };
+        leaf.check().map_err(|e| bad(e.reason()))?;
+        Ok(leaf)
     }
 }
 
@@ -375,7 +396,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<State> {
         next: r.u64()?,
         ..State::default()
     };
-    let n = r.u32()?;
+    let n = r.count(20)?;
     for _ in 0..n {
         let handle = r.u64()?;
         let unscaled = r.u32()? != 0;
@@ -386,7 +407,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<State> {
                 let loops = r.i32()?;
                 let current = r.u32()?;
                 let runs = r.u32()?;
-                let m = r.u32()?;
+                let m = r.count(MIN_LEAF_BYTES)?;
                 let children = (0..m).map(|_| r.leaf()).collect::<Result<Vec<_>>>()?;
                 Node::Group(Group {
                     kind: if k == 1 {
@@ -398,6 +419,8 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<State> {
                     loops,
                     current,
                     runs,
+                    aborted: false,
+                    carry_dt: 0.0,
                 })
             }
             3 => Node::Timeline(Box::new(r.timeline(0)?)),

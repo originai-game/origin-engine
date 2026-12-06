@@ -5,7 +5,7 @@
 //! `RngStream` is): its world, its tween handle, its defaults and its last
 //! refusal. The timeline itself is og.tween's state, so snapshots cover it.
 
-use super::tweens::{component_schema, ease_of, has, lanes, required};
+use super::tweens::{component_schema, ease_of, ensure_tween_access, has, lanes, required};
 use super::*;
 use crate::engine::HANDLES;
 use crate::host::wire::{
@@ -258,6 +258,7 @@ fn tweens(
         .or(defaults.component.as_ref())
         .map_or_else(|| "og.Transform".to_string(), |t| t.name.clone());
     let (index, schema) = component_schema(eng, &component)?;
+    ensure_tween_access(eng, &component)?;
     if v.field.is_empty() {
         return Err("vars.field names the field, such as `position.y`".into());
     }
@@ -317,7 +318,7 @@ fn tweens(
             ));
         }
         let target = Target::resolve(&schema, index, entity, field).map_err(err)?;
-        let leaf = |to: Vec<f32>, duration: f64, ease: Ease| {
+        let leaf = |to: og_tween::TweenVec, duration: f64, ease: Ease| {
             Leaf::new(target, to)
                 .duration(duration as f32)
                 .ease(ease)

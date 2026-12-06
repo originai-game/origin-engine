@@ -31,13 +31,13 @@ impl Default for Squash {
 /// The squash of `scale` (a Transform.scale target: three lanes).
 pub fn squash(scale: Target, s: &Squash) -> Node {
     let z = if s.impact[2] == 0.0 { 1.0 } else { s.impact[2] };
-    let from = vec![
+    let from = [
         s.rest[0] * s.impact[0],
         s.rest[1] * s.impact[1],
         s.rest[2] * z,
     ];
     Node::Leaf(
-        Leaf::new(scale, s.rest.to_vec())
+        Leaf::new(scale, s.rest)
             .from(from)
             .duration(s.duration)
             .ease(s.ease),
@@ -67,16 +67,14 @@ impl Default for Flash {
 /// The flash of `amount` (an f32 flash field) and, when given, its colour
 /// field `color` (three lanes).
 pub fn flash(amount: Target, color: Option<Target>, f: &Flash) -> Node {
-    let fade = Leaf::new(amount, vec![0.0])
-        .from(vec![f.amount])
+    let fade = Leaf::new(amount, [0.0_f32])
+        .from([f.amount])
         .duration(f.duration)
         .ease(f.ease);
     match color {
         None => Node::Leaf(fade),
         Some(c) => {
-            let set = Leaf::new(c, f.color.to_vec())
-                .from(f.color.to_vec())
-                .duration(0.0);
+            let set = Leaf::new(c, f.color).from(f.color).duration(0.0);
             Node::group(GroupKind::Parallel, vec![set, fade], 0)
         }
     }
