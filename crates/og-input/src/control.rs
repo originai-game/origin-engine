@@ -463,18 +463,16 @@ impl Reader<'_> {
         first..MAX_POINTERS as u32
     }
 
-    /// An on-screen control's reading and what it shows: the first held
-    /// press that started on it (the mouse's too on a fine pointer, so it
-    /// works at a desk). Every pointer is read, so a stick and a button
-    /// are held by two fingers at once.
-    pub fn read_zone(&self, z: &ControlZone) -> (Reading, ZoneState) {
+    /// An on-screen control's reading and what it shows for its exclusively
+    /// assigned `pointer` (or semantic `z.input` when no physical pointer
+    /// holds it).
+    pub fn read_zone(&self, z: &ControlZone, pointer: Option<u32>) -> (Reading, ZoneState) {
         let mut r = Reading::default();
         let mut state = ZoneState {
             centre: z.centre(),
             ..ZoneState::default()
         };
-        let pointer = (0..MAX_POINTERS as u32)
-            .find(|&id| self.pointers.down(id) && z.contains(self.pointers.start(id)));
+        let pointer = pointer.filter(|&id| self.pointers.down(id));
         if pointer.is_none() && z.input.is_none() || z.kind == ZoneKind::Cancel {
             return (r, state);
         }

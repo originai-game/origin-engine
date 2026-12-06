@@ -467,3 +467,140 @@ fn taken_ownership_covers_stick_axes_axis2_dpad_and_triggers_across_map_switches
     rig.tick(&[]);
     assert!(rig.state("play_move").vector.x < -0.5);
 }
+
+#[test]
+fn overlapping_touch_zones_honor_z_order_two_finger_look_and_topmost_cancel() {
+    use og_core::glam::Vec2;
+    use og_input::{ControlZone, PointerAction, PointerButton, ZoneKind};
+
+    let defs = [
+        action("back_btn", ActionKind::Button, vec![]),
+        action("front_btn", ActionKind::Button, vec![]),
+        action("look", ActionKind::Axis2, vec![]),
+        action("skill", ActionKind::Button, vec![]),
+        action("aim", ActionKind::Axis2, vec![]),
+    ];
+    // Back-to-front paint order:
+    // 0: full-screen Look pad
+    // 1: back_btn [50..150, 50..150]
+    // 2: front_btn [100..200, 50..150] (overlaps back_btn on [100..150, 50..150])
+    // 3: aimed skill button [250..310, 250..310]
+    // 4: bottom cancel target [200..300, 0..80]
+    // 5: top cancel target [200..300, 0..80]
+    let zones = vec![
+        ControlZone {
+            action: "look".into(),
+            kind: ZoneKind::Look,
+            width: 400.0,
+            height: 400.0,
+            ..Default::default()
+        },
+        ControlZone {
+            action: "back_btn".into(),
+            kind: ZoneKind::Button,
+            x: 50.0,
+            y: 50.0,
+            width: 100.0,
+            height: 100.0,
+            ..Default::default()
+        },
+        ControlZone {
+            action: "front_btn".into(),
+            kind: ZoneKind::Button,
+            x: 100.0,
+            y: 50.0,
+            width: 100.0,
+            height: 100.0,
+            ..Default::default()
+        },
+        ControlZone {
+            action: "skill".into(),
+            kind: ZoneKind::Button,
+            x: 250.0,
+            y: 250.0,
+            width: 60.0,
+            height: 60.0,
+            aim: "aim".into(),
+            reach: 80.0,
+            ..Default::default()
+        },
+        ControlZone {
+            action: "cancel_back".into(),
+            kind: ZoneKind::Cancel,
+            x: 200.0,
+            y: 0.0,
+            width: 100.0,
+            height: 80.0,
+            ..Default::default()
+        },
+        ControlZone {
+            action: "cancel_front".into(),
+            kind: ZoneKind::Cancel,
+            x: 200.0,
+            y: 0.0,
+            width: 100.0,
+            height: 80.0,
+            ..Default::default()
+        },
+    ];
+    let pointer = |id, action, x, y| InjectedInput::Pointer {
+        id,
+        action,
+        x,
+        y,
+        button: PointerButton::Left,
+        movement_x: 0.0,
+        movement_y: 0.0,
+    };
+
+    let mut rig = Rig::new(&defs);
+    rig.map.lock().unwrap().set_zones(zones);
+
+    // 1. Overlapping buttons: press in the overlap (120, 100) fires ONLY front_btn.
+    rig.tick(&[pointer(1, PointerAction::Down, 120.0, 100.0)]);
+    assert!(rig.state("front_btn").down);
+    assert!(!rig.state("back_btn").down);
+    assert_eq!(rig.state("look").vector, Vec2::ZERO);
+    rig.tick(&[pointer(1, PointerAction::Up, 120.0, 100.0)]);
+
+    // 2. Two-finger Look + Button without starving Look even when the Button
+    //    finger has a LOWER pointer id (1) than the Look finger (2).
+    rig.tick(&[
+        pointer(2, PointerAction::Down, 20.0, 20.0),
+        pointer(1, PointerAction::Down, 120.0, 100.0),
+    ]);
+    assert!(rig.state("front_btn").down);
+    assert!(!rig.state("back_btn").down);
+
+    rig.tick(&[
+        pointer(2, PointerAction::Move, 35.0, 10.0),
+        pointer(1, PointerAction::Move, 125.0, 105.0),
+    ]);
+    assert!(rig.state("front_btn").down);
+    assert_eq!(
+        rig.state("look").vector,
+        Vec2::new(15.0, 10.0),
+        "Button finger (id=1) must not starve Look finger (id=2)"
+    );
+    rig.tick(&[
+        pointer(1, PointerAction::Up, 125.0, 105.0),
+        pointer(2, PointerAction::Up, 35.0, 10.0),
+    ]);
+
+    // 3. Overlapping Cancel targets: dragging aimed skill finger into overlap
+    //    marks ONLY the topmost Cancel zone (index 5), not index 4.
+    rig.tick(&[pointer(1, PointerAction::Down, 280.0, 280.0)]);
+    rig.tick(&[pointer(1, PointerAction::Move, 250.0, 40.0)]);
+    {
+        let map = rig.map.lock().unwrap();
+        let states: Vec<_> = map.zone_states().copied().collect();
+        assert!(
+            !states[4].cancel,
+            "bottom cancel target must not claim cancel"
+        );
+        assert!(states[5].cancel, "topmost cancel target must claim cancel");
+        assert!(states[3].cancel);
+    }
+    rig.tick(&[pointer(1, PointerAction::Up, 250.0, 40.0)]);
+    assert!(rig.state("skill").released && rig.state("skill").cancelled);
+}

@@ -16,75 +16,86 @@ impl Tree {
         let mut was = std::mem::take(&mut self.input.zone_was);
         was.clear();
         was.extend_from_slice(&self.input.zone_from);
-        for i in 0..self.input.zone_els.len() {
-            let e = self.input.zone_els[i] as usize;
-            let p = &self.input.per[e];
-            let Some((kind, action)) = &p.zone else {
-                continue;
-            };
-            let Some(&(x, y, true, _)) = self.abs.get(e) else {
-                self.input.per[e].zone_input = None;
-                continue;
-            };
-            let b = self.arena.box_of(self.els[e].node);
-            // The ring its knob rides in sets how far a drag reaches: a
-            // stick's ring, an aimed button's aim ring (0: the zone's).
-            let ring = self.knob_ring(e as u32);
-            let reach = if ring == NONE {
-                0.0
-            } else {
-                let r = self.arena.box_of(self.els[ring as usize].node);
-                r.w.min(r.h) / 2.0
-            };
-            if self.els[e].dead
-                || self.disabled(e as u32)
-                || !self.reachable(e as u32)
-                || b.w <= 0.0
-                || b.h <= 0.0
-            {
-                self.input.per[e].zone_input = None;
-                continue;
-            }
-            let same = |z: &og_input::ControlZone| {
-                z.kind == *kind
-                    && *z.action == **action
-                    && z.floating == p.floating_stick
-                    && z.input == p.zone_input
-                    && *z.aim == *p.aim
-                    && [z.x, z.y, z.width, z.height, z.dead_zone, z.reach]
-                        == [x, y, b.w, b.h, p.dead_zone, reach]
-            };
-            let next = || og_input::ControlZone {
-                action: action.to_string(),
-                kind: *kind,
-                x,
-                y,
-                width: b.w,
-                height: b.h,
-                dead_zone: p.dead_zone,
-                floating: p.floating_stick,
-                aim: p.aim.to_string(),
-                reach,
-                input: p.zone_input,
-            };
-            match self.input.zone_from.get_mut(k) {
-                Some(f) => *f = e as u32,
-                None => self.input.zone_from.push(e as u32),
-            }
-            match self.input.zones.get_mut(k) {
-                Some(z) if same(z) => {}
-                Some(z) => {
-                    *z = next();
-                    changed = true;
+        if !self.input.zone_els.is_empty() {
+            for i in 0..self.stacking.order.len() {
+                let e = self.stacking.order[i] as usize;
+                let Some(p) = self.input.per.get(e) else {
+                    continue;
+                };
+                let Some((kind, action)) = &p.zone else {
+                    continue;
+                };
+                let Some(&(x, y, true, _)) = self.abs.get(e) else {
+                    self.input.per[e].zone_input = None;
+                    continue;
+                };
+                let b = self.arena.box_of(self.els[e].node);
+                // The ring its knob rides in sets how far a drag reaches: a
+                // stick's ring, an aimed button's aim ring (0: the zone's).
+                let ring = self.knob_ring(e as u32);
+                let reach = if ring == NONE {
+                    0.0
+                } else {
+                    let r = self.arena.box_of(self.els[ring as usize].node);
+                    r.w.min(r.h) / 2.0
+                };
+                if self.els[e].dead
+                    || self.disabled(e as u32)
+                    || !self.reachable(e as u32)
+                    || b.w <= 0.0
+                    || b.h <= 0.0
+                {
+                    self.input.per[e].zone_input = None;
+                    continue;
                 }
-                None => {
-                    self.input.zones.push(next());
-                    changed = true;
+                let same = |z: &og_input::ControlZone| {
+                    z.kind == *kind
+                        && *z.action == **action
+                        && z.floating == p.floating_stick
+                        && z.input == p.zone_input
+                        && *z.aim == *p.aim
+                        && [z.x, z.y, z.width, z.height, z.dead_zone, z.reach]
+                            == [x, y, b.w, b.h, p.dead_zone, reach]
+                };
+                let next = || og_input::ControlZone {
+                    action: action.to_string(),
+                    kind: *kind,
+                    x,
+                    y,
+                    width: b.w,
+                    height: b.h,
+                    dead_zone: p.dead_zone,
+                    floating: p.floating_stick,
+                    aim: p.aim.to_string(),
+                    reach,
+                    input: p.zone_input,
+                };
+                match self.input.zone_from.get_mut(k) {
+                    Some(f) => *f = e as u32,
+                    None => self.input.zone_from.push(e as u32),
                 }
+                match self.input.zones.get_mut(k) {
+                    Some(z) if same(z) => {}
+                    Some(z) => {
+                        *z = next();
+                        changed = true;
+                    }
+                    None => {
+                        self.input.zones.push(next());
+                        changed = true;
+                    }
+                }
+                k += 1;
             }
-            k += 1;
         }
         self.input.zone_from.truncate(k);
+        for &e in &self.input.zone_els {
+            if !self.input.zone_from.contains(&e)
+                && let Some(p) = self.input.per.get_mut(e as usize)
+            {
+                p.zone_input = None;
+            }
+        }
         if self.input.zones.len() != k {
             self.input.zones.truncate(k);
             changed = true;
@@ -263,5 +274,102 @@ impl Tree {
             c = self.els[c as usize].parent;
         }
         [0.0; 2]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::classes::{Classes, Env};
+    use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiOp, UiPropOp, UiTextOp};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    fn test_tree() -> Tree {
+        let mut tree = Tree::new();
+        tree.resize(400.0, 400.0);
+        let (classes, _) = Classes::new(None).unwrap();
+        let classes = Rc::new(RefCell::new(classes));
+        tree.set_resolver(Box::new(move |c, s, states, data| {
+            classes.borrow_mut().record_data(
+                c,
+                s,
+                &Env {
+                    window: [400.0, 400.0],
+                    states,
+                    ..Env::default()
+                },
+                data,
+            )
+        }));
+        tree
+    }
+
+    #[test]
+    fn take_zones_follows_stacking_paint_order_not_mutation_order() {
+        let mut tree = test_tree();
+        let mut fonts = Collection::new();
+        let mut atlas = Atlas::default();
+        let icons = IconAtlas::default();
+
+        // Node 1 is created/mutated FIRST with higher z-20; Node 2 is created
+        // SECOND with lower z-10. Both overlap at the same box. Paint order
+        // (back-to-front) must place z-10 ("back") before z-20 ("front").
+        tree.apply(&[
+            UiOp::Create(UiCreateOp {
+                id: 1,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 1,
+                text: "absolute left-0 top-0 w-24 h-24 z-20".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 1,
+                name: "touchButton".into(),
+                value: "front".into(),
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 1,
+                before: u32::MAX,
+            }),
+            UiOp::Create(UiCreateOp {
+                id: 2,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 2,
+                text: "absolute left-0 top-0 w-24 h-24 z-10".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 2,
+                name: "touchButton".into(),
+                value: "back".into(),
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 2,
+                before: u32::MAX,
+            }),
+        ])
+        .unwrap();
+        tree.present(&mut fonts, &mut atlas, &icons);
+        let zones = tree.take_zones().expect("zones changed");
+        let names: Vec<&str> = zones.iter().map(|z| z.action.as_str()).collect();
+        assert_eq!(names, vec!["back", "front"]);
+
+        // Raising Node 2 above Node 1 (z-30 > z-20) flips emitted order cleanly.
+        tree.apply(&[UiOp::SetClass(UiTextOp {
+            id: 2,
+            text: "absolute left-0 top-0 w-24 h-24 z-30".into(),
+        })])
+        .unwrap();
+        tree.present(&mut fonts, &mut atlas, &icons);
+        let zones = tree
+            .take_zones()
+            .expect("z-order change emits updated zones");
+        let names: Vec<&str> = zones.iter().map(|z| z.action.as_str()).collect();
+        assert_eq!(names, vec!["front", "back"]);
     }
 }

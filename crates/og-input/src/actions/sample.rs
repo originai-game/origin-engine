@@ -98,9 +98,29 @@ impl ActionMap {
             }
         }
         let taken = &self.taken;
+        // Assign each down pointer exclusively to one zone in reverse paint
+        // order (topmost wins): Button/Stick/Pad claim before Look, and Cancel
+        // targets never claim pointers.
+        let mut owner = [None::<usize>; MAX_POINTERS];
+        for id in 0..MAX_POINTERS as u32 {
+            if !pointers.down(id) {
+                continue;
+            }
+            let start = pointers.start(id);
+            let control = self.zones.iter().rposition(|z| {
+                matches!(z.kind, ZoneKind::Button | ZoneKind::Stick | ZoneKind::Pad)
+                    && z.contains(start)
+            });
+            owner[id as usize] = control.or_else(|| {
+                self.zones
+                    .iter()
+                    .rposition(|z| z.kind == ZoneKind::Look && z.contains(start))
+            });
+        }
         self.zone_states.clear();
-        for z in &self.zones {
-            let (mut r, mut state) = reader.read_zone(z);
+        for (k, z) in self.zones.iter().enumerate() {
+            let pointer = (0..MAX_POINTERS as u32).find(|&id| owner[id as usize] == Some(k));
+            let (mut r, mut state) = reader.read_zone(z, pointer);
             if z.kind == ZoneKind::Look
                 && let Some(id) = state.pointer
             {
@@ -117,23 +137,6 @@ impl ActionMap {
                 state.value = r.value;
             }
             self.zone_states.push((r, state));
-        }
-        // A drag that starts on a button, a stick or a d-pad is theirs: a
-        // look pad under them (a camera drag over the right half) reads
-        // nothing of it.
-        for k in 0..self.zones.len() {
-            let Some(id) = self.zone_states[k].1.pointer else {
-                continue;
-            };
-            let start = pointers.start(id);
-            if self.zones[k].kind == ZoneKind::Look
-                && self.zones.iter().any(|o| {
-                    matches!(o.kind, ZoneKind::Button | ZoneKind::Stick | ZoneKind::Pad)
-                        && o.contains(start)
-                })
-            {
-                self.zone_states[k] = (Reading::default(), ZoneState::default());
-            }
         }
         // An aimed button's finger over a cancel target: the button shows
         // it, its aim reads nothing, and every cancel target shows while
@@ -155,7 +158,7 @@ impl ActionMap {
             let over = self
                 .zones
                 .iter()
-                .position(|c| c.kind == ZoneKind::Cancel && c.contains(at));
+                .rposition(|c| c.kind == ZoneKind::Cancel && c.contains(at));
             if let Some(c) = over {
                 self.zone_states[c].1.cancel = true;
                 let s = &mut self.zone_states[k].1;
