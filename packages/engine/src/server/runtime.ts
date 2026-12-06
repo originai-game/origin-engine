@@ -315,24 +315,50 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
   const socketsByPlayer = new Map<string, Set<BunSocket>>();
   const cronTimers: ReturnType<typeof setInterval>[] = [];
 
+  function prepareNotice(
+    contract: ServerContractDef,
+    target: string | readonly string[] | "*",
+    name: string,
+    payload: unknown,
+  ): OutboxNotice {
+    const spec = contract.notices[name];
+    if (!spec) {
+      throw new ServerError("invalid", `unknown notice '${name}'`);
+    }
+    let clonedTarget: string | readonly string[] | "*";
+    if (typeof target === "string") {
+      clonedTarget = target;
+    } else if (Array.isArray(target) && target.every((id) => typeof id === "string")) {
+      clonedTarget = [...target];
+    } else {
+      throw new ServerError("invalid", `notice.${name}: target must be a player id, string[], or '*'`);
+    }
+    const validated = validateValue(spec.payload, payload, `notice.${name}`);
+    return { target: clonedTarget, name, data: structuredClone(validated) };
+  }
+
   function dispatchNotices(notices: readonly OutboxNotice[]): void {
     if (notices.length === 0) return;
     const now = nowFn();
     for (const n of notices) {
-      const spec = active.contract.notices[n.name];
-      if (!spec) continue;
-      const validated = validateValue(spec.payload, n.data, `notice.${n.name}`);
-      const frame = encodeWire({ type: "notice", name: n.name, data: validated, time: now });
+      const frame = encodeWire({ type: "notice", name: n.name, data: n.data, time: now });
+      const send = (ws: BunSocket): void => {
+        try {
+          ws.send(frame);
+        } catch {
+          // Isolate broken/closed sockets so remaining recipients still receive the notice.
+        }
+      };
       if (n.target === "*") {
         for (const set of socketsByPlayer.values()) {
-          for (const ws of set) ws.send(frame);
+          for (const ws of set) send(ws);
         }
       } else {
         const ids = typeof n.target === "string" ? [n.target] : n.target;
         for (const pid of ids) {
           const set = socketsByPlayer.get(pid);
           if (!set) continue;
-          for (const ws of set) ws.send(frame);
+          for (const ws of set) send(ws);
         }
       }
     }
@@ -359,12 +385,13 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
   validateContractCoverage(active);
 
   async function executeQuery(player: ServerPlayer, method: string, rawArgs: unknown): Promise<unknown> {
-    const spec = active.contract.queries[method];
-    const handler = active.queries[method] as ((ctx: unknown, input: unknown) => unknown) | undefined;
+    const current = active;
+    const spec = current.contract.queries[method];
+    const handler = current.queries[method] as ((ctx: unknown, input: unknown) => unknown) | undefined;
     if (!spec || !handler) throw new ServerError("not_found", `unknown query '${method}'`);
     const cleanInput = validateValue(spec.input, rawArgs ?? {}, `${method}.input`);
-    const result = await driver.read(active.db, async (ops) => {
-      const dbProxy = createDbProxy(active.db, ops, false, nowFn);
+    const result = await driver.read(current.db, async (ops) => {
+      const dbProxy = createDbProxy(current.db, ops, false, nowFn);
       return handler({ player, db: dbProxy, now: nowFn() }, cleanInput);
     });
     return validateValue(spec.output, result, `${method}.output`);
@@ -376,24 +403,22 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
     rawArgs: unknown,
     idempotencyKey?: string,
   ): Promise<{ readonly data: unknown; readonly cachedEnvelope?: Uint8Array }> {
-    const spec = active.contract.mutations[method];
-    const handler = active.mutations[method] as ((ctx: unknown, input: unknown) => unknown) | undefined;
+    const current = active;
+    const spec = current.contract.mutations[method];
+    const handler = current.mutations[method] as ((ctx: unknown, input: unknown) => unknown) | undefined;
     if (!spec || !handler) throw new ServerError("not_found", `unknown mutation '${method}'`);
     const cleanInput = validateValue(spec.input, rawArgs ?? {}, `${method}.input`);
-    const outbox: OutboxNotice[] = [];
     const key = idempotencyKey && idempotencyKey.length > 0 && idempotencyKey.length <= 128 ? `${method}:${idempotencyKey}` : null;
 
-    const outcome = await driver.write(active.db, async (ops) => {
+    const outcome = await driver.write(current.db, async (ops) => {
       if (key) {
         const cached = await ops.idempotencyGet(player.id, key);
-        if (cached) return { data: null as unknown, cachedEnvelope: cached };
+        if (cached) return { data: null as unknown, cachedEnvelope: cached, outbox: [] as OutboxNotice[] };
       }
-      const dbProxy = createDbProxy(active.db, ops, true, nowFn);
+      const outbox: OutboxNotice[] = [];
+      const dbProxy = createDbProxy(current.db, ops, true, nowFn);
       const notify: NotifyFn<Record<string, NoticeSpec>> = (target, name, payload) => {
-        if (!active.contract.notices[name]) {
-          throw new ServerError("invalid", `unknown notice '${name}'`);
-        }
-        outbox.push({ target, name, data: payload });
+        outbox.push(prepareNotice(current.contract, target, name, payload));
       };
       const rawOut = await handler(
         { player, db: dbProxy, now: nowFn(), notify, id: () => generateId(nowFn()) },
@@ -404,23 +429,27 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
         const envelope = encodeWire({ ok: true, data: cleanOut, time: nowFn() });
         await ops.idempotencySet(player.id, key, envelope, nowFn() + IDEMPOTENCY_TTL_MS);
       }
-      return { data: cleanOut };
+      return { data: cleanOut, outbox };
     });
 
     // Transactional outbox: notices fire ONLY after the ACID transaction committed.
-    if (!outcome.cachedEnvelope && outbox.length > 0) {
-      dispatchNotices(outbox);
+    if (!outcome.cachedEnvelope && outcome.outbox.length > 0) {
+      dispatchNotices(outcome.outbox);
     }
-    return outcome;
+    return outcome.cachedEnvelope
+      ? { data: outcome.data, cachedEnvelope: outcome.cachedEnvelope }
+      : { data: outcome.data };
   }
 
   async function executeAction(player: ServerPlayer, method: string, rawArgs: unknown): Promise<unknown> {
-    const spec = active.contract.actions[method];
-    const handler = active.actions[method] as ((ctx: unknown, input: unknown) => unknown) | undefined;
+    const current = active;
+    const spec = current.contract.actions[method];
+    const handler = current.actions[method] as ((ctx: unknown, input: unknown) => unknown) | undefined;
     if (!spec || !handler) throw new ServerError("not_found", `unknown action '${method}'`);
     const cleanInput = validateValue(spec.input, rawArgs ?? {}, `${method}.input`);
+    const outbox: OutboxNotice[] = [];
     const notify: NotifyFn<Record<string, NoticeSpec>> = (target, name, payload) => {
-      dispatchNotices([{ target, name, data: payload }]);
+      outbox.push(prepareNotice(current.contract, target, name, payload));
     };
     const rawOut = await handler(
       {
@@ -449,7 +478,9 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
       },
       cleanInput,
     );
-    return validateValue(spec.output, rawOut, `${method}.output`);
+    const cleanOut = validateValue(spec.output, rawOut, `${method}.output`);
+    if (outbox.length > 0) dispatchNotices(outbox);
+    return cleanOut;
   }
 
   async function callAs(
@@ -485,19 +516,21 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
   }
 
   async function runCron(name: string): Promise<boolean> {
-    const cron = active.crons[name];
+    const current = active;
+    const cron = current.crons[name];
     if (!cron) return false;
     const now = nowFn();
     const leased = await driver.acquireLease(`cron:${name}`, holderId, Math.max(1000, Math.floor(cron.everyMs * 0.9)), now);
     if (!leased) return false;
-    const outbox: OutboxNotice[] = [];
     const cronHandler = cron.handler as (ctx: unknown) => Promise<void> | void;
-    await driver.write(active.db, async (ops) => {
-      const dbProxy = createDbProxy(active.db, ops, true, nowFn);
+    const { outbox } = await driver.write(current.db, async (ops) => {
+      const outbox: OutboxNotice[] = [];
+      const dbProxy = createDbProxy(current.db, ops, true, nowFn);
       const notify: NotifyFn<Record<string, NoticeSpec>> = (target, nName, payload) => {
-        outbox.push({ target, name: nName, data: payload });
+        outbox.push(prepareNotice(current.contract, target, nName, payload));
       };
       await cronHandler({ db: dbProxy, now: nowFn(), notify, id: () => generateId(nowFn()) });
+      return { data: undefined, outbox };
     });
     if (outbox.length > 0) dispatchNotices(outbox);
     return true;

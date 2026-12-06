@@ -639,3 +639,260 @@ export default function game(world: World): void {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("server runtime: notice validation inside tx, Postgres retry outbox isolation, action/cron outbox, and broken socket isolation", async () => {
+  const enc = new TextEncoder();
+  const secret = enc.encode("test-retry-secret-32-bytes-okay!");
+  const clock = 1_767_225_600_000;
+
+  const retryContract = defineContract({
+    queries: {},
+    mutations: {
+      "buy.invalidNotice": mutation({ input: {}, output: { ok: s.bool() } }),
+      "buy.mutatePayload": mutation({ input: {}, output: { ok: s.bool() } }),
+      "buy.retryable": mutation({ input: {}, output: { attempt: s.u32() } }),
+      "buy.broadcast": mutation({ input: { tag: s.str() }, output: { ok: s.bool() } }),
+    },
+    actions: {
+      "act.invalidNotice": action({ input: {}, output: { ok: s.bool() } }),
+      "act.failAfterNotify": action({ input: {}, output: { ok: s.bool() } }),
+      "act.ok": action({ input: {}, output: { ok: s.bool() } }),
+    },
+    notices: {
+      "shop.purchased": notice({ itemId: s.str({ min: 1 }), qty: s.u32({ min: 1 }), gold: s.int() }),
+    },
+  });
+
+  // Wrap SqliteStorageDriver to simulate Postgres SQLSTATE 40001 serialization retries:
+  // on designated writes, execute the callback once inside a rolled-back transaction,
+  // then execute it a second time and commit.
+  const baseDriver = new SqliteStorageDriver({ filename: ":memory:" });
+  let simulateRetry = false;
+  const retryDriver = {
+    kind: baseDriver.kind,
+    initSchema: baseDriver.initSchema.bind(baseDriver),
+    read: baseDriver.read.bind(baseDriver),
+    acquireLease: baseDriver.acquireLease.bind(baseDriver),
+    pruneIdempotency: baseDriver.pruneIdempotency.bind(baseDriver),
+    close: baseDriver.close.bind(baseDriver),
+    async write<R>(db: Parameters<typeof baseDriver.write>[0], fn: Parameters<typeof baseDriver.write<R>>[1]): Promise<R> {
+      if (simulateRetry) {
+        simulateRetry = false;
+        // First attempt runs inside a rolled-back tx (mirroring aborted PG 40001 attempt).
+        await baseDriver
+          .write(db, async (ops) => {
+            await fn(ops);
+            throw new Error("__simulated_40001__");
+          })
+          .catch((e) => {
+            if (!(e instanceof Error) || e.message !== "__simulated_40001__") throw e;
+          });
+      }
+      return baseDriver.write(db, fn);
+    },
+  };
+
+  let retryAttempt = 0;
+  let cronAttempt = 0;
+  const serverDef = defineServer({
+    contract: retryContract,
+    db: sampleDb,
+    queries: {},
+    mutations: {
+      async "buy.invalidNotice"(ctx) {
+        await ctx.db.players.upsert({ id: ctx.player.id, gold: 999 });
+        // qty: 0 violates schema (min: 1) -> must throw inside tx & roll back gold=999!
+        ctx.notify(ctx.player.id, "shop.purchased", { itemId: "bad", qty: 0, gold: 999 });
+        return { ok: true };
+      },
+      async "buy.mutatePayload"(ctx) {
+        const targets = [ctx.player.id];
+        const payload = { itemId: "shield", qty: 2, gold: 40 };
+        ctx.notify(targets, "shop.purchased", payload);
+        // Mutating caller objects after notify() must NOT alter the queued notice.
+        targets.push("eve");
+        payload.itemId = "mutated";
+        payload.qty = 99;
+        return { ok: true };
+      },
+      async "buy.retryable"(ctx) {
+        retryAttempt += 1;
+        const attempt = retryAttempt;
+        await ctx.db.players.upsert({ id: ctx.player.id, gold: attempt * 10 });
+        ctx.notify(ctx.player.id, "shop.purchased", { itemId: `attempt-${attempt}`, qty: attempt, gold: attempt * 10 });
+        return { attempt };
+      },
+      async "buy.broadcast"(ctx, input) {
+        ctx.notify("*", "shop.purchased", { itemId: input.tag, qty: 1, gold: 1 });
+        return { ok: true };
+      },
+    },
+    actions: {
+      async "act.invalidNotice"(ctx) {
+        ctx.notify(ctx.player.id, "shop.purchased", { itemId: "bad", qty: 0, gold: 1 });
+        return { ok: true };
+      },
+      async "act.failAfterNotify"(ctx) {
+        ctx.notify(ctx.player.id, "shop.purchased", { itemId: "leaked", qty: 1, gold: 1 });
+        throw new ServerError("conflict", "action failed");
+      },
+      async "act.ok"(ctx) {
+        ctx.notify(ctx.player.id, "shop.purchased", { itemId: "act-sword", qty: 1, gold: 77 });
+        return { ok: true };
+      },
+    },
+    crons: {
+      "cron-invalid": {
+        everyMs: 60_000,
+        async handler(ctx) {
+          await ctx.db.players.upsert({ id: "cron-p", gold: 555 });
+          ctx.notify("alice", "shop.purchased", { itemId: "bad", qty: 0, gold: 555 });
+        },
+      },
+      "cron-retry": {
+        everyMs: 60_000,
+        async handler(ctx) {
+          cronAttempt += 1;
+          ctx.notify("alice", "shop.purchased", { itemId: `cron-${cronAttempt}`, qty: cronAttempt, gold: 12 });
+        },
+      },
+    },
+  });
+
+  const srv = await startGameServer({
+    server: serverDef,
+    driver: retryDriver,
+    port: 0,
+    host: "127.0.0.1",
+    clock: () => clock,
+    auth: { mode: "hs256", secret },
+    startCrons: false,
+  });
+
+  const aliceToken = signHs256Jwt({ sub: "alice", iat: Math.floor(clock / 1000), exp: Math.floor(clock / 1000) + 3600 }, secret);
+  const bobToken = signHs256Jwt({ sub: "bob", iat: Math.floor(clock / 1000), exp: Math.floor(clock / 1000) + 3600 }, secret);
+  const aliceHost = httpServerHost(srv.url, { token: aliceToken });
+  const bobHost = httpServerHost(srv.url, { token: bobToken });
+  const aliceNotices: Array<{ name: string; data: unknown }> = [];
+  const bobNotices: Array<{ name: string; data: unknown }> = [];
+
+  try {
+    aliceHost.attach?.({ tick: 1, answer() {}, notify(n) { aliceNotices.push({ name: n.name, data: n.data }); }, setHost() {} });
+    bobHost.attach?.({ tick: 1, answer() {}, notify(n) { bobNotices.push({ name: n.name, data: n.data }); }, setHost() {} });
+    await new Promise((r) => setTimeout(r, 80));
+
+    const alice = { id: "alice", name: "Alice", guest: false };
+    const bob = { id: "bob", name: "Bob", guest: false };
+
+    // 1. Invalid notice payload throws inside tx, rolls back DB, and sends no notice.
+    const badMut = await srv.callAs(alice, "mutation", "buy.invalidNotice");
+    expect(badMut.ok).toBe(false);
+    if (!badMut.ok) expect(badMut.error.code).toBe("invalid");
+    const rolledBack = await retryDriver.read(sampleDb, async (ops) => createDbProxy(sampleDb, ops, false, () => clock).players.get("alice"));
+    expect(rolledBack).toBeNull();
+
+    // 2. Cloned target + payload resist post-notify mutation.
+    const clonedMut = await srv.callAs(alice, "mutation", "buy.mutatePayload");
+    expect(clonedMut.ok).toBe(true);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(aliceNotices).toEqual([{ name: "shop.purchased", data: { itemId: "shield", qty: 2, gold: 40 } }]);
+
+    // 3. Simulated Postgres 40001 retry delivers ONLY the committed attempt's notice (never attempt 1).
+    aliceNotices.length = 0;
+    simulateRetry = true;
+    const retried = await srv.callAs(alice, "mutation", "buy.retryable");
+    expect(retried.ok).toBe(true);
+    if (retried.ok) expect(retried.data).toEqual({ attempt: 2 });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(aliceNotices).toEqual([{ name: "shop.purchased", data: { itemId: "attempt-2", qty: 2, gold: 20 } }]);
+
+    // 4. Action notify validates immediately, suppresses on failure, and delivers on success.
+    aliceNotices.length = 0;
+    const badAct = await srv.callAs(alice, "action", "act.invalidNotice");
+    expect(badAct.ok).toBe(false);
+    if (!badAct.ok) expect(badAct.error.code).toBe("invalid");
+    const failAct = await srv.callAs(alice, "action", "act.failAfterNotify");
+    expect(failAct.ok).toBe(false);
+    const okAct = await srv.callAs(alice, "action", "act.ok");
+    expect(okAct.ok).toBe(true);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(aliceNotices).toEqual([{ name: "shop.purchased", data: { itemId: "act-sword", qty: 1, gold: 77 } }]);
+
+    // 5. Cron validates notices inside tx (rolling back DB on invalid) and isolates retries.
+    aliceNotices.length = 0;
+    await expect(srv.runCron("cron-invalid")).rejects.toThrow(/notice\.shop\.purchased/);
+    const cronRolledBack = await retryDriver.read(sampleDb, async (ops) => createDbProxy(sampleDb, ops, false, () => clock).players.get("cron-p"));
+    expect(cronRolledBack).toBeNull();
+
+    simulateRetry = true;
+    expect(await srv.runCron("cron-retry")).toBe(true);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(aliceNotices).toEqual([{ name: "shop.purchased", data: { itemId: "cron-2", qty: 2, gold: 12 } }]);
+
+    // 6. Broadcast delivers to surviving clients even if another client's ws.send throws.
+    bobNotices.length = 0;
+    aliceHost.close?.();
+    const bcast = await srv.callAs(bob, "mutation", "buy.broadcast", { tag: "still-here" });
+    expect(bcast.ok).toBe(true);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(bobNotices).toEqual([{ name: "shop.purchased", data: { itemId: "still-here", qty: 1, gold: 1 } }]);
+  } finally {
+    aliceHost.close?.();
+    bobHost.close?.();
+    await srv.stop();
+  }
+
+  // Direct unit test of dispatchNotices isolating an actual ws.send exception.
+  type MockWs = { data: { player: { id: string; name: string; guest: boolean } }; send(d: Uint8Array): void; close(): void };
+  type MockServe = (opts: { websocket: { open(ws: MockWs): void } }) => { port: number; stop(): void };
+  const bunGlobal = (globalThis as unknown as { Bun: { serve: MockServe } }).Bun;
+  const origServe = bunGlobal.serve;
+  let capturedWsHandlers: { open(ws: MockWs): void } | null = null;
+  bunGlobal.serve = (opts) => {
+    capturedWsHandlers = opts.websocket;
+    return { port: 12345, stop() {} };
+  };
+  try {
+    const isolatedSrv = await startGameServer({
+      server: serverDef,
+      port: 0,
+      host: "127.0.0.1",
+      dbPath: ":memory:",
+      clock: () => clock,
+      auth: { mode: "hs256", secret },
+      startCrons: false,
+    });
+    try {
+      let badSends = 0;
+      const goodFrames: Uint8Array[] = [];
+      const badWs: MockWs = {
+        data: { player: { id: "alice", name: "Alice", guest: false } },
+        send() {
+          badSends += 1;
+          // Let initial hello succeed, then throw on notice dispatch.
+          if (badSends > 1) throw new Error("EPIPE: broken socket");
+        },
+        close() {},
+      };
+      const goodWs: MockWs = {
+        data: { player: { id: "bob", name: "Bob", guest: false } },
+        send(frame: Uint8Array) {
+          goodFrames.push(frame);
+        },
+        close() {},
+      };
+      capturedWsHandlers!.open(badWs);
+      capturedWsHandlers!.open(goodWs);
+      expect(goodFrames.length).toBe(1); // hello
+
+      const r = await isolatedSrv.callAs({ id: "bob", name: "Bob", guest: false }, "mutation", "buy.broadcast", { tag: "survived" });
+      expect(r.ok).toBe(true);
+      expect(badSends).toBe(2); // threw on notice
+      expect(goodFrames.length).toBe(2); // bob still received the notice!
+    } finally {
+      await isolatedSrv.stop();
+    }
+  } finally {
+    bunGlobal.serve = origServe;
+  }
+});
