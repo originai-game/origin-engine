@@ -12,13 +12,88 @@
 use og_video::decode::{Decoder, Planes};
 use std::sync::Arc;
 
-/// The module's decoders, by handle (index + 1).
+struct SlotEntry<T> {
+    generation: u16,
+    value: Option<T>,
+}
+
+/// Generational free-list slot table with packed `u32` handles:
+/// `((generation as u32) << 16) | ((index as u32) + 1)`.
+/// Handle `0` is always invalid; closed slots recycle without unbounded `Vec`
+/// growth and reject stale handles from earlier generations.
+struct SlotTable<T> {
+    slots: Vec<SlotEntry<T>>,
+    free: Vec<u16>,
+}
+
+impl<T> SlotTable<T> {
+    const fn new() -> Self {
+        Self {
+            slots: Vec::new(),
+            free: Vec::new(),
+        }
+    }
+
+    fn insert(&mut self, value: T) -> u32 {
+        if let Some(idx) = self.free.pop() {
+            let entry = &mut self.slots[idx as usize];
+            entry.value = Some(value);
+            return ((entry.generation as u32) << 16) | (u32::from(idx) + 1);
+        }
+        let Ok(idx) = u16::try_from(self.slots.len()) else {
+            return 0;
+        };
+        if idx == u16::MAX {
+            // Index + 1 must fit in the low 16 bits (1..=65535).
+            return 0;
+        }
+        self.slots.push(SlotEntry {
+            generation: 0,
+            value: Some(value),
+        });
+        u32::from(idx) + 1
+    }
+
+    fn decode(h: u32) -> Option<(usize, u16)> {
+        let low = h & 0xFFFF;
+        let idx = (low as usize).checked_sub(1)?;
+        let generation = (h >> 16) as u16;
+        Some((idx, generation))
+    }
+
+    fn get_mut(&mut self, h: u32) -> Option<&mut T> {
+        let (idx, generation) = Self::decode(h)?;
+        let entry = self.slots.get_mut(idx)?;
+        if entry.generation != generation {
+            return None;
+        }
+        entry.value.as_mut()
+    }
+
+    fn remove(&mut self, h: u32) -> bool {
+        let Some((idx, generation)) = Self::decode(h) else {
+            return false;
+        };
+        let Some(entry) = self.slots.get_mut(idx) else {
+            return false;
+        };
+        if entry.generation != generation || entry.value.is_none() {
+            return false;
+        }
+        entry.value = None;
+        entry.generation = entry.generation.wrapping_add(1);
+        self.free.push(idx as u16);
+        true
+    }
+}
+
+/// The module's decoders, by generational handle.
 struct State {
-    decoders: Vec<Option<(Decoder, Option<Arc<Planes>>)>>,
+    decoders: SlotTable<(Decoder, Option<Arc<Planes>>)>,
 }
 
 static mut STATE: State = State {
-    decoders: Vec::new(),
+    decoders: SlotTable::new(),
 };
 
 #[allow(static_mut_refs)]
@@ -29,10 +104,7 @@ fn state() -> &'static mut State {
 }
 
 fn slot(h: u32) -> Option<&'static mut (Decoder, Option<Arc<Planes>>)> {
-    state()
-        .decoders
-        .get_mut((h as usize).checked_sub(1)?)
-        .and_then(Option::as_mut)
+    state().decoders.get_mut(h)
 }
 
 /// `len` bytes for a unit, freed with [`og_av1_free`].
@@ -54,25 +126,19 @@ pub unsafe extern "C" fn og_av1_free(ptr: *mut u8, len: usize) {
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
 }
 
-/// A new decoder's handle, 0 when rav1d refuses.
+/// A new decoder's handle, 0 when rav1d refuses or slots are exhausted.
 #[unsafe(no_mangle)]
 pub extern "C" fn og_av1_open() -> u32 {
     match Decoder::new(1) {
-        Ok(d) => {
-            let s = state();
-            s.decoders.push(Some((d, None)));
-            s.decoders.len() as u32
-        }
+        Ok(d) => state().decoders.insert((d, None)),
         Err(_) => 0,
     }
 }
 
-/// Closes a decoder.
+/// Closes a decoder and returns its slot to the free list.
 #[unsafe(no_mangle)]
 pub extern "C" fn og_av1_close(h: u32) {
-    if let Some(d) = state().decoders.get_mut((h as usize).wrapping_sub(1)) {
-        *d = None;
-    }
+    state().decoders.remove(h);
 }
 
 /// Forgets the frames a decoder holds (before a key frame elsewhere).
@@ -123,4 +189,49 @@ pub extern "C" fn og_av1_height(h: u32) -> u32 {
     slot(h)
         .and_then(|(_, p)| p.as_ref())
         .map_or(0, |p| p.height)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SlotTable;
+
+    #[test]
+    fn slot_table_reuses_closed_slots_without_unbounded_growth() {
+        let mut table = SlotTable::new();
+        let mut prev = 0u32;
+        for i in 0..1024u32 {
+            let h = table.insert(i);
+            assert_ne!(h, 0);
+            assert_ne!(h, prev, "reused slot must advance generation");
+            assert_eq!(table.get_mut(h), Some(&mut { i }));
+            assert!(table.remove(h));
+            assert!(!table.remove(h), "double close must be ignored");
+            assert_eq!(table.get_mut(h), None);
+            prev = h;
+        }
+        assert_eq!(
+            table.slots.len(),
+            1,
+            "repeated open/close cycles must recycle slot 0"
+        );
+    }
+
+    #[test]
+    fn slot_table_rejects_stale_and_zero_handles() {
+        let mut table = SlotTable::new();
+        assert_eq!(table.get_mut(0), None);
+        assert!(!table.remove(0));
+
+        let h1 = table.insert(10u32);
+        let h2 = table.insert(20u32);
+        assert!(table.remove(h1));
+
+        let h3 = table.insert(30u32);
+        assert_eq!(h3 & 0xFFFF, h1 & 0xFFFF, "must reuse freed index");
+        assert_ne!(h3 >> 16, h1 >> 16, "must bump generation on reuse");
+        assert_eq!(table.get_mut(h1), None, "stale handle must never alias h3");
+        assert!(!table.remove(h1), "stale close must never remove h3");
+        assert_eq!(table.get_mut(h3), Some(&mut 30u32));
+        assert_eq!(table.get_mut(h2), Some(&mut 20u32));
+    }
 }
