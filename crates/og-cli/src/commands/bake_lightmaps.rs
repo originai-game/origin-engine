@@ -24,7 +24,8 @@
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_bake::{
-    LightmapPage, Material, Mesh, PackSettings, Scene, TraceSettings, UnwrapMesh, VolumeDesc,
+    BakeProfile, LightmapPage, Material, Mesh, PREVIEW_MARKER, PackSettings, Scene, SkyModel,
+    UnwrapMesh, VolumeDesc,
 };
 use og_cook::lightmap::{BakedModel, BakedPart, BakedVolume, LightmapFile};
 use og_cook::runtime::{Bundle, ComponentTable, SceneDesc};
@@ -33,7 +34,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
-const USAGE: &str = "usage: og bake lightmaps [project] [--samples N] [--bounces N] [--texels-per-metre N] [--max-size N] [--sky R,G,B] [--seconds S] [--threads N] [--scene <id>]";
+const USAGE: &str = "usage: og bake lightmaps [project] [--samples N] [--bounces N] [--texels-per-metre N] [--max-size N] [--sky R,G,B] [--preview [--seconds S]] [--threads N] [--scene <id>]";
 
 struct Options {
     project: String,
@@ -42,6 +43,7 @@ struct Options {
     texels: f32,
     max_size: u32,
     sky: Vec3,
+    preview: bool,
     seconds: f32,
     threads: usize,
     scene: Option<String>,
@@ -56,6 +58,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         texels: 16.0,
         max_size: 1024,
         sky: Vec3::new(0.25, 0.3, 0.38),
+        preview: false,
         seconds: 0.0,
         threads: 0,
         scene: None,
@@ -64,6 +67,11 @@ pub fn run(args: &[&str]) -> ExitCode {
     while i < rest.len() {
         let a = rest[i];
         if a == "--json" {
+            i += 1;
+            continue;
+        }
+        if a == "--preview" {
+            o.preview = true;
             i += 1;
             continue;
         }
@@ -388,7 +396,7 @@ fn bake_scene(
     let mut scene = Scene {
         lights,
         sun,
-        sky: o.sky,
+        sky: SkyModel::Constant(o.sky),
         ..Default::default()
     };
     // Per static entity: (entity, asset, per part: scene mesh index, vertex count).
@@ -411,6 +419,7 @@ fn bake_scene(
                     metallic: sm.metalness,
                     emissive: sm.emissive * sm.emissiveIntensity,
                     double_sided: sm.side == 2,
+                    alpha_cutoff: sm.alphaTest,
                     ..Default::default()
                 },
                 None => Material::default(),
@@ -484,15 +493,25 @@ fn bake_scene(
                 ..Default::default()
             },
         )?;
-        let settings = TraceSettings {
-            samples: o.samples,
-            bounces: o.bounces,
-            seconds: o.seconds,
-            threads: o.threads,
-            ..Default::default()
+        let profile = if o.preview {
+            BakeProfile::PreviewGpu {
+                target_samples: o.samples,
+                max_seconds: o.seconds,
+                bounces: o.bounces,
+                seed: 1,
+            }
+        } else {
+            BakeProfile::CanonicalCpu {
+                samples: o.samples,
+                pass: 32,
+                bounces: o.bounces,
+                denoise: true,
+                threads: o.threads,
+                seed: 1,
+            }
         };
         let lightmap =
-            og_bake::lightmap::bake(&scene, &atlas, &lit, &settings, &mut |done, total, secs| {
+            og_bake::lightmap::bake(&scene, &atlas, &lit, &profile, &mut |done, total, secs| {
                 eprint!("\r{id}: {done}/{total} samples, {secs:.1} s   ");
             });
         eprintln!();
@@ -601,8 +620,24 @@ fn bake_scene(
                 max,
                 spacing: num(t, e, "spacing", 1.0).max(0.1),
             };
-            let v =
-                og_bake::volume::bake(&scene, &desc, o.samples.max(64), o.bounces, 1, o.threads);
+            let vol_profile = if o.preview {
+                BakeProfile::PreviewGpu {
+                    target_samples: o.samples.max(64),
+                    max_seconds: o.seconds,
+                    bounces: o.bounces,
+                    seed: 1,
+                }
+            } else {
+                BakeProfile::CanonicalCpu {
+                    samples: o.samples.max(64),
+                    pass: 32,
+                    bounces: o.bounces,
+                    denoise: true,
+                    threads: o.threads,
+                    seed: 1,
+                }
+            };
+            let v = og_bake::volume::bake(&scene, &desc, &vol_profile);
             file.volumes.push(BakedVolume {
                 entity: s.entities[e].name.clone(),
                 min: v.min.to_array(),
@@ -617,7 +652,7 @@ fn bake_scene(
         pages_out = vec![vec![0; 4]; 2];
     }
     let ktx2 = og_cook::lightmap::pages_to_ktx2(width, height, &pages_out);
-    let text_path = write_source(root, bundle, &file, &ktx2, sources)?;
+    let text_path = write_source(root, bundle, &file, &ktx2, sources, o.preview)?;
     println!(
         "{id}: {} static model(s), {} page(s) of {width}x{height}, {} volume(s), {} samples, {:.1} s -> {}",
         file.models.len(),
@@ -669,6 +704,7 @@ fn write_source(
     file: &LightmapFile,
     pages: &[u8],
     sources: &BakeSources,
+    is_preview: bool,
 ) -> Result<std::path::PathBuf, String> {
     use serde_json::json;
     let BakeSources {
@@ -798,8 +834,15 @@ fn write_source(
             )
         })
         .collect();
+    let header = if is_preview {
+        format!(
+            "// {PREVIEW_MARKER} (PREVIEW ONLY — rejected by `og build`; re-bake without --preview)\n"
+        )
+    } else {
+        String::new()
+    };
     let text = format!(
-        "// Written by og bake lightmaps; bake again after scene or geometry edits.
+        "{header}// Written by og bake lightmaps; bake again after scene or geometry edits.
 import {{file, input}} from '@origingame/engine/author';
 const bytes = input.bytes({});
 const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

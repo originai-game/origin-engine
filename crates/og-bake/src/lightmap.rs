@@ -16,43 +16,13 @@
 //! so a baked wall keeps its relief where only bounced light reaches it.
 
 use crate::atlas::Atlas;
+use crate::atrous::{DenoiseGuide, WelfordLuma, denoise};
+use crate::profile::BakeProfile;
 use crate::scene::Scene;
+use crate::sky::luminance;
 use crate::trace::{Rng, Tracer, cosine_dir, r2};
 use glam::{Vec2, Vec3};
 use std::time::Instant;
-
-/// How long and how finely a lightmap is traced.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TraceSettings {
-    /// Hemisphere samples per texel.
-    pub samples: u32,
-    /// Samples per progressive pass (the progress callback runs after each).
-    pub pass: u32,
-    /// Path vertices past the first.
-    pub bounces: u32,
-    /// Stop after the pass that passes this many seconds, whatever
-    /// `samples` says (0: no limit). Only `samples` makes a bake repeatable.
-    pub seconds: f32,
-    /// The edge-aware filter after tracing.
-    pub denoise: bool,
-    /// Worker threads (0: the machine's).
-    pub threads: usize,
-    pub seed: u64,
-}
-
-impl Default for TraceSettings {
-    fn default() -> Self {
-        TraceSettings {
-            samples: 256,
-            pass: 32,
-            bounces: 3,
-            seconds: 0.0,
-            denoise: true,
-            threads: 0,
-            seed: 1,
-        }
-    }
-}
 
 /// One traced page: `width × height` texels of each, row by row from the
 /// top.
@@ -75,6 +45,8 @@ pub struct Lightmap {
     pub samples: u32,
     /// Texels traced (covered by some triangle).
     pub texels: usize,
+    /// `true` iff produced by [`BakeProfile::PreviewGpu`]; rejected by `og build`.
+    pub is_preview: bool,
 }
 
 /// A covered texel: where on which surface it lies.
@@ -205,12 +177,6 @@ fn rasterise(scene: &Scene, atlas: &Atlas, meshes: &[usize]) -> Vec<Texel> {
     slots.into_iter().flatten().collect()
 }
 
-/// Rec. 709 luminance of linear RGB: how much a sample's light counts
-/// towards the mean direction it arrives from.
-fn luminance(c: Vec3) -> f32 {
-    c.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(0.0)
-}
-
 fn closest_on_triangle(p: Vec2, t: [Vec2; 3]) -> Vec2 {
     let seg = |a: Vec2, b: Vec2| og_core::math::closest_on_segment(p, a, b);
     let cands = [seg(t[0], t[1]), seg(t[1], t[2]), seg(t[2], t[0])];
@@ -225,67 +191,112 @@ fn closest_on_triangle(p: Vec2, t: [Vec2; 3]) -> Vec2 {
 }
 
 /// Bakes the lightmap of `atlas` (charted from `meshes`, indices into the
-/// scene's meshes). `progress` hears the samples done, the total and the
-/// seconds so far after each pass.
+/// scene's meshes) under `profile`.
+///
+/// Under [`BakeProfile::CanonicalCpu`], wall-clock truncation is strictly
+/// forbidden and per-texel RNG streams depend only on `(seed, page, texel, sample)`
+/// so output is bit-identical regardless of `threads`.
+///
+/// `progress` hears `(samples_done, total_samples, elapsed_seconds)` after each pass.
 pub fn bake(
     scene: &Scene,
     atlas: &Atlas,
     meshes: &[usize],
-    settings: &TraceSettings,
+    profile: &BakeProfile,
     progress: &mut dyn FnMut(u32, u32, f32),
 ) -> Lightmap {
     let started = Instant::now();
-    let tracer = Tracer::new(scene, settings.bounces);
+    let (total, pass_size, bounces, do_denoise, req_threads, base_seed, max_seconds, is_preview) =
+        match *profile {
+            BakeProfile::CanonicalCpu {
+                samples,
+                pass,
+                bounces,
+                denoise,
+                threads,
+                seed,
+            } => (
+                samples.max(1),
+                pass.max(1),
+                bounces,
+                denoise,
+                threads,
+                seed,
+                None,
+                false,
+            ),
+            BakeProfile::PreviewGpu {
+                target_samples,
+                max_seconds,
+                bounces,
+                seed,
+            } => (
+                target_samples.max(1),
+                16,
+                bounces,
+                true,
+                0,
+                seed,
+                (max_seconds > 0.0).then_some(max_seconds),
+                true,
+            ),
+        };
+
+    let tracer = Tracer::new(scene, bounces);
     let statics = tracer.has_static();
     let texels = rasterise(scene, atlas, meshes);
     let n = texels.len();
-    let threads = if settings.threads == 0 {
+    let threads = if req_threads == 0 {
         std::thread::available_parallelism().map_or(4, |n| n.get())
     } else {
-        settings.threads
+        req_threads
     }
     .max(1);
-    // Per texel: the radiance sum, its directions weighted by luminance and
-    // that luminance, the samples that started inside geometry.
+    // Per texel: radiance sum, Welford online luminance stats, luminance-weighted
+    // arriving direction, and count of samples that started inside geometry.
     let mut sums = vec![Vec3::ZERO; n];
+    let mut welfords = vec![WelfordLuma::default(); n];
     let mut along = vec![(Vec3::ZERO, 0.0f32); n];
     let mut inside = vec![0u32; n];
-    let total = settings.samples.max(1);
-    let pass = settings.pass.clamp(1, total);
+    let pass = pass_size.clamp(1, total);
     let mut done = 0;
     while done < total {
         let count = pass.min(total - done);
         let chunk = n.div_ceil(threads).max(1);
         std::thread::scope(|s| {
-            for (((ts, sum), dir), ins) in texels
+            for ((((ts, sum), welf), dir), ins) in texels
                 .chunks(chunk)
                 .zip(sums.chunks_mut(chunk))
+                .zip(welfords.chunks_mut(chunk))
                 .zip(along.chunks_mut(chunk))
                 .zip(inside.chunks_mut(chunk))
             {
                 let tracer = &tracer;
                 s.spawn(move || {
-                    for (((t, sum), dir), ins) in ts
+                    for ((((t, sum), welf), dir), ins) in ts
                         .iter()
                         .zip(sum.iter_mut())
+                        .zip(welf.iter_mut())
                         .zip(dir.iter_mut())
                         .zip(ins.iter_mut())
                     {
-                        let seed = settings.seed ^ ((t.page as u64) << 40) ^ t.index as u64;
-                        let mut rng = Rng::new(
-                            seed.wrapping_mul(0x2545_F491_4F6C_DD1D)
-                                .wrapping_add(done as u64),
-                        );
+                        let seed = base_seed ^ ((t.page as u64) << 40) ^ t.index as u64;
                         let mut shift = Rng::new(seed);
                         let offset = Vec2::new(shift.next_f32(), shift.next_f32());
                         let origin = t.position + t.face * tracer.epsilon * 4.0;
                         for i in done..done + count {
+                            // Strictly per-(texel, sample) RNG so output is
+                            // bit-identical across pass sizes and thread counts.
+                            let mut rng = Rng::new(
+                                seed.wrapping_mul(0x2545_F491_4F6C_DD1D)
+                                    .wrapping_add((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)),
+                            );
                             let mut d = cosine_dir(t.normal, r2(i, offset));
                             if d.dot(t.face) <= 0.0 {
                                 d = (d - t.face * d.dot(t.face) * 1.01).normalize_or(t.face);
                             }
                             let (l, back) = tracer.radiance(origin, d, &mut rng);
-                            *sum += l;
+                            let mut sample_e = l;
                             *ins += back as u32;
                             // A cosine-weighted sample's share of the
                             // irradiance is its radiance.
@@ -302,13 +313,15 @@ pub fn bake(
                                     &mut rng,
                                     &mut |e, to| {
                                         let e = e * t.normal.dot(to) / std::f32::consts::PI;
-                                        *sum += e;
+                                        sample_e += e;
                                         let lum = luminance(e);
                                         dir.0 += to * lum;
                                         dir.1 += lum;
                                     },
                                 );
                             }
+                            *sum += sample_e;
+                            welf.update(luminance(sample_e));
                         }
                     }
                 });
@@ -317,16 +330,22 @@ pub fn bake(
         done += count;
         let secs = started.elapsed().as_secs_f32();
         progress(done, total, secs);
-        if settings.seconds > 0.0 && secs >= settings.seconds {
+        // Wall-clock early exit is ONLY permitted in PreviewGpu; CanonicalCpu
+        // always runs all `total` samples deterministically.
+        if let Some(limit) = max_seconds
+            && secs >= limit
+        {
             break;
         }
     }
     let (w, h) = (atlas.width as usize, atlas.height as usize);
     let mut pages = vec![vec![[0.0f32; 4]; w * h]; atlas.pages as usize];
     let mut directions = vec![vec![[0.0f32; 4]; w * h]; atlas.pages as usize];
-    // Normals and chart IDs per texel for the filter, and which texels are valid.
+    // Per-texel guide buffers for the 4-pass Welford à-trous denoiser.
     let mut normals = vec![vec![Vec3::ZERO; w * h]; atlas.pages as usize];
+    let mut positions = vec![vec![Vec3::ZERO; w * h]; atlas.pages as usize];
     let mut charts = vec![vec![0u32; w * h]; atlas.pages as usize];
+    let mut variances = vec![vec![0.0f32; w * h]; atlas.pages as usize];
     for (i, t) in texels.iter().enumerate() {
         // A texel whose samples start inside geometry (behind a wall that
         // meets its surface) would show the inside's darkness: dropped,
@@ -335,28 +354,34 @@ pub fn bake(
             continue;
         }
         let e = sums[i] / done.max(1) as f32;
-        pages[t.page as usize][t.index as usize] = [e.x, e.y, e.z, 1.0];
+        let p = t.page as usize;
+        let idx = t.index as usize;
+        pages[p][idx] = [e.x, e.y, e.z, 1.0];
         let (sum, weight) = along[i];
         let d = if weight > 0.0 {
             sum / weight
         } else {
             Vec3::ZERO
         };
-        directions[t.page as usize][t.index as usize] = [d.x, d.y, d.z, 1.0];
-        normals[t.page as usize][t.index as usize] = t.normal;
-        charts[t.page as usize][t.index as usize] = t.chart;
+        directions[p][idx] = [d.x, d.y, d.z, 1.0];
+        normals[p][idx] = t.normal;
+        positions[p][idx] = t.position;
+        charts[p][idx] = t.chart;
+        variances[p][idx] = welfords[i].variance();
     }
-    // The directions take the irradiance's filter and dilation: the same
-    // texels traced, the same neighbours weighed.
-    if settings.denoise {
-        for (((page, dir), nrm), ch) in pages
-            .iter_mut()
-            .zip(&mut directions)
-            .zip(&normals)
-            .zip(&charts)
-        {
-            *page = filter(page, nrm, ch, w, h);
-            *dir = filter(dir, nrm, ch, w, h);
+    // 4-pass edge-stopping à-trous wavelet denoiser over each page.
+    if do_denoise {
+        for p in 0..pages.len() {
+            let texel_size = estimate_texel_size(&positions[p], &charts[p], w, h);
+            let guide = DenoiseGuide {
+                normals: &normals[p],
+                positions: &positions[p],
+                charts: &charts[p],
+                variance: &variances[p],
+                texel_size,
+            };
+            pages[p] = denoise(&pages[p], &guide, w, h);
+            directions[p] = denoise(&directions[p], &guide, w, h);
         }
     }
     for page in pages.iter_mut().chain(&mut directions) {
@@ -375,59 +400,43 @@ pub fn bake(
             .collect(),
         samples: done,
         texels: n,
+        is_preview,
     }
 }
 
-/// One 3 × 3 pass weighting neighbours within the same UV chart by how alike
-/// their normals are (adjacent charts never bleed light across seams).
-fn filter(
-    page: &[[f32; 4]],
-    normals: &[Vec3],
-    charts: &[u32],
-    w: usize,
-    h: usize,
-) -> Vec<[f32; 4]> {
-    let mut out = page.to_vec();
+/// Estimates median/mean world-space texel spacing within same-chart adjacent
+/// texels for plane-distance scaling in the à-trous denoiser.
+fn estimate_texel_size(positions: &[Vec3], charts: &[u32], w: usize, h: usize) -> f32 {
+    let mut sum = 0.0f32;
+    let mut count = 0u32;
     for y in 0..h {
         for x in 0..w {
             let i = y * w + x;
-            if page[i][3] <= 0.0 {
+            let c = charts[i];
+            if c == 0 {
                 continue;
             }
-            let n0 = normals[i];
-            let c0 = charts[i];
-            let mut sum = Vec3::ZERO;
-            let mut weight = 0.0;
-            for dy in -1i32..=1 {
-                for dx in -1i32..=1 {
-                    let (xx, yy) = (x as i32 + dx, y as i32 + dy);
-                    if xx < 0 || yy < 0 || xx >= w as i32 || yy >= h as i32 {
-                        continue;
-                    }
-                    let j = yy as usize * w + xx as usize;
-                    if page[j][3] <= 0.0 || charts[j] != c0 {
-                        continue;
-                    }
-                    let similar = n0.dot(normals[j]);
-                    if similar < 0.9 {
-                        continue;
-                    }
-                    let k = if dx == 0 && dy == 0 {
-                        4.0
-                    } else if dx == 0 || dy == 0 {
-                        2.0
-                    } else {
-                        1.0
-                    };
-                    sum += Vec3::new(page[j][0], page[j][1], page[j][2]) * k;
-                    weight += k;
+            if x + 1 < w && charts[i + 1] == c {
+                let d = (positions[i + 1] - positions[i]).length();
+                if d > 1e-6 && d.is_finite() {
+                    sum += d;
+                    count += 1;
                 }
             }
-            let c = sum / weight;
-            out[i] = [c.x, c.y, c.z, 1.0];
+            if y + 1 < h && charts[i + w] == c {
+                let d = (positions[i + w] - positions[i]).length();
+                if d > 1e-6 && d.is_finite() {
+                    sum += d;
+                    count += 1;
+                }
+            }
         }
     }
-    out
+    if count > 0 {
+        (sum / count as f32).max(1e-4)
+    } else {
+        0.1
+    }
 }
 
 /// Fills empty texels (alpha 0) next to filled ones with their mean, ring

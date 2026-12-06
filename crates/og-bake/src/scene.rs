@@ -8,6 +8,7 @@
 //! cone ([`LightDesc::falloff`], [`LightDesc::cone`]), a directional light
 //! its radiance over the plane facing it.
 
+use crate::sky::SkyModel;
 use glam::{Vec2, Vec3};
 use og_render_data::light::{DirectionalLight, LightDesc};
 
@@ -61,6 +62,9 @@ pub struct Material {
     pub emissive_map: Option<usize>,
     /// Lit and hit from both sides (an open surface).
     pub double_sided: bool,
+    /// Alpha cutout threshold (`0.0`: opaque; `> 0.0`: rays pass through
+    /// texels where `base_map.a * vertex_opacity < alpha_cutoff`).
+    pub alpha_cutoff: f32,
 }
 
 impl Default for Material {
@@ -72,6 +76,7 @@ impl Default for Material {
             emissive: Vec3::ZERO,
             emissive_map: None,
             double_sided: false,
+            alpha_cutoff: 0.0,
         }
     }
 }
@@ -110,6 +115,6 @@ pub struct Scene {
     /// The directional light the frame keys (`og_render::key_light`), when
     /// its light is baked.
     pub sun: Option<DirectionalLight>,
-    /// The radiance of every ray that leaves the scene.
-    pub sky: Vec3,
+    /// Sky/environment radiance model evaluated whenever a ray leaves the scene.
+    pub sky: SkyModel,
 }

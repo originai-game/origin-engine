@@ -5,7 +5,12 @@ version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Origin Engine light baking: lightmap UVs from xatlas, a progressive CPU path tracer for lightmaps and spherical-harmonic light volumes (og bake lightmaps). Native only, no GPU."
+description = "Origin Engine light baking: lightmap UVs from xatlas, deterministic CanonicalCpu path tracer (SkyModel, alpha-cutout, EmissiveLightTable MIS, 4-pass Welford a-trous denoiser) and SH irradiance volumes. Zero GPU dependencies by default."
+
+[features]
+default = []
+# Optional GPU preview integration flag (CanonicalCpu always remains zero-GPU).
+gpu-preview = []
 
 [dependencies]
 # The triangle BVH's build and ray tests.

@@ -174,6 +174,7 @@ pub(crate) fn prepare_web(
     if let Some(n) = project::pin_notice(p, package) {
         eprintln!("{label}: {n}");
     }
+    reject_preview_lightmaps(&p.root).map_err(|e| format!("{label}: {e}"))?;
     if p.has_assets() {
         build_trace("cook-start");
         let r = crate::cook::code_graph(&p.root)
@@ -214,9 +215,80 @@ pub fn web_build(
     cmd
 }
 
+/// Scans `content/lightmaps/*.ts` across the project (and module roots) and
+/// rejects any lightmap baked with [`og_bake::BakeProfile::PreviewGpu`].
+fn reject_preview_lightmaps(root: &Path) -> Result<(), String> {
+    fn scan_dir(dir: &Path) -> Result<(), String> {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Ok(());
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                scan_dir(&path)?;
+            } else if path.extension().and_then(|e| e.to_str()) == Some("ts")
+                && let Ok(text) = std::fs::read_to_string(&path)
+            {
+                og_bake::reject_preview_source_for_release(&path.display().to_string(), &text)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+    scan_dir(&root.join("content/lightmaps"))?;
+    for parent in ["modules", "packages"] {
+        if let Ok(entries) = std::fs::read_dir(root.join(parent)) {
+            for entry in entries.flatten() {
+                let lm_dir = entry.path().join("content/lightmaps");
+                if lm_dir.is_dir() {
+                    scan_dir(&lm_dir)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reject_preview_lightmaps_blocks_preview_gpu_output() {
+        let dir = std::env::temp_dir().join(format!(
+            "og-preview-lm-{}-{}",
+            std::process::id(),
+            std::time::UNIX_EPOCH
+                .elapsed()
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let lm_dir = dir.join("content/lightmaps");
+        std::fs::create_dir_all(&lm_dir).unwrap();
+        let lm_file = lm_dir.join("level.ts");
+        std::fs::write(
+            &lm_file,
+            "// Written by og bake lightmaps\nexport default file.lightmap({});\n",
+        )
+        .unwrap();
+        reject_preview_lightmaps(&dir).expect("canonical lightmap allowed");
+
+        std::fs::write(
+            &lm_file,
+            format!(
+                "// {}\nexport default file.lightmap({{}});\n",
+                og_bake::PREVIEW_MARKER
+            ),
+        )
+        .unwrap();
+        let err = reject_preview_lightmaps(&dir)
+            .expect_err("PreviewGpu lightmap must be rejected by og build");
+        assert!(
+            err.contains("BakeProfile::PreviewGpu"),
+            "unexpected err: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn prepare_web_enforces_typecheck_when_requested() {

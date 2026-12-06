@@ -13,10 +13,15 @@
 //! cone included.
 
 use crate::bvh::{Bvh, Hit};
+use crate::mis::{EmissiveLightTable, power_heuristic};
 use crate::scene::Scene;
 use glam::{Vec2, Vec3};
+use og_core::math::sin_cos;
 use og_render_data::light::{LightKind, LightMobility, range_window};
 use std::f32::consts::PI;
+
+/// Maximum alpha-cutout ray continuations before terminating a ray.
+pub const MAX_ALPHA_HOPS: u32 = 16;
 
 /// The bake's generator, seeded per texel and per probe so a bake is the
 /// same whatever thread draws which texel.
@@ -44,7 +49,8 @@ pub fn cosine_dir(n: Vec3, u: Vec2) -> Vec3 {
     } else {
         (a.y, PI / 2.0 - PI / 4.0 * (a.x / a.y))
     };
-    let (x, y) = (r * phi.cos(), r * phi.sin());
+    let (sin_p, cos_p) = sin_cos(phi);
+    let (x, y) = (r * cos_p, r * sin_p);
     let z = (1.0 - x * x - y * y).max(0.0).sqrt();
     let (t, b) = basis(n);
     (t * x + b * y + n * z).normalize()
@@ -76,12 +82,16 @@ pub struct SurfacePoint {
     pub inside: bool,
 }
 
-/// The scene with its BVH.
+/// The scene with its BVH and emissive importance-sampling table.
 pub struct Tracer<'a> {
     pub scene: &'a Scene,
     bvh: Bvh,
     /// Per triangle: its mesh and corners.
     triangles: Vec<(u32, [u32; 3])>,
+    /// Emissive triangle Walker alias table for NEE + MIS.
+    pub emissive: EmissiveLightTable,
+    /// Whether any material uses `alpha_cutoff > 0.0`.
+    has_alpha_cutout: bool,
     /// How far rays start off a surface, against self-hits: a millionth
     /// of the scene's size, at least a hundredth of a millimetre.
     pub epsilon: f32,
@@ -111,23 +121,94 @@ impl<'a> Tracer<'a> {
         } else {
             (max - min).max_element()
         };
+        let emissive = EmissiveLightTable::build(scene, &triangles);
+        let has_alpha_cutout = scene.materials.iter().any(|m| m.alpha_cutoff > 0.0);
         Tracer {
             scene,
             bvh: Bvh::new(corners),
             triangles,
+            emissive,
+            has_alpha_cutout,
             epsilon: (size * 1e-5).max(1e-5),
             bounces,
         }
     }
 
-    /// The closest surface along a ray.
-    pub fn hit(&self, origin: Vec3, dir: Vec3) -> Option<(Hit, SurfacePoint)> {
-        let h = self.bvh.closest(origin, dir, f32::MAX)?;
-        Some((h, self.surface(&h, dir)))
+    /// Returns `true` if `h` is opaque or passes its material's `alpha_cutoff`.
+    fn passes_alpha(&self, h: &Hit) -> bool {
+        if !self.has_alpha_cutout || self.scene.materials.is_empty() {
+            return true;
+        }
+        let (mi, [a, b, c]) = self.triangles[h.triangle as usize];
+        let m = &self.scene.meshes[mi as usize];
+        let mat =
+            &self.scene.materials[m.material.min(self.scene.materials.len().saturating_sub(1))];
+        if mat.alpha_cutoff <= 0.0 {
+            return true;
+        }
+        let w = Vec3::new(1.0 - h.u - h.v, h.u, h.v);
+        let uv = if m.uvs.len() == m.positions.len() {
+            m.uvs[a as usize] * w.x + m.uvs[b as usize] * w.y + m.uvs[c as usize] * w.z
+        } else {
+            Vec2::ZERO
+        };
+        let map_alpha = mat
+            .base_map
+            .and_then(|i| self.scene.images.get(i))
+            .map_or(1.0, |img| img.sample(uv)[3]);
+        let vert_alpha = if m.opacity.len() == m.positions.len() {
+            m.opacity[a as usize] * w.x + m.opacity[b as usize] * w.y + m.opacity[c as usize] * w.z
+        } else {
+            1.0
+        };
+        map_alpha * vert_alpha >= mat.alpha_cutoff
     }
 
+    /// The closest opaque surface along a ray (continuing past transparent
+    /// alpha-cutout hits up to [`MAX_ALPHA_HOPS`]).
+    pub fn hit(&self, origin: Vec3, dir: Vec3) -> Option<(Hit, SurfacePoint)> {
+        if !self.has_alpha_cutout {
+            let h = self.bvh.closest(origin, dir, f32::MAX)?;
+            return Some((h, self.surface(&h, dir)));
+        }
+        let mut o = origin;
+        let mut traveled = 0.0f32;
+        for _ in 0..MAX_ALPHA_HOPS {
+            let mut h = self.bvh.closest(o, dir, f32::MAX)?;
+            if self.passes_alpha(&h) {
+                h.t += traveled;
+                return Some((h, self.surface(&h, dir)));
+            }
+            let step = h.t + self.epsilon * 2.0;
+            o += dir * step;
+            traveled += step;
+        }
+        None
+    }
+
+    /// Whether any opaque (or alpha-cutout passing) surface blocks `(origin, dir)`
+    /// within `dist`.
     pub fn occluded(&self, origin: Vec3, dir: Vec3, dist: f32) -> bool {
-        self.bvh.occluded(origin, dir, dist)
+        if !self.has_alpha_cutout {
+            return self.bvh.occluded(origin, dir, dist);
+        }
+        let mut o = origin;
+        let mut remaining = dist;
+        for _ in 0..MAX_ALPHA_HOPS {
+            if remaining <= 0.0 {
+                return false;
+            }
+            let Some(h) = self.bvh.closest(o, dir, remaining) else {
+                return false;
+            };
+            if self.passes_alpha(&h) {
+                return true;
+            }
+            let step = h.t + self.epsilon * 2.0;
+            o += dir * step;
+            remaining -= step;
+        }
+        false
     }
 
     fn surface(&self, h: &Hit, dir: Vec3) -> SurfacePoint {
@@ -277,28 +358,83 @@ impl<'a> Tracer<'a> {
     }
 
     /// The radiance arriving at `origin` from `dir`: what the ray meets
-    /// emits, plus that surface's diffuse response to the lights and to
-    /// the light arriving at it in turn, up to `bounces` vertices, the sky
-    /// where it escapes. The second answer: the ray's first surface was
-    /// the back of a one-sided one (the start lies inside a mesh).
+    /// emits (MIS-weighted on bounces > 0 when NEE sampled emissives), plus
+    /// that surface's diffuse response to analytical lights, emissive NEE
+    /// (`EmissiveLightTable`), and bounced paths up to `bounces` vertices,
+    /// evaluating [`crate::sky::SkyModel`] on escape.
+    ///
+    /// The second answer: the ray's first surface was the back of a one-sided
+    /// surface (the start lies inside a mesh).
     pub fn radiance(&self, origin: Vec3, dir: Vec3, rng: &mut Rng) -> (Vec3, bool) {
         let mut throughput = Vec3::ONE;
         let mut out = Vec3::ZERO;
         let (mut o, mut d) = (origin, dir);
+        let mut prev_bsdf_pdf = 0.0f32;
         for bounce in 0..=self.bounces {
-            let Some((_, s)) = self.hit(o, d) else {
-                out += throughput * self.scene.sky;
+            let Some((hit, s)) = self.hit(o, d) else {
+                out += throughput * self.scene.sky.eval(d);
                 break;
             };
             if s.inside {
                 return (out, bounce == 0);
             }
-            out += throughput * s.emissive;
+            if s.emissive.max_element() > 0.0 {
+                let mis_w = if bounce > 0 && !self.emissive.is_empty() {
+                    let pdf_area = self.emissive.pdf_area(hit.triangle);
+                    if pdf_area > 0.0 {
+                        let cos_l = (-d).dot(s.face).max(1e-6);
+                        let pdf_nee = pdf_area * (hit.t * hit.t) / cos_l;
+                        power_heuristic(prev_bsdf_pdf, pdf_nee)
+                    } else {
+                        1.0
+                    }
+                } else {
+                    1.0
+                };
+                out += throughput * s.emissive * mis_w;
+            }
             if bounce == self.bounces {
                 break;
             }
             out +=
                 throughput * s.albedo / PI * self.direct(s.position, s.normal, s.face, rng, false);
+
+            let next_o = s.position + s.face * self.epsilon * 4.0;
+            // Explicit NEE towards emissive triangles via Walker alias table +
+            // Veach power heuristic MIS.
+            if !self.emissive.is_empty()
+                && let Some(em) = self
+                    .emissive
+                    .sample(rng.next_f32(), Vec2::new(rng.next_f32(), rng.next_f32()))
+            {
+                let to = em.position - next_o;
+                let d2 = to.length_squared();
+                let dist = d2.sqrt();
+                if dist > self.epsilon * 16.0 {
+                    let l = to / dist;
+                    let cos_surf = s.normal.dot(l);
+                    let cos_light = if em.double_sided {
+                        em.normal.dot(-l).abs()
+                    } else {
+                        em.normal.dot(-l)
+                    };
+                    if cos_surf > 0.0
+                        && s.face.dot(l) > 0.0
+                        && cos_light > 1e-5
+                        && !self.occluded(next_o, l, dist - self.epsilon * 8.0)
+                    {
+                        let pdf_nee = em.pdf_area * d2 / cos_light;
+                        let pdf_bsdf = cos_surf / PI;
+                        let mis_w = power_heuristic(pdf_nee, pdf_bsdf);
+                        out += throughput
+                            * (s.albedo / PI)
+                            * em.emissive
+                            * (cos_surf / pdf_nee.max(1e-8))
+                            * mis_w;
+                    }
+                }
+            }
+
             // The next direction is cosine-weighted, so the estimator of the
             // diffuse integral is the albedo alone.
             throughput *= s.albedo;
@@ -309,11 +445,12 @@ impl<'a> Tracer<'a> {
                 }
                 throughput /= keep;
             }
-            o = s.position + s.face * self.epsilon * 4.0;
+            o = next_o;
             d = cosine_dir(s.normal, Vec2::new(rng.next_f32(), rng.next_f32()));
             if d.dot(s.face) <= 0.0 {
                 d = s.face;
             }
+            prev_bsdf_pdf = d.dot(s.normal).max(1e-5) / PI;
         }
         (out, false)
     }

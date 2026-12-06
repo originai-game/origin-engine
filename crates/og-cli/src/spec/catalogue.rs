@@ -242,7 +242,7 @@ pub fn commands() -> Vec<CommandSpec> {
         c!(
             "bake lightmaps",
             "input?",
-            "scene=string samples=integer bounces=integer texels-per-metre=number max-size=integer seconds=number threads=integer sky=string",
+            "scene=string samples=integer bounces=integer texels-per-metre=number max-size=integer seconds=number threads=integer sky=string preview",
             "Bake authored static lighting",
             bake_lightmaps::run
         ),

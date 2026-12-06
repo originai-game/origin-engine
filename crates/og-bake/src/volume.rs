@@ -10,9 +10,11 @@
 //! divided by π). Probes that start inside geometry take the mean of their
 //! neighbours.
 
+use crate::profile::BakeProfile;
 use crate::scene::Scene;
 use crate::trace::{Rng, Tracer};
 use glam::Vec3;
+use og_core::math::{double::cbrt as cbrt_f64, sin_cos};
 
 /// A box of probes, axis-aligned in world space.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +26,14 @@ pub struct VolumeDesc {
     pub spacing: f32,
 }
 
+/// Resolved probe grid strictly enforcing `counts[0] * counts[1] * counts[2] <= MAX_PROBES`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedVolumeGrid {
+    pub counts: [u32; 3],
+    pub effective_spacing: f32,
+    pub clamped: bool,
+}
+
 /// The baked probes: `counts` along x, y, z (x fastest), each the irradiance
 /// harmonics of red, green and blue as `[c1.x, c1.y, c1.z, c0]`.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,15 +41,38 @@ pub struct Volume {
     pub min: Vec3,
     pub max: Vec3,
     pub counts: [u32; 3],
+    pub effective_spacing: f32,
+    pub clamped: bool,
+    pub is_preview: bool,
     pub probes: Vec<[[f32; 4]; 3]>,
 }
 
 impl VolumeDesc {
-    /// The probes along each axis: at least two, no further apart than `spacing`.
-    pub fn counts(&self) -> [u32; 3] {
+    /// Resolves probe counts along each axis while hard-enforcing
+    /// `counts[0] * counts[1] * counts[2] <= MAX_PROBES` (65,536)
+    /// deterministically by widening `effective_spacing` as needed.
+    pub fn resolve(&self) -> ResolvedVolumeGrid {
         let size = (self.max - self.min).max(Vec3::ZERO);
-        let s = self.spacing.max(1e-3);
-        [0, 1, 2].map(|k| ((size[k] / s).ceil() as u32 + 1).clamp(2, 64))
+        let mut spacing = self.spacing.max(1e-3);
+        let mut counts = [0, 1, 2].map(|k| ((size[k] / spacing).ceil() as u32 + 1).clamp(2, 64));
+        let mut clamped = false;
+        while (counts[0] as usize) * (counts[1] as usize) * (counts[2] as usize) > MAX_PROBES {
+            clamped = true;
+            let total = (counts[0] as f64) * (counts[1] as f64) * (counts[2] as f64);
+            let scale = (cbrt_f64(total / MAX_PROBES as f64) as f32 * 1.02).max(1.01);
+            spacing *= scale;
+            counts = [0, 1, 2].map(|k| ((size[k] / spacing).ceil() as u32 + 1).clamp(2, 64));
+        }
+        ResolvedVolumeGrid {
+            counts,
+            effective_spacing: spacing,
+            clamped,
+        }
+    }
+
+    /// The resolved probe counts along each axis (strictly `<= MAX_PROBES` total).
+    pub fn counts(&self) -> [u32; 3] {
+        self.resolve().counts
     }
 }
 
@@ -58,22 +91,34 @@ fn fibonacci(i: u32, n: u32, turn: f32) -> Vec3 {
     let y = 1.0 - (i as f32 + 0.5) / n as f32 * 2.0;
     let r = (1.0 - y * y).max(0.0).sqrt();
     let phi = golden * i as f32 + turn;
-    Vec3::new(r * phi.cos(), y, r * phi.sin())
+    let (sin_p, cos_p) = sin_cos(phi);
+    Vec3::new(r * cos_p, y, r * sin_p)
 }
 
-/// Bakes one volume with `samples` rays per probe.
-pub fn bake(
-    scene: &Scene,
-    desc: &VolumeDesc,
-    samples: u32,
-    bounces: u32,
-    seed: u64,
-    threads: usize,
-) -> Volume {
+/// Bakes one irradiance probe volume under `profile`, strictly enforcing
+/// `MAX_PROBES = 65_536` via [`VolumeDesc::resolve`].
+pub fn bake(scene: &Scene, desc: &VolumeDesc, profile: &BakeProfile) -> Volume {
+    let (samples, bounces, seed, threads, is_preview) = match *profile {
+        BakeProfile::CanonicalCpu {
+            samples,
+            bounces,
+            threads,
+            seed,
+            ..
+        } => (samples.max(16), bounces, seed, threads, false),
+        BakeProfile::PreviewGpu {
+            target_samples,
+            bounces,
+            seed,
+            ..
+        } => (target_samples.max(16), bounces, seed, 0, true),
+    };
     let tracer = Tracer::new(scene, bounces);
     let statics = tracer.has_static();
-    let counts = desc.counts();
+    let resolved = desc.resolve();
+    let counts = resolved.counts;
     let n = (counts[0] * counts[1] * counts[2]) as usize;
+    debug_assert!(n <= MAX_PROBES);
     let step = (desc.max - desc.min)
         / Vec3::new(
             (counts[0] - 1) as f32,
@@ -207,6 +252,9 @@ pub fn bake(
         min: desc.min,
         max: desc.max,
         counts,
+        effective_spacing: resolved.effective_spacing,
+        clamped: resolved.clamped,
+        is_preview,
         probes,
     }
 }
