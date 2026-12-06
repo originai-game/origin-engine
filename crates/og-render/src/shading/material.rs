@@ -147,6 +147,16 @@ pub(crate) enum NormalEncoding {
 }
 
 impl NormalEncoding {
+    pub(crate) fn of(format: crate::TextureFormat, normal_ra: bool) -> Self {
+        if format.two_channel() {
+            Self::Rg
+        } else if normal_ra {
+            Self::Ra
+        } else {
+            Self::Xyz
+        }
+    }
+
     pub(crate) fn flag(self, has_normal: bool) -> f32 {
         if !has_normal {
             return 0.0;
@@ -472,7 +482,7 @@ pub(crate) fn array_shadow_source(standard: &str) -> String {
 }
 
 /// The uniform `u` of an array-map material `m`: its normal map is the
-/// array's (`two_channel`: a BC5/EAC array), and `uv[1].zw` hold `mapLayer`
+/// array's (`normal_encoding`: XYZ, RG, or RA), and `uv[1].zw` hold `mapLayer`
 /// and `normalMapLayer` (`array_layers` in pbr_array.wgsl).
 pub(crate) fn array_uniform(
     u: &mut MaterialUniform,
@@ -629,5 +639,58 @@ impl ArrayMaps {
             white: solid("array maps: white", [255; 4]),
             flat_normal: solid("array maps: flat normal", [128, 128, 255, 255]),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::TextureFormat;
+
+    #[test]
+    fn normal_encoding_of_maps_rg_ra_and_xyz() {
+        assert_eq!(
+            NormalEncoding::of(TextureFormat::Bc5, false),
+            NormalEncoding::Rg
+        );
+        assert_eq!(
+            NormalEncoding::of(TextureFormat::EacRg11, false),
+            NormalEncoding::Rg
+        );
+        assert_eq!(
+            NormalEncoding::of(TextureFormat::Bc5, true),
+            NormalEncoding::Rg
+        );
+
+        assert_eq!(
+            NormalEncoding::of(TextureFormat::Astc4x4, true),
+            NormalEncoding::Ra
+        );
+        assert_eq!(
+            NormalEncoding::of(TextureFormat::Bc7, true),
+            NormalEncoding::Ra
+        );
+        assert_eq!(
+            NormalEncoding::of(TextureFormat::Etc2Rgba8, true),
+            NormalEncoding::Ra
+        );
+
+        assert_eq!(
+            NormalEncoding::of(TextureFormat::Astc4x4, false),
+            NormalEncoding::Xyz
+        );
+        assert_eq!(
+            NormalEncoding::of(TextureFormat::Bc7, false),
+            NormalEncoding::Xyz
+        );
+        assert_eq!(
+            NormalEncoding::of(TextureFormat::Rgba8, false),
+            NormalEncoding::Xyz
+        );
+
+        assert_eq!(NormalEncoding::Xyz.flag(false), 0.0);
+        assert_eq!(NormalEncoding::Xyz.flag(true), 1.0);
+        assert_eq!(NormalEncoding::Rg.flag(true), 2.0);
+        assert_eq!(NormalEncoding::Ra.flag(true), 3.0);
     }
 }

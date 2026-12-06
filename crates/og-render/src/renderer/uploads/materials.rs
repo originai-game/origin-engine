@@ -58,11 +58,9 @@ impl Renderer {
         let ao_view = view(ao, &self.default_white)?;
         let gradient_view = view(gradient, &self.default_white)?;
         let dissolve_view = view(dissolve, &self.default_white)?;
-        let normal_encoding = match normal_gpu {
-            Some(g) if g.format.two_channel() => material::NormalEncoding::Rg,
-            Some(g) if g.normal_ra => material::NormalEncoding::Ra,
-            _ => material::NormalEncoding::Xyz,
-        };
+        let normal_encoding = normal_gpu.map_or(material::NormalEncoding::Xyz, |g| {
+            material::NormalEncoding::of(g.format, g.normal_ra)
+        });
         let mut uniform: MaterialUniform = material::uniform(m, normal_encoding);
         let stochastic = self
             .cache
@@ -159,11 +157,9 @@ impl Renderer {
                 material::array_uniform(
                     &mut uniform,
                     m,
-                    if normal_array.is_some_and(|g| g.info.format.two_channel()) {
-                        material::NormalEncoding::Rg
-                    } else {
-                        material::NormalEncoding::Xyz
-                    },
+                    normal_array.map_or(material::NormalEncoding::Xyz, |g| {
+                        material::NormalEncoding::of(g.info.format, g.info.normal_ra)
+                    }),
                 );
                 Some((
                     a,
@@ -244,10 +240,12 @@ impl Renderer {
                 ))
             })
         };
-        let (key, layers_of, layers) = physical::pack_plan(m, |h| match textures.get(h.index()) {
-            Some(g) if g.format.two_channel() => material::NormalEncoding::Rg,
-            Some(g) if g.normal_ra => material::NormalEncoding::Ra,
-            _ => material::NormalEncoding::Xyz,
+        let (key, layers_of, layers) = physical::pack_plan(m, |h| {
+            textures
+                .get(h.index())
+                .map_or(material::NormalEncoding::Xyz, |g| {
+                    material::NormalEncoding::of(g.format, g.normal_ra)
+                })
         });
         let physical = self.lit.physical.as_ref().expect("made above");
         let pack = match self.cache.packs.get(&key) {

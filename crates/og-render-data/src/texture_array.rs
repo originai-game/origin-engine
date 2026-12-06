@@ -27,6 +27,9 @@ pub struct TextureArrayInfo {
     pub levels: u32,
     pub format: TextureFormat,
     pub color_space: ColorSpace,
+    /// Dual-plane RRRG normal map packed into a 4-channel block format
+    /// (ASTC 4x4, BC7, ETC2): X in red, Y in alpha, Z reconstructed in shader.
+    pub normal_ra: bool,
     /// Bytes the GPU texture takes, every level of every layer.
     pub bytes: u64,
 }
@@ -36,7 +39,7 @@ impl TextureArrayData {
     /// says what the GPU texture will be.
     pub fn info(&self) -> Result<TextureArrayInfo, String> {
         let first = self.layers.first().ok_or("a texture array has no layers")?;
-        let shape = |s: &TextureSource| -> (u32, u32, TextureFormat, ColorSpace, u32) {
+        let shape = |s: &TextureSource| -> (u32, u32, TextureFormat, ColorSpace, u32, bool) {
             match s {
                 TextureSource::Rgba(t) => (
                     t.width,
@@ -47,17 +50,24 @@ impl TextureArrayData {
                         Mips::Generate => TextureDesc::full_chain(t.width, t.height),
                         Mips::None => 1,
                     },
+                    false,
                 ),
                 // A render target is drawn on the GPU, never a layer.
-                TextureSource::Target(t) => {
-                    (t.width, t.height, TextureFormat::Rgba8, ColorSpace::Srgb, 1)
-                }
+                TextureSource::Target(t) => (
+                    t.width,
+                    t.height,
+                    TextureFormat::Rgba8,
+                    ColorSpace::Srgb,
+                    1,
+                    false,
+                ),
                 TextureSource::Encoded(u) => (
                     u.desc.width,
                     u.desc.height,
                     u.desc.format,
                     u.desc.color_space,
                     u.desc.mip_levels,
+                    u.desc.normal_ra,
                 ),
             }
         };
@@ -66,14 +76,18 @@ impl TextureArrayData {
             let s = shape(l);
             if s != s0 {
                 return Err(format!(
-                    "layer {i} is {}x{} {} with {} levels, layer 0 {}x{} {} with {}",
+                    "layer {i} is {}x{} {} ({:?}, normal_ra={}) with {} levels, layer 0 {}x{} {} ({:?}, normal_ra={}) with {}",
                     s.0,
                     s.1,
                     s.2.name(),
+                    s.3,
+                    s.5,
                     s.4,
                     s0.0,
                     s0.1,
                     s0.2.name(),
+                    s0.3,
+                    s0.5,
                     s0.4
                 ));
             }
@@ -93,7 +107,7 @@ impl TextureArrayData {
                 _ => {}
             }
         }
-        let (width, height, format, color_space, levels) = s0;
+        let (width, height, format, color_space, levels, normal_ra) = s0;
         if width == 0 || height == 0 {
             return Err("a texture array's layers have no texels".into());
         }
@@ -108,6 +122,7 @@ impl TextureArrayData {
             levels,
             format,
             color_space,
+            normal_ra,
             bytes: per_layer * u64::from(layers),
         })
     }
@@ -153,4 +168,53 @@ fn box_down(rgba: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
         }
     }
     (out, nw, nh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::texture::TextureUpload;
+
+    fn encoded_layer(format: TextureFormat, normal_ra: bool) -> TextureSource {
+        let bytes = format.level_bytes(4, 4, 0);
+        TextureSource::Encoded(TextureUpload {
+            desc: TextureDesc {
+                width: 4,
+                height: 4,
+                format,
+                mip_levels: 1,
+                total_mip_levels: 1,
+                color_space: ColorSpace::Linear,
+                normal_ra,
+            },
+            levels: vec![vec![0u8; bytes]],
+            mean_linear_rgb: None,
+        })
+    }
+
+    #[test]
+    fn info_preserves_normal_ra_when_layers_agree() {
+        let data = TextureArrayData {
+            layers: vec![
+                encoded_layer(TextureFormat::Astc4x4, true),
+                encoded_layer(TextureFormat::Astc4x4, true),
+            ],
+        };
+        let info = data.info().expect("matching normal_ra layers");
+        assert!(info.normal_ra);
+        assert_eq!(info.format, TextureFormat::Astc4x4);
+        assert_eq!(info.layers, 2);
+    }
+
+    #[test]
+    fn info_rejects_layers_with_mismatched_normal_ra() {
+        let data = TextureArrayData {
+            layers: vec![
+                encoded_layer(TextureFormat::Astc4x4, true),
+                encoded_layer(TextureFormat::Astc4x4, false),
+            ],
+        };
+        let err = data.info().expect_err("mixed normal_ra must fail");
+        assert!(err.contains("normal_ra"), "unexpected error: {err}");
+    }
 }
