@@ -33,6 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 mod draw;
+mod draw_tiles;
 mod tiles;
 mod timelines;
 mod tweens;
