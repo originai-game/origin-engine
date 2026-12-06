@@ -1631,12 +1631,12 @@ impl Tree {
                         // sticker: its silhouette's shadow and outline, then
                         // each tone in its colour role.
                         let mut layers: Vec<(u32, [f32; 4], Rgba, f32)> = Vec::new();
+                        let [o, dx, dy] = face.tones.sticker.map(|v| v * size);
+                        let at = |dx: f32, dy: f32| [square[0] + dx, square[1] + dy, size, size];
+                        let role = |r: &str| tone(&self.classes, &self.tone_colors, r);
+                        let has_sticker = o > 0.0 || dx != 0.0 || dy != 0.0;
                         match face.tones.of(index) {
                             Some(tones) => {
-                                let [o, dx, dy] = face.tones.sticker.map(|v| v * size);
-                                let at =
-                                    |dx: f32, dy: f32| [square[0] + dx, square[1] + dy, size, size];
-                                let role = |r: &str| tone(&self.classes, &self.tone_colors, r);
                                 layers.push((index, at(dx, dy), role("icon-shadow"), o));
                                 layers.push((index, square, role("icon-outline"), o));
                                 for (g, r) in tones {
@@ -1644,7 +1644,13 @@ impl Tree {
                                     layers.push((*g, square, c, 0.0));
                                 }
                             }
-                            None => layers.push((index, square, icon_ink, 0.0)),
+                            None => {
+                                if has_sticker {
+                                    layers.push((index, at(dx, dy), role("icon-shadow"), o));
+                                    layers.push((index, square, role("icon-outline"), o));
+                                }
+                                layers.push((index, square, icon_ink, 0.0));
+                            }
                         }
                         for (glyph, at, color, grow) in layers {
                             if color[3] <= 0.0 {

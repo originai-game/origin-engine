@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M6.6 3.5 L17.4 3.5 L21.2 8.8 L12 20.6 L2.8 8.8 Z" fill="var(--color-icon-purple)" stroke="var(--color-icon-purple)" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M6.6 3.5 L11.6 3.5 L8.9 8.8 L2.8 8.8 Z" fill="var(--color-icon-gloss)"/>
+  <path d="M15.1 8.8 L21.2 8.8 L12 20.6 Z" fill="var(--color-icon-shade)"/>
+  <path d="M12.4 3.5 L17.4 3.5 L21.2 8.8 L15.1 8.8 Z" fill="var(--color-icon-shade)"/>
+  <path d="M8.9 8.8 L11.2 8.8 L12 17.6 Z" fill="var(--color-icon-gloss)"/>
+</svg>

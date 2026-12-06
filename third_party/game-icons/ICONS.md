@@ -90,7 +90,6 @@ The engine's credits (`packages/engine/src/credits.ts`) name each author.
 | `lootBag` | `lorc/swap-bag` | Lorc |
 | `missions` | `lorc/checkbox-tree` | Lorc |
 | `target` | `lorc/archery-target` | Lorc |
-| `sparkles` | `delapouite/sparkles` | Delapouite |
 | `claimAll` | `delapouite/basket` | Delapouite |
 | `stamina` | `delapouite/lungs` | Delapouite |
 | `burn` | `lorc/flame-claws` | Lorc |

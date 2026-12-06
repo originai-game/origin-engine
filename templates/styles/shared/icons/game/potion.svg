@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M9.6 4.4 L14.4 4.4 L14.4 9.6 L9.6 9.6 Z" fill="var(--color-icon-glass)"/>
+  <path d="M5.4 14.4 A6.6 6.6 0 1 1 18.6 14.4 A6.6 6.6 0 1 1 5.4 14.4 Z" fill="var(--color-icon-glass)"/>
+  <path d="M6.66 13.6 A5.4 5.4 0 0 0 17.34 13.6 Z" fill="var(--color-icon-red)"/>
+  <path d="M7.16 16.8 A5.4 5.4 0 0 0 16.84 16.8 Z" fill="var(--color-icon-shade)"/>
+  <path d="M9.8 2.4 H14.2 A0.6 0.6 0 0 1 14.8 3 V4.6 A0.6 0.6 0 0 1 14.2 5.2 H9.8 A0.6 0.6 0 0 1 9.2 4.6 V3 A0.6 0.6 0 0 1 9.8 2.4 Z" fill="var(--color-icon-wood)"/>
+  <path d="M10.01 10.14 A4.7 4.7 0 0 0 7.37 13.58" fill="none" stroke="var(--color-icon-gloss)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

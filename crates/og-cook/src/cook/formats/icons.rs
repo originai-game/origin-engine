@@ -131,17 +131,6 @@ pub enum Join {
     Bevel,
 }
 
-impl Join {
-    fn parse(v: &str) -> Option<Join> {
-        match v {
-            "miter" | "miter-clip" | "arcs" => Some(Join::Miter),
-            "round" => Some(Join::Round),
-            "bevel" => Some(Join::Bevel),
-            _ => None,
-        }
-    }
-}
-
 /// A flattened subpath: its points, and whether it closes.
 type Subpath = (Vec<(f32, f32)>, bool);
 
@@ -158,173 +147,198 @@ struct Shape {
     join: Join,
     limit: f32,
     filled: bool,
+    even_odd: bool,
     /// The theme colour it is painted in (`var(--color-<role>)`); empty:
     /// the icon's ink.
     tone: String,
 }
 
-/// The value of attribute `name` in a start tag's text.
-fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let mut rest = tag;
-    while let Some(i) = rest.find(name) {
-        let before = rest[..i].chars().last();
-        let after = &rest[i + name.len()..];
-        if before.is_some_and(char::is_whitespace) && after.trim_start().starts_with('=') {
-            let v = after.trim_start()[1..].trim_start();
-            let q = v.chars().next()?;
-            if q == '"' || q == '\'' {
-                let v = &v[1..];
-                return v.find(q).map(|end| &v[..end]);
-            }
+/// Replaces `var(--color-<role>)` with sentinel hex colours `#0102XX` so
+/// `resvg::usvg` parses arbitrary standard SVG elements, groups and transforms
+/// while preserving theme tone roles. Also supplies `xmlns` when omitted.
+fn rewrite_var_roles(svg: &str) -> Result<(String, Vec<String>), String> {
+    let mut roles: Vec<String> = Vec::new();
+    let mut out = String::with_capacity(svg.len() + 40);
+    let mut rest = svg;
+    while let Some(i) = rest.find("var(--color-") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + "var(--color-".len()..];
+        let end = after
+            .find(')')
+            .ok_or("unclosed var(--color-...) paint reference")?;
+        let role = after[..end].trim();
+        if role.is_empty() || !role.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err(format!("var(--color-{role}) does not name a colour role"));
         }
-        rest = &rest[i + name.len()..];
+        let idx = if let Some(pos) = roles.iter().position(|r| r == role) {
+            pos + 1
+        } else {
+            if roles.len() >= 254 {
+                return Err("an icon names more than 254 theme colour roles".into());
+            }
+            roles.push(role.to_owned());
+            roles.len()
+        };
+        out.push_str(&format!("#0102{idx:02x}"));
+        rest = &after[end + 1..];
     }
-    None
+    out.push_str(rest);
+    // Standard SVG fragments in tests and tools sometimes omit xmlns.
+    if let Some(open) = out.find("<svg")
+        && let Some(gt) = out[open..].find('>')
+        && !out[open..open + gt].contains("xmlns=")
+    {
+        let at = open + "<svg".len();
+        out.insert_str(at, r#" xmlns="http://www.w3.org/2000/svg""#);
+    }
+    Ok((out, roles))
 }
 
-/// The numbers of a path's data, after its command letters were split off.
-fn numbers(s: &str) -> Result<Vec<f32>, String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let flush = |cur: &mut String, out: &mut Vec<f32>| -> Result<(), String> {
-        if !cur.is_empty() {
-            out.push(
-                cur.parse::<f32>()
-                    .map_err(|_| format!("'{cur}' is not a number"))?,
-            );
-            cur.clear();
-        }
-        Ok(())
-    };
-    for c in s.chars() {
-        match c {
-            '0'..='9' => cur.push(c),
-            '.' if cur.contains('.') && !cur.contains(['e', 'E']) => {
-                flush(&mut cur, &mut out)?;
-                cur.push('.');
+fn role_from_paint(paint: &resvg::usvg::Paint, roles: &[String]) -> Result<Option<String>, String> {
+    match paint {
+        resvg::usvg::Paint::Color(c) => {
+            if c.red == 1 && c.green == 2 && c.blue >= 1 {
+                Ok(roles.get((c.blue - 1) as usize).cloned())
+            } else {
+                Ok(None)
             }
-            '.' | 'e' | 'E' => cur.push(c),
-            '-' | '+' if !cur.ends_with(['e', 'E']) => {
-                flush(&mut cur, &mut out)?;
-                cur.push(c);
-            }
-            '-' | '+' => cur.push(c),
-            _ => flush(&mut cur, &mut out)?,
         }
+        _ => Err("gradient and pattern paints are not supported in file.icons".into()),
     }
-    flush(&mut cur, &mut out)?;
-    Ok(out)
 }
 
-/// A path's data (kurbo's parser, arcs included) flattened into
-/// subpaths within a hundredth of a unit: a fiftieth of a pixel at 48 px
-/// per 24 units.
-fn flatten(d: &str) -> Result<Vec<Subpath>, String> {
-    let path = og_draw::parse_svg_path(d)?;
-    Ok(og_draw::polylines(&path, 0.01)
-        .into_iter()
-        .map(|(pts, closed)| (pts.into_iter().map(|p| (p.x, p.y)).collect(), closed))
-        .collect())
+fn transform_scale(t: resvg::usvg::Transform) -> f32 {
+    0.5 * (t.sx.hypot(t.ky) + t.sy.hypot(t.kx))
 }
 
-/// The shapes of an SVG icon and its view box (x, y, width, height); a
-/// stroked path that names no join takes `join`.
-fn shapes(svg: &str, join: Join) -> Result<(Vec<Shape>, [f32; 4]), String> {
-    let open = svg.find("<svg").ok_or("no <svg> element")?;
-    let svg_tag = &svg[open..open + svg[open..].find('>').ok_or("an unclosed <svg> tag")?];
-    let view = match attr(svg_tag, "viewBox") {
-        Some(v) => {
-            let n = numbers(v)?;
-            if n.len() != 4 || n[2] <= 0.0 || n[3] <= 0.0 {
-                return Err(format!("viewBox \"{v}\" is not four numbers with a size"));
-            }
-            [n[0], n[1], n[2], n[3]]
-        }
-        None => [0.0, 0.0, 24.0, 24.0],
-    };
-    fn inherit<'a>(tag: &'a str, svg: &'a str, name: &str) -> Option<&'a str> {
-        attr(tag, name).or_else(|| attr(svg, name))
-    }
-    let mut out = Vec::new();
-    let mut rest = &svg[open + svg_tag.len()..];
-    while let Some(i) = rest.find('<') {
-        rest = &rest[i + 1..];
-        let end = rest.find('>').ok_or("an unclosed tag")?;
-        let tag = &rest[..end];
-        rest = &rest[end + 1..];
-        let name: String = tag
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric())
-            .collect();
-        match name.as_str() {
-            "" => continue, // a closing tag, a comment
-            "path" => {
-                let d = attr(tag, "d").ok_or("a <path> without d")?;
-                let tag = &format!(" {tag}");
-                let stroke = inherit(tag, svg_tag, "stroke").is_some_and(|v| v != "none");
-                let fill = inherit(tag, svg_tag, "fill").is_none_or(|v| v != "none");
-                let width = match inherit(tag, svg_tag, "stroke-width") {
-                    Some(w) => numbers(w)?
-                        .first()
-                        .copied()
-                        .ok_or("an empty stroke-width")?,
-                    None => 1.0,
-                };
-                let cap = inherit(tag, svg_tag, "stroke-linecap").unwrap_or("butt");
-                let join = match inherit(tag, svg_tag, "stroke-linejoin") {
-                    Some(v) => Join::parse(v)
-                        .ok_or_else(|| format!("stroke-linejoin \"{v}\" is not a join"))?,
-                    None => join,
-                };
-                let limit = match inherit(tag, svg_tag, "stroke-miterlimit") {
-                    Some(v) => numbers(v)?
-                        .first()
-                        .copied()
-                        .filter(|l| *l >= 1.0)
-                        .ok_or("a stroke-miterlimit is a number of at least 1")?,
-                    None => 4.0,
-                };
-                // Its tone: the theme colour its paint names. A path that
-                // fills and strokes paints both in one.
-                fn role(v: Option<&str>) -> Option<&str> {
-                    v.and_then(|v| v.trim().strip_prefix("var(--color-")?.strip_suffix(')'))
-                        .map(str::trim)
+fn collect_usvg_group(
+    group: &resvg::usvg::Group,
+    roles: &[String],
+    out: &mut Vec<Shape>,
+) -> Result<(), String> {
+    for node in group.children() {
+        match node {
+            resvg::usvg::Node::Group(g) => collect_usvg_group(g, roles, out)?,
+            resvg::usvg::Node::Path(p) => {
+                if !p.is_visible() {
+                    continue;
                 }
-                let fill_role = role(inherit(tag, svg_tag, "fill")).filter(|_| fill);
-                let stroke_role = role(inherit(tag, svg_tag, "stroke")).filter(|_| stroke);
+                let fill = p.fill();
+                let stroke = p.stroke();
+                if fill.is_none() && stroke.is_none() {
+                    continue;
+                }
+                let fill_role = match fill {
+                    Some(f) => role_from_paint(f.paint(), roles)?,
+                    None => None,
+                };
+                let stroke_role = match stroke {
+                    Some(s) => role_from_paint(s.paint(), roles)?,
+                    None => None,
+                };
                 let tone = match (fill_role, stroke_role) {
                     (Some(f), Some(s)) if f != s => {
                         return Err(format!(
                             "a <path> fills in {f} and strokes in {s}: one tone a path"
                         ));
                     }
-                    (Some(r), _) | (_, Some(r)) => {
-                        if r.is_empty() || !r.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-                        {
-                            return Err(format!("var(--color-{r}) does not name a colour role"));
-                        }
-                        r.to_owned()
-                    }
+                    (Some(r), _) | (_, Some(r)) => r,
                     (None, None) => String::new(),
                 };
+                let t = p.abs_transform();
+                let pt = |x: f32, y: f32| {
+                    let mut v = resvg::tiny_skia::Point::from_xy(x, y);
+                    t.map_point(&mut v);
+                    og_draw::kurbo::Point::new(f64::from(v.x), f64::from(v.y))
+                };
+                let mut bez = og_draw::kurbo::BezPath::new();
+                for seg in p.data().segments() {
+                    match seg {
+                        resvg::usvg::tiny_skia_path::PathSegment::MoveTo(a) => {
+                            bez.move_to(pt(a.x, a.y));
+                        }
+                        resvg::usvg::tiny_skia_path::PathSegment::LineTo(a) => {
+                            bez.line_to(pt(a.x, a.y));
+                        }
+                        resvg::usvg::tiny_skia_path::PathSegment::QuadTo(a, b) => {
+                            bez.quad_to(pt(a.x, a.y), pt(b.x, b.y));
+                        }
+                        resvg::usvg::tiny_skia_path::PathSegment::CubicTo(a, b, c) => {
+                            bez.curve_to(pt(a.x, a.y), pt(b.x, b.y), pt(c.x, c.y));
+                        }
+                        resvg::usvg::tiny_skia_path::PathSegment::Close => {
+                            bez.close_path();
+                        }
+                    }
+                }
+                let subpaths: Vec<Subpath> = og_draw::polylines(&bez, 0.01)
+                    .into_iter()
+                    .map(|(pts, closed)| (pts.into_iter().map(|q| (q.x, q.y)).collect(), closed))
+                    .collect();
+                if subpaths.is_empty() {
+                    continue;
+                }
+                let (half, butt, join, limit) = match stroke {
+                    Some(s) => {
+                        let scale = transform_scale(t);
+                        let join = match s.linejoin() {
+                            resvg::usvg::LineJoin::Miter | resvg::usvg::LineJoin::MiterClip => {
+                                Join::Miter
+                            }
+                            resvg::usvg::LineJoin::Round => Join::Round,
+                            resvg::usvg::LineJoin::Bevel => Join::Bevel,
+                        };
+                        (
+                            0.5 * s.width().get() * scale,
+                            s.linecap() != resvg::usvg::LineCap::Round,
+                            join,
+                            s.miterlimit().get().max(1.0),
+                        )
+                    }
+                    None => (0.0, true, Join::Miter, 4.0),
+                };
                 out.push(Shape {
-                    subpaths: flatten(d)?,
-                    half: if stroke { width / 2.0 } else { 0.0 },
-                    butt: cap != "round",
+                    subpaths,
+                    half,
+                    butt,
                     join,
                     limit,
-                    filled: fill,
+                    filled: fill.is_some(),
+                    even_odd: fill.is_some_and(|f| f.rule() == resvg::usvg::FillRule::EvenOdd),
                     tone,
                 });
             }
-            "g" | "defs" | "title" | "desc" => {
-                if attr(&format!(" {tag}"), "transform").is_some() {
-                    return Err(format!("<{name}> with a transform is not supported"));
-                }
+            resvg::usvg::Node::Image(_) | resvg::usvg::Node::Text(_) => {
+                return Err(
+                    "raster images and text elements are not supported in file.icons".into(),
+                );
             }
-            other => return Err(format!("<{other}> is not supported (paths only)")),
         }
     }
+    Ok(())
+}
+
+/// The shapes of an SVG icon and its view box (x, y, width, height); a
+/// stroked path that names no join takes `join`.
+fn shapes(svg: &str, join: Join) -> Result<(Vec<Shape>, [f32; 4]), String> {
+    let (rewritten, roles) = rewrite_var_roles(svg)?;
+    let default_join = match join {
+        Join::Miter => "miter",
+        Join::Round => "round",
+        Join::Bevel => "bevel",
+    };
+    let options = resvg::usvg::Options {
+        style_sheet: Some(format!(
+            "svg {{ color: #000000; stroke-linejoin: {default_join}; }}"
+        )),
+        ..Default::default()
+    };
+    let tree =
+        resvg::usvg::Tree::from_str(&rewritten, &options).map_err(|e| format!("SVG: {e}"))?;
+    let size = tree.size();
+    let view = [0.0, 0.0, size.width(), size.height()];
+    let mut out = Vec::new();
+    collect_usvg_group(tree.root(), &roles, &mut out)?;
     Ok((out, view))
 }
 
@@ -473,7 +487,12 @@ fn signed_distance(shapes: &[Shape], p: (f32, f32)) -> f32 {
                     }
                 }
             }
-            best = best.min(if winding != 0 { -d } else { d });
+            let inside = if s.even_odd {
+                winding & 1 != 0
+            } else {
+                winding != 0
+            };
+            best = best.min(if inside { -d } else { d });
         }
         if s.half > 0.0 && s.join != Join::Round {
             for (pts, closed) in &s.subpaths {
@@ -661,7 +680,7 @@ fn cook(
             16,
         )
         .raw("names", names.join("\n").into_bytes(), 16);
-    if !runs.is_empty() {
+    if !runs.is_empty() || set.sticker != [0.0; 3] {
         w.raw("tones", tones_section(set.sticker, &runs).into_bytes(), 16);
     }
     Ok((

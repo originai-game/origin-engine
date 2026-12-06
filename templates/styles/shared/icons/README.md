@@ -1,11 +1,10 @@
 # The engine's game icon set
 
 `game.ts` is the icon set `<Icon name>` draws from when the game has no icon of
-that name (the default pack's `iconSet`, docs/ui.md §3.3); names it lacks fall
-back to the engine's Lucide line icons (`back`, `close`, `chevronLeft`, `gear` …).
-Every icon sits on a 24-unit grid and is cooked as a distance field at 48 px
-an em, crisp from 16 to 64 px. `templates/tools/make-game-icons.ts` writes this
-directory; edit the tool, not the files.
+that name (the default pack's `iconSet`, docs/ui.md §3.3).
+Every icon sits on a 24-unit grid and is cooked via `resvg::usvg` as a distance
+field at 48 px an em, crisp from 16 to 64 px. `templates/tools/make-game-icons.ts`
+writes this directory; edit the tool, not the files.
 
 ## Hero icons (tones)
 
@@ -49,5 +48,6 @@ icon's ink (`text-*`, or `fill-*`).
 - **Settings and system**: `sound`, `soundOff`, `music`, `bell`, `vibrate`, `language`, `gamepad`, `save`, `exit`, `power`, `info`, `account`, `phone`, `unlock`, `settings`, `refresh`
 - **Social**: `like`, `dislike`, `handshake`, `share`, `megaphone`, `trade`
 - **Shop**: `cart`, `sale`, `wallet`, `crate`, `piggyBank`, `coins`, `cash`, `bank`, `video`, `vip`, `pass`, `ad`
-- **Rewards**: `chestOpen`, `medal`, `laurels`, `ribbon`, `lootBag`, `missions`, `target`, `sparkles`, `claimAll`, `stamina`
+- **Rewards**: `chestOpen`, `medal`, `laurels`, `ribbon`, `lootBag`, `missions`, `target`, `claimAll`, `stamina`
 - **Status effects**: `burn`, `freeze`, `poison`, `bleed`, `stun`, `sleep`, `silence`, `slow`, `haste`, `regen`, `curse`, `blind`, `shock`, `ghost`, `root`, `weak`, `charm`
+- **Game controls & extended silhouettes (CC0)**: `back`, `close`, `check`, `chevronDown`, `chevronUp`, `chevronLeft`, `chevronRight`, `plus`, `minus`, `play`, `pause`, `swap`, `eye`, `eyeOff`, `clock`, `gear`, `hand`, `jump`, `more`, `warning`, `sparkles`, `helm`, `gloves`, `boots`, `ring`, `amulet`, `cloak`, `belt`, `fire`, `bolt`, `drop`, `leaf`, `apple`, `wheat`, `tree`, `wood`, `ore`, `ingot`, `herb`, `anvil`, `person`, `people`, `flag`, `headshot`, `rifle`, `pistol`, `wheel`, `tower`

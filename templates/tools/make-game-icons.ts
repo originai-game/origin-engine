@@ -1,10 +1,11 @@
 // Regenerates the game's CC0 hero paths and CC BY 3.0 game-icons.net
 // silhouettes, author declarations and credits. All paths use a 24-unit grid.
 //   bun templates/tools/make-game-icons.ts [repo]
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const REPO = process.argv[2] ?? resolve(import.meta.dir, "../..");
+const REFRESH = process.argv.includes("--refresh");
+const REPO = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? resolve(import.meta.dir, "../..");
 const OUT = join(REPO, "templates/styles/shared/icons");
 const GAME_ICONS_REV = "82d948812bfe3f269ef8f731dcdb07b08160edc4";
 // Decimal ties are even in the source paths, e.g. 4.125 -> 4.12. Use the
@@ -199,7 +200,6 @@ const BORROWED: [string, [string, string][]][] = [
       ["lootBag", "lorc/swap-bag"],
       ["missions", "lorc/checkbox-tree"],
       ["target", "lorc/archery-target"],
-      ["sparkles", "delapouite/sparkles"],
       ["claimAll", "delapouite/basket"],
       ["stamina", "delapouite/lungs"],
     ],
@@ -484,6 +484,194 @@ HERO["hourglass"] = [
   line(GLOSS, "M8.4 5.8 C8.6 7.6 9.8 8.8 10.8 9.6", 1),
 ];
 
+// Chunky CC0 game-UI navigation, controls and domain silhouettes (24-unit grid,
+// zero thin wireframe strokes). Drawn in the icon's ink (currentColor) so themes
+// tint and outline them cohesively alongside game-icons.net silhouettes.
+const GAME_INK: Record<string, string[]> = {
+  // Navigation & controls
+  back: [
+    fill("ink", "M11.6 4.4 L4.2 12 L11.6 19.6 L13.8 17.4 L10.2 13.8 H20.2 V10.2 H10.2 L13.8 6.6 Z", 0.7),
+  ],
+  close: [
+    fill("ink", "M6.4 4.4 L12 10 L17.6 4.4 L19.6 6.4 L14 12 L19.6 17.6 L17.6 19.6 L12 14 L6.4 19.6 L4.4 17.6 L10 12 L4.4 6.4 Z", 0.7),
+  ],
+  check: [
+    fill("ink", "M9.6 18.8 L3.8 13 L6.2 10.6 L9.6 14 L17.8 5.8 L20.2 8.2 Z", 0.8),
+  ],
+  chevronDown: [
+    fill("ink", "M4.6 8.8 L7 6.4 L12 11.4 L17 6.4 L19.4 8.8 L12 16.4 Z", 0.8),
+  ],
+  chevronUp: [
+    fill("ink", "M4.6 15.2 L7 17.6 L12 12.6 L17 17.6 L19.4 15.2 L12 7.6 Z", 0.8),
+  ],
+  chevronLeft: [
+    fill("ink", "M15.2 4.6 L17.6 7 L12.6 12 L17.6 17 L15.2 19.4 L7.6 12 Z", 0.8),
+  ],
+  chevronRight: [
+    fill("ink", "M8.8 4.6 L6.4 7 L11.4 12 L6.4 17 L8.8 19.4 L16.4 12 Z", 0.8),
+  ],
+  plus: [
+    fill("ink", "M10 4 H14 V10 H20 V14 H14 V20 H10 V14 H4 V10 H10 Z", 0.8),
+  ],
+  minus: [
+    fill("ink", rect(4, 10, 20, 14, 1.4)),
+  ],
+  play: [
+    fill("ink", "M6.5 4.2 L20 12 L6.5 19.8 Z", 1.2),
+  ],
+  pause: [
+    fill("ink", rect(5, 4.4, 9.8, 19.6, 1.2)),
+    fill("ink", rect(14.2, 4.4, 19, 19.6, 1.2)),
+  ],
+  swap: [
+    fill("ink", "M15.2 3.8 L20.4 8.2 L15.2 12.6 V9.8 H5.2 V6.6 H15.2 Z", 0.5),
+    fill("ink", "M8.8 20.2 L3.6 15.8 L8.8 11.4 V14.2 H18.8 V17.4 H8.8 Z", 0.5),
+  ],
+  eye: [
+    `<path d="M2.2 12 C4.6 7.2 8.2 5 12 5 C15.8 5 19.4 7.2 21.8 12 C19.4 16.8 15.8 19 12 19 C8.2 19 4.6 16.8 2.2 12 Z M12 8.4 A3.6 3.6 0 1 0 12 15.6 A3.6 3.6 0 1 0 12 8.4 Z" fill="currentColor" fill-rule="evenodd"/>`,
+    fill("ink", circle(12, 12, 1.8)),
+  ],
+  eyeOff: [
+    `<path d="M2.2 12 C4.6 7.2 8.2 5 12 5 C15.8 5 19.4 7.2 21.8 12 C19.4 16.8 15.8 19 12 19 C8.2 19 4.6 16.8 2.2 12 Z M12 8.6 A3.4 3.4 0 1 0 12 15.4 A3.4 3.4 0 1 0 12 8.6 Z" fill="currentColor" fill-rule="evenodd"/>`,
+    fill("ink", "M4.2 3 L21 19.8 L19.2 21.6 L2.4 4.8 Z", 0.4),
+  ],
+  clock: [
+    `<path d="M12 2.4 A9.6 9.6 0 1 1 11.99 2.4 Z M12 5.4 A6.6 6.6 0 1 0 12.01 5.4 Z" fill="currentColor" fill-rule="evenodd"/>`,
+    fill("ink", "M10.8 6.8 H13.2 V11.4 L16.6 13.6 L15.3 15.6 L10.8 12.8 Z", 0.4),
+  ],
+  gear: [
+    `<path d="M10.2 2.4 H13.8 L14.6 5.2 L17.1 6.2 L19.6 4.7 L21.8 6.9 L20.3 9.4 L21.3 11.9 L21.6 13.8 L18.8 14.6 L17.8 17.1 L19.3 19.6 L17.1 21.8 L14.6 20.3 L12.1 21.3 L10.2 21.6 L9.4 18.8 L6.9 17.8 L4.4 19.3 L2.2 17.1 L3.7 14.6 L2.7 12.1 L2.4 10.2 L5.2 9.4 L6.2 6.9 L4.7 4.4 L6.9 2.2 L9.4 3.7 Z M12 8.2 A3.8 3.8 0 1 0 12 15.8 A3.8 3.8 0 1 0 12 8.2 Z" fill="currentColor" fill-rule="evenodd"/>`,
+  ],
+  hand: [
+    fill("ink", "M7.4 12.4 V6.2 C7.4 5.2 9.4 5.2 9.4 6.2 V10.8 H10.2 V4.2 C10.2 3.2 12.2 3.2 12.2 4.2 V10.8 H13 V5.2 C13 4.2 15 4.2 15 5.2 V10.8 H15.8 V7.2 C15.8 6.2 17.8 6.2 17.8 7.2 V14.6 C17.8 18.4 15.2 21 11.8 21 C8.8 21 6.8 19.2 5.4 16.4 L3.8 13.2 C3.3 12.1 4.9 11 5.9 11.8 Z", 0.5),
+  ],
+  jump: [
+    fill("ink", circle(12, 4.6, 2.2)),
+    fill("ink", "M6.2 11.4 L10.4 8 H14 L18.6 11.4 L17 13.4 L13.8 11.2 V15 L17.8 19.6 L15.6 21.2 L12 17 L8.4 21.2 L6.2 19.6 L10.2 15 V11.2 L7.6 13.4 Z", 0.5),
+  ],
+  more: [
+    fill("ink", circle(5.5, 12, 2.1)),
+    fill("ink", circle(12, 12, 2.1)),
+    fill("ink", circle(18.5, 12, 2.1)),
+  ],
+  warning: [
+    `<path d="M12 3.2 L21.4 19.6 C21.8 20.3 21.3 21.2 20.4 21.2 H3.6 C2.7 21.2 2.2 20.3 2.6 19.6 Z M10.7 9 V14.4 H13.3 V9 Z M10.7 16 V18.6 H13.3 V16 Z" fill="currentColor" fill-rule="evenodd"/>`,
+  ],
+  // Crisp 3-star sparkles (replaces noisy tiny-speckle silhouette)
+  sparkles: [
+    fill("ink", sparkle(10, 12, 7.2)),
+    fill("ink", sparkle(18.2, 6.2, 3.8)),
+    fill("ink", sparkle(17.6, 17.4, 3.2)),
+  ],
+  // Equipment slots & RPG items
+  helm: [
+    `<path d="M4.2 13.6 C4.2 7.2 7.6 3.6 12 3.6 C16.4 3.6 19.8 7.2 19.8 13.6 V19.6 L15.6 21 V15.4 L13.4 14.6 V19.8 H10.6 V14.6 L8.4 15.4 V21 L4.2 19.6 Z M7.2 11.4 V13.6 L11 12.6 V10.8 Z M16.8 11.4 L13 10.8 V12.6 L16.8 13.6 Z" fill="currentColor" fill-rule="evenodd"/>`,
+  ],
+  gloves: [
+    fill("ink", "M6.4 10.2 V5.6 C6.4 4.6 8.6 4.6 8.6 5.6 V9.4 H9.6 V4.2 C9.6 3.2 11.8 3.2 11.8 4.2 V9.4 H12.8 V4.8 C12.8 3.8 15 3.8 15 4.8 V9.8 H16 V6.6 C16 5.6 18.2 5.6 18.2 6.6 V14.4 C18.2 16.6 16.8 18.4 15.6 19.6 V21.2 H7.2 V19.2 L4.4 15.2 C3.6 14 5.2 12.6 6.4 13.6 Z", 0.5),
+  ],
+  boots: [
+    fill("ink", "M6.6 3.6 H13.8 V12.8 L18.4 14.8 C19.8 15.4 20.6 16.6 20.6 18.2 V20.4 H4.4 V16.4 L6.6 14.4 Z", 0.7),
+  ],
+  ring: [
+    `<path d="M12 7.2 A6.8 6.8 0 1 1 11.99 7.2 Z M12 10.4 A3.6 3.6 0 1 0 12.01 10.4 Z" fill="currentColor" fill-rule="evenodd"/>`,
+    fill("ink", poly([[9.2, 4.2], [14.8, 4.2], [16.4, 6.8], [12, 9.2], [7.6, 6.8]]), 0.4),
+  ],
+  amulet: [
+    line("ink", "M6.4 3.4 C7.2 8.2 9.4 10.6 12 10.6 C14.6 10.6 16.8 8.2 17.6 3.4", 2),
+    fill("ink", poly([[12, 9.8], [17.4, 15.2], [12, 21], [6.6, 15.2]]), 0.7),
+  ],
+  cloak: [
+    fill("ink", "M8.2 3.8 H15.8 L17.6 6.8 L20.2 19.8 L15.2 21 L12 18.8 L8.8 21 L3.8 19.8 L6.4 6.8 Z", 0.6),
+  ],
+  belt: [
+    `<path d="M2.6 8.4 H21.4 V15.6 H2.6 Z M9 7.2 H15 V16.8 H9 Z" fill="currentColor"/>`,
+    fill("ink", rect(10.6, 9.4, 13.4, 14.6, 0.5)),
+  ],
+  // Elements, nature & crafting
+  fire: [
+    fill("ink", "M12.6 2.6 C15.8 6.4 18.8 9.6 18.8 14.2 C18.8 18.2 15.8 21.2 12 21.2 C8.2 21.2 5.2 18.2 5.2 14.2 C5.2 11.4 6.8 9 8.6 7.4 C8.4 9.2 9.4 10.4 10.4 10.8 C9.8 7.8 10.8 4.8 12.6 2.6 Z", 0.5),
+  ],
+  bolt: [
+    fill("ink", poly(_bolt), 0.9),
+  ],
+  drop: [
+    fill("ink", "M12 2.8 C15.8 8.2 18.8 11.6 18.8 14.8 C18.8 18.6 15.8 21.2 12 21.2 C8.2 21.2 5.2 18.6 5.2 14.8 C5.2 11.6 8.2 8.2 12 2.8 Z", 0.4),
+  ],
+  leaf: [
+    fill("ink", "M20.4 4.2 C12.4 3.8 6 7.8 4.6 15.6 L3.2 19.8 L5.6 20.8 L7.4 17.2 C14.6 18 20.6 12.4 20.4 4.2 Z", 0.5),
+  ],
+  apple: [
+    fill("ink", "M12 7.2 C9.2 5.6 5.2 7.6 5.2 12.2 C5.2 17 8 21 10.6 21 C11.4 21 11.8 20.4 12 20.4 C12.2 20.4 12.6 21 13.4 21 C16 21 18.8 17 18.8 12.2 C18.8 7.6 14.8 5.6 12 7.2 Z", 0.4),
+    fill("ink", "M11.6 6.4 C11.8 4.4 13.4 3 15.4 2.8 C15.2 4.8 13.8 6.2 11.6 6.4 Z"),
+  ],
+  wheat: [
+    fill("ink", "M11.2 4 H12.8 V21 H11.2 Z"),
+    fill("ink", "M11.4 10.4 C8 9.8 6.4 7.6 6.8 5.2 C9.2 5.4 11 7.2 11.4 10.4 Z"),
+    fill("ink", "M12.6 10.4 C16 9.8 17.6 7.6 17.2 5.2 C14.8 5.4 13 7.2 12.6 10.4 Z"),
+    fill("ink", "M11.4 15.6 C8 15 6.4 12.8 6.8 10.4 C9.2 10.6 11 12.4 11.4 15.6 Z"),
+    fill("ink", "M12.6 15.6 C16 15 17.6 12.8 17.2 10.4 C14.8 10.6 13 12.4 12.6 15.6 Z"),
+  ],
+  tree: [
+    fill("ink", "M12 2.8 L18.4 10.4 H15.4 L19.6 16.4 H13.6 V21.2 H10.4 V16.4 H4.4 L8.6 10.4 H5.6 Z", 0.6),
+  ],
+  wood: [
+    fill("ink", "M4.6 8.2 L16.2 4.6 C18.6 4.6 20.2 6.8 20.2 9.2 L8.6 12.8 Z", 0.5),
+    fill("ink", "M3.8 13.8 L15.4 10.2 C17.8 10.2 19.4 12.4 19.4 14.8 L7.8 18.4 Z", 0.5),
+  ],
+  ore: [
+    fill("ink", poly([[4.6, 17.4], [6.4, 9.2], [11.6, 4.6], [17.8, 7.6], [20.2, 15.4], [15.4, 19.8], [7.8, 19.8]]), 0.7),
+  ],
+  ingot: [
+    fill("ink", poly([[3.2, 17.2], [6.2, 8.6], [17.8, 8.6], [20.8, 17.2]]), 0.8),
+  ],
+  herb: [
+    fill("ink", "M12 20.6 V11.4 C12 7.2 15.4 4.2 19.4 4.4 C19.2 8.6 16.4 11.8 12.8 12.4 V20.6 Z", 0.4),
+    fill("ink", "M11.6 14.6 C7.8 14.2 4.8 11.4 4.6 7.4 C8.4 7.4 11.4 10.2 11.6 14.6 Z", 0.4),
+  ],
+  anvil: [
+    fill("ink", "M2.8 7.8 H21.2 V11.4 L16.4 13.2 V16.4 H19.2 V19.6 H5.2 V16.4 H8 V13.2 L2.8 10.6 Z", 0.6),
+  ],
+  // Characters, shooter, racing & strategy
+  person: [
+    fill("ink", circle(12, 7.2, 3.8)),
+    fill("ink", "M4.8 20.4 C4.8 15.6 7.8 12.8 12 12.8 C16.2 12.8 19.2 15.6 19.2 20.4 Z", 0.6),
+  ],
+  people: [
+    fill("ink", circle(9, 7.6, 3.2)),
+    fill("ink", "M3.2 19.8 C3.2 15.8 5.6 13.4 9 13.4 C12.4 13.4 14.8 15.8 14.8 19.8 Z", 0.5),
+    fill("ink", circle(16.2, 8.6, 2.6)),
+    fill("ink", "M14.8 13.8 C17.8 14 20.8 16 20.8 19.8 H15.8 C15.8 17.6 15.4 15.4 14.8 13.8 Z", 0.4),
+  ],
+  flag: [
+    fill("ink", rect(4.8, 3.4, 7.2, 20.8, 0.7)),
+    fill("ink", "M7 4.2 H19.8 L17.2 8.8 L19.8 13.4 H7 Z", 0.6),
+  ],
+  headshot: [
+    `<path d="M12 3 A9 9 0 1 1 11.99 3 Z M12 5.6 A6.4 6.4 0 1 0 12.01 5.6 Z" fill="currentColor" fill-rule="evenodd"/>`,
+    fill("ink", circle(12, 12, 2.4)),
+    fill("ink", rect(11, 1.8, 13, 6.2, 0.5)),
+    fill("ink", rect(11, 17.8, 13, 22.2, 0.5)),
+    fill("ink", rect(1.8, 11, 6.2, 13, 0.5)),
+    fill("ink", rect(17.8, 11, 22.2, 13, 0.5)),
+  ],
+  rifle: [
+    fill("ink", "M2.4 13.4 L5.4 10.4 H15.8 L16.8 9.2 H21.6 V11.4 H17.4 L16 13.2 H13.6 L14.4 17.4 H11.8 L10.8 13.4 H7.8 L5.2 16.4 L2.4 15.6 Z", 0.4),
+  ],
+  pistol: [
+    fill("ink", "M4.2 6.8 H19.8 V11.2 H12.4 L10.4 18.6 H6.2 L7.8 11.4 H4.2 Z", 0.5),
+  ],
+  wheel: [
+    `<path d="M12 2.6 A9.4 9.4 0 1 1 11.99 2.6 Z M12 6.2 A5.8 5.8 0 1 0 12.01 6.2 Z" fill="currentColor" fill-rule="evenodd"/>`,
+    fill("ink", circle(12, 12, 2.2)),
+    fill("ink", rect(5.2, 10.8, 18.8, 13.2, 0.5)),
+    fill("ink", rect(10.8, 12, 13.2, 18.8, 0.5)),
+  ],
+  tower: [
+    fill("ink", "M5.4 4.2 H8.4 V7 H10.6 V4.2 H13.4 V7 H15.6 V4.2 H18.6 V10.2 L17.2 11.4 V20.4 H6.8 V11.4 L5.4 10.2 Z", 0.5),
+  ],
+};
+
 const svg = (body: string[]) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">\n  ' + body.join("\n  ") + "\n</svg>\n";
 
 /** SVG arcs pack flags as single digits; they must not be read as coordinates. */
@@ -520,22 +708,30 @@ mkdirSync(join(OUT, "game"), { recursive: true });
 const names = Object.keys(HERO),
   credits: [string, string][] = [];
 for (const [name, body] of Object.entries(HERO)) writeFileSync(join(OUT, "game", `${name}.svg`), svg(body));
+for (const [name, body] of Object.entries(GAME_INK)) {
+  if (name in HERO) throw new Error(`duplicate game ink ${name}`);
+  writeFileSync(join(OUT, "game", `${name}.svg`), svg(body));
+  names.push(name);
+}
 for (const [, items] of BORROWED)
   for (const [name, path] of items) {
-    if (name in HERO) throw new Error(`duplicate hero ${name}`);
-    const response = await fetch(`https://raw.githubusercontent.com/game-icons/icons/${GAME_ICONS_REV}/${path}.svg`, {
-      signal: AbortSignal.timeout(60000),
-    });
-    if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
-    const text = await response.text(),
-      body: string[] = [];
-    for (const match of text.matchAll(/<path([^>]*)\/>/g)) {
-      const d = /\bd="([^"]+)"/.exec(match[1]!)![1]!;
-      if (d.trim() === "M0 0h512v512H0z") continue;
-      body.push(`<path d="${scaled(d, 24 / 512)}" fill="currentColor"/>`);
+    if (name in HERO || name in GAME_INK) throw new Error(`duplicate borrowed ${name}`);
+    const outPath = join(OUT, "game", `${name}.svg`);
+    if (REFRESH || !existsSync(outPath)) {
+      const response = await fetch(`https://raw.githubusercontent.com/game-icons/icons/${GAME_ICONS_REV}/${path}.svg`, {
+        signal: AbortSignal.timeout(60000),
+      });
+      if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+      const text = await response.text(),
+        body: string[] = [];
+      for (const match of text.matchAll(/<path([^>]*)\/>/g)) {
+        const d = /\bd="([^"]+)"/.exec(match[1]!)![1]!;
+        if (d.trim() === "M0 0h512v512H0z") continue;
+        body.push(`<path d="${scaled(d, 24 / 512)}" fill="currentColor"/>`);
+      }
+      if (!body.length) throw new Error(`${path}: no paths`);
+      writeFileSync(outPath, svg(body));
     }
-    if (!body.length) throw new Error(`${path}: no paths`);
-    writeFileSync(join(OUT, "game", `${name}.svg`), svg(body));
     names.push(name);
     credits.push([name, path]);
   }
@@ -583,11 +779,10 @@ writeFileSync(
     "# The engine's game icon set",
     "",
     "`game.ts` is the icon set `<Icon name>` draws from when the game has no icon of",
-    "that name (the default pack's `iconSet`, docs/ui.md §3.3); names it lacks fall",
-    "back to the engine's Lucide line icons (`back`, `close`, `chevronLeft`, `gear` …).",
-    "Every icon sits on a 24-unit grid and is cooked as a distance field at 48 px",
-    "an em, crisp from 16 to 64 px. `templates/tools/make-game-icons.ts` writes this",
-    "directory; edit the tool, not the files.",
+    "that name (the default pack's `iconSet`, docs/ui.md §3.3).",
+    "Every icon sits on a 24-unit grid and is cooked via `resvg::usvg` as a distance",
+    "field at 48 px an em, crisp from 16 to 64 px. `templates/tools/make-game-icons.ts`",
+    "writes this directory; edit the tool, not the files.",
     "",
     "## Hero icons (tones)",
     "",
@@ -613,7 +808,8 @@ writeFileSync(
     "icon's ink (`text-*`, or `fill-*`).",
     "",
     ...BORROWED.map(([kind, items]) => `- **${kind}**: ` + items.map(([n]) => `\`${n}\``).join(", ")),
+    `- **Game controls & extended silhouettes (CC0)**: ` + Object.keys(GAME_INK).map((n) => `\`${n}\``).join(", "),
     "",
   ].join("\n"),
 );
-console.log(`${Object.keys(HERO).length} hero icons, ${credits.length} borrowed, ${names.length} in game.ts`);
+console.log(`${Object.keys(HERO).length} hero icons, ${Object.keys(GAME_INK).length} CC0 game ink, ${credits.length} borrowed, ${names.length} in game.ts`);
