@@ -1,0 +1,311 @@
+//! World snapshot writing (`SnapshotMode::Full` / `SimOnly`) and pre-restore checks.
+
+use super::migrate::{decode_blocks, plan};
+use super::parse::{layout_difference, not_registered, only_added, parse, resume_at};
+use super::{MAGIC, MigrationReport};
+use crate::registry::SchemaId;
+use crate::world::{PENDING, World, resource_to_bytes};
+use og_core::bytes::ByteWriter;
+use og_core::{Error, ErrorKind, Result, SnapshotMode, StateScope};
+
+impl World {
+    /// The snapshot writer. `running` is the system taking the snapshot
+    /// ([`crate::SystemContext::snapshot`]): a column it holds mutably is
+    /// read as it is, and the snapshot resumes after it. Otherwise a world
+    /// restored mid-tick and not stepped since resumes where it would.
+    fn write_columns(&self, running: Option<&str>, mode: SnapshotMode) -> Vec<u8> {
+        let unguarded = running.is_some();
+        let sim_only = mode == SnapshotMode::SimOnly;
+        let include_type =
+            |id: SchemaId| -> bool { !sim_only || self.registry.info(id).scope == StateScope::Sim };
+        let resume = running.or_else(|| {
+            self.resume
+                .and_then(|k| k.checked_sub(1))
+                .and_then(|i| self.systems.get(i))
+                .map(|s| s.name.as_str())
+        });
+        let mut out = Vec::new();
+        let mut w = ByteWriter::new(&mut out);
+        w.bytes(MAGIC);
+        w.build_identity();
+        w.bool(false);
+
+        let mut type_map: Vec<Option<usize>> = Vec::with_capacity(self.registry.len());
+        let mut included_types = 0usize;
+        for (i, t) in self.registry.types.iter().enumerate() {
+            if !sim_only || t.scope == StateScope::Sim {
+                type_map.push(Some(included_types));
+                included_types += 1;
+            } else {
+                let _ = i;
+                type_map.push(None);
+            }
+        }
+        w.length(included_types);
+        for t in &self.registry.types {
+            if sim_only && t.scope != StateScope::Sim {
+                continue;
+            }
+            w.sized(t.schema.name.as_bytes());
+            w.u64(t.layout_hash);
+            w.u8(t.scope as u8);
+            w.length(t.schema.fields.len());
+            for f in &t.schema.fields {
+                w.sized(f.name.as_bytes());
+                w.sized(f.ty.name().as_bytes());
+                w.length(f.variants.len());
+                for v in &f.variants {
+                    w.sized(v.as_bytes());
+                }
+            }
+        }
+
+        let entities = self.entities.borrow();
+        let pending = |i: usize| {
+            unguarded
+                && entities
+                    .locations
+                    .get(i)
+                    .is_some_and(|l| l.archetype == PENDING)
+        };
+        w.length(entities.alloc.slot_count());
+        let mut freed = Vec::new();
+        for (i, slot) in entities.alloc.slots().enumerate() {
+            if slot.alive && pending(i) {
+                w.length(slot.generation as usize + 1);
+                w.u8(0);
+                if slot.generation + 1 < og_core::handle::RETIRED_GENERATION {
+                    freed.push(i);
+                }
+            } else {
+                w.length(slot.generation as usize);
+                w.u8(u8::from(slot.alive));
+            }
+        }
+        w.length(entities.alloc.free_list().len() + freed.len());
+        for &i in entities.alloc.free_list() {
+            w.length(i as usize);
+        }
+        for i in freed.into_iter().rev() {
+            w.length(i);
+        }
+
+        w.length(self.archetypes.len());
+        for arch in &self.archetypes {
+            let kept_count = arch.types.iter().filter(|&&id| include_type(id)).count();
+            w.length(kept_count);
+            for &id in &arch.types {
+                if let Some(mapped) = type_map[id.0 as usize] {
+                    w.length(mapped);
+                }
+            }
+            w.length(arch.len());
+            for e in &arch.entities {
+                w.u64(e.to_bits());
+            }
+            for (pos, &id) in arch.types.iter().enumerate() {
+                if !include_type(id) {
+                    continue;
+                }
+                for c_idx in arch.columns_of(pos) {
+                    let c = &arch.columns[c_idx];
+                    match c.try_borrow() {
+                        Ok(col) => w.bytes(col.bytes()),
+                        Err(_) if unguarded => {
+                            // SAFETY: only the running system holds a column
+                            // mutably (its typed views), and it is not running
+                            // while this does.
+                            w.bytes(unsafe { &*c.as_ptr() }.bytes());
+                        }
+                        Err(_) => panic!("a column is borrowed outside a system"),
+                    }
+                }
+            }
+        }
+
+        let present: Vec<(usize, usize)> = (0..self.resources.len())
+            .filter_map(|i| {
+                self.resources[i]
+                    .is_some()
+                    .then(|| type_map[i].map(|m| (i, m)))
+                    .flatten()
+            })
+            .collect();
+        w.length(present.len());
+        for (i, mapped) in present {
+            let id = SchemaId(i as u32);
+            let value = self.resources[i].as_ref().expect("present").borrow();
+            let bytes = resource_to_bytes(&self.registry, id, &value)
+                .expect("resources were validated against their layout on insert");
+            w.length(mapped);
+            w.sized(&bytes);
+        }
+
+        let queues: Vec<(usize, usize)> = (0..self.events.len())
+            .filter_map(|i| {
+                let mapped = type_map[i]?;
+                let q = self.events[i].borrow();
+                (!q.current.is_empty() || !q.pending.is_empty()).then_some((i, mapped))
+            })
+            .collect();
+        w.length(queues.len());
+        for (i, mapped) in queues {
+            let q = self.events[i].borrow();
+            w.length(mapped);
+            for list in [&q.current, &q.pending] {
+                w.length(list.len());
+                for e in list.iter() {
+                    w.bytes(e);
+                }
+            }
+        }
+
+        w.length(self.names.len());
+        for (e, name) in &self.names {
+            w.u64(e.to_bits());
+            w.sized(name.as_bytes());
+        }
+
+        let live_tags: Vec<(usize, &[u64])> = self
+            .tags
+            .iter_sets()
+            .filter_map(|(id, words)| {
+                let mapped = type_map[id.0 as usize]?;
+                let live = words
+                    .iter()
+                    .rposition(|&x| x != 0)
+                    .map_or(0, |last| last + 1);
+                (live > 0).then_some((mapped, &words[..live]))
+            })
+            .collect();
+        w.length(live_tags.len());
+        for (mapped, words) in live_tags {
+            w.length(mapped);
+            w.length(words.len());
+            for &word in words {
+                w.u64(word);
+            }
+        }
+
+        let reactive = self.reactive.enabled();
+        let kept_blocks = self
+            .blocks
+            .iter()
+            .filter(|b| !sim_only || b.block.scope() == StateScope::Sim)
+            .count();
+        w.length(kept_blocks + usize::from(reactive));
+        let mut saved = Vec::new();
+        for b in &self.blocks {
+            if sim_only && b.block.scope() != StateScope::Sim {
+                continue;
+            }
+            saved.clear();
+            b.block
+                .save(&mut saved)
+                .expect("in-memory Vec<u8> write is infallible");
+            w.sized(b.name.as_bytes());
+            w.u8(b.block.scope() as u8);
+            w.sized(&saved);
+        }
+        if reactive {
+            w.sized(crate::reactive::BLOCK.as_bytes());
+            w.u8(StateScope::Sim as u8);
+            w.sized(&self.save_reactive(unguarded));
+        }
+
+        w.sized(resume.unwrap_or_default().as_bytes());
+        out
+    }
+
+    /// The whole world as current bytes, including state blocks. See the
+    /// module docs for what is included.
+    pub fn snapshot(&self) -> Vec<u8> {
+        self.write_columns(None, SnapshotMode::Full)
+    }
+
+    /// [`Self::snapshot`] from inside a running system, whose columns its
+    /// host holds while it runs ([`crate::SystemContext::snapshot`]).
+    pub(crate) fn snapshot_in_system(&self, system: &str) -> Vec<u8> {
+        self.write_columns(Some(system), SnapshotMode::Full)
+    }
+
+    /// Whether [`Self::restore`] (or, with `migrate`, [`Self::restore_migrating`])
+    /// would take `bytes`, without changing anything: the same refusals,
+    /// a type of another layout naming the fields that differ.
+    pub fn check_snapshot(&self, bytes: &[u8], migrate: bool) -> Result<()> {
+        self.check_snapshot_replacing(bytes, migrate, &[], &|_| false)
+            .map(|_| ())
+    }
+
+    /// [`Self::check_snapshot`] for a caller that overwrites the types
+    /// `replaced` names after the restore (a save's host session: the
+    /// input it keeps): those may have another layout without a refusal.
+    /// A type `grown` accepts (a host's own records, whose new fields have
+    /// declared defaults) may also have fields this world added since the
+    /// snapshot, each of its saved fields still here with its type: the
+    /// restore gives the added ones their defaults. Answers whether one of
+    /// either differed, so the restore must be [`Self::restore_migrating`]
+    /// (which, for every other type, then equals [`Self::restore`]).
+    pub fn check_snapshot_replacing(
+        &self,
+        bytes: &[u8],
+        migrate: bool,
+        replaced: &[&str],
+        grown: &dyn Fn(&str) -> bool,
+    ) -> Result<bool> {
+        let parsed = parse(&self.registry, bytes)?;
+        if migrate {
+            let mut report = MigrationReport::default();
+            for t in &parsed.types {
+                if let Ok(id) = self.registry.id_by_name(&t.name) {
+                    plan(&self.registry, t, id, &mut report)?;
+                }
+            }
+            decode_blocks(&self.blocks, &parsed.blocks, Some(&mut report))?;
+            self.saved_reactive(&parsed, Some(&mut report))?;
+            return Ok(!report.is_exact());
+        }
+        resume_at(self, parsed.resume, None)?;
+        let mut differs = false;
+        for (i, t) in parsed.types.iter().enumerate() {
+            let id = self
+                .registry
+                .id_by_name(&t.name)
+                .map_err(|_| not_registered(&t.name))?;
+            let info = self.registry.info(id);
+            if info.layout_hash != t.hash && !parsed.holds(i) {
+                // Nothing of it saved: nothing to misread (Parsed::holds).
+            } else if info.layout_hash != t.hash
+                && (replaced.contains(&t.name.as_str())
+                    || grown(&t.name) && only_added(&t.schema, &info.schema))
+            {
+                differs = true;
+            } else if info.layout_hash != t.hash {
+                let detail = layout_difference(&t.schema, &info.schema);
+                return Err(Error::new(
+                    ErrorKind::Schema,
+                    format!(
+                        "snapshot: type '{}' has a different layout in this world{detail}",
+                        t.name
+                    ),
+                ));
+            }
+        }
+        decode_blocks(&self.blocks, &parsed.blocks, None)?;
+        self.saved_reactive(&parsed, None)?;
+        Ok(differs)
+    }
+
+    /// Snapshots the world filtered by [`SnapshotMode`]: `Full` keeps every
+    /// scope (equivalent to [`Self::snapshot`]); `SimOnly` retains only
+    /// [`StateScope::Sim`] types, columns, resources, events, tags, and blocks
+    /// for rollback and lockstep.
+    pub fn snapshot_with_mode(&self, mode: SnapshotMode) -> Vec<u8> {
+        self.write_columns(None, mode)
+    }
+
+    /// Convenience wrapper for [`SnapshotMode::SimOnly`].
+    pub fn snapshot_sim(&self) -> Vec<u8> {
+        self.write_columns(None, SnapshotMode::SimOnly)
+    }
+}

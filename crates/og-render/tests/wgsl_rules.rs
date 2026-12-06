@@ -1230,7 +1230,8 @@ fn zero_fragile_wgsl_replace_calls() {
         manifest_dir.join("../og-gpu/src/lib.rs"),
         manifest_dir.join("src/shading/bindless.rs"),
         manifest_dir.join("src/visibility/cull_gpu.rs"),
-        manifest_dir.join("src/shader/pipeline_features.rs"),
+        manifest_dir.join("src/shader/pipeline_features/mod.rs"),
+        manifest_dir.join("src/shader/pipeline_features/variants.rs"),
         manifest_dir.join("src/shading/oit.rs"),
     ];
     for path in files {
