@@ -203,7 +203,7 @@ pub(crate) fn paint<'a>(
 pub(crate) struct Drawn {
     /// Each triangle's corners.
     pub(crate) tris: Vec<[DVec3; 3]>,
-    /// Each triangle's corner normals ([`corner_normals`]).
+    /// Each triangle's corner normals ([`crate::tools::surface::triangle_normals`]).
     pub(crate) normals: Vec<[DVec3; 3]>,
     /// The real edges.
     pub(crate) edges: Vec<(DVec3, DVec3)>,
@@ -227,54 +227,6 @@ pub(crate) struct Look<'a> {
     pub(crate) maps: &'a Maps<'a>,
     /// The picture all round, if one was given.
     pub(crate) environment: Option<&'a Environment>,
-}
-
-/// Per triangle, each corner's shading normal: the area-weighted sum of
-/// the normals of the triangles around its vertex that share the
-/// triangle's surface and whose unit normals have a dot product of at
-/// least `crease` (the cosine of [`CREASE_DEGREES`]) with its own,
-/// normalized. The triangle itself always counts unless it is degenerate;
-/// a zero sum gives +Z (only degenerate triangles have one).
-pub fn corner_normals(s: &Solid, crease: f64) -> Vec<[DVec3; 3]> {
-    let weighted: Vec<DVec3> = s
-        .triangles
-        .iter()
-        .map(|t| {
-            let [a, b, c] = t.map(|v| s.positions[v as usize]);
-            (b - a).cross(c - a)
-        })
-        .collect();
-    let unit: Vec<DVec3> = s
-        .triangles
-        .iter()
-        .map(|t| {
-            let [a, b, c] = t.map(|v| s.positions[v as usize]);
-            face_normal(a, b, c)
-        })
-        .collect();
-    let mut around: Vec<Vec<u32>> = vec![Vec::new(); s.positions.len()];
-    for (i, t) in s.triangles.iter().enumerate() {
-        for &v in t {
-            around[v as usize].push(i as u32);
-        }
-    }
-    s.triangles
-        .iter()
-        .enumerate()
-        .map(|(i, t)| {
-            t.map(|v| {
-                let mut n = DVec3::ZERO;
-                for &j in &around[v as usize] {
-                    let j = j as usize;
-                    if s.surfaces[j] == s.surfaces[i] && unit[j].dot(unit[i]) >= crease {
-                        n += weighted[j];
-                    }
-                }
-                let len = n.length();
-                if len > 0.0 { n / len } else { DVec3::Z }
-            })
-        })
-        .collect()
 }
 
 /// Triangle `k` of part `p`: opaque into the depth buffer, or blended

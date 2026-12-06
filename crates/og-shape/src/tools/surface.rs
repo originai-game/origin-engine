@@ -61,6 +61,17 @@ pub fn corner_normals(s: &Solid) -> (Vec<[u32; 3]>, Vec<DVec3>) {
     (groups, normals)
 }
 
+/// Per triangle, each corner's unit shading normal: the area-weighted sum of
+/// the triangle normals in its crease group round its vertex within its
+/// surface (smooth within [`CREASE`], split past it).
+pub fn triangle_normals(s: &Solid) -> Vec<[DVec3; 3]> {
+    let (groups, normals) = corner_normals(s);
+    groups
+        .into_iter()
+        .map(|g| g.map(|k| normals[k as usize]))
+        .collect()
+}
+
 /// Vertices split by surface, in kernel space (millimetres, Z up).
 pub struct Split {
     /// Positions of the split vertices.
@@ -226,4 +237,52 @@ pub fn corner_frames(s: &Solid) -> Vec<[CornerFrame; 3]> {
         }));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hinged(angle_deg: f64) -> Solid {
+        let t = angle_deg.to_radians();
+        let mut s = Solid::default();
+        s.positions = vec![
+            DVec3::new(0.0, 0.0, 0.0),
+            DVec3::new(0.0, 100.0, 0.0),
+            DVec3::new(-100.0, 0.0, 0.0),
+            DVec3::new(100.0 * t.cos(), 0.0, -100.0 * t.sin()),
+        ];
+        s.push_triangle([0, 1, 2], 0, &[]);
+        s.push_triangle([0, 3, 1], 0, &[]);
+        s
+    }
+
+    #[test]
+    fn triangle_normals_smooth_below_crease_and_split_above() {
+        // 45° < 60° (CREASE): smooth across the shared edge (0, 1).
+        let smooth = hinged(45.0);
+        let ns = triangle_normals(&smooth);
+        let n0 = DVec3::Z;
+        let t = 45.0_f64.to_radians();
+        let n1 = DVec3::new(t.sin(), 0.0, t.cos());
+        let avg = (n0 + n1).normalize();
+        assert!((ns[0][0] - avg).length() < 1e-12);
+        assert!((ns[0][1] - avg).length() < 1e-12);
+        assert!((ns[0][2] - n0).length() < 1e-12);
+        assert!((ns[1][0] - avg).length() < 1e-12);
+        assert!((ns[1][1] - n1).length() < 1e-12);
+        assert!((ns[1][2] - avg).length() < 1e-12);
+
+        // 75° > 60° (CREASE): split across the shared edge (0, 1).
+        let sharp = hinged(75.0);
+        let ns = triangle_normals(&sharp);
+        let t = 75.0_f64.to_radians();
+        let n1 = DVec3::new(t.sin(), 0.0, t.cos());
+        for c in ns[0] {
+            assert!((c - n0).length() < 1e-12);
+        }
+        for c in ns[1] {
+            assert!((c - n1).length() < 1e-12);
+        }
+    }
 }

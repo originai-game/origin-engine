@@ -11,12 +11,10 @@
 //!   perspective, values are interpolated perspective-correctly (the
 //!   barycentrics weighted by 1 / depth).
 //! - Lambert shading from one world light, interpolated in f64 from the
-//!   integer barycentrics. Smooth only across facets of one surface that
-//!   meet at less than [`CREASE_DEGREES`]: a corner's normal is the
-//!   area-weighted mean of the triangles around its vertex on its surface
-//!   whose normals lie within that angle of its own triangle's. A
-//!   hexagonal loft shows its facets; a 12-sided or finer turn is round.
-//!   (The GLB's normals stay smooth per surface.) [`Preview::unlit`]
+//!   integer barycentrics. Smooth across facets of one surface within
+//!   [`crate::tools::surface::CREASE`] (π/3, matching GLB and USD export):
+//!   a corner's normal is the area-weighted mean of its crease group round
+//!   its vertex. [`Preview::unlit`]
 //!   leaves the light out: colour only.
 //! - Colour. A part with neither a drawable map nor vertex colours is its
 //!   material's `color`, shaded in sRGB as it always was. A part with a
@@ -80,7 +78,7 @@ use crate::mesh::Solid;
 use crate::tools::export::{ColorSpace, ExportError, Material, Scene};
 use crate::tools::image::{Codec, Texture};
 use crate::tools::sampler::{Mips, to_linear, to_srgb};
-use crate::tools::surface::face_normal;
+use crate::tools::surface::{face_normal, triangle_normals};
 
 mod camera;
 mod edges;
@@ -94,7 +92,7 @@ pub(crate) use edges::*;
 pub use environment::*;
 pub(crate) use ground::*;
 pub(crate) use raster::*;
-pub use shade::*;
+pub(crate) use shade::*;
 pub use sheet::*;
 
 /// An RGBA image, 8 bits per channel, rows top to bottom.
@@ -206,9 +204,6 @@ pub(crate) const SHADOW: [u8; 3] = [178, 178, 174];
 /// Shading: ambient plus diffuse, of the base colour.
 pub(crate) const AMBIENT: f64 = 0.38;
 pub(crate) const DIFFUSE: f64 = 0.62;
-/// Facets of one surface meeting at less than this many degrees are
-/// shaded smooth; at this angle or more the edge between them shows.
-pub const CREASE_DEGREES: f64 = 35.0;
 
 /// The scene from `views` directions around its vertical axis.
 ///
@@ -293,7 +288,6 @@ pub fn views_in(
             "the preview's field of view (over 0, at most pi/3)".into(),
         ));
     }
-    let crease = double::cos(double::to_radians(CREASE_DEGREES));
     let mut maps = Maps::new(codec);
     let mut undrawn = Vec::new();
     let mut parts: Vec<Drawn> = Vec::with_capacity(scene.parts.len());
@@ -311,7 +305,7 @@ pub fn views_in(
             .iter()
             .map(|t| t.map(|v| m.apply(p.solid.positions[v as usize])))
             .collect();
-        let normals = corner_normals(p.solid, crease)
+        let normals = triangle_normals(p.solid)
             .into_iter()
             .map(|c| c.map(|n| m.rotate(n)))
             .collect();
@@ -522,4 +516,58 @@ pub fn views_in(
         });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tools::export::Part;
+
+    fn hinged(angle_deg: f64, split_surfaces: bool) -> Solid {
+        let t = angle_deg.to_radians();
+        let mut s = Solid::default();
+        s.positions = vec![
+            DVec3::new(0.0, 0.0, 0.0),
+            DVec3::new(0.0, 100.0, 0.0),
+            DVec3::new(-100.0, 0.0, 0.0),
+            DVec3::new(100.0 * t.cos(), 0.0, -100.0 * t.sin()),
+        ];
+        s.push_triangle([0, 1, 2], 0, &[]);
+        s.push_triangle([0, 3, 1], if split_surfaces { 1 } else { 0 }, &[]);
+        s
+    }
+
+    fn render(solid: &Solid) -> Vec<u8> {
+        let scene = Scene {
+            name: "hinge".into(),
+            parts: vec![Part::new("p", solid)],
+        };
+        let d = Preview {
+            width: 64,
+            height: 64,
+            views: 1,
+            no_edges: true,
+            ..Preview::default()
+        };
+        let codec = Codec {
+            decode: |_| Err(String::new()),
+            png: |_| Vec::new(),
+        };
+        preview(&scene, &d, &codec).unwrap().remove(0).rgba
+    }
+
+    #[test]
+    fn preview_uses_surface_crease_threshold() {
+        // 45° < 60° (surface::CREASE): single surface smooths across the seam,
+        // so it renders differently from hard-split surfaces.
+        let smooth_img = render(&hinged(45.0, false));
+        let hard_img = render(&hinged(45.0, true));
+        assert_ne!(smooth_img, hard_img);
+
+        // 75° > 60° (surface::CREASE): single surface splits at the crease,
+        // matching distinct surfaces pixel-for-pixel.
+        let creased_img = render(&hinged(75.0, false));
+        let split_img = render(&hinged(75.0, true));
+        assert_eq!(creased_img, split_img);
+    }
 }

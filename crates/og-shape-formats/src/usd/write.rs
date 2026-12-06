@@ -18,7 +18,7 @@ use og_shape::mesh::skin::{Mat4, affine_inverse, frame_inverse_matrix, frame_mat
 use og_shape::tools::export::{ColorSpace, ExportError, Material, Scene, check_joints};
 
 use crate::gltf::write::{decompose, linear};
-use og_shape::tools::preview::{CREASE_DEGREES, corner_normals};
+use og_shape::tools::surface::triangle_normals;
 
 /// A scene as USD.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -421,7 +421,6 @@ pub fn usda_clips(
     // The stage's own scopes are not parts' names.
     let mut names: BTreeSet<String> = ["Materials".to_string(), "Joints".to_string()].into();
     let mut files = BTreeSet::new();
-    let crease = og_core::math::double::cos(og_core::math::double::to_radians(CREASE_DEGREES));
     for p in &scene.parts {
         let s = p.solid;
         if s.triangles.is_empty() {
@@ -458,7 +457,7 @@ pub fn usda_clips(
         text.push_str(&format!(
             "        normal3f[] normals = {} (\n            interpolation = \"faceVarying\"\n        )\n",
             array(
-                corner_normals(s, crease)
+                triangle_normals(s)
                     .iter()
                     .flatten()
                     .map(|q| triple([q.x, q.y, q.z])),
@@ -814,4 +813,64 @@ pub fn usdz(usd: &Usd, stage_name: &str) -> Vec<u8> {
     out.extend_from_slice(&start.to_le_bytes());
     out.extend_from_slice(&[0, 0]);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_shape::math::DVec3;
+    use og_shape::mesh::Solid;
+    use og_shape::tools::export::Part;
+
+    fn hinged(angle_deg: f64) -> Solid {
+        let t = angle_deg.to_radians();
+        let mut s = Solid::default();
+        s.positions = vec![
+            DVec3::new(0.0, 0.0, 0.0),
+            DVec3::new(0.0, 100.0, 0.0),
+            DVec3::new(-100.0, 0.0, 0.0),
+            DVec3::new(100.0 * t.cos(), 0.0, -100.0 * t.sin()),
+        ];
+        s.push_triangle([0, 1, 2], 0, &[]);
+        s.push_triangle([0, 3, 1], 0, &[]);
+        s
+    }
+
+    fn parse_usd_normals(text: &str) -> Vec<DVec3> {
+        let marker = "normal3f[] normals = [";
+        let start = text.find(marker).expect("normals array") + marker.len();
+        let end = text[start..].find(']').expect("closing bracket") + start;
+        let body = &text[start..end];
+        body.split(')')
+            .filter_map(|chunk| {
+                let open = chunk.find('(')?;
+                let nums: Vec<f64> = chunk[open + 1..]
+                    .split(',')
+                    .map(|n| n.trim().parse::<f64>().unwrap())
+                    .collect();
+                Some(DVec3::new(nums[0], nums[1], nums[2]))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn usda_normals_match_surface_triangle_normals() {
+        for angle in [45.0, 75.0] {
+            let s = hinged(angle);
+            let expected: Vec<DVec3> = triangle_normals(&s).into_iter().flatten().collect();
+            let scene = Scene {
+                name: "hinge".into(),
+                parts: vec![Part::new("p", &s)],
+            };
+            let usd = usda(&scene, "hinge").unwrap();
+            let got = parse_usd_normals(&usd.text);
+            assert_eq!(got.len(), expected.len());
+            for (g, e) in got.iter().zip(&expected) {
+                assert!(
+                    (*g - *e).length() < 1e-5,
+                    "angle {angle}: got {g:?}, expected {e:?}"
+                );
+            }
+        }
+    }
 }
