@@ -24,7 +24,7 @@ pub(super) struct Raster {
 }
 
 impl Raster {
-    /// Clips a clip-space triangle to the near plane (z >= 0) and fills it.
+    /// Clips a clip-space triangle to the Reverse-Z near plane (z <= w) and fills it.
     /// With `cut`, each corner's point (a terrain's xz) is carried to every
     /// pixel, perspective-correct, and a pixel whose point the test cuts
     /// out is not covered (a terrain's holes).

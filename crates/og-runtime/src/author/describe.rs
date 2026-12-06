@@ -357,9 +357,7 @@ impl RuntimeView {
                     .cover
                     .iter()
                     .any(|r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]);
-                let k = (py as u32 * frame.width + px as u32) as usize;
-                let behind =
-                    inside && frame.ids[k] != 0 && frame.ids[k] != id && frame.depth[k] < ndc.z;
+                let behind = inside && frame.occluded_by_other(px as i32, py as i32, ndc.z, id);
                 Some(og_probe::ShownJoint {
                     name,
                     humanoid: role.is_some(),
@@ -640,7 +638,7 @@ pub(crate) fn hide_under(frame: &mut og_render::IdFrame, cover: &[[f32; 4]]) {
                     .any(|r| cx >= r[0] && cx < r[0] + r[2] && cy >= r[1] && cy < r[1] + r[3])
             {
                 frame.ids[k] = 0;
-                frame.depth[k] = 1.0;
+                frame.depth[k] = og_render::IdFrame::EMPTY_DEPTH;
                 changed = true;
             }
         }
@@ -694,5 +692,47 @@ pub(crate) fn hide_under(frame: &mut og_render::IdFrame, cover: &[[f32; 4]]) {
             }
         }
         o.point = best.1;
+    }
+}
+
+#[cfg(all(test, not(feature = "publish")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hide_under_clears_depth_to_reverse_z_empty() {
+        let mut frame = og_render::IdFrame {
+            width: 2,
+            height: 1,
+            ids: vec![1, 2],
+            depth: vec![0.75, 0.5],
+            objects: vec![
+                og_render::IdObject {
+                    id: 1,
+                    visible: 1,
+                    drawn: 1,
+                    bounds: [0, 0, 1, 1],
+                    drawn_bounds: [0, 0, 1, 1],
+                    depth: 2.0,
+                    point: [0, 0],
+                },
+                og_render::IdObject {
+                    id: 2,
+                    visible: 1,
+                    drawn: 1,
+                    bounds: [1, 0, 2, 1],
+                    drawn_bounds: [1, 0, 2, 1],
+                    depth: 4.0,
+                    point: [1, 0],
+                },
+            ],
+            view_proj: glam::Mat4::IDENTITY,
+        };
+        hide_under(&mut frame, &[[0.0, 0.0, 1.0, 1.0]]);
+        assert_eq!(frame.ids[0], 0);
+        assert_eq!(frame.depth[0], og_render::IdFrame::EMPTY_DEPTH);
+        assert!(!frame.occluded_by_other(0, 0, 0.1, 2));
+        assert_eq!(frame.ids[1], 2);
+        assert_eq!(frame.depth[1], 0.5);
     }
 }

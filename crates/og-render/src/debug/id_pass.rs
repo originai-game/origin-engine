@@ -116,7 +116,7 @@ pub struct IdFrame {
     pub height: u32,
     /// Per pixel, row-major from the top left: the id it shows (0 none).
     pub ids: Vec<u32>,
-    /// Per pixel: the NDC depth of what it shows (0 near, 1 far; 1 for none).
+    /// Per pixel: the Reverse-Z NDC depth of what it shows (1 near, 0 far; 0 for none).
     pub depth: Vec<f32>,
     /// Every id that covers a pixel drawn alone, by id.
     pub objects: Vec<IdObject>,
@@ -125,6 +125,21 @@ pub struct IdFrame {
 }
 
 impl IdFrame {
+    /// Cleared Reverse-Z depth for pixels with no drawn surface (far plane).
+    pub const EMPTY_DEPTH: f32 = 0.0;
+
+    /// Whether a point at pass pixel `(x, y)` with Reverse-Z NDC depth
+    /// `ndc_z` is occluded by a different id in this pass (greater z is
+    /// closer under Reverse-Z; out-of-bounds pixels are never occluded).
+    pub fn occluded_by_other(&self, x: i32, y: i32, ndc_z: f32, own_id: u32) -> bool {
+        if x < 0 || y < 0 || x as u32 >= self.width || y as u32 >= self.height {
+            return false;
+        }
+        let k = y as usize * self.width as usize + x as usize;
+        let hit = self.ids[k];
+        hit != 0 && hit != own_id && self.depth[k] > ndc_z
+    }
+
     /// The id at a pass pixel (0 for none or outside).
     pub fn id_at(&self, x: u32, y: u32) -> u32 {
         if x >= self.width || y >= self.height {
@@ -545,7 +560,7 @@ pub fn render_ids_from(
         width,
         height,
         ids: vec![0; n],
-        depth: vec![0.0; n],
+        depth: vec![IdFrame::EMPTY_DEPTH; n],
         mesh_depth: Vec::new(),
         stamp: vec![0; n],
         group: 0,
@@ -798,5 +813,46 @@ pub fn projection_name(camera: &Camera) -> &'static str {
     match camera.projection {
         Projection::Perspective { .. } | Projection::PerspectiveShifted { .. } => "perspective",
         Projection::Orthographic { .. } => "orthographic",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn occluded_by_other_uses_reverse_z_and_bounds_checks() {
+        // 2x2 pass:
+        // (0,0): id=2, depth=0.8 (near)
+        // (1,0): id=2, depth=0.2 (far)
+        // (0,1): id=0, depth=EMPTY_DEPTH (0.0, empty)
+        // (1,1): id=7, depth=0.9 (own_id)
+        let frame = IdFrame {
+            width: 2,
+            height: 2,
+            ids: vec![2, 2, 0, 7],
+            depth: vec![0.8, 0.2, IdFrame::EMPTY_DEPTH, 0.9],
+            objects: Vec::new(),
+            view_proj: Mat4::IDENTITY,
+        };
+
+        // Closer occluder (0.8 > 0.5) hides the point.
+        assert!(frame.occluded_by_other(0, 0, 0.5, 7));
+        // Farther surface (0.2 < 0.5) does not hide the point.
+        assert!(!frame.occluded_by_other(1, 0, 0.5, 7));
+        // Equal depth is not strictly closer.
+        assert!(!frame.occluded_by_other(0, 0, 0.8, 7));
+        // Empty pixel (0.0) never occludes.
+        assert!(!frame.occluded_by_other(0, 1, 0.5, 7));
+        assert!(!frame.occluded_by_other(0, 1, 0.0, 7));
+        // Own id never self-occludes even when closer.
+        assert!(!frame.occluded_by_other(1, 1, 0.5, 7));
+        // Out-of-bounds coordinates return false without overflow or panic.
+        assert!(!frame.occluded_by_other(-1, 0, 0.5, 7));
+        assert!(!frame.occluded_by_other(0, -1, 0.5, 7));
+        assert!(!frame.occluded_by_other(2, 0, 0.5, 7));
+        assert!(!frame.occluded_by_other(0, 2, 0.5, 7));
+        assert!(!frame.occluded_by_other(i32::MIN, i32::MAX, 0.5, 7));
+        assert!(!frame.occluded_by_other(i32::MAX, i32::MAX, 0.5, 7));
     }
 }
