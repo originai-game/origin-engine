@@ -67,6 +67,7 @@ impl Places {
 /// the HRTF read.
 #[derive(Clone, Copy)]
 struct Ear {
+    entity: Option<Entity>,
     position: Vec3,
     inverse: Quat,
     volume: f32,
@@ -259,7 +260,7 @@ fn wanted(
         }
         flags |= FLAG_SPATIAL as u32;
         lowpass = min_cutoff(lowpass, distance_cutoff(p.distance(ear.position), s));
-        if s.occlude && occluder.is_some_and(|o| o(p, ear.position)) {
+        if s.occlude && occluder.is_some_and(|o| o(p, ear.position, e, ear.entity)) {
             gain *= audio.occlusion_gain.clamp(0.0, 1.0);
             lowpass = min_cutoff(lowpass, audio.occlusion_cutoff.clamp(20.0, 20_000.0));
         }
@@ -364,7 +365,7 @@ fn ended(ctx: &SystemContext<'_>, e: Entity, p: &AudioPlayback, reason: u32) -> 
 /// takes them.
 fn first_params(f: &AudioBusFx) -> [(u32, f32); 13] {
     let duck_key = if f.duck {
-        f.duck_bus.min(BUS_COUNT as u32 - 1) + 1
+        f.duck_bus.min(MAX_BUSES as u32 - 1) + 1
     } else {
         0
     };
@@ -761,6 +762,7 @@ pub(super) fn run(
 
     // The listener.
     let mut ear = Ear {
+        entity: None,
         position: Vec3::ZERO,
         inverse: Quat::IDENTITY,
         volume: 1.0,
@@ -784,6 +786,7 @@ pub(super) fn run(
     if let Some(e) = listener {
         let t = places.world(ctx, e)?;
         let l = ctx.get::<AudioListener>(e)?;
+        ear.entity = Some(e);
         ear.position = t.position;
         ear.inverse = t.quaternion.normalize().inverse();
         ear.volume = l.volume.max(0.0);
@@ -1281,6 +1284,75 @@ pub(super) fn run(
                 is_virtual,
             },
         )?;
+    }
+
+    // Fire-and-forget deterministic spatial one-shots (`og.audio.playAt`).
+    let play_ats = link.take_play_at();
+    for (seq, req) in play_ats.into_iter().enumerate() {
+        let Some((_rate, frames)) = bank.info(req.sound) else {
+            continue;
+        };
+        if frames == 0 {
+            continue;
+        }
+        let (mut gain, pitch) = crate::play_at::apply_jitter(&req, stream.hash, tick, seq as u32);
+        let mut pan = req.pan.clamp(-1.0, 1.0);
+        let mut flags = 0u8;
+        let mut lowpass = 0.0f32;
+        let mut direction = Vec3::ZERO;
+        if let Some(pos) = req.position {
+            let synthetic = AudioSource {
+                sound: req.sound,
+                spatial: true,
+                ref_distance: req.ref_distance,
+                max_distance: req.max_distance,
+                ..AudioSource::default()
+            };
+            let (g, sp) = spatialise(&ear, pos, &synthetic);
+            gain *= g;
+            pan = sp;
+            flags |= FLAG_SPATIAL;
+            if ear.hrtf {
+                direction = (ear.inverse * (pos - ear.position)).normalize_or_zero();
+                if direction == Vec3::ZERO {
+                    direction = og_core::facing::CAMERA_FORWARD;
+                }
+            }
+            let src_entity = req.entity.unwrap_or_else(|| Entity::from_bits(0));
+            if req.occlude && occluder.is_some_and(|o| o(pos, ear.position, src_entity, ear.entity))
+            {
+                gain *= audio.occlusion_gain.clamp(0.0, 1.0);
+                lowpass = min_cutoff(lowpass, audio.occlusion_cutoff.clamp(20.0, 20_000.0));
+            }
+        }
+        let voice = stream.next_voice;
+        stream.next_voice = stream.next_voice.wrapping_add(1).max(1);
+        let bus = if (req.bus as usize) < MAX_BUSES
+            && ((req.bus as usize) < BUS_COUNT || ear.user_buses & (1 << req.bus) != 0)
+        {
+            req.bus
+        } else {
+            req.bus.min(BUS_COUNT as u8 - 1)
+        };
+        let cmd = Command {
+            op: Op::Play,
+            flags,
+            bus,
+            voice,
+            tick,
+            sound: req.sound,
+            gain,
+            pitch: clamp_pitch(pitch),
+            pan,
+            loop_start: 0,
+            loop_end: frames as u32,
+            lowpass,
+            position: 0.0,
+        };
+        commands.push(cmd);
+        if direction != Vec3::ZERO {
+            commands.push(hrtf_command(tick, voice, direction));
+        }
     }
 
     // The stream hash covers every tick that has commands.

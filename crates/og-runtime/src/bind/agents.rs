@@ -83,26 +83,20 @@ fn ray(
 }
 
 /// og.audio's occlusion: whether a collider stands between a source and
-/// the listener (a physics ray between them, a quarter metre clear of the
-/// source and half a metre of the listener, so neither's own body counts).
+/// the listener. Excludes the source entity directly in the physics query and
+/// ignores hits on the listener's own entity so large colliders (bosses,
+/// vehicles) never self-occlude.
 pub(crate) fn occluder(physics: &PhysicsSystem) -> og_audio::Occluder {
     let p = physics.clone();
-    Arc::new(move |from, to| {
+    Arc::new(move |from, to, source_entity, listener_entity| {
         let d = to - from;
         let dist = d.length();
-        if dist < 0.8 {
+        if dist < 1e-3 {
             return false;
         }
         let dir = d / dist;
-        ray(
-            &p,
-            from + dir * 0.25,
-            dir,
-            dist - 0.75,
-            0,
-            Entity::from_bits(0),
-        )
-        .is_some()
+        let hit = ray(&p, from, dir, dist, 0, source_entity);
+        hit.is_some_and(|h| listener_entity.is_none_or(|l| l != h.entity))
     })
 }
 

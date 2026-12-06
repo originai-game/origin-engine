@@ -52,7 +52,9 @@ pub mod events;
 pub mod listen;
 pub mod mixer;
 pub mod music;
+pub mod play_at;
 pub mod resample;
+pub mod rt;
 pub mod schema;
 pub mod sink;
 pub mod sound;
@@ -76,6 +78,11 @@ pub use events::EVENTS_SYSTEM;
 pub use listen::Listen;
 pub use mixer::{Clock, MixStats, Mixer, MixerDesc};
 pub use music::{MUSIC_SYSTEM, next_times};
+pub use play_at::PlayAtDesc;
+pub use rt::{
+    AtomicMixStats, AudioDecodeWorker, AudioRtBus, BusMeterSnapshot, DecodeRequest, DecodeResponse,
+    SpscRing,
+};
 pub use schema::{
     Audio, AudioBusFx, AudioBusNode, AudioEvent, AudioEventVoice, AudioListener, AudioMix,
     AudioPlayback, AudioSnapshot, AudioSource, AudioStream, Bus, CameraPose, MAX_BUSES, Music,

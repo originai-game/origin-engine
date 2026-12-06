@@ -135,6 +135,10 @@ impl Chunked {
             .cloned()
             .flatten()
     }
+
+    fn try_chunk(&self, c: usize) -> Option<Arc<Chunk>> {
+        self.slots.try_read().ok()?.get(c).cloned().flatten()
+    }
 }
 
 /// The decoded blocks (QOA frames, Opus blocks) of a QOA, chunked or Opus
@@ -158,6 +162,12 @@ impl FrameCache {
             .get(k)
             .cloned()
             .flatten()
+    }
+
+    /// Non-blocking cache lookup for RT audio callbacks. Returns `None` on
+    /// contention or miss so the RT thread never blocks.
+    pub(crate) fn try_get(&self, k: usize) -> Option<Arc<[i16]>> {
+        self.slots.try_lock().ok()?.get(k).cloned().flatten()
     }
 
     /// Whether frame `k` stays decoded for good.
@@ -382,6 +392,21 @@ impl SoundData {
         file.extend_from_slice(&len.to_be_bytes());
         file.extend_from_slice(frame);
         file
+    }
+
+    /// Decodes block `k` off the real-time audio thread (running `ChunkLoader`
+    /// and QOA/Opus codecs safely on the background worker) and populates the
+    /// sound's frame cache.
+    pub(crate) fn decode_block_off_rt(&self, k: usize) -> Option<Arc<[i16]>> {
+        if let Some(hit) = self.cache.as_ref().and_then(|c| c.get(k)) {
+            return Some(hit);
+        }
+        let mut held = Vec::new();
+        let decoded: Arc<[i16]> = self.decode_frame(k, &mut held)?.into();
+        if let Some(cache) = &self.cache {
+            cache.put(k, decoded.clone());
+        }
+        Some(decoded)
     }
 
     /// Decodes block `k` (interleaved samples) where it is read; None when
@@ -1123,6 +1148,15 @@ impl SoundBank {
         bank.pool.iter().map(|(_, s)| s.resident_bytes()).sum()
     }
 
+    /// Non-blocking lookup of a sound handle for RT audio callbacks.
+    pub fn try_get(&self, handle: u64) -> Option<Arc<SoundData>> {
+        if handle == 0 {
+            return None;
+        }
+        let bank = self.inner.try_read().ok()?;
+        bank.pool.get(Handle::from_bits(handle)).ok().cloned()
+    }
+
     /// The sound of a handle, while it is in the bank.
     pub fn get(&self, handle: u64) -> Option<Arc<SoundData>> {
         if handle == 0 {
@@ -1153,33 +1187,38 @@ impl SoundBank {
 }
 
 /// A voice's view of a sound: stereo frames by index, two QOA frames at a
-/// time from the sound's frame cache, decoding one nobody decoded yet.
+/// time from the sound's frame cache, decoding one nobody decoded yet (or
+/// posting a non-blocking [`DecodeRequest`] when running in RT mode).
 pub(crate) struct Reader {
     data: Arc<SoundData>,
     /// Samples per channel in one of the sound's blocks.
     block: u64,
-    slots: [(usize, Arc<[i16]>); 2],
+    slots: [Option<(usize, Arc<[i16]>)>; 2],
     evict: usize,
-    /// A chunked sound's chunk being read and the next.
-    held: Vec<(usize, Arc<Chunk>)>,
+    /// A chunked sound's chunk being read and the next (inline: 0 heap allocs).
+    held: [Option<(usize, Arc<Chunk>)>; 2],
     /// The block the last frame was read from: its first frame, its
     /// frames (0: none) and its slot, so the next frame in it is read
     /// without finding its block again.
     hot: (u64, u64, usize),
+    /// When `Some`, the reader operates in strict RT-safe mode: cache misses
+    /// never perform synchronous decode or `ChunkLoader` I/O and instead push
+    /// a non-blocking request onto `rt_to_decode`.
+    rt_bus: Option<Arc<crate::rt::AudioRtBus>>,
 }
 
-const EMPTY: usize = usize::MAX;
 const SCALE: f32 = 1.0 / 32768.0;
 
 impl Reader {
-    pub fn new(data: Arc<SoundData>) -> Reader {
+    pub fn with_rt(data: Arc<SoundData>, rt_bus: Option<Arc<crate::rt::AudioRtBus>>) -> Reader {
         Reader {
             block: data.block_len(),
             data,
-            slots: [(EMPTY, Arc::from([])), (EMPTY, Arc::from([]))],
+            slots: [None, None],
             evict: 0,
-            held: Vec::new(),
+            held: [None, None],
             hot: (0, 0, 0),
+            rt_bus,
         }
     }
 
@@ -1191,8 +1230,10 @@ impl Reader {
             return (0.0, 0.0);
         }
         let (lo, len, slot) = self.hot;
-        if i.wrapping_sub(lo) < len {
-            return sample(&self.slots[slot].1, (i - lo) as usize * ch, ch);
+        if i.wrapping_sub(lo) < len
+            && let Some((_, buf)) = &self.slots[slot]
+        {
+            return sample(buf, (i - lo) as usize * ch, ch);
         }
         let (buf, at): (&[i16], usize) = match &self.data.storage {
             Storage::Resident(s) => (s, i as usize * ch),
@@ -1200,7 +1241,7 @@ impl Reader {
                 Some(real) => {
                     self.block = real.block_len();
                     self.data = real.clone();
-                    self.slots = [(EMPTY, Arc::from([])), (EMPTY, Arc::from([]))];
+                    self.slots = [None, None];
                     self.hot = (0, 0, 0);
                     return self.frame(i);
                 }
@@ -1209,9 +1250,9 @@ impl Reader {
             Storage::Qoa { .. } | Storage::Chunked(_) | Storage::Opus { .. } => {
                 let k = (i / self.block) as usize;
                 let off = (i % self.block) as usize * ch;
-                let slot = if self.slots[0].0 == k {
+                let slot = if self.slots[0].as_ref().is_some_and(|s| s.0 == k) {
                     0
-                } else if self.slots[1].0 == k {
+                } else if self.slots[1].as_ref().is_some_and(|s| s.0 == k) {
                     1
                 } else {
                     let Some(decoded) = self.load(k) else {
@@ -1221,13 +1262,13 @@ impl Reader {
                     };
                     let s = self.evict;
                     self.evict ^= 1;
-                    self.slots[s] = (k, decoded);
+                    self.slots[s] = Some((k, decoded));
                     s
                 };
                 // The slot the next miss evicts is the one not just used.
                 self.evict = slot ^ 1;
                 self.hot = (k as u64 * self.block, self.block, slot);
-                (&self.slots[slot].1, off)
+                (&self.slots[slot].as_ref().expect("slot just filled").1, off)
             }
         };
         sample(buf, at, ch)
@@ -1242,7 +1283,10 @@ impl Reader {
         let ch = self.data.channels;
         let (buf, lo, len): (&[i16], u64, u64) = match &self.data.storage {
             Storage::Resident(s) => (s, 0, self.data.frames),
-            _ => (&self.slots[self.hot.2].1, self.hot.0, self.hot.1),
+            _ => match &self.slots[self.hot.2] {
+                Some((_, s)) => (s, self.hot.0, self.hot.1),
+                None => return 1,
+            },
         };
         let end = (lo + len).min(self.data.frames).min(i.saturating_add(max));
         if i < lo || i + 1 >= end {
@@ -1269,18 +1313,39 @@ impl Reader {
         end - i
     }
 
-    /// QOA frame `k`: decoded beside the tick, or (a miss) decoded here, to
-    /// the same samples; a pinned frame decoded here is kept for the
-    /// others. None when its chunk is not resident.
+    /// QOA/Opus block `k`: decoded beside the tick, or (a miss) decoded here
+    /// in driven mode; in RT mode (`rt_bus.is_some()`), never blocks or decodes
+    /// synchronously — posts a lock-free `DecodeRequest` to the background
+    /// worker and returns `None` (silence) until resident.
     fn load(&mut self, k: usize) -> Option<Arc<[i16]>> {
         let cache = self.data.cache.as_ref();
+        if let Some(bus) = &self.rt_bus {
+            if let Some(hit) = cache.and_then(|c| c.try_get(k)) {
+                let _ = self.hold_chunk_rt(k);
+                return Some(hit);
+            }
+            if bus
+                .rt_to_decode
+                .try_push(crate::rt::DecodeRequest {
+                    sound: self.data.clone(),
+                    block: k,
+                })
+                .is_err()
+            {
+                bus.dropped_decode
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            return None;
+        }
         if let Some(hit) = cache.and_then(|c| c.get(k)) {
             // A chunked sound's chunk is held as a decode here would hold
             // it (a voice fading out keeps the frames after this one).
             let _ = self.hold_chunk(k);
             return Some(hit);
         }
-        let decoded: Arc<[i16]> = self.data.decode_frame(k, &mut self.held)?.into();
+        let mut held_vec: Vec<(usize, Arc<Chunk>)> = self.held.iter().flatten().cloned().collect();
+        let decoded: Arc<[i16]> = self.data.decode_frame(k, &mut held_vec)?.into();
+        self.held = [held_vec.first().cloned(), held_vec.get(1).cloned()];
         if let Some(c) = cache {
             c.decoding.missed();
             if c.pins(k) {
@@ -1290,6 +1355,24 @@ impl Reader {
         Some(decoded)
     }
 
+    fn hold_chunk_rt(&mut self, k: usize) -> Option<()> {
+        let Storage::Chunked(c) = &self.data.storage else {
+            return None;
+        };
+        let at = k / c.per_chunk;
+        if self.held[0].as_ref().is_some_and(|h| h.0 == at) {
+            return Some(());
+        }
+        let this = if let Some(h) = self.held.iter().flatten().find(|h| h.0 == at) {
+            h.1.clone()
+        } else {
+            c.try_chunk(at)?
+        };
+        let next = c.try_chunk(at + 1).map(|n| (at + 1, n));
+        self.held = [Some((at, this)), next];
+        Some(())
+    }
+
     /// For a chunked sound: holds the chunk frame `k` is in and the next,
     /// as entering it by decoding does.
     fn hold_chunk(&mut self, k: usize) -> Option<()> {
@@ -1297,18 +1380,16 @@ impl Reader {
             return None;
         };
         let at = k / c.per_chunk;
-        if self.held.first().is_some_and(|h| h.0 == at) {
+        if self.held[0].as_ref().is_some_and(|h| h.0 == at) {
             return Some(());
         }
-        let this = match self.held.iter().find(|h| h.0 == at) {
-            Some(h) => h.1.clone(),
-            None => c.chunk(at)?,
+        let this = if let Some(h) = self.held.iter().flatten().find(|h| h.0 == at) {
+            h.1.clone()
+        } else {
+            c.chunk(at)?
         };
-        self.held.clear();
-        self.held.push((at, this));
-        if let Some(next) = c.chunk(at + 1) {
-            self.held.push((at + 1, next));
-        }
+        let next = c.chunk(at + 1).map(|n| (at + 1, n));
+        self.held = [Some((at, this)), next];
         Some(())
     }
 }

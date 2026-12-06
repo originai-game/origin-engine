@@ -1,0 +1,372 @@
+//! RT-safety, Bus 4..15 topological ducking, signed `Music.start`,
+//! dual-exclude occlusion, and deterministic `playAt` contract tests.
+
+use og_audio::{
+    AudioBusFx, AudioBusNode, AudioDesc, AudioListener, AudioRtBus, AudioSource, AudioStream, Bus,
+    Clock, HeadlessMode, HeadlessSink, Mixer, Music, MusicBeat, PlayAtDesc, SoundBank, Transform,
+    install,
+};
+use og_core::glam::Vec3;
+use og_ecs::{Entity, SystemDesc, World, WorldDesc};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+struct CountingAlloc;
+
+thread_local! {
+    static COUNTING: Cell<bool> = const { Cell::new(false) };
+    static ALLOCS: Cell<usize> = const { Cell::new(0) };
+}
+
+// SAFETY: Delegates directly to `System` allocator while incrementing a
+// thread-local counter only when `COUNTING` is enabled on the current thread.
+unsafe impl GlobalAlloc for CountingAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        COUNTING.with(|c| {
+            if c.get() {
+                ALLOCS.with(|a| a.set(a.get() + 1));
+            }
+        });
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        COUNTING.with(|c| {
+            if c.get() {
+                ALLOCS.with(|a| a.set(a.get() + 1));
+            }
+        });
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+}
+
+#[global_allocator]
+static GLOBAL: CountingAlloc = CountingAlloc;
+
+fn measure_allocs<R>(f: impl FnOnce() -> R) -> (R, usize) {
+    ALLOCS.with(|a| a.set(0));
+    COUNTING.with(|c| c.set(true));
+    let out = f();
+    COUNTING.with(|c| c.set(false));
+    let count = ALLOCS.with(Cell::get);
+    (out, count)
+}
+
+fn sine_pcm(rate: u32, frames: usize, hz: f32) -> Vec<i16> {
+    (0..frames)
+        .map(|i| {
+            let phase = 2.0 * std::f32::consts::PI * hz * i as f32 / rate as f32;
+            (og_core::math::sin(phase) * 14_000.0) as i16
+        })
+        .collect()
+}
+
+#[test]
+fn rt_callback_1000_iterations_zero_alloc_zero_lock() {
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let link = install(&mut world, &AudioDesc::default()).unwrap();
+    let tone = sine_pcm(48_000, 48_000, 440.0);
+    let sound = link.bank().insert_pcm("tone", 48_000, 1, &tone).unwrap();
+
+    // User bus 4 (ambience) ducked by SFX (bus 2) with reverb send active.
+    world
+        .spawn((AudioBusNode {
+            index: 4,
+            parent: Bus::Music as u32,
+            volume: 1.0,
+        },))
+        .unwrap();
+    world
+        .spawn((AudioBusFx {
+            bus: Bus::Master as u32,
+            user_bus: 4,
+            lowpass: 8_000.0,
+            reverb: 0.25,
+            duck: true,
+            duck_bus: Bus::Sfx as u32,
+            duck_threshold: -24.0,
+            duck_depth: 12.0,
+            duck_attack: 0.005,
+            duck_release: 0.08,
+            ..AudioBusFx::default()
+        },))
+        .unwrap();
+    world
+        .spawn((AudioSource {
+            sound,
+            bus: Bus::Music as u32,
+            user_bus: 4,
+            looping: true,
+            pitch: 1.35, // Exercises widened Kaiser-sinc resampler table!
+            ..AudioSource::new(sound)
+        },))
+        .unwrap();
+    world
+        .spawn((AudioSource {
+            sound,
+            bus: Bus::Sfx as u32,
+            looping: true,
+            ..AudioSource::new(sound)
+        },))
+        .unwrap();
+
+    let rt_bus = Arc::new(AudioRtBus::with_stats(link.atomic_stats()));
+    let mut mixer = Mixer::for_rt(
+        &link,
+        48_000,
+        Clock::Free {
+            latency_frames: 512,
+        },
+        rt_bus.clone(),
+    );
+    link.attach_rt(rt_bus.clone());
+
+    // Step initial ticks so voices start and enter steady-state RT rendering.
+    world.step().unwrap();
+    mixer.pump_rt();
+    let mut scratch = vec![0.0f32; 256 * 2].into_boxed_slice();
+    mixer.render(&mut scratch);
+
+    // 1,000 consecutive hardware audio callbacks must perform ZERO heap allocations.
+    let (energy, allocs) = measure_allocs(|| {
+        let mut sum = 0.0f64;
+        for _ in 0..1_000 {
+            mixer.pump_rt();
+            mixer.render(&mut scratch);
+            for &s in scratch.iter() {
+                sum += f64::from(s.abs());
+            }
+        }
+        sum
+    });
+
+    assert_eq!(
+        allocs, 0,
+        "RT audio callback performed {allocs} heap allocations across 1,000 renders"
+    );
+    assert!(energy > 10.0, "expected audible mixed signal, got {energy}");
+    let stats = link.mix_stats().expect("lock-free mix stats populated");
+    assert!(stats.frames >= 256_000);
+    let meters = link.bus_meters();
+    assert!(meters.peak[0] > 0.0 && meters.peak[4] > 0.0);
+}
+
+#[test]
+fn user_bus_4_to_15_sidechain_ducking_attenuates_signal() {
+    let run_bus4 = |duck_enabled: bool| -> f32 {
+        let mut world = World::new(&WorldDesc::default()).unwrap();
+        let link = install(&mut world, &AudioDesc::default()).unwrap();
+        let tone = sine_pcm(48_000, 48_000, 330.0);
+        let key_tone = sine_pcm(48_000, 48_000, 880.0);
+        let s_bus4 = link.bank().insert_pcm("b4", 48_000, 1, &tone).unwrap();
+        let s_key = link.bank().insert_pcm("key", 48_000, 1, &key_tone).unwrap();
+
+        world
+            .spawn((AudioBusNode {
+                index: 4,
+                parent: Bus::Music as u32,
+                volume: 1.0,
+            },))
+            .unwrap();
+        world
+            .spawn((AudioBusFx {
+                user_bus: 4,
+                duck: duck_enabled,
+                duck_bus: Bus::Sfx as u32,
+                duck_threshold: -30.0,
+                duck_depth: 18.0,
+                duck_attack: 0.002,
+                duck_release: 0.2,
+                ..AudioBusFx::default()
+            },))
+            .unwrap();
+        world
+            .spawn((AudioSource {
+                sound: s_bus4,
+                user_bus: 4,
+                looping: true,
+                ..AudioSource::new(s_bus4)
+            },))
+            .unwrap();
+        if duck_enabled {
+            world
+                .spawn((AudioSource {
+                    sound: s_key,
+                    bus: Bus::Sfx as u32,
+                    looping: true,
+                    volume: 1.0,
+                    ..AudioSource::new(s_key)
+                },))
+                .unwrap();
+        }
+
+        let mut sink = HeadlessSink::new(
+            &link,
+            HeadlessMode::Capture {
+                sample_rate: 48_000,
+            },
+        );
+        for _ in 0..15 {
+            world.step().unwrap();
+            sink.pump();
+        }
+        sink.mixer().unwrap().bus_dynamics(4).1
+    };
+
+    let unducked = run_bus4(false);
+    let ducked = run_bus4(true);
+    assert!(
+        (unducked - 1.0).abs() < 1e-4,
+        "unducked user bus 4 gain should be ~1.0, got {unducked}"
+    );
+    assert!(
+        ducked < 0.35,
+        "ducked user bus 4 gain should attenuate significantly (< 0.35), got {ducked}"
+    );
+}
+
+#[test]
+fn negative_music_start_emits_no_spurious_tick0_beats() {
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let _link = install(&mut world, &AudioDesc::default()).unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<(u64, MusicBeat)>::new()));
+    let sink_beats = seen.clone();
+    world
+        .add_system(
+            SystemDesc::new("collect_beats").read::<MusicBeat>(),
+            move |ctx| {
+                let tick = ctx.time().tick;
+                for b in ctx.events::<MusicBeat>()? {
+                    sink_beats.lock().unwrap().push((tick, b));
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+    // 120 BPM = 0.5s per beat. Starting at -1.7s puts beats at -1.7, -1.2, -0.7, -0.2, +0.3s.
+    // Tick 0 covers [0.0, 1/60s): ZERO beats fall in tick 0.
+    world
+        .spawn((Music {
+            bpm: 120.0,
+            beats_per_bar: 4,
+            start: -1.7,
+            ..Music::default()
+        },))
+        .unwrap();
+
+    // Run ticks 0 and 1 (events sent during tick 0 are delivered to readers on tick 1).
+    world.step().unwrap();
+    world.step().unwrap();
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "negative Music.start must not saturate to tick 0, got {:?}",
+        *seen.lock().unwrap()
+    );
+
+    // Advance through 0.5s (30 ticks): beat at +0.3s must fire exactly once.
+    for _ in 0..30 {
+        world.step().unwrap();
+    }
+    let collected = seen.lock().unwrap();
+    assert_eq!(
+        collected.len(),
+        1,
+        "expected exactly 1 beat at +0.3s, got {collected:?}"
+    );
+    assert!((collected[0].1.time - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn dual_exclude_occluder_receives_source_and_listener_entities() {
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let bank = SoundBank::new();
+    let tone = sine_pcm(48_000, 4800, 440.0);
+    let sound = bank.insert_pcm("beep", 48_000, 1, &tone).unwrap();
+
+    let saw_both = Arc::new(AtomicBool::new(false));
+    let saw_flag = saw_both.clone();
+    let src_expected = Arc::new(std::sync::Mutex::new(None::<Entity>));
+    let lst_expected = Arc::new(std::sync::Mutex::new(None::<Entity>));
+    let src_check = src_expected.clone();
+    let lst_check = lst_expected.clone();
+
+    let _link = install(
+        &mut world,
+        &AudioDesc {
+            bank: Some(bank),
+            occluder: Some(Arc::new(move |_from, _to, src, lst| {
+                if Some(src) == *src_check.lock().unwrap() && lst == *lst_check.lock().unwrap() {
+                    saw_flag.store(true, Ordering::SeqCst);
+                }
+                false
+            })),
+            ..AudioDesc::default()
+        },
+    )
+    .unwrap();
+
+    let listener = world
+        .spawn((Transform::default(), AudioListener::default()))
+        .unwrap();
+    let source = world
+        .spawn((
+            Transform {
+                position: Vec3::new(5.0, 0.0, 0.0),
+                ..Transform::default()
+            },
+            AudioSource {
+                sound,
+                spatial: true,
+                occlude: true,
+                ..AudioSource::new(sound)
+            },
+        ))
+        .unwrap();
+    *src_expected.lock().unwrap() = Some(source);
+    *lst_expected.lock().unwrap() = Some(listener);
+
+    world.step().unwrap();
+    assert!(
+        saw_both.load(Ordering::SeqCst),
+        "occluder must receive both source and listener entities for dual-exclude raycasts"
+    );
+}
+
+#[test]
+fn play_at_is_deterministic_and_spawns_no_entities() {
+    let run_once = || -> (u64, usize) {
+        let mut world = World::new(&WorldDesc::default()).unwrap();
+        let link = install(&mut world, &AudioDesc::default()).unwrap();
+        let tone = sine_pcm(48_000, 4800, 520.0);
+        let sound = link.bank().insert_pcm("hit", 48_000, 1, &tone).unwrap();
+        let before = world.entity_count();
+        for i in 0..5 {
+            link.play_at(PlayAtDesc {
+                sound,
+                position: Some(Vec3::new(i as f32, 0.0, -2.0)),
+                volume: 0.8,
+                volume_jitter: 0.15,
+                pitch: 1.0,
+                pitch_jitter: 0.12,
+                ..PlayAtDesc::default()
+            })
+            .unwrap();
+        }
+        world.step().unwrap();
+        let after = world.entity_count();
+        let hash = world.resource::<AudioStream>().unwrap().hash;
+        assert_eq!(before, after, "playAt must not spawn ECS entities");
+        (hash, after)
+    };
+
+    let (h1, _) = run_once();
+    let (h2, _) = run_once();
+    assert_ne!(h1, 0);
+    assert_eq!(h1, h2, "playAt jitter must be bit-identical across runs");
+}

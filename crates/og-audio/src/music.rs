@@ -51,15 +51,18 @@ pub(crate) fn install(world: &mut World) -> Result<()> {
                 let per_bar = u64::from(m.beats_per_bar.max(1));
                 let (b0, len) = beat_at(&m, t0);
                 // The beats whose time falls in this tick (each in exactly one tick).
-                let tick_of = |t: f64| (t * rate + 1e-7).floor() as u64;
+                // Use signed `i64` so negative `Music.start` pre-roll beats never
+                // saturate to tick 0 and fire spuriously on tick 0.
+                let tick_of = |t: f64| (t * rate + 1e-7).floor() as i64;
+                let cur_tick = time.tick as i64;
                 let mut n = (b0.floor() - 1.0).max(0.0);
                 loop {
                     let t = m.start + n * len;
                     let k = tick_of(t);
-                    if k > time.tick {
+                    if k > cur_tick {
                         break;
                     }
-                    if k == time.tick {
+                    if k >= 0 && k == cur_tick {
                         let i = n as u64;
                         ctx.send(MusicBeat {
                             entity: e.to_bits(),

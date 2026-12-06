@@ -6,6 +6,8 @@
 use crate::command::{
     Command, FLAG_LOOP, FLAG_PRESENTATION, FLAG_SPATIAL, Op, TickPacket, encode, fx,
 };
+use crate::play_at::PlayAtDesc;
+use crate::rt::{AtomicMixStats, AudioRtBus, BusMeterSnapshot};
 use crate::schema::{
     Audio, AudioBusFx, AudioBusNode, AudioEvent, AudioEventVoice, AudioListener, AudioMix,
     AudioPlayback, AudioSnapshot, AudioSource, AudioStream, BUS_COUNT, CameraPose, GRAPH_LEN,
@@ -35,8 +37,10 @@ pub const SYSTEM_NAME: &str = "og.audio";
 pub const MAX_QUEUED_PACKETS: usize = 1024;
 
 /// Whether something solid stands between a source and the listener (the
-/// host casts a physics ray); `og.AudioSource.occlude` asks it.
-pub type Occluder = Arc<dyn Fn(Vec3, Vec3) -> bool + Send + Sync>;
+/// host casts a physics ray); `og.AudioSource.occlude` asks it. Receives
+/// `(source_pos, listener_pos, source_entity, listener_entity)` so both
+/// endpoints' own colliders are excluded (fixing large-collider self-occlusion).
+pub type Occluder = Arc<dyn Fn(Vec3, Vec3, Entity, Option<Entity>) -> bool + Send + Sync>;
 
 /// How audio joins a world.
 #[derive(Clone, Default)]
@@ -82,6 +86,13 @@ struct LinkState {
     /// multiplied by AudioSnapshot gains). Presentation-only: never enters AudioStream
     /// or world_hash.
     local_bus_sent: [f32; BUS_COUNT],
+    /// Optional lock-free RT bus for native `DeviceSink`: when set, `publish`
+    /// pushes packets directly into `rt_bus.sim_to_rt` so the audio callback
+    /// never locks `LinkState`.
+    rt_bus: Option<Arc<AudioRtBus>>,
+    /// Deterministic fire-and-forget spatial one-shots queued via `og.audio.playAt`
+    /// during the current tick and consumed by `og.audio` into the hashed command stream.
+    play_at_queue: Vec<PlayAtDesc>,
 }
 
 /// The ticks a rollback runs again (presentation only: nothing here reaches
@@ -112,7 +123,7 @@ pub struct AudioLink {
     bank: SoundBank,
     tick_rate: u32,
     listen: crate::listen::Listen,
-    mix_stats: Arc<Mutex<Option<crate::mixer::MixStats>>>,
+    atomic_stats: Arc<AtomicMixStats>,
     /// Presentation-side output latency reported by the host audio sink
     /// (`f64::to_bits`). Strictly outside ECS/snapshots/world_hash.
     output_latency_bits: Arc<AtomicU64>,
@@ -180,9 +191,44 @@ impl AudioLink {
         &self.listen
     }
 
-    /// The sink mixer's latest counters, once a mixer has rendered into this link.
+    /// Queues a deterministic one-shot spatial (or 2D) SFX (`og.audio.playAt`)
+    /// without spawning an ECS entity. Consumed on the current tick by `og.audio`
+    /// with deterministic seeded jitter and hashed into `og.AudioStream.hash`.
+    pub fn play_at(&self, desc: PlayAtDesc) -> std::result::Result<(), String> {
+        if !desc.volume.is_finite()
+            || desc.volume < 0.0
+            || !desc.pitch.is_finite()
+            || desc.pitch <= 0.0
+            || !desc.volume_jitter.is_finite()
+            || !desc.pitch_jitter.is_finite()
+        {
+            return Err("playAt requires finite volume >= 0, pitch > 0, and finite jitter".into());
+        }
+        if desc.sound == 0 {
+            return Ok(());
+        }
+        self.state
+            .lock()
+            .expect("audio link")
+            .play_at_queue
+            .push(desc);
+        Ok(())
+    }
+
+    pub(crate) fn take_play_at(&self) -> Vec<PlayAtDesc> {
+        let mut s = self.state.lock().expect("audio link");
+        std::mem::take(&mut s.play_at_queue)
+    }
+
+    /// The sink mixer's latest counters, once a mixer has rendered into this link
+    /// (lock-free atomic read).
     pub fn mix_stats(&self) -> Option<crate::mixer::MixStats> {
-        *self.mix_stats.lock().expect("audio mix stats")
+        self.atomic_stats.load()
+    }
+
+    /// Lock-free snapshot of all 16 buses' latest peak and RMS levels.
+    pub fn bus_meters(&self) -> BusMeterSnapshot {
+        self.atomic_stats.bus_meters()
     }
 
     /// Reports the host audio device + ring buffer latency in seconds (presentation-only).
@@ -203,8 +249,19 @@ impl AudioLink {
         f64::from_bits(self.output_latency_bits.load(Ordering::Relaxed))
     }
 
-    pub(crate) fn mix_stats_slot(&self) -> Arc<Mutex<Option<crate::mixer::MixStats>>> {
-        self.mix_stats.clone()
+    pub fn atomic_stats(&self) -> Arc<AtomicMixStats> {
+        self.atomic_stats.clone()
+    }
+
+    /// Attaches a lock-free [`AudioRtBus`] for real-time audio hardware callbacks.
+    pub fn attach_rt(&self, rt_bus: Arc<AudioRtBus>) {
+        let mut s = self.state.lock().expect("audio link");
+        s.attached = true;
+        s.capture = false;
+        s.resync = true;
+        s.local_bus_sent = [-1.0; BUS_COUNT];
+        s.packets.clear();
+        s.rt_bus = Some(rt_bus);
     }
 
     /// Starts queueing packets for a sink. The next tick sends a resync
@@ -232,6 +289,7 @@ impl AudioLink {
         s.attached = false;
         s.packets.clear();
         s.feedback.clear();
+        s.rt_bus = None;
     }
 
     pub fn attached(&self) -> bool {
@@ -398,6 +456,14 @@ impl AudioLink {
         if packet.commands.is_empty() && packet.live.is_none() {
             return;
         }
+        if let Some(rt_bus) = &s.rt_bus {
+            if rt_bus.sim_to_rt.try_push(packet).is_err() {
+                rt_bus.dropped_rt.fetch_add(1, Ordering::Relaxed);
+                s.dropped += 1;
+                s.resync = true;
+            }
+            return;
+        }
         if !s.capture && s.packets.len() >= MAX_QUEUED_PACKETS {
             s.packets.pop_front();
             s.dropped += 1;
@@ -501,7 +567,7 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
             bank: desc.bank.clone().unwrap_or_default(),
             tick_rate,
             listen: crate::listen::Listen::default(),
-            mix_stats: Arc::new(Mutex::new(None)),
+            atomic_stats: Arc::new(AtomicMixStats::new()),
             output_latency_bits: Arc::new(AtomicU64::new(0.0f64.to_bits())),
         },
     };

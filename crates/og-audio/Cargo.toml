@@ -29,3 +29,7 @@ device = ["dep:cpal"]
 [[test]]
 name = "tests"
 path = "tests/it/main.rs"
+
+[[test]]
+name = "rt_safety"
+path = "tests/rt_safety.rs"

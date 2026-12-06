@@ -1,16 +1,23 @@
 //! The default output device through cpal (feature `device`), the sink every
-//! native host opens. The callback owns the render: it drains the link,
-//! pushes the packets into a free-clock mixer and renders the device's
-//! buffer.
+//! native host opens.
+//!
+//! Strictly RT-safe: the audio hardware callback owns the [`Mixer`] directly
+//! (0 mutex locks), drains packets through the lock-free [`AudioRtBus`] SPSC
+//! ring, renders into a pre-allocated fixed scratch buffer in `RT_MAX_BLOCK`
+//! chunks (0 heap allocations), and offloads any chunk/codec decode misses to
+//! [`AudioDecodeWorker`] (0 blocking I/O).
 
+use crate::mixer::RT_MAX_BLOCK;
+use crate::rt::{AudioDecodeWorker, AudioRtBus};
 use crate::{AudioLink, Clock, MixStats, Mixer};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 
 pub struct DeviceSink {
     _stream: cpal::Stream,
-    mixer: Arc<Mutex<Mixer>>,
+    _decode_worker: AudioDecodeWorker,
+    rt_bus: Arc<AudioRtBus>,
     link: AudioLink,
     sample_rate: u32,
     name: String,
@@ -29,31 +36,31 @@ fn callback_latency(info: &cpal::OutputCallbackInfo) -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
+/// Strictly 0-lock, 0-allocation RT hardware callback body.
 fn fill<T: cpal::SizedSample + cpal::FromSample<f32>>(
     out: &mut [T],
     channels: usize,
-    mixer: &Mutex<Mixer>,
-    link: &AudioLink,
-    scratch: &mut Vec<f32>,
+    mixer: &mut Mixer,
+    scratch: &mut [f32],
 ) {
-    let frames = out.len() / channels.max(1);
-    scratch.resize(frames * 2, 0.0);
-    if let Ok(mut m) = mixer.lock() {
-        m.pump(link);
-        m.render(scratch);
-    } else {
-        scratch.fill(0.0);
-    }
-    for (f, frame) in out.chunks_exact_mut(channels).enumerate() {
-        let (l, r) = (scratch[f * 2], scratch[f * 2 + 1]);
-        for (c, s) in frame.iter_mut().enumerate() {
-            let v = match (channels, c) {
-                (1, _) => 0.5 * (l + r),
-                (_, 0) => l,
-                (_, 1) => r,
-                _ => 0.0,
-            };
-            *s = T::from_sample(v);
+    let channels = channels.max(1);
+    mixer.pump_rt();
+    let max_frames = (scratch.len() / 2).max(1);
+    for chunk in out.chunks_mut(max_frames * channels) {
+        let frames = chunk.len() / channels;
+        let stereo = &mut scratch[..frames * 2];
+        mixer.render(stereo);
+        for (f, frame) in chunk.chunks_exact_mut(channels).enumerate() {
+            let (l, r) = (stereo[f * 2], stereo[f * 2 + 1]);
+            for (c, s) in frame.iter_mut().enumerate() {
+                let v = match (channels, c) {
+                    (1, _) => 0.5 * (l + r),
+                    (_, 0) => l,
+                    (_, 1) => r,
+                    _ => 0.0,
+                };
+                *s = T::from_sample(v);
+            }
         }
     }
 }
@@ -76,25 +83,27 @@ impl DeviceSink {
         let sample_rate = config.sample_rate;
         // 40 ms of latency absorbs the engine thread's frame jitter.
         let buffer_frames = sample_rate / 25;
-        let mixer = Arc::new(Mutex::new(Mixer::for_link(
+        let rt_bus = Arc::new(AudioRtBus::with_stats(link.atomic_stats()));
+        let decode_worker = AudioDecodeWorker::spawn(rt_bus.clone());
+        let mut mixer = Mixer::for_rt(
             link,
             sample_rate,
             Clock::Free {
                 latency_frames: buffer_frames,
             },
-        )));
+            rt_bus.clone(),
+        );
         let device_latency = Arc::new(AtomicU64::new(0f64.to_bits()));
-        link.attach();
+        link.attach_rt(rt_bus.clone());
         let err = |e: cpal::StreamError| eprintln!("og-audio: output stream error: {e}");
-        let (m, l) = (mixer.clone(), link.clone());
         let (lat_f, lat_i) = (device_latency.clone(), device_latency.clone());
-        let mut scratch = Vec::new();
+        let mut scratch = vec![0.0f32; RT_MAX_BLOCK * 2].into_boxed_slice();
         let stream = match supported.sample_format() {
             cpal::SampleFormat::F32 => device.build_output_stream::<f32, _, _>(
                 &config,
                 move |out, info| {
                     lat_f.store(callback_latency(info).to_bits(), Ordering::Relaxed);
-                    fill(out, channels, &m, &l, &mut scratch)
+                    fill(out, channels, &mut mixer, &mut scratch)
                 },
                 err,
                 None,
@@ -103,7 +112,7 @@ impl DeviceSink {
                 &config,
                 move |out, info| {
                     lat_i.store(callback_latency(info).to_bits(), Ordering::Relaxed);
-                    fill(out, channels, &m, &l, &mut scratch)
+                    fill(out, channels, &mut mixer, &mut scratch)
                 },
                 err,
                 None,
@@ -114,7 +123,8 @@ impl DeviceSink {
         stream.play().map_err(|e| format!("play: {e}"))?;
         Ok(DeviceSink {
             _stream: stream,
-            mixer,
+            _decode_worker: decode_worker,
+            rt_bus,
             link: link.clone(),
             sample_rate,
             name,
@@ -129,9 +139,9 @@ impl DeviceSink {
             + f64::from_bits(self.device_latency.load(Ordering::Relaxed))
     }
 
-    /// The mixer's counters.
+    /// The mixer's counters (lock-free atomic read).
     pub fn stats(&self) -> MixStats {
-        self.mixer.lock().map(|m| m.stats()).unwrap_or_default()
+        self.rt_bus.stats.load().unwrap_or_default()
     }
 
     /// The device's name.

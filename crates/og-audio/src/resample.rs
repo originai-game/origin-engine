@@ -123,6 +123,17 @@ fn polyphase(phases: usize, reach: usize, spread: f64) -> Vec<f32> {
     out
 }
 
+/// Number of precomputed widened buckets (`spread = 1 + k / SPREAD_STEPS`,
+/// covering `1.0..=SINC_MAX_SPREAD`).
+const WIDE_BUCKETS: usize = ((SINC_MAX_SPREAD - 1.0) * SPREAD_STEPS) as usize + 1;
+
+/// Pre-warms the narrow and all widened Kaiser-sinc tables up front so the RT
+/// audio callback never allocates or locks on first pitched voice.
+pub fn prewarm_tables() {
+    let _ = narrow();
+    let _ = wide_tables();
+}
+
 /// The pitch ≤ 1 table: [`SINC_PHASES`] + 1 rows of [`SINC_TAPS`].
 fn narrow() -> &'static [f32] {
     static TABLE: OnceLock<Vec<f32>> = OnceLock::new();
@@ -135,24 +146,28 @@ pub(crate) struct Wide {
     weights: Vec<f32>,
 }
 
-/// The table of width bucket `k` (spread 1 + k/8), built on first use.
-fn wide(k: usize) -> std::sync::Arc<Wide> {
-    use std::sync::{Arc, Mutex};
-    static WIDE: Mutex<Vec<Option<Arc<Wide>>>> = Mutex::new(Vec::new());
-    let mut all = WIDE.lock().unwrap_or_else(|e| e.into_inner());
-    if all.len() <= k {
-        all.resize(k + 1, None);
-    }
-    all[k]
-        .get_or_insert_with(|| {
-            let spread = 1.0 + k as f64 / SPREAD_STEPS;
-            let reach = (SINC_ZEROS as f64 * spread).ceil() as usize;
-            Arc::new(Wide {
-                reach,
-                weights: polyphase(WIDE_PHASES, reach, spread),
+fn wide_tables() -> &'static [Wide] {
+    static WIDE: OnceLock<Box<[Wide]>> = OnceLock::new();
+    WIDE.get_or_init(|| {
+        (0..WIDE_BUCKETS)
+            .map(|k| {
+                let spread = 1.0 + k as f64 / SPREAD_STEPS;
+                let reach = (SINC_ZEROS as f64 * spread).ceil() as usize;
+                Wide {
+                    reach,
+                    weights: polyphase(WIDE_PHASES, reach, spread),
+                }
             })
-        })
-        .clone()
+            .collect::<Vec<_>>()
+            .into_boxed_slice()
+    })
+}
+
+/// The table of width bucket `k` (spread 1 + k/8), lock-free and allocation-free.
+#[inline]
+fn wide(k: usize) -> &'static Wide {
+    let tables = wide_tables();
+    &tables[k.min(tables.len() - 1)]
 }
 
 /// A voice's loop region, as its playhead wraps.
@@ -188,8 +203,6 @@ pub(crate) struct History {
     vi: u64,
     i: u64,
     valid: bool,
-    /// The widened table in use and its width bucket.
-    wide: Option<(usize, std::sync::Arc<Wide>)>,
     /// The step the bucket and reach were worked out for.
     step: f64,
     bucket: usize,
@@ -205,7 +218,6 @@ impl History {
             vi: 0,
             i: 0,
             valid: false,
-            wide: None,
             step: 1.0,
             bucket: 0,
             reach: SINC_ZEROS as u64,
@@ -307,15 +319,12 @@ impl History {
                 (SINC_ZEROS as f64 * (1.0 + self.bucket as f64 / SPREAD_STEPS)).ceil() as u64;
         }
         let bucket = self.bucket;
-        if bucket != 0 && self.wide.as_ref().is_none_or(|w| w.0 != bucket) {
-            self.wide = Some((bucket, wide(bucket)));
-        }
-        // Out of `self` while the ring fills, and back after.
-        let wide = if bucket != 0 { self.wide.take() } else { None };
-        self.render_with(reader, region, at, step, out, wide.as_ref().map(|w| &*w.1));
-        if wide.is_some() {
-            self.wide = wide;
-        }
+        let w = if bucket != 0 {
+            Some(wide(bucket))
+        } else {
+            None
+        };
+        self.render_with(reader, region, at, step, out, w);
     }
 
     fn render_with(
