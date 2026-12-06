@@ -194,8 +194,10 @@ impl Views {
                             levels,
                         ),
                     };
-                    // The upsample's radius, one texel, as the frame's.
-                    let u = [intensity.max(0.0), 1.0];
+                    // The chain's levels each add the glow once, so the
+                    // intensity is divided by them (post.rs `write_uniform`);
+                    // the upsample's radius, one texel, as the frame's.
+                    let u = [intensity.max(0.0) / levels as f32, 1.0];
                     for uniform in &g.uniforms {
                         crate::traffic::write_buffer(queue, uniform, 0, bytemuck::cast_slice(&u));
                     }

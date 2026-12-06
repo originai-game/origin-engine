@@ -34,13 +34,6 @@ pub(super) fn aces(g: &mut GfxScene) -> Result<(), String> {
     Ok(())
 }
 
-/// `post-bloom@unreal`: three.js's UnrealBloomPass chain (radius 0.5) in
-/// place of the compute one: a wider, softer halo.
-pub(super) fn unreal(g: &mut GfxScene) -> Result<(), String> {
-    g.scene.look.post.bloom_unreal = Some(0.5);
-    Ok(())
-}
-
 /// `post-bloom@zoom-blur`: a zoom blur towards a point left of and above
 /// the centre (strength 0.15): the lanterns streak along the lines to it,
 /// and bloom, after the blur, glows round the streaks.

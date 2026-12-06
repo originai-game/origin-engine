@@ -15,7 +15,6 @@ mod square;
 pub const SCENES: &[SceneDef] = &[
     SceneDef::new("post-bloom", bloom::bloom).variants(&[
         Variant::path("neutral", bloom::neutral),
-        Variant::path("unreal", bloom::unreal),
         Variant::look("zoom-blur", bloom::zoom_blur),
         Variant::look("aces", bloom::aces),
     ]),

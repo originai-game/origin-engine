@@ -244,7 +244,7 @@ pub(crate) struct PassDecisions<'a> {
     pub custom_posts: u32,
     pub auto_exposure: bool,
     pub bloom: bool,
-    /// The bloom chain in compute (`bloom_spd.rs`, when Caps::COMPUTE & !unreal).
+    /// The bloom chain in compute (`bloom_spd.rs`, with Caps::COMPUTE).
     pub compute_bloom: bool,
     /// The bloom chain's levels (`post::bloom_levels`).
     pub bloom_levels: u32,

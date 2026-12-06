@@ -690,14 +690,6 @@ pub struct PostEffects {
     /// near-field bounce over it where the quality draws it (`ssgi.rs`;
     /// `None`: off).
     pub gi: Option<crate::GlobalIllumination>,
-    /// `Some(radius)`: [`PostEffects::bloom`] as three.js UnrealBloomPass
-    /// (luminance high pass, five Gaussian mips mixed by `radius`, the knee
-    /// as its smoothWidth and the intensity as its strength); `None`: the
-    /// soft-knee, 13-tap chain.
-    pub bloom_unreal: Option<f32>,
-    /// With [`PostEffects::bloom_unreal`]: the per-channel contrast
-    /// `0.18 · (c / 0.18)^k` the high pass sees (1 or 0 = none).
-    pub bloom_contrast: f32,
     /// What auto exposure ([`Exposure::Auto`]) meters.
     pub exposure_meter: ExposureMeter,
 }
@@ -724,8 +716,6 @@ impl Default for PostEffects {
             flash: None,
             ssr: Some(crate::ScreenSpaceReflections::default()),
             gi: Some(crate::GlobalIllumination::default()),
-            bloom_unreal: None,
-            bloom_contrast: 1.0,
             exposure_meter: ExposureMeter::default(),
         }
     }

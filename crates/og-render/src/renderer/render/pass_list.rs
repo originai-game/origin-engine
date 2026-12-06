@@ -122,8 +122,7 @@ impl Renderer {
                 custom_posts: effects.custom_posts.len() as u32,
                 auto_exposure,
                 bloom,
-                compute_bloom: post_fx.bloom_unreal.is_none()
-                    && self.info.caps.contains(Caps::COMPUTE),
+                compute_bloom: self.info.caps.contains(Caps::COMPUTE),
                 bloom_levels: {
                     let (pw, ph) = self.history_size();
                     post::bloom_levels(pw, ph)

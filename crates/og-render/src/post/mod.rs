@@ -142,7 +142,6 @@ struct PostUniform {
     vignette: [f32; 4],
     grain: [f32; 4],
     flash: [f32; 4],
-    unreal: [f32; 4],
     hdr: [f32; 4],
     /// The lens flare (`flare.rs`): x its intensity (0: off), y 1 with the
     /// starburst, z the starburst's turn with the camera.

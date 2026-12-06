@@ -15,7 +15,6 @@ struct Post {
   vignette: vec4<f32>,
   grain: vec4<f32>,
   flash: vec4<f32>,
-  unreal: vec4<f32>,
   hdr: vec4<f32>,
   flare: vec4<f32>,
 };

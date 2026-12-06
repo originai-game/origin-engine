@@ -55,12 +55,6 @@
       "visibility": "public"
     },
     {
-      "path": "vulkan/bloom-unreal.png",
-      "sha256": "30f2361065d2c6b93ae2e24167ff69fb4964dbcb821fae652346edffd0629e27",
-      "size": 1044682,
-      "visibility": "public"
-    },
-    {
       "path": "vulkan/clouds-fair.png",
       "sha256": "63f0dfb484012d6ec20989d9d3d1551fc03d3af2081500354b6dc97a4684ba8b",
       "size": 837767,
@@ -574,12 +568,6 @@
       "path": "webgpu-dawn/aurora-breakup.png",
       "sha256": "597e215c2bb0693dfbf1e4ec6a0d113aa72b4a27aeb7f6b6906fc83773c92aa4",
       "size": 940579,
-      "visibility": "public"
-    },
-    {
-      "path": "webgpu-dawn/bloom-unreal.png",
-      "sha256": "43bf3b8971399c4ad74e355fb948e9e4f83063e75e191bd67897bb26a68e9ed8",
-      "size": 1134790,
       "visibility": "public"
     },
     {

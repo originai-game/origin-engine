@@ -241,9 +241,6 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         knee: s.bloom_knee,
         intensity: s.bloom_intensity,
     });
-    let radius = s.bloom_radius;
-    scene.look.post.bloom_unreal = (radius >= 0.0).then(|| radius.min(1.0));
-    scene.look.post.bloom_contrast = s.bloom_contrast.clamp(0.5, 2.0);
     scene.look.post.tonemap = if s.tone_mapped {
         match s.tone_mapping {
             crate::host::wire::ToneMapping::Agx => og_render::Tonemap::Agx,

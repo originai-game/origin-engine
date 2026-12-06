@@ -70,32 +70,13 @@ impl PostPasses {
         self.exposure_hist
             .write_params(queue, untonemapped, post.exposure_meter);
         let lit_bloom = post.bloom.filter(|b| b.intensity > 0.0);
+        // Every blur level adds the same DC energy to the pyramid, so what
+        // the chain adds back is divided by its levels once: an intensity
+        // of 0.3 adds 30%, the lit image's bloom and the 2D glow alike.
+        let levels = super::super::bloom_levels(size.0, size.1) as f32;
         let bloom = match (lit_bloom, post.glow.filter(|_| glow)) {
-            // UnrealBloomPass: the mips are stored weighted, so the top
-            // level is their mix; the additive copy multiplies it by the
-            // strength again (its alpha, strength times the weights' sum).
-            (Some(b), _) => match post.bloom_unreal {
-                Some(r) => {
-                    let sum: f32 = (0..5)
-                        .map(|i| {
-                            let f = 1.0 - 0.2 * i as f32;
-                            f + (1.2 - 2.0 * f) * r
-                        })
-                        .sum();
-                    [b.threshold, b.knee, b.intensity * b.intensity * sum, 0.0]
-                }
-                // Every normalized blur level contributes the same DC
-                // energy to the additive pyramid. Divide that sum once:
-                // intensity 0.3 means 30%, not 150% at five levels and
-                // 180% at six. The authored Unreal chain has its own weights.
-                None => [
-                    b.threshold,
-                    b.knee,
-                    b.intensity / super::super::bloom_levels(size.0, size.1) as f32,
-                    0.0,
-                ],
-            },
-            (None, Some(g)) => [1.0, 0.5, g.intensity.max(0.0), 0.0],
+            (Some(b), _) => [b.threshold, b.knee, b.intensity / levels, 0.0],
+            (None, Some(g)) => [1.0, 0.5, g.intensity.max(0.0) / levels, 0.0],
             // The lens flare alone reads the chain's first level: the lit
             // image unthresholded (the flare's own thresholds decide), and
             // the tone curve adds none of it as bloom.
@@ -122,10 +103,13 @@ impl PostPasses {
         let flash = post.flash.map_or([0.0; 4], |f| {
             f.color.extend(f.amount.clamp(0.0, 1.0)).to_array()
         });
-        // Relative weight for the 2D glow buffer in the shared bloom chain so
-        // `post.glow.intensity` is honored independently of 3D `post.bloom.intensity`.
+        // The 2D glow buffer's weight in the shared chain, relative to the
+        // weight the chain is added back with: `post.glow.intensity` of the
+        // glow comes back, whatever `post.bloom.intensity` is.
         let glow_scale = match (lit_bloom, post.glow.filter(|_| glow)) {
-            (Some(_), Some(g)) if bloom[2] > 0.0 => g.intensity.max(0.0) / bloom[2].max(1e-4),
+            (Some(_), Some(g)) if bloom[2] > 0.0 => {
+                g.intensity.max(0.0) / levels / bloom[2].max(1e-4)
+            }
             (None, Some(g)) if g.intensity > 0.0 => 1.0,
             _ => 0.0,
         };
@@ -163,19 +147,6 @@ impl PostPasses {
             vignette: v.color.extend(ca).to_array(),
             grain: [grain, grain_size, seed, sharpen],
             flash,
-            unreal: match (lit_bloom, post.bloom_unreal) {
-                (Some(_), Some(r)) => [
-                    1.0,
-                    r,
-                    (size.0 / 2).max(1) as f32,
-                    if post.bloom_contrast > 0.0 {
-                        post.bloom_contrast
-                    } else {
-                        1.0
-                    },
-                ],
-                _ => [0.0; 4],
-            },
             flare: flare.map_or([0.0; 4], |(f, turn)| {
                 [f.intensity.max(0.0), f.starburst as u32 as f32, turn, 0.0]
             }),

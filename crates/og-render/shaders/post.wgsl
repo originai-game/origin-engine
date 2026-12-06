@@ -17,7 +17,6 @@ struct Post {
   vignette: vec4<f32>,  // rgb: vignette colour, w: chromatic aberration at the corners (uv units, 0 off)
   grain: vec4<f32>,     // x: grain intensity (0 off), y: its size in pixels, z: its seed (0..1), w: the sharpening's strength (0 off)
   flash: vec4<f32>,     // rgb: flash colour, w: amount (0 off)
-  unreal: vec4<f32>,    // x: 1 for three.js UnrealBloomPass bloom, y: its radius, z: the first bloom level's width, w: the contrast its high pass sees
   hdr: vec4<f32>,       // the HDR curves (post/display.rs `curve`): x headroom (0 SDR), y ACES and z AgX input scales
   flare: vec4<f32>,     // the lens flare (lens_flare.wgsl): x intensity (0 off), y 1 with the starburst, z its turn with the camera
 };
@@ -235,68 +234,10 @@ fn bloom_tap(uv: vec2<f32>) -> vec3<f32> {
   return s.rgb;
 }
 
-// three.js UnrealBloomPass (post.unreal.x). Mip i (0..4) is a Gaussian of
-// kernel radius 3 + 2i (sigma the same, taps 0..radius-1 each way) in its own
-// texels, run on mip i-1 (mip 0: the high pass at half resolution). Level i
-// stores mip i times its mix weight, mix(f, 1.2 - f, radius), f = 1 - 0.2 i;
-// the upsamples then add the levels (bilinear, as the composite reads them).
-fn unreal_weight(level: i32) -> f32 {
-  let f = 1.0 - 0.2 * f32(level);
-  return mix(f, 1.2 - f, post.unreal.y);
-}
-
-fn unreal_tap(i: i32, k: i32) -> f32 {
-  let x = f32(i);
-  let r = f32(k);
-  return 0.39894 * exp(-0.5 * x * x / (r * r)) / r;
-}
-
-// LuminosityHighPassShader: the colour where its luminance passes
-// smoothstep(threshold, threshold + smoothWidth), else black. `lit` is the
-// lit colour before exposure: graded first (0.18 (c / 0.18)^contrast per
-// channel), then exposed, so the threshold stays an exposed brightness.
-fn unreal_high_pass(lit: vec3<f32>) -> vec3<f32> {
-  let c = 0.18 * pow(max(lit, vec3<f32>(0.0)) / 0.18, vec3<f32>(post.unreal.w)) * exposure();
-  let v = luma(c);
-  return c * smoothstep(post.bloom.x, post.bloom.x + post.bloom.y, v);
-}
-
-// The Gaussian of mip `level` at `uv`, its taps `texel` apart; strided to at
-// most 7x7 taps (49 instead of up to 441 at level 4) while preserving the
-// exact Gaussian sigma through bilinear filtering.
-fn unreal_blur(uv: vec2<f32>, texel: vec2<f32>, level: i32) -> vec3<f32> {
-  let k = 3 + 2 * level;
-  let stride = max(1, (k - 1) / 3);
-  let m = (k - 1) / stride;
-  var sum = vec3<f32>(0.0);
-  var norm = 0.0;
-  for (var j = -m; j <= m; j++) {
-    let sj = j * stride;
-    let wj = unreal_tap(abs(sj), k);
-    for (var i = -m; i <= m; i++) {
-      let si = i * stride;
-      let w = wj * unreal_tap(abs(si), k);
-      let p = uv + texel * vec2<f32>(f32(si), f32(sj));
-      var c: vec3<f32>;
-      if (level == 0) {
-        c = unreal_high_pass(bloom_tap(p));
-      } else {
-        c = textureSampleLevel(source, linear_sampler, p, 0.0).rgb;
-      }
-      sum += c * w;
-      norm += w;
-    }
-  }
-  return sum / norm;
-}
-
 @fragment
 fn fs_bloom_prefilter(in: VsOut) -> @location(0) vec4<f32> {
   var out = vec3<f32>(0.0);
-  if (post.mode.z > 0.5 && post.unreal.x > 0.5) {
-    let half_size = max(textureDimensions(source) / 2u, vec2<u32>(1u));
-    out = unreal_blur(in.uv, 1.0 / vec2<f32>(half_size), 0) * unreal_weight(0);
-  } else if (post.mode.z > 0.5) {
+  if (post.mode.z > 0.5) {
     // Mip 0 from the lit image: with the Karis average, so a lone bright
     // pixel does not bloom into a block.
     // (With untonemapped sprites the taps are weighted by the lit image's
@@ -314,22 +255,11 @@ fn fs_bloom_prefilter(in: VsOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_bloom_down(in: VsOut) -> @location(0) vec4<f32> {
-  if (post.unreal.x > 0.5) {
-    let size = textureDimensions(source);
-    let lv = i32(round(log2(post.unreal.z / f32(size.x))));
-    if (lv >= 4) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-    let texel = 1.0 / vec2<f32>(max(size / 2u, vec2<u32>(1u)));
-    let c = unreal_blur(in.uv, texel, lv + 1) / unreal_weight(lv) * unreal_weight(lv + 1);
-    return vec4<f32>(c, 1.0);
-  }
   return vec4<f32>(downsample13(in.uv), 1.0);
 }
 
 // The tent upsample (bloom_chain.wgsl), added onto the larger level by blending.
 @fragment
 fn fs_bloom_up(in: VsOut) -> @location(0) vec4<f32> {
-  if (post.unreal.x > 0.5) {
-    return vec4<f32>(textureSampleLevel(source, linear_sampler, in.uv, 0.0).rgb, 1.0);
-  }
   return vec4<f32>(bloom_tent(in.uv, 1.0), 1.0);
 }

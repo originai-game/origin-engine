@@ -81,6 +81,6 @@ pub(crate) struct GraphConfig {
     /// Large soft-depth billboard particles run in a half-resolution HDR
     /// target (`fx.half` + `fx.half_depth`) and composite bilaterally onto `hdr`.
     pub fx_half: bool,
-    /// The bloom chain in compute (`bloom_spd.rs`; Caps::COMPUTE & !unreal).
+    /// The bloom chain in compute (`bloom_spd.rs`; with Caps::COMPUTE).
     pub compute_bloom: bool,
 }

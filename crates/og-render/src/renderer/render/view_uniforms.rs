@@ -62,18 +62,12 @@ impl Renderer {
                 .map(|l| (l.resolution.clamp(0.25, 1.0), light_slots.count())),
             fluids,
             particle_soft,
-            // The weight the frame's tonemap gives its glow (post.rs
-            // `write_uniform`): the bloom's intensity when the lit image
-            // blooms too, else the glow's own.
+            // The glow's own intensity, as the frame's tonemap adds its
+            // glow (post.rs `write_uniform`).
             post_fx
                 .glow
                 .filter(|_| view_glow_runs.iter().any(|r| !r.is_empty()))
-                .map(|g| {
-                    post_fx
-                        .bloom
-                        .filter(|b| scene.frame.quality.bloom && b.intensity > 0.0)
-                        .map_or(g.intensity, |b| b.intensity)
-                }),
+                .map(|g| g.intensity),
         );
         if scene.sprite.lighting_2d.is_some() {
             for (k, p) in view_plans.iter().enumerate() {

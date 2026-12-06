@@ -898,21 +898,11 @@ pub struct RenderSettings {
     #[og::default(0.5)]
     #[og::min(0)]
     pub bloomKnee: f32,
-    /// How much blurred light is added back. Origin's bloom normalizes the pyramid by its level count: 0.3 adds 30% of a broad constant filtered highlight at every target size. UnrealBloomPass (bloomRadius 0 or more) keeps its own weights.
+    /// How much blurred light is added back. Origin's bloom normalizes the pyramid by its level count: 0.3 adds 30% of a broad constant filtered highlight at every target size.
     #[og::default(0.3)]
     #[og::min(0)]
     #[og::tunable]
     pub bloomIntensity: f32,
-    /// Below 0 (the default) keeps Origin's bloom. 0 to 1 is three.js UnrealBloomPass at this radius: a half-resolution high pass from bloomThreshold to bloomThreshold + bloomKnee, five Gaussian mips mixed by mix(f, 1.2 - f, radius), added at bloomIntensity as EffectComposer's additive copy.
-    #[og::default(-1)]
-    #[og::min(-1)]
-    #[og::max(1)]
-    pub bloomRadius: f32,
-    /// With bloomRadius 0 or more: the high pass (and the blur) sees each channel as 0.18 x (colour / 0.18) to this power before exposure, as a contrast grade run ahead of UnrealBloomPass (the way a three.js grade pass before the bloom does) would leave it. 1, the default, leaves the colour as lit.
-    #[og::default(1)]
-    #[og::min(0.5)]
-    #[og::max(2)]
-    pub bloomContrast: f32,
     #[og::group("Exposure and tone mapping")]
     /// Meter every frame, mostly by the light arriving at the camera (autoExposureIncident), to a key that follows that light as an eye does: daylight, an overcast sky and a lit interior alike at the exposure their light asks (a snowfield stays white, coal black); a view dimmer than about 30 cd/m² (a room by one small lamp, dusk) is opened up only part of the way, so it stays dim, and a moonlit or starlit night is drawn in the eye's bluish night vision (colours fade below about 3 cd/m²), darker than a day. A light far brighter than the view was a moment ago (a lightning stroke, a step out of a tunnel) is shown at most a stop and a half over that, never as a white screen, while the exposure adapts at its speeds. Camera.exposure applies as compensation. With both adapt speeds 0 the exposure is the frame's own; otherwise it adapts from the exposure metered on the first frame after the first tick, so hosts draw alike.
     #[og::default(true)]
