@@ -25,7 +25,16 @@ impl PhysicsQuery {
             ));
         }
         let scale = frame.scale.abs();
-        let flat = lock(&self.shared).sim2.is_some();
+        let flat = {
+            #[cfg(feature = "dim2")]
+            {
+                lock(&self.shared).sim2.is_some()
+            }
+            #[cfg(not(feature = "dim2"))]
+            {
+                false
+            }
+        };
         let radial = if flat { scale.x } else { scale.x.max(scale.z) };
         if scale.y <= 0.0 || radial <= 0.0 {
             return Err(Error::new(

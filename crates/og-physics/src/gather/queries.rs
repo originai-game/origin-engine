@@ -57,12 +57,17 @@ pub(super) const Q_LINES: usize = 14;
 pub(super) const Q_RAGDOLLS: usize = 15;
 pub(super) const Q_FLUIDS3: usize = 16;
 pub(super) const Q_PARENTS: usize = 17;
+pub(super) const Q_HOOKS: usize = 18;
+pub(super) const Q_WHEELS: usize = 19;
+pub(super) const Q_SOFTS: usize = 20;
+pub(super) const Q_GARMENTS: usize = 21;
+pub(super) const Q_FLOATS: usize = 22;
 
 pub(super) const CHARACTER: &str = CharacterController::NAME;
 pub(super) const PLATFORMER: &str = PlatformerController::NAME;
 
 /// The system's queries, by index.
-pub(crate) const QUERIES: [QuerySpec; 18] = [
+pub(crate) const QUERIES: [QuerySpec; 23] = [
     // Q_BODIES: every body, its transform written back.
     QuerySpec {
         read: &[RigidBody::NAME],
@@ -172,21 +177,53 @@ pub(crate) const QUERIES: [QuerySpec; 18] = [
         write: &[],
         without: &[],
     },
+    // Q_HOOKS: per-collider contact hooks.
+    QuerySpec {
+        read: &[ContactHook::NAME],
+        write: &[],
+        without: &[],
+    },
+    // Q_WHEELS: child wheel entities for vehicles.
+    QuerySpec {
+        read: &[VehicleWheel::NAME],
+        write: &[],
+        without: &[],
+    },
+    // Q_SOFTS: XPBD soft volume entities.
+    QuerySpec {
+        read: &[TRANSFORM, SoftBody::NAME],
+        write: &[],
+        without: &[],
+    },
+    // Q_GARMENTS: skinned garment entities.
+    QuerySpec {
+        read: &[Garment::NAME],
+        write: &[],
+        without: &[],
+    },
+    // Q_FLOATS: buoyant bodies.
+    QuerySpec {
+        read: &[Buoyancy::NAME],
+        write: &[],
+        without: &[],
+    },
 ];
 
 /// The components a step writes back besides transforms and velocities
-/// (controller, joint, vehicle and ragdoll outputs), for the system's
-/// declaration.
-pub(crate) const WRITTEN: [&str; 5] = [
+/// (controller, joint, vehicle, ragdoll, soft-body and buoyancy outputs),
+/// for the system's declaration.
+pub(crate) const WRITTEN: [&str; 7] = [
     CHARACTER,
     PLATFORMER,
     Joint::NAME,
     Vehicle::NAME,
     Ragdoll::NAME,
+    SoftBody::NAME,
+    Buoyancy::NAME,
 ];
 
 /// Every component of physics beyond rigid bodies, which its systems read.
-pub(crate) const READ: [&str; 12] = [
+pub(crate) const READ: [&str; 17] = [
     CHARACTER,
     PLATFORMER,
     Joint::NAME,
@@ -199,6 +236,11 @@ pub(crate) const READ: [&str; 12] = [
     Ragdoll::NAME,
     Fluid3D::NAME,
     Parent::NAME,
+    ContactHook::NAME,
+    VehicleWheel::NAME,
+    SoftBody::NAME,
+    Garment::NAME,
+    Buoyancy::NAME,
 ];
 
 /// The fields and layout of one reflected component, for decoding rows.
@@ -221,8 +263,6 @@ impl Rows {
 pub(crate) struct Ids {
     pub(super) transform: SchemaId,
     pub(super) transform_layout: Layout,
-    pub(super) parent_id: SchemaId,
-    pub(super) parent_layout: Layout,
     pub(super) parent: FieldRef,
     pub(super) t_position: FieldRef,
     pub(super) t_quaternion: FieldRef,
@@ -246,9 +286,11 @@ pub(crate) struct Ids {
     pub(super) line: Rows,
     pub(super) ragdoll: Rows,
     pub(super) fluid3: Rows,
-    pub(super) hook_layout: Layout,
-    pub(super) wheel_layout: Layout,
-    pub(super) soft_layout: Layout,
+    pub(super) hook: Rows,
+    pub(super) wheel: Rows,
+    pub(super) soft: Rows,
+    pub(super) garment: Rows,
+    pub(super) buoyancy: Rows,
     /// What the gathers of the tick keep from one to the next.
     pub(super) kept: Mutex<Kept>,
 }
@@ -289,14 +331,20 @@ impl Ids {
         world.register::<crate::CharacterEvent>()?;
         world.register::<crate::Splash>()?;
         world.register::<Fluid3D>()?;
-        let parent_id = world.register::<Parent>()?;
+        world.register::<Parent>()?;
+        world.register::<crate::BodySlept>()?;
+        world.register::<crate::BodyWoke>()?;
+        world.register::<crate::JointBroken>()?;
+        world.register::<ContactHook>()?;
+        world.register::<VehicleWheel>()?;
+        world.register::<SoftBody>()?;
+        world.register::<Garment>()?;
+        world.register::<Buoyancy>()?;
         let (body_fields, body_layout) = fields_of::<RigidBody>(world)?;
         let (collider_fields, collider_layout) = fields_of::<Collider>(world)?;
         Ok(Ids {
             transform,
             transform_layout: Layout::of(&Transform::schema()),
-            parent_id,
-            parent_layout: Layout::of(&Parent::schema()),
             parent: world.field::<Parent>("entity")?,
             t_position: world.field_by_id(transform, "position")?,
             t_quaternion: world.field_by_id(transform, "quaternion")?,
@@ -320,9 +368,11 @@ impl Ids {
             line: Rows::of::<WaterLine>(world)?,
             ragdoll: Rows::of::<Ragdoll>(world)?,
             fluid3: Rows::of::<Fluid3D>(world)?,
-            hook_layout: Layout::of(&ContactHook::schema()),
-            wheel_layout: Layout::of(&VehicleWheel::schema()),
-            soft_layout: Layout::of(&SoftBody::schema()),
+            hook: Rows::of::<ContactHook>(world)?,
+            wheel: Rows::of::<VehicleWheel>(world)?,
+            soft: Rows::of::<SoftBody>(world)?,
+            garment: Rows::of::<Garment>(world)?,
+            buoyancy: Rows::of::<Buoyancy>(world)?,
             kept: Mutex::default(),
         })
     }

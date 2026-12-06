@@ -16,7 +16,7 @@ use crate::schema::*;
 use crate::stats::{Laps, Phase};
 use crate::{ContactHook, MassProperties, OverlapDesc, PointOverlapDesc, ShapeDesc};
 use crate::{
-    Hole, QUERY_DYNAMIC, QUERY_FIXED, QUERY_KINEMATIC, QueryFilter, RaycastHit, SHAPE_CACHE_LIMIT,
+    QUERY_DYNAMIC, QUERY_FIXED, QUERY_KINEMATIC, QueryFilter, RaycastHit, SHAPE_CACHE_LIMIT,
     ShapeCastDesc, ShapeCastHit, ShapeKey, Shared, StepOut,
 };
 use og_core::glam::{Quat, Vec3};
@@ -35,6 +35,8 @@ mod bodies;
 mod colliders;
 #[path = "sim/dump.rs"]
 mod dump;
+#[path = "sim/form.rs"]
+mod form;
 #[path = "sim/persist.rs"]
 mod persist;
 #[path = "sim/queries.rs"]
@@ -46,6 +48,7 @@ mod stepping;
 
 pub(crate) use bodies::*;
 pub(crate) use colliders::*;
+pub(crate) use form::*;
 pub(crate) use persist::*;
 pub(crate) use queries::*;
 use readback::*;
@@ -129,11 +132,10 @@ impl TrackedChild {
     }
 }
 
-/// What the simulation keeps beyond its first form (G2-3 and later):
-/// saved in the block's extension sections ([`crate::ext_sections`]), not
-/// in [`Sim`]'s own bytes, so a world that uses none of it saves and
-/// hashes as before.
-#[derive(Default)]
+/// Auxiliary per-entity simulation state (compound children, sleep rest counts,
+/// contact hooks, vehicle drivetrains, soft bodies, garments, height-field
+/// chunks, and water submersion), serialized directly as part of [`Sim`].
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct SimExt {
     /// Each compound body's child colliders, by body entity, as built.
     pub(crate) compounds: IdMap<u64, Vec<TrackedChild>>,
@@ -159,11 +161,29 @@ pub(crate) struct SimExt {
     /// were on ([`crate::water::Under`]).
     pub(crate) under: crate::water::Under,
     /// Derived local hull samples, invalidated by collider geometry, never saved.
+    #[serde(skip)]
     pub(crate) water_hulls: super::ext::HullCache,
     /// Snapshot of the last tick's `og.ContactHook` map, so a query or an
     /// origin shift (`Sim::shift`) preserves one-way/ignore filtering when
     /// refreshing sleeping contacts.
     pub(crate) last_hooks: IdMap<u64, ContactHook>,
+}
+
+impl Clone for SimExt {
+    fn clone(&self) -> Self {
+        Self {
+            compounds: self.compounds.clone(),
+            still: self.still.clone(),
+            hooked: self.hooked,
+            vehicles: self.vehicles.clone(),
+            softs: self.softs.clone(),
+            garments: self.garments.clone(),
+            fields: self.fields.clone(),
+            under: self.under.clone(),
+            water_hulls: super::ext::HullCache::default(),
+            last_hooks: self.last_hooks.clone(),
+        }
+    }
 }
 
 /// A vehicle's state beyond its controller ([`SimExt::vehicles`]).
@@ -172,136 +192,6 @@ pub(crate) struct VehicleExt {
     pub(crate) gearbox: crate::drivetrain::Gearbox,
     /// Wheel identities and current mount/radius/rest, for canonical save records.
     pub(crate) wheels: Vec<(u64, [u32; 5])>,
-}
-
-/// Extension section tags of the og.physics block.
-pub(crate) const EXT_COMPOUNDS: u16 = 1;
-pub(crate) const EXT_SLEEP: u16 = 2;
-pub(crate) const EXT_HOOKS: u16 = 3;
-pub(crate) const EXT_VEHICLES: u16 = 4;
-pub(crate) const EXT_SOFTS: u16 = 5;
-pub(crate) const EXT_GARMENTS: u16 = 6;
-pub(crate) const EXT_FIELDS: u16 = 7;
-/// The joints' part, kept with them ([`ext::joint_section`]), not in [`SimExt`].
-pub(crate) const EXT_JOINTS: u16 = 8;
-pub(crate) const EXT_UNDER: u16 = 9;
-
-impl SimExt {
-    /// Its sections, each `(tag, bytes)`, in strictly ascending tag order
-    /// (including `joints` at [`EXT_JOINTS`] before [`EXT_UNDER`]); none for
-    /// what is empty.
-    pub(crate) fn sections(&self, joints: Option<(u16, Vec<u8>)>) -> Vec<(u16, Vec<u8>)> {
-        let mut out = Vec::new();
-        if !self.compounds.is_empty() {
-            let mut bytes = Vec::new();
-            let list: Vec<(&u64, &Vec<TrackedChild>)> = self.compounds.iter().collect();
-            crate::encode(&mut bytes, &list).expect("compounds serialize into memory");
-            out.push((EXT_COMPOUNDS, bytes));
-        }
-        if !self.still.is_empty() {
-            let mut bytes = Vec::new();
-            let list: Vec<(&u64, &u32)> = self.still.iter().collect();
-            crate::encode(&mut bytes, &list).expect("rest counts serialize into memory");
-            out.push((EXT_SLEEP, bytes));
-        }
-        if self.hooked {
-            let mut bytes = Vec::new();
-            use og_core::Reflect;
-            let layout = og_core::Layout::of(&ContactHook::schema());
-            let hooks: Vec<_> = self
-                .last_hooks
-                .iter()
-                .map(|(&e, hook)| (e, layout.encode(hook).expect("hook matches its schema")))
-                .collect();
-            crate::encode(&mut bytes, &hooks).expect("hooks serialize into memory");
-            out.push((EXT_HOOKS, bytes));
-        }
-        if !self.vehicles.is_empty() {
-            let mut bytes = Vec::new();
-            let list: Vec<(&u64, &VehicleExt)> = self.vehicles.iter().collect();
-            crate::encode(&mut bytes, &list).expect("vehicles serialize into memory");
-            out.push((EXT_VEHICLES, bytes));
-        }
-        if !self.softs.is_empty() {
-            let mut bytes = Vec::new();
-            let list: Vec<(&u64, &crate::softbody::SoftState)> = self.softs.iter().collect();
-            crate::encode(&mut bytes, &list).expect("soft volumes serialize into memory");
-            out.push((EXT_SOFTS, bytes));
-        }
-        if !self.garments.is_empty() {
-            let mut bytes = Vec::new();
-            let list: Vec<(&u64, &crate::garment::GarmentState)> = self.garments.iter().collect();
-            crate::encode(&mut bytes, &list).expect("garments serialize into memory");
-            out.push((EXT_GARMENTS, bytes));
-        }
-        if !self.fields.is_empty() {
-            let mut bytes = Vec::new();
-            let list: Vec<(&u64, &Vec<rp::ColliderHandle>)> = self.fields.iter().collect();
-            crate::encode(&mut bytes, &list).expect("field chunks serialize into memory");
-            out.push((EXT_FIELDS, bytes));
-        }
-        if let Some(joints) = joints {
-            out.push(joints);
-        }
-        if !self.under.is_empty() {
-            let mut bytes = Vec::new();
-            crate::encode(&mut bytes, &self.under).expect("wet bodies serialize into memory");
-            out.push((EXT_UNDER, bytes));
-        }
-        out
-    }
-
-    /// From the sections a save held; a tag this build does not know is
-    /// skipped (a later build's).
-    pub(crate) fn from_sections(sections: &[(u16, &[u8])]) -> Result<SimExt> {
-        use bincode::Options;
-        let parse = |e: bincode::Error| {
-            Error::new(
-                ErrorKind::Parse,
-                format!("the physics block's extension does not decode: {e}"),
-            )
-        };
-        let mut ext = SimExt::default();
-        for &(tag, bytes) in sections {
-            if tag == EXT_COMPOUNDS {
-                let list: Vec<(u64, Vec<TrackedChild>)> =
-                    crate::codec().deserialize(bytes).map_err(parse)?;
-                ext.compounds = list.into_iter().collect();
-            } else if tag == EXT_HOOKS {
-                ext.hooked = true;
-                use og_core::Reflect;
-                let hooks: Vec<(u64, Vec<u8>)> =
-                    crate::codec().deserialize(bytes).map_err(parse)?;
-                let layout = og_core::Layout::of(&ContactHook::schema());
-                ext.last_hooks = hooks
-                    .into_iter()
-                    .map(|(e, bytes)| Ok((e, layout.decode::<ContactHook>(&bytes)?)))
-                    .collect::<Result<_>>()?;
-            } else if tag == EXT_SLEEP {
-                let list: Vec<(u64, u32)> = crate::codec().deserialize(bytes).map_err(parse)?;
-                ext.still = list.into_iter().collect();
-            } else if tag == EXT_VEHICLES {
-                let list: Vec<(u64, VehicleExt)> =
-                    crate::codec().deserialize(bytes).map_err(parse)?;
-                ext.vehicles = list.into_iter().collect();
-            } else if tag == EXT_SOFTS {
-                let list: Vec<(u64, crate::softbody::SoftState)> =
-                    crate::codec().deserialize(bytes).map_err(parse)?;
-                ext.softs = list.into_iter().collect();
-            } else if tag == EXT_GARMENTS {
-                let list: Vec<(u64, crate::garment::GarmentState)> =
-                    crate::codec().deserialize(bytes).map_err(parse)?;
-                ext.garments = list.into_iter().collect();
-            } else if tag == EXT_FIELDS {
-                let list: Vec<(u64, Vec<rp::ColliderHandle>)> =
-                    crate::codec().deserialize(bytes).map_err(parse)?;
-                ext.fields = list.into_iter().collect();
-            } else if tag == EXT_UNDER {
-                ext.under = crate::codec().deserialize(bytes).map_err(parse)?;
-            }
-        }
-        Ok(ext)
-    }
 }
 
 /// A static collider (no body) as the last tick left it.
@@ -346,8 +236,6 @@ pub(crate) struct Sim {
     /// (A shift of the origin writes the columns it moves.)
     #[serde(skip)]
     static_runs: Vec<StaticRun>,
-    /// Saved in the block's extension sections, not here.
-    #[serde(skip)]
     pub(crate) ext: SimExt,
 }
 
@@ -389,14 +277,8 @@ impl Sim {
         }
     }
 
-    /// The block's extension sections in strictly ascending tag order.
-    pub(crate) fn sections(&self) -> Vec<(u16, Vec<u8>)> {
-        self.ext.sections(ext::joint_section(&self.joints))
-    }
-
-    /// Takes the extension sections a save held.
-    pub(crate) fn restore_sections(&mut self, sections: &[(u16, &[u8])]) -> Result<()> {
-        self.ext = SimExt::from_sections(sections)?;
+    /// Re-applies derived runtime bits on restored colliders.
+    pub(crate) fn after_restore(&mut self) {
         for chunks in self.ext.fields.values() {
             for &h in chunks {
                 if let Some(c) = self.world.colliders.get_mut(h) {
@@ -404,7 +286,43 @@ impl Sim {
                 }
             }
         }
-        ext::restore_joint_section(&mut self.joints, sections)
+    }
+
+    /// Clones simulation state for zero-copy in-process rollback: every
+    /// `SharedShape` (`TriMesh`, `HeightField`, `ConvexPolyhedron`, `Polyline`)
+    /// is shared via `Arc::clone()` with zero mesh serialization or rebuild.
+    pub(crate) fn clone_for_rollback(&self) -> Sim {
+        let mut world = rp::PhysicsWorld::default();
+        world.gravity = self.world.gravity;
+        world.integration_parameters = self.world.integration_parameters;
+        world.islands = self.world.islands.clone();
+        world.broad_phase = self.world.broad_phase.clone();
+        world.narrow_phase = self.world.narrow_phase.clone();
+        world.bodies = self.world.bodies.clone();
+        world.colliders = self.world.colliders.clone();
+        world.impulse_joints = self.world.impulse_joints.clone();
+        world.multibody_joints = self.world.multibody_joints.clone();
+        world.soft_bodies = self.world.soft_bodies.clone();
+        let mut ext = self.ext.clone();
+        ext.water_hulls = super::ext::HullCache::default();
+        Sim {
+            world,
+            bodies: self.bodies.clone(),
+            statics: self.statics.clone(),
+            ground: self.ground,
+            joints: self.joints.clone(),
+            vehicles: self.vehicles.clone(),
+            ropes: self.ropes.clone(),
+            cloths: self.cloths.clone(),
+            fluids: self.fluids.clone(),
+            surfaces: self.surfaces.clone(),
+            lines: self.lines.clone(),
+            ragdolls: self.ragdolls.clone(),
+            fluids3: self.fluids3.clone(),
+            wakes: IdMap::new(),
+            static_runs: Vec::new(),
+            ext,
+        }
     }
 
     /// Whether this is the 2D profile (points stay in their entity's plane).

@@ -201,28 +201,6 @@ pub(crate) fn field_stamps(f: &crate::HeightfieldDesc, s: Vec3) -> Result<Option
     trimesh(&mesh, s).map(Some)
 }
 
-/// Segments extracted from a `MeshDesc` for [`SHAPE_POLYLINE`]: empty `indices`
-/// gives a single open chain `0..n`; each `[a, b, c]` with `c == a || c == b`
-/// yields a single segment `[a, b]`, otherwise the three triangle edges.
-pub(crate) fn polyline_segments(mesh: &crate::MeshDesc) -> Option<Vec<[u32; 2]>> {
-    if mesh.indices.is_empty() {
-        return None;
-    }
-    let mut segs = Vec::with_capacity(mesh.indices.len());
-    for &[a, b, c] in &mesh.indices {
-        if c == a || c == b {
-            if a != b {
-                segs.push([a, b]);
-            }
-        } else {
-            segs.push([a, b]);
-            segs.push([b, c]);
-            segs.push([c, a]);
-        }
-    }
-    Some(segs)
-}
-
 /// A shape built from a registered mesh, scaled.
 pub(crate) fn from_polyline(line: &crate::PolylineDesc, s: Vec3) -> rp::SharedShape {
     rp::SharedShape::polyline(
@@ -261,7 +239,7 @@ pub(crate) fn from_mesh(
                 ));
             }
             let points: Vec<rp::Vector> = mesh.positions.iter().map(|p| v(*p * s)).collect();
-            let segs = polyline_segments(mesh);
+            let segs = crate::polyline_segments(mesh);
             if segs.as_ref().is_some_and(|s| s.is_empty()) {
                 return Err(Error::new(
                     ErrorKind::Invalid,

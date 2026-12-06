@@ -99,15 +99,12 @@ pub struct Joint {
     /// The force (N) the joint holds before it breaks, from the solver's
     /// impulse over a step; 0 never breaks.
     #[reflect(name = "breakForce", min = 0, unit = "N", tunable)]
-    #[serde(skip)]
     pub break_force: f32,
     /// The torque (N·m) it holds before it breaks; 0 never breaks.
     #[reflect(name = "breakTorque", min = 0, unit = "N*m", tunable)]
-    #[serde(skip)]
     pub break_torque: f32,
     /// Written: true once the joint broke (og.JointBroken); a broken joint
     /// holds nothing. Write false to mend it, rebuilt where its bodies are.
-    #[serde(skip)]
     pub broken: bool,
     /// Locked axes for a `generic` joint, using the same `LOCK_*` bits as `og.RigidBody.lock`.
     #[reflect(name = "lockAxes", min = 0, max = 63)]

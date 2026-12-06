@@ -196,7 +196,7 @@ pub(crate) fn from_mesh(
             ));
         }
         let points: Vec<rp::Vector> = mesh.positions.iter().map(|p| v(*p * s)).collect();
-        let segs = crate::dim3::polyline_segments(mesh);
+        let segs = crate::polyline_segments(mesh);
         if segs.as_ref().is_some_and(|s| s.is_empty()) {
             return Err(Error::new(
                 ErrorKind::Invalid,

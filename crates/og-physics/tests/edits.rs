@@ -23,7 +23,6 @@ fn vehicles_drive_edit_teleport_and_restore_in_both_profiles() {
             },
             29,
         );
-        enable_lazy(&mut w);
         let ground = spawn_static(
             &mut w,
             at(0.0, -0.5, 0.0),
@@ -246,7 +245,6 @@ fn ragdolls_activate_drive_tune_and_restore_in_both_profiles() {
             },
             73,
         );
-        enable_lazy(&mut w);
         let bone = RagdollBone {
             rest: (Vec3::ZERO, Quat::IDENTITY),
             length: 2.0,
@@ -598,7 +596,6 @@ fn virtual_controllers_move_resize_and_restore_in_both_profiles() {
             },
             31,
         );
-        enable_lazy(&mut w);
         spawn_static(
             &mut w,
             at(0.0, 4095.5, 0.0),
@@ -777,7 +774,6 @@ fn virtual_controllers_move_resize_and_restore_in_both_profiles() {
                 },
                 31,
             );
-            enable_lazy(&mut w);
             let actor = w
                 .spawn((
                     at(0.0, 0.0, 0.0),

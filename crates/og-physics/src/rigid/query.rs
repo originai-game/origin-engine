@@ -10,22 +10,24 @@ pub struct PhysicsQuery {
 // A world with nothing to simulate has no simulation: nothing is found.
 macro_rules! query_sim {
     ($self:ident, |$q:ident $(, $shape:ident = ($desc:expr))?| $run:expr) => {{
-        let (sim3, sim2) = {
-            let shared = lock(&$self.shared);
-            (shared.sim3.clone(), shared.sim2.clone())
-        };
+        #[cfg(feature = "dim3")]
+        let sim3 = lock(&$self.shared).sim3.clone();
+        #[cfg(feature = "dim2")]
+        let sim2 = lock(&$self.shared).sim2.clone();
         outside(|| {
+            #[cfg(feature = "dim3")]
             if let Some(sim) = sim3 {
                 $(let $shape = dim3::query_shape($desc, &mut lock(&$self.shared))?;)?
                 let $q = lock(&sim);
-                $run
-            } else if let Some(sim) = sim2 {
+                return $run;
+            }
+            #[cfg(feature = "dim2")]
+            if let Some(sim) = sim2 {
                 $(let $shape = dim2::query_shape($desc, &mut lock(&$self.shared))?;)?
                 let $q = lock(&sim);
-                $run
-            } else {
-                Ok(Default::default())
+                return $run;
             }
+            Ok(Default::default())
         })
     }};
 }

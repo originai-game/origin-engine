@@ -78,7 +78,17 @@ pub(crate) fn characters(
         let platform_velocity = ride / dt;
         let added = flat(c.add_velocity);
         c.add_velocity = Vec3::ZERO;
-        if added.dot(up) > 0.0 {
+        let op = VelocityOp::from_u32(c.velocity_op);
+        let op_arg = flat(c.velocity_arg);
+        c.velocity_op = VELOCITY_OP_NONE;
+        c.velocity_arg = Vec3::ZERO;
+        let leave_ground = added.dot(up) > 0.0
+            || match op {
+                VelocityOp::Add | VelocityOp::Set => op_arg.dot(up) > 0.0,
+                VelocityOp::SetY => op_arg.y > 0.0,
+                VelocityOp::None | VelocityOp::SetX | VelocityOp::SetXZ => false,
+            };
+        if leave_ground {
             c.grounded = false;
             c.coyote = 0.0;
         }
@@ -91,8 +101,40 @@ pub(crate) fn characters(
             c.inherited_velocity -= up * c.inherited_velocity.dot(up);
             c.inherited_velocity += added - up * added.dot(up);
             vertical += added.dot(up);
+            match op {
+                VelocityOp::None => {}
+                VelocityOp::Add => {
+                    c.inherited_velocity += op_arg - up * op_arg.dot(up);
+                    vertical += op_arg.dot(up);
+                }
+                VelocityOp::Set => {
+                    c.inherited_velocity = op_arg - up * op_arg.dot(up);
+                    vertical = op_arg.dot(up);
+                }
+                VelocityOp::SetX => {
+                    c.inherited_velocity.x = op_arg.x;
+                }
+                VelocityOp::SetY => {
+                    vertical = op_arg.y;
+                }
+                VelocityOp::SetXZ => {
+                    c.inherited_velocity.x = op_arg.x;
+                    c.inherited_velocity.z = op_arg.z;
+                }
+            }
         } else {
             c.inherited_velocity += added;
+            match op {
+                VelocityOp::None => {}
+                VelocityOp::Add => c.inherited_velocity += op_arg,
+                VelocityOp::Set => c.inherited_velocity = op_arg,
+                VelocityOp::SetX => c.inherited_velocity.x = op_arg.x,
+                VelocityOp::SetY => c.inherited_velocity.y = op_arg.y,
+                VelocityOp::SetXZ => {
+                    c.inherited_velocity.x = op_arg.x;
+                    c.inherited_velocity.z = op_arg.z;
+                }
+            }
         }
         c.coyote = if c.grounded {
             c.coyote_time

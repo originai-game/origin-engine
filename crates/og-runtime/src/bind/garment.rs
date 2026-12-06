@@ -18,7 +18,6 @@
 use crate::engine::engine;
 use crate::present::fx::{FxState, SkinnedModel};
 use glam::{Mat4, Vec3};
-use og_core::Reflect;
 use og_ecs::{Entity, QueryDesc, SystemDesc, World};
 use og_physics::{
     Garment, GarmentCapsule, GarmentPose, GarmentRig, Parent, PhysicsSystem, Transform,
@@ -200,16 +199,15 @@ pub(crate) fn schedule(
     let mut desc = SystemDesc::new(SYSTEM)
         .read::<Transform>()
         .read::<Parent>()
-        .read::<og_anim::Skeleton>();
+        .read::<og_anim::Skeleton>()
+        .read::<Garment>();
     // og.Model is the game API's record, registered before the modules.
     if world.id_by_name("og.Model").is_ok() {
         desc.reads.push("og.Model".into());
     }
     world
         .add_system(desc, move |ctx| {
-            // og.Garment is lazy: granted to this system when a game names it.
-            let (Ok(_), Ok(model_id)) = (ctx.id_by_name(Garment::NAME), ctx.id_by_name("og.Model"))
-            else {
+            let Ok(model_id) = ctx.id_by_name("og.Model") else {
                 return Ok(());
             };
             let Ok(eng) = engine(engine_id) else {

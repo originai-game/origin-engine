@@ -24,10 +24,10 @@
 //! same state block: joints and the wheel and bone bodies in rapier's
 //! sets, the ropes, cloth, fluid particles and water heights beside them in
 //! the saved simulation, the controllers' timers in their components. The
-//! order of a tick: sync the bodies, joints, vehicles and ragdolls; water
-//! pushes and floats the bodies in it; the rigid-body step; then the
-//! controllers move against the world as it now is, and ropes, cloth and
-//! fluids follow (`sim::step`).
+//! order of a tick: sync the bodies, joints, vehicles and ragdolls; move
+//! the virtual controllers against the world; water pushes and floats the
+//! bodies in it; the rigid-body substeps interpolate controller poses; and
+//! ropes, cloth, soft bodies, garments and fluids follow (`sim::step`).
 //!
 //! **Layout.** One directory per mechanism. The profiles (`dim2.rs`,
 //! `dim3.rs`) compile the shared sources once each, so modules are named
@@ -44,7 +44,7 @@
 //! | `destruction/` | bond health, Blast's stress solver, islands, the 2D pixel terrain (no rapier) |
 //!
 //! At the top: the system (`tick.rs`), reading the world (`gather.rs`),
-//! the state block (`persist.rs`), the lanes and the stats.
+//! the state block (`persist/`), the lanes and the stats.
 //!
 //! **Determinism.** rapier is built with `enhanced-determinism`. The rapier
 //! world persists between ticks (contacts and solver warm starts carry over)
@@ -89,7 +89,9 @@ mod water;
 mod xpbd;
 pub use water::{Wakes, WaterAt, WaterBody, WaterCut, WaterMesh, WaterShape};
 
+#[cfg(feature = "dim2")]
 mod dim2;
+#[cfg(feature = "dim3")]
 mod dim3;
 
 pub use garment::{GarmentCapsule, GarmentPoints, GarmentPose, GarmentRig};
@@ -188,6 +190,7 @@ fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
 /// (none, 2 or 3) and the bincode of the profile's [`dim3::Sim`].
 struct PhysicsState(Arc<Mutex<Shared>>);
 
+#[cfg(feature = "dim3")]
 pub use og_physics_data::{BakeKind, bake_collider};
 
 /// Registers the physics types, inserts `settings` as the `og.Physics`
@@ -203,51 +206,6 @@ pub fn install(world: &mut World, settings: Physics) -> Result<PhysicsSystem> {
 
 /// The name of the system [`PhysicsSystem::query_system`] returns.
 pub const QUERY_SYSTEM_NAME: &str = "og.physics.queries";
-
-/// The physics types registered only once a game uses them, so a world
-/// that never does keeps the type table, saves and hash it had before
-/// G2-3 added them: [`install`] leaves them out and [`enable`] adds one.
-pub const LAZY: [&str; 8] = [
-    BodySlept::NAME,
-    BodyWoke::NAME,
-    JointBroken::NAME,
-    ContactHook::NAME,
-    VehicleWheel::NAME,
-    SoftBody::NAME,
-    Garment::NAME,
-    Buoyancy::NAME,
-];
-
-/// Registers lazy physics type `name` (one of [`LAZY`]) and grants it to
-/// the physics systems: `og.physics` sends the events and reads the
-/// hooks, the query system (when scheduled) reads the hooks. A host calls
-/// it when a game first names the type; registering it again is a no-op.
-pub fn enable(world: &mut World, name: &str) -> Result<()> {
-    match name {
-        BodySlept::NAME => world.register::<BodySlept>().map(drop)?,
-        BodyWoke::NAME => world.register::<BodyWoke>().map(drop)?,
-        JointBroken::NAME => world.register::<JointBroken>().map(drop)?,
-        ContactHook::NAME => world.register::<ContactHook>().map(drop)?,
-        VehicleWheel::NAME => world.register::<VehicleWheel>().map(drop)?,
-        SoftBody::NAME => world.register::<SoftBody>().map(drop)?,
-        Garment::NAME => world.register::<Garment>().map(drop)?,
-        Buoyancy::NAME => world.register::<Buoyancy>().map(drop)?,
-        other => {
-            return Err(Error::new(
-                ErrorKind::NotFound,
-                format!("{other} is not a lazily registered physics type"),
-            ));
-        }
-    }
-    world.grant(SYSTEM_NAME, &[name])?;
-    if name == ContactHook::NAME {
-        match world.grant(QUERY_SYSTEM_NAME, &[name]) {
-            Err(e) if e.kind() == ErrorKind::NotFound && !e.reason().contains("type") => {}
-            r => r?,
-        }
-    }
-    Ok(())
-}
 
 impl PhysicsSystem {
     /// The first half of [`install`]: registers the types and inserts
@@ -298,15 +256,12 @@ impl PhysicsSystem {
                 return Ok(());
             }
             let settings = *ctx.resource::<Physics>()?;
-            let lazy = gather::LazyIds::of(|n| ctx.id_by_name(n).ok());
             let scene = gather::gather(
                 &|i| ctx.query_with(&QUERIES[i].desc(false)),
                 &|e, id| ctx.get_bytes(e, id),
-                lazy,
                 &ids,
                 &mut ids.kept(),
                 &ctx.parent_frames()?,
-                None,
             )?;
             initialize_sim(&settings, ctx.time().dt(), &scene, &mut lock(&shared))
         };
@@ -343,7 +298,10 @@ fn schedule(world: &mut World, shared: &Arc<Mutex<Shared>>, ids: &Arc<Ids>) -> R
         .write::<SensorEntered>()
         .write::<SensorExited>()
         .write::<CharacterEvent>()
-        .write::<Splash>();
+        .write::<Splash>()
+        .write::<BodySlept>()
+        .write::<BodyWoke>()
+        .write::<JointBroken>();
     desc.writes.push(gather::TRANSFORM.to_string());
     for name in gather::WRITTEN {
         desc.writes.push(name.to_string());
@@ -364,7 +322,20 @@ fn schedule(world: &mut World, shared: &Arc<Mutex<Shared>>, ids: &Arc<Ids>) -> R
 
 fn check_profile(profile: u32) -> Result<()> {
     match profile {
-        PROFILE_2D | PROFILE_3D => Ok(()),
+        #[cfg(feature = "dim2")]
+        PROFILE_2D => Ok(()),
+        #[cfg(not(feature = "dim2"))]
+        PROFILE_2D => Err(Error::new(
+            ErrorKind::Invalid,
+            "og.Physics.profile is 2; this build does not include the `dim2` physics feature",
+        )),
+        #[cfg(feature = "dim3")]
+        PROFILE_3D => Ok(()),
+        #[cfg(not(feature = "dim3"))]
+        PROFILE_3D => Err(Error::new(
+            ErrorKind::Invalid,
+            "og.Physics.profile is 3; this build does not include the `dim3` physics feature",
+        )),
         other => Err(Error::new(
             ErrorKind::Invalid,
             format!("og.Physics.profile is {other}; it must be 2 (2D) or 3 (3D)"),
@@ -389,7 +360,9 @@ impl PhysicsSystem {
         shared.meshes.insert(handle, Arc::new(mesh));
         shared.stale_meshes.insert(handle);
         shared.field_edits.remove(&handle);
+        #[cfg(feature = "dim3")]
         shared.shapes3.retain(|k, _| k.mesh != handle);
+        #[cfg(feature = "dim2")]
         shared.shapes2.retain(|k, _| k.mesh != handle);
         Ok(())
     }
@@ -416,7 +389,9 @@ impl PhysicsSystem {
         }
         shared.polylines.insert(handle, Arc::new(line));
         shared.stale_meshes.insert(handle);
+        #[cfg(feature = "dim2")]
         shared.shapes2.retain(|k, _| k.mesh != handle);
+        #[cfg(feature = "dim3")]
         shared.shapes3.retain(|k, _| k.mesh != handle);
         Ok(())
     }
@@ -426,10 +401,19 @@ impl PhysicsSystem {
     /// SHAPE_TRIMESH collider naming the same content hash takes its BVH,
     /// transformed at any scale, instead of rebuilding one.
     /// Refused for bytes another bake format wrote. 3D only.
+    #[cfg(feature = "dim3")]
     pub fn set_baked_collider(&self, handle: u64, bytes: &[u8]) -> Result<()> {
         let shape = dim3::unbake(bytes)?;
         lock(&self.shared).baked3.insert(handle, shape);
         Ok(())
+    }
+
+    #[cfg(not(feature = "dim3"))]
+    pub fn set_baked_collider(&self, _handle: u64, _bytes: &[u8]) -> Result<()> {
+        Err(Error::new(
+            ErrorKind::Invalid,
+            "baked 3D colliders require the `dim3` feature",
+        ))
     }
 
     /// What a convex or triangle-mesh collider whose `mesh` was never given
@@ -471,13 +455,17 @@ impl PhysicsSystem {
             return Ok(());
         }
         shared.heightfields.insert(handle, Arc::new(field));
+        #[cfg(feature = "dim3")]
         if reload_restored(&mut shared, handle)? {
             return Ok(());
         }
         shared.stale_meshes.insert(handle);
         shared.field_edits.remove(&handle);
-        shared.shapes3.retain(|k, _| k.mesh != handle);
-        shared.chunks3.retain(|k, _| k.mesh != handle);
+        #[cfg(feature = "dim3")]
+        {
+            shared.shapes3.retain(|k, _| k.mesh != handle);
+            shared.chunks3.retain(|k, _| k.mesh != handle);
+        }
         Ok(())
     }
 
@@ -527,16 +515,20 @@ impl PhysicsSystem {
         let whole_pending =
             shared.stale_meshes.contains(&handle) && !shared.field_edits.contains_key(&handle);
         shared.heightfields.insert(handle, Arc::new(field));
+        #[cfg(feature = "dim3")]
         if reload_restored(&mut shared, handle)? {
             return Ok(());
         }
         shared.stale_meshes.insert(handle);
         // A body's collider is the whole field: built again.
-        shared.shapes3.retain(|k, _| k.mesh != handle);
-        shared.chunks3.retain(|k, _| {
-            k.mesh != handle
-                || key_chunk(k.shape).is_some_and(|c| chunks.binary_search(&c).is_err())
-        });
+        #[cfg(feature = "dim3")]
+        {
+            shared.shapes3.retain(|k, _| k.mesh != handle);
+            shared.chunks3.retain(|k, _| {
+                k.mesh != handle
+                    || key_chunk(k.shape).is_some_and(|c| chunks.binary_search(&c).is_err())
+            });
+        }
         if !whole_pending {
             shared.field_edits.entry(handle).or_default().extend(chunks);
         }
@@ -682,12 +674,17 @@ impl PhysicsSystem {
         shared.meshes.remove(&handle);
         shared.polylines.remove(&handle);
         shared.mesh_hashes.remove(&handle);
+        #[cfg(feature = "dim3")]
         shared.baked3.remove(&handle);
         shared.heightfields.remove(&handle);
         shared.stale_meshes.insert(handle);
         shared.field_edits.remove(&handle);
-        shared.shapes3.retain(|k, _| k.mesh != handle);
-        shared.chunks3.retain(|k, _| k.mesh != handle);
+        #[cfg(feature = "dim3")]
+        {
+            shared.shapes3.retain(|k, _| k.mesh != handle);
+            shared.chunks3.retain(|k, _| k.mesh != handle);
+        }
+        #[cfg(feature = "dim2")]
         shared.shapes2.retain(|k, _| k.mesh != handle);
     }
 
@@ -703,12 +700,10 @@ impl PhysicsSystem {
         let scene = gather::gather(
             &|i| world.query(&QUERIES[i].desc(false)),
             &|e, id| world.get_bytes(e, id),
-            gather::LazyIds::of(|n| world.id_by_name(n).ok()),
             &self.ids,
             // Outside a system nothing kept can be relied on (`gather::Kept`).
             &mut gather::Kept::default(),
             &world.parent_frames()?,
-            Some(&|d| world.query(d)),
         )?;
         initialize_sim(
             &settings,
@@ -721,15 +716,23 @@ impl PhysicsSystem {
 }
 
 fn has_sim(shared: &Shared) -> bool {
-    shared.sim3.is_some() || shared.sim2.is_some()
+    let mut active = false;
+    #[cfg(feature = "dim3")]
+    {
+        active |= shared.sim3.is_some();
+    }
+    #[cfg(feature = "dim2")]
+    {
+        active |= shared.sim2.is_some();
+    }
+    active
 }
 
 fn initialize_sim(settings: &Physics, dt: f32, scene: &Scene, shared: &mut Shared) -> Result<()> {
     if has_sim(shared) {
         return Ok(());
     }
-    // A game without physics never builds rapier's world, so its code stays
-    // in the physics modules (docs/web-export.md §Modules).
+    // A game without physics never builds rapier's world.
     shared.nothing = scene.is_empty();
     if shared.nothing {
         return check_profile(settings.profile);
@@ -737,16 +740,17 @@ fn initialize_sim(settings: &Physics, dt: f32, scene: &Scene, shared: &mut Share
     build_sim(settings, dt, scene, shared)
 }
 
-// A guarded entry into the engine's physics modules (wasm-modules.json).
 #[inline(never)]
 fn build_sim(settings: &Physics, dt: f32, scene: &Scene, shared: &mut Shared) -> Result<()> {
     outside(|| {
         match settings.profile {
+            #[cfg(feature = "dim3")]
             PROFILE_3D => {
                 shared.sim3 = Some(Arc::new(Mutex::new(Box::new(dim3::Sim::initialize(
                     settings, dt, scene, shared,
                 )?))))
             }
+            #[cfg(feature = "dim2")]
             PROFILE_2D => {
                 shared.sim2 = Some(Arc::new(Mutex::new(Box::new(dim2::Sim::initialize(
                     settings, dt, scene, shared,

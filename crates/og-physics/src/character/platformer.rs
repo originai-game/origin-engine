@@ -107,7 +107,7 @@ pub(crate) fn platformers(
             }
         }
 
-        // The game's `addVelocity`, taken once: an upward one leaves the ground.
+        // The game's `addVelocity` and `velocityOp`, taken once: an upward one leaves the ground.
         let was_grounded = p.grounded;
         if p.add_velocity != Vec2::ZERO {
             p.velocity += Vec3::new(p.add_velocity.x, p.add_velocity.y, 0.0);
@@ -117,6 +117,41 @@ pub(crate) fn platformers(
                 p.coyote = 0.0;
             }
             p.add_velocity = Vec2::ZERO;
+        }
+        let op = VelocityOp::from_u32(p.velocity_op);
+        let op_arg = p.velocity_arg;
+        p.velocity_op = VELOCITY_OP_NONE;
+        p.velocity_arg = Vec2::ZERO;
+        match op {
+            VelocityOp::None => {}
+            VelocityOp::Add => {
+                p.velocity += Vec3::new(op_arg.x, op_arg.y, 0.0);
+                if op_arg.y > 0.0 {
+                    p.grounded = false;
+                    p.jumping = false;
+                    p.coyote = 0.0;
+                }
+            }
+            VelocityOp::Set => {
+                p.velocity.x = op_arg.x;
+                p.velocity.y = op_arg.y;
+                if op_arg.y > 0.0 {
+                    p.grounded = false;
+                    p.jumping = false;
+                    p.coyote = 0.0;
+                }
+            }
+            VelocityOp::SetX | VelocityOp::SetXZ => {
+                p.velocity.x = op_arg.x;
+            }
+            VelocityOp::SetY => {
+                p.velocity.y = op_arg.y;
+                if op_arg.y > 0.0 {
+                    p.grounded = false;
+                    p.jumping = false;
+                    p.coyote = 0.0;
+                }
+            }
         }
 
         // Timers and the jump press.

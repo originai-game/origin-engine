@@ -541,7 +541,6 @@ fn heightfield_with_cliff_stamps_steps_rigid_and_soft_bodies_and_roundtrips() {
     use og_core::glam::Vec2;
     let build = || {
         let (mut w, p) = world(Physics::default(), 7);
-        support::enable_lazy(&mut w);
         let stamps: Arc<[[Vec3; 3]]> = Arc::from([
             [
                 Vec3::new(-2.0, 2.0, -2.0),
@@ -711,7 +710,6 @@ fn snapshot_roundtrips_with_breakable_joints_and_underwater_state_together() {
     };
     let build = || {
         let (mut w, p) = world(Physics::default(), 13);
-        support::enable_lazy(&mut w);
         p.set_waters(vec![lake()]);
         // Body submerged in the lake (populates EXT_UNDER = 9) AND held by a
         // breakable joint (populates EXT_JOINTS = 8) at the same time.

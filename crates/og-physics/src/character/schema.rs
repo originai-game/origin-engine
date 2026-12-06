@@ -5,6 +5,44 @@ use og_core::Reflect;
 use og_core::glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+/// One-shot velocity operation consumed by [`CharacterController`] or
+/// [`PlatformerController`] on the next physics tick, then reset to `None`.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VelocityOp {
+    #[default]
+    None = 0,
+    Add = 1,
+    Set = 2,
+    SetX = 3,
+    SetY = 4,
+    SetXZ = 5,
+}
+
+pub const VELOCITY_OP_NONE: u32 = VelocityOp::None as u32;
+pub const VELOCITY_OP_ADD: u32 = VelocityOp::Add as u32;
+pub const VELOCITY_OP_SET: u32 = VelocityOp::Set as u32;
+pub const VELOCITY_OP_SET_X: u32 = VelocityOp::SetX as u32;
+pub const VELOCITY_OP_SET_Y: u32 = VelocityOp::SetY as u32;
+pub const VELOCITY_OP_SET_XZ: u32 = VelocityOp::SetXZ as u32;
+
+impl VelocityOp {
+    pub fn from_u32(v: u32) -> Self {
+        match v {
+            1 => Self::Add,
+            2 => Self::Set,
+            3 => Self::SetX,
+            4 => Self::SetY,
+            5 => Self::SetXZ,
+            _ => Self::None,
+        }
+    }
+
+    pub const fn as_u32(self) -> u32 {
+        self as u32
+    }
+}
+
 /// A kinematic character (3D, or top-down 2D): the entity's capsule (or any
 /// og.Collider) moved by `move` each tick, sliding along walls, climbing
 /// slopes up to `maxSlope` and steps up to `stepHeight`, snapped to the
@@ -25,6 +63,15 @@ pub struct CharacterController {
     /// Velocity added once next tick, then cleared (knockback or a spring).
     #[reflect(name = "addVelocity", unit = "m/s")]
     pub add_velocity: Vec3,
+    /// One-shot velocity operation consumed next tick (`none`, `add`, `set`, `setX`, `setY`, `setXZ`).
+    #[reflect(
+        name = "velocityOp",
+        variants = ["none", "add", "set", "setX", "setY", "setXZ"]
+    )]
+    pub velocity_op: u32,
+    /// Vector operand for `velocityOp`, reset to zero after consumption.
+    #[reflect(name = "velocityArg", unit = "m/s")]
+    pub velocity_arg: Vec3,
     /// Animation displacement consumed once by the character sweep, including vertical travel.
     #[reflect(name = "rootDelta", unit = "m")]
     pub root_delta: Vec3,
@@ -127,6 +174,8 @@ impl Default for CharacterController {
         CharacterController {
             mass: 0.0,
             add_velocity: Vec3::ZERO,
+            velocity_op: VELOCITY_OP_NONE,
+            velocity_arg: Vec3::ZERO,
             root_delta: Vec3::ZERO,
             up: Vec3::ZERO,
             jump_buffer: 0.0,
@@ -225,6 +274,15 @@ pub struct PlatformerController {
     /// on the result from then on.
     #[reflect(name = "addVelocity", unit = "m/s")]
     pub add_velocity: Vec2,
+    /// One-shot velocity operation consumed next tick (`none`, `add`, `set`, `setX`, `setY`, `setXZ`).
+    #[reflect(
+        name = "velocityOp",
+        variants = ["none", "add", "set", "setX", "setY", "setXZ"]
+    )]
+    pub velocity_op: u32,
+    /// Vector operand for `velocityOp`, reset to zero after consumption.
+    #[reflect(name = "velocityArg", unit = "m/s")]
+    pub velocity_arg: Vec2,
     /// The top running speed.
     #[reflect(name = "maxSpeed", min = 0, unit = "m/s", default = 8, tunable)]
     pub max_speed: f32,
@@ -381,6 +439,8 @@ impl Default for PlatformerController {
             jump: false,
             down: false,
             add_velocity: Vec2::ZERO,
+            velocity_op: VELOCITY_OP_NONE,
+            velocity_arg: Vec2::ZERO,
             max_speed: 8.0,
             acceleration: 70.0,
             deceleration: 80.0,

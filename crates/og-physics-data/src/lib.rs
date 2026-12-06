@@ -12,6 +12,7 @@ use og_core::glam::Vec3;
 mod codec;
 pub use codec::*;
 pub mod fracture;
+#[cfg(feature = "dim3")]
 pub mod trimesh;
 
 /// Geometry for convex and triangle-mesh colliders, registered under the
@@ -90,4 +91,5 @@ impl MeshDesc {
     }
 }
 
+#[cfg(feature = "dim3")]
 pub use trimesh::{BakeKind, bake_collider};

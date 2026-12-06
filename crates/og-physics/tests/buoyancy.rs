@@ -14,8 +14,7 @@ use og_physics::*;
 use support::*;
 
 fn world(seed: u32) -> (World, PhysicsSystem) {
-    let (mut w, p) = support::world(Physics::default(), seed);
-    support::enable_lazy(&mut w);
+    let (w, p) = support::world(Physics::default(), seed);
     (w, p)
 }
 
@@ -360,7 +359,6 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
             },
             7,
         );
-        support::enable_lazy(&mut w);
         for _ in 0..copies {
             w.spawn((
                 at(0.0, 0.0, 0.0),
@@ -406,7 +404,6 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
         },
         17,
     );
-    support::enable_lazy(&mut w);
     w.spawn((
         at(0.0, 0.0, 0.0),
         WaterLine {
@@ -445,7 +442,6 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
             },
             19,
         );
-        support::enable_lazy(&mut w);
         if profile == PROFILE_2D {
             w.spawn((
                 at(0.0, 0.0, 0.0),
@@ -499,7 +495,6 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
             },
             23,
         );
-        support::enable_lazy(&mut w);
         let pool = if profile == PROFILE_2D {
             w.spawn((
                 at(0.0, 0.0, 0.0),
@@ -586,7 +581,6 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
                 },
                 37,
             );
-            support::enable_lazy(&mut w);
             w.spawn((
                 at(0.0, 0.0, 0.0),
                 WaterLine {

@@ -44,13 +44,26 @@ pub(crate) fn is_stamps_shape(shape: u32) -> bool {
     shape == STAMPS_SHAPE
 }
 
-/// Where a saved simulation's bytes lack an asset shape: at byte `at` of
-/// the cut bytes, the shape `key` names (rebuilt from the registered mesh
-/// or height field when the save is decoded; `sim::save`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Hole {
-    pub at: u64,
-    pub key: ShapeKey,
+/// Segments extracted from a `MeshDesc` for [`SHAPE_POLYLINE`]: empty `indices`
+/// gives a single open chain `0..n`; each `[a, b, c]` with `c == a || c == b`
+/// yields a single segment `[a, b]`, otherwise the three triangle edges.
+pub(crate) fn polyline_segments(mesh: &crate::MeshDesc) -> Option<Vec<[u32; 2]>> {
+    if mesh.indices.is_empty() {
+        return None;
+    }
+    let mut segs = Vec::with_capacity(mesh.indices.len());
+    for &[a, b, c] in &mesh.indices {
+        if c == a || c == b {
+            if a != b {
+                segs.push([a, b]);
+            }
+        } else {
+            segs.push([a, b]);
+            segs.push([b, c]);
+            segs.push([c, a]);
+        }
+    }
+    Some(segs)
 }
 
 /// What a [`Push`] is.
@@ -87,7 +100,9 @@ pub type MeshSource = Arc<dyn Fn(u64) -> Option<MeshDesc> + Send + Sync>;
 /// the shapes built from them (assets and caches).
 #[derive(Default)]
 pub(crate) struct Shared {
+    #[cfg(feature = "dim3")]
     pub sim3: Option<Arc<Mutex<Box<dim3::Sim>>>>,
+    #[cfg(feature = "dim2")]
     pub sim2: Option<Arc<Mutex<Box<dim2::Sim>>>>,
     /// Initialization found nothing to simulate and built no simulation:
     /// queries answer that nothing is there until a step builds one.
@@ -116,17 +131,23 @@ pub(crate) struct Shared {
     /// chunk ([`FIELD_CHUNK`]), keyed like the shape cache with the chunk in
     /// the key's shape code ([`chunk_key`]); outside the cache's limit, so
     /// a large field's chunks are never cleared together.
+    #[cfg(feature = "dim3")]
     pub chunks3: BTreeMap<ShapeKey, rapier3d::prelude::SharedShape>,
     /// Never filled (height fields are 3D only); the step is written once.
+    #[cfg(feature = "dim2")]
     pub chunks2: BTreeMap<ShapeKey, rapier2d::prelude::SharedShape>,
     /// The bytes of the simulation a restore applied, until the next step
     /// ([`Restored`]).
+    #[cfg(feature = "dim3")]
     pub restored: Option<Restored>,
+    #[cfg(feature = "dim3")]
     pub shapes3: BTreeMap<ShapeKey, rapier3d::prelude::SharedShape>,
+    #[cfg(feature = "dim2")]
     pub shapes2: BTreeMap<ShapeKey, rapier2d::prelude::SharedShape>,
     /// Triangle-mesh shapes the cook baked over a mesh at scale 1, by mesh
     /// handle ([`PhysicsSystem::set_baked_collider`]): taken instead of a
     /// build when the mesh is exactly the one baked.
+    #[cfg(feature = "dim3")]
     pub baked3: IdMap<u64, og_physics_data::trimesh::BakedCollider>,
     /// Ragdoll rigs by entity (assets, like meshes) and the animation's
     /// bone poses the host gave for this tick.

@@ -17,8 +17,7 @@ use support::*;
 
 /// A world with physics and G2-3's lazy types registered (a game naming them).
 fn world(settings: Physics, seed: u32) -> (World, PhysicsSystem) {
-    let (mut w, p) = support::world(settings, seed);
-    support::enable_lazy(&mut w);
+    let (w, p) = support::world(settings, seed);
     (w, p)
 }
 

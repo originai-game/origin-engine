@@ -62,8 +62,7 @@ fn pose(rest: &[Vec3], tick: u64, at: Vec3) -> GarmentPose {
 }
 
 fn world(settings: Physics) -> (World, PhysicsSystem) {
-    let (mut w, p) = support::world(settings, 5);
-    support::enable_lazy(&mut w);
+    let (w, p) = support::world(settings, 5);
     (w, p)
 }
 

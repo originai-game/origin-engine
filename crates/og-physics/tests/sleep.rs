@@ -51,7 +51,6 @@ fn a_pen_sleeps_deterministically_and_restores_mid_sleep() {
     // third_party/glamx) means picking the seed again.
     let pen = || {
         let (mut w, p) = support::pile::pen(80, 3);
-        support::enable_lazy(&mut w);
         *w.resource_mut::<Physics>().unwrap() = Physics {
             sleep_ticks: 30,
             ..Physics::default()

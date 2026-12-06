@@ -6,6 +6,7 @@ use super::*;
 pub(crate) enum ControlOut {
     Character(CharacterController),
     /// Only a 2D world moves a platformer controller.
+    #[cfg(feature = "dim2")]
     Platformer(PlatformerController),
 }
 
@@ -81,40 +82,14 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
     }
     let started = stats::now_ms();
     let mut laps = stats::Laps::start();
-    let lazy = gather::LazyIds::of(|n| ctx.id_by_name(n).ok());
     let frames = ctx.parent_frames()?;
     let mut scene: Scene = gather::gather(
         &|i| ctx.query(i),
         &|e, id| ctx.get_bytes(e, id),
-        lazy,
         ids,
         &mut ids.kept(),
         &frames,
-        Some(&|d| ctx.query_with(d)),
     )?;
-    if let Some(soft) = lazy.soft {
-        scene.softs = gather::softs(
-            &|d| ctx.query_with(d),
-            &|e, id| ctx.get_bytes(e, id),
-            soft,
-            ids,
-            &frames,
-        )?;
-    }
-    if let Some(garment) = lazy.garment {
-        scene.garments = gather::garments(
-            &|d| ctx.query_with(d),
-            &|e, id| ctx.get_bytes(e, id),
-            garment,
-        )?;
-    }
-    if let Some(buoyancy) = lazy.buoyancy {
-        scene.floats = gather::floats(
-            &|d| ctx.query_with(d),
-            &|e, id| ctx.get_bytes(e, id),
-            buoyancy,
-        )?;
-    }
     // The world's clock as the sea's (og.physics.waterHeight's, the renderer's): its tick over its rate.
     scene.seconds = ctx.time().elapsed();
     laps.lap(stats::Phase::Gather);
@@ -131,16 +106,19 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
             .ragdoll_targets
             .retain(|&e, _| ctx.is_alive(Entity::from_bits(e)));
         // A world with nothing to simulate, and no simulation yet, builds
-        // none: a game without physics never runs rapier, so its code stays
-        // in the physics modules (docs/web-export.md §Modules). Its first
-        // body builds the simulation as any first step does.
-        if scene.is_empty() && shared.sim3.is_none() && shared.sim2.is_none() {
+        // none: a game without physics never runs rapier. Its first body
+        // builds the simulation as any first step does.
+        if scene.is_empty() && !has_sim(&shared) {
             shared.pushes.clear();
             return Ok(());
         }
         match settings.profile {
+            #[cfg(feature = "dim3")]
             PROFILE_3D => {
-                shared.sim2 = None;
+                #[cfg(feature = "dim2")]
+                {
+                    shared.sim2 = None;
+                }
                 // Stepped: the restored bytes are behind the simulation now.
                 shared.restored = None;
                 let sim = shared.sim3.take().unwrap_or_default();
@@ -148,8 +126,12 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
                 shared.sim3 = Some(sim);
                 out
             }
+            #[cfg(feature = "dim2")]
             PROFILE_2D => {
-                shared.sim3 = None;
+                #[cfg(feature = "dim3")]
+                {
+                    shared.sim3 = None;
+                }
                 let sim = shared.sim2.take().unwrap_or_default();
                 let out = dim2::step(&settings, dt, tick, &scene, &mut shared, &mut lock(&sim))?;
                 shared.sim2 = Some(sim);
@@ -163,6 +145,7 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
     for (e, c) in &out.controls {
         match c {
             ControlOut::Character(c) => ctx.set(*e, *c)?,
+            #[cfg(feature = "dim2")]
             ControlOut::Platformer(p) => ctx.set(*e, *p)?,
         }
     }
@@ -211,23 +194,14 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
     for (e, b) in &out.sleep.writes {
         ctx.set(*e, *b)?;
     }
-    // G2-3's events are registered only once a game names them (LAZY):
-    // a world that does not keeps its type table, and nothing could read
-    // them, so they are not sent.
-    if ctx.id_by_name(JointBroken::NAME).is_ok() {
-        for b in &out.broken {
-            ctx.send(*b)?;
-        }
+    for b in &out.broken {
+        ctx.send(*b)?;
     }
-    if ctx.id_by_name(BodySlept::NAME).is_ok() {
-        for &entity in &out.sleep.slept {
-            ctx.send(BodySlept { entity })?;
-        }
+    for &entity in &out.sleep.slept {
+        ctx.send(BodySlept { entity })?;
     }
-    if ctx.id_by_name(BodyWoke::NAME).is_ok() {
-        for &entity in &out.sleep.woke {
-            ctx.send(BodyWoke { entity })?;
-        }
+    for &entity in &out.sleep.woke {
+        ctx.send(BodyWoke { entity })?;
     }
 
     // Started/Ended from the pairs the previous step carried over.
@@ -311,17 +285,17 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
     }
     let pool = laps.phases[stats::Phase::Rapier as usize].split;
     let mut shared = lock(shared);
-    let bodies = match () {
-        _ if shared.sim3.is_some() => shared
-            .sim3
-            .as_deref()
-            .map_or(0, |s| lock(s).world.bodies.len()),
-        _ if shared.sim2.is_some() => shared
-            .sim2
-            .as_deref()
-            .map_or(0, |s| lock(s).world.bodies.len()),
-        _ => 0,
-    };
+    let mut bodies = 0usize;
+    #[cfg(feature = "dim3")]
+    if let Some(s) = shared.sim3.as_deref() {
+        bodies = lock(s).world.bodies.len();
+    }
+    #[cfg(feature = "dim2")]
+    if bodies == 0
+        && let Some(s) = shared.sim2.as_deref()
+    {
+        bodies = lock(s).world.bodies.len();
+    }
     shared.steps += 1;
     shared.stats = PhysicsStats {
         tick,

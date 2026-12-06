@@ -77,17 +77,14 @@ pub struct RigidBody {
     /// with the wind and through a fan's gust. In still air it slows the
     /// body like linearDamping.
     #[reflect(name = "airDrag", min = 0, max = 100, unit = "1/s", tunable)]
-    #[serde(skip)]
     pub air_drag: f32,
     /// Whether the body may sleep when og.Physics.sleepTicks is set (it
     /// sleeps only with everything it touches); false keeps it, and what
     /// touches it, awake.
     #[reflect(name = "canSleep", default = 1)]
-    #[serde(skip)]
     pub can_sleep: bool,
     /// Written: true while the body sleeps (og.Physics.sleepTicks). Write
     /// false to wake it; physics writes it back to what the body is.
-    #[serde(skip)]
     pub sleeping: bool,
     /// Dominance group (-127..=127): a body in a higher group treats bodies in
     /// lower groups as having zero mass (infinite dominance) during contact resolution.
@@ -574,7 +571,25 @@ pub struct Contact {
 /// platform, a conveyor, friction and restitution of its own, entities it
 /// passes through. Read by the solver from a table frozen at the start of
 /// the step (data, not game callbacks: the step runs on worker threads).
-#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
+mod ignore_serde {
+    use og_core::List;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(list: &List<u64, 8>, s: S) -> Result<S::Ok, S::Error> {
+        list.as_slice().serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<List<u64, 8>, D::Error> {
+        let items = Vec::<u64>::deserialize(d)?;
+        let mut out = List::new();
+        for id in items.into_iter().take(8) {
+            let _ = out.push(id);
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
 #[reflect(name = "og.ContactHook")]
 pub struct ContactHook {
     /// A one-way surface: solid only to what is on this side of it (world
@@ -594,6 +609,7 @@ pub struct ContactHook {
     pub restitution: f32,
     /// Entities (colliders or their bodies) it never collides with; 0s
     /// are skipped.
+    #[serde(with = "ignore_serde")]
     pub ignore: List<u64, 8>,
 }
 

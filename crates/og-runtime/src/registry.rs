@@ -89,34 +89,6 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.NavLinkReached",
         enable: |w, _| crate::bind::nav::enable_links(w),
     },
-    // G2-3: og.physics sends them and reads the hooks once a game names
-    // them; a world that never does keeps its type table and hash.
-    Lazy {
-        name: "og.BodySlept",
-        enable: |w, _| og_physics::enable(w, "og.BodySlept"),
-    },
-    Lazy {
-        name: "og.BodyWoke",
-        enable: |w, _| og_physics::enable(w, "og.BodyWoke"),
-    },
-    Lazy {
-        name: "og.JointBroken",
-        enable: |w, _| og_physics::enable(w, "og.JointBroken"),
-    },
-    Lazy {
-        name: "og.ContactHook",
-        enable: |w, _| og_physics::enable(w, "og.ContactHook"),
-    },
-    Lazy {
-        name: "og.VehicleWheel",
-        enable: |w, _| og_physics::enable(w, "og.VehicleWheel"),
-    },
-    // R5: og.physics floats the bodies with it on og.Water and
-    // og.WaterSurface once a game names it.
-    Lazy {
-        name: "og.Buoyancy",
-        enable: |w, _| og_physics::enable(w, "og.Buoyancy"),
-    },
     // G2-7: og.net sends them once a world runs lockstep in a room.
     Lazy {
         name: "og.SeatDropped",
@@ -163,22 +135,10 @@ pub(crate) const LAZY: &[Lazy] = &[
             )
         },
     },
-    Lazy {
-        name: "og.SoftBody",
-        enable: |w, _| og_physics::enable(w, "og.SoftBody"),
-    },
     // R9: GPU crowds, read by extraction alone (no system is granted it).
     Lazy {
         name: "og.CrowdAnimation",
         enable: |_, _| Ok(()),
-    },
-    // R9: og.physics steps it; the garment system poses it.
-    Lazy {
-        name: "og.Garment",
-        enable: |w, _| {
-            og_physics::enable(w, "og.Garment")?;
-            w.grant(crate::bind::garment::SYSTEM, &["og.Garment"])
-        },
     },
     // og.motion: its system and state block (goals) once a game names it.
     Lazy {

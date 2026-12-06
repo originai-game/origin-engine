@@ -197,10 +197,12 @@ pub struct PhysicsDump {
 macro_rules! with_sim {
     ($shared:expr, |$s:ident| $body:expr) => {{
         let shared = lock(&$shared);
+        #[cfg(feature = "dim3")]
         if let Some(sim) = shared.sim3.as_deref() {
             let $s = lock(sim);
             return $body;
         }
+        #[cfg(feature = "dim2")]
         if let Some(sim) = shared.sim2.as_deref() {
             let $s = lock(sim);
             return $body;
@@ -216,11 +218,18 @@ impl PhysicsSystem {
     /// the first step).
     pub fn dump(&self) -> Option<PhysicsDump> {
         let shared = lock(&self.shared);
-        let mut out = if let Some(s) = shared.sim3.as_deref() {
-            lock(s).dump()
-        } else {
-            lock(shared.sim2.as_deref()?).dump()
-        };
+        let mut out: Option<PhysicsDump> = None;
+        #[cfg(feature = "dim3")]
+        if let Some(s) = shared.sim3.as_deref() {
+            out = Some(lock(s).dump());
+        }
+        #[cfg(feature = "dim2")]
+        if out.is_none()
+            && let Some(s) = shared.sim2.as_deref()
+        {
+            out = Some(lock(s).dump());
+        }
+        let mut out = out?;
         out.stats = shared.stats.clone();
         Some(out)
     }
@@ -418,9 +427,11 @@ impl PhysicsSystem {
     /// The wheels of the og.Vehicle on `entity` as they are now.
     pub fn vehicle_wheels(&self, entity: Entity) -> Option<Vec<WheelPose>> {
         let shared = lock(&self.shared);
+        #[cfg(feature = "dim3")]
         if let Some(s) = shared.sim3.as_deref() {
             return dim3::wheels(&lock(s), entity.to_bits());
         }
+        #[cfg(feature = "dim2")]
         if let Some(s) = shared.sim2.as_deref() {
             return dim2::wheels(&lock(s), entity.to_bits());
         }
@@ -439,9 +450,11 @@ impl PhysicsSystem {
     /// its first step.
     pub fn ragdoll_pose(&self, entity: Entity) -> Option<Vec<(Vec3, Quat)>> {
         let shared = lock(&self.shared);
+        #[cfg(feature = "dim3")]
         if let Some(s) = shared.sim3.as_deref() {
             return dim3::ragdoll_pose(&lock(s), entity.to_bits());
         }
+        #[cfg(feature = "dim2")]
         if let Some(s) = shared.sim2.as_deref() {
             return dim2::ragdoll_pose(&lock(s), entity.to_bits());
         }
@@ -573,9 +586,11 @@ impl PhysicsSystem {
             ));
         }
         let mut shared = lock(&self.shared);
+        #[cfg(feature = "dim3")]
         if let Some(s) = shared.sim3.as_mut() {
             return dim3::ragdoll_impulse(&mut lock(s), entity.to_bits(), bone, impulse, point);
         }
+        #[cfg(feature = "dim2")]
         if let Some(s) = shared.sim2.as_mut() {
             return dim2::ragdoll_impulse(&mut lock(s), entity.to_bits(), bone, impulse, point);
         }

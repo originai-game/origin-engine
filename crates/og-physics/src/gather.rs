@@ -116,12 +116,12 @@ pub(crate) struct Scene {
     /// Each vehicle's og.VehicleWheel children, by vehicle entity, in
     /// entity order (at most [`MAX_WHEELS`]).
     pub wheels: og_core::IdMap<u64, Vec<WheelChild>>,
-    /// The soft volumes (lazy), at their world pose, by entity (ascending).
+    /// The soft volumes, at their world pose, by entity (ascending).
     pub softs: Vec<(Entity, Vec3, Quat, SoftBody)>,
-    /// The garments (lazy), by entity (ascending): their skin's pose comes
+    /// The garments, by entity (ascending): their skin's pose comes
     /// from the host (`Shared::garment_poses`).
     pub garments: Vec<(Entity, Garment)>,
-    /// The floating bodies (og.Buoyancy, lazy), by entity (ascending).
+    /// The floating bodies (og.Buoyancy), by entity (ascending).
     pub floats: Vec<(Entity, Buoyancy)>,
     /// The world's clock in seconds (its tick over its rate) for the sea
     /// the floating bodies ride; set only with some.
@@ -159,30 +159,6 @@ pub(crate) struct WheelChild {
     pub entity: Entity,
     pub mount: Vec3,
     pub wheel: VehicleWheel,
-}
-
-/// The lazily registered components the step reads, when registered
-/// (crate::LAZY): read per entity, since a system's queries are fixed when
-/// it is scheduled.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct LazyIds {
-    pub hook: Option<SchemaId>,
-    pub wheel: Option<SchemaId>,
-    pub soft: Option<SchemaId>,
-    pub garment: Option<SchemaId>,
-    pub buoyancy: Option<SchemaId>,
-}
-
-impl LazyIds {
-    pub fn of(id: impl Fn(&str) -> Option<SchemaId>) -> LazyIds {
-        LazyIds {
-            hook: id(ContactHook::NAME),
-            wheel: id(VehicleWheel::NAME),
-            soft: id(SoftBody::NAME),
-            garment: id(Garment::NAME),
-            buoyancy: id(Buoyancy::NAME),
-        }
-    }
 }
 
 /// Packed bytes of one component of any entity (`SystemContext::get_bytes`
@@ -323,15 +299,12 @@ fn ancestor_body(
 /// [`QUERIES`]); `get` reads the transforms of the parents soft bodies
 /// hang from. `kept` is what the last gather decoded, reused where the
 /// columns were not written since and renewed where they were.
-#[allow(clippy::type_complexity)] // A read-only optional query, matching q/get above.
 pub(crate) fn gather<'w>(
     q: &dyn Fn(usize) -> Result<QueryIter<'w>>,
     get: GetBytes<'_>,
-    lazy: LazyIds,
     ids: &Ids,
     kept: &mut Kept,
     frames: &og_core::IdMap<u64, Mat4>,
-    wheel_query: Option<&dyn Fn(&QueryDesc) -> Result<QueryIter<'w>>>,
 ) -> Result<Scene> {
     let mut colliders = ByEntity::new();
     for (at, a) in q(Q_BODY_COLLIDERS)?.enumerate() {
@@ -447,7 +420,6 @@ pub(crate) fn gather<'w>(
     }
     let mut parents = ByEntity::new();
     let mut any_parent = false;
-    let mut parented = Vec::new();
     for a in q(Q_PARENTS)? {
         let p = a.read::<u64>(ids.parent)?;
         for (e, parent) in a.entities().iter().zip(p.iter()) {
@@ -456,9 +428,6 @@ pub(crate) fn gather<'w>(
             }
             parents.insert(*e, *parent);
             any_parent = true;
-            if lazy.wheel.is_some() {
-                parented.push(*e);
-            }
         }
     }
     // The bodies a child collider can join: rigid bodies a controller
@@ -564,20 +533,11 @@ pub(crate) fn gather<'w>(
             }
         }
     }
-    // og.ContactHook is registered only once a game uses it (lazy): read
-    // then, per collider entity, as the step needs it by entity.
-    if let Some(id) = lazy.hook {
-        let colliders = scene
-            .bodies
-            .iter()
-            .flat_map(|b| std::iter::once(b.entity).chain(b.children.iter().map(|c| c.entity)))
-            .chain(scene.statics.iter().map(|s| s.entity));
-        for e in colliders {
-            if let Ok(bytes) = get(e, id) {
-                scene
-                    .hooks
-                    .insert(e.to_bits(), ids.hook_layout.decode::<ContactHook>(&bytes)?);
-            }
+    // og.ContactHook: read directly from its pre-declared query.
+    for a in q(Q_HOOKS)? {
+        let rows: Vec<ContactHook> = ids.hook.read(&a)?;
+        for (e, hook) in a.entities().iter().zip(rows) {
+            scene.hooks.insert(e.to_bits(), hook);
         }
     }
     for a in q(Q_JOINTS)? {
@@ -590,52 +550,40 @@ pub(crate) fn gather<'w>(
             .vehicles
             .extend(a.entities().iter().copied().zip(rows));
     }
-    // og.VehicleWheel children (lazy): the parented entities that have one,
-    // joined to the nearest vehicle up their chain.
-    if let Some((wheel_id, query)) = lazy
-        .wheel
-        .zip(wheel_query)
-        .filter(|_| !scene.vehicles.is_empty())
-    {
+    // og.VehicleWheel children: joined to the nearest vehicle up their parent chain.
+    if !scene.vehicles.is_empty() {
         let mut cars = ByEntity::new();
         for (i, (e, _)) in scene.vehicles.iter().enumerate() {
             cars.insert(*e, i);
         }
         let mut found: Vec<(u64, WheelChild)> = Vec::new();
-        let desc = QueryDesc {
-            read: vec![VehicleWheel::NAME.to_string()],
-            ..Default::default()
-        };
-        let mut wheel_entities = Vec::new();
-        for a in query(&desc)? {
-            wheel_entities.extend_from_slice(a.entities());
-        }
-        for e in wheel_entities {
-            let Ok(bytes) = get(e, wheel_id) else {
-                continue;
-            };
-            let wheel = ids.wheel_layout.decode::<VehicleWheel>(&bytes)?;
-            let own = (get)(e, ids.transform)
-                .ok()
-                .and_then(|b| ids.transform_layout.decode::<Transform>(&b).ok())
-                .map_or((Vec3::ZERO, Quat::IDENTITY, Vec3::ONE), |t| {
-                    (t.position, t.quaternion, t.scale)
-                });
-            if let Some((i, (p, _, _))) = ancestor_body(e, own, &parents, &cars, get, ids, frames) {
-                let car = scene.vehicles[i].0;
-                let car_scale = body_scales.get(car).unwrap_or(Vec3::ONE);
-                found.push((
-                    car.to_bits(),
-                    WheelChild {
-                        entity: e,
-                        mount: if wheel.mount == Vec3::ZERO {
-                            p
-                        } else {
-                            wheel.mount
-                        } * car_scale,
-                        wheel,
-                    },
-                ));
+        for a in q(Q_WHEELS)? {
+            let rows: Vec<VehicleWheel> = ids.wheel.read(&a)?;
+            for (&e, wheel) in a.entities().iter().zip(rows) {
+                let own = (get)(e, ids.transform)
+                    .ok()
+                    .and_then(|b| ids.transform_layout.decode::<Transform>(&b).ok())
+                    .map_or((Vec3::ZERO, Quat::IDENTITY, Vec3::ONE), |t| {
+                        (t.position, t.quaternion, t.scale)
+                    });
+                if let Some((i, (p, _, _))) =
+                    ancestor_body(e, own, &parents, &cars, get, ids, frames)
+                {
+                    let car = scene.vehicles[i].0;
+                    let car_scale = body_scales.get(car).unwrap_or(Vec3::ONE);
+                    found.push((
+                        car.to_bits(),
+                        WheelChild {
+                            entity: e,
+                            mount: if wheel.mount == Vec3::ZERO {
+                                p
+                            } else {
+                                wheel.mount
+                            } * car_scale,
+                            wheel,
+                        },
+                    ));
+                }
             }
         }
         for (car, w) in found {
@@ -681,6 +629,20 @@ pub(crate) fn gather<'w>(
     placed!(Q_FLUIDS3, ids.fluid3, scene.fluids3, |e, p, _q, c| (
         e, p, c
     ));
+    placed!(Q_SOFTS, ids.soft, scene.softs, |e, p, q, c| (e, p, q, c));
+    og_core::sort::sort_by_key(&mut scene.softs, |s| s.0.to_bits());
+    for a in q(Q_GARMENTS)? {
+        let rows: Vec<Garment> = ids.garment.read(&a)?;
+        scene
+            .garments
+            .extend(a.entities().iter().copied().zip(rows));
+    }
+    og_core::sort::sort_by_key(&mut scene.garments, |s| s.0.to_bits());
+    for a in q(Q_FLOATS)? {
+        let rows: Vec<Buoyancy> = ids.buoyancy.read(&a)?;
+        scene.floats.extend(a.entities().iter().copied().zip(rows));
+    }
+    og_core::sort::sort_by_key(&mut scene.floats, |s| s.0.to_bits());
     for (_, _, rope) in &scene.ropes {
         let e = Entity::from_bits(rope.end);
         if rope.end == 0 {
@@ -706,100 +668,6 @@ pub(crate) fn gather<'w>(
         }
     }
     Ok(scene)
-}
-
-/// The og.Garment entities (`garment`, lazily registered, so found by a
-/// query made while the step runs), in entity order.
-pub(crate) fn garments<'w>(
-    query: &dyn Fn(&QueryDesc) -> Result<QueryIter<'w>>,
-    get: GetBytes<'_>,
-    garment: SchemaId,
-) -> Result<Vec<(Entity, Garment)>> {
-    let desc = QueryDesc {
-        read: vec![Garment::NAME.to_string()],
-        ..QueryDesc::default()
-    };
-    let layout = Layout::of(&Garment::schema());
-    let mut out = Vec::new();
-    for a in query(&desc)? {
-        for e in a.entities() {
-            out.push((*e, layout.decode::<Garment>(&get(*e, garment)?)?));
-        }
-    }
-    og_core::sort::sort_by_key(&mut out, |s| s.0.to_bits());
-    Ok(out)
-}
-
-/// The og.SoftBody entities (`soft`, lazily registered, so found by a
-/// query made while the step runs, `query`) at their world pose: their
-/// transform after their parents' down the og.Parent chain. In entity
-/// order.
-pub(crate) fn softs<'w>(
-    query: &dyn Fn(&QueryDesc) -> Result<QueryIter<'w>>,
-    get: GetBytes<'_>,
-    soft: SchemaId,
-    ids: &Ids,
-    frames: &og_core::IdMap<u64, Mat4>,
-) -> Result<Vec<(Entity, Vec3, Quat, SoftBody)>> {
-    let desc = QueryDesc {
-        read: vec![TRANSFORM.to_string(), SoftBody::NAME.to_string()],
-        ..QueryDesc::default()
-    };
-    let parent_of = |c: Entity| {
-        let bytes = get(c, ids.parent_id).ok()?;
-        let p = ids.parent_layout.decode::<Parent>(&bytes).ok()?;
-        (p.entity != 0).then(|| Entity::from_bits(p.entity))
-    };
-    let transform_of = |p: Entity| {
-        let bytes = get(p, ids.transform).ok()?;
-        ids.transform_layout.decode::<Transform>(&bytes).ok()
-    };
-    let mut out = Vec::new();
-    for a in query(&desc)? {
-        let position = a.read::<Vec3>(ids.t_position)?;
-        let quaternion = a.read::<Quat>(ids.t_quaternion)?;
-        for (row, e) in a.entities().iter().enumerate() {
-            let body = ids.soft_layout.decode::<SoftBody>(&get(*e, soft)?)?;
-            let (p, q) = if og_ecs::transform::under_parent_frame(*e, frames, parent_of) {
-                let (_, q, p) =
-                    og_ecs::transform::world_matrix(*e, frames, parent_of, transform_of)
-                        .to_scale_rotation_translation();
-                (p, q)
-            } else {
-                world_pose(
-                    *e,
-                    (position[row], quaternion[row]),
-                    parent_of,
-                    transform_of,
-                )
-            };
-            out.push((*e, p, q, body));
-        }
-    }
-    og_core::sort::sort_by_key(&mut out, |s| s.0.to_bits());
-    Ok(out)
-}
-
-/// The og.Buoyancy entities (`buoyancy`, lazily registered, so found by a
-/// query made while the step runs), in entity order.
-pub(crate) fn floats<'w>(
-    query: &dyn Fn(&QueryDesc) -> Result<QueryIter<'w>>,
-    get: GetBytes<'_>,
-    buoyancy: SchemaId,
-) -> Result<Vec<(Entity, Buoyancy)>> {
-    let desc = QueryDesc {
-        read: vec![Buoyancy::NAME.to_string()],
-        ..QueryDesc::default()
-    };
-    let layout = Layout::of(&Buoyancy::schema());
-    let mut out = Vec::new();
-    for a in query(&desc)? {
-        for e in a.entities() {
-            out.push((*e, layout.decode::<Buoyancy>(&get(*e, buoyancy)?)?));
-        }
-    }
-    og_core::sort::sort_by_key(&mut out, |s| s.0.to_bits());
-    Ok(out)
 }
 
 /// Controllers by entity index with generation check, valid for one tick.
