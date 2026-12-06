@@ -1,5 +1,6 @@
-/* Colour: perceptual OKLCH palette with a clear elevation ladder,
-   frosted glass layers, full tonal ramps, award metals, game roles, and
+/* Colour: perceptual OKLCH palette with a single neutral elevation ladder
+   (`bg` -> `bg-subtle` -> `layer-1`..`layer-4` + `hover`/`pressed`),
+   frosted glass materials, tonal ramps, award metals, game roles, and
    colour-vision-safe team palettes. Runtime seed overrides and theme variants
    (`tonal | vibrant | fidelity` + `neutralChroma`) are computed by the Rust
    OKLCH palette engine in `crates/og-ui-next/src/theme/color.rs`. */
@@ -12,16 +13,12 @@
   --color-layer-2: #1d1d23;
   --color-layer-3: #25252d;
   --color-layer-4: #2e2e38;
-  --color-surface: #17171c;
-  --color-surface-raised: #212128;
-  --color-surface-hover: #2c2c36;
   --color-hover: rgb(255 255 255 / 0.07);
   --color-pressed: rgb(0 0 0 / 0.26);
   --color-fill: rgb(170 168 160 / 0.15);
   --color-fill-strong: rgb(170 168 160 / 0.27);
   --color-thumb: #55555f;
   --color-knob: #ffffff;
-  --color-knob-on: #ffffff;
   --color-stick: #ece7da;
   --color-border: #3a3a45;
   --color-border-muted: #2a2a32;
@@ -32,11 +29,9 @@
   --color-fg-subtle: #a8a294;
   --color-fg-inverse: #121014;
   /* The one accent: gold */
-  --color-accent-tone: #f2c24f;
   --color-accent: #f2c24f;
   --color-accent-hi: #ffe08a;
   --color-accent-lo: #e09a1f;
-  --color-accent-fill-fg: #231402;
   --color-accent-hover: #f9d984;
   --color-accent-active: #d9a53c;
   --color-accent-soft: rgb(242 194 79 / 0.12);
@@ -57,21 +52,18 @@
   --color-success: #4ade80;
   --color-success-hi: #22c55e;
   --color-success-lo: #1ca64e;
-  --color-success-fill-fg: #031f0c;
   --color-success-surface: rgb(34 197 94 / 0.18);
   --color-success-border: rgb(74 222 128 / 0.40);
   --color-success-fg: #031f0c;
   --color-warn: #ffb340;
   --color-warn-hi: #f59e0b;
   --color-warn-lo: #c26d06;
-  --color-warn-fill-fg: #1c0f00;
   --color-warn-surface: rgb(245 158 11 / 0.18);
   --color-warn-border: rgb(255 179 64 / 0.42);
   --color-warn-fg: #1c0f00;
   --color-info: #5cc8ff;
   --color-info-hi: #38bdf8;
   --color-info-lo: #199de0;
-  --color-info-fill-fg: #031724;
   --color-info-surface: rgb(56 189 248 / 0.18);
   --color-info-border: rgb(92 200 255 / 0.42);
   --color-info-fg: #031724;
@@ -93,7 +85,6 @@
   /* Atmospheric translucent scrims (let the live game scene breathe behind overlays) */
   --color-scrim: rgb(6 6 9 / 0.64);
   --color-scrim-heavy: rgb(6 6 9 / 0.78);
-  --color-veil: rgb(6 6 9 / 0.64);
   /* Game resource & award roles */
   --color-health: #d1343c;
   --color-mana: #1e64c8;
@@ -102,11 +93,8 @@
   --color-gold-fg: #1d1302;
   --color-gold-hi: #fbe3a6;
   --color-gold-fill: #f5b82e;
-  --color-gold-fill-fg: #1d1302;
   --color-gold-surface: rgb(255 209 92 / 0.18);
   --color-gold-border: rgb(255 209 92 / 0.42);
-  --color-legendary-fill: #f59e0b;
-  --color-legendary-fill-fg: #1c0f00;
   --color-boss-hi: #e11d38;
   --color-boss-lo: #9f1239;
   --color-boss-fill-fg: #ffffff;
@@ -121,15 +109,13 @@
   --color-bronze-surface: rgb(240 163 107 / 0.18);
   --color-bronze-border: rgb(240 163 107 / 0.40);
   --color-hud: rgb(14 14 18 / 0.84);
-  --color-sheen: rgb(255 255 255 / 0.14);
   --color-track: #0d0d10;
+  --color-tile: #09090c;
+  --color-tile-pressed: #060608;
   --color-minimap: rgb(10 10 14 / 0.66);
   --color-minimap-edge: #ffffff1f;
   --color-slot-selected-edge: #b98a2acc;
   /* Combat HUD roles */
-  --color-hud-accent: #f2c24f;
-  --color-hud-accent-fg: #231402;
-  --color-hud-accent-hi: #fff0c2;
   --color-foe: #ff4d5e;
   --color-foe-fg: #1c0306;
   --color-ally: #4fd8ff;
@@ -141,7 +127,6 @@
   --color-fever-fg: #120309;
   --color-late: #ff8c46;
   --color-well: rgb(6 6 8 / 0.92);
-  --color-hud-accent-ink: #f7d27a;
   --color-foe-ink: #ff6e7b;
   --color-ally-ink: #66dcff;
   --color-boon-ink: #5ee6a0;
@@ -187,34 +172,6 @@
   --color-chart-hard-fg: #ffffff;
   --color-chart-expert-fg: #ffffff;
   --color-chart-master-fg: #ffffff;
-  /* Layered frosted studio glass & control faces */
-  --color-glass-hi: rgb(34 34 42 / 0.98);
-  --color-glass: #17171c;
-  --color-glass-lo: rgb(18 18 22 / 0.98);
-  --color-plate-hi: rgb(42 42 51 / 0.96);
-  --color-plate-lo: rgb(26 26 32 / 0.96);
-  --color-rim: #474753;
-  --color-rim-soft: #30303a;
-  --color-rim-strong: #8a8a9a;
-  --color-lit: rgb(255 255 255 / 0.15);
-  --color-lit-soft: rgb(255 255 255 / 0.05);
-  --color-shade: rgb(0 0 0 / 0.26);
-  --color-shade-deep: rgb(0 0 0 / 0.54);
-  --color-tile: #09090c;
-  --color-tile-pressed: #060608;
-  --color-card: rgb(46 46 56 / 0.50);
-  --color-entry-hi: rgb(38 38 46 / 0.86);
-  --color-entry-lo: rgb(26 26 32 / 0.74);
-  --color-entry-grain: rgb(50 50 60 / 0.55);
-  --color-raised-hi: #555562;
-  --color-raised-lo: #2b2b33;
-  --color-raised-hover-hi: #666675;
-  --color-raised-hover-lo: #35353f;
-  --color-raised-pressed: #1b1b21;
-  --color-glow: rgb(242 194 79 / 0.24);
-  --color-glow-soft: rgb(242 194 79 / 0.10);
-  --color-select-hi: rgb(242 194 79 / 0.22);
-  --color-select-lo: rgb(242 194 79 / 0.04);
   /* Okabe-Ito colour-vision-safe 8-team palette */
   --color-team1: #75b1ff;
   --color-team2: #ff7580;
@@ -280,10 +237,8 @@
   --color-stage-team6: var(--color-team6);
   --color-stage-team7: var(--color-team7);
   --color-stage-team8: var(--color-team8);
-  /* The grammar's raised parts: a black outline, a lit steel edge, a gilt edge on what is chosen. */
-  --color-outline: #050507;
+  /* Bevel highlights and HUD edge fades */
   --color-edge-hi: #a9a9ba;
-  --color-edge: #55555f;
   --color-edge-lo: #2c2c34;
   --color-accent-edge-hi: #fff0c2;
   --color-accent-edge-lo: #7a5412;

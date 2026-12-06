@@ -35,7 +35,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "AmmoCounter.weapon",
         "the weapon's name",
-        "@Type.stage text-stroke-2 @Type.kicker text-sm text-hud-accent",
+        "@Type.stage text-stroke-2 @Type.kicker text-sm text-accent",
     ),
     (
         "AmmoCounter.magazine",
@@ -142,7 +142,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebration.ink.accent",
         "an accent firework or spark",
-        "text-hud-accent-ink",
+        "text-accent-ink",
     ),
     ("Celebration.ink.danger", "a red firework", "text-danger"),
     (
@@ -184,7 +184,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CombatLog.title",
         "the combat feed's small heading",
-        "@Type.stage text-stroke-2 @Type.kicker text-hud-accent",
+        "@Type.stage text-stroke-2 @Type.kicker text-accent",
     ),
     (
         "CombatLog.text",
@@ -239,7 +239,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Crosshair.reload-fill",
         "the reload ring's fill",
-        "corner-round rounded-full border-thick border-hud-accent",
+        "corner-round rounded-full border-thick border-accent",
     ),
     (
         "Crosshair.dot",
@@ -289,7 +289,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HoldButton.ring",
         "the hold's track round the icon",
-        "corner-round rounded-full border-thick border-outline/70",
+        "corner-round rounded-full border-thick border-shadow/70",
     ),
     (
         "HoldButton.ring-fill",
@@ -350,7 +350,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Killfeed.ink.self",
         "the player's own name in a kill",
-        "text-hud-accent",
+        "text-accent",
     ),
     ("Killfeed.ink.ally", "an ally's name in a kill", "text-ally"),
     ("Killfeed.ink.foe", "an enemy's name in a kill", "text-foe"),
@@ -392,17 +392,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "ObjectiveList.tag",
         "an objective's tag",
-        "@Type.figure @Type.stage text-stroke-2 text-sm text-hud-accent",
+        "@Type.figure @Type.stage text-stroke-2 text-sm text-accent",
     ),
     (
         "OrbMeter.sheen",
         "the orb's top specular glass crescent",
-        "rounded-full bg-linear-to-b from-sheen/90 via-sheen/20 to-transparent to-50%",
+        "rounded-full bg-linear-to-b from-material-control/90 via-material-control/20 to-transparent to-50%",
     ),
     (
         "OrbMeter.shade",
         "the orb's bottom shade",
-        "rounded-full bg-linear-to-t from-shade-deep to-transparent to-45%",
+        "rounded-full bg-linear-to-t from-scrim to-transparent to-45%",
     ),
     (
         "OrbMeter.well",
@@ -412,12 +412,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "OrbMeter.depth",
         "the shade over the orb's fill",
-        "bg-linear-to-b from-transparent from-35% to-shade-deep",
+        "bg-linear-to-b from-transparent from-35% to-scrim",
     ),
     (
         "OrbMeter.rim",
         "the orb's inner glass collar rim",
-        "rounded-full inset-ring-regular inset-ring-rim-strong shadow-edge",
+        "rounded-full inset-ring-regular inset-ring-border-strong shadow-edge",
     ),
     (
         "PickupFeed.item",
@@ -488,7 +488,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "QtePrompt.mode",
         "how to press it (Hold, Mash)",
-        "@Type.kicker text-sm text-stroke-2 text-stroke-outline text-shadow-lift text-hud-accent",
+        "@Type.kicker text-sm text-stroke-2 text-stroke-shadow text-shadow-lift text-accent",
     ),
     (
         "QtePrompt.result",
@@ -517,12 +517,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RadialMenu.icon",
         "an item's icon",
-        "text-fg group-data-chosen/radialitem:text-accent-fill-fg group-data-disabled/radialitem:opacity-dim",
+        "text-fg group-data-chosen/radialitem:text-accent-fg group-data-disabled/radialitem:opacity-dim",
     ),
     (
         "RadialMenu.label",
         "an item's label",
-        "@Type.label text-caption @max-xs/radial-menu:text-xs text-fg group-data-chosen/radialitem:text-accent-fill-fg group-data-disabled/radialitem:opacity-dim",
+        "@Type.label text-caption @max-xs/radial-menu:text-xs text-fg group-data-chosen/radialitem:text-accent-fg group-data-disabled/radialitem:opacity-dim",
     ),
     (
         "RadialMenu.cost-icon",
@@ -630,7 +630,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "StatusGrid.tile",
         "an effect tile",
-        "@Surface.slot rounded-control bg-radial from-raised-lo to-tile",
+        "@Surface.slot rounded-control bg-radial from-layer-2 to-tile",
     ),
     (
         "StatusGrid.icon",
@@ -681,7 +681,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "TouchControls.pad-rim",
         "the d-pad's rim",
-        "nine-cross-rim bg-outline",
+        "nine-cross-rim bg-shadow",
     ),
     (
         "VitalsPanel.root",
@@ -746,7 +746,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "QtePrompt.ring-track",
         "the countdown ring's sunk track round the dish",
-        "nine-capsule-ring bg-outline/80",
+        "nine-capsule-ring bg-shadow/80",
     ),
     (
         "QtePrompt.ring",

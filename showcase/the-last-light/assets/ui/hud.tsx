@@ -1,5 +1,5 @@
 import { View, t } from "@origingame/engine/ui";
-import { ActionHints, QuestTracker } from "@origingame/engine/ui/components";
+import { ActionHints, QuestTracker } from "@origingame/engine/ui/game";
 import "../../content/ui/hud.en.ts";
 
 export interface HudProps {

@@ -1,4 +1,4 @@
-import { useDockedHudSlot } from "../../layout/hud-stage";
+import { useDockedHudSlot } from "@origingame/engine/ui/controls";
 import type { Texture } from "@origingame/engine";
 import { For, formatNumber, Icon, Image, packClass, Scroll, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
 import "./strategy.en.strings.ts";

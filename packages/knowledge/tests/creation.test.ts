@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createProject, creationDocument, resolveCreationChoices } from "../../create/bin/create.ts";
+import { createProject, creationDocument, genrePointers, resolveCreationChoices, resolveTargetDir } from "../../create/bin/create.ts";
 
 test("creation offers the lookless engine default and only explicit style words select stylisation", () => {
   for (const form of ["2d", "2.5d", "3d"] as const) {
@@ -32,6 +32,12 @@ test("creation offers the lookless engine default and only explicit style words 
   expect(resolveCreationChoices("pixel interactive film")).toMatchObject({ genre: "interactive-film", form: "2d", look: "pixel" });
   expect(resolveCreationChoices("", { genre: "interactive-film", look: "anime" })).toMatchObject({ genre: "interactive-film", form: "3d", look: "anime" });
   expect(() => resolveCreationChoices("", { genre: "interactive-film", form: "3d", look: "pixel" })).toThrow("does not draw 3d");
+
+  const pointers = genrePointers("puzzle-match");
+  expect(pointers.genre).toBe("puzzle-match");
+  expect(pointers.needs.length).toBeGreaterThan(0);
+  expect(pointers.needs.flatMap((n) => n.apiEntries)).not.toContain("og.systems.viewportFit");
+  expect(resolveTargetDir(["--name", "Sky Quest", "--no-prompt"]).endsWith("sky-quest")).toBe(true);
 });
 
 test.skipIf(!process.env.OG_BIN)("a fresh scaffold writes no look for any form or interactive film", () => {

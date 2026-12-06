@@ -319,7 +319,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Notification.ink.accent",
         "Notification.ink.accent",
-        "text-hud-accent-ink",
+        "text-accent-ink",
     ),
     (
         "Notification.ink.success",
@@ -364,7 +364,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Notification.stage-ink.accent",
         "the accent tone over the scene",
-        "text-hud-accent",
+        "text-accent",
     ),
     (
         "Notification.stage-ink.success",
@@ -499,7 +499,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Notification.description.announcement",
         "Notification.description.announcement",
-        "@Type.stage @Type.kicker text-hud-accent text-reading phone:text-sm text-balance text-center",
+        "@Type.stage @Type.kicker text-accent text-reading phone:text-sm text-balance text-center",
     ),
     (
         "Notification.rule",

@@ -165,8 +165,8 @@ export function Button(props: ButtonProps): UiChild {
   const holdEdgeClass = () => (isFilledVariant() ? "bg-fx-sheen/85" : "bg-accent");
   const holdBarClass = () => {
     if (props.variant === "danger") return "bg-danger-fill-fg";
-    if (props.variant === "warning") return "bg-warn-fill-fg/80";
-    if (isPrimaryFill()) return "bg-accent-fill-fg/80";
+    if (props.variant === "warning") return "bg-warn-fg/80";
+    if (isPrimaryFill()) return "bg-accent-fg/80";
     return "bg-accent";
   };
   const glyphSize = () => (props.size === "sm" ? "sm" : props.size === "lg" ? "lg" : "md");

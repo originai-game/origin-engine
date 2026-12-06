@@ -3,13 +3,13 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, wri
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lookForms } from "./creation.ts";
-import { CREATION_CHOICES, FILM_GENRE, FORM_VIEWS, formOf, inferCreationChoices, parseCreationInput, profileOf, readStringTables } from "./knowledge.ts";
-import type { CreationChoices, CreationInput, View } from "./knowledge.ts";
+import { CREATION_CHOICES, FILM_GENRE, FORM_VIEWS, formOf, genrePointers, inferCreationChoices, parseCreationInput, profileOf, readStringTables } from "./knowledge.ts";
+import type { CreationChoices, CreationInput, GenrePointers, View } from "./knowledge.ts";
 import { fontPackFor } from "./languages.ts";
 import type { FontPackLanguages } from "./languages.ts";
 
-export { CREATION_CHOICES, CREATION_FIELDS, creationSchema, defaultView, FILM_GENRE, FORM_VIEWS, formOf, GENRE_VIEWS, inferCreationChoices, parseCreationInput } from "./knowledge.ts";
-export type { CreationChoices, CreationInput, Form, Genre, View } from "./knowledge.ts";
+export { CREATION_CHOICES, CREATION_FIELDS, creationSchema, defaultView, FILM_GENRE, FORM_VIEWS, formOf, GENRE_GUIDES, GENRE_VIEWS, genrePointers, inferCreationChoices, parseCreationInput } from "./knowledge.ts";
+export type { CreationChoices, CreationInput, Form, Genre, GenreGuide, GenreNeed, GenrePointerNeed, GenrePointers, View } from "./knowledge.ts";
 export { creationCompat, creationDocument, lookForms, previewSlots } from "./creation.ts";
 export type { CreationCompat, CreationDocument, PreviewFile, PreviewSlot } from "./creation.ts";
 export { canonicalTag, fontPackFor, isRtl, localeScript } from "./languages.ts";
@@ -38,9 +38,11 @@ export interface CreateOptions {
 
 export interface Created {
   readonly dir: string;
+  readonly projectDir: string;
   readonly name: string;
   readonly id: string;
   readonly choices: CreationChoices;
+  readonly genrePointers: GenrePointers;
   readonly files: readonly string[];
 }
 
@@ -329,7 +331,7 @@ export function createProject(options: CreateOptions): Created {
   entry: "src/main.ts",
   tick: 60,
   seed: 1,
-  screens: ${JSON.stringify(Object.fromEntries(["title", "menu", "playing", "paused", "settings", "controls", "credits"].map(name => [name, `0:shell_show:${name}`])), null, 2)},
+  screens: ${JSON.stringify(Object.fromEntries(["title", "menu", "playing", "paused", "settings"].map(name => [name, `0:shell_show:${name}`])), null, 2)},
 ${choices.look === undefined ? "" : `  look: ref(${JSON.stringify(`base/looks/${id}`)}),\n`}${Object.keys(ui).length ? `  ui: ${JSON.stringify(ui, null, 2)},\n` : ""}  // The title screen is the game's own gate: its press starts play and unlocks the audio.\n  publish: { probe: "player", out: "dist", gate: "none" },
   create: ${JSON.stringify(choices, null, 2)},
 });\n`);
@@ -337,7 +339,24 @@ ${choices.look === undefined ? "" : `  look: ref(${JSON.stringify(`base/looks/${
   const data = JSON.parse(readFileSync(pkg, "utf8"));
   data.name = id;
   writeFileSync(pkg, `${JSON.stringify(data, null, 2)}\n`);
-  return { dir, name, id, files: [...new Set(written)], choices };
+  return { dir, projectDir: dir, name, id, files: [...new Set(written)], choices, genrePointers: genrePointers(choices.genre) };
+}
+
+/** Resolves the target directory from CLI arguments identically for both `og create` and `packages/launcher`. */
+export function resolveTargetDir(argv: readonly string[]): string {
+  let dir: string | undefined, name: string | undefined, id: string | undefined;
+  const valueFlags = new Set(["--name", "--id", "--premise", "--look", "--variant", "--lang", "--engine", ...Object.keys(CREATION_CHOICES).map((k) => `--${k}`)]);
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (valueFlags.has(a)) {
+      const v = argv[++i];
+      if (a === "--name") name = v;
+      else if (a === "--id") id = v;
+    } else if (!a.startsWith("-") && dir === undefined) {
+      dir = a;
+    }
+  }
+  return resolve(dir ?? id ?? (name ? slug(name) : "origin-game"));
 }
 
 const USAGE = `usage: create [dir] [--name "Name"] [--id slug] [--premise "one line"] [--form 2d|2.5d|3d] [--look slug] [--force]
@@ -374,6 +393,7 @@ function main(argv: string[]): number {
     if (a === "--name") name = value();
     else if (a === "--id") id = value();
     else if (a === "--premise") premise = value();
+    else if (a === "--engine") void value();
     else if (a === "--force") force = true;
     else if (a === "--no-prompt") ask = false;
     else if (a === "--json") asJson = true;

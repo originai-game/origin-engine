@@ -27,7 +27,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PlayerCard.frame.local",
         "the local player's card: washed and lit in the accent",
-        "@Surface.row.selected bg-plate-lo",
+        "@Surface.row.selected bg-layer-2",
     ),
     (
         "PlayerCard.frame.open",
@@ -47,12 +47,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PlayerCard.portrait.a",
         "a first-team portrait's rim",
-        "border-gradient-[linear-gradient(180deg,var(--color-team1),var(--color-rim-soft))]",
+        "border-gradient-[linear-gradient(180deg,var(--color-team1),var(--color-border-muted))]",
     ),
     (
         "PlayerCard.portrait.b",
         "a second-team portrait's rim",
-        "border-gradient-[linear-gradient(180deg,var(--color-team2),var(--color-rim-soft))]",
+        "border-gradient-[linear-gradient(180deg,var(--color-team2),var(--color-border-muted))]",
     ),
     (
         "PlayerCard.portrait.none",
@@ -128,12 +128,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Scoreboard.portrait.a",
         "a first-team portrait",
-        "border-gradient-[linear-gradient(180deg,var(--color-team1),var(--color-rim-soft))]",
+        "border-gradient-[linear-gradient(180deg,var(--color-team1),var(--color-border-muted))]",
     ),
     (
         "Scoreboard.portrait.b",
         "a second-team portrait",
-        "border-gradient-[linear-gradient(180deg,var(--color-team2),var(--color-rim-soft))]",
+        "border-gradient-[linear-gradient(180deg,var(--color-team2),var(--color-border-muted))]",
     ),
     (
         "Scoreboard.row",
@@ -207,7 +207,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Chat.author.stage-own",
         "the player's own name in an overlay chat, over the scene",
-        "text-hud-accent",
+        "text-accent",
     ),
     (
         "Chat.time",
@@ -344,7 +344,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "News.hero-shade",
         "the shade under the hero's words",
-        "bg-linear-to-t from-plate-lo via-plate-lo/80 to-transparent",
+        "bg-linear-to-t from-layer-2 via-layer-2/80 to-transparent",
     ),
     (
         "News.emblem",
@@ -416,7 +416,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PlayerCard.host-icon",
         "the crown on the host's emblem",
-        "text-accent-fill-fg",
+        "text-accent-fg",
     ),
     (
         "PlayerCard.mark",
@@ -513,7 +513,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Scoreboard.versus-mark",
         "the steel diamond between the two team scores",
-        "@Surface.mark bg-rim",
+        "@Surface.mark bg-border",
     ),
     (
         "Friends.section-count",
@@ -699,12 +699,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Profile.rank-icon",
         "the rank's icon on its gilt emblem",
-        "text-accent-fill-fg",
+        "text-accent-fg",
     ),
     (
         "News.hero-foot",
         "the featured plate's words under its picture, on the shade the picture fades into",
-        "bg-plate-lo",
+        "bg-layer-2",
     ),
     (
         "Chat.log.stage",

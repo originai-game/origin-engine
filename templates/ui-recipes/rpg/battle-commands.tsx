@@ -1,6 +1,6 @@
-import { Toolbar } from "../../controls/toolbar";
-import { Button } from "../../controls/button";
-import { useDockedHudSlot } from "../../layout/hud-stage";
+import { Toolbar } from "@origingame/engine/ui/controls";
+import { Button } from "@origingame/engine/ui/controls";
+import { useDockedHudSlot } from "@origingame/engine/ui/controls";
 import { For, Icon, packClass, Show, Text, View, t, type UiEvent } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 

@@ -11,17 +11,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Surface.window",
         "a window: a panel, dialog or sheet that stands alone over the scene",
-        "rounded-panel bg-linear-to-b from-glass-hi to-glass-lo text-fg shadow-panel border-regular border-gradient-[linear-gradient(180deg,var(--color-edge-hi),var(--color-edge)_30%,var(--color-edge-lo))]",
+        "rounded-panel bg-linear-to-b from-layer-3 to-layer-1 text-fg shadow-panel border-regular border-gradient-[linear-gradient(180deg,var(--color-edge-hi),var(--color-thumb)_30%,var(--color-edge-lo))]",
     ),
     (
         "Surface.band",
         "a window's header band, edge to edge",
-        "bg-linear-to-b from-layer-4 to-layer-2 border-b border-outline inset-shadow-lit",
+        "bg-linear-to-b from-layer-4 to-layer-2 border-b border-shadow inset-shadow-material-edge",
     ),
     (
         "Surface.strip",
         "a quiet band inside a window: the tab row",
-        "bg-bg/70 border-b border-outline",
+        "bg-bg/70 border-b border-shadow",
     ),
     (
         "Surface.strip.foot",
@@ -31,7 +31,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Surface.plate",
         "a raised card: a tile of content inside a window, or a small floating one",
-        "rounded-card bg-linear-to-b from-plate-hi to-plate-lo text-fg shadow-plate inset-ring-hairline inset-ring-rim",
+        "rounded-card bg-linear-to-b from-layer-3 to-layer-2 text-fg shadow-plate inset-ring-hairline inset-ring-border",
     ),
     (
         "Surface.well",
@@ -41,7 +41,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Surface.rim",
         "the colour of a framed thing's edge: a slot's, a card's, a portrait's; a grade recolours it",
-        "border-gradient-[linear-gradient(180deg,var(--color-rim),var(--color-rim-soft))]",
+        "border-gradient-[linear-gradient(180deg,var(--color-border),var(--color-border-muted))]",
     ),
     (
         "Surface.rim.common",
@@ -86,12 +86,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Surface.face",
         "a raised control's face: a button, a stepper, a thumb",
-        "rounded-button bg-linear-to-b from-raised-hi to-raised-lo text-fg shadow-raise",
+        "rounded-button bg-linear-to-b from-layer-4 to-layer-2 text-fg shadow-raise",
     ),
     (
         "Surface.face.accent",
         "the face of the one action the player is led to",
-        "bg-linear-to-b from-accent-hi via-accent to-accent-lo text-accent-fill-fg",
+        "bg-linear-to-b from-accent-hi via-accent to-accent-lo text-accent-fg",
     ),
     (
         "Surface.face.danger",
@@ -111,12 +111,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Surface.track.framed",
         "a meter on the scene: squared and dark-rimmed, so it reads over any frame",
-        "rounded-control ring-regular ring-edge",
+        "rounded-control ring-regular ring-thumb",
     ),
     (
         "Surface.fill",
         "a meter's lit fill with a subtle top specular bevel",
-        "rounded-capsule bg-linear-to-b from-accent-hi via-accent to-accent-lo inset-shadow-lit",
+        "rounded-capsule bg-linear-to-b from-accent-hi via-accent to-accent-lo inset-shadow-material-edge",
     ),
     (
         "Surface.row",
@@ -126,7 +126,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Surface.row.selected",
         "the chosen row: an accent wash from its leading edge",
-        "bg-linear-to-r from-select-hi to-select-lo text-fg inset-shadow-bar",
+        "bg-linear-to-r from-accent-surface to-accent-soft text-fg inset-shadow-bar",
     ),
     (
         "Surface.tag",
@@ -181,6 +181,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Type.stage",
         "words on the scene itself: ivory, outlined, so they read on any frame",
-        "text-stage-fg text-stroke-3 text-stroke-outline text-shadow-lift",
+        "text-stage-fg text-stroke-3 text-stroke-shadow text-shadow-lift",
     ),
 ];

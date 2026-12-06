@@ -133,7 +133,7 @@ export function Inspector(props: InspectorProps) {
         ref={(node) => send({ kind: "panel", value: node.id })}
         role="dialog"
         label="Inspector"
-        class="@container/inspector relative w-pane-sm max-w-full h-full @Layout.pane phone-portrait:h-auto phone-landscape:h-auto phone-portrait:max-h-2/3 phone-landscape:max-h-full self-end flex-col gap-sm p-md rounded-panel bg-linear-to-b from-glass-hi to-glass-lo inset-ring-hairline inset-ring-border shadow-panel text-fg pointer-events-auto data-collapsed:h-auto"
+        class="@container/inspector relative w-pane-sm max-w-full h-full @Layout.pane phone-portrait:h-auto phone-landscape:h-auto phone-portrait:max-h-2/3 phone-landscape:max-h-full self-end flex-col gap-sm p-md rounded-panel bg-linear-to-b from-layer-3 to-layer-1 inset-ring-hairline inset-ring-border shadow-panel text-fg pointer-events-auto data-collapsed:h-auto"
         data-collapsed={collapsed()}
       >
         <View class="flex-row flex-wrap items-center gap-xs">
@@ -190,7 +190,7 @@ export function Inspector(props: InspectorProps) {
                     selected={r().selected}
                     data-on={r().selected}
                     data-unnamed={!r().named}
-                    class="@Layout.viewport justify-start text-start data-unnamed:text-fg-muted data-on:bg-surface-hover data-on:border-s-thick data-on:border-hud-accent"
+                    class="@Layout.viewport justify-start text-start data-unnamed:text-fg-muted data-on:bg-layer-3 data-on:border-s-thick data-on:border-accent"
                     onPress={() => click("Label", r().id)}
                   >
                     <Text class="truncate">{r().label}</Text>

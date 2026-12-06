@@ -87,7 +87,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CardPiles.count",
         "a pile's count tag; red for the discard pile",
-        "@Type.figure text-base text-stroke-3 text-stroke-outline text-stage-fg group-data-empty/stack:text-stage-muted",
+        "@Type.figure text-base text-stroke-3 text-stroke-shadow text-stage-fg group-data-empty/stack:text-stage-muted",
     ),
     (
         "CardFace.frame.playable",

@@ -39,7 +39,7 @@ test("the platform payload is valid and hashes only the pack whose bytes changed
   expect(changed["scaffold:origin-engine-ts"]).toBe(hashes["scaffold:origin-engine-ts"]);
   const roots = copy();
   rmSync(join(roots.pkg, "vfx/catalogue.json"));
-  expect(() => payload(roots)).toThrow("missing payload source");
+  expect(() => payload(roots)).toThrow("og api gen");
 });
 
 test("scaffold binary assets must be resolvable with the advertised digest", () => {

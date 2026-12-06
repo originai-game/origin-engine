@@ -1,8 +1,8 @@
 import { For, Icon, Line, Scroll, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
-import { Button } from "../../controls/button";
-import { HintBar } from "../../controls/hint-bar";
-import { Panel } from "../../controls/panel";
-import { Tab, Tabs } from "../../controls/tabs";
+import { Button } from "@origingame/engine/ui/controls";
+import { HintBar } from "@origingame/engine/ui/controls";
+import { Panel } from "@origingame/engine/ui/controls";
+import { Tab, Tabs } from "@origingame/engine/ui/controls";
 import "./skill-tree-panel.en.strings.ts";
 
 /** One branch of the tree, also a filter tab. */

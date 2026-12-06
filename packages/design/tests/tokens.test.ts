@@ -61,3 +61,67 @@ test("every text pair reads 4.5:1 and every focus pair 3:1", () => {
   }
   expect(low).toEqual([]);
 });
+
+const BANNED_ALIAS_PREFIXES = ["surface", "glass", "plate", "raised", "rim", "entry", "hud-accent", "select-"] as const;
+const BANNED_ALIAS_NAMES = new Set([
+  "veil",
+  "knob-on",
+  "accent-tone",
+  "accent-fill-fg",
+  "success-fill-fg",
+  "warn-fill-fg",
+  "info-fill-fg",
+  "gold-fill-fg",
+  "legendary-fill-fg",
+  "legendary-fill",
+  "outline",
+  "edge",
+  "sheen",
+  "shade",
+  "shade-deep",
+  "lit",
+  "lit-soft",
+  "glow",
+  "glow-soft",
+  "card",
+]);
+
+const RARITY_TOKENS = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
+
+test("color palette has no historical surface/glass/plate aliases or unintended duplicate values", () => {
+  const keys = Object.keys(colors).filter((k) => k !== "_doc");
+  const bannedFound = keys.filter(
+    (k) =>
+      BANNED_ALIAS_NAMES.has(k) ||
+      BANNED_ALIAS_PREFIXES.some((prefix) => k === prefix || k.startsWith(prefix.endsWith("-") ? prefix : `${prefix}-`)),
+  );
+  expect(bannedFound).toEqual([]);
+
+  // Core neutral ladder must exist as single source of truth.
+  for (const required of ["bg", "bg-subtle", "layer-1", "layer-2", "layer-3", "layer-4", "hover", "pressed"]) {
+    expect(colors[required]).toBeDefined();
+  }
+
+  // No unintended duplicate values outside intentionally independent cross-tone `stage-*`,
+  // `icon-*` icon palette, `fx-*` emitted lights, rarity semantic roles, and paired `*-fg` inks.
+  const byValue = new Map<string, string[]>();
+  for (const k of keys) {
+    if (
+      k.startsWith("stage-") ||
+      k.startsWith("icon-") ||
+      k.startsWith("fx-") ||
+      k.endsWith("-fg") ||
+      RARITY_TOKENS.has(k)
+    ) {
+      continue;
+    }
+    const val = colors[k]!;
+    const list = byValue.get(val) ?? [];
+    list.push(k);
+    byValue.set(val, list);
+  }
+  const dupes = [...byValue.entries()]
+    .filter(([, names]) => names.length > 1)
+    .map(([val, names]) => `${val}: ${names.join(", ")}`);
+  expect(dupes).toEqual([]);
+});

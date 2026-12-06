@@ -23,14 +23,14 @@ import { Currency, fixtures as currency } from "@origingame/engine/ui/components
 import { PromptRenderer } from "@origingame/engine/ui/components/world/prompt-renderer.tsx";
 import { Compass, fixtures as compass } from "@origingame/engine/ui/components/world/compass.tsx";
 import { MinimapView, fixtures as minimap } from "@origingame/engine/ui/components/world/minimap-view.tsx";
-import { LapHud, fixtures as lap } from "@origingame/engine/ui/components/hud/lap-hud.tsx";
-import { VehicleTelemetry, fixtures as telemetry } from "@origingame/engine/ui/components/hud/vehicle-telemetry.tsx";
-import { TrackMap, fixtures as track } from "@origingame/engine/ui/components/world/track-map.tsx";
-import { Judgement, fixtures as judgement } from "@origingame/engine/ui/components/hud/judgement.tsx";
+import { LapHud, fixtures as lap } from "../../../../../templates/ui-recipes/racing/lap-hud.tsx";
+import { VehicleTelemetry, fixtures as telemetry } from "../../../../../templates/ui-recipes/racing/vehicle-telemetry.tsx";
+import { TrackMap, fixtures as track } from "../../../../../templates/ui-recipes/racing/track-map.tsx";
+import { Judgement, fixtures as judgement } from "../../../../../templates/ui-recipes/rhythm/judgement.tsx";
 import { CommandCard, fixtures as commands } from "@origingame/engine/ui/components/hud/command-card.tsx";
-import { TacticalMap, fixtures as strategyMinimap } from "@origingame/engine/ui/components/world/tactical-map.tsx";
-import { ProductionQueue, fixtures as queue } from "@origingame/engine/ui/components/hud/production-queue.tsx";
-import { UnitSelection, fixtures as selection } from "@origingame/engine/ui/components/hud/unit-selection.tsx";
+import { TacticalMap, fixtures as strategyMinimap } from "../../../../../templates/ui-recipes/strategy/tactical-map.tsx";
+import { ProductionQueue, fixtures as queue } from "../../../../../templates/ui-recipes/strategy/production-queue.tsx";
+import { UnitSelection, fixtures as selection } from "../../../../../templates/ui-recipes/strategy/unit-selection.tsx";
 
 export interface HudShowcaseProps {
   /** Which game's HUD the screen shows. */

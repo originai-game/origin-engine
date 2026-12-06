@@ -1,6 +1,6 @@
-import { Panel } from "../../controls/panel";
-import { Button } from "../../controls/button";
-import { useDockedHudSlot } from "../../layout/hud-stage";
+import { Panel } from "@origingame/engine/ui/controls";
+import { Button } from "@origingame/engine/ui/controls";
+import { useDockedHudSlot } from "@origingame/engine/ui/controls";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
 import "./strategy.en.strings.ts";

@@ -191,7 +191,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
   },
   "puzzle-match": {
     needs: [
-      { need: "A board that stays in view on any screen", use: ["camera", "og.systems.viewportFit"] },
+      { need: "A board that stays in view on any screen", use: ["camera", "og.Camera"] },
       { need: "Picking and dragging cells", use: ["input", "og.Pointers"] },
       { need: "Refills that replay the same from a seed", use: ["rng"] },
       { need: "Levels and goals as data", use: ["table", "file:table"] },
@@ -285,6 +285,28 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
     ui: ["Compass", "MinimapView", "WorldMap", "Waypoint", "PlaceCard", "InteractionPrompt", "QuestTracker", "Nameplate", "LootLabel", "InventoryPanel"],
   },
 };
+
+/** Compact pointer returned by `og create --json` so an agent knows which `og api show` entries to inspect first. */
+export interface GenrePointerNeed {
+  readonly need: string;
+  readonly apiEntries: readonly string[];
+}
+
+export interface GenrePointers {
+  readonly genre: Genre;
+  readonly needs: readonly GenrePointerNeed[];
+  readonly ui: readonly string[];
+}
+
+/** First-turn API and UI pointers for `genre` (derived directly from `GENRE_GUIDES`). */
+export function genrePointers(genre: Genre): GenrePointers {
+  const guide = GENRE_GUIDES[genre];
+  return {
+    genre,
+    needs: guide.needs.map((n) => ({ need: n.need, apiEntries: n.use })),
+    ui: guide.ui,
+  };
+}
 
 /** Every genre with its label, views and guide, in creation order: the data of `og api`'s genre pages. */
 export function genreGuides() {

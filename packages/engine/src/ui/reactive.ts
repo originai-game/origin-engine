@@ -1,9 +1,12 @@
-import type { UiCollection, UiCollectionDesc, UiReadable, UiScope, UiSource, UiStart, UiStores, UiStoreValues, UiWritable, WireValue } from "@origingame/engine";
+import type { AnyComponent, AnyResource, Entity, Result, UiCollection, UiCollectionDesc, UiReadable, UiScope, UiSource, UiStart, UiStores, UiStoreValues, UiWritable, Value, WireValue, World } from "@origingame/engine";
 import type { UiStoreCheckpoint } from "../../types/internal.d.ts";
-import type { Result } from "../runtime.ts";
 import { decodeUiPatchReply, decodeUiStoreCheckpoint, encodeUiPatch, encodeUiStoreCheckpoint } from "../generated/ui-wire.ts";
+import { FH_FLAGS, FRAME_FLAG_IN_SYSTEM, worldChangeRev } from "../runtime/frame-header.ts";
+import { words } from "../runtime/host.ts";
+import { rt } from "../runtime/state.ts";
 import { isFrameHeaderActive, readStoreRestoredRev } from "../runtime/ui-sync.ts";
-import { batch, createMemo, createRenderEffect, createRoot, createSignal, untrack, type Accessor, type Signal } from "./signals.ts";
+import { RendererContext } from "./rt.ts";
+import { batch, createContext, createMemo, createRenderEffect, createRoot, createSignal, untrack, useContext, type Accessor, type Signal } from "./signals.ts";
 
 /** Incremental store delta emitted since the last capture (O(dirty stores)). */
 export interface UiStoreDelta {
@@ -535,4 +538,165 @@ class Scope implements UiScope {
 
   takeErrors(): readonly string[] { return this.errors.splice(0); }
   dispose(): Result<void> { return this.reactor.dispose(this); }
+}
+
+// ── World-read hooks (useRead / useRecord / useResource v2) ───────────────
+
+export const WorldContext = createContext<World | null>(null);
+
+/** The world of the mount being built or run. */
+export function useWorld(): World {
+  const world = useContext(WorldContext);
+  if (!world) throw new Error("og.ui: useWorld is read inside a mount");
+  return world;
+}
+
+/**
+ * The world's tick and its length in seconds (`dt`), as of the last tick
+ * boundary: what a component paces itself by (a typewriter's characters per
+ * second), never the wall clock. Read inside a mount.
+ */
+export function useClock(): Accessor<{ tick: number; dt: number }> {
+  const ui = useContext(RendererContext);
+  if (!ui) throw new Error("og.ui: useClock is read inside a mount");
+  return ui.clock;
+}
+
+/** True when currently executing inside an ECS system, run condition, or hook. */
+function isInSystem(): boolean {
+  if (rt.running !== null) return true;
+  return isFrameHeaderActive() && (words()[FH_FLAGS]! & FRAME_FLAG_IN_SYSTEM) !== 0;
+}
+
+/** `next`, or `prev` wherever the two hold the same plain data: a read that changed nothing gives the value it gave before. */
+function kept<T>(next: T, prev: unknown): T {
+  if (Object.is(next, prev) || typeof next !== "object" || next === null || typeof prev !== "object" || prev === null) return next;
+  const list = Array.isArray(next);
+  if (list !== Array.isArray(prev)) return next;
+  const proto = Object.getPrototypeOf(next);
+  if (!list && proto !== Object.prototype && proto !== null) return next;
+  const from = next as Record<string, unknown>, before = prev as Record<string, unknown>;
+  const keys = Object.keys(from);
+  let same = keys.length === Object.keys(before).length;
+  const out: Record<string, unknown> = list ? [] as unknown as Record<string, unknown> : {};
+  for (const key of keys) {
+    const part = kept(from[key], before[key]);
+    out[key] = part;
+    same &&= Object.hasOwn(before, key) && Object.is(part, before[key]);
+  }
+  return (same ? prev : out) as T;
+}
+
+/** Unwraps either a `Result<T>` (`{ ok, value }`) or a direct `T | null | undefined` read. */
+function unwrapRead<T>(raw: Result<T> | T | null | undefined): T | undefined {
+  if (raw == null) return undefined;
+  if (typeof raw === "object" && "ok" in raw && typeof (raw as { ok: unknown }).ok === "boolean") {
+    const res = raw as Result<T>;
+    return res.ok ? res.value : undefined;
+  }
+  return raw as T;
+}
+
+/** Entity handle or unique entity name accepted by `useRecord`. */
+export type RecordTarget = Entity | string | null | undefined;
+
+const UNSET_TARGET = Symbol("unset-target");
+
+/**
+ * What `read` makes of the world, read again at each tick boundary: how a
+ * component shows the simulation's own state (a record, a resource, an engine
+ * fact such as `og.abilities.view` or `og.story.quests`) without copying it
+ * into a store each tick.
+ *
+ * - Deferred first read: if mounted inside a system execution frame, skips the
+ *   initial read (zero system permission pollution) and evaluates at the first
+ *   tick boundary outside every system.
+ * - O(1) idle skip: when `FrameHeader` is active, checks `world_change_rev`
+ *   (`0xA8`) so idle ticks perform 0 FFI reads and 0 allocations.
+ * - Structural deduplication: unchanged plain data preserves referential
+ *   identity so only changed bindings redraw.
+ */
+export function useRead<T>(read: (world: World) => T): Accessor<T> {
+  const world = useWorld(), clock = useClock();
+  let hasRead = false;
+  let lastRev = -1;
+  return createMemo<T>((prev) => {
+    clock();
+    if (isInSystem()) return prev as T;
+    const gated = isFrameHeaderActive();
+    const rev = gated ? worldChangeRev() >>> 0 : -1;
+    if (gated && hasRead && rev === lastRev) return prev as T;
+    const next = untrack(() => read(world));
+    hasRead = true;
+    lastRev = rev;
+    return kept(next, prev);
+  });
+}
+
+/**
+ * An entity's component as the simulation last left it, read again at each
+ * tick boundary:
+ *   `const health = useRecord("player", og.Health);`
+ *   `const health = useRecord(heroEntity, og.Health);`
+ *   `const health = useRecord(() => selectedId(), og.Health);`
+ *
+ * Accepts an `Entity`, a string entity name (resolved via `world.find`),
+ * `null`/`undefined`, or a reactive accessor. Returns `undefined` cleanly
+ * before the entity spawns, if it is dead, or if it lacks the component, with
+ * 0 FFI reads on idle ticks (`FrameHeader.world_change_rev@0xA8`) and zero
+ * system permission pollution when mounted inside a system.
+ */
+export function useRecord<C extends AnyComponent>(
+  entity: RecordTarget | Accessor<RecordTarget>,
+  component: C,
+): Accessor<Value<C> | undefined> {
+  const world = useWorld(), clock = useClock();
+  let hasRead = false;
+  let lastRev = -1;
+  let lastTarget: RecordTarget | typeof UNSET_TARGET = UNSET_TARGET;
+  return createMemo<Value<C> | undefined>((prev) => {
+    clock();
+    const target = typeof entity === "function" ? entity() : entity;
+    if (isInSystem()) return prev;
+    if (target == null || target === "") {
+      lastTarget = target;
+      return undefined;
+    }
+    const gated = isFrameHeaderActive();
+    const rev = gated ? worldChangeRev() >>> 0 : -1;
+    if (gated && hasRead && rev === lastRev && Object.is(target, lastTarget)) {
+      return prev;
+    }
+    const next = untrack(() => {
+      const resolved = typeof target === "string" ? world.find(target) : target;
+      if (resolved == null) return undefined;
+      return unwrapRead(world.get(resolved, component));
+    });
+    hasRead = true;
+    lastRev = rev;
+    lastTarget = target;
+    return kept(next, prev);
+  });
+}
+
+/**
+ * A resource's fields as the simulation last left them, read again at each
+ * tick boundary (`useRead`): `const score = useResource(Score)`, then
+ * `<Text>{score()?.value}</Text>`. A copy of its fields, never the live
+ * handle, so nothing here writes it; `undefined` when the world does not have
+ * the resource or while waiting for the first tick boundary after a mount
+ * inside a system. Skips idle ticks in O(1) via `FrameHeader.world_change_rev`
+ * (`0xA8`) with 0 FFI reads.
+ */
+export function useResource<R extends AnyResource>(resource: R): Accessor<Value<R> | undefined> {
+  return useRead((world) => {
+    const handle = unwrapRead(world.resource(resource)) as Record<string, unknown> | undefined;
+    if (!handle) return undefined;
+    const fields: Record<string, unknown> = {};
+    for (const key of Object.keys(handle)) {
+      const value = handle[key];
+      if (typeof value !== "function") fields[key] = value;
+    }
+    return fields as Value<R>;
+  });
 }

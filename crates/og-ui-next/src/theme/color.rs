@@ -487,9 +487,6 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
 
     put("bg", bg.clone());
     put("bg-subtle", bg_subtle.clone());
-    put("surface", surface.clone());
-    put("surface-raised", surface_raised.clone());
-    put("surface-hover", surface_hover.clone());
     put("layer-1", layer1);
     put("layer-2", layer2);
     put("layer-3", layer3.clone());
@@ -558,13 +555,7 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         put("fill-strong", n_alpha(0.68, 0.5, 0.28));
         put("thumb", n_at(0.45, 0.65));
         put("knob", "#ffffff".into());
-        put("knob-on", "#ffffff".into());
         put("stick", n_at(0.92, 0.35));
-        put("glass-hi", n_alpha(0.250, 1.0, 0.82));
-        put("glass", surface.clone());
-        put("glass-lo", n_alpha(0.178, 1.0, 0.76));
-        put("plate-hi", n_alpha(0.268, 1.0, 0.84));
-        put("plate-lo", n_alpha(0.195, 1.0, 0.78));
         // Where a HUD ground fades into the scene (`hud-fade`) and a strip's ends (`hud-edge`):
         // over a dark page the ground may vanish, since its light ink reads on the scene's shade.
         put("hud-fade", n_alpha(0.195, 1.0, 0.0));
@@ -577,34 +568,11 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         put("material-control-hover", "#ffffff14".into());
         put("scrim", n_alpha(0.09, 0.8, 0.62));
         put("scrim-heavy", n_alpha(0.08, 0.8, 0.76));
-        // The shade a full-screen built-in's words stand on over the picture:
-        // as dark as the scrim on a dark palette.
-        put("veil", n_alpha(0.09, 0.8, 0.62));
-        put("rim", n_at(0.42, 0.90));
-        put("rim-soft", n_at(0.32, 0.85));
-        put("rim-strong", n_at(0.58, 0.90));
-        put("lit", "#ffffff24".into());
-        put("lit-soft", "#ffffff0d".into());
-        put("shade", "#00000042".into());
-        put("shade-deep", "#0000008a".into());
-        put("card", n_alpha(0.31, 0.95, 0.48));
-        put("entry-hi", n_alpha(0.275, 0.95, 0.86));
-        put("entry-lo", n_alpha(0.210, 0.95, 0.74));
-        put("entry-grain", n_alpha(0.315, 0.95, 0.55));
-        put("raised-hi", n_at(0.325, 0.95));
-        put("raised-lo", n_at(0.265, 0.95));
-        put("raised-hover-hi", n_at(0.380, 0.95));
-        put("raised-hover-lo", n_at(0.315, 0.95));
-        put("raised-pressed", n_at(0.220, 0.95));
-        put("sheen", "#ffffff24".into());
         put("hud", n_alpha(0.19, 0.95, 0.82));
         put("key-hi", n_at(0.32, 0.85));
         put("key-lo", n_at(0.24, 0.85));
         put("key-fg", fg.clone());
-        // A raised part's black outline and its lit steel edge.
-        put("outline", n_at(0.11, 0.6));
         put("edge-hi", n_at(0.74, 0.55));
-        put("edge", n_at(0.45, 0.6));
         put("edge-lo", n_at(0.29, 0.6));
     } else {
         put("hover", n_alpha(0.26, 0.5, 0.07));
@@ -613,13 +581,7 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         put("fill-strong", n_alpha(0.48, 0.5, 0.20));
         put("thumb", "#ffffff".into());
         put("knob", "#ffffff".into());
-        put("knob-on", "#ffffff".into());
         put("stick", n_at(0.36, 0.65));
-        put("glass-hi", n_alpha(0.992, 0.18, 0.88));
-        put("glass", surface.clone());
-        put("glass-lo", n_alpha(0.958, 0.42, 0.82));
-        put("plate-hi", n_alpha(0.994, 0.18, 0.90));
-        put("plate-lo", n_alpha(0.962, 0.40, 0.84));
         // Over a light page dark ink needs ground to its ends, so the fade keeps a light veil.
         put("hud-fade", n_alpha(0.962, 0.40, 0.62));
         put("hud-edge", n_alpha(0.975, 0.30, 0.86));
@@ -631,33 +593,11 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         put("material-control-hover", n_alpha(0.48, 0.5, 0.09));
         put("scrim", n_alpha(0.14, 0.6, 0.42));
         put("scrim-heavy", n_alpha(0.14, 0.6, 0.62));
-        // The shade a full-screen built-in's words stand on over the picture:
-        // stage type is light in every tone, so it is as dark as on a dark palette.
-        put("veil", n_alpha(0.09, 0.8, 0.62));
-        put("rim", n_at(0.80, 0.68));
-        put("rim-soft", n_at(0.88, 0.58));
-        put("rim-strong", n_at(0.56, 0.70));
-        put("lit", "#fffffff0".into());
-        put("lit-soft", "#ffffff8c".into());
-        put("shade", n_alpha(0.18, 0.6, 0.06));
-        put("shade-deep", n_alpha(0.18, 0.6, 0.16));
-        put("card", n_alpha(0.992, 0.18, 0.82));
-        put("entry-hi", n_alpha(0.992, 0.18, 0.88));
-        put("entry-lo", n_alpha(0.962, 0.35, 0.72));
-        put("entry-grain", n_alpha(0.885, 0.55, 0.55));
-        put("raised-hi", n_at(0.998, 0.10));
-        put("raised-lo", n_at(0.948, 0.45));
-        put("raised-hover-hi", n_at(0.999, 0.08));
-        put("raised-hover-lo", n_at(0.968, 0.35));
-        put("raised-pressed", n_at(0.908, 0.55));
-        put("sheen", "#ffffff8c".into());
         put("hud", n_alpha(0.975, 0.30, 0.88));
         put("key-hi", n_at(0.965, 0.35));
         put("key-lo", n_at(0.905, 0.55));
         put("key-fg", fg.clone());
-        put("outline", n_at(0.24, 0.8));
         put("edge-hi", n_at(0.99, 0.2));
-        put("edge", n_at(0.80, 0.6));
         put("edge-lo", n_at(0.62, 0.7));
     }
 
@@ -725,7 +665,6 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
             }),
         )
     };
-    let accent_fill_fg = solve_on_fill(&accent_hi, &surface, primary_seed, 4.55);
 
     let (accent_ink, _) = solve_ink(
         Lch {
@@ -752,14 +691,6 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         dark,
     );
 
-    put(
-        "accent-tone",
-        hex(Lch {
-            l: accent_lch.l,
-            c: p_c,
-            h: primary_seed.h,
-        }),
-    );
     put("accent", accent.clone());
     put("accent-fg", accent_fg);
     put("accent-hi", accent_hi);
@@ -781,7 +712,6 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
             h: primary_seed.h,
         }),
     );
-    put("accent-fill-fg", accent_fill_fg);
     put("accent-hover", accent_hover);
     put("accent-active", accent_active);
     put(
@@ -798,16 +728,6 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     );
     put("accent-ink", accent_ink);
     put("focus", focus);
-    put("glow", with_alpha(&accent, if dark { 0.28 } else { 0.26 }));
-    put(
-        "glow-soft",
-        with_alpha(&accent, if dark { 0.12 } else { 0.14 }),
-    );
-    put(
-        "select-hi",
-        with_alpha(&accent, if dark { 0.22 } else { 0.16 }),
-    );
-    put("select-lo", with_alpha(&accent, 0.04));
     put(
         "shadow",
         if dark {
@@ -873,12 +793,14 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
                     }),
                 )
             };
-            let fill_fg = solve_on_fill(&hi, &surface, seed, 4.55);
+            let _ = solve_on_fill(&hi, &surface, seed, 4.55);
             put(name, ink.clone());
             put(&format!("{name}-fg"), fg_on.clone());
             put(&format!("{name}-hi"), hi);
             put(&format!("{name}-lo"), lo);
-            put(&format!("{name}-fill-fg"), fill_fg);
+            if name == "danger" {
+                put("danger-fill-fg", solve_on_fill(&ink, &surface, seed, 4.55));
+            }
             put(
                 &format!("{name}-surface"),
                 with_alpha(&ink, if dark { 0.18 } else { 0.12 }),
@@ -928,18 +850,8 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     emit_metal("bronze", 0.46, 0.76, 0.11, 52.0);
 
     // Vivid fill roles for bars, badges and boss health (kept luminous in both
-    // dark and light themes so gold/legendary/boss fills never turn muddy brown).
-    let gold_fill = "#f5b82e".to_owned();
-    let gold_fill_lch = lch(&gold_fill).unwrap();
-    let gold_fill_fg = solve_on_fill(&gold_fill, &surface, gold_fill_lch, 4.55);
-    put("gold-fill", gold_fill);
-    put("gold-fill-fg", gold_fill_fg);
-
-    let legendary_fill = "#f59e0b".to_owned();
-    let legendary_fill_lch = lch(&legendary_fill).unwrap();
-    let legendary_fill_fg = solve_on_fill(&legendary_fill, &surface, legendary_fill_lch, 4.55);
-    put("legendary-fill", legendary_fill);
-    put("legendary-fill-fg", legendary_fill_fg);
+    // dark and light themes so gold/boss fills never turn muddy brown).
+    put("gold-fill", "#f5b82e".to_owned());
 
     put("boss-hi", "#e11d38".into());
     put("boss-lo", "#9f1239".into());
@@ -1045,22 +957,7 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     put("team8", t8);
 
     // 8. Combat HUD roles (luminous fills + contrast-verified `-ink` & `-fg` pairs).
-    let hud_accent = hex(Lch {
-        l: hud_seed.l.max(0.76),
-        c: hud_seed.c.max(0.13),
-        h: hud_seed.h,
-    });
-    let hud_accent_fg = solve_on_fill(&hud_accent, &surface, hud_seed, 4.55);
-    let hud_accent_hi = hex(Lch {
-        l: 0.94,
-        c: (hud_seed.c * 0.45).min(0.08),
-        h: hud_seed.h,
-    });
-    let (hud_accent_ink, _) = solve_ink(hud_seed, &grounds, 4.6, dark);
-    put("hud-accent", hud_accent);
-    put("hud-accent-fg", hud_accent_fg);
-    put("hud-accent-hi", hud_accent_hi);
-    put("hud-accent-ink", hud_accent_ink);
+    let _ = hud_seed;
 
     let hud_roles = [
         ("foe", "#ff4d5e"),

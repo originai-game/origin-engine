@@ -87,12 +87,12 @@ fn style_probe_count_100_unique_classes_at_most_130() {
         // Mix interaction states, disabled, checked, and 10 presence-animated classes.
         let cls = if i < 10 {
             format!(
-                "w-[{}px] h-8 bg-surface hover:bg-accent active:scale-95 disabled:opacity-50 starting:opacity-0 exit:opacity-0",
+                "w-[{}px] h-8 bg-layer-1 hover:bg-accent active:scale-95 disabled:opacity-50 starting:opacity-0 exit:opacity-0",
                 40 + i
             )
         } else {
             format!(
-                "w-[{}px] h-8 bg-surface hover:bg-accent active:bg-accent-active focus-visible:ring-2 checked:border-accent disabled:opacity-40",
+                "w-[{}px] h-8 bg-layer-1 hover:bg-accent active:bg-accent-active focus-visible:ring-2 checked:border-accent disabled:opacity-40",
                 40 + i
             )
         };
@@ -139,7 +139,7 @@ fn retable_shares_arc_paint_geometry_and_direct_xf_scale_x_zero_clone() {
         }),
         UiOp::SetClass(UiTextOp {
             id: 1,
-            text: "relative w-48 h-12 bg-surface".into(),
+            text: "relative w-48 h-12 bg-layer-1".into(),
         }),
         UiOp::Create(UiCreateOp {
             id: 2,
@@ -228,7 +228,7 @@ fn pack_blob_roundtrip_and_theme_from_compiled_zero_json_parity() {
         window: [1280.0, 720.0],
         ..Env::default()
     };
-    let sample = "bg-surface text-fg border border-rim rounded-button p-4";
+    let sample = "bg-layer-1 text-fg border border-border rounded-button p-4";
     assert_eq!(
         from_compiled.record(sample, &env),
         from_json.record(sample, &env)

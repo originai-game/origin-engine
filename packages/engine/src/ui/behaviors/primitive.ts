@@ -133,7 +133,7 @@ export interface SlotDef<S extends object, A, P> extends SlotPiece<S, A, P> {
   press?: SlotHandler<S, A, P> | { none: string } | undefined;
   /**
    * Its default classes, written in theme tokens (`flex-row gap-2
-   * rounded-control bg-surface`), or a function of state and the part (a
+   * rounded-control bg-layer-1`), or a function of state and the part (a
    * size's padding). The pack's `@Name.slot[.variant]` follows them, then
    * the author's `class`, so a pack restyles the slot and the author has
    * the last word. Only a literal is what `og check` resolves.

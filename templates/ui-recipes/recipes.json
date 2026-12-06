@@ -1,0 +1,69 @@
+{
+  "recipes": [
+    {
+      "name": "LapHud",
+      "genre": "racing",
+      "file": "racing/lap-hud.tsx"
+    },
+    {
+      "name": "VehicleTelemetry",
+      "genre": "racing",
+      "file": "racing/vehicle-telemetry.tsx"
+    },
+    {
+      "name": "TrackMap",
+      "genre": "racing",
+      "file": "racing/track-map.tsx"
+    },
+    {
+      "name": "Judgement",
+      "genre": "rhythm",
+      "file": "rhythm/judgement.tsx"
+    },
+    {
+      "name": "LaneKeys",
+      "genre": "rhythm",
+      "file": "rhythm/lane-keys.tsx"
+    },
+    {
+      "name": "BattleCommands",
+      "genre": "rpg",
+      "file": "rpg/battle-commands.tsx"
+    },
+    {
+      "name": "SkillTreePanel",
+      "genre": "rpg",
+      "file": "rpg/skill-tree-panel.tsx"
+    },
+    {
+      "name": "CharacterSheet",
+      "genre": "rpg",
+      "file": "rpg/character-sheet.tsx"
+    },
+    {
+      "name": "ProductionQueue",
+      "genre": "strategy-tower-defense",
+      "file": "strategy/production-queue.tsx"
+    },
+    {
+      "name": "UnitSelection",
+      "genre": "strategy-tower-defense",
+      "file": "strategy/unit-selection.tsx"
+    },
+    {
+      "name": "TacticalMap",
+      "genre": "strategy-tower-defense",
+      "file": "strategy/tactical-map.tsx"
+    },
+    {
+      "name": "PassTrack",
+      "genre": "puzzle-match",
+      "file": "live-ops/pass-track.tsx"
+    },
+    {
+      "name": "FlowShell",
+      "genre": "interactive-film",
+      "file": "flow/flow-shell.tsx"
+    }
+  ]
+}

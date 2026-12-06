@@ -15,7 +15,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Avatar.ring",
         "the awarded frame lit round the portrait",
-        "border-thick border-gradient-[linear-gradient(180deg,var(--color-edge-hi),var(--color-edge)_45%,var(--color-edge-lo))] shadow-plate",
+        "border-thick border-gradient-[linear-gradient(180deg,var(--color-edge-hi),var(--color-thumb)_45%,var(--color-edge-lo))] shadow-plate",
     ),
     (
         "Avatar.ring.gold",
@@ -25,12 +25,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Avatar.ring.epic",
         "an epic awarded frame",
-        "@Surface.rim.epic shadow-glow shadow-epic/45",
+        "@Surface.rim.epic shadow-accent-surface shadow-epic/45",
     ),
     (
         "Avatar.ring.legendary",
         "a legendary awarded frame",
-        "@Surface.rim.legendary shadow-glow shadow-legendary/45",
+        "@Surface.rim.legendary shadow-accent-surface shadow-legendary/45",
     ),
     (
         "Avatar.ring.mythic",
@@ -150,7 +150,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Card.shade",
         "the shade under the title at the art's foot",
-        "bg-linear-to-t from-shade-deep to-transparent",
+        "bg-linear-to-t from-scrim to-transparent",
     ),
     (
         "Card.title",
@@ -302,7 +302,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.cooldown-text",
         "the cooldown figure",
-        "@Type.figure text-xl text-stroke-3 text-stroke-outline text-stage-fg",
+        "@Type.figure text-xl text-stroke-3 text-stroke-shadow text-stage-fg",
     ),
     (
         "GameTile.lock-veil",
@@ -322,7 +322,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.charges",
         "the charges figure",
-        "@Type.figure text-sm text-stroke-3 text-stroke-outline text-stage-fg",
+        "@Type.figure text-sm text-stroke-3 text-stroke-shadow text-stage-fg",
     ),
     (
         "GameTile.equipped",
@@ -332,7 +332,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.cost",
         "a cost figure",
-        "@Type.figure text-sm text-stroke-3 text-stroke-outline text-stage-fg",
+        "@Type.figure text-sm text-stroke-3 text-stroke-shadow text-stage-fg",
     ),
     ("GameTile.cost-ink", "the cost badge's ink", ""),
     (
@@ -343,7 +343,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.count",
         "a stack count",
-        "@Type.figure text-base text-stroke-3 text-stroke-outline text-stage-fg",
+        "@Type.figure text-base text-stroke-3 text-stroke-shadow text-stage-fg",
     ),
     (
         "GameTile.reticle",
@@ -388,7 +388,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Spinner.track.stage",
         "the loader's track over the scene",
-        "border-outline",
+        "border-shadow",
     ),
     (
         "Spinner.arc",
@@ -434,7 +434,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.empty-mark",
         "the dull diamond at the heart of an empty slot",
-        "@Surface.mark size-1.5 bg-rim-strong opacity-quiet",
+        "@Surface.mark size-1.5 bg-border-strong opacity-quiet",
     ),
     (
         "GameTile.equipped-tab",

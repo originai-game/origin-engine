@@ -36,12 +36,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "TacticalMap.viewport",
         "the camera rectangle's paired opaque edges, readable over light and dark map content without filling the map",
-        "rounded-control ring-regular ring-stage-fg inset-ring-regular inset-ring-outline",
+        "rounded-control ring-regular ring-stage-fg inset-ring-regular inset-ring-shadow",
     ),
     (
         "TacticalMap.marker",
         "unit and resource markers' paired opaque halo outside their coloured fill, separating them from light and dark map details",
-        "ring-hairline ring-outline",
+        "ring-hairline ring-shadow",
     ),
     (
         "Hud.text",
@@ -126,12 +126,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Hud.accent.glow",
         "a lit rim round the whole readout (an alert, a ready ultimate)",
-        "inset-y-0 start-0 w-0.5 shadow-glow shadow-current group-data-end/hud-plate:start-auto group-data-end/hud-plate:end-0",
+        "inset-y-0 start-0 w-0.5 shadow-accent-surface shadow-current group-data-end/hud-plate:start-auto group-data-end/hud-plate:end-0",
     ),
     (
         "Hud.tone.accent",
         "the HUD's own accent light",
-        "text-hud-accent",
+        "text-accent",
     ),
     (
         "Hud.tone.danger",
@@ -195,7 +195,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ability.face",
         "the ground an ability's art sits on, inside its rim",
-        "inset-0 rounded-block overflow-hidden bg-radial from-raised-lo to-tile inset-shadow-sunk",
+        "inset-0 rounded-block overflow-hidden bg-radial from-layer-2 to-tile inset-shadow-sunk",
     ),
     (
         "Ability.face.ultimate",
@@ -210,7 +210,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ability.ring.ready",
         "an ultimate fully charged: its ring lit, and breathing while it waits",
-        "shadow-glow animate-breathe",
+        "shadow-accent-surface animate-breathe",
     ),
     (
         "Ability.ring.fill",
@@ -240,12 +240,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ability.chip.ready",
         "the word an ultimate shows when it is full (Ready): its type, ground and place",
-        "@Type.label @Type.stage text-stroke-2 text-xs text-hud-accent",
+        "@Type.label @Type.stage text-stroke-2 text-xs text-accent",
     ),
     (
         "Ability.chip.key",
         "the compact hotkey badge under an ability",
-        "rounded-control bg-well/90 text-fg shadow-edge inset-ring-hairline inset-ring-rim font-mono font-bold py-0 px-1.5 text-xs leading-normal text-center",
+        "rounded-control bg-well/90 text-fg shadow-edge inset-ring-hairline inset-ring-border font-mono font-bold py-0 px-1.5 text-xs leading-normal text-center",
     ),
     (
         "Ability.icon",
@@ -301,12 +301,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Bar.frame.low",
         "a bar the game called low or critical: its rim lit in danger, pulsing",
-        "ring-critical shadow-glow shadow-critical animate-pulse",
+        "ring-critical shadow-accent-surface shadow-critical animate-pulse",
     ),
     (
         "Bar.tone",
         "a bar's fill colour: health, unless a kind names another",
-        "bg-linear-to-b from-sheen to-transparent to-45% bg-health",
+        "bg-linear-to-b from-material-control to-transparent to-45% bg-health",
     ),
     ("Bar.tone.mana", "a mana bar's fill", "bg-mana"),
     ("Bar.tone.stamina", "a stamina bar's fill", "bg-gold-fill"),
@@ -315,7 +315,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Bar.tone.boss",
         "a boss's health: commanding crimson distinct from the amber stagger bar",
-        "bg-linear-to-b from-sheen to-transparent to-45% bg-critical",
+        "bg-linear-to-b from-material-control to-transparent to-45% bg-critical",
     ),
     ("Bar.tone.low", "a low bar's fill", "bg-critical"),
     (
@@ -331,7 +331,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Bar.tick",
         "the notch between a bar's cells, dark so the segments read over any fill",
-        "w-0.5 bg-outline/70",
+        "w-0.5 bg-shadow/70",
     ),
     (
         "Bar.value",
@@ -366,7 +366,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ring.spin",
         "a ring turning with no known value",
-        "rounded-full border-thick border-rim animate-spin",
+        "rounded-full border-thick border-border animate-spin",
     ),
     (
         "Ring.label",
@@ -377,14 +377,14 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Orb.rim",
         "the orb's outer rim",
-        "rounded-full bg-linear-to-b from-edge-hi via-edge to-edge-lo shadow-plate",
+        "rounded-full bg-linear-to-b from-edge-hi via-thumb to-edge-lo shadow-plate",
     ),
     (
         "Orb.well",
         "the glass the liquid fills",
         "inset-2.25 rounded-full overflow-hidden bg-boon-fg inset-shadow-sunk",
     ),
-    ("Orb.well.mana", "a mana orb's glass", "bg-raised-pressed"),
+    ("Orb.well.mana", "a mana orb's glass", "bg-layer-1"),
     (
         "Orb.fill",
         "the liquid: health",
@@ -398,7 +398,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Orb.glass",
         "the highlight riding the liquid's surface",
-        "rounded-full bg-sheen",
+        "rounded-full bg-material-control",
     ),
     (
         "Orb.value",
@@ -414,7 +414,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Radial.track",
         "a radial meter wheel's track",
-        "rounded-full border border-rim ring ring-shade-deep bg-track",
+        "rounded-full border border-border ring ring-scrim bg-track",
     ),
     (
         "Radial.fill",
@@ -429,7 +429,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Radial.sheen",
         "the light over a radial meter wheel",
-        "rounded-full bg-linear-to-b from-sheen to-transparent to-42%",
+        "rounded-full bg-linear-to-b from-material-control to-transparent to-42%",
     ),
     (
         "Radial.disc",
@@ -444,7 +444,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Radial.slice.active",
         "the currently hovered or chosen radial menu wedge with opaque accent fill matching text-accent-fg",
-        "bg-accent text-accent-fill-fg",
+        "bg-accent text-accent-fg",
     ),
     (
         "Radial.center",
@@ -628,12 +628,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Combo.count",
         "the combo count, popping as it rises; muted while the combo idles",
-        "@Type.figure @Type.stage italic text-display-xl group-data-compact/hud-plate:text-display-sm group-data-active/combo:text-hud-accent group-data-broken/combo:text-stage-danger group-data-idle/combo:text-stage-muted",
+        "@Type.figure @Type.stage italic text-display-xl group-data-compact/hud-plate:text-display-sm group-data-active/combo:text-accent group-data-broken/combo:text-stage-danger group-data-idle/combo:text-stage-muted",
     ),
     (
         "Combo.multiplier",
         "the combo's multiplier; muted while the combo idles",
-        "@Type.figure @Type.stage text-stroke-2 italic text-2xl text-hud-accent group-data-broken/combo:text-stage-muted group-data-idle/combo:text-stage-muted",
+        "@Type.figure @Type.stage text-stroke-2 italic text-2xl text-accent group-data-broken/combo:text-stage-muted group-data-idle/combo:text-stage-muted",
     ),
     (
         "Feed.row",
@@ -678,7 +678,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Touch.dead",
         "the stick's dead zone, a faint circle its knob leaves before it moves",
-        "rounded-full inset-ring-hairline inset-ring-rim",
+        "rounded-full inset-ring-hairline inset-ring-border",
     ),
     (
         "Touch.knob",
@@ -688,7 +688,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Touch.pad",
         "a touch d-pad's cross, the d-pad zone's box",
-        "size-touch-stick phone-portrait:size-touch-stick-sm bg-raised-lo opacity-quiet active:opacity-100 active:scale-press disabled:opacity-faint",
+        "size-touch-stick phone-portrait:size-touch-stick-sm bg-layer-2 opacity-quiet active:opacity-100 active:scale-press disabled:opacity-faint",
     ),
     (
         "Touch.look",
@@ -758,7 +758,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Touch.art",
         "a touch button's art: translucent at rest, lit under the thumb",
-        "@Surface.face rounded-full group-active/disc:bg-none group-active/disc:bg-raised-pressed group-active/disc:shadow-held",
+        "@Surface.face rounded-full group-active/disc:bg-none group-active/disc:bg-layer-1 group-active/disc:shadow-held",
     ),
     (
         "Touch.art.primary",
@@ -778,7 +778,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Touch.sweep",
         "a cooldown's dark share, swept round the face",
-        "nine-disc bg-outline opacity-sweep",
+        "nine-disc bg-shadow opacity-sweep",
     ),
     (
         "Touch.count",
@@ -798,12 +798,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Touch.charge.track",
         "the energy ring's empty track",
-        "corner-round rounded-full border-thick border-outline/80",
+        "corner-round rounded-full border-thick border-shadow/80",
     ),
     (
         "Touch.charge.ready",
         "an ultimate whose energy is full: lit and breathing",
-        "shadow-glow animate-breathe rounded-full",
+        "shadow-accent-surface animate-breathe rounded-full",
     ),
     (
         "Touch.aim",
@@ -1109,7 +1109,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RoundHud.you",
         "the tag marking the player's team",
-        "@Type.stage @Type.kicker text-sm text-stroke-2 text-hud-accent",
+        "@Type.stage @Type.kicker text-sm text-stroke-2 text-accent",
     ),
     (
         "LapHud.best",
@@ -1134,12 +1134,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "LapHud.lap",
         "the lap number; lit on the final lap",
-        "@Type.figure @Type.stage text-xl italic group-data-final/lap:text-hud-accent",
+        "@Type.figure @Type.stage text-xl italic group-data-final/lap:text-accent",
     ),
     (
         "LapHud.lap-label",
         "the lap caption; lit on the final lap",
-        "group-data-final/lap:text-hud-accent",
+        "group-data-final/lap:text-accent",
     ),
     (
         "LapHud.laps",
@@ -1275,7 +1275,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Judgement.verdict-grade",
         "the verdict's colour by grade (data-judgement-*)",
-        "data-judgement-great:text-hud-accent data-judgement-great:from-hud-accent-hi data-judgement-great:via-hud-accent data-judgement-great:to-hud-accent data-judgement-good:text-boon data-judgement-good:from-success-hi data-judgement-good:via-boon data-judgement-good:to-boon data-judgement-bad:text-stage-warn data-judgement-bad:from-warn-hi data-judgement-bad:via-stage-warn data-judgement-bad:to-warn-lo data-judgement-miss:text-stage-danger data-judgement-miss:from-stage-fg data-judgement-miss:via-stage-muted data-judgement-miss:to-stage-danger",
+        "data-judgement-great:text-accent data-judgement-great:from-accent-edge-hi data-judgement-great:via-accent data-judgement-great:to-accent data-judgement-good:text-boon data-judgement-good:from-success-hi data-judgement-good:via-boon data-judgement-good:to-boon data-judgement-bad:text-stage-warn data-judgement-bad:from-warn-hi data-judgement-bad:via-stage-warn data-judgement-bad:to-warn-lo data-judgement-miss:text-stage-danger data-judgement-miss:from-stage-fg data-judgement-miss:via-stage-muted data-judgement-miss:to-stage-danger",
     ),
     (
         "Judgement.timing",
@@ -1295,7 +1295,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "LaneKeys.glyph",
         "a keycap's key name",
-        "@Type.label text-4xl @max-reflow/lane-keys-body:text-2xl group-data-compact/lane-keys:text-2xl leading-flat text-key-fg data-held:text-accent-fill-fg",
+        "@Type.label text-4xl @max-reflow/lane-keys-body:text-2xl group-data-compact/lane-keys:text-2xl leading-flat text-key-fg data-held:text-accent-fg",
     ),
     (
         "LaneKeys.beam",
@@ -1361,7 +1361,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PartyFrames.portrait-glow",
         "the glow behind a member's portrait; dimmed and greyed when down",
-        "bg-radial from-raised-lo to-tile group-data-down/member:grayscale",
+        "bg-radial from-layer-2 to-tile group-data-down/member:grayscale",
     ),
     (
         "PartyFrames.portrait-icon",
@@ -1391,7 +1391,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PlaceCard.band",
         "the region art band at the card's head: a lit gradient under the picture",
-        "bg-radial from-plate-hi to-tile border-b border-outline",
+        "bg-radial from-layer-3 to-tile border-b border-shadow",
     ),
     (
         "PlaceCard.band-icon",
@@ -1401,7 +1401,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PlaceCard.picture-shade",
         "the shade rising over the band's foot",
-        "bg-linear-to-t from-outline/70 to-transparent",
+        "bg-linear-to-t from-shadow/70 to-transparent",
     ),
     (
         "PlaceCard.region",
@@ -1441,7 +1441,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PlaceCard.cost",
         "the travel cost chip on the gold plate",
-        "ms-1 @Type.figure text-sm text-accent-fill-fg",
+        "ms-1 @Type.figure text-sm text-accent-fg",
     ),
     ("TurnOrder.frame", "the turn order's ink", "text-stage-fg"),
     (
@@ -1518,7 +1518,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "ProductionQueue.progress",
         "the build progress sweep over the first item",
-        "nine-tile bg-outline/70",
+        "nine-tile bg-shadow/70",
     ),
     (
         "ProductionQueue.time",
@@ -1553,7 +1553,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "UnitSelection.portrait",
         "the selected unit's portrait well",
-        "rounded-control bg-radial from-plate-hi to-tile",
+        "rounded-control bg-radial from-layer-3 to-tile",
     ),
     (
         "UnitSelection.portrait-icon",
@@ -1568,7 +1568,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "UnitSelection.health-fill",
         "the health bar's fill: gold when hurt, red when low",
-        "bg-success bg-linear-to-b from-sheen to-transparent to-50% group-data-hurt/health:bg-gold group-data-low/health:bg-danger",
+        "bg-success bg-linear-to-b from-material-control to-transparent to-50% group-data-hurt/health:bg-gold group-data-low/health:bg-danger",
     ),
     (
         "UnitSelection.health-value",
@@ -1598,7 +1598,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "UnitSelection.status",
         "the selected unit's status chip",
-        "@Type.label @Type.stage text-stroke-2 text-sm text-hud-accent",
+        "@Type.label @Type.stage text-stroke-2 text-sm text-accent",
     ),
     (
         "UnitSelection.stat",
@@ -1648,7 +1648,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "BossBar.stagger",
         "the stagger meter's caption",
-        "@Type.stage text-stroke-2 @Type.kicker text-hud-accent",
+        "@Type.stage text-stroke-2 @Type.kicker text-accent",
     ),
     (
         "BossBar.debuff",
@@ -1669,7 +1669,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "ObjectiveList.heading",
         "the caption over the list: whose quest, which kind",
-        "@Type.stage text-stroke-2 @Type.kicker text-hud-accent",
+        "@Type.stage text-stroke-2 @Type.kicker text-accent",
     ),
     (
         "ObjectiveList.rule",
@@ -1684,7 +1684,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "StatusGrid.time",
         "an effect's time left, under its slot; gold while it is expiring",
-        "@Type.figure @Type.stage text-stroke-2 text-xs data-expiring:text-hud-accent",
+        "@Type.figure @Type.stage text-stroke-2 text-xs data-expiring:text-accent",
     ),
     (
         "CombatLog.edge",
@@ -1724,7 +1724,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PartyFrames.ult-icon",
         "the ultimate's icon; gold once ready",
-        "data-ready:text-hud-accent",
+        "data-ready:text-accent",
     ),
     (
         "StatBar.icon",
@@ -1796,7 +1796,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Judgement.mark",
         "the run's mark: Full combo or All perfect",
-        "@Type.stage text-stroke-2 @Type.kicker text-sm text-hud-accent",
+        "@Type.stage text-stroke-2 @Type.kicker text-sm text-accent",
     ),
     (
         "Judgement.diamond",
@@ -1841,7 +1841,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "TurnOrder.portrait-well",
         "the ground of a portrait drawn as its side's icon",
-        "rounded-full bg-radial from-plate-hi to-tile group-data-foe/turn:from-danger-surface group-data-ally/turn:from-info-surface",
+        "rounded-full bg-radial from-layer-3 to-tile group-data-foe/turn:from-danger-surface group-data-ally/turn:from-info-surface",
     ),
     (
         "TurnOrder.icon",
@@ -1851,12 +1851,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "TurnOrder.av",
         "the countdown to a combatant's next turn, under its portrait",
-        "@Type.figure @Type.stage text-sm group-data-acting/turn:text-hud-accent",
+        "@Type.figure @Type.stage text-sm group-data-acting/turn:text-accent",
     ),
     (
         "TurnOrder.next",
         "the word where the next round begins",
-        "@Type.stage @Type.kicker text-xs text-stroke-2 text-hud-accent",
+        "@Type.stage @Type.kicker text-xs text-stroke-2 text-accent",
     ),
     (
         "TurnOrder.next-line",

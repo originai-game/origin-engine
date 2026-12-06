@@ -71,7 +71,7 @@ fn ops() -> Batch {
         &mut b,
         20,
         1,
-        "px-4 py-2 rounded border bg-surface animate-bounce",
+        "px-4 py-2 rounded border bg-layer-1 animate-bounce",
         "Bounce 1",
     );
     labelled(
@@ -85,7 +85,7 @@ fn ops() -> Batch {
     b.create(40, UiHostTag::View);
     b.class(
         40,
-        "relative w-64 h-24 opacity-50 rounded-lg bg-surface shadow-lg",
+        "relative w-64 h-24 opacity-50 rounded-lg bg-layer-1 shadow-lg",
     );
     b.insert(1, 40);
     labelled(

@@ -89,7 +89,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Reveal.kicker",
         "where the rewards come from",
-        "@Type.kicker text-hud-accent",
+        "@Type.kicker text-accent",
     ),
     (
         "Reveal.title",
@@ -104,7 +104,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Reveal.status",
         "the opening or loading words",
-        "@Type.label text-xl text-hud-accent animate-pulse",
+        "@Type.label text-xl text-accent animate-pulse",
     ),
     (
         "Reveal.rays",
@@ -215,7 +215,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Reveal.total",
         "the game's total under the rewards",
-        "@Type.figure text-3xl text-hud-accent",
+        "@Type.figure text-3xl text-accent",
     ),
     (
         "LevelPath.empty",
@@ -388,7 +388,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PassTrack.tier.current",
         "the current tier number",
-        "@Surface.face @Surface.face.accent @Surface.slot.selected border-regular text-accent-fill-fg",
+        "@Surface.face @Surface.face.accent @Surface.slot.selected border-regular text-accent-fg",
     ),
     (
         "PassTrack.preview-lane",
@@ -751,7 +751,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CodexPanel.stat",
         "a dossier row: its label at the start, its figure at the end, a rule under it",
-        "border-b border-outline/40",
+        "border-b border-shadow/40",
     ),
     (
         "CodexPanel.stat-label",

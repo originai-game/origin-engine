@@ -1,6 +1,6 @@
 import { For, Text, View, t, packClass } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
-import { useDockedHudSlot } from "../../layout/hud-stage";
+import { useDockedHudSlot } from "@origingame/engine/ui/controls";
 
 export interface LaneKeysProps {
   /** Caller classes, applied last to the root. */

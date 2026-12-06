@@ -1,10 +1,10 @@
 import { For, Icon, Scroll, Show, Text, View, createMemo, createSignal, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
-import { Button } from "../../controls/button";
-import { Panel } from "../../controls/panel";
-import { Progress } from "../../controls/progress";
-import { ErrorState } from "../base/error-state";
-import { GameTile } from "../base/game-tile";
-import { Spinner } from "../base/spinner";
+import { Button } from "@origingame/engine/ui/controls";
+import { Panel } from "@origingame/engine/ui/controls";
+import { Progress } from "@origingame/engine/ui/controls";
+import { ErrorState } from "@origingame/engine/ui/game";
+import { GameTile } from "@origingame/engine/ui/game";
+import { Spinner } from "@origingame/engine/ui/game";
 import "./meta.en.strings.ts";
 
 export interface PassReward {

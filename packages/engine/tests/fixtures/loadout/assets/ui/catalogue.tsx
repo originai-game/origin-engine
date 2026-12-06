@@ -1,6 +1,8 @@
 import { og } from "@origingame/engine";
 import { createSignal, For, Match, Show, Switch, Text, View, type UiChild, type UiEvent, type ViewportValue } from "@origingame/engine/ui";
-import { ActionButton, AmmoCounter, Button, FlowChartPanel, HoldButton, IconButton, MinimapView, NodeGraph, LevelPath, QtePrompt, QuestJournal, WorldMap, TacticalMap, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
+import { Button, IconButton, TextArea, TextField } from "@origingame/engine/ui/controls";
+import { ActionButton, AmmoCounter, FlowChartPanel, HoldButton, MinimapView, NodeGraph, LevelPath, QtePrompt, QuestJournal, WorldMap, TouchControls } from "@origingame/engine/ui/game";
+import { TacticalMap } from "../../../../../../../templates/ui-recipes/strategy/tactical-map.tsx";
 
 /** Test data: the box semantic-ui.test.ts reads back exactly through onLayout (`layout:11,17,123,47`). */
 const LAYOUT_PROBE = { x: 11, y: 17, width: 123, height: 47 };

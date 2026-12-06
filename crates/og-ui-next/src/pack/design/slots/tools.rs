@@ -54,7 +54,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Flow.card-crest",
         "the gold hex crest at the heart of a card's stand-in picture: its number or mark",
-        "@Surface.face @Surface.face.accent shadow-glow shadow-accent/40",
+        "@Surface.face @Surface.face.accent shadow-accent-surface shadow-accent/40",
     ),
     (
         "Flow.card",
@@ -69,7 +69,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Flow.hotspot",
         "a choice hotspot over interactive film footage",
-        "ring-regular ring-accent-border bg-material-thin hover:bg-material-regular disabled:opacity-dim disabled:ring-rim",
+        "ring-regular ring-accent-border bg-material-thin hover:bg-material-regular disabled:opacity-dim disabled:ring-border",
     ),
     (
         "Flow.hotspot.inspect",
@@ -94,12 +94,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Flow.card-lock",
         "the shade and lock over a card not reached yet",
-        "bg-shade-deep text-fg-muted",
+        "bg-scrim text-fg-muted",
     ),
     (
         "Flow.card-mark",
         "the number on a chapter's stand-in crest",
-        "@Type.figure text-accent-fill-fg",
+        "@Type.figure text-accent-fg",
     ),
     (
         "FlowChart.detail",

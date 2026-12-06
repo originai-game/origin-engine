@@ -39,12 +39,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Button.plate",
         "a button's body: a solid steel plate with a lit top bevel, a dark lip under it and a press that sinks it (hover, pressed, aria-pressed, selected, disabled, aria-busy)",
-        "@Surface.face @Type.label transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo hover:shadow-raise-hover active:translate-y-0.5 active:bg-none active:bg-raised-pressed active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:text-accent-ink selected:bg-none selected:bg-accent-surface selected:text-accent-ink disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-edge aria-busy:cursor-wait",
+        "@Surface.face @Type.label transition duration-instant hover:from-layer-4 hover:to-layer-3 hover:shadow-raise-hover active:translate-y-0.5 active:bg-none active:bg-layer-1 active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:text-accent-ink selected:bg-none selected:bg-accent-surface selected:text-accent-ink disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-edge aria-busy:cursor-wait",
     ),
     (
         "Button.plate.primary",
         "the main action: a gold plate with a bright bevel, a deep lip, its dark ink and a glow while hovered",
-        "@Surface.face.accent text-shadow-none hover:from-accent-hi hover:via-accent-hover hover:to-accent-lo hover:brightness-105 hover:shadow-raise-hover active:bg-linear-to-b active:from-accent-active active:to-accent-lo aria-pressed:bg-linear-to-b selected:bg-linear-to-b aria-pressed:text-accent-fill-fg selected:text-accent-fill-fg",
+        "@Surface.face.accent text-shadow-none hover:from-accent-hi hover:via-accent-hover hover:to-accent-lo hover:brightness-105 hover:shadow-raise-hover active:bg-linear-to-b active:from-accent-active active:to-accent-lo aria-pressed:bg-linear-to-b selected:bg-linear-to-b aria-pressed:text-accent-fg selected:text-accent-fg",
     ),
     (
         "Button.plate.danger",
@@ -94,7 +94,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Button.cost",
         "what a button's action costs, after its label: a recessed inlay socket with the currency's icon and the figure",
-        "@Layout.content @Surface.well flex-row items-center gap-1 ms-1 px-2 py-0.5 rounded-control inset-ring-hairline inset-ring-rim @Type.figure font-bold text-sm leading-tight whitespace-nowrap",
+        "@Layout.content @Surface.well flex-row items-center gap-1 ms-1 px-2 py-0.5 rounded-control inset-ring-hairline inset-ring-border @Type.figure font-bold text-sm leading-tight whitespace-nowrap",
     ),
     (
         "Button.cost-icon",
@@ -159,7 +159,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Tab.item",
         "a tab of a tab bar: big display words, dim until selected, then in the lit plate's ink",
-        "relative flex-row items-center justify-center gap-2 min-h-control-lg px-4 shrink-0 whitespace-nowrap @Type.label text-lg text-fg-subtle transition duration-instant hover:text-fg active:text-fg selected:text-fg selected:text-shadow-glow disabled:text-fg-subtle disabled:opacity-60",
+        "relative flex-row items-center justify-center gap-2 min-h-control-lg px-4 shrink-0 whitespace-nowrap @Type.label text-lg text-fg-subtle transition duration-instant hover:text-fg active:text-fg selected:text-fg selected:text-shadow-accent-surface disabled:text-fg-subtle disabled:opacity-60",
     ),
     (
         "Tab.item.underline",
@@ -169,7 +169,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Tab.item.pills",
         "a filter chip: a steel plate, lit gold while selected",
-        "@Surface.face min-h-control px-4 text-base text-fg hover:from-raised-hover-hi hover:to-raised-hover-lo selected:bg-linear-to-b selected:from-accent-hi selected:via-accent selected:to-accent-lo selected:text-accent-fill-fg selected:text-shadow-none",
+        "@Surface.face min-h-control px-4 text-base text-fg hover:from-layer-4 hover:to-layer-3 selected:bg-linear-to-b selected:from-accent-hi selected:via-accent selected:to-accent-lo selected:text-accent-fg selected:text-shadow-none",
     ),
     (
         "Tab.mark",
@@ -199,7 +199,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Toggle.item",
         "a toggle button, alone or in a toggle group, and a segmented control's segment: a steel plate that lights gold while on; aria-pressed: is a toggle that is on, checked: the chosen segment",
-        "flex-row items-center justify-center gap-2 min-h-control min-w-control px-5 @Surface.face @Type.label rounded-control text-base text-fg-muted transition duration-instant hover:text-fg hover:from-raised-hover-hi hover:to-raised-hover-lo active:translate-y-px active:shadow-held aria-pressed:@Surface.face.accent checked:@Surface.face.accent disabled:text-fg-subtle disabled:opacity-60",
+        "flex-row items-center justify-center gap-2 min-h-control min-w-control px-5 @Surface.face @Type.label rounded-control text-base text-fg-muted transition duration-instant hover:text-fg hover:from-layer-4 hover:to-layer-3 active:translate-y-px active:shadow-held aria-pressed:@Surface.face.accent checked:@Surface.face.accent disabled:text-fg-subtle disabled:opacity-60",
     ),
     (
         "ToggleGroup.frame",
@@ -229,7 +229,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Slider.segment",
         "a notch cutting a slider's track into segments; data-passed: once the fill reaches it",
-        "absolute inset-y-0 w-0.5 -translate-x-1/2 rtl:translate-x-1/2 bg-shade-deep/55 data-passed:bg-shade-deep/35 pointer-events-none",
+        "absolute inset-y-0 w-0.5 -translate-x-1/2 rtl:translate-x-1/2 bg-scrim/55 data-passed:bg-scrim/35 pointer-events-none",
     ),
     (
         "Slider.thumb",
@@ -239,7 +239,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Slider.grip",
         "the grip line on a slider's thumb",
-        "w-0.5 h-3.5 rounded-capsule bg-shade-deep/70",
+        "w-0.5 h-3.5 rounded-capsule bg-scrim/70",
     ),
     (
         "Slider.value",
@@ -259,7 +259,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "OptionCycle.arrow",
         "an option cycle's previous or next arrow: a bevelled steel plate a pointer presses, lit gold while the cycle has the focus",
-        "flex items-center justify-center size-control-sm shrink-0 @Surface.face rounded-control transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo active:translate-y-px active:shadow-held group-focus-visible/cycle:@Surface.face.accent disabled:text-fg-subtle disabled:opacity-40",
+        "flex items-center justify-center size-control-sm shrink-0 @Surface.face rounded-control transition duration-instant hover:from-layer-4 hover:to-layer-3 active:translate-y-px active:shadow-held group-focus-visible/cycle:@Surface.face.accent disabled:text-fg-subtle disabled:opacity-40",
     ),
     (
         "OptionCycle.value",
@@ -299,7 +299,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "NumberInput.step",
         "a quantity stepper's minus and plus: bevelled steel plates",
-        "flex items-center justify-center size-control shrink-0 @Surface.face rounded-control @Type.label text-xl transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo focus-visible:@Surface.face.accent active:translate-y-px active:shadow-held disabled:text-fg-subtle disabled:opacity-40",
+        "flex items-center justify-center size-control shrink-0 @Surface.face rounded-control @Type.label text-xl transition duration-instant hover:from-layer-4 hover:to-layer-3 focus-visible:@Surface.face.accent active:translate-y-px active:shadow-held disabled:text-fg-subtle disabled:opacity-40",
     ),
     (
         "Scrollbar.track",
@@ -329,7 +329,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Select.arrow",
         "a select's previous or next arrow, which a pointer presses to step it without opening the list: a bevelled steel plate, lit while the select has the focus",
-        "flex items-center justify-center size-control-sm shrink-0 @Surface.face rounded-control transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo active:translate-y-px active:shadow-held group-focus-visible/select:@Surface.face.accent",
+        "flex items-center justify-center size-control-sm shrink-0 @Surface.face rounded-control transition duration-instant hover:from-layer-4 hover:to-layer-3 active:translate-y-px active:shadow-held group-focus-visible/select:@Surface.face.accent",
     ),
     (
         "Select.value",
@@ -349,17 +349,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Title.wordmark",
         "a game's name set in type where it has no logo (a title or main menu's wordmark): the pack's display face, size and treatment",
-        "@Type.title text-stage-fg bg-linear-to-b from-stage-fg via-gold-hi to-hud-accent bg-clip-text text-shadow-soft",
+        "@Type.title text-stage-fg bg-linear-to-b from-stage-fg via-gold-hi to-accent bg-clip-text text-shadow-soft",
     ),
     (
         "InputGlyph.key",
         "a keyboard keycap or pad button cap: a raised bevelled key with a deep bottom lip, its legend in bold display type",
-        "@Surface.key px-2 py-0.5 uppercase transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-none group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:opacity-muted",
+        "@Surface.key px-2 py-0.5 uppercase transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-none group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-accent-surface group-data-disabled/glyph:grayscale group-data-disabled/glyph:opacity-muted",
     ),
     (
         "InputGlyph.key.badge",
         "a compact recessed hotkey tag on a HUD slot or dialogue choice, subordinate to its icon",
-        "bg-none @Surface.well text-fg rounded-control font-mono font-bold px-1.5 py-0 uppercase transition duration-instant group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fill-fg group-data-disabled/glyph:opacity-muted",
+        "bg-none @Surface.well text-fg rounded-control font-mono font-bold px-1.5 py-0 uppercase transition duration-instant group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-disabled/glyph:opacity-muted",
     ),
     (
         "Card.frame",
@@ -409,17 +409,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Card.rarity.epic",
         "an epic card's frame: a metallic gradient rim and glow in the rarity's colour",
-        "border-regular @Surface.rim.epic shadow-glow shadow-epic/40",
+        "border-regular @Surface.rim.epic shadow-accent-surface shadow-epic/40",
     ),
     (
         "Card.rarity.legendary",
         "a legendary card's frame: a burnished gold metallic gradient rim, corner filigree and glow",
-        "border-regular @Surface.rim.legendary surface-filigree shadow-glow shadow-legendary/45",
+        "border-regular @Surface.rim.legendary surface-filigree shadow-accent-surface shadow-legendary/45",
     ),
     (
         "Card.rarity.mythic",
         "a mythic card's frame: a prismatic crimson metallic gradient rim, corner filigree and glow",
-        "border-regular @Surface.rim.mythic surface-filigree shadow-glow shadow-mythic/50",
+        "border-regular @Surface.rim.mythic surface-filigree shadow-accent-surface shadow-mythic/50",
     ),
     (
         "Plate.frame",
@@ -439,7 +439,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Tile.face",
         "the inner artwork well of a game tile",
-        "@Surface.well rounded-control overflow-hidden bg-surface/60 shadow-none",
+        "@Surface.well rounded-control overflow-hidden bg-layer-1/60 shadow-none",
     ),
     (
         "Tile.rarity",
@@ -628,7 +628,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RichText.keyword",
         "a glossary keyword inside rich text: its underline and focus",
-        "rounded-control underline decoration-dotted underline-offset-2 transition duration-instant hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-accent",
+        "rounded-control underline decoration-dotted underline-offset-2 transition duration-instant hover:bg-layer-3 focus-visible:bg-layer-3 focus-visible:inset-ring-regular focus-visible:inset-ring-accent",
     ),
     (
         "RichText.gloss",
@@ -668,7 +668,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "SegmentedControl.item",
         "one option of a segmented control: a word, lit and underlined in gold while chosen",
-        "relative flex-row items-center justify-center px-3 @Type.label text-base text-fg-subtle transition duration-instant hover:text-fg checked:text-fg checked:text-shadow-glow checked:inset-shadow-underline disabled:text-fg-subtle disabled:opacity-60",
+        "relative flex-row items-center justify-center px-3 @Type.label text-base text-fg-subtle transition duration-instant hover:text-fg checked:text-fg checked:text-shadow-accent-surface checked:inset-shadow-underline disabled:text-fg-subtle disabled:opacity-60",
     ),
     (
         "Slider.center",

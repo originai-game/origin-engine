@@ -1,8 +1,8 @@
 import type { Texture } from "@origingame/engine";
 import { apiEvent, definePrimitive, packClass, t, useHudSlot, type UiEvent } from "@origingame/engine/ui";
-import { MapRenderer } from "./map-renderer";
-import { useDockedHudSlot } from "../../layout/hud-stage";
-import "../hud/strategy.en.strings.ts";
+import { MapRenderer } from "@origingame/engine/ui/game";
+import { useDockedHudSlot } from "@origingame/engine/ui/controls";
+import "./strategy.en.strings.ts";
 
 export interface TacticalMapProps {
   /** A stable probe target, `#id`, for this minimap. */

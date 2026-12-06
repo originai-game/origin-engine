@@ -59,7 +59,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "MenuList.line",
         "the line under a menu entry's words (where the last save stands)",
-        "@Type.stage text-stroke-2 @Type.kicker text-hud-accent text-start mt-1.5 whitespace-nowrap overflow-hidden",
+        "@Type.stage text-stroke-2 @Type.kicker text-accent text-start mt-1.5 whitespace-nowrap overflow-hidden",
     ),
     (
         "MenuList.chevron",
@@ -74,7 +74,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Settings.medallion",
         "the focused setting's icon medallion when it has no picture",
-        "@Surface.face @Surface.face.accent shadow-glow shadow-accent/50",
+        "@Surface.face @Surface.face.accent shadow-accent-surface shadow-accent/50",
     ),
     (
         "Settings.preview-glow",
@@ -185,7 +185,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Tooltip.arrow",
         "a tooltip's directional pointer beak",
-        "size-2 rotate-45 bg-plate-lo inset-ring-hairline inset-ring-rim",
+        "size-2 rotate-45 bg-layer-2 inset-ring-hairline inset-ring-border",
     ),
     (
         "Panel.header",
@@ -205,7 +205,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.veil.full",
         "the atmospheric translucent shade over the whole picture (a pause menu or modal screen over the running game)",
-        "bg-veil",
+        "bg-scrim",
     ),
     (
         "Screen.hold",
@@ -215,7 +215,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.glass",
         "the frosted wash behind a full-screen built-in that browses things over the game (save slots, modes, a chart): the picture behind it blurred under the pack's glass",
-        "bg-glass backdrop-blur-regular",
+        "bg-layer-1 backdrop-blur-regular",
     ),
     (
         "Screen.mood",
@@ -255,7 +255,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Title.crest",
         "the hex emblem crest above a title screen's wordmark",
-        "@Surface.face @Surface.face.accent shadow-glow shadow-accent/50",
+        "@Surface.face @Surface.face.accent shadow-accent-surface shadow-accent/50",
     ),
     (
         "Title.halo",
@@ -340,7 +340,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Hero.frame",
         "a hero action's large button (End turn, Ultimate): a big cut gold plate with a bevel and a deep lip, glowing under a pointer and sinking while held",
-        "@Surface.face min-h-16 min-w-5xl max-w-full px-8 py-3 gap-x-4 overflow-hidden transition duration-fast hover:brightness-110 active:translate-y-0.5 active:shadow-held disabled:bg-none disabled:bg-raised-pressed disabled:text-fg-subtle disabled:shadow-edge",
+        "@Surface.face min-h-16 min-w-5xl max-w-full px-8 py-3 gap-x-4 overflow-hidden transition duration-fast hover:brightness-110 active:translate-y-0.5 active:shadow-held disabled:bg-none disabled:bg-layer-1 disabled:text-fg-subtle disabled:shadow-edge",
     ),
     (
         "Hero.frame.premium",
@@ -485,7 +485,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Credits.heading",
         "a credits section's heading: large display type in gold over the key art",
-        "@Type.title @Type.stage text-hud-accent tracking-xl whitespace-nowrap",
+        "@Type.title @Type.stage text-accent tracking-xl whitespace-nowrap",
     ),
     (
         "Credits.name",
@@ -592,7 +592,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.kicker",
         "the small accent line on the scene over or under a heading",
-        "@Type.stage text-stroke-2 @Type.kicker text-hud-accent",
+        "@Type.stage text-stroke-2 @Type.kicker text-accent",
     ),
     (
         "Screen.line",
@@ -617,7 +617,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Title.tagline",
         "the line under a wordmark, set between the rule's diamonds",
-        "@Type.stage text-stroke-2 @Type.kicker text-hud-accent text-base tracking-xl",
+        "@Type.stage text-stroke-2 @Type.kicker text-accent text-base tracking-xl",
     ),
     (
         "Title.shade",
@@ -737,7 +737,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Subtitles.speaker",
         "who speaks, over their words",
-        "@Type.label @Type.stage text-hud-accent",
+        "@Type.label @Type.stage text-accent",
     ),
     (
         "Subtitles.line",

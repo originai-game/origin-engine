@@ -31,7 +31,7 @@ import "@origingame/design/tokens/color.css";
 
 Consumers use the tokens' named roles, never a second palette or scale.
 
-- Game UI, not a web page: condensed game faces (Barlow Condensed display, Barlow Semi Condensed text), type readable from a couch (16 px body), solid bevelled plates with cut corners instead of frosted glass, a gold primary action, and surfaces clearly elevated (`bg` < `surface` < `surface-raised`).
+- Game UI, not a web page: condensed game faces (Barlow Condensed display, Barlow Semi Condensed text), type readable from a couch (16 px body), solid bevelled plates with cut corners instead of frosted glass, a gold primary action, and surfaces clearly elevated (`bg` < `bg-subtle` < `layer-1` < `layer-2` < `layer-3` < `layer-4`).
 - Every ground has its paired ink, contrast-verified with alpha-aware compositing.
 - Type, spacing, motion, and shape follow the theme's density-aware scales.
 - Icon-only actions carry an accessible label.

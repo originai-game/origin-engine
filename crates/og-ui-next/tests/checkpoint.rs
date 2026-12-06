@@ -107,7 +107,7 @@ fn removing_a_focused_modal_finishes_its_exit_after_focus_moves() {
     b.prop(2, "autofocus", "true");
     b.listen(2, UiEventKind::Press);
     b.create(3, UiHostTag::View);
-    b.class(3, "absolute inset-0 bg-surface");
+    b.class(3, "absolute inset-0 bg-layer-1");
     b.insert(2, 3);
     b.insert(1, 2);
     b.insert(0, 1);
@@ -321,7 +321,7 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
     b.create(1, UiHostTag::View);
     b.class(1, "flex-col items-start size-full gap-8 p-8");
     b.create(2, UiHostTag::View);
-    b.class(2, "w-32 h-12 bg-surface");
+    b.class(2, "w-32 h-12 bg-layer-1");
     b.listen(2, UiEventKind::Press);
     b.insert(1, 2);
     b.create(3, UiHostTag::View);
@@ -384,7 +384,7 @@ fn tree_checkpoint_restores_focus_scroll_input_sound_rng_and_vcursor() {
     b.class(1, "flex-col size-full");
     // Button 1 (id 2)
     b.create(2, UiHostTag::View);
-    b.class(2, "w-32 h-12 bg-surface");
+    b.class(2, "w-32 h-12 bg-layer-1");
     b.listen(2, UiEventKind::Press);
     b.insert(1, 2);
     // Input (id 3)
@@ -492,7 +492,7 @@ fn tree_checkpoint_restores_focus_scroll_input_sound_rng_and_vcursor() {
     replacement.release(1);
     for (id, tag, class) in [
         (101, UiHostTag::View, "flex-col size-full"),
-        (102, UiHostTag::View, "w-32 h-12 bg-surface"),
+        (102, UiHostTag::View, "w-32 h-12 bg-layer-1"),
         (103, UiHostTag::Input, "w-48 h-12"),
         (104, UiHostTag::Scroll, "flex-col w-64 h-32 overflow-y-auto"),
         (105, UiHostTag::View, "shrink-0 w-64 h-96 bg-tile"),
@@ -547,7 +547,7 @@ fn pinned_world_anchor_keeps_the_point_first_seen_and_outlives_its_entity() {
 
     let mut b = Batch::default();
     b.create(1, UiHostTag::View);
-    b.class(1, "w-20 h-10 bg-surface");
+    b.class(1, "w-20 h-10 bg-layer-1");
     b.prop(1, "anchor", "7");
     b.prop(1, "anchorPin", "true");
     b.insert(0, 1);
@@ -712,12 +712,12 @@ fn flying_node_leaves_its_anchor_for_a_named_node_and_arrives_once() {
     b.create(1, UiHostTag::View);
     b.class(
         1,
-        "absolute left-[600px] top-[400px] w-[40px] h-[20px] bg-surface",
+        "absolute left-[600px] top-[400px] w-[40px] h-[20px] bg-layer-1",
     );
     b.prop(1, "name", "coins");
     b.insert(0, 1);
     b.create(2, UiHostTag::View);
-    b.class(2, "w-[20px] h-[10px] bg-surface");
+    b.class(2, "w-[20px] h-[10px] bg-layer-1");
     b.prop(2, "anchor", "100 200 0");
     b.prop(2, "flyTo", "coins");
     b.prop(2, "flyTime", "1");
@@ -782,7 +782,7 @@ fn world_anchor_honours_max_distance_scale_at_and_lod() {
     b.create(1, UiHostTag::View);
     b.class(
         1,
-        "w-20 h-10 bg-surface data-lod-near:w-24 data-lod-mid:w-16 data-lod-far:w-8",
+        "w-20 h-10 bg-layer-1 data-lod-near:w-24 data-lod-mid:w-16 data-lod-far:w-8",
     );
     b.prop(1, "anchor", "1 2 3");
     b.prop(1, "maxDistance", "50");
@@ -855,7 +855,7 @@ fn world_anchor_honours_max_distance_scale_at_and_lod() {
     let mut tree = pack_tree();
     let mut b = Batch::default();
     b.create(1, UiHostTag::View);
-    b.class(1, "w-20 h-10 bg-surface -translate-x-1/2 -translate-y-full");
+    b.class(1, "w-20 h-10 bg-layer-1 -translate-x-1/2 -translate-y-full");
     b.prop(1, "anchor", "1 2 3");
     b.prop(1, "clamp", "edge");
     b.insert(0, 1);
@@ -925,7 +925,7 @@ fn subtree_materials_keep_nested_parameters_filters_and_can_be_removed() {
     };
     let mut b = Batch::default();
     b.create(1, UiHostTag::View);
-    b.class(1, "w-64 h-32 bg-surface opacity-50 blur-sm");
+    b.class(1, "w-64 h-32 bg-layer-1 opacity-50 blur-sm");
     b.0.push(material(1, 0.2));
     b.create(2, UiHostTag::View);
     b.class(2, "w-16 h-8 bg-tile");
@@ -1024,7 +1024,7 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     tree.set_resolver(resolve(layer.clone()));
     let mut b = Batch::default();
     b.create(1, UiHostTag::View);
-    b.class(1, "w-64 h-32 bg-surface @Test.frame");
+    b.class(1, "w-64 h-32 bg-layer-1 @Test.frame");
     b.create(2, UiHostTag::Effect);
     b.class(2, "size-16 text-fg @Test.particles");
     b.insert(1, 2);

@@ -130,7 +130,12 @@ export function payload(roots: Roots): PayloadFile[] {
   const files: PayloadFile[] = [];
   for (const m of manifest.mounts) {
     const base = m.from === "@template/" ? roots.template : join(roots.pkg, m.from);
-    if (!existsSync(base)) throw new Error(`${base}: missing payload source`);
+    if (!existsSync(base)) {
+      if (m.from === "vfx/catalogue.json") {
+        throw new Error(`${base}: missing payload source (run 'og api gen' to generate packages/knowledge/vfx/catalogue.json)`);
+      }
+      throw new Error(`${base}: missing payload source`);
+    }
     const skip = m.from === "@template/" ? TEMPLATE_SKIP : new Set<string>();
     const sources = m.from.endsWith("/") ? walk(base, skip) : [base];
     for (const source of sources) {

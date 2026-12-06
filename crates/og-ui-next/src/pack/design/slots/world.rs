@@ -19,7 +19,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Compass.cardinal.north",
         "north's letter, in the HUD's accent",
-        "text-hud-accent",
+        "text-accent",
     ),
     (
         "Compass.intercardinal",
@@ -128,7 +128,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Map.bezel",
         "the ring around a bezelled minimap",
-        "bg-linear-to-b from-rim-strong via-rim-soft to-rim shadow-edge inset-ring-hairline inset-ring-sheen/40",
+        "bg-linear-to-b from-border-strong via-border-muted to-border shadow-edge inset-ring-hairline inset-ring-material-control/40",
     ),
     ("Map.shape", "a square map's corners", "rounded-card"),
     ("Map.shape.round", "a round map's shape", "rounded-full"),
@@ -137,7 +137,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a map's ground under its art and markers",
         "@Surface.well",
     ),
-    ("Map.grid", "a line of a map's grid", "bg-rim-soft/55"),
+    ("Map.grid", "a line of a map's grid", "bg-border-muted/55"),
     (
         "Map.track-edge",
         "the dark edge under a racing map's track",
@@ -146,7 +146,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Map.track",
         "a racing map's track",
-        "stroke-rim-strong stroke-4",
+        "stroke-border-strong stroke-4",
     ),
     (
         "Map.driven",
@@ -161,7 +161,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Map.glyph",
         "a map marker by its kind (data-ally:, data-foe:, data-objective:, data-ping:, data-arrow: …)",
-        "rounded-full bg-stage-fg ring-regular ring-outline data-ally:bg-ally-ink data-own:bg-accent data-foe:rounded-none data-foe:rotate-45 data-foe:bg-foe data-boss:rounded-none data-boss:rotate-45 data-boss:bg-foe data-boss:shadow-glow-sm data-boss:shadow-foe data-objective:rounded-none data-objective:rotate-45 data-objective:bg-accent data-loot:rounded-none data-loot:rotate-45 data-loot:bg-epic data-poi:bg-ally-ink data-neutral:rounded-none data-neutral:rotate-45 data-neutral:bg-warn data-base:rounded-control data-player:rounded-none data-player:rotate-45 data-player:bg-accent data-ping:bg-transparent data-ping:ring-0 data-ping:inset-ring-regular data-ping:inset-ring-warn data-ping:animate-ping data-alert:bg-transparent data-alert:ring-0 data-alert:inset-ring-regular data-alert:inset-ring-foe data-alert:animate-ping data-car:bg-sheen data-arrow:rounded-none data-arrow:bg-transparent data-arrow:ring-0 data-arrow:border-x-pointer-side data-arrow:border-b-pointer data-arrow:border-x-transparent data-arrow:border-b-accent data-start:rounded-none data-start:ring-0",
+        "rounded-full bg-stage-fg ring-regular ring-shadow data-ally:bg-ally-ink data-own:bg-accent data-foe:rounded-none data-foe:rotate-45 data-foe:bg-foe data-boss:rounded-none data-boss:rotate-45 data-boss:bg-foe data-boss:shadow-glow-sm data-boss:shadow-foe data-objective:rounded-none data-objective:rotate-45 data-objective:bg-accent data-loot:rounded-none data-loot:rotate-45 data-loot:bg-epic data-poi:bg-ally-ink data-neutral:rounded-none data-neutral:rotate-45 data-neutral:bg-warn data-base:rounded-control data-player:rounded-none data-player:rotate-45 data-player:bg-accent data-ping:bg-transparent data-ping:ring-0 data-ping:inset-ring-regular data-ping:inset-ring-warn data-ping:animate-ping data-alert:bg-transparent data-alert:ring-0 data-alert:inset-ring-regular data-alert:inset-ring-foe data-alert:animate-ping data-car:bg-material-control data-arrow:rounded-none data-arrow:bg-transparent data-arrow:ring-0 data-arrow:border-x-pointer-side data-arrow:border-b-pointer data-arrow:border-x-transparent data-arrow:border-b-accent data-start:rounded-none data-start:ring-0",
     ),
     (
         "Map.bearing",
@@ -176,12 +176,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Map.sweep",
         "a radar map's sweep",
-        "-bg-conic-32 from-sheen to-transparent to-18%",
+        "-bg-conic-32 from-material-control to-transparent to-18%",
     ),
     (
         "Map.range",
         "a radar map's range ring",
-        "rounded-full border border-rim",
+        "rounded-full border border-border",
     ),
     (
         "Map.cone",
@@ -196,17 +196,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Map.vignette",
         "the shade toward a round map's rim",
-        "rounded-full bg-radial from-transparent from-50% to-shade-deep to-72%",
+        "rounded-full bg-radial from-transparent from-50% to-scrim to-72%",
     ),
     (
         "Map.glare",
         "the glass glare over a map",
-        "bg-linear-to-b from-sheen to-transparent to-30% inset-ring-hairline inset-ring-outline",
+        "bg-linear-to-b from-material-control to-transparent to-30% inset-ring-hairline inset-ring-shadow",
     ),
     (
         "Map.north-badge",
         "a map's north letter; data-bezel: is on a bezelled minimap",
-        "@Type.label @Type.stage text-base text-stroke-2 text-hud-accent",
+        "@Type.label @Type.stage text-base text-stroke-2 text-accent",
     ),
     (
         "Map.zone",
@@ -236,12 +236,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Nameplate.level",
         "a nameplate's level chip",
-        "@Type.figure @Type.stage text-lg text-stroke-2 group-data-elite:text-hud-accent group-data-dead:text-stage-muted",
+        "@Type.figure @Type.stage text-lg text-stroke-2 group-data-elite:text-accent group-data-dead:text-stage-muted",
     ),
     (
         "Nameplate.name",
         "a nameplate's name in its reaction's ink: large condensed type in a dark outline that reads over any scene",
-        "@Type.label @Type.stage text-2xl text-stage-warn group-data-reaction-hostile:text-foe group-data-reaction-friendly:text-ally group-data-reaction-player:text-hud-accent group-data-boss:text-3xl group-data-boss:font-black group-data-targeted:text-stage-fg group-data-dead:text-stage-muted",
+        "@Type.label @Type.stage text-2xl text-stage-warn group-data-reaction-hostile:text-foe group-data-reaction-friendly:text-ally group-data-reaction-player:text-accent group-data-boss:text-3xl group-data-boss:font-black group-data-targeted:text-stage-fg group-data-dead:text-stage-muted",
     ),
     (
         "Nameplate.title",
@@ -251,7 +251,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Nameplate.lootable",
         "the Lootable word under a dead unit's name",
-        "@Type.stage @Type.kicker text-base text-stroke-2 animate-pulse text-hud-accent",
+        "@Type.stage @Type.kicker text-base text-stroke-2 animate-pulse text-accent",
     ),
     ("Nameplate.health", "a nameplate's health bar", ""),
     (
@@ -272,7 +272,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Nameplate.low",
         "the warning rim over a nameplate's health when it runs low",
-        "rounded-control shadow-glow shadow-foe ring ring-foe animate-pulse",
+        "rounded-control shadow-accent-surface shadow-foe ring ring-foe animate-pulse",
     ),
     (
         "Nameplate.percent",
@@ -292,7 +292,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Nameplate.cast-track",
         "a nameplate's cast bar track",
-        "@Surface.track.framed group-data-state-interrupted/cast:ring-foe group-data-state-interrupted/cast:shadow-glow group-data-state-interrupted/cast:shadow-foe",
+        "@Surface.track.framed group-data-state-interrupted/cast:ring-foe group-data-state-interrupted/cast:shadow-accent-surface group-data-state-interrupted/cast:shadow-foe",
     ),
     (
         "Nameplate.cast-fill",
@@ -307,7 +307,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "OverheadBars.health",
         "an overhead health fill in its side's colour, lit along its top",
-        "rounded-none bg-linear-to-b from-sheen to-transparent to-45% bg-success data-ally:bg-info data-enemy:bg-danger data-neutral:bg-warn",
+        "rounded-none bg-linear-to-b from-material-control to-transparent to-45% bg-success data-ally:bg-info data-enemy:bg-danger data-neutral:bg-warn",
     ),
     (
         "OverheadBars.resource",
@@ -322,7 +322,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Prompt.hold-track",
         "the ground under a prompt's hold ring",
-        "rounded-full bg-outline/70",
+        "rounded-full bg-shadow/70",
     ),
     (
         "Prompt.hold-fill",
@@ -332,7 +332,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Prompt.verb",
         "a prompt's verb: the headline of the prompt, large display type",
-        "@Type.label @Type.stage text-xl @sm/prompt:text-2xl group-data-pressed/prompt:text-hud-accent",
+        "@Type.label @Type.stage text-xl @sm/prompt:text-2xl group-data-pressed/prompt:text-accent",
     ),
     (
         "Prompt.reason",
@@ -362,7 +362,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "SpeechBubble.tail",
         "the tail under a speech bubble",
-        "rotate-45 bg-plate-lo border-r-regular border-b-regular border-outline shadow-edge group-data-shout:border-warn",
+        "rotate-45 bg-layer-2 border-r-regular border-b-regular border-shadow shadow-edge group-data-shout:border-warn",
     ),
     (
         "Waypoint.above",
@@ -502,12 +502,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "WorldMap.player",
         "the player's marker disc",
-        "rounded-full bg-linear-to-b from-accent-hi to-accent-lo shadow-edge ring-regular ring-outline",
+        "rounded-full bg-linear-to-b from-accent-hi to-accent-lo shadow-edge ring-regular ring-shadow",
     ),
     (
         "WorldMap.player-arrow",
         "the player's heading arrow",
-        "rotate-35 stroke-accent-fill-fg",
+        "rotate-35 stroke-accent-fg",
     ),
     (
         "WorldMap.quest",
@@ -517,12 +517,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "WorldMap.quest-bang",
         "the stroke of a quest marker's exclamation",
-        "bg-accent-fill-fg",
+        "bg-accent-fg",
     ),
     (
         "WorldMap.quest-dot",
         "the dot of a quest marker's exclamation",
-        "bg-accent-fill-fg",
+        "bg-accent-fg",
     ),
     (
         "WorldMap.danger",
@@ -552,7 +552,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "WorldMap.label",
         "a marker's name, larger when selected",
-        "@Type.label @Type.stage text-base text-stroke-2 group-data-selected/marker:text-xl group-data-selected/marker:text-hud-accent",
+        "@Type.label @Type.stage text-base text-stroke-2 group-data-selected/marker:text-xl group-data-selected/marker:text-accent",
     ),
     (
         "WorldMap.here-mark",
@@ -577,7 +577,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "TacticalMap.bezel",
         "the rim round the minimap, outside the map so its bounds stay the map's",
-        "rounded-card overflow-hidden bg-linear-to-b from-rim-strong via-rim-soft to-rim shadow-edge",
+        "rounded-card overflow-hidden bg-linear-to-b from-border-strong via-border-muted to-border shadow-edge",
     ),
     (
         "Prompt.name",
@@ -587,7 +587,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Prompt.key-lit",
         "a wide key cap while held: lit in the accent",
-        "bg-none bg-accent text-accent-fill-fg shadow-glow",
+        "bg-none bg-accent text-accent-fg shadow-accent-surface",
     ),
     (
         "Prompt.key-off",
@@ -642,7 +642,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Map.axis",
         "the two centre lines across a map drawn without a texture",
-        "bg-rim/65",
+        "bg-border/65",
     ),
     (
         "Map.cone-beam",

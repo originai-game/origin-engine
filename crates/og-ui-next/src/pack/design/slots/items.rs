@@ -4,7 +4,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "NodeGraph.hex-edge",
         "a hex node's edge",
-        "stroke-2 stroke-rim group-data-done/node:stroke-accent group-data-active/node:stroke-accent group-data-current/node:stroke-accent group-data-selected/node:stroke-focus group-data-selected/node:stroke-3",
+        "stroke-2 stroke-border group-data-done/node:stroke-accent group-data-active/node:stroke-accent group-data-current/node:stroke-accent group-data-selected/node:stroke-focus group-data-selected/node:stroke-3",
     ),
     (
         "NodeGraph.hex-fill",
@@ -19,7 +19,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "NodeGraph.link",
         "a link between nodes: a dim groove, lit gold and thicker when taken",
-        "stroke-3 stroke-rim data-active:stroke-accent data-active:stroke-4",
+        "stroke-3 stroke-border data-active:stroke-accent data-active:stroke-4",
     ),
     (
         "NodeGraph.node",
@@ -85,12 +85,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "InventoryPanel.broken",
         "the word Broken across a slot's foot",
-        "@Type.label text-xs text-stage-danger text-stroke-3 text-stroke-outline",
+        "@Type.label text-xs text-stage-danger text-stroke-3 text-stroke-shadow",
     ),
     (
         "InventoryPanel.new-dot",
         "the dot on a slot newly picked up",
-        "rounded-capsule bg-danger ring-regular ring-outline shadow-glow-sm shadow-danger/60",
+        "rounded-capsule bg-danger ring-regular ring-shadow shadow-glow-sm shadow-danger/60",
     ),
     (
         "InventoryPanel.empty-note",
@@ -1051,7 +1051,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "SkillTree.link",
         "a link between skills; gilt where the path is open",
-        "stroke-4 stroke-rim data-lit:stroke-accent",
+        "stroke-4 stroke-border data-lit:stroke-accent",
     ),
     (
         "SkillTree.node",
@@ -1239,7 +1239,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Loadout.equipped",
         "the word Equipped beside its diamond",
-        "@Type.kicker text-stage-success text-stroke-3 text-stroke-outline",
+        "@Type.kicker text-stage-success text-stroke-3 text-stroke-shadow",
     ),
     (
         "Loadout.name",

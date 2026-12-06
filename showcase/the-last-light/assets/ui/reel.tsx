@@ -1,5 +1,6 @@
 import { Show, Text, View, packClass } from "@origingame/engine/ui";
-import { BossBar, CardFace, MenuEntry, MenuList, MinimapView, ScreenStage, VitalsPanel, Wordmark } from "@origingame/engine/ui/components";
+import { MenuEntry, MenuList, ScreenStage } from "@origingame/engine/ui/controls";
+import { BossBar, CardFace, MinimapView, VitalsPanel, Wordmark } from "@origingame/engine/ui/game";
 import { fixtures as vitals, type VitalsPanelProps } from "@origingame/engine/ui/components/hud/vitals-panel.tsx";
 import { fixtures as minimap, type MinimapViewProps } from "@origingame/engine/ui/components/world/minimap-view.tsx";
 import type { Texture, UiMaterial } from "@origingame/engine";

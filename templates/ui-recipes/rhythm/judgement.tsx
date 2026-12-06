@@ -1,6 +1,6 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
-import { useDockedHudSlot } from "../../layout/hud-stage";
+import { useDockedHudSlot } from "@origingame/engine/ui/controls";
 
 export interface JudgementProps {
   /** Caller classes, applied last to the root. */

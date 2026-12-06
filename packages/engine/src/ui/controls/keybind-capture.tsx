@@ -241,7 +241,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
               props.onCancel?.(e);
             }}
           >
-            <View class="size-dot rounded-capsule bg-accent-fill-fg shrink-0 animate-pulse" />
+            <View class="size-dot rounded-capsule bg-accent-fg shrink-0 animate-pulse" />
             <Text class="text-base font-bold whitespace-nowrap">{t("control.keybindCapture.pressAnyKey")}</Text>
             <InputGlyph keyLabel={t("control.keybindCapture.esc")} size="sm" />
           </Button>

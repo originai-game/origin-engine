@@ -1,10 +1,10 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Scroll, Show, Text, View, createMemo, createSignal, formatNumber, packClass, t, type UiChild, type UiEvent } from "@origingame/engine/ui";
-import { Button } from "../../controls/button";
-import { Panel } from "../../controls/panel";
-import { Viewport3D } from "../../controls/viewport-3d";
-import { GameTile } from "../base/game-tile";
-import { ItemDelta } from "./item-card";
+import { Button } from "@origingame/engine/ui/controls";
+import { Panel } from "@origingame/engine/ui/controls";
+import { Viewport3D } from "@origingame/engine/ui/controls";
+import { GameTile } from "@origingame/engine/ui/game";
+import { ItemDelta } from "@origingame/engine/ui/game";
 import "./character-sheet.en.strings.ts";
 
 /** One equipment slot on the paperdoll. */
