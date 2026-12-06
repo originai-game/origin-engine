@@ -397,14 +397,22 @@ impl CommandSpec {
             if name == "json" {
                 continue;
             }
-            let value = if ty.contains('|') {
-                json!({"type":"string","enum":ty.split('|').collect::<Vec<_>>()})
-            } else if ty == "json" {
+            let (base_ty, optional_value) = ty
+                .strip_suffix('?')
+                .map_or((ty, false), |base| (base, true));
+            let value = if base_ty.contains('|') {
+                json!({"type":"string","enum":base_ty.split('|').collect::<Vec<_>>()})
+            } else if base_ty == "json" {
                 json!({})
-            } else if matches!(ty, "string" | "boolean" | "integer" | "number") {
-                json!({"type":ty})
+            } else if matches!(base_ty, "string" | "boolean" | "integer" | "number") {
+                json!({"type":base_ty})
             } else {
-                json!({"type":"string","const":ty})
+                json!({"type":"string","const":base_ty})
+            };
+            let value = if optional_value {
+                json!({"oneOf":[{"type":"boolean"},value]})
+            } else {
+                value
             };
             properties.insert(
                 name.replace('-', "_"),
@@ -497,6 +505,35 @@ impl CommandSpec {
                         {"properties":{"intersections":{"const":true}},"required":["intersections"]}
                     ]}},
                     "else":{"not":{"required":["view"]}}
+                }]);
+            }
+            "preview ui" => {
+                let live_only = ["list", "builtin", "port", "host"];
+                let shared = ["live", "project", "json"];
+                let mut sheet = Vec::new();
+                let mut live = Vec::new();
+                for (name, ty, repeated) in self.fields() {
+                    if shared.contains(&name) {
+                        continue;
+                    }
+                    let key = name.replace('-', "_");
+                    let present = if ty == "boolean" {
+                        json!({"properties":{(key.clone()):{"const":true}},"required":[key]})
+                    } else if repeated {
+                        json!({"properties":{(key.clone()):{"minItems":1}},"required":[key]})
+                    } else {
+                        json!({"required":[key]})
+                    };
+                    if live_only.contains(&name) {
+                        live.push(present);
+                    } else {
+                        sheet.push(present);
+                    }
+                }
+                schema["allOf"] = json!([{
+                    "if":{"properties":{"live":{"const":true}},"required":["live"]},
+                    "then":{"not":{"anyOf":sheet}},
+                    "else":{"not":{"anyOf":live}}
                 }]);
             }
             "test" => {

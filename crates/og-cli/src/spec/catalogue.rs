@@ -186,7 +186,7 @@ pub fn commands() -> Vec<CommandSpec> {
         c!(
             "preview ui",
             "",
-            "screen=string... show=string styles=string layouts=string style-cmd=string breakpoints=string locales=string scales=string high-contrast settle=number film=string at=string out=string require-checked live builtin port=integer host=string",
+            "screen=string... show=string styles=string layouts=string style-cmd=string breakpoints=string locales=string scales=string high-contrast settle=number film=string at=string out=string require-checked live list builtin port=integer host=string",
             "Render UI contact sheets or a timed filmstrip",
             ui::preview
         ),
@@ -361,7 +361,7 @@ pub fn commands() -> Vec<CommandSpec> {
         c!(
             "cook",
             "input?",
-            "threads=integer report=string watch exit-after=integer ui-only fast",
+            "pack=string threads=integer report=string? watch exit-after=integer ui-only fast",
             "Incrementally prepare project content",
             cook::run
         ),

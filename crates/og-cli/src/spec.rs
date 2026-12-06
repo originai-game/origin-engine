@@ -29,6 +29,7 @@ pub struct CommandSpec {
 /// The validated invocation, independent of CLI option order or transport.
 struct Invocation {
     values: Map<String, Value>,
+    passthrough: Vec<String>,
     json: bool,
 }
 
@@ -167,11 +168,16 @@ impl CommandSpec {
         let fields = self.fields();
         let mut values = Map::new();
         let mut positional = Vec::new();
+        let mut passthrough = Vec::new();
         let mut json = false;
         let mut i = 0;
         while i < rest.len() {
             if rest[i] == "--" {
-                positional.extend(rest[i + 1..].iter().cloned());
+                if self.path == "cost" {
+                    passthrough.extend(rest[i + 1..].iter().cloned());
+                } else {
+                    positional.extend(rest[i + 1..].iter().cloned());
+                }
                 break;
             }
             if rest[i] == "-o" {
@@ -182,15 +188,31 @@ impl CommandSpec {
                 else {
                     return Err(format!("unknown option --{flag}"));
                 };
-                let value = if ty == "boolean" {
+                let (base_ty, optional_value) = ty
+                    .strip_suffix('?')
+                    .map_or((ty, false), |base| (base, true));
+                let value = if base_ty == "boolean" {
+                    Value::Bool(true)
+                } else if optional_value
+                    && rest
+                        .get(i + 1)
+                        .is_none_or(|s| s == "-o" || s.starts_with("--"))
+                {
                     Value::Bool(true)
                 } else {
                     i += 1;
+                    let allow_flag_value = self.path == "cost" && matches!(name, "off" | "on");
                     let raw = rest
                         .get(i)
-                        .filter(|s| !s.starts_with("--"))
+                        .filter(|s| {
+                            if allow_flag_value {
+                                s.as_str() != "--"
+                            } else {
+                                !s.starts_with("--")
+                            }
+                        })
                         .ok_or_else(|| format!("--{name} needs a value"))?;
-                    match ty {
+                    match base_ty {
                         "integer" => raw
                             .parse::<i64>()
                             .map(Value::from)
@@ -244,7 +266,11 @@ impl CommandSpec {
             ));
         }
         self.validate(&values)?;
-        Ok(Invocation { values, json })
+        Ok(Invocation {
+            values,
+            passthrough,
+            json,
+        })
     }
     pub fn arguments(&self, values: &Map<String, Value>) -> Result<Vec<String>, String> {
         self.argv(values, true, true)
@@ -301,16 +327,19 @@ impl CommandSpec {
             } else {
                 vec![value]
             };
+            let (base_ty, optional_value) = ty
+                .strip_suffix('?')
+                .map_or((ty, false), |base| (base, true));
             for v in vs {
-                if ty == "boolean" {
+                if base_ty == "boolean" || (optional_value && v.is_boolean()) {
                     if v.as_bool().ok_or("expected boolean")? {
                         out.push(format!("--{name}"));
                     }
                 } else {
                     out.push(format!("--{name}"));
-                    out.push(if ty == "json" {
+                    out.push(if base_ty == "json" {
                         v.to_string()
-                    } else if ty == "integer" && v.is_f64() {
+                    } else if base_ty == "integer" && v.is_f64() {
                         // JSON Schema accepts 1.0 as an integer; Rust leaf
                         // parsers require its integral command-line spelling.
                         format!("{:.0}", v.as_f64().expect("JSON number"))
@@ -388,12 +417,17 @@ pub fn help(prefix: &[&str]) -> Option<String> {
             let required = spec.options.split_whitespace().any(|field| {
                 field.ends_with('!') && field.split_once('=').is_some_and(|(n, _)| n == name)
             });
+            let (base_ty, optional_value) = ty
+                .strip_suffix('?')
+                .map_or((ty, false), |base| (base, true));
             text.push_str(&format!(
                 "      --{name}{}{}{}\n",
-                if ty == "boolean" {
+                if base_ty == "boolean" {
                     String::new()
+                } else if optional_value {
+                    format!(" [<{base_ty}>]")
                 } else {
-                    format!(" <{ty}>")
+                    format!(" <{base_ty}>")
                 },
                 if repeat { " (repeatable)" } else { "" },
                 if required { " (required)" } else { "" }
@@ -403,6 +437,7 @@ pub fn help(prefix: &[&str]) -> Option<String> {
             "add content" => text.push_str("      Supply --value JSON or --from a source file. --value fields follow the selected kind's author schema.\n"),
             "replay record" => text.push_str("      Supply --commands or --commands-file.\n"),
             "run" => text.push_str("      With --device: --seconds, --port, --out, --size, --headed, --chrome, --cert, --key, --host, --require-checked. Other run options are native-only.\n"),
+            "cost" => text.push_str("      Pass shared `og run` options after `--`.\n"),
             "test" => text.push_str("      Native: --filter, --skip, --affected, --jobs, --require-checked.\n      With --host web: --ticks, --seed, --inputs, --capture, --size, --frames, --setup.\n"),
             _ => {}
         }
@@ -485,12 +520,24 @@ pub fn dispatch(args: &[&str]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let mut rest = canonical[n..].to_vec();
-    if spec.path.starts_with("bake projection ") {
-        rest.insert(0, spec.path.split_whitespace().last().unwrap().into());
-    }
+    let rest = spec.forwarded_args(&canonical, &invocation.passthrough);
     let rest = rest.iter().map(String::as_str).collect::<Vec<_>>();
     (spec.execute)(&rest)
+}
+
+impl CommandSpec {
+    fn forwarded_args(&self, canonical: &[String], passthrough: &[String]) -> Vec<String> {
+        let n = self.path.split_whitespace().count();
+        let mut rest = canonical[n..].to_vec();
+        if self.path.starts_with("bake projection ") {
+            rest.insert(0, self.path.split_whitespace().last().unwrap().into());
+        }
+        if !passthrough.is_empty() {
+            rest.push("--".into());
+            rest.extend(passthrough.iter().cloned());
+        }
+        rest
+    }
 }
 
 /// The launcher's bootstrap parser is generated from this same command tree.
@@ -536,5 +583,164 @@ fn command_schemas_are_structurally_valid() {
             InputSchema::<Value>::from_document(document)
                 .unwrap_or_else(|error| panic!("og {} {direction} schema: {error}", command.path));
         }
+    }
+}
+
+#[cfg(test)]
+mod spec_contract_tests {
+    use super::*;
+
+    fn find(path: &str) -> CommandSpec {
+        commands()
+            .into_iter()
+            .find(|c| c.path == path)
+            .unwrap_or_else(|| panic!("missing command spec `{path}`"))
+    }
+
+    #[test]
+    fn cook_supports_pack_and_optional_report_without_changing_launcher_inputs() {
+        let cook = find("cook");
+
+        // `--pack <id>` parses, validates, and is NOT treated as a caller path.
+        let mut rest: Vec<String> = ["--pack", "hero-pack"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let mut inv = cook.cli_values(&mut rest).expect("cook --pack parses");
+        assert_eq!(inv.values.get("pack"), Some(&json!("hero-pack")));
+        cook.resolve_paths(&mut inv.values, std::path::Path::new("/tmp/caller"));
+        assert_eq!(
+            inv.values.get("pack"),
+            Some(&json!("hero-pack")),
+            "pack ID must not be path-resolved"
+        );
+        let argv = cook.argv(&inv.values, false, false).unwrap();
+        assert_eq!(argv, vec!["cook", "--pack", "hero-pack"]);
+
+        // Bare `--report` parses as bool true and emits `--report`.
+        let mut rest: Vec<String> = ["--report", "--json"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let inv = cook.cli_values(&mut rest).expect("bare --report parses");
+        assert_eq!(inv.values.get("report"), Some(&json!(true)));
+        assert!(inv.json);
+        let argv = cook.argv(&inv.values, inv.json, false).unwrap();
+        assert_eq!(argv, vec!["cook", "--report", "--json"]);
+
+        // Valued `--report out.json` parses as string, resolves path, and emits value.
+        let mut rest: Vec<String> = ["--report", "out.json"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let mut inv = cook.cli_values(&mut rest).expect("valued --report parses");
+        assert_eq!(inv.values.get("report"), Some(&json!("out.json")));
+        cook.resolve_paths(&mut inv.values, std::path::Path::new("/tmp/caller"));
+        let argv = cook.argv(&inv.values, false, false).unwrap();
+        assert_eq!(argv, vec!["cook", "--report", "/tmp/caller/out.json"]);
+
+        // MCP transport supports both boolean and string for `report`.
+        let mut mcp_bool = Map::new();
+        mcp_bool.insert("report".into(), json!(true));
+        assert_eq!(
+            cook.arguments(&mcp_bool).unwrap(),
+            vec!["cook", "--report", "--json"]
+        );
+        let mut mcp_path = Map::new();
+        mcp_path.insert("report".into(), json!("out.md"));
+        assert_eq!(
+            cook.arguments(&mcp_path).unwrap(),
+            vec!["cook", "--report", "out.md", "--json"]
+        );
+
+        // Launcher contract (`project-inputs.json`) must stay unchanged for `cook`.
+        let generated = launcher_project_inputs();
+        let parsed: Value = serde_json::from_str(&generated.contents).unwrap();
+        assert_eq!(
+            parsed["cook"],
+            json!({"input": 0, "flags": ["watch", "ui-only", "fast", "json"]})
+        );
+    }
+
+    #[test]
+    fn cost_preserves_passthrough_arguments_after_double_dash() {
+        let cost = find("cost");
+        let mut rest: Vec<String> = [
+            "my-game",
+            "--off",
+            "--setup no-ssao",
+            "--json",
+            "--",
+            "--ticks",
+            "120",
+            "--no-check",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        let inv = cost.cli_values(&mut rest).expect("cost with -- parses");
+        assert_eq!(inv.values.get("input"), Some(&json!("my-game")));
+        assert_eq!(inv.values.get("off"), Some(&json!("--setup no-ssao")));
+        assert!(inv.json);
+        assert_eq!(inv.passthrough, vec!["--ticks", "120", "--no-check"]);
+        let canonical = cost.argv(&inv.values, inv.json, false).unwrap();
+        let forwarded = cost.forwarded_args(&canonical, &inv.passthrough);
+        assert_eq!(
+            forwarded,
+            vec![
+                "my-game",
+                "--off",
+                "--setup no-ssao",
+                "--json",
+                "--",
+                "--ticks",
+                "120",
+                "--no-check",
+            ]
+        );
+
+        // `--json` after `--` belongs to the passthrough `og run`, not `og cost`.
+        let mut rest: Vec<String> = ["--off", "--setup a", "--", "--json"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let inv = cost.cli_values(&mut rest).expect("cost -- --json parses");
+        assert!(!inv.json);
+        assert_eq!(inv.passthrough, vec!["--json"]);
+        let canonical = cost.argv(&inv.values, inv.json, false).unwrap();
+        let forwarded = cost.forwarded_args(&canonical, &inv.passthrough);
+        assert_eq!(forwarded, vec!["--off", "--setup a", "--", "--json"]);
+    }
+
+    #[test]
+    fn preview_ui_live_list_matches_command_contract() {
+        let preview_ui = find("preview ui");
+        let mut rest: Vec<String> = ["--live", "--list", "--builtin"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let inv = preview_ui
+            .cli_values(&mut rest)
+            .expect("preview ui --live --list --builtin parses");
+        assert_eq!(inv.values.get("live"), Some(&json!(true)));
+        assert_eq!(inv.values.get("list"), Some(&json!(true)));
+        assert_eq!(inv.values.get("builtin"), Some(&json!(true)));
+
+        // `--list` without `--live` must be refused by schema.
+        let mut rest: Vec<String> = ["--list"].into_iter().map(str::to_string).collect();
+        assert!(
+            preview_ui.cli_values(&mut rest).is_err(),
+            "preview ui --list without --live must fail validation"
+        );
+
+        // Mixing `--live` with sheet-only options must be refused by schema.
+        let mut rest: Vec<String> = ["--live", "--screen", "title"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        assert!(
+            preview_ui.cli_values(&mut rest).is_err(),
+            "preview ui --live --screen must fail validation"
+        );
     }
 }
