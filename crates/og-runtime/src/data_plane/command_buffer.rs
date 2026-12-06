@@ -68,20 +68,20 @@ fn validate_field_bytes(schema: &str, f: &FieldLayout, raw: &[u8]) -> Result<()>
         FieldType::I32 => check_num(f64::from(i32::from_le_bytes(raw[..4].try_into().unwrap()))),
         FieldType::U32 => check_num(f64::from(u32::from_le_bytes(raw[..4].try_into().unwrap()))),
         FieldType::Vec2 => {
-            for c in raw.chunks_exact(4).take(2) {
-                check_num(f64::from(f32::from_le_bytes(c.try_into().unwrap())))?;
+            for &c in raw.as_chunks::<4>().0.iter().take(2) {
+                check_num(f64::from(f32::from_le_bytes(c)))?;
             }
             Ok(())
         }
         FieldType::Vec3 => {
-            for c in raw.chunks_exact(4).take(3) {
-                check_num(f64::from(f32::from_le_bytes(c.try_into().unwrap())))?;
+            for &c in raw.as_chunks::<4>().0.iter().take(3) {
+                check_num(f64::from(f32::from_le_bytes(c)))?;
             }
             Ok(())
         }
         FieldType::Vec4 | FieldType::Quat => {
-            for c in raw.chunks_exact(4).take(4) {
-                check_num(f64::from(f32::from_le_bytes(c.try_into().unwrap())))?;
+            for &c in raw.as_chunks::<4>().0.iter().take(4) {
+                check_num(f64::from(f32::from_le_bytes(c)))?;
             }
             Ok(())
         }

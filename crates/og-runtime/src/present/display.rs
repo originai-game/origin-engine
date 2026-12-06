@@ -557,7 +557,7 @@ pub(crate) fn gpu_memory(rs: &RenderState) -> Value {
     gpu(rs).to_json()
 }
 
-fn gpu(rs: &RenderState) -> Option<crate::host::wire::GpuMemory> {
+pub(crate) fn gpu(rs: &RenderState) -> Option<crate::host::wire::GpuMemory> {
     let m = rs.backend.as_ref().and_then(|b| b.gpu_memory())?;
     Some(wire::GpuMemory {
         textures: m.textures as f64,

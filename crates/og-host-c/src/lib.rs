@@ -32,6 +32,8 @@
 pub mod glue;
 
 mod platform;
+mod view_slots;
+pub use view_slots::{CViewSlice, og_c_column, og_c_view_invalidate_all, og_c_view_slice};
 #[cfg(feature = "window")]
 mod window;
 
@@ -165,28 +167,17 @@ impl HostWire for CHost {
     }
     fn views(columns: Result<Vec<ColumnPtr>, String>) -> CBytes {
         CBytes(rt::wire::encode_result(columns.and_then(|cols| {
-            let metadata = cols
-                .iter()
+            cols.iter()
                 .map(|c| {
-                    let address = c.ptr as usize as u64;
-                    if address > (1u64 << 53) - 1 {
-                        return Err(
-                            "column address exceeds JavaScript's exact integer range".into()
-                        );
-                    }
+                    let slot_id = view_slots::register_slot(c.ptr, c.len, c.writable)?;
                     Ok(rt::wire::MemoryColumn {
-                        address: address as f64,
+                        address: f64::from(slot_id),
                         length: u32::try_from(c.len)
                             .map_err(|_| "column length exceeds uint32".to_string())?,
                         writable: c.writable,
                     })
                 })
-                .collect::<Result<Vec<_>, String>>()?;
-            BORROWED_COLUMNS.with(|b| {
-                b.borrow_mut()
-                    .extend(cols.iter().map(|c| (c.ptr as usize, c.len)));
-            });
-            Ok(metadata)
+                .collect::<Result<Vec<_>, String>>()
         })))
     }
     fn shared() -> CShared {
@@ -244,7 +235,7 @@ impl Hooks for CHooks {
 
     fn invalidate_views(&self, moving: bool) {
         if moving {
-            BORROWED_COLUMNS.with(|b| b.borrow_mut().clear());
+            view_slots::invalidate_all_slots();
         }
         let d = unsafe { &*self.dispatcher };
         unsafe { (d.invalidate)(d.ctx, moving) };
@@ -338,27 +329,6 @@ enum Kept {
 
 thread_local! {
     static ANSWER: RefCell<Kept> = const { RefCell::new(Kept::None) };
-    static BORROWED_COLUMNS: RefCell<std::collections::BTreeSet<(usize, usize)>> = const { RefCell::new(std::collections::BTreeSet::new()) };
-}
-
-/// Resolve only live engine-issued column memory, never an arbitrary JS address.
-#[unsafe(no_mangle)]
-pub extern "C" fn og_c_column(address: f64, length: u32) -> *mut u8 {
-    if !address.is_finite()
-        || address < 0.0
-        || address.fract() != 0.0
-        || address > 9007199254740991.0
-    {
-        return std::ptr::null_mut();
-    }
-    let key = (address as usize, length as usize);
-    BORROWED_COLUMNS.with(|b| {
-        if b.borrow().contains(&key) {
-            key.0 as *mut u8
-        } else {
-            std::ptr::null_mut()
-        }
-    })
 }
 
 /// A wire type written to an `OgValue`.

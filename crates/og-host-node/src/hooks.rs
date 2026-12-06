@@ -84,7 +84,7 @@ impl Hooks for NodeHooks {
         let env = env();
         LIVE.with(|l| {
             let mut l = l.borrow_mut();
-            for k in l.iter_mut() {
+            for k in l.values_mut() {
                 if let (Some(js), true) = (k.copy, k.write_back) {
                     // SAFETY: the column has not moved yet (the runtime calls
                     // this before anything moves it), and the reference keeps
@@ -96,7 +96,7 @@ impl Hooks for NodeHooks {
             if !moving || env.is_null() {
                 return;
             }
-            for k in l.drain(..) {
+            for k in std::mem::take(&mut *l).into_values() {
                 // SAFETY: `env` is the env of the napi call on this stack.
                 unsafe {
                     if k.copy.is_none() {

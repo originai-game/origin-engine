@@ -8,6 +8,7 @@
 use napi::bindgen_prelude::{FromNapiValue, ToNapiValue, TypeName, ValidateNapiValue, ValueType};
 use napi::{Env, sys};
 use napi_derive::napi;
+use og_core::IdMap;
 use og_runtime::ColumnPtr;
 use std::cell::{Cell, RefCell};
 use std::ptr;
@@ -101,7 +102,7 @@ impl ToNapiValue for NodeBytes {
 
 thread_local! {
     static ENV: Cell<sys::napi_env> = const { Cell::new(ptr::null_mut()) };
-    pub(crate) static LIVE: RefCell<Vec<Kept>> = const { RefCell::new(Vec::new()) };
+    pub(crate) static LIVE: RefCell<IdMap<usize, Kept>> = RefCell::new(IdMap::default());
     static COPY: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
@@ -227,17 +228,16 @@ fn copy_mode() -> bool {
 /// refused or `OG_NODE_VIEWS=copy`).
 unsafe fn buffer_for(env: sys::napi_env, col: &ColumnPtr) -> napi::Result<sys::napi_value> {
     unsafe {
+        let key = col.ptr as usize;
         let found = LIVE.with(|l| {
             let mut l = l.borrow_mut();
-            l.iter_mut()
-                .find(|k| k.column == col.ptr && k.len == col.len)
-                .map(|k| {
-                    if let Some(js) = k.copy {
-                        ptr::copy_nonoverlapping(col.ptr, js, col.len);
-                        k.write_back |= col.writable;
-                    }
-                    k.buffer
-                })
+            l.get_mut(&key).filter(|k| k.len == col.len).map(|k| {
+                if let Some(js) = k.copy {
+                    ptr::copy_nonoverlapping(col.ptr, js, col.len);
+                    k.write_back |= col.writable;
+                }
+                k.buffer
+            })
         });
         if let Some(r) = found {
             let mut buffer = ptr::null_mut();
@@ -288,15 +288,21 @@ unsafe fn buffer_for(env: sys::napi_env, col: &ColumnPtr) -> napi::Result<sys::n
         }
         let mut r = ptr::null_mut();
         sys::napi_create_reference(env, buffer, 1, &mut r);
-        LIVE.with(|l| {
-            l.borrow_mut().push(Kept {
-                buffer: r,
-                column: col.ptr,
-                len: col.len,
-                copy,
-                write_back: copy.is_some() && col.writable,
-            })
+        let replaced = LIVE.with(|l| {
+            l.borrow_mut().insert(
+                key,
+                Kept {
+                    buffer: r,
+                    column: col.ptr,
+                    len: col.len,
+                    copy,
+                    write_back: copy.is_some() && col.writable,
+                },
+            )
         });
+        if let Some(old) = replaced {
+            sys::napi_delete_reference(env, old.buffer);
+        }
         Ok(buffer)
     }
 }

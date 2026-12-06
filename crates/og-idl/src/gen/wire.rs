@@ -1150,6 +1150,14 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
                         rows,
                         "        let _ = (name, f);\n        Ok(())\n    }}\n}}\n"
                     );
+                } else if r.fields.len() == 1 {
+                    let f = &r.fields[0];
+                    let n = field_name(&f.name);
+                    let _ = writeln!(
+                        rows,
+                        "        if name == {:?} {{\n            self.{n} = FromPackedValue::from_packed(f).map_err(|e| at({:?}, e))?;\n        }}\n        Ok(())\n    }}\n}}\n",
+                        f.name, f.name
+                    );
                 } else {
                     let _ = writeln!(rows, "        match name {{");
                     for f in &r.fields {

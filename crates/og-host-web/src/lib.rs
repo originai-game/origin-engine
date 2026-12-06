@@ -175,11 +175,7 @@ pub(crate) fn forget_engine(engine: u32) {
 /// which a publish page answers without the probe's dev members.
 #[wasm_bindgen]
 pub fn og_web_memory(engine: u32) -> Vec<u8> {
-    let bytes = wire::encode_value(&wire::WireValue::from(og_runtime::memory_report(engine)));
-    wire::encode_result(wire::decode::<Option<wire::ProbeMemory>>(
-        Some(&bytes),
-        "memory",
-    ))
+    wire::encode_result(Ok::<_, String>(og_runtime::memory_report_typed(engine)))
 }
 
 /// A development build's live edit (the UI gallery, `__runtime_probe__.devFiles`):

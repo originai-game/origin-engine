@@ -245,8 +245,12 @@ pub fn og_platform_extensions(world: u32) -> Vec<String> {
         p.capabilities
             .iter()
             .filter(|c| {
-                !og_api::consts::CORE_ONLY_METHODS.contains(&c.as_str())
-                    && !og_api::consts::SERVICE_METHODS.contains(&c.as_str())
+                !og_api::consts::CORE_ONLY_METHODS
+                    .split_whitespace()
+                    .any(|m| m == c.as_str())
+                    && !og_api::consts::SERVICE_METHODS
+                        .split_whitespace()
+                        .any(|m| m == c.as_str())
             })
             .cloned()
             .collect()

@@ -656,11 +656,21 @@ fn stream_budget(eng: &Engine, a: &assets::Assets) -> StreamBudget {
 /// The streaming budget for the probe's `memory`: the budget, what the
 /// admitted groups take and its peak, in bytes.
 pub(crate) fn memory(eng: &Engine) -> Value {
-    let Ok(a) = eng.assets.try_borrow() else {
+    let Some(m) = memory_typed(eng) else {
         return Value::Null;
     };
+    json!({ "budget": m.budget, "used": m.used, "peak": m.peak })
+}
+
+/// Typed streaming memory stats for direct binary OGWire encoding (`memory_report_typed`).
+pub(crate) fn memory_typed(eng: &Engine) -> Option<crate::host::wire::ProbeStreamMemory> {
+    let a = eng.assets.try_borrow().ok()?;
     let s = &a.stream;
-    json!({ "budget": s.budget() as f64, "used": s.used() as f64, "peak": s.peak as f64 })
+    Some(crate::host::wire::ProbeStreamMemory {
+        budget: s.budget() as f64,
+        used: s.used() as f64,
+        peak: s.peak as f64,
+    })
 }
 
 /// `dump_stream`'s JSON: the budget, the memory used and its peak, every

@@ -68,7 +68,7 @@ pub use host::{host_impl, shared, ui_cursor, wire};
 
 pub use author::lanes::{panic_report, record_panic, report as lanes_report};
 
-pub use author::memory::memory_report;
+pub use author::memory::{memory_report, memory_report_typed};
 pub use author::perf::{report as perf_report, set as perf_set, take_frames as perf_frames};
 #[cfg(not(feature = "publish"))]
 pub use author::probe::dev_refresh;

@@ -492,9 +492,7 @@ pub(super) fn run_system(
             | og_api::shared_layout::FRAME_FLAG_RNG_WRITABLE);
     });
     invalidate(QUEUED.with(|q| q.replace(false)));
-    if let Err(e) = flush_res {
-        return Err(e);
-    }
+    flush_res?;
     {
         let mut st = eng.state.borrow_mut();
         let ms = hooks.as_ref().map_or(0.0, |h| h.now_ms()) - t0;

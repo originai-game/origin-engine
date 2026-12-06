@@ -58,9 +58,46 @@ pub(crate) fn report(id: u32, world: &World) -> Value {
     })
 }
 
-/// The report for engine `id`, outside a probe call (the web Worker's
-/// `memory`, `og_web_memory`): null for an unknown engine, or while a system
-/// runs.
+/// Typed memory report for engine `id`, encoding directly to `ProbeMemory`
+/// without any JSON or intermediate `WireValue` roundtrip (`og_web_memory`).
+pub fn memory_report_typed(id: u32) -> Option<crate::host::wire::ProbeMemory> {
+    use crate::host::wire::{ProbeHeap, ProbeMemory, ProbeWorldMemory};
+    let eng = engine(id).ok()?;
+    let world = eng.world().ok()?;
+    let render = eng.render.try_borrow().ok();
+    let stream = crate::world::stream::memory_typed(&eng);
+    let audio = og_audio::link(id).map(|l| l.bank().resident_bytes() as f64);
+    let gpu = render
+        .as_ref()
+        .and_then(|rs| crate::present::display::gpu(rs));
+    let device_losses = render
+        .as_ref()
+        .and_then(|rs| rs.backend.as_ref().map(|b| b.device_losses()));
+    Some(ProbeMemory {
+        host: if cfg!(target_arch = "wasm32") {
+            "web".into()
+        } else {
+            "native".into()
+        },
+        linear: linear(),
+        resident: resident(),
+        heap: og_core::alloc::heap().map(|h| ProbeHeap {
+            live: h.live as f64,
+            peak: h.peak as f64,
+            allocations: h.allocations as f64,
+        }),
+        world: ProbeWorldMemory {
+            entities: world.entity_count() as u32,
+        },
+        stream,
+        audio,
+        gpu,
+        device_losses,
+    })
+}
+
+/// The report for engine `id`, outside a probe call: null for an unknown engine,
+/// or while a system runs.
 pub fn memory_report(id: u32) -> Value {
     let Ok(eng) = engine(id) else {
         return Value::Null;
