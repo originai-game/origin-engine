@@ -64,25 +64,11 @@ impl Renderer {
             {
                 p.set_variant(features.filter_index());
             }
-            self.sprite.sprite_hooks = None;
-            self.sprite.sprite_normals = None;
-            self.strips.hook_pipelines.clear();
             self.particles.gpu.set_shadow_filter(features);
-            self.lights.lightmaps.forget_pipelines();
-            self.cache.hook_pipelines.clear();
-            self.cache.physical_hook_pipelines.clear();
-            if let Some(array) = &mut self.lit.array_maps {
-                array.lit.clear();
-            }
-            if let Some(physical) = &mut self.lit.physical {
-                physical.pipelines.clear();
-            }
-            if let Some(bindless) = &mut self.lit.bindless {
-                bindless.clear_pipelines();
-            }
-            if let Some(meshlets) = &mut self.visibility.meshlet {
-                meshlets.clear_lit_pipelines();
-            }
+            // All lit / hook / sprite / strip / bindless / lightmap / meshlet
+            // pipeline caches are bucketed by shadow_filter index (3 buckets),
+            // so switching shadow_filter retains every compiled variant with
+            // zero cache clearing.
         }
         self.frame_features = features;
         if let Some(t) = self.world.terrain.get_mut() {
@@ -583,7 +569,7 @@ impl Renderer {
                 samples,
                 scene.frame.debug != DebugView::None,
                 scene.shaders(),
-                self.frame_features.filter_constant(),
+                self.frame_features,
             );
         }
         plans.metaballs = MetaballsPass::bind(self, &mut frames.metaballs, arenas.fluids);

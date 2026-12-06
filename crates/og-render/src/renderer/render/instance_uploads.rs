@@ -108,8 +108,7 @@ impl Renderer {
                 let d = Self::dequant(meshes, materials, inst.mesh.index(), inst.material.index());
                 prev[k] = instances::gpu_transform(&d.map_or(p, |d| p * d));
                 let sway = previous_sway.get(i).copied().unwrap_or(inst.sway);
-                prev[k].layer = instances::layer_bits(sway.max(0.0), inst.receive_shadows);
-                prev[k].fx[0] = inst.sway.max(0.0);
+                prev[k].meta_bits = instances::meta_bits(None, sway, inst.receive_shadows);
             }
             let bytes: &[u8] = bytemuck::cast_slice(&prev);
             if grow(

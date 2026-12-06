@@ -261,7 +261,8 @@ impl Renderer {
         {
             stats.prepass_draws += bundled!("prepass: meshlets", |p| {
                 let material = |b: &Batch| &self.cache.materials[b.material].bind_group;
-                m.draw(p, batches, 0, true, material) + m.draw_resolve(p, batches, true, material)
+                m.draw(p, batches, 0, true, self.frame_features, material)
+                    + m.draw_resolve(p, batches, true, self.frame_features, material)
             });
         }
         part!("prepass: skinned");
@@ -358,8 +359,11 @@ impl Renderer {
             let mut bound = Bound::default();
             for &(b, first, count) in &main_list.ranges {
                 let batch = &batches[b as usize];
+                let Some(pipeline) = object.pipeline(batch.faces, false) else {
+                    continue;
+                };
                 if side != Some(batch.faces) {
-                    p.set_pipeline(object.pipeline(batch.faces, false));
+                    p.set_pipeline(pipeline);
                     side = Some(batch.faces);
                 }
                 if Bound::set(&mut bound.material, (batch.material, false, false)) {
@@ -388,7 +392,7 @@ impl Renderer {
             }
             let skinned: Vec<Option<&wgpu::RenderPipeline>> = skinned_visible
                 .iter()
-                .map(|b| Some(object.pipeline(b.faces, true)))
+                .map(|b| object.pipeline(b.faces, true))
                 .collect();
             stats.draw_calls += ctx.draw_skinned(
                 &mut p,

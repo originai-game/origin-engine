@@ -151,7 +151,13 @@ impl Renderer {
             (None, Some(h), _) => self
                 .strips
                 .hook_pipelines
-                .get(&(gpu.is_some(), look, samples, h))
+                .get(&(
+                    gpu.is_some(),
+                    look,
+                    samples,
+                    h,
+                    self.frame_features.filter_index(),
+                ))
                 .and_then(|p| p.get()),
             (None, None, Some(g)) => pick(&g.pipelines[look as usize], marked),
             (None, None, None) => pick(&self.strips.ribbon_pipelines[look as usize], marked),

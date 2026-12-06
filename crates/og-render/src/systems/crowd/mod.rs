@@ -319,7 +319,7 @@ pub(crate) fn max_scale(m: &Mat4) -> f32 {
 pub(crate) struct MemberGpu {
     pub columns: [[f32; 3]; 4],
     pub pose: [f32; 4],
-    pub look: [f32; 4],
+    pub look: [u32; 4],
 }
 
 /// A crowd as the cull reads it (`crowd_cull.wgsl` `CrowdGpu`).
@@ -557,7 +557,7 @@ pub(crate) fn build<'m>(
                 }
             }
             last_clip = b.clip;
-            let [flash, color, tint] = if m.fx == crate::InstanceFx::NONE {
+            let [fx_packed, flash_rgb, tint_rgb] = if m.fx == crate::InstanceFx::NONE {
                 no_look
             } else {
                 crate::instances::fx_bits(&m.fx)
@@ -571,10 +571,10 @@ pub(crate) fn build<'m>(
                     b.previous_frame,
                 ],
                 look: [
-                    crate::instances::layer_bits(0.0, m.receive_shadows),
-                    flash,
-                    color,
-                    tint,
+                    crate::instances::meta_bits(None, 0.0, m.receive_shadows),
+                    fx_packed,
+                    flash_rgb,
+                    tint_rgb,
                 ],
             });
             if motion {
@@ -735,18 +735,19 @@ pub(crate) fn card_record(
 ) -> SkinnedInstanceGpu {
     let clip = &clips[(clip_base + m.pose[0] as u32) as usize];
     let row = card_row(m.pose[1], clip.info[2], frames);
-    let receive = m.look[0] >= 0.0;
+    let receive = (m.look[0] & crate::instances::NO_RECEIVE_SHADOWS_BIT) == 0;
+    let place = if receive { row } else { -1.0 - row };
     SkinnedInstanceGpu {
         transform: m.columns,
         palette: [
-            crate::instances::layer_bits(row, receive),
-            m.look[1],
-            m.look[2],
-            m.look[3],
+            place,
+            f32::from_bits(m.look[1]),
+            f32::from_bits(m.look[2]),
+            f32::from_bits(m.look[3]),
         ],
         morph0: [0.0; 4],
         morph1: [0.0; 4],
-        look: [0.0; 4],
+        look: [0; 4],
     }
 }
 

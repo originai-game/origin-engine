@@ -1,6 +1,8 @@
 //! The meshlet path's pipelines and bind groups, made when first drawn.
 
 use super::*;
+use crate::deferred::{Deferred, Start};
+use crate::pipeline_features::{Features, Variants};
 
 impl MeshletGpu {
     /// Drops lit and visibility-buffer resolve pipelines so they rebuild at a
@@ -10,20 +12,39 @@ impl MeshletGpu {
         self.vis_buffer.clear_pipelines();
     }
 
-    /// The lit and prepass pipelines for the frame's clustered batches;
-    /// `off`: the lit features the renderer is made without
-    /// (pipeline_features.rs), out of the lit module.
+    pub(crate) fn settle(&mut self) {
+        for v in self.lit.values_mut() {
+            v.settle();
+        }
+        self.vis_buffer.settle();
+    }
+
+    pub(crate) fn compiling(&self, features: Features) -> bool {
+        self.lit.values().any(|v| v.compiling(features))
+            || self.vis_buffer.compiling(features)
+            || self
+                .prepass
+                .values()
+                .chain(self.shadow.values())
+                .chain(self.depth_pipelines.values())
+                .any(|p| p.asked() && p.poll().is_none())
+    }
+
+    /// Schedules the lit and prepass pipelines for the frame's clustered
+    /// batches asynchronously through [`Variants`] / [`Deferred`]; `off`: the
+    /// lit features the renderer is made without (pipeline_features.rs), out
+    /// of the lit module.
     #[allow(clippy::too_many_arguments)]
     pub fn ensure_pipelines(
         &mut self,
         device: &wgpu::Device,
         layouts: [&wgpu::BindGroupLayout; 3],
         planar: bool,
-        off: crate::pipeline_features::Features,
+        off: Features,
         batches: &[Batch],
         prepass: bool,
         samples: u32,
-        filter: (&'static str, f64),
+        features: Features,
     ) {
         if self.lit_module.as_ref().is_none_or(|(p, _)| *p != planar) {
             self.lit.clear();
@@ -31,13 +52,7 @@ impl MeshletGpu {
             self.vis_buffer.clear_pipelines();
             self.lit_module = Some((
                 planar,
-                crate::gpu::shader_module(
-                    device,
-                    wgpu::ShaderModuleDescriptor {
-                        label: Some("pbr meshlet"),
-                        source: wgpu::ShaderSource::Wgsl(off.leave_out(lit_source(planar)).into()),
-                    },
-                ),
+                crate::deferred::module(device, "pbr meshlet", off.leave_out(lit_source(planar))),
             ));
         }
         let module = &self.lit_module.as_ref().expect("made above").1;
@@ -49,75 +64,102 @@ impl MeshletGpu {
             .collect();
         if !soft.is_empty() {
             self.vis_buffer
-                .ensure_pipelines(device, layouts, module, soft, prepass, samples, filter);
+                .ensure_pipelines(device, layouts, module, soft, prepass, samples, features);
         }
-        let camera = || self.frame.iter().filter(|d| d.lit);
-        let missing = camera().any(|d| {
-            let b = &batches[d.batch as usize];
-            !self.lit.contains_key(&(b.faces, b.effects, b.dissolve))
-                || (prepass && !self.prepass.contains_key(&(b.faces, b.dissolve)))
-        });
-        if !missing {
-            return;
-        }
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("pbr meshlet"),
-            bind_group_layouts: &[
-                Some(layouts[0]),
-                Some(layouts[1]),
-                Some(layouts[2]),
-                Some(&self.draw_layout),
-            ],
-            immediate_size: 0,
-        });
+        let mut layout: Option<wgpu::PipelineLayout> = None;
+        let declared = module.declared & !Features::EFFECTS;
         for d in self.frame.iter().filter(|d| d.lit) {
             let b = &batches[d.batch as usize];
             let lit_key = (b.faces, b.effects, b.dissolve);
-            self.lit.entry(lit_key).or_insert_with(|| {
-                crate::hdr_pipeline_facing(
-                    device,
-                    &[
-                        ("EFFECTS", b.effects as u32 as f64),
-                        ("DISCARD", b.dissolve as u32 as f64),
-                        filter,
-                    ],
-                    b.faces.front(),
-                    crate::HdrPipeline {
-                        alpha_to_coverage: b.dissolve,
-                        label: if b.dissolve {
-                            "pbr meshlet cutout"
-                        } else {
-                            "pbr meshlet opaque"
-                        },
-                        layout: &layout,
-                        module,
-                        vs: "vs_meshlet",
-                        fs: "fs",
-                        buffers: &[],
-                        cull: b.faces.cull(),
-                        depth_write: true,
-                        depth_compare: crate::LIT_DEPTH_COMPARE,
-                        blend: None,
-                        samples,
-                    },
-                )
-            });
-            if prepass {
-                self.prepass
-                    .entry((b.faces, b.dissolve))
-                    .or_insert_with(|| {
-                        crate::prepass_pipeline(
-                            device,
-                            (&layout, &layout),
-                            module,
-                            b.faces,
-                            false,
-                            b.dissolve,
-                            None,
-                            Some(("vs_prepass_meshlet", "fs_prepass", false)),
-                            &[],
+            if let Some(v) = self.lit.get(&lit_key) {
+                v.start(features);
+            } else {
+                let pl = layout
+                    .get_or_insert_with(|| {
+                        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                            label: Some("pbr meshlet"),
+                            bind_group_layouts: &[
+                                Some(layouts[0]),
+                                Some(layouts[1]),
+                                Some(layouts[2]),
+                                Some(&self.draw_layout),
+                            ],
+                            immediate_size: 0,
+                        })
+                    })
+                    .clone();
+                let (faces, effects, dissolve) = lit_key;
+                let dev = device.clone();
+                let module = module.clone();
+                let v = Variants::new(declared, move |f: Features| {
+                    let dev = dev.clone();
+                    let pl = pl.clone();
+                    let module = module.clone();
+                    Deferred::anywhere(move || {
+                        let mut constants = f.constants(declared);
+                        constants.push(("EFFECTS", effects as u32 as f64));
+                        constants.push(("DISCARD", dissolve as u32 as f64));
+                        crate::hdr_pipeline_facing(
+                            &dev,
+                            &constants,
+                            faces.front(),
+                            crate::HdrPipeline {
+                                alpha_to_coverage: dissolve,
+                                label: if dissolve {
+                                    "pbr meshlet cutout"
+                                } else {
+                                    "pbr meshlet opaque"
+                                },
+                                layout: &pl,
+                                module: module.get(),
+                                vs: "vs_meshlet",
+                                fs: "fs",
+                                buffers: &[],
+                                cull: faces.cull(),
+                                depth_write: true,
+                                depth_compare: crate::LIT_DEPTH_COMPARE,
+                                blend: None,
+                                samples,
+                            },
                         )
-                    });
+                    })
+                });
+                v.start(features);
+                self.lit.insert(lit_key, v);
+            }
+            if prepass && !self.prepass.contains_key(&(b.faces, b.dissolve)) {
+                let pl = layout
+                    .get_or_insert_with(|| {
+                        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                            label: Some("pbr meshlet"),
+                            bind_group_layouts: &[
+                                Some(layouts[0]),
+                                Some(layouts[1]),
+                                Some(layouts[2]),
+                                Some(&self.draw_layout),
+                            ],
+                            immediate_size: 0,
+                        })
+                    })
+                    .clone();
+                let (faces, dissolve) = (b.faces, b.dissolve);
+                let dev = device.clone();
+                let module = module.clone();
+                let p = Deferred::anywhere(move || {
+                    crate::prepass_pipeline(
+                        &dev,
+                        (&pl, &pl),
+                        module.get(),
+                        faces,
+                        false,
+                        dissolve,
+                        None,
+                        Some(("vs_prepass_meshlet", "fs_prepass", false)),
+                        &[],
+                    )
+                });
+                p.start();
+                self.prepass.insert((faces, dissolve), p);
             }
         }
     }
@@ -139,15 +181,12 @@ impl MeshletGpu {
         if shadows().all(|d| self.shadow.contains_key(&key(d))) {
             return;
         }
-        let module = self.shadow_module.get_or_insert_with(|| {
-            crate::gpu::shader_module(
-                device,
-                wgpu::ShaderModuleDescriptor {
-                    label: Some("shadow meshlet"),
-                    source: wgpu::ShaderSource::Wgsl(shadow_source().into()),
-                },
-            )
-        });
+        let module = self
+            .shadow_module
+            .get_or_insert_with(|| {
+                crate::deferred::module(device, "shadow meshlet", shadow_source())
+            })
+            .clone();
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow meshlet"),
             bind_group_layouts: &[Some(pass), Some(material), None, Some(&self.draw_layout)],
@@ -156,7 +195,14 @@ impl MeshletGpu {
         let keys: Vec<(Faces, bool)> = self.frame.iter().filter(|d| !d.lit).map(key).collect();
         for k in keys {
             self.shadow.entry(k).or_insert_with(|| {
-                crate::meshlet_shadow_pipeline(device, &layout, module, k.0, k.1)
+                let dev = device.clone();
+                let layout = layout.clone();
+                let module = module.clone();
+                let p = Deferred::anywhere(move || {
+                    crate::meshlet_shadow_pipeline(&dev, &layout, module.get(), k.0, k.1)
+                });
+                p.start();
+                p
             });
         }
     }
@@ -167,35 +213,42 @@ impl MeshletGpu {
         device: &wgpu::Device,
         faces: Faces,
         samples: u32,
-    ) -> wgpu::RenderPipeline {
-        crate::traffic::create_render_pipeline(
-            device,
-            &wgpu::RenderPipelineDescriptor {
-                label: Some("meshlet early depth"),
-                layout: Some(&self.depth_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &self.depth_module,
-                    entry_point: Some("vs_depth"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
+    ) -> Deferred<wgpu::RenderPipeline> {
+        let dev = device.clone();
+        let layout = self.depth_pipeline_layout.clone();
+        let module = self.depth_module.clone();
+        let p = Deferred::anywhere(move || {
+            crate::traffic::create_render_pipeline(
+                &dev,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some("meshlet early depth"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("vs_depth"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: faces.primitive(faces.cull()),
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: crate::DEPTH_FORMAT,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::Greater),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: wgpu::MultisampleState {
+                        count: samples,
+                        ..Default::default()
+                    },
+                    fragment: None,
+                    multiview_mask: None,
+                    cache: crate::pipeline_cache::of(&dev).as_ref(),
                 },
-                primitive: faces.primitive(faces.cull()),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: crate::DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Greater),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: samples,
-                    ..Default::default()
-                },
-                fragment: None,
-                multiview_mask: None,
-                cache: crate::pipeline_cache::of(device).as_ref(),
-            },
-        )
+            )
+        });
+        p.start();
+        p
     }
 
     /// Makes the draw groups of the frame's meshes: `instances` the

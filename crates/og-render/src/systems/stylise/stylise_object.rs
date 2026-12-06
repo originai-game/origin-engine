@@ -19,6 +19,7 @@
 //! `stylise_object.wgsl`) and its pipelines are made the first frame a
 //! look lays a pattern in object space; nothing is built or drawn before.
 
+use crate::deferred::{Deferred, Module, Start};
 use crate::post::OBJECT_FORMAT;
 use crate::{Faces, skin};
 use std::collections::HashMap;
@@ -42,10 +43,11 @@ pub(crate) fn object_source() -> String {
     )
 }
 
-/// The object pass's module and its pipelines by (side, skinned).
+/// The object pass's module and its pipelines by (side, skinned), compiled
+/// asynchronously through [`Deferred`].
 pub(crate) struct ObjectPass {
-    module: wgpu::ShaderModule,
-    pipelines: HashMap<(Faces, bool), wgpu::RenderPipeline>,
+    module: Module,
+    pipelines: HashMap<(Faces, bool), Deferred<wgpu::RenderPipeline>>,
 }
 
 impl ObjectPass {
@@ -53,14 +55,18 @@ impl ObjectPass {
     /// (pipeline_features.rs), out of its module.
     pub fn new(device: &wgpu::Device, off: crate::pipeline_features::Features) -> ObjectPass {
         ObjectPass {
-            module: crate::shader(device, "stylise object", off.leave_out(object_source())),
+            module: crate::deferred::module(
+                device,
+                "stylise object",
+                off.leave_out(object_source()),
+            ),
             pipelines: HashMap::new(),
         }
     }
 
-    /// Makes the pipeline for (side, skinned) unless it is made; `layouts`
-    /// are the lit pipelines' (plain, skinned), whose groups the prepass
-    /// binds.
+    /// Schedules the pipeline for (side, skinned) asynchronously unless it is
+    /// already present; `layouts` are the lit pipelines' (plain, skinned),
+    /// whose groups the prepass binds.
     pub fn ensure(
         &mut self,
         device: &wgpu::Device,
@@ -71,55 +77,66 @@ impl ObjectPass {
         if self.pipelines.contains_key(&(faces, skinned)) {
             return;
         }
-        let plain = [Some(crate::VERTEX_LAYOUT), Some(crate::INSTANCE_LAYOUT)];
-        let skin = [
-            Some(crate::VERTEX_LAYOUT),
-            Some(skin::SKINNED_INSTANCE_LAYOUT),
-            Some(skin::SKIN_VERTEX_LAYOUT),
-        ];
-        let p = crate::traffic::create_render_pipeline(
-            device,
-            &wgpu::RenderPipelineDescriptor {
-                label: Some("stylise object"),
-                layout: Some(if skinned { layouts.1 } else { layouts.0 }),
-                vertex: wgpu::VertexState {
-                    module: &self.module,
-                    entry_point: Some(if skinned {
-                        "vs_object_skinned"
-                    } else {
-                        "vs_object"
+        let device = device.clone();
+        let layout = if skinned { layouts.1 } else { layouts.0 }.clone();
+        let module = self.module.clone();
+        let p = Deferred::anywhere(move || {
+            let plain = [Some(crate::VERTEX_LAYOUT), Some(crate::INSTANCE_LAYOUT)];
+            let skin = [
+                Some(crate::VERTEX_LAYOUT),
+                Some(skin::SKINNED_INSTANCE_LAYOUT),
+                Some(skin::SKIN_VERTEX_LAYOUT),
+            ];
+            let module = module.get();
+            crate::traffic::create_render_pipeline(
+                &device,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some("stylise object"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module,
+                        entry_point: Some(if skinned {
+                            "vs_object_skinned"
+                        } else {
+                            "vs_object"
+                        }),
+                        compilation_options: Default::default(),
+                        buffers: if skinned { &skin } else { &plain },
+                    },
+                    primitive: faces.primitive(faces.cull()),
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: crate::DEPTH_FORMAT,
+                        depth_write_enabled: Some(false),
+                        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                        stencil: Default::default(),
+                        bias: BIAS,
                     }),
-                    compilation_options: Default::default(),
-                    buffers: if skinned { &skin } else { &plain },
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module,
+                        entry_point: Some("fs_object"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: OBJECT_FORMAT,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: crate::pipeline_cache::of(&device).as_ref(),
                 },
-                primitive: faces.primitive(faces.cull()),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: crate::DEPTH_FORMAT,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                    stencil: Default::default(),
-                    bias: BIAS,
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &self.module,
-                    entry_point: Some("fs_object"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: OBJECT_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: crate::pipeline_cache::of(device).as_ref(),
-            },
-        );
+            )
+        });
+        p.start();
         self.pipelines.insert((faces, skinned), p);
     }
 
-    /// The pipeline [`ObjectPass::ensure`] made for (side, skinned).
-    pub fn pipeline(&self, faces: Faces, skinned: bool) -> &wgpu::RenderPipeline {
-        &self.pipelines[&(faces, skinned)]
+    /// The pipeline [`ObjectPass::ensure`] scheduled for (side, skinned), or
+    /// `None` while still compiling on a display frame (object-space pixels
+    /// stay 0 and fall back cleanly to world-space stylise).
+    pub fn pipeline(&self, faces: Faces, skinned: bool) -> Option<&wgpu::RenderPipeline> {
+        self.pipelines
+            .get(&(faces, skinned))
+            .and_then(Deferred::get)
     }
 }

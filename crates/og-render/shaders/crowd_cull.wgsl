@@ -72,7 +72,7 @@ struct ClipGpu {
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
-@group(0) @binding(1) var<storage, read> members: array<f32>;
+@group(0) @binding(1) var<storage, read> members: array<u32>;
 @group(0) @binding(2) var<storage, read> crowds: array<CrowdGpu>;
 @group(0) @binding(3) var<storage, read> clips: array<ClipGpu>;
 // Per draw: its mesh's index count.
@@ -82,8 +82,8 @@ struct ClipGpu {
 // Per row: N + 1 prefix entries, then `blocks` workgroup sums, then
 // `blocks` workgroup counts of the hidden (`visibility`'s `hidden`).
 @group(0) @binding(7) var<storage, read_write> scan: array<vec4<u32>>;
-// Row r's records from r * N.
-@group(0) @binding(8) var<storage, read_write> records: array<f32>;
+// Row r's records from r * N (u32 words for FTZ-safe bitwise copy).
+@group(0) @binding(8) var<storage, read_write> records: array<u32>;
 // Per (row, draw) five words of DrawIndexedIndirect, then the frame's
 // counts (`totals`).
 @group(0) @binding(9) var<storage, read_write> args: array<u32>;
@@ -96,13 +96,15 @@ fn prefix_at(r: u32) -> u32 { return r * (n_members() + 1u + 2u * params.sizes.x
 fn blocks_at(r: u32) -> u32 { return prefix_at(r) + n_members() + 1u; }
 fn hidden_at(r: u32) -> u32 { return blocks_at(r) + params.sizes.x; }
 
+fn member_f32(idx: u32) -> f32 { return bitcast<f32>(members[idx]); }
+
 fn member_matrix(k: u32) -> mat4x4<f32> {
   let a = k * MEMBER_FLOATS;
   return instance_matrix(
-    vec3<f32>(members[a], members[a + 1u], members[a + 2u]),
-    vec3<f32>(members[a + 3u], members[a + 4u], members[a + 5u]),
-    vec3<f32>(members[a + 6u], members[a + 7u], members[a + 8u]),
-    vec3<f32>(members[a + 9u], members[a + 10u], members[a + 11u]));
+    vec3<f32>(member_f32(a), member_f32(a + 1u), member_f32(a + 2u)),
+    vec3<f32>(member_f32(a + 3u), member_f32(a + 4u), member_f32(a + 5u)),
+    vec3<f32>(member_f32(a + 6u), member_f32(a + 7u), member_f32(a + 8u)),
+    vec3<f32>(member_f32(a + 9u), member_f32(a + 10u), member_f32(a + 11u)));
 }
 
 // The crowd holding member k (crowds cover 0..N in order; an empty one
@@ -146,7 +148,7 @@ fn member_level(c: CrowdGpu, m: mat4x4<f32>) -> u32 {
 // crowd.rs `drawn_level`: a member playing a clip other than the
 // impostor's keeps the coarsest mesh in the card's place.
 fn drawn_level(c: CrowdGpu, k: u32, level: u32) -> u32 {
-  let clip = u32(members[k * MEMBER_FLOATS + 12u]);
+  let clip = u32(member_f32(k * MEMBER_FLOATS + 12u));
   if (c.layers.y > 0u && level == u32(c.lod.y) && clip != c.layers.z) { return level - 1u; }
   return level;
 }
@@ -179,7 +181,7 @@ fn visibility(@builtin(global_invocation_id) gid: vec3<u32>,
     let row = rows[r];
     let kind = row.info.x;
     let m = member_matrix(k);
-    let clip = clips[c.info.w + u32(members[k * MEMBER_FLOATS + 12u])];
+    let clip = clips[c.info.w + u32(member_f32(k * MEMBER_FLOATS + 12u))];
     let center = (clip.lo.xyz + clip.hi.xyz) * 0.5;
     let extent = max(clip.hi.xyz - clip.lo.xyz, vec3<f32>(0.0)) * 0.5;
     let on_layers = (row.info.z & c.layers.x) != 0u;
@@ -299,26 +301,27 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>,
     if (l == u32(c.lod.y)) {
       // A card (crowd.rs `card_record`): its place among the impostor's
       // frames, signed as the member receives shadows, then its look.
-      let clip = clips[c.info.w + u32(members[a + 12u])];
-      let row = card_row(members[a + 13u], clip.info.z, c.layers.w);
-      records[o + 12u] = select(-1.0 - row, row, members[a + 16u] >= 0.0);
+      let clip = clips[c.info.w + u32(member_f32(a + 12u))];
+      let row = card_row(member_f32(a + 13u), clip.info.z, c.layers.w);
+      let receive = (members[a + 16u] & (1u << 24u)) == 0u;
+      records[o + 12u] = bitcast<u32>(select(-1.0 - row, row, receive));
       for (var j = 1u; j < 4u; j++) { records[o + 12u + j] = members[a + 16u + j]; }
-      for (var j = 16u; j < 28u; j++) { records[o + j] = 0.0; }
+      for (var j = 16u; j < 28u; j++) { records[o + j] = 0u; }
     } else {
-      let clip = clips[c.info.w + u32(members[a + 12u])];
-      let now = frame_slot(c, members[a + 12u], members[a + 13u]);
-      let then = frame_slot(c, members[a + 14u], members[a + 15u]);
-      records[o + 12u] = now.x;
-      records[o + 13u] = f32(clip.info.y);
-      records[o + 14u] = 0.0;
-      records[o + 15u] = -1.0 - now.y;
-      for (var j = 16u; j < 20u; j++) { records[o + j] = 0.0; }
+      let clip = clips[c.info.w + u32(member_f32(a + 12u))];
+      let now = frame_slot(c, member_f32(a + 12u), member_f32(a + 13u));
+      let then = frame_slot(c, member_f32(a + 14u), member_f32(a + 15u));
+      records[o + 12u] = bitcast<u32>(now.x);
+      records[o + 13u] = bitcast<u32>(f32(clip.info.y));
+      records[o + 14u] = 0u;
+      records[o + 15u] = bitcast<u32>(-1.0 - now.y);
+      for (var j = 16u; j < 20u; j++) { records[o + j] = 0u; }
       var previous = 0.0;
       if (params.lod.w > 0.5) { previous = params.lod.w + f32(k); }
-      records[o + 20u] = previous;
-      records[o + 21u] = then.x;
-      records[o + 22u] = then.y;
-      records[o + 23u] = 0.0;
+      records[o + 20u] = bitcast<u32>(previous);
+      records[o + 21u] = bitcast<u32>(then.x);
+      records[o + 22u] = bitcast<u32>(then.y);
+      records[o + 23u] = 0u;
       for (var j = 0u; j < 4u; j++) { records[o + 24u + j] = members[a + 16u + j]; }
     }
   }

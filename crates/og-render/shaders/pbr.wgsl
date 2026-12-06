@@ -43,7 +43,7 @@ struct InstanceIn {
 // flash, z the flash's colour and w the tint's distance from white, each
 // colour 8:8:8 in an exact integer. All zero: no look, receiving shadows.
 struct InstanceFxIn {
-  @location(8) look: vec4<f32>,
+  @location(8) look: vec4<u32>,
 };
 
 // A skinned instance: its transform and where its joints start in the palette.
@@ -55,7 +55,7 @@ struct SkinnedInstanceIn {
   @location(8) palette: vec4<f32>,  // x: first joint, y: joints, z: first morph header, w: morph targets
   @location(11) morph0: vec4<f32>,  // x: first weight slot + 1, y: first deformed slot + 1 (0: none; skin.rs, the palette's layout)
   @location(12) morph1: vec4<f32>,  // a baked clip's previous frame (skin.rs)
-  @location(13) look: vec4<f32>,    // as InstanceFxIn's (x: no layer, 0 or -1)
+  @location(13) look: vec4<u32>,    // as InstanceFxIn's (meta_bits, fx_packed, flash_rgb, tint_rgb)
 };
 
 struct SkinIn {
@@ -88,7 +88,7 @@ struct VertexOut {
   // so the fragment can undo the perspective-correct interpolation.
   @location(6) affine: vec3<f32>,
   // The instance's look (InstanceFxIn; zero: none).
-  @location(8) @interpolate(flat, either) look: vec4<f32>,
+  @location(8) @interpolate(flat, either) look: vec4<u32>,
   // Order-independent transparency's key of the draw and primitive
   // (oit.wgsl `oit_key`; the linked lists' equal-depth order).
   @location(9) @interpolate(flat, either) oit_key: vec2<u32>,
@@ -112,22 +112,20 @@ fn season_base(sample: vec4<f32>, color: vec4<f32>, season: vec4<f32>) -> vec4<f
   return season_mix(material.base_color * color, season) * sample;
 }
 
-// A colour packed 8:8:8 in an exact integer (instances.rs `fx_bits`; flat,
-// so it arrives exact: no rounding, which at 2^24 - 1 would carry).
-fn look_rgb(packed: f32) -> vec3<f32> {
-  let u = u32(packed);
+// A colour packed 8:8:8 in the low 24 bits (instances.rs `fx_bits`).
+fn look_rgb(u: u32) -> vec3<f32> {
   return vec3<f32>(f32((u >> 16u) & 255u), f32((u >> 8u) & 255u), f32(u & 255u)) / 255.0;
 }
 
 // The base colour times the instance's tint (look.w: its distance from
 // white; 0 leaves the colour untouched).
-fn look_tint(c: vec4<f32>, look: vec4<f32>) -> vec4<f32> {
-  if (look.w <= 0.0) { return c; }
+fn look_tint(c: vec4<f32>, look: vec4<u32>) -> vec4<f32> {
+  if (look.w == 0u) { return c; }
   return vec4<f32>(c.rgb * (vec3<f32>(1.0) - look_rgb(look.w)), c.a);
 }
 
 // The lit colour mixed towards the instance's flash colour by its flash.
-fn look_flash(c: vec3<f32>, look: vec4<f32>) -> vec3<f32> {
+fn look_flash(c: vec3<f32>, look: vec4<u32>) -> vec3<f32> {
   let flash = look_flash_amount(look);
   if (flash <= 0.0) { return c; }
   return mix(c, look_rgb(look.z), flash);
@@ -135,15 +133,15 @@ fn look_flash(c: vec3<f32>, look: vec4<f32>) -> vec3<f32> {
 
 // The instance's outline group, 1 to 255, or 0 for none (its id then comes
 // from its transform: `object_id`).
-fn look_outline(look: vec4<f32>) -> u32 {
-  return u32(max(floor(look.y * 0.5), 0.0)) & 255u;
+fn look_outline(look: vec4<u32>) -> u32 {
+  return (look.y >> 8u) & 255u;
 }
 
 // An instance's id in the outline target: its group's, else its transform's.
 // Above it, in bits 16 to 24, how much of an instance fading in is hidden
 // (`look_hidden_steps`): the prepass has no look of its own to cut by
 // (pbr_prepass.wgsl).
-fn outline_object(m0: vec3<f32>, m1: vec3<f32>, m2: vec3<f32>, m3: vec3<f32>, look: vec4<f32>) -> u32 {
+fn outline_object(m0: vec3<f32>, m1: vec3<f32>, m2: vec3<f32>, m3: vec3<f32>, look: vec4<u32>) -> u32 {
   let hidden = look_hidden_steps(look) << 16u;
   let group = look_outline(look);
   if (group > 0u) { return group | hidden; }
@@ -251,7 +249,7 @@ fn lit_vertex(model: mat4x4<f32>, v: VertexIn) -> VertexOut {
   o.uv = v.uv;
   o.color = v.color;
   o.local_pos = v.position;
-  o.look = vec4<f32>(0.0);
+  o.look = vec4<u32>(0u);
   if (OIT_KEY) { o.oit_key = oit_key(model, v.position); }
   // A tangent follows the surface: through the model itself; mirrored
   // transforms invert handedness so bitangent = cross(N, T) * w stays right.

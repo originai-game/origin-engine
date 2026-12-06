@@ -137,9 +137,8 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   return (model * vec4f(moved - p, 0.0)).xyz;
 }
 
-// An instance's sway from its record's layer word (instances.rs
-// `layer_bits`: the receive-shadows flag folded into the sign; a run
-// without array maps carries `Instance::sway` there). 0: still.
-fn foliage_sway(layer: f32) -> f32 {
-  return max(select(-layer - 1.0, layer, layer >= 0.0), 0.0);
+// An instance's sway from its record's `meta_bits` word (`look.x` bits [16..24],
+// unorm8 mapped over 0.0..4.0; instances.rs `meta_bits`). 0: still.
+fn foliage_sway(meta_bits: u32) -> f32 {
+  return f32((meta_bits >> 16u) & 255u) * (4.0 / 255.0);
 }

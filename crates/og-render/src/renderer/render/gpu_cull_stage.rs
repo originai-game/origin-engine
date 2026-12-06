@@ -105,12 +105,9 @@ impl Renderer {
                             );
                             instances::gpu_transform(&d.map_or(p, |d| p * d))
                         };
-                        // Previous sway uses the layer's shadow-sign encoding;
-                        // current sway is raw in the spare fx word. Ordinary
-                        // prepass vertices read only the transform columns.
+                        // Previous sway packed in meta_bits (`foliage_sway`).
                         let sway = previous_sway.get(i).copied().unwrap_or(inst.sway);
-                        t.layer = instances::layer_bits(sway.max(0.0), inst.receive_shadows);
-                        t.fx[0] = inst.sway.max(0.0);
+                        t.meta_bits = instances::meta_bits(None, sway, inst.receive_shadows);
                         t
                     })
                     .collect()
@@ -200,7 +197,7 @@ impl Renderer {
                     batches,
                     prepass,
                     self.samples,
-                    self.frame_features.filter_constant(),
+                    self.frame_features,
                 );
                 m.ensure_shadow_pipelines(
                     &self.device,

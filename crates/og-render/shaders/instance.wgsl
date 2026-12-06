@@ -9,10 +9,9 @@ fn instance_matrix(c0: vec3<f32>, c1: vec3<f32>, c2: vec3<f32>, c3: vec3<f32>) -
 
 // How much of an instance fading in is still hidden, in 255 steps (0:
 // whole), and in bit 8 whether it fades out against another fading in, from
-// its look's flash word: 512 a step above the outline group (instances.rs
-// `fx_bits`, environment.rs `InstanceFx::hidden_bits`).
-fn look_hidden_steps(look: vec4<f32>) -> u32 {
-  return u32(max(floor(look.y / 512.0), 0.0)) & 511u;
+// its look's packed fx word (`look.y` bits [16..25]; instances.rs `fx_bits`).
+fn look_hidden_steps(look: vec4<u32>) -> u32 {
+  return (look.y >> 16u) & 511u;
 }
 
 // The share of an instance hidden, 0 to 1 (0: whole), from its steps;
@@ -23,27 +22,27 @@ fn hidden_share(steps: u32) -> f32 {
   return select(share, -share, (steps & 256u) != 0u);
 }
 
-fn look_hidden(look: vec4<f32>) -> f32 {
+fn look_hidden(look: vec4<u32>) -> f32 {
   return hidden_share(look_hidden_steps(look));
 }
 
-// The instance's flash, 0 to 1: look.y less its outline group's even part
-// (instances.rs `fx_bits`).
-fn look_flash_amount(look: vec4<f32>) -> f32 {
-  return look.y - 2.0 * floor(look.y * 0.5);
+// The instance's flash, 0 to 1 (`look.y` low 8 bits; full 8-bit precision
+// preserved even during fade, instances.rs `fx_bits`).
+fn look_flash_amount(look: vec4<u32>) -> f32 {
+  return f32(look.y & 255u) / 255.0;
 }
 
-// Whether the instance is darkened by the shadow maps (look.x >= 0;
-// instances.rs `layer_bits`): one that is not is lit as if nothing stood
+// Whether the instance is darkened by the shadow maps (`look.x` bit 24 == 0;
+// instances.rs `meta_bits`): one that is not is lit as if nothing stood
 // between it and any light.
-fn look_receives(look: vec4<f32>) -> bool {
-  return look.x >= 0.0;
+fn look_receives(look: vec4<u32>) -> bool {
+  return (look.x & (1u << 24u)) == 0u;
 }
 
 // An array-map instance's layer plus one, 0 for the material's own
-// (look.x without the receive flag).
-fn look_layer(look: vec4<f32>) -> f32 {
-  return select(-look.x - 1.0, look.x, look_receives(look));
+// (`look.x` low 16 bits; independent of sway and receive_shadows).
+fn look_layer(look: vec4<u32>) -> u32 {
+  return look.x & 65535u;
 }
 
 // A normal's world direction: through the inverse transpose of the model's

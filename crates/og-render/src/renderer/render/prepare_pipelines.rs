@@ -64,6 +64,13 @@ impl Renderer {
         {
             v.settle();
         }
+        if let Some(bt) = &mut self.lit.bindless {
+            bt.settle();
+        }
+        self.lights.lightmaps.settle();
+        if let Some(m) = &mut self.visibility.meshlet {
+            m.settle();
+        }
         // The pipelines made at once when a frame first needs them (the
         // meshlet, bindless, lightmapped and transmission volume ones) take
         // it as each batch's flag.
@@ -141,7 +148,7 @@ impl Renderer {
                 batches,
                 &self.cache.materials,
                 self.samples,
-                self.frame_features.filter_constant(),
+                self.frame_features,
             );
         }
         // The instances fading in whose first frame is still to come.
@@ -166,18 +173,21 @@ impl Renderer {
                 use lightmap::Family;
                 // Without the planar reflection, where it takes a slot.
                 let lightmap_fx = self.fx_lean_layout.as_ref().unwrap_or(&self.fx_layout);
-                let (groups, module) = match family {
+                let filter_only = crate::pipeline_features::Features::FILTERS;
+                let (groups, module, declared) = match family {
                     Family::Standard | Family::Compact => (
                         [&self.material_layout, lightmap_fx],
                         self.lit.pbr_shader.get(),
+                        self.lit.pbr_shader.declared,
                     ),
                     Family::Shader(sh) => (
                         [&self.material_layout, lightmap_fx],
                         &self.cache.shaders[sh],
+                        filter_only,
                     ),
                     Family::Array => {
                         let a = self.lit.array_maps.as_ref().expect("an array batch");
-                        ([&a.layout, lightmap_fx], &a.module)
+                        ([&a.layout, lightmap_fx], &a.module, filter_only)
                     }
                     Family::Physical | Family::PhysicalShader(_) => {
                         let p = self.lit.physical.as_ref().expect("a physical batch");
@@ -185,7 +195,7 @@ impl Renderer {
                             Family::PhysicalShader(sh) => &self.cache.physical_shaders[&sh],
                             _ => &p.module,
                         };
-                        ([&p.material_layout, &p.fx_layout], module)
+                        ([&p.material_layout, &p.fx_layout], module, filter_only)
                     }
                 };
                 self.lights.lightmaps.ensure_pipeline(
@@ -193,9 +203,10 @@ impl Renderer {
                     family,
                     groups,
                     module,
+                    declared,
                     (b.faces, b.blend, b.effects),
                     self.samples,
-                    self.frame_features.filter_constant(),
+                    self.frame_features,
                 );
             }
         }

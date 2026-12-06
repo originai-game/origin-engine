@@ -56,7 +56,7 @@ impl Renderer {
         view: u32,
     ) -> u32 {
         match self.visibility.meshlet.as_ref() {
-            Some(m) if view > 0 => m.draw(pass, batches, view, false, |b| {
+            Some(m) if view > 0 => m.draw(pass, batches, view, false, self.frame_features, |b| {
                 &self.cache.materials[b.material].bind_group
             }),
             _ => 0,
@@ -396,11 +396,11 @@ impl Renderer {
             .filter(|m| !m.frame.is_empty())
         {
             stats.draw_calls += bundled!("main: meshlets", |d| {
-                let n = m.draw(d, batches, 0, false, |b| {
+                let n = m.draw(d, batches, 0, false, self.frame_features, |b| {
                     &self.cache.materials[b.material].bind_group
                 });
                 // The visibility buffer's pixels of each soft batch.
-                n + m.draw_resolve(d, batches, false, |b| {
+                n + m.draw_resolve(d, batches, false, self.frame_features, |b| {
                     &self.cache.materials[b.material].bind_group
                 })
             });

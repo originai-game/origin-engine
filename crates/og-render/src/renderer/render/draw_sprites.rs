@@ -142,7 +142,9 @@ impl Renderer {
                             continue;
                         }
                     } else {
-                        let Some(pipeline) = normals.mesh(mesh.blend, marked) else {
+                        let Some(pipeline) =
+                            normals.mesh(mesh.blend, marked, self.frame_features.filter_index())
+                        else {
                             continue;
                         };
                         pass.set_pipeline(pipeline);
@@ -225,9 +227,16 @@ impl Renderer {
                             .unwrap_or_default()
                             == TextureFilter::CleanEdge
                     });
-                    let pipeline = hooks
-                        .zip(shader)
-                        .and_then(|(h, s)| h.pipeline(s, blend, tone_mapped, marked, clean_edge));
+                    let pipeline = hooks.zip(shader).and_then(|(h, s)| {
+                        h.pipeline(
+                            s,
+                            blend,
+                            tone_mapped,
+                            marked,
+                            clean_edge,
+                            self.frame_features.filter_index(),
+                        )
+                    });
                     if let (Some(pipeline), Some(params)) =
                         (pipeline, hooks.and_then(|h| h.group(m.index())))
                     {
@@ -273,7 +282,13 @@ impl Renderer {
                     .sprite_normals
                     .as_ref()
                     .expect("made with the group");
-                let Some(pipeline) = normals.sprite(blend, tone_mapped, marked, clean_edge) else {
+                let Some(pipeline) = normals.sprite(
+                    blend,
+                    tone_mapped,
+                    marked,
+                    clean_edge,
+                    self.frame_features.filter_index(),
+                ) else {
                     continue;
                 };
                 pass.set_pipeline(pipeline);

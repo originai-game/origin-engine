@@ -426,7 +426,9 @@ impl MeshletGpu {
                 for d in self.frame.iter().filter(|d| d.view == 0) {
                     let b = &batches[d.batch as usize];
                     let (Some(pipeline), Some((_, group))) = (
-                        self.depth_pipelines.get(&(b.faces, samples)),
+                        self.depth_pipelines
+                            .get(&(b.faces, samples))
+                            .and_then(|p| p.get()),
                         self.mesh_groups.get(&b.mesh),
                     ) else {
                         continue;

@@ -31,7 +31,7 @@ pub(crate) const VERTEX_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::Vertex
 pub(crate) const INSTANCE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: INSTANCE_STRIDE,
     step_mode: wgpu::VertexStepMode::Instance,
-    attributes: &wgpu::vertex_attr_array![4 => Float32x3, 5 => Float32x3, 6 => Float32x3, 7 => Float32x3, 8 => Float32x4],
+    attributes: &wgpu::vertex_attr_array![4 => Float32x3, 5 => Float32x3, 6 => Float32x3, 7 => Float32x3, 8 => Uint32x4],
 };
 
 /// One attribute of [`Vertex`] at its offset in the shared vertex buffer.
@@ -300,8 +300,9 @@ pub(crate) struct SceneCache {
     pub(crate) shaders: Vec<wgpu::ShaderModule>,
     /// The shadow shader with each of them.
     pub(crate) shadow_shaders: Vec<wgpu::ShaderModule>,
-    /// Their lit pipelines by (shader, side, blended, skinned).
-    pub(crate) hook_pipelines: HashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
+    /// Their lit pipelines by (shader, side, blended, skinned, shadow_filter_index).
+    pub(crate) hook_pipelines:
+        HashMap<(usize, Faces, bool, bool, usize), Deferred<wgpu::RenderPipeline>>,
     /// Their shadow and prepass pipelines by (shader, side, skinned).
     pub(crate) hook_shadow_pipelines: HashMap<(usize, Faces, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) hook_prepass_pipelines:
@@ -310,9 +311,10 @@ pub(crate) struct SceneCache {
         HashMap<(Option<usize>, Faces, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) garments: HashMap<(u64, usize), crate::garment_gpu::Mesh>,
     /// The physical lit shader with a material shader, made when a physical
-    /// material first uses it, and its pipelines by (shader, key).
+    /// material first uses it, and its pipelines by (shader, key, shadow_filter_index).
     pub(crate) physical_shaders: HashMap<usize, wgpu::ShaderModule>,
-    pub(crate) physical_hook_pipelines: HashMap<(usize, PbrKey), Deferred<wgpu::RenderPipeline>>,
+    pub(crate) physical_hook_pipelines:
+        HashMap<(usize, PbrKey, usize), Deferred<wgpu::RenderPipeline>>,
     /// Physical materials' packed maps, shared by materials with the same maps.
     pub(crate) packs: HashMap<physical::PackKey, wgpu::TextureView>,
     pub(crate) textures: Vec<GpuTexture>,
@@ -847,9 +849,9 @@ pub(crate) struct StripState {
     pub(crate) ribbon_pl: wgpu::PipelineLayout,
     pub(crate) strip_pl: Option<wgpu::PipelineLayout>,
     pub(crate) hook_modules: HashMap<usize, wgpu::ShaderModule>,
-    /// Hooked strip pipelines keyed by `(points, look, samples, hook)`.
+    /// Hooked strip pipelines keyed by `(points, look, samples, hook, shadow_filter_index)`.
     pub(crate) hook_pipelines:
-        HashMap<(bool, ribbons::StripLook, u32, usize), Deferred<wgpu::RenderPipeline>>,
+        HashMap<(bool, ribbons::StripLook, u32, usize, usize), Deferred<wgpu::RenderPipeline>>,
     /// Their marks in the reactive target (post/reactive.rs), keyed by
     /// `(points, look, hook)`.
     pub(crate) reactive:

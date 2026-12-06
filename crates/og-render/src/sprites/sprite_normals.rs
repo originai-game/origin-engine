@@ -15,10 +15,10 @@ use crate::effects::SpriteBlend;
 /// The pipelines, the layout of their texture groups and the groups.
 pub(crate) struct SpriteNormals {
     pub layout: wgpu::BindGroupLayout,
-    /// Alpha, additive and untonemapped sprites (lazy: 3 blends × 2 reactive × 2 cleanEdge).
-    sprite: [crate::deferred::Deferred<wgpu::RenderPipeline>; 12],
-    /// Alpha and additive meshes.
-    mesh: [crate::post::reactive::Twin; 2],
+    /// Alpha, additive and untonemapped sprites (lazy: 3 shadow filters × 3 blends × 2 reactive × 2 cleanEdge).
+    sprite: [[crate::deferred::Deferred<wgpu::RenderPipeline>; 12]; 3],
+    /// Alpha and additive meshes across 3 shadow filters.
+    mesh: [[crate::post::reactive::Twin; 2]; 3],
     /// Per texture index: its group and what it was made from.
     pub groups: Vec<Option<(wgpu::BindGroup, GroupKey)>>,
 }
@@ -33,7 +33,6 @@ impl SpriteNormals {
         device: &wgpu::Device,
         layouts: [&wgpu::BindGroupLayout; 2],
         samples: u32,
-        filter: (&'static str, f64),
     ) -> SpriteNormals {
         let tex = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -81,29 +80,30 @@ impl SpriteNormals {
                 source: wgpu::ShaderSource::Wgsl(crate::sprite_mesh::source().into()),
             },
         );
-        let mesh_pipeline = |label: &'static str, fs: &'static str, blend| {
-            let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
-            crate::post::reactive::Twin::new(samples, move |samples| {
-                crate::hdr_pipeline_with(
-                    &device,
-                    &[filter],
-                    crate::HdrPipeline {
-                        alpha_to_coverage: false,
-                        label,
-                        layout: &pl,
-                        module: &module,
-                        vs: "vs_mesh",
-                        fs,
-                        buffers: &[Some(crate::sprite_mesh::MESH_LAYOUT)],
-                        cull: None,
-                        depth_write: false,
-                        depth_compare: wgpu::CompareFunction::GreaterEqual,
-                        blend: Some(blend),
-                        samples,
-                    },
-                )
-            })
-        };
+        let mesh_pipeline =
+            |label: &'static str, fs: &'static str, blend, filter: (&'static str, f64)| {
+                let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
+                crate::post::reactive::Twin::new(samples, move |samples| {
+                    crate::hdr_pipeline_with(
+                        &device,
+                        &[filter],
+                        crate::HdrPipeline {
+                            alpha_to_coverage: false,
+                            label,
+                            layout: &pl,
+                            module: &module,
+                            vs: "vs_mesh",
+                            fs,
+                            buffers: &[Some(crate::sprite_mesh::MESH_LAYOUT)],
+                            cull: None,
+                            depth_write: false,
+                            depth_compare: wgpu::CompareFunction::GreaterEqual,
+                            blend: Some(blend),
+                            samples,
+                        },
+                    )
+                })
+            };
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::SrcAlpha,
@@ -127,57 +127,65 @@ impl SpriteNormals {
                 false,
             ),
         ];
-        let sprite: [crate::deferred::Deferred<wgpu::RenderPipeline>; 12] =
-            std::array::from_fn(|slot| {
-                let (label, fs, blend, uses_shadow_filter) = specs[slot / 4];
-                let marked = (slot / 2) % 2 == 1;
-                let clean_edge = slot % 2 == 1;
-                let slot_samples = if marked {
-                    1 | crate::post::reactive::MARKED
-                } else {
-                    samples
-                };
-                let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
-                crate::deferred::Deferred::anywhere(move || {
-                    let clean_edge_const =
-                        ("OG_SPRITE_CLEAN_EDGE", f64::from(u8::from(clean_edge)));
-                    let with_filter = [filter, clean_edge_const];
-                    let without_filter = [clean_edge_const];
-                    let constants: &[(&str, f64)] = if uses_shadow_filter {
-                        &with_filter
+        let sprite: [[crate::deferred::Deferred<wgpu::RenderPipeline>; 12]; 3] =
+            std::array::from_fn(|filter_idx| {
+                let filter = ("OG_SHADOW_FILTER", filter_idx as f64);
+                std::array::from_fn(|slot| {
+                    let (label, fs, blend, uses_shadow_filter) = specs[slot / 4];
+                    let marked = (slot / 2) % 2 == 1;
+                    let clean_edge = slot % 2 == 1;
+                    let slot_samples = if marked {
+                        1 | crate::post::reactive::MARKED
                     } else {
-                        &without_filter
+                        samples
                     };
-                    crate::hdr_pipeline_with(
-                        &device,
-                        constants,
-                        crate::HdrPipeline {
-                            alpha_to_coverage: false,
-                            label,
-                            layout: &pl,
-                            module: &module,
-                            vs: "vs",
-                            fs,
-                            buffers: crate::SPRITE_BUFFERS,
-                            cull: None,
-                            depth_write: false,
-                            depth_compare: wgpu::CompareFunction::GreaterEqual,
-                            blend: Some(blend),
-                            samples: slot_samples,
-                        },
-                    )
+                    let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
+                    crate::deferred::Deferred::anywhere(move || {
+                        let clean_edge_const =
+                            ("OG_SPRITE_CLEAN_EDGE", f64::from(u8::from(clean_edge)));
+                        let with_filter = [filter, clean_edge_const];
+                        let without_filter = [clean_edge_const];
+                        let constants: &[(&str, f64)] = if uses_shadow_filter {
+                            &with_filter
+                        } else {
+                            &without_filter
+                        };
+                        crate::hdr_pipeline_with(
+                            &device,
+                            constants,
+                            crate::HdrPipeline {
+                                alpha_to_coverage: false,
+                                label,
+                                layout: &pl,
+                                module: &module,
+                                vs: "vs",
+                                fs,
+                                buffers: crate::SPRITE_BUFFERS,
+                                cull: None,
+                                depth_write: false,
+                                depth_compare: wgpu::CompareFunction::GreaterEqual,
+                                blend: Some(blend),
+                                samples: slot_samples,
+                            },
+                        )
+                    })
                 })
             });
-        SpriteNormals {
-            sprite,
-            mesh: [
-                mesh_pipeline("sprite mesh (normal map)", "fs_mesh_normal", alpha),
+        let mesh: [[crate::post::reactive::Twin; 2]; 3] = std::array::from_fn(|filter_idx| {
+            let filter = ("OG_SHADOW_FILTER", filter_idx as f64);
+            [
+                mesh_pipeline("sprite mesh (normal map)", "fs_mesh_normal", alpha, filter),
                 mesh_pipeline(
                     "sprite mesh additive (normal map)",
                     "fs_mesh_normal",
                     additive,
+                    filter,
                 ),
-            ],
+            ]
+        });
+        SpriteNormals {
+            sprite,
+            mesh,
             layout,
             groups: Vec::new(),
         }
@@ -197,6 +205,7 @@ impl SpriteNormals {
         tone_mapped: bool,
         marked: bool,
         clean_edge: bool,
+        filter_idx: usize,
     ) -> Option<&wgpu::RenderPipeline> {
         let blend_slot = match (blend, tone_mapped) {
             (SpriteBlend::Alpha, true) => 0,
@@ -204,14 +213,20 @@ impl SpriteNormals {
             (SpriteBlend::Alpha, false) => 2,
         };
         let slot = blend_slot * 4 + usize::from(marked) * 2 + usize::from(clean_edge);
-        self.sprite[slot].get()
+        self.sprite[filter_idx.min(2)][slot].get()
     }
 
     /// The mesh pipeline for `blend`, `marked` as [`Self::sprite`].
-    pub fn mesh(&self, blend: SpriteBlend, marked: bool) -> Option<&wgpu::RenderPipeline> {
+    pub fn mesh(
+        &self,
+        blend: SpriteBlend,
+        marked: bool,
+        filter_idx: usize,
+    ) -> Option<&wgpu::RenderPipeline> {
+        let bucket = &self.mesh[filter_idx.min(2)];
         match blend {
-            SpriteBlend::Alpha => &self.mesh[0],
-            SpriteBlend::Additive => &self.mesh[1],
+            SpriteBlend::Alpha => &bucket[0],
+            SpriteBlend::Additive => &bucket[1],
         }
         .get(marked)
     }

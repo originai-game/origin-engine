@@ -79,9 +79,9 @@ struct BatchGpu {
 
 @group(0) @binding(0) var<uniform> params: Params;
 // Region 0: the sorted transforms; region g + 1: pass g's visible ones.
-// An instance is 16 floats: its columns' xyz (instance.wgsl), its
-// texture-array layer and its look (instances.rs `GpuTransform`).
-@group(0) @binding(1) var<storage, read_write> instances: array<f32>;
+// An instance is 16 u32 words (FTZ-safe bitwise copy): 12 f32 column words
+// (instance.wgsl) + 4 packed u32 look words (instances.rs `GpuTransform`).
+@group(0) @binding(1) var<storage, read_write> instances: array<u32>;
 @group(0) @binding(2) var<storage, read> batches: array<BatchGpu>;
 // [0, N): what the camera pass made of each instance (SEEN_*), last
 // frame's until it runs; then per pass N + 1 prefix entries; then per
@@ -95,13 +95,13 @@ struct BatchGpu {
 // Laid out as `instances`: region 0 the sorted instances' previous
 // transforms and sway, region g + 1 those of the visible ones (camera,
 // and every pass for foliage whose current sway shares this stream).
-@group(0) @binding(6) var<storage, read_write> previous: array<f32>;
+@group(0) @binding(6) var<storage, read_write> previous: array<u32>;
 // Every pass of the frame (cull_gpu.rs), the other passes' stage first and
 // the camera's after; the stage's row wid.y is passes[pass_at(wid.y)].
 @group(0) @binding(7) var<storage, read> passes: array<PassGpu>;
 // The skinned instances' records: region 0 the frame's, region g + 1 pass
 // g's visible ones (each region `motion.w` records long).
-@group(0) @binding(8) var<storage, read_write> skinned: array<f32>;
+@group(0) @binding(8) var<storage, read_write> skinned: array<u32>;
 
 fn pass_at(row: u32) -> u32 { return params.motion.y + row; }
 
@@ -122,10 +122,10 @@ fn hidden_at(bi: u32) -> u32 { return params.counts.w * params.counts.y * 5u + p
 fn instance_at(k: u32) -> mat4x4<f32> {
   let a = k * 16u;
   return instance_matrix(
-    vec3<f32>(instances[a], instances[a + 1u], instances[a + 2u]),
-    vec3<f32>(instances[a + 3u], instances[a + 4u], instances[a + 5u]),
-    vec3<f32>(instances[a + 6u], instances[a + 7u], instances[a + 8u]),
-    vec3<f32>(instances[a + 9u], instances[a + 10u], instances[a + 11u]));
+    vec3<f32>(bitcast<f32>(instances[a]), bitcast<f32>(instances[a + 1u]), bitcast<f32>(instances[a + 2u])),
+    vec3<f32>(bitcast<f32>(instances[a + 3u]), bitcast<f32>(instances[a + 4u]), bitcast<f32>(instances[a + 5u])),
+    vec3<f32>(bitcast<f32>(instances[a + 6u]), bitcast<f32>(instances[a + 7u]), bitcast<f32>(instances[a + 8u])),
+    vec3<f32>(bitcast<f32>(instances[a + 9u]), bitcast<f32>(instances[a + 10u]), bitcast<f32>(instances[a + 11u])));
 }
 
 // The batch holding sorted instance k (batches cover 0..N in order).

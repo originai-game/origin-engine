@@ -15,15 +15,20 @@ impl MeshletGpu {
         batches: &[Batch],
         view: u32,
         prepass: bool,
+        features: crate::pipeline_features::Features,
         material: impl Fn(&Batch) -> &'m wgpu::BindGroup,
     ) -> u32 {
         let mut n = 0;
         for d in self.frame.iter().filter(|d| d.view == view && d.lit) {
             let b = &batches[d.batch as usize];
             let pipeline = if prepass {
-                self.prepass.get(&(b.faces, b.dissolve))
+                self.prepass
+                    .get(&(b.faces, b.dissolve))
+                    .and_then(|p| p.get())
             } else {
-                self.lit.get(&(b.faces, b.effects, b.dissolve))
+                self.lit
+                    .get(&(b.faces, b.effects, b.dissolve))
+                    .and_then(|v| v.get(features))
             };
             let (Some(pipeline), Some((_, group))) = (pipeline, self.mesh_groups.get(&b.mesh))
             else {
@@ -53,6 +58,7 @@ impl MeshletGpu {
         pass: &mut E,
         batches: &[Batch],
         prepass: bool,
+        features: crate::pipeline_features::Features,
         material: impl Fn(&Batch) -> &'m wgpu::BindGroup,
     ) -> u32 {
         let Some(group) = self
@@ -66,9 +72,12 @@ impl MeshletGpu {
         for d in self.frame.iter().filter(|d| d.soft) {
             let b = &batches[d.batch as usize];
             let pipeline = if prepass {
-                self.vis_buffer.prepass.as_ref()
+                self.vis_buffer.prepass.as_ref().and_then(|p| p.get())
             } else {
-                self.vis_buffer.lit.get(&b.effects)
+                self.vis_buffer
+                    .lit
+                    .get(&b.effects)
+                    .and_then(|v| v.get(features))
             };
             let Some(pipeline) = pipeline else {
                 continue;
@@ -97,7 +106,9 @@ impl MeshletGpu {
         for d in self.frame.iter().filter(|d| d.view == view) {
             let b = &batches[d.batch as usize];
             let (Some(pipeline), Some((_, group))) = (
-                self.shadow.get(&(b.faces, b.dissolve)),
+                self.shadow
+                    .get(&(b.faces, b.dissolve))
+                    .and_then(|p| p.get()),
                 self.mesh_groups.get(&b.mesh),
             ) else {
                 continue;

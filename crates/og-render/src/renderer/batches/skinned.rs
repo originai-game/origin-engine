@@ -235,12 +235,12 @@ impl Renderer {
                     morph0: [0.0, 0.0, 0.0, (data.len() + 1) as f32],
                     morph1: [transform_at as f32, then as f32, pt, 0.0],
                     look: {
-                        let [flash, color, tint] = instances::fx_bits(&s.fx);
+                        let [fx_packed, flash_rgb, tint_rgb] = instances::fx_bits(&s.fx);
                         [
-                            instances::layer_bits(0.0, s.receive_shadows),
-                            flash,
-                            color,
-                            tint,
+                            instances::meta_bits(None, 0.0, s.receive_shadows),
+                            fx_packed,
+                            flash_rgb,
+                            tint_rgb,
                         ]
                     },
                 });
@@ -357,12 +357,12 @@ impl Renderer {
                 ],
                 morph1: [0.0; 4],
                 look: {
-                    let [flash, color, tint] = instances::fx_bits(&s.fx);
+                    let [fx_packed, flash_rgb, tint_rgb] = instances::fx_bits(&s.fx);
                     [
-                        instances::layer_bits(0.0, s.receive_shadows),
-                        flash,
-                        color,
-                        tint,
+                        instances::meta_bits(None, 0.0, s.receive_shadows),
+                        fx_packed,
+                        flash_rgb,
+                        tint_rgb,
                     ]
                 },
             });

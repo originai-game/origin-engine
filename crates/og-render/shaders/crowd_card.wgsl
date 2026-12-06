@@ -22,13 +22,13 @@ struct CardOut {
   @location(7) @interpolate(flat, either) m1: vec3<f32>,
   @location(8) @interpolate(flat, either) m2: vec3<f32>,
   @location(9) @interpolate(flat, either) centre: vec3<f32>,
-  @location(10) @interpolate(flat, either) look: vec4<f32>,
+  @location(10) @interpolate(flat, either) look: vec4<u32>,
 };
 
 @vertex
 fn vs_crowd_card(@builtin(vertex_index) vertex: u32, i: CardIn) -> CardOut {
   let model = instance_matrix(i.m0, i.m1, i.m2, i.m3);
-  let card = card_make(model, vertex, frame.view_pos.xyz, false, i.look.x);
+  let card = card_make(model, vertex, frame.view_pos.xyz, false, bitcast<f32>(i.look.x));
   var o: CardOut;
   o.clip = mul_point(frame.view_proj, card.world);
   o.world = card.world.xyz;
@@ -74,7 +74,7 @@ fn fs_crowd_card(in: CardOut) -> CardLit {
   o.depth = card_depth(world);
   let part = card_part(s.part);
   var albedo = part.rgb * s.detail;
-  if (in.look.w > 0.0) { albedo *= vec3<f32>(1.0) - card_rgb(in.look.w); }
+  if (in.look.w != 0u) { albedo *= vec3<f32>(1.0) - card_rgb(in.look.w); }
   if (frame.light_color.w > 0.5) {
     o.color = debug_unsupported(in.clip.xy);
     if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { o.color = vec4<f32>(albedo, 1.0); }
@@ -105,7 +105,7 @@ fn fs_crowd_card(in: CardOut) -> CardLit {
   let b = dot(rel, l);
   let leave = -b + sqrt(max(b * b - dot(rel, rel) + in.blend.z * in.blend.z, 0.0));
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5 && in.look.x >= 0.0 && n_dot_l > 0.0) {
+  if (frame.light_dir.w > 0.5 && bitcast<f32>(in.look.x) >= 0.0 && n_dot_l > 0.0) {
     shadow = light_visibility(SUN_LIGHT, world + l * (max(leave, 0.0) + 0.5 * in.blend.z), n, OFF_SURFACE);
   }
   // The sun under the frame's material style (lighting.wgsl style_sun), as

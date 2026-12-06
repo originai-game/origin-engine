@@ -6,7 +6,9 @@
 //! batches bind ONE shared Group 1 across the entire pass and coalesce
 //! multi-material draw runs through `multi_draw_indexed_indirect`.
 
+use crate::deferred::Deferred;
 use crate::material::MaterialUniform;
+use crate::pipeline_features::{Features, Variants};
 use crate::{Batch, Faces, GpuTexture};
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -116,7 +118,7 @@ pub(crate) struct BindlessTable {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     module: crate::deferred::Module,
-    pipelines: HashMap<(Faces, bool), wgpu::RenderPipeline>,
+    pipelines: HashMap<(Faces, bool), Variants<Deferred<wgpu::RenderPipeline>>>,
     materials_buf: wgpu::Buffer,
     instance_mats_buf: wgpu::Buffer,
     instance_mats_scratch: Vec<u32>,
@@ -204,6 +206,16 @@ impl BindlessTable {
         self.pipelines.clear();
     }
 
+    pub fn settle(&mut self) {
+        for v in self.pipelines.values_mut() {
+            v.settle();
+        }
+    }
+
+    pub fn compiling(&self, features: Features) -> bool {
+        self.pipelines.values().any(|v| v.compiling(features))
+    }
+
     pub fn mark_dirty(&mut self) {
         self.dirty_group = true;
     }
@@ -212,8 +224,15 @@ impl BindlessTable {
         self.bind_group.as_ref()
     }
 
-    pub fn pipeline(&self, faces: Faces, effects: bool) -> Option<&wgpu::RenderPipeline> {
-        self.pipelines.get(&(faces, effects))
+    pub fn pipeline(
+        &self,
+        faces: Faces,
+        effects: bool,
+        features: Features,
+    ) -> Option<&wgpu::RenderPipeline> {
+        self.pipelines
+            .get(&(faces, effects))
+            .and_then(|v| v.get(features))
     }
 
     /// Uploads the flat `BindlessMaterialGpu` table when materials changed.
@@ -331,16 +350,19 @@ impl BindlessTable {
         self.dirty_group = false;
     }
 
-    /// Lazily builds bindless opaque lit pipelines for the `(faces, effects)` seen in `batches`.
+    /// Lazily schedules async bindless opaque lit pipelines for the
+    /// `(faces, effects)` seen in `batches` through the shared [`Variants`] /
+    /// [`Deferred`] pipeline pool. While compiling in display frames, callers
+    /// fall back seamlessly to standard PBR pipelines.
     pub fn ensure_pipelines(
         &mut self,
         device: &wgpu::Device,
         batches: &[Batch],
         materials: &[crate::GpuMaterial],
         samples: u32,
-        filter: (&'static str, f64),
+        features: Features,
     ) {
-        let buffers = [Some(crate::VERTEX_LAYOUT), Some(crate::INSTANCE_LAYOUT)];
+        let declared = self.module.declared & !Features::EFFECTS;
         for b in batches {
             if b.transparent
                 || b.physical
@@ -354,34 +376,47 @@ impl BindlessTable {
                 continue;
             }
             let key = (b.faces, b.effects);
-            if self.pipelines.contains_key(&key) {
+            if let Some(v) = self.pipelines.get(&key) {
+                v.start(features);
                 continue;
             }
-            let pipe = crate::hdr_pipeline_facing(
-                device,
-                &[
-                    ("EFFECTS", b.effects as u32 as f64),
-                    ("ANALYTIC", 1.0),
-                    ("DISCARD", 0.0),
-                    filter,
-                ],
-                b.faces.front(),
-                crate::HdrPipeline {
-                    alpha_to_coverage: false,
-                    label: "pbr bindless",
-                    layout: &self.pipeline_layout,
-                    module: self.module.get(),
-                    vs: "vs_bindless",
-                    fs: "fs_bindless",
-                    buffers: &buffers,
-                    cull: b.faces.cull(),
-                    depth_write: true,
-                    depth_compare: crate::LIT_DEPTH_COMPARE,
-                    blend: None,
-                    samples,
-                },
-            );
-            self.pipelines.insert(key, pipe);
+            let (faces, effects) = key;
+            let device = device.clone();
+            let layout = self.pipeline_layout.clone();
+            let module = self.module.clone();
+            let v = Variants::new(declared, move |f: Features| {
+                let device = device.clone();
+                let layout = layout.clone();
+                let module = module.clone();
+                Deferred::anywhere(move || {
+                    let mut constants = f.constants(declared);
+                    constants.push(("EFFECTS", effects as u32 as f64));
+                    constants.push(("ANALYTIC", 1.0));
+                    constants.push(("DISCARD", 0.0));
+                    let buffers = [Some(crate::VERTEX_LAYOUT), Some(crate::INSTANCE_LAYOUT)];
+                    crate::hdr_pipeline_facing(
+                        &device,
+                        &constants,
+                        faces.front(),
+                        crate::HdrPipeline {
+                            alpha_to_coverage: false,
+                            label: "pbr bindless",
+                            layout: &layout,
+                            module: module.get(),
+                            vs: "vs_bindless",
+                            fs: "fs_bindless",
+                            buffers: &buffers,
+                            cull: faces.cull(),
+                            depth_write: true,
+                            depth_compare: crate::LIT_DEPTH_COMPARE,
+                            blend: None,
+                            samples,
+                        },
+                    )
+                })
+            });
+            v.start(features);
+            self.pipelines.insert(key, v);
         }
     }
 }

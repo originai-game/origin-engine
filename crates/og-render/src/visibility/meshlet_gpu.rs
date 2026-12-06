@@ -329,15 +329,19 @@ pub(crate) struct MeshletGpu {
     pub(crate) draw_layout: wgpu::BindGroupLayout,
     /// `(faces, effects, dissolve)`: opaque batches (`dissolve == false`) omit
     /// `DISCARD` and `alpha_to_coverage` to preserve hardware Early-Z / HSR.
-    lit: HashMap<(Faces, bool, bool), wgpu::RenderPipeline>,
+    /// Compiled asynchronously via [`Variants`] / [`Deferred`].
+    lit: HashMap<
+        (Faces, bool, bool),
+        crate::pipeline_features::Variants<crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    >,
     /// `(faces, dissolve)`: opaque prepass omits `DISCARD` for Early-Z.
-    prepass: HashMap<(Faces, bool), wgpu::RenderPipeline>,
+    prepass: HashMap<(Faces, bool), crate::deferred::Deferred<wgpu::RenderPipeline>>,
     /// The lit module ([`lit_source`]) and its planar slot.
-    lit_module: Option<(bool, wgpu::ShaderModule)>,
+    lit_module: Option<(bool, crate::deferred::Module)>,
     /// The shadow casters' pipelines by (side, the whole vertex for an
     /// alpha-tested or dissolving material), and their module.
-    shadow: HashMap<(Faces, bool), wgpu::RenderPipeline>,
-    shadow_module: Option<wgpu::ShaderModule>,
+    shadow: HashMap<(Faces, bool), crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    shadow_module: Option<crate::deferred::Module>,
     pools: Option<Pools>,
     params: wgpu::Buffer,
     views: wgpu::Buffer,
@@ -356,7 +360,7 @@ pub(crate) struct MeshletGpu {
     depth_module: wgpu::ShaderModule,
     depth_pipeline_layout: wgpu::PipelineLayout,
     depth_group: wgpu::BindGroup,
-    depth_pipelines: HashMap<(Faces, u32), wgpu::RenderPipeline>,
+    depth_pipelines: HashMap<(Faces, u32), crate::deferred::Deferred<wgpu::RenderPipeline>>,
     draw_params: wgpu::Buffer,
     batches: wgpu::Buffer,
     /// What `params`, `views`, `draw_params` and `batches` hold, written

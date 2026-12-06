@@ -21,7 +21,7 @@ fn vs_crowd_card_shadow(@builtin(vertex_index) vertex: u32, i: CardIn) -> CardSh
   let model = instance_matrix(i.m0, i.m1, i.m2, i.m3);
   let local = shadow_pass.light.w > 0.0;
   let toward = select(scatter.impostor_light.xyz, shadow_pass.light.xyz, local);
-  let card = card_make(model, vertex, toward, !local, i.look.x);
+  let card = card_make(model, vertex, toward, !local, bitcast<f32>(i.look.x));
   var o: CardShadowOut;
   o.clip = mul_point(shadow_pass.view_proj, card.world);
   o.world = card.world.xyz;

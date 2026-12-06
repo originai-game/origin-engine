@@ -28,6 +28,7 @@ impl Renderer {
     ) -> Vec<(Slot, Work)> {
         let device = &self.device;
         let samples = self.samples;
+        let filter_idx = self.frame_features.filter_index();
         let pbr = &(
             self.lit.pbr_layout.clone(),
             self.lit.pbr_skinned_layout.clone(),
@@ -85,22 +86,28 @@ impl Renderer {
                     .as_ref()
                     .expect("made with the material");
                 let key = (b.faces, b.blend, is_skinned, b.dissolve);
-                add_job!(jobs, Slot::ArrayLit(key), a.lit.contains_key(&key), {
-                    let (d, layouts, module) =
-                        (device.clone(), a.layouts.clone(), a.module.clone());
-                    let filter = self.frame_features.constants(Features::FILTERS);
-                    Work::Once(Box::new(move || {
-                        Made::Pipeline(lit_pipeline(
-                            &d,
-                            (&layouts.0, &layouts.1),
-                            &module,
-                            key,
-                            samples,
-                            false,
-                            &filter,
-                        ))
-                    }))
-                });
+                let map_key = (key, filter_idx);
+                add_job!(
+                    jobs,
+                    Slot::ArrayLit(map_key),
+                    a.lit.contains_key(&map_key),
+                    {
+                        let (d, layouts, module) =
+                            (device.clone(), a.layouts.clone(), a.module.clone());
+                        let filter = self.frame_features.constants(Features::FILTERS);
+                        Work::Once(Box::new(move || {
+                            Made::Pipeline(lit_pipeline(
+                                &d,
+                                (&layouts.0, &layouts.1),
+                                &module,
+                                key,
+                                samples,
+                                false,
+                                &filter,
+                            ))
+                        }))
+                    }
+                );
                 let key = (b.faces, is_skinned, b.dissolve);
                 if prepass && !b.transparent {
                     add_job!(
@@ -160,10 +167,11 @@ impl Renderer {
                 let physical = self.lit.physical.as_ref().expect("made with the material");
                 match b.shader {
                     None => {
+                        let map_key = (key, filter_idx);
                         add_job!(
                             jobs,
-                            Slot::Physical(key),
-                            physical.pipelines.contains_key(&key),
+                            Slot::Physical(map_key),
+                            physical.pipelines.contains_key(&map_key),
                             {
                                 let layouts = physical.layouts.clone();
                                 let d = device.clone();
@@ -185,12 +193,11 @@ impl Renderer {
                     }
                     Some(sh) => {
                         let hook_key = (b.faces, b.blend, is_skinned, true);
+                        let map_key = (sh, hook_key, filter_idx);
                         add_job!(
                             jobs,
-                            Slot::PhysicalHook((sh, hook_key)),
-                            self.cache
-                                .physical_hook_pipelines
-                                .contains_key(&(sh, hook_key)),
+                            Slot::PhysicalHook(map_key),
+                            self.cache.physical_hook_pipelines.contains_key(&map_key),
                             {
                                 let layouts = physical.layouts.clone();
                                 let d = device.clone();
@@ -213,7 +220,7 @@ impl Renderer {
                 }
             }
             if let Some(sh) = b.shader {
-                let key = (sh, b.faces, b.blend, is_skinned);
+                let key = (sh, b.faces, b.blend, is_skinned, filter_idx);
                 let lit = (b.faces, b.blend, is_skinned, true);
                 add_job!(
                     jobs,
@@ -434,12 +441,12 @@ impl Renderer {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Slot {
     SurfacePrepass((Option<usize>, Faces, bool)),
-    ArrayLit(PbrKey),
+    ArrayLit((PbrKey, usize)),
     ArrayPrepass((Faces, bool, bool)),
     ArrayShadow((Faces, bool)),
-    Physical(PbrKey),
-    PhysicalHook((usize, PbrKey)),
-    Hook((usize, Faces, bool, bool)),
+    Physical((PbrKey, usize)),
+    PhysicalHook((usize, PbrKey, usize)),
+    Hook((usize, Faces, bool, bool, usize)),
     HookShadow((usize, Faces, bool)),
     HookPrepass((usize, Faces, bool)),
     Lean(LeanKey),

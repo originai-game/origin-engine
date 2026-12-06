@@ -27,8 +27,8 @@ struct RasterParams {
 };
 
 @group(0) @binding(0) var<uniform> raster: RasterParams;
-// The sorted instances (instances.rs `GpuTransform`, 4 x vec4).
-@group(0) @binding(1) var<storage, read> instances: array<vec4<f32>>;
+// The sorted instances (instances.rs `GpuTransform`, 4 x vec4<u32>).
+@group(0) @binding(1) var<storage, read> instances: array<vec4<u32>>;
 // The soft list: per cluster (instance, cluster), (row | side << 28,
 // the mesh's first vertex in the vertex pool).
 @group(0) @binding(2) var<storage, read> items: array<vec2<u32>>;
@@ -84,9 +84,9 @@ fn raster_position(base: u32, local: u32, region: u32, level: u32, inst: u32, mo
 }
 
 fn transform_at(buf_index: u32) -> mat4x4<f32> {
-  let t0 = instances[buf_index * 4u];
-  let t1 = instances[buf_index * 4u + 1u];
-  let t2 = instances[buf_index * 4u + 2u];
+  let t0 = bitcast<vec4<f32>>(instances[buf_index * 4u]);
+  let t1 = bitcast<vec4<f32>>(instances[buf_index * 4u + 1u]);
+  let t2 = bitcast<vec4<f32>>(instances[buf_index * 4u + 2u]);
   return instance_matrix(t0.xyz, vec3<f32>(t0.w, t1.xy), vec3<f32>(t1.zw, t2.x), t2.yzw);
 }
 

@@ -449,7 +449,7 @@ pub(crate) struct SkinnedInstanceGpu {
     pub palette: [f32; 4],
     pub morph0: [f32; 4],
     pub morph1: [f32; 4],
-    pub look: [f32; 4],
+    pub look: [u32; 4],
 }
 
 pub(crate) const SKINNED_INSTANCE_STRIDE: u64 = std::mem::size_of::<SkinnedInstanceGpu>() as u64;
@@ -458,7 +458,7 @@ pub(crate) const SKINNED_INSTANCE_LAYOUT: wgpu::VertexBufferLayout<'static> =
     wgpu::VertexBufferLayout {
         array_stride: SKINNED_INSTANCE_STRIDE,
         step_mode: wgpu::VertexStepMode::Instance,
-        attributes: &wgpu::vertex_attr_array![4 => Float32x3, 5 => Float32x3, 6 => Float32x3, 7 => Float32x3, 8 => Float32x4, 11 => Float32x4, 12 => Float32x4, 13 => Float32x4],
+        attributes: &wgpu::vertex_attr_array![4 => Float32x3, 5 => Float32x3, 6 => Float32x3, 7 => Float32x3, 8 => Float32x4, 11 => Float32x4, 12 => Float32x4, 13 => Uint32x4],
     };
 
 /// The palette group's layout: the joint palette (binding 0) and the morph

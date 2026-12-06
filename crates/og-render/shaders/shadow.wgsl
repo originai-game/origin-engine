@@ -32,7 +32,7 @@ struct SkinnedInstanceIn {
   @location(8) palette: vec4<f32>,
   @location(11) morph0: vec4<f32>,  // x: first weight slot + 1, y: first deformed slot + 1 (skin.rs)
   @location(12) morph1: vec4<f32>,  // a baked clip's previous frame (skin.rs)
-  @location(13) look: vec4<f32>,    // the instance's look (pbr.wgsl), read for `look_hidden`
+  @location(13) look: vec4<u32>,    // the instance's look (pbr.wgsl), read for `look_hidden`
 };
 struct SkinIn {
   @location(9) joints: vec4<u32>,
@@ -66,7 +66,7 @@ fn shadow_vertex(model: mat4x4<f32>, v: VertexIn) -> VsOut {
 // `look`: the instance's look (pbr.wgsl `InstanceFxIn`), read for how much
 // of an instance fading in is hidden.
 @vertex
-fn vs(v: VertexIn, i: InstanceIn, @location(8) look: vec4<f32>) -> VsOut {
+fn vs(v: VertexIn, i: InstanceIn, @location(8) look: vec4<u32>) -> VsOut {
   var o = shadow_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
   o.hidden = look_hidden(look);
   return o;
@@ -117,7 +117,7 @@ fn shadow_vertex_hooked(model: mat4x4<f32>, v: VertexIn) -> VsOut {
 }
 
 @vertex
-fn vs_hooked(v: VertexIn, i: InstanceIn, @location(8) look: vec4<f32>) -> VsOut {
+fn vs_hooked(v: VertexIn, i: InstanceIn, @location(8) look: vec4<u32>) -> VsOut {
   var o = shadow_vertex_hooked(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
   o.hidden = look_hidden(look);
   return o;

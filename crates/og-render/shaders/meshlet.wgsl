@@ -17,8 +17,8 @@
 @group(3) @binding(8) var<uniform> meshlet_draw: MeshletDraw;
 // The wind field's lean (wind_field.rs; meshlet_sway.wgsl).
 @group(3) @binding(18) var meshlet_wind_tex: texture_2d<f32>;
-// The culled instances' transforms (instances.rs `GpuTransform`, 4 x vec4).
-@group(3) @binding(9) var<storage, read> meshlet_instances: array<vec4<f32>>;
+// The culled instances' transforms (instances.rs `GpuTransform`, 4 x vec4<u32>).
+@group(3) @binding(9) var<storage, read> meshlet_instances: array<vec4<u32>>;
 // Work items: hardware draws bind a dynamic window; resolve binds the whole buffer.
 @group(3) @binding(10) var<storage, read> meshlet_items: array<vec2<u32>>;
 // Per cluster 3 x vec4: (first index, triangles, level, foliage region + 1), sphere, cone.
@@ -27,7 +27,7 @@
 // Hardware draw mesh vertices (scene Vertex: 16 floats).
 @group(3) @binding(13) var<storage, read> meshlet_vertices: array<vec4<f32>>;
 // The instances' previous transforms, at the same slots (read by prepass only).
-@group(3) @binding(14) var<storage, read> meshlet_previous: array<vec4<f32>>;
+@group(3) @binding(14) var<storage, read> meshlet_previous: array<vec4<u32>>;
 // The full vertex pool (all clustered meshes' vertices followed by foliage regions).
 @group(3) @binding(17) var<storage, read> meshlet_foliage: array<vec4<f32>>;
 
@@ -45,7 +45,7 @@ struct MeshletVertex {
   ok: bool,
   v: VertexIn,
   model: mat4x4<f32>,
-  look: vec4<f32>,
+  look: vec4<u32>,
   slot: u32,
   region: u32,
   index: u32,
@@ -58,17 +58,20 @@ fn meshlet_rows(region: u32, index: u32) -> array<vec4<f32>, 3> {
   return array<vec4<f32>, 3>(meshlet_foliage[region - 1u], meshlet_foliage[at], meshlet_foliage[at + 1u]);
 }
 
-fn meshlet_transform(t0: vec4<f32>, t1: vec4<f32>, t2: vec4<f32>) -> mat4x4<f32> {
+fn meshlet_transform(u0: vec4<u32>, u1: vec4<u32>, u2: vec4<u32>) -> mat4x4<f32> {
+  let t0 = bitcast<vec4<f32>>(u0);
+  let t1 = bitcast<vec4<f32>>(u1);
+  let t2 = bitcast<vec4<f32>>(u2);
   return instance_matrix(t0.xyz, vec3<f32>(t0.w, t1.xy), vec3<f32>(t1.zw, t2.x), t2.yzw);
 }
 
-fn meshlet_level_color(level: u32) -> f32 {
+fn meshlet_level_color(level: u32) -> u32 {
   var c = vec3<f32>(0.9, 0.08, 0.08);
   if (level == 0u) { c = vec3<f32>(0.1, 0.85, 0.15); }
   else if (level == 1u) { c = vec3<f32>(0.95, 0.85, 0.1); }
   else if (level == 2u) { c = vec3<f32>(1.0, 0.45, 0.05); }
   let q = vec3<u32>(c * 255.0 + 0.5);
-  return f32((q.x << 16u) | (q.y << 8u) | q.z);
+  return (q.x << 16u) | (q.y << 8u) | q.z;
 }
 
 fn meshlet_vertex(vi: u32, ii: u32) -> MeshletVertex {
@@ -106,7 +109,7 @@ fn meshlet_vertex(vi: u32, ii: u32) -> MeshletVertex {
     r.v.position = r.rest + meshlet_sway(r.rest, f[0], f[1], f[2], r.model, meshlet_draw.wind[0], foliage_sway(r.look.x), false);
   }
   if (meshlet_draw.flags.x != 0u || frame.drawn.y != 0u) {
-    r.look.y = 0.8;
+    r.look.y = (r.look.y & ~255u) | 204u;
     r.look.z = meshlet_level_color(c.z);
   }
   return r;
@@ -264,7 +267,7 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
   var look = meshlet_instances[q + 3u];
   // The rasteriser already dithered a fading instance's pixels
   // (meshlet_raster.wgsl `cover`): the one it kept here is drawn whole.
-  look.y -= 512.0 * f32(look_hidden_steps(look));
+  look.y = look.y & ~(511u << 16u);
   let sway_val = foliage_sway(look.x);
   let size = vec2<f32>(f32(w), f32(h));
   let ndc = vec2<f32>((f32(px) + 0.5) / size.x * 2.0 - 1.0, 1.0 - (f32(py) + 0.5) / size.y * 2.0);
@@ -360,7 +363,7 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
 
   r.object = outline_object(model[0].xyz, model[1].xyz, model[2].xyz, model[3].xyz, look) & 0xffffu;
   if (meshlet_draw.flags.x != 0u || frame.drawn.y != 0u) {
-    look.y = 0.8;
+    look.y = (look.y & ~255u) | 204u;
     look.z = meshlet_level_color(c.z);
   }
 

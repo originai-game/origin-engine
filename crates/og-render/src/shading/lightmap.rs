@@ -117,8 +117,11 @@ pub(crate) struct Lightmaps {
     /// buffer.
     uvs: HashMap<usize, MeshUvs>,
     /// The lit pipelines of lightmapped batches: their family and (side,
-    /// blended, effects).
-    pipelines: HashMap<(Family, LitKey), wgpu::RenderPipeline>,
+    /// blended, effects), compiled asynchronously via [`Variants`] / [`Deferred`].
+    pipelines: HashMap<
+        (Family, LitKey),
+        crate::pipeline_features::Variants<crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    >,
 }
 
 /// A lightmapped mesh on the GPU.
@@ -346,9 +349,19 @@ impl Lightmaps {
         self.pipelines.clear();
     }
 
-    /// Makes the lightmapped pipeline of `family` for `key` from `module`
-    /// (the family's lit module), its groups 1 and 2 laid out as
-    /// `material` and `fx`.
+    pub fn settle(&mut self) {
+        for v in self.pipelines.values_mut() {
+            v.settle();
+        }
+    }
+
+    pub fn compiling(&self, features: crate::pipeline_features::Features) -> bool {
+        self.pipelines.values().any(|v| v.compiling(features))
+    }
+
+    /// Schedules the lightmapped pipeline of `family` for `key` from `module`
+    /// (the family's lit module) asynchronously via [`Variants`] / [`Deferred`],
+    /// its groups 1 and 2 laid out as `material` and `fx`.
     #[allow(clippy::too_many_arguments)]
     pub fn ensure_pipeline(
         &mut self,
@@ -356,11 +369,13 @@ impl Lightmaps {
         family: Family,
         [material, fx]: [&wgpu::BindGroupLayout; 2],
         module: &wgpu::ShaderModule,
+        declared: crate::pipeline_features::Features,
         key: LitKey,
         samples: u32,
-        filter: (&'static str, f64),
+        features: crate::pipeline_features::Features,
     ) {
-        if self.pipelines.contains_key(&(family, key)) {
+        if let Some(v) = self.pipelines.get(&(family, key)) {
+            v.start(features);
             return;
         }
         let layout = self
@@ -377,51 +392,71 @@ impl Lightmaps {
                     ],
                     immediate_size: 0,
                 })
-            });
+            })
+            .clone();
         let (faces, blend, effects) = key;
-        let constants = &[("EFFECTS", effects as u32 as f64), filter];
-        let vertices = if family == Family::Compact {
-            crate::compact::LEAN_LAYOUT
-        } else {
-            crate::VERTEX_LAYOUT
-        };
-        let buffers = [
-            Some(vertices),
-            Some(crate::INSTANCE_LAYOUT),
-            Some(LIGHTMAP_LAYOUT),
-        ];
-        let (vs, fs) = family.entries();
-        let p = crate::hdr_pipeline_facing(
-            device,
-            constants,
-            faces.front(),
-            crate::HdrPipeline {
-                alpha_to_coverage: false,
-                label: "lit lightmapped",
-                layout,
-                module,
-                vs,
-                fs,
-                buffers: &buffers,
-                cull: faces.cull(),
-                depth_write: !blend,
-                // As the unbaked lit pipelines: an opaque surface passes at
-                // the depth the prepass wrote for it (a one-sample frame
-                // shares that depth, post/plan.rs `shares_prepass_depth`).
-                depth_compare: if blend {
-                    wgpu::CompareFunction::Greater
+        let declared = declared & !crate::pipeline_features::Features::EFFECTS;
+        let device = device.clone();
+        let module = module.clone();
+        let v = crate::pipeline_features::Variants::new(declared, move |f| {
+            let device = device.clone();
+            let layout = layout.clone();
+            let module = module.clone();
+            crate::deferred::Deferred::anywhere(move || {
+                let mut constants = f.constants(declared);
+                constants.push(("EFFECTS", effects as u32 as f64));
+                let vertices = if family == Family::Compact {
+                    crate::compact::LEAN_LAYOUT
                 } else {
-                    crate::LIT_DEPTH_COMPARE
-                },
-                blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
-                samples,
-            },
-        );
-        self.pipelines.insert((family, key), p);
+                    crate::VERTEX_LAYOUT
+                };
+                let buffers = [
+                    Some(vertices),
+                    Some(crate::INSTANCE_LAYOUT),
+                    Some(LIGHTMAP_LAYOUT),
+                ];
+                let (vs, fs) = family.entries();
+                crate::hdr_pipeline_facing(
+                    &device,
+                    &constants,
+                    faces.front(),
+                    crate::HdrPipeline {
+                        alpha_to_coverage: false,
+                        label: "lit lightmapped",
+                        layout: &layout,
+                        module: &module,
+                        vs,
+                        fs,
+                        buffers: &buffers,
+                        cull: faces.cull(),
+                        depth_write: !blend,
+                        // As the unbaked lit pipelines: an opaque surface passes at
+                        // the depth the prepass wrote for it (a one-sample frame
+                        // shares that depth, post/plan.rs `shares_prepass_depth`).
+                        depth_compare: if blend {
+                            wgpu::CompareFunction::Greater
+                        } else {
+                            crate::LIT_DEPTH_COMPARE
+                        },
+                        blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                        samples,
+                    },
+                )
+            })
+        });
+        v.start(features);
+        self.pipelines.insert((family, key), v);
     }
 
-    pub fn pipeline(&self, family: Family, key: LitKey) -> Option<&wgpu::RenderPipeline> {
-        self.pipelines.get(&(family, key))
+    pub fn pipeline(
+        &self,
+        family: Family,
+        key: LitKey,
+        features: crate::pipeline_features::Features,
+    ) -> Option<&wgpu::RenderPipeline> {
+        self.pipelines
+            .get(&(family, key))
+            .and_then(|v| v.get(features))
     }
 
     /// The pages' group layout (group 3 of every lightmapped pipeline).

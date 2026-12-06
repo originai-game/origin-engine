@@ -4,8 +4,8 @@
 // view, pulled as meshlet.wgsl pulls them (the same group 3). A corner
 // past the cluster's triangles is degenerate (w 0: clipped).
 
-// The culled instances' transforms (instances.rs `GpuTransform`, 4 x vec4).
-@group(3) @binding(9) var<storage, read> meshlet_instances: array<vec4<f32>>;
+// The culled instances' transforms (instances.rs `GpuTransform`, 4 x vec4<u32>).
+@group(3) @binding(9) var<storage, read> meshlet_instances: array<vec4<u32>>;
 // The batch's work items in this pass (bound at its first): instance, cluster.
 @group(3) @binding(10) var<storage, read> meshlet_items: array<vec2<u32>>;
 // Per cluster 3 x vec4: (first index, triangles, level, 0), sphere, cone.
@@ -49,9 +49,9 @@ fn meshlet_corner(vi: u32, ii: u32) -> MeshletCorner {
   }
   r.ok = true;
   r.index = meshlet_indices[c.x + vi];
-  let t0 = meshlet_instances[item.x * 4u];
-  let t1 = meshlet_instances[item.x * 4u + 1u];
-  let t2 = meshlet_instances[item.x * 4u + 2u];
+  let t0 = bitcast<vec4<f32>>(meshlet_instances[item.x * 4u]);
+  let t1 = bitcast<vec4<f32>>(meshlet_instances[item.x * 4u + 1u]);
+  let t2 = bitcast<vec4<f32>>(meshlet_instances[item.x * 4u + 2u]);
   r.model = instance_matrix(t0.xyz, vec3<f32>(t0.w, t1.xy), vec3<f32>(t1.zw, t2.x), t2.yzw);
   r.position = meshlet_vertices[r.index * 4u].xyz;
   if (c.w != 0u) {

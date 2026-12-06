@@ -15,12 +15,12 @@ struct Uniform {
 /// given it (the web answers on a later frame).
 type Pending = std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>>>>;
 
-/// One shader's lazy pipelines: 3 blend slots (alpha, additive, untonemapped)
-/// × 2 reactive modes (plain, marked) × 2 cleanEdge specializations, or why
-/// the device refused the shader module.
+/// One shader's lazy pipelines: 3 shadow-filter buckets (Hard/Soft/Layered)
+/// × 3 blend slots (alpha, additive, untonemapped) × 2 reactive modes (plain,
+/// marked) × 2 cleanEdge specializations, or why the device refused the shader.
 struct Pipelines {
     key: u64,
-    sprite: Result<[crate::deferred::Deferred<wgpu::RenderPipeline>; 12], String>,
+    sprite: Result<[[crate::deferred::Deferred<wgpu::RenderPipeline>; 12]; 3], String>,
     pending: Option<Pending>,
 }
 
@@ -108,14 +108,8 @@ impl SpriteHooks {
         }
     }
 
-    /// Builds shader `index`'s pipelines unless they are current.
-    pub fn prepare_shader(
-        &mut self,
-        device: &wgpu::Device,
-        index: usize,
-        shader: &MaterialShader,
-        filter: (&'static str, f64),
-    ) {
+    /// Builds shader `index`'s lazy per-filter pipelines unless they are current.
+    pub fn prepare_shader(&mut self, device: &wgpu::Device, index: usize, shader: &MaterialShader) {
         let key = key_of(shader);
         if let Some(p) = self.pipelines.get_mut(&index)
             && p.key == key
@@ -180,46 +174,49 @@ impl SpriteHooks {
             ),
         ];
         let base_samples = self.samples;
-        let sprite: [crate::deferred::Deferred<wgpu::RenderPipeline>; 12] =
-            std::array::from_fn(|slot| {
-                let (label, fs, blend, uses_shadow_filter) = specs[slot / 4];
-                let marked = (slot / 2) % 2 == 1;
-                let clean_edge = slot % 2 == 1;
-                let samples = if marked {
-                    1 | crate::post::reactive::MARKED
-                } else {
-                    base_samples
-                };
-                let (device, layout, module) =
-                    (device.clone(), self.pipeline_layout.clone(), module.clone());
-                crate::deferred::Deferred::anywhere(move || {
-                    let clean_edge_const =
-                        ("OG_SPRITE_CLEAN_EDGE", f64::from(u8::from(clean_edge)));
-                    let with_filter = [filter, clean_edge_const];
-                    let without_filter = [clean_edge_const];
-                    let constants: &[(&str, f64)] = if uses_shadow_filter {
-                        &with_filter
+        let sprite: [[crate::deferred::Deferred<wgpu::RenderPipeline>; 12]; 3] =
+            std::array::from_fn(|filter_idx| {
+                let filter = ("OG_SHADOW_FILTER", filter_idx as f64);
+                std::array::from_fn(|slot| {
+                    let (label, fs, blend, uses_shadow_filter) = specs[slot / 4];
+                    let marked = (slot / 2) % 2 == 1;
+                    let clean_edge = slot % 2 == 1;
+                    let samples = if marked {
+                        1 | crate::post::reactive::MARKED
                     } else {
-                        &without_filter
+                        base_samples
                     };
-                    crate::hdr_pipeline_with(
-                        &device,
-                        constants,
-                        crate::HdrPipeline {
-                            alpha_to_coverage: false,
-                            label,
-                            layout: &layout,
-                            module: &module,
-                            vs: "vs_hooked",
-                            fs,
-                            buffers: crate::SPRITE_BUFFERS,
-                            cull: None,
-                            depth_write: false,
-                            depth_compare: wgpu::CompareFunction::GreaterEqual,
-                            blend: Some(blend),
-                            samples,
-                        },
-                    )
+                    let (device, layout, module) =
+                        (device.clone(), self.pipeline_layout.clone(), module.clone());
+                    crate::deferred::Deferred::anywhere(move || {
+                        let clean_edge_const =
+                            ("OG_SPRITE_CLEAN_EDGE", f64::from(u8::from(clean_edge)));
+                        let with_filter = [filter, clean_edge_const];
+                        let without_filter = [clean_edge_const];
+                        let constants: &[(&str, f64)] = if uses_shadow_filter {
+                            &with_filter
+                        } else {
+                            &without_filter
+                        };
+                        crate::hdr_pipeline_with(
+                            &device,
+                            constants,
+                            crate::HdrPipeline {
+                                alpha_to_coverage: false,
+                                label,
+                                layout: &layout,
+                                module: &module,
+                                vs: "vs_hooked",
+                                fs,
+                                buffers: crate::SPRITE_BUFFERS,
+                                cull: None,
+                                depth_write: false,
+                                depth_compare: wgpu::CompareFunction::GreaterEqual,
+                                blend: Some(blend),
+                                samples,
+                            },
+                        )
+                    })
                 })
             });
         let (sprite, pending) = match poll(Box::pin(scope.pop())) {
@@ -303,6 +300,7 @@ impl SpriteHooks {
         tone_mapped: bool,
         marked: bool,
         clean_edge: bool,
+        filter_idx: usize,
     ) -> Option<&wgpu::RenderPipeline> {
         let p = self
             .pipelines
@@ -315,7 +313,7 @@ impl SpriteHooks {
             (SpriteBlend::Alpha, false) => 2,
         };
         let slot = blend_slot * 4 + usize::from(marked) * 2 + usize::from(clean_edge);
-        p[slot].get()
+        p[filter_idx.min(2)][slot].get()
     }
 
     /// Material `index`'s parameter group.

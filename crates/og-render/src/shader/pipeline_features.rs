@@ -454,18 +454,62 @@ struct Lean<C> {
     used: Shared<u64>,
 }
 
-/// A lit pipeline as lean variants for the masks frames use plus the
-/// deterministic full variant (see the module's documentation).
-pub(crate) struct Variants<C> {
-    declared: Features,
-    make: MakeCell<C>,
-    full: Vec<C>,
+/// Per-`OG_SHADOW_FILTER` lean variant bucket: switching shadow filters keeps
+/// each bucket's compiled variants intact instead of evicting or clearing.
+struct FilterBucket<C> {
     lean: [OnceCell<Lean<C>>; MAX_LEAN_VARIANTS],
     /// The mask drawn lately that a ready variant covers and none is made
     /// for: (mask, the first and the last frame of its run).
     narrowing: Shared<Option<(Features, u64, u64)>>,
     /// A mask found every slot taken: [`Variants::settle`] frees one.
     crowded: Shared<bool>,
+}
+
+impl<C> FilterBucket<C> {
+    fn new() -> Self {
+        Self {
+            lean: std::array::from_fn(|_| OnceCell::new()),
+            narrowing: Shared::new(None),
+            crowded: Shared::new(false),
+        }
+    }
+
+    fn leans(&self) -> impl Iterator<Item = &Lean<C>> {
+        self.lean.iter().filter_map(OnceCell::get)
+    }
+
+    fn settle(&mut self, now: u64)
+    where
+        C: Cell,
+    {
+        if !self.crowded.replace(false) {
+            return;
+        }
+        let stale = self
+            .lean
+            .iter_mut()
+            .filter(|s| {
+                s.get()
+                    .is_some_and(|l| now - l.used.get() >= EVICT_AFTER && l.cell.poll().is_some())
+            })
+            .min_by_key(|s| s.get().map_or(0, |l| l.used.get()));
+        if let Some(slot) = stale {
+            slot.take();
+        }
+    }
+}
+
+/// A lit pipeline as lean variants for the masks frames use plus the
+/// deterministic full variant (see the module's documentation).
+///
+/// Shaders declaring `OG_SHADOW_FILTER` keep three independent buckets
+/// (Hard / Soft / Layered) so changing `shadow_filter` never clears or evicts
+/// compiled pipelines.
+pub(crate) struct Variants<C> {
+    declared: Features,
+    make: MakeCell<C>,
+    full: Vec<C>,
+    buckets: Vec<FilterBucket<C>>,
 }
 
 impl<C: Cell> Variants<C> {
@@ -485,23 +529,25 @@ impl<C: Cell> Variants<C> {
     }
 
     fn with(declared: Features, make: MakeCell<C>) -> Variants<C> {
+        let has_filters = declared.contains(Features::FILTERS);
+        let full = if has_filters {
+            [
+                crate::ShadowFilter::Hard,
+                crate::ShadowFilter::Soft,
+                crate::ShadowFilter::Layered,
+            ]
+            .map(|f| make(Features::ALL.with_filter(f)))
+            .into()
+        } else {
+            vec![make(Features::ALL)]
+        };
+        let bucket_count = if has_filters { 3 } else { 1 };
+        let buckets = (0..bucket_count).map(|_| FilterBucket::new()).collect();
         Variants {
             declared,
-            full: if declared.contains(Features::FILTERS) {
-                [
-                    crate::ShadowFilter::Hard,
-                    crate::ShadowFilter::Soft,
-                    crate::ShadowFilter::Layered,
-                ]
-                .map(|f| make(Features::ALL.with_filter(f)))
-                .into()
-            } else {
-                vec![make(Features::ALL)]
-            },
+            full,
             make,
-            lean: std::array::from_fn(|_| OnceCell::new()),
-            narrowing: Shared::new(None),
-            crowded: Shared::new(false),
+            buckets,
         }
     }
 
@@ -515,19 +561,31 @@ impl<C: Cell> Variants<C> {
         }
     }
 
-    fn leans(&self) -> impl Iterator<Item = &Lean<C>> {
-        self.lean.iter().filter_map(OnceCell::get)
+    fn bucket_index(&self, features: Features) -> usize {
+        if self.buckets.len() == 1 {
+            0
+        } else {
+            features.filter_index()
+        }
+    }
+
+    fn bucket(&self, features: Features) -> &FilterBucket<C> {
+        &self.buckets[self.bucket_index(features)]
+    }
+
+    fn leans_in(&self, features: Features) -> impl Iterator<Item = &Lean<C>> {
+        self.bucket(features).leans()
     }
 
     /// The lean variant made for exactly `wanted`.
     fn exact(&self, wanted: Features) -> Option<&Lean<C>> {
-        self.leans().find(|l| l.features == wanted)
+        self.leans_in(wanted).find(|l| l.features == wanted)
     }
 
     /// The narrowest ready variant with every feature of `wanted`: a lean
-    /// one, else the full one.
+    /// one in the active filter bucket, else that filter's full one.
     fn cover(&self, wanted: Features) -> Option<(&C, Option<&Lean<C>>)> {
-        self.leans()
+        self.leans_in(wanted)
             .filter(|l| l.features.contains(wanted) && l.cell.poll().is_some())
             .min_by_key(|l| l.features.0.count_ones())
             .map(|l| (&l.cell, Some(l)))
@@ -537,11 +595,12 @@ impl<C: Cell> Variants<C> {
             })
     }
 
-    /// Makes a lean variant for `wanted` in a free slot, asked for at
-    /// `priority`; with none free, notes it for [`Variants::settle`].
+    /// Makes a lean variant for `wanted` in a free slot of its filter bucket,
+    /// asked for at `priority`; with none free, notes it for [`Variants::settle`].
     fn insert_lean(&self, wanted: Features, priority: Priority) -> Option<&Lean<C>> {
-        let Some(slot) = self.lean.iter().find(|s| s.get().is_none()) else {
-            self.crowded.set(true);
+        let bucket = self.bucket(wanted);
+        let Some(slot) = bucket.lean.iter().find(|s| s.get().is_none()) else {
+            bucket.crowded.set(true);
             return None;
         };
         let cell = (self.make)(wanted);
@@ -558,12 +617,13 @@ impl<C: Cell> Variants<C> {
     /// Whether `wanted`, covered by a ready variant, has been drawn for
     /// [`NARROW_AFTER`] frames in a row (counting this one).
     fn settled_on(&self, wanted: Features) -> bool {
+        let bucket = self.bucket(wanted);
         let now = now();
-        let first = match self.narrowing.get() {
+        let first = match bucket.narrowing.get() {
             Some((mask, first, last)) if mask == wanted && last + 1 >= now => first,
             _ => now,
         };
-        self.narrowing.set(Some((wanted, first, now)));
+        bucket.narrowing.set(Some((wanted, first, now)));
         now - first >= NARROW_AFTER
     }
 
@@ -584,9 +644,10 @@ impl<C: Cell> Variants<C> {
     /// What a frame with `features` draws with (see the module's
     /// documentation): the lean variant for exactly them once it is ready;
     /// meanwhile, in a display frame, the narrowest ready variant covering
-    /// them, else any ready lean one. Captures and diagnostics draw with
-    /// the full variant, and a frame that waits waits for the variant it
-    /// asks for.
+    /// them, else any ready lean one (falling back across filter buckets so
+    /// switching `shadow_filter` never hitches or drops draws). Captures and
+    /// diagnostics draw with the full variant, and a frame that waits waits
+    /// for the variant it asks for.
     pub(crate) fn get(&self, features: Features) -> Option<&C::Value> {
         let wanted = self.wanted(features & Features::ALL);
         let full = self.full_for(wanted);
@@ -633,13 +694,24 @@ impl<C: Cell> Variants<C> {
             }
             return cell.poll();
         }
-        // Nothing made covers it: draw without what the variant lacks.
-        if let Some(lean) = self
-            .leans()
-            .find(|l| l.features.contains(wanted & Features::FILTERS) && l.cell.poll().is_some())
-        {
+        // Nothing made covers it in the active filter bucket: draw without
+        // what the variant lacks in this bucket first, then any ready variant
+        // from another filter bucket while the new filter compiles.
+        if let Some(lean) = self.leans_in(wanted).find(|l| l.cell.poll().is_some()) {
             lean.used.set(now);
             return lean.cell.poll();
+        }
+        let active = self.bucket_index(wanted);
+        for (idx, bucket) in self.buckets.iter().enumerate() {
+            if idx == active {
+                continue;
+            }
+            if let Some(lean) = bucket.leans().find(|l| l.cell.poll().is_some()) {
+                return lean.cell.poll();
+            }
+            if let Some(v) = self.full[idx].poll() {
+                return Some(v);
+            }
         }
         asked.unwrap_or(full).get()
     }
@@ -659,9 +731,7 @@ impl<C: Cell> Variants<C> {
         if self.exact(wanted).is_some_and(|l| l.cell.poll().is_some())
             || (!crate::deferred::waits()
                 && (full.poll().is_some()
-                    || self.leans().any(|l| {
-                        l.features.contains(wanted & Features::FILTERS) && l.cell.poll().is_some()
-                    })))
+                    || self.leans_in(wanted).any(|l| l.cell.poll().is_some())))
         {
             return false;
         }
@@ -669,24 +739,13 @@ impl<C: Cell> Variants<C> {
             .map_or_else(|| pending(full), |l| pending(&l.cell))
     }
 
-    /// Once a frame, between frames: when a mask found every slot taken,
-    /// drops the least recently drawn ready lean variant that no frame has
-    /// drawn with for [`EVICT_AFTER`] frames, freeing its slot.
+    /// Once a frame, between frames: when a mask found every slot taken in any
+    /// filter bucket, drops the least recently drawn ready lean variant that
+    /// no frame has drawn with for [`EVICT_AFTER`] frames, freeing its slot.
     pub(crate) fn settle(&mut self) {
-        if !self.crowded.replace(false) {
-            return;
-        }
         let now = now();
-        let stale = self
-            .lean
-            .iter_mut()
-            .filter(|s| {
-                s.get()
-                    .is_some_and(|l| now - l.used.get() >= EVICT_AFTER && l.cell.poll().is_some())
-            })
-            .min_by_key(|s| s.get().map_or(0, |l| l.used.get()));
-        if let Some(slot) = stale {
-            slot.take();
+        for bucket in &mut self.buckets {
+            bucket.settle(now);
         }
     }
 
@@ -704,8 +763,94 @@ impl<C: Cell> Variants<C> {
         }]
     }
 
-    /// Every variant made so far.
+    /// Every variant made so far across all filter buckets.
     pub(crate) fn each(&self) -> impl Iterator<Item = &C> {
-        self.full.iter().chain(self.leans().map(|l| &l.cell))
+        self.full
+            .iter()
+            .chain(self.buckets.iter().flat_map(|b| b.leans().map(|l| &l.cell)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    struct StubCell {
+        id: Features,
+        ready: Shared<bool>,
+        asked: Shared<bool>,
+    }
+
+    impl Cell for StubCell {
+        type Value = Features;
+
+        fn start_at(&self, _priority: Priority) {
+            self.asked.set(true);
+        }
+
+        fn poll(&self) -> Option<&Features> {
+            self.ready.get().then_some(&self.id)
+        }
+
+        fn get(&self) -> Option<&Features> {
+            self.asked.set(true);
+            self.poll()
+        }
+
+        fn asked(&self) -> bool {
+            self.asked.get()
+        }
+    }
+
+    #[test]
+    fn three_bucket_shadow_filter_variants_retain_and_fallback_without_eviction() {
+        let builds = Arc::new(AtomicUsize::new(0));
+        let builds_c = builds.clone();
+        let declared = Features::WEATHER | Features::LOCAL_LIGHTS | Features::FILTERS;
+        let variants = Variants::new(declared, move |f| {
+            builds_c.fetch_add(1, Ordering::Relaxed);
+            StubCell {
+                id: f,
+                // Make Hard lean variants ready immediately; full & other filters pending.
+                ready: Shared::new(
+                    f.filter_index() == crate::ShadowFilter::Hard as usize
+                        && (f | Features::FILTERS) != Features::ALL,
+                ),
+                asked: Shared::new(false),
+            }
+        });
+        let _display = crate::deferred::FramePolicy::open(false);
+        let hard = Features::WEATHER.with_filter(crate::ShadowFilter::Hard);
+        let soft = Features::WEATHER.with_filter(crate::ShadowFilter::Soft);
+        let layered = Features::WEATHER.with_filter(crate::ShadowFilter::Layered);
+
+        // Initial 3 full variants created in `with()`.
+        assert_eq!(builds.load(Ordering::Relaxed), 3);
+
+        // Request Hard lean variant -> ready immediately.
+        let v_hard = variants.get(hard).copied();
+        assert_eq!(v_hard, Some(variants.wanted(hard)));
+        assert_eq!(builds.load(Ordering::Relaxed), 4);
+
+        // Switch to Soft (pending): starts Soft lean compile and falls back to
+        // ready Hard variant with zero draw drop / stall.
+        let v_soft_fallback = variants.get(soft).copied();
+        assert_eq!(v_soft_fallback, Some(variants.wanted(hard)));
+        assert_eq!(builds.load(Ordering::Relaxed), 5);
+        assert!(variants.compiling(soft));
+
+        // Switch to Layered (pending): starts Layered lean compile, retains Hard & Soft.
+        let v_layered_fallback = variants.get(layered).copied();
+        assert_eq!(v_layered_fallback, Some(variants.wanted(hard)));
+        assert_eq!(builds.load(Ordering::Relaxed), 6);
+
+        // Switch back to Hard: zero new builds, exact bucket hit!
+        let v_hard_again = variants.get(hard).copied();
+        assert_eq!(v_hard_again, Some(variants.wanted(hard)));
+        assert_eq!(builds.load(Ordering::Relaxed), 6);
     }
 }

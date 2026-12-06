@@ -67,7 +67,10 @@ impl Renderer {
         for (b, first, count) in ranges {
             let batch = &plan.batches[b as usize];
             let key = (batch.shader, batch.faces, false, batch.effects);
-            pass.set_pipeline(&volume.pipelines[&key]);
+            let Some(pipeline) = volume.pipeline(&key) else {
+                continue;
+            };
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(
                 1,
                 self.cache.materials[batch.material]
@@ -94,7 +97,10 @@ impl Renderer {
                 })
             {
                 let key = (batch.shader, batch.faces, true, batch.effects);
-                pass.set_pipeline(&volume.pipelines[&key]);
+                let Some(pipeline) = volume.pipeline(&key) else {
+                    continue;
+                };
+                pass.set_pipeline(pipeline);
                 pass.set_bind_group(
                     1,
                     self.cache.materials[batch.material]

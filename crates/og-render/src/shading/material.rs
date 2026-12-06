@@ -465,7 +465,7 @@ pub(crate) fn array_shadow_source(standard: &str) -> String {
     for (stage, signature) in [
         (
             "@vertex",
-            "vs(v: VertexIn, i: InstanceIn, @location(8) look: vec4<f32>) -> VsOut {",
+            "vs(v: VertexIn, i: InstanceIn, @location(8) look: vec4<u32>) -> VsOut {",
         ),
         ("@fragment", "fs_dissolve(in: VsOut) {"),
     ] {
@@ -499,13 +499,6 @@ pub(crate) fn array_uniform(
     u.uv[1][3] = m.normalMapLayer.min(1 << 24) as f32;
 }
 
-/// What an instance of an array-map material carries beside its transform
-/// (`instances::GpuTransform::layer`): its layer plus one (`None`: 0, the
-/// material's layers).
-pub(crate) fn instance_layer_bits(layer: Option<u32>) -> f32 {
-    layer.map_or(0.0, |l| l.min(1 << 24) as f32 + 1.0)
-}
-
 /// The array-map variant of the standard lit, prepass and shadow
 /// pipelines, made when a scene first draws a material with array maps
 /// ([`StandardMaterial::draws_array_maps`]): one material group layout
@@ -521,9 +514,11 @@ pub(crate) struct ArrayMaps {
     pub layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
     pub module: wgpu::ShaderModule,
     pub shadow_module: wgpu::ShaderModule,
-    /// By (side, blended, skinned, effects, dissolve).
-    pub lit:
-        std::collections::HashMap<crate::PbrKey, crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    /// By `(PbrKey, shadow_filter_index)` so changing `shadow_filter` never clears.
+    pub lit: std::collections::HashMap<
+        (crate::PbrKey, usize),
+        crate::deferred::Deferred<wgpu::RenderPipeline>,
+    >,
     /// By (side, skinned, dissolve).
     pub prepass: std::collections::HashMap<
         (crate::Faces, bool, bool),

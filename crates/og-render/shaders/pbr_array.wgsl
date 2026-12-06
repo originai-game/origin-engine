@@ -25,7 +25,7 @@ fn array_layers(instance_layer: u32) {
 
 // The instance's layer plus one (0: the material's).
 fn array_instance_layer(a: InstanceFxIn) -> u32 {
-  return u32(max(look_layer(a.look), 0.0) + 0.5);
+  return look_layer(a.look);
 }
 
 @vertex
@@ -71,7 +71,7 @@ fn fs_prepass(in: PrepassOut, @builtin(front_facing) front_facing: bool) -> Prep
 @fragment
 fn fs_lightmap_array(in: LightmappedOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
   hook_front = select(-1.0, 1.0, front_facing);
-  array_layers(u32(max(look_layer(in.look), 0.0) + 0.5));
+  array_layers(look_layer(in.look));
   return lightmapped_fragment(in);
 }
 
@@ -116,7 +116,7 @@ fn fs_oit_mark(in: VertexOut, @builtin(front_facing) front_facing: bool) {
 fn fs_lightmap_array_oit(in: LightmappedOut, @builtin(front_facing) front_facing: bool) -> OitOutput {
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
-  array_layers(u32(max(look_layer(in.look), 0.0) + 0.5));
+  array_layers(look_layer(in.look));
   return oit_weighted(lightmapped_fragment(in), in.clip.z);
 }
 
@@ -124,7 +124,7 @@ fn fs_lightmap_array_oit(in: LightmappedOut, @builtin(front_facing) front_facing
 fn fs_lightmap_array_oit_list(in: LightmappedOut, @builtin(front_facing) front_facing: bool, @builtin(sample_mask) mask: u32) -> OitOutput {
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
-  array_layers(u32(max(look_layer(in.look), 0.0) + 0.5));
+  array_layers(look_layer(in.look));
   let c = lightmapped_fragment(in);
   oit_store(in.clip, c, mask, in.oit_key);
   return oit_weighted(c, in.clip.z);
@@ -134,7 +134,7 @@ fn fs_lightmap_array_oit_list(in: LightmappedOut, @builtin(front_facing) front_f
 fn fs_lightmap_array_oit_front(in: LightmappedOut, @builtin(front_facing) front_facing: bool) -> OitOutput {
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
-  array_layers(u32(max(look_layer(in.look), 0.0) + 0.5));
+  array_layers(look_layer(in.look));
   let c = lightmapped_fragment(in);
   return oit_hybrid(c, in.clip);
 }
@@ -143,6 +143,6 @@ fn fs_lightmap_array_oit_front(in: LightmappedOut, @builtin(front_facing) front_
 fn fs_lightmap_array_oit_mark(in: LightmappedOut, @builtin(front_facing) front_facing: bool) {
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
-  array_layers(u32(max(look_layer(in.look), 0.0) + 0.5));
+  array_layers(look_layer(in.look));
   oit_front_mark(in.clip, lightmapped_alpha_mark(in));
 }

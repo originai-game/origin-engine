@@ -64,9 +64,10 @@ struct ScatterInstance {
   @location(5) m1: vec3<f32>,
   @location(6) m2: vec3<f32>,
   @location(7) m3: vec3<f32>,
-  // Its look (pbr.wgsl InstanceFxIn): zero for a copy; a model impostor's
-  // carries how much of it is hidden (instance.wgsl look_hidden).
-  @location(8) look: vec4<f32>,
+  // Its look (pbr.wgsl InstanceFxIn): zero for a copy (zw carries bitcast f32
+  // crossfade weights from scatter_cull.wgsl); a model impostor's carries how
+  // much of it is hidden (instance.wgsl look_hidden).
+  @location(8) look: vec4<u32>,
 };
 
 // A foliage mesh's vertex stream (meshlet.rs MeshFoliage, resources.rs

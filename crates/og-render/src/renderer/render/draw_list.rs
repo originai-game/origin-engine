@@ -104,16 +104,19 @@ impl Renderer {
                 && !batch.reveal
                 && self.cache.materials[batch.material].bindless_ok
                 && bt.bind_group().is_some()
-                && bt.pipeline(batch.faces, batch.effects).is_some()
+                && bt
+                    .pipeline(batch.faces, batch.effects, self.frame_features)
+                    .is_some()
         };
         let lightmap_of = |batch: &Batch, physical: bool, batch_oit: Option<oit::Oit>| {
             Self::lightmap_family(&self.lights.lightmaps, batch, physical)
                 .and_then(|f| match batch_oit {
                     Some(m) => self.oit_pipeline(oit::Source::Lightmap(f, batch.faces), m),
-                    None => self
-                        .lights
-                        .lightmaps
-                        .pipeline(f, (batch.faces, batch.blend, batch.effects)),
+                    None => self.lights.lightmaps.pipeline(
+                        f,
+                        (batch.faces, batch.blend, batch.effects),
+                        self.frame_features,
+                    ),
                 })
                 .zip(self.lights.lightmaps.group(batch.mesh))
                 // Where the planar reflection takes a slot, a pass
@@ -166,7 +169,8 @@ impl Renderer {
                     let bkey = (batch.faces, batch.effects);
                     if bindless_pipe_key != Some(bkey) {
                         pass.set_pipeline(
-                            bt.pipeline(batch.faces, batch.effects).expect("checked"),
+                            bt.pipeline(batch.faces, batch.effects, self.frame_features)
+                                .expect("checked"),
                         );
                         bindless_pipe_key = Some(bkey);
                     }

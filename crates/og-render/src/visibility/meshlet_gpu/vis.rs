@@ -13,25 +13,40 @@
 
 use super::{RasterParams, buffer, entry, grow, storage};
 use crate::Side;
+use crate::deferred::{Deferred, Module, Start};
+use crate::pipeline_features::{Features, Variants};
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
-
-/// A pipeline's error scope, until the device answers it.
-type Check = Pin<Box<dyn Future<Output = Option<wgpu::Error>>>>;
 
 /// Uniform stride for `vis_row` dynamic offsets (256-byte universal alignment).
 pub(super) const ROW_OFFSET_STRIDE: u32 = 256;
 
+/// Wraps a visibility-buffer resolve pipeline creation in validation + internal
+/// error scopes and records any device refusal into `refusal`.
+fn checked_resolve_pipeline(
+    device: &wgpu::Device,
+    refusal: &Arc<Mutex<Option<String>>>,
+    build: impl FnOnce() -> wgpu::RenderPipeline,
+) -> wgpu::RenderPipeline {
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let pipeline = build();
+    let mut cx = Context::from_waker(Waker::noop());
+    for mut fut in [Box::pin(validation.pop()), Box::pin(internal.pop())] {
+        if let Poll::Ready(Some(err)) = fut.as_mut().poll(&mut cx) {
+            let mut slot = refusal.lock().unwrap_or_else(|e| e.into_inner());
+            slot.get_or_insert_with(|| err.to_string());
+        }
+    }
+    pipeline
+}
+
 pub(crate) struct VisBuffer {
     layout: wgpu::BindGroupLayout,
     wind_field: wgpu::TextureView,
-    depth: wgpu::ComputePipeline,
-    id: wgpu::ComputePipeline,
-    classify_count: wgpu::ComputePipeline,
-    classify_prefix: wgpu::ComputePipeline,
-    classify_emit: wgpu::ComputePipeline,
+    /// `[raster_depth, raster_id, classify_count, classify_prefix, classify_emit]`.
+    compute: Deferred<[wgpu::ComputePipeline; 5]>,
     params: wgpu::Buffer,
     /// Compact 8 B/px visibility buffer: depth words [0..wh), id words [wh..2*wh).
     words: wgpu::Buffer,
@@ -47,9 +62,9 @@ pub(crate) struct VisBuffer {
     pub(crate) resolve_layout: wgpu::BindGroupLayout,
     resolve_cache: Option<(Vec<wgpu::Buffer>, wgpu::BindGroup)>,
     /// The resolve's lit pipelines by `effects`, and its prepass one.
-    pub(crate) lit: HashMap<bool, wgpu::RenderPipeline>,
-    pub(crate) prepass: Option<wgpu::RenderPipeline>,
-    checks: Vec<Check>,
+    pub(crate) lit: HashMap<bool, Variants<Deferred<wgpu::RenderPipeline>>>,
+    pub(crate) prepass: Option<Deferred<wgpu::RenderPipeline>>,
+    refusal: Arc<Mutex<Option<String>>>,
     refused: Option<String>,
 }
 
@@ -108,31 +123,37 @@ impl VisBuffer {
                 },
             ],
         });
-        let module = crate::gpu::shader_module(
-            device,
-            wgpu::ShaderModuleDescriptor {
-                label: Some("meshlet raster"),
-                source: wgpu::ShaderSource::Wgsl(super::raster_source().into()),
-            },
-        );
+        let module = crate::deferred::module(device, "meshlet raster", super::raster_source());
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("meshlet raster"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = |entry: &str| {
-            crate::traffic::create_compute_pipeline(
-                device,
-                &wgpu::ComputePipelineDescriptor {
-                    label: Some(entry),
-                    layout: Some(&pipeline_layout),
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    cache: crate::pipeline_cache::of(device).as_ref(),
-                },
-            )
-        };
+        let dev = device.clone();
+        let compute = Deferred::anywhere(move || {
+            let module = module.get();
+            let make = |entry: &str| {
+                crate::traffic::create_compute_pipeline(
+                    &dev,
+                    &wgpu::ComputePipelineDescriptor {
+                        label: Some(entry),
+                        layout: Some(&pipeline_layout),
+                        module,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        cache: crate::pipeline_cache::of(&dev).as_ref(),
+                    },
+                )
+            };
+            [
+                make("raster_depth"),
+                make("raster_id"),
+                make("classify_count"),
+                make("classify_prefix"),
+                make("classify_emit"),
+            ]
+        });
+        compute.start();
         let f = wgpu::ShaderStages::FRAGMENT;
         let v = wgpu::ShaderStages::VERTEX;
         let vf = wgpu::ShaderStages::VERTEX_FRAGMENT;
@@ -174,11 +195,7 @@ impl VisBuffer {
         let rw = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
         VisBuffer {
             wind_field,
-            depth: pipeline("raster_depth"),
-            id: pipeline("raster_id"),
-            classify_count: pipeline("classify_count"),
-            classify_prefix: pipeline("classify_prefix"),
-            classify_emit: pipeline("classify_emit"),
+            compute,
             layout,
             params: buffer(
                 device,
@@ -211,7 +228,7 @@ impl VisBuffer {
             resolve_cache: None,
             lit: HashMap::new(),
             prepass: None,
-            checks: Vec::new(),
+            refusal: Arc::new(Mutex::new(None)),
             refused: None,
         }
     }
@@ -221,29 +238,46 @@ impl VisBuffer {
     }
 
     pub fn usable(&mut self) -> bool {
-        let mut cx = Context::from_waker(Waker::noop());
-        let mut refused = None;
-        self.checks.retain_mut(|c| match c.as_mut().poll(&mut cx) {
-            Poll::Ready(Some(e)) => {
-                refused.get_or_insert_with(|| e.to_string());
-                false
+        if self.refused.is_none() {
+            let err = self
+                .refusal
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(e) = err {
+                log::warn!(
+                    "og-render: the device refused the visibility buffer's resolve; its clusters draw on the hardware path: {e}"
+                );
+                self.clear_pipelines();
+                self.refused = Some(e);
             }
-            Poll::Ready(None) => false,
-            Poll::Pending => true,
-        });
-        if let Some(e) = refused {
-            log::warn!(
-                "og-render: the device refused the visibility buffer's resolve; its clusters draw on the hardware path: {e}"
-            );
-            self.checks.clear();
-            self.clear_pipelines();
-            self.refused = Some(e);
         }
         self.ready()
     }
 
     pub fn ready(&self) -> bool {
-        self.refused.is_none() && self.checks.is_empty()
+        self.refused.is_none()
+            && self
+                .refusal
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_none()
+            && self.compute.poll().is_some()
+    }
+
+    pub fn settle(&mut self) {
+        for v in self.lit.values_mut() {
+            v.settle();
+        }
+    }
+
+    pub fn compiling(&self, features: Features) -> bool {
+        self.lit.values().any(|v| v.compiling(features))
+            || self
+                .prepass
+                .as_ref()
+                .is_some_and(|p| p.asked() && p.poll().is_none())
+            || (self.compute.asked() && self.compute.poll().is_none())
     }
 
     pub fn refused(&self) -> Option<&str> {
@@ -380,20 +414,24 @@ impl VisBuffer {
                 },
             ],
         });
+        let Some([depth, id, classify_count, classify_prefix, classify_emit]) = self.compute.get()
+        else {
+            return;
+        };
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("meshlet raster"),
             timestamp_writes: None,
         });
         pass.set_bind_group(0, &group, &[]);
-        for pipeline in [&self.depth, &self.id] {
+        for pipeline in [depth, id] {
             pass.set_pipeline(pipeline);
             pass.dispatch_workgroups_indirect(f.soft_dispatch.0, f.soft_dispatch.1);
         }
-        pass.set_pipeline(&self.classify_count);
+        pass.set_pipeline(classify_count);
         pass.dispatch_workgroups(tx, ty, 1);
-        pass.set_pipeline(&self.classify_prefix);
+        pass.set_pipeline(classify_prefix);
         pass.dispatch_workgroups(1, 1, 1);
-        pass.set_pipeline(&self.classify_emit);
+        pass.set_pipeline(classify_emit);
         pass.dispatch_workgroups(tx, ty, 1);
         drop(pass);
 
@@ -461,77 +499,110 @@ impl VisBuffer {
         &mut self,
         device: &wgpu::Device,
         layouts: [&wgpu::BindGroupLayout; 3],
-        module: &wgpu::ShaderModule,
+        module: &Module,
         effects: impl IntoIterator<Item = bool>,
         prepass: bool,
         samples: u32,
-        filter: (&'static str, f64),
+        features: Features,
     ) {
-        if self.refused.is_some() {
+        if !self.usable() {
             return;
         }
-        let effects: Vec<bool> = effects
-            .into_iter()
-            .filter(|e| !self.lit.contains_key(e))
-            .collect();
-        let prepass = prepass && self.prepass.is_none();
-        if effects.is_empty() && !prepass {
-            return;
-        }
-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("meshlet resolve"),
-            bind_group_layouts: &[
-                Some(layouts[0]),
-                Some(layouts[1]),
-                Some(layouts[2]),
-                Some(&self.resolve_layout),
-            ],
-            immediate_size: 0,
-        });
+        let mut layout: Option<wgpu::PipelineLayout> = None;
+        let declared = module.declared & !Features::EFFECTS;
         for e in effects {
-            self.lit.entry(e).or_insert_with(|| {
-                crate::hdr_pipeline_with(
-                    device,
-                    &[
-                        ("EFFECTS", e as u32 as f64),
-                        ("ANALYTIC", 1.0),
-                        ("DISCARD", 0.0),
-                        filter,
-                    ],
-                    crate::HdrPipeline {
-                        alpha_to_coverage: false,
-                        label: "meshlet resolve",
-                        layout: &layout,
-                        module,
-                        vs: "vs_meshlet_resolve",
-                        fs: "fs_meshlet_resolve",
-                        buffers: &[],
-                        cull: None,
-                        depth_write: true,
-                        depth_compare: crate::LIT_DEPTH_COMPARE,
-                        blend: None,
-                        samples,
-                    },
-                )
+            if let Some(v) = self.lit.get(&e) {
+                v.start(features);
+                continue;
+            }
+            let pl = layout
+                .get_or_insert_with(|| {
+                    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("meshlet resolve"),
+                        bind_group_layouts: &[
+                            Some(layouts[0]),
+                            Some(layouts[1]),
+                            Some(layouts[2]),
+                            Some(&self.resolve_layout),
+                        ],
+                        immediate_size: 0,
+                    })
+                })
+                .clone();
+            let dev = device.clone();
+            let module = module.clone();
+            let refusal = self.refusal.clone();
+            let v = Variants::new(declared, move |f: Features| {
+                let dev = dev.clone();
+                let pl = pl.clone();
+                let module = module.clone();
+                let refusal = refusal.clone();
+                Deferred::anywhere(move || {
+                    let mut constants = f.constants(declared);
+                    constants.push(("EFFECTS", e as u32 as f64));
+                    constants.push(("ANALYTIC", 1.0));
+                    constants.push(("DISCARD", 0.0));
+                    checked_resolve_pipeline(&dev, &refusal, || {
+                        crate::hdr_pipeline_with(
+                            &dev,
+                            &constants,
+                            crate::HdrPipeline {
+                                alpha_to_coverage: false,
+                                label: "meshlet resolve",
+                                layout: &pl,
+                                module: module.get(),
+                                vs: "vs_meshlet_resolve",
+                                fs: "fs_meshlet_resolve",
+                                buffers: &[],
+                                cull: None,
+                                depth_write: true,
+                                depth_compare: crate::LIT_DEPTH_COMPARE,
+                                blend: None,
+                                samples,
+                            },
+                        )
+                    })
+                })
             });
+            v.start(features);
+            self.lit.insert(e, v);
         }
-        if prepass {
-            self.prepass = Some(crate::prepass_pipeline(
-                device,
-                (&layout, &layout),
-                module,
-                Side::Double.into(),
-                false,
-                false,
-                None,
-                Some(("vs_meshlet_resolve", "fs_prepass_meshlet_resolve", true)),
-                &[],
-            ));
+        if prepass && self.prepass.is_none() {
+            let pl = layout
+                .get_or_insert_with(|| {
+                    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("meshlet resolve"),
+                        bind_group_layouts: &[
+                            Some(layouts[0]),
+                            Some(layouts[1]),
+                            Some(layouts[2]),
+                            Some(&self.resolve_layout),
+                        ],
+                        immediate_size: 0,
+                    })
+                })
+                .clone();
+            let dev = device.clone();
+            let module = module.clone();
+            let refusal = self.refusal.clone();
+            let p = Deferred::anywhere(move || {
+                checked_resolve_pipeline(&dev, &refusal, || {
+                    crate::prepass_pipeline(
+                        &dev,
+                        (&pl, &pl),
+                        module.get(),
+                        Side::Double.into(),
+                        false,
+                        false,
+                        None,
+                        Some(("vs_meshlet_resolve", "fs_prepass_meshlet_resolve", true)),
+                        &[],
+                    )
+                })
+            });
+            p.start();
+            self.prepass = Some(p);
         }
-        self.checks.push(Box::pin(validation.pop()));
-        self.checks.push(Box::pin(internal.pop()));
         let _ = self.usable();
     }
 

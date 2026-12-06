@@ -36,8 +36,10 @@ impl Renderer {
                 .get(self.frame_features);
         }
         let key = (b.faces, b.blend, skinned, b.dissolve);
+        let filter_idx = self.frame_features.filter_index();
         if b.array && !physical {
-            return self.lit.array_maps.as_ref().expect("an array batch").lit[&key].get();
+            return self.lit.array_maps.as_ref().expect("an array batch").lit[&(key, filter_idx)]
+                .get();
         }
         match (physical, b.shader) {
             (true, None) => self
@@ -45,13 +47,15 @@ impl Renderer {
                 .physical
                 .as_ref()
                 .expect("a physical batch")
-                .pipelines[&key]
+                .pipelines[&(key, filter_idx)]
                 .get(),
             (true, Some(sh)) => {
                 let hook_key = (b.faces, b.blend, skinned, true);
-                self.cache.physical_hook_pipelines[&(sh, hook_key)].get()
+                self.cache.physical_hook_pipelines[&(sh, hook_key, filter_idx)].get()
             }
-            (false, Some(sh)) => self.cache.hook_pipelines[&(sh, b.faces, b.blend, skinned)].get(),
+            (false, Some(sh)) => {
+                self.cache.hook_pipelines[&(sh, b.faces, b.blend, skinned, filter_idx)].get()
+            }
             (false, None) => self.lit.pbr_pipelines[&key].get(self.frame_features),
         }
     }
@@ -152,7 +156,14 @@ impl Renderer {
             .chain(self.cache.hook_shadow_pipelines.values())
             .chain(array.flat_map(|a| a.shadow.values()))
             .any(|s| s.asked() && s.poll().is_none());
-        varying || once || shadows
+        let async_paths = self.lit.bindless.as_ref().is_some_and(|b| b.compiling(f))
+            || self.lights.lightmaps.compiling(f)
+            || self
+                .visibility
+                .meshlet
+                .as_ref()
+                .is_some_and(|m| m.compiling(f));
+        varying || once || shadows || async_paths
     }
 
     /// Makes the pipelines of one loaded material's batch

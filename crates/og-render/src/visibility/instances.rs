@@ -16,70 +16,87 @@
 use crate::{Instance, RenderError, RenderScene};
 use glam::{Mat4, Vec3};
 
+/// Maximum foliage sway amplitude packed into [`GpuTransform::meta_bits`]
+/// (`[16..24]` unorm8, `0..=255 -> 0.0..=4.0`).
+pub(crate) const SWAY_MAX: f32 = 4.0;
+
+/// Bit 24 of [`GpuTransform::meta_bits`]: set when the instance does NOT
+/// receive shadows (`0` = receives shadows, keeping zero-initialized identity).
+pub(crate) const NO_RECEIVE_SHADOWS_BIT: u32 = 1 << 24;
+
 /// An instance as the GPU reads it, 64 bytes: the x, y and z of its
 /// transform's four columns (`instance.wgsl` `instance_matrix`; their w is
-/// taken as (0, 0, 0, 1): an instance's transform is affine), the
-/// texture-array layer of an array-map material's instance plus one and
-/// whether it receives shadows ([`layer_bits`]) and its look ([`fx_bits`];
-/// with the layer, `InstanceFxIn` in pbr.wgsl).
+/// taken as (0, 0, 0, 1): an instance's transform is affine), followed by
+/// four lossless integer-packed `u32` words (`InstanceFxIn` `look: vec4<u32>`):
+/// - `meta_bits`: `[0..16]` array-map layer + 1 (`0` = material default),
+///   `[16..24]` foliage sway (`unorm8` over `0..=4.0`), `[24]` no-receive-shadows
+///   flag (`0` = receives shadows, `1` = unshadowed).
+/// - `fx_packed`: `[0..8]` flash amount (`unorm8`, full 8-bit precision even
+///   during fade), `[8..16]` outline group (`0` = none, `1..=255`), `[16..24]`
+///   hidden fade steps (`0..=255`), `[24]` cross-fade out flag.
+/// - `flash_rgb`: flash colour `8:8:8` in low 24 bits.
+/// - `tint_rgb`: tint distance from white `8:8:8` in low 24 bits (`0` = white).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct GpuTransform {
     pub columns: [[f32; 3]; 4],
-    pub layer: f32,
-    pub fx: [f32; 3],
+    pub meta_bits: u32,
+    pub fx_packed: u32,
+    pub flash_rgb: u32,
+    pub tint_rgb: u32,
 }
 
-/// An instance's look as the lit shaders read it (pbr.wgsl `InstanceFxIn`
-/// y, z and w): the flash amount, the flash colour and the tint's distance
-/// from white, each colour 8:8:8 in an integer below 2^24 (exact in an f32,
-/// so a copy through GPU culling keeps it). [`crate::InstanceFx::NONE`] is
-/// all zeros, as an instance record that never had a look.
-pub(crate) fn fx_bits(fx: &crate::InstanceFx) -> [f32; 3] {
-    let pack = |c: Vec3| {
+const _: () = assert!(std::mem::size_of::<GpuTransform>() == 64);
+
+/// Packs an instance's look (`fx_packed`, `flash_rgb`, `tint_rgb`) into three
+/// lossless `u32` words (`pbr.wgsl` `InstanceFxIn` `look.yzw`).
+/// [`crate::InstanceFx::NONE`] is `[0, 0, 0]`, matching zero-initialized memory.
+pub(crate) fn fx_bits(fx: &crate::InstanceFx) -> [u32; 3] {
+    let pack_rgb = |c: Vec3| -> u32 {
         let q = |x: f32| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
-        ((q(c.x) << 16) | (q(c.y) << 8) | q(c.z)) as f32
+        (q(c.x) << 16) | (q(c.y) << 8) | q(c.z)
     };
-    let flash = if fx.flash.is_finite() {
-        fx.flash.clamp(0.0, 1.0)
+    let flash_q = if fx.flash.is_finite() {
+        (fx.flash.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
     } else {
-        0.0
-    };
-    let color = if flash > 0.0 {
-        pack(fx.flash_color)
+        0
+    } & 0xFF;
+    let flash_rgb = if flash_q > 0 {
+        pack_rgb(fx.flash_color)
     } else {
-        0.0
+        0
     };
-    // The outline group rides in the flash word's even part, 2 a group
-    // (pbr.wgsl `look_flash_amount`, `look_outline`): an exact integer plus
-    // the flash's fraction, so an instance without a group carries what it
-    // did before groups existed.
     let group = match fx.outline {
-        0 => 0.0,
-        g => (1 + g % 255) as f32,
-    };
-    // How much of a model fading in is still hidden rides above the group,
-    // 512 a step, with whether it fades out against another in the step's
-    // bit 8 (instance.wgsl `look_hidden_steps`): a whole instance carries
-    // what it did before, and the word stays below 2^18, so the flash
-    // keeps six bits of its fraction while the instance fades.
-    let hidden = fx.hidden_bits() as f32;
-    [
-        flash + 2.0 * group + 512.0 * hidden,
-        color,
-        pack(Vec3::ONE - fx.tint.clamp(Vec3::ZERO, Vec3::ONE)),
-    ]
+        0 => 0u32,
+        g => 1 + g % 255,
+    } & 0xFF;
+    // Bits [16..24]: hidden steps (0..=255); bit [24]: fade_cross (bit 8 of hidden_bits).
+    let hidden = fx.hidden_bits() & 0x1FF;
+    let fx_packed = flash_q | (group << 8) | (hidden << 16);
+    let tint_rgb = pack_rgb(Vec3::ONE - fx.tint.clamp(Vec3::ZERO, Vec3::ONE));
+    [fx_packed, flash_rgb, tint_rgb]
 }
 
-/// [`GpuTransform::layer`] (pbr.wgsl `InstanceFxIn` x): an array-map run's
-/// instance layer plus one (`material::instance_layer_bits`; 0, the
-/// material's own, in every other run), as is when the instance receives
-/// shadows, else negated less one (pbr.wgsl `look_layer` and
-/// `look_receives`). An instance that receives carries what it did before
-/// the flag existed, and the value stays an exact integer in an f32 for
-/// every layer below 2^23 (a texture array holds at most 2048).
-pub(crate) fn layer_bits(layer: f32, receive_shadows: bool) -> f32 {
-    if receive_shadows { layer } else { -1.0 - layer }
+/// Packs [`GpuTransform::meta_bits`] (`InstanceFxIn` `look.x`):
+/// - `[0..16]`: optional array-map layer plus one (`None` -> `0`, material default)
+/// - `[16..24]`: foliage sway (`unorm8` mapped over `0.0..=SWAY_MAX`)
+/// - `[24]`: `NO_RECEIVE_SHADOWS_BIT` when `!receive_shadows`
+///
+/// Material layer and foliage sway occupy independent bit ranges, eliminating
+/// any mutual exclusion while keeping `[0u32; 4]` as the default identity.
+pub(crate) fn meta_bits(material_layer: Option<u32>, sway: f32, receive_shadows: bool) -> u32 {
+    let layer = material_layer.map_or(0u32, |l| l.min(65_534) + 1) & 0xFFFF;
+    let sway_q = if sway.is_finite() {
+        ((sway.clamp(0.0, SWAY_MAX) / SWAY_MAX) * 255.0 + 0.5) as u32
+    } else {
+        0
+    } & 0xFF;
+    let no_shadow = if receive_shadows {
+        0
+    } else {
+        NO_RECEIVE_SHADOWS_BIT
+    };
+    layer | (sway_q << 16) | no_shadow
 }
 
 /// The columns of `m` as the GPU reads them ([`GpuTransform::columns`]).
@@ -94,12 +111,14 @@ pub(crate) fn gpu_columns(m: &Mat4) -> [[f32; 3]; 4] {
     ]
 }
 
-/// `m` as the GPU reads it, layer 0, no look ([`GpuTransform`]).
+/// `m` as the GPU reads it, default layer/sway/shadows, no look ([`GpuTransform`]).
 pub(crate) fn gpu_transform(m: &Mat4) -> GpuTransform {
     GpuTransform {
         columns: gpu_columns(m),
-        layer: 0.0,
-        fx: [0.0; 3],
+        meta_bits: 0,
+        fx_packed: 0,
+        flash_rgb: 0,
+        tint_rgb: 0,
     }
 }
 
@@ -155,21 +174,18 @@ fn run_transform(m: &Mat4, inst: &Instance, run: &Run) -> GpuTransform {
         Some(d) => gpu_transform(&(*m * d)),
         None => gpu_transform(m),
     };
-    t.layer = run_layer(inst, run);
-    t.fx = fx_bits(&inst.fx);
+    let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&inst.fx);
+    t.meta_bits = run_meta(inst, run);
+    t.fx_packed = fx_packed;
+    t.flash_rgb = flash_rgb;
+    t.tint_rgb = tint_rgb;
     t
 }
 
-/// An instance's [`GpuTransform::layer`] in `run`.
-fn run_layer(inst: &Instance, run: &Run) -> f32 {
-    // A run without array maps carries the instance's sway there instead
-    // (meshlet_sway.wgsl reads it for foliage meshes alone).
-    let layer = if run.array {
-        crate::material::instance_layer_bits(inst.material_layer)
-    } else {
-        inst.sway.max(0.0)
-    };
-    layer_bits(layer, inst.receive_shadows)
+/// An instance's [`GpuTransform::meta_bits`] in `run`.
+fn run_meta(inst: &Instance, run: &Run) -> u32 {
+    let layer = if run.array { inst.material_layer } else { None };
+    meta_bits(layer, inst.sway, inst.receive_shadows)
 }
 
 /// The sorted instances of the last frame and what was derived from them.
@@ -802,26 +818,29 @@ impl SortedInstances {
                     let i = self.order[k] as usize;
                     let inst = &instances[i];
                     let fx = if same_fx(&self.seen[i].fx, &inst.fx) {
-                        self.transforms[k].fx
+                        let t = &self.transforms[k];
+                        [t.fx_packed, t.flash_rgb, t.tint_rgb]
                     } else {
                         fx_bits(&inst.fx)
                     };
                     self.seen[i] = *inst;
                     let m = &inst.transform;
                     if same_bits(m, &self.matrices[k]) {
-                        // An array run's layer, whether an instance receives
+                        // An array run's layer, sway, whether an instance receives
                         // shadows and its look may change on their own.
-                        let (layer, seen) = (run_layer(inst, run), look(inst));
+                        let (meta, seen) = (run_meta(inst, run), look(inst));
                         let t = &mut self.transforms[k];
-                        if layer.to_bits() != t.layer.to_bits()
-                            || fx.map(f32::to_bits) != t.fx.map(f32::to_bits)
+                        if meta != t.meta_bits
+                            || fx != [t.fx_packed, t.flash_rgb, t.tint_rgb]
                             || seen != self.looks[k]
                         {
                             self.looks[k] = seen;
                             self.changed.push(k as u32);
                         }
-                        t.layer = layer;
-                        t.fx = fx;
+                        t.meta_bits = meta;
+                        t.fx_packed = fx[0];
+                        t.flash_rgb = fx[1];
+                        t.tint_rgb = fx[2];
                         continue;
                     }
                     if mirrors(m) != run.mirrored {
@@ -833,8 +852,10 @@ impl SortedInstances {
                             Some(d) => gpu_columns(&(*m * d)),
                             None => gpu_columns(m),
                         },
-                        layer: run_layer(inst, run),
-                        fx,
+                        meta_bits: run_meta(inst, run),
+                        fx_packed: fx[0],
+                        flash_rgb: fx[1],
+                        tint_rgb: fx[2],
                     };
                     self.matrices[k] = *m;
                     self.looks[k] = look(inst);
@@ -865,5 +886,57 @@ impl SortedInstances {
             self.sphere_box = fold_box(None, self.spheres.iter().copied());
         }
         Some(changed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gpu_transform_v2_layout_and_zero_identity() {
+        assert_eq!(std::mem::size_of::<GpuTransform>(), 64);
+        let zero = GpuTransform::default();
+        assert_eq!(zero.meta_bits, 0);
+        assert_eq!(zero.fx_packed, 0);
+        assert_eq!(zero.flash_rgb, 0);
+        assert_eq!(zero.tint_rgb, 0);
+        assert_eq!(meta_bits(None, 0.0, true), 0);
+        assert_eq!(fx_bits(&crate::InstanceFx::NONE), [0, 0, 0]);
+    }
+
+    #[test]
+    fn meta_bits_packs_layer_sway_and_shadows_independently() {
+        // Array-map layer 42 AND foliage sway 1.5 AND no shadows coexist losslessly.
+        let packed = meta_bits(Some(42), 1.5, false);
+        assert_eq!(packed & 0xFFFF, 43); // layer + 1
+        let sway_unpacked = ((packed >> 16) & 0xFF) as f32 * (SWAY_MAX / 255.0);
+        assert!((sway_unpacked - 1.5).abs() < SWAY_MAX / 255.0);
+        assert_ne!(packed & NO_RECEIVE_SHADOWS_BIT, 0);
+
+        let with_shadows = meta_bits(Some(42), 1.5, true);
+        assert_eq!(with_shadows & 0xFFFF, 43);
+        assert_eq!(with_shadows & NO_RECEIVE_SHADOWS_BIT, 0);
+    }
+
+    #[test]
+    fn fx_bits_preserves_full_8bit_flash_during_fade_and_outline() {
+        let fx = crate::InstanceFx {
+            flash: 173.0 / 255.0,
+            flash_color: Vec3::new(1.0, 0.5, 0.0),
+            tint: Vec3::new(0.25, 0.75, 1.0),
+            outline: 19,
+            reveal: 0.35,
+            fade_out: true,
+        };
+        let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&fx);
+        // Full 8-bit flash precision preserved even with fade + outline active!
+        assert_eq!(fx_packed & 0xFF, 173);
+        assert_eq!((fx_packed >> 8) & 0xFF, 20); // 1 + 19 % 255
+        let hidden = (fx_packed >> 16) & 0x1FF;
+        assert_eq!(hidden, fx.hidden_bits());
+        assert_ne!(hidden & 256, 0); // fade_out cross bit preserved
+        assert_eq!(flash_rgb, (255 << 16) | (128 << 8));
+        assert_ne!(tint_rgb, 0);
     }
 }

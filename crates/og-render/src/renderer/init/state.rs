@@ -424,8 +424,10 @@ impl StripState {
         samples: u32,
         diagnostic: bool,
         shaders: &[MaterialShader],
-        filter: (&'static str, f64),
+        features: crate::pipeline_features::Features,
     ) {
+        let filter = features.filter_constant();
+        let filter_idx = features.filter_index();
         for run in runs {
             let Some(hook) = run.hook else {
                 continue;
@@ -436,7 +438,7 @@ impl StripState {
             } else {
                 run.look
             };
-            let key = (points, look, samples, hook);
+            let key = (points, look, samples, hook, filter_idx);
             if self.hook_pipelines.contains_key(&key) {
                 continue;
             }

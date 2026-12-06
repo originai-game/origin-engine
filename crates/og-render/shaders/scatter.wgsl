@@ -69,7 +69,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   let model = scatter_shrunk(instance_matrix(i.m0, i.m1, i.m2, i.m3), size);
   var o: ScatterOut;
   o.fade = scatter_near(i.m3);
-  o.keep = i.look.zw;
+  o.keep = bitcast<vec2<f32>>(i.look.zw);
   o.object = clump_id(i.m3);
   let scale = length(i.m1) * size;
   // A leaf in its year: drawn in to its anchor while in bud or fallen.

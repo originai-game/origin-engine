@@ -24,7 +24,7 @@ struct CardIn {
   @location(5) m1: vec3<f32>,
   @location(6) m2: vec3<f32>,
   @location(7) m3: vec3<f32>,
-  @location(8) look: vec4<f32>,
+  @location(8) look: vec4<u32>,
 };
 
 fn card_views() -> u32 { return max(u32(scatter.fade.z), 1u); }
@@ -164,7 +164,6 @@ fn card_part(part: f32) -> vec4<f32> {
 }
 
 // A colour packed 8:8:8 (instances.rs fx_bits; pbr.wgsl look_rgb).
-fn card_rgb(packed: f32) -> vec3<f32> {
-  let u = u32(packed);
+fn card_rgb(u: u32) -> vec3<f32> {
   return vec3<f32>(f32((u >> 16u) & 255u), f32((u >> 8u) & 255u), f32(u & 255u)) / 255.0;
 }

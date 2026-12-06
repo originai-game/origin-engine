@@ -38,7 +38,7 @@ struct LeanOut {
   @location(1) normal: vec3<f32>,
   @location(2) color: vec4<f32>,
   // The instance's look (pbr.wgsl InstanceFxIn).
-  @location(3) @interpolate(flat, either) look: vec4<f32>,
+  @location(3) @interpolate(flat, either) look: vec4<u32>,
 };
 
 @vertex
