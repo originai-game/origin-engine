@@ -88,13 +88,13 @@ pub(crate) fn describe_query(query: u32, from: u32) -> u32 {
             let h = first.wrapping_add(k);
             let (_, r) = t.views.get(h)?;
             let (start, n) = r.types;
-            Some(crate::data_plane::wire_v2::Mqp2Archetype {
+            Some(crate::data_plane::wire::MqpArchetype {
                 view_handle: h,
                 count: r.count,
                 types: &t.view_types[start as usize..(start + n) as usize],
             })
         });
-        crate::data_plane::wire_v2::write_mqp2_slice_iter(total, tick, epoch, iter)
+        crate::data_plane::wire::write_mqp_slice_iter(total, tick, epoch, iter)
     })
 }
 

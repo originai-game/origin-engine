@@ -28,7 +28,7 @@ og-play = { path = "../og-play" }
 og-audio = { path = "../og-audio" }
 # og-ui's new core: every document runs on it.
 og-ui-model = { path = "../og-ui-model" }
-og-ui-next = { path = "../og-ui-next" }
+og-ui = { path = "../og-ui" }
 # Text shaping, run-time glyphs and fonts (`shaping`).
 og-text = { path = "../og-text", default-features = false }
 # og.load.fontInfo's family, weight and axes, from the font file.

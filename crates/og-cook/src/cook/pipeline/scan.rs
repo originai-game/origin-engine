@@ -117,7 +117,7 @@ pub(crate) fn scan_with(
         for f in look::styles().iter().filter(|f| {
             f.id()
                 .strip_suffix(".ts")
-                .is_some_and(|id| og_ui_next::pack::DEFAULT_FONT_ASSETS.contains(&id))
+                .is_some_and(|id| og_ui::pack::DEFAULT_FONT_ASSETS.contains(&id))
         }) {
             builtins.insert(f.id().to_string(), f.bytes());
         }
@@ -127,7 +127,7 @@ pub(crate) fn scan_with(
     // images, only those a `nine-<name>` class or the code names join here.
     // Evaluated declarations add their own resource closure below.
     {
-        let pack = og_ui_next::pack::Layer::default_pack();
+        let pack = og_ui::pack::Layer::default_pack();
         // A TSX UI can name only a default pack slot. Its effects are roots
         // whose evaluated declarations select the resources they draw.
         let drawn: BTreeSet<&str> = [&pack.materials, &pack.effects]
@@ -141,7 +141,7 @@ pub(crate) fn scan_with(
         let mut nine = code.nine.clone();
         // The packs the bundle holds (the game's own, a look's built-in
         // one): the classes their variants write, and the images they have.
-        let layers: Vec<og_ui_next::pack::Layer> = packs
+        let layers: Vec<og_ui::pack::Layer> = packs
             .iter()
             .filter(|s| s.kind == &ui_packs::PACK)
             .map(ui_packs::pack_layer)
@@ -163,7 +163,7 @@ pub(crate) fn scan_with(
             .collect();
         for name in &nine {
             if !name.is_empty()
-                && name != og_ui_next::pack::NINE_NONE
+                && name != og_ui::pack::NINE_NONE
                 && !have.iter().any(|image| image.starts_with(name.as_str()))
             {
                 warnings.push(format!(

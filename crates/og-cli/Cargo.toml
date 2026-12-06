@@ -39,7 +39,7 @@ serde_json = "1"
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 # `og add style` starts a new style from the prototype's palette and radii.
 # `og check`'s class check over a game's TSX.
-og-ui-next = { path = "../og-ui-next" }
+og-ui = { path = "../og-ui" }
 nsh-jsx = { path = "../../third_party/nsh-jsx" }
 # og inspect compare's FLIP and the agents' captures (og-probe's frame module).
 og-probe = { path = "../og-probe", default-features = false }

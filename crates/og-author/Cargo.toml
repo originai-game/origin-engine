@@ -20,7 +20,7 @@ og-generation = { path = "../og-generation", features = ["offline"] }
 og-i18n = { path = "../og-i18n" }
 og-story = { path = "../og-story" }
 og-timeline = { path = "../og-timeline", features = ["import"] }
-og-ui-next = { path = "../og-ui-next", features = ["source"] }
+og-ui = { path = "../og-ui", features = ["source"] }
 glam = { workspace = true }
 ring = "0.17"
 blake3 = "1.8.7"

@@ -29,7 +29,7 @@ export interface BinaryQueryPage {
  * Decodes a binary `MQP2` query page directly from `SHARED_BYTES[SCRATCH_OFFSET..]`
  * using `Uint32Array` loads (zero `TextDecoder`, zero `OGWire` map keys).
  */
-export function readMqp2Page(): BinaryQueryPage {
+export function readMqpPage(): BinaryQueryPage {
   const w = words();
   const base = SCRATCH_OFFSET >>> 2;
   const magic = w[base]!;

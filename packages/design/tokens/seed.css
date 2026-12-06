@@ -2,7 +2,7 @@
    derives every ground, surface, ink, accent, glass, metal and team role from.
    A style pack or game sets seeds (`og.ui.configure({ seeds })` or a theme's
    `color` block), never individual derived colours. The engine's Rust OKLCH
-   palette generator (og-ui-next) derives complete perceptual tonal ramps and
+   palette generator (og-ui) derives complete perceptual tonal ramps and
    contrast-verified ink pairs for the one palette a style draws with. */
 :root {
   --seed-primary: #f4f6fa;

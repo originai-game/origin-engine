@@ -16,7 +16,7 @@
 
 use crate::engine::Engine;
 use og_text::fonts::{Collection, FaceId, GenericFamily};
-use og_ui_next::pack::Layer;
+use og_ui::pack::Layer;
 use std::collections::BTreeMap;
 
 /// The text roles, as a theme's `fontFamily` names them and as UiDesc
@@ -96,7 +96,7 @@ pub(crate) fn configure(eng: &Engine, style_fonts: &[usize], chain: &[usize]) {
     let style = font_of("style");
     let layer = style
         .and_then(|i| eng.assets.borrow().styles.get(i).map(|s| s.id.clone()))
-        .and_then(|id| super::ui_next::pack_layer(eng.id, &id));
+        .and_then(|id| super::ui::pack_layer(eng.id, &id));
     let default = Layer::default_pack();
     let mut rs = eng.render.borrow_mut();
     let faces = &mut rs.ui_faces;

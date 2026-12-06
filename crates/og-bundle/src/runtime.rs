@@ -520,7 +520,7 @@ impl Bundle {
         Ok(material)
     }
 
-    /// A style pack's native payload, decoded by og-ui-next's Layer::from_bytes.
+    /// A style pack's native payload, decoded by og-ui's Layer::from_bytes.
     pub fn pack_data(&self, id: &str, bytes: &[u8]) -> Result<Vec<u8>, LoadError> {
         let blob = self.blob::<format::Pack>(id, bytes)?;
         let meta = one::<format::PackMeta>(&blob)?;
@@ -534,7 +534,7 @@ impl Bundle {
         Ok(data.to_vec())
     }
 
-    /// A UI layout's native payload, decoded by og-ui-next's Layout::from_bytes.
+    /// A UI layout's native payload, decoded by og-ui's Layout::from_bytes.
     pub fn layout_data(&self, id: &str, bytes: &[u8]) -> Result<Vec<u8>, LoadError> {
         let blob = self.blob::<format::UiLayout>(id, bytes)?;
         let meta = one::<format::LayoutMeta>(&blob)?;

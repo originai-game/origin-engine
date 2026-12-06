@@ -3,7 +3,7 @@ use super::super::ContentRef;
 use og_core::reflect::source::InputSchema;
 use std::sync::OnceLock;
 
-pub type PackInput = og_ui_next::pack::input::PackInput<ContentRef>;
+pub type PackInput = og_ui::pack::input::PackInput<ContentRef>;
 
 pub fn schema() -> &'static InputSchema<PackInput> {
     static SCHEMA: OnceLock<InputSchema<PackInput>> = OnceLock::new();

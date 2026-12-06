@@ -160,7 +160,7 @@ pub fn pages(
         "The engine's default UI pack: what every game's UI is drawn in until the game states its own. project.ts `ui.seeds` recolours it (`primary`, `accent`, `neutral`, `danger`, `warn`, `success`, `info`, `team`, each `#rrggbb`); a recipe of the game's own restyles it: a `file.theme` in `content/styles/` stating its colours, one value per dimension (`og api show file:theme`, `og api list --kind dimension`) and its surfaces as slot classes in `pack.variants`, named by project.ts `ui.pack`. The engine ships no recipe: the game writes its own.",
     ));
     // The default pack's HUD effects, by the class that plays each.
-    for (name, file, about) in og_ui_next::pack::design::EFFECTS {
+    for (name, file, about) in og_ui::pack::design::EFFECTS {
         let kind = if file.ends_with(".vfx") {
             "a composed effect (`file.vfx`)"
         } else {

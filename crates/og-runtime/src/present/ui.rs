@@ -6,8 +6,8 @@
 //! paint pass draws at the UI's layer (`widgets::emit`).
 
 use crate::host::wire;
-use og_ui_next::pack::Pack;
-use og_ui_next::tree::Tree;
+use og_ui::pack::Pack;
+use og_ui::tree::Tree;
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -27,14 +27,14 @@ pub(crate) struct Spans {
     pub elements: usize,
 }
 
-pub(crate) struct Next {
+pub(crate) struct Ui {
     /// The style pack the resolver lays over the defaults (its id), if any.
     pack: Option<String>,
     /// The composed declarative UI layout active on this tree (engine defaults
     /// → active style pack → configured `UiDesc.layout`), refreshed on resolve.
-    layout: og_ui_next::layout::Layout,
+    layout: og_ui::layout::Layout,
     tree: Option<Tree>,
-    /// What the tree's class resolver was made for ([`Next::sized`]): the
+    /// What the tree's class resolver was made for ([`Ui::sized`]): the
     /// pack, the layout, the seeds ([`configured_seeds`]),
     /// high contrast, the UI box's size class and its exact size when a class
     /// reads it.
@@ -64,15 +64,15 @@ pub(crate) struct Next {
     pub(crate) draws: bool,
     /// The screen transition cover a timeline set this tick, taken at its
     /// end ([`cover`]).
-    cover: Option<og_ui_next::cover::Cover>,
+    cover: Option<og_ui::cover::Cover>,
     /// The virtual cursor og.ui.setVirtualCursor declared this tick,
     /// taken at its end.
-    vcursor: Option<og_ui_next::tree::VirtualCursorDesc>,
+    vcursor: Option<og_ui::tree::VirtualCursorDesc>,
     /// The pack's sounds with their clips loaded, by scope and event,
     /// loaded with its images ([`pack_images`]).
-    sounds: Rc<og_ui_next::tree::SoundTable>,
+    sounds: Rc<og_ui::tree::SoundTable>,
     /// The pack's haptics by scope and event, loaded with its images.
-    haptics_table: Rc<og_ui_next::tree::HapticTable>,
+    haptics_table: Rc<og_ui::tree::HapticTable>,
     /// Warnings of a build an op batch made, for the tick's end.
     held: Vec<String>,
     /// Opaque OGWire presentation checkpoint; values and graph live in TS.
@@ -89,7 +89,7 @@ pub(crate) struct Next {
     /// Whether the body font draws (has a handle in the scene).
     font: bool,
     /// The accessibility tree the host's mirror was last sent.
-    a11y: og_ui_next::a11y::Tree,
+    a11y: og_ui::a11y::Tree,
     /// The render state's textures by Texture handle index, as of this
     /// frame: what the tree's images resolve their sources against (the
     /// tree paints while the render state is borrowed).
@@ -126,7 +126,7 @@ pub(crate) struct Next {
     /// og.ui.feedback's plays and haptic patterns since they were taken,
     /// its picks' generator, and the player's haptic strength
     /// (og.ui.setHaptics, 0 to 1).
-    plays: Vec<og_ui_next::tree::Play>,
+    plays: Vec<og_ui::tree::Play>,
     haptics: Vec<og_ui_model::Haptic>,
     feedback_rng: u64,
     pub(crate) haptic_strength: f32,
@@ -160,7 +160,7 @@ fn layout_settings(
     engine: u32,
     frame: &crate::bind::modules::UiFrame,
     text_scale: f32,
-    layout: &og_ui_next::layout::Layout,
+    layout: &og_ui::layout::Layout,
 ) {
     let v = frame.viewport();
     tree.resize(v.width, v.height);
@@ -205,16 +205,16 @@ fn allocations() -> usize {
     og_core::alloc::thread_allocations()
 }
 
-impl Next {
+impl Ui {
     pub(crate) fn invalidate_resolver(&mut self) {
         self.resolved = None;
         self.images_for = None;
     }
 
-    pub(crate) fn new() -> Next {
-        Next {
+    pub(crate) fn new() -> Ui {
+        Ui {
             pack: None,
-            layout: og_ui_next::layout::Layout::builtin_default(),
+            layout: og_ui::layout::Layout::builtin_default(),
             tree: None,
             resolved: None,
             sized: Rc::default(),
@@ -242,7 +242,7 @@ impl Next {
             haptics: Vec::new(),
             feedback_rng: 0,
             haptic_strength: 1.0,
-            a11y: og_ui_next::a11y::Tree::new(),
+            a11y: og_ui::a11y::Tree::new(),
             textures: Rc::default(),
             materials: Rc::default(),
             pack_materials: BTreeMap::new(),
@@ -374,7 +374,7 @@ impl Next {
 
     /// The sounds the tree's controls, effects and og.ui.feedback played
     /// this frame (the pack's and the effects').
-    pub(crate) fn take_sounds(&mut self) -> Vec<og_ui_next::tree::Play> {
+    pub(crate) fn take_sounds(&mut self) -> Vec<og_ui::tree::Play> {
         let mut out = std::mem::take(&mut self.plays);
         if let Some(t) = self.tree.as_mut() {
             out.extend(t.take_sounds());
@@ -383,11 +383,11 @@ impl Next {
     }
 
     /// og.ui.feedback: UI event `event`'s pack sound (falling back along
-    /// [`og_ui_next::pack::sound_fallback`]), its pitch at `rise` of its
+    /// [`og_ui::pack::sound_fallback`]), its pitch at `rise` of its
     /// range when given, and its haptic pattern at the player's strength.
     pub(crate) fn feedback(&mut self, event: &str, rise: Option<f32>) {
         let table = self.sounds.get("");
-        let cue = std::iter::successors(Some(event), |ev| og_ui_next::pack::sound_fallback(ev))
+        let cue = std::iter::successors(Some(event), |ev| og_ui::pack::sound_fallback(ev))
             .find_map(|ev| table?.get(ev));
         if let Some(play) = cue.and_then(|c| c.pick(&mut self.feedback_rng, rise)) {
             self.plays.push(play);
@@ -395,7 +395,7 @@ impl Next {
         let h_table = self.haptics_table.get("");
         let mut h = std::iter::successors(Some(event), |ev| {
             (*ev != "tick")
-                .then(|| og_ui_next::pack::sound_fallback(ev))
+                .then(|| og_ui::pack::sound_fallback(ev))
                 .flatten()
         })
         .find_map(|ev| h_table?.get(ev).copied())
@@ -403,7 +403,7 @@ impl Next {
             if matches!(event, "hover" | "focus" | "tick") {
                 og_ui_model::Haptic::NONE
             } else {
-                std::iter::successors(Some(event), |ev| og_ui_next::pack::sound_fallback(ev))
+                std::iter::successors(Some(event), |ev| og_ui::pack::sound_fallback(ev))
                     .map(og_ui_model::event_haptic)
                     .find(|h| h.count > 0)
                     .unwrap_or(og_ui_model::Haptic::NONE)
@@ -465,13 +465,13 @@ impl Next {
         (faces, atlas, icons): (
             &mut super::faces::Faces,
             &mut og_render::glyphs::Atlas,
-            &og_ui_next::icons::IconAtlas,
+            &og_ui::icons::IconAtlas,
         ),
-        view: Option<og_ui_next::view::WorldView>,
+        view: Option<og_ui::view::WorldView>,
         (textures, size_of): (&[og_render::TextureHandle], &TextureSize<'_>),
         (time, tick): (f64, u64),
         tps: u32,
-        effects: &dyn Fn(f64) -> Option<og_ui_next::tree::EffectSource>,
+        effects: &dyn Fn(f64) -> Option<og_ui::tree::EffectSource>,
         now: &dyn Fn() -> f64,
         world: Option<&dyn Fn(u64) -> Option<og_core::glam::Vec3>>,
         occluded: &mut dyn FnMut(og_core::glam::Vec3, og_core::glam::Vec3, Option<u64>) -> bool,
@@ -480,7 +480,7 @@ impl Next {
         let mut warnings = std::mem::take(&mut self.held);
         let settings = settings_of(engine);
         // The game's pack over the defaults: a switch resolves every
-        // node's classes again ([`Next::resolve`]).
+        // node's classes again ([`Ui::resolve`]).
         self.pack = style_id(engine);
         // A timeline's transition covers the frame with no UI mounted too:
         // an empty tree draws it.
@@ -551,10 +551,10 @@ impl Next {
         tree.place_anchors(|target, lift, ask| {
             let (view, world) = (view.as_ref()?, world?);
             let (p, skip) = match target {
-                og_ui_next::tree::AnchorTarget::Entity(bits) => (world(bits)?, Some(bits)),
-                og_ui_next::tree::AnchorTarget::Point(p) => (p.into(), None),
+                og_ui::tree::AnchorTarget::Entity(bits) => (world(bits)?, Some(bits)),
+                og_ui::tree::AnchorTarget::Point(p) => (p.into(), None),
                 // The tree places a node anchored to a UI node itself.
-                og_ui_next::tree::AnchorTarget::Node(_) => return None,
+                og_ui::tree::AnchorTarget::Node(_) => return None,
             };
             let world_point = p.to_array();
             let p = p + og_core::glam::Vec3::from(lift);
@@ -598,13 +598,13 @@ impl Next {
         // shows (its A the button, its right stick the wheel).
         let g = &input.gamepad;
         let a = og_input::frame::GamepadFrame::A;
-        let mut pad = og_ui_next::tree::CursorPad {
+        let mut pad = og_ui::tree::CursorPad {
             stick: [g.stick.x, g.stick.y],
             stick_r: [g.stick_r.x, g.stick_r.y],
             a_pressed: g.pressed & a != 0,
             a_held: g.held & a != 0,
         };
-        let mut ptr = og_ui_next::tree::CursorPointer {
+        let mut ptr = og_ui::tree::CursorPointer {
             x: input.pointer.x,
             y: input.pointer.y,
             inside: input.pointer_inside,
@@ -655,7 +655,7 @@ impl Next {
             // An assistive technology's (or an agent's) requests come
             // first, so text typed in the same frame goes where it focused.
             for ask in &input.a11y {
-                let Some(node) = og_ui_next::a11y::target(&ask.path) else {
+                let Some(node) = og_ui::a11y::target(&ask.path) else {
                     continue;
                 };
                 match ask.act {
@@ -826,21 +826,21 @@ pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
             if !patch.stores {
                 eng.render
                     .borrow_mut()
-                    .ui_next
-                    .get_or_insert_with(|| Box::new(Next::new()))
+                    .ui
+                    .get_or_insert_with(|| Box::new(Ui::new()))
                     .draws = true;
                 pack_images(world);
             }
             let (reply, tables) = {
                 let mut rs = eng.render.borrow_mut();
                 let super::extract::RenderState {
-                    ui_next,
+                    ui,
                     ui_draw,
                     ui_faces,
                     scene,
                     ..
                 } = &mut *rs;
-                let next = ui_next.get_or_insert_with(|| Box::new(Next::new()));
+                let next = ui.get_or_insert_with(|| Box::new(Ui::new()));
                 next.sync_materials(ui_draw, scene);
                 if patch.stores {
                     let checkpoint = if next.store_restored {
@@ -879,7 +879,7 @@ pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
     }
 }
 
-impl Next {
+impl Ui {
     pub(crate) fn sync_materials(
         &mut self,
         draw: &super::ui_draw::UiDrawState,
@@ -955,7 +955,7 @@ impl Next {
 
 /// Applies a binary `CMD_UI_PATCH_SLICE (0x000B)` payload from `TickCommandBuffer`.
 /// Payload layout matches `TickCommandEncoder::pushUiPatchSlice`:
-/// `[byte_len: u32 (LE)][UiOpV2 bytes; byte_len]`.
+/// `[byte_len: u32 (LE)][PatchOp bytes; byte_len]`.
 pub(crate) fn apply_command_slice(
     eng: &crate::engine::Engine,
     payload: &[u8],
@@ -986,26 +986,23 @@ pub(crate) fn apply_command_slice(
     {
         eng.render
             .borrow_mut()
-            .ui_next
-            .get_or_insert_with(|| Box::new(Next::new()))
+            .ui
+            .get_or_insert_with(|| Box::new(Ui::new()))
             .draws = true;
     }
     pack_images(world);
     let tables = {
         let mut rs = eng.render.borrow_mut();
         let super::extract::RenderState {
-            ui_next,
-            ui_draw,
-            scene,
-            ..
+            ui, ui_draw, scene, ..
         } = &mut *rs;
-        let next = ui_next.get_or_insert_with(|| Box::new(Next::new()));
+        let next = ui.get_or_insert_with(|| Box::new(Ui::new()));
         next.sync_materials(ui_draw, scene);
         next.pack = style_id(world);
         next.build(world, &crate::author::probe::now_ms);
         next.resolve(world);
         let tree = next.tree.as_mut().expect("built above");
-        tree.apply_v2(slice)
+        tree.apply_patch_bytes(slice)
             .map_err(|msg| og_core::Error::with_code(og_core::ErrorCode::InvalidArgument, msg))?;
         next.take_strings()
     };

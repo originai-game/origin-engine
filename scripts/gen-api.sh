@@ -27,8 +27,8 @@ if [ "${OG_GEN_API_FORCE:-0}" != 1 ]; then
     const roots = [
       "crates/og-api/api",
       "crates/og-idl/src",
-      "crates/og-ui-next/src/pack",
-      "crates/og-ui-next/src/theme",
+      "crates/og-ui/src/pack",
+      "crates/og-ui/src/theme",
       "crates/og-cook/src/cook/source_schemas",
       "crates/og-cook/src/cook/ui_packs.rs",
       "crates/og-cook/src/bin/og-api-types.rs",
@@ -85,8 +85,8 @@ if [ -n "$cur_hash" ] || [ "${OG_GEN_API_FORCE:-0}" = 1 ]; then
       const roots = [
         "crates/og-api/api",
         "crates/og-idl/src",
-        "crates/og-ui-next/src/pack",
-        "crates/og-ui-next/src/theme",
+        "crates/og-ui/src/pack",
+        "crates/og-ui/src/theme",
         "crates/og-cook/src/cook/source_schemas",
         "crates/og-cook/src/cook/ui_packs.rs",
         "crates/og-cook/src/bin/og-api-types.rs",

@@ -120,8 +120,8 @@ pub(crate) fn ui_effect(
     handle: f64,
     emitter: &dyn Fn(EmitterHandle) -> Option<og_render::ParticleEmitter>,
     texture: &dyn Fn(usize) -> Option<u32>,
-) -> Option<og_ui_next::tree::EffectSource> {
-    use og_ui_next::tree::{EffectPart, EffectSprite};
+) -> Option<og_ui::tree::EffectSource> {
+    use og_ui::tree::{EffectPart, EffectSprite};
     let loaded = lock(&eng.modules.vfx.0).get(index(handle as u64)?)?.clone();
     let sprite = |sheet: u64, aspect: f32| -> Option<EffectSprite> {
         let feel = crate::present::feel::feel_of(eng).ok()?;
@@ -168,7 +168,7 @@ pub(crate) fn ui_effect(
             _ => EffectPart::None,
         })
         .collect();
-    Some(og_ui_next::tree::EffectSource {
+    Some(og_ui::tree::EffectSource {
         vfx: Arc::new(loaded.vfx.clone()),
         parts,
     })

@@ -1,7 +1,7 @@
 // Ported from ui-sdk (vercel-labs/ui, Apache-2.0, third_party/ui-sdk/LICENSE):
 // packages/core/src/foundation/drag-and-drop/{reorder,transfer,auto-scroll}.ts,
 // direct-manipulation/{move,resize,area,spans,swipe-actions,repeat,hold}.ts,
-// number/{steps,scale}.ts and motion/sector.ts. og-ui-next carries a drag
+// number/{steps,scale}.ts and motion/sector.ts. og-ui carries a drag
 // itself (`draggable`, `dropTarget`, with the keys, `confirm` and `back`
 // carrying it too); these turn its facts into the changes a game states.
 // The game behaviors (hold to confirm, radial selection, scrubbing, drag and
@@ -79,7 +79,7 @@ export interface RangeOptions {
  * A value along a track (ui-sdk's `createMove` on one axis, the slider's
  * logic): a press or drag sets it from where the pointer is on the track,
  * the arrow keys, Page Up and Down, Home and End step it with hold acceleration
- * when repeated continuously, and the d-pad steps it too (og-ui-next sends
+ * when repeated continuously, and the d-pad steps it too (og-ui sends
  * Left and Right to a focused slider). Its piece goes on the track; `share()`
  * is where the thumb sits, 0 to 1.
  */
@@ -327,7 +327,7 @@ export type Repeat = ReturnType<typeof createRepeat>;
 /**
  * Hold to confirm (ui-sdk's `bindHold`, with a game's commitment): a
  * destructive action (sell all, delete save, skip cutscene) completes only
- * after the press, Space, Enter or `confirm` is held `seconds`. og-ui-next
+ * after the press, Space, Enter or `confirm` is held `seconds`. og-ui
  * runs the hold (`hold`, `onHold`): `progress()` is 0 to 1 for a ring or
  * a fill, it falls back to 0 when let go early, and the change reports
  * `reason: "hold"`.
@@ -542,7 +542,7 @@ export type DropMode = "swap" | "stack" | "replace" | "refuse";
 /**
  * Drag and drop between containers (an inventory grid, a stash, equip
  * slots, a hotbar, a loot window), by pointer, touch, keys and gamepad:
- * og-ui-next carries the item (a press past the slop, or Enter, Space or
+ * og-ui carries the item (a press past the slop, or Enter, Space or
  * `confirm` on a focused one; Escape or `back` puts it back) and reports
  * the target it is let go on. The game states the rule: `accept` says
  * whether the item may go there (a helmet in the head slot), and `occupied`
@@ -666,7 +666,7 @@ export type DragDrop = ReturnType<typeof createDragDrop>;
  * Reordering a list by drag and by keys (ui-sdk's `createReorder`): a
  * loadout's order, a party's marching order, a playlist. A drag of an item
  * onto another puts it in that one's place. By keys and the gamepad,
- * og-ui-next carries it: Enter, Space or `confirm` picks the focused one
+ * og-ui carries it: Enter, Space or `confirm` picks the focused one
  * up, the arrows move among the places, and the same puts it down. Each
  * move reports the new
  * order with `reason: "drag"` or `"step"`, and `message` says where it went

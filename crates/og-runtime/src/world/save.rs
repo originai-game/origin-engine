@@ -146,7 +146,7 @@ pub fn og_world_snapshot(world: u32, desc: Option<&[u8]>) -> Result<String, Stri
         Ok((bytes, tick)) => {
             let ui = (!is_selection(&bytes)).then(|| {
                 let rs = eng.render.borrow();
-                crate::present::presentation::UiCheckpoint::save(rs.ui_next.as_deref())
+                crate::present::presentation::UiCheckpoint::save(rs.ui.as_deref())
             });
             Ok(encode(&bytes, tick, version, ui.as_ref()))
         }

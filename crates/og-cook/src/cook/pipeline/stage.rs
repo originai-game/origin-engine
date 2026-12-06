@@ -219,12 +219,12 @@ pub(crate) fn reachable_sources(
     }
     if code.tsx {
         roots.extend(
-            og_ui_next::pack::DEFAULT_FONT_ASSETS
+            og_ui::pack::DEFAULT_FONT_ASSETS
                 .iter()
                 .map(|f| (*f).to_owned()),
         );
         roots.extend(
-            og_ui_next::pack::Layer::default_pack()
+            og_ui::pack::Layer::default_pack()
                 .assets()
                 .into_iter()
                 .filter(|id| known.contains(*id))
@@ -1193,14 +1193,14 @@ pub(crate) fn group(
             }
         }
     }
-    let default = og_ui_next::pack::Layer::default_pack();
+    let default = og_ui::pack::Layer::default_pack();
     let default_assets = default.assets();
     for (id, users) in &mut users {
         if code.text.contains(id)
             || code.prefixes.iter().any(|p| id.starts_with(p))
             || content.roots.iter().any(|r| r.target == *id)
             || code.tsx
-                && (og_ui_next::pack::DEFAULT_FONT_ASSETS.contains(&id.as_str())
+                && (og_ui::pack::DEFAULT_FONT_ASSETS.contains(&id.as_str())
                     || default_assets.contains(&id.as_str()))
         {
             users.insert(None);
@@ -1240,7 +1240,7 @@ pub(crate) fn group(
                 .map(|f| crate::runtime::asset_id(f).to_owned()),
         );
     }
-    for face in og_ui_next::pack::DEFAULT_FONT_ASSETS {
+    for face in og_ui::pack::DEFAULT_FONT_ASSETS {
         if sources.iter().any(|s| s.rel == *face) {
             pack_faces.insert(face.to_string());
         }

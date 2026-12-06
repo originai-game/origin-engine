@@ -3,7 +3,7 @@
 //! every colour evaluated (the seeds' relative colours included) and the
 //! values written as theme JSON. `default/pack.json` is this module's
 //! output, checked in and held equal by a test; regenerate it with
-//! `crates/og-ui-next/scripts/gen-pack.sh`.
+//! `crates/og-ui/scripts/gen-pack.sh`.
 //!
 //! Names follow the tokens: a theme entry is the token's name without its
 //! family's prefix (`--color-fg-muted` is the colour `fg-muted`,
@@ -358,7 +358,7 @@ pub fn default_pack_json() -> String {
     let names = names(&FILES);
     let motion = table(&[MOTION]);
     let pack = json!({
-        "about": "The engine's default pack, generated from packages/design/tokens/*.css by crates/og-ui-next/scripts/gen-pack.sh; never edit it by hand. Theme names are the tokens' without their prefix: --color-fg-muted is the colour fg-muted, --radius-card the radius card, --font-scale-body-size the font size body.",
+        "about": "The engine's default pack, generated from packages/design/tokens/*.css by crates/og-ui/scripts/gen-pack.sh; never edit it by hand. Theme names are the tokens' without their prefix: --color-fg-muted is the colour fg-muted, --radius-card the radius card, --font-scale-body-size the font size body.",
         "theme": theme(&table(&FILES), &names),
         "contrast": contrast(&names),
         "variants": SLOTS.iter().flat_map(|area| area.iter()).map(|&(slot, _, dress)| {
@@ -604,7 +604,7 @@ mod tests {
     fn default_pack_json_is_the_generators_output() {
         assert!(
             default_pack_json() == DEFAULT_PACK,
-            "crates/og-ui-next/default/pack.json is stale: run crates/og-ui-next/scripts/gen-pack.sh"
+            "crates/og-ui/default/pack.json is stale: run crates/og-ui/scripts/gen-pack.sh"
         );
     }
 

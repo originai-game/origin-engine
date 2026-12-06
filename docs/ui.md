@@ -1,6 +1,6 @@
 # Game UI contract
 
-The engine UI is retained TSX drawn by `og-ui-next`; in the browser it stays in
+The engine UI is retained TSX drawn by `og-ui`; in the browser it stays in
 the Worker. Props and operations live in
 [`src/ui/types.ts`](../packages/engine/src/ui/types.ts) and `og api show`.
 

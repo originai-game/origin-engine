@@ -255,7 +255,7 @@ pub(super) fn apply_keeping(
     refresh(eng, world, from, to);
     if let Some(saved) = &pending.ui {
         let mut rs = eng.render.borrow_mut();
-        saved.restore(&mut rs.ui_next)?;
+        saved.restore(&mut rs.ui)?;
     }
     Ok(())
 }

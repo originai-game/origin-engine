@@ -6,27 +6,27 @@ use super::*;
 /// Covers the frame this tick with a timeline's screen transition
 /// (presentation only: the tree draws it at the tick's end, over
 /// everything).
-pub(crate) fn cover(engine: u32, cover: og_ui_next::cover::Cover) {
+pub(crate) fn cover(engine: u32, cover: og_ui::cover::Cover) {
     let Ok(eng) = crate::engine::engine(engine) else {
         return;
     };
     // A game with no UI mounted has no new core yet: the cover makes it.
     eng.render
         .borrow_mut()
-        .ui_next
-        .get_or_insert_with(|| Box::new(Next::new()))
+        .ui
+        .get_or_insert_with(|| Box::new(Ui::new()))
         .cover = Some(cover);
 }
 
 /// og.ui.setVirtualCursor this tick: the cursor the UI's tick end moves.
-pub(crate) fn set_virtual_cursor(engine: u32, desc: Option<og_ui_next::tree::VirtualCursorDesc>) {
+pub(crate) fn set_virtual_cursor(engine: u32, desc: Option<og_ui::tree::VirtualCursorDesc>) {
     let Ok(eng) = crate::engine::engine(engine) else {
         return;
     };
     eng.render
         .borrow_mut()
-        .ui_next
-        .get_or_insert_with(|| Box::new(Next::new()))
+        .ui
+        .get_or_insert_with(|| Box::new(Ui::new()))
         .vcursor = desc;
 }
 
@@ -35,7 +35,7 @@ pub(crate) fn set_virtual_cursor(engine: u32, desc: Option<og_ui_next::tree::Vir
 pub(crate) fn virtual_cursor(engine: u32) -> Option<([f32; 2], bool)> {
     let eng = crate::engine::engine(engine).ok()?;
     let rs = eng.render.borrow();
-    let next = rs.ui_next.as_ref()?;
+    let next = rs.ui.as_ref()?;
     // The tree's units, in the surface's px.
     let (p, shown) = next.tree.as_ref()?.virtual_cursor_at()?;
     Some((p.map(|v| v * next.unit), shown))
@@ -43,22 +43,22 @@ pub(crate) fn virtual_cursor(engine: u32) -> Option<([f32; 2], bool)> {
 
 /// The cursor the TSX element under the pointer names (`cursor-*`), as
 /// the last tick left it; `None` without a tree.
-pub(crate) fn cursor(engine: u32) -> Option<og_ui_next::Cursor> {
+pub(crate) fn cursor(engine: u32) -> Option<og_ui::Cursor> {
     let eng = crate::engine::engine(engine).ok()?;
     let rs = eng.render.borrow();
-    Some(rs.ui_next.as_ref()?.tree.as_ref()?.cursor())
+    Some(rs.ui.as_ref()?.tree.as_ref()?.cursor())
 }
 
 /// Last painted retained-node bounds, in the tree's input units.
 pub(crate) fn node_rect(engine: u32, node: u32) -> Option<[f32; 4]> {
     let eng = crate::engine::engine(engine).ok()?;
     let rs = eng.render.borrow();
-    rs.ui_next.as_ref()?.tree.as_ref()?.op_box(node)
+    rs.ui.as_ref()?.tree.as_ref()?.op_box(node)
 }
 
-impl Next {
+impl Ui {
     /// Snapshot of the UI tree's deterministic interactive state, when built.
-    pub(crate) fn tree_checkpoint(&self) -> Option<og_ui_next::tree::TreeCheckpoint> {
+    pub(crate) fn tree_checkpoint(&self) -> Option<og_ui::tree::TreeCheckpoint> {
         self.tree.as_ref().map(Tree::checkpoint)
     }
 
@@ -70,7 +70,7 @@ impl Next {
     /// Restores the UI tree's interactive state and feedback PRNG from a checkpoint.
     pub(crate) fn restore_checkpoint(
         &mut self,
-        tree: Option<&og_ui_next::tree::TreeCheckpoint>,
+        tree: Option<&og_ui::tree::TreeCheckpoint>,
         feedback_rng: Option<u64>,
     ) {
         self.stick = None;
@@ -101,13 +101,9 @@ impl Next {
         (faces, atlas, icons): (
             &mut crate::present::faces::Faces,
             &mut og_render::glyphs::Atlas,
-            &og_ui_next::icons::IconAtlas,
+            &og_ui::icons::IconAtlas,
         ),
-        project: impl FnMut(
-            og_ui_next::tree::AnchorTarget,
-            [f32; 3],
-            bool,
-        ) -> Option<og_ui_next::tree::Sighting>,
+        project: impl FnMut(og_ui::tree::AnchorTarget, [f32; 3], bool) -> Option<og_ui::tree::Sighting>,
     ) {
         let Some(tree) = self.tree.as_mut() else {
             return;
@@ -130,20 +126,20 @@ impl Next {
 /// and depth, or behind the eye a point well off the surface the way the
 /// camera would turn to it, where an edge-clamped node pins.
 pub(crate) fn sighting(
-    view: &og_ui_next::view::WorldView,
+    view: &og_ui::view::WorldView,
     p: og_core::glam::Vec3,
     w: f32,
     h: f32,
-) -> og_ui_next::tree::Sighting {
+) -> og_ui::tree::Sighting {
     match view.project(p, w, h) {
-        Some((x, y, depth)) => og_ui_next::tree::Sighting {
+        Some((x, y, depth)) => og_ui::tree::Sighting {
             at: [x, y],
             depth,
             ..Default::default()
         },
         None => {
             let d = view.direction(p, w, h) * (w + h);
-            og_ui_next::tree::Sighting {
+            og_ui::tree::Sighting {
                 at: [w / 2.0 + d.x, h / 2.0 + d.y],
                 behind: true,
                 ..Default::default()

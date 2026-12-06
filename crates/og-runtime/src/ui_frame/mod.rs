@@ -5,10 +5,10 @@
 //! snapshot (`legacy.rs`). Zero taste judgments and zero `fixHint` strings live here.
 
 mod facts;
-mod legacy;
+mod snapshot;
 
 pub use facts::ui_facts;
-pub use legacy::ui_frame;
+pub use snapshot::ui_frame;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -223,7 +223,7 @@ pub struct UiFacts {
 
 /// Resolves the active pack's accent/primary linear RGBA swatches from the compiled binary `PackBlob`.
 pub(super) fn resolve_primary_swatches(high_contrast: bool) -> Vec<[f32; 4]> {
-    let blob = og_ui_next::pack::PackBlob::default_cached();
+    let blob = og_ui::pack::PackBlob::default_cached();
     let mut out = Vec::new();
     for key in [
         "accent",
@@ -303,7 +303,7 @@ pub(super) fn collect_live_stats(
             false,
         );
     };
-    let Some(next) = rs.ui_next.as_ref() else {
+    let Some(next) = rs.ui.as_ref() else {
         return (
             UiFrameStats {
                 elements: element_count,

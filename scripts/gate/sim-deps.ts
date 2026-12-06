@@ -30,7 +30,7 @@ const SIMULATION = [
   "og-worldgen",
   "og-generation",
 ];
-const FORBIDDEN = new Set(["og-render", "og-gpu", "og-ui-paint", "og-ui-next", "wgpu", "wgpu-core", "wgpu-hal"]);
+const FORBIDDEN = new Set(["og-render", "og-gpu", "og-ui-paint", "og-ui", "wgpu", "wgpu-core", "wgpu-hal"]);
 // `crate feature`: an opt-in GPU path the simulation never reads. og-anim's
 // `motion` runs pose inference (presentation) on wgpu compute.
 const ALLOWED = new Set(["og-anim motion"]);

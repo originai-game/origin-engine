@@ -70,8 +70,8 @@
      the lift on the spring named and, for a pad's virtual cursor, how much it
      slows and settles over a control (magnet 0–1). press: the squash to the press
      scale, in over `in`, back on a spring of this damping whose response is the
-     duration named (og-ui-next's Press.feedback slot). enter and exit: a
-     widget's arrival and departure, and the scale a screen (og-ui-next's
+     duration named (og-ui's Press.feedback slot). enter and exit: a
+     widget's arrival and departure, and the scale a screen (og-ui's
      Screen.frame) arrives from and leaves to; a screen that replaces one
      leaving enters once it has left. pop: a modal (Modal.frame) arriving
      from this scale, back on a spring of this damping whose response is the

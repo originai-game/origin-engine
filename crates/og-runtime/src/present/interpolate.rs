@@ -642,7 +642,7 @@ fn drawn_view(
     camera: Option<&crate::host::wire::record::Camera>,
     w: f32,
     h: f32,
-) -> Option<og_ui_next::view::WorldView> {
+) -> Option<og_ui::view::WorldView> {
     let c = camera?;
     let (drawn, _) = drawn_camera(s, c);
     Some(crate::host::api::camera_of(
@@ -664,14 +664,14 @@ pub(crate) fn ui_anchors(
     if rs.interp.active.is_none() {
         return;
     }
-    let Some((w, ht)) = rs.ui_next.as_ref().and_then(|n| n.surface()) else {
+    let Some((w, ht)) = rs.ui.as_ref().and_then(|n| n.surface()) else {
         return;
     };
     let Some(view) = drawn_view(&rs.interp, camera, w, ht) else {
         return;
     };
     let RenderState {
-        ui_next: Some(next),
+        ui: Some(next),
         ui_faces,
         ui_icons,
         scene,
@@ -684,10 +684,10 @@ pub(crate) fn ui_anchors(
     let mut atlas = glyphs.lock().unwrap_or_else(|e| e.into_inner());
     next.follow_anchors((ui_faces, &mut atlas, ui_icons), |target, lift, _| {
         let p = match target {
-            og_ui_next::tree::AnchorTarget::Entity(bits) => h.world_of(bits).w_axis.truncate(),
-            og_ui_next::tree::AnchorTarget::Point(p) => p.into(),
-            og_ui_next::tree::AnchorTarget::Node(_) => return None,
+            og_ui::tree::AnchorTarget::Entity(bits) => h.world_of(bits).w_axis.truncate(),
+            og_ui::tree::AnchorTarget::Point(p) => p.into(),
+            og_ui::tree::AnchorTarget::Node(_) => return None,
         };
-        Some(super::ui_next::sighting(&view, p + Vec3::from(lift), w, ht))
+        Some(super::ui::sighting(&view, p + Vec3::from(lift), w, ht))
     });
 }

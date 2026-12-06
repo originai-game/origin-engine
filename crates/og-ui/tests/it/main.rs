@@ -7,6 +7,8 @@ mod support;
 
 #[path = "../checkpoint.rs"]
 mod checkpoint;
+#[path = "../contracts.rs"]
+mod contracts;
 #[path = "../density.rs"]
 mod density;
 #[path = "../design_tokens.rs"]
@@ -15,5 +17,3 @@ mod design_tokens_test;
 mod frame_allocations;
 #[path = "../paint_tables.rs"]
 mod paint_tables;
-#[path = "../ui_v2_contracts.rs"]
-mod ui_v2_contracts;

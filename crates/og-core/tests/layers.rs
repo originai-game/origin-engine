@@ -72,7 +72,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "og-story",
             "og-text",
             "og-tween",
-            "og-ui-next",
+            "og-ui",
             "og-ui-paint",
             "og-video",
             "og-video-wasm",
@@ -112,7 +112,7 @@ const LAYERS: &[(&str, &[&str])] = &[
 /// The domains made of more than one crate; every other domain crate is
 /// a domain of its own.
 const DOMAINS: &[&[&str]] = &[
-    &["og-text", "og-ui-next"],
+    &["og-text", "og-ui"],
     // The renderer draws through the device layer and the UI's paint pass,
     // which a page draws without it (og-ui-preview).
     &["og-gpu", "og-render", "og-ui-paint"],

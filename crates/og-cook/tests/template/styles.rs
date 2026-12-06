@@ -4,7 +4,7 @@ use super::*;
 /// resources, transitive recipe inputs and native values.
 #[test]
 fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
-    use og_ui_next::pack::Layer;
+    use og_ui::pack::Layer;
     let root = crate::temp::TempDir::new("typed-styles");
     crate::init_project(&root);
     let write = |file: &str, text: &str| {
@@ -68,11 +68,11 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         assert_eq!(plain.icons["coin"], "north/paint");
         assert_eq!(plain.haptics["Button.plate"]["hover"], "none");
         assert_eq!(plain.sounds[""]["press"].volume, [0., 0.]);
-        let pack = og_ui_next::pack::Pack::new(&[plain]);
+        let pack = og_ui::pack::Pack::new(&[plain]);
         let (mut classes, ignored) =
-            og_ui_next::classes::Classes::new(Some(&pack.theme_json())).unwrap();
+            og_ui::classes::Classes::new(Some(&pack.theme_json())).unwrap();
         assert!(ignored.is_empty(), "{ignored:?}");
-        let env = og_ui_next::classes::Env::default();
+        let env = og_ui::classes::Env::default();
         let shared = classes.record("text-shared", &env);
         assert_eq!((shared.font_size, shared.text.line), (23., 1.75));
         let step = classes.record("text-step", &env);
@@ -147,9 +147,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         let report = cook_project(&root, &options).unwrap();
         assert!(report.ok(), "{:?}", report.errors());
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
-        let default = bundle
-            .output(og_ui_next::pack::DEFAULT_FONT_ASSETS[0])
-            .unwrap();
+        let default = bundle.output(og_ui::pack::DEFAULT_FONT_ASSETS[0]).unwrap();
         assert!(
             default.group.is_none(),
             "the default face cannot depend on a style's residency"

@@ -108,7 +108,7 @@ impl UiSettings {
 /// Engine `eng`'s UI settings in effect, under the page preferences of
 /// viewport `v`, with the UI unit `unit` laid out in.
 pub(crate) fn settings(eng: &Engine, v: &Viewport, unit: f32) -> UiSettings {
-    let style = crate::present::ui_next::style_id(eng.id).unwrap_or_default();
+    let style = crate::present::ui::style_id(eng.id).unwrap_or_default();
     let st = eng.state.borrow();
     let desc = &st.ui_desc;
     UiSettings {
@@ -208,7 +208,7 @@ fn apply_ui_desc(eng: &Engine, u: wire::UiDesc) -> Result<(), String> {
         && u.rounded_font.is_none()
         && u.fallback_fonts.is_empty()
         && u.style.is_none();
-    let default_available = og_ui_next::pack::DEFAULT_FONT_ASSETS.iter().any(|f| {
+    let default_available = og_ui::pack::DEFAULT_FONT_ASSETS.iter().any(|f| {
         eng.assets
             .borrow()
             .bundle_for(f)
@@ -223,7 +223,7 @@ fn apply_ui_desc(eng: &Engine, u: wire::UiDesc) -> Result<(), String> {
         }
     }
     drop(st);
-    if let Some(next) = &mut eng.render.borrow_mut().ui_next {
+    if let Some(next) = &mut eng.render.borrow_mut().ui {
         next.invalidate_resolver();
     }
     crate::bind::i18n::apply(eng)?;
@@ -237,17 +237,17 @@ pub(crate) struct LoadedStyle {
     /// once it is fetched (the web reads them after the boot,
     /// `bind::i18n::apply`).
     pub files: Vec<String>,
-    pub fallback_fonts: Vec<og_ui_next::pack::FallbackFont>,
+    pub fallback_fonts: Vec<og_ui::pack::FallbackFont>,
     /// Its pack's `density` dimension, if set.
-    pub density: Option<og_ui_next::layout::LayoutDensity>,
+    pub density: Option<og_ui::layout::LayoutDensity>,
     /// Its pack's `layout` patch, if set.
-    pub layout: Option<og_ui_next::layout::Layout>,
+    pub layout: Option<og_ui::layout::Layout>,
 }
 
 /// A loaded declarative UI layout (`og.load.layout`).
 pub(crate) struct LoadedLayout {
     pub id: String,
-    pub layout: og_ui_next::layout::Layout,
+    pub layout: og_ui::layout::Layout,
 }
 
 /// `og.load.style`: a cooked UI style, its atlas, fonts, icons and sounds loaded with it.
@@ -354,7 +354,7 @@ pub(super) fn read_style(eng: &Engine, id: &str) -> Result<LoadedStyle, String> 
             .pack_data(id, bytes.bytes())
             .map_err(|e| e.to_string())?
     };
-    let layer = og_ui_next::pack::Layer::from_bytes(&data).map_err(|e| format!("{id}: {e}"))?;
+    let layer = og_ui::pack::Layer::from_bytes(&data).map_err(|e| format!("{id}: {e}"))?;
     Ok(LoadedStyle {
         id: id.to_owned(),
         files: layer.fonts,
@@ -389,7 +389,7 @@ pub(super) fn read_layout(eng: &Engine, id: &str) -> Result<LoadedLayout, String
             .layout_data(id, bytes.bytes())
             .map_err(|e| e.to_string())?
     };
-    let layout = og_ui_next::layout::Layout::from_bytes(&data).map_err(|e| format!("{id}: {e}"))?;
+    let layout = og_ui::layout::Layout::from_bytes(&data).map_err(|e| format!("{id}: {e}"))?;
     Ok(LoadedLayout {
         id: id.to_owned(),
         layout,

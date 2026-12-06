@@ -64,7 +64,7 @@ pub const SHARED_COOK_ROOTS: &[&str] = &[
 
 /// The 18 cook source areas. Each entry lists its direct entry files/crates;
 /// transitive workspace & `third_party` Cargo dependencies are expanded
-/// automatically from `Cargo.toml` manifests (e.g., `og-ui-next` -> `og-css`).
+/// automatically from `Cargo.toml` manifests (e.g., `og-ui` -> `og-css`).
 pub const AREAS: &[(&str, &[&str])] = &[
     ("blob", SHARED_COOK_ROOTS),
     (
@@ -118,7 +118,7 @@ pub const AREAS: &[(&str, &[&str])] = &[
         &[
             "crates/og-text",
             "crates/og-draw",
-            "crates/og-ui-next",
+            "crates/og-ui",
             "crates/og-cook/src/cook/formats/font",
             "crates/og-cook/src/cook/formats/icons.rs",
         ],
@@ -167,7 +167,7 @@ pub const AREAS: &[(&str, &[&str])] = &[
         "ui",
         &[
             "crates/og-ui-model",
-            "crates/og-ui-next",
+            "crates/og-ui",
             "crates/og-cook/src/cook/ui_packs.rs",
             "crates/og-cook/src/cook/ui_layouts.rs",
         ],

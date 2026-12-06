@@ -192,8 +192,8 @@ fn command(engine_id: u32, args: &[String]) -> Result<(), String> {
             // The tree takes it at the next tick's end, as a fired action.
             eng.render
                 .borrow_mut()
-                .ui_next
-                .get_or_insert_with(|| Box::new(crate::present::ui_next::Next::new()))
+                .ui
+                .get_or_insert_with(|| Box::new(crate::present::ui::Ui::new()))
                 .fired
                 .push(rest);
             Ok(())

@@ -1,7 +1,7 @@
 // Ported from ui-sdk (vercel-labs/ui, Apache-2.0, third_party/ui-sdk/LICENSE):
 // packages/core/src/foundation/popups/{create-popup,dismissal,hover,presentation,sheet}.ts,
 // disclosure/disclosure.ts and components/toast. The DOM's portals, top layer
-// and positioning are og-ui-next's: a popup anchors to its trigger by `name`
+// and positioning are og-ui's: a popup anchors to its trigger by `name`
 // with native Floating UI middleware (`anchorPlacement`, `anchorOffset`,
 // `anchorFlip`, `anchorMatchWidth`, `anchorConstrainSize`, 4-sided `clampMargin`
 // + `safe_insets`), a modal one traps focus (`modal`), `spotlight` takes presses
@@ -84,7 +84,7 @@ export interface PopupOptions {
  * `autoFlip` + cross-axis `shift` + `availableSize` + `matchTriggerWidth`
  * inside 4-sided safe-area insets, modal when asked, closed by `back`),
  * and `outside` (a spotlight under it that takes presses outside and
- * closes it). Closing returns focus to the trigger via og-ui-next's modal stack.
+ * closes it). Closing returns focus to the trigger via og-ui's modal stack.
  */
 export function createPopup(options: PopupOptions) {
   const trigger = `${options.id}-trigger`;

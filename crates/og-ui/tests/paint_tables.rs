@@ -8,23 +8,21 @@
 
 use crate::support::Batch;
 use og_api::wire::UiHostTag;
-use og_ui_next::icons::IconAtlas;
-use og_ui_next::tree::Tree;
+use og_ui::icons::IconAtlas;
+use og_ui::tree::Tree;
 
 /// The default pack's classes at 1280x720 and 1.5 device px a CSS px.
 fn pack_tree() -> Tree {
     let mut t = Tree::new();
     t.resize(1280.0, 720.0);
     t.set_scale(1.5);
-    let pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
-    let classes = og_ui_next::classes::Classes::from_compiled(&pack.compiled_theme(false));
-    let env = og_ui_next::classes::Env {
+    let pack = og_ui::pack::Pack::new(&[og_ui::pack::Layer::default_pack()]);
+    let classes = og_ui::classes::Classes::from_compiled(&pack.compiled_theme(false));
+    let env = og_ui::classes::Env {
         window: [1280.0, 720.0],
         ..Default::default()
     };
-    t.set_resolver(Box::new(og_ui_next::classes::ClassesResolver::new(
-        classes, env,
-    )));
+    t.set_resolver(Box::new(og_ui::classes::ClassesResolver::new(classes, env)));
     t
 }
 

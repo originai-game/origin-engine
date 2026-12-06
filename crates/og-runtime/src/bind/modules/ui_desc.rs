@@ -1,5 +1,5 @@
 use super::*;
-use og_ui_next::wire::{layout as layout_wire, viewport as viewport_wire};
+use og_ui::wire::{layout as layout_wire, viewport as viewport_wire};
 use std::collections::BTreeMap;
 
 // ── ui: decoding descs ──────────────────────────────────────────────────────
@@ -46,7 +46,7 @@ pub fn og_ui_viewport(world: u32) -> crate::host::wire::Viewport {
     let css = viewport_of(world);
     let unit = engine(world).map_or(1.0, |e| unit_of(&e, &css));
     let zoomed = css.zoomed(unit);
-    let max_aspect = crate::present::ui_next::active_layout(world)
+    let max_aspect = crate::present::ui::active_layout(world)
         .1
         .hud
         .max_aspect
@@ -77,14 +77,14 @@ pub fn og_ui_layout(world: u32) -> crate::host::wire::UiLayout {
     let unit = engine(world).map_or(1.0, |e| unit_of(&e, &css));
     let v = css.zoomed(unit);
     let bp = v.breakpoint();
-    let ultrawide = og_ui_next::classes::is_ultrawide(v.width, v.height);
-    let style_key = crate::present::ui_next::style_id(world);
-    let layout_key = crate::present::ui_next::layout_id(world);
+    let ultrawide = og_ui::classes::is_ultrawide(v.width, v.height);
+    let style_key = crate::present::ui::style_id(world);
+    let layout_key = crate::present::ui::layout_id(world);
     answered_for(world, |a| {
         if let Some(a) = a {
             a.layout_typed(world, style_key, layout_key, bp, ultrawide)
         } else {
-            let (id, layout) = crate::present::ui_next::active_layout(world);
+            let (id, layout) = crate::present::ui::active_layout(world);
             layout_wire(&layout.resolve(id, bp, ultrawide))
         }
     })
@@ -93,7 +93,7 @@ pub fn og_ui_layout(world: u32) -> crate::host::wire::UiLayout {
 pub fn og_ui_frame_viewport() -> Vec<u8> {
     let id = ui_engine().unwrap_or(u32::MAX);
     let v = with_frame("og.ui.frameViewport", UiFrame::viewport).unwrap_or_default();
-    let max_aspect = crate::present::ui_next::active_layout(id)
+    let max_aspect = crate::present::ui::active_layout(id)
         .1
         .hud
         .max_aspect
@@ -111,14 +111,14 @@ pub fn og_ui_frame_layout() -> Vec<u8> {
     let id = ui_engine().unwrap_or(u32::MAX);
     let v = with_frame("og.ui.frameLayout", UiFrame::viewport).unwrap_or_default();
     let bp = v.breakpoint();
-    let ultrawide = og_ui_next::classes::is_ultrawide(v.width, v.height);
-    let style_key = crate::present::ui_next::style_id(id);
-    let layout_key = crate::present::ui_next::layout_id(id);
+    let ultrawide = og_ui::classes::is_ultrawide(v.width, v.height);
+    let style_key = crate::present::ui::style_id(id);
+    let layout_key = crate::present::ui::layout_id(id);
     answered(|a| {
         if let Some(a) = a {
             a.layout_bytes(id, style_key, layout_key, bp, ultrawide)
         } else {
-            let (active_id, layout) = crate::present::ui_next::active_layout(id);
+            let (active_id, layout) = crate::present::ui::active_layout(id);
             wire::encode_value(&layout_wire(&layout.resolve(active_id, bp, ultrawide)))
         }
     })
@@ -200,7 +200,7 @@ impl UiAnswers {
         });
         if !same {
             self.layout_rev = self.layout_rev.wrapping_add(1).max(1);
-            let (active_id, layout) = crate::present::ui_next::active_layout(engine_id);
+            let (active_id, layout) = crate::present::ui::active_layout(engine_id);
             let typed = layout_wire(&layout.resolve(active_id, breakpoint, ultrawide));
             self.layout = Some(CachedLayout {
                 style,
@@ -252,15 +252,15 @@ pub(crate) fn sync_frame_header_revs(engine_id: u32) {
     let css = viewport_of(engine_id);
     let unit = unit_of(&eng, &css);
     let v = css.zoomed(unit);
-    let max_aspect = crate::present::ui_next::active_layout(engine_id)
+    let max_aspect = crate::present::ui::active_layout(engine_id)
         .1
         .hud
         .max_aspect
         .unwrap_or(og_ui_model::HUD_MAX_ASPECT);
     let bp = v.breakpoint();
-    let ultrawide = og_ui_next::classes::is_ultrawide(v.width, v.height);
-    let style_key = crate::present::ui_next::style_id(engine_id);
-    let layout_key = crate::present::ui_next::layout_id(engine_id);
+    let ultrawide = og_ui::classes::is_ultrawide(v.width, v.height);
+    let style_key = crate::present::ui::style_id(engine_id);
+    let layout_key = crate::present::ui::layout_id(engine_id);
     let locale = crate::bind::i18n::og_i18n_locale(engine_id);
 
     let (locale_rev, viewport_rev, layout_rev) = match eng.state.try_borrow_mut() {
@@ -319,7 +319,7 @@ pub fn og_ui_frame_cursor() -> String {
 }
 
 pub fn og_ui_node_rect(world: u32, node: u32) -> Option<wire::UiRect> {
-    let [x, y, width, height] = crate::present::ui_next::node_rect(world, node)?;
+    let [x, y, width, height] = crate::present::ui::node_rect(world, node)?;
     Some(wire::UiRect {
         x,
         y,
@@ -371,7 +371,7 @@ pub fn og_ui_frame_theme() -> Vec<u8> {
     // The UI kit asks once a tick and the theme rarely changes: the last
     // answer is kept with the settings (the style among them) and the seeds
     // it was made from.
-    let seeds = crate::present::ui_next::configured_seeds(id.unwrap_or(u32::MAX));
+    let seeds = crate::present::ui::configured_seeds(id.unwrap_or(u32::MAX));
     answered(|a| {
         let last = a.map(|a| &mut a.theme);
         if let Some(Some((s, k, bytes))) = last.as_deref()
@@ -391,7 +391,7 @@ pub fn og_ui_frame_theme() -> Vec<u8> {
 /// og.ui.theme's answer: reads directly from the compiled theme tables
 /// (zero JSON serialization/parsing and zero `og_css::parse_color`).
 fn theme_wire(engine: u32, s: &super::UiSettings) -> crate::host::wire::UiTheme {
-    let compiled = crate::present::ui_next::pack_compiled_theme(engine, s.high_contrast);
+    let compiled = crate::present::ui::pack_compiled_theme(engine, s.high_contrast);
     let colors: BTreeMap<String, String> = compiled
         .colors
         .iter()
@@ -408,7 +408,7 @@ fn theme_wire(engine: u32, s: &super::UiSettings) -> crate::host::wire::UiTheme 
         .map(|(k, &[_, lh])| (k.clone(), lh))
         .collect();
     let durations = if compiled.duration_ms.is_empty() {
-        (*crate::present::ui_next::durations()).clone()
+        (*crate::present::ui::durations()).clone()
     } else {
         compiled.duration_ms
     };

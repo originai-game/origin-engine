@@ -9,7 +9,7 @@ import {
 } from "./frame-header.ts";
 import { words } from "./host.ts";
 import { rt } from "./state.ts";
-import { readScratchError } from "./wire-v2.ts";
+import { readScratchError } from "./positional-wire.ts";
 
 export const CMD_SPAWN = 0x0001;
 export const CMD_INSERT_COMP = 0x0002;

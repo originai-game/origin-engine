@@ -33,7 +33,7 @@ pub struct CheckPaint {
     pub draws: u32,
 }
 
-impl Next {
+impl Ui {
     /// The focused `Input` for the host shell's text-entry overlay
     /// (`packages/engine/src/web/text-input.ts`), in CSS px, or `Value::Null`.
     pub(crate) fn text_target(&self) -> Value {
@@ -55,12 +55,12 @@ impl Next {
     }
 
     /// The accessibility tree's update for the web shell's mirror
-    /// ([`og_ui_next::a11y::web`]), when what it shows changed since the
+    /// ([`og_ui::a11y::web`]), when what it shows changed since the
     /// last one; in CSS px, as the tree lays out.
     pub(crate) fn a11y(&mut self) -> Option<Value> {
         let tree = self.tree.as_ref()?;
         let update = tree.a11y(&mut self.a11y, tree.focused(), self.unit)?;
-        Some(og_ui_next::a11y::web(&update))
+        Some(og_ui::a11y::web(&update))
     }
 
     /// The accessibility update for a native window's AccessKit adapter
@@ -68,9 +68,9 @@ impl Next {
     /// across: the tree's CSS px scaled to them by its root.
     pub(crate) fn a11y_native(
         &self,
-        client: &mut og_ui_next::a11y::Tree,
+        client: &mut og_ui::a11y::Tree,
         width: u32,
-    ) -> Option<og_ui_next::a11y::accesskit::TreeUpdate> {
+    ) -> Option<og_ui::a11y::accesskit::TreeUpdate> {
         let tree = self.tree.as_ref()?;
         let css = tree.size().0.max(1.0);
         tree.a11y(client, tree.focused(), width as f32 / css)
@@ -309,7 +309,7 @@ impl Next {
                                 );
                             }
                         }
-                        // Its motion facts (og-ui-next `OpNode`): a press
+                        // Its motion facts (og-ui `OpNode`): a press
                         // squashes it, and it enters from a `starting:`
                         // record and leaves to an `exit:` one.
                         if n.press {

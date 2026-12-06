@@ -29,7 +29,7 @@ pub(crate) struct Reach {
     /// pipelines.
     pub overlay: bool,
     /// og-ui's old core's shapes, vectors, layers or batches: its UI
-    /// pipelines (og-ui-next paints with the paint pass, made at boot).
+    /// pipelines (og-ui paints with the paint pass, made at boot).
     pub old_ui: bool,
 }
 

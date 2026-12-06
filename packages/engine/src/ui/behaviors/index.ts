@@ -1,5 +1,5 @@
 // og.ui behaviors: ui-sdk's behavior layer (vercel-labs/ui, Apache-2.0,
-// third_party/ui-sdk/LICENSE) on og-ui-next's focus, input and a11y, with
+// third_party/ui-sdk/LICENSE) on og-ui's focus, input and a11y, with
 // the game behaviors ui-sdk lacks. Compose components from them with
 // `definePrimitive` rather than ejecting a built-in or hand-writing focus.
 

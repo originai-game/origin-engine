@@ -63,7 +63,7 @@ mod world;
 
 // The hosts' paths into the boundary.
 pub use data_plane::command_buffer::og_engine_flush_commands;
-pub use data_plane::wire_v2::handshake as og_engine_wire_handshake;
+pub use data_plane::wire::handshake as og_engine_wire_handshake;
 pub use engine::parallel_batch;
 pub use host::{host_impl, shared, ui_cursor, wire};
 pub use world::stream::decode_pool::{
@@ -154,8 +154,8 @@ pub use present::loading::{
     og_loading_done, og_loading_idle, og_loading_stage, og_loading_status, og_render_compile,
     warm_tick,
 };
+pub use present::ui::og_engine_ui_patch;
 pub use present::ui_draw::og_load_ui_material;
-pub use present::ui_next::og_engine_ui_patch;
 pub use present::views::{
     og_load_post, og_render_post_errors, og_render_render_target, og_render_set_post_param,
 };
@@ -206,7 +206,7 @@ pub fn ui_font_roles(engine: u32) -> [String; 4] {
 }
 
 /// What a native window's AccessKit session was last sent ([`ui_a11y`]).
-pub use og_ui_next::a11y as ui_a11y_client;
+pub use og_ui::a11y as ui_a11y_client;
 
 /// The new core's accessibility update for a native window's AccessKit
 /// adapter, as AccessKit's JSON, when what the tree shows changed since
@@ -214,12 +214,12 @@ pub use og_ui_next::a11y as ui_a11y_client;
 /// frame's physical pixels across.
 pub fn ui_a11y(
     engine: u32,
-    client: &mut og_ui_next::a11y::Tree,
+    client: &mut og_ui::a11y::Tree,
     width: u32,
 ) -> Option<serde_json::Value> {
     let eng = engine::engine(engine).ok()?;
     let rs = eng.render.try_borrow().ok()?;
-    let update = rs.ui_next.as_ref()?.a11y_native(client, width)?;
+    let update = rs.ui.as_ref()?.a11y_native(client, width)?;
     Some(serde_json::to_value(update).expect("AccessKit's tree is JSON"))
 }
 
@@ -228,7 +228,7 @@ pub fn ui_a11y(
 /// reaches the world as the web mirror's request does, an `a11y` input
 /// naming the node by its id. Answers whether the world took it.
 pub fn ui_a11y_action(engine: u32, request: serde_json::Value) -> bool {
-    use og_ui_next::a11y::accesskit::{Action, ActionRequest};
+    use og_ui::a11y::accesskit::{Action, ActionRequest};
     let Ok(request) = serde_json::from_value::<ActionRequest>(request) else {
         return false;
     };
@@ -257,26 +257,26 @@ pub fn ui_a11y_action(engine: u32, request: serde_json::Value) -> bool {
 /// The new core's TSX nodes as the probe lists them, its focus order as
 /// their paths, and any offscreen layout warnings: `og inspect ui` reads them
 /// (og-host-node `og_node_ui_frame`).
-pub fn ui_next_dump(engine: u32) -> (Vec<og_probe::UiElement>, Vec<String>, Vec<String>) {
+pub fn ui_dump(engine: u32) -> (Vec<og_probe::UiElement>, Vec<String>, Vec<String>) {
     let Ok(eng) = engine::engine(engine) else {
         return Default::default();
     };
     let Ok(rs) = eng.render.try_borrow() else {
         return Default::default();
     };
-    rs.ui_next.as_ref().map(|n| n.op_dump()).unwrap_or_default()
+    rs.ui.as_ref().map(|n| n.op_dump()).unwrap_or_default()
 }
 
 /// Paint observations (overlaps, drawn text lines, fills, draw count) read off
 /// the freshest painted arena for `og ui check` (og-host-node `og_node_ui_frame`).
-pub fn ui_next_check_paint(engine: u32) -> present::ui_next::CheckPaint {
+pub fn ui_check_paint(engine: u32) -> present::ui::CheckPaint {
     let Ok(eng) = engine::engine(engine) else {
         return Default::default();
     };
     let Ok(rs) = eng.render.try_borrow() else {
         return Default::default();
     };
-    let Some(next) = rs.ui_next.as_ref() else {
+    let Some(next) = rs.ui.as_ref() else {
         return Default::default();
     };
     let paint = if rs.scene.ui.paint.generation >= next.paint.generation {

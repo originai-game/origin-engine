@@ -6,12 +6,12 @@
 //! Media-wrapped root tokens stay conditional CSS in `_media`, never
 //! unconditional values. The seeds' and the palette's colours are written
 //! resolved, from the token table the default pack is generated from
-//! (`og_ui_next::Tokens`, pack/design.rs), so the two never disagree.
+//! (`og_ui::Tokens`, pack/design.rs), so the two never disagree.
 //!
 //! `scripts/gen-tokens.sh` writes the file; `tests/design_tokens.rs` holds
 //! it equal to this module's output.
 
-use og_ui_next::Tokens;
+use og_ui::Tokens;
 use serde_json::{Map, Number, Value};
 use std::path::Path;
 
@@ -344,7 +344,7 @@ fn write(mut tree: Map<String, Value>, docs: &[(Vec<String>, String)]) -> Result
     tree.insert(
         "_doc".to_string(),
         Value::String(
-            "Generated from packages/design/tokens/*.css by crates/og-ui-next/scripts/gen-tokens.sh; never edit it by hand."
+            "Generated from packages/design/tokens/*.css by crates/og-ui/scripts/gen-tokens.sh; never edit it by hand."
                 .to_string(),
         ),
     );

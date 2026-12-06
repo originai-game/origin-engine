@@ -3,7 +3,7 @@
    frosted glass materials, tonal ramps, award metals, game roles, and
    colour-vision-safe team palettes. Runtime seed overrides and theme variants
    (`tonal | vibrant | fidelity` + `neutralChroma`) are computed by the Rust
-   OKLCH palette engine in `crates/og-ui-next/src/theme/color.rs`. */
+   OKLCH palette engine in `crates/og-ui/src/theme/color.rs`. */
 :root {
   /* Ivory is text, steel is structure, gold is what the player acts on or
      has chosen. Warm ink grounds, never navy. */

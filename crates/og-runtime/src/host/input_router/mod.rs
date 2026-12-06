@@ -1,13 +1,13 @@
 //! Pre-Tick Host Input Router (Seam 2).
 //!
 //! Sits strictly at the host boundary in `og-runtime`:
-//! 1. Reads the previous frame's read-only [`UiInputSnapshot`] from `og-ui-next`;
+//! 1. Reads the previous frame's read-only [`UiInputSnapshot`] from `og-ui`;
 //! 2. Traps `<Input>` keys, modal input, and HUD button presses so they never
 //!    leak into deterministic gameplay `World` state, while mirroring all
-//!    presentation input for `og-ui-next`;
+//!    presentation input for `og-ui`;
 //! 3. Resolves on-screen [`og_ui_model::UiTouchZone`]s into 16B fixed-point
 //!    [`NormalizedVirtualAction`]s for `og-input::ActionMap` before `World::step()`,
-//!    and returns visual-only [`UiZoneFeedback`] to `og-ui-next`.
+//!    and returns visual-only [`UiZoneFeedback`] to `og-ui`.
 
 pub mod focus;
 pub mod zones;
@@ -34,7 +34,7 @@ pub struct HostInputRouter {
     surface: InputSurface,
     capture_mask: InputCaptureMask,
     last_feedback: Vec<UiZoneFeedback>,
-    /// Presentation-side input mirror so `og-ui-next` still sees trapped keys,
+    /// Presentation-side input mirror so `og-ui` still sees trapped keys,
     /// HUD pointer gestures, and touch-zone pointers that were withheld from
     /// simulation `World` state.
     ui_input: Input,
@@ -56,13 +56,13 @@ impl HostInputRouter {
         self.surface = surface;
     }
 
-    /// Replaces the routing snapshot after `og-ui-next` completes paint.
+    /// Replaces the routing snapshot after `og-ui` completes paint.
     pub fn update_snapshot(&mut self, snapshot: UiInputSnapshot) {
         self.snapshot = snapshot;
     }
 
     /// Routes one incoming raw host event against the previous frame's
-    /// [`UiInputSnapshot`], mirroring presentation input for `og-ui-next` and
+    /// [`UiInputSnapshot`], mirroring presentation input for `og-ui` and
     /// returning `true` when the event should also enter simulation `World`.
     pub fn route_and_mirror(&mut self, event: &InjectedInput, _subtick_q15: i16) -> bool {
         let decision = self.focus.route_event(&self.snapshot, event);
@@ -115,7 +115,7 @@ impl HostInputRouter {
     /// Pre-tick touch zone resolution: converts active [`UiTouchZone`]s and
     /// current presentation pointers into deterministic 16B fixed-point
     /// [`og_input::NormalizedVirtualAction`]s bundled in [`SimInputDelta`],
-    /// and caches visual-only [`UiZoneFeedback`] for `og-ui-next`.
+    /// and caches visual-only [`UiZoneFeedback`] for `og-ui`.
     pub fn resolve_pre_tick(&mut self) -> SimInputDelta {
         let (virtual_actions, feedback) =
             self.zones
@@ -134,7 +134,7 @@ impl HostInputRouter {
         &self.last_feedback
     }
 
-    /// Builds an [`InputFrame`] for `og-ui-next` from the presentation input
+    /// Builds an [`InputFrame`] for `og-ui` from the presentation input
     /// mirror (which includes UI-trapped keys/pointers withheld from gameplay).
     pub fn build_ui_frame(
         &self,

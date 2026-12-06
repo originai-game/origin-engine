@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["third_party/nsh-jsx", "crates/og-core", "crates/og-build-id", "crates/og-env", "crates/og-shape", "crates/og-interop", "crates/og-core-derive", "crates/og-ecs", "crates/og-lanes", "crates/og-api", "crates/og-records", "crates/og-idl", "crates/og-generation", "crates/og-cover", "crates/og-worldgen", "crates/og-runtime", "crates/og-draw", "crates/og-render-data", "crates/og-gpu", "crates/og-ui-paint", "crates/og-render", "crates/og-bake", "crates/og-author", "crates/og-conform", "crates/og-cook", "crates/og-bundle", "crates/og-blob", "crates/og-probe", "crates/og-input", "crates/og-physics-data", "crates/og-physics", "crates/og-play", "crates/og-anim", "crates/og-tween", "crates/og-timeline", "crates/og-tilemap", "crates/og-audio", "crates/og-ai", "crates/og-story", "crates/og-i18n", "crates/og-net", "crates/og-shared", "crates/og-css", "crates/og-text", "crates/og-ui-model", "crates/og-ui-next", "crates/og-ui-preview", "crates/og-video", "crates/og-video-wasm", "crates/og-jsx-wasm", "crates/og-cap-motion", "crates/og-cap-nav", "crates/og-cap-physics3d", "crates/og-cap-procgen", "crates/og-cap-story", "crates/og-host-web", "crates/og-host-node", "crates/og-host-c", "crates/og-cli", "crates/og-repro-rustc", "crates/og-tests", "crates/og-tests-web"]
+members = ["third_party/nsh-jsx", "crates/og-core", "crates/og-build-id", "crates/og-env", "crates/og-shape", "crates/og-interop", "crates/og-core-derive", "crates/og-ecs", "crates/og-lanes", "crates/og-api", "crates/og-records", "crates/og-idl", "crates/og-generation", "crates/og-cover", "crates/og-worldgen", "crates/og-runtime", "crates/og-draw", "crates/og-render-data", "crates/og-gpu", "crates/og-ui-paint", "crates/og-render", "crates/og-bake", "crates/og-author", "crates/og-conform", "crates/og-cook", "crates/og-bundle", "crates/og-blob", "crates/og-probe", "crates/og-input", "crates/og-physics-data", "crates/og-physics", "crates/og-play", "crates/og-anim", "crates/og-tween", "crates/og-timeline", "crates/og-tilemap", "crates/og-audio", "crates/og-ai", "crates/og-story", "crates/og-i18n", "crates/og-net", "crates/og-shared", "crates/og-css", "crates/og-text", "crates/og-ui-model", "crates/og-ui", "crates/og-ui-preview", "crates/og-video", "crates/og-video-wasm", "crates/og-jsx-wasm", "crates/og-cap-motion", "crates/og-cap-nav", "crates/og-cap-physics3d", "crates/og-cap-procgen", "crates/og-cap-story", "crates/og-host-web", "crates/og-host-node", "crates/og-host-c", "crates/og-cli", "crates/og-repro-rustc", "crates/og-tests", "crates/og-tests-web"]
 
 # A vendored dependency, patched in below; not a member (no fmt, clippy or tests of ours).
 exclude = ["third_party"]
@@ -93,7 +93,7 @@ opt-level = 3
 # with Chrome's frame times unchanged; z for every crate cost 25 % of a
 # frame). The s default (tests/evidence/r4/size-2/NOTES.md): physics
 # (rapier, parry, og-physics, the math), og-ecs, og-render, og-anim,
-# og-lanes, og-ui-next, wgpu's WebGPU front end and og-ai stay at 3;
+# og-lanes, og-ui, wgpu's WebGPU front end and og-ai stay at 3;
 # og-runtime (the frame's extract and the bindings' glue) and the rest go
 # to s. Native builds never use it.
 [profile.wasm]
@@ -152,9 +152,9 @@ opt-level = "z"
 # The UI's geometry and codec.
 [profile.wasm.package.og-ui-model]
 opt-level = 3
-# The UI core (crates/og-ui-next): its arena, layout and update queue
+# The UI core (crates/og-ui): its arena, layout and update queue
 # run every frame the UI changes.
-[profile.wasm.package.og-ui-next]
+[profile.wasm.package.og-ui]
 opt-level = 3
 [profile.wasm.package.rune-taffy]
 opt-level = 3

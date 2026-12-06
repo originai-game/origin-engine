@@ -4,17 +4,17 @@
 use super::frame_header;
 use crate::host::shared;
 use og_api::shared_layout::{MQP2_MAGIC, SCRATCH_LEN, SCRATCH_OFFSET};
-use og_api::wire::v2::{decode_structured_error, encode_structured_error, fnv1a64};
+use og_api::wire::positional::{decode_structured_error, encode_structured_error, fnv1a64};
 use og_core::{Error, ErrorCode, Result};
 
 /// Compile-time `OGW2` protocol + core data-plane layout fingerprint.
-pub const OGW2_SCHEMA_HASH: u64 =
+pub const WIRE_SCHEMA_HASH: u64 =
     fnv1a64(b"ogw2:v2:frame_header=256:cmd_opcodes=12:mqp2:dirty_mask=64:rng_slot=32:errors=14");
 
 /// Validates the TS/host `OGW2` schema hash handshake (`0` = ok, else [`ErrorCode::SchemaMismatch`]).
 pub fn handshake(hash_lo: u32, hash_hi: u32) -> u32 {
     let actual = (hash_lo as u64) | ((hash_hi as u64) << 32);
-    if actual == OGW2_SCHEMA_HASH {
+    if actual == WIRE_SCHEMA_HASH {
         frame_header::update(|h| {
             h.schema_hash_lo = hash_lo;
             h.reply_status = 0;
@@ -26,7 +26,7 @@ pub fn handshake(hash_lo: u32, hash_hi: u32) -> u32 {
         let err = Error::with_code(
             ErrorCode::SchemaMismatch,
             format!(
-                "OGW2 schema hash mismatch: host=0x{actual:016x}, runtime=0x{OGW2_SCHEMA_HASH:016x}"
+                "OGW2 schema hash mismatch: host=0x{actual:016x}, runtime=0x{WIRE_SCHEMA_HASH:016x}"
             ),
         )
         .with_hint("run `sh scripts/gen-api.sh` and rebuild host + JS bundle together");
@@ -62,7 +62,7 @@ pub fn read_error() -> Result<Option<Error>> {
 
 /// One archetype entry serialized into the fixed binary `MQP2` query page.
 #[derive(Clone, Copy, Debug)]
-pub struct Mqp2Archetype<'a> {
+pub struct MqpArchetype<'a> {
     pub view_handle: u32,
     pub count: u32,
     pub types: &'a [u32],
@@ -88,17 +88,17 @@ pub fn write_mqp2_page(
     total: u32,
     tick: u32,
     epoch: u32,
-    archetypes: impl Iterator<Item = Mqp2Archetype<'static>>,
+    archetypes: impl Iterator<Item = MqpArchetype<'static>>,
 ) -> u32 {
-    write_mqp2_slice_iter(total, tick, epoch, archetypes)
+    write_mqp_slice_iter(total, tick, epoch, archetypes)
 }
 
 /// Borrowed-lifetime version of [`write_mqp2_page`] for arbitrary slice lifetimes.
-pub fn write_mqp2_slice_iter<'a>(
+pub fn write_mqp_slice_iter<'a>(
     total: u32,
     tick: u32,
     epoch: u32,
-    archetypes: impl Iterator<Item = Mqp2Archetype<'a>>,
+    archetypes: impl Iterator<Item = MqpArchetype<'a>>,
 ) -> u32 {
     shared::with(|buf| {
         let scratch = &mut buf[SCRATCH_OFFSET..SCRATCH_OFFSET + SCRATCH_LEN];
@@ -147,18 +147,18 @@ mod tests {
         let t0 = [1u32, 4, 7];
         let t1 = [2u32, 9];
         let entries = [
-            Mqp2Archetype {
+            MqpArchetype {
                 view_handle: 11,
                 count: 64,
                 types: &t0,
             },
-            Mqp2Archetype {
+            MqpArchetype {
                 view_handle: 12,
                 count: 8,
                 types: &t1,
             },
         ];
-        let count = write_mqp2_slice_iter(2, 42, 3, entries.into_iter());
+        let count = write_mqp_slice_iter(2, 42, 3, entries.into_iter());
         assert_eq!(count, 2);
         shared::with(|buf| {
             let s = &buf[SCRATCH_OFFSET..SCRATCH_OFFSET + 64];
@@ -184,8 +184,8 @@ mod tests {
 
     #[test]
     fn handshake_writes_structured_error_on_mismatch() {
-        let lo = OGW2_SCHEMA_HASH as u32;
-        let hi = (OGW2_SCHEMA_HASH >> 32) as u32;
+        let lo = WIRE_SCHEMA_HASH as u32;
+        let hi = (WIRE_SCHEMA_HASH >> 32) as u32;
         assert_eq!(handshake(lo, hi), 0);
         assert_eq!(handshake(lo ^ 1, hi), ErrorCode::SchemaMismatch as u32);
         let decoded = read_error().unwrap().expect("error payload");

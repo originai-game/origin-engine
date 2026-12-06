@@ -1,8 +1,8 @@
 // The accessibility mirror: the UI is drawn into a canvas, which a screen
 // reader cannot read, so the shell keeps a DOM copy of the new core's
-// accessibility tree (crates/og-ui-next/src/a11y.rs) over it. The Worker
+// accessibility tree (crates/og-ui/src/a11y.rs) over it. The Worker
 // sends what changed with a frame's answer (`A11yUpdate`: the nodes whose
-// fingerprint moved, og-ui-next `a11y::web`), and nothing when nothing did;
+// fingerprint moved, og-ui `a11y::web`), and nothing when nothing did;
 // the mirror keeps every node it was sent, and a node no node's `children`
 // reach any more is gone. Each node becomes an invisible element at its
 // bounds, nested as the tree nests it, with its ARIA role, name, value and
@@ -45,7 +45,7 @@
 
 import type { InjectedInput } from "./input.ts";
 
-/** One node as the Worker sends it (og-ui-next `a11y::web`). */
+/** One node as the Worker sends it (og-ui `a11y::web`). */
 export interface A11yWireNode extends Omit<A11yNode, "parent"> {
   /** Its children's paths, in order. */
   readonly children: readonly string[];

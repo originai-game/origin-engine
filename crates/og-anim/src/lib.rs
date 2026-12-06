@@ -31,6 +31,8 @@ pub mod cooked;
 mod flipbook;
 mod graph;
 mod graph2d;
+#[cfg(test)]
+mod graph_tests;
 mod ik;
 mod machine;
 #[cfg(feature = "motion")]
@@ -44,8 +46,6 @@ mod schema;
 mod scratch;
 mod skeleton2d;
 mod system;
-#[cfg(test)]
-mod v2_tests;
 mod visibility;
 mod xform;
 

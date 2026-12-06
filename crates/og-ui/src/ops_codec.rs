@@ -1,4 +1,4 @@
-//! Compact binary `UiOpV2` codec for `CMD_UI_PATCH_SLICE (0x000B)` in
+//! Compact binary `PatchOp` codec for `CMD_UI_PATCH_SLICE (0x000B)` in
 //! `TickCommandBuffer` (RFC-04 §3.2).
 //!
 //! Layout:
@@ -16,7 +16,7 @@ use og_api::wire::{
     UiPropOp, UiRect, UiRefreshOp, UiRemoveOp, UiStringsOp, UiTextOp, UiViewBoxOp,
 };
 
-/// Typed scalar property IDs for `UiOpV2::SetScalar` (`0x07`).
+/// Typed scalar property IDs for `PatchOp::SetScalar` (`0x07`).
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScalarProp {
@@ -54,7 +54,7 @@ impl ScalarProp {
     }
 }
 
-/// Typed boolean property IDs for `UiOpV2::SetBool` (`0x08`).
+/// Typed boolean property IDs for `PatchOp::SetBool` (`0x08`).
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoolProp {
@@ -115,9 +115,9 @@ impl BoolProp {
     }
 }
 
-/// Binary retained UI mutation op (`UiOpV2`).
+/// Binary retained UI mutation op (`PatchOp`).
 #[derive(Clone, Debug, PartialEq)]
-pub enum UiOpV2 {
+pub enum PatchOp {
     Create {
         id: u32,
         tag: UiHostTag,
@@ -216,7 +216,7 @@ fn tag_from_u8(v: u8) -> Result<UiHostTag, String> {
         5 => UiHostTag::Icon,
         6 => UiHostTag::Line,
         7 => UiHostTag::Effect,
-        _ => return Err(format!("invalid UiOpV2 host tag {v}")),
+        _ => return Err(format!("invalid PatchOp host tag {v}")),
     })
 }
 
@@ -283,12 +283,12 @@ fn event_from_u8(v: u8) -> Result<UiEventKind, String> {
         25 => UiEventKind::Layout,
         26 => UiEventKind::Arrive,
         27 => UiEventKind::Cue,
-        _ => return Err(format!("invalid UiOpV2 event kind {v}")),
+        _ => return Err(format!("invalid PatchOp event kind {v}")),
     })
 }
 
-/// Encodes a slice of [`UiOpV2`] mutations into compact little-endian bytes.
-pub fn encode_v2_ops(ops: &[UiOpV2]) -> Vec<u8> {
+/// Encodes a slice of [`PatchOp`] mutations into compact little-endian bytes.
+pub fn encode_ops(ops: &[PatchOp]) -> Vec<u8> {
     let mut out = Vec::with_capacity(4 + ops.len() * 12);
     out.extend_from_slice(&(ops.len() as u32).to_le_bytes());
     let push_str = |buf: &mut Vec<u8>, s: &str| {
@@ -297,61 +297,61 @@ pub fn encode_v2_ops(ops: &[UiOpV2]) -> Vec<u8> {
     };
     for op in ops {
         match op {
-            UiOpV2::Create { id, tag } => {
+            PatchOp::Create { id, tag } => {
                 out.push(0x01);
                 out.extend_from_slice(&id.to_le_bytes());
                 out.push(tag_to_u8(*tag));
             }
-            UiOpV2::CreateText { id, text } => {
+            PatchOp::CreateText { id, text } => {
                 out.push(0x02);
                 out.extend_from_slice(&id.to_le_bytes());
                 push_str(&mut out, text);
             }
-            UiOpV2::SetText { id, text } => {
+            PatchOp::SetText { id, text } => {
                 out.push(0x03);
                 out.extend_from_slice(&id.to_le_bytes());
                 push_str(&mut out, text);
             }
-            UiOpV2::SetClass { id, text } => {
+            PatchOp::SetClass { id, text } => {
                 out.push(0x04);
                 out.extend_from_slice(&id.to_le_bytes());
                 push_str(&mut out, text);
             }
-            UiOpV2::SetStyle { id, text } => {
+            PatchOp::SetStyle { id, text } => {
                 out.push(0x05);
                 out.extend_from_slice(&id.to_le_bytes());
                 push_str(&mut out, text);
             }
-            UiOpV2::SetContentClass { id, text } => {
+            PatchOp::SetContentClass { id, text } => {
                 out.push(0x06);
                 out.extend_from_slice(&id.to_le_bytes());
                 push_str(&mut out, text);
             }
-            UiOpV2::SetScalar { id, prop, value } => {
+            PatchOp::SetScalar { id, prop, value } => {
                 out.push(0x07);
                 out.extend_from_slice(&id.to_le_bytes());
                 out.push(*prop as u8);
                 out.extend_from_slice(&value.to_le_bytes());
             }
-            UiOpV2::SetBool { id, prop, value } => {
+            PatchOp::SetBool { id, prop, value } => {
                 out.push(0x08);
                 out.extend_from_slice(&id.to_le_bytes());
                 out.push(*prop as u8);
                 out.push(u8::from(*value));
             }
-            UiOpV2::SetProp { id, name, value } => {
+            PatchOp::SetProp { id, name, value } => {
                 out.push(0x09);
                 out.extend_from_slice(&id.to_le_bytes());
                 push_str(&mut out, name);
                 push_str(&mut out, value);
             }
-            UiOpV2::Listen { id, event, on } => {
+            PatchOp::Listen { id, event, on } => {
                 out.push(0x0A);
                 out.extend_from_slice(&id.to_le_bytes());
                 out.push(event_to_u8(*event));
                 out.push(u8::from(*on));
             }
-            UiOpV2::Insert {
+            PatchOp::Insert {
                 parent,
                 child,
                 before,
@@ -361,28 +361,28 @@ pub fn encode_v2_ops(ops: &[UiOpV2]) -> Vec<u8> {
                 out.extend_from_slice(&child.to_le_bytes());
                 out.extend_from_slice(&before.to_le_bytes());
             }
-            UiOpV2::Remove { parent, child } => {
+            PatchOp::Remove { parent, child } => {
                 out.push(0x0C);
                 out.extend_from_slice(&parent.to_le_bytes());
                 out.extend_from_slice(&child.to_le_bytes());
             }
-            UiOpV2::Release { id } => {
+            PatchOp::Release { id } => {
                 out.push(0x0D);
                 out.extend_from_slice(&id.to_le_bytes());
             }
-            UiOpV2::Placeholder { id } => {
+            PatchOp::Placeholder { id } => {
                 out.push(0x0E);
                 out.extend_from_slice(&id.to_le_bytes());
             }
-            UiOpV2::Strings { id } => {
+            PatchOp::Strings { id } => {
                 out.push(0x0F);
                 push_str(&mut out, id);
             }
-            UiOpV2::Refresh { begin } => {
+            PatchOp::Refresh { begin } => {
                 out.push(0x10);
                 out.push(u8::from(*begin));
             }
-            UiOpV2::SetPoints { id, points } => {
+            PatchOp::SetPoints { id, points } => {
                 out.push(0x11);
                 out.extend_from_slice(&id.to_le_bytes());
                 out.extend_from_slice(&(points.len() as u32).to_le_bytes());
@@ -391,7 +391,7 @@ pub fn encode_v2_ops(ops: &[UiOpV2]) -> Vec<u8> {
                     out.extend_from_slice(&y.to_le_bytes());
                 }
             }
-            UiOpV2::SetViewBox { id, bounds } => {
+            PatchOp::SetViewBox { id, bounds } => {
                 out.push(0x12);
                 out.extend_from_slice(&id.to_le_bytes());
                 match bounds {
@@ -410,16 +410,16 @@ pub fn encode_v2_ops(ops: &[UiOpV2]) -> Vec<u8> {
     out
 }
 
-/// Decodes a binary `CMD_UI_PATCH_SLICE` payload into [`UiOpV2`] operations.
-pub fn decode_v2_ops(bytes: &[u8]) -> Result<Vec<UiOpV2>, String> {
+/// Decodes a binary `CMD_UI_PATCH_SLICE` payload into [`PatchOp`] operations.
+pub fn decode_ops(bytes: &[u8]) -> Result<Vec<PatchOp>, String> {
     let mut pos = 0usize;
     let take = |pos: &mut usize, n: usize| -> Result<&[u8], String> {
         let end = pos
             .checked_add(n)
-            .ok_or_else(|| "UiOpV2 slice overflow".to_owned())?;
+            .ok_or_else(|| "PatchOp slice overflow".to_owned())?;
         let s = bytes
             .get(*pos..end)
-            .ok_or_else(|| "truncated UiOpV2 slice".to_owned())?;
+            .ok_or_else(|| "truncated PatchOp slice".to_owned())?;
         *pos = end;
         Ok(s)
     };
@@ -437,7 +437,7 @@ pub fn decode_v2_ops(bytes: &[u8]) -> Result<Vec<UiOpV2>, String> {
         let s = take(pos, len)?;
         std::str::from_utf8(s)
             .map(str::to_owned)
-            .map_err(|e| format!("invalid UTF-8 in UiOpV2: {e}"))
+            .map_err(|e| format!("invalid UTF-8 in PatchOp: {e}"))
     };
 
     let count = read_u32(&mut pos)? as usize;
@@ -445,27 +445,27 @@ pub fn decode_v2_ops(bytes: &[u8]) -> Result<Vec<UiOpV2>, String> {
     for _ in 0..count {
         let tag = read_u8(&mut pos)?;
         let op = match tag {
-            0x01 => UiOpV2::Create {
+            0x01 => PatchOp::Create {
                 id: read_u32(&mut pos)?,
                 tag: tag_from_u8(read_u8(&mut pos)?)?,
             },
-            0x02 => UiOpV2::CreateText {
+            0x02 => PatchOp::CreateText {
                 id: read_u32(&mut pos)?,
                 text: read_str(&mut pos)?,
             },
-            0x03 => UiOpV2::SetText {
+            0x03 => PatchOp::SetText {
                 id: read_u32(&mut pos)?,
                 text: read_str(&mut pos)?,
             },
-            0x04 => UiOpV2::SetClass {
+            0x04 => PatchOp::SetClass {
                 id: read_u32(&mut pos)?,
                 text: read_str(&mut pos)?,
             },
-            0x05 => UiOpV2::SetStyle {
+            0x05 => PatchOp::SetStyle {
                 id: read_u32(&mut pos)?,
                 text: read_str(&mut pos)?,
             },
-            0x06 => UiOpV2::SetContentClass {
+            0x06 => PatchOp::SetContentClass {
                 id: read_u32(&mut pos)?,
                 text: read_str(&mut pos)?,
             },
@@ -473,47 +473,47 @@ pub fn decode_v2_ops(bytes: &[u8]) -> Result<Vec<UiOpV2>, String> {
                 let id = read_u32(&mut pos)?;
                 let prop_raw = read_u8(&mut pos)?;
                 let prop = ScalarProp::from_u8(prop_raw)
-                    .ok_or_else(|| format!("invalid UiOpV2 scalar prop {prop_raw}"))?;
+                    .ok_or_else(|| format!("invalid PatchOp scalar prop {prop_raw}"))?;
                 let value = read_f32(&mut pos)?;
-                UiOpV2::SetScalar { id, prop, value }
+                PatchOp::SetScalar { id, prop, value }
             }
             0x08 => {
                 let id = read_u32(&mut pos)?;
                 let prop_raw = read_u8(&mut pos)?;
                 let prop = BoolProp::from_u8(prop_raw)
-                    .ok_or_else(|| format!("invalid UiOpV2 bool prop {prop_raw}"))?;
+                    .ok_or_else(|| format!("invalid PatchOp bool prop {prop_raw}"))?;
                 let value = read_u8(&mut pos)? != 0;
-                UiOpV2::SetBool { id, prop, value }
+                PatchOp::SetBool { id, prop, value }
             }
-            0x09 => UiOpV2::SetProp {
+            0x09 => PatchOp::SetProp {
                 id: read_u32(&mut pos)?,
                 name: read_str(&mut pos)?,
                 value: read_str(&mut pos)?,
             },
-            0x0A => UiOpV2::Listen {
+            0x0A => PatchOp::Listen {
                 id: read_u32(&mut pos)?,
                 event: event_from_u8(read_u8(&mut pos)?)?,
                 on: read_u8(&mut pos)? != 0,
             },
-            0x0B => UiOpV2::Insert {
+            0x0B => PatchOp::Insert {
                 parent: read_u32(&mut pos)?,
                 child: read_u32(&mut pos)?,
                 before: read_u32(&mut pos)?,
             },
-            0x0C => UiOpV2::Remove {
+            0x0C => PatchOp::Remove {
                 parent: read_u32(&mut pos)?,
                 child: read_u32(&mut pos)?,
             },
-            0x0D => UiOpV2::Release {
+            0x0D => PatchOp::Release {
                 id: read_u32(&mut pos)?,
             },
-            0x0E => UiOpV2::Placeholder {
+            0x0E => PatchOp::Placeholder {
                 id: read_u32(&mut pos)?,
             },
-            0x0F => UiOpV2::Strings {
+            0x0F => PatchOp::Strings {
                 id: read_str(&mut pos)?,
             },
-            0x10 => UiOpV2::Refresh {
+            0x10 => PatchOp::Refresh {
                 begin: read_u8(&mut pos)? != 0,
             },
             0x11 => {
@@ -523,7 +523,7 @@ pub fn decode_v2_ops(bytes: &[u8]) -> Result<Vec<UiOpV2>, String> {
                 for _ in 0..n {
                     points.push([read_f32(&mut pos)?, read_f32(&mut pos)?]);
                 }
-                UiOpV2::SetPoints { id, points }
+                PatchOp::SetPoints { id, points }
             }
             0x12 => {
                 let id = read_u32(&mut pos)?;
@@ -535,31 +535,31 @@ pub fn decode_v2_ops(bytes: &[u8]) -> Result<Vec<UiOpV2>, String> {
                         read_f32(&mut pos)?,
                         read_f32(&mut pos)?,
                     ]),
-                    t => return Err(format!("invalid UiOpV2 viewBox tag {t}")),
+                    t => return Err(format!("invalid PatchOp viewBox tag {t}")),
                 };
-                UiOpV2::SetViewBox { id, bounds }
+                PatchOp::SetViewBox { id, bounds }
             }
-            other => return Err(format!("unknown UiOpV2 opcode 0x{other:02x}")),
+            other => return Err(format!("unknown PatchOp opcode 0x{other:02x}")),
         };
         ops.push(op);
     }
     Ok(ops)
 }
 
-/// Converts a non-fast-path [`UiOpV2`] into its canonical [`UiOp`] representation.
-pub fn to_wire_op(op: UiOpV2) -> UiOp {
+/// Converts a non-fast-path [`PatchOp`] into its canonical [`UiOp`] representation.
+pub fn to_wire_op(op: PatchOp) -> UiOp {
     match op {
-        UiOpV2::Create { id, tag } => UiOp::Create(UiCreateOp { id, tag }),
-        UiOpV2::CreateText { id, text } => UiOp::CreateText(UiTextOp { id, text }),
-        UiOpV2::SetText { id, text } => UiOp::SetText(UiTextOp { id, text }),
-        UiOpV2::SetClass { id, text } => UiOp::SetClass(UiTextOp { id, text }),
-        UiOpV2::SetStyle { id, text } => UiOp::SetStyle(UiTextOp { id, text }),
-        UiOpV2::SetContentClass { id, text } => UiOp::SetProp(UiPropOp {
+        PatchOp::Create { id, tag } => UiOp::Create(UiCreateOp { id, tag }),
+        PatchOp::CreateText { id, text } => UiOp::CreateText(UiTextOp { id, text }),
+        PatchOp::SetText { id, text } => UiOp::SetText(UiTextOp { id, text }),
+        PatchOp::SetClass { id, text } => UiOp::SetClass(UiTextOp { id, text }),
+        PatchOp::SetStyle { id, text } => UiOp::SetStyle(UiTextOp { id, text }),
+        PatchOp::SetContentClass { id, text } => UiOp::SetProp(UiPropOp {
             id,
             name: "contentClass".into(),
             value: text,
         }),
-        UiOpV2::SetScalar { id, prop, value } => {
+        PatchOp::SetScalar { id, prop, value } => {
             let name = match prop {
                 ScalarProp::Opacity => "directOpacity",
                 ScalarProp::ScaleX => "scaleX",
@@ -580,14 +580,14 @@ pub fn to_wire_op(op: UiOpV2) -> UiOp {
                 value: format!("{value}"),
             })
         }
-        UiOpV2::SetBool { id, prop, value } => UiOp::SetProp(UiPropOp {
+        PatchOp::SetBool { id, prop, value } => UiOp::SetProp(UiPropOp {
             id,
             name: prop.prop_name().into(),
             value: if value { "true".into() } else { String::new() },
         }),
-        UiOpV2::SetProp { id, name, value } => UiOp::SetProp(UiPropOp { id, name, value }),
-        UiOpV2::Listen { id, event, on } => UiOp::Listen(UiListenOp { id, event, on }),
-        UiOpV2::Insert {
+        PatchOp::SetProp { id, name, value } => UiOp::SetProp(UiPropOp { id, name, value }),
+        PatchOp::Listen { id, event, on } => UiOp::Listen(UiListenOp { id, event, on }),
+        PatchOp::Insert {
             parent,
             child,
             before,
@@ -596,19 +596,19 @@ pub fn to_wire_op(op: UiOpV2) -> UiOp {
             child,
             before,
         }),
-        UiOpV2::Remove { parent, child } => UiOp::Remove(UiRemoveOp { parent, child }),
-        UiOpV2::Release { id } => UiOp::Release(UiNodeOp { id }),
-        UiOpV2::Placeholder { id } => UiOp::Placeholder(UiNodeOp { id }),
-        UiOpV2::Strings { id } => UiOp::Strings(UiStringsOp { id }),
-        UiOpV2::Refresh { begin } => UiOp::Refresh(UiRefreshOp { begin }),
-        UiOpV2::SetPoints { id, points } => UiOp::SetPoints(UiPointsOp {
+        PatchOp::Remove { parent, child } => UiOp::Remove(UiRemoveOp { parent, child }),
+        PatchOp::Release { id } => UiOp::Release(UiNodeOp { id }),
+        PatchOp::Placeholder { id } => UiOp::Placeholder(UiNodeOp { id }),
+        PatchOp::Strings { id } => UiOp::Strings(UiStringsOp { id }),
+        PatchOp::Refresh { begin } => UiOp::Refresh(UiRefreshOp { begin }),
+        PatchOp::SetPoints { id, points } => UiOp::SetPoints(UiPointsOp {
             id,
             points: points
                 .into_iter()
                 .map(|[x, y]| og_core::math::Vec2::new(x, y))
                 .collect(),
         }),
-        UiOpV2::SetViewBox { id, bounds } => UiOp::SetViewBox(UiViewBoxOp {
+        PatchOp::SetViewBox { id, bounds } => UiOp::SetViewBox(UiViewBoxOp {
             id,
             bounds: bounds.map(|[x, y, width, height]| UiRect {
                 x,

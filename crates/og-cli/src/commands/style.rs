@@ -6,7 +6,7 @@ pub mod review;
 /// Each image of `layer` that declares its size, against its file: an
 /// image put in a part's place keeps the size its slice is measured in.
 fn sizes(
-    layer: &og_ui_next::pack::Layer,
+    layer: &og_ui::pack::Layer,
     textures: &std::collections::BTreeMap<String, std::path::PathBuf>,
 ) -> Vec<String> {
     let mut problems = Vec::new();
@@ -45,7 +45,7 @@ fn sizes(
 /// Returns (content identity, problem), without printing or cooking assets.
 pub fn validate_project(root: &Path) -> Result<Vec<(String, String)>, String> {
     use og_cook::cook::{source_content, source_index, source_project, source_schemas};
-    use og_ui_next::pack::{Layer, grounds_without_ink};
+    use og_ui::pack::{Layer, grounds_without_ink};
     let styles = og_cook::cook::ui_packs::project_styles(root)?;
     let project = source_project::Project::open(root).map_err(|e| e.to_string())?;
     let index = source_index::Index::open(root, &project).map_err(|e| e.to_string())?;
@@ -86,7 +86,7 @@ pub fn validate_project(root: &Path) -> Result<Vec<(String, String)>, String> {
 
 /// Built-in native tables for release tooling; never evaluate author TS in Bun.
 pub fn inspect(id: &str) -> Result<(), String> {
-    use og_ui_next::pack::{Layer, Pack};
+    use og_ui::pack::{Layer, Pack};
     let mut layers = vec![Layer::default_pack()];
     if id != "default" {
         layers.push(og_cook::cook::ui_packs::builtin(id)?.layer);

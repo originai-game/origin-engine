@@ -46,7 +46,7 @@ struct Inherit {
     decoration: Decoration,
 }
 
-/// Direct scalar transform/opacity overrides driven by `UiOpV2::SetScalar`
+/// Direct scalar transform/opacity overrides driven by `PatchOp::SetScalar`
 /// (`Opacity`, `ScaleX`, `ScaleY`, `TranslateX`, `TranslateY`, `RotateRad`):
 /// bypasses inline CSS styles and Taffy layout, hitting `retable()` directly.
 #[derive(Clone, Copy, Debug, PartialEq)]

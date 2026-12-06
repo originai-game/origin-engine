@@ -10,7 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .ok_or("no tsrs: run scripts/install-tools.sh or set OG_TSRS")?;
     let pack_slots =
-        og_cook::cook::ui_packs::slot_declarations([&og_ui_next::pack::Layer::default_pack()]);
+        og_cook::cook::ui_packs::slot_declarations([&og_ui::pack::Layer::default_pack()]);
     let mut files = og_idl::ui_declarations(&root, &tsrs, &pack_slots)?;
     files.push(og_idl::Generated {
         path: "packages/engine/types/author-inputs.d.ts".into(),

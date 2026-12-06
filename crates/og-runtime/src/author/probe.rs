@@ -490,7 +490,7 @@ pub(crate) fn with_probe<T>(
         // tenth of a millisecond of every web frame.
         let mut systems = world.system_ms();
         // og-ui's new core: og.ui.next.build / frame / commit / layout.
-        if let Some(next) = &eng.render.borrow().ui_next {
+        if let Some(next) = &eng.render.borrow().ui {
             systems.extend(next.timings());
         }
         let st = eng.state.borrow();

@@ -4,11 +4,11 @@
 //! changed. Medians of N runs (default 2000), with the allocations each
 //! made.
 //!
-//!     cargo run --release -p og-ui-next --example arena_costs [N]
+//!     cargo run --release -p og-ui --example arena_costs [N]
 // A benchmark: it times real work with the wall clock.
 #![allow(clippy::disallowed_methods)]
 
-use og_ui_next::arena::{Arena, Id};
+use og_ui::arena::{Arena, Id};
 use rune_taffy::CompactStyle;
 use std::time::Instant;
 use taffy::FlexDirection;
@@ -22,10 +22,10 @@ fn allocations() -> usize {
 }
 
 fn measure(
-    _: og_ui_next::arena::Id,
+    _: og_ui::arena::Id,
     text: &str,
-    run: &og_ui_next::arena::Run,
-    _: og_ui_next::arena::Avail,
+    run: &og_ui::arena::Run,
+    _: og_ui::arena::Avail,
 ) -> (f32, f32) {
     let size = run.size;
     (text.chars().count() as f32 * size * 0.5, size * 1.25)

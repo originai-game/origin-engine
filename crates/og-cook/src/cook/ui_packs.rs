@@ -7,7 +7,7 @@ use super::{
     generator, look, source_content, source_index, source_project, source_schemas, ui_themes,
 };
 use crate::format::Area;
-use og_ui_next::{pack::Layer, theme};
+use og_ui::{pack::Layer, theme};
 use std::collections::BTreeMap;
 use std::path::Path;
 use ui_themes::Style;
@@ -24,8 +24,8 @@ pub(crate) static PACK: KindDef = KindDef {
 };
 
 /// Planning, grouping and execution consume the same prepared native fields.
-pub(crate) fn pack_layer(s: &Source) -> Result<og_ui_next::pack::Layer, CookError> {
-    og_ui_next::pack::Layer::from_bytes(&s.bytes).map_err(|e| CookError(format!("{}: {e}", s.rel)))
+pub(crate) fn pack_layer(s: &Source) -> Result<og_ui::pack::Layer, CookError> {
+    og_ui::pack::Layer::from_bytes(&s.bytes).map_err(|e| CookError(format!("{}: {e}", s.rel)))
 }
 
 /// Resolve optional font coverage from the project's languages and reached
@@ -166,7 +166,7 @@ pub(crate) fn fonts(
             });
             if needed {
                 points.retain(|&p| char::from_u32(p).is_some_and(|c| repertoire.contains(&c)));
-                layer.fallback_fonts.push(og_ui_next::pack::FallbackFont {
+                layer.fallback_fonts.push(og_ui::pack::FallbackFont {
                     id,
                     coverage: og_i18n::font_pack::ranges(points),
                 });
@@ -385,7 +385,7 @@ fn plan_pack<'a>(
             b"style pack",
             &hash,
             refs.join("\n").as_bytes(),
-            og_ui_next::pack::design::DEFAULT_PACK.as_bytes(),
+            og_ui::pack::design::DEFAULT_PACK.as_bytes(),
         ],
     );
     outs.push((s.rel.clone(), format::Pack::NAME, st, Box::new(PackJob(s))));
@@ -411,12 +411,11 @@ impl Job for PackJob<'_> {
                 missing.join(", ")
             )));
         }
-        let pack =
-            og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack(), layer.clone()]);
+        let pack = og_ui::pack::Pack::new(&[og_ui::pack::Layer::default_pack(), layer.clone()]);
         let mut errors = Vec::new();
         {
             let (mut classes, ignored) =
-                og_ui_next::classes::Classes::new(Some(&pack.theme_json())).map_err(CookError)?;
+                og_ui::classes::Classes::new(Some(&pack.theme_json())).map_err(CookError)?;
             for e in ignored {
                 errors.push(format!("theme: {e}"));
             }
@@ -425,7 +424,7 @@ impl Job for PackJob<'_> {
             classes.set_images(
                 pack.images()
                     .iter()
-                    .map(|(name, image)| (name.clone(), og_ui_next::classes::nine_slice(image, 0)))
+                    .map(|(name, image)| (name.clone(), og_ui::classes::nine_slice(image, 0)))
                     .collect(),
             );
             for (key, class) in &layer.variants {

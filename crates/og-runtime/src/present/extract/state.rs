@@ -211,7 +211,7 @@ pub(crate) struct RenderState {
     /// over the whole frame whether or not the UI draws anything.
     pub color_filter: Option<og_render::ColorFilter>,
     /// The UI's icon atlas, which the new core lays out and paints with.
-    pub ui_icons: og_ui_next::icons::IconAtlas,
+    pub ui_icons: og_ui::icons::IconAtlas,
     /// The font files TSX text is laid out from and rastered
     /// (`crate::present::faces`).
     pub ui_faces: crate::present::faces::Faces,
@@ -222,7 +222,7 @@ pub(crate) struct RenderState {
     /// Laid-out world and overlay texts, kept while what they were made from stands.
     pub text_cache: og_text::strike::TextCache,
     /// The documents, on og-ui's new core.
-    pub ui_next: Option<Box<crate::present::ui_next::Next>>,
+    pub ui: Option<Box<crate::present::ui::Ui>>,
     /// Warnings of the last extraction, for the engine's log.
     pub notes: Vec<String>,
     /// The engine this state draws (its id: the paths a river follows are
@@ -350,7 +350,7 @@ impl RenderState {
             text_strikes: Default::default(),
             text_layout: Default::default(),
             text_cache: Default::default(),
-            ui_next: None,
+            ui: None,
             notes: Vec::new(),
             glyphs_judged: Default::default(),
             vfx_drawn: 0,

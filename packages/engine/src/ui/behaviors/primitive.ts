@@ -2,7 +2,7 @@
 // packages/core/src/foundation/kernel/{primitive,primitive-types,part,store}.ts.
 // The design is ui-sdk's (options, state, api, slots; a slot's role, focus,
 // keys, attrs, presence, press, events and bind); the DOM is replaced by the
-// engine's host elements: a slot writes host props og-ui-next lays out,
+// engine's host elements: a slot writes host props og-ui lays out,
 // focuses and hit-tests, and hears the events it fires at the tick boundary.
 
 import type { World } from "@origingame/engine";

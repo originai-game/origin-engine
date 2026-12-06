@@ -50,7 +50,7 @@ pub(crate) fn register(probe: &mut og_probe::Probe, engine_id: u32) {
                 .map(|e| og_probe::Names.id_of(world, e));
             // The TSX panel's elements in the game's UI tree: its node and
             // what is under it, by their op paths.
-            let elements: Vec<serde_json::Value> = match (ins.open, ins.panel_node, &rs.ui_next) {
+            let elements: Vec<serde_json::Value> = match (ins.open, ins.panel_node, &rs.ui) {
                 (true, Some(node), Some(next)) => {
                     let node = node.to_string();
                     next.op_dump()

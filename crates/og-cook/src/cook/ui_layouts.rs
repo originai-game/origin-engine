@@ -6,7 +6,7 @@ use super::{
 };
 use super::{generator, look, source_content, source_index, source_project, source_schemas};
 use crate::format::Area;
-use og_ui_next::layout::{Layout, LayoutBase};
+use og_ui::layout::{Layout, LayoutBase};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -284,7 +284,7 @@ fn plan_layout<'a>(
     let mut inputs: Vec<&[u8]> = vec![
         b"ui layout",
         &hash,
-        og_ui_next::pack::design::DEFAULT_PACK.as_bytes(),
+        og_ui::pack::design::DEFAULT_PACK.as_bytes(),
     ];
     inputs.extend(packs.iter().map(|s| s.bytes.as_slice()));
     let st = stamp(&[Area::Ui], &inputs);
@@ -306,21 +306,21 @@ impl Job for LayoutJob<'_> {
         let s = self.source;
         let layout =
             Layout::from_bytes(&s.bytes).map_err(|e| CookError(format!("{}: {e}", s.rel)))?;
-        let mut layers = vec![og_ui_next::pack::Layer::default_pack()];
+        let mut layers = vec![og_ui::pack::Layer::default_pack()];
         for source in &self.packs {
             layers.push(super::ui_packs::pack_layer(source)?);
         }
-        let pack = og_ui_next::pack::Pack::new(&layers);
+        let pack = og_ui::pack::Pack::new(&layers);
         let mut errors = Vec::new();
         {
             let (mut classes, _) =
-                og_ui_next::classes::Classes::new(Some(&pack.theme_json())).map_err(CookError)?;
+                og_ui::classes::Classes::new(Some(&pack.theme_json())).map_err(CookError)?;
             classes.set_variants(pack.variants().clone());
             classes.set_effects(&pack, |_| None, |_| None);
             classes.set_images(
                 pack.images()
                     .iter()
-                    .map(|(name, image)| (name.clone(), og_ui_next::classes::nine_slice(image, 0)))
+                    .map(|(name, image)| (name.clone(), og_ui::classes::nine_slice(image, 0)))
                     .collect(),
             );
             for (key, class) in &layout.variants {
@@ -384,8 +384,8 @@ mod tests {
             !slugs.is_empty(),
             "templates/layouts should provide built-in @layouts/* presets"
         );
-        let pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
-        let (mut classes, _) = og_ui_next::classes::Classes::new(Some(&pack.theme_json())).unwrap();
+        let pack = og_ui::pack::Pack::new(&[og_ui::pack::Layer::default_pack()]);
+        let (mut classes, _) = og_ui::classes::Classes::new(Some(&pack.theme_json())).unwrap();
         for slug in slugs {
             let id = format!("@layouts/{slug}");
             let prepared = builtin(&id).unwrap_or_else(|e| panic!("{id}: {e}"));

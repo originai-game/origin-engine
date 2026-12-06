@@ -20,7 +20,7 @@ pub const fn fnv1a64(bytes: &[u8]) -> u64 {
 }
 
 /// Canonical `OGW2` protocol handshake hash (combined with IDL schema fingerprint).
-pub const OGW2_PROTOCOL_VERSION: u32 = 2;
+pub const WIRE_PROTOCOL_VERSION: u32 = 2;
 
 /// Validates a host-supplied `OGW2` schema hash against the engine's compiled hash.
 pub fn verify_schema_hash(expected: u64, actual: u64) -> Result<()> {

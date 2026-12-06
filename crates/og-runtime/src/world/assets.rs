@@ -150,7 +150,7 @@ pub(crate) struct LoadedFont {
     pub icons: Vec<String>,
     /// An icon set's face (one field a glyph, at the atlas's pixels per
     /// em); none for a text font.
-    pub face: Option<std::sync::Arc<og_ui_next::icons::IconFace>>,
+    pub face: Option<std::sync::Arc<og_ui::icons::IconFace>>,
 }
 
 /// Everything an engine loaded.
@@ -884,13 +884,13 @@ fn face_info(f: &skrifa::FontRef) -> (String, f32, Vec<String>) {
 fn icon_face(
     font: &og_bundle::runtime::CookedFont,
     index: usize,
-) -> Option<std::sync::Arc<og_ui_next::icons::IconFace>> {
+) -> Option<std::sync::Arc<og_ui::icons::IconFace>> {
     if font.names.is_empty() {
         return None;
     }
     let page = font.pages.first()?;
     let k = og_render::glyphs::FIELD_EM_PX / font.meta.em_px;
-    let cells: Vec<og_ui_next::icons::Cell> = font
+    let cells: Vec<og_ui::icons::Cell> = font
         .glyphs
         .iter()
         .map(|g| {
@@ -898,7 +898,7 @@ fn icon_face(
                 (f32::from(u16::try_from(g.atlas_w).unwrap_or(u16::MAX)) * k).round() as u32,
                 (f32::from(u16::try_from(g.atlas_h).unwrap_or(u16::MAX)) * k).round() as u32,
             );
-            og_ui_next::icons::Cell {
+            og_ui::icons::Cell {
                 left: (g.plane_left * og_render::glyphs::FIELD_EM_PX).round() as i16,
                 top: (g.plane_top * og_render::glyphs::FIELD_EM_PX).round() as i16,
                 width: w,
@@ -914,10 +914,10 @@ fn icon_face(
             }
         })
         .collect();
-    Some(std::sync::Arc::new(og_ui_next::icons::IconFace {
+    Some(std::sync::Arc::new(og_ui::icons::IconFace {
         id: u32::MAX - index as u32,
         cells: cells.into(),
-        tones: og_ui_next::icons::Tones::parse(&font.tones),
+        tones: og_ui::icons::Tones::parse(&font.tones),
     }))
 }
 

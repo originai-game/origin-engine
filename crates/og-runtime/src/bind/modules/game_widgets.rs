@@ -3,13 +3,13 @@ use crate::host::wire;
 
 /// Runs `f` on the TSX UI of the engine whose frame is open, made when it
 /// has none yet; outside a frame, warns as any og.ui frame call does.
-fn on_next(call: &str, f: impl FnOnce(&mut crate::present::ui_next::Next)) {
+fn on_next(call: &str, f: impl FnOnce(&mut crate::present::ui::Ui)) {
     let Some(eng) = super::ui_desc::building(call) else {
         return;
     };
     let mut rs = eng.render.borrow_mut();
-    f(rs.ui_next
-        .get_or_insert_with(|| Box::new(crate::present::ui_next::Next::new())));
+    f(rs.ui
+        .get_or_insert_with(|| Box::new(crate::present::ui::Ui::new())));
 }
 
 pub fn og_ui_feedback(event: String, rise: f64) {
@@ -30,19 +30,19 @@ pub fn og_ui_set_haptics(intensity: f64) {
 
 pub fn og_ui_set_virtual_cursor(desc: &[u8]) {
     let d = wire::decode::<Option<wire::VirtualCursorDesc>>(Some(desc), "desc").unwrap_or_default();
-    let desc = d.map(|d| og_ui_next::tree::VirtualCursorDesc {
+    let desc = d.map(|d| og_ui::tree::VirtualCursorDesc {
         speed: d.speed,
         accel: d.accel_ms,
         magnet: d.magnet,
         scroll: d.scroll,
     });
     if let Some(engine) = super::ui_desc::ui_engine() {
-        crate::present::ui_next::set_virtual_cursor(engine, desc);
+        crate::present::ui::set_virtual_cursor(engine, desc);
     }
 }
 
 pub fn og_ui_virtual_cursor() -> Option<crate::host::wire::VirtualCursor> {
-    let (p, shown) = crate::present::ui_next::virtual_cursor(super::ui_desc::ui_engine()?)?;
+    let (p, shown) = crate::present::ui::virtual_cursor(super::ui_desc::ui_engine()?)?;
     Some(wire::VirtualCursor {
         x: p[0],
         y: p[1],

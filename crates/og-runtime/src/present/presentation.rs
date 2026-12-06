@@ -59,13 +59,13 @@ pub(crate) struct UiCheckpoint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     store: Option<Vec<u8>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    tree: Option<og_ui_next::tree::TreeCheckpoint>,
+    tree: Option<og_ui::tree::TreeCheckpoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     feedback_rng: Option<u64>,
 }
 
 impl UiCheckpoint {
-    pub(crate) fn save(next: Option<&crate::present::ui_next::Next>) -> Self {
+    pub(crate) fn save(next: Option<&crate::present::ui::Ui>) -> Self {
         Self {
             store: next
                 .filter(|n| !n.store.is_empty())
@@ -85,10 +85,10 @@ impl UiCheckpoint {
 
     pub(crate) fn restore(
         &self,
-        next: &mut Option<Box<crate::present::ui_next::Next>>,
+        next: &mut Option<Box<crate::present::ui::Ui>>,
     ) -> Result<(), String> {
         self.validate()?;
-        let next = next.get_or_insert_with(|| Box::new(crate::present::ui_next::Next::new()));
+        let next = next.get_or_insert_with(|| Box::new(crate::present::ui::Ui::new()));
         next.store = self.store.clone().unwrap_or_else(|| {
             og_api::wire::encode_value(&og_api::wire::UiStoreCheckpoint::default())
         });
@@ -109,7 +109,7 @@ pub(crate) struct Checkpoints {
 pub(crate) fn save(rs: &mut RenderState) -> u64 {
     let renderer = rs.backend.as_mut().map_or(0, |b| b.save_state());
     let terrain = crate::bind::terrain::checkpoint(rs);
-    let ui = Some(UiCheckpoint::save(rs.ui_next.as_deref()));
+    let ui = Some(UiCheckpoint::save(rs.ui.as_deref()));
     let c = &mut rs.checkpoints;
     c.next += 1;
     c.kept.push_back((
@@ -163,7 +163,7 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
             }
             if let Some(saved) = &c.ui {
                 saved
-                    .restore(&mut rs.ui_next)
+                    .restore(&mut rs.ui)
                     .expect("presentation checkpoint preflight passed");
             }
             rs.interp.restore(&c.interp);
@@ -234,7 +234,7 @@ pub(crate) fn hash(rs: &RenderState) -> u64 {
             put(&t.clock.distance.to_bits().to_le_bytes());
         }
     }
-    if let Some(next) = rs.ui_next.as_deref() {
+    if let Some(next) = rs.ui.as_deref() {
         put(&next.store);
         put(&next.feedback_rng().to_le_bytes());
         if let Some(tree) = next.tree_checkpoint()

@@ -54,8 +54,8 @@ use og_physics::{
     MeshDesc, OverlapDesc, Physics, PhysicsQuery, PhysicsSystem, QueryFilter, RaycastDesc,
     ShapeCastDesc, ShapeDesc,
 };
+use og_ui::icons::IconAtlas;
 use og_ui_model::{Insets, Viewport};
-use og_ui_next::icons::IconAtlas;
 use serde_json::json;
 use std::cell::Cell;
 
@@ -206,12 +206,12 @@ pub(crate) fn mount_back(
                 let ui_time = t.seconds(t.tick + 1);
                 BUILDING.with(|b| b.set(None));
                 // The pack's images load once the core draws.
-                crate::present::ui_next::pack_images(engine_id);
+                crate::present::ui::pack_images(engine_id);
                 let (mut warnings, mut missing) = (Vec::new(), Vec::new());
                 if let Ok(eng) = engine(engine_id)
                     && let rs = &mut *eng.render.borrow_mut()
                     && let crate::present::extract::RenderState {
-                        ui_next: Some(next),
+                        ui: Some(next),
                         ui_draw,
                         ui_faces,
                         ui_icons,
@@ -255,7 +255,7 @@ pub(crate) fn mount_back(
                                 crate::world::assets::index_of(handle)
                                     .and_then(|i| fx.emitters.get(i))
                                     .and_then(|h| scene.emitter(*h))
-                                    .map(og_ui_next::tree::EffectSource::of)
+                                    .map(og_ui::tree::EffectSource::of)
                             })
                         },
                         &crate::author::probe::now_ms,
@@ -311,7 +311,7 @@ pub(crate) fn mount_back(
                 .and_then(|eng| {
                     eng.render
                         .borrow_mut()
-                        .ui_next
+                        .ui
                         .as_mut()
                         .map(|n| (n.take_sounds(), n.take_shakes()))
                 })
@@ -331,7 +331,7 @@ pub(crate) fn mount_back(
             let Some(link) = og_audio::link(engine_id) else {
                 return Ok(());
             };
-            for og_ui_next::tree::Play {
+            for og_ui::tree::Play {
                 sound,
                 volume,
                 pitch,
@@ -853,7 +853,7 @@ pub fn ui_surface(engine: u32) -> Option<(og_ui_model::Viewport, Vec<String>)> {
         .render
         .try_borrow()
         .ok()?
-        .ui_next
+        .ui
         .as_ref()
         .map(|n| n.pack_sound_events())
         .unwrap_or_default();

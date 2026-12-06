@@ -4,7 +4,7 @@
 //! reads into a field the tree does not draw (`mixBlendMode`) is kept and
 //! ignored: either way nothing shows and nothing says so.
 //! `og check` reports each as error OG9111 at the property, with the
-//! theme class that draws what it meant (`og_ui_next::classes::style_property`
+//! theme class that draws what it meant (`og_ui::classes::style_property`
 //! decides, so the check and the tree read one table).
 //!
 //! It reads the static names only: an object literal's keys and the
@@ -12,7 +12,7 @@
 //! or a style that is not a literal is left alone.
 
 use crate::commands::check::{Diagnostic, Report};
-use og_ui_next::classes::{StyleProperty, style_property};
+use og_ui::classes::{StyleProperty, style_property};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Expression, ImportDeclarationSpecifier, JSXAttributeItem, JSXAttributeName, JSXAttributeValue,

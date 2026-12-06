@@ -1,14 +1,14 @@
 //! Shared-memory 12-opcode `TickCommandBuffer` executor (`SHARED_BYTES[0x5100..0x40000)`),
 //! deterministic `EntityPreAllocPool` (`[0x0100..0x1100)`), and unified packed range validation.
 
-use super::{frame_header, wire_v2};
+use super::{frame_header, wire};
 use crate::engine::{Engine, before_structural, engine, queued_structural, running};
 use crate::host::codec::{FieldLayout, Layout, RecordKind};
 use crate::host::shared;
 use og_api::shared_layout::{
     CMD_BUF_CAP, CMD_BUF_OFFSET, CmdHeader, CmdOpcode, ENTITY_POOL_CAP, ENTITY_POOL_OFFSET,
 };
-use og_api::wire::v2::PosReader;
+use og_api::wire::positional::PosReader;
 use og_core::{Error, ErrorCode, Result};
 use og_ecs::{Entity, SchemaId};
 
@@ -174,7 +174,7 @@ pub fn og_engine_flush_commands(world: u32) -> i32 {
     match flush_commands_inner(world) {
         Ok(_) => 0,
         Err(e) => {
-            wire_v2::write_error(&e);
+            wire::write_error(&e);
             -(e.code() as i32)
         }
     }
@@ -284,7 +284,7 @@ pub(crate) fn execute_packet(
                 exec_tag_op(eng, in_sys, payload)?;
             }
             CmdOpcode::UiPatchSlice => {
-                crate::present::ui_next::apply_command_slice(eng, payload)?;
+                crate::present::ui::apply_command_slice(eng, payload)?;
             }
             CmdOpcode::AudioOp | CmdOpcode::RenderImmediate | CmdOpcode::PhysicsOp => {
                 // Domain-specific sub-op slices are forwarded to their domain queues in Wave 2.2/2.3;

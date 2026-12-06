@@ -84,7 +84,7 @@ pub(crate) fn pulse(engine: u32, world: &World) -> Result<Value, String> {
     let ui: Vec<Value> = eng
         .render
         .borrow()
-        .ui_next
+        .ui
         .as_ref()
         .map(|next| {
             next.elements()

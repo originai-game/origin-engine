@@ -5,7 +5,7 @@ use super::*;
 
 /// The theme's names a class may end in (colours, radii, shadows, type
 /// steps…, and the pack's images), for [`nearest_class`].
-fn theme_names(pack: &og_ui_next::pack::Pack) -> Vec<String> {
+fn theme_names(pack: &og_ui::pack::Pack) -> Vec<String> {
     let theme = pack.theme();
     let mut out: Vec<String> = [
         "colors",
@@ -38,7 +38,7 @@ fn theme_names(pack: &og_ui_next::pack::Pack) -> Vec<String> {
 fn nearest_class(
     class: &str,
     names: &[String],
-    classes: &mut og_ui_next::classes::Classes,
+    classes: &mut og_ui::classes::Classes,
 ) -> Option<String> {
     let cut = class.rfind(':').map_or(0, |i| i + 1);
     let (variants, utility) = class.split_at(cut);
@@ -75,8 +75,8 @@ fn nearest_class(
     best.map(|(_, c)| c)
 }
 
-fn class_resolver(pack: &og_ui_next::pack::Pack) -> Result<og_ui_next::classes::Classes, String> {
-    use og_ui_next::classes::{Classes, nine_slice};
+fn class_resolver(pack: &og_ui::pack::Pack) -> Result<og_ui::classes::Classes, String> {
+    use og_ui::classes::{Classes, nine_slice};
     let (mut classes, _) = Classes::new(Some(&pack.theme_json()))?;
     classes.set_variants(pack.variants().clone());
     classes.set_effects(pack, |_| None, |_| None);
@@ -90,8 +90,8 @@ fn class_resolver(pack: &og_ui_next::pack::Pack) -> Result<og_ui_next::classes::
 }
 
 /// The default layer and the exact pack ID declared by the active look.
-fn project_style_layers(project_root: &Path) -> Result<Vec<og_ui_next::pack::Layer>, ()> {
-    use og_ui_next::pack::Layer;
+fn project_style_layers(project_root: &Path) -> Result<Vec<og_ui::pack::Layer>, ()> {
+    use og_ui::pack::Layer;
     let mut layers = vec![Layer::default_pack()];
     let look_style = og_cook::cook::look::project_ui_style(project_root).map_err(|_| ())?;
     if let Some(style_id) = look_style.as_deref() {
@@ -123,7 +123,7 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
         // The cook refuses the malformed pack/theme and says why.
         return;
     };
-    let pack = og_ui_next::pack::Pack::new(&layers);
+    let pack = og_ui::pack::Pack::new(&layers);
     let Ok(mut classes) = class_resolver(&pack) else {
         return;
     };

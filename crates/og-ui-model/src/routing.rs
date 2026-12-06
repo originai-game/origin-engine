@@ -1,8 +1,8 @@
-//! Pure UI geometry and routing metadata shared between `og-ui-next` and
+//! Pure UI geometry and routing metadata shared between `og-ui` and
 //! `og-runtime`'s pre-tick `HostInputRouter`.
 //!
 //! Nothing in this module depends on `og-input` or ECS simulation state:
-//! `og-ui-next` exports a read-only [`UiInputSnapshot`] after paint, and the
+//! `og-ui` exports a read-only [`UiInputSnapshot`] after paint, and the
 //! host boundary translates raw pointer/touch/key input into deterministic
 //! simulation deltas before `World::step()`.
 
@@ -88,7 +88,7 @@ impl UiNav {
 }
 
 /// Multi-touch pointer state in UI tree units (5 simultaneous pointers) for
-/// pinch/rotate/swipe recognition inside `og-ui-next`, without coupling to
+/// pinch/rotate/swipe recognition inside `og-ui`, without coupling to
 /// `og-input::Pointers`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UiPointers {
@@ -117,7 +117,7 @@ pub fn hash_action_name(name: &str) -> u64 {
 
 /// One laid-out on-screen touch control zone in surface CSS pixels.
 ///
-/// Exported by `og-ui-next` in stacking paint order (back-to-front: a later
+/// Exported by `og-ui` in stacking paint order (back-to-front: a later
 /// entry sits visually above an earlier entry) and read strictly at the host
 /// boundary by `HostInputRouter`. Never enters `og-input` or ECS simulation.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -178,7 +178,7 @@ impl UiTouchZone {
 }
 
 /// Visual-only touch zone feedback returned from `HostInputRouter` to
-/// `og-ui-next` for knob rendering, `active:` state and `data-dir-*` marks.
+/// `og-ui` for knob rendering, `active:` state and `data-dir-*` marks.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UiZoneFeedback {
     pub node_id: u32,
@@ -264,7 +264,7 @@ impl UiCaptureRegion {
     }
 }
 
-/// Read-only routing snapshot exported by `og-ui-next::Tree` after paint and
+/// Read-only routing snapshot exported by `og-ui::Tree` after paint and
 /// consumed on the next frame by `HostInputRouter` before `World::step()`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UiInputSnapshot {

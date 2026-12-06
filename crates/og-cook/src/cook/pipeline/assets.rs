@@ -820,12 +820,12 @@ pub(crate) fn add_code(
     );
     if code.tsx {
         index.roots.extend(
-            og_ui_next::pack::DEFAULT_FONT_ASSETS
+            og_ui::pack::DEFAULT_FONT_ASSETS
                 .iter()
                 .map(|f| (*f).to_owned()),
         );
         index.roots.extend(
-            og_ui_next::pack::Layer::default_pack()
+            og_ui::pack::Layer::default_pack()
                 .assets()
                 .into_iter()
                 .filter(|id| known.contains_key(*id))

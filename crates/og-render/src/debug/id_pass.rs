@@ -915,7 +915,7 @@ mod tests {
     }
 
     #[test]
-    fn id_pass_v2_covers_tiles_water_crowds_particles_and_morphs() {
+    fn id_pass_covers_tiles_water_crowds_particles_and_morphs() {
         let mut scene = RenderScene::default();
         scene.frame.camera = Camera {
             position: Vec3::new(0.0, 3.0, 6.0),

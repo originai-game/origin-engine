@@ -28,7 +28,7 @@ pub(crate) fn frame(eng: &Engine) {
         };
         // The UI view reads the game's elements only while it is shown.
         let elements = rs
-            .ui_next
+            .ui
             .as_ref()
             .filter(|_| {
                 rs.inspector
@@ -38,7 +38,7 @@ pub(crate) fn frame(eng: &Engine) {
             .map(|next| next.elements());
         // The TSX panel's box in the game's UI tree, as last laid out.
         let panel = rs
-            .ui_next
+            .ui
             .as_ref()
             .zip(rs.inspector.as_ref().and_then(|i| i.panel_node));
         let panel = panel.and_then(|(next, node)| next.op_box(node));

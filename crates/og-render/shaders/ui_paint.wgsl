@@ -892,7 +892,7 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         // Border ring: the analytic coverage difference
         // clamp(edge(outer) - edge(inner), 0, 1). A box that only moves
         // comes with its edges and widths on whole device pixels already
-        // (og-ui-next's paint), so its ring is crisp.
+        // (og-ui's paint), so its ring is crisp.
         let w = q.p;
         let b_local = in.local;
         let b_half = half;

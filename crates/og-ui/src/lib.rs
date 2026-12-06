@@ -14,6 +14,7 @@ pub mod icons;
 pub mod layout;
 pub mod motion;
 pub mod nav;
+pub mod ops_codec;
 pub mod pack;
 pub mod record;
 pub mod resolver;
@@ -24,6 +25,5 @@ pub mod tokens;
 pub mod tree;
 pub mod view;
 pub mod wire;
-pub mod wire_v2;
 
 pub use tokens::Tokens;

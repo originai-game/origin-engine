@@ -1,4 +1,4 @@
-//! Determinism and world-anchor contracts for `og-ui-next`:
+//! Determinism and world-anchor contracts for `og-ui`:
 //! 1. `Tree::checkpoint` / `Tree::restore` captures and restores focus,
 //!    keyboard modality, scroll offsets, `<Input>` text/caret, UI sound PRNG,
 //!    and virtual cursor state without emitting spurious JS events, and
@@ -9,8 +9,8 @@
 use crate::support::Batch;
 use og_api::wire::{UiEventKind, UiHostTag};
 use og_draw::glyphs::Atlas;
-use og_ui_next::icons::IconAtlas;
-use og_ui_next::tree::{
+use og_ui::icons::IconAtlas;
+use og_ui::tree::{
     AnchorTarget, Cue, CursorPad, CursorPointer, Sighting, SoundTable, Tree, TreeCheckpoint,
     VirtualCursorDesc,
 };
@@ -79,16 +79,14 @@ fn layout_events_report_local_boxes_not_camera_transforms() {
 fn pack_tree() -> Tree {
     let mut t = Tree::new();
     t.resize(800.0, 600.0);
-    let pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
-    let mut classes = og_ui_next::classes::Classes::from_compiled(&pack.compiled_theme(false));
+    let pack = og_ui::pack::Pack::new(&[og_ui::pack::Layer::default_pack()]);
+    let mut classes = og_ui::classes::Classes::from_compiled(&pack.compiled_theme(false));
     classes.set_variants(pack.variants().clone());
-    let env = og_ui_next::classes::Env {
+    let env = og_ui::classes::Env {
         window: [800.0, 600.0],
         ..Default::default()
     };
-    t.set_resolver(Box::new(og_ui_next::classes::ClassesResolver::new(
-        classes, env,
-    )));
+    t.set_resolver(Box::new(og_ui::classes::ClassesResolver::new(classes, env)));
     t
 }
 
@@ -297,7 +295,7 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
     // Focus makes a menu entry the current one, so its `focus-visible:` ink
     // changes nothing: the entry says it draws its own focus with a clear
     // outline, and the pack's ring stays off the bar.
-    use og_ui_next::{
+    use og_ui::{
         classes::{Classes, Env},
         pack::{Layer, Pack},
     };
@@ -306,7 +304,7 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
     let pack = Pack::new(&[Layer::default_pack()]);
     let mut classes = Classes::from_compiled(&pack.compiled_theme(false));
     classes.set_variants(pack.variants().clone());
-    tree.set_resolver(Box::new(og_ui_next::classes::ClassesResolver::new(
+    tree.set_resolver(Box::new(og_ui::classes::ClassesResolver::new(
         classes,
         Env {
             window: [800.0, 600.0],
@@ -597,7 +595,7 @@ fn pinned_world_anchor_keeps_the_point_first_seen_and_outlives_its_entity() {
 fn effect_plays_a_composed_effects_elements_and_what_it_cues() {
     use og_bundle::vfx::{Vfx, VfxElement, VfxEventKey, VfxKind};
     use og_render_data::{Burst, ParticleEmitter};
-    use og_ui_next::tree::{EffectPart, EffectSource};
+    use og_ui::tree::{EffectPart, EffectSource};
     let mut tree = pack_tree();
     let mut fonts = face();
     let mut atlas = Atlas::default();
@@ -976,7 +974,7 @@ fn subtree_materials_keep_nested_parameters_filters_and_can_be_removed() {
 fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     use og_draw::paint::PaintMaterial;
     use og_render_data::{Burst, ParticleEmitter};
-    use og_ui_next::{
+    use og_ui::{
         classes::{Classes, Env},
         pack::{Layer, Pack},
     };
@@ -993,7 +991,7 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     .unwrap();
     let layer = Layer::from_bytes(&layer.to_bytes().unwrap()).unwrap();
     assert_eq!(layer.assets(), ["base/frost", "base/snow"]);
-    let resolve = |layer: Layer| -> og_ui_next::tree::Resolve {
+    let resolve = |layer: Layer| -> og_ui::tree::Resolve {
         let pack = Pack::new(&[Layer::default_pack(), layer]);
         let classes = {
             let mut classes = Classes::from_compiled(&pack.compiled_theme(false));
@@ -1012,7 +1010,7 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
             assert_eq!(classes.unknown("material-absent"), ["material-absent"]);
             classes
         };
-        Box::new(og_ui_next::classes::ClassesResolver::new(
+        Box::new(og_ui::classes::ClassesResolver::new(
             classes,
             Env {
                 window: [800.0, 600.0],
@@ -1042,7 +1040,7 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
         ..snow.clone()
     };
     let emitters = |handle| {
-        Some(og_ui_next::tree::EffectSource::of(if handle == 202.0 {
+        Some(og_ui::tree::EffectSource::of(if handle == 202.0 {
             &sparks
         } else {
             &snow
@@ -1166,7 +1164,7 @@ fn ui_particle_trails_draw_history_without_a_head_in_both_spaces() {
             ..Default::default()
         };
         assert!(
-            tree.resolve_effects(&|_| Some(og_ui_next::tree::EffectSource::of(&emitter)))
+            tree.resolve_effects(&|_| Some(og_ui::tree::EffectSource::of(&emitter)))
                 .is_empty()
         );
         let mut fonts = face();

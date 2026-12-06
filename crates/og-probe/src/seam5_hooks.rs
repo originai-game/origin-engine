@@ -1,7 +1,7 @@
 //! Host-injected read-only Seam 5 fact providers for `og-probe`.
 //!
 //! Keeps `og-probe` strictly decoupled from `og-render`, `og-physics`,
-//! `og-ui-next`, `og-worldgen`, and `og-ai` (0 layer violations in `layers.rs`).
+//! `og-ui`, `og-worldgen`, and `og-ai` (0 layer violations in `layers.rs`).
 //! Entire trait is compiled out under `--features publish`.
 
 #![cfg(not(feature = "publish"))]

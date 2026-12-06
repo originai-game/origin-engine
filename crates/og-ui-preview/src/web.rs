@@ -1,6 +1,6 @@
 //! High-fidelity UI preview v2 wasm-bindgen module (`packages/engine/src/ui/preview.ts`).
 //!
-//! Renders `og-ui-next` frames on an `OffscreenCanvas` via `og-ui-paint` with
+//! Renders `og-ui` frames on an `OffscreenCanvas` via `og-ui-paint` with
 //! cooked icon atlases, nine-slice/image textures, custom UI materials, `<Effect>`
 //! blobs, and Web IME composition state.
 
@@ -382,32 +382,32 @@ pub fn og_ui_preview_has(key: &str) -> bool {
 
 #[wasm_bindgen]
 pub fn og_ui_preview_format_number(value: f64, format: Option<Vec<u8>>) -> String {
-    with(|s| og_ui_next::wire::format_number(s.preview.localization(), value, format.as_deref()))
+    with(|s| og_ui::wire::format_number(s.preview.localization(), value, format.as_deref()))
 }
 
 #[wasm_bindgen]
 pub fn og_ui_preview_format_compact(value: f64, decimals: Option<u32>) -> String {
-    with(|s| og_ui_next::wire::format_compact(s.preview.localization(), value, decimals))
+    with(|s| og_ui::wire::format_compact(s.preview.localization(), value, decimals))
 }
 
 #[wasm_bindgen]
 pub fn og_ui_preview_format_currency(amount: f64, currency: &str) -> String {
-    with(|s| og_ui_next::wire::format_currency(s.preview.localization(), amount, currency))
+    with(|s| og_ui::wire::format_currency(s.preview.localization(), amount, currency))
 }
 
 #[wasm_bindgen]
 pub fn og_ui_preview_format_date(time_ms: f64, format: Option<Vec<u8>>) -> String {
-    with(|s| og_ui_next::wire::format_date(s.preview.localization(), time_ms, format.as_deref()))
+    with(|s| og_ui::wire::format_date(s.preview.localization(), time_ms, format.as_deref()))
 }
 
 #[wasm_bindgen]
 pub fn og_ui_preview_format_time(time_ms: f64, format: Option<Vec<u8>>) -> String {
-    with(|s| og_ui_next::wire::format_time(s.preview.localization(), time_ms, format.as_deref()))
+    with(|s| og_ui::wire::format_time(s.preview.localization(), time_ms, format.as_deref()))
 }
 
 #[wasm_bindgen]
 pub fn og_ui_preview_format_duration(seconds: f64, style: Option<String>) -> String {
-    with(|s| og_ui_next::wire::format_duration(s.preview.localization(), seconds, style.as_deref()))
+    with(|s| og_ui::wire::format_duration(s.preview.localization(), seconds, style.as_deref()))
 }
 
 #[wasm_bindgen]

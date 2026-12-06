@@ -1,4 +1,4 @@
-// Zero-FFI FrameHeader UI sync, binary UiOpV2 encoding (`CMD_UI_PATCH_SLICE 0x000B`),
+// Zero-FFI FrameHeader UI sync, binary PatchOp encoding (`CMD_UI_PATCH_SLICE 0x000B`),
 // and on-demand `DISPATCH_UI_CHECKPOINT_CAPTURE = 5` helpers (RFC-04 §3.1-3.3).
 
 import type { UiEventKind, UiHostTag, UiOp } from "../../types/internal.d.ts";
@@ -66,7 +66,7 @@ export function readUiHeaderRevs(): {
   };
 }
 
-// ── Binary UiOpV2 codec (matches `crates/og-ui-next/src/wire_v2.rs`) ────────
+// ── Binary PatchOp codec (matches `crates/og-ui/src/ops_codec.rs`) ────────
 
 const TAG_CODE: Readonly<Record<UiHostTag, number>> = {
   view: 0,
@@ -196,11 +196,11 @@ class ByteWriter {
 }
 
 /**
- * Encodes retained UI ops into compact binary `UiOpV2` bytes (`crates/og-ui-next/src/wire_v2.rs`).
+ * Encodes retained UI ops into compact binary `PatchOp` bytes (`crates/og-ui/src/ops_codec.rs`).
  * Returns `null` if the batch contains ops requiring the full OGWire `og_engine_ui_patch` path
  * (e.g. `setMaterial` or `control`).
  */
-export function encodeUiOpV2Slice(ops: readonly UiOp[]): Uint8Array | null {
+export function encodePatchOpSlice(ops: readonly UiOp[]): Uint8Array | null {
   const w = new ByteWriter(4 + ops.length * 16);
   w.u32(ops.length);
   for (const op of ops) {
@@ -336,7 +336,7 @@ export function pushUiPatchToCommandBuffer(ops: readonly UiOp[]): boolean {
   if (ops.length === 0 || !isFrameHeaderActive()) return false;
   const w = words();
   if ((w[FH_FLAGS]! & FRAME_FLAG_COMMANDS_ENABLED) === 0) return false;
-  const encoded = encodeUiOpV2Slice(ops);
+  const encoded = encodePatchOpSlice(ops);
   if (!encoded) return false;
   const payloadLen = 4 + encoded.byteLength;
   const stride = ((8 + payloadLen + 7) & ~7) >>> 0;

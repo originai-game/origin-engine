@@ -1,5 +1,5 @@
 //! Pure input protocol vocabulary shared across L2 domain crates (`og-input`,
-//! `og-probe`, `og-ui-next`) and `og-runtime` with zero domain-to-domain edges.
+//! `og-probe`, `og-ui`) and `og-runtime` with zero domain-to-domain edges.
 
 pub mod keys;
 

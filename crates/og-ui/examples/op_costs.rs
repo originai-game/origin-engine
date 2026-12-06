@@ -9,14 +9,14 @@
 //! stepped and painted each tick, each the median of N runs with its
 //! allocations.
 //!
-//!     cargo run --release -p og-ui-next --example op_costs [N]
+//!     cargo run --release -p og-ui --example op_costs [N]
 // A benchmark: it times real work with the wall clock.
 #![allow(clippy::disallowed_methods)]
 
 use og_api::wire::{UiEventKind, UiHostTag};
-use og_ui_next::icons::IconAtlas;
-use og_ui_next::record::Record;
-use og_ui_next::tree::Tree;
+use og_ui::icons::IconAtlas;
+use og_ui::record::Record;
+use og_ui::tree::Tree;
 #[path = "../tests/support/mod.rs"]
 mod support;
 use std::time::Instant;
@@ -71,7 +71,7 @@ fn nameplates() -> Batch {
 
 struct SimpleBenchResolver;
 
-impl og_ui_next::classes::StyleResolver for SimpleBenchResolver {
+impl og_ui::classes::StyleResolver for SimpleBenchResolver {
     fn resolve(&self, class: &str, _style: &str, states: u16, _data: &str) -> Record {
         let mut s = taffy::Style::default();
         for c in class.split_whitespace() {
@@ -80,7 +80,7 @@ impl og_ui_next::classes::StyleResolver for SimpleBenchResolver {
             }
         }
         let hover =
-            class.contains("hover:bg-accent") && states & og_ui_next::classes::state::HOVERED != 0;
+            class.contains("hover:bg-accent") && states & og_ui::classes::state::HOVERED != 0;
         let mut r = Record {
             layout: rune_taffy::CompactStyle::from(&s),
             ..Record::default()
@@ -91,10 +91,10 @@ impl og_ui_next::classes::StyleResolver for SimpleBenchResolver {
         r
     }
 
-    fn class_meta(&self, class: &str) -> og_ui_next::classes::ClassMeta {
-        og_ui_next::classes::ClassMeta {
+    fn class_meta(&self, class: &str) -> og_ui::classes::ClassMeta {
+        og_ui::classes::ClassMeta {
             tracked: if class.contains("hover:bg-accent") {
-                og_ui_next::classes::state::HOVERED
+                og_ui::classes::state::HOVERED
             } else {
                 0
             },
@@ -113,15 +113,13 @@ fn tree() -> Tree {
 /// The default pack's class resolver, dark, at 1280x720.
 fn pack_tree() -> Tree {
     let mut t = tree();
-    let pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
-    let classes = og_ui_next::classes::Classes::from_compiled(&pack.compiled_theme(false));
-    let env = og_ui_next::classes::Env {
+    let pack = og_ui::pack::Pack::new(&[og_ui::pack::Layer::default_pack()]);
+    let classes = og_ui::classes::Classes::from_compiled(&pack.compiled_theme(false));
+    let env = og_ui::classes::Env {
         window: [1280.0, 720.0],
         ..Default::default()
     };
-    t.set_resolver(Box::new(og_ui_next::classes::ClassesResolver::new(
-        classes, env,
-    )));
+    t.set_resolver(Box::new(og_ui::classes::ClassesResolver::new(classes, env)));
     t
 }
 
@@ -245,10 +243,10 @@ fn main() {
         // The camera pans a px a frame; every tenth plate is off screen.
         for f in 0..6 {
             let project = |target, _lift: [f32; 3], _occlusion: bool| {
-                let og_ui_next::tree::AnchorTarget::Entity(e) = target else {
+                let og_ui::tree::AnchorTarget::Entity(e) = target else {
                     return None;
                 };
-                (e % 10 != 0).then_some(og_ui_next::tree::Sighting {
+                (e % 10 != 0).then_some(og_ui::tree::Sighting {
                     at: [
                         (e as f32 * 6.0 + f as f32) % 1200.0,
                         (e as f32 * 3.0) % 700.0,
@@ -286,10 +284,10 @@ fn main() {
         let mut next = 1000u32;
         for f in 0..180u32 {
             let project = |target, _lift: [f32; 3], _occlusion: bool| {
-                let og_ui_next::tree::AnchorTarget::Entity(e) = target else {
+                let og_ui::tree::AnchorTarget::Entity(e) = target else {
                     return None;
                 };
-                Some(og_ui_next::tree::Sighting {
+                Some(og_ui::tree::Sighting {
                     at: [
                         (e as f32 * 7.0 + f as f32) % 1240.0 + 20.0,
                         (e as f32 * 3.0) % 680.0 + 20.0,
@@ -355,7 +353,7 @@ fn main() {
         b.insert(0, 1);
         t.apply(b.ops()).unwrap();
         assert!(t.wants_effects());
-        t.resolve_effects(&|_| Some(og_ui_next::tree::EffectSource::of(&emitter)));
+        t.resolve_effects(&|_| Some(og_ui::tree::EffectSource::of(&emitter)));
         for f in 0..180u64 {
             let a = allocations();
             let s = Instant::now();

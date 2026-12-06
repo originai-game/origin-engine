@@ -894,7 +894,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gpu_transform_v2_layout_and_zero_identity() {
+    fn gpu_transform_layout_and_zero_identity() {
         assert_eq!(std::mem::size_of::<GpuTransform>(), 64);
         let zero = GpuTransform::default();
         assert_eq!(zero.meta_bits, 0);

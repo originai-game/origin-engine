@@ -19,8 +19,8 @@ pub fn ui_frame(engine: u32) -> Result<NativeUiFrame, String> {
     .iter()
     .map(|e| (e.to_string(), sounds.iter().any(|s| s == e)))
     .collect();
-    let (elements, focus_order, warnings) = crate::ui_next_dump(engine);
-    let paint = crate::ui_next_check_paint(engine);
+    let (elements, focus_order, warnings) = crate::ui_dump(engine);
+    let paint = crate::ui_check_paint(engine);
     let (live_stats, _, _) = collect_live_stats(engine, elements.len() as u32, paint.draws);
     let high_contrast = vp.high_contrast || matches!(theme.contrast, og_api::wire::Contrast::High);
     let primary: Vec<Vec<f32>> = resolve_primary_swatches(high_contrast)

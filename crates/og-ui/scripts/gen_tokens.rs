@@ -1,6 +1,6 @@
-//! `cargo run -p og-ui-next --example gen-tokens -- <tokens dir> <tokens.json>`:
+//! `cargo run -p og-ui --example gen-tokens -- <tokens dir> <tokens.json>`:
 //! writes the design tokens as JSON (`packages/design/tokens.json`). Use
-//! `crates/og-ui-next/scripts/gen-tokens.sh`.
+//! `crates/og-ui/scripts/gen-tokens.sh`.
 
 #[path = "design_tokens.rs"]
 mod design_tokens;

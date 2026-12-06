@@ -116,8 +116,8 @@ pub fn ui_facts(engine: u32, params: &UiFactsParams) -> Result<UiFacts, String> 
     .iter()
     .map(|e| (e.to_string(), sound_list.iter().any(|s| s == e)))
     .collect();
-    let (raw_elements, focus_order, warnings) = crate::ui_next_dump(engine);
-    let paint = crate::ui_next_check_paint(engine);
+    let (raw_elements, focus_order, warnings) = crate::ui_dump(engine);
+    let paint = crate::ui_check_paint(engine);
     let (stats, tick, settling) =
         collect_live_stats(engine, raw_elements.len() as u32, paint.draws);
     let high_contrast = vp.high_contrast || matches!(theme.contrast, og_api::wire::Contrast::High);

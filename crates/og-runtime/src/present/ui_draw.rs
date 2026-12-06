@@ -110,7 +110,7 @@ impl og_probe::UiTree for MaterialProbe {
     fn elements(&self, _world: &og_ecs::World) -> Vec<og_probe::UiElement> {
         self.render
             .borrow()
-            .ui_next
+            .ui
             .as_ref()
             .map(|next| next.elements())
             .unwrap_or_default()
@@ -119,7 +119,7 @@ impl og_probe::UiTree for MaterialProbe {
     fn semantic(&self, _world: &og_ecs::World) -> Vec<og_probe::SemanticNode> {
         self.render
             .borrow()
-            .ui_next
+            .ui
             .as_ref()
             .map(|next| next.semantic())
             .unwrap_or_default()
@@ -131,7 +131,7 @@ impl og_probe::UiTree for MaterialProbe {
     }
 
     fn style(&self, _world: &og_ecs::World) -> Option<String> {
-        Some(crate::present::ui_next::style_id(self.engine).unwrap_or_default())
+        Some(crate::present::ui::style_id(self.engine).unwrap_or_default())
     }
 
     fn extra(&self, _world: &og_ecs::World) -> Option<serde_json::Map<String, Value>> {
@@ -146,7 +146,7 @@ impl og_probe::UiTree for MaterialProbe {
             }).collect::<Vec<_>>() })
         }).collect();
         extra.insert("materials".into(), json!(materials));
-        if let Some(next) = &render.ui_next {
+        if let Some(next) = &render.ui {
             extra.insert("next".into(), next.probe());
             extra.insert("moving".into(), json!(next.moving()));
         }

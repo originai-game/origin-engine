@@ -2,7 +2,7 @@
 //! and input binding glyph lookups for the TSX UI core.
 
 use super::*;
-use og_ui_next::resolver::{SizeClass, size_class};
+use og_ui::resolver::{SizeClass, size_class};
 
 /// The id of the style `og.ui.configure` set, none for the default.
 pub(crate) fn style_id(engine: u32) -> Option<String> {
@@ -22,8 +22,8 @@ pub(crate) fn layout_id(engine: u32) -> Option<String> {
 
 /// Composes the active declarative UI layout: engine defaults → active style
 /// pack's layout + density → explicitly configured `UiDesc.layout`.
-pub(crate) fn active_layout(engine: u32) -> (String, og_ui_next::layout::Layout) {
-    let mut layout = og_ui_next::layout::Layout::builtin_default();
+pub(crate) fn active_layout(engine: u32) -> (String, og_ui::layout::Layout) {
+    let mut layout = og_ui::layout::Layout::builtin_default();
     let mut id = String::new();
     let Ok(eng) = crate::engine::engine(engine) else {
         return (id, layout);
@@ -67,7 +67,7 @@ pub(crate) fn pack_images(engine: u32) {
     {
         let st = eng.state.borrow();
         let given = &st.ui_desc.sounds;
-        match &eng.render.borrow().ui_next {
+        match &eng.render.borrow().ui {
             Some(next)
                 if next.draws
                     && next
@@ -78,7 +78,7 @@ pub(crate) fn pack_images(engine: u32) {
         }
     }
     let given = eng.state.borrow().ui_desc.sounds.clone();
-    let mut layers = vec![og_ui_next::pack::Layer::default_pack()];
+    let mut layers = vec![og_ui::pack::Layer::default_pack()];
     layers.extend(pack.as_deref().and_then(|id| pack_layer(engine, id)));
     let all = Pack::new(&layers);
     // The cook bundles only the default pack's images the code names
@@ -152,7 +152,7 @@ pub(crate) fn pack_images(engine: u32) {
     }
     // Its sounds' clips, each loaded once, as sound handles.
     let mut clips: BTreeMap<String, u64> = BTreeMap::new();
-    let mut sounds = og_ui_next::tree::SoundTable::new();
+    let mut sounds = og_ui::tree::SoundTable::new();
     for (scope, events) in &all.sounds {
         for (event, s) in events {
             let mut handles = Vec::new();
@@ -176,7 +176,7 @@ pub(crate) fn pack_images(engine: u32) {
                     handles.push(h);
                 }
             }
-            let cue = og_ui_next::tree::Cue {
+            let cue = og_ui::tree::Cue {
                 clips: handles,
                 volume: s.volume,
                 pitch: s.pitch,
@@ -206,7 +206,7 @@ pub(crate) fn pack_images(engine: u32) {
         ("error", configured.error),
     ] {
         if let Some(h) = handle.filter(|&h| h != 0) {
-            let cue = og_ui_next::tree::Cue {
+            let cue = og_ui::tree::Cue {
                 clips: vec![h],
                 volume: [1.0, 1.0],
                 pitch: [1.0, 1.0],
@@ -219,7 +219,7 @@ pub(crate) fn pack_images(engine: u32) {
     }
     // Its icon sets, each loaded once as a font: under the game's own
     // icons, the top layer's first.
-    let mut under: Option<std::sync::Arc<og_ui_next::icons::IconAtlas>> = None;
+    let mut under: Option<std::sync::Arc<og_ui::icons::IconAtlas>> = None;
     for src in all.icon_sets.iter().rev() {
         match crate::world::assets::load_font(&eng, src) {
             Ok(i) => {
@@ -227,7 +227,7 @@ pub(crate) fn pack_images(engine: u32) {
                 let font = assets.fonts.get(i);
                 match font.and_then(|f| Some((f.face.clone()?, f.icons.clone()))) {
                     Some((face, names)) if !names.is_empty() => {
-                        under = Some(std::sync::Arc::new(og_ui_next::icons::IconAtlas {
+                        under = Some(std::sync::Arc::new(og_ui::icons::IconAtlas {
                             face: Some(face),
                             names,
                             under,
@@ -244,17 +244,17 @@ pub(crate) fn pack_images(engine: u32) {
     }
     eng.render.borrow_mut().ui_icons.under = under;
     let sounds = Rc::new(sounds);
-    let mut haptics_table = og_ui_next::tree::HapticTable::new();
+    let mut haptics_table = og_ui::tree::HapticTable::new();
     for (scope, events) in &all.haptics {
         let entry = haptics_table.entry(scope.clone()).or_default();
         for (event, preset) in events {
-            if let Some(h) = og_ui_next::pack::parse_haptic(preset) {
+            if let Some(h) = og_ui::pack::parse_haptic(preset) {
                 entry.insert(event.clone(), h);
             }
         }
     }
     let haptics_table = Rc::new(haptics_table);
-    if let Some(next) = &mut eng.render.borrow_mut().ui_next {
+    if let Some(next) = &mut eng.render.borrow_mut().ui {
         if let Some(tree) = &mut next.tree {
             tree.set_sounds(sounds.clone());
             tree.set_haptics(haptics_table.clone());
@@ -274,24 +274,21 @@ pub(crate) fn pack_images(engine: u32) {
 }
 
 /// The native pack at the exact canonical style ID.
-pub(crate) fn pack_layer(engine: u32, id: &str) -> Option<og_ui_next::pack::Layer> {
+pub(crate) fn pack_layer(engine: u32, id: &str) -> Option<og_ui::pack::Layer> {
     let eng = crate::engine::engine(engine).ok()?;
     let assets = eng.assets.borrow();
     let (bytes, bundle) = assets.blob(id).ok()?;
     let data = bundle.pack_data(id, bytes.bytes()).ok()?;
-    og_ui_next::pack::Layer::from_bytes(&data).ok()
+    og_ui::pack::Layer::from_bytes(&data).ok()
 }
 
 /// The style pack's typed compiled theme (default pack + game pack + seeds)
 /// in the requested contrast, with zero runtime JSON serialization or parsing.
-pub(crate) fn pack_compiled_theme(
-    engine: u32,
-    high_contrast: bool,
-) -> og_ui_next::pack::CompiledTheme {
+pub(crate) fn pack_compiled_theme(engine: u32, high_contrast: bool) -> og_ui::pack::CompiledTheme {
     let style = style_id(engine);
     let seeds = configured_seeds(engine);
     if style.is_none() && seeds.is_empty() {
-        let blob = og_ui_next::pack::PackBlob::default_cached();
+        let blob = og_ui::pack::PackBlob::default_cached();
         let mut theme = blob.theme.clone();
         if high_contrast && !blob.contrast.is_empty() {
             theme.merge(&blob.contrast);
@@ -305,7 +302,7 @@ pub(crate) fn pack_compiled_theme(
 /// milliseconds: read once.
 pub(crate) fn durations() -> Rc<BTreeMap<String, f32>> {
     thread_local! {
-        static READ: Rc<BTreeMap<String, f32>> = Rc::new(og_ui_next::pack::design::durations());
+        static READ: Rc<BTreeMap<String, f32>> = Rc::new(og_ui::pack::design::durations());
     }
     READ.with(Rc::clone)
 }
@@ -313,13 +310,13 @@ pub(crate) fn durations() -> Rc<BTreeMap<String, f32>> {
 /// The pack layers the UI styles with: the default pack, style `id`'s
 /// pack over it, and the seeds og.ui.configure was given (a look's, a
 /// faction's) over both, so the palette derives from them.
-fn layers(engine: u32, id: Option<&str>) -> Vec<og_ui_next::pack::Layer> {
-    let mut layers = vec![og_ui_next::pack::Layer::default_pack()];
+fn layers(engine: u32, id: Option<&str>) -> Vec<og_ui::pack::Layer> {
+    let mut layers = vec![og_ui::pack::Layer::default_pack()];
     layers.extend(id.and_then(|id| pack_layer(engine, id)));
     let seeds = configured_seeds(engine);
     if !seeds.is_empty()
-        && let Ok(input) = serde_json::from_str::<og_ui_next::pack::input::PackInput>(&seeds)
-        && let Ok(layer) = og_ui_next::pack::Layer::from_input(input, Clone::clone)
+        && let Ok(input) = serde_json::from_str::<og_ui::pack::input::PackInput>(&seeds)
+        && let Ok(layer) = og_ui::pack::Layer::from_input(input, Clone::clone)
     {
         layers.push(layer);
     }
@@ -382,7 +379,7 @@ pub(super) type Resolved = (
     bool,
 );
 
-impl Next {
+impl Ui {
     /// Gives the tree the class resolver of the pack, the active layout and
     /// the box's size class, when any input changed: every op node
     /// restyles, or when only the pointer or the box's size moved, the ones
@@ -421,7 +418,7 @@ impl Next {
         }
         // Only the pointer or the box's size moved: the classes that read
         // them resolve again, and no other ([`Tree::set_resolver_reading`]).
-        use og_ui_next::classes::deps;
+        use og_ui::classes::deps;
         let reading = self
             .resolved
             .as_ref()
@@ -465,23 +462,22 @@ impl Next {
                 Err(e) => self.held.push(e),
             }
         }
-        let (resolve, widths) =
-            og_ui_next::resolver::resolver(og_ui_next::resolver::ResolverDesc {
-                pack: Pack::new(&layers(engine, self.pack.as_deref())),
-                layout_variants,
-                font_roles: roles.clone(),
-                high_contrast: high,
-                touch,
-                reduce_motion,
-                rtl,
-                window,
-                slots: &self.images,
-                materials,
-                effects: self.pack_effects.clone(),
-                sized: sized.clone(),
-                dynamic_widths: self.dynamic_widths.clone(),
-                container_widths: self.container_widths.clone(),
-            });
+        let (resolve, widths) = og_ui::resolver::resolver(og_ui::resolver::ResolverDesc {
+            pack: Pack::new(&layers(engine, self.pack.as_deref())),
+            layout_variants,
+            font_roles: roles.clone(),
+            high_contrast: high,
+            touch,
+            reduce_motion,
+            rtl,
+            window,
+            slots: &self.images,
+            materials,
+            effects: self.pack_effects.clone(),
+            sized: sized.clone(),
+            dynamic_widths: self.dynamic_widths.clone(),
+            container_widths: self.container_widths.clone(),
+        });
         match reading {
             Some(moved) => tree.set_resolver_reading(resolve, moved),
             None => tree.set_resolver(resolve),

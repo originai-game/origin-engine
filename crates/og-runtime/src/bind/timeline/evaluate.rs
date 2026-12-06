@@ -417,7 +417,7 @@ pub(super) fn evaluate(
             }
             Track::Transition(ks) if !suppressed => {
                 if let Some(c) = eval::cover_at(ks, t) {
-                    use og_ui_next::cover::{Cover, Side, Wipe};
+                    use og_ui::cover::{Cover, Side, Wipe};
                     let kind = match c.kind {
                         TransitionKind::Cut | TransitionKind::Fade => Wipe::Fade,
                         TransitionKind::Wipe => Wipe::Wipe,
@@ -427,7 +427,7 @@ pub(super) fn evaluate(
                     };
                     let side = [Side::Left, Side::Right, Side::Top, Side::Bottom];
                     let lin = og_core::color::srgb_to_linear;
-                    crate::present::ui_next::cover(
+                    crate::present::ui::cover(
                         engine_id,
                         Cover {
                             kind,

@@ -42,12 +42,11 @@ impl CursorShape {
 /// (the style draws it), else the TSX element's under the pointer, the
 /// arrow for `auto`.
 pub(crate) fn shape(eng: &Engine) -> CursorShape {
-    use og_ui_next::Cursor;
-    let keyword = if crate::present::ui_next::virtual_cursor(eng.id).is_some_and(|(_, shown)| shown)
-    {
+    use og_ui::Cursor;
+    let keyword = if crate::present::ui::virtual_cursor(eng.id).is_some_and(|(_, shown)| shown) {
         Cursor::None
     } else {
-        match crate::present::ui_next::cursor(eng.id).unwrap_or_default() {
+        match crate::present::ui::cursor(eng.id).unwrap_or_default() {
             Cursor::Auto => Cursor::Default,
             c => c,
         }

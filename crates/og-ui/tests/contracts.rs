@@ -3,17 +3,17 @@
 //! - `Tree::retable()` zero-clone `Arc<PaintGeometry>` sharing + `DirectXf` `ScaleX` fast path
 //! - Binary `PackBlob` (`default/pack.ogp`) roundtrip & `Theme::from_compiled()` 0-JSON parity
 //! - Native Rust `<Scroll>` single-op creation & child routing
-//! - Binary `UiOpV2` (`CMD_UI_PATCH_SLICE`) codec roundtrip
+//! - Binary `PatchOp` (`CMD_UI_PATCH_SLICE`) codec roundtrip
 
 use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiOp, UiPropOp, UiTextOp};
 use og_draw::glyphs::Atlas;
 use og_text::fonts::Collection;
-use og_ui_next::classes::{ClassMeta, Classes, ClassesResolver, Env, StyleResolver};
-use og_ui_next::icons::IconAtlas;
-use og_ui_next::pack::{Layer, Pack, PackBlob};
-use og_ui_next::record::{Record, Rgba};
-use og_ui_next::tree::Tree;
-use og_ui_next::wire_v2::{BoolProp, ScalarProp, UiOpV2, decode_v2_ops, encode_v2_ops};
+use og_ui::classes::{ClassMeta, Classes, ClassesResolver, Env, StyleResolver};
+use og_ui::icons::IconAtlas;
+use og_ui::ops_codec::{BoolProp, PatchOp, ScalarProp, decode_ops, encode_ops};
+use og_ui::pack::{Layer, Pack, PackBlob};
+use og_ui::record::{Record, Rgba};
+use og_ui::tree::Tree;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -172,13 +172,13 @@ fn retable_shares_arc_paint_geometry_and_direct_xf_scale_x_zero_clone() {
     let geom_before = tree.drawn_shared.geometry.clone();
     assert!(!geom_before.quads.is_empty());
 
-    // Drive `scaleX` via binary `UiOpV2::SetScalar` (`CMD_UI_PATCH_SLICE` path).
-    let bytes = encode_v2_ops(&[UiOpV2::SetScalar {
+    // Drive `scaleX` via binary `PatchOp::SetScalar` (`CMD_UI_PATCH_SLICE` path).
+    let bytes = encode_ops(&[PatchOp::SetScalar {
         id: 2,
         prop: ScalarProp::ScaleX,
         value: 0.75,
     }]);
-    tree.apply_v2(&bytes).unwrap();
+    tree.apply_patch_bytes(&bytes).unwrap();
 
     let (laid2, painted2) = tree.present(&mut fonts, &mut atlas, &icons);
     assert!(!laid2, "DirectXf scaleX must bypass Taffy relayout");
@@ -206,8 +206,8 @@ fn pack_blob_roundtrip_and_theme_from_compiled_zero_json_parity() {
     assert_eq!(*default_blob, decoded);
 
     // Parity with JSON-parsed DEFAULT_PACK.
-    let json_input: og_ui_next::pack::input::PackInput =
-        serde_json::from_str(og_ui_next::pack::design::DEFAULT_PACK).unwrap();
+    let json_input: og_ui::pack::input::PackInput =
+        serde_json::from_str(og_ui::pack::design::DEFAULT_PACK).unwrap();
     let json_layer = Layer::from_input(json_input, Clone::clone).unwrap();
     assert_eq!(default_blob.variants, json_layer.variants);
     assert_eq!(default_blob.icons, json_layer.icons);
@@ -218,7 +218,7 @@ fn pack_blob_roundtrip_and_theme_from_compiled_zero_json_parity() {
     assert_eq!(default_blob.sounds, json_layer.sounds);
 
     // `Theme::from_compiled` + `Classes::from_compiled` resolve identically to JSON.
-    let compiled_theme = og_ui_next::theme::Theme::from_compiled(&default_blob.theme);
+    let compiled_theme = og_ui::theme::Theme::from_compiled(&default_blob.theme);
     assert!(compiled_theme.layer().is_ok());
 
     let mut from_compiled = Classes::from_compiled(&default_blob.theme);
@@ -235,7 +235,7 @@ fn pack_blob_roundtrip_and_theme_from_compiled_zero_json_parity() {
     );
 
     // Direct OKLCH -> sRGB8 hex conversion works without CSS string parsing.
-    let hex_str = og_ui_next::theme::hex(og_ui_next::theme::Lch {
+    let hex_str = og_ui::theme::hex(og_ui::theme::Lch {
         l: 0.72,
         c: 0.16,
         h: 85.0,
@@ -261,44 +261,45 @@ fn native_scroll_creates_internal_document_and_scrollbars_from_one_op() {
     let mut atlas = Atlas::default();
     let icons = IconAtlas::default();
 
-    let bytes = encode_v2_ops(&[
-        UiOpV2::Create {
+    let bytes = encode_ops(&[
+        PatchOp::Create {
             id: 1,
             tag: UiHostTag::Scroll,
         },
-        UiOpV2::SetClass {
+        PatchOp::SetClass {
             id: 1,
             text: "w-48 h-24".into(),
         },
-        UiOpV2::SetContentClass {
+        PatchOp::SetContentClass {
             id: 1,
             text: "flex flex-col gap-2".into(),
         },
-        UiOpV2::Create {
+        PatchOp::Create {
             id: 2,
             tag: UiHostTag::View,
         },
-        UiOpV2::SetClass {
+        PatchOp::SetClass {
             id: 2,
             text: "w-full h-96 bg-accent".into(),
         },
-        UiOpV2::Insert {
+        PatchOp::Insert {
             parent: 1,
             child: 2,
             before: u32::MAX,
         },
-        UiOpV2::Insert {
+        PatchOp::Insert {
             parent: 0,
             child: 1,
             before: u32::MAX,
         },
-        UiOpV2::SetBool {
+        PatchOp::SetBool {
             id: 1,
             prop: BoolProp::Scrollbar,
             value: false,
         },
     ]);
-    tree.apply_v2(&bytes).expect("apply native <Scroll> ops");
+    tree.apply_patch_bytes(&bytes)
+        .expect("apply native <Scroll> ops");
     let (laid, painted) = tree.present(&mut fonts, &mut atlas, &icons);
     assert!(laid && painted);
     let scroll_box = tree.op_box(1).expect("scroll viewport laid out");
@@ -310,77 +311,77 @@ fn native_scroll_creates_internal_document_and_scrollbars_from_one_op() {
 }
 
 #[test]
-fn wire_v2_roundtrip_all_op_variants() {
+fn patch_wire_roundtrip_all_op_variants() {
     let ops = vec![
-        UiOpV2::Create {
+        PatchOp::Create {
             id: 1,
             tag: UiHostTag::View,
         },
-        UiOpV2::CreateText {
+        PatchOp::CreateText {
             id: 2,
             text: "HP 100".into(),
         },
-        UiOpV2::SetText {
+        PatchOp::SetText {
             id: 2,
             text: "HP 99".into(),
         },
-        UiOpV2::SetClass {
+        PatchOp::SetClass {
             id: 1,
             text: "flex gap-2".into(),
         },
-        UiOpV2::SetStyle {
+        PatchOp::SetStyle {
             id: 1,
             text: "opacity: 0.9".into(),
         },
-        UiOpV2::SetContentClass {
+        PatchOp::SetContentClass {
             id: 1,
             text: "gap-4".into(),
         },
-        UiOpV2::SetScalar {
+        PatchOp::SetScalar {
             id: 1,
             prop: ScalarProp::ScaleX,
             value: 0.5,
         },
-        UiOpV2::SetBool {
+        PatchOp::SetBool {
             id: 1,
             prop: BoolProp::Disabled,
             value: true,
         },
-        UiOpV2::SetProp {
+        PatchOp::SetProp {
             id: 1,
             name: "role".into(),
             value: "button".into(),
         },
-        UiOpV2::Listen {
+        PatchOp::Listen {
             id: 1,
             event: og_api::wire::UiEventKind::Press,
             on: true,
         },
-        UiOpV2::Insert {
+        PatchOp::Insert {
             parent: 0,
             child: 1,
             before: u32::MAX,
         },
-        UiOpV2::Remove {
+        PatchOp::Remove {
             parent: 0,
             child: 1,
         },
-        UiOpV2::Release { id: 2 },
-        UiOpV2::Placeholder { id: 3 },
-        UiOpV2::Strings {
+        PatchOp::Release { id: 2 },
+        PatchOp::Placeholder { id: 3 },
+        PatchOp::Strings {
             id: "ui.hud".into(),
         },
-        UiOpV2::Refresh { begin: true },
-        UiOpV2::SetPoints {
+        PatchOp::Refresh { begin: true },
+        PatchOp::SetPoints {
             id: 1,
             points: vec![[0.0, 0.0], [10.0, 20.0]],
         },
-        UiOpV2::SetViewBox {
+        PatchOp::SetViewBox {
             id: 1,
             bounds: Some([0.0, 0.0, 100.0, 50.0]),
         },
     ];
-    let bytes = encode_v2_ops(&ops);
-    let decoded = decode_v2_ops(&bytes).expect("decode UiOpV2");
+    let bytes = encode_ops(&ops);
+    let decoded = decode_ops(&bytes).expect("decode PatchOp");
     assert_eq!(ops, decoded);
 }

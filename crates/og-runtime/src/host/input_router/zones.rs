@@ -23,7 +23,7 @@ impl TouchZoneRouter {
     /// against `pointers` and returns:
     /// 1. Deterministic 16B fixed-point [`NormalizedVirtualAction`]s for
     ///    `og-input::ActionMap` (zero per-frame heap string allocations);
-    /// 2. Visual-only [`UiZoneFeedback`]s for `og-ui-next::Tree::apply_zone_feedback`.
+    /// 2. Visual-only [`UiZoneFeedback`]s for `og-ui::Tree::apply_zone_feedback`.
     pub fn resolve(
         &mut self,
         zones: &[UiTouchZone],

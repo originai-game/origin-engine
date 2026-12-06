@@ -12,6 +12,6 @@ fn tokens_json_is_the_generators_output() {
     let kept = std::fs::read_to_string(design.join("tokens.json")).expect("tokens.json");
     assert!(
         made == kept,
-        "packages/design/tokens.json is stale: run crates/og-ui-next/scripts/gen-tokens.sh"
+        "packages/design/tokens.json is stale: run crates/og-ui/scripts/gen-tokens.sh"
     );
 }

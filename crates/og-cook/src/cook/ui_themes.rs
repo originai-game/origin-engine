@@ -1,5 +1,5 @@
 //! Checked theme declarations compiled to native layers.
-use og_ui_next::theme::{self, Source};
+use og_ui::theme::{self, Source};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -147,7 +147,7 @@ pub(crate) fn compile(
 
 /// One style's native fields and, for a recipe, what it compiled from.
 pub struct Style {
-    pub layer: og_ui_next::pack::Layer,
+    pub layer: og_ui::pack::Layer,
     pub theme: Option<theme::Theme>,
     pub(crate) inputs: Vec<PathBuf>,
 }
@@ -174,7 +174,7 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(p).unwrap())
                 .unwrap_or_else(|e| panic!("{}: {e}", p.display()))
         };
-        let pack = read(&root.join("crates/og-ui-next/default/pack.json"));
+        let pack = read(&root.join("crates/og-ui/default/pack.json"));
         let pinned: Vec<String> = read(&templates.join("og-assets.json"))["files"]
             .as_array()
             .unwrap()
@@ -311,9 +311,9 @@ mod tests {
             );
         }
         // shape: radius keys match the default pack and corner classes resolve
-        let default_pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
+        let default_pack = og_ui::pack::Pack::new(&[og_ui::pack::Layer::default_pack()]);
         let (mut classes, _) =
-            og_ui_next::classes::Classes::new(Some(&default_pack.theme_json())).unwrap();
+            og_ui::classes::Classes::new(Some(&default_pack.theme_json())).unwrap();
         classes.set_variants(default_pack.variants().clone());
         for (name, v) in values("shape") {
             let at = format!("shape/{name}");
@@ -347,12 +347,12 @@ mod tests {
             let mut read = |src: &Source| super::read_engine(src, &mut Vec::new());
             match theme::compile(&recipe, &mut read).and_then(|t| t.layer()) {
                 Ok(layer) => {
-                    let compiled = og_ui_next::pack::Pack::new(&[
-                        og_ui_next::pack::Layer::default_pack(),
+                    let compiled = og_ui::pack::Pack::new(&[
+                        og_ui::pack::Layer::default_pack(),
                         layer.clone(),
                     ]);
                     let (mut c, ignored) =
-                        og_ui_next::classes::Classes::new(Some(&compiled.theme_json())).unwrap();
+                        og_ui::classes::Classes::new(Some(&compiled.theme_json())).unwrap();
                     for ig in ignored {
                         bad.push(format!("{at}: ignored theme {ig}"));
                     }

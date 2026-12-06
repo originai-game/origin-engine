@@ -5,7 +5,7 @@ import { COLUMNS, type ColumnArray, type ColumnSpec, abi } from "./host.ts";
 import { type Result, refused } from "./result.ts";
 import { rt } from "./state.ts";
 import { decodeWire } from "./wire.ts";
-import { readMqp2Page } from "./wire-v2.ts";
+import { readMqpPage } from "./positional-wire.ts";
 
 // ── views ─────────────────────────────────────────────────────────────────
 
@@ -295,7 +295,7 @@ export class QueryImpl {
     }
     for (;;) {
       // Shared memory holds a fixed binary MQP2 page at SCRATCH_OFFSET (zero TextDecoder).
-      const page = readMqp2Page();
+      const page = readMqpPage();
       const { total, tick, epoch, archetypes } = page;
       if (epoch !== rt.componentIdsEpoch) {
         // Layouts were declared again (a new engine, a reload): the numbers may have moved.

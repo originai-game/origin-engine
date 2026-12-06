@@ -284,12 +284,11 @@ pub(super) fn retained(
         }
         "og.UiPack" => {
             let data = bundle.pack_data(id, &bytes)?;
-            let layer = og_ui_next::pack::Layer::from_bytes(&data).map_err(|reason| {
-                LoadError::Invalid {
+            let layer =
+                og_ui::pack::Layer::from_bytes(&data).map_err(|reason| LoadError::Invalid {
                     path: id.into(),
                     reason,
-                }
-            })?;
+                })?;
             out.extend(layer.assets().into_iter().map(str::to_owned));
         }
         "og.Sound" => {

@@ -143,7 +143,7 @@ impl SegmenterRegistry {
         Arc::new(Self::default())
     }
 
-    /// Process-default registry used by legacy free-function callers (`og-text`, `og-ui-next`).
+    /// Process-default registry used by legacy free-function callers (`og-text`, `og-ui`).
     pub fn global() -> &'static Arc<Self> {
         static GLOBAL: OnceLock<Arc<SegmenterRegistry>> = OnceLock::new();
         GLOBAL.get_or_init(Self::new)

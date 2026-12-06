@@ -1,8 +1,8 @@
 // Ported from ui-sdk (vercel-labs/ui, Apache-2.0, third_party/ui-sdk/LICENSE):
 // packages/core/src/foundation/focus/{roving-focus,grid-focus,focus-recovery,spatial}.ts
-// and popups/modal.ts's focus trap. og-ui-next owns focus: it moves it with
+// and popups/modal.ts's focus trap. og-ui owns focus: it moves it with
 // Tab, the arrows, the d-pad and the stick by Android's FocusFinder
-// (crates/og-ui-next/src/nav.rs), keeps the modal stack, and checkpoints both.
+// (crates/og-ui/src/nav.rs), keeps the modal stack, and checkpoints both.
 // These behaviors only declare groups and ask for focus through host props.
 
 import type { UiEvent } from "../types.ts";
@@ -58,7 +58,7 @@ export interface RovingFocusOptions {
 /**
  * One tab stop for a group's items, the arrows, the d-pad and the stick
  * among them, as the WAI-ARIA practices ask of toolbars, listboxes, tab
- * lists and radio groups (ui-sdk's `createRovingFocus`). og-ui-next does
+ * lists and radio groups (ui-sdk's `createRovingFocus`). og-ui does
  * the moving (`focusGroup`, `focusRoving`, `focusMemory`): Tab enters the
  * group at its selected, checked or last member; this adds Home and End,
  * keeps the stop in state under `focused`, and can move it (`focus(key)`).
@@ -151,7 +151,7 @@ export interface GridFocusOptions {
  * calendar. The arrows and the d-pad move one cell, skipping holes and
  * locked cells; Home and End go to the row's ends, Ctrl+Home and Ctrl+End
  * (and PageUp, PageDown) to the grid's. One tab stop, kept under `focused`.
- * og-ui-next's spatial moves leave the grid at an edge without `wrap`.
+ * og-ui's spatial moves leave the grid at an edge without `wrap`.
  */
 export function createGridFocus<S extends FocusState>(store: Store<S>, options: GridFocusOptions) {
   const st = store as unknown as Store<FocusState>;
@@ -241,7 +241,7 @@ export interface SpatialNavOptions {
 /**
  * D-pad, stick and arrow navigation across a free 2D layout: a skill tree,
  * a world map's nodes, a crafting bench, a HUD's radial of panels; not
- * only a list or a grid. og-ui-next picks the nearest control in the
+ * only a list or a grid. og-ui picks the nearest control in the
  * pressed direction by its laid-out box (Android's FocusFinder), so any
  * arrangement works with no keys listed: this declares the region, its
  * edge rule and its memory. Regions nest: a move tries the inner region,
@@ -263,7 +263,7 @@ export function createSpatialNav(options?: SpatialNavOptions) {
  * A modal focus trap (ui-sdk's modal layer): while `active`, the focus
  * stays inside the slot (Tab, the arrows and the d-pad go round in it),
  * screen readers see only it, `back` and Escape reach `onBack`, and when
- * it goes the focus returns where it was. og-ui-next keeps the stack of
+ * it goes the focus returns where it was. og-ui keeps the stack of
  * modals, so traps nest (a confirm over a settings sheet over a pause
  * menu) and a snapshot restores them.
  */

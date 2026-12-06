@@ -4,20 +4,20 @@ The design language Origin Engine and origin-agent share. It styles the
 engine's default UI pack and origin-agent surfaces; [UI](../../docs/ui.md) owns
 composition and accessibility. [`tokens/`](tokens/) holds one CSS file of
 `:root` custom properties per active token family (every file is consumed by
-`crates/og-ui-next/src/pack/design.rs` or `tests/tokens.test.ts`). The
+`crates/og-ui/src/pack/design.rs` or `tests/tokens.test.ts`). The
 default pack has one palette, a dark-toned one.
 
 Every theme has one palette. Its `tone` (`dark` or `light`) says which kind
 of palette the Rust OKLCH perceptual palette engine
-(`crates/og-ui-next/src/theme/color.rs`) derives from the theme's seeds and
+(`crates/og-ui/src/theme/color.rs`) derives from the theme's seeds and
 color variant (`tonal | vibrant | fidelity` with configurable
 `neutralChroma`); it is not a switch. Regions drawn over the live scene use
 the stage roles (`bg-stage`, `text-stage-fg`, `stage-*`), which read over
 art in any theme.
 
 After editing a token value, regenerate:
-- `crates/og-ui-next/scripts/gen-tokens.sh` → [`tokens.json`](tokens.json)
-- `crates/og-ui-next/scripts/gen-pack.sh` → `crates/og-ui-next/default/pack.json`
+- `crates/og-ui/scripts/gen-tokens.sh` → [`tokens.json`](tokens.json)
+- `crates/og-ui/scripts/gen-pack.sh` → `crates/og-ui/default/pack.json`
 
 ```ts
 import tokens from "@origingame/design"; // tokens.json

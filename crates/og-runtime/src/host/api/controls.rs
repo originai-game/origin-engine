@@ -713,7 +713,7 @@ fn view_proj(eng: &Engine) -> Result<(glam::Mat4, glam::Mat4, f32, f32), String>
 
 /// [`camera_of`] of og.Camera's JSON (a value that is not one: the default
 /// camera).
-pub(crate) fn camera_view(cam: &Value, w: f32, h: f32) -> og_ui_next::view::WorldView {
+pub(crate) fn camera_view(cam: &Value, w: f32, h: f32) -> og_ui::view::WorldView {
     let camera = (|| {
         let decl = og_api::host::RECORDS
             .iter()
@@ -730,8 +730,8 @@ pub(crate) fn camera_view(cam: &Value, w: f32, h: f32) -> og_ui_next::view::Worl
 /// og.Camera's projection times view on a `w`×`h` surface, and its eye,
 /// forward axis and whether it is orthographic: what og.camera's
 /// worldToScreen projects with and the UI's world anchors follow.
-pub(crate) fn camera_of(cam: &record::Camera, w: f32, h: f32) -> og_ui_next::view::WorldView {
-    og_ui_next::view::WorldView {
+pub(crate) fn camera_of(cam: &record::Camera, w: f32, h: f32) -> og_ui::view::WorldView {
+    og_ui::view::WorldView {
         view_proj: camera_view_proj(cam, w, h),
         eye: cam.position,
         forward: og_core::facing::camera_forward(cam.quaternion),

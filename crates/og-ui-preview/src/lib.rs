@@ -1,4 +1,4 @@
-//! High-fidelity UI preview v2 without the game runtime: `og-ui-next`'s retained
+//! High-fidelity UI preview v2 without the game runtime: `og-ui`'s retained
 //! tree behind the TSX op transport (`UiPatch` / `UiPatchReply`), laid out with
 //! `og-text` and painted into `og-draw`'s arena, which `og-ui-paint` draws on a
 //! canvas ([`web`]).
@@ -15,12 +15,12 @@ use og_draw::ui::{UI_MATERIAL_PARAMS, UiMaterialHandle};
 use og_i18n::{BundleStrings, Localization};
 use og_render_data::ui::UiMaterialShader;
 use og_text::fonts::{Collection, FaceId, GenericFamily};
+use og_ui::icons::{Cell as IconCellData, IconAtlas, IconFace, Tones};
+use og_ui::layout::Layout;
+use og_ui::pack::{Layer, Pack, PackBlob};
+use og_ui::resolver::{self, ResolverDesc, SizeClass};
+use og_ui::tree::Tree;
 use og_ui_model::Viewport;
-use og_ui_next::icons::{Cell as IconCellData, IconAtlas, IconFace, Tones};
-use og_ui_next::layout::Layout;
-use og_ui_next::pack::{Layer, Pack, PackBlob};
-use og_ui_next::resolver::{self, ResolverDesc, SizeClass};
-use og_ui_next::tree::Tree;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -229,7 +229,7 @@ impl Preview {
 
     /// `og_i18n_t`: `key` translated with OGWire `args`.
     pub fn t(&self, key: String, args: Option<&[u8]>) -> String {
-        let args = og_ui_next::wire::t_args(args);
+        let args = og_ui::wire::t_args(args);
         self.l.t(&key, &args).unwrap_or_else(|| self.l.shown(key))
     }
 
@@ -448,16 +448,13 @@ impl Preview {
     }
 
     pub fn viewport_wire(&self) -> Vec<u8> {
-        wire::encode_value(&og_ui_next::wire::viewport(
-            &self.viewport(),
-            self.max_aspect(),
-        ))
+        wire::encode_value(&og_ui::wire::viewport(&self.viewport(), self.max_aspect()))
     }
 
     pub fn layout_wire(&self) -> Vec<u8> {
         let v = self.viewport();
-        let ultrawide = og_ui_next::classes::is_ultrawide(v.width, v.height);
-        wire::encode_value(&og_ui_next::wire::layout(&self.layout.resolve(
+        let ultrawide = og_ui::classes::is_ultrawide(v.width, v.height);
+        wire::encode_value(&og_ui::wire::layout(&self.layout.resolve(
             String::new(),
             v.breakpoint(),
             ultrawide,
@@ -465,7 +462,7 @@ impl Preview {
     }
 
     pub fn locale_wire(&self) -> Vec<u8> {
-        let mut info = og_ui_next::wire::locale_info(&self.l, Vec::new());
+        let mut info = og_ui::wire::locale_info(&self.l, Vec::new());
         if info.requested.is_empty() {
             info.requested = self.settings.language.clone();
         }
@@ -697,7 +694,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preview_v2_registers_textures_materials_effects_icons_and_ime() {
+    fn preview_registers_textures_materials_effects_icons_and_ime() {
         let mut p = Preview::new();
         let slot = p.add_texture("panel-nine".into(), 101, 64, 64);
         assert_eq!(slot, 1);

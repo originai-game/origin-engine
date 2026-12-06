@@ -1,6 +1,6 @@
 //! Named theme lengths survive cooking and select layout density on both
 //! sides of the automatic breakpoints, without overriding explicit classes.
-use og_ui_next::{
+use og_ui::{
     classes::{Classes, Env},
     pack::{Layer, Pack, input::PackInput},
 };

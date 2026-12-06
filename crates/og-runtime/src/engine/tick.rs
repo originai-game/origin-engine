@@ -321,7 +321,7 @@ fn frame_here(
         .try_borrow_mut()
         .ok()
         .and_then(|mut rs| {
-            let ui = rs.ui_next.as_mut()?;
+            let ui = rs.ui.as_mut()?;
             Some((ui.text_target(), ui.take_copy()))
         })
         .unwrap_or((Value::Null, None));
@@ -424,7 +424,7 @@ fn frame_here(
         answer.rumble = Some(rumble.into_iter().map(Vec::from).collect());
     }
     // `a11y`: what changed in the UI's accessibility tree since the last
-    // answer (og-ui-next `a11y::web`), for a host that mirrors it (create
+    // answer (og-ui `a11y::web`), for a host that mirrors it (create
     // option `a11y`: the web shell's DOM mirror).
     if let Some(tree) = a11y {
         answer.a11y = Some(tree);
@@ -458,7 +458,7 @@ fn a11y_changed(eng: &Engine) -> Option<EngineA11yUpdate> {
     if !eng.state.borrow().a11y_mirror {
         return None;
     }
-    let update = eng.render.try_borrow_mut().ok()?.ui_next.as_mut()?.a11y()?;
+    let update = eng.render.try_borrow_mut().ok()?.ui.as_mut()?.a11y()?;
     // `a11y::web` owns the probe/web projection. Keep its explicit null
     // ranges, empty live setting, and ordered states/children in the ABI.
     Some(EngineA11yUpdate {
@@ -507,7 +507,7 @@ fn haptics_played(eng: &Engine) -> Vec<Vec<[f32; 4]>> {
     let Ok(mut rs) = eng.render.try_borrow_mut() else {
         return Vec::new();
     };
-    let Some(next) = rs.ui_next.as_mut() else {
+    let Some(next) = rs.ui.as_mut() else {
         return Vec::new();
     };
     next.take_haptics()

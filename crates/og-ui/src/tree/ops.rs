@@ -1297,17 +1297,17 @@ impl Tree {
         }
     }
 
-    /// Decodes and applies a binary `CMD_UI_PATCH_SLICE` (`UiOpV2`) payload.
+    /// Decodes and applies a binary `CMD_UI_PATCH_SLICE` (`PatchOp`) payload.
     /// Direct transform scalars (`ScaleX`, `ScaleY`, `TranslateX`, `TranslateY`,
     /// `RotateRad`, `Opacity`) and `<Scroll>` `SetContentClass` execute with zero
     /// intermediate string allocations.
-    pub fn apply_v2(&mut self, bytes: &[u8]) -> Result<(), String> {
-        use crate::wire_v2::{ScalarProp, UiOpV2, decode_v2_ops, to_wire_op};
-        let v2_ops = decode_v2_ops(bytes)?;
+    pub fn apply_patch_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        use crate::ops_codec::{PatchOp, ScalarProp, decode_ops, to_wire_op};
+        let v2_ops = decode_ops(bytes)?;
         let mut buffered: Vec<UiOp> = Vec::new();
         for op in v2_ops {
             match op {
-                UiOpV2::SetScalar { id, prop, value }
+                PatchOp::SetScalar { id, prop, value }
                     if matches!(
                         prop,
                         ScalarProp::Opacity
@@ -1334,7 +1334,7 @@ impl Tree {
                     };
                     self.apply_direct_xf_prop(e, name, value);
                 }
-                UiOpV2::SetContentClass { id, text } => {
+                PatchOp::SetContentClass { id, text } => {
                     if !buffered.is_empty() {
                         self.apply(&buffered)?;
                         buffered.clear();
