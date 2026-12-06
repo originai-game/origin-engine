@@ -90,7 +90,8 @@ impl Renderer {
             TextureSource::Rgba(t) => (t.color_space == ColorSpace::Srgb, false),
             TextureSource::Encoded(u) => (
                 u.desc.color_space == ColorSpace::Srgb,
-                u.desc.format.two_channel() || u.desc.normal_ra,
+                material::NormalEncoding::of(u.desc.format, u.desc.normal_ra)
+                    != material::NormalEncoding::Xyz,
             ),
             TextureSource::Target(_) => (false, false),
         };

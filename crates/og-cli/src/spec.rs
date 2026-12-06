@@ -191,12 +191,11 @@ impl CommandSpec {
                 let (base_ty, optional_value) = ty
                     .strip_suffix('?')
                     .map_or((ty, false), |base| (base, true));
-                let value = if base_ty == "boolean" {
-                    Value::Bool(true)
-                } else if optional_value
-                    && rest
-                        .get(i + 1)
-                        .is_none_or(|s| s == "-o" || s.starts_with("--"))
+                let value = if base_ty == "boolean"
+                    || (optional_value
+                        && rest
+                            .get(i + 1)
+                            .is_none_or(|s| s == "-o" || s.starts_with("--")))
                 {
                     Value::Bool(true)
                 } else {

@@ -40,7 +40,7 @@ impl Options {
                 "--json" => {}
                 "--force" => out.force = true,
                 "--unset" => out.unset = true,
-                "--activate" | "--parts" | "--sync" | "--any-engine" | "--db" => {
+                "--activate" | "--sync" | "--any-engine" | "--db" => {
                     out.flags.insert(arg.into(), "true".into());
                 }
                 "--project" => out.root = it.next().ok_or("--project needs a directory")?.into(),
