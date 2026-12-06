@@ -247,9 +247,7 @@ fn parse_specifiers(path: &Path, text: &str) -> Result<Vec<String>, String> {
                     visitor.specs.push(v.to_owned());
                 }
             }
-            Statement::ExportFromDeclaration(d)
-                if d.export_kind != ImportOrExportKind::Type =>
-            {
+            Statement::ExportFromDeclaration(d) if d.export_kind != ImportOrExportKind::Type => {
                 if let Some(v) = d.source.value.as_str() {
                     visitor.specs.push(v.to_owned());
                 }

@@ -446,7 +446,9 @@ fn encode_json(
 ) -> Result<(), String> {
     *nodes += 1;
     if *nodes > MAX_NODES {
-        return Err("author output exceeds one million nodes; use typed arrays or split the entry".into());
+        return Err(
+            "author output exceeds one million nodes; use typed arrays or split the entry".into(),
+        );
     }
     if out.len() > MAX_BYTES {
         return Err("author output exceeds 128 MiB; split the content entry".into());

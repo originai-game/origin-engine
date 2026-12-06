@@ -75,16 +75,15 @@ pub(super) fn try_eval(source: &str, path: &str, valid_kinds: &[&str]) -> Option
                             }
                         }
                         ImportDeclarationSpecifier::ImportNamespaceSpecifier(s) => {
-                            env.namespace_bindings.insert(s.local.name.as_str().to_owned());
+                            env.namespace_bindings
+                                .insert(s.local.name.as_str().to_owned());
                         }
                         _ => return None,
                     }
                 }
             }
             Statement::TSTypeAliasDeclaration(_) | Statement::TSInterfaceDeclaration(_) => {}
-            Statement::VariableDeclaration(decl)
-                if decl.kind == VariableDeclarationKind::Const =>
-            {
+            Statement::VariableDeclaration(decl) if decl.kind == VariableDeclarationKind::Const => {
                 for d in &decl.declarations {
                     let BindingPattern::BindingIdentifier(id) = &d.id else {
                         return None;
@@ -112,10 +111,14 @@ pub(super) fn try_eval(source: &str, path: &str, valid_kinds: &[&str]) -> Option
                 }
                 _ => return None,
             },
-            Statement::ExportNamedDeclaration(decl) if decl.export_kind == ImportOrExportKind::Type => {
+            Statement::ExportNamedDeclaration(decl)
+                if decl.export_kind == ImportOrExportKind::Type =>
+            {
                 continue;
             }
-            Statement::ExportFromDeclaration(decl) if decl.export_kind == ImportOrExportKind::Type => {
+            Statement::ExportFromDeclaration(decl)
+                if decl.export_kind == ImportOrExportKind::Type =>
+            {
                 continue;
             }
             _ => return None,
@@ -166,7 +169,8 @@ fn eval_expr(expr: &Expression<'_>, env: &Env<'_>) -> Option<Json> {
             let mut items = Vec::with_capacity(arr.elements.len());
             for el in &arr.elements {
                 match el {
-                    ArrayExpressionElement::SpreadElement(_) | ArrayExpressionElement::Elision(_) => {
+                    ArrayExpressionElement::SpreadElement(_)
+                    | ArrayExpressionElement::Elision(_) => {
                         return None;
                     }
                     other => items.push(eval_expr(other.as_expression()?, env)?),

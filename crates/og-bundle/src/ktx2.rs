@@ -515,13 +515,7 @@ fn rgba8_dfd(srgb: bool) -> Vec<u8> {
 
 /// An uncompressed, single-level RGBA8 KTX2 texture (`SS_NONE`): zero CPU
 /// compression overhead for dev fast-cook textures (the GPU generates mips on upload).
-pub fn write_rgba8_raw(
-    width: u32,
-    height: u32,
-    rgba: &[u8],
-    srgb: bool,
-    writer: &str,
-) -> Vec<u8> {
+pub fn write_rgba8_raw(width: u32, height: u32, rgba: &[u8], srgb: bool, writer: &str) -> Vec<u8> {
     assert_eq!(rgba.len(), (width * height * 4) as usize);
     assemble(Parts {
         vk_format: if srgb {

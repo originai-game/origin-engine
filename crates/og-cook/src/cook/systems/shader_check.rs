@@ -59,10 +59,7 @@ pub fn material_shader(name: &str, input: input::Shader) -> Result<MaterialShade
 
 /// Compiles a post pass for every back end (naga: WGSL, SPIR-V, MSL, HLSL), or
 /// WGSL parse+validate only in dev `fast` mode.
-pub fn validate_post(
-    post: &og_render_data::PostShader,
-    fast: bool,
-) -> Result<Vec<String>, String> {
+pub fn validate_post(post: &og_render_data::PostShader, fast: bool) -> Result<Vec<String>, String> {
     use naga::back::hlsl;
     use naga::valid::{Capabilities, ValidationFlags, Validator};
     let src = og_render_data::post_module_source(post);

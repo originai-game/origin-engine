@@ -450,8 +450,7 @@ fn examples(root: &Path) -> Result<Vec<Example>, String> {
         Ok(())
     }
     let scratch = root.join("target/og-api-examples");
-    sync(&root.join(EXAMPLES_DIR), &scratch)
-        .map_err(|e| format!("{EXAMPLES_DIR}: {e}"))?;
+    sync(&root.join(EXAMPLES_DIR), &scratch).map_err(|e| format!("{EXAMPLES_DIR}: {e}"))?;
     cooked_examples(&scratch)
 }
 
