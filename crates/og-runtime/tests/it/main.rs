@@ -3,6 +3,8 @@
 use og_render::wgpu as gpu_wgpu;
 #[path = "../../../../tests/gpu.rs"]
 mod gpu_tests;
+#[path = "../../../../tests/temp.rs"]
+mod temp;
 
 fn init_project(root: &std::path::Path) {
     std::fs::create_dir_all(root.join("src")).unwrap();

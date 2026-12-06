@@ -1,8 +1,7 @@
 //! The typed wire readers (src/wire.rs over the generated types): what the
 //! IDL refuses, the engine refuses.
 
-#[path = "../../../tests/temp.rs"]
-mod temp;
+use super::temp;
 
 fn encode(value: serde_json::Value) -> Vec<u8> {
     og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(value))

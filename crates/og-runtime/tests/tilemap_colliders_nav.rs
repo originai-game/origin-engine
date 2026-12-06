@@ -1,8 +1,7 @@
 //! Runtime contract tests for tilemap `cellColliders` (2D & 3D) and
 //! `og.nav.gridFromTilemap` live edits + custom polygon blocking.
 
-#[path = "../../../tests/temp.rs"]
-mod temp;
+use super::temp;
 
 use og_runtime::wire::WireValue;
 use og_runtime::{

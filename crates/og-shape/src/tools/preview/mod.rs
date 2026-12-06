@@ -524,14 +524,20 @@ mod tests {
     use crate::tools::export::Part;
 
     fn hinged(angle_deg: f64, split_surfaces: bool) -> Solid {
-        let t = angle_deg.to_radians();
-        let mut s = Solid::default();
-        s.positions = vec![
-            DVec3::new(0.0, 0.0, 0.0),
-            DVec3::new(0.0, 100.0, 0.0),
-            DVec3::new(-100.0, 0.0, 0.0),
-            DVec3::new(100.0 * t.cos(), 0.0, -100.0 * t.sin()),
-        ];
+        let t = og_core::math::double::to_radians(angle_deg);
+        let mut s = Solid {
+            positions: vec![
+                DVec3::new(0.0, 0.0, 0.0),
+                DVec3::new(0.0, 100.0, 0.0),
+                DVec3::new(-100.0, 0.0, 0.0),
+                DVec3::new(
+                    100.0 * og_core::math::double::cos(t),
+                    0.0,
+                    -100.0 * og_core::math::double::sin(t),
+                ),
+            ],
+            ..Solid::default()
+        };
         s.push_triangle([0, 1, 2], 0, &[]);
         s.push_triangle([0, 3, 1], if split_surfaces { 1 } else { 0 }, &[]);
         s

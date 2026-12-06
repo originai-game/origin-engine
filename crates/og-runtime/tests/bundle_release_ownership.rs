@@ -2,8 +2,7 @@
 //! unified teardown across `og.load.texture` + sibling loaders, fresh handles
 //! on bundle reopen, and deferred terrain layer-texture protection.
 
-#[path = "../../../tests/temp.rs"]
-mod temp;
+use super::temp;
 
 use og_runtime::wire::WireValue;
 use og_runtime::{

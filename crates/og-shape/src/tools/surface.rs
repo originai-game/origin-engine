@@ -244,14 +244,20 @@ mod tests {
     use super::*;
 
     fn hinged(angle_deg: f64) -> Solid {
-        let t = angle_deg.to_radians();
-        let mut s = Solid::default();
-        s.positions = vec![
-            DVec3::new(0.0, 0.0, 0.0),
-            DVec3::new(0.0, 100.0, 0.0),
-            DVec3::new(-100.0, 0.0, 0.0),
-            DVec3::new(100.0 * t.cos(), 0.0, -100.0 * t.sin()),
-        ];
+        let t = og_core::math::double::to_radians(angle_deg);
+        let mut s = Solid {
+            positions: vec![
+                DVec3::new(0.0, 0.0, 0.0),
+                DVec3::new(0.0, 100.0, 0.0),
+                DVec3::new(-100.0, 0.0, 0.0),
+                DVec3::new(
+                    100.0 * og_core::math::double::cos(t),
+                    0.0,
+                    -100.0 * og_core::math::double::sin(t),
+                ),
+            ],
+            ..Solid::default()
+        };
         s.push_triangle([0, 1, 2], 0, &[]);
         s.push_triangle([0, 3, 1], 0, &[]);
         s
@@ -263,8 +269,12 @@ mod tests {
         let smooth = hinged(45.0);
         let ns = triangle_normals(&smooth);
         let n0 = DVec3::Z;
-        let t = 45.0_f64.to_radians();
-        let n1 = DVec3::new(t.sin(), 0.0, t.cos());
+        let t = og_core::math::double::to_radians(45.0);
+        let n1 = DVec3::new(
+            og_core::math::double::sin(t),
+            0.0,
+            og_core::math::double::cos(t),
+        );
         let avg = (n0 + n1).normalize();
         assert!((ns[0][0] - avg).length() < 1e-12);
         assert!((ns[0][1] - avg).length() < 1e-12);
@@ -276,8 +286,12 @@ mod tests {
         // 75° > 60° (CREASE): split across the shared edge (0, 1).
         let sharp = hinged(75.0);
         let ns = triangle_normals(&sharp);
-        let t = 75.0_f64.to_radians();
-        let n1 = DVec3::new(t.sin(), 0.0, t.cos());
+        let t = og_core::math::double::to_radians(75.0);
+        let n1 = DVec3::new(
+            og_core::math::double::sin(t),
+            0.0,
+            og_core::math::double::cos(t),
+        );
         for c in ns[0] {
             assert!((c - n0).length() < 1e-12);
         }
