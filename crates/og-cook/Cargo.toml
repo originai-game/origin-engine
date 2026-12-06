@@ -13,7 +13,7 @@ default = ["cook", "basis", "transcode"]
 # og-render (og-bundle's `transcode`).
 transcode = ["og-bundle/transcode"]
 # The cook itself (native only): importers, encoders, the incremental manifest.
-cook = ["og-bundle/source", "og-bundle/basis", "dep:basis-universal", "dep:og-net", "og-core/source", "og-anim/source", "og-render-data/bake", "dep:og-generation", "dep:og-api", "dep:og-idl", "dep:og-worldgen", "dep:og-audio", "dep:resvg", "dep:blake3", "dep:og-story", "dep:og-i18n", "og-ai/bake", "og-ai/source", "dep:gltf", "og-render-data/gltf", "dep:image", "dep:draco-core", "dep:meshopt", "dep:mikktspace", "dep:fdsm", "dep:ttf-parser", "dep:skera", "dep:read-fonts", "dep:icu_locale", "dep:icu_properties", "dep:skrifa", "dep:hound", "dep:symphonia", "dep:opus-pure", "dep:ruzstd", "dep:serde", "dep:serde_json", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_parser", "dep:oxc_span", "dep:nalgebra", "dep:og-ui-next", "dep:og-text", "dep:og-css", "dep:naga", "dep:og-records", "og-timeline/import", "dep:og-shape", "dep:og-shape-formats", "dep:og-video", "dep:libm", "dep:og-bake", "dep:oxc_codegen", "dep:oxc_semantic", "dep:oxc_transformer", "dep:rquickjs", "dep:tempfile"]
+cook = ["og-bundle/source", "og-bundle/basis", "dep:og-author", "dep:og-conform", "dep:basis-universal", "dep:og-net", "og-core/source", "og-anim/source", "og-render-data/bake", "dep:og-generation", "dep:og-api", "dep:og-idl", "dep:og-worldgen", "dep:og-audio", "dep:resvg", "dep:blake3", "dep:og-story", "dep:og-i18n", "og-ai/bake", "og-ai/source", "dep:gltf", "og-render-data/gltf", "dep:image", "dep:draco-core", "dep:meshopt", "dep:mikktspace", "dep:fdsm", "dep:ttf-parser", "dep:skera", "dep:read-fonts", "dep:icu_locale", "dep:icu_properties", "dep:skrifa", "dep:hound", "dep:symphonia", "dep:opus-pure", "dep:ruzstd", "dep:serde", "dep:serde_json", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_parser", "dep:oxc_span", "dep:nalgebra", "dep:og-ui-next", "dep:og-text", "dep:og-css", "dep:naga", "dep:og-records", "og-timeline/import", "dep:og-shape", "dep:og-interop", "dep:og-video", "dep:libm", "dep:og-bake", "dep:oxc_codegen", "dep:oxc_semantic", "dep:oxc_transformer", "dep:rquickjs", "dep:tempfile"]
 # Built-in Basis Universal texture encoder.
 basis = ["og-bundle/basis", "dep:basis-universal", "dep:ruzstd"]
 
@@ -22,6 +22,8 @@ basis = ["og-bundle/basis", "dep:basis-universal", "dep:ruzstd"]
 og-bundle = { path = "../og-bundle" }
 og-blob = { path = "../og-blob" }
 og-core = { path = "../og-core" }
+og-author = { path = "../og-author", optional = true }
+og-conform = { path = "../og-conform", optional = true }
 og-generation = { path = "../og-generation", optional = true, features = ["offline"] }
 og-worldgen = { path = "../og-worldgen", optional = true }
 # The IDL's wire types: an author input that takes an IDL desc decodes it
@@ -61,7 +63,7 @@ og-physics-data = { path = "../og-physics-data" }
 og-shape = { path = "../og-shape", optional = true }
 # A model whose source is an og-shape program is written as a glTF binary
 # (`cook/formats/model_program.rs`).
-og-shape-formats = { path = "../og-shape-formats", optional = true }
+og-interop = { path = "../og-interop", optional = true }
 # A streamed file.video: the IVF ffmpeg writes is read into units, and its
 # poster is frame 0 as rav1d decodes it (the frame the runtime shows first).
 og-video = { path = "../og-video", optional = true }
@@ -134,10 +136,6 @@ naga = { version = "30.0.1", optional = true, features = ["wgsl-in", "msl-out", 
 # (never the host's libm).
 libm = { version = "0.2.16", optional = true }
 resvg = { version = "0.48.1", default-features = false, features = ["text", "raster-images"], optional = true }
-
-[build-dependencies]
-# build.rs reads the IDL for the desc schemas author inputs take.
-og-idl = { path = "../og-idl", optional = true }
 
 [dev-dependencies]
 image = { workspace = true }

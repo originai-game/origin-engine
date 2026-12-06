@@ -3349,6 +3349,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "og-author"
+version = "0.1.1"
+dependencies = [
+ "blake3",
+ "glam 0.34.1",
+ "libm",
+ "og-ai",
+ "og-anim",
+ "og-api",
+ "og-bundle",
+ "og-core",
+ "og-draw",
+ "og-generation",
+ "og-i18n",
+ "og-idl",
+ "og-records",
+ "og-render-data",
+ "og-story",
+ "og-timeline",
+ "og-ui-next",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_ast_visit",
+ "oxc_codegen",
+ "oxc_parser",
+ "oxc_semantic",
+ "oxc_span",
+ "oxc_transformer",
+ "ring",
+ "rquickjs",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "og-bake"
 version = "0.1.1"
 dependencies = [
@@ -3412,12 +3447,12 @@ dependencies = [
  "og-env",
  "og-i18n",
  "og-idl",
+ "og-interop",
  "og-net",
  "og-probe",
  "og-render",
  "og-render-data",
  "og-shape",
- "og-shape-formats",
  "og-shared",
  "og-timeline",
  "og-ui-next",
@@ -3432,6 +3467,16 @@ dependencies = [
  "tokio",
  "tungstenite",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "og-conform"
+version = "0.1.1"
+dependencies = [
+ "glam 0.34.1",
+ "image",
+ "og-core",
+ "og-render-data",
 ]
 
 [[package]]
@@ -3459,21 +3504,23 @@ dependencies = [
  "og-anim",
  "og-api",
  "og-audio",
+ "og-author",
  "og-bake",
  "og-blob",
  "og-bundle",
+ "og-conform",
  "og-core",
  "og-css",
  "og-draw",
  "og-generation",
  "og-i18n",
  "og-idl",
+ "og-interop",
  "og-net",
  "og-physics-data",
  "og-records",
  "og-render-data",
  "og-shape",
- "og-shape-formats",
  "og-story",
  "og-text",
  "og-tilemap",
@@ -3703,6 +3750,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "og-interop"
+version = "0.1.1"
+dependencies = [
+ "image-webp",
+ "miniz_oxide 0.9.1",
+ "og-core",
+ "og-shape",
+ "ruzstd",
+]
+
+[[package]]
 name = "og-jsx-wasm"
 version = "0.1.1"
 dependencies = [
@@ -3897,23 +3955,12 @@ dependencies = [
  "gltf",
  "i_overlay",
  "og-core",
- "og-shape-formats",
+ "og-interop",
  "robust",
  "serde_json",
  "sha2",
  "spade",
  "ttf-parser",
-]
-
-[[package]]
-name = "og-shape-formats"
-version = "0.1.1"
-dependencies = [
- "image-webp",
- "miniz_oxide 0.9.1",
- "og-core",
- "og-shape",
- "ruzstd",
 ]
 
 [[package]]

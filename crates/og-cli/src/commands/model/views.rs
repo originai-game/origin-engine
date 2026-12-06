@@ -223,8 +223,8 @@ pub fn render(
         unlit: look.unlit,
         ..view.preview(size)
     };
-    let mut v = og_shape::tools::views(scene, &d, &og_shape_formats::texture::CODEC)
-        .map_err(super::failed)?;
+    let mut v =
+        og_shape::tools::views(scene, &d, &og_interop::texture::CODEC).map_err(super::failed)?;
     match (v.images.pop(), v.cameras.pop()) {
         (Some(i), Some(c)) => Ok((i, c)),
         _ => Err(Failure::Failed("the view drew no image".into())),

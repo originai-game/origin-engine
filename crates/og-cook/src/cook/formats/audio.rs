@@ -21,7 +21,7 @@
 
 mod generate;
 pub use generate::Pcm as PcmInput;
-pub(crate) use generate::derived;
+pub(crate) use generate::{derived, into_pcm};
 
 use super::{Action, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
 use crate::format::{self, *};

@@ -8,11 +8,11 @@
 use glam::{DVec2, DVec3};
 
 use og_core::math::double;
+use og_interop::ModelFiles;
 use og_shape::boolean::*;
 use og_shape::generators::extrude::ExtrudePath;
 use og_shape::generators::*;
 use og_shape::model::program::{Session, run};
-use og_shape_formats::ModelFiles;
 
 /// A box of three.js `BoxGeometry(w, h, d)`'s layout: four vertices a face,
 /// two triangles each, counter-clockwise seen from outside.

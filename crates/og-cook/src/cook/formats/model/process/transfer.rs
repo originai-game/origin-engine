@@ -17,7 +17,7 @@ pub(super) fn apply(
         return Err("transfer.size must be positive".into());
     }
     let padding = b.padding.unwrap_or(4);
-    let imported = og_shape_formats::import(&input.bytes, &Default::default(), &|uri| {
+    let imported = og_interop::import(&input.bytes, &Default::default(), &|uri| {
         input
             .files
             .iter()
@@ -113,7 +113,7 @@ pub(super) fn apply(
         };
         maps.push(Some(Texture::from_bytes(
             &format!("{}.transfer.png", part.name),
-            (og_shape_formats::texture::CODEC.png)(&image),
+            (og_interop::texture::CODEC.png)(&image),
         )));
     }
     if maps.iter().all(Option::is_none) {

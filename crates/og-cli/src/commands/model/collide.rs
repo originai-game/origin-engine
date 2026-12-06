@@ -11,11 +11,11 @@
 
 use std::path::PathBuf;
 
+use og_interop::gltf::write::glb;
+use og_interop::obj::write::obj;
+use og_interop::stl::write::stl;
 use og_shape::mesh::Solid;
 use og_shape::tools::{Collide, Import, colliders};
-use og_shape_formats::gltf::write::glb;
-use og_shape_formats::obj::write::obj;
-use og_shape_formats::stl::write::stl;
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::export::written;

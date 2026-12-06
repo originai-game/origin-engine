@@ -13,12 +13,7 @@ use og_blob::BlobWriter;
 
 mod spread;
 
-/// A decoded source image.
-pub struct Image {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
+pub use og_conform::Image;
 
 /// Decodes a source image to RGBA8, by its bytes: PNG, JPEG, WebP, SVG, and
 /// KTX2 (Basis or RGBA8, `KTXorientation` and `KTXswizzle` honoured).

@@ -2,8 +2,6 @@
 //! third_party/stable-fluids. All appearance parameters belong to the file.
 use super::*;
 use og_core::noise::{Fbm, NoiseKind};
-use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
-use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock};
 
 mod volume;
@@ -17,106 +15,7 @@ pub(crate) static TEXTURE: KindDef = KindDef {
 };
 pub(crate) static KINDS: &[&KindDef] = &[&TEXTURE];
 
-/// Offline texture transport input; all appearance values are explicit.
-/// Atlas dimensions, total work and nonzero light direction are domain checks.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "texture", "x-og-aliases" = "procedural texture, noise texture, smoke flipbook, fire simulation, Worley texture, curl noise texture, EmberGen"))]
-#[serde(deny_unknown_fields)]
-pub struct Config {
-    /// Density/heat transport, or the shared noise/Worley/curl kernels; no preset.
-    #[schemars(extend("enum" = ["smoke", "fire", "explosion", "noise", "worley", "curl"]))]
-    pub mode: String,
-    /// Square frame resolution, 8..1024. Sheet extents <=8192; <=16777216 frame pixels.
-    #[schemars(range(min = 8, max = 1024), extend("x-og-unit" = "px"))]
-    pub size: u32,
-    /// 1..256 chronological frames, in row-major sheet order.
-    #[schemars(range(min = 1, max = 256))]
-    pub frames: u32,
-    /// Sheet columns. Domain validation also checks columns <= frames.
-    #[schemars(range(min = 1, max = 256))]
-    pub columns: u32,
-    /// 8..96 volume cells per axis of the unit cube; no per-frame rescaling.
-    #[schemars(range(min = 8, max = 96))]
-    pub grid: usize,
-    /// 1..64 fixed simulation substeps between frames; frame zero follows one interval.
-    #[schemars(range(min = 1, max = 64))]
-    pub steps: u32,
-    /// Seconds per substep, >0..0.1; noise time is (frame+1)*steps*dt.
-    #[schemars(range(max = 0.1), extend("exclusiveMinimum" = 0, "x-og-unit" = "s"))]
-    pub dt: f32,
-    /// 1..128 Jacobi pressure iterations per volume step.
-    #[schemars(range(min = 1, max = 128))]
-    pub pressure: u32,
-    /// Seed for the same fBm/curl/Worley kernels as og.procgen.
-    pub seed: u32,
-    /// Positive cycles per unit cube; three simplex octaves, lacunarity 2, gain 0.5.
-    #[schemars(extend("exclusiveMinimum" = 0))]
-    pub frequency: f32,
-    /// Positive encoding range: signed noise/curl -range..range maps to 0..1;
-    /// Worley 0..range maps to 0..1. Values clamp. Unused for volume transport.
-    #[schemars(extend("exclusiveMinimum" = 0))]
-    pub range: f32,
-    /// Nonnegative curl acceleration; on noise textures this is Z travel speed.
-    #[schemars(range(min = 0), extend("x-og-unit" = "cube widths/s²"))]
-    pub turbulence: f32,
-    /// Injection centre in the unit cube, Y up.
-    #[schemars(extend("items" = {"type": "number", "minimum": 0, "maximum": 1}))]
-    pub source: [f32; 3],
-    /// Source boundary/density fBm modulation, 0..1; zero is a smooth sphere.
-    #[schemars(range(min = 0, max = 1))]
-    pub detail: f32,
-    /// Nonnegative vorticity confinement in 1/s, scaled by cell width; zero disables it.
-    #[schemars(range(min = 0), extend("x-og-unit" = "1/s"))]
-    pub vorticity: f32,
-    /// Injection radius in cube widths, >0..0.5.
-    #[schemars(range(max = 0.5), extend("exclusiveMinimum" = 0, "x-og-unit" = "cube widths"))]
-    pub radius: f32,
-    /// Nonnegative source duration in seconds; explosion injects only initially.
-    #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
-    pub inject: f32,
-    /// Density/second; explosion uses initial density. Nonnegative.
-    #[schemars(range(min = 0))]
-    pub density: f32,
-    /// Heat/second; explosion uses initial heat. Nonnegative.
-    #[schemars(range(min = 0))]
-    pub heat: f32,
-    /// Signed Y acceleration per unit heat.
-    #[schemars(extend("x-og-unit" = "cube widths/s²"))]
-    pub buoyancy: f32,
-    /// Nonnegative radial source speed in cube widths/s.
-    #[schemars(range(min = 0))]
-    pub expansion: f32,
-    /// Nonnegative exponential density loss/second.
-    #[schemars(range(min = 0))]
-    pub decay: f32,
-    /// Nonnegative exponential heat loss/second.
-    #[schemars(range(min = 0))]
-    pub cooling: f32,
-    /// Nonnegative Beer-Lambert extinction/density/cube width.
-    #[schemars(range(min = 0))]
-    pub absorption: f32,
-    /// Linear scattering RGB, each 0..1, illuminated by ambient/direct/light.
-    #[schemars(extend("items" = {"type": "number", "minimum": 0, "maximum": 1}))]
-    pub color: [f32; 3],
-    /// Linear emission RGB/unit heat, each 0..1, written separately to #emission.
-    #[schemars(extend("items" = {"type": "number", "minimum": 0, "maximum": 1}))]
-    pub emission: [f32; 3],
-    /// Nonzero direction toward the light, normalized at cook. View rays travel +Z.
-    pub light: [f32; 3],
-    /// Nonnegative isotropic scattering light; does not change alpha or emission.
-    #[schemars(range(min = 0))]
-    pub ambient: f32,
-    /// Nonnegative directional light with volume self-shadow; RGB clamps to sRGB8.
-    #[schemars(range(min = 0))]
-    pub direct: f32,
-}
-
-impl Config {
-    pub fn schema() -> &'static InputSchema<Self> {
-        static SCHEMA: OnceLock<InputSchema<Config>> = OnceLock::new();
-        SCHEMA.get_or_init(|| InputSchema::new().expect("effect-texture input schema"))
-    }
-}
+pub use og_author::source_schemas::procedural::EffectTextureInput as Config;
 
 /// Domain relationships beyond the reflected structural constraints. Keep the
 /// same checks on every native entry, including a cached author IR.

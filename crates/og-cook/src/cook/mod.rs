@@ -42,27 +42,15 @@ pub use formats::{
     texture_array, timeline, video, vox,
 };
 use formats::{font, font_pack, model, motion, scene, texture};
+pub use og_author::{
+    file_types, generator, schemas::engine_schemas, source_content, source_index, source_metadata,
+    source_path, source_project, source_records, source_schemas, source_server, source_transaction,
+    source_types,
+};
 pub mod conform;
-pub mod file_types;
 pub mod flow;
-pub mod generator;
 pub mod materials;
-pub mod source_content;
-pub mod source_index;
-pub mod source_metadata;
-mod source_path;
-pub mod source_project;
-pub mod source_records;
-pub mod source_schemas;
-pub mod source_server;
-pub mod source_transaction;
-pub mod source_types;
 pub use conform::{ConformAction, ConformEntry};
-mod schemas;
-pub use schemas::engine_schemas;
-#[cfg(test)]
-#[path = "../../../../tests/temp.rs"]
-mod test_dir;
 pub mod ui_layouts;
 pub mod ui_packs;
 pub mod ui_themes;
@@ -84,13 +72,7 @@ use kinds::{Action, Exec, Job, KindDef};
 use og_core::Schema;
 use og_core::hash::{StableHasher, hash_bytes};
 
-/// A cooked file's Subresource Integrity metadata, `sha384-<base64>`: the
-/// manifest's `integrity`, which a loader checks a package from another
-/// origin against (docs/web-export.md §Asset base).
-pub fn integrity(bytes: &[u8]) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA384, bytes);
-    format!("sha384-{}", og_core::base64::encode(digest.as_ref()))
-}
+pub use og_author::integrity;
 use output::*;
 use plan::*;
 use stage::*;
@@ -237,7 +219,7 @@ impl Source {
             .get_or_init(|| {
                 let settings = audio::SoundSettings::from_input(self.settings.sound())?;
                 let pcm = if self.path.extension().is_some_and(|ext| ext == "ts") {
-                    self.input::<audio::PcmInput>()?.into_pcm()
+                    audio::into_pcm(self.input::<audio::PcmInput>()?)
                 } else {
                     audio::decode(&self.path.to_string_lossy(), &self.bytes)
                 };

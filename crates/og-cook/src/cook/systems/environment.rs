@@ -48,27 +48,7 @@ use std::path::Path;
 #[path = "environment/image.rs"]
 mod prepare;
 
-/// What an environment bakes from.
-#[derive(serde::Deserialize, og_core::reflect::source::schemars::JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub enum EnvironmentSource {
-    /// An equirectangular HDR or sRGB image.
-    Equirect(#[schemars(length(min = 1), extend("x-og-input" = "bytes"))] String),
-    /// A KTX2 cube map.
-    Ktx2(#[schemars(length(min = 1), extend("x-og-input" = "bytes"))] String),
-    /// Six face images, +x −x +y −y +z −z.
-    Faces(#[schemars(inner(length(min = 1)), extend("x-og-input" = "bytes"))] [String; 6]),
-}
-
-impl EnvironmentSource {
-    fn files(&self) -> Vec<String> {
-        match self {
-            EnvironmentSource::Equirect(f) | EnvironmentSource::Ktx2(f) => vec![f.clone()],
-            EnvironmentSource::Faces(f) => f.to_vec(),
-        }
-    }
-}
+pub use og_author::source_schemas::world::source_data::EnvironmentSource;
 
 fn hdr_image(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();

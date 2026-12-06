@@ -8,7 +8,7 @@
 //! in GLB).
 //!
 //! [`encode_solid_clips`] writes the one solid the mesh tools make: GLB as
-//! `og_shape_formats::gltf::write::plain::glb_plain` (one node, one mesh, with the solid's UVs and
+//! `og_interop::gltf::write::plain::glb_plain` (one node, one mesh, with the solid's UVs and
 //! the texture given), or OBJ or STL.
 //!
 //! A mesh file exported as GLB keeps each part's UVs and base-colour
@@ -16,19 +16,19 @@
 
 use std::path::Path;
 
+use og_interop::gltf::write::glb;
+use og_interop::gltf::write::plain::PlainGlb;
+use og_interop::gltf::write::plain::glb_plain;
+use og_interop::obj::write::obj;
+use og_interop::stl::write::stl;
 use og_shape::mesh::Solid;
 use og_shape::tools::Material;
-use og_shape_formats::gltf::write::glb;
-use og_shape_formats::gltf::write::plain::PlainGlb;
-use og_shape_formats::gltf::write::plain::glb_plain;
-use og_shape_formats::obj::write::obj;
-use og_shape_formats::stl::write::stl;
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::report::{object, string};
 use super::source::{Local, Source, extension, load_uvs, scene};
 use super::{Failure, Files, failed};
-use og_shape_formats::ModelFiles;
+use og_interop::ModelFiles;
 
 fn bad_extension(out: &Path) -> Failure {
     Failure::Usage(format!(
@@ -74,7 +74,7 @@ pub fn export(files: &dyn Files, source: &Source, out: &Path) -> Result<String, 
         files,
         source,
         out,
-        &og_shape_formats::urdf::write::UrdfDesc::default(),
+        &og_interop::urdf::write::UrdfDesc::default(),
     )
 }
 
@@ -85,7 +85,7 @@ pub fn export_with(
     files: &dyn Files,
     source: &Source,
     out: &Path,
-    robot: &og_shape_formats::urdf::write::UrdfDesc,
+    robot: &og_interop::urdf::write::UrdfDesc,
 ) -> Result<String, Failure> {
     if extension(out) == "urdf" {
         return export_urdf(files, source, out, robot);
@@ -127,7 +127,7 @@ fn export_urdf(
     files: &dyn Files,
     source: &Source,
     out: &Path,
-    robot: &og_shape_formats::urdf::write::UrdfDesc,
+    robot: &og_interop::urdf::write::UrdfDesc,
 ) -> Result<String, Failure> {
     let stem = out
         .file_stem()
@@ -136,7 +136,7 @@ fn export_urdf(
         Source::Program(model) => model.urdf_with(&stem, robot).map_err(failed)?,
         Source::Mesh(mesh) => {
             let placed = mesh.placed()?;
-            og_shape_formats::urdf::write::urdf_with(&scene(&mesh.name, &placed), &stem, robot)
+            og_interop::urdf::write::urdf_with(&scene(&mesh.name, &placed), &stem, robot)
                 .map_err(failed)?
         }
     };
@@ -193,7 +193,7 @@ fn export_usda(files: &dyn Files, source: &Source, out: &Path) -> Result<String,
                 .filter(|(_, p)| !p.clips.is_empty())
                 .map(|(part, p)| (part.name.as_str(), p.clips.as_slice()))
                 .collect();
-            og_shape_formats::usd::write::usda_clips(&s, &stem, &clips).map_err(failed)?
+            og_interop::usd::write::usda_clips(&s, &stem, &clips).map_err(failed)?
         }
     };
     let packed = extension(out) == "usdz";
@@ -201,7 +201,7 @@ fn export_usda(files: &dyn Files, source: &Source, out: &Path) -> Result<String,
     let bytes = if packed {
         // One file: the stage and its maps inside.
         names.extend(usd.textures.iter().map(|(name, _)| string(name)));
-        og_shape_formats::usd::write::usdz(&usd, &format!("{stem}.usda"))
+        og_interop::usd::write::usdz(&usd, &format!("{stem}.usda"))
     } else {
         for (name, bytes) in &usd.textures {
             files.write(&out.with_file_name(name), bytes)?;
@@ -286,7 +286,7 @@ pub fn encode_solid_clips(
             if let Some(m) = material {
                 part.material = m.clone();
             }
-            og_shape_formats::gltf::write::glb_skin_clips(
+            og_interop::gltf::write::glb_skin_clips(
                 &og_shape::tools::Scene {
                     name: name.to_string(),
                     parts: vec![part],
@@ -370,7 +370,7 @@ pub fn write_solid_tangents(
         let mut part = og_shape::tools::Part::new(name, s);
         part.material = material.clone();
         part.tangents = true;
-        let bytes = og_shape_formats::gltf::write::glb_skin_clips(
+        let bytes = og_interop::gltf::write::glb_skin_clips(
             &og_shape::tools::Scene {
                 name: name.to_string(),
                 parts: vec![part],
@@ -466,7 +466,7 @@ pub fn run(a: &Args) -> Result<String, Failure> {
             &Local,
             &source,
             &out,
-            &og_shape_formats::urdf::write::UrdfDesc {
+            &og_interop::urdf::write::UrdfDesc {
                 density: a.number("--density")?.unwrap_or(0.0),
                 effort: a.number("--effort")?.unwrap_or(0.0),
                 velocity: a.number("--velocity")?.unwrap_or(0.0),

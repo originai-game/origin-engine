@@ -129,7 +129,7 @@ pub(super) fn apply(scene: &mut Scene, d: &Projection) -> Result<(), String> {
         };
         maps.push(Some(Texture::from_bytes(
             &format!("{}.project.png", part.name),
-            (og_shape_formats::texture::CODEC.png)(&image),
+            (og_interop::texture::CODEC.png)(&image),
         )));
     }
     if maps.iter().all(Option::is_none) {

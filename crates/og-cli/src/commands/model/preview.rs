@@ -67,7 +67,7 @@ pub fn environment(
     if bytes.starts_with(b"#?") {
         return og_shape::tools::Environment::from_hdr(&bytes).map_err(why);
     }
-    let image = og_shape_formats::texture::decode(&bytes).map_err(|e| why(e.to_string()))?;
+    let image = og_interop::texture::decode(&bytes).map_err(|e| why(e.to_string()))?;
     og_shape::tools::Environment::from_image(&image)
         .ok_or_else(|| why("a picture with no light in it".into()))
 }
@@ -141,7 +141,7 @@ pub fn with_scene<T>(
             let painted = og_shape::tools::paint_scene(
                 &scene,
                 &og_shape::tools::Paint::default(),
-                &og_shape_formats::texture::decode::CODEC,
+                &og_interop::texture::decode::CODEC,
             )
             .map_err(|e| Failure::Failed(e.to_string()))?;
             if let Some(p) = &painted {
@@ -283,7 +283,7 @@ fn named(
             )
         })?;
         let path = dir.join(format!("{stem}.png"));
-        std::fs::write(&path, og_shape_formats::png::write::png(&image))
+        std::fs::write(&path, og_interop::png::write::png(&image))
             .map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))?;
         out.push(serde_json::json!({
             "view": stem,
@@ -400,7 +400,7 @@ fn render_pose(
 ) -> Result<Rendered, Failure> {
     with_scene(source, pose, &d.morph, |scene| {
         if let Some(uv) = &d.uv {
-            let layouts = uv_view(scene, uv, &og_shape_formats::texture::CODEC).map_err(failed)?;
+            let layouts = uv_view(scene, uv, &og_interop::texture::CODEC).map_err(failed)?;
             if layouts.is_empty() {
                 return Err(Failure::Failed(
                     "no part has UVs: nothing to lay out (a program's parts get them with \
@@ -426,7 +426,7 @@ fn render_pose(
                         ("tiles", l.tiles.to_string()),
                         ("under", string(if l.textured { "map" } else { "checker" })),
                     ]);
-                    (og_shape_formats::png::write::png(&l.image), about)
+                    (og_interop::png::write::png(&l.image), about)
                 })
                 .collect();
             return Ok(Rendered {
@@ -438,7 +438,7 @@ fn render_pose(
             scene,
             &d.preview,
             d.environment.as_ref(),
-            &og_shape_formats::texture::CODEC,
+            &og_interop::texture::CODEC,
         )
         .map_err(failed)?;
         let undrawn = array(
@@ -468,7 +468,7 @@ fn render_pose(
                 .enumerate()
                 .map(|(k, (im, c))| {
                     (
-                        og_shape_formats::png::write::png(im),
+                        og_interop::png::write::png(im),
                         object(&[
                             ("view", k.to_string()),
                             ("camera", c.clone()),
@@ -484,7 +484,7 @@ fn render_pose(
                 d.columns
             };
             vec![(
-                og_shape_formats::png::write::png(&og_shape::tools::sheet(&v.images, columns)),
+                og_interop::png::write::png(&og_shape::tools::sheet(&v.images, columns)),
                 object(&[
                     ("columns", columns.to_string()),
                     ("cameras", array(&cameras)),

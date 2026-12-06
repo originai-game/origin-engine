@@ -159,7 +159,7 @@ pub fn facts(scene: &Scene, contract: Option<&crate::style_check::Contract>) -> 
             .material
             .map
             .as_ref()
-            .and_then(|t| og_shape_formats::texture::decode(&t.bytes).ok())
+            .and_then(|t| og_interop::texture::decode(&t.bytes).ok())
         {
             Some(img) => colours.extend(
                 img.rgba
@@ -316,7 +316,7 @@ pub(super) fn colour(m: &og_shape::tools::Material) -> [u8; 3] {
     if let Some(img) = m
         .map
         .as_ref()
-        .and_then(|t| og_shape_formats::texture::decode(&t.bytes).ok())
+        .and_then(|t| og_interop::texture::decode(&t.bytes).ok())
     {
         // The map's mean in linear light, over its opaque texels.
         let (mut sum, mut n) = ([0f64; 3], 0f64);

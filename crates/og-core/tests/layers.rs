@@ -46,7 +46,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "og-physics-data",
             "og-records",
             "og-shape",
-            "og-shape-formats",
+            "og-interop",
             "og-render-data",
             "og-tilemap",
             "og-timeline",
@@ -82,8 +82,10 @@ const LAYERS: &[(&str, &[&str])] = &[
     (
         "tools",
         &[
+            "og-author",
             "og-build-id",
             "og-cli",
+            "og-conform",
             "og-cook",
             "og-jsx-wasm",
             "og-repro-rustc",
@@ -116,7 +118,7 @@ const DOMAINS: &[&[&str]] = &[
 /// file codecs. Only a crate of the tools layer depends on one, so no
 /// runtime module, domain or host links them (and the web build never
 /// carries them).
-const TOOLS_ONLY: &[&str] = &["og-shape-formats"];
+const TOOLS_ONLY: &[&str] = &["og-interop"];
 
 /// `(crate, the crate it depends on)`.
 const KNOWN: &[(&str, &str)] = &[

@@ -203,7 +203,7 @@ impl Program {
     pub fn glb(&self, read: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<Written, String> {
         let file = self.file.clone();
         let (glb, files) = self.scene(self.atlas, read, |scene, model| {
-            og_shape_formats::gltf::write::glb_clips(scene, &model.scene_clips())
+            og_interop::gltf::write::glb_clips(scene, &model.scene_clips())
                 .map_err(|e| format!("{file}: {e}"))
         })?;
         Ok(Written { glb, read: files })
@@ -211,7 +211,7 @@ impl Program {
 
     /// Runs `f` on the model's scene: [`Program::model`]'s, with every
     /// part's UVs packed into one atlas of `atlas` texels when above 0
-    /// (`og_shape_formats::pack`; materials alike then share the first's
+    /// (`og_interop::pack`; materials alike then share the first's
     /// name), and the material blocks over the program's materials. Also
     /// the files read.
     pub fn scene<T>(
@@ -225,7 +225,7 @@ impl Program {
         let mut scene = built.scene();
         let packed = if atlas > 0 {
             Some(
-                og_shape_formats::pack(
+                og_interop::pack(
                     &scene,
                     &og_shape::tools::Atlas {
                         size: atlas,
@@ -246,7 +246,7 @@ impl Program {
         let painted = og_shape::tools::paint_scene(
             &scene,
             &og_shape::tools::Paint::default(),
-            &og_shape_formats::texture::decode::CODEC,
+            &og_interop::texture::decode::CODEC,
         )
         .map_err(|e| format!("{}: {e}", self.file))?;
         if let Some(p) = &painted {

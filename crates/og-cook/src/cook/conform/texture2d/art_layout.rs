@@ -110,7 +110,7 @@ pub(in crate::cook) fn paint_of(full: &LookFile, assets: &Path) -> Result<Paint,
         && (paint.canvas_strength > 0.0 || paint.wash.reads_paper())
         && let Some(bytes) = named(assets, id)
     {
-        let img = Rgba::decode(&bytes).map_err(|e| format!("Stylise.paintCanvas {id}: {e}"))?;
+        let img = decode_rgba(&bytes).map_err(|e| format!("Stylise.paintCanvas {id}: {e}"))?;
         let grain = img.px.iter().map(|p| colour::to_linear(p[0])).collect();
         paint.canvas = Some((grain, img.w, img.h));
     }

@@ -27,12 +27,13 @@
 //! into the same cells or into blocks of whole tiles.
 
 mod art_layout;
-mod cleanedge;
-pub(in crate::cook) mod colour;
-mod outline;
-pub(in crate::cook) mod paint;
-pub mod palette;
-mod resample;
+use og_conform::texture2d::cleanedge;
+pub(in crate::cook) use og_conform::texture2d::colour;
+use og_conform::texture2d::outline;
+pub(in crate::cook) use og_conform::texture2d::paint;
+pub use og_conform::texture2d::palette;
+use og_conform::texture2d::resample;
+use og_conform::texture2d::{Rect, Rgba};
 
 mod process;
 
@@ -52,69 +53,10 @@ use outline::Brush;
 use paint::{Paint, Wash};
 use palette::{Dither, Palette};
 
-/// A cell of a texture: x, y, width, height in texels.
-type Rect = [u32; 4];
-
-/// An RGBA8 image.
-#[derive(Clone, Debug, PartialEq)]
-struct Rgba {
-    w: u32,
-    h: u32,
-    px: Vec<[u8; 4]>,
+fn decode_rgba(bytes: &[u8]) -> Result<Rgba, String> {
+    let img = super::super::texture::decode(bytes)?;
+    Ok(Rgba::from_image(&img))
 }
-
-impl Rgba {
-    fn new(w: u32, h: u32) -> Rgba {
-        Rgba {
-            w,
-            h,
-            px: vec![[0; 4]; (w * h) as usize],
-        }
-    }
-
-    fn decode(bytes: &[u8]) -> Result<Rgba, String> {
-        let img = super::super::texture::decode(bytes)?;
-        Ok(Rgba {
-            w: img.width,
-            h: img.height,
-            px: img.rgba.as_chunks::<4>().0.to_vec(),
-        })
-    }
-
-    fn at(&self, x: u32, y: u32) -> [u8; 4] {
-        self.px[(y * self.w + x) as usize]
-    }
-
-    fn crop(&self, r: Rect) -> Rgba {
-        let mut out = Rgba::new(r[2], r[3]);
-        for y in 0..r[3] {
-            for x in 0..r[2] {
-                out.px[(y * r[2] + x) as usize] = self.at(r[0] + x, r[1] + y);
-            }
-        }
-        out
-    }
-
-    fn blit(&mut self, x0: u32, y0: u32, cell: &Rgba) {
-        for y in 0..cell.h {
-            for x in 0..cell.w {
-                self.px[((y0 + y) * self.w + x0 + x) as usize] = cell.at(x, y);
-            }
-        }
-    }
-
-    /// PNG bytes (the cook decodes them as any source image).
-    fn png(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        let flat: Vec<u8> = self.px.iter().flatten().copied().collect();
-        image::codecs::png::PngEncoder::new(&mut out)
-            .write_image(&flat, self.w, self.h, image::ExtendedColorType::Rgba8)
-            .expect("an in-memory PNG");
-        out
-    }
-}
-
-use image::ImageEncoder;
 
 /// What a texture is to the 2D conformance.
 #[derive(Clone, Debug)]
@@ -507,7 +449,7 @@ pub(in crate::cook) fn conform(
             continue;
         }
         let bytes = s.conformed.as_deref().map_or(&s.bytes[..], |b| &b[..]);
-        let img = match Rgba::decode(bytes) {
+        let img = match decode_rgba(bytes) {
             Ok(img) => img,
             Err(_) => continue, // its own cook reports the image
         };
@@ -780,7 +722,7 @@ fn tile_texels(
 /// on them, tiles when a tile set is among them (a flip book's frames may
 /// span whole tiles); else the whole image as one fixed layout.
 fn sheet_role(s: &Source, used: &[Use]) -> Option<Role> {
-    let size = Rgba::decode(&s.bytes).ok().map(|i| (i.w, i.h))?;
+    let size = decode_rgba(&s.bytes).ok().map(|i| (i.w, i.h))?;
     let mut cells: Option<(Vec<Rect>, Option<Grid>, bool)> = None;
     // Tile sets first: the cells the others are held to.
     let is_tiles = |u: &&Use| matches!(u.kind, UseKind::Tileset(_));

@@ -36,7 +36,7 @@ pub(crate) fn apply(
         read.borrow_mut().push((uri.to_string(), bytes.clone()));
         Ok(bytes)
     };
-    let imported = og_shape_formats::import(bytes, &Default::default(), &resolve_tracked)
+    let imported = og_interop::import(bytes, &Default::default(), &resolve_tracked)
         .map_err(|e| e.to_string())?;
     if imported.parts.is_empty()
         || !imported.skeletons.is_empty()
@@ -165,7 +165,7 @@ pub(crate) fn apply(
                     dilate: b.dilate.unwrap_or(0),
                     no_normals: !b.normals.unwrap_or(true),
                 },
-                &og_shape_formats::texture::CODEC,
+                &og_interop::texture::CODEC,
             )
             .map_err(|e| e.to_string())?;
             if baked.report.colors_baked {
@@ -227,7 +227,7 @@ pub(crate) fn apply(
     if let (Some(transfer), Some(base)) = (transfer, base) {
         transfer::apply(&mut scene, transfer, base)?;
     }
-    let bytes = og_shape_formats::gltf::write::glb(&scene).map_err(|e| e.to_string())?;
+    let bytes = og_interop::gltf::write::glb(&scene).map_err(|e| e.to_string())?;
     if let Some(store) = store {
         let _ = store.put_action(&key, &bytes, &[]);
     }

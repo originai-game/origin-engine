@@ -573,7 +573,7 @@ pub(super) fn write(
                     p
                 })
                 .collect();
-            let bytes = og_shape_formats::gltf::write::glb(&Scene {
+            let bytes = og_interop::gltf::write::glb(&Scene {
                 name: name.clone(),
                 parts,
             })

@@ -4,6 +4,7 @@
 //!
 //! `cargo run --release -p shape-bevel --example phase3 -- docs/previews/phase3`
 
+use og_interop::png::write::png;
 use og_shape::bevel::{Chamfer, Fillet, Miter, chamfer, fillet, quad_pairs};
 use og_shape::boolean::{BoolOp, Boolean, boolean};
 use og_shape::generators::solids::{
@@ -12,7 +13,6 @@ use og_shape::generators::solids::{
 use og_shape::math::{DVec2, DVec3};
 use og_shape::mesh::Solid;
 use og_shape::tools::{Part, Preview, Scene, preview, sheet};
-use og_shape_formats::png::write::png;
 
 type Error = Box<dyn std::error::Error>;
 
@@ -718,7 +718,7 @@ fn main() -> Result<(), Error> {
                 elevation: Some(0.6),
                 ..Default::default()
             },
-            &og_shape_formats::texture::CODEC,
+            &og_interop::texture::CODEC,
         )?;
         let bytes = png(&sheet(&views, 2));
         std::fs::write(format!("{dir}/{}.png", case.name), &bytes)?;

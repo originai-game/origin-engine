@@ -1,0 +1,41 @@
+[package]
+name = "og-author"
+version = "0.1.1"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Origin Engine authoring layer: project/content index, TypeScript author schemas, records, transactions, and deterministic QuickJS/Oxc virtual asset generators."
+autotests = false
+
+[dependencies]
+og-core = { path = "../og-core", features = ["source"] }
+og-bundle = { path = "../og-bundle", features = ["source"] }
+og-api = { path = "../og-api" }
+og-records = { path = "../og-records" }
+og-render-data = { path = "../og-render-data" }
+og-draw = { path = "../og-draw" }
+og-anim = { path = "../og-anim", features = ["source"] }
+og-ai = { path = "../og-ai", features = ["source"] }
+og-generation = { path = "../og-generation", features = ["offline"] }
+og-i18n = { path = "../og-i18n" }
+og-story = { path = "../og-story" }
+og-timeline = { path = "../og-timeline", features = ["import"] }
+og-ui-next = { path = "../og-ui-next", features = ["source"] }
+glam = { workspace = true }
+ring = "0.17"
+blake3 = "1.8.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+oxc_allocator = "=0.157.0"
+oxc_ast = "=0.157.0"
+oxc_ast_visit = "=0.157.0"
+oxc_parser = "=0.157.0"
+oxc_span = "=0.157.0"
+oxc_codegen = "=0.157.0"
+oxc_semantic = "=0.157.0"
+oxc_transformer = "=0.157.0"
+rquickjs = { version = "=0.14.0", features = ["loader"] }
+libm = "0.2.16"
+
+[build-dependencies]
+og-idl = { path = "../og-idl" }
