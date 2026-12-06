@@ -670,6 +670,16 @@ pub(crate) fn refresh(eng: &crate::engine::Engine) -> Vec<String> {
     failed
 }
 
+/// Runs a read-only query `f` on the engine's library and story without
+/// mutating simulation state (`Story::rng`, warnings, etc.).
+fn story_read<T>(engine_id: u32, f: impl FnOnce(&Library, &Story) -> T) -> Result<T, String> {
+    with(engine_id, |rt| {
+        let Rt { lib, story, .. } = rt;
+        story.as_ref().map(|s| f(lib, s))
+    })
+    .ok_or_else(|| "no dialogue or quest is loaded: og.story.load one in setup".to_string())
+}
+
 /// Runs `f` on the engine's library and story, then logs the story's
 /// warnings; refused before anything was loaded.
 fn story<T>(engine_id: u32, f: impl FnOnce(&Library, &mut Story) -> T) -> Result<T, String> {

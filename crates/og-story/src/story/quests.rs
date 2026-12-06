@@ -241,6 +241,7 @@ impl Story {
                     .filter(|o| o.when.as_ref().is_some_and(holds))
                     .map(|o| (o.id.clone(), o.target))
                     .collect();
+                self.rng = scope.rng.get();
                 let tick = self.tick;
                 let q = &mut self.quests[i];
                 if fail {

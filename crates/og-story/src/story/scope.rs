@@ -17,6 +17,131 @@ pub(crate) struct ConvScope<'a> {
 /// an event is counted, `(None, "event.kind")` its field.
 pub type Read<'a> = &'a dyn Fn(Option<u64>, &str) -> Option<Val>;
 
+/// Pure read-only evaluation scope: reads story/conversation variables and
+/// evaluates pure expressions without access to `Story::rng` (rejects
+/// `random`/`dice` so UI/probe queries can never perturb simulation RNG).
+pub(crate) struct ReadOnlyScope<'a> {
+    pub story: &'a Story,
+    pub lib: &'a Library,
+    pub dialogue: Option<&'a str>,
+    pub locals: Option<&'a BTreeMap<String, Val>>,
+}
+
+impl Scope for ReadOnlyScope<'_> {
+    fn once(&self, id: &str) -> bool {
+        self.dialogue
+            .is_some_and(|d| self.story.once.contains(&format!("{d}.{id}")))
+    }
+
+    fn invoke(&self, name: &str, args: &[Val]) -> Result<Val, String> {
+        if matches!(
+            name,
+            "random" | "random_range" | "random_range_float" | "dice"
+        ) {
+            return Err(format!("{name} cannot be called in a read-only story query"));
+        }
+        invoke_read_only(self, self.story, self.lib, self.dialogue, name, args)
+    }
+
+    fn var(&self, name: &str) -> Option<Val> {
+        if name.contains('.') {
+            return None;
+        }
+        if let Some(expr) = self
+            .dialogue
+            .and_then(|d| self.lib.dialogues.get(d))
+            .and_then(|d| d.smart.get(name))
+        {
+            return expr.eval(self).ok();
+        }
+        self.locals
+            .and_then(|l| l.get(name).cloned())
+            .or_else(|| self.story.globals.get(name).cloned())
+            .or_else(|| self.lib.default_of(name))
+    }
+
+    fn seen(&self, node: &str) -> bool {
+        if node.contains('.') {
+            self.story.seen.contains(node)
+        } else {
+            self.dialogue
+                .is_some_and(|d| self.story.seen.contains(&format!("{d}.{node}")))
+        }
+    }
+
+    fn quest_status(&self, quest: &str) -> &'static str {
+        self.story.quest(quest).map_or("none", |q| q.status)
+    }
+
+    fn quest_stage(&self, quest: &str) -> String {
+        self.story
+            .quest(quest)
+            .map(|q| q.stage.clone())
+            .unwrap_or_default()
+    }
+
+    fn quest_count(&self, quest: &str, objective: &str) -> f64 {
+        self.story
+            .quest(quest)
+            .and_then(|q| q.counts.get(objective))
+            .map_or(0.0, |c| f64::from(*c))
+    }
+}
+
+fn invoke_read_only(
+    scope: &dyn Scope,
+    story: &Story,
+    lib: &Library,
+    dialogue: Option<&str>,
+    name: &str,
+    args: &[Val],
+) -> Result<Val, String> {
+    if name == "has_any_content" {
+        let [Val::Str(node)] = args else {
+            return Err("has_any_content needs a node name".into());
+        };
+        let d = dialogue
+            .and_then(|name| lib.dialogues.get(name))
+            .ok_or("no dialogue for has_any_content")?;
+        let node = d
+            .node(node)
+            .ok_or("has_any_content target does not exist")?;
+        if let Some(Step::Select(candidates)) = node.steps.first() {
+            for (_, condition, _) in candidates {
+                if condition
+                    .as_ref()
+                    .map(|e| e.eval(scope))
+                    .transpose()?
+                    .is_none_or(|v| v.truthy())
+                {
+                    return Ok(Val::Bool(true));
+                }
+            }
+            return Ok(Val::Bool(false));
+        }
+        return Ok(Val::Bool(true));
+    }
+    if matches!(name, "visited" | "visited_count") {
+        let [Val::Str(node)] = args else {
+            return Err(format!("{name} needs a node name"));
+        };
+        let count = dialogue
+            .and_then(|d| story.visits.get(&format!("{d}.{node}")))
+            .copied()
+            .unwrap_or(0);
+        return Ok(if name == "visited" {
+            Val::Bool(count > 0)
+        } else {
+            Val::Num(f64::from(count))
+        });
+    }
+    if let Some(d) = dialogue.and_then(|name| lib.dialogues.get(name)) {
+        return crate::yarn::functions::invoke(&d.functions, name, args);
+    }
+    crate::yarn::functions::pure(name, args)?
+        .ok_or_else(|| format!("function '{name}' is not registered"))
+}
+
 impl Scope for ConvScope<'_> {
     fn once(&self, id: &str) -> bool {
         self.dialogue
@@ -48,52 +173,7 @@ impl Scope for ConvScope<'_> {
             self.rng.set(rng);
             return Ok(Val::Num(f64::from(value)));
         }
-        if name == "has_any_content" {
-            let [Val::Str(node)] = args else {
-                return Err("has_any_content needs a node name".into());
-            };
-            let d = self
-                .dialogue
-                .and_then(|name| self.lib.dialogues.get(name))
-                .ok_or("no dialogue for has_any_content")?;
-            let node = d
-                .node(node)
-                .ok_or("has_any_content target does not exist")?;
-            if let Some(Step::Select(candidates)) = node.steps.first() {
-                for (_, condition, _) in candidates {
-                    if condition
-                        .as_ref()
-                        .map(|e| e.eval(self))
-                        .transpose()?
-                        .is_none_or(|v| v.truthy())
-                    {
-                        return Ok(Val::Bool(true));
-                    }
-                }
-                return Ok(Val::Bool(false));
-            }
-            return Ok(Val::Bool(true));
-        }
-        if matches!(name, "visited" | "visited_count") {
-            let [Val::Str(node)] = args else {
-                return Err(format!("{name} needs a node name"));
-            };
-            let count = self
-                .dialogue
-                .and_then(|d| self.story.visits.get(&format!("{d}.{node}")))
-                .copied()
-                .unwrap_or(0);
-            return Ok(if name == "visited" {
-                Val::Bool(count > 0)
-            } else {
-                Val::Num(f64::from(count))
-            });
-        }
-        if let Some(d) = self.dialogue.and_then(|name| self.lib.dialogues.get(name)) {
-            return crate::yarn::functions::invoke(&d.functions, name, args);
-        }
-        crate::yarn::functions::pure(name, args)?
-            .ok_or_else(|| format!("function '{name}' is not registered"))
+        invoke_read_only(self, self.story, self.lib, self.dialogue, name, args)
     }
 
     fn var(&self, name: &str) -> Option<Val> {

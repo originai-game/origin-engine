@@ -19,7 +19,7 @@ pub fn og_story_set_saliency(world: u32, strategy: String) -> Result<(), String>
 }
 
 pub fn og_story_get(world: u32, name: String) -> Option<WireValue> {
-    story(world, |lib, s| s.get(lib, &name))
+    story_read(world, |lib, s| s.get(lib, &name))
         .ok()
         .flatten()
         .map(|v| match v {

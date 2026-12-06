@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 mod quests;
 mod scope;
-pub(crate) use scope::ConvScope;
+pub(crate) use scope::{ConvScope, ReadOnlyScope};
 pub use scope::Read;
 
 /// The steps a conversation may run without showing a line before it is
@@ -295,23 +295,53 @@ impl Story {
             })
     }
 
-    /// A new playthrough: variables, seen nodes, conversations and quests
-    /// cleared; read lines, the line count and the random stream kept.
+    /// A new playthrough: variables, seen nodes, conversations, quests,
+    /// ambient barks, active voices and camera solo state cleared; read
+    /// lines, the line count and the random stream kept.
     pub fn reset(&mut self) {
-        self.globals.clear();
-        self.seen.clear();
-        self.visits.clear();
-        self.once.clear();
-        self.content_views.clear();
-        self.convs.clear();
-        self.quests.clear();
-        self.events.clear();
-        self.barks.clear();
-        self.bark_requests.clear();
-        self.bark_last.clear();
-        self.bark_last_by.clear();
-        self.bark_cycle.clear();
-        self.bark_once.clear();
+        let Story {
+            globals,
+            seen,
+            visits,
+            once,
+            saliency: _,
+            content_views,
+            read: _,
+            seq: _,
+            rng: _,
+            next_conv: _,
+            convs,
+            quests,
+            events,
+            barks,
+            bark_requests,
+            ambient,
+            bark_last,
+            bark_last_by,
+            bark_cycle,
+            bark_once,
+            voices,
+            camera,
+            tick: _,
+            warnings: _,
+        } = self;
+        globals.clear();
+        seen.clear();
+        visits.clear();
+        once.clear();
+        content_views.clear();
+        convs.clear();
+        quests.clear();
+        events.clear();
+        barks.clear();
+        bark_requests.clear();
+        ambient.clear();
+        bark_last.clear();
+        bark_last_by.clear();
+        bark_cycle.clear();
+        bark_once.clear();
+        voices.clear();
+        *camera = None;
     }
 
     pub(crate) fn warn(&mut self, w: String) {
@@ -320,10 +350,17 @@ impl Story {
         }
     }
 
-    /// A story variable, evaluating a smart variable when it is read.
-    pub fn get(&mut self, lib: &Library, name: &str) -> Option<Val> {
+    /// A story variable, evaluating a smart variable in a pure read-only scope
+    /// (never mutating `self.rng`).
+    pub fn get(&self, lib: &Library, name: &str) -> Option<Val> {
         if let Some(d) = lib.dialogues.values().find(|d| d.smart.contains_key(name)) {
-            return Some(self.value(lib, d, 0, &d.smart[name]));
+            let scope = ReadOnlyScope {
+                story: self,
+                lib,
+                dialogue: Some(&d.name),
+                locals: None,
+            };
+            return d.smart[name].eval(&scope).ok();
         }
         self.globals
             .get(name)
@@ -620,9 +657,24 @@ impl Story {
         self.settle(lib);
     }
 
+    /// Read-only dialogue lookup for pure views (`og.story.view`): validates
+    /// that the conversation's dialogue, continuation, stack, and waiting state
+    /// exist without mutating `self`.
+    pub fn resolve_readonly(&self, lib: &Library, id: u32) -> Result<Arc<Dialogue>, String> {
+        self.check_resolve(lib, id).map(|(d, _)| d)
+    }
+
     /// Resolve stable continuation and line IDs after loading or editing.
     /// Missing continuations are errors: restarting could repeat commands.
     pub fn resolve(&mut self, lib: &Library, id: u32) -> Result<Arc<Dialogue>, String> {
+        let (d, repaired_pc) = self.check_resolve(lib, id)?;
+        if let Some(pc) = repaired_pc {
+            self.convs.get_mut(&id).unwrap().pc = pc;
+        }
+        Ok(d)
+    }
+
+    fn check_resolve(&self, lib: &Library, id: u32) -> Result<(Arc<Dialogue>, Option<u32>), String> {
         let c = self
             .convs
             .get(&id)
@@ -634,7 +686,7 @@ impl Story {
             ));
         };
         if c.wait == Wait::Ended {
-            return Ok(d);
+            return Ok((d, None));
         }
         let Some(node) = d.node(&c.node) else {
             return Err(format!(
@@ -651,12 +703,12 @@ impl Story {
         }
         let shown_id = c.history.last().map(|s| s.line_id.clone());
         let fits = |pc: u32| matches!(node.steps.get(pc as usize), Some(Step::Say(l)) if Some(&l.id) == shown_id.as_ref());
+        let mut repaired_pc = None;
         match c.wait {
             Wait::Line if !fits(c.pc) => {
                 let found = (0..node.steps.len() as u32).find(|&i| fits(i));
-                let c = self.convs.get_mut(&id).unwrap();
                 match found {
-                    Some(pc) => c.pc = pc,
+                    Some(pc) => repaired_pc = Some(pc),
                     None => {
                         return Err(format!(
                             "conversation {id}: saved line '{}' is missing; restore its #line: id",
@@ -673,7 +725,7 @@ impl Story {
             }
             _ => {}
         }
-        Ok(d)
+        Ok((d, repaired_pc))
     }
 
     fn exit_node(&mut self, id: u32) {
@@ -1116,7 +1168,12 @@ impl Story {
         {
             return (values.visible, values.enabled, values.chance);
         }
-        let scope = self.scope(lib, d, id);
+        let scope = ReadOnlyScope {
+            story: self,
+            lib,
+            dialogue: Some(&d.name),
+            locals: self.convs.get(&id).map(|c| &c.locals),
+        };
         let (visible, enabled, chance, _) = Self::choice_state_in(&scope, choice);
         (visible, enabled, chance)
     }
@@ -1158,20 +1215,20 @@ impl Story {
     }
 
     /// An expression's value in a conversation (`d` and `id`) or the story's
-    /// scope; `None` when it cannot be evaluated.
+    /// scope (pure read-only: never touches `self.rng`); `None` when it cannot
+    /// be evaluated.
     pub fn eval(&self, lib: &Library, d: Option<&Dialogue>, id: u32, x: &Expr) -> Option<Val> {
-        let scope = ConvScope {
+        let scope = ReadOnlyScope {
             story: self,
-            rng: Cell::new(self.rng),
             lib,
             dialogue: d.map(|d| d.name.as_str()),
             locals: self.convs.get(&id).map(|c| &c.locals),
-            world: None,
         };
         x.eval(&scope).ok()
     }
 
-    /// A text's arguments evaluated in a conversation (or the story's scope).
+    /// A text's arguments evaluated in a conversation (or the story's scope)
+    /// without mutating `self.rng`.
     pub fn args(
         &self,
         lib: &Library,
@@ -1179,16 +1236,17 @@ impl Story {
         id: u32,
         args: &[(String, Expr)],
     ) -> Vec<(String, Val)> {
-        let scope = ConvScope {
+        let scope = ReadOnlyScope {
             story: self,
-            rng: Cell::new(self.rng),
             lib,
             dialogue: d.map(|d| d.name.as_str()),
             locals: self.convs.get(&id).map(|c| &c.locals),
-            world: None,
         };
         args.iter()
             .map(|(k, x)| (k.clone(), x.eval(&scope).unwrap_or(Val::Num(0.0))))
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests;

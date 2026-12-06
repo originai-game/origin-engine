@@ -102,8 +102,8 @@ pub(super) fn story_line(
 }
 
 pub fn og_story_view(world: u32, conversation: u32) -> Option<crate::host::wire::DialogueView> {
-    story(world, |lib, s| -> Option<DialogueView> {
-        let d = s.resolve(lib, conversation).ok()?;
+    story_read(world, |lib, s| -> Option<DialogueView> {
+        let d = s.resolve_readonly(lib, conversation).ok()?;
         let c = s.convs.get(&conversation)?;
         let last = c.history.last();
         let mut choices = Vec::new();

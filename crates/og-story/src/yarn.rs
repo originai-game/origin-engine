@@ -1089,7 +1089,7 @@ pub fn compile_with_functions(
                 combined = Some(match combined {
                     None => condition,
                     Some(prior) => {
-                        Expr::Bin(crate::expr::Op::Or, Box::new(prior), Box::new(condition))
+                        Expr::Bin(crate::expr::Op::And, Box::new(prior), Box::new(condition))
                     }
                 });
             }
