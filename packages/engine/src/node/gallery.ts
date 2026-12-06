@@ -27,13 +27,26 @@
 // damage number, a flourish) in flight. Several (`--at 4,10,22`) shoot it at each and lay the frames
 // left to right in strip-NNNN.png, its motion in one picture; the page is judged at the last.
 
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { inflateSync } from "node:zlib";
-import { encodePng } from "./png.ts";
+import { bundleGame } from "./build.ts";
+import { attachRenderer, loadNativeHost, native } from "./index.ts";
+import { nativePlatform } from "./platform.ts";
+import { decodePng, encodePng, type Image } from "./png.ts";
+import {
+  captureRawFrame,
+  contrast,
+  lowContrast,
+  simulateTicks,
+  simulateUntilSettled,
+  type UiDumpSnapshot,
+} from "./probe-capture.ts";
 import { readStringTables } from "./project.ts";
+import { beginBundle, createEngine, type Engine, type GameToken } from "../runtime.ts";
+
+export { contrast, lowContrast };
 
 declare const Bun: {
   spawn(cmd: string[], o: { cwd: string; stdout: "pipe"; stderr: "pipe"; env: Record<string, string | undefined> }): { exited: Promise<number>; stdout: ReadableStream<Uint8Array>; stderr: ReadableStream<Uint8Array> };
@@ -341,71 +354,115 @@ export default og.game({
 });
 `;
 
-/** Writes the gallery project for `list` under `dir`. */
+/** Heavy non-UI subtrees under a game's `assets/` or `content/` skipped by the UI gallery copy. */
+const SKIP_MEDIA_SUBTREES = new Set([
+  "models",
+  "anim",
+  "scenes",
+  "audio",
+  "video",
+  "terrain",
+  "environments",
+  "lightmaps",
+  "navmesh",
+  "districts",
+  "hlod",
+  "fracture",
+]);
+
+const TEXT_ENC = new TextEncoder();
+
+function writeIfChanged(file: string, content: string | Uint8Array): void {
+  mkdirSync(dirname(file), { recursive: true });
+  if (existsSync(file)) {
+    const prev = readFileSync(file);
+    const next = typeof content === "string" ? TEXT_ENC.encode(content) : content;
+    if (prev.length === next.length && prev.every((b, i) => b === next[i])) return;
+  }
+  writeFileSync(file, content);
+}
+
+/** Incrementally sync `from` into `to`, writing only changed files and removing stale files without touching `cooked/` or `.og/`. */
+function syncDir(
+  from: string,
+  to: string,
+  opts: {
+    skipTopLevel?: Set<string>;
+    skipSubtreesIn?: Record<string, Set<string>>;
+    preserveNames?: Set<string>;
+    rel?: string;
+  } = {},
+): void {
+  mkdirSync(to, { recursive: true });
+  const rel = opts.rel ?? "";
+  const expected = new Set<string>();
+  for (const e of readdirSync(from, { withFileTypes: true })) {
+    const name = e.name;
+    if (SKIP.has(name) || e.isSymbolicLink()) continue;
+    if (!rel && opts.skipTopLevel?.has(name)) continue;
+    if (opts.skipSubtreesIn?.[rel]?.has(name)) continue;
+    expected.add(name);
+    const src = join(from, name);
+    const dst = join(to, name);
+    if (e.isDirectory()) {
+      syncDir(src, dst, { ...opts, rel: rel ? `${rel}/${name}` : name });
+    } else if (e.isFile()) {
+      writeIfChanged(dst, readFileSync(src));
+    }
+  }
+  if (!existsSync(to)) return;
+  for (const e of readdirSync(to, { withFileTypes: true })) {
+    const name = e.name;
+    if (SKIP.has(name) || expected.has(name)) continue;
+    if (!rel && opts.preserveNames?.has(name)) continue;
+    rmSync(join(to, name), { recursive: true, force: true });
+  }
+}
+
+/** Writes the gallery project for `list` under `dir`, preserving `cooked/` and `.og/` for fast incremental runs. */
 export async function generate(dir: string, list: Page[], packNames: string[], noArt = false, game?: string, og = "og"): Promise<void> {
-  rmSync(dir, { recursive: true, force: true });
-  // The game as it stands, less what it builds (cooked/, dist/, og-out/): its styles cook as
-  // `base/styles/<name>`, its components draw in them, and the rest of its content cooks as it does in the game.
-  if (game) cpSync(game, dir, { recursive: true, filter: (from) => from === game || !SKIP.has(basename(from)) });
+  mkdirSync(dir, { recursive: true });
+  const sourceKey = game ?? "builtin";
+  const markerFile = join(dir, ".gallery-source");
+  const prevSource = existsSync(markerFile) ? readFileSync(markerFile, "utf8").trim() : "";
+  if (prevSource && prevSource !== sourceKey) {
+    // Switching between builtin and a different game: clear source trees, keep cooked/ and .og/.
+    for (const sub of ["content", "assets", "src", "lib"]) {
+      rmSync(join(dir, sub), { recursive: true, force: true });
+    }
+  }
+  writeIfChanged(markerFile, `${sourceKey}\n`);
+  if (game) {
+    syncDir(game, dir, {
+      skipTopLevel: new Set(["tests"]),
+      skipSubtreesIn: { assets: SKIP_MEDIA_SUBTREES, content: SKIP_MEDIA_SUBTREES },
+      preserveNames: new Set([".gallery-source", "og-project.json", "project.ts", "assets", "content", "src"]),
+    });
+  }
   mkdirSync(join(dir, HOME), { recursive: true });
   const engine = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).version;
-  writeFileSync(join(dir, "og-project.json"), JSON.stringify({engine}) + "\n");
-  writeFileSync(join(dir, "project.ts"), game && existsSync(join(game, "project.ts")) ? gameProject(game, og) : PROJECT);
-  writeFileSync(join(dir, HOME, "main.tsx"), MAIN(list, packNames, noArt));
+  writeIfChanged(join(dir, "og-project.json"), JSON.stringify({ engine }) + "\n");
+  writeIfChanged(join(dir, "project.ts"), game && existsSync(join(game, "project.ts")) ? gameProject(game, og) : PROJECT);
+  writeIfChanged(join(dir, HOME, "main.tsx"), MAIN(list, packNames, noArt));
   // The asset sheets, and the names of the engine's icon set they show (toned icons first).
-  cpSync(sheets, join(dir, HOME, "sheets"), { recursive: true });
+  syncDir(sheets, join(dir, HOME, "sheets"), { preserveNames: new Set(["names.ts"]) });
   const set = join(repo, "templates", "styles", "shared", "icons");
   const { icons: pairs } = await import(pathToFileURL(join(set, "game-names.ts")).href);
   const icons: string[] = pairs.map(([name]: readonly [string, string]) => name);
   const toned = icons.filter((n) => readFileSync(join(set, "game", `${n}.svg`), "utf8").includes("var(--color-"));
-  writeFileSync(join(dir, HOME, "sheets", "names.ts"), `// Generated by packages/engine/src/node/gallery.ts from templates/styles/shared/icons/game.ts.\nexport const TONED: string[] = ${JSON.stringify(toned)};\nexport const INK: string[] = ${JSON.stringify(icons.filter((n) => !toned.includes(n)))};\n`);
+  writeIfChanged(
+    join(dir, HOME, "sheets", "names.ts"),
+    `// Generated by packages/engine/src/node/gallery.ts from templates/styles/shared/icons/game.ts.\nexport const TONED: string[] = ${JSON.stringify(toned)};\nexport const INK: string[] = ${JSON.stringify(icons.filter((n) => !toned.includes(n)))};\n`,
+  );
   // The fixtures' art, from the template store (bun scripts/assets.ts ensure templates).
-  cpSync(join(repo, "templates", "gallery-art"), join(dir, "assets", "gallery-art"), { recursive: true });
+  syncDir(join(repo, "templates", "gallery-art"), join(dir, "assets", "gallery-art"));
   mkdirSync(join(dir, "content", "gallery-art"), { recursive: true });
   for (const f of readdirSync(join(dir, "assets", "gallery-art")).filter((f) => f.endsWith(".png"))) {
-    writeFileSync(join(dir, "content", "gallery-art", f.replace(/\.png$/, ".ts")), `import { file } from '@origingame/engine/author';\nexport default file.import(${JSON.stringify({ kind: "texture", source: `assets/gallery-art/${f}` })});\n`);
+    writeIfChanged(
+      join(dir, "content", "gallery-art", f.replace(/\.png$/, ".ts")),
+      `import { file } from '@origingame/engine/author';\nexport default file.import(${JSON.stringify({ kind: "texture", source: `assets/gallery-art/${f}` })});\n`,
+    );
   }
-}
-
-/** The index page: one row per fixture, one column per pack. */
-/** A PNG's pixels: 8-bit RGB or RGBA, not interlaced (what `og run`'s screenshots are), as RGBA. */
-export function decodePng(bytes: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let at = 8, width = 0, height = 0, channels = 4;
-  const idat: Uint8Array[] = [];
-  while (at < bytes.length) {
-    const len = view.getUint32(at), type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
-    const data = bytes.subarray(at + 8, at + 8 + len);
-    if (type === "IHDR") {
-      width = view.getUint32(at + 8);
-      height = view.getUint32(at + 12);
-      const [depth, colour, , , interlace] = data.subarray(8, 13);
-      if (depth !== 8 || (colour !== 2 && colour !== 6) || interlace !== 0) throw new Error(`PNG: depth ${depth}, colour type ${colour}, interlace ${interlace} unsupported`);
-      channels = colour === 6 ? 4 : 3;
-    } else if (type === "IDAT") idat.push(data);
-    at += 12 + len;
-  }
-  const packed = new Uint8Array(idat.reduce((n, d) => n + d.length, 0));
-  idat.reduce((o, d) => (packed.set(d, o), o + d.length), 0);
-  const raw = inflateSync(packed);
-  const stride = width * channels, rgba = new Uint8Array(width * height * 4);
-  let prev = new Uint8Array(stride), line = new Uint8Array(stride);
-  for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)]!, src = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
-    for (let i = 0; i < stride; i++) {
-      const a = i >= channels ? line[i - channels]! : 0, b = prev[i]!, c = i >= channels ? prev[i - channels]! : 0;
-      const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
-      const pred = filter === 1 ? a : filter === 2 ? b : filter === 3 ? (a + b) >> 1 : filter === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? b : c) : 0;
-      line[i] = (src[i]! + pred) & 255;
-    }
-    for (let x = 0; x < width; x++) {
-      const o = (y * width + x) * 4;
-      rgba[o] = line[x * channels]!; rgba[o + 1] = line[x * channels + 1]!; rgba[o + 2] = line[x * channels + 2]!;
-      rgba[o + 3] = channels === 4 ? line[x * channels + 3]! : 255;
-    }
-    [prev, line] = [line, prev];
-  }
-  return { width, height, rgba };
 }
 
 /** The roles of a control a player works, which is never a wrapper however wide it lies. */
@@ -481,15 +538,24 @@ export function fixtureBox(dump: { elements?: Array<{ id?: string; parent?: stri
  * its frame by its own box (`fixtureBox`), laid in rows of up to four at 1×, in fixture order, so
  * states are judged side by side at the size a game shows them.
  */
-export function stateSheets(list: Page[], dir: string, boxes: Map<number, [number, number, number, number]>): void {
+export function stateSheets(
+  list: Page[],
+  dir: string,
+  boxes: Map<number, [number, number, number, number]>,
+  frames?: Map<number, Image>,
+): void {
   const byName = new Map<string, number[]>();
   list.forEach((p, n) => p.place !== "screen" && byName.set(p.name, [...(byName.get(p.name) ?? []), n]));
   for (const [name, ns] of byName) {
     const cuts = ns.flatMap((n) => {
-      const file = join(dir, `${String(n).padStart(4, "0")}.png`);
       const box = boxes.get(n);
-      if (!box || !existsSync(file)) return [];
-      const im = decodePng(readFileSync(file));
+      if (!box) return [];
+      let im = frames?.get(n);
+      if (!im) {
+        const file = join(dir, `${String(n).padStart(4, "0")}.png`);
+        if (!existsSync(file)) return [];
+        im = decodePng(readFileSync(file));
+      }
       const [x0, y0, x1, y1] = box;
       return [{ im, x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }];
     });
@@ -512,108 +578,6 @@ export function stateSheets(list: Page[], dir: string, boxes: Map<number, [numbe
     }
     writeFileSync(join(dir, `sheet-${name.replaceAll("/", "_")}.png`), encodePng({ width: sw, height: sh, rgba: out }));
   }
-}
-
-/** WCAG 2's contrast ratio of two sRGB colours (0-255). */
-export function contrast(a: readonly number[], b: readonly number[]): number {
-  const lum = (c: readonly number[]) => [0.2126, 0.7152, 0.0722].reduce((s, k, i) => {
-    const v = c[i]! / 255;
-    return s + k * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  }, 0);
-  const [x, y] = [lum(a), lum(b)];
-  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-}
-
-interface TextElement { id?: string; parent?: string; class?: string; text?: string; disabled?: boolean; ink?: number[]; halo?: number[]; fontSize?: number; textLines?: number[][]; textTransform?: number[]; clip?: number[] }
-
-/**
- * The texts of a UI dump below WCAG AA contrast (4.5:1, 3:1 over 24 px;
- * a disabled control's text is exempt) on the ground the frame shows under
- * their lines. The ground is the pixels of each line's box, padded a fifth of its height all round,
- * least like the ink (the glyphs are the rest: bold figures fill more than half the bare box), so
- * art, a translucent plate over the stage and a halo all count as drawn; the worse fifth
- * of them is what is read. A transformed text (a card fanned in a hand) is read inside each line's
- * quad, its box through `textTransform`, not the upright box round it. Only what its ancestors' overflow
- * leaves on screen is read (`clip`, the screen box a scroller or overflow cuts it to): a line cut away
- * entirely (or attenuated inside an ancestor's `mask-scroll-x`/`mask-scroll-y` edge fade) is not read.
- * A text standing in an outline (`halo`: an outlining text shadow or a
- * text stroke reaching a pixel past its glyphs or more) is read against
- * that outline instead: whatever lies under it, the glyph edge is ink on
- * outline, as a game draws a nameplate or a damage number over the scene.
- * `scale`: frame px per CSS px.
- */
-export function lowContrast(dump: { elements?: TextElement[] }, frame: { width: number; height: number; rgba: Uint8Array }, scale: number, caption?: string): string[] {
-  const els = dump.elements ?? [];
-  const byId = new Map(els.map((e) => [e.id ?? "", e]));
-  const disabled = (e: TextElement | undefined): boolean => !!e && (e.disabled === true || (!!e.parent && disabled(byId.get(e.parent))));
-  const scrollMask = (e: TextElement | undefined): { x: boolean; y: boolean } => {
-    let x = false, y = false;
-    for (let cur = e; cur; cur = cur.parent ? byId.get(cur.parent) : undefined) {
-      const cls = cur.class ?? "";
-      if (/\bmask-scroll-x\b/.test(cls)) x = true;
-      if (/\bmask-scroll-y\b/.test(cls)) y = true;
-    }
-    return { x, y };
-  };
-  const out: string[] = [];
-  for (const e of els) {
-    const ink = e.ink, lines = e.textLines;
-    if (!ink || !lines?.length || ink[3]! < 0.05 || disabled(e) || (caption !== undefined && e.text === caption)) continue;
-    const bar = (e.fontSize ?? 0) > 24 ? 3 : 4.5;
-    const halo = e.halo;
-    if (halo && halo[3]! >= 0.5 && halo[4]! >= 1) {
-      const ring = [0, 1, 2].map((i) => halo[i]! * halo[3]! + (1 - halo[3]!) * 128);
-      const drawn = [0, 1, 2].map((i) => ink[i]! * ink[3]! + ring[i]! * (1 - ink[3]!));
-      if (contrast(drawn, ring) >= bar) continue;
-    }
-    const fade = scrollMask(e);
-    const ratios: number[] = [];
-    let ground = [0, 0, 0];
-    // A point on screen (CSS px) back in the lines' own space, and the screen box round a line.
-    const [a, b, c, d, tx, ty] = e.textTransform ?? [1, 0, 0, 1, 0, 0];
-    const det = a! * d! - b! * c!;
-    const local = (x: number, y: number) => [(d! * (x - tx!) - c! * (y - ty!)) / det, (a! * (y - ty!) - b! * (x - tx!)) / det] as const;
-    for (const [bx, by, bw, bh] of lines) {
-      if (Math.abs(det) < 1e-6) break;
-      const pad = bh! * 0.2;
-      const [lx, ly, lw, lh] = [bx! - pad, by! - pad, bw! + 2 * pad, bh! + 2 * pad];
-      const corners = [[lx!, ly!], [lx! + lw!, ly!], [lx!, ly! + lh!], [lx! + lw!, ly! + lh!]].map(([x, y]) => [a! * x! + c! * y! + tx!, b! * x! + d! * y! + ty!]);
-      // The screen box round the line, cut to what its ancestors leave on screen; a line whose
-      // glyphs lie wholly outside that cut (or cross a scroll-mask fade edge) is not read at full ink.
-      const [cx, cy, cw, ch] = e.clip ?? [0, 0, Infinity, Infinity];
-      const glyphs = [[bx!, by!], [bx! + bw!, by!], [bx!, by! + bh!], [bx! + bw!, by! + bh!]].map(([x, y]) => [a! * x! + c! * y! + tx!, b! * x! + d! * y! + ty!]);
-      const [gx0, gx1] = [Math.min(...glyphs.map((p) => p[0]!)), Math.max(...glyphs.map((p) => p[0]!))];
-      const [gy0, gy1] = [Math.min(...glyphs.map((p) => p[1]!)), Math.max(...glyphs.map((p) => p[1]!))];
-      if (gx1 <= cx! || gx0 >= cx! + cw! || gy1 <= cy! || gy0 >= cy! + ch!) continue;
-      if (fade.x && cw! < Infinity && gx1 >= cx! + cw! - Math.min(48, cw! * 0.15)) continue;
-      if (fade.y && ch! < Infinity && gy1 >= cy! + ch! - Math.min(48, ch! * 0.15)) continue;
-      const x0 = Math.max(0, Math.floor(Math.max(cx!, Math.min(...corners.map((p) => p[0]!))) * scale)), y0 = Math.max(0, Math.floor(Math.max(cy!, Math.min(...corners.map((p) => p[1]!))) * scale));
-      const x1 = Math.min(frame.width, Math.ceil(Math.min(cx! + cw!, Math.max(...corners.map((p) => p[0]!))) * scale)), y1 = Math.min(frame.height, Math.ceil(Math.min(cy! + ch!, Math.max(...corners.map((p) => p[1]!))) * scale));
-      const px: number[][] = [];
-      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-        const [u, v] = local((x + 0.5) / scale, (y + 0.5) / scale);
-        if (u < lx! || u > lx! + lw! || v < ly! || v > ly! + lh!) continue;
-        const o = (y * frame.width + x) * 4;
-        px.push([frame.rgba[o]!, frame.rgba[o + 1]!, frame.rgba[o + 2]!]);
-      }
-      if (px.length < 4) continue;
-      const far = (p: number[]) => (p[0]! - ink[0]!) ** 2 + (p[1]! - ink[1]!) ** 2 + (p[2]! - ink[2]!) ** 2;
-      px.sort((p, q) => far(q) - far(p));
-      for (const g of px.slice(0, Math.ceil(px.length * 0.4))) {
-        const drawn = [0, 1, 2].map((i) => ink[i]! * ink[3]! + g[i]! * (1 - ink[3]!));
-        ratios.push(contrast(drawn, g));
-      }
-      ground = px[Math.floor(px.length * 0.2)]!;
-    }
-    if (!ratios.length) continue;
-    ratios.sort((a, b) => a - b);
-    const read = ratios[Math.floor(ratios.length * 0.2)]!;
-    if (read < bar) {
-      const hex = (c: number[]) => "#" + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
-      out.push(`"${(e.text ?? "").slice(0, 40)}" ${hex(ink)} on ${hex(ground)} ${read.toFixed(2)}:1 (under ${bar}:1)`);
-    }
-  }
-  return out;
 }
 
 function index(list: Page[], packNames: string[], file: (pack: string, n: number) => string): string {
@@ -665,128 +629,154 @@ async function main(): Promise<number> {
   };
   const keys = tableKeys(project, og);
   const size = arg("--size") ?? "1280x720";
-  const width = Number(size.split("x")[0]);
+  const [width, height] = size.split("x").map(Number) as [number, number];
   const locale = arg("--locale");
   const textScale = arg("--text-scale");
   /** The hard defects, by fixture: a mount that threw, a character no face draws, a filter-budget warning, a raw string key drawn, a word broken across lines, overlaps/warnings from dump_ui, or text under the contrast bar on its drawn ground. */
   const defects: string[] = [];
   // 2, not 1: a cook failure is a broken run, never a lane finding.
-  if (!(await run(["cook", "."])).ok) return 2;
-  // A pack loads its look and fonts over a few frames; a page settles in 12 ticks. A page whose UI is
-  // still `moving` then (an entrance, a transition; never a loop) is shot again at each REST in turn
-  // while it still moves: most entrances end inside 0.75 s, and the last wait, 2.5 s, is longer than
-  // the longest built-in entrance (the title screen's prompt: a 1.6 s delay, then 0.64 s in), so a
-  // frame is judged at rest, never mid-pop.
-  // `--at TICKS` shoots every page that many ticks after it mounts and waits for no rest: how a
-  // transient (a damage number, a flourish) is looked at in flight.
-  // `--at T1,T2,…` shoots it at each of those ticks in one visit and lays the frames left to right in
-  // strip-NNNN.png: a transient's motion read in one picture. The page is judged at the last.
+  if (!(await run(["cook", ".", "--ui-only", "--fast"])).ok) return 2;
   const fixed = arg("--at");
   const ticks = fixed?.split(",").map(Number) ?? [];
   if (fixed !== undefined && !ticks.every((t, i) => Number.isInteger(t) && t > (ticks[i - 1] ?? 0))) {
     console.error(`--at ${fixed}: whole numbers of ticks above 0, rising`);
     return 2;
   }
-  const EARLIER = ticks.slice(0, -1);
-  const STEP = 15, SETTLE = fixed ? ticks.at(-1)! : 12, LEAD = 30, REST = fixed ? [] : [45, 150];
-  const at = (tick: number) => (tick / 60).toFixed(4);
-  /** One pack's column: its frames, state sheets and defects; 2 when its run broke. */
-  const column = async ({ pack, key }: { pack: string; key: string }): Promise<{ code: number; found: string[] }> => {
-    const defects: string[] = [];
-    const shots = join(out, key);
-    mkdirSync(shots, { recursive: true });
-    /** Shoots `pages` (indices into list), each `settle` ticks after it mounts: per page, its frame file, its dump, what threw and the characters no face drew. */
-    const shoot = async (pages: number[], settle: number, dir: string, earlier: number[] = []) => {
-      mkdirSync(dir, { recursive: true });
-      const step = Math.max(STEP, settle + 3);
-      const steps = [`${at(1)}:pack:${pack}`];
-      if (locale) steps.push(`${at(3)}:locale:${locale}`);
-      if (textScale) steps.push(`${at(4)}:set_scale:${textScale}`);
-      pages.forEach((n, i) => {
-        const t = LEAD + i * step;
-        steps.push(`${at(t)}:page:${n}`, ...earlier.map((e) => `${at(t + e)}:screenshot`), `${at(t + settle)}:screenshot`, `${at(t + settle + 1)}:dump_ui`);
-      });
-      steps.push(`${at(LEAD + pages.length * step + 1)}:quit`);
-      const runArgs = ["run", ".", "--headless", "--no-check", "--size", size, "--out", dir];
-      if (locale) runArgs.push("--locale", locale);
-      runArgs.push("--commands", steps.join(";"));
-      const r = await run(runArgs, false);
-      if (!r.ok) {
-        // The run broke (a crash, a lost session): say where, with og's last lines.
-        const last = readdirSync(dir).filter((f) => /^screenshot-\d+\.png$/.test(f)).length;
-        console.error(`${key}: og run failed after ${last} of ${pages.length} pages (next: ${list[pages[last] ?? -1]?.name ?? "?"} · ${list[pages[last] ?? -1]?.fixture ?? "?"})\n${r.log.split("\n").filter((l) => !/^tick \d+ (screenshot|dump_ui):/.test(l)).slice(-40).join("\n")}`);
-        return undefined;
+  // Bundle once in-process and capture every pack/fixture in a single L1 og-probe
+  // Engine (`og_node_capture_only` during settle ticks, `og_node_render_frame` raw RGBA).
+  const bundlePath = join(project, ".og", "bundle", "gallery.js");
+  mkdirSync(dirname(bundlePath), { recursive: true });
+  await bundleGame(join(project, HOME, "main.tsx"), bundlePath, "native");
+  loadNativeHost();
+  const extras = native();
+  beginBundle();
+  const gameMod = (await import(pathToFileURL(bundlePath).href)) as { default?: GameToken };
+  if (!gameMod.default) throw new Error("gallery bundle has no default export");
+  const created = createEngine(gameMod.default, {
+    root: project,
+    deferStart: true,
+    ...(locale ? { locale } : {}),
+  });
+  if (!created.ok) {
+    console.error(`gallery: createEngine failed: ${created.reason}`);
+    return 2;
+  }
+  const engine: Engine = created.value;
+  const TOFU_RE = /a frame drew ([^\n]*?), which font/;
+  const BUDGET_RE = /([^\n]*?(?:draws without its subtree|\b\d+ layers or [\d.]+ screens\b)[^\n]*)/;
+  try {
+    engine.attachPlatform(nativePlatform());
+    const attached = attachRenderer(engine.id, width, height);
+    if (!attached.ok) {
+      console.error(`gallery: attachRenderer failed: ${attached.reason}`);
+      return 2;
+    }
+    extras.og_node_frame_kind(engine.id, "recorded");
+    extras.og_node_capture_only(engine.id, true);
+    const started = engine.advance(0);
+    if (!started.ok) {
+      console.error(`gallery: engine.advance(0) failed: ${started.reason}`);
+      return 2;
+    }
+    if (textScale) {
+      const sc = engine.command("set_scale", [textScale]);
+      if (!sc.ok) {
+        console.error(`gallery: set_scale ${textScale}: ${sc.reason}`);
+        return 2;
       }
-      // A style that did not load draws every page in the default: the whole column is a defect.
-      const unloaded = r.log.match(/pack: Error: ([^\n]*)/)?.[1];
-      if (unloaded) defects.push(`${key}: the style did not load, so every page drew the default: ${unloaded}`);
-      const threw = new Map<number, string>();
-      for (const m of r.log.matchAll(/gallery page (\d+): ([^\n]*)/g)) if (!threw.has(Number(m[1]))) threw.set(Number(m[1]), m[2]!);
-      // A character no face draws, as the engine reports it with its tick: the page shown then draws tofu.
-      const tofu = new Map<number, string>();
-      for (const m of r.log.matchAll(/WARN tick (\d+): a frame drew ([^\n]*?), which font/g)) {
-        const n = pages[Math.floor((Number(m[1]) - LEAD) / step)];
-        if (n !== undefined && !tofu.has(n)) tofu.set(n, m[2]!);
+    }
+    for (const { pack, key } of columns) {
+      const shots = join(out, key);
+      mkdirSync(shots, { recursive: true });
+      console.log(`${key}: ${list.length} fixtures`);
+      const packRes = engine.command("pack", [pack]);
+      if (!packRes.ok) {
+        defects.push(`${key}: the style did not load, so every page drew the default: ${packRes.reason}`);
       }
-      // Offscreen filter-budget overflows (16 layers / 1.5 screens): a node drew without its blur, drop-shadow or subtree material.
-      const budget = new Map<number, string[]>();
+      // Let the pack settle its fonts/resources under capture_only=true (zero GPU renders).
+      const packSim = await simulateTicks(engine, extras, 10);
+      if (packSim.failed) {
+        console.error(`${key}: pack settle failed: ${packSim.failed}`);
+        return 2;
+      }
       const seenColumnBudget = new Set<string>();
-      for (const m of r.log.matchAll(/(?:WARN tick (\d+): )?([^\n]*?(?:draws without its subtree|\b\d+ layers or [\d.]+ screens\b)[^\n]*)/g)) {
-        const msg = m[2]!.trim();
-        const tick = m[1] !== undefined ? Number(m[1]) : undefined;
-        const idx = tick !== undefined ? Math.floor((tick - LEAD) / step) : -1;
-        const n = idx >= 0 ? pages[idx] : undefined;
-        if (n !== undefined) {
-          const prev = budget.get(n) ?? [];
-          if (!prev.includes(msg)) prev.push(msg);
-          budget.set(n, prev);
-        } else if (!seenColumnBudget.has(msg)) {
-          seenColumnBudget.add(msg);
-          defects.push(`${key}: filter budget warning: ${msg}`);
+      for (const l of engine.takeLog()) {
+        const bm = BUDGET_RE.exec(l.text);
+        if (bm && !seenColumnBudget.has(bm[1]!.trim())) {
+          seenColumnBudget.add(bm[1]!.trim());
+          defects.push(`${key}: filter budget warning: ${bm[1]!.trim()}`);
         }
       }
-      const frames = readdirSync(dir).filter((f) => /^screenshot-\d+\.png$/.test(f)).sort();
-      const dumps = readdirSync(dir).filter((f) => /^dump_ui-\d+\.json$/.test(f)).sort();
-      const per = earlier.length + 1;
-      if (frames.length !== pages.length * per || dumps.length !== pages.length) {
-        console.error(`${key}: ${frames.length} frames and ${dumps.length} dumps for ${pages.length} fixtures`);
-        return undefined;
-      }
-      return new Map(pages.map((n, i) => {
-        const dump = JSON.parse(readFileSync(join(dir, dumps[i]!), "utf8"));
-        rmSync(join(dir, dumps[i]!));
-        const before = frames.slice(i * per, i * per + per - 1).map((f) => join(dir, f));
-        return [n, { frame: join(dir, frames[i * per + per - 1]!), before, dump, threw: threw.get(n), tofu: tofu.get(n), budget: budget.get(n) }] as const;
-      }));
-    };
-    console.log(`${key}: ${list.length} fixtures`);
-    const shot = await shoot(list.map((_, n) => n), SETTLE, shots, EARLIER);
-    // 2, not 1: a run that broke is not a lane finding.
-    if (!shot) return { code: 2, found: defects };
-    let waited = SETTLE;
-    for (const [i, rest] of REST.entries()) {
-      const moving = [...shot].filter(([, s]) => s.dump.moving === true && !s.threw).map(([n]) => n);
-      if (!moving.length) break;
-      console.log(`${key}: ${moving.length} fixtures still moving at ${waited} ticks, shot again at ${rest}`);
-      const again = await shoot(moving, rest, join(shots, `rest${i}`));
-      if (!again) return { code: 2, found: defects };
-      for (const [n, s] of again) {
-        rmSync(shot.get(n)!.frame);
-        shot.set(n, s);
-      }
-      waited = rest;
-    }
-    const boxes = new Map<number, [number, number, number, number]>();
-    const [sw, sh] = size.split("x").map(Number) as [number, number];
-    for (const [n, s] of shot) {
-      const where = `${key} ${list[n]!.name} · ${list[n]!.fixture}`;
-      if (s.threw) defects.push(`${where}: threw at mount: ${s.threw}`);
-      if (s.tofu) defects.push(`${where}: draws no glyph for ${s.tofu}`);
-      if (s.budget?.length) {
-        for (const msg of s.budget) defects.push(`${where}: filter budget warning: ${msg}`);
-      }
-      if (!s.threw) {
-        const dump = s.dump;
+      const boxes = new Map<number, [number, number, number, number]>();
+      const capturedFrames = new Map<number, Image>();
+      for (let n = 0; n < list.length; n++) {
+        const entry = list[n]!;
+        const where = `${key} ${entry.name} · ${entry.fixture}`;
+        const pageRes = engine.command("page", [String(n)]);
+        if (!pageRes.ok) {
+          const msg = pageRes.reason.replace(/^gallery page \d+:\s*/, "");
+          defects.push(`${where}: threw at mount: ${msg}`);
+          engine.takeLog();
+          continue;
+        }
+        let frame: Image;
+        let dump: UiDumpSnapshot;
+        if (fixed !== undefined) {
+          const strip: Image[] = [];
+          let prevTick = 0;
+          for (const t of ticks) {
+            const sim = await simulateTicks(engine, extras, t - prevTick);
+            if (sim.failed) {
+              console.error(`${where}: simulateTicks failed: ${sim.failed}`);
+              return 2;
+            }
+            prevTick = t;
+            const shot = captureRawFrame(engine, extras, false);
+            if (!shot.ok) {
+              console.error(`${where}: captureRawFrame failed: ${shot.reason}`);
+              return 2;
+            }
+            strip.push(shot.image);
+          }
+          frame = strip.at(-1)!;
+          dump = (engine.probe.dump({ what: "ui" }) as UiDumpSnapshot) ?? {};
+          if (strip.length > 1) {
+            const { width: fw, height: fh } = strip[0]!;
+            const rgba = new Uint8Array(fw * strip.length * fh * 4);
+            strip.forEach((f, k) => {
+              for (let y = 0; y < fh; y++) {
+                rgba.set(f.rgba.subarray(y * fw * 4, (y + 1) * fw * 4), (y * fw * strip.length + k * fw) * 4);
+              }
+            });
+            writeFileSync(join(shots, `strip-${String(n).padStart(4, "0")}.png`), encodePng({ width: fw * strip.length, height: fh, rgba }));
+          }
+        } else {
+          const settled = await simulateUntilSettled(engine, extras, { minTicks: 12, maxTicks: 150, checkEvery: 2 });
+          if (settled.failed) {
+            console.error(`${where}: simulateUntilSettled failed: ${settled.failed}`);
+            return 2;
+          }
+          const shot = captureRawFrame(engine, extras, false);
+          if (!shot.ok) {
+            console.error(`${where}: captureRawFrame failed: ${shot.reason}`);
+            return 2;
+          }
+          frame = shot.image;
+          dump = (engine.probe.dump({ what: "ui" }) as UiDumpSnapshot) ?? settled.dump;
+        }
+        let tofu: string | undefined;
+        const pageBudget: string[] = [];
+        for (const l of engine.takeLog()) {
+          const tm = TOFU_RE.exec(l.text);
+          if (tm && !tofu) tofu = tm[1]!;
+          const bm = BUDGET_RE.exec(l.text);
+          if (bm) {
+            const msg = bm[1]!.trim();
+            if (!pageBudget.includes(msg)) pageBudget.push(msg);
+          }
+        }
+        if (tofu) defects.push(`${where}: draws no glyph for ${tofu}`);
+        for (const msg of pageBudget) defects.push(`${where}: filter budget warning: ${msg}`);
         const raw = rawKeys(dump, keys);
         if (raw.length) defects.push(`${where}: draws raw string keys ${raw.join(", ")}`);
         const broken = brokenWords(dump);
@@ -797,41 +787,20 @@ async function main(): Promise<number> {
         if (Array.isArray(dump.warnings) && dump.warnings.length > 0) {
           for (const w of dump.warnings) defects.push(`${where}: warning: ${typeof w === "string" ? w : JSON.stringify(w)}`);
         }
-        const frame = decodePng(readFileSync(s.frame));
-        const caption = `${list[n]!.name} · ${list[n]!.fixture}`;
-        const box = fixtureBox(dump, caption, [sw, sh], frame.width / width, list[n]!.place === "panel");
+        const caption = `${entry.name} · ${entry.fixture}`;
+        const box = fixtureBox(dump, caption, [width, height], frame.width / width, entry.place === "panel");
         if (box) boxes.set(n, box);
-        for (const low of lowContrast(dump, frame, frame.width / width, caption)) defects.push(`${where}: reads under the contrast bar: ${low}`);
+        for (const low of lowContrast(dump, frame, frame.width / width, caption)) {
+          defects.push(`${where}: reads under the contrast bar: ${low}`);
+        }
+        writeFileSync(join(shots, `${String(n).padStart(4, "0")}.png`), encodePng(frame));
+        if (entry.place !== "screen" && box) capturedFrames.set(n, frame);
       }
-      if (s.before.length) {
-        // The strip: every tick's frame, left to right.
-        const row = [...s.before, s.frame].map((f) => decodePng(readFileSync(f)));
-        const { width: fw, height: fh } = row[0]!;
-        const rgba = new Uint8Array(fw * row.length * fh * 4);
-        row.forEach((f, k) => {
-          for (let y = 0; y < fh; y++) rgba.set(f.rgba.subarray(y * fw * 4, (y + 1) * fw * 4), (y * fw * row.length + k * fw) * 4);
-        });
-        writeFileSync(join(shots, `strip-${String(n).padStart(4, "0")}.png`), encodePng({ width: fw * row.length, height: fh, rgba }));
-        for (const f of s.before) rmSync(f);
-      }
-      renameSync(s.frame, join(shots, `${String(n).padStart(4, "0")}.png`));
+      stateSheets(list, shots, boxes, capturedFrames);
     }
-    for (const i of REST.keys()) rmSync(join(shots, `rest${i}`), { recursive: true, force: true });
-    stateSheets(list, shots, boxes);
-    return { code: 0, found: defects };
-  };
-  // Packs run side by side, each its own `og run` on the GPU: `--jobs` at once.
-  const jobs = Math.max(1, Number(arg("--jobs") ?? 4));
-  const results: { code: number; found: string[] }[] = new Array(columns.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(jobs, columns.length) }, async () => {
-    while (next < columns.length) {
-      const i = next++;
-      results[i] = await column(columns[i]!);
-    }
-  }));
-  if (results.some((r) => r.code === 2)) return 2;
-  for (const r of results) defects.push(...r.found);
+  } finally {
+    engine.destroy();
+  }
   writeFileSync(join(out, "index.html"), index(list, columns.map((c) => c.key), (k, n) => `${k}/${String(n).padStart(4, "0")}.png`));
   console.log(`${join(out, "index.html")}: ${list.length} fixtures × ${packNames.length} packs`);
   // How many of each kind, and in which fixtures: what to fix first.

@@ -28,7 +28,8 @@ import { pathToFileURL } from "node:url";
 import { attachRenderer, loadNativeHost, native } from "./index.ts";
 import { readProject, readStringTables } from "./project.ts";
 import { nativePlatform } from "./platform.ts";
-import { decodePng, encodePng, type Image } from "./png.ts";
+import { encodePng, type Image } from "./png.ts";
+import { captureRawFrame } from "./probe-capture.ts";
 import { collectPlaytests } from "./playtest-files.ts";
 import { beginBundle, createEngine, type Engine, type GameToken } from "../runtime.ts";
 import type { RunControl, RunOutput } from "./run.ts";
@@ -207,22 +208,75 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         og.ui.configure(engine.world, { layout: loaded.value });
       }
       og.ui.previewViewport(engine.world, { width: vp.width, height: vp.height, dpr: vp.dpr, safeArea: vp.safeArea, coarsePointer: vp.coarsePointer, highContrast, breakpoint: bp } as never);
-      // The probe takes a script in time order: a capture before a later step goes before it.
-      const script = [...steps, ...shots.map((s) => `${s.at}:screenshot:${s.name}.png`)].sort((a, b) => parseFloat(a) - parseFloat(b));
-      const report = engine.probe.commands(script.join(";")) as { untilTick: number } | null;
-      if (!report) fail(`the script is malformed: ${script.join(";")}`);
+      const hasL1Capture =
+        tier !== "none" &&
+        typeof extras.og_node_capture_only === "function" &&
+        typeof extras.og_node_frame_kind === "function" &&
+        typeof extras.og_node_render_frame === "function";
+      if (hasL1Capture) {
+        extras.og_node_frame_kind(engine.id, "recorded");
+        extras.og_node_capture_only(engine.id, true);
+      }
+      // Schedule only non-screenshot steps; screenshots draw via L1 captureRawFrame
+      // at their exact target ticks with zero GPU renders on intermediate ticks.
+      const orderedSteps = [...steps].sort((a, b) => parseFloat(a) - parseFloat(b));
+      let untilTick = 0;
+      if (orderedSteps.length > 0) {
+        const report = engine.probe.commands(orderedSteps.join(";")) as { untilTick: number } | null;
+        if (!report) fail(`the script is malformed: ${orderedSteps.join(";")}`);
+        untilTick = report.untilTick;
+      }
+      const rate = engine.rate;
+      const scheduled = hasL1Capture
+        ? shots
+            .map((s) => ({ name: s.name, targetTick: Math.max(0, Math.round(s.at * rate)) }))
+            .sort((a, b) => a.targetTick - b.targetTick)
+        : [];
+      const finalTick = Math.max(untilTick, scheduled.at(-1)?.targetTick ?? 0);
+      let currentTick = 0;
+      let nextShot = 0;
+      // Shots requested at t = 0 with no step commands capture before stepping.
+      if (hasL1Capture && nextShot < scheduled.length && scheduled[nextShot]!.targetTick === 0 && orderedSteps.length === 0) {
+        const shot = captureRawFrame(engine, extras, false);
+        if (!shot.ok) {
+          warnings.push(shot.reason);
+        } else {
+          while (nextShot < scheduled.length && scheduled[nextShot]!.targetTick === 0) {
+            images.set(scheduled[nextShot]!.name, shot.image);
+            nextShot++;
+          }
+        }
+      }
       for (let n = 0; n < 6000; n++) {
         if (control.signal && n % 16 === 0) {
           await new Promise<void>((resolve) => setTimeout(resolve, 0));
           cancelled();
+        }
+        if (hasL1Capture && nextShot < scheduled.length && scheduled[nextShot]!.targetTick <= currentTick + 1) {
+          const target = scheduled[nextShot]!.targetTick;
+          const stepTick = target > currentTick || (currentTick === 0 && orderedSteps.length > 0);
+          const shot = captureRawFrame(engine, extras, stepTick);
+          if (!shot.ok) {
+            warnings.push(shot.reason);
+            break;
+          }
+          if (stepTick) currentTick++;
+          while (nextShot < scheduled.length && scheduled[nextShot]!.targetTick <= currentTick) {
+            images.set(scheduled[nextShot]!.name, shot.image);
+            nextShot++;
+          }
+          if (shot.quit) break;
+          if (nextShot >= scheduled.length && currentTick >= finalTick && orderedSteps.length === 0) break;
+          continue;
         }
         const a = engine.frame(1000 / engine.rate);
         if (!a.ok) {
           warnings.push(a.reason ?? "the frame failed");
           break;
         }
-        for (const o of engine.takeOutputs()) if (o.kind === "png") images.set(basename(o.file).replace(/\.png$/, ""), decodePng(Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0))));
-        if (a.quit || (a.pending ?? ((a.tick ?? 0) > report!.untilTick ? 0 : 1)) === 0) break;
+        currentTick = a.tick ?? currentTick + 1;
+        if (a.quit) break;
+        if (nextShot >= scheduled.length && currentTick >= finalTick && (a.pending ?? 0) === 0) break;
       }
       const f = readNativeUiFrame(extras.og_node_ui_frame(engine.id));
       if (!f.ok) warnings.push(`the UI frame: ${f.reason}`);
