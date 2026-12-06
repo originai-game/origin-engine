@@ -316,7 +316,7 @@ function declarations(style: Style, e: Effect, pack: string, facts: Facts, side:
   // A loop lasts as long as the stretch it was cut from; a one-shot lasts what its form says.
   const count = facts.kept.length, f = e.form.loop ? { ...e.form, seconds: Math.round(facts.seconds * 100) / 100 } : e.form;
   write(join(pack, "content", "sheets", `${e.name}-sheet.ts`),
-    `import { file } from '@origingame/engine/author';\n\nexport default file.import(${json({ kind: "texture", source: `assets/vfx/${style.pack}/sheets/${e.name}.png`, ...(style.filter === "nearest" ? { pixel: true } : {}) })});\n`);
+    `import { file } from '@origingame/engine/author';\n\nexport default file.import(${json({ kind: "texture", source: `assets/vfx/${style.pack}/sheets/${e.name}.png` })});\n`);
   write(join(pack, "content", "sheets", `${e.name}.ts`),
     `import { file, ref } from '@origingame/engine/author';\n\n// ${title(e)}: ${count} drawn frames, ${side} by ${side}.\nexport default file.flipbook({\n  "texture": ref("${id}/sheets/${e.name}-sheet"),\n  "grid": ${JSON.stringify({ size: [style.cell, style.cell], columns: side, rows: side })},\n  "filter": "${style.filter}",\n  "clips": [\n    { "name": "play", "frames": ${JSON.stringify(Array.from({ length: count }, (_, i) => String(i)))}, "fps": ${Math.round((count / f.seconds) * 1000) / 1000}, "mode": "${f.loop ? "loop" : "once"}" }\n  ]\n});\n`);
   const still = { offset: [0, 0, 0], rotate: [0, 0, 0], velocity: [0, 0, 0], acceleration: [0, 0, 0] };
