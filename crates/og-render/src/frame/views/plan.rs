@@ -20,7 +20,7 @@ pub(crate) struct ViewPlan {
     /// The mirror's image is written mirrored across x (its uv runs as the
     /// quad's).
     pub flip: bool,
-    /// The camera's manual exposure (EV); auto exposure draws at 0.
+    /// The camera's manual exposure (EV), or auto exposure's compensation.
     pub ev: f32,
 }
 
@@ -93,7 +93,7 @@ pub(crate) fn plan(
         let aspect = size.0 as f32 / size.1 as f32;
         let ev = match v.camera.exposure {
             crate::Exposure::Manual { ev } => ev,
-            crate::Exposure::Auto { .. } => 0.0,
+            crate::Exposure::Auto { compensation, .. } => compensation,
         };
         let (frame, position, near, far, flip) = match v.mirror {
             Some(m) => match mirror_frame(main, &m) {
@@ -196,4 +196,78 @@ pub(crate) fn mirror_frame(eye: &Camera, m: &MirrorQuad) -> Option<(CameraFrame,
 /// `far -> 0`, for an asymmetric frustum).
 pub(crate) fn off_axis(l: f32, r: f32, b: f32, t: f32, n: f32, f: f32) -> Mat4 {
     crate::frame::projection::off_axis(l, r, b, t, n, f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ldr_mirror_plan_ev_reflects_auto_exposure_compensation() {
+        let mut scene = crate::RenderScene::default();
+        let target = scene.add_render_target(crate::RenderTargetDesc {
+            width: 64,
+            height: 64,
+            format: crate::TargetFormat::Rgba8,
+            depth: false,
+        });
+        let compensation = -1.25f32;
+        let main = Camera {
+            position: Vec3::new(0.0, 1.0, 5.0),
+            target: Vec3::new(0.0, 1.0, 0.0),
+            up: Vec3::Y,
+            exposure: crate::Exposure::Auto {
+                compensation,
+                min_ev: -4.0,
+                max_ev: 4.0,
+                adapt_speed_up: 1.0,
+                adapt_speed_down: 1.0,
+            },
+            ..Camera::default()
+        };
+        scene.frame.camera = main;
+        scene.frame.views.push(crate::View {
+            camera: main,
+            target: ViewTarget::Texture(target),
+            layers: 1,
+            order: 0,
+            clear: None,
+            every: 1,
+            mirror: Some(MirrorQuad {
+                transform: Mat4::from_translation(Vec3::new(0.0, 1.0, 0.0)),
+                width: 2.0,
+                height: 2.0,
+            }),
+            lod_debug: false,
+        });
+
+        let plans = plan(&scene, &main, (320, 180), |_| true);
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].ev, compensation);
+        assert!(plans[0].flip);
+    }
+
+    #[test]
+    fn view_plan_ev_preserves_manual_exposure() {
+        let mut scene = crate::RenderScene::default();
+        let ev = 1.75f32;
+        let view_cam = Camera {
+            exposure: crate::Exposure::Manual { ev },
+            ..Camera::default()
+        };
+        scene.frame.views.push(crate::View {
+            camera: view_cam,
+            target: ViewTarget::Viewport([0.0, 0.0, 0.5, 0.5]),
+            layers: 1,
+            order: 0,
+            clear: None,
+            every: 1,
+            mirror: None,
+            lod_debug: false,
+        });
+
+        let plans = plan(&scene, &scene.frame.camera, (320, 180), |_| true);
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].ev, ev);
+    }
 }

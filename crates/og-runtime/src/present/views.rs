@@ -235,7 +235,7 @@ fn index(h: u64) -> Option<usize> {
 /// its local -Z with its +Y up, as og.Camera.
 // Rendering only: a view's projection.
 #[allow(clippy::disallowed_methods)]
-fn camera_of(m: Mat4, v: &record::CameraView) -> og_render::Camera {
+fn camera_of(m: Mat4, v: &record::CameraView, settings_exposure: f32) -> og_render::Camera {
     let position = m.transform_point3(Vec3::ZERO);
     let forward = m
         .transform_vector3(og_core::facing::CAMERA_FORWARD)
@@ -260,7 +260,7 @@ fn camera_of(m: Mat4, v: &record::CameraView) -> og_render::Camera {
         },
         near: v.near,
         far: v.far,
-        exposure: og_render::Exposure::linear(v.exposure.max(0.0)),
+        exposure: og_render::Exposure::linear(v.exposure.max(0.0) * settings_exposure.max(0.0)),
     }
 }
 
@@ -274,7 +274,13 @@ fn sorted_rows<T: FromWire + Default>(world: &World, layout: Option<&Layout>) ->
 /// Into the frame: each instance's and skinned instance's layer mask (by
 /// the entity `keys` and the palettes name), the views of og.CameraView and
 /// og.Mirror, and PostEffects' custom passes. After the camera is final.
-pub(crate) fn extract(world: &World, rs: &mut RenderState, keys: &[(u64, u32)], h: &mut Hierarchy) {
+pub(crate) fn extract(
+    world: &World,
+    rs: &mut RenderState,
+    keys: &[(u64, u32)],
+    h: &mut Hierarchy,
+    settings_exposure: f32,
+) {
     // Layers.
     let mut by_entity = HashMap::new();
     masks(world, rs.draw.mesh.as_ref(), &mut by_entity);
@@ -321,7 +327,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, keys: &[(u64, u32)], 
         };
         let c = &v.clear_color;
         scene.frame.views.push(og_render::View {
-            camera: camera_of(h.world_of(e), &v),
+            camera: camera_of(h.world_of(e), &v, settings_exposure),
             target: view_target,
             layers: v.layers,
             order: v.order,

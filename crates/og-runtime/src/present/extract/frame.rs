@@ -534,7 +534,11 @@ fn finish(
         super::super::lens::post::apply(c, &mut rs.scene.look.post, rs.fx.motion_clock.seconds);
     }
     // Layer masks, secondary cameras and custom post passes.
-    super::views::extract(world, rs, keys, &mut h);
+    let settings_exposure = b.settings.as_ref().map_or_else(
+        || crate::host::wire::record::RenderSettings::default().exposure,
+        |s| s.exposure,
+    );
+    super::views::extract(world, rs, keys, &mut h, settings_exposure);
     // Which entity each instance came from, for the probe's id pass.
     rs.ids.instances.clear();
     rs.ids.instances.extend(keys.iter().map(|k| k.0));
@@ -560,4 +564,126 @@ fn finish(
     rs.scene.frame.origin += zero.as_vec3();
     rs.zero = zero.as_vec3();
     rs.hierarchy = h;
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame,
+        og_engine_write_resource, og_game_game, og_host_begin_bundle, og_world_insert,
+        og_world_spawn, set_hooks, set_render_backend,
+    };
+    use og_render::{Exposure, RenderScene, RgbaImage};
+    use serde_json::{Value, json};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct NoAssets;
+
+    impl Hooks for NoAssets {
+        fn dispatch(&self, _call: &Dispatch) -> Result<Value, String> {
+            Ok(Value::Null)
+        }
+        fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+            Fetch::Failed(format!("{path}: no assets in this test"))
+        }
+    }
+
+    struct Recorded {
+        main: Exposure,
+        views: Vec<Exposure>,
+    }
+
+    struct Recorder(Rc<RefCell<Option<Recorded>>>);
+
+    impl RenderBackend for Recorder {
+        fn tier(&self) -> String {
+            "vulkan".into()
+        }
+        fn size(&self) -> (u32, u32) {
+            (320, 180)
+        }
+        fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+            *self.0.borrow_mut() = Some(Recorded {
+                main: scene.frame.camera.exposure,
+                views: scene
+                    .frame
+                    .views
+                    .iter()
+                    .map(|v| v.camera.exposure)
+                    .collect(),
+            });
+            Ok(())
+        }
+        fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+            None
+        }
+    }
+
+    fn wire(v: Value) -> Vec<u8> {
+        crate::wire::encode_value(&crate::wire::WireValue::from(v))
+    }
+
+    #[test]
+    fn secondary_camera_view_scales_by_render_settings_exposure() {
+        set_hooks(Rc::new(NoAssets));
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+        let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+        let recorded = Rc::new(RefCell::new(None));
+        set_render_backend(engine, Some(Box::new(Recorder(recorded.clone())))).unwrap();
+
+        let cam_entity = og_world_spawn(engine, None).unwrap() as f64;
+        og_world_insert(
+            engine,
+            cam_entity,
+            "og.CameraView".into(),
+            Some(&wire(json!({
+                "active": true,
+                "exposure": 1.5,
+                "viewportX": 0.0,
+                "viewportY": 0.0,
+                "viewportWidth": 0.5,
+                "viewportHeight": 0.5
+            }))),
+        )
+        .unwrap();
+
+        og_engine_write_resource(
+            engine,
+            "og.RenderSettings".into(),
+            &wire(json!({ "exposure": 0.5, "autoExposure": false })),
+        )
+        .unwrap();
+
+        let answer = og_engine_frame(engine, 1000.0 / 60.0);
+        assert!(answer.ok, "{answer:?}");
+        {
+            let rec = recorded.borrow();
+            let rec = rec.as_ref().expect("a frame was drawn");
+            assert_eq!(rec.main, Exposure::linear(0.5));
+            assert_eq!(rec.views, vec![Exposure::linear(1.5 * 0.5)]);
+        }
+
+        og_engine_write_resource(
+            engine,
+            "og.RenderSettings".into(),
+            &wire(json!({ "exposure": 2.0, "autoExposure": true })),
+        )
+        .unwrap();
+
+        let answer = og_engine_frame(engine, 1000.0 / 60.0);
+        assert!(answer.ok, "{answer:?}");
+        {
+            let rec = recorded.borrow();
+            let rec = rec.as_ref().expect("a second frame was drawn");
+            match rec.main {
+                Exposure::Auto { compensation, .. } => {
+                    assert!((compensation - 2.0f32.log2()).abs() < 1e-6);
+                }
+                other => panic!("expected Auto exposure on main camera, got {other:?}"),
+            }
+            assert_eq!(rec.views, vec![Exposure::linear(1.5 * 2.0)]);
+        }
+    }
 }
