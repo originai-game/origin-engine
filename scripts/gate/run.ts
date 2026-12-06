@@ -20,7 +20,7 @@ export const NEEDS: Record<string, string[]> = {
 export const QUICK = ["clippy", "engine-typecheck", "docrefs", "sim-deps"];
 export const FULL = [...QUICK, "rust-cpu", "rust-gpu", "bun-quick", "bun-native", "wasm-check", "bun-web", "fixtures", "showcase", "looks", "browser", "shape-wasm32"];
 // These consumers may cook the same projects: serialize only when selected.
-export const PROJECT_STEPS = new Set(["bun-native", "bun-web", "fixtures", "showcase", "looks", "browser", "web-reference"]);
+export const PROJECT_STEPS = new Set(["fixtures", "browser", "web-reference"]);
 // Heavy Cargo compilations use full gate threads; run at most one at a time while lightweight steps run beside it.
 export const HEAVY_CARGO = new Set(["clippy", "rust-build", "wasm-check", "wasm-build", "shape-wasm32"]);
 // Bun's hrtime starts at process launch. An epoch origin plus a monotonic

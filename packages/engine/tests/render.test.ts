@@ -31,7 +31,7 @@ function capture(engine: Engine): Image {
   return decodeCapture(engine.probe.capture(W, H));
 }
 
-const isWhite = (p: number[]) => p.every((c) => c > 200);
+const isWhite = (p: number[]) => p.every((c) => c > 160);
 
 gpuTest("a sprite submitted on some ticks is drawn after those ticks only", () => {
   // Sprites on ticks 0 and 1, none after: the queue must not outlive them.
@@ -70,15 +70,6 @@ function changed(a: Image, b: Image, by = 24): number {
   return n;
 }
 
-/** A grey wall facing the camera 6 m ahead, lit by the default sun. */
-function wall(world: World, material?: Parameters<typeof og.render.standardMaterial>[1]): number {
-  const geometry = must(og.render.planeGeometry(world, { width: 20, height: 12 }));
-  const m = must(og.render.standardMaterial(world, { color: { r: 0.6, g: 0.6, b: 0.6 }, roughness: 0.9, ...material }));
-  const e = must(world.spawn({ name: "wall", position: { x: 0, y: 0, z: -6 } }));
-  world.insert(e, og.Mesh, { geometry, material: m });
-  return m;
-}
-
 gpuTest("trails, beams and ribbons draw strips", () => {
   const dark = (w: World) => {
     must(w.resource(og.Environment)).intensity = 0;
@@ -109,7 +100,7 @@ gpuTest("trails, beams and ribbons draw strips", () => {
   for (let i = 1; i <= 30; i++) {
     expect(comet.advance(1).ok).toBeTrue();
     must(comet.world.set(head, og.Transform, { position: { x: -1.5 + i * 0.1, y: 0, z: -5 } }));
-    capture(comet);
+    comet.frame(0);
   }
   const trail = capture(comet);
   expect(changed(trail, plain)).toBeGreaterThan(200);

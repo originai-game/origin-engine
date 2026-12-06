@@ -26,11 +26,43 @@
 // instead of names (create-game's previewSlots(), as JSON): a look or variant
 // slot as above, each to --previews/<slot path>.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { stage2d } from "./2d/stage.ts";
 import type { Scene2d } from "./2d/stage.ts";
+
+/** Writes `text` to `file` only when missing or different, preserving mtimes for incremental cook. */
+function writeIfChanged(file: string, text: string): void {
+  mkdirSync(join(file, ".."), { recursive: true });
+  if (existsSync(file) && readFileSync(file, "utf8") === text) return;
+  writeFileSync(file, text);
+}
+
+/** Copies `src` into `dst` without touching files whose bytes already match, preserving cook caches. */
+function syncDir(src: string, dst: string, filter?: (from: string) => boolean): void {
+  mkdirSync(dst, { recursive: true });
+  const keep = new Set<string>();
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    const from = join(src, entry.name);
+    if (filter && !filter(from)) continue;
+    const to = join(dst, entry.name);
+    keep.add(entry.name);
+    if (entry.isDirectory()) {
+      syncDir(from, to, filter);
+    } else if (entry.isFile()) {
+      const bytes = readFileSync(from);
+      if (existsSync(to) && statSync(to).isFile() && readFileSync(to).equals(bytes)) continue;
+      writeFileSync(to, bytes);
+    }
+  }
+  for (const entry of readdirSync(dst, { withFileTypes: true })) {
+    if (keep.has(entry.name)) continue;
+    // Preserve incremental cook outputs and engine node_modules at the project root.
+    if (entry.name === "cooked" || entry.name === ".og" || entry.name === "node_modules") continue;
+    rmSync(join(dst, entry.name), { recursive: true, force: true });
+  }
+}
 
 const repo = resolve(import.meta.dir, "../../..");
 const looks = join(repo, "templates/looks");
@@ -55,6 +87,7 @@ const slotsFile = flag("--slots", "");
 const view = flag("--view", "");
 const screens = args.includes("--screens");
 const stageOnly = args.includes("--stage-only");
+const jobs = Math.max(1, Number(flag("--jobs", process.env.OG_LOOK_JOBS ?? "2")) || 2);
 const names = args.filter((a) => !a.startsWith("--"));
 /** One preview to draw: create-game's PreviewSlot (bin/creation.ts). */
 interface Slot {
@@ -118,7 +151,8 @@ function toWebp(frame: string, preview: string): boolean {
   return true;
 }
 const env = gpu ? { ...process.env, OG_RENDERER: "hardware" } : process.env;
-for (const slot of slots) {
+
+async function renderSlot(slot: Slot): Promise<void> {
   const slug = slot.look ?? "";
   const variant = slot.variant;
   const name = slot.kind === "default" ? "realistic-default" : variant ? `${slug}:${variant}` : slug;
@@ -126,37 +160,43 @@ for (const slot of slots) {
   const scene: Scene = table[`${name}@${view}`] ?? table[name] ?? table[slug] ?? { scene: "3d" };
   const captureName = `${name.replace(":", "@")}${view ? `@${view}` : ""}`;
   const dir = join(repo, "target/look-previews", captureName);
-  rmSync(dir, { recursive: true, force: true });
-  cpSync(join(import.meta.dir, scene.scene), dir, { recursive: true, filter: (from) => !/\/2d\/(tools|stage\.ts)/.test(from) });
+  // Preserve incremental `cooked/` and `.og/` caches across runs while keeping
+  // source files strictly synced to the current template & preview.json.
+  syncDir(join(import.meta.dir, scene.scene), dir, (from) => !/\/2d\/(tools|stage\.ts)/.test(from));
+  const engineLink = join(dir, "node_modules/@origingame/engine");
   mkdirSync(join(dir, "node_modules/@origingame"), { recursive: true });
-  symlinkSync(engine, join(dir, "node_modules/@origingame/engine"));
+  try {
+    lstatSync(engineLink);
+    rmSync(engineLink, { recursive: true, force: true });
+  } catch {
+    // Not yet linked.
+  }
+  symlinkSync(engine, engineLink);
   if (slot.kind === "default") {
     const project = join(dir, "project.ts");
-    writeFileSync(project, readFileSync(project, "utf8").replace(/  "look": \{\n    "\$ogRef": "base\/looks\/main"\n  \},\n/, ""));
+    writeIfChanged(project, readFileSync(project, "utf8").replace(/  "look": \{\n    "\$ogRef": "base\/looks\/main"\n  \},\n/, ""));
     const entry = join(dir, "src/main.ts");
-    writeFileSync(entry, readFileSync(entry, "utf8")
+    writeIfChanged(entry, readFileSync(entry, "utf8")
       .replace('  look: "base/looks/main",\n', "")
       .replace('    must(world.resource(og.RenderSettings)).sky = true;\n', ""));
   } else {
-    mkdirSync(join(dir, "content/looks"), { recursive: true });
-    writeFileSync(join(dir, "content/looks/main.ts"), `import {file} from '@origingame/engine/author';\nexport default file.look(${JSON.stringify({name: `Preview: ${name}`, extends: [slug], ...(variant ? {variant} : {})})});\n`);
+    writeIfChanged(join(dir, "content/looks/main.ts"), `import {file} from '@origingame/engine/author';\nexport default file.look(${JSON.stringify({name: `Preview: ${name}`, extends: [slug], ...(variant ? {variant} : {})})});\n`);
   }
   if (scene.models) {
-    cpSync(join(looks, scene.models), join(dir, "content/models"), { recursive: true, filter: (from) => !statSync(from).isFile() || from.endsWith(".ts") });
-    cpSync(join(looks, scene.models), join(dir, "assets/models"), { recursive: true, filter: (from) => !statSync(from).isFile() || !from.endsWith(".ts") });
+    syncDir(join(looks, scene.models), join(dir, "content/models"), (from) => !statSync(from).isFile() || from.endsWith(".ts"));
+    syncDir(join(looks, scene.models), join(dir, "assets/models"), (from) => !statSync(from).isFile() || !from.endsWith(".ts"));
   }
   if (scene.scene === "3d") {
     const sprites: Record<string, { path: string; width: number; height: number }> = {};
-    if (scene.art) cpSync(join(looks, scene.art), join(dir, "assets/art"), { recursive: true });
+    if (scene.art) syncDir(join(looks, scene.art), join(dir, "assets/art"));
     for (const [beat, s] of Object.entries(scene.sprites ?? {})) {
       const stem = s.file.replace(/\.[^.]+$/, "");
       const entry = join(dir, `content/art/${stem}.ts`);
-      mkdirSync(join(entry, ".."), { recursive: true });
-      writeFileSync(entry, `import {file} from '@origingame/engine/author';export default file.import(${JSON.stringify({kind: "texture", source: `assets/art/${s.file}`, usage: "pixel", conform: {kind: "sprite"}})});\n`);
+      writeIfChanged(entry, `import {file} from '@origingame/engine/author';export default file.import(${JSON.stringify({kind: "texture", source: `assets/art/${s.file}`, usage: "pixel", conform: {kind: "sprite"}})});\n`);
       sprites[beat] = { path: `base/art/${stem}`, width: s.height * aspect(join(looks, scene.art!, s.file)), height: s.height };
     }
     const ground = existsSync(join(dir, "content/models/field.ts")) ? "base/models/field" : "base/models/ground";
-    writeFileSync(join(dir, "src/sprites.ts"), `// Written by templates/looks/preview/render.ts from preview.json.\nexport const GROUND = ${JSON.stringify(ground)};\nexport const SPRITES: Record<string, { path: string; width: number; height: number }> = ${JSON.stringify(sprites)};\n`);
+    writeIfChanged(join(dir, "src/sprites.ts"), `// Written by templates/looks/preview/render.ts from preview.json.\nexport const GROUND = ${JSON.stringify(ground)};\nexport const SPRITES: Record<string, { path: string; width: number; height: number }> = ${JSON.stringify(sprites)};\n`);
   } else {
     stage2d(dir, name, scene, looks, repo);
   }
@@ -173,49 +213,63 @@ for (const slot of slots) {
     if (screens) {
       const config = join(dir, "tsconfig.json");
       const tsconfig = JSON.parse(readFileSync(config, "utf8"));
+      if (!tsconfig.include.includes("src/**/*.tsx")) tsconfig.include.push("src/**/*.tsx");
       tsconfig.compilerOptions.jsx = "preserve";
-      tsconfig.include.push("src/**/*.tsx");
-      writeFileSync(config, JSON.stringify(tsconfig, null, 2) + "\n");
-      cpSync(join(import.meta.dir, "screens.tsx"), join(dir, "src/screens.tsx"));
+      writeIfChanged(config, JSON.stringify(tsconfig, null, 2) + "\n");
+      writeIfChanged(join(dir, "src/screens.tsx"), readFileSync(join(import.meta.dir, "screens.tsx"), "utf8"));
       source = `import { reviewUi, screen } from './screens.tsx';\n${source}`
         .replace("  start(world) {", "  ui: reviewUi,\n  commands: { screen },\n  start(world) {")
         .replace("  systems: [Hud],\n", "")
         .replace("    hud(world);\n", "");
     }
-    writeFileSync(entry, source);
+    writeIfChanged(entry, source);
   }
-  if (stageOnly) { console.log(`staged ${dir}`); continue; }
+  if (stageOnly) { console.log(`staged ${dir}`); return; }
   const file = `${captureName}.png`;
   rmSync(join(out, file), { force: true });
   const commands = screens
     ? `0:screen:title;1.5:screenshot:${captureName}.title.png;1.6:screen:play;2.5:screenshot:${captureName}.play.png;2.6:screen:results;4:screenshot:${captureName}.results.png;4.1:quit`
     : `1.5:screenshot:${file};1.6:quit`;
-  const run = spawnSync(og, ["run", dir, "--headless", "--size", size || scene.size || "960x540", "--out", out, "--commands", commands, ...(gpu ? ["--json", "--require-checked"] : [])], {
-    encoding: "utf8",
-    timeout: 300_000,
-    env,
-  });
+  const proc = Bun.spawn(
+    [og, "run", dir, "--headless", "--size", size || scene.size || "960x540", "--out", out, "--commands", commands, ...(gpu ? ["--json", "--require-checked"] : [])],
+    { env, stdout: "pipe", stderr: "pipe", timeout: 300_000 },
+  );
+  const [status, stdout, stderr] = await Promise.all([
+    proc.exited,
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+  ]);
   if (screens && existsSync(join(out, `${captureName}.play.png`))) cpSync(join(out, `${captureName}.play.png`), join(out, file));
-  if (run.status !== 0 || !existsSync(join(out, file)) || (screens && ["title", "play", "results"].some(s => !existsSync(join(out, `${captureName}.${s}.png`))))) {
+  if (status !== 0 || !existsSync(join(out, file)) || (screens && ["title", "play", "results"].some(s => !existsSync(join(out, `${captureName}.${s}.png`))))) {
     failed++;
-    console.log(`${name}: run failed (${run.status}): ${(run.stderr || run.stdout).trim().split("\n").slice(-4).join(" | ")}`);
-    continue;
+    console.log(`${name}: run failed (${status}): ${(stderr || stdout).trim().split("\n").slice(-4).join(" | ")}`);
+    return;
   }
   if (gpu) {
-    const summary = run.stdout.split("\n").reverse().find((l) => l.startsWith("{"));
+    const summary = stdout.split("\n").reverse().find((l) => l.startsWith("{"));
     const tier = (summary && (JSON.parse(summary) as { tier?: string }).tier) || "none";
     if (tier === "none" || tier.endsWith("-cpu")) {
       failed++;
       console.log(`${name}: drawn on ${tier}, not a hardware adapter (--gpu)`);
-      continue;
+      return;
     }
     tiers.add(tier);
   }
   // The --json summary line names its own `warnings` list: only prose lines are warnings.
-  const warnings = (run.stdout + run.stderr).split("\n").filter((l) => /warning/.test(l) && !l.startsWith("{"));
+  const warnings = (stdout + stderr).split("\n").filter((l) => /warning/.test(l) && !l.startsWith("{"));
   console.log(`${name}: ${join(out, file)}${warnings.length ? `\n  ${warnings.join("\n  ")}` : ""}`);
   if (webp && !toWebp(join(out, file), preview)) failed++;
 }
+
+let nextSlot = 0;
+await Promise.all(
+  Array.from({ length: Math.min(jobs, Math.max(1, slots.length)) }, async () => {
+    while (nextSlot < slots.length) {
+      const slot = slots[nextSlot++]!;
+      await renderSlot(slot);
+    }
+  }),
+);
 if (record && !failed) {
   const sha256 = (f: string) => createHash("sha256").update(readFileSync(f)).digest("hex");
   const git = (...a: string[]) => execFileSync("git", a, { cwd: repo, encoding: "utf8" }).trim();

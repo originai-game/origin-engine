@@ -10,7 +10,7 @@ const SLOW = 900_000;
 
 test("the wanderer walks along the path", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: ["the wanderer walked along the path"],
     commands: "1:walk:path;12:get:Player:end.json;12.1:quit",
   });

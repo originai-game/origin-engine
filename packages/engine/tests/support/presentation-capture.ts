@@ -21,8 +21,7 @@
 //             compiles that started settled: a display frame drawn while a
 //             pipeline's full variant compiles may differ in its last bit
 //             (docs/design.md §2.4), which only captures promise; with
-//             --frames <dir>, the first pass's frames as <tick>.rgba there
-//             (tests/web/presentation-fork.ts compares the web's with them);
+//             --frames <dir>, the first pass's frames as <tick>.rgba there;
 //             with --settle, a small capture before each frame, so og.motion's
 //             results due by the tick have come back as a fork check needs
 //   ticks     a display frame on every tick, and each tick's world and

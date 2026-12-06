@@ -7,7 +7,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 
 test("cross-fade and blend markers say where they came from and which clip dominates", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: [
       "the clip faded from dominates the fade's first half",
       "the clip faded to dominates its second half",

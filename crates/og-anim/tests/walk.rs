@@ -46,7 +46,7 @@ fn skeletons(world: &World) -> Vec<Entity> {
     out
 }
 
-fn run(world: &mut World, from: u64, to: u64) -> Run {
+fn run(world: &mut World, from: u64, to: u64, half_tick: u64) -> Run {
     let mut r = Run {
         hashes: Vec::new(),
         snapshot_1800: Vec::new(),
@@ -102,7 +102,7 @@ fn run(world: &mut World, from: u64, to: u64) -> Run {
         if (tick + 1) % 600 == 0 {
             r.hashes.push((tick + 1, world.world_hash()));
         }
-        if tick + 1 == 1800 {
+        if tick + 1 == half_tick {
             r.snapshot_1800 = world.snapshot();
         }
     }
@@ -111,6 +111,9 @@ fn run(world: &mut World, from: u64, to: u64) -> Run {
 
 #[test]
 fn a_3600_tick_walk_gives_the_same_hash_twice_and_after_a_restore_at_1800() {
+    let full = matches!(std::env::var("OG_GATE_ALL").as_deref(), Ok("1"));
+    let ticks: u64 = if full { 3600 } else { 1200 };
+    let half_tick = ticks / 2;
     let (mut a, anim_a) = build(7);
     let start: Vec<Transform> = skeletons(&a)
         .iter()
@@ -118,29 +121,29 @@ fn a_3600_tick_walk_gives_the_same_hash_twice_and_after_a_restore_at_1800() {
         .collect();
     // The second run goes on its own thread (a world is Send); it is the
     // same simulation either way, in about half the wall time.
-    let second = std::thread::spawn(|| {
+    let second = std::thread::spawn(move || {
         let (mut b, _) = build(7);
-        run(&mut b, 0, 3600).hashes
+        run(&mut b, 0, ticks, half_tick).hashes
     });
-    let ra = run(&mut a, 0, 3600);
+    let ra = run(&mut a, 0, ticks, half_tick);
     let rb_hashes = second.join().unwrap();
     assert_eq!(ra.hashes, rb_hashes, "two runs from one seed diverge");
 
-    // Restore the tick-1800 snapshot into a fresh world and continue.
+    // Restore the half-way snapshot into a fresh world and continue.
     let (mut c, anim_c) = build(7);
     c.restore(&ra.snapshot_1800).unwrap();
     assert_eq!(
         c.world_hash(),
-        ra.hashes.iter().find(|h| h.0 == 1800).unwrap().1,
-        "the restored world is not the world at tick 1800"
+        ra.hashes.iter().find(|h| h.0 == half_tick).unwrap().1,
+        "the restored world is not the world at tick {half_tick}"
     );
-    let rc = run(&mut c, 1800, 3600);
+    let rc = run(&mut c, half_tick, ticks, half_tick);
     assert_eq!(
         rc.hashes,
         ra.hashes
             .iter()
             .copied()
-            .filter(|h| h.0 > 1800)
+            .filter(|h| h.0 > half_tick)
             .collect::<Vec<_>>(),
         "the restored world continues differently"
     );
@@ -154,9 +157,10 @@ fn a_3600_tick_walk_gives_the_same_hash_twice_and_after_a_restore_at_1800() {
 
     // The walk did something.
     assert_eq!(ra.states_seen, BTreeSet::from([0, 1]), "idle and move");
+    let min_footsteps = if full { 200 } else { 60 };
     assert!(
-        ra.footsteps > 200,
-        "footstep markers: {} in 3600 ticks",
+        ra.footsteps > min_footsteps,
+        "footstep markers: {} in {ticks} ticks",
         ra.footsteps
     );
     let mut travelled = Vec::new();
@@ -164,8 +168,9 @@ fn a_3600_tick_walk_gives_the_same_hash_twice_and_after_a_restore_at_1800() {
         let t = a.get::<Transform>(e).unwrap();
         travelled.push((t.position - start[i].position).length());
     }
+    let min_travel = if full { 3.0 } else { 0.8 };
     assert!(
-        travelled.iter().all(|&d| d > 3.0),
+        travelled.iter().all(|&d| d > min_travel),
         "root motion moved every walker: {travelled:?}"
     );
     let mut reached = 0;
@@ -181,13 +186,19 @@ fn a_3600_tick_walk_gives_the_same_hash_twice_and_after_a_restore_at_1800() {
         reached >= 2 * WALKERS as usize,
         "{reached} of {chains} chains reached their targets"
     );
+    let min_looks = if full { 10_000 } else { 2_000 };
     assert!(
-        ra.looks_clamped > 10_000 && ra.looks_free > 10_000,
+        ra.looks_clamped > min_looks && ra.looks_free > min_looks,
         "heads held at their angles {} times, free {} times",
         ra.looks_clamped,
         ra.looks_free
     );
-    assert!(ra.feet_locked > 1000, "feet held {} times", ra.feet_locked);
+    let min_feet_locked = if full { 1000 } else { 250 };
+    assert!(
+        ra.feet_locked > min_feet_locked,
+        "feet held {} times",
+        ra.feet_locked
+    );
     assert!(
         ra.spring_lag > 0.02,
         "springs lag {} m at most",
@@ -210,7 +221,7 @@ fn a_3600_tick_walk_gives_the_same_hash_twice_and_after_a_restore_at_1800() {
         .map(|(t, h)| format!("{{\"tick\":{t},\"world_hash\":\"{h:016x}\"}}"))
         .collect();
     let report = format!(
-        "{{\n  \"walkers\": {WALKERS},\n  \"ik_chains\": {chains},\n  \"ticks\": 3600,\n  \"profile\": \"{}\",\n  \"run_a\": [{}],\n  \"run_b_equal\": true,\n  \"restored_at_1800\": [{}],\n  \"graph_states_seen\": {:?},\n  \"footstep_events\": {},\n  \"chains_reached_at_3600\": {reached},\n  \"min_root_motion_travel_m\": {:.3}\n}}\n",
+        "{{\n  \"walkers\": {WALKERS},\n  \"ik_chains\": {chains},\n  \"ticks\": {ticks},\n  \"profile\": \"{}\",\n  \"run_a\": [{}],\n  \"run_b_equal\": true,\n  \"restored_at_{half_tick}\": [{}],\n  \"graph_states_seen\": {:?},\n  \"footstep_events\": {},\n  \"chains_reached_at_{ticks}\": {reached},\n  \"min_root_motion_travel_m\": {:.3}\n}}\n",
         if cfg!(debug_assertions) {
             "debug"
         } else {

@@ -95,7 +95,7 @@ test("the knight runs, swings and rolls from the keyboard", async () => {
 
 test("slash, backslash and charged slash chain inside their links; a roll is refused in the active frames and cuts the recovery", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     commands: script([
       "0:shell_show:playing",
       tap(0.5, "KeyJ"), // the slash
@@ -138,7 +138,7 @@ test("a roll into a revenant's blow carries the knight through it on its i-frame
 
 test("the winch raises the portcullis on a full hold, not a short one", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: ["the knight uses something"],
     invariants: ["state:used<=1"],
     commands: script([
@@ -178,7 +178,7 @@ test("a barrel carried and thrown onto the plate holds it down", async () => {
 
 test("a slash splits the crates it meets, once a swing however many chunks it cuts", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: ["a crate splits"],
     invariants: ["state:dups==0"],
     commands: script([

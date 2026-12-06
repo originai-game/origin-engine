@@ -6,7 +6,9 @@
 //! `OG_GFX_CAPTURE=1` (re)records every reference instead of comparing;
 //! `OG_GFX_CAPTURE=scene-a,scene-b` records only those scenes.
 
-use crate::harness::compare::{Comparison, RECORDING_TIER, broken, compare, tolerance_for};
+use crate::harness::compare::{
+    Comparison, RECORDING_TIER, broken, broken_frame, compare, tolerance_for,
+};
 use crate::registry::{self, GfxScene};
 use og_render::{FrameStats, RenderInfo, RenderTarget, Renderer, RgbaImage};
 use std::path::{Path, PathBuf};
@@ -71,6 +73,11 @@ pub fn references_dir() -> PathBuf {
 
 pub fn reference_path(tier: &str, scene: &str) -> PathBuf {
     references_dir().join(tier).join(format!("{scene}.png"))
+}
+
+/// Whether `OG_GFX_COMPARE=1` asks to load reference PNGs and run pixel/FLIP comparison.
+pub fn compare_requested() -> bool {
+    std::env::var_os("OG_GFX_COMPARE").is_some_and(|v| v == "1")
 }
 
 /// Whether `OG_GFX_CAPTURE` asks to record `scene`.
@@ -247,6 +254,30 @@ pub fn check_built_against(
     };
     if capture_requested(scene) {
         save_reference(&reference_path(&tier, scene), &rendered.image)?;
+        return Ok(report);
+    }
+    if (rendered.image.width, rendered.image.height) != (built.desc.width, built.desc.height)
+        || rendered.image.pixels.len()
+            != (rendered.image.width as usize * rendered.image.height as usize * 4)
+    {
+        return Err(format!(
+            "{report}: expected {}x{} frame, got {}x{} ({} bytes)",
+            built.desc.width,
+            built.desc.height,
+            rendered.image.width,
+            rendered.image.height,
+            rendered.image.pixels.len()
+        ));
+    }
+    if !compare_requested() {
+        if let Some(why) = broken_frame(&rendered.image.pixels) {
+            let actual_path = out_dir.join(&tier).join(format!("{scene}.actual.png"));
+            save_png(&actual_path, &rendered.image)?;
+            return Err(format!(
+                "{report}: {why}\n  actual    {}",
+                actual_path.display()
+            ));
+        }
         return Ok(report);
     }
     // Frame by frame, as every reference harness here: a tier without its

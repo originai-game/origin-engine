@@ -30,10 +30,5 @@ jsonschema = { version = "=0.63.2", default-features = false, optional = true }
 serde_path_to_error = { version = "0.1", optional = true }
 
 [[test]]
-name = "layers"
-path = "tests/layers.rs"
-
-[[test]]
-name = "source"
-path = "tests/source.rs"
-required-features = ["source"]
+name = "tests"
+path = "tests/it/main.rs"

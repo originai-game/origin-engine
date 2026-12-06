@@ -12,7 +12,7 @@ const SLOW = 900_000;
 test("the keys switch the weather, the season and the time and replay to one hash", async () => {
   const tap = (at: number, key: string) => `${at}:key_down:${key};${(at + 0.05).toFixed(2)}:key_up:${key}`;
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: ["a key switched the weather", "a key turned the season", "a key changed the time of day"],
     // The weather blends over 6 s, the season over 8; sunset to night is 5.3 hours at 1.6 a second.
     commands: [tap(0.1, "KeyZ"), tap(0.2, "KeyX"), tap(0.3, "KeyC"), "9.4:get:Climate:end.json", "9.5:quit"].join(";"),

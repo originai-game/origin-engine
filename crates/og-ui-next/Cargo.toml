@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 publish = false
 description = "og-ui's new core: a flat element arena, styles compiled to typed records, rune-taffy layout and quad paint."
+autotests = false
 
 [features]
 source = ["og-core/source"]
@@ -55,3 +56,7 @@ path = "scripts/gen_pack.rs"
 [[example]]
 name = "gen-tokens"
 path = "scripts/gen_tokens.rs"
+
+[[test]]
+name = "tests"
+path = "tests/it/main.rs"

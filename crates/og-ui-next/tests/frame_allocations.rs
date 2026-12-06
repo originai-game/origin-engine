@@ -6,15 +6,10 @@
 //! back for a new one to reuse (1420 a frame: every new number shaped and
 //! painted into empty vectors).
 
+use crate::support::Batch;
 use og_api::wire::UiHostTag;
 use og_ui_next::icons::IconAtlas;
 use og_ui_next::tree::{AnchorTarget, Sighting, Tree};
-mod support;
-use support::Batch;
-
-#[global_allocator]
-static HEAP: og_core::alloc::Counting<std::alloc::System> =
-    og_core::alloc::Counting(std::alloc::System);
 
 /// DamageNumbers' class, as hud/damage-numbers.tsx gives each number.
 const DAMAGE: &str = "-translate-x-1/2 animate-float text-[1.286rem] font-bold tabular-nums whitespace-nowrap text-fg text-shadow-tag";

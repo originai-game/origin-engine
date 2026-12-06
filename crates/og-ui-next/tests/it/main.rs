@@ -1,0 +1,17 @@
+#[global_allocator]
+static HEAP: og_core::alloc::Counting<std::alloc::System> =
+    og_core::alloc::Counting(std::alloc::System);
+
+#[path = "../support/mod.rs"]
+mod support;
+
+#[path = "../checkpoint.rs"]
+mod checkpoint;
+#[path = "../density.rs"]
+mod density;
+#[path = "../design_tokens.rs"]
+mod design_tokens;
+#[path = "../frame_allocations.rs"]
+mod frame_allocations;
+#[path = "../paint_tables.rs"]
+mod paint_tables;

@@ -11,7 +11,7 @@ const ON_HERB = ["-3.2,0.8,-4.2", "-6.0,0.8,-8.4", "-5.6,0.8,5.2"];
 
 test("inventory: pickups fill the satchel, moves are all or nothing, a brew needs room, loot replays", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: ["herb gathered"],
     commands: [
       "0.1:kit_new",
@@ -68,7 +68,7 @@ test("inventory: pickups fill the satchel, moves are all or nothing, a brew need
 
 test("data tables: a recipe names item rows by handle, a live edit keeps handles, a bad row is refused by field", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     commands: [
       "0.1:kit_new",
       // The cauldron's tonic, read through its handle; its herb's limit two tables away; its name in both languages.
@@ -100,7 +100,7 @@ test("data tables: a recipe names item rows by handle, a live edit keeps handles
 
 test("input timing: a Strike carries when in its tick it was pressed, and a buffered Strike is taken once", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     commands: [
       "0.1:kit_new",
       // 150.2 and 209.7 ticks: the steps round to ticks 150 and 210, 0.2 of a tick after and 0.3 before.

@@ -41,9 +41,13 @@ case "$1" in
     [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.resource-start"
     og_gpu_acquire_all "gate $1 ($PWD)" || exit 1
     [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.command-start" ;;
-  bun-native|bun-web|fixtures|showcase|looks|browser|web-reference|safari)
+  bun-native|fixtures|showcase|looks|browser)
     [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.resource-start"
-    og_gpu_acquire "gate $1 ($PWD)" || exit 1
+    og_gpu_acquire "gate $1 ($PWD)" 2048 || exit 1
+    [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.command-start" ;;
+  web-reference|safari)
+    [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.resource-start"
+    og_gpu_acquire "gate $1 ($PWD)" 4096 || exit 1
     [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.command-start" ;;
 esac
 case "$1" in
@@ -82,18 +86,70 @@ case "$1" in
   browser)
     require_web_ready browser || exit 1
     # packages/engine's test:browser is the one list of the browser tests;
-    # each runs even when one before it failed.
+    # each runs even when one before it failed. Shared-project tests
+    # (wire|player|export|unsupported) stay serialized on one lane while
+    # independent scripts run up to OG_BROWSER_JOBS (default 2) at a time.
     tests="$(bun -e 'console.log(require("./packages/engine/package.json").scripts["test:browser"])' | grep -o 'tests/web/[a-z0-9-]*\.ts')"
     [ -n "$tests" ] && rc=0 || { og_err "browser: packages/engine's test:browser names no tests/web file"; rc=1; }
     key="$(continuation_key browser)" || key=""
+    browser_jobs="${OG_BROWSER_JOBS:-2}"
+    serial_tests=()
+    parallel_tests=()
     for test in $tests; do
       name="${test##*/}"; name="${name%.ts}"
       if [ -n "$key" ] && bun scripts/gate/continuation.ts reuse browser "$name" "$key"; then continue; fi
-      if (cd packages/engine && bun "$test"); then
-        if [ -n "$key" ]; then
-          bun scripts/gate/continuation.ts pass browser "$name" "$key" || og_err "browser: could not write $name continuation receipt"
-        fi
+      case "$name" in
+        wire|player|export|unsupported) serial_tests+=("$test") ;;
+        *) parallel_tests+=("$test") ;;
+      esac
+    done
+    browser_dir="${GATE_LOGS:-${TMPDIR:-/tmp}}/browser"
+    mkdir -p "$browser_dir"
+    run_browser_one() {
+      local test="$1" name="${1##*/}" log
+      name="${name%.ts}"
+      log="$browser_dir/$name.log"
+      (cd packages/engine && bun "$test") > "$log" 2>&1
+      local trc=$?
+      printf '%s\n' "$trc" > "$browser_dir/$name.rc"
+      if [ "$trc" = 0 ] && [ -n "$key" ]; then
+        bun scripts/gate/continuation.ts pass browser "$name" "$key" || og_err "browser: could not write $name continuation receipt"
+      fi
+      return "$trc"
+    }
+    pids=()
+    if [ "${#serial_tests[@]}" -gt 0 ]; then
+      (
+        for t in "${serial_tests[@]}"; do
+          run_browser_one "$t" || true
+        done
+      ) &
+      pids+=($!)
+    fi
+    par_slots=$(( browser_jobs > 1 ? browser_jobs - ( ${#serial_tests[@]} > 0 ? 1 : 0 ) : 1 ))
+    running=0
+    par_pids=()
+    for t in "${parallel_tests[@]}"; do
+      if [ "$browser_jobs" -le 1 ]; then
+        run_browser_one "$t" || true
       else
+        run_browser_one "$t" &
+        par_pids+=($!)
+        running=$((running + 1))
+        if [ "$running" -ge "$par_slots" ]; then
+          wait "${par_pids[0]}" || true
+          if [ "${#par_pids[@]}" -gt 1 ]; then par_pids=("${par_pids[@]:1}"); else par_pids=(); fi
+          running=$((running - 1))
+        fi
+      fi
+    done
+    for pid in "${par_pids[@]:-}" "${pids[@]:-}"; do
+      [ -z "$pid" ] || wait "$pid" || true
+    done
+    for test in "${serial_tests[@]}" "${parallel_tests[@]}"; do
+      name="${test##*/}"; name="${name%.ts}"
+      [ -f "$browser_dir/$name.log" ] && cat "$browser_dir/$name.log"
+      if [ "$(cat "$browser_dir/$name.rc" 2>/dev/null || echo 1)" != 0 ]; then
         rc=1
       fi
     done ;;

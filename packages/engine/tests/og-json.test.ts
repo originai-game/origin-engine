@@ -17,8 +17,8 @@ declare const Bun: {
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(pkg, "..", "..");
-// No resident host: these tests pin output shapes, which a warm session does not change.
-const env = { ...process.env, OG_BIN: ogBin(), OG_ENGINE_PACKAGE: pkg, OG_RENDERER: "none", OG_SESSION: "0" };
+// Reuse the resident session across subcommands so repeated invocations skip cold host startup.
+const env = { ...process.env, OG_BIN: ogBin(), OG_ENGINE_PACKAGE: pkg, OG_RENDERER: "none" };
 let root = "";
 let game = "";
 
@@ -100,6 +100,7 @@ test("quits", async () => { expect((await runPlaytest({ commands: "0.1:quit" }))
   writeFileSync(join(game, "tests/a.og.ts"), playtest(true));
   writeFileSync(join(game, "tests/b.og.ts"), playtest(false));
   rmSync(join(game, "tests/smoke.og.ts"), { force: true });
+  rmSync(join(game, "tests/front.og.ts"), { force: true });
   const r = og("test", game, "--json");
   const events = lines(r.stdout);
   expect(events.map((e) => [e.event, e.playtest])).toEqual([["check", undefined], ["playtest", "a"], ["playtest", "b"], ["test", undefined]]);
@@ -244,6 +245,7 @@ export default og.game({
 test("a playtest's timings are absent with the reason without a renderer, and a budget on them is unchecked; a restart check names the first difference", () => {
   const original = join(game, "src/main.ts");
   rmSync(join(game, "tests/smoke.og.ts"), { force: true });
+  rmSync(join(game, "tests/front.og.ts"), { force: true });
   rmSync(join(game, "tests/a.og.ts"), { force: true });
   writeFileSync(join(game, "tests/budget.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";

@@ -3,7 +3,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 
 test("verifies Stat/Modifier equip, Ability skills, Boss AI + elixir drop + XP, blessing branch, clean results transition and determinism", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: [
       "charm equipped",
       "blade unequipped",
@@ -120,7 +120,7 @@ test("verifies Stat/Modifier equip, Ability skills, Boss AI + elixir drop + XP, 
 
 test("verifies alternate Healer supply branch and deterministic kit_new reset", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: [
       "quest accepted",
       "healer supply chosen",

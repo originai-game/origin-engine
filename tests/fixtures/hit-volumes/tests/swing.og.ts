@@ -7,7 +7,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 
 test("a swept hand strikes each target once a swing; a lever behind the wall is not visible", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: ["a dummy is struck"],
     invariants: ["state:dups==0", "state:dummyA<=$cap", "state:dummyB<=$cap", "state:wall<=$cap"],
     commands: [

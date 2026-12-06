@@ -19,26 +19,30 @@ use support::pile::{self, BODIES, PileStats};
 fn the_pile_is_deterministic_and_a_restore_at_tick_1800_ends_in_the_same_world() {
     #[allow(clippy::disallowed_methods)] // reports the test's own run time
     let started = Instant::now();
+    let full = matches!(std::env::var("OG_GATE_ALL").as_deref(), Ok("1"))
+        || std::env::var_os("OG_PHYSICS_PILE_REPORT").is_some();
+    let ticks: u32 = if full { 3600 } else { 1200 };
+    let half_tick = ticks / 2;
     // The second run goes on its own thread (a world is Send); it is the
     // same simulation either way.
-    let second = std::thread::spawn(|| {
+    let second = std::thread::spawn(move || {
         let (mut b, _pb) = pile::build(42);
         let start = b.world_hash();
-        pile::run(&mut b, 3600);
+        pile::run(&mut b, ticks);
         (start, b)
     });
     let (mut a, _pa) = pile::build(42);
     let start_hash = a.world_hash();
 
-    pile::run(&mut a, 1800);
+    pile::run(&mut a, half_tick);
     let half = a.snapshot();
     let half_hash = a.world_hash();
-    pile::run(&mut a, 1800);
+    pile::run(&mut a, half_tick);
     let a_secs = started.elapsed().as_secs_f64();
 
     let (b_start, b) = second.join().unwrap();
     assert_eq!(b_start, start_hash);
-    assert_eq!(a.time().tick, 3600);
+    assert_eq!(a.time().tick, u64::from(ticks));
     assert_eq!(
         a.world_hash(),
         b.world_hash(),
@@ -47,19 +51,24 @@ fn the_pile_is_deterministic_and_a_restore_at_tick_1800_ends_in_the_same_world()
     assert_eq!(a.snapshot(), b.snapshot());
 
     // A fresh world (another seed: the snapshot carries the rng) restored at
-    // tick 1800 ends in the same world as the uninterrupted run.
+    // `half_tick` ends in the same world as the uninterrupted run.
     let (mut c, _pc) = pile::build(99);
     c.restore(&half).unwrap();
     assert_eq!(c.world_hash(), half_hash);
-    pile::run(&mut c, 1800);
-    assert_eq!(c.time().tick, 3600);
+    pile::run(&mut c, half_tick);
+    assert_eq!(c.time().tick, u64::from(ticks));
     assert_eq!(c.world_hash(), a.world_hash(), "the restored run diverged");
 
-    // The minute did something: bodies collided, crossed the sensor and churned.
+    // The run did something: bodies collided, crossed the sensor and churned.
     let stats = *a.resource::<PileStats>().unwrap();
-    assert!(stats.started > 1_000 && stats.ended > 500, "{stats:?}");
+    let min_started = if full { 1_000 } else { 250 };
+    let min_ended = if full { 500 } else { 100 };
+    assert!(
+        stats.started > min_started && stats.ended > min_ended,
+        "{stats:?}"
+    );
     assert!(stats.entered > 0 && stats.exited > 0, "{stats:?}");
-    assert_eq!(stats.churned, 180, "{stats:?}");
+    assert_eq!(stats.churned, u64::from(ticks / 20), "{stats:?}");
     assert_ne!(a.world_hash(), start_hash);
     let bodies = a
         .query(&og_ecs::QueryDesc::new().read::<RigidBody>())
@@ -76,7 +85,7 @@ fn the_pile_is_deterministic_and_a_restore_at_tick_1800_ends_in_the_same_world()
 
     let total = started.elapsed().as_secs_f64();
     let report = format!(
-        "{{\"bodies\":{BODIES},\"ticks\":3600,\"seed\":42,\"hash_tick_0\":\"{start_hash:016x}\",\"hash_tick_1800\":\"{half_hash:016x}\",\"hash_tick_3600\":\"{:016x}\",\"hash_tick_3600_restored\":\"{:016x}\",\"stats\":{{\"collision_started\":{},\"collision_ended\":{},\"sensor_entered\":{},\"sensor_exited\":{},\"churned\":{}}},\"first_run_seconds\":{a_secs:.3},\"ms_per_tick\":{:.3},\"test_seconds\":{total:.3},\"profile\":\"{}\"}}\n",
+        "{{\"bodies\":{BODIES},\"ticks\":{ticks},\"seed\":42,\"hash_tick_0\":\"{start_hash:016x}\",\"hash_tick_{half_tick}\":\"{half_hash:016x}\",\"hash_tick_{ticks}\":\"{:016x}\",\"hash_tick_{ticks}_restored\":\"{:016x}\",\"stats\":{{\"collision_started\":{},\"collision_ended\":{},\"sensor_entered\":{},\"sensor_exited\":{},\"churned\":{}}},\"first_run_seconds\":{a_secs:.3},\"ms_per_tick\":{:.3},\"test_seconds\":{total:.3},\"profile\":\"{}\"}}\n",
         a.world_hash(),
         c.world_hash(),
         stats.started,
@@ -84,7 +93,7 @@ fn the_pile_is_deterministic_and_a_restore_at_tick_1800_ends_in_the_same_world()
         stats.entered,
         stats.exited,
         stats.churned,
-        a_secs * 1000.0 / 3600.0,
+        a_secs * 1000.0 / ticks as f64,
         if cfg!(debug_assertions) {
             "debug"
         } else {

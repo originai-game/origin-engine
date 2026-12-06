@@ -6,11 +6,10 @@
 //! icon, a bouncing label, a pulsing badge and a faded panel of two
 //! children, under the default pack and a real face.
 
+use crate::support::Batch;
 use og_api::wire::UiHostTag;
 use og_ui_next::icons::IconAtlas;
 use og_ui_next::tree::Tree;
-mod support;
-use support::Batch;
 
 /// The default pack's classes at 1280x720 and 1.5 device px a CSS px.
 fn pack_tree() -> Tree {

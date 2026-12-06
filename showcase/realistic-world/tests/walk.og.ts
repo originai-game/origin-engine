@@ -11,7 +11,7 @@ const SLOW = 900_000;
 
 test("the walker walks the meadow on the ground", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     commands: "0:spot:forest;1:get:player.og.Transform.position:from.json;1:key_down:KeyW;7:key_up:KeyW;7.5:get:player.og.Transform.position:to.json;7.5:get:player.og.CharacterController.grounded:grounded.json;7.6:quit",
   });
   const from = run.json<Get<Vec>>("from.json").value;

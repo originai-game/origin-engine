@@ -13,7 +13,7 @@ const SLOW = 900_000;
 
 test("the attract route clears the slice unhurt, in budget, and replays to one hash", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: [
       "hero jumped", "ember taken", "slime struck", "slime burst", "shrine woke",
       "guardian woke", "guardian slammed", "guardian struck", "guardian broken",

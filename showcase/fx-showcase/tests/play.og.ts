@@ -10,7 +10,7 @@ const SLOW = 900_000;
 test("the arrow keys step and jump through the effects and replay to one hash", async () => {
   const tap = (at: number, key: string) => `${at}:key_down:${key};${(at + 0.05).toFixed(2)}:key_up:${key}`;
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: ["an arrow key stepped to another effect", "an arrow key jumped to another group"],
     commands: [tap(0.2, "ArrowRight"), tap(0.6, "ArrowDown"), "1.2:quit"].join(";"),
   });

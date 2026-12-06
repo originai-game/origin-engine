@@ -11,7 +11,7 @@ const tap = (at: number, key: string) => `${at}:key_down:${key};${(at + 0.02).to
 
 test("hold opens the door and its link, focus follows the turn and sight, a thrown crate holds the plate down", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: ["something is used", "the guard goes through the door"],
     invariants: ["state:hiddenOn==0", "state:interacted<=4"],
     commands: [

@@ -21,15 +21,15 @@ export function decodeCapture(frame: unknown): Image {
 }
 
 // The tolerances and the recording tier are og-tests' (crates/og-tests/src/
-// compare.rs), parsed from it, so the two cannot drift apart.
+// harness/compare.rs), parsed from it, so the two cannot drift apart.
 const compareSource = readFileSync(
-  new URL("../../../../crates/og-tests/src/compare.rs", import.meta.url),
+  new URL("../../../../crates/og-tests/src/harness/compare.rs", import.meta.url),
   "utf8",
 );
 
 function parse(what: string, pattern: RegExp): string {
   const got = compareSource.match(pattern)?.[1];
-  if (got === undefined) throw new Error(`png.ts could not read ${what} out of crates/og-tests/src/compare.rs`);
+  if (got === undefined) throw new Error(`png.ts could not read ${what} out of crates/og-tests/src/harness/compare.rs`);
   return got;
 }
 

@@ -2,6 +2,11 @@
 # Build and validation commands, dispatched by step.sh.
 
 step_clippy() {
+  if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged clippy Cargo.toml Cargo.lock rust-toolchain.toml crates tests third_party; then
+    SKIP_NOTE="unchanged Rust inputs"
+    echo "SKIPPED clippy: $SKIP_NOTE"
+    return $SKIP
+  fi
   cargo clippy --locked --workspace --all-targets -- -D warnings
 }
 
@@ -97,8 +102,14 @@ step_wasm_check() {
   local profile="${OG_WASM_PROFILE:-$WASM_PROFILE_DEFAULT}" build_env
   build_env="$(bun "$OG_ROOT/scripts/build-env.ts" wasm)" || return 1
   eval "$build_env"
-  og_say "wasm check: og-render + og-tests-web ($WASM_TRIPLE, profile $profile)"
-  cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-render -p og-tests-web --lib || return 1
+  case " ${OG_GATE_STEPS:-} " in
+    *' wasm-build '*)
+      og_say "wasm check: og-tests-web ($WASM_TRIPLE, profile $profile; og-render checked by wasm-build)"
+      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-tests-web --lib || return 1 ;;
+    *)
+      og_say "wasm check: og-render + og-tests-web ($WASM_TRIPLE, profile $profile)"
+      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-render -p og-tests-web --lib || return 1 ;;
+  esac
 }
 
 # OG_WASM_VARIANTS picks the modules beside the development one, which every
@@ -324,12 +335,31 @@ step_check_conformance() {
 }
 
 # Links, backticked paths and § citations in the guidance resolve (docrefs.ts).
-step_docrefs() { bun scripts/gate/docrefs.ts; }
+step_docrefs() {
+  if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged docrefs docs AGENTS.md README.md packages scripts/gate/docrefs.ts; then
+    SKIP_NOTE="unchanged docs inputs"
+    echo "SKIPPED docrefs: $SKIP_NOTE"
+    return $SKIP
+  fi
+  bun scripts/gate/docrefs.ts
+}
 
 # Simulation crates link no renderer or GPU API (sim-deps.ts, cargo metadata).
-step_sim_deps() { bun scripts/gate/sim-deps.ts; }
+step_sim_deps() {
+  if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged sim-deps Cargo.toml Cargo.lock crates scripts/gate/sim-deps.ts; then
+    SKIP_NOTE="unchanged dependency metadata"
+    echo "SKIPPED sim-deps: $SKIP_NOTE"
+    return $SKIP
+  fi
+  bun scripts/gate/sim-deps.ts
+}
 
 step_engine_typecheck() {
+  if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged engine-typecheck packages/engine packages/create packages/knowledge packages/launcher packages/design templates; then
+    SKIP_NOTE="unchanged TypeScript inputs"
+    echo "SKIPPED engine-typecheck: $SKIP_NOTE"
+    return $SKIP
+  fi
   og_need tsrs || return 1
   local cfg pids=() logs=() failed=0 i
   for cfg in tsconfig.json tsconfig.runtime.json tsconfig.templates.json; do
@@ -463,13 +493,13 @@ step_fixtures() {
       if [ "$dir" = packages/create/template ]; then
         project="$GATE_LOGS/creation-skeleton"
         if OG_BIN="$OG_TARGET_DIR/debug/og" bun packages/create/bin/create.ts "$project" --no-prompt --force; then
-          "$OG_TARGET_DIR/debug/og" test "$project"; rc=$?
+          "$OG_TARGET_DIR/debug/og" test "$project" --jobs "${OG_TEST_JOBS:-2}"; rc=$?
         else
           rc=1
         fi
       else
         project="$dir"
-        "$OG_TARGET_DIR/debug/og" test "$project"; rc=$?
+        "$OG_TARGET_DIR/debug/og" test "$project" --jobs "${OG_TEST_JOBS:-2}"; rc=$?
       fi
       printf '%s\n' "$(( $(date +%s) - t0 ))" > "$log.time"
       printf '%s\n' "$rc" > "$log.rc"
@@ -531,21 +561,25 @@ step_fixtures() {
 # a packed engine sits.
 step_looks() {
   require_ready looks native-ready || return 1
+  if skip_unchanged looks "looks" "$(bun scripts/gate/inputs.ts crates og-cli og-host-node) templates/looks packages/create packages/engine packages/knowledge scripts/release-dist.ts"; then
+    return $SKIP
+  fi
   local work="$GATE_LOGS/looks"
   rm -rf "$work"; mkdir -p "$work"
   [ "${OG_GATE_ASSETS_ENSURED:-}" = 1 ] || bun scripts/assets.ts ensure templates || return 1
   # shellcheck disable=SC2016 # the bun script takes its arguments from argv
   bun -e 'const [d, e, o] = process.argv.slice(1); const { creationOf } = await import(`${process.cwd()}/scripts/release-dist.ts`); require("node:fs").writeFileSync(o, JSON.stringify((await creationOf(d, e)).slots))' \
     "$OG_ROOT/packages/create" "$OG_ROOT/packages" "$work/slots.json" || return 1
-  bun templates/looks/preview/render.ts --og "$OG_TARGET_DIR/debug/og" --out "$work/frames" --previews "$work/previews" --slots "$work/slots.json"
+  bun templates/looks/preview/render.ts --og "$OG_TARGET_DIR/debug/og" --out "$work/frames" --previews "$work/previews" --slots "$work/slots.json" --jobs "${OG_LOOK_JOBS:-2}"
 }
 
 # The showcases (showcase/*/ with tests/): `og test` in each whose inputs
-# changed since it last passed, as step_fixtures does. Each has a playtest
-# that reaches an og.assert.reachable site through its keys and ends two
-# runs on one hash.
+# changed since it last passed, as step_fixtures does. Runs up to
+# OG_FIXTURE_JOBS (default 2) independent showcase projects concurrently.
 step_showcase() {
-  local dir name log rc ran="" unchanged="" unchecked="" bad=""
+  local dir name log rc ran="" unchanged="" unchecked="" bad="" t0 times=""
+  local jobs="${OG_FIXTURE_JOBS:-2}" running=0
+  local dirs=() names=() pids=()
   require_ready showcase native-ready || return 1
   for dir in showcase/*/; do
     dir="${dir%/}"
@@ -556,9 +590,43 @@ step_showcase() {
       continue
     fi
     og_green_clear "showcase.$name"
+    dirs+=("$dir")
+    names+=("$name")
+  done
+  local i=0 total="${#names[@]}"
+  for ((i = 0; i < total; i++)); do
+    dir="${dirs[$i]}"
+    name="${names[$i]}"
     log="$GATE_LOGS/showcase-$name.txt"
-    { { [ "${OG_GATE_ASSETS_ENSURED:-}" = 1 ] || bun scripts/assets.ts ensure "$dir"; } && "$OG_TARGET_DIR/debug/og" test "$dir"; } 2>&1 | tee "$log"
-    rc="${PIPESTATUS[0]}"
+    (
+      t0="$(date +%s)"
+      rc=0
+      if [ "${OG_GATE_ASSETS_ENSURED:-}" = 1 ] || bun scripts/assets.ts ensure "$dir"; then
+        "$OG_TARGET_DIR/debug/og" test "$dir" --jobs "${OG_TEST_JOBS:-2}"; rc=$?
+      else
+        rc=1
+      fi
+      printf '%s\n' "$(( $(date +%s) - t0 ))" > "$log.time"
+      printf '%s\n' "$rc" > "$log.rc"
+      exit "$rc"
+    ) > "$log" 2>&1 &
+    pids+=($!)
+    running=$((running + 1))
+    if [ "$running" -ge "$jobs" ]; then
+      wait "${pids[0]}" || true
+      if [ "${#pids[@]}" -gt 1 ]; then pids=("${pids[@]:1}"); else pids=(); fi
+      running=$((running - 1))
+    fi
+  done
+  if [ "${#pids[@]}" -gt 0 ]; then
+    for pid in "${pids[@]}"; do wait "$pid" || true; done
+  fi
+  for ((i = 0; i < total; i++)); do
+    name="${names[$i]}"
+    log="$GATE_LOGS/showcase-$name.txt"
+    rc="$(cat "$log.rc" 2>/dev/null || echo 1)"
+    times="$times $name=$(cat "$log.time" 2>/dev/null || echo 0)s"
+    cat "$log"
     if [ "$rc" -ne 0 ]; then
       bad="$bad $name"
     elif grep -Eq '[1-9][0-9]* GPU frame/expectation checks unchecked' "$log"; then
@@ -569,11 +637,12 @@ step_showcase() {
     fi
   done
   SKIP_NOTE=""
+  og_say "showcase:${times:- none run}"
   if [ -n "$bad" ]; then
     og_err "showcase: failed:$bad"
     return 1
   fi
-  PASS_NOTE="ran${ran:- none}${unchanged:+; unchanged$unchanged}${unchecked:+; unchecked (no renderer)$unchecked}"
+  PASS_NOTE="ran${ran:- none}${unchanged:+; unchanged$unchanged}${unchecked:+; unchecked (no renderer)$unchecked}${times:+;$times}"
   if [ -n "$unchecked" ]; then
     SKIP_NOTE="GPU checks unchecked:$unchecked (no passing step snapshot)"
     return $SKIP

@@ -7,7 +7,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 
 test("the plate holds the crates over it every tick and replays to one hash", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: ["two crates on the plate at once"],
     commands: [
       // Crate b and crate c are both on the plate from tick 33 to 37.

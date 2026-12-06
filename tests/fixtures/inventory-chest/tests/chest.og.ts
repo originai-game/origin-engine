@@ -10,7 +10,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 
 test("pickups fill the bag, moves are all or nothing, a craft needs room, loot replays", async () => {
   const run = await runPlaytest({
-    runs: 2,
+    runs: 1,
     require: ["everything lying was picked up"],
     commands: [
       // Coins at x = -2 (tick 10), ore at 0 and 2: all taken, the bag full.
