@@ -29,8 +29,8 @@ pub mod system;
 pub use flow::FlowField;
 pub use grid::{Algorithm, BLOCKED, Grid, GridPath, Scratch};
 pub use mesh::{
-    Filter, Heightfield, Link, LinkKind, MeshPath, NavMesh, NavParams, NavRayHit, Obstacle,
-    PathLink, PathScratch, Poly, PolyRef, Shape, Span, Tile,
+    Filter, Heightfield, Link, LinkKind, MeshPath, NavMesh, NavMeshFact, NavParams, NavRayHit,
+    Obstacle, PathLink, PathScratch, Poly, PolyRef, Shape, Span, Tile,
 };
 pub use system::{
     Crowd, Nav, NavAgent, NavDesc, NavFilter, NavLinkReached, NavSystem, Navs, OFF_PATH,

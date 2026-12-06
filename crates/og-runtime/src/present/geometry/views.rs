@@ -3,7 +3,7 @@
 use super::*;
 
 /// The debug views (`render.DebugView`), by variant index.
-pub(super) const VIEWS: [&str; 18] = [
+pub(super) const VIEWS: [&str; 28] = [
     "none",
     "physics",
     "nav",
@@ -22,6 +22,16 @@ pub(super) const VIEWS: [&str; 18] = [
     "terrainMip",
     "terrainProjection",
     "terrainDensity",
+    "normals",
+    "roughnessMetalness",
+    "linearDepth",
+    "wireframe",
+    "overdraw",
+    "motionVectors",
+    "reactiveMask",
+    "oitHeatmap",
+    "clusterLights",
+    "ambientOcclusion",
 ];
 
 /// The renderer's own view for a debug view drawn in place of the lit
@@ -30,11 +40,11 @@ pub(super) fn render_view(view: &str) -> og_render::DebugView {
     use og_render::DebugView as V;
     match view {
         "cascades" => V::Cascades,
-        "ao" => V::AmbientOcclusion,
+        "ao" | "ambientOcclusion" => V::AmbientOcclusion,
         "albedo" => V::Albedo,
         "iblDiffuse" => V::IblDiffuse,
         "iblSpecular" => V::IblSpecular,
-        "direct" => V::DirectLight,
+        "direct" | "directLight" => V::DirectLight,
         "aoDepth" => V::AoDepth,
         "aoRaw" => V::AoRaw,
         "terrain" => V::Terrain,
@@ -42,6 +52,16 @@ pub(super) fn render_view(view: &str) -> og_render::DebugView {
         "terrainMip" => V::TerrainMip,
         "terrainProjection" => V::TerrainProjection,
         "terrainDensity" => V::TerrainDensity,
+        "normals" => V::Normals,
+        "roughnessMetalness" => V::RoughnessMetalness,
+        "linearDepth" => V::LinearDepth,
+        "wireframe" => V::Wireframe,
+        "overdraw" => V::Overdraw,
+        "motionVectors" => V::MotionVectors,
+        "reactiveMask" => V::ReactiveMask,
+        "oitHeatmap" => V::OitHeatmap,
+        "clusterLights" => V::ClusterLights,
+        "lod" => V::Lod,
         _ => V::None,
     }
 }

@@ -36,6 +36,7 @@ pub mod camera;
 pub mod clusters;
 pub mod crown;
 pub mod custom;
+pub mod debug_view;
 pub mod effect;
 pub mod effects;
 pub mod environment;
@@ -65,6 +66,7 @@ pub mod shapes;
 pub mod skin;
 pub mod sprite_hooks;
 pub mod targets;
+pub mod telemetry;
 pub mod terrain;
 pub mod terrain_error;
 pub mod terrain_tiles;
@@ -74,6 +76,7 @@ pub mod ui;
 
 pub use clusters::{CLUSTER_GRID, MAX_CLUSTER_LIGHTS, MAX_LIGHTS};
 pub use custom::FULL_SHADER_ENTRIES;
+pub use debug_view::DebugView;
 pub use effect::{
     EFFECT_DRIVERS, EFFECT_PARAMS, EffectChannel, EffectMaterial, EffectMaterialHandle, EffectMesh,
     EffectRing, EffectTexture, EffectUv, EffectValue, Erosion, Flow, Fresnel, effect_cylinder,
@@ -101,6 +104,10 @@ pub use scene::*;
 pub use shader_capability::{Capability, Holds, Shading, WEATHER_SURFACE_STUB, assemble};
 pub use shader_source::*;
 pub use targets::{TargetFormat, TargetKind, TargetTexture};
+pub use telemetry::{
+    FrameTelemetry, FrameTelemetryParams, GpuTelemetryHeader, LumaPercentiles, PassTimingFact,
+    TELEMETRY_BUFFER_BYTES, TELEMETRY_HIST_BINS, TELEMETRY_MAX_LOG2_LUMA, TELEMETRY_MIN_LOG2_LUMA,
+};
 pub use terrain::stamp as terrain_stamp;
 pub use terrain::{
     DEFAULT_TERRAIN_BUDGET, MAX_TERRAIN_LAYERS, MAX_TERRAIN_LEVELS, TerrainControl, TerrainData,

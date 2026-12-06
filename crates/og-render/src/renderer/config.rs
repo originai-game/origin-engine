@@ -894,6 +894,14 @@ pub struct FrameStats {
     /// yet). 0 without the linked lists.
     pub transparency_fallback_pixels: u32,
     pub transparency_fallback_lag: u32,
+    /// Bindless uber-shader draw calls submitted this frame.
+    pub bindless_draws: u32,
+    /// Batches that fell back to standard PBR while a bindless pipeline compiled.
+    pub bindless_fallback_draws: u32,
+    /// Number of retained data-texture uploads clamped to device `max_texels`.
+    pub upload_truncations: u32,
+    /// True when the frame bailed out early because the surface was `COVERED`.
+    pub covered_skipped: bool,
 }
 
 /// A frame's order-independent transparency, as the hosts keep it for the

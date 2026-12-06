@@ -242,6 +242,10 @@ pub(crate) struct PassDecisions<'a> {
     pub screen_blur: bool,
     pub custom_posts: u32,
     pub auto_exposure: bool,
+    /// Development-only one-shot telemetry histogram meter pass when manual
+    /// exposure is active (`#[cfg(not(feature = "publish"))]`).
+    #[cfg(not(feature = "publish"))]
+    pub telemetry_meter: bool,
     pub bloom: bool,
     /// The bloom chain in compute (`bloom_spd.rs`, with Caps::COMPUTE).
     pub compute_bloom: bool,
@@ -414,6 +418,11 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
         // Every auto exposure adapts (at once at speed 0), which the next
         // frame's TAA reads as its pre-exposure.
         push(FramePass::Adapt);
+    } else {
+        #[cfg(not(feature = "publish"))]
+        if d.telemetry_meter && caps.contains(Caps::COMPUTE) {
+            push(FramePass::Meter);
+        }
     }
     // The lens flare reads the chain's first level before the upsamples
     // add onto it: with bloom off, the prefilter runs for it alone.

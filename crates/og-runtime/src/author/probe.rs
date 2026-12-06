@@ -623,6 +623,11 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
         if let Ok(eng) = engine(id) {
             crate::engine::invariants::after_tick(&eng, world);
         }
+        // Seam 5 dev-only diagnostic mirrors (ChangeTick diff + 4096-entry
+        // event ring buffer). Strictly outside StateScope::Sim and never
+        // included in world_hash.
+        #[cfg(not(feature = "publish"))]
+        crate::author::seam5::after_tick(id, world);
     }));
     // A tick that would load a cell whose sub-scene's pack has not landed
     // is held (G3-3); then og.net's lockstep holds it until every player's
@@ -1017,22 +1022,12 @@ pub(crate) fn attach(eng: &Engine, backend: Option<Box<dyn crate::RenderBackend>
     }
 }
 
-/// The engine modules beyond the core: the split modules the web loads on
-/// first use, by their names in the split's own list. Every build carries
-/// all of them (natively linked, on the web loaded when a game calls in).
+/// The explicit async capability modules beyond `og-core.wasm`.
 pub(crate) fn modules() -> Vec<String> {
-    let split: Value = serde_json::from_str(include_str!(
-        "../../../../packages/engine/scripts/wasm-modules.json"
-    ))
-    .expect("wasm-modules.json is JSON");
-    let mut names: Vec<String> = split["modules"]
-        .as_object()
-        .expect("wasm-modules.json names its modules")
-        .keys()
-        .cloned()
-        .collect();
-    names.sort();
-    names
+    crate::capability::CapabilityId::ALL
+        .iter()
+        .map(|c| c.as_str().to_string())
+        .collect()
 }
 
 /// The wall clock, for timings only.

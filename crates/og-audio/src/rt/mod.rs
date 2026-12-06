@@ -6,5 +6,6 @@ pub mod ring;
 
 pub use decode_worker::AudioDecodeWorker;
 pub use ring::{
-    AtomicMixStats, AudioRtBus, BusMeterSnapshot, DecodeRequest, DecodeResponse, SpscRing,
+    AtomicMixStats, AudioRtBus, BusMeterFact, BusMeterSnapshot, DecodeRequest, DecodeResponse,
+    SpscRing,
 };

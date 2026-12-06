@@ -1,11 +1,13 @@
-//! Compute 256-bin luminance histogram auto-exposure
-//! (`exposure_hist.wgsl`): in place of the fragment meter and its
-//! reductions, one compute pass (the histogram and its mean over the
-//! window, exposure_meter.wgsl, as the fragment meter takes it). Its
-//! parameters ([`ExposureHistPass::params`]) are the fragment meter's too.
+//! Compute 256-bin luminance histogram auto-exposure (`exposure_hist.wgsl`)
+//! with piggybacked 20-byte `GpuTelemetryHeader` readback (`Seam 5`).
+//!
+//! In `publish` builds the telemetry staging buffer and readback path are
+//! completely compiled out (zero binary or memory overhead).
 
 use super::fsr::{self, B};
 use crate::deferred::Deferred;
+#[cfg(not(feature = "publish"))]
+use std::sync::{Arc, Mutex};
 
 pub(super) fn raster_pipeline(
     device: &wgpu::Device,
@@ -83,6 +85,136 @@ struct HistParams {
     window: [f32; 4],
 }
 
+#[cfg(not(feature = "publish"))]
+#[derive(Default)]
+struct TelemetryState {
+    requested: bool,
+    copied: bool,
+    mapping: bool,
+    mapped_ok: bool,
+    size: (u32, u32),
+    latest: Option<Vec<u8>>,
+}
+
+#[cfg(not(feature = "publish"))]
+struct TelemetryReadback {
+    staging: wgpu::Buffer,
+    state: Arc<Mutex<TelemetryState>>,
+}
+
+#[cfg(not(feature = "publish"))]
+impl TelemetryReadback {
+    fn new(device: &wgpu::Device) -> Self {
+        let staging = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("exposure telemetry readback"),
+                size: og_render_data::TELEMETRY_BUFFER_BYTES as u64,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        );
+        Self {
+            staging,
+            state: Arc::new(Mutex::new(TelemetryState::default())),
+        }
+    }
+
+    fn request(&self) {
+        if let Ok(mut s) = self.state.lock() {
+            s.requested = true;
+        }
+    }
+
+    fn is_requested(&self) -> bool {
+        self.state.lock().is_ok_and(|s| s.requested)
+    }
+
+    fn take_copy_trigger(&self, size: (u32, u32)) -> bool {
+        let Ok(mut s) = self.state.lock() else {
+            return false;
+        };
+        if s.requested && !s.copied && !s.mapping {
+            s.requested = false;
+            s.copied = true;
+            s.size = size;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn after_submit(&self) {
+        let should_map = {
+            let Ok(mut s) = self.state.lock() else {
+                return;
+            };
+            if s.copied && !s.mapping {
+                s.copied = false;
+                s.mapping = true;
+                s.mapped_ok = false;
+                true
+            } else {
+                false
+            }
+        };
+        if !should_map {
+            return;
+        }
+        let state = self.state.clone();
+        crate::traffic::map_async(&self.staging.slice(..), wgpu::MapMode::Read, move |res| {
+            if let Ok(mut s) = state.lock() {
+                s.mapped_ok = res.is_ok();
+            }
+        });
+    }
+
+    fn drain_mapped(&self, exposure_ev100: f32) -> Option<og_render_data::FrameTelemetry> {
+        let (ready, size) = {
+            let s = self.state.lock().ok()?;
+            if s.mapping && s.mapped_ok {
+                (true, s.size)
+            } else {
+                (false, s.size)
+            }
+        };
+        if ready {
+            if let Ok(view) = self.staging.slice(..).get_mapped_range() {
+                let bytes = view.to_vec();
+                drop(view);
+                self.staging.unmap();
+                if let Ok(mut s) = self.state.lock() {
+                    s.mapping = false;
+                    s.mapped_ok = false;
+                    s.latest = Some(bytes);
+                }
+            } else {
+                self.staging.unmap();
+                if let Ok(mut s) = self.state.lock() {
+                    s.mapping = false;
+                    s.mapped_ok = false;
+                }
+            }
+        }
+        let s = self.state.lock().ok()?;
+        let bytes = s.latest.as_deref()?;
+        og_render_data::FrameTelemetry::from_gpu_bytes(bytes, size.0, size.1, exposure_ev100)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn finish(
+        &self,
+        device: &wgpu::Device,
+        exposure_ev100: f32,
+    ) -> Option<og_render_data::FrameTelemetry> {
+        let in_flight = self.state.lock().is_ok_and(|s| s.mapping && !s.mapped_ok);
+        if in_flight {
+            let _ = crate::traffic::poll(device, wgpu::PollType::wait_indefinitely());
+        }
+        self.drain_mapped(exposure_ev100)
+    }
+}
+
 pub(crate) struct ExposureHistPass {
     layout: wgpu::BindGroupLayout,
     histogram: Deferred<wgpu::ComputePipeline>,
@@ -90,6 +222,8 @@ pub(crate) struct ExposureHistPass {
     params: wgpu::Buffer,
     bins: wgpu::Buffer,
     subgroup: bool,
+    #[cfg(not(feature = "publish"))]
+    telemetry: TelemetryReadback,
 }
 
 impl ExposureHistPass {
@@ -147,14 +281,18 @@ impl ExposureHistPass {
                 mapped_at_creation: false,
             },
         );
-        // Zero-initialized 256 x u32 atomic histogram; `cs_average` zeros it
-        // back to 0 at the end of every frame via `atomicExchange`.
+        // Zero-initialized 20B GpuTelemetryHeader + 256 x u32 atomic histogram (1,044 B);
+        // `cs_average` zeros all 261 words back to 0 at the end of every frame.
+        #[cfg(not(feature = "publish"))]
+        let bins_usage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC;
+        #[cfg(feature = "publish")]
+        let bins_usage = wgpu::BufferUsages::STORAGE;
         let bins = crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
                 label: Some("exposure hist bins"),
-                size: 256 * 4,
-                usage: wgpu::BufferUsages::STORAGE,
+                size: og_render_data::TELEMETRY_BUFFER_BYTES as u64,
+                usage: bins_usage,
                 mapped_at_creation: false,
             },
         );
@@ -174,7 +312,44 @@ impl ExposureHistPass {
             params,
             bins,
             subgroup,
+            #[cfg(not(feature = "publish"))]
+            telemetry: TelemetryReadback::new(device),
         }
+    }
+
+    /// Requests a one-shot 1,044-byte GPU telemetry readback on the next metered frame.
+    #[cfg(not(feature = "publish"))]
+    pub fn request_telemetry(&self) {
+        self.telemetry.request();
+    }
+
+    /// Whether a telemetry readback has been requested for the upcoming frame.
+    #[cfg(not(feature = "publish"))]
+    pub fn telemetry_requested(&self) -> bool {
+        self.telemetry.is_requested()
+    }
+
+    /// Starts async map on the telemetry staging buffer if copied during this frame.
+    #[cfg(not(feature = "publish"))]
+    pub fn after_submit(&self) {
+        self.telemetry.after_submit();
+    }
+
+    /// Polls (non-blocking) for the most recent completed telemetry snapshot.
+    #[cfg(not(feature = "publish"))]
+    #[allow(dead_code)]
+    pub fn poll_telemetry(&self, exposure_ev100: f32) -> Option<og_render_data::FrameTelemetry> {
+        self.telemetry.drain_mapped(exposure_ev100)
+    }
+
+    /// Waits for any in-flight telemetry map on native and decodes [`FrameTelemetry`].
+    #[cfg(all(not(feature = "publish"), not(target_arch = "wasm32")))]
+    pub fn finish_telemetry(
+        &self,
+        device: &wgpu::Device,
+        exposure_ev100: f32,
+    ) -> Option<og_render_data::FrameTelemetry> {
+        self.telemetry.finish(device, exposure_ev100)
     }
 
     /// The meters' parameters: whether the lit image's alpha is its
@@ -234,17 +409,51 @@ impl ExposureHistPass {
         group: &wgpu::BindGroup,
         size: (u32, u32),
     ) -> u32 {
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("meter histogram"),
-            timestamp_writes: None,
-        });
         let tile_y = if self.subgroup { 32 } else { 16 };
-        pass.set_pipeline(self.histogram.wait());
-        pass.set_bind_group(0, group, &[]);
-        pass.dispatch_workgroups(size.0.div_ceil(32), size.1.div_ceil(tile_y), 1);
-        pass.set_pipeline(self.average.wait());
-        pass.set_bind_group(0, group, &[]);
-        pass.dispatch_workgroups(1, 1, 1);
+        #[cfg(not(feature = "publish"))]
+        let copy_telemetry = self.telemetry.take_copy_trigger(size);
+        #[cfg(feature = "publish")]
+        let copy_telemetry = false;
+
+        if copy_telemetry {
+            {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("meter histogram"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(self.histogram.wait());
+                pass.set_bind_group(0, group, &[]);
+                pass.dispatch_workgroups(size.0.div_ceil(32), size.1.div_ceil(tile_y), 1);
+            }
+            #[cfg(not(feature = "publish"))]
+            encoder.copy_buffer_to_buffer(
+                &self.bins,
+                0,
+                &self.telemetry.staging,
+                0,
+                og_render_data::TELEMETRY_BUFFER_BYTES as u64,
+            );
+            {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("meter average"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(self.average.wait());
+                pass.set_bind_group(0, group, &[]);
+                pass.dispatch_workgroups(1, 1, 1);
+            }
+        } else {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("meter histogram"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(self.histogram.wait());
+            pass.set_bind_group(0, group, &[]);
+            pass.dispatch_workgroups(size.0.div_ceil(32), size.1.div_ceil(tile_y), 1);
+            pass.set_pipeline(self.average.wait());
+            pass.set_bind_group(0, group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
         2
     }
 }

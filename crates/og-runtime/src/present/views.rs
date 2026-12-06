@@ -340,8 +340,7 @@ pub(crate) fn extract(
             clear: v.clear.then(|| Vec3::new(c.r, c.g, c.b)),
             every: v.every_ticks,
             mirror: None,
-            // The scene's debug view tints every view (RenderScene::lod_debug).
-            lod_debug: false,
+            debug: og_render::DebugView::None,
         });
         rs.views.entities.push(e);
     }
@@ -364,7 +363,7 @@ pub(crate) fn extract(
                 width: v.width,
                 height: v.height,
             }),
-            lod_debug: false,
+            debug: og_render::DebugView::None,
         });
         rs.views.entities.push(e);
     }

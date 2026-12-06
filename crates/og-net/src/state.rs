@@ -23,7 +23,7 @@ mod diff;
 mod hash;
 mod restart;
 
-pub use diff::{SnapshotDiff, diff, diff_with_forms, field_json};
+pub use diff::{DesyncDiffFact, SnapshotDiff, diff, diff_with_forms, field_json};
 pub use hash::shared_hash;
 pub use restart::{Forms, Ignore, Names, RestartDiff, restart_diff, restart_kept};
 

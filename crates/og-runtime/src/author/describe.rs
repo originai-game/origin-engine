@@ -34,6 +34,12 @@ pub(crate) struct DrawIds {
     pub stamps: Vec<u64>,
     /// Per `scene.grass`.
     pub grass: Vec<u64>,
+    /// Per `scene.sprite.tile_layers`.
+    pub tile_layers: Vec<u64>,
+    /// Per `scene.objects.crowds`.
+    pub crowds: Vec<u64>,
+    /// Per `scene.world.water`.
+    pub water: Vec<u64>,
 }
 
 /// The owners of one drawn frame's drawables, parallel to its cull record
@@ -194,6 +200,16 @@ impl RuntimeView {
         sources.terrains = rs.ids.terrains.iter().map(|&e| id_of(e)).collect();
         sources.stamps = rs.ids.stamps.iter().map(|&e| id_of(e)).collect();
         sources.grass = rs.ids.grass.iter().map(|&e| id_of(e)).collect();
+        sources.tile_layers = rs.ids.tile_layers.iter().map(|&e| id_of(e)).collect();
+        sources.scatters = scene.world.scatters.iter().map(|s| id_of(s.id)).collect();
+        sources.crowds = rs.ids.crowds.iter().map(|&e| id_of(e)).collect();
+        sources.water = rs.ids.water.iter().map(|&e| id_of(e)).collect();
+        sources.particles = scene
+            .effects
+            .particles
+            .iter()
+            .map(|p| id_of(p.id))
+            .collect();
         let heights = crate::bind::terrain::id_heights(&rs);
         let frame = og_render::render_ids(scene, &sources, &heights, pw, ph);
         // Each view from its own camera on its own layers, at a quarter of

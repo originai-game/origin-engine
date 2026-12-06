@@ -37,4 +37,4 @@ pub mod http;
 pub mod relay;
 
 pub use lockstep::{Config, Gate, Lockstep, TickWorld};
-pub use state::Snapshot;
+pub use state::{DesyncDiffFact, Snapshot};

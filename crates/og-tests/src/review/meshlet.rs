@@ -184,7 +184,7 @@ fn lod_inset(scene: &mut RenderScene, camera: Camera) {
     scene.frame.views.push(View {
         camera,
         target: ViewTarget::Viewport(INSET),
-        lod_debug: true,
+        debug: og_render::DebugView::Lod,
         ..Default::default()
     });
 }

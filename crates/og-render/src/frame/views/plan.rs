@@ -238,7 +238,7 @@ mod tests {
                 width: 2.0,
                 height: 2.0,
             }),
-            lod_debug: false,
+            debug: crate::DebugView::None,
         });
 
         let plans = plan(&scene, &main, (320, 180), |_| true);
@@ -263,7 +263,7 @@ mod tests {
             clear: None,
             every: 1,
             mirror: None,
-            lod_debug: false,
+            debug: crate::DebugView::None,
         });
 
         let plans = plan(&scene, &scene.frame.camera, (320, 180), |_| true);

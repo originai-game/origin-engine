@@ -243,7 +243,12 @@ impl MeshletGpu {
             queue,
             &self.draw_params,
             bytemuck::bytes_of(&DrawParams {
-                flags: [scene.objects.lod_debug as u32, 0, 0, 0],
+                flags: [
+                    u32::from(scene.frame.debug == crate::DebugView::Lod),
+                    0,
+                    0,
+                    0,
+                ],
                 wind: winds.1,
                 leaf_year: crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves),
             }),

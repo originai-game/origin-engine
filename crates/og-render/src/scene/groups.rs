@@ -375,10 +375,6 @@ pub struct SceneObjects {
     /// copies (`lod.rs`'s bias: 2 keeps detail twice as far, 0 the full
     /// mesh), 1 by default.
     pub lod_bias: f32,
-    /// Colours each clustered instance by the level it draws (green the
-    /// full mesh, yellow, orange, red: [`crate::lod::debug_color`]), as
-    /// og-runtime's `debugView lod` colours the others.
-    pub lod_debug: bool,
     /// Whether the meshlet path rasterises the camera's small clusters of
     /// opaque materials in compute into a visibility buffer and shades
     /// them in one resolve per batch (`meshlet.rs`); true by default.

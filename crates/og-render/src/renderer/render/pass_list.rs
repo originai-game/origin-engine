@@ -118,6 +118,8 @@ impl Renderer {
                 screen_blur: effects.screen_blur.is_some(),
                 custom_posts: effects.custom_posts.len() as u32,
                 auto_exposure,
+                #[cfg(not(feature = "publish"))]
+                telemetry_meter: self.post.exposure_hist.telemetry_requested(),
                 bloom,
                 compute_bloom: self.info.caps.contains(Caps::COMPUTE),
                 bloom_levels: {

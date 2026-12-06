@@ -80,8 +80,8 @@ pub use mixer::{Clock, MixStats, Mixer, MixerDesc};
 pub use music::{MUSIC_SYSTEM, next_times};
 pub use play_at::PlayAtDesc;
 pub use rt::{
-    AtomicMixStats, AudioDecodeWorker, AudioRtBus, BusMeterSnapshot, DecodeRequest, DecodeResponse,
-    SpscRing,
+    AtomicMixStats, AudioDecodeWorker, AudioRtBus, BusMeterFact, BusMeterSnapshot, DecodeRequest,
+    DecodeResponse, SpscRing,
 };
 pub use schema::{
     Audio, AudioBusFx, AudioBusNode, AudioEvent, AudioEventVoice, AudioListener, AudioMix,

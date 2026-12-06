@@ -129,11 +129,48 @@ impl<T, const N: usize> Drop for SpscRing<T, N> {
     }
 }
 
+/// Seam 5 read-only per-bus audio level fact derived from lock-free RT atomics.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BusMeterFact {
+    pub bus: u32,
+    pub peak: f32,
+    pub rms: f32,
+    pub peak_db: f32,
+    pub rms_db: f32,
+    pub clipping: bool,
+}
+
+fn linear_to_db(x: f32) -> f32 {
+    if x <= 1e-6 || !x.is_finite() {
+        -120.0
+    } else {
+        20.0 * x.log10()
+    }
+}
+
 /// Snapshot of real-time peak and RMS levels for all 16 buses (linear amplitude).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BusMeterSnapshot {
     pub peak: [f32; MAX_BUSES],
     pub rms: [f32; MAX_BUSES],
+}
+
+impl BusMeterSnapshot {
+    /// Converts all buses into Seam 5 [`BusMeterFact`] records.
+    pub fn facts(&self) -> [BusMeterFact; MAX_BUSES] {
+        std::array::from_fn(|b| {
+            let peak = self.peak[b];
+            let rms = self.rms[b];
+            BusMeterFact {
+                bus: b as u32,
+                peak,
+                rms,
+                peak_db: linear_to_db(peak),
+                rms_db: linear_to_db(rms),
+                clipping: peak >= 0.999,
+            }
+        })
+    }
 }
 
 impl Default for BusMeterSnapshot {

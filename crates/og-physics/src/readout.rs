@@ -169,6 +169,50 @@ pub struct PhysicsRagdollDump {
     pub dynamic: bool,
 }
 
+/// Geometric description of one collider shape (Seam X-12).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ColliderShapeFact {
+    #[serde(rename_all = "camelCase")]
+    Box { half_extents: [f32; 3] },
+    #[serde(rename_all = "camelCase")]
+    Sphere { radius: f32 },
+    #[serde(rename_all = "camelCase")]
+    Capsule { half_height: f32, radius: f32 },
+    #[serde(rename_all = "camelCase")]
+    Cylinder { half_height: f32, radius: f32 },
+    #[serde(rename_all = "camelCase")]
+    Cone { half_height: f32, radius: f32 },
+    #[serde(rename_all = "camelCase")]
+    Hull { vertices: u32 },
+    #[serde(rename_all = "camelCase")]
+    TriMesh { triangles: u32 },
+    #[serde(rename_all = "camelCase")]
+    Polyline { segments: u32 },
+    #[serde(rename_all = "camelCase")]
+    Heightfield { rows: u32, cols: u32 },
+    #[serde(rename_all = "camelCase")]
+    Compound { parts: u32 },
+    #[serde(rename_all = "camelCase")]
+    Unknown { name: String },
+}
+
+/// Canonical Seam X-12 read-only diagnostic snapshot of one active Rapier collider.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColliderFact {
+    pub index: u32,
+    pub entity: u64,
+    pub shape: ColliderShapeFact,
+    pub local_offset: [f32; 3],
+    pub world_aabb: [[f32; 3]; 2],
+    pub sensor: bool,
+    pub membership_bits: u32,
+    pub filter_bits: u32,
+    pub body_kind: String,
+    pub sleeping: bool,
+}
+
 /// Read-only diagnostic snapshot of the physics simulation (`dump_physics`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhysicsDump {
@@ -178,6 +222,7 @@ pub struct PhysicsDump {
     pub body_counts: PhysicsBodyCounts,
     pub collider_counts: PhysicsColliderCounts,
     pub bodies: Vec<PhysicsBodyDump>,
+    pub colliders: Vec<ColliderFact>,
     pub joints: Vec<PhysicsJointDump>,
     pub contacts: Vec<PhysicsContactDump>,
     pub vehicles: Vec<PhysicsVehicleDump>,
@@ -232,6 +277,13 @@ impl PhysicsSystem {
         let mut out = out?;
         out.stats = shared.stats.clone();
         Some(out)
+    }
+
+    /// Read-only Seam X-12 snapshot of every active Rapier collider in
+    /// deterministic order (`entity`, then per-entity index). Empty before the
+    /// first step.
+    pub fn dump_colliders(&self) -> Vec<ColliderFact> {
+        (|| with_sim!(self.shared, |s| Some(s.dump_colliders())))().unwrap_or_default()
     }
 
     /// The physics overlay's segments with their RGBA colours: collider
@@ -642,5 +694,35 @@ impl PhysicsSystem {
                 .velocity_at_point(entity.to_bits(), point))
         })();
         Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod collider_fact_tests {
+    use super::*;
+
+    #[test]
+    fn collider_fact_schema_fields() {
+        let fact = ColliderFact {
+            index: 0,
+            entity: 42,
+            shape: ColliderShapeFact::Capsule {
+                half_height: 0.6,
+                radius: 0.3,
+            },
+            local_offset: [0.0, 0.9, 0.0],
+            world_aabb: [[-0.3, 0.0, -0.3], [0.3, 1.8, 0.3]],
+            sensor: false,
+            membership_bits: 0x1,
+            filter_bits: 0xffff_ffff,
+            body_kind: "dynamic".into(),
+            sleeping: false,
+        };
+        assert_eq!(fact.index, 0);
+        assert_eq!(fact.entity, 42);
+        assert_eq!(fact.local_offset[1], 0.9);
+        assert_eq!(fact.world_aabb[1][1], 1.8);
+        assert_eq!(fact.body_kind, "dynamic");
+        assert!(!fact.sensor && !fact.sleeping);
     }
 }

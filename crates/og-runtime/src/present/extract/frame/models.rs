@@ -169,11 +169,14 @@ pub(super) fn models(
     // by the level it drew last. `RenderOptions.debugView lod` colours each
     // by its level.
     let settings_bias = settings.map_or(1.0, |s| s.lod_bias.max(0.0));
-    let debug_lod = super::geometry::current_view(rs) == "lod";
+    let debug_lod = super::geometry::current_view(rs) == "lod"
+        || rs.scene.frame.debug == og_render::DebugView::Lod;
     // The clustered instances' levels are picked by the renderer, with the
     // settings' bias (a model's own lodBias applies to the others only).
     rs.scene.objects.lod_bias = settings_bias;
-    rs.scene.objects.lod_debug = debug_lod;
+    if debug_lod {
+        rs.scene.frame.debug = og_render::DebugView::Lod;
+    }
     let view_height = match rs.backend.as_ref().map(|b| b.size()) {
         Some((_, ht)) if ht > 0 => ht as f32,
         _ => super::fx::viewport(rs).1,

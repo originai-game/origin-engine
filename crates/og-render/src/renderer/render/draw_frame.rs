@@ -23,7 +23,10 @@ impl Renderer {
             if let Some(gc) = self.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }
-            return Ok(FrameStats::default());
+            return Ok(FrameStats {
+                covered_skipped: true,
+                ..Default::default()
+            });
         }
 
         let first = cfg!(not(target_arch = "wasm32")) && self.frame_index == 0;

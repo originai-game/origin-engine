@@ -542,6 +542,21 @@ impl Navs {
         self.entries.get(&h)
     }
 
+    /// Seam 5 read-only diagnostic snapshots of every registered navmesh, sorted
+    /// deterministically by handle.
+    pub fn mesh_facts(&self) -> Vec<crate::nav::NavMeshFact> {
+        let mut out: Vec<crate::nav::NavMeshFact> = self
+            .entries
+            .iter()
+            .filter_map(|(&h, nav)| match nav {
+                Nav::Mesh(m) => Some(m.fact(h)),
+                _ => None,
+            })
+            .collect();
+        out.sort_by_key(|f| f.handle);
+        out
+    }
+
     /// What handle `h` names, independent of the order the grids,
     /// navmeshes and flow fields were made in: its kind and a hash of its
     /// contents as made (`grid #…`, `navmesh #…`), a flow field by its

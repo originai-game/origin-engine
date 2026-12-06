@@ -84,4 +84,5 @@ pub const PARTS: &[&str] = &[
     "rig.rs",
     "web_host.rs",
     "native_host.rs",
+    "ui_facts.rs",
 ];

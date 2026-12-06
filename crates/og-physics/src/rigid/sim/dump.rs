@@ -222,6 +222,7 @@ impl Sim {
             body_counts: counts,
             collider_counts,
             bodies,
+            colliders: self.dump_colliders(),
             joints,
             contacts,
             vehicles,

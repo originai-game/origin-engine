@@ -242,7 +242,66 @@ pub struct SnapshotDiff {
     pub truncated: usize,
 }
 
+/// Seam 5 structured lockstep/replay desync fact built from [`SnapshotDiff`]
+/// and `StateBlock::form` entity/field comparisons.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DesyncDiffFact {
+    pub differs: bool,
+    pub tick: Option<u64>,
+    pub local_hash: Option<u64>,
+    pub remote_hash: Option<u64>,
+    pub components: Vec<Value>,
+    pub only_local: Vec<String>,
+    pub only_remote: Vec<String>,
+    pub resources: Vec<Value>,
+    pub events: Vec<Value>,
+    pub blocks: Vec<Value>,
+    pub allocator: bool,
+    pub truncated: usize,
+}
+
+impl DesyncDiffFact {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "differs": self.differs,
+            "tick": self.tick,
+            "localHash": self.local_hash.map(|h| format!("{h:016x}")),
+            "remoteHash": self.remote_hash.map(|h| format!("{h:016x}")),
+            "components": self.components,
+            "entities": { "onlyLocal": self.only_local, "onlyRemote": self.only_remote },
+            "resources": self.resources,
+            "events": self.events,
+            "blocks": self.blocks,
+            "allocator": self.allocator,
+            "truncated": self.truncated,
+        })
+    }
+}
+
 impl SnapshotDiff {
+    /// Converts this diff into a canonical Seam 5 [`DesyncDiffFact`].
+    pub fn into_fact(
+        self,
+        tick: Option<u64>,
+        local_hash: Option<u64>,
+        remote_hash: Option<u64>,
+    ) -> DesyncDiffFact {
+        DesyncDiffFact {
+            differs: self.differs,
+            tick,
+            local_hash,
+            remote_hash,
+            components: self.components,
+            only_local: self.only_local,
+            only_remote: self.only_remote,
+            resources: self.resources,
+            events: self.events,
+            blocks: self.blocks,
+            allocator: self.allocator,
+            truncated: self.truncated,
+        }
+    }
+
     /// The external probe's desync report (JSON-RPC, not the host ABI).
     pub fn into_json(self) -> Value {
         json!({

@@ -13,6 +13,8 @@ pub(crate) mod inspector;
 pub(crate) mod lanes;
 pub(crate) mod memory;
 pub(crate) mod perf;
+#[cfg(not(feature = "publish"))]
+pub(crate) mod physics_probe;
 pub(crate) mod probe;
 pub(crate) mod pulse;
 #[cfg(not(feature = "publish"))]
@@ -20,4 +22,6 @@ pub(crate) mod record;
 pub(crate) mod review;
 #[cfg(not(feature = "publish"))]
 pub(crate) mod scene_save;
+#[cfg(not(feature = "publish"))]
+pub(crate) mod seam5;
 pub(crate) mod trace;

@@ -357,8 +357,8 @@ pub use hooks::{
     lit_module_source, physical_module_source, shadow_module_source, sprite_module_source,
 };
 pub use id_pass::{
-    IdCamera, IdFrame, IdObject, IdSources, id_pass_size, projection_name, render_ids,
-    render_ids_from, view_id_cameras,
+    AlphaCutoutMask, IdAlpha, IdCamera, IdFrame, IdObject, IdSources, id_pass_size,
+    projection_name, render_ids, render_ids_from, view_id_cameras,
 };
 pub use impostor::{CardTrim, Impostor, ImpostorDraw, MAX_IMPOSTOR_GRID};
 pub use lightmap::{
@@ -368,7 +368,10 @@ pub use lightmap::{
 pub use lines::{LineLayer, LineMode, Lines, wire_edges};
 pub use material::{PhysicalExtensions, Side, StandardMaterial, UvTransform};
 pub use metaballs::{FIELDS, MAX_FLUIDS, Metaballs};
-pub use og_render_data::{FxBlend, FxLook};
+pub use og_render_data::{
+    FrameTelemetry, FrameTelemetryParams, FxBlend, FxLook, GpuTelemetryHeader, LumaPercentiles,
+    PassTimingFact,
+};
 pub use particles::{
     Attractor, MAX_ATTRACTORS, MAX_FIELD_CELLS, MAX_SPLINE_POINTS, VectorField, shape_points,
     spline_points,

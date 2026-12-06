@@ -30,11 +30,14 @@ pub use decide::asset::{
 pub use decide::definition;
 pub use decide::tree::{AI_INTERRUPTED, AgentMem, Status};
 pub use decide::{asset, tree};
+pub use nav::NavMeshFact;
 pub use sense::{
     HeardSounds, Hearing, NEVER, Noise, Parent, Perceivable, Perception, SightRay, SquadBlackboard,
     ThreatEntry, ThreatTable,
 };
-pub use system::{AiDesc, AiSystem, Behaviours, CommandSink, Description, SYSTEM_NAME, install};
+pub use system::{
+    AiAgentFact, AiDesc, AiSystem, Behaviours, CommandSink, Description, SYSTEM_NAME, install,
+};
 
 /// `AiAgent.status` after a think that is still running.
 pub const AI_RUNNING: u32 = 1;

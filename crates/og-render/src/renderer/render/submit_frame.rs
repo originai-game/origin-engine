@@ -155,6 +155,8 @@ impl Renderer {
         if let Some(s) = self.world.scatter.get_mut() {
             s.after_submit();
         }
+        #[cfg(not(feature = "publish"))]
+        self.post.exposure_hist.after_submit();
         // A request covers the frame submitted (instances_stage, the
         // scatter's cull), and with it the cull record's GPU words.
         if let Some(records) = self.visibility.records.as_mut() {

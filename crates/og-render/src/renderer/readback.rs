@@ -503,6 +503,87 @@ impl Renderer {
         self.frame_index - self.phase_base
     }
 
+    /// Requests a one-shot 1,044-byte `GpuTelemetryHeader` + 256-bin luminance
+    /// histogram readback on the next rendered frame (`Seam 5`).
+    #[cfg(not(feature = "publish"))]
+    pub fn request_frame_telemetry(&mut self) {
+        self.post.exposure_hist.request_telemetry();
+    }
+
+    /// Reads the most recent [`crate::FrameTelemetry`] snapshot combining the GPU
+    /// exposure histogram header/bins with [`FrameStats`] and optional per-pass timings.
+    #[cfg(not(feature = "publish"))]
+    pub fn frame_telemetry(
+        &mut self,
+        tick: u64,
+        stats: &FrameStats,
+        exposure_ev100: f32,
+        include_passes: bool,
+    ) -> Option<crate::FrameTelemetry> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut telemetry = self
+            .post
+            .exposure_hist
+            .finish_telemetry(&self.device, exposure_ev100)
+            .unwrap_or_else(|| crate::FrameTelemetry {
+                width: self.width,
+                height: self.height,
+                exposure_ev100,
+                ..Default::default()
+            });
+        #[cfg(target_arch = "wasm32")]
+        let mut telemetry = self
+            .post
+            .exposure_hist
+            .poll_telemetry(exposure_ev100)
+            .unwrap_or_else(|| crate::FrameTelemetry {
+                width: self.width,
+                height: self.height,
+                exposure_ev100,
+                ..Default::default()
+            });
+
+        telemetry.tick = tick;
+        telemetry.draw_calls = stats.draw_calls;
+        telemetry.triangles = stats.triangles;
+        telemetry.main_pass_splits = stats.main_pass_splits;
+        telemetry.bindless_draws = stats.bindless_draws;
+        telemetry.bindless_fallback_draws = stats.bindless_fallback_draws;
+        telemetry.oit_overflow_pixels = stats.transparency_fallback_pixels;
+        telemetry.upload_truncations = stats.upload_truncations;
+        telemetry.pipelines_pending = u32::from(stats.compiling_ahead);
+
+        let gpu_frames = self.gpu_timings(false);
+        let latest_gpu = gpu_frames.last();
+        telemetry.gpu_time_ms = latest_gpu.map(|g| {
+            g.passes
+                .iter()
+                .filter_map(|p| p.ms().map(|ms| ms as f32))
+                .sum()
+        });
+        if include_passes {
+            let gpu_map: std::collections::BTreeMap<&str, f32> = latest_gpu
+                .map(|g| {
+                    g.passes
+                        .iter()
+                        .filter_map(|p| p.ms().map(|ms| (p.name.as_str(), ms as f32)))
+                        .collect()
+                })
+                .unwrap_or_default();
+            telemetry.passes = Some(
+                self.pass_ms
+                    .iter()
+                    .map(|p| crate::PassTimingFact {
+                        name: p.name.clone(),
+                        cpu_ms: p.ms as f32,
+                        gpu_ms: gpu_map.get(p.name.as_str()).copied(),
+                    })
+                    .collect(),
+            );
+        }
+        Some(telemetry)
+    }
+
     /// Everything a frame carries from the frame before it, forgotten.
     pub(super) fn forget_frames(&mut self) {
         self.reset_history();

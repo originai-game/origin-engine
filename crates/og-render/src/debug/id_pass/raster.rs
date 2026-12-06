@@ -1,12 +1,27 @@
-//! The id pass's software raster: depth-tested triangles of ids.
+//! The id pass's software raster: depth-tested triangles of ids across
+//! three layers (opaque geometry, water surfaces, and overlay sprites/tiles/particles).
 
 use super::*;
 
-/// Whether a pixel whose point (a terrain's xz) is this is cut out: a
-/// terrain's hole, or where a grass field grows nothing.
+/// Which depth-testing pass an [`Item`] belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::debug) enum RasterLayer {
+    /// Solid geometry (meshes, skinned, terrains, stamps, grass, scatters, crowds):
+    /// depth-tested and depth-writing.
+    Opaque = 0,
+    /// Water surfaces: drawn after opaque geometry, depth-tested and depth-writing
+    /// so above-water objects stay visible while underwater objects report occlusion.
+    Water = 1,
+    /// Sprites, tile layers, and particles: tested against opaque+water depth
+    /// without writing depth, in draw order.
+    Overlay = 2,
+}
+
+/// Whether a pixel whose interpolated 2D coordinate (terrain xz or texture uv)
+/// is cut out: a terrain hole, grass density cutout, or alpha-cutout mask.
 pub(super) type CutTest<'a> = dyn Fn(Vec2) -> bool + 'a;
 
-/// A triangle's corners' points and the test that cuts a pixel out.
+/// A triangle's corners' interpolated 2D attributes and the test that cuts a pixel out.
 pub(super) type Cut<'a> = ([Vec2; 3], &'a CutTest<'a>);
 
 pub(super) struct Raster {
@@ -14,7 +29,7 @@ pub(super) struct Raster {
     pub(super) height: u32,
     pub(super) ids: Vec<u32>,
     pub(super) depth: Vec<f32>,
-    /// The meshes' depth, which sprites test against (taken before the first sprite).
+    /// Depth snapshot taken before the first `Overlay` item (sprites/tiles/particles).
     pub(super) mesh_depth: Vec<f32>,
     /// Per pixel, the last group that covered it drawn alone.
     pub(super) stamp: Vec<u32>,
@@ -25,10 +40,15 @@ pub(super) struct Raster {
 
 impl Raster {
     /// Clips a clip-space triangle to the Reverse-Z near plane (z <= w) and fills it.
-    /// With `cut`, each corner's point (a terrain's xz) is carried to every
-    /// pixel, perspective-correct, and a pixel whose point the test cuts
-    /// out is not covered (a terrain's holes).
-    pub(super) fn triangle(&mut self, id: u32, sprite: bool, tri: [Vec4; 3], cut: Option<Cut>) {
+    /// With `cut`, each corner's attribute (terrain xz or texture uv) is carried to every
+    /// pixel, perspective-correct, and a pixel whose point the test cuts out is discarded.
+    pub(super) fn triangle(
+        &mut self,
+        id: u32,
+        layer: RasterLayer,
+        tri: [Vec4; 3],
+        cut: Option<Cut>,
+    ) {
         let at = |i: usize| cut.map_or(Vec2::ZERO, |(p, _)| p[i]);
         let mut poly: Vec<(Vec4, Vec2)> = Vec::with_capacity(4);
         for i in 0..3 {
@@ -62,17 +82,16 @@ impl Raster {
         for k in 1..screen.len() - 1 {
             let [a, b, c] = [screen[0], screen[k], screen[k + 1]];
             let test = cut.map(|(_, hole)| ([a.1, b.1, c.1], hole));
-            self.fill(id, sprite, [a.0, b.0, c.0], test);
+            self.fill(id, layer, [a.0, b.0, c.0], test);
         }
     }
 
-    /// Fills a screen-space triangle (x, y in pixels, z the NDC depth):
-    /// pixels whose centre is inside, either winding. `test`: per corner
-    /// a point over w and 1 / w, and the test that cuts a pixel out.
+    /// Fills a screen-space triangle (x, y in pixels, z the Reverse-Z NDC depth):
+    /// pixels whose centre is inside, either winding.
     pub(super) fn fill(
         &mut self,
         id: u32,
-        sprite: bool,
+        layer: RasterLayer,
         [a, b, c]: [Vec3; 3],
         test: Option<([Vec3; 3], &CutTest)>,
     ) {
@@ -118,16 +137,21 @@ impl Raster {
                         bb[3].max(y + 1),
                     ];
                 }
-                if sprite {
-                    // Over the meshes in front of nothing nearer; sprites
-                    // over sprites in their draw order.
-                    if z >= self.mesh_depth[k] {
-                        self.ids[k] = id;
-                        self.depth[k] = z;
+                match layer {
+                    RasterLayer::Overlay => {
+                        // Tested against opaque+water depth without writing depth;
+                        // overlays over overlays follow draw order.
+                        if z >= self.mesh_depth[k] {
+                            self.ids[k] = id;
+                            self.depth[k] = z;
+                        }
                     }
-                } else if z > self.depth[k] {
-                    self.ids[k] = id;
-                    self.depth[k] = z;
+                    RasterLayer::Opaque | RasterLayer::Water => {
+                        if z > self.depth[k] {
+                            self.ids[k] = id;
+                            self.depth[k] = z;
+                        }
+                    }
                 }
             }
         }

@@ -528,6 +528,93 @@ pub(crate) fn ragdolls(
 #[path = "rigid/sim.rs"]
 mod sim;
 
+/// Geometric description of a 3D Rapier collider shape for Seam X-12 `ColliderFact`.
+pub(crate) fn shape_fact(shape: &dyn rp::Shape) -> crate::ColliderShapeFact {
+    use crate::ColliderShapeFact;
+    if let Some(c) = shape.as_cuboid() {
+        return ColliderShapeFact::Box {
+            half_extents: [c.half_extents.x, c.half_extents.y, c.half_extents.z],
+        };
+    }
+    if let Some(rc) = shape.as_round_cuboid() {
+        let r = rc.border_radius;
+        return ColliderShapeFact::Box {
+            half_extents: [
+                rc.inner_shape.half_extents.x + r,
+                rc.inner_shape.half_extents.y + r,
+                rc.inner_shape.half_extents.z + r,
+            ],
+        };
+    }
+    if let Some(b) = shape.as_ball() {
+        return ColliderShapeFact::Sphere { radius: b.radius };
+    }
+    if let Some(c) = shape.as_capsule() {
+        return ColliderShapeFact::Capsule {
+            half_height: c.half_height(),
+            radius: c.radius,
+        };
+    }
+    if let Some(c) = shape.as_cylinder() {
+        return ColliderShapeFact::Cylinder {
+            half_height: c.half_height,
+            radius: c.radius,
+        };
+    }
+    if let Some(rc) = shape.as_round_cylinder() {
+        return ColliderShapeFact::Cylinder {
+            half_height: rc.inner_shape.half_height + rc.border_radius,
+            radius: rc.inner_shape.radius + rc.border_radius,
+        };
+    }
+    if let Some(c) = shape.as_cone() {
+        return ColliderShapeFact::Cone {
+            half_height: c.half_height,
+            radius: c.radius,
+        };
+    }
+    if let Some(rc) = shape.as_round_cone() {
+        return ColliderShapeFact::Cone {
+            half_height: rc.inner_shape.half_height + rc.border_radius,
+            radius: rc.inner_shape.radius + rc.border_radius,
+        };
+    }
+    if let Some(p) = shape.as_convex_polyhedron() {
+        return ColliderShapeFact::Hull {
+            vertices: p.points().len() as u32,
+        };
+    }
+    if let Some(p) = shape.as_round_convex_polyhedron() {
+        return ColliderShapeFact::Hull {
+            vertices: p.inner_shape.points().len() as u32,
+        };
+    }
+    if let Some(m) = shape.as_trimesh() {
+        return ColliderShapeFact::TriMesh {
+            triangles: m.num_triangles() as u32,
+        };
+    }
+    if let Some(l) = shape.as_polyline() {
+        return ColliderShapeFact::Polyline {
+            segments: l.indices().len() as u32,
+        };
+    }
+    if let Some(hf) = shape.as_heightfield() {
+        return ColliderShapeFact::Heightfield {
+            rows: hf.nrows() as u32,
+            cols: hf.ncols() as u32,
+        };
+    }
+    if let Some(c) = shape.as_compound() {
+        return ColliderShapeFact::Compound {
+            parts: c.shapes().len() as u32,
+        };
+    }
+    ColliderShapeFact::Unknown {
+        name: format!("{:?}", shape.shape_type()),
+    }
+}
+
 #[allow(clippy::duplicate_mod)]
 #[path = "rigid/debug_lines.rs"]
 pub(crate) mod debug_lines;

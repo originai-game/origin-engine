@@ -122,8 +122,11 @@ impl Views {
             u.ssr = [0.0; 4];
             u.vol_froxel = [0.0; 4];
             u.vol_light = [0.0; 4];
-            // Its own level-of-detail tint (meshlet.wgsl).
-            u.drawn[1] = u32::from(scene.frame.views[p.index].lod_debug);
+            // Its own level-of-detail tint (meshlet.wgsl) via canonical DebugView::Lod.
+            u.drawn[1] = u32::from(
+                scene.frame.views[p.index].debug == crate::DebugView::Lod
+                    || scene.frame.debug == crate::DebugView::Lod,
+            );
             crate::traffic::write_buffer(queue, &slot.frame_buffer, 0, bytemuck::bytes_of(&u));
             let mut f = *fx;
             f.ao = [0.0; 4];

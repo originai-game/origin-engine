@@ -196,7 +196,12 @@ impl Renderer {
             ssr: ssr::ScreenSpaceReflections::frame_row(ssr),
             // The stamp a material's shader parameter change carries in
             // this frame (`sync_assets`; engine s100).
-            drawn: [self.frame_index as u32, 0, 0, dither],
+            drawn: [
+                self.frame_index as u32,
+                u32::from(scene.frame.debug == crate::DebugView::Lod),
+                0,
+                dither,
+            ],
             leaf_year: crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves),
             view_rays: frame::view_rays(cam.jittered_view_proj),
             vol_froxel: if volumetric_froxels

@@ -425,6 +425,63 @@ impl Sim {
         hits.dedup();
         Ok(hits)
     }
+
+    /// Read-only Seam X-12 dump of every active Rapier collider in
+    /// deterministic order (`entity`, then collider index).
+    pub(crate) fn dump_colliders(&self) -> Vec<crate::ColliderFact> {
+        let mut items: Vec<(u64, u32, crate::ColliderFact)> =
+            Vec::with_capacity(self.world.colliders.len());
+        for (handle, c) in self.world.colliders.iter() {
+            if !c.is_enabled() {
+                continue;
+            }
+            let entity = entity_of(c).to_bits();
+            let aabb = c.compute_aabb();
+            let mins = unv(aabb.mins).to_array();
+            let maxs = unv(aabb.maxs).to_array();
+            let local_offset = c
+                .position_wrt_parent()
+                .map_or([0.0; 3], |p| unv(p.translation).to_array());
+            let groups = c.collision_groups();
+            let (body_kind, sleeping) = match c.parent().and_then(|h| self.world.bodies.get(h)) {
+                Some(rb) => {
+                    let kind = match rb.body_type() {
+                        rp::RigidBodyType::Dynamic => "dynamic",
+                        rp::RigidBodyType::Fixed => "fixed",
+                        rp::RigidBodyType::KinematicPositionBased => "kinematicPosition",
+                        rp::RigidBodyType::KinematicVelocityBased => "kinematicVelocity",
+                        rp::RigidBodyType::SoftFrame => "softFrame",
+                    };
+                    (kind.to_string(), rb.is_sleeping())
+                }
+                None => ("fixed".to_string(), false),
+            };
+            let raw_idx = handle.into_raw_parts().0;
+            items.push((
+                entity,
+                raw_idx,
+                crate::ColliderFact {
+                    index: 0,
+                    entity,
+                    shape: shape_fact(c.shape()),
+                    local_offset,
+                    world_aabb: [mins, maxs],
+                    sensor: c.is_sensor(),
+                    membership_bits: groups.memberships.bits(),
+                    filter_bits: groups.filter.bits(),
+                    body_kind,
+                    sleeping,
+                },
+            ));
+        }
+        items.sort_unstable_by_key(|(entity, raw_idx, _)| (*entity, *raw_idx));
+        let mut out = Vec::with_capacity(items.len());
+        for (i, (_, _, mut fact)) in items.into_iter().enumerate() {
+            fact.index = i as u32;
+            out.push(fact);
+        }
+        out
+    }
 }
 
 // ---- forces and impulses --------------------------------------------------------

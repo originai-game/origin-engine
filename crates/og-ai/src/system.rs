@@ -36,6 +36,7 @@ use og_core::glam::{Vec2, Vec3};
 use og_core::reflect::{FieldType, Str256};
 use og_core::{Reflect, Result};
 use og_ecs::{Entity, QueryDesc, SchemaId, StateBlock, SystemContext, SystemDesc, World};
+use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -293,6 +294,62 @@ impl AiSystem {
     pub fn memory(&self, e: Entity) -> Option<AgentMem> {
         lock(&self.state).mems.get(&e.to_bits()).cloned()
     }
+
+    /// Seam 5 read-only diagnostic snapshot of one AI agent (`dump_ai`).
+    pub fn agent_fact(
+        &self,
+        e: Entity,
+        target: Option<[f32; 3]>,
+        stuck_ticks: u32,
+    ) -> Option<AiAgentFact> {
+        let st = lock(&self.state);
+        let mem = st.mems.get(&e.to_bits())?.clone();
+        drop(st);
+        let b = lock(&self.behaviours).get(mem.behaviour);
+        let desc = Description { mem: mem.clone() };
+        let (behaviour, state, active_node_path) = match b.as_deref() {
+            Some(b) => (b.name.clone(), desc.state_name(b), desc.path(b)),
+            None => (String::new(), String::new(), String::new()),
+        };
+        let blackboard_top: Vec<(String, serde_json::Value)> = mem
+            .keys
+            .iter()
+            .take(16)
+            .map(|(k, v)| {
+                let jv = match *v {
+                    Value::Num(n) => serde_json::json!(n),
+                    Value::Bool(b) => serde_json::json!(b),
+                    Value::Vec(p) => serde_json::json!([p.x, p.y, p.z]),
+                    Value::Entity(id) => serde_json::json!(id),
+                };
+                (k.clone(), jv)
+            })
+            .collect();
+        Some(AiAgentFact {
+            entity: e.to_bits(),
+            behaviour,
+            state,
+            active_node_path,
+            status: mem.status,
+            target,
+            blackboard_top,
+            stuck_ticks,
+        })
+    }
+}
+
+/// Seam 5 read-only diagnostic snapshot of one AI agent (`dump_ai`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiAgentFact {
+    pub entity: u64,
+    pub behaviour: String,
+    pub state: String,
+    pub active_node_path: String,
+    pub status: u32,
+    pub target: Option<[f32; 3]>,
+    pub blackboard_top: Vec<(String, serde_json::Value)>,
+    pub stuck_ticks: u32,
 }
 
 /// An agent's memory, as [`AiSystem::describe`] answers it.

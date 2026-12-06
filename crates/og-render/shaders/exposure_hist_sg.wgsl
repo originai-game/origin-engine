@@ -7,7 +7,8 @@ var<workgroup> partials: array<vec2<f32>, 256>;
 fn cs_average_sg(@builtin(local_invocation_index) li: u32, @builtin(subgroup_invocation_id) lane: u32,
     @builtin(subgroup_size) width: u32) {
   if (!meter_window_whole(params.window.xy)) { average_window(li); return; }
-  let w = f32(atomicExchange(&histogram[li], 0u));
+  if (li < TELEM_OFFSET) { atomicStore(&histogram[li], 0u); }
+  let w = f32(atomicExchange(&histogram[TELEM_OFFSET + li], 0u));
   let sum = subgroupAdd(w * vec2<f32>(meter_light(li), 1.0));
   partials[li] = select(vec2<f32>(0.0), sum, lane == 0u);
   workgroupBarrier();

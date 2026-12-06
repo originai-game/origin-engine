@@ -30,6 +30,26 @@ fn entity_id(world: &World, bits: u64) -> Value {
     }
 }
 
+fn collider_fact_json(world: &World, c: &og_physics::ColliderFact) -> Value {
+    let min = c.world_aabb[0];
+    let max = c.world_aabb[1];
+    json!({
+        "index": c.index,
+        "entity": entity_id(world, c.entity),
+        "shape": c.shape,
+        "localOffset": [round4(c.local_offset[0]), round4(c.local_offset[1]), round4(c.local_offset[2])],
+        "worldAabb": [
+            [round4(min[0]), round4(min[1]), round4(min[2])],
+            [round4(max[0]), round4(max[1]), round4(max[2])],
+        ],
+        "sensor": c.sensor,
+        "membershipBits": c.membership_bits,
+        "filterBits": c.filter_bits,
+        "bodyKind": c.body_kind,
+        "sleeping": c.sleeping,
+    })
+}
+
 /// Snapshot of the physics simulation and character controllers (`dump_physics`).
 pub(crate) fn dump_physics(engine_id: u32, world: &World) -> Result<Value, String> {
     let eng = engine(engine_id)?;
@@ -82,10 +102,22 @@ pub(crate) fn dump_physics(engine_id: u32, world: &World) -> Result<Value, Strin
         }));
     };
 
+    let colliders: Vec<Value> = d
+        .colliders
+        .iter()
+        .map(|c| collider_fact_json(world, c))
+        .collect();
+
     let bodies: Vec<Value> = d
         .bodies
         .iter()
         .map(|b| {
+            let body_colliders: Vec<Value> = d
+                .colliders
+                .iter()
+                .filter(|c| c.entity == b.entity)
+                .map(|c| collider_fact_json(world, c))
+                .collect();
             json!({
                 "entity": entity_id(world, b.entity),
                 "kind": b.kind,
@@ -93,7 +125,7 @@ pub(crate) fn dump_physics(engine_id: u32, world: &World) -> Result<Value, Strin
                 "position": vec3_json(b.position),
                 "linearVelocity": vec3_json(b.linear_velocity),
                 "angularVelocity": vec3_json(b.angular_velocity),
-                "colliders": b.colliders,
+                "colliders": body_colliders,
             })
         })
         .collect();
@@ -199,6 +231,7 @@ pub(crate) fn dump_physics(engine_id: u32, world: &World) -> Result<Value, Strin
             "ms": (d.stats.ms * 1000.0).round() / 1000.0,
         },
         "bodies": bodies,
+        "colliders": colliders,
         "joints": joints,
         "contacts": contacts,
         "characters": characters,
@@ -360,6 +393,22 @@ pub(crate) fn dump_audio(engine_id: u32, world: &World) -> Result<Value, String>
                     "limited": ms.limited,
                 })
             });
+            let bus_meters: Vec<Value> = l
+                .bus_meters()
+                .facts()
+                .iter()
+                .map(|m| {
+                    json!({
+                        "bus": m.bus,
+                        "name": bus_name(m.bus),
+                        "peak": round4(m.peak),
+                        "rms": round4(m.rms),
+                        "peakDb": round4(m.peak_db),
+                        "rmsDb": round4(m.rms_db),
+                        "clipping": m.clipping,
+                    })
+                })
+                .collect();
             json!({
                 "attached": l.attached(),
                 "tickRate": l.tick_rate(),
@@ -376,6 +425,7 @@ pub(crate) fn dump_audio(engine_id: u32, world: &World) -> Result<Value, String>
                 },
                 "listen": recent,
                 "mix": mix,
+                "busMeters": bus_meters,
             })
         }
         None => Value::Null,

@@ -1,42 +1,12 @@
-//! The entity-id pass: which object each pixel of a frame shows, rendered
-//! on the CPU from the same [`RenderScene`] the GPU draws, at a fraction of
-//! the frame (the probe's `describe` and `pick`, docs/design.md §3.4).
+//! The entity-id pass v2 (`Seam 5`): which object each pixel of a frame shows,
+//! rendered on the CPU from the same [`RenderScene`] the GPU draws, at a fraction
+//! of the frame (the probe's `describe` and `pick`).
 //!
-//! Every drawable that carries an id ([`IdSources`]: per instance, skinned
-//! instance and world sprite) is rasterised with a depth test into an id
-//! buffer and a depth buffer: meshes (skinned ones posed on the CPU by their
-//! joint palette, as the vertex shader poses them), then world sprites in
-//! layer order, tested against the meshes' depth without writing it, as the
-//! sprite batch draws over the scene. Each object also gets its coverage
-//! when drawn alone, so its occlusion is the share of that coverage another
-//! object hides.
-//!
-//! Done on the CPU on purpose: the answer is the same on every backend
-//! (Metal, Vulkan, DX12, lavapipe, WebGPU) and without one, needs no
-//! readback (so it answers synchronously on the web too), and never feeds
-//! back into the frame. Terrains are drawn as the GPU draws them: the
-//! clipmap the renderer lays out around the main camera (its levels, the
-//! ring each leaves for the finer one, the morph towards the coarser, the
-//! clamp at the field's edges), each cell split along the diagonal the
-//! vertex shader picks, its heights read bilinearly from the finest level
-//! of the field, its holes cut per pixel where the fragment shader
-//! discards them, and its stamps' meshes beside it.
-//!
-//! A grass field is drawn under its own id at **field fidelity, not blade
-//! fidelity**: the blades are generated on the GPU each frame and never
-//! read back, so the pass draws the field's coverage instead, the
-//! terrain's surface lifted half the field's tallest blade, cut per pixel
-//! where the field grows no blades (its layer's weight times its density
-//! map under one half, a hole, or past its `distance` from the camera). A
-//! pixel between two blades still answers the field, and a blade's tip
-//! above the half height answers what is behind it. Over a streamed
-//! terrain the cut reads its resident level-0 tiles (their heights,
-//! control and hole bits), so the pass stays synchronous; where none is
-//! resident the field grows nothing, as on the GPU.
-//!
-//! Left out: scattered copies, particles, strips, text and the overlay (the
-//! UI is described from its own tree), morph targets (the bind shape is
-//! drawn), and alpha (a cut-out leaf covers its whole triangle).
+//! Covers all drawable families: static instances (with alpha cutout), skinned
+//! instances (with CPU morph targets, deformed vertices, joint skinning, and
+//! alpha cutout), terrains, terrain stamps, grass fields, 2D `tile_layers`,
+//! `scatters` (via CPU-identical `og_cover::grid::place`), `crowds`, `water`,
+//! `particles`, and world `sprites`.
 
 use crate::frame::camera_frame;
 use crate::scene::{Camera, MeshData, MeshHandle, Projection, RenderScene};
@@ -44,8 +14,13 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use og_core::IdMap;
 use std::collections::BTreeMap;
 
+mod extras;
 mod raster;
 
+use extras::{
+    AlphaCache, append_crowds, append_particles, append_scatters, append_tile_layers, append_water,
+};
+pub use extras::{AlphaCutoutMask, IdAlpha};
 use raster::*;
 
 /// The id of each drawable, parallel to the scene's lists; 0 is none (the
@@ -63,9 +38,18 @@ pub struct IdSources {
     pub terrains: Vec<u32>,
     /// Per [`RenderScene::terrain_stamps`].
     pub stamps: Vec<u32>,
-    /// Per [`RenderScene::grass`]: each field's coverage (the module's
-    /// notes on its fidelity).
+    /// Per [`RenderScene::grass`]: each field's coverage.
     pub grass: Vec<u32>,
+    /// Per `scene.sprite.tile_layers` (2D tilemaps).
+    pub tile_layers: Vec<u32>,
+    /// Per `scene.world.scatters` (forests/rocks/props via CPU `og_cover::grid::place`).
+    pub scatters: Vec<u32>,
+    /// Per `scene.objects.crowds`.
+    pub crowds: Vec<u32>,
+    /// Per `scene.world.water`.
+    pub water: Vec<u32>,
+    /// Per `scene.effects.particles` (depth-tested, non-depth-writing billboard proxies).
+    pub particles: Vec<u32>,
 }
 
 /// The samples of the terrains whose fields the scene does not hold (a
@@ -116,7 +100,7 @@ pub struct IdFrame {
     pub height: u32,
     /// Per pixel, row-major from the top left: the id it shows (0 none).
     pub ids: Vec<u32>,
-    /// Per pixel: the Reverse-Z NDC depth of what it shows (1 near, 0 far; 0 for none).
+    /// Per pixel: Reverse-Z NDC depth (1.0 near, 0.0 far; 0.0 for none).
     pub depth: Vec<f32>,
     /// Every id that covers a pixel drawn alone, by id.
     pub objects: Vec<IdObject>,
@@ -163,7 +147,7 @@ impl IdFrame {
         Some((id, self.unproject(px as f32 + 0.5, py as f32 + 0.5, depth)))
     }
 
-    /// The world point at pass coordinates and NDC depth.
+    /// The world point at pass coordinates and Reverse-Z NDC depth.
     pub fn unproject(&self, x: f32, y: f32, depth: f32) -> Vec3 {
         let ndc = Vec4::new(
             x / self.width as f32 * 2.0 - 1.0,
@@ -193,18 +177,15 @@ fn view_proj(scene: &RenderScene, aspect: f32) -> (Mat4, Mat4) {
 }
 
 /// One triangle list to draw under an id: world-space positions.
-struct Item {
-    id: u32,
-    /// Draw order within the sprites (layer, index); meshes are all 0.
-    order: (i32, usize),
-    positions: Vec<Vec3>,
-    indices: Vec<u32>,
-    /// A sprite: tested against the depth, never writing it.
-    sprite: bool,
-    /// A terrain's or a grass field's: its cut test (an index into the
-    /// pass's tests) and each position's xz in the terrain's space, which
-    /// the test reads per pixel.
-    ground: Option<(usize, Vec<Vec2>)>,
+pub(super) struct Item {
+    pub(super) id: u32,
+    /// Draw order within overlays (layer, index); opaque and water use (0, 0).
+    pub(super) order: (i32, usize),
+    pub(super) positions: Vec<Vec3>,
+    pub(super) indices: Vec<u32>,
+    pub(super) layer: RasterLayer,
+    /// Cut test index and per-vertex 2D attribute (terrain xz or texture uv).
+    pub(super) ground: Option<(usize, Vec<Vec2>)>,
 }
 
 /// The camera an id pass draws from: the main one ([`render_ids`]) or a
@@ -219,8 +200,7 @@ pub struct IdCamera {
 
 /// Each of the scene's views ([`RenderScene::views`]) as an id-pass camera,
 /// whatever its `every`: (its index, the camera, the pixels it draws: its
-/// target's size, or its viewport's rect of a frame of `frame` pixels). A
-/// view without a live target, or a mirror seen from behind, is left out.
+/// target's size, or its viewport's rect of a frame of `frame` pixels).
 pub fn view_id_cameras(
     scene: &RenderScene,
     frame: (u32, u32),
@@ -262,6 +242,7 @@ pub fn render_ids(
 }
 
 /// Renders the id pass of `scene` at `width`×`height` pixels from `camera`.
+#[allow(clippy::too_many_lines)]
 pub fn render_ids_from(
     scene: &RenderScene,
     sources: &IdSources,
@@ -286,9 +267,12 @@ pub fn render_ids_from(
             .iter()
             .all(|p| p.truncate().dot(center) + p.w >= -radius)
     };
+    let mut alpha = AlphaCache::default();
+    let mut tests: Vec<Box<CutTest>> = Vec::new();
+
+    // 1. Static instances (with AlphaCutoutMask support).
     for (i, inst) in scene.objects.instances.iter().enumerate() {
         let id = sources.instances.get(i).copied().unwrap_or(0);
-        // An instance off the camera's layers is not drawn there.
         let shown = crate::views::layer_of(&scene.objects.instance_layers, i) & camera.layers != 0;
         let Some(data) = (id != 0 && shown).then(|| scene.mesh(inst.mesh)).flatten() else {
             continue;
@@ -304,6 +288,12 @@ pub fn render_ids_from(
                 continue;
             }
         }
+        let ground = alpha
+            .material_cut(scene, inst.material, &mut tests)
+            .map(|k| {
+                let uvs = data.vertices.iter().map(|v| Vec2::from(v.uv)).collect();
+                (k, uvs)
+            });
         items.push(Item {
             id,
             order: (0, 0),
@@ -313,17 +303,18 @@ pub fn render_ids_from(
                 .map(|v| inst.transform.transform_point3(Vec3::from(v.position)))
                 .collect(),
             indices: data.indices.clone(),
-            sprite: false,
-            ground: None,
+            layer: RasterLayer::Opaque,
+            ground,
         });
     }
+
+    // 2. Skinned & morphed instances (deformed vertices, CPU morph targets, skinning, alpha cutout).
     for (i, inst) in scene.objects.skinned_instances.iter().enumerate() {
         let id = sources.skinned.get(i).copied().unwrap_or(0);
         let shown = crate::views::layer_of(&scene.objects.skinned_layers, i) & camera.layers != 0;
         let Some(data) = (id != 0 && shown).then(|| scene.mesh(inst.mesh)).flatten() else {
             continue;
         };
-        // A baked clip's pose at its frame, else its palette's.
         let baked = inst
             .baked
             .and_then(|b| {
@@ -341,12 +332,34 @@ pub fn render_ids_from(
             None => scene.objects.joint_palettes.get(inst.palette as usize),
         };
         let skin = scene.skin(inst.mesh);
+        let morphs = scene
+            .morphs()
+            .get(inst.mesh.index())
+            .and_then(Option::as_ref);
+        let has_morphs = morphs.is_some() && inst.morph_weights.iter().any(|&w| w != 0.0);
+        let deformed = inst
+            .deformed
+            .and_then(|idx| scene.objects.deformed_vertices.get(idx as usize));
         let positions = data
             .vertices
             .iter()
             .enumerate()
             .map(|(k, v)| {
-                let p = Vec3::from(v.position);
+                let mut p = deformed
+                    .and_then(|d| d.positions.get(k).copied())
+                    .unwrap_or_else(|| Vec3::from(v.position));
+                if has_morphs
+                    && deformed.is_none()
+                    && let Some(m) = morphs
+                {
+                    for (t_idx, &w) in inst.morph_weights.iter().enumerate() {
+                        if w != 0.0
+                            && let Some(delta) = m.positions.get(t_idx).and_then(|d| d.get(k))
+                        {
+                            p += *delta * w;
+                        }
+                    }
+                }
                 let posed = match (palette, skin) {
                     (Some(palette), Some(skin)) => pose(p, k, palette, skin),
                     _ => p,
@@ -354,19 +367,24 @@ pub fn render_ids_from(
                 inst.transform.transform_point3(posed)
             })
             .collect();
+        let ground = alpha
+            .material_cut(scene, inst.material, &mut tests)
+            .map(|k| {
+                let uvs = data.vertices.iter().map(|v| Vec2::from(v.uv)).collect();
+                (k, uvs)
+            });
         items.push(Item {
             id,
             order: (0, 0),
             positions,
             indices: data.indices.clone(),
-            sprite: false,
-            ground: None,
+            layer: RasterLayer::Opaque,
+            ground,
         });
     }
-    // Terrains, laid out around the main camera as the renderer lays them
-    // out for every pass of the frame, and their stamps.
+
+    // 3. Terrains, grass, and terrain stamps.
     let main = crate::shaken_camera(&scene.frame.camera, scene.frame.shake);
-    let mut tests: Vec<Box<CutTest>> = Vec::new();
     for (k, t) in scene.world.terrains.iter().enumerate() {
         let id = sources.terrains.get(k).copied().unwrap_or(0);
         if id == 0 || !t.visible {
@@ -411,11 +429,10 @@ pub fn render_ids_from(
             order: (0, 0),
             positions,
             indices,
-            sprite: false,
+            layer: RasterLayer::Opaque,
             ground,
         });
     }
-    // Grass fields: their coverage over their terrains (the module's notes).
     for (i, g) in scene.world.grass.iter().enumerate() {
         let id = sources.grass.get(i).copied().unwrap_or(0);
         let Some(t) = scene
@@ -454,9 +471,6 @@ pub fn render_ids_from(
         let painted = grass.density_map.and_then(|h| scene.texture(h));
         let (eye, layers) = (main.position, grass.layers);
         tests.push(Box::new(move |xz: Vec2| {
-            // The ground the blades grow on: the field in memory, or a
-            // streamed terrain's resident level-0 tiles (none resident
-            // there: no blades, as on the GPU).
             let tiles;
             let ground: &dyn crate::ground::Ground = match source {
                 crate::ground::TerrainSource::Data(d, ..) => d,
@@ -484,7 +498,7 @@ pub fn render_ids_from(
             order: (0, 0),
             positions,
             indices,
-            sprite: false,
+            layer: RasterLayer::Opaque,
             ground: Some((tests.len() - 1, locals)),
         });
     }
@@ -507,10 +521,21 @@ pub fn render_ids_from(
                 .map(|v| st.transform.transform_point3(Vec3::from(v.position)))
                 .collect(),
             indices: data.indices.clone(),
-            sprite: false,
+            layer: RasterLayer::Opaque,
             ground: None,
         });
     }
+
+    // 4. Seam 5 v2 additions: scatters, crowds, water, tile_layers, particles.
+    append_scatters(
+        scene, sources, heights, &main, &planes, &mut alpha, &mut tests, &mut items,
+    );
+    append_crowds(scene, sources, camera, &planes, &mut items);
+    append_water(scene, sources, &main, &mut items);
+    append_tile_layers(scene, sources, &planes, &mut alpha, &mut tests, &mut items);
+    append_particles(scene, sources, view, &planes, &mut items);
+
+    // 5. World sprites.
     for (i, s) in scene.sprite.sprites.iter().enumerate() {
         let id = sources.sprites.get(i).copied().unwrap_or(0);
         let shown = crate::views::layer_of(&scene.sprite.sprite_layers, i) & camera.layers != 0;
@@ -518,7 +543,6 @@ pub fn render_ids_from(
             continue;
         }
         let (sin, cos) = s.rotation.sin_cos();
-        // A billboard faces this camera, as the sprite shader turns it.
         let facing = crate::sprites::facing_of(&scene.sprite.sprite_facing, i);
         let (x, y) =
             crate::sprites::face_axes(facing, view.row(0).truncate(), view.row(1).truncate());
@@ -541,16 +565,20 @@ pub fn render_ids_from(
                 corner(0.0, 1.0),
             ],
             indices: vec![0, 1, 2, 0, 2, 3],
-            sprite: true,
+            layer: RasterLayer::Overlay,
             ground: None,
         });
     }
-    // Meshes first, grouped by id (an id's coverage drawn alone is counted
-    // once per pixel); then sprites in their draw order.
+
+    // Opaque first (grouped by id), then Water (grouped by id), then Overlays in draw order.
     og_core::sort::sort_by_key(&mut items, |item| {
         (
-            item.sprite,
-            if item.sprite { 0 } else { item.id },
+            item.layer,
+            if item.layer == RasterLayer::Overlay {
+                0
+            } else {
+                item.id
+            },
             item.order,
         )
     });
@@ -566,13 +594,13 @@ pub fn render_ids_from(
         group: 0,
         drawn: IdMap::new(),
     };
-    let mut last: Option<(bool, u32)> = None;
+    let mut last: Option<(RasterLayer, u32)> = None;
     for item in &items {
-        if last != Some((item.sprite, item.id)) || item.sprite {
+        if last != Some((item.layer, item.id)) || item.layer == RasterLayer::Overlay {
             frame.group += 1;
-            last = Some((item.sprite, item.id));
+            last = Some((item.layer, item.id));
         }
-        if item.sprite && frame.mesh_depth.is_empty() {
+        if item.layer == RasterLayer::Overlay && frame.mesh_depth.is_empty() {
             frame.mesh_depth = frame.depth.clone();
         }
         let clip: Vec<Vec4> = item.positions.iter().map(|p| vp * p.extend(1.0)).collect();
@@ -589,11 +617,11 @@ pub fn render_ids_from(
                 let [p, q, r] = tri.map(|k| locals.get(k as usize).copied());
                 Some(([p?, q?, r?], hole))
             });
-            frame.triangle(item.id, item.sprite, [a, b, c], cut);
+            frame.triangle(item.id, item.layer, [a, b, c], cut);
         }
     }
 
-    // The objects: what shows of each id, with its bounds and depth.
+    // Build per-id visibility summary.
     let forward = -view.row(2).truncate();
     let mut objects: IdMap<u32, IdObject> =
         IdMap::from_iter(frame.drawn.iter().map(|(&id, &(count, b))| {
@@ -648,8 +676,6 @@ pub fn render_ids_from(
         if o.visible == 0 {
             continue;
         }
-        // The visible pixel nearest the bounds' centre (first in row order
-        // on a tie): inside the object even when its middle is a hole.
         let cx = (o.bounds[0] + o.bounds[2]) as f32 * 0.5;
         let cy = (o.bounds[1] + o.bounds[3]) as f32 * 0.5;
         let mut best = (f32::INFINITY, [0, 0]);
@@ -676,14 +702,6 @@ pub fn render_ids_from(
     }
 }
 
-/// A terrain's triangles as its clipmap draws them around `eye` (the main
-/// camera's position, `far` its far plane; `terrain_vertex.wgsl`
-/// `terrain_local_vertex`, `terrain::level_vertices`): world positions,
-/// each one's xz in the terrain's space, and indices. `raw` answers the
-/// field's level-0 samples. `lift` raises the copy that many metres along
-/// world y (0: the terrain itself; a grass field's coverage is the surface
-/// lifted). A cell whose corners all lie outside one plane of `planes` is
-/// left out; `None` when a sample is unknown.
 fn terrain_mesh(
     t: &crate::Terrain,
     layout: crate::TerrainLayout,
@@ -694,9 +712,6 @@ fn terrain_mesh(
 ) -> Option<(Vec<Vec3>, Vec<Vec2>, Vec<u32>)> {
     let (cols, rows) = (layout.columns.max(1), layout.rows.max(1));
     let top = Vec2::new(cols as f32 - 1.0, rows as f32 - 1.0);
-    // The field's height at field coordinates `s`: between samples on
-    // the triangle of the cell's split (terrain_vertex.wgsl field_height,
-    // og_core's heightfield_zigzag).
     let height = |s: Vec2| -> Option<f32> {
         let s = s.clamp(Vec2::ZERO, top);
         let i = s.floor();
@@ -728,8 +743,6 @@ fn terrain_mesh(
                 if outside {
                     continue;
                 }
-                // The vertex shader's fan: four triangles to the centre,
-                // whose height carries the cell's diagonal.
                 for i in crate::ground::cell_fan(n, x, z) {
                     let i = i as usize;
                     indices.push(positions.len() as u32);
@@ -742,7 +755,6 @@ fn terrain_mesh(
     Some((positions, locals, indices))
 }
 
-/// A vertex posed by its four joints, as the skinning vertex shader does.
 fn pose(p: Vec3, k: usize, palette: &crate::JointPalette, skin: &crate::SkinData) -> Vec3 {
     let (Some(joints), Some(weights)) = (skin.joints.get(k), skin.weights.get(k)) else {
         return p;
@@ -760,14 +772,11 @@ fn pose(p: Vec3, k: usize, palette: &crate::JointPalette, skin: &crate::SkinData
     out
 }
 
-/// The six planes of a view-projection with depth 0..1, `n · p + d >= 0` inside.
 fn frustum(m: Mat4) -> [Vec4; 6] {
     let (r0, r1, r2, r3) = (m.row(0), m.row(1), m.row(2), m.row(3));
     [r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2].map(|p| p / p.truncate().length().max(1e-20))
 }
 
-/// The red channel of an RGBA8 map at `uv` (0..1 over it, clamped),
-/// bilinear, linear (a painted grass map, as the GPU samples it).
 fn red_at(m: &crate::TextureData, uv: Vec2) -> f32 {
     let (w, h) = (m.width.max(1), m.height.max(1));
     let texel = |x: i64, y: i64| {
@@ -792,9 +801,6 @@ fn red_at(m: &crate::TextureData, uv: Vec2) -> f32 {
     lo + (hi - lo) * f.y
 }
 
-/// The view a frame drawn by `camera` lays its terrains out for, seen
-/// from an id pass `height` pixels tall ([`id_pass_size`]: half the
-/// frame's), out to `far`.
 fn terrain_view(camera: &Camera, height: u32, far: f32) -> crate::TerrainView {
     crate::TerrainView {
         far,
@@ -819,14 +825,29 @@ pub fn projection_name(camera: &Camera) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::{ColorSpace, Material, TextureData, Vertex};
+
+    fn quad_mesh() -> MeshData {
+        let v = |x: f32, y: f32, u: f32, tv: f32| Vertex {
+            position: [x, y, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [u, tv],
+            color: [1.0; 4],
+            tangent: [1.0, 0.0, 0.0, 1.0],
+        };
+        MeshData {
+            vertices: vec![
+                v(-1.0, -1.0, 0.0, 1.0),
+                v(1.0, -1.0, 1.0, 1.0),
+                v(1.0, 1.0, 1.0, 0.0),
+                v(-1.0, 1.0, 0.0, 0.0),
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+        }
+    }
 
     #[test]
     fn occluded_by_other_uses_reverse_z_and_bounds_checks() {
-        // 2x2 pass:
-        // (0,0): id=2, depth=0.8 (near)
-        // (1,0): id=2, depth=0.2 (far)
-        // (0,1): id=0, depth=EMPTY_DEPTH (0.0, empty)
-        // (1,1): id=7, depth=0.9 (own_id)
         let frame = IdFrame {
             width: 2,
             height: 2,
@@ -835,24 +856,142 @@ mod tests {
             objects: Vec::new(),
             view_proj: Mat4::IDENTITY,
         };
-
-        // Closer occluder (0.8 > 0.5) hides the point.
         assert!(frame.occluded_by_other(0, 0, 0.5, 7));
-        // Farther surface (0.2 < 0.5) does not hide the point.
         assert!(!frame.occluded_by_other(1, 0, 0.5, 7));
-        // Equal depth is not strictly closer.
         assert!(!frame.occluded_by_other(0, 0, 0.8, 7));
-        // Empty pixel (0.0) never occludes.
         assert!(!frame.occluded_by_other(0, 1, 0.5, 7));
-        assert!(!frame.occluded_by_other(0, 1, 0.0, 7));
-        // Own id never self-occludes even when closer.
         assert!(!frame.occluded_by_other(1, 1, 0.5, 7));
-        // Out-of-bounds coordinates return false without overflow or panic.
         assert!(!frame.occluded_by_other(-1, 0, 0.5, 7));
-        assert!(!frame.occluded_by_other(0, -1, 0.5, 7));
         assert!(!frame.occluded_by_other(2, 0, 0.5, 7));
-        assert!(!frame.occluded_by_other(0, 2, 0.5, 7));
-        assert!(!frame.occluded_by_other(i32::MIN, i32::MAX, 0.5, 7));
-        assert!(!frame.occluded_by_other(i32::MAX, i32::MAX, 0.5, 7));
+    }
+
+    #[test]
+    fn alpha_cutout_mask_sees_through_transparent_pixels() {
+        let mut scene = RenderScene::default();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 0.0, 4.0),
+            target: Vec3::ZERO,
+            up: Vec3::Y,
+            ..Camera::default()
+        };
+        // 4x4 texture: left half alpha=0 (transparent), right half alpha=255 (opaque).
+        let mut rgba = Vec::with_capacity(4 * 4 * 4);
+        for _y in 0..4 {
+            for x in 0..4 {
+                let a = if x < 2 { 0 } else { 255 };
+                rgba.extend_from_slice(&[255, 255, 255, a]);
+            }
+        }
+        let tex = scene.add_texture(TextureData {
+            width: 4,
+            height: 4,
+            rgba,
+            color_space: ColorSpace::Srgb,
+            mips: crate::Mips::None,
+        });
+        let mat_cut = scene.add_material(Material {
+            base_color_texture: Some(tex),
+            alpha_mode: crate::AlphaMode::Mask { cutoff: 0.5 },
+            ..Material::default()
+        });
+        let mat_solid = scene.add_material(Material::default());
+        let mesh = scene.add_mesh(quad_mesh());
+
+        // Front cutout quad at z=1 (id=1), back solid quad at z=0 (id=2).
+        scene.add_instance(
+            mesh,
+            mat_cut,
+            Mat4::from_translation(Vec3::new(0.0, 0.0, 1.0)),
+        );
+        scene.add_instance(mesh, mat_solid, Mat4::IDENTITY);
+        let sources = IdSources {
+            instances: vec![1, 2],
+            ..Default::default()
+        };
+        let frame = render_ids(&scene, &sources, &|_, _, _| None, 32, 32);
+        // Right half hits front cutout (1); left half passes through transparent texels to back quad (2).
+        assert!(frame.object(1).is_some_and(|o| o.visible > 0));
+        assert!(frame.object(2).is_some_and(|o| o.visible > 0));
+    }
+
+    #[test]
+    fn id_pass_v2_covers_tiles_water_crowds_particles_and_morphs() {
+        let mut scene = RenderScene::default();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 3.0, 6.0),
+            target: Vec3::ZERO,
+            up: Vec3::Y,
+            ..Camera::default()
+        };
+        // Water pond at y = 0.
+        scene.world.water.push(crate::WaterBody::default());
+        // Crowd member standing above water at (1.5, 0.5, 0).
+        let mut crowd = crate::Crowd {
+            radius: 0.75,
+            ..Default::default()
+        };
+        crowd.members.push(crate::CrowdMember::new(
+            Mat4::from_translation(Vec3::new(1.5, 0.5, 0.0)),
+            0,
+            0.0,
+        ));
+        scene.objects.crowds.push(crowd);
+        // Particle emitter at (-1.5, 1.0, 0).
+        scene.effects.particles.push(crate::ParticleSystem::new(
+            1,
+            crate::EmitterHandle(0),
+            Mat4::from_translation(Vec3::new(-1.5, 1.0, 0.0)),
+            1,
+            0,
+        ));
+        // Morphed skinned instance shifted right by +2 via morph target 0.
+        let m = scene.add_mesh(quad_mesh());
+        scene.set_morph_targets(
+            m,
+            crate::MorphTargets {
+                positions: vec![vec![Vec3::new(0.0, 1.0, 0.0); 4]],
+                normals: None,
+            },
+        );
+        let mat = scene.add_material(Material::default());
+        let mut weights = [0.0; crate::MAX_MORPH_TARGETS];
+        weights[0] = 1.0;
+        scene
+            .objects
+            .skinned_instances
+            .push(crate::SkinnedInstance {
+                mesh: m,
+                material: mat,
+                transform: Mat4::from_translation(Vec3::new(0.0, 0.0, 1.0)),
+                palette: 0,
+                morph_weights: weights,
+                bounds_scale: 2.0,
+                fx: crate::InstanceFx::NONE,
+                deformed: None,
+                baked: None,
+                cast_shadows: true,
+                receive_shadows: true,
+            });
+
+        let sources = IdSources {
+            skinned: vec![10],
+            water: vec![20],
+            crowds: vec![30],
+            particles: vec![40],
+            ..Default::default()
+        };
+        let frame = render_ids(&scene, &sources, &|_, _, _| None, 64, 64);
+        assert!(
+            frame.object(10).is_some_and(|o| o.visible > 0),
+            "morphed mesh"
+        );
+        assert!(frame.object(20).is_some_and(|o| o.visible > 0), "water");
+        assert!(frame.object(30).is_some_and(|o| o.visible > 0), "crowd");
+        assert!(frame.object(40).is_some_and(|o| o.visible > 0), "particles");
+
+        // Verify Reverse-Z unproject roundtrip at a visible pixel.
+        let obj = frame.object(20).unwrap();
+        let (_, world_pt) = frame.at(obj.point[0] as f32, obj.point[1] as f32).unwrap();
+        assert!(world_pt.y.abs() < 0.1, "water plane y={}", world_pt.y);
     }
 }

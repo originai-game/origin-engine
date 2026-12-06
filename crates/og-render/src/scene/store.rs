@@ -103,7 +103,6 @@ impl RenderScene {
                 impostors: Vec::new(),
                 meshlets: true,
                 lod_bias: 1.0,
-                lod_debug: false,
                 visibility_buffer: true,
                 cloth_subdivisions: 0,
                 debris: Vec::new(),

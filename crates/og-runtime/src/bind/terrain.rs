@@ -39,7 +39,7 @@ mod edit;
 pub(crate) mod instances;
 mod log;
 mod release;
-mod semantics;
+pub(crate) mod semantics;
 
 pub(crate) use draw::*;
 pub use edit::*;

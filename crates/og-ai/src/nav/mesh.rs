@@ -46,6 +46,7 @@ use og_core::glam::{Vec2, Vec3};
 use og_core::hash::StableHasher;
 pub use path::PathScratch;
 pub use query::NavRayHit;
+use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
@@ -324,7 +325,32 @@ fn cross(o: (i64, i64), a: (i64, i64), b: (i64, i64)) -> i64 {
     (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
 }
 
+/// Seam 5 read-only diagnostic snapshot of one navmesh (`dump_nav`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NavMeshFact {
+    pub handle: u64,
+    pub tiles: u32,
+    pub polys: u32,
+    pub off_mesh_links: u32,
+    pub dynamic_obstacles: u32,
+    pub version: u64,
+}
+
 impl NavMesh {
+    /// Seam 5 read-only diagnostic summary of this navmesh.
+    pub fn fact(&self, handle: u64) -> NavMeshFact {
+        let polys: usize = self.tiles.iter().map(|t| t.polys.len()).sum();
+        NavMeshFact {
+            handle,
+            tiles: self.tiles.len() as u32,
+            polys: polys as u32,
+            off_mesh_links: self.links.len() as u32,
+            dynamic_obstacles: self.obstacles.len() as u32,
+            version: self.version,
+        }
+    }
+
     /// Builds every tile of a heightfield.
     pub fn build(field: Heightfield) -> NavMesh {
         NavMesh::build_with_areas(field, Vec::new())
