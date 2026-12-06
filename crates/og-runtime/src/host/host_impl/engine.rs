@@ -108,6 +108,9 @@ macro_rules! __og_host_bindings_engine {
             fn og_engine_view_entities(&self, view: u32) -> Self::Views {
                 <Self as $crate::host_impl::HostWire>::views($crate::view_entities(view))
             }
+            fn og_engine_view_release(&self, view: u32) {
+                $crate::view_release(view)
+            }
             fn og_engine_view_add_scaled(
                 &self,
                 view: u32,

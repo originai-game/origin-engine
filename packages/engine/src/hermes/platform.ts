@@ -14,7 +14,8 @@ import { localPlatform } from "../platform-local.ts";
 import type { PlatformProvider, ShellNative, ShellProviderFactory } from "../provider.ts";
 import type { Result } from "../runtime/result.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
-import type { NativeProviderCall, WireValue } from "../../types/index.d.ts";
+import type { WireValue } from "../../types/index.d.ts";
+import type { NativeProviderCall } from "../../types/internal.d.ts";
 
 /** The shell's services: the save document's load and save, the provider library. */
 export interface ShellServices {

@@ -1,5 +1,5 @@
 //! Plain math values in the three.js vocabulary. They are data: the engine owns the operations, so results are identical on every host.
-#![og::module(math, place = top)]
+#![og::module(math, place = top, core(Vector2, Vector3, Quaternion, Matrix4, Color))]
 
 /// A 2D vector, as three.js Vector2.
 pub struct Vector2 {

@@ -1,4 +1,5 @@
 import type * as Api from "@origingame/engine";
+import type * as Internal from "../../types/internal.d.ts";
 import { type Custom, EngineProbe, RuntimeProbe } from "../generated/calls.ts";
 import { DISPATCH_COMMAND, DISPATCH_CONDITION, DISPATCH_FACTS, DISPATCH_HOOK, DISPATCH_PLATFORM, DISPATCH_SYSTEM, DISPATCH_UI, type Dispatcher } from "../generated/abi.ts";
 import type { A11yUpdate } from "../web/a11y.ts";
@@ -98,7 +99,7 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
       const system = systems.get(id);
       if (!system || !fn) return refused(`the dispatcher has no system with callback id ${id}: the bundle declared ${systems.size} system(s); was the engine built from another bundle?`);
       rt.running = { system, tick };
-      const scale = payload as Api.SystemTimeScale;
+      const scale = payload as Internal.SystemTimeScale;
       const time = Object.freeze({
         tick, dt, elapsed, rate: rateOf(engine),
         ...scale,
@@ -314,12 +315,12 @@ export class Engine {
   }
 
   /** Ordered room operations for the provider, with raw binary payloads. */
-  takeRoom(): Api.RoomHostOp[] {
+  takeRoom(): Internal.RoomHostOp[] {
     return decodeWire(abi().og_room_take(this.id));
   }
 
   /** Deliver provider input; malformed input is a refused Result. */
-  deliverRoom(event: Api.RoomHostEvent): Result<void> {
+  deliverRoom(event: Internal.RoomHostEvent): Result<void> {
     return decodeWire(abi().og_room_deliver(this.id, encodeWire(event)));
   }
 
@@ -329,12 +330,12 @@ export class Engine {
   }
 
   /** Ordered shared-world connection operations, with raw protocol bytes. */
-  takeShared(): Api.SharedHostOp[] {
+  takeShared(): Internal.SharedHostOp[] {
     return decodeWire(abi().og_shared_take(this.id));
   }
 
   /** Deliver shared-world input, journaled without credentials and applied next tick. */
-  deliverShared(event: Api.SharedHostEvent): Result<void> {
+  deliverShared(event: Internal.SharedHostEvent): Result<void> {
     return decodeWire(abi().og_shared_deliver(this.id, encodeWire(event)));
   }
 

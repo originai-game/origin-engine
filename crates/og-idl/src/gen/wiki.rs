@@ -17,6 +17,9 @@ pub fn pages(ix: &Index<'_>) -> Vec<(String, String)> {
     let binds = bindings(ix);
     let mut out = vec![("index.md".to_string(), index(ix))];
     for m in &ix.api.modules {
+        if m.visibility == Visibility::Internal {
+            continue;
+        }
         let (page, items) = module_pages(ix, m, &binds);
         out.push((format!("{}.md", m.name), page));
         out.extend(items);
@@ -1037,11 +1040,15 @@ fn index(ix: &Index<'_>) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "<!-- {GENERATED_BY} -->\n");
     let _ = writeln!(out, "# The Origin Engine API\n");
+    let public_count = api
+        .modules
+        .iter()
+        .filter(|m| m.visibility == Visibility::Public)
+        .count();
     let _ = writeln!(
         out,
         "`{}`, API: {} modules, generated from `crates/og-api/api/`. Each module has an overview page and every function, component and type a page of its own under `<module>/`; every signature is quoted from the IDL. `og api find <words>` ranks every entry; `og api show <name>` prints one.\n",
-        api.package,
-        api.modules.len()
+        api.package, public_count
     );
     paragraphs(&mut out, &api.doc);
 
@@ -1049,6 +1056,9 @@ fn index(ix: &Index<'_>) -> String {
         "## Modules\n\n| Module | TypeScript | Publish builds | Summary |\n|---|---|---|---|\n",
     );
     for m in &api.modules {
+        if m.visibility == Visibility::Internal {
+            continue;
+        }
         let ts_form = match m.place {
             _ if !has_fns(m) => "types and tokens".to_string(),
             Place::Top => "named exports".to_string(),

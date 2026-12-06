@@ -1,6 +1,6 @@
 //! Dialogue and quests from checked file.dialogue and file.quest TypeScript declarations, cooked as native data. Stable node, line and choice IDs are independent of localization keys. Quests declare stages, objectives and rewards. External Yarn Spinner 3.2.2 uses an explicit input.text import, never automatic scanning.
 //! Load in setup, start a conversation, read view, then advance or choose. Lines resolve through og.i18n. Barks declare topics the engine schedules. Saves retain stable continuations; a missing saved continuation is an error.
-#![og::module(story, split(story))]
+#![og::module(story, split(story), core(Story, DialogueShown, QuestUpdated, StoryEvent))]
 
 /// How Yarn node and line groups choose eligible content. All random draws use the checkpointed story RNG fork.
 pub enum StorySaliency {

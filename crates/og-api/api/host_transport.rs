@@ -1,5 +1,5 @@
 //! Room and shared-world host transport, carried as OGWire on every engine ABI.
-#![og::module(hosttransport)]
+#![og::module(hosttransport, visibility = internal)]
 
 /// What carries rooms here, and the room named by a Play link.
 pub struct RoomHostInfo {

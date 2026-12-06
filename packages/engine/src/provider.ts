@@ -1,8 +1,8 @@
 // The provider contract (docs/design.md §2.8 Providers): what the page that
-// hosts a game plugs in to answer og.platform and carry its rooms. The
-// OriginGame Player (shell/platform.ts, Player protocol 2) and the local
-// document (./platform-local.ts) are providers; so is a portal's, a store's
-// or a mini-game platform's adapter written outside the engine. Game code is
+// hosts a game plugs in to answer og.platform and carry its rooms. A framing
+// host Player (shell/platform.ts, Player protocol 2) and the local document
+// (./platform-local.ts) are providers; so is a portal's, a store's or a
+// mini-game platform's adapter written outside the engine. Game code is
 // the same under each, and never chooses one: the page does
 // (docs/web-export.md §Providers).
 //
@@ -15,8 +15,9 @@
 // ./generated/vocabulary.ts by `og api gen` and re-exported here: a method or
 // an error code the IDL gains is this module's without a hand edit.
 
-import { CORE_ONLY_METHODS, ERROR_CODES, HOST_EXTENSIONS, RETRYABLE_CODES, SERVICE_METHODS } from "./generated/vocabulary.ts";
-import type { RoomHostOp, RoomHostEvent, WireValue } from "@origingame/engine";
+import { CORE_ONLY_METHODS, ERROR_CODES, RETRYABLE_CODES, SERVICE_METHODS } from "./generated/vocabulary.ts";
+import type { WireValue } from "@origingame/engine";
+import type { RoomHostEvent, RoomHostOp } from "../types/internal.d.ts";
 import type { Result } from "./runtime/result.ts";
 
 /** The methods any host answers from its own storage: the store, the leaderboards, telemetry and the catalog. */
@@ -28,13 +29,9 @@ export { SERVICE_METHODS };
 /** The methods any store or portal can answer: the core vocabulary — the core-only methods plus the service methods. */
 export const CORE_METHODS = [...CORE_ONLY_METHODS, ...SERVICE_METHODS] as const;
 
-/** Methods one host defines: `point` (Origin Point) and `ai.mark` are OriginGame's. */
-export { HOST_EXTENSIONS };
-
 export type CoreMethod = (typeof CORE_METHODS)[number];
-export type HostExtension = (typeof HOST_EXTENSIONS)[number];
-/** Every method og.platform calls (og.platform.info's capabilities name these). */
-export type PlatformMethod = CoreMethod | HostExtension;
+/** Every method og.platform calls: a core method or a host-defined extension string. */
+export type PlatformMethod = CoreMethod | (string & {});
 
 /** The one-way method: never answered. */
 export const ONE_WAY_METHODS: readonly PlatformMethod[] = ["telemetry"];
@@ -100,6 +97,8 @@ export interface PlatformProvider {
   readonly host: string;
   /** The methods it answers (og.platform.supports); any other is answered `unavailable`. */
   readonly capabilities: readonly string[];
+  /** Optional host-defined extension methods outside the core vocabulary (callable via `og.platform.callExtension`). */
+  readonly extensions?: readonly string[] | undefined;
   /** The provider's UTC milliseconds, sampled when it attaches (og.platform.info's clock reads `player` then). */
   readonly time?: number | undefined;
   /** Handle calls in order; answer every one but `telemetry` exactly once, now or later. */
@@ -422,8 +421,6 @@ export const SAMPLE_ARGS: Readonly<Record<PlatformMethod, Record<string, unknown
   "invite.send": { message: "", payload: null },
   "invite.list": {},
   share: { text: "conformance" },
-  point: { reason: "conformance", amount: 1 },
-  "ai.mark": { kind: "text", label: "conformance" },
 };
 
 /** What checkPlatformProvider found: `problems` is empty for a provider that keeps the contract. */
@@ -434,7 +431,7 @@ export interface ConformanceReport {
   readonly answers: Readonly<Record<string, readonly PlatformAnswer[]>>;
 }
 
-const VOCABULARY: readonly string[] = [...CORE_METHODS, ...HOST_EXTENSIONS];
+const VOCABULARY: readonly string[] = [...CORE_METHODS];
 /** The method no provider answers: it must be `unavailable`. */
 const UNKNOWN = "conformance.unknown";
 
@@ -477,14 +474,16 @@ export async function checkPlatformProvider(provider: PlatformProvider, options:
   if (typeof provider.host !== "string" || provider.host === "") problems.push("host is a non-empty string");
   const caps = Array.isArray(provider.capabilities) ? provider.capabilities : [];
   if (!Array.isArray(provider.capabilities)) problems.push("capabilities is a list of method names");
+  const exts = Array.isArray(provider.extensions) ? provider.extensions : [];
+  const allowed = [...VOCABULARY, ...exts];
   const seen = new Set<string>();
   for (const c of caps) {
     if (seen.has(c)) problems.push(`capabilities lists ${c} twice`);
     seen.add(c);
-    if (!VOCABULARY.includes(c)) problems.push(`capabilities lists ${c}, which og.platform never calls (CORE_METHODS, HOST_EXTENSIONS)`);
+    if (!allowed.includes(c)) problems.push(`capabilities lists ${c}, which og.platform never calls (CORE_METHODS or provider.extensions)`);
   }
-  const methods = [...VOCABULARY, UNKNOWN];
-  const calls: PlatformCall[] = methods.map((method, i) => ({ request: i + 1, method, args: { ...(SAMPLE_ARGS[method as PlatformMethod] ?? {}) }, tick: 0 }));
+  const methods = [...allowed, UNKNOWN];
+  const calls: PlatformCall[] = methods.map((method, i) => ({ request: i + 1, method, args: { ...(SAMPLE_ARGS[method as CoreMethod] ?? {}) }, tick: 0 }));
   const byRequest = new Map(calls.map((c) => [c.request, c.method]));
   const answers: Record<string, PlatformAnswer[]> = {};
   let paused = 0;

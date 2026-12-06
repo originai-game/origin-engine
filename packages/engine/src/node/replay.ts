@@ -63,7 +63,8 @@ import type { PlatformHost } from "../platform-local.ts";
 import type { ServerHost } from "../server-host.ts";
 import { boundHost, createEngine, fixedClock, type Engine, type GameToken } from "../runtime.ts";
 import { og } from "../index.ts";
-import type { LoadCompletion, World, NativeReplayHash, NativeReplayDiff } from "../../types/index.d.ts";
+import type { LoadCompletion, World } from "../../types/index.d.ts";
+import type { NativeReplayDiff, NativeReplayHash } from "../../types/internal.d.ts";
 import type { Result } from "../runtime/result.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
 

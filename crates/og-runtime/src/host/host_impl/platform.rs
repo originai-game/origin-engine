@@ -51,17 +51,20 @@ macro_rules! __og_host_bindings_platform {
                     attrs.as_deref(),
                 ))
             }
-            fn og_platform_point(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
-                $crate::host_impl::answer::<Self, _>($crate::og_platform_point(
+            fn og_platform_call_extension(
+                &self,
+                world: u32,
+                name: String,
+                payload: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_platform_call_extension(
                     world,
-                    desc.as_deref(),
+                    name,
+                    payload.as_deref(),
                 ))
             }
-            fn og_platform_ai_mark(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
-                $crate::host_impl::answer::<Self, _>($crate::og_platform_ai_mark(
-                    world,
-                    desc.as_deref(),
-                ))
+            fn og_platform_extensions(&self, world: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_platform_extensions(world))
             }
             fn og_platform_load_settings(&self, world: u32) -> u32 {
                 $crate::og_platform_load_settings(world)

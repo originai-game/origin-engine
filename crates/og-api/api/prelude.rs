@@ -119,6 +119,7 @@ pub struct evPerSecond;
 pub struct bpm;
 
 /// Open OGWire data: natural JavaScript values, with exact floats and typed arrays.
+#[og::module(core(WireValue))]
 pub mod wire {
     /// A recursive open value carried directly by OGWire's primitive tags, never a wrapper object.
     #[og::union(primitive)]

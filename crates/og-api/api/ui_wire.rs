@@ -1,4 +1,5 @@
-#![og::part(ui)]
+//! Retained UI wire protocol ops, fired events, and store checkpoint envelopes (internal host contract).
+#![og::module(uiwire, visibility = internal)]
 
 /// A retained UI node kind.
 pub enum UiHostTag {
@@ -103,14 +104,6 @@ pub struct UiPropOp {
     /// Property text, not JSON. String properties retain their exact spelling;
     /// boolean and numeric properties parse according to their name. Empty clears.
     pub value: String,
-}
-/// A loaded custom UI material and its explicit parameter overrides.
-pub struct UiMaterialBinding {
-    /// A loaded UiMaterial handle.
-    pub shader: UiMaterial,
-    /// Named finite scalars or vectors; omitted parameters use tuned defaults.
-    #[og::optional]
-    pub params: Map<OneOf<f64, List<f64>>>,
 }
 /// Set or clear a node's custom material.
 pub struct UiMaterialOp {
@@ -222,18 +215,6 @@ pub enum UiOp {
     strings(UiStringsOp),
     /// Preserve presentation state across a development component replacement.
     refresh(UiRefreshOp),
-}
-
-/// Scroll viewport and content extents, in CSS pixels.
-pub struct UiScrollExtents {
-    /// Viewport width.
-    pub width: f32,
-    /// Viewport height.
-    pub height: f32,
-    /// Content width.
-    pub contentWidth: f32,
-    /// Content height.
-    pub contentHeight: f32,
 }
 
 /// A UI input event, dispatched by node identity.

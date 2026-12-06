@@ -1,6 +1,6 @@
 //! Paths: a curve through or controlled by points, measured by arc length so a parameter t from 0 to 1 moves along it at an even speed. catmullRom passes through every point (tension 0.5), bezier chains cubic segments `p0 c0 c1 p1 c2 c3 p2 ...`, linear joins straight segments; a closed path joins its last point to its first and wraps t.
 //! Make one with og.path.create, or declare it in a scene and find it with og.path.find. Paths are assets, not world state.
-#![og::module(path)]
+#![og::module(path, core(Path, CurveDesc, PathFollower, create, find))]
 
 /// A path: its points, kind and arc-length table.
 #[og::handle]

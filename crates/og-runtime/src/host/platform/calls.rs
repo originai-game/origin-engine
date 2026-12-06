@@ -209,45 +209,46 @@ pub fn og_platform_telemetry(world: u32, name: String, attrs: Option<&[u8]>) -> 
     }
 }
 
-pub fn og_platform_point(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
-    let d: crate::host::wire::PointDesc = crate::host::wire::decode(desc, "desc")?;
-    let reason = d.reason.trim().to_string();
-    if reason.is_empty() || !valid_key(&reason) {
+pub fn og_platform_call_extension(
+    world: u32,
+    name: String,
+    payload: Option<&[u8]>,
+) -> Result<u32, String> {
+    let method = name.trim().to_string();
+    if !valid_key(&method) {
         return Err(format!(
-            "'{reason}' is not a reason: 1 to 64 of letters, digits, '.', '_' and '-', as `level.completed`"
+            "'{method}' is not a valid extension name: 1 to 64 of letters, digits, '.', '_' and '-'"
         ));
     }
-    let amount = d.amount.clamp(1, 1000);
-    request(
-        world,
-        "point",
-        wobj([
-            ("reason", WireValue::String(reason)),
-            ("amount", WireValue::Number(f64::from(amount))),
-        ]),
-    )
+    let args = match payload {
+        Some(bytes) => {
+            if bytes.len() > MAX_VALUE {
+                return Err(format!(
+                    "extension payload is {} bytes encoded; at most {MAX_VALUE}",
+                    bytes.len()
+                ));
+            }
+            let v: WireValue = crate::host::wire::decode(Some(bytes), "payload")?;
+            match v {
+                WireValue::Null => WireValue::Object(BTreeMap::new()),
+                WireValue::Object(_) => v,
+                other => wobj([("value", other)]),
+            }
+        }
+        None => WireValue::Object(BTreeMap::new()),
+    };
+    request(world, &method, args)
 }
 
-pub fn og_platform_ai_mark(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
-    let d: crate::host::wire::AiMarkDesc = crate::host::wire::decode(desc, "desc")?;
-    let kind = d.kind.trim().to_string();
-    let label = d.label.trim().to_string();
-    let kind_ok = kind.len() <= 32
-        && kind.bytes().next().is_some_and(|c| c.is_ascii_lowercase())
-        && kind
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'));
-    if !kind_ok || label.is_empty() || label.chars().count() > 120 {
-        return Err("an AI mark needs a kind (1 to 32 of a-z, 0-9, '_' and '-', a letter first: `text`, `image`) and a label of 1 to 120 characters".into());
-    }
-    let mut map = BTreeMap::new();
-    map.insert("kind".into(), WireValue::String(kind));
-    map.insert("label".into(), WireValue::String(label));
-    if let Some(m) = Some(d.model.as_str()).filter(|m| !m.is_empty()) {
-        if m.chars().count() > 80 {
-            return Err("an AI mark's model is at most 80 characters".into());
-        }
-        map.insert("model".into(), WireValue::String(m.into()));
-    }
-    request(world, "ai.mark", WireValue::Object(map))
+pub fn og_platform_extensions(world: u32) -> Vec<String> {
+    with(world, |p| {
+        p.capabilities
+            .iter()
+            .filter(|c| {
+                !og_api::consts::CORE_ONLY_METHODS.contains(&c.as_str())
+                    && !og_api::consts::SERVICE_METHODS.contains(&c.as_str())
+            })
+            .cloned()
+            .collect()
+    })
 }

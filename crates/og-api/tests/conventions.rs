@@ -196,3 +196,38 @@ fn every_field_name_keeps_its_convention() {
     assert!(checked > 1000, "the IDL's fields were not read: {checked}");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn public_surface_is_platform_neutral_and_core_tiered() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let api = og_idl::read(&root.join(og_idl::IDL_PATH)).unwrap();
+    for m in &api.modules {
+        if m.visibility == og_idl::model::Visibility::Public && !m.items.is_empty() {
+            assert!(
+                !m.core.is_empty(),
+                "public module `{}` must declare `core(...)`",
+                m.name
+            );
+        }
+    }
+    let dts = std::fs::read_to_string(root.join("packages/engine/types/index.d.ts"))
+        .expect("packages/engine/types/index.d.ts");
+    for forbidden in ["OriginGame", "Origin Point", "HOST_EXTENSIONS", "OrThrow"] {
+        assert!(
+            !dts.contains(forbidden),
+            "public index.d.ts must not contain `{forbidden}`"
+        );
+    }
+    for internal_type in [
+        "interface RoomHostInfo",
+        "interface MemoryQueryPage",
+        "interface NativeUiFrame",
+        "interface WebGpuReport",
+        "interface UiPatch",
+    ] {
+        assert!(
+            !dts.contains(internal_type),
+            "internal type `{internal_type}` leaked into public index.d.ts"
+        );
+    }
+}

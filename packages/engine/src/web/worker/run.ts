@@ -6,7 +6,7 @@
 import type { Engine } from "../../runtime.ts";
 import { decodeWire } from "../../runtime/wire.ts";
 import type { Result } from "../../runtime/result.ts";
-import type { WebPanicReport } from "../../../types/index.d.ts";
+import type { WebPanicReport } from "../../../types/internal.d.ts";
 import type { WorkerAudio, WebAudioGlue } from "../audio.ts";
 import type { WebExtras, WebGlue } from "../host.ts";
 import { drainRing, stampAt, type InjectedInput } from "../input.ts";

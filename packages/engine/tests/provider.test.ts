@@ -9,7 +9,7 @@
 // with the wrong shape. The page's choice of providers (pageProviders) is
 // checked, and a publish build never fakes a purchase through it.
 import { expect, test } from "bun:test";
-import { catalogHeadAnswer, checkPlatformProvider, CORE_METHODS, CORE_ONLY_METHODS, staticCatalog, ERROR_CODES, HOST_EXTENSIONS, RETRYABLE_CODES, SERVICE_METHODS, unavailable, type PlatformProvider } from "../src/provider.ts";
+import { catalogHeadAnswer, checkPlatformProvider, CORE_METHODS, CORE_ONLY_METHODS, staticCatalog, ERROR_CODES, RETRYABLE_CODES, SERVICE_METHODS, unavailable, type PlatformProvider } from "../src/provider.ts";
 import * as vocabulary from "../src/generated/vocabulary.ts";
 import { fail, LOCAL_CAPABILITIES, localPlatform, memoryPersistence, noPlatform } from "../src/platform-local.ts";
 import { pageProviders, playerPlatform, playerRooms, type PlayerLink } from "../shell/platform.ts";
@@ -19,15 +19,13 @@ import type { PlayerResult } from "../shell/player.ts";
 test("the vocabulary is generated from the IDL: provider re-exports platform.rs's list constants", () => {
   // Re-exports, not copies: the same arrays the generator wrote.
   expect(SERVICE_METHODS).toBe(vocabulary.SERVICE_METHODS);
-  expect(HOST_EXTENSIONS).toBe(vocabulary.HOST_EXTENSIONS);
   expect(ERROR_CODES).toBe(vocabulary.ERROR_CODES);
   expect(RETRYABLE_CODES).toBe(vocabulary.RETRYABLE_CODES);
-  // The partitions make the vocabulary: CORE_METHODS is each partition once, services within the core, extensions beside it.
+  // The partitions make the vocabulary: CORE_METHODS is each partition once, services within the core.
   expect([...CORE_METHODS]).toEqual([...CORE_ONLY_METHODS, ...SERVICE_METHODS]);
   expect(SERVICE_METHODS.every((s) => (CORE_METHODS as readonly string[]).includes(s))).toBeTrue();
-  expect(HOST_EXTENSIONS.every((h) => !(CORE_METHODS as readonly string[]).includes(h))).toBeTrue();
   // The local platform answers the core vocabulary but `catalog.head` (only a content base serves it).
-  expect(new Set([...LOCAL_CAPABILITIES, "catalog.head"])).toEqual(new Set([...CORE_ONLY_METHODS, ...HOST_EXTENSIONS]));
+  expect(new Set([...LOCAL_CAPABILITIES, "catalog.head"])).toEqual(new Set([...CORE_ONLY_METHODS]));
 });
 
 test("the retryable error codes are among all of them, and the local failures follow", () => {
@@ -157,7 +155,8 @@ test("the Player bridge keeps the contract over a Player with every method and o
   const every = playerPlatform(player(["store.get", "store.set", "store.list", "leaderboard.submit", "leaderboard.top", "leaderboard.around", "point.award", "ai.mark", "catalog.head", ...SERVICE_METHODS]), memoryPersistence());
   const r = await checkPlatformProvider(every);
   expect(r.problems).toEqual([]);
-  expect([...every.capabilities].sort()).toEqual([...CORE_METHODS, ...HOST_EXTENSIONS].sort());
+  expect([...every.capabilities].sort()).toEqual([...CORE_METHODS, "point", "ai.mark"].sort());
+  expect(every.extensions).toEqual(["point", "ai.mark"]);
   expect(r.answers["purchase.buy"]?.[0]).toMatchObject({ ok: true, time: 1_700_000_000_500 });
   // An older Player: the store from the browser's storage, around from top, no services.
   const few = playerPlatform(player(["leaderboard.top"]), memoryPersistence());
@@ -165,7 +164,8 @@ test("the Player bridge keeps the contract over a Player with every method and o
   expect(f.problems).toEqual([]);
   expect(f.answers["store.set"]?.[0]).toMatchObject({ ok: true });
   expect(f.answers["leaderboard.around"]?.[0]).toMatchObject({ ok: true });
-  expect(f.answers["point"]?.[0]).toMatchObject({ ok: false, error: { code: "unavailable" } });
+  expect(few.extensions).toEqual([]);
+  expect(f.answers["purchase.buy"]?.[0]).toMatchObject({ ok: false, error: { code: "unavailable" } });
 
   // Room providers carry raw bytes; only the external Player protocol uses base64.
   const sent: Record<string, unknown>[] = [];

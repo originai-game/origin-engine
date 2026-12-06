@@ -5,7 +5,7 @@
 
 import type { Engine, Result } from "../runtime.ts";
 import { decodeWire } from "../runtime/wire.ts";
-import type { NativeRenderFrame } from "../../types/index.d.ts";
+import type { NativeRenderFrame } from "../../types/internal.d.ts";
 import type { Image } from "./png.ts";
 
 export interface ProbeExtras {

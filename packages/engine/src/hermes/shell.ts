@@ -19,7 +19,8 @@ import { hermesBinding } from "./index.ts";
 import type { ShellProviderFactory } from "../provider.ts";
 import { shellPlatform } from "./platform.ts";
 import type { Result } from "../runtime/result.ts";
-import type { EnginePerfReport, NativeWindowAudio } from "../../types/index.d.ts";
+import type { EnginePerfReport } from "../../types/index.d.ts";
+import type { NativeWindowAudio } from "../../types/internal.d.ts";
 
 declare const __og_env: Record<string, string | undefined>;
 declare const __og_audio: () => Uint8Array;

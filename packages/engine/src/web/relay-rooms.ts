@@ -39,7 +39,7 @@
 // plain `ws://`, so a public one sits behind a TLS proxy.
 
 import type { RoomProvider } from "../provider.ts";
-import type { RoomHostEvent, RoomHostOp } from "@origingame/engine";
+import type { RoomHostEvent, RoomHostOp } from "../../types/internal.d.ts";
 import { roomEventFromJson, roomOpToJson } from "../room-transport.ts";
 
 /** The web relay room provider, and what its page may do with it. */

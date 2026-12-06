@@ -282,6 +282,18 @@ impl<'a> Validator<'a, '_> {
                     }
                 }
             }
+            if module.visibility == Visibility::Public
+                && !module.items.is_empty()
+                && module.core.is_empty()
+            {
+                self.error(
+                    module.line,
+                    format!(
+                        "public module `{}` must declare `core(...)` (or mark `visibility = internal`)",
+                        module.name
+                    ),
+                );
+            }
             let mut core = BTreeSet::new();
             for name in &module.core {
                 if !module.items.iter().any(|i| i.name() == name) {

@@ -1,5 +1,5 @@
 //! The records og.systems.combat carries out: an og.Attack plays og.AttackMove entities tick by tick (startup, active, recovery), drives its og.HitVolume entities in the active window, and takes an og.AttackLink when its input action's buffered press lands in the link's window (og.input.consume); an og.HitEvent of a move's swing or an og.Projectile takes its damage from the target's og.Health, unless its og.Hurt says it is invulnerable, and is reported as og.Damaged and, once, og.Died. Every number is the game's: a zero window, damage or invulnerability does nothing.
-#![og::module(combat)]
+#![og::module(combat, core(Attack, Projectile, Health, Damaged, Died))]
 
 /// Where an og.Attack is in its move.
 pub enum AttackPhase {

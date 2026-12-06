@@ -22,6 +22,17 @@ pub fn dts(ix: &Index<'_>) -> String {
     g.out
 }
 
+/// `packages/engine/types/internal.d.ts`: engine-internal transport and host
+/// modules (`visibility = internal`), kept out of game authors' `index.d.ts`.
+pub fn internal_dts(ix: &Index<'_>) -> String {
+    let mut g = Gen {
+        ix,
+        out: String::new(),
+    };
+    g.internal_file();
+    g.out
+}
+
 struct Gen<'a, 'b> {
     ix: &'b Index<'a>,
     out: String,
@@ -31,12 +42,59 @@ const PRELUDE: &str = r#"declare const valueType: unique symbol;
 declare const handleType: unique symbol;
 
 /**
- * Every failure in the API is a value, never a throw: check `ok` before
- * reading `value`. `reason` is a plain sentence that names the fix.
+ * Canonical 14-variant machine-readable error code matching `og_core::ErrorCode`
+ * (3-tier error policy — one canonical signature per operation):
+ * - Tier 1: Contract violations throw `OgError` with a specific `ErrorCode`.
+ * - Tier 2: Expected misses (`find`, `nameOf`, `state`) return `T | null`.
+ * - Tier 3: External/IO/load/platform/network/save operations return `Result<T>`.
+ */
+export type ErrorCode =
+  | "DEAD_HANDLE"
+  | "NOT_FOUND"
+  | "ACCESS_DENIED"
+  | "VIEW_BORROW_CONFLICT"
+  | "OUT_OF_BOUNDS"
+  | "RANGE_VIOLATION"
+  | "SCHEMA_MISMATCH"
+  | "PARSE_FAILED"
+  | "IO_FAILED"
+  | "PLATFORM_ERROR"
+  | "NET_ERROR"
+  | "INVALID_ARGUMENT"
+  | "DETERMINISM_VIOLATION"
+  | "INTERNAL";
+
+/** Structured fields carried by `OgError`. */
+export interface OgErrorData {
+  readonly code: ErrorCode;
+  readonly message: string;
+  readonly hint?: string;
+  readonly entity?: number;
+  readonly component?: string;
+  readonly system?: string;
+}
+
+/**
+ * Structured engine error thrown for Tier 1 contract violations (stale views,
+ * undeclared system access, borrow conflicts, out-of-bounds, determinism violations).
+ */
+export declare class OgError extends Error {
+  readonly code: ErrorCode;
+  readonly hint: string | undefined;
+  readonly entity: number | undefined;
+  readonly component: string | undefined;
+  readonly system: string | undefined;
+  constructor(data: OgErrorData);
+}
+
+/**
+ * Fallible result returned by external/IO/load/platform/network/save/entity
+ * operations: check `ok` before reading `value`. `reason` names the fix;
+ * `code` and `hint` carry structured diagnostics when available.
  */
 export type Result<T> =
   | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: string; readonly code?: ErrorCode; readonly hint?: string };
 
 /** A checkpointed readable store with the svelte/store subscription contract. */
 export interface UiReadable<T> {
@@ -183,9 +241,123 @@ impl<'a> Gen<'a, '_> {
         self.line("");
         self.column_kinds();
         for module in &api.modules {
+            if module.visibility == Visibility::Internal {
+                continue;
+            }
             self.module(module);
         }
         self.root();
+    }
+
+    fn internal_file(&mut self) {
+        self.line(&format!("// {GENERATED_BY}"));
+        self.line("// Engine-internal host and transport declarations (`visibility = internal`).");
+        self.line("// Not exported to game authors via `@origingame/engine`.");
+        self.line("");
+        let mut imports = std::collections::BTreeSet::new();
+        let internal_names: std::collections::BTreeSet<&str> = self
+            .ix
+            .api
+            .modules
+            .iter()
+            .filter(|m| m.visibility == Visibility::Internal)
+            .flat_map(|m| m.items.iter().map(Item::name))
+            .collect();
+        let mut collect_ty = |ty: &TypeRef| {
+            fn walk(
+                ty: &TypeRef,
+                ix: &Index<'_>,
+                internal: &std::collections::BTreeSet<&str>,
+                out: &mut std::collections::BTreeSet<String>,
+            ) {
+                if let TypeRef::Named { name, args } = ty {
+                    if name == "Result" {
+                        out.insert("Result".to_string());
+                    } else if !internal.contains(name.as_str()) && ix.decl(name).is_some() {
+                        out.insert(name.clone());
+                    }
+                    for a in args {
+                        walk(a, ix, internal, out);
+                    }
+                }
+            }
+            walk(ty, self.ix, &internal_names, &mut imports);
+        };
+        for m in self
+            .ix
+            .api
+            .modules
+            .iter()
+            .filter(|m| m.visibility == Visibility::Internal)
+        {
+            for item in &m.items {
+                match item {
+                    Item::Struct(s) => {
+                        for f in &s.fields {
+                            collect_ty(&f.ty);
+                        }
+                    }
+                    Item::Union(u) => {
+                        for c in &u.cases {
+                            if let Some(p) = &c.payload {
+                                collect_ty(p);
+                            }
+                        }
+                    }
+                    Item::Fn(f) => {
+                        for p in &f.params {
+                            collect_ty(&p.ty);
+                        }
+                        collect_ty(&f.returns);
+                    }
+                    Item::Interface(i) => {
+                        if let Some(base) = &i.extends
+                            && !internal_names.contains(base.as_str())
+                        {
+                            collect_ty(&TypeRef::named(base));
+                        }
+                        for mem in &i.members {
+                            match mem {
+                                Member::Prop(p) => collect_ty(&p.ty),
+                                Member::Fn(f) => {
+                                    for p in &f.params {
+                                        collect_ty(&p.ty);
+                                    }
+                                    collect_ty(&f.returns);
+                                }
+                            }
+                        }
+                    }
+                    Item::Callback(c) => {
+                        for p in &c.params {
+                            collect_ty(&p.ty);
+                        }
+                        collect_ty(&c.returns);
+                    }
+                    Item::Value(v) => collect_ty(&v.ty),
+                    Item::Record(r) => {
+                        for f in &r.fields {
+                            collect_ty(&f.ty);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if !imports.is_empty() {
+            let list: Vec<&str> = imports.iter().map(String::as_str).collect();
+            self.line(&format!(
+                "import type {{ {} }} from \"./index.d.ts\";",
+                list.join(", ")
+            ));
+            self.line("");
+        }
+        for module in &self.ix.api.modules {
+            if module.visibility != Visibility::Internal {
+                continue;
+            }
+            self.module(module);
+        }
     }
 
     fn column_kinds(&mut self) {
@@ -457,6 +629,9 @@ impl<'a> Gen<'a, '_> {
         self.line("export declare namespace og {");
         let api = self.ix.api;
         for m in &api.modules {
+            if m.visibility == Visibility::Internal {
+                continue;
+            }
             for item in &m.items {
                 match item {
                     Item::Fn(f) if m.place == Place::Root => self.function("  function ", f),

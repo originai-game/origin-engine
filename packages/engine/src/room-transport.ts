@@ -1,6 +1,7 @@
 // The external relay and Player room protocols remain JSON with base64 bytes.
 // Convert only at that network edge; providers and the engine carry raw bytes.
-import type { RoomHostEvent, RoomHostOp, WireValue } from "@origingame/engine";
+import type { WireValue } from "@origingame/engine";
+import type { RoomHostEvent, RoomHostOp } from "../types/internal.d.ts";
 
 // This module is also imported by games checked with ES2022, without DOM globals.
 declare function btoa(data: string): string;

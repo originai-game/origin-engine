@@ -1,5 +1,5 @@
 //! Water: a body of water's common part (og.Water: what it is made of, its foam, caustics, reflections, its view from below and how what moves in it disturbs it) and its form beside it on the same entity: an open sea (og.Sea), a lake (og.Lake), a river (og.River) or a terrain's generated waters (og.TerrainWater). og.Water alone is a 16 m lake. The renderer draws every form with the same shading, waves and foam; og.physics.waterHeight, og.physics.water, og.Buoyancy and og.Splash read the same surface the frame draws. og.Water2D draws a 2D og.WaterLine.
-#![og::module(water)]
+#![og::module(water, core(Water, Sea, Lake, River, Water2D))]
 
 /// What a body of water is made of: how much of each colour it absorbs and scatters per metre, which sets its colour by depth, how far one sees into it and its fog from below.
 pub enum WaterMedium {

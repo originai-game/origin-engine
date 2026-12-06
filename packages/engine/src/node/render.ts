@@ -38,7 +38,7 @@ import { openAudio } from "./audio.ts";
 import { nativePlatform } from "./platform.ts";
 import { createEngine, fixedClock, type Engine, type GameToken, type Result } from "../runtime.ts";
 import { decodeWire } from "../runtime/wire.ts";
-import type { NativeRenderFrame } from "../../types/index.d.ts";
+import type { NativeRenderFrame } from "../../types/internal.d.ts";
 
 declare const Bun: { sleepSync(ms: number): void };
 

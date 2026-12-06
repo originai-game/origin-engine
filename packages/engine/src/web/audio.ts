@@ -28,7 +28,7 @@ import {
 } from "./audio-worklet.ts";
 import { AudioDecoder, type DecoderGlue } from "./audio-decoder.ts";
 import { decodeWire } from "../runtime/wire.ts";
-import type { HostAudioStats } from "../../types/index.d.ts";
+import type { HostAudioStats } from "../../types/internal.d.ts";
 
 // ── the ring (producer side) ───────────────────────────────────────────────
 

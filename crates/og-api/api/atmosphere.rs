@@ -1,6 +1,6 @@
 //! Fog, the sky, the day-night cycle, weather, the wind that sways vegetation and water, declared as resources and components (the E5 round). Everything is off by default: a world that sets none of them draws exactly as before.
 //! The day-night clock is a function of the tick (DayNight.start plus the simulated time times speed), so it is the same on every run and after a restore; rendering reads the world and never writes it.
-#![og::module(atmosphere)]
+#![og::module(atmosphere, core(Fog, Sky, DayNight, Season))]
 
 /// og.Season.start: the northern spring equinox, about 20 March (the autumn equinox south of the equator).
 pub const SEASON_SPRING: u32 = 79;

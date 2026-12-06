@@ -17,6 +17,9 @@ import { assertModule } from "./assert.ts";
 import { Path2, Shape } from "./geom.ts";
 import { formatNotation } from "./ui/data/format.ts";
 
+// Structured contract-violation error class & codes (3-tier error policy).
+export { OgError, type ErrorCode } from "./runtime/error.ts";
+
 // The math layer (IDL `math`): three.js's methods as pure functions over the plain structs.
 export { vec3, vec2, quat, mat4, box3, sphere, plane, frustum, ray, color, math } from "./math.ts";
 

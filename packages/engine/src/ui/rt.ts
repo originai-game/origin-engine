@@ -7,7 +7,8 @@
 // batch through og_engine_ui_patch and dispatches the events of its reply to
 // the handlers by node id. Nodes are plain handles: their state lives in Rust.
 
-import type { World, UiLayout, UiOp, UiHostTag, UiEventKind, UiMaterialBinding, UiRect, UiScrollExtents, Viewport } from "@origingame/engine";
+import type { World, UiLayout, UiMaterialBinding, UiRect, UiScrollExtents, Viewport } from "@origingame/engine";
+import type { UiOp, UiHostTag, UiEventKind } from "../../types/internal.d.ts";
 import { decodeUiPatchReply, encodeUiPatch } from "../generated/ui-wire.ts";
 import {
   type Accessor,

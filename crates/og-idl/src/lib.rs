@@ -172,6 +172,10 @@ pub fn generate_core(api: &Api) -> Vec<Generated> {
             contents: r#gen::ts::dts(&ix),
         },
         Generated {
+            path: "packages/engine/types/internal.d.ts".to_string(),
+            contents: r#gen::ts::internal_dts(&ix),
+        },
+        Generated {
             path: "packages/engine/types/bindings.json".to_string(),
             contents: r#gen::tables::bindings(&ix),
         },

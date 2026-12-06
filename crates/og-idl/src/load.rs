@@ -274,6 +274,7 @@ impl Parse for LiteralList {
 struct ModuleAttr {
     name: Option<String>,
     place: Place,
+    visibility: Visibility,
     publish: bool,
     split: Vec<String>,
     core: Vec<String>,
@@ -284,6 +285,7 @@ impl Parse for ModuleAttr {
         let mut out = ModuleAttr {
             name: None,
             place: Place::Namespace,
+            visibility: Visibility::Public,
             publish: true,
             split: Vec::new(),
             core: Vec::new(),
@@ -302,6 +304,19 @@ impl Parse for ModuleAttr {
                         return Err(syn::Error::new(
                             key.span(),
                             "`place` is one of namespace, root, top",
+                        ));
+                    }
+                };
+            } else if k == "visibility" && input.peek(Token![=]) {
+                let _: Token![=] = input.parse()?;
+                let v = unraw(&Ident::parse_any(input)?);
+                out.visibility = match v.as_str() {
+                    "public" => Visibility::Public,
+                    "internal" => Visibility::Internal,
+                    _ => {
+                        return Err(syn::Error::new(
+                            key.span(),
+                            "`visibility` is one of public, internal",
                         ));
                     }
                 };
@@ -590,6 +605,7 @@ impl Loader {
                 name,
                 doc: inner_docs,
                 place: ma.place,
+                visibility: ma.visibility,
                 publish: ma.publish,
                 core: ma.core,
                 split: ma.split,
@@ -655,6 +671,7 @@ impl Loader {
                     let mut ma = ModuleAttr {
                         name: None,
                         place: Place::Namespace,
+                        visibility: Visibility::Public,
                         publish: true,
                         split: Vec::new(),
                         core: Vec::new(),
@@ -678,6 +695,7 @@ impl Loader {
                         name: ma.name.unwrap_or_else(|| unraw(&m.ident)),
                         doc,
                         place: ma.place,
+                        visibility: ma.visibility,
                         publish: ma.publish,
                         core: ma.core,
                         split: ma.split,

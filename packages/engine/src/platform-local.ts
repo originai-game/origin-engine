@@ -3,8 +3,7 @@
 // native host's platform and the web shell's fallback when no Player
 // answers. Store keys carry revisions and refuse a stale write with
 // `conflict`; leaderboards keep each name's best and rank in the board's
-// order; Origin Point and AI marks are recorded (a local balance, a list),
-// never sent anywhere; telemetry is kept as the last 200 events.
+// order; telemetry is kept as the last 200 events.
 //
 // Purchases, ads, achievements, the player, friends, invites and share
 // (docs/design.md §2.8) are the platform's. Natively, in playtests and
@@ -25,8 +24,8 @@ export type { PlatformAnswer, PlatformCall, PlatformLink, PlatformNotice };
 /** What answers an engine's platform calls: the provider contract's PlatformProvider. */
 export type PlatformHost = PlatformProvider;
 
-/** The store, leaderboards, telemetry, Origin Point and AI marks: what the local platform always answers (the core vocabulary but `catalog.head`, which only a content base serves). */
-export const LOCAL_CAPABILITIES = ["store.get", "store.set", "store.list", "leaderboard.submit", "leaderboard.top", "leaderboard.around", "telemetry", "point", "ai.mark"] as const;
+/** The store, leaderboards and telemetry: what the local platform always answers (the core vocabulary but `catalog.head`, which only a content base serves). */
+export const LOCAL_CAPABILITIES = ["store.get", "store.set", "store.list", "leaderboard.submit", "leaderboard.top", "leaderboard.around", "telemetry"] as const;
 
 /** A product the fake sells. */
 export interface FakeProduct {

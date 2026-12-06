@@ -33,7 +33,7 @@ import { loadAddon } from "./addon.ts";
 import { projectRoot, readProject, readStringTableIndex } from "./project.ts";
 import { decodeWire } from "../runtime/wire.ts";
 import type { Result } from "../runtime/result.ts";
-import type { NativeJsxOutput } from "../../types/index.d.ts";
+import type { NativeJsxOutput } from "../../types/internal.d.ts";
 
 type Compiled = Result<NativeJsxOutput>;
 let jsxAddon: { og_node_jsx(path: string, source: string, hot?: boolean): Uint8Array } | undefined;

@@ -47,10 +47,6 @@ macro_rules! __og_host_bindings_ui {
                 $crate::host_impl::value::<Self, _>($crate::og_ui_node_rect(world, node))
             }
 
-            fn og_ui_inspect_frame(&self, world: u32) -> Self::Bytes {
-                $crate::host_impl::answer::<Self, _>($crate::ui_frame(world))
-            }
-
             fn og_ui_frame_cursor(&self) -> String {
                 $crate::og_ui_frame_cursor()
             }
@@ -72,6 +68,12 @@ macro_rules! __og_host_bindings_ui {
             }
             fn og_ui_preview_viewport(&self, world: u32, viewport: Self::Bytes) {
                 $crate::og_ui_preview_viewport(world, &viewport)
+            }
+        }
+
+        impl $crate::host_impl::api::NativehostApi for $host {
+            fn og_nativehost_inspect_frame(&self, world: u32) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::ui_frame(world))
             }
         }
 

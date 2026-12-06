@@ -2,7 +2,7 @@
 //! In a page it is published on globalThis.__runtime_probe__; on native, `og` serves it as JSON-RPC 2.0 over a loopback WebSocket at /probe.
 //! A refusal is false or null exactly as the current probe contract; a JSON-RPC error is only for a malformed call or an unknown method.
 //! Probe entity ids are entity names; an unnamed entity is `#<index>.<generation>`.
-#![og::module(probe)]
+#![og::module(probe, core(PickResult, ProbeTunable, ProbeEntityRef, PROBE_GLOBAL))]
 
 /// The global the page publishes the probe on.
 pub const PROBE_GLOBAL: String = "__runtime_probe__";

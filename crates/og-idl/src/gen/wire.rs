@@ -1190,16 +1190,16 @@ const UI_WIRE_ROOTS: &[&str] = &["UiPatch", "UiPatchReply", "UiStoreCheckpoint"]
 /// Typed TS entry points use the same OGWire codec as generated game calls.
 pub fn wire_ts(_: &Index<'_>) -> String {
     let mut out = format!(
-        "// {GENERATED_BY}\nimport type * as Api from \"@origingame/engine\";\nimport {{ encodeWire, decodeWire }} from \"../runtime/wire.ts\";\n"
+        "// {GENERATED_BY}\nimport type * as Internal from \"../../types/internal.d.ts\";\nimport {{ encodeWire, decodeWire }} from \"../runtime/wire.ts\";\n"
     );
     for name in UI_WIRE_ROOTS {
         let _ = writeln!(
             out,
-            "export const encode{name} = (value: Api.{name}): Uint8Array => encodeWire(value);"
+            "export const encode{name} = (value: Internal.{name}): Uint8Array => encodeWire(value);"
         );
         let _ = writeln!(
             out,
-            "export const decode{name} = (bytes: Uint8Array): Api.{name} => decodeWire<Api.{name}>(bytes);"
+            "export const decode{name} = (bytes: Uint8Array): Internal.{name} => decodeWire<Internal.{name}>(bytes);"
         );
     }
     out

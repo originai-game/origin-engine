@@ -56,7 +56,7 @@ import type { PlayerResult } from "./player.ts";
 import type { RoomHost } from "../src/web/shell.ts";
 import { staticSession, unavailable, type PlatformProvider, type Providers, type RoomProvider, type ServerHost, type SessionProvider } from "../src/provider.ts";
 import { httpServerHost } from "../src/server-http.ts";
-import type { RoomHostEvent } from "../types/index.d.ts";
+import type { RoomHostEvent } from "../types/internal.d.ts";
 import { relayRooms } from "../src/web/relay-rooms.ts";
 import { roomEventFromJson, roomOpToJson } from "../src/room-transport.ts";
 
@@ -104,14 +104,17 @@ export function playerPlatform(player: PlayerLink, local: LocalPersistence): Pla
   const has = (m: string) => player.capabilities.includes(m);
   const keyed = STORE.every(has);
   const saved = (has("save.read") || has("save.get")) && has("save.set");
+  const extensions = [
+    ...(has("point.award") ? ["point"] : []),
+    ...(has("ai.mark") ? ["ai.mark"] : []),
+  ];
   const capabilities = [
     ...STORE,
     "telemetry",
     ...(has("leaderboard.submit") ? ["leaderboard.submit"] : []),
     ...(has("leaderboard.top") ? ["leaderboard.top"] : []),
     ...(has("leaderboard.around") || has("leaderboard.top") ? ["leaderboard.around"] : []),
-    ...(has("point.award") ? ["point"] : []),
-    ...(has("ai.mark") ? ["ai.mark"] : []),
+    ...extensions,
     ...(has("catalog.head") ? ["catalog.head"] : []),
     ...SERVICE_METHODS.filter(has),
   ];
@@ -201,6 +204,7 @@ export function playerPlatform(player: PlayerLink, local: LocalPersistence): Pla
   return {
     host: "player",
     capabilities,
+    extensions,
     time: player.time,
     ...(base ? { content: { base: () => base } } : {}),
     handle(calls, answer) {

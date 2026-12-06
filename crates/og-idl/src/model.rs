@@ -95,11 +95,24 @@ impl Place {
     }
 }
 
+/// Whether a module is part of the public game author API (`index.d.ts`, wiki)
+/// or an internal engine/host transport contract (`internal.d.ts`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Visibility {
+    /// Exported to game authors in `packages/engine/types/index.d.ts` and the wiki.
+    #[default]
+    Public,
+    /// Emitted only to `packages/engine/types/internal.d.ts` (hidden from game authors).
+    Internal,
+}
+
 #[derive(Debug, Clone)]
 pub struct Module {
     pub name: String,
     pub doc: Vec<String>,
     pub place: Place,
+    /// `Public` (default) or `Internal` (`visibility = internal`).
+    pub visibility: Visibility,
     /// `false` drops the whole module from `publish` builds.
     pub publish: bool,
     /// The core tier (`core castRay RigidBody ...`): the items most games

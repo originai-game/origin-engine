@@ -1,6 +1,6 @@
 //! Native host extras, outside the game bindings. All structured arguments and
 //! results cross the JavaScript boundary as OGWire, including error values.
-#![og::module(nativehost)]
+#![og::module(nativehost, visibility = internal)]
 
 /// Portable world hash and the table used when the caller requested discovery.
 pub struct NativeReplayHash {
@@ -299,4 +299,11 @@ pub struct NativeRenderFrame {
     pub height: u32,
     /// RGBA8 rows, top first; width × height × 4 bytes.
     pub rgba: Uint8Array,
+}
+
+/// The last laid-out UI's elements, text, paint and accessibility facts for development tools. This reads retained data, never captures a frame or advances the game. Unavailable in publish builds.
+pub fn inspectFrame(
+    /// The world to inspect.
+    world: World,
+) -> Result<NativeUiFrame> {
 }

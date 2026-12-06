@@ -12,7 +12,7 @@
 
 import * as gpuErrors from "../gpu-errors.ts";
 import { decodeWire } from "../../runtime/wire.ts";
-import type { WebPipelineStats } from "../../../types/index.d.ts";
+import type { WebPipelineStats } from "../../../types/internal.d.ts";
 import type { Glue } from "./run.ts";
 
 type Adapter = { info?: { vendor?: string; architecture?: string } };

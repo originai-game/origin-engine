@@ -1,5 +1,5 @@
 //! Typed reports carried by the web host's OGWire extras, outside the game bindings.
-#![og::module(webhost)]
+#![og::module(webhost, visibility = internal)]
 
 /// The renderer's WebGPU device, before the browser adds adapter identity.
 pub struct WebGpuReport {

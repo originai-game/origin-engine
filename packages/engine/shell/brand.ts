@@ -1,14 +1,7 @@
 // Build-time brand for the player shell: the marks and the motion rules
-// `og build` inlines into index.html, derived from the vendored brand files
-// (shell/brand/). Nothing here is drawn: every path comes from origin-mark.svg.
-//
-// shell/brand/ is vendored from the platform's brand package
-// (origingame/origingame packages/brand, revision ef1555b83); do not edit it:
-// origin-mark.svg and origin-motion.css from motion/, mark-on-paper.svg from
-// app-icon/, icon-192.png and icon-512.png rendered from mark-on-paper.svg with
-// `rsvg-convert -w N -h N`, tokens.css the dark-theme values from
-// packages/tokens/dist/{tokens,theme-dark}.css. To refresh, copy them again,
-// re-render the PNGs, update the revision here and rebuild.
+// `og build` inlines into index.html, derived from the default brand assets
+// in `shell/brand/` (overridable via `brandDir` for custom host platforms).
+// Nothing here is drawn: every path comes from origin-mark.svg.
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -19,8 +12,8 @@ export const BRAND_DIR = join(dirname(fileURLToPath(import.meta.url)), "brand");
 /** The motions the shell uses: boot, real progress, error. */
 export const SHELL_MOTIONS = ["genesis", "progress", "drift"] as const;
 
-function brandFile(name: string): string {
-  return readFileSync(join(BRAND_DIR, name), "utf8");
+function brandFile(name: string, brandDir = BRAND_DIR): string {
+  return readFileSync(join(brandDir, name), "utf8");
 }
 
 interface Parts {

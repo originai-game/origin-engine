@@ -4,7 +4,8 @@
 // and a generated event reply calls the node's handler with the world.
 
 import { expect, test } from "bun:test";
-import { og, type UiOp, type UiEventKind, type World } from "@origingame/engine";
+import { og, type World } from "@origingame/engine";
+import type { UiOp, UiEventKind } from "../types/internal.d.ts";
 import { decodeUiPatch, encodeUiPatchReply } from "../src/generated/ui-wire.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

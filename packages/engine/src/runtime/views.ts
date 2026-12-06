@@ -1,5 +1,6 @@
 import { componentId, forgetComponents } from "./components.ts";
 import { iteratedSystems, type SystemEntry, type Token } from "./declare.ts";
+import { OgError } from "./error.ts";
 import { COLUMNS, type ColumnArray, type ColumnSpec, abi } from "./host.ts";
 import { type Result, refused } from "./result.ts";
 import { rt } from "./state.ts";
@@ -96,7 +97,12 @@ class ArchetypeViewImpl {
   #check(): void {
     if (this.#epoch !== rt.epoch) {
       const owner = this.#system ? `system '${this.#system.name}'` : "a call outside systems";
-      throw new Error(`stale ArchetypeView: it belonged to tick ${this.#tick}, ${owner}; views last for the system call they were handed to (outside systems, until the next structural change), so take them again from q.archetypes()`);
+      throw new OgError({
+        code: "DEAD_HANDLE",
+        message: `stale ArchetypeView: it belonged to tick ${this.#tick}, ${owner}; views last for the system call they were handed to (outside systems, until the next structural change), so take them again from q.archetypes()`,
+        hint: "Take a fresh view from q.archetypes() inside the current tick.",
+        ...(this.#system ? { system: this.#system.name } : {}),
+      });
     }
   }
 
@@ -145,6 +151,39 @@ class ArchetypeViewImpl {
     return e[index * 2]! + e[index * 2 + 1]! * 4294967296;
   }
 
+  /** Bounds-checked entity handle at `index`; throws `OgError("OUT_OF_BOUNDS")` when out of bounds. */
+  entityAt(index: number): number {
+    this.#check();
+    if (!Number.isInteger(index) || index < 0 || index >= this.count) {
+      throw new OgError({
+        code: "OUT_OF_BOUNDS",
+        message: `ArchetypeView.entityAt(${index}) out of bounds for archetype of count ${this.count}`,
+        hint: `Index must be an integer in [0, ${this.count - 1}].`,
+      });
+    }
+    return this.entity(index);
+  }
+
+  /** Row-safe iteration over passing rows (`rows`), invoking `run(row, entity)` without allocations. */
+  forEachRow(run: (row: number, entity: number) => void): void {
+    this.#check();
+    const rows = this.rows;
+    const entities = this.entities;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]!;
+      const entity = entities[row * 2]! + entities[row * 2 + 1]! * 4294967296;
+      run(row, entity);
+    }
+  }
+
+  /** Explicitly drop all column borrows held by this view so subsequent `world.get`/`set` calls succeed. */
+  release(): void {
+    this.#check();
+    this.#columns = null;
+    this.#entities = null;
+    abi().og_engine_view_release(this.#view);
+  }
+
   handle(component: Token, field: string, index: number): number {
     const { names, kinds } = layoutOf(component);
     const kind = kinds[names.indexOf(field)];
@@ -167,7 +206,14 @@ class ArchetypeViewImpl {
     // A grown wasm memory detached the arrays: make them again.
     if (cached && !(rt.host!.fresh && Object.values(cached).some((a) => !rt.host!.fresh!(a)))) return cached;
     const id = this.#columnsOf(component);
-    if (typeof id === "string") throw new Error(id);
+    if (typeof id === "string") {
+      throw new OgError({
+        code: "ACCESS_DENIED",
+        message: id,
+        component: component.name,
+        ...(this.#system ? { system: this.#system.name } : {}),
+      });
+    }
     const { names, kinds } = layoutOf(component);
     const b = rt.host!;
     const arrays = b.columns(abi().og_engine_view_column(this.#view, id), kinds, this.count);
@@ -303,5 +349,11 @@ export function checkAccess(access: "read" | "write", name: string): boolean {
   if (access === "write" ? s.writes.has(name) : s.reads.has(name) || s.writes.has(name)) return true;
   if (rt.publishBuild === true) return false;
   const list = access === "write" ? "writes" : "reads or writes";
-  throw new Error(`system '${s.name}' did not declare '${name}' among its ${list} (${access} refused): add it to the system's ${list}`);
+  throw new OgError({
+    code: "ACCESS_DENIED",
+    message: `system '${s.name}' did not declare '${name}' among its ${list} (${access} refused): add it to the system's ${list}`,
+    component: name,
+    system: s.name,
+    hint: `Add ${name} to the system's ${list} or access declaration.`,
+  });
 }

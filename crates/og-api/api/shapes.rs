@@ -1,6 +1,6 @@
 //! Two-dimensional outlines in three.js's words: og.Shape and og.Path2 are three.js's Shape and Path, built by the same calls (moveTo, lineTo, bezierCurveTo, arc, absarc, ellipse, closePath, ...) and flattened to points by getPoints. og.render.shapeGeometry, extrudeGeometry and sweepGeometry take them; only their points cross to the engine.
 //! They are TypeScript values, not world state: the geometry made from them is what the world keeps. Points come from basic arithmetic (no Math.sin), so they are the same on every host. A `type model` asset writes the same calls as text.
-#![og::module(shapes, place = root)]
+#![og::module(shapes, place = root, core(Path2, Shape))]
 
 /// A shape's holes, as three.js Shape.holes: an array; push a path to add a hole.
 pub trait PathList {

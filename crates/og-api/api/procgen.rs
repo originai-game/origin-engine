@@ -1,6 +1,6 @@
 //! Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, WFC (tiled and overlapping, chunked), eroded heightmaps, terrain caves and arches, plants and Voronoi fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
 //! Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
-#![og::module(procgen, split(shape))]
+#![og::module(procgen, split(shape), core(NoiseKind, noise, noiseGrad, worley, noiseGrid))]
 
 /// Which procedural noise basis or fractal shaping.
 pub enum NoiseKind {

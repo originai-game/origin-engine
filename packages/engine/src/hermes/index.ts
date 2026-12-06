@@ -5,7 +5,7 @@
 
 import type { HostAbi } from "../generated/abi.ts";
 import { ARRAYS, type ColumnArray, type HostBinding } from "../runtime.ts";
-import type { MemoryColumn } from "../../types/index.d.ts";
+import type { MemoryColumn } from "../../types/internal.d.ts";
 import type { Result } from "../runtime/result.ts";
 import { decodeWire } from "../runtime/wire.ts";
 

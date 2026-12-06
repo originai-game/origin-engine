@@ -47,7 +47,7 @@ import { bundleGame } from "../../src/node/build.ts";
 import { readProject } from "../../src/node/project.ts";
 import { createEngine, type GameToken, type Result } from "../../src/runtime.ts";
 import { decodeWire } from "../../src/runtime/wire.ts";
-import type { NativeRenderFrame } from "../../types/index.d.ts";
+import type { NativeRenderFrame } from "../../types/internal.d.ts";
 
 const argv = process.argv.slice(2);
 const opt = (name: string, fallback?: string): string => {

@@ -441,6 +441,9 @@ pub fn calls_ts(ix: &Index<'_>) -> String {
     let mut top = String::new();
     let mut og = String::new();
     for module in &ix.api.modules {
+        if module.visibility == Visibility::Internal {
+            continue;
+        }
         let fns: Vec<&Binding<'_>> = all
             .iter()
             .filter(|b| b.owner.is_none() && std::ptr::eq(b.module, module))

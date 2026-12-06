@@ -1,6 +1,6 @@
 //! Footage authored with file.video in TypeScript, cooked by ffmpeg, loaded with og.load.video and played by og.VideoPlayer. A clip (the default: at most 256 frames) is cooked into a texture array; a stream (`stream: true`: any length) is cooked to AV1 and decoded as it plays. The frame is a Texture; the sound plays on the entity's og.AudioSource in step with it.
 //! Playback is simulation, decoding is presentation: og.video advances VideoPlayer.time each tick, so a player's frame on a tick is the same on both hosts and after a restore; nothing the decoder has finished reaches the world.
-#![og::module(video, split(video))]
+#![og::module(video, split(video), core(Video, VideoInfo, capabilities, setQuality))]
 
 /// Cooked footage: its frames as a texture array, its sound (og.load.video).
 #[og::handle]

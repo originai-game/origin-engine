@@ -13,7 +13,7 @@
 
 import { decodeWire } from "./runtime/wire.ts";
 import type { Result } from "./runtime/result.ts";
-import type { NativeJsxOutput } from "../types/index.d.ts";
+import type { NativeJsxOutput } from "../types/internal.d.ts";
 
 /** Where the compiler's wasm is: its URL, a fetch of it, its bytes or its compiled module. */
 export type JsxWasm = URL | string | Response | Promise<Response> | BufferSource | WebAssembly.Module;

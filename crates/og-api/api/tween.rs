@@ -1,7 +1,7 @@
 //! Tweens: animate any numeric field of a component (og.Transform.position, a game's own f32) to a target over time with an easing curve, a delay, repeat and yoyo, in sequences or in parallel. Advanced by og.tween after the game's systems, before og.anim and physics, by scaled time unless unscaled.
 //! Running tweens are world state (the og.tween state block). og.TweenCompleted reports one that ends on its own. og.tween.squash and og.tween.flash are feel presets.
 //! Timelines (og.tween.timeline) are GSAP's, over entity fields, rendered from the playhead; callbacks are names sent as og.TweenEvent.
-#![og::module(tween)]
+#![og::module(tween, core(Tween, Ease, TweenDesc, TweenCompleted))]
 
 /// A running tween or group.
 #[og::handle]

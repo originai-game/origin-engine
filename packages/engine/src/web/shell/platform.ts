@@ -5,7 +5,7 @@
 import { localPlatform, storagePersistence, type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink, type PlatformNotice } from "../../platform-local.ts";
 import { noServer, type ServerAnswer, type ServerCall, type ServerHost, type ServerLink, type ServerNoticePayload } from "../../server-host.ts";
 import type { RoomProvider, SessionProvider } from "../../provider.ts";
-import type { RoomHostEvent, RoomHostOp } from "@origingame/engine";
+import type { RoomHostEvent, RoomHostOp } from "../../../types/internal.d.ts";
 
 /**
  * What carries og.platform's rooms on the web (docs/design.md §2.8): the engine's room ops

@@ -1,6 +1,10 @@
 //! Systems: functions the engine calls once per tick with their matched archetypes.
 //! A system declares what it reads and writes; a write to an undeclared component is refused at registration with the field name. Its query is every component of its reads and writes (none of `without`). world.query is refused inside one: another archetype is a system of its own, and what crosses between systems goes in a resource. Resources and events it reaches through the world must be declared too: undeclared, they throw in a dev or release build and fail the tick; publish refuses them, logged once per system.
-#![og::module(system, place = top, core(SystemDesc, defineSystem))]
+#![og::module(
+    system,
+    place = top,
+    core(SystemDesc, SystemQueryDesc, SystemAccessDesc, defineSystem)
+)]
 
 /// When a system bound to a state machine's value runs.
 pub enum StateWhen {
@@ -39,13 +43,55 @@ pub fn RunCondition(
 ) -> bool {
 }
 
-/// A system's declared access and order.
+/// One named query in a decoupled multi-query system (`SystemDesc.queries`):
+/// filters archetypes independently of the system's `access` grant.
+#[og::desc]
+pub struct SystemQueryDesc {
+    /// Components a matched entity must have (read-only unless also in `write`).
+    pub all: List<AnyComponent>,
+    /// Components a matched entity must have and this system writes.
+    pub write: List<AnyComponent>,
+    /// Components a matched entity must not have.
+    pub none: List<AnyComponent>,
+    /// Tags a matched entity must carry.
+    pub tags: List<String>,
+    /// Tags a matched entity must not carry.
+    pub withoutTags: List<String>,
+    /// Components (required, as `all`) whose value changed since the system last ran.
+    pub changed: List<AnyComponent>,
+    /// Components (required, as `all`) added since the system last ran.
+    pub added: List<AnyComponent>,
+}
+
+/// Decoupled access grant for a system (`SystemDesc.access`): declares what the
+/// system may read or write via `world.get`/`world.set`/`world.resource` without
+/// narrowing its archetype queries.
+#[og::desc]
+pub struct SystemAccessDesc {
+    /// Components the system may read via `world.get` or views.
+    pub read: List<AnyComponent>,
+    /// Components the system may write via `world.set` or views.
+    pub write: List<AnyComponent>,
+    /// Resources the system may read via `world.resource`.
+    pub resources: List<AnyResource>,
+    /// Resources the system may write via `world.resource`.
+    pub resourcesWrite: List<AnyResource>,
+}
+
+/// A system's declared access, queries and order.
 #[og::desc]
 pub struct SystemDesc {
-    /// Components, resources and events the system reads (world.events). Every component here is also required by its query: a matched entity has all of the reads' and writes' components, so one read for a single entity with world.get (the player's car) narrows the loop, often to none.
+    /// Components, resources and events the system reads (world.events). When `queries` is empty, every component here is also required by its default query.
     pub reads: List<OneOf<AnyReflected, AnyEvent>>,
-    /// Components, resources and events the system writes (world.emit). Every component here is also required by its query, with the reads'.
+    /// Components, resources and events the system writes (world.emit). When `queries` is empty, every component here is also required by its default query.
     pub writes: List<OneOf<AnyReflected, AnyEvent>>,
+    /// Named archetype queries decoupled from `access`: each entry filters its own archetype set without intersecting unrelated components.
+    pub queries: Map<SystemQueryDesc>,
+    /// Explicit read/write access grant decoupled from archetype query filters.
+    pub access: Option<SystemAccessDesc>,
+    /// Whether the system may emit deferred structural commands (spawn/despawn/insert/remove); default true.
+    #[og::default(true)]
+    pub commands: bool,
     /// Components a matched entity must not have.
     pub without: List<AnyComponent>,
     /// Its phase: update (the default) or late, after og.physics.

@@ -5,7 +5,8 @@
 import { beginBundle, boundHost, type Engine } from "../../runtime.ts";
 import { decodeWire, encodeWire } from "../../runtime/wire.ts";
 import type { Result } from "../../runtime/result.ts";
-import type { EnginePerfReport, ProbeMemory, HostDevRefresh, WebLanesReport, WebPipelineCompile } from "../../../types/index.d.ts";
+import type { EnginePerfReport, ProbeMemory } from "../../../types/index.d.ts";
+import type { HostDevRefresh, WebLanesReport, WebPipelineCompile } from "../../../types/internal.d.ts";
 import { deviceReport } from "../boot.ts";
 import { adapterName } from "../webgpu.ts";
 import { pumpRoom } from "./platform.ts";
@@ -182,7 +183,7 @@ export function callsOf(run: Run): Calls {
     inspector: (e, [open]) => e.command("inspect", [open ? "on" : "off"]),
     workbench: (e, [method, args]) => {
       if (method !== "frame") return workbenchCall(String(method), args as Record<string, unknown>);
-      const answer = readNativeUiFrame(boundHost()!.abi.og_ui_inspect_frame(e.id));
+      const answer = readNativeUiFrame(boundHost()!.abi.og_nativehost_inspect_frame(e.id));
       if (!answer.ok) throw new Error(answer.reason);
       return answer.value;
     },

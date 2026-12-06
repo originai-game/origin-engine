@@ -1,6 +1,6 @@
 //! OGWire metadata around shared native memory. Column and record bytes remain
 //! memory views; their headers and update ranges use these generated records.
-#![og::module(memoryview)]
+#![og::module(memoryview, visibility = internal)]
 
 /// Time-scale facts delivered to a system callback.
 pub struct SystemTimeScale {

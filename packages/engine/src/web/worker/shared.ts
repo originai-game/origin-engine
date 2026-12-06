@@ -21,7 +21,7 @@
 // - Ops are taken after every frame and after each delivery, so the hello
 //   leaves on the open that made it.
 
-import type { SharedHostEvent } from "@origingame/engine";
+import type { SharedHostEvent } from "../../../types/internal.d.ts";
 import { boundHost, type Engine } from "../../runtime.ts";
 import { retryable } from "../../provider.ts";
 import type { WorkerScope } from "./messages.ts";

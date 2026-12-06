@@ -1,6 +1,6 @@
 //! View rigs: a hero played from one of the five creation views (RigView), with its camera, its movement and aim input and its pointer lock set up as one. og.rig.attach puts the view's camera controller on the hero, og.rig.defineInput defines the rig's `rig.move` (and `rig.look`) actions, and each tick og.rig.move and og.rig.aim turn them into world directions for the view. `systems: [...og.systems.rig, ...yours]` drives the camera. Every number a view sets is its default, which RigDesc overrides; the game decides what moves and how fast.
 //! Each call names the view the hero was attached with (a kit's `kitView`); a system calling one lists what that call names among its reads and writes.
-#![og::module(rig)]
+#![og::module(rig, core(RigView, RigForm, RigDesc, attach, aim))]
 
 /// A view a hero is played from: project.ts's `create.view`, the literal names a kit's src/kit-config.ts writes.
 #[og::aliases("camera view, perspective, camera rig, game view, player view")]

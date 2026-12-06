@@ -83,22 +83,22 @@ pub use engine::{
     ColumnPtr, Dispatch, Hooks, RenderBackend, VideoDecoder, advance, answer_call, antialias_name,
     begin_bundle, call_rpc, command, create, destroy, frame, render_desc, render_options,
     set_render_backend, take_log, take_outputs, transparency_name, view_add_scaled, view_columns,
-    view_entities, warm_renderer, write_resource,
+    view_entities, view_release, warm_renderer, write_resource,
 };
 pub use host::api::*;
 pub use host::codec::{Kind, Layout, RecordKind};
 pub use host::platform::{
     og_platform_achievement_progress, og_platform_achievement_unlock, og_platform_achievements,
-    og_platform_ad_ready, og_platform_ai_mark, og_platform_answer, og_platform_catalog_head,
-    og_platform_consume, og_platform_entitlements, og_platform_friends, og_platform_grant,
-    og_platform_granted, og_platform_info, og_platform_invite_send, og_platform_invites,
-    og_platform_journal, og_platform_leaderboard_around, og_platform_leaderboard_submit,
-    og_platform_leaderboard_top, og_platform_load_settings, og_platform_load_slot,
-    og_platform_notice, og_platform_notify, og_platform_now, og_platform_player, og_platform_point,
-    og_platform_products, og_platform_purchase, og_platform_result, og_platform_save_settings,
-    og_platform_save_slot, og_platform_set_host, og_platform_share, og_platform_show_ad,
-    og_platform_store_get, og_platform_store_list, og_platform_store_set, og_platform_supports,
-    og_platform_take, og_platform_telemetry,
+    og_platform_ad_ready, og_platform_answer, og_platform_call_extension, og_platform_catalog_head,
+    og_platform_consume, og_platform_entitlements, og_platform_extensions, og_platform_friends,
+    og_platform_grant, og_platform_granted, og_platform_info, og_platform_invite_send,
+    og_platform_invites, og_platform_journal, og_platform_leaderboard_around,
+    og_platform_leaderboard_submit, og_platform_leaderboard_top, og_platform_load_settings,
+    og_platform_load_slot, og_platform_notice, og_platform_notify, og_platform_now,
+    og_platform_player, og_platform_products, og_platform_purchase, og_platform_result,
+    og_platform_save_settings, og_platform_save_slot, og_platform_set_host, og_platform_share,
+    og_platform_show_ad, og_platform_store_get, og_platform_store_list, og_platform_store_set,
+    og_platform_supports, og_platform_take, og_platform_telemetry,
 };
 pub use host::server::{
     og_server_action, og_server_answer, og_server_info, og_server_mutate, og_server_notice,

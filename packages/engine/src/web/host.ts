@@ -7,7 +7,7 @@
 
 import { ARRAYS, bindHost, boundHost, type ColumnArray, type HostBinding } from "../runtime.ts";
 import { decodeWire, encodeWire, encodeWireRefused } from "../runtime/wire.ts";
-import type { MemoryColumn } from "../../types/index.d.ts";
+import type { MemoryColumn } from "../../types/internal.d.ts";
 import type { Result } from "../runtime/result.ts";
 import type { HostAbi } from "../generated/abi.ts";
 import bindings from "../../types/bindings.json" with { type: "json" };

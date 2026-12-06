@@ -100,7 +100,8 @@ import { iteratedSystems } from "../runtime/declare.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import { beginBundle, boundHost, createEngine, fixedClock, type Engine, type GameToken, type Result } from "../runtime.ts";
 import { hot } from "../ui/hot.ts";
-import type { EnginePerfReport, NativeRenderFrame, NativeRestartDiff } from "../../types/index.d.ts";
+import type { EnginePerfReport } from "../../types/index.d.ts";
+import type { NativeRenderFrame, NativeRestartDiff } from "../../types/internal.d.ts";
 
 const hostProcess = process;
 let version = 0;

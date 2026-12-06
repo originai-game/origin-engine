@@ -510,7 +510,17 @@ pub trait Query {
     fn count() -> u32;
 }
 
-/// One archetype's columns for this tick. Views are invalidated by structural changes; using a stale view throws with the tick and the system it belonged to.
+/// Callback invoked for each matching row in `ArchetypeView.forEachRow`.
+#[og::callback]
+pub fn RowFn(
+    /// Row index in the archetype's typed arrays (0 to count - 1).
+    row: u32,
+    /// Generational entity handle at this row.
+    entity: Entity,
+) {
+}
+
+/// One archetype's columns for this tick. Views are invalidated by structural changes; using a stale view throws `OgError` (`STALE_VIEW`) with the tick and the system it belonged to.
 #[og::custom]
 pub trait ArchetypeView {
     /// The number of entities in the archetype.
@@ -531,6 +541,21 @@ pub trait ArchetypeView {
         /// The row, from 0 to count - 1.
         index: u32,
     ) -> Entity;
+    /// Bounds-checked handle of entity i; throws `OgError` (`OUT_OF_RANGE`) if `index >= count`.
+    #[og::host(false)]
+    fn entityAt(
+        /// The row, from 0 to count - 1.
+        index: u32,
+    ) -> Entity;
+    /// Row-safe iteration over every passing row in `rows`, invoking `run(row, entity)` without allocations.
+    #[og::host(false)]
+    fn forEachRow(
+        /// Callback invoked for each row index and its entity handle.
+        run: RowFn,
+    );
+    /// Explicitly release all column borrows held by this view so later `world.get`/`world.set` calls in the same system do not hit a borrow conflict.
+    #[og::host(false)]
+    fn release();
     /// The handle a field of entity i holds (an Entity, a TableRow, an asset), typed as the field's value: what world.get answers for it, without reading the whole component. Its column holds two u32 words a row, not handles. Throws for a field that holds no single handle, as column does for a component the system did not declare.
     #[og::aliases("read handle column, table row from column, entity field from column")]
     #[og::host(false)]

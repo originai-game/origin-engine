@@ -1,7 +1,8 @@
 // What the shell sends the engine Worker (worker.ts), and the Worker's global
 // scope as it uses it.
 
-import type { ProjectStartup, RoomHostEvent } from "../../../types/index.d.ts";
+import type { ProjectStartup } from "../../../types/index.d.ts";
+import type { RoomHostEvent } from "../../../types/internal.d.ts";
 import type { PlatformAnswer, PlatformNotice } from "../../platform-local.ts";
 import type { AudioLatencyMessage, AudioMessage } from "../audio.ts";
 import type { InjectedInput } from "../input.ts";

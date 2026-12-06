@@ -1,5 +1,5 @@
 //! The records og.systems.cast carries out: an og.Cast is one cast of a spell, a shot or a thrown thing as three composed effects in a chain (file:vfx): `cast` plays where it starts, `travel` flies from there to its target, and `impact` plays where it lands, with og.CastHit sent on the tick it lands. Spawn an entity with og.Transform (where it starts) and og.Cast and the chain runs to its end, then the entity despawns. It is the look and the timing of a hit that is already decided (a turn-based spell, a card's attack, a homing bolt); a shot that may miss is an og.Projectile with an og.Vfx on it.
-#![og::module(cast)]
+#![og::module(cast, core(Cast, CastHit, CastEntities))]
 
 /// One cast: `cast` plays at the entity's og.Transform (a root entity's) on the tick it is first seen; after `delay` seconds `travel` leaves from there towards `target` (or `to`) at `speed`, rising by `arc` on the way; where it arrives `impact` plays, og.CastHit is sent, `travel` stops (its particles live out) and the entity despawns. Seconds are og.Time's scaled seconds, so a pause holds it and a replay repeats it.
 #[og::aliases(

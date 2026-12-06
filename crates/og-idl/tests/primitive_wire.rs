@@ -7,6 +7,7 @@ const PRELUDE: &str = concat!(
     include_str!("../../og-api/api/prelude.rs"),
     r#"
 /// Codec fixture.
+#[og::module(core(FieldOptions, Vector2, Vector3, Quaternion))]
 pub mod fixture {
     /// Options required by the declaration generator.
     pub struct FieldOptions {}

@@ -441,6 +441,23 @@ pub(crate) fn assemble(
                         .chain(&s.added)
                         .chain(&s.removed)
                         .any(|n| n == name)
+                    || s.queries.values().any(|q| {
+                        q.all
+                            .iter()
+                            .chain(&q.write)
+                            .chain(&q.none)
+                            .chain(&q.changed)
+                            .chain(&q.added)
+                            .any(|n| n == name)
+                    })
+                    || s.access.as_ref().is_some_and(|a| {
+                        a.read
+                            .iter()
+                            .chain(&a.write)
+                            .chain(&a.resources)
+                            .chain(&a.resources_write)
+                            .any(|n| n == name)
+                    })
             }) || game.hooks.iter().any(|&h| {
                 all_hooks.get(h as usize).is_some_and(|h| {
                     h.component == name || h.reads.iter().chain(&h.writes).any(|t| t.name == name)
@@ -479,29 +496,67 @@ pub(crate) fn assemble(
     for i in order(&systems_decl)? {
         let s = &systems_decl[i];
         let is_component = |t: &Token| t.kind == "component";
-        let mut q = QueryDesc::new();
+        let mut ecs_queries = Vec::new();
+        let mut query_write_set: BTreeSet<String> = BTreeSet::new();
+        let mut query_read_set: BTreeSet<String> = BTreeSet::new();
+        if s.queries.is_empty() {
+            let mut q = QueryDesc::new();
+            for t in s.writes.iter().filter(|t| is_component(t)) {
+                q.write.push(t.name.clone());
+                query_write_set.insert(t.name.clone());
+            }
+            for t in s.reads.iter().filter(|t| is_component(t)) {
+                if !q.write.contains(&t.name) && !q.read.contains(&t.name) {
+                    q.read.push(t.name.clone());
+                    query_read_set.insert(t.name.clone());
+                }
+            }
+            q.without = s.without.clone();
+            // Change filters: changed and added components are read (and so
+            // required); removed ones are only matched against.
+            for name in s.changed.iter().chain(&s.added) {
+                if !q.write.contains(name) && !q.read.contains(name) {
+                    q.read.push(name.clone());
+                    query_read_set.insert(name.clone());
+                }
+            }
+            q.changed = s.changed.clone();
+            q.added = s.added.clone();
+            q.removed = s.removed.clone();
+            ecs_queries.push(q);
+        } else {
+            for (q_name, qd) in &s.queries {
+                if qd.tags.iter().chain(&qd.without_tags).any(|t| t.is_empty()) {
+                    return Err(format!(
+                        "system '{}' query '{q_name}' contains an empty tag name",
+                        s.name
+                    ));
+                }
+                let mut q = QueryDesc::new();
+                for name in &qd.write {
+                    if !q.write.contains(name) {
+                        q.write.push(name.clone());
+                    }
+                    query_write_set.insert(name.clone());
+                }
+                for name in qd.all.iter().chain(&qd.changed).chain(&qd.added) {
+                    if !q.write.contains(name) && !q.read.contains(name) {
+                        q.read.push(name.clone());
+                    }
+                    query_read_set.insert(name.clone());
+                }
+                q.without = qd.none.clone();
+                q.changed = qd.changed.clone();
+                q.added = qd.added.clone();
+                ecs_queries.push(q);
+            }
+        }
         let mut columns = Vec::new();
-        for t in s.writes.iter().filter(|t| is_component(t)) {
-            q.write.push(t.name.clone());
-        }
-        for t in s.reads.iter().filter(|t| is_component(t)) {
-            if !q.write.contains(&t.name) && !q.read.contains(&t.name) {
-                q.read.push(t.name.clone());
-            }
-        }
-        q.without = s.without.clone();
-        // Change filters: changed and added components are read (and so
-        // required); removed ones are only matched against.
-        for name in s.changed.iter().chain(&s.added) {
-            if !q.write.contains(name) && !q.read.contains(name) {
-                q.read.push(name.clone());
-            }
-        }
-        q.changed = s.changed.clone();
-        q.added = s.added.clone();
-        q.removed = s.removed.clone();
-        for (names, writable) in [(&q.write, true), (&q.read, false)] {
+        for (names, writable) in [(&query_write_set, true), (&query_read_set, false)] {
             for name in names {
+                if !writable && query_write_set.contains(name) {
+                    continue;
+                }
                 let layout = layouts.get(name).ok_or_else(|| {
                     format!(
                         "system '{}' declares '{name}', which is not a registered component",
@@ -520,16 +575,34 @@ pub(crate) fn assemble(
         }
         let names = |ts: &[Token]| ts.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
         let mut reads = names(&s.reads);
+        let mut writes = names(&s.writes);
+        let push_unique = |dst: &mut Vec<String>, name: &str| {
+            if !dst.iter().any(|existing| existing == name) {
+                dst.push(name.to_string());
+            }
+        };
         for name in s.changed.iter().chain(&s.added).chain(&s.removed) {
-            if !reads.contains(name) {
-                reads.push(name.clone());
+            push_unique(&mut reads, name);
+        }
+        for name in &query_write_set {
+            push_unique(&mut writes, name);
+        }
+        for name in &query_read_set {
+            push_unique(&mut reads, name);
+        }
+        if let Some(acc) = &s.access {
+            for name in acc.read.iter().chain(&acc.resources) {
+                push_unique(&mut reads, name);
+            }
+            for name in acc.write.iter().chain(&acc.resources_write) {
+                push_unique(&mut writes, name);
             }
         }
         let desc = SystemDesc {
             name: s.name.clone(),
             reads: reads.clone(),
-            writes: names(&s.writes),
-            queries: vec![q],
+            writes: writes.clone(),
+            queries: ecs_queries,
             state: (!s.state.is_empty()).then(|| og_ecs::StateRun {
                 state: s.state.clone(),
                 value: s.value.clone(),
@@ -548,7 +621,8 @@ pub(crate) fn assemble(
             callback: s.run,
             condition: s.condition,
             reads,
-            writes: names(&s.writes),
+            writes,
+            commands: s.commands,
             columns,
             matched: 0,
             ms: 0.0,
@@ -580,6 +654,7 @@ pub(crate) fn assemble(
             condition: None,
             reads: names(&hook.reads),
             writes: names(&hook.writes),
+            commands: true,
             columns: Vec::new(),
             matched: 0,
             ms: 0.0,

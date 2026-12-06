@@ -524,6 +524,27 @@ pub fn view_entities(view: u32) -> Result<Vec<ColumnPtr>, String> {
     })
 }
 
+/// Explicitly release all column borrows held by a view slot so later
+/// `world.get`/`world.set` calls inside the same system never collide with
+/// borrowed views.
+pub fn view_release(view: u32) {
+    let slot_info = HANDLES.with(|t| {
+        let mut t = t.borrow_mut();
+        let (eng_id, rec) = t.views.get_mut(view)?;
+        let (_, slot) = rec.lazy?;
+        rec.columns.clear();
+        Some((*eng_id, slot))
+    });
+    if let Some((eng_id, slot)) = slot_info {
+        if let Some(h) = hooks() {
+            h.invalidate_views(false);
+        }
+        if let Some(f) = running(eng_id) {
+            f.views.borrow_mut().release_slot(slot);
+        }
+    }
+}
+
 /// Builds view records for a world query outside systems: their first
 /// handle and how many they are.
 pub(crate) fn world_query_views(eng: &Engine, desc: &QueryDesc) -> Result<(u32, u32), String> {

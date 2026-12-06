@@ -7,7 +7,8 @@
 import { decodeBundleManifest, manifestIntegrityMap, MANIFEST_FILE, type BundleManifest } from "../bundle-manifest.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import type { Result } from "../runtime/result.ts";
-import type { VideoCapabilities, WebGpuReport, WebPreparedTextures, WebVideoStreamIndex } from "../../types/index.d.ts";
+import type { VideoCapabilities, WebVideoStreamIndex } from "../../types/index.d.ts";
+import type { WebGpuReport, WebPreparedTextures } from "../../types/internal.d.ts";
 import { type BasisTranscoder, TEXTURE_FORMATS, type TextureFormat, VENDORED, loadBasisTranscoder, transcodeKtx2 } from "./basis.ts";
 import { FETCH_CONCURRENCY, fetchResource } from "./fetch.js";
 import type { WebExtras } from "./host.ts";

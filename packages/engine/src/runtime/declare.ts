@@ -58,9 +58,29 @@ export const iteratedSystems = new Set<string>();
 export const systems = new Map<number, SystemEntry>();
 const systemHandles = new WeakMap<object, number>();
 
+export interface SystemQueryDescIn {
+  readonly all?: readonly Token[];
+  readonly write?: readonly Token[];
+  readonly none?: readonly Token[];
+  readonly tags?: readonly string[];
+  readonly withoutTags?: readonly string[];
+  readonly changed?: readonly Token[];
+  readonly added?: readonly Token[];
+}
+
+export interface SystemAccessDescIn {
+  readonly read?: readonly Token[];
+  readonly write?: readonly Token[];
+  readonly resources?: readonly Token[];
+  readonly resourcesWrite?: readonly Token[];
+}
+
 export interface SystemDescIn {
   readonly reads?: readonly Token[];
   readonly writes?: readonly Token[];
+  readonly queries?: Readonly<Record<string, SystemQueryDescIn>>;
+  readonly access?: SystemAccessDescIn | null;
+  readonly commands?: boolean;
   readonly without?: readonly Token[];
   readonly phase?: "update" | "late";
   readonly after?: readonly string[];
@@ -107,12 +127,31 @@ export function defineSystem(name: string, desc: SystemDescIn, run: Function): S
   const reads = [...(desc.reads ?? [])];
   const writes = [...(desc.writes ?? [])];
   const filters = [...(desc.changed ?? []), ...(desc.added ?? []), ...(desc.removed ?? [])];
+  const queryReads: Token[] = [];
+  const queryWrites: Token[] = [];
+  const wireQueries: Record<string, unknown> = {};
+  for (const [qName, qd] of Object.entries(desc.queries ?? {})) {
+    queryReads.push(...(qd.all ?? []), ...(qd.changed ?? []), ...(qd.added ?? []));
+    queryWrites.push(...(qd.write ?? []));
+    wireQueries[qName] = {
+      all: (qd.all ?? []).map(tokenRef),
+      write: (qd.write ?? []).map(tokenRef),
+      none: (qd.none ?? []).map(tokenRef),
+      tags: qd.tags ?? [],
+      withoutTags: qd.withoutTags ?? [],
+      changed: (qd.changed ?? []).map(tokenRef),
+      added: (qd.added ?? []).map(tokenRef),
+    };
+  }
+  const acc = desc.access ?? null;
+  const accReads = acc ? [...(acc.read ?? []), ...(acc.resources ?? [])] : [];
+  const accWrites = acc ? [...(acc.write ?? []), ...(acc.resourcesWrite ?? [])] : [];
   const id = callback(run);
-  // The change filters' components are read (the engine declares them so).
+  // The change filters' components, decoupled queries, and access grants feed the system's permission sets.
   const entry: SystemEntry = {
     name,
-    reads: new Set([...reads, ...filters].map((t) => t.name)),
-    writes: new Set(writes.map((t) => t.name)),
+    reads: new Set([...reads, ...filters, ...queryReads, ...accReads].map((t) => t.name)),
+    writes: new Set([...writes, ...queryWrites, ...accWrites].map((t) => t.name)),
   };
   systems.set(id, entry);
   const runIf = desc.runIf ? callback(desc.runIf) : null;
@@ -120,6 +159,16 @@ export function defineSystem(name: string, desc: SystemDescIn, run: Function): S
   const wire = encodeWire({
     reads: reads.map(tokenRef),
     writes: writes.map(tokenRef),
+    queries: wireQueries,
+    access: acc
+      ? {
+          read: (acc.read ?? []).map(tokenRef),
+          write: (acc.write ?? []).map(tokenRef),
+          resources: (acc.resources ?? []).map(tokenRef),
+          resourcesWrite: (acc.resourcesWrite ?? []).map(tokenRef),
+        }
+      : null,
+    commands: desc.commands ?? true,
     without: (desc.without ?? []).map(tokenRef),
     phase: desc.phase ?? "update",
     after: desc.after ?? [],

@@ -1,6 +1,6 @@
 //! The engine's UI: TSX components (@origingame/engine/ui's mount) styled by Tailwind classes and the style pack, laid out and drawn over the frame, and answered to the probe (dump_ui, touch_move_to). These calls configure it and read it back.
 //! Lengths are CSS pixels of the play surface (origin top left, y down), the unit of og.Input and the probe. Input is decided against the previous tick's boxes, so a scripted touch_move_to and a click agree.
-#![og::module(ui)]
+#![og::module(ui, core(Viewport, UiDesc, TextAlign, Insets))]
 
 /// How the lines of a label align.
 pub enum TextAlign {
@@ -553,7 +553,7 @@ pub struct UiPointer {
 /// The primary pointer of the frame being built, without the world: for a component that hit-tests a shape it draws itself (a pie's wedges, a wheel's slices) by angle and radius rather than by rectangles. Keys and pads reach the same choices through focusable parts.
 pub fn framePointer() -> UiPointer {}
 
-/// The pointer's shape the last frame resolved (never auto): the `cursor-*` class of the TSX element the pointer is over, or of its nearest ancestor that names one, else default; none while the virtual cursor shows. The web shell sets the canvas's CSS cursor from each frame's answer (`cursor`); a native host that draws its own window (og dev, Origin Desktop's shared frames) reads the same answer.
+/// The pointer's shape the last frame resolved (never auto): the `cursor-*` class of the TSX element the pointer is over, or of its nearest ancestor that names one, else default; none while the virtual cursor shows. The web shell sets the canvas's CSS cursor from each frame's answer (`cursor`); a native host that draws its own window reads the same answer.
 pub fn frameCursor() -> Cursor {}
 
 /// The play surface of the frame being built: og.ui.viewport without the world, for code that only builds UI.
@@ -566,13 +566,6 @@ pub fn nodeRect(
     /// The id supplied by the element's ref.
     node: u32,
 ) -> Option<UiRect> {
-}
-
-/// The last laid-out UI's elements, text, paint and accessibility facts for development tools. This reads retained data, never captures a frame or advances the game. Unavailable in publish builds.
-pub fn inspectFrame(
-    /// The world to inspect.
-    world: World,
-) -> Result<NativeUiFrame> {
 }
 
 /// Whether the icon atlas has an icon of this name (components draw a fallback otherwise).
@@ -660,4 +653,25 @@ pub fn previewViewport(
     /// The surface to lay out for; null returns to the host's.
     viewport: Option<Viewport>,
 ) {
+}
+
+/// A loaded custom UI material and its explicit parameter overrides.
+pub struct UiMaterialBinding {
+    /// A loaded UiMaterial handle.
+    pub shader: UiMaterial,
+    /// Named finite scalars or vectors; omitted parameters use tuned defaults.
+    #[og::optional]
+    pub params: Map<OneOf<f64, List<f64>>>,
+}
+
+/// Scroll viewport and content extents, in CSS pixels.
+pub struct UiScrollExtents {
+    /// Viewport width.
+    pub width: f32,
+    /// Viewport height.
+    pub height: f32,
+    /// Content width.
+    pub contentWidth: f32,
+    /// Content height.
+    pub contentHeight: f32,
 }

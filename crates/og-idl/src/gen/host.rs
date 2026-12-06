@@ -508,6 +508,12 @@ const LIFECYCLE: &[LifecycleMember] = &[
         "ArchetypeView.entities: the archetype's entity list in place, as one read-only column of a u32 pair a row (index, then generation: an entity's little-endian u64), handed out and retired as og_engine_view_column's are. Empty for a stale view.",
     ),
     (
+        "og_engine_view_release",
+        &[("view", "u32", "number")],
+        "()",
+        "ArchetypeView.release: explicitly drop all column borrows held by a view slot so subsequent world.get/set calls inside the same system avoid borrow conflicts.",
+    ),
+    (
         "og_engine_view_add_scaled",
         &[
             ("view", "u32", "number"),

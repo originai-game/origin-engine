@@ -7,7 +7,7 @@ import { message } from "./engine.ts";
 import { abi } from "./host.ts";
 import { plain } from "./record-bytes.ts";
 import { jsonResource, recordHandle, recordOf, refresh } from "./resources.ts";
-import { type Result } from "./result.ts";
+import { classifyRefusal, type Result } from "./result.ts";
 import { rt } from "./state.ts";
 import { QueryImpl, checkAccess } from "./views.ts";
 import { decodeWire, encodeWire, encodeWireOpt } from "./wire.ts";
@@ -29,9 +29,11 @@ function siteOf(world: World): string | null {
 
 /** A borrow conflict's refusal with the game's line that made the call. */
 function sited<T>(world: World, answer: Result<T>): Result<T> {
-  if (answer.ok || !answer.reason.includes("took a column view")) return answer;
+  if (answer.ok || classifyRefusal(answer.reason).code !== "VIEW_BORROW_CONFLICT") return answer;
   const site = siteOf(world);
-  return site === null ? answer : { ok: false, reason: `${answer.reason} (at ${site})` };
+  return site === null
+    ? { ...answer, code: "VIEW_BORROW_CONFLICT" }
+    : { ok: false, reason: `${answer.reason} (at ${site})`, code: "VIEW_BORROW_CONFLICT" };
 }
 
 /** World's `custom` members (IDL `world`): the shared-buffer fast paths, access checks, views going stale, save migrations. */

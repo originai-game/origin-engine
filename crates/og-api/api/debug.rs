@@ -1,6 +1,6 @@
 //! Debug draw: lines, boxes, spheres, arrows, axes and labels in the world, each for a number of ticks, drawn over the finished frame (after every post effect, before the UI); and the debug views the command channel's `debug:` actions switch.
 //! Development only: in publish builds every member does nothing and answers its default. Debug draw is rendering: it never feeds back into the simulation and is not world state.
-#![og::module(debug, publish = false)]
+#![og::module(debug, publish = false, core(line, sphere, arrow, axes, text, clear))]
 
 /// How a debug shape looks and how long it lasts.
 #[og::desc]

@@ -1,6 +1,6 @@
 // The native ABI's typed frame becomes the checker's document shape here.
 // Open element inspection properties remain flattened in saved UI documents.
-import type { NativeUiFrame } from "../../types/index.d.ts";
+import type { NativeUiFrame } from "../../types/internal.d.ts";
 import type { Result } from "../runtime/result.ts";
 import { decodeWire } from "../runtime/wire.ts";
 import type { Rect4, UiFrameSnapshot } from "./ui-check.ts";

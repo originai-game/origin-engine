@@ -209,6 +209,21 @@ pub(crate) fn execute_packet(
     let mut stats = BatchStats::default();
     let mut despawn_batch: Vec<(Entity, bool)> = Vec::new();
     let in_sys = running(eng.id);
+    if let Some(f) = in_sys {
+        let st = eng.state.borrow();
+        if let Some(sys) = st.systems.get(f.system)
+            && !sys.commands
+        {
+            return Err(Error::with_code(
+                ErrorCode::AccessDenied,
+                format!(
+                    "system '{}' declared `commands: false` and may not queue structural commands",
+                    sys.name
+                ),
+            )
+            .with_system(&sys.name));
+        }
+    }
 
     while offset + 8 <= packet.len() && stats.executed < expected_count {
         let opcode_raw = u16::from_le_bytes([packet[offset], packet[offset + 1]]);

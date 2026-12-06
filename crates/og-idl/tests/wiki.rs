@@ -167,8 +167,17 @@ fn every_module_has_a_page_and_every_link_lands() {
     let w = wiki();
     let index = &w.pages["index.md"];
     assert!(w.pages.contains_key(og_idl::search::INDEX_FILE));
-    // Every module has a page the index lists, and its contents link every item.
+    // Every public module has a page the index lists, and its contents link every item.
+    // Internal modules (`visibility = internal`) stay out of the public wiki.
     for m in &w.api.modules {
+        if m.visibility == og_idl::model::Visibility::Internal {
+            assert!(
+                !w.pages.contains_key(&format!("{}.md", m.name)),
+                "internal module {} should not generate a public wiki page",
+                m.name
+            );
+            continue;
+        }
         let page = w
             .pages
             .get(&format!("{}.md", m.name))

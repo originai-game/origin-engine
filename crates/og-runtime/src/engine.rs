@@ -46,7 +46,7 @@ pub(crate) use resources::{
 };
 pub use resources::{
     component_layout, read_resource, resource_layout, view_add_scaled, view_columns, view_entities,
-    write_resource, write_resource_bytes,
+    view_release, write_resource, write_resource_bytes,
 };
 
 use crate::author::probe::{self as rprobe, NameOp};
@@ -425,11 +425,36 @@ pub(crate) struct Token {
     pub name: String,
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SystemQueryDecl {
+    pub all: Vec<String>,
+    pub write: Vec<String>,
+    pub none: Vec<String>,
+    pub tags: Vec<String>,
+    pub without_tags: Vec<String>,
+    pub changed: Vec<String>,
+    pub added: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SystemAccessDecl {
+    pub read: Vec<String>,
+    pub write: Vec<String>,
+    pub resources: Vec<String>,
+    pub resources_write: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct SystemDecl {
     pub name: String,
     pub reads: Vec<Token>,
     pub writes: Vec<Token>,
+    /// Decoupled named queries (`SystemDesc.queries`).
+    pub queries: BTreeMap<String, SystemQueryDecl>,
+    /// Decoupled access grant (`SystemDesc.access`).
+    pub access: Option<SystemAccessDecl>,
+    /// Whether the system may queue deferred structural commands.
+    pub commands: bool,
     pub without: Vec<String>,
     /// SystemDesc.phase is late: scheduled after og.physics (bind::modules).
     pub late: bool,
@@ -642,10 +667,37 @@ fn declared<T: crate::host::wire::FromWire + Default>(what: &str, name: &str, de
 pub(crate) fn declare_system(name: String, desc: &[u8], run: u32) -> u32 {
     use crate::host::wire::StateWhen;
     let d: crate::host::wire::SystemDesc = declared("og.system", &name, desc);
+    let queries = d
+        .queries
+        .into_iter()
+        .map(|(k, q)| {
+            (
+                k,
+                SystemQueryDecl {
+                    all: names(&q.all),
+                    write: names(&q.write),
+                    none: names(&q.none),
+                    tags: q.tags,
+                    without_tags: q.without_tags,
+                    changed: names(&q.changed),
+                    added: names(&q.added),
+                },
+            )
+        })
+        .collect();
+    let access = d.access.map(|a| SystemAccessDecl {
+        read: names(&a.read),
+        write: names(&a.write),
+        resources: names(&a.resources),
+        resources_write: names(&a.resources_write),
+    });
     let decl = SystemDecl {
         name,
         reads: tokens(&d.reads),
         writes: tokens(&d.writes),
+        queries,
+        access,
+        commands: d.commands,
         without: names(&d.without),
         late: d.phase == crate::host::wire::SystemPhase::Late,
         after: d.after,

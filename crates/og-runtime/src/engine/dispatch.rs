@@ -12,6 +12,7 @@ pub(crate) struct SystemEntry {
     pub condition: Option<u32>,
     pub reads: Vec<String>,
     pub writes: Vec<String>,
+    pub commands: bool,
     pub columns: Vec<QueryColumn>,
     pub matched: u32,
     pub ms: f64,

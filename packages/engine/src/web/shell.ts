@@ -76,7 +76,7 @@ import { wireInput } from "./shell/input.ts";
 import { PlatformBridge, type RoomHost } from "./shell/platform.ts";
 import type { ServerCall, ServerHost } from "../server-host.ts";
 import type { SessionProvider } from "../provider.ts";
-import type { RoomHostOp } from "@origingame/engine";
+import type { RoomHostOp } from "../../types/internal.d.ts";
 import { Presentation } from "./shell/presentation.ts";
 import { Requests } from "./shell/requests.ts";
 import { pagePreferences, pixelSize, viewportExtremes } from "./shell/viewport.ts";

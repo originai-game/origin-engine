@@ -1,5 +1,5 @@
 //! The records og.systems.interact carries out: an og.Interactor focuses one og.Interactable among og.play.candidates by its own rule (nearest, most centred, priority then nearest), uses it on a press of its action or after holding it, and reports og.Interacted. Using an og.Door opens or closes it and its navmesh link, an og.Toggle flips, an og.Grab is picked up and later thrown. Every number is the game's: a zero range focuses nothing.
-#![og::module(interact)]
+#![og::module(interact, core(Interactable, Interactor, Interacted, Door, Toggle))]
 
 /// How an og.Interactor picks its focus among the candidates in range, in its cone and in sight.
 pub enum InteractRule {

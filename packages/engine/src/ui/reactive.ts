@@ -1,4 +1,5 @@
-import type { UiCollection, UiCollectionDesc, UiReadable, UiScope, UiSource, UiStart, UiStores, UiStoreValues, UiWritable, UiStoreCheckpoint, WireValue } from "@origingame/engine";
+import type { UiCollection, UiCollectionDesc, UiReadable, UiScope, UiSource, UiStart, UiStores, UiStoreValues, UiWritable, WireValue } from "@origingame/engine";
+import type { UiStoreCheckpoint } from "../../types/internal.d.ts";
 import type { Result } from "../runtime.ts";
 import { decodeUiPatchReply, decodeUiStoreCheckpoint, encodeUiPatch, encodeUiStoreCheckpoint } from "../generated/ui-wire.ts";
 import { batch, createMemo, createRenderEffect, createRoot, createSignal, untrack, type Accessor, type Signal } from "./signals.ts";
