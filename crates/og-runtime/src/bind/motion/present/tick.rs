@@ -125,7 +125,7 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
             if !agents.is_empty()
                 && let Model::Ready(r) = &mut p.model
             {
-                run_flights(r, tick, |_| false, false, &mut p.errors);
+                run_flights(r, tick, |_, _| false, false, &mut p.errors);
                 if !settle_batches(r, tick, None, wait, &mut p.errors) {
                     return false;
                 }

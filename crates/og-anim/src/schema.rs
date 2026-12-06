@@ -86,10 +86,17 @@ impl Default for Skeleton {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
 #[reflect(name = "og.BoneAttachment")]
 pub struct BoneAttachment {
-    /// A node index in Animation.nodes, not a skin joint index. Non-joint
+    /// A node index in Animation.nodes (used when `bone` is empty). Non-joint
     /// glTF socket helpers can be selected too.
     #[reflect(min = 0)]
     pub node: u32,
+    /// Unified bone/node name in Animation.nodes (takes precedence over `node`
+    /// when non-empty).
+    pub bone: Str64,
+    /// Whether to inherit the bone's scale; defaults to false (orthonormalizes
+    /// the bone basis to strip Mixamo/FBX 0.01 cm rig scale).
+    #[reflect(name = "inheritScale")]
+    pub inherit_scale: bool,
 }
 
 /// Plays one clip on a skeleton. Alone it poses the skeleton from its rest
@@ -149,12 +156,13 @@ impl AnimationPlayer {
     }
 }
 
-/// The number of graph parameters (`AnimationGraph.p0` … `p7`).
-pub const GRAPH_PARAMS: usize = 8;
+/// The maximum number of graph parameters (`AnimationGraph.params` slots 0..32).
+pub const MAX_GRAPH_PARAMS: usize = 32;
 
 /// Runs a blend-tree asset (`file.animgraph`) on a skeleton: its
-/// layers' state machines pick motions by the parameters `p0`…`p7`, which
-/// the graph names (`param speed` is `p0`, the next `param` is `p1`, …).
+/// layers' state machines pick motions by the 32 named parameter slots in
+/// `params` and one-shot `triggers` bitmask, mapped by the graph's `params`
+/// list (set by name with `og.anim.setParams`).
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.AnimationGraph")]
 pub struct AnimationGraph {
@@ -166,30 +174,11 @@ pub struct AnimationGraph {
     /// A playback-rate multiplier for every layer.
     #[reflect(min = 0, max = 10, default = 1, tunable)]
     pub speed: f32,
-    /// Parameter 0 (the graph's first `param`).
-    #[reflect(tunable)]
-    pub p0: f32,
-    /// Parameter 1.
-    #[reflect(tunable)]
-    pub p1: f32,
-    /// Parameter 2.
-    #[reflect(tunable)]
-    pub p2: f32,
-    /// Parameter 3.
-    #[reflect(tunable)]
-    pub p3: f32,
-    /// Parameter 4.
-    #[reflect(tunable)]
-    pub p4: f32,
-    /// Parameter 5.
-    #[reflect(tunable)]
-    pub p5: f32,
-    /// Parameter 6.
-    #[reflect(tunable)]
-    pub p6: f32,
-    /// Parameter 7.
-    #[reflect(tunable)]
-    pub p7: f32,
+    /// Up to 32 named parameter values in the graph's declared `params` order.
+    pub params: og_core::List<f32, MAX_GRAPH_PARAMS>,
+    /// Bitmask of pending one-shot trigger parameters (bit i = slot i);
+    /// automatically consumed (cleared to 0) after each evaluation tick.
+    pub triggers: u32,
     /// Written: the base layer's current state (its index in the graph file).
     pub state: u32,
     /// Written: seconds since the base layer entered `state`.
@@ -203,14 +192,8 @@ impl Default for AnimationGraph {
             asset: 0,
             weight: 1.0,
             speed: 1.0,
-            p0: 0.0,
-            p1: 0.0,
-            p2: 0.0,
-            p3: 0.0,
-            p4: 0.0,
-            p5: 0.0,
-            p6: 0.0,
-            p7: 0.0,
+            params: og_core::List::default(),
+            triggers: 0,
             state: 0,
             state_time: 0.0,
         }
@@ -226,24 +209,51 @@ impl AnimationGraph {
         }
     }
 
-    pub fn params(&self) -> [f32; GRAPH_PARAMS] {
-        [
-            self.p0, self.p1, self.p2, self.p3, self.p4, self.p5, self.p6, self.p7,
-        ]
+    /// Returns all 32 parameter slots as a dense array, with any pending
+    /// trigger bit (`triggers & (1 << i) != 0`) reading as `1.0`.
+    pub fn params(&self) -> [f32; MAX_GRAPH_PARAMS] {
+        let mut out = [0.0f32; MAX_GRAPH_PARAMS];
+        let slice = self.params.as_slice();
+        out[..slice.len()].copy_from_slice(slice);
+        if self.triggers != 0 {
+            for (i, slot) in out.iter_mut().enumerate() {
+                if (self.triggers & (1u32 << i)) != 0 {
+                    *slot = 1.0;
+                }
+            }
+        }
+        out
     }
 
+    /// Reads raw parameter slot `slot` (without trigger overlay), or `0.0` if unset.
+    pub fn param(&self, slot: usize) -> f32 {
+        self.params.as_slice().get(slot).copied().unwrap_or(0.0)
+    }
+
+    /// Writes parameter `slot` (`0..MAX_GRAPH_PARAMS`), expanding the stored list
+    /// as needed.
     pub fn set_param(&mut self, slot: usize, value: f32) {
-        match slot {
-            0 => self.p0 = value,
-            1 => self.p1 = value,
-            2 => self.p2 = value,
-            3 => self.p3 = value,
-            4 => self.p4 = value,
-            5 => self.p5 = value,
-            6 => self.p6 = value,
-            7 => self.p7 = value,
-            _ => {}
+        if slot >= MAX_GRAPH_PARAMS {
+            return;
         }
+        let mut buf = [0.0f32; MAX_GRAPH_PARAMS];
+        let old = self.params.as_slice();
+        let len = old.len().max(slot + 1);
+        buf[..old.len()].copy_from_slice(old);
+        buf[slot] = value;
+        self.params = og_core::List::from_slice(&buf[..len]).unwrap_or_default();
+    }
+
+    /// Arms one-shot trigger at parameter `slot` (`0..MAX_GRAPH_PARAMS`).
+    pub fn fire_trigger(&mut self, slot: usize) {
+        if slot < MAX_GRAPH_PARAMS {
+            self.triggers |= 1u32 << slot;
+        }
+    }
+
+    /// Clears all pending trigger bits after a tick has evaluated transitions.
+    pub fn clear_triggers(&mut self) {
+        self.triggers = 0;
     }
 }
 
@@ -331,38 +341,39 @@ impl Blendshapes {
 pub const IK_TWO_BONE: u32 = 0;
 /// `IkChain.solver`: FABRIK over `bones` bones.
 pub const IK_FABRIK: u32 = 1;
-/// `IkChain.space`: `target` and `pole` are in the frame the skeleton
-/// entity's Transform is written in (its local transform is undone): true
-/// world for a root entity, its parent's frame for a child.
+/// `IkChain.space`: `target` and `pole` are in true world space (including all
+/// `og.Parent` transforms, matching `FootLock`, `Hang` and `SpringBone`).
 pub const IK_WORLD: u32 = 0;
 /// `IkChain.space`: `target` and `pole` are in the skeleton's model space.
 pub const IK_MODEL: u32 = 1;
 
 /// An inverse-kinematics constraint on a skeleton, applied after its clips
-/// and graph: the chain of `bones` bones ending at joint `tip` turns so the
-/// tip reaches `target`. Put it on its own entity (a skeleton can have many
-/// chains); chains apply in query order.
+/// and graph: the chain of `bones` bones ending at joint `tip` (or `bone`)
+/// turns so the tip reaches `target`. Put it on its own entity (a skeleton can
+/// have many chains); chains apply in query order.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.IkChain")]
 pub struct IkChain {
     /// The entity with the og.Skeleton this chain bends.
     pub skeleton: u64,
-    /// The end joint (an index into the skin's joints): the foot or the hand.
+    /// The end joint (an index into the skin's joints, used when `bone` is empty): the foot or the hand.
     #[reflect(min = 0)]
     pub tip: u32,
+    /// Unified end bone/node name in Animation.nodes (takes precedence over `tip` when non-empty).
+    pub bone: Str64,
     /// How many bones above the tip turn (two-bone always uses 2).
     #[reflect(min = 1, max = 32, default = 2)]
     pub bones: u32,
     /// twoBone (analytic, with a pole) or fabrik (iterative, any length).
     #[reflect(variants = ["twoBone", "fabrik"])]
     pub solver: u32,
-    /// Where the tip should be, in `space`: for `world`, the frame of the skeleton entity's og.Transform (its parent's frame when it has a parent, not true world).
+    /// Where the tip should be, in `space` (true world space for `world`, including all `og.Parent` transforms).
     #[reflect(unit = "m")]
     pub target: Vec3,
     /// A point the middle joint bends towards (two-bone); the zero vector keeps the animated bend.
     #[reflect(unit = "m")]
     pub pole: Vec3,
-    /// What `target` and `pole` are relative to: world (the frame the skeleton entity's og.Transform is in, so its parent's frame for a child entity, not true world) or model.
+    /// What `target` and `pole` are relative to: world (true world space including all `og.Parent` transforms) or model.
     #[reflect(variants = ["world", "model"])]
     pub space: u32,
     /// How much of the solved rotation is applied (0 = the animated pose, 1 = fully solved).
@@ -386,6 +397,7 @@ impl Default for IkChain {
         IkChain {
             skeleton: 0,
             tip: 0,
+            bone: Str64::default(),
             bones: 2,
             solver: IK_TWO_BONE,
             target: Vec3::ZERO,
@@ -401,25 +413,27 @@ impl Default for IkChain {
 }
 
 /// An aim constraint on a skeleton, applied after its clips, graph and IK
-/// chains: `joint` turns so its `axis` points at `target` (three.js
-/// Object3D.lookAt: +Z at the target, +Y towards `up`). Put it on its own
-/// entity (a head, the eyes, a turret's barrel); constraints apply in query
-/// order.
+/// chains: `joint` (or `bone`) turns so its `axis` points at `target`
+/// (three.js Object3D.lookAt: +Z at the target, +Y towards `up`). Put it on
+/// its own entity (a head, the eyes, a turret's barrel); constraints apply in
+/// query order.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.LookAt")]
 pub struct LookAt {
     /// The entity with the og.Skeleton this constraint turns.
     pub skeleton: u64,
-    /// The joint that aims (an index into the skin's joints): the head, an eye.
+    /// The joint that aims (an index into the skin's joints, used when `bone` is empty): the head, an eye.
     #[reflect(min = 0)]
     pub joint: u32,
+    /// Unified aiming bone/node name in Animation.nodes (takes precedence over `joint` when non-empty).
+    pub bone: Str64,
     /// How many joints share the turn: `joint` and its parents (3 spreads a look over neck, chest and spine), each parent taking an even share and `joint` the rest.
     #[reflect(min = 1, max = 8, default = 1)]
     pub bones: u32,
     /// The point to look at, in `space`.
     #[reflect(unit = "m")]
     pub target: Vec3,
-    /// What `target` and `up` are relative to: world (the frame the skeleton entity's og.Transform is in) or model.
+    /// What `target` and `up` are relative to: world (true world space including all `og.Parent` transforms) or model.
     #[reflect(variants = ["world", "model"])]
     pub space: u32,
     /// The joint's forward, in its own frame: the axis turned onto the target.
@@ -469,6 +483,7 @@ impl Default for LookAt {
         LookAt {
             skeleton: 0,
             joint: 0,
+            bone: Str64::default(),
             bones: 1,
             target: Vec3::ZERO,
             space: IK_WORLD,
@@ -537,9 +552,11 @@ impl Default for JointLimit {
 pub struct FootLock {
     /// The entity with the og.Skeleton whose foot this holds.
     pub skeleton: u64,
-    /// The foot joint (an index into the skin's joints); the two bones above it are the leg that bends.
+    /// The foot joint (an index into the skin's joints, used when `bone` is empty); the two bones above it are the leg that bends.
     #[reflect(min = 0)]
     pub foot: u32,
+    /// Unified foot bone/node name in Animation.nodes (takes precedence over `foot` when non-empty).
+    pub bone: Str64,
     /// How much of the lock is applied (0 = the animated foot, 1 = held).
     #[reflect(min = 0, max = 1, default = 1, tunable)]
     pub weight: f32,
@@ -566,6 +583,7 @@ impl Default for FootLock {
         FootLock {
             skeleton: 0,
             foot: 0,
+            bone: Str64::default(),
             weight: 1.0,
             release: 0.15,
             max_distance: 0.5,
@@ -592,13 +610,13 @@ pub struct Hang {
     /// The gripping joint (an index into the skin's joints): the hand on the rope.
     #[reflect(min = 0)]
     pub grip: u32,
-    /// Where the grip is held, in the frame the skeleton entity's og.Transform is written in.
+    /// Where the grip is held, in true world space (including all `og.Parent` transforms).
     #[reflect(unit = "m")]
     pub point: Vec3,
-    /// Where the rope is tied, in the same frame: the body lies along anchor to point.
+    /// Where the rope is tied, in true world space: the body lies along anchor to point.
     #[reflect(unit = "m")]
     pub anchor: Vec3,
-    /// The way the body's front (+Z) turns, in the same frame; the zero vector keeps the entity's.
+    /// The way the body's front (+Z) turns, in true world space; the zero vector keeps the entity's.
     pub facing: Vec3,
     /// How far the body lies along the rope: 0 upright (+Y up), 1 its +Y along the rope.
     #[reflect(min = 0, max = 1, default = 1, tunable)]
@@ -631,8 +649,9 @@ impl Default for Hang {
     }
 }
 
-/// `SpringBone.space`: the springs move in the frame the skeleton entity's
-/// Transform is written in, so the chain lags behind the entity's motion.
+/// `SpringBone.space`: the springs move in true world space (including all
+/// `og.Parent` transforms), so the chain lags behind the entity's and its
+/// parents' motion.
 pub const SPRING_WORLD: u32 = 0;
 /// `SpringBone.space`: the springs move in the skeleton's model space, so
 /// only the animation moves them (a teleport or a vehicle's motion does not).
@@ -653,9 +672,11 @@ pub const SPRING_MODEL: u32 = 1;
 pub struct SpringBone {
     /// The entity with the og.Skeleton whose joints this swings.
     pub skeleton: u64,
-    /// The chain's last joint (an index into the skin's joints): the tip of a tail, an ear.
+    /// The chain's last joint (an index into the skin's joints, used when `bone` is empty): the tip of a tail, an ear.
     #[reflect(min = 0)]
     pub joint: u32,
+    /// Unified chain-tip bone/node name in Animation.nodes (takes precedence over `joint` when non-empty).
+    pub bone: Str64,
     /// How many joints swing: `joint` and its parents (1 is the joint alone).
     #[reflect(min = 1, max = 16, default = 1)]
     pub bones: u32,
@@ -680,7 +701,7 @@ pub struct SpringBone {
     /// An acceleration on every tail, in `space` (three-vrm's gravityDir times gravityPower): (0, -9.8, 0) makes a chain droop.
     #[reflect(unit = "m/s2")]
     pub gravity: Vec3,
-    /// Where the tails move: world (the frame the skeleton entity's og.Transform is in, so the chain lags behind the entity's motion) or model (only the animation moves it).
+    /// Where the tails move: world (true world space including all `og.Parent` transforms) or model (only the animation moves it).
     #[reflect(variants = ["world", "model"])]
     pub space: u32,
     /// How much of the swing is applied (0 = the animated pose, 1 = the spring's).
@@ -705,6 +726,7 @@ impl Default for SpringBone {
         SpringBone {
             skeleton: 0,
             joint: 0,
+            bone: Str64::default(),
             bones: 1,
             stiffness: 0.0,
             drag: 0.0,

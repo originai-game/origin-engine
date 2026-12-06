@@ -4,6 +4,7 @@ use super::*;
 
 /// One foot lock this tick: whether the clips plant the foot, the lock's
 /// next state from `prev`, and the leg bent to hold the foot there.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn foot_lock(
     sh: &Shared,
     w: &mut Work,
@@ -11,8 +12,9 @@ pub(super) fn foot_lock(
     prev: Lock,
     dt: f32,
     limits: &Limits,
+    scratch: &mut AnimScratch,
 ) -> Result<Lock> {
-    let foot = joint(w, fl.foot, "og.FootLock.foot")?;
+    let foot = resolve_bone(w, &fl.bone, fl.foot, "og.FootLock.foot")?;
     let Some(leg) = ik::chain(&w.asset, foot, 2) else {
         return Err(invalid(format!(
             "og.FootLock: joint {} has fewer than 2 bones above it",
@@ -38,8 +40,10 @@ pub(super) fn foot_lock(
     }
     let planted = total > 0.0 && on >= 0.5 * total;
     let frame = w.world_matrix();
-    let model = w.asset.model_space(&w.pose.nodes);
-    let animated = frame.transform_point3(model[foot as usize].translation);
+    scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
+    scratch.chain_model(&w.asset, &w.pose.nodes, &[foot]);
+    let foot_model = scratch.model[foot as usize];
+    let animated = frame.transform_point3(foot_model.translation);
     let ray_at = match prev {
         Lock::Held(at) | Lock::Releasing(at, _) => at,
         Lock::Free => animated,
@@ -99,7 +103,7 @@ pub(super) fn foot_lock(
             .as_ref()
             .map_or(target, |h| Vec3::new(target.x, h.point.y, target.z));
         let to = frame.inverse().transform_point3(target);
-        let turned = model[foot as usize].rotation;
+        let turned = foot_model.rotation;
         if fl.pelvis_drop > 0.0 {
             let pelvis = w.asset.nodes[leg[0] as usize].parent;
             if pelvis != NONE {
@@ -109,14 +113,15 @@ pub(super) fn foot_lock(
                 let pm = if parent == NONE {
                     Mat4::IDENTITY
                 } else {
-                    w.asset.model_matrices(&w.pose.nodes)[parent as usize]
+                    scratch.ensure_matrices(&w.asset, &w.pose.nodes)[parent as usize]
                 };
                 w.pose.nodes[pelvis as usize].translation +=
                     (frame * pm).inverse().transform_vector3(-Vec3::Y * drop);
+                scratch.mark_dirty_subtree(&w.asset, pelvis);
             }
         }
         let lim = chain_limits(w, &leg, limits);
-        ik::two_bone(
+        ik::two_bone_with_scratch(
             &w.asset,
             &mut w.pose.nodes,
             &leg,
@@ -124,10 +129,11 @@ pub(super) fn foot_lock(
             None,
             fl.weight.clamp(0.0, 1.0),
             &lim,
+            scratch,
         );
         // The foot keeps its animated orientation.
         let parent = w.asset.nodes[foot as usize].parent as usize;
-        let m = w.asset.model_space(&w.pose.nodes);
+        scratch.chain_model(&w.asset, &w.pose.nodes, &[parent as u32]);
         let turned = ground.as_ref().map_or(turned, |h| {
             let normal = frame
                 .transpose()
@@ -135,12 +141,13 @@ pub(super) fn foot_lock(
                 .normalize_or(Vec3::Y);
             unit(rotation_arc(turned * Vec3::Y, normal) * turned)
         });
-        let local = unit(m[parent].rotation.conjugate() * turned);
+        let local = unit(scratch.model[parent].rotation.conjugate() * turned);
         w.pose.nodes[foot as usize].rotation = nlerp(
             w.pose.nodes[foot as usize].rotation,
             local,
             fl.weight.clamp(0.0, 1.0),
         );
+        scratch.mark_dirty_subtree(&w.asset, leg[0]);
     }
     fl.planted = planted;
     fl.locked = matches!(lock, Lock::Held(_));
@@ -150,18 +157,43 @@ pub(super) fn foot_lock(
 /// One hang this tick: `w`'s Transform turned so its +Y runs from the grip
 /// towards the anchor (by `lay`, from upright) with its front towards
 /// `facing`, and moved so the grip joint, as this tick's clips pose it,
-/// sits at `point`; by `weight` from the Transform it had. Its limbs'
-/// targets go into `reaches`, by chain entity.
-pub(super) fn hold(w: &mut Work, hang: &mut Hang, reaches: &mut BTreeMap<u64, Vec3>) -> Result<()> {
+/// sits at `point` in true world space (respecting `w.parent_world`); by
+/// `weight` from the Transform it had. Its limbs' targets go into `reaches`,
+/// by chain entity.
+pub(super) fn hold(
+    w: &mut Work,
+    hang: &mut Hang,
+    reaches: &mut BTreeMap<u64, Vec3>,
+    scratch: &mut AnimScratch,
+) -> Result<()> {
     let grip = joint(w, hang.grip, "og.Hang.grip")?;
     if w.transform.is_none() {
         return Ok(());
     }
     // The grip as this tick's clips pose it, or as the pose held since the
     // last evaluation does (og.Skeleton.updateEvery).
-    let g = w.asset.model_space(w.shown())[grip as usize].translation;
+    scratch.chain_model(&w.asset, w.shown(), &[grip]);
+    let g = scratch.model[grip as usize].translation;
+    let world = w.world_matrix();
+    let parent_world = w.parent_world;
     let Some(t) = w.transform.as_mut() else {
         return Ok(());
+    };
+    let has_parent = parent_world != Mat4::IDENTITY;
+    let parent_rot = if has_parent {
+        let (_, r, _) = parent_world.to_scale_rotation_translation();
+        if r.is_finite() && r.length_squared() > 1e-12 {
+            unit(r)
+        } else {
+            Quat::IDENTITY
+        }
+    } else {
+        Quat::IDENTITY
+    };
+    let cur_world_rot = if has_parent {
+        unit(parent_rot * t.quaternion)
+    } else {
+        t.quaternion
     };
     let weight = hang.weight.clamp(0.0, 1.0);
     let rope = hang.anchor - hang.point;
@@ -170,8 +202,8 @@ pub(super) fn hold(w: &mut Work, hang: &mut Hang, reaches: &mut BTreeMap<u64, Ve
     let up = (Vec3::Y * (1.0 - lay) + along * lay)
         .try_normalize()
         .unwrap_or(Vec3::Y);
-    // The front: `facing`, else the entity's own, less its part along up.
-    let own = t.quaternion * Vec3::Z;
+    // The front: `facing`, else the entity's own world front, less its part along up.
+    let own = cur_world_rot * Vec3::Z;
     let want = if hang.facing.length_squared() > 0.0 {
         hang.facing
     } else {
@@ -185,11 +217,18 @@ pub(super) fn hold(w: &mut Work, hang: &mut Hang, reaches: &mut BTreeMap<u64, Ve
     let turned = unit(Quat::from_mat3(&og_core::glam::Mat3::from_cols(
         side, up, front,
     )));
-    let from = t.position + t.quaternion * (t.scale * g);
-    let rotation = nlerp(t.quaternion, turned, weight);
+    let from = world.transform_point3(g);
+    let world_rot = nlerp(cur_world_rot, turned, weight);
     let at = from + (hang.point - from) * weight;
-    t.quaternion = rotation;
-    t.position = at - rotation * (t.scale * g);
+    if has_parent {
+        let local_rot = unit(parent_rot.conjugate() * world_rot);
+        let at_parent = parent_world.inverse().transform_point3(at);
+        t.quaternion = local_rot;
+        t.position = at_parent - local_rot * (t.scale * g);
+    } else {
+        t.quaternion = world_rot;
+        t.position = at - world_rot * (t.scale * g);
+    }
     for (i, &chain) in hang.limbs.as_slice().iter().enumerate() {
         if chain == 0 {
             continue;
@@ -210,6 +249,13 @@ pub(super) fn joint(w: &Work, joint: u32, field: &str) -> Result<u32> {
     w.asset
         .joint_node(skin, joint)
         .ok_or_else(|| invalid(format!("{field} {joint} is not a joint of skin {skin}")))
+}
+
+/// Resolves unified bone name `bone` (taking precedence when non-empty) or
+/// falls back to skin joint index `index`.
+pub(super) fn resolve_bone(w: &Work, bone: &Str64, index: u32, field: &str) -> Result<u32> {
+    w.asset
+        .resolve_bone(w.skeleton.skin, bone, index, false, field)
 }
 
 /// The limits of `nodes` on `w`'s skeleton, aligned with them (empty when
@@ -308,6 +354,7 @@ fn closest_segments(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> (Vec3, Vec3) {
 /// towards where the pose (with the joints above already swung) puts it,
 /// held at the bone's length, pushed out of the colliders it meets (and
 /// held at the length again), and the joint turned to point at it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn spring(
     w: &mut Work,
     sb: &mut SpringBone,
@@ -316,8 +363,9 @@ pub(super) fn spring(
     limits: &Limits,
     environment: Option<&dyn AnimationEnvironment>,
     dt: f32,
+    scratch: &mut AnimScratch,
 ) -> Result<SpringState> {
-    let node = joint(w, sb.joint, "og.SpringBone.joint")?;
+    let node = resolve_bone(w, &sb.bone, sb.joint, "og.SpringBone.joint")?;
     let bones = sb.bones.clamp(1, 16);
     let Some(chain) = ik::chain(&w.asset, node, bones - 1) else {
         return Err(invalid(format!(
@@ -331,7 +379,8 @@ pub(super) fn spring(
         _ => Mat4::IDENTITY,
     };
     let to_model = frame.inverse();
-    let matrices = w.asset.model_matrices(&w.pose.nodes);
+    scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
+    let matrices = scratch.ensure_matrices(&w.asset, &w.pose.nodes);
     let root = (frame * matrices[chain[0] as usize]).transform_point3(Vec3::ZERO);
     let prev = prev.filter(|p| {
         p.tails.len() == chain.len()
@@ -500,6 +549,7 @@ pub(super) fn spring(
         }
         tails.push((actual, v));
     }
+    scratch.mark_dirty_subtree(&w.asset, chain[0]);
     Ok(SpringState {
         skeleton: sb.skeleton,
         space: sb.space,
@@ -508,8 +558,13 @@ pub(super) fn spring(
     })
 }
 
-pub(super) fn aim(w: &mut Work, look: &mut LookAt, limits: &Limits) -> Result<()> {
-    let node = joint(w, look.joint, "og.LookAt.joint")?;
+pub(super) fn aim(
+    w: &mut Work,
+    look: &mut LookAt,
+    limits: &Limits,
+    scratch: &mut AnimScratch,
+) -> Result<()> {
+    let node = resolve_bone(w, &look.bone, look.joint, "og.LookAt.joint")?;
     let bones = look.bones.clamp(1, 8);
     let Some(nodes) = ik::chain(&w.asset, node, bones - 1) else {
         return Err(invalid(format!(
@@ -518,16 +573,32 @@ pub(super) fn aim(w: &mut Work, look: &mut LookAt, limits: &Limits) -> Result<()
             bones - 1
         )));
     };
-    let frame = w.transform.map_or(Mat4::IDENTITY, |t| t.matrix());
+    let frame = w.world_matrix();
     let target = model_point(look.space, frame, look.target);
     let up = (look.up != Vec3::ZERO).then(|| model_direction(look.space, frame, look.up));
     let lim = chain_limits(w, &nodes, limits);
-    look.clamped = ik::look_at(&w.asset, &mut w.pose.nodes, &nodes, target, up, look, &lim);
+    scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
+    look.clamped = ik::look_at_with_scratch(
+        &w.asset,
+        &mut w.pose.nodes,
+        &nodes,
+        target,
+        up,
+        look,
+        &lim,
+        scratch,
+    );
+    scratch.mark_dirty_subtree(&w.asset, nodes[0]);
     Ok(())
 }
 
-pub(super) fn solve(w: &mut Work, chain: &mut IkChain, limits: &Limits) -> Result<()> {
-    let tip = joint(w, chain.tip, "og.IkChain.tip")?;
+pub(super) fn solve(
+    w: &mut Work,
+    chain: &mut IkChain,
+    limits: &Limits,
+    scratch: &mut AnimScratch,
+) -> Result<()> {
+    let tip = resolve_bone(w, &chain.bone, chain.tip, "og.IkChain.tip")?;
     let bones = if chain.solver == IK_TWO_BONE {
         2
     } else {
@@ -539,14 +610,15 @@ pub(super) fn solve(w: &mut Work, chain: &mut IkChain, limits: &Limits) -> Resul
             chain.tip
         )));
     };
-    let frame = w.transform.map_or(Mat4::IDENTITY, |t| t.matrix());
+    let frame = w.world_matrix();
     let to_model = |p: Vec3| model_point(chain.space, frame, p);
     let target = to_model(chain.target);
     let weight = chain.weight.clamp(0.0, 1.0);
     let lim = chain_limits(w, &nodes, limits);
+    scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
     let result = if chain.solver == IK_TWO_BONE {
         let pole = (chain.pole != Vec3::ZERO).then(|| to_model(chain.pole));
-        ik::two_bone(
+        ik::two_bone_with_scratch(
             &w.asset,
             &mut w.pose.nodes,
             &nodes,
@@ -554,9 +626,10 @@ pub(super) fn solve(w: &mut Work, chain: &mut IkChain, limits: &Limits) -> Resul
             pole,
             weight,
             &lim,
+            scratch,
         )
     } else {
-        ik::fabrik(
+        ik::fabrik_with_scratch(
             &w.asset,
             &mut w.pose.nodes,
             &nodes,
@@ -565,8 +638,10 @@ pub(super) fn solve(w: &mut Work, chain: &mut IkChain, limits: &Limits) -> Resul
             chain.tolerance,
             weight,
             &lim,
+            scratch,
         )
     };
+    scratch.mark_dirty_subtree(&w.asset, nodes[0]);
     chain.error = result.error;
     chain.reached = result.reachable && result.error <= chain.tolerance;
     Ok(())

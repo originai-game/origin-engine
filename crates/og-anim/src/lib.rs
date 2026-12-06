@@ -35,13 +35,17 @@ mod ik;
 mod machine;
 #[cfg(feature = "motion")]
 pub mod motion;
+mod named_params;
 mod pose;
 mod retarget;
 mod rig2d;
 mod samples;
 mod schema;
+mod scratch;
 mod skeleton2d;
 mod system;
+#[cfg(test)]
+mod v2_tests;
 mod visibility;
 mod xform;
 
@@ -59,7 +63,14 @@ pub use graph::{
     State, StateInput, ThresholdInput, Transition, TransitionInput,
 };
 pub use graph2d::SpriteGraph;
-pub use ik::{IkResult, chain as ik_chain, fabrik, look_at, two_bone};
+pub use ik::{
+    IkResult, chain as ik_chain, fabrik, fabrik_with_scratch, look_at, look_at_with_scratch,
+    two_bone, two_bone_with_scratch,
+};
+pub use named_params::{
+    BoneRef, ParamTable, ParamValue, apply_named_params, layer_state_name, orthonormalize_basis,
+    resolve_param, state_name,
+};
 pub use pose::{Pose, sample, stepped};
 pub use retarget::{
     FootPlants, HUMAN_BONE_COUNT, HUMAN_BONES, HumanoidMap, PLANT_HEIGHT, PreparedRetarget,
@@ -74,6 +85,7 @@ pub use rig2d::{
 };
 pub use samples::{QuantizedKeys, Samples, dequantize, nlerp4, normalize4, unpack_quat};
 pub use schema::*;
+pub use scratch::AnimScratch;
 pub use skeleton2d::{
     IkTarget2D, SKELETON2D_SYSTEM, Skeleton2D, Skeleton2DEvent, Skeleton2dBox, Skeleton2dSystem,
     install_skeleton2d, skeleton_frame, skeleton_pose,

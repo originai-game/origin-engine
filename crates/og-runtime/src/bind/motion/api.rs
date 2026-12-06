@@ -298,21 +298,30 @@ pub fn og_motion_status(
     })()
 }
 
+/// Hard determinism guard for `og.motion.presentation()`: calling it during any
+/// simulation system tick returns `ErrorCode::DeterminismViolation`.
+pub fn check_presentation_sim_guard(in_sim_tick: bool) -> og_core::Result<()> {
+    if in_sim_tick {
+        return Err(og_core::Error::with_code(
+            og_core::ErrorCode::DeterminismViolation,
+            "og.motion.presentation() reads asynchronous presentation/GPU state and cannot be called inside a simulation tick",
+        ));
+    }
+    Ok(())
+}
+
 pub fn og_motion_presentation(
     world: u32,
     entity: f64,
 ) -> Result<wire::MotionPresentationStatus, String> {
     (|| {
+        // Hard determinism firewall: presentation readiness depends on
+        // asynchronous GPU timing and is never allowed inside a simulation tick.
+        check_presentation_sim_guard(crate::engine::running(world).is_some())
+            .map_err(|e| e.to_string())?;
         let eng = engine(world)?;
         let e = Entity::from_bits(entity as u64);
         agent_of(&eng, e)?;
-        // Game logic never reads og.motion's presentation: on the GPU its
-        // results arrive when the GPU answers, so a system that branches
-        // on it differs run to run. A development build says so.
-        #[cfg(not(feature = "publish"))]
-        if crate::engine::running(world).is_some() && present::backend(&eng) == "gpu" {
-            present::warn_read(&eng);
-        }
         Ok::<_, String>(present::presentation(&eng, e.to_bits()))
     })()
 }
@@ -343,4 +352,18 @@ pub fn og_motion_set_backend(world: u32, backend: String) -> Result<(), String> 
 
 pub fn og_motion_poses() -> Vec<String> {
     POSES.iter().map(|pose| (*pose).to_string()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_presentation_sim_guard;
+    use og_core::ErrorCode;
+
+    #[test]
+    fn presentation_rejected_with_determinism_violation_in_sim_tick() {
+        assert!(check_presentation_sim_guard(false).is_ok());
+        let err = check_presentation_sim_guard(true).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::DeterminismViolation);
+        assert!(err.reason().contains("og.motion.presentation()"));
+    }
 }

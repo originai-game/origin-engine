@@ -216,11 +216,12 @@ pub struct Skeleton2dSystem {
 }
 
 impl Skeleton2dSystem {
-    /// Registers (or replaces) rig `handle` (not 0).
+    /// Registers (or replaces) rig `handle` (not 0). Validates the rig before accepting it.
     pub fn add_rig(&self, handle: u64, rig: Rig2dAsset) -> Result<()> {
         if handle == 0 {
             return Err(Error::new(ErrorKind::Invalid, "rig handle 0 means none"));
         }
+        rig.validate()?;
         lock(&self.shared).rigs.insert(handle, Arc::new(rig));
         Ok(())
     }
@@ -589,7 +590,7 @@ fn drive(
             lo = -1.0;
         }
         spans.push((lo, t1));
-        for (lo, hi) in spans {
+        for &(lo, hi) in &spans {
             for (t, name) in clip.events.iter().filter(|(t, _)| *t > lo && *t <= hi) {
                 if sent >= MAX_EVENTS {
                     return;
@@ -601,6 +602,24 @@ fn drive(
                         name,
                         time: *t,
                         armature: Str64::default(),
+                    });
+                    sent += 1;
+                }
+            }
+        }
+        if rig.has_children() && spans.iter().any(|(lo, hi)| hi > lo) {
+            let pose = rig.pose_in_skin(Some(clip), t1, &[], s.skin);
+            for (arm, cc, t, name) in rig.child_events(Some(clip), &spans, false, &pose) {
+                if sent >= MAX_EVENTS {
+                    return;
+                }
+                if let (Ok(name), Ok(armature)) = (Str64::new(&name), Str64::new(&arm)) {
+                    events.push(Skeleton2DEvent {
+                        entity: key,
+                        clip: cc,
+                        name,
+                        time: t,
+                        armature,
                     });
                     sent += 1;
                 }
@@ -666,7 +685,7 @@ impl StateBlock for SkeletonState {
 
     fn decode(&self, bytes: &[u8]) -> Result<Box<dyn Any + Send>> {
         let mut r = ByteReader::new(bytes, "og.skeleton2d state block");
-        let n = r.u32()?;
+        let n = r.count(24)?;
         let mut playback = IdMap::new();
         for _ in 0..n {
             let key = r.u64()?;
@@ -680,13 +699,13 @@ impl StateBlock for SkeletonState {
             );
         }
         let mut boxes = IdMap::new();
-        for _ in 0..r.u32()? {
+        for _ in 0..r.count(12)? {
             let key = r.u64()?;
             let mut list = Vec::new();
-            for _ in 0..r.u32()? {
+            for _ in 0..r.count(12)? {
                 let slot = r.string()?;
                 let name = r.string()?;
-                let points = (0..r.u32()?)
+                let points = (0..r.count(8)?)
                     .map(|_| r.vec2())
                     .collect::<Result<Vec<_>>>()?;
                 list.push(Skeleton2dBox { slot, name, points });

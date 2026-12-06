@@ -7,6 +7,7 @@
 
 use crate::asset::{NONE, SkeletonAsset};
 use crate::schema::{JointLimit, LookAt};
+use crate::scratch::AnimScratch;
 use crate::xform::{Trs, nlerp, rotation_arc, unit};
 use og_core::glam::{Quat, Vec3};
 use og_core::math::{atan2, sin_cos};
@@ -113,17 +114,18 @@ fn apply_positions(
     targets: &[Vec3],
     weight: f32,
     limits: &[Option<JointLimit>],
+    scratch: &mut AnimScratch,
 ) {
-    let mut model = chain_model(skeleton, pose, chain);
+    scratch.chain_model(skeleton, pose, chain);
     for i in 0..chain.len() - 1 {
         let (j, c) = (chain[i] as usize, chain[i + 1] as usize);
-        let from = model[c].translation - model[j].translation;
-        let to = targets[i + 1] - model[j].translation;
+        let from = scratch.model[c].translation - scratch.model[j].translation;
+        let to = targets[i + 1] - scratch.model[j].translation;
         let delta = rotation_arc(from, to);
-        let new_model_rot = delta * model[j].rotation;
+        let new_model_rot = delta * scratch.model[j].rotation;
         let parent_rot = match skeleton.nodes[j].parent {
             NONE => og_core::glam::Quat::IDENTITY,
-            p => model[p as usize].rotation,
+            p => scratch.model[p as usize].rotation,
         };
         let mut solved = unit(parent_rot.conjugate() * new_model_rot);
         if let Some(l) = limit_at(limits, i) {
@@ -133,46 +135,26 @@ fn apply_positions(
         // Re-derive the rest of the chain from the turned joint.
         let parent = match skeleton.nodes[j].parent {
             NONE => Trs::IDENTITY,
-            p => model[p as usize],
+            p => scratch.model[p as usize],
         };
-        model[j] = parent.mul(&pose[j]);
+        scratch.model[j] = parent.mul(&pose[j]);
         for &k in &chain[i + 1..] {
             let k = k as usize;
             let p = skeleton.nodes[k].parent as usize;
-            model[k] = model[p].mul(&pose[k]);
+            scratch.model[k] = scratch.model[p].mul(&pose[k]);
         }
     }
 }
 
-fn tip_error(skeleton: &SkeletonAsset, pose: &[Trs], tip: u32, target: Vec3) -> f32 {
-    let model = chain_model(skeleton, pose, &[tip]);
-    (model[tip as usize].translation - target).length()
-}
-
-/// Model-space transforms of `nodes` and their ancestors, bit for bit as
-/// [`SkeletonAsset::model_space`] gives them; every other node is left at
-/// identity (never read): a chain's solve composes only its own path.
-fn chain_model(skeleton: &SkeletonAsset, pose: &[Trs], nodes: &[u32]) -> Vec<Trs> {
-    let mut model = vec![Trs::IDENTITY; skeleton.nodes.len()];
-    let mut done = vec![false; skeleton.nodes.len()];
-    let mut path = Vec::new();
-    for &n in nodes {
-        let mut cur = n;
-        while cur != NONE && !done[cur as usize] {
-            path.push(cur);
-            cur = skeleton.nodes[cur as usize].parent;
-        }
-        for &m in path.iter().rev() {
-            let m = m as usize;
-            model[m] = match skeleton.nodes[m].parent {
-                NONE => pose[m],
-                p => model[p as usize].mul(&pose[m]),
-            };
-            done[m] = true;
-        }
-        path.clear();
-    }
-    model
+fn tip_error(
+    skeleton: &SkeletonAsset,
+    pose: &[Trs],
+    tip: u32,
+    target: Vec3,
+    scratch: &mut AnimScratch,
+) -> f32 {
+    scratch.chain_model(skeleton, pose, &[tip]);
+    (scratch.model[tip as usize].translation - target).length()
 }
 
 /// The analytic two-bone solve of `chain` (three nodes: upper, middle,
@@ -189,11 +171,36 @@ pub fn two_bone(
     weight: f32,
     limits: &[Option<JointLimit>],
 ) -> IkResult {
+    let mut scratch = AnimScratch::new();
+    two_bone_with_scratch(
+        skeleton,
+        pose,
+        chain,
+        target,
+        pole,
+        weight,
+        limits,
+        &mut scratch,
+    )
+}
+
+/// [`two_bone`] reusing `scratch` buffers with zero heap allocations.
+#[allow(clippy::too_many_arguments)]
+pub fn two_bone_with_scratch(
+    skeleton: &SkeletonAsset,
+    pose: &mut [Trs],
+    chain: &[u32],
+    target: Vec3,
+    pole: Option<Vec3>,
+    weight: f32,
+    limits: &[Option<JointLimit>],
+    scratch: &mut AnimScratch,
+) -> IkResult {
     debug_assert_eq!(chain.len(), 3);
-    let model = chain_model(skeleton, pose, chain);
-    let a = model[chain[0] as usize].translation;
-    let b = model[chain[1] as usize].translation;
-    let c = model[chain[2] as usize].translation;
+    scratch.chain_model(skeleton, pose, chain);
+    let a = scratch.model[chain[0] as usize].translation;
+    let b = scratch.model[chain[1] as usize].translation;
+    let c = scratch.model[chain[2] as usize].translation;
     let (l1, l2) = ((b - a).length(), (c - b).length());
     let to_target = target - a;
     let dist = to_target.length();
@@ -216,11 +223,19 @@ pub fn two_bone(
         // reach is base + ac*cos(theta) + as*sin(theta), including a
         // non-straight rest pose and a hinge not perpendicular to the bone.
         let (root, middle, tip) = (chain[0] as usize, chain[1] as usize, chain[2] as usize);
+        let root_rot = scratch.model[root].rotation;
+        let middle_scale = scratch.model[middle].scale;
+        let parent = skeleton.nodes[root].parent;
+        let parent_rotation = if parent == NONE {
+            Quat::IDENTITY
+        } else {
+            scratch.model[parent as usize].rotation
+        };
         let rest = skeleton.nodes[middle].rest.rotation;
         let axis = hinge.axis.normalize();
         let axis_root = rest * axis;
-        let upper = model[root].rotation.conjugate() * (b - a);
-        let lower = rest * (model[middle].scale * pose[tip].translation);
+        let upper = root_rot.conjugate() * (b - a);
+        let lower = rest * (middle_scale * pose[tip].translation);
         let parallel = axis_root * axis_root.dot(lower);
         let perpendicular = lower - parallel;
         let tangent = axis_root.cross(perpendicular);
@@ -255,9 +270,7 @@ pub fn two_bone(
                 error = e;
             }
         }
-        let mut rotation = unit(
-            rotation_arc(model[root].rotation * vector(theta), to_target) * model[root].rotation,
-        );
+        let mut rotation = unit(rotation_arc(root_rot * vector(theta), to_target) * root_rot);
         // Roll the whole solution about the target to follow the pole,
         // without changing the selected hinge angle or its reachable length.
         let hint = pole.map_or(b - a, |p| p - a);
@@ -267,12 +280,6 @@ pub fn two_bone(
         if hint.length_squared() > 1e-12 && knee.length_squared() > 1e-12 {
             rotation = unit(arc_about(dir, knee, hint) * rotation);
         }
-        let parent = skeleton.nodes[root].parent;
-        let parent_rotation = if parent == NONE {
-            Quat::IDENTITY
-        } else {
-            model[parent as usize].rotation
-        };
         let mut root_rotation = unit(parent_rotation.conjugate() * rotation);
         if let Some(limit) = limit_at(limits, 0) {
             root_rotation = limit.clamp(skeleton.nodes[root].rest.rotation, root_rotation);
@@ -285,7 +292,7 @@ pub fn two_bone(
             weight,
         );
         return IkResult {
-            error: tip_error(skeleton, pose, chain[2], target),
+            error: tip_error(skeleton, pose, chain[2], target, scratch),
             reachable: error <= eps,
         };
     }
@@ -301,9 +308,17 @@ pub fn two_bone(
     let h = (l1 * l1 - x * x).max(0.0).sqrt();
     let knee = a + dir * x + bend * h;
     let tip = a + dir * d;
-    apply_positions(skeleton, pose, chain, &[a, knee, tip], weight, limits);
+    apply_positions(
+        skeleton,
+        pose,
+        chain,
+        &[a, knee, tip],
+        weight,
+        limits,
+        scratch,
+    );
     IkResult {
-        error: tip_error(skeleton, pose, chain[2], target),
+        error: tip_error(skeleton, pose, chain[2], target, scratch),
         reachable,
     }
 }
@@ -323,17 +338,45 @@ pub fn fabrik(
     weight: f32,
     limits: &[Option<JointLimit>],
 ) -> IkResult {
+    let mut scratch = AnimScratch::new();
+    fabrik_with_scratch(
+        skeleton,
+        pose,
+        chain,
+        target,
+        iterations,
+        tolerance,
+        weight,
+        limits,
+        &mut scratch,
+    )
+}
+
+/// [`fabrik`] reusing `scratch` buffers with zero per-iteration allocations.
+#[allow(clippy::too_many_arguments)]
+pub fn fabrik_with_scratch(
+    skeleton: &SkeletonAsset,
+    pose: &mut [Trs],
+    chain: &[u32],
+    target: Vec3,
+    iterations: u32,
+    tolerance: f32,
+    weight: f32,
+    limits: &[Option<JointLimit>],
+    scratch: &mut AnimScratch,
+) -> IkResult {
     if limits.iter().any(Option::is_some) {
         return fabrik_limited(
-            skeleton, pose, chain, target, iterations, tolerance, weight, limits,
+            skeleton, pose, chain, target, iterations, tolerance, weight, limits, scratch,
         );
     }
-    let model = chain_model(skeleton, pose, chain);
-    let mut p: Vec<Vec3> = chain
-        .iter()
-        .map(|&n| model[n as usize].translation)
-        .collect();
-    let lengths: Vec<f32> = p.windows(2).map(|w| (w[1] - w[0]).length()).collect();
+    scratch.chain_model(skeleton, pose, chain);
+    let mut p = std::mem::take(&mut scratch.positions);
+    p.clear();
+    p.extend(chain.iter().map(|&n| scratch.model[n as usize].translation));
+    let mut lengths = std::mem::take(&mut scratch.lengths);
+    lengths.clear();
+    lengths.extend(p.windows(2).map(|w| (w[1] - w[0]).length()));
     let total: f32 = lengths.iter().sum();
     let root = p[0];
     let reachable = (target - root).length() <= total;
@@ -353,27 +396,14 @@ pub fn fabrik(
             if (p[last] - target).length() <= tolerance {
                 break;
             }
-            p[last] = target;
-            for i in (0..last).rev() {
-                let d = p[i] - p[i + 1];
-                let len = d.length();
-                if len > 1e-12 {
-                    p[i] = p[i + 1] + d * (lengths[i] / len);
-                }
-            }
-            p[0] = root;
-            for i in 1..=last {
-                let d = p[i] - p[i - 1];
-                let len = d.length();
-                if len > 1e-12 {
-                    p[i] = p[i - 1] + d * (lengths[i - 1] / len);
-                }
-            }
+            fabrik_pass(&mut p, &lengths, root, target);
         }
     }
-    apply_positions(skeleton, pose, chain, &p, weight, &[]);
+    apply_positions(skeleton, pose, chain, &p, weight, &[], scratch);
+    scratch.positions = p;
+    scratch.lengths = lengths;
     IkResult {
-        error: tip_error(skeleton, pose, chain[last], target),
+        error: tip_error(skeleton, pose, chain[last], target, scratch),
         reachable,
     }
 }
@@ -411,17 +441,20 @@ fn fabrik_limited(
     tolerance: f32,
     weight: f32,
     limits: &[Option<JointLimit>],
+    scratch: &mut AnimScratch,
 ) -> IkResult {
-    let animated: Vec<Quat> = chain.iter().map(|&n| pose[n as usize].rotation).collect();
-    let positions = |pose: &[Trs]| -> Vec<Vec3> {
-        let model = chain_model(skeleton, pose, chain);
-        chain
-            .iter()
-            .map(|&n| model[n as usize].translation)
-            .collect()
-    };
-    let mut p = positions(pose);
-    let lengths: Vec<f32> = p.windows(2).map(|w| (w[1] - w[0]).length()).collect();
+    let mut animated = std::mem::take(&mut scratch.animated);
+    animated.clear();
+    animated.extend(chain.iter().map(|&n| pose[n as usize].rotation));
+    let mut p = std::mem::take(&mut scratch.positions);
+    let mut lengths = std::mem::take(&mut scratch.lengths);
+
+    scratch.chain_model(skeleton, pose, chain);
+    p.clear();
+    p.extend(chain.iter().map(|&n| scratch.model[n as usize].translation));
+    lengths.clear();
+    lengths.extend(p.windows(2).map(|w| (w[1] - w[0]).length()));
+
     let total: f32 = lengths.iter().sum();
     let root = p[0];
     let reachable = (target - root).length() <= total;
@@ -436,15 +469,17 @@ fn fabrik_limited(
         for i in 1..=last {
             p[i] = p[i - 1] + dir * lengths[i - 1];
         }
-        apply_positions(skeleton, pose, chain, &p, 1.0, limits);
+        apply_positions(skeleton, pose, chain, &p, 1.0, limits, scratch);
     } else {
         for _ in 0..iterations.max(1) {
             if (p[last] - target).length() <= tolerance {
                 break;
             }
             fabrik_pass(&mut p, &lengths, root, target);
-            apply_positions(skeleton, pose, chain, &p, 1.0, limits);
-            p = positions(pose);
+            apply_positions(skeleton, pose, chain, &p, 1.0, limits, scratch);
+            scratch.chain_model(skeleton, pose, chain);
+            p.clear();
+            p.extend(chain.iter().map(|&n| scratch.model[n as usize].translation));
         }
     }
     if weight < 1.0 {
@@ -453,8 +488,11 @@ fn fabrik_limited(
             pose[n].rotation = nlerp(animated[k], pose[n].rotation, weight);
         }
     }
+    scratch.animated = animated;
+    scratch.positions = p;
+    scratch.lengths = lengths;
     IkResult {
-        error: tip_error(skeleton, pose, chain[last], target),
+        error: tip_error(skeleton, pose, chain[last], target, scratch),
         reachable,
     }
 }
@@ -512,6 +550,31 @@ pub fn look_at(
     look: &mut LookAt,
     limits: &[Option<JointLimit>],
 ) -> bool {
+    let mut scratch = AnimScratch::new();
+    look_at_with_scratch(
+        skeleton,
+        pose,
+        chain,
+        target,
+        up,
+        look,
+        limits,
+        &mut scratch,
+    )
+}
+
+/// [`look_at`] reusing `scratch` buffers with zero heap allocations.
+#[allow(clippy::too_many_arguments)]
+pub fn look_at_with_scratch(
+    skeleton: &SkeletonAsset,
+    pose: &mut [Trs],
+    chain: &[u32],
+    target: Vec3,
+    up: Option<Vec3>,
+    look: &mut LookAt,
+    limits: &[Option<JointLimit>],
+    scratch: &mut AnimScratch,
+) -> bool {
     let Some(&tip) = chain.last() else {
         return false;
     };
@@ -529,15 +592,24 @@ pub fn look_at(
             (any - forward * any.dot(forward)).normalize()
         });
     let right = up_axis.cross(forward);
-    let animated: Vec<Quat> = chain.iter().map(|&n| pose[n as usize].rotation).collect();
+    let mut animated = std::mem::take(&mut scratch.animated);
+    animated.clear();
+    animated.extend(chain.iter().map(|&n| pose[n as usize].rotation));
+
     // The chain's joints and their ancestors, in node order: every model
     // transform the turns below read, composed as `model_space` does.
-    let mut path: Vec<usize> = Vec::with_capacity(chain.len() + 8);
-    let mut seen = vec![false; skeleton.nodes.len()];
+    let node_count = skeleton.nodes.len();
+    if scratch.model.len() < node_count {
+        scratch.model.resize(node_count, Trs::IDENTITY);
+    }
+    scratch.done.clear();
+    scratch.done.resize(node_count, false);
+    let mut path = std::mem::take(&mut scratch.chain);
+    path.clear();
     for &n in chain {
         let mut c = n;
-        while c != NONE && !seen[c as usize] {
-            seen[c as usize] = true;
+        while c != NONE && !scratch.done[c as usize] {
+            scratch.done[c as usize] = true;
             path.push(c as usize);
             c = skeleton.nodes[c as usize].parent;
         }
@@ -549,13 +621,14 @@ pub fn look_at(
             p => model[p as usize].mul(&pose[m]),
         };
     };
-    let mut model = vec![Trs::IDENTITY; skeleton.nodes.len()];
     for &m in &path {
-        compose(&mut model, pose, m);
+        compose(&mut scratch.model, pose, m);
     }
-    let m = model[j];
+    let m = scratch.model[j];
     let d = target - m.translation;
     if direction(d).is_none() {
+        scratch.animated = animated;
+        scratch.chain = path;
         return false;
     }
     // The direction in the animated joint's frame, held within the angles.
@@ -588,11 +661,11 @@ pub fn look_at(
     });
     let n = chain.len();
     for (i, &k) in chain.iter().enumerate() {
-        let Some(aim) = held.or_else(|| direction(target - model[j].translation)) else {
+        let Some(aim) = held.or_else(|| direction(target - scratch.model[j].translation)) else {
             break;
         };
-        let want = aimed(model[j].rotation, forward, up_axis, aim, up);
-        let delta = unit(want * model[j].rotation.conjugate());
+        let want = aimed(scratch.model[j].rotation, forward, up_axis, aim, up);
+        let delta = unit(want * scratch.model[j].rotation.conjugate());
         let k = k as usize;
         let share = if i + 1 == n {
             delta
@@ -601,16 +674,16 @@ pub fn look_at(
         };
         let parent_rot = match skeleton.nodes[k].parent {
             NONE => Quat::IDENTITY,
-            p => model[p as usize].rotation,
+            p => scratch.model[p as usize].rotation,
         };
-        let mut local = unit(parent_rot.conjugate() * unit(share * model[k].rotation));
+        let mut local = unit(parent_rot.conjugate() * unit(share * scratch.model[k].rotation));
         if let Some(l) = limit_at(limits, i) {
             local = l.clamp(skeleton.nodes[k].rest.rotation, local);
         }
         pose[k].rotation = local;
         // Only nodes after k (node order is topological) can be below it.
         for &m in path.iter().filter(|&&m| m >= k) {
-            compose(&mut model, pose, m);
+            compose(&mut scratch.model, pose, m);
         }
     }
     let weight = look.weight.clamp(0.0, 1.0);
@@ -620,5 +693,7 @@ pub fn look_at(
             pose[k].rotation = nlerp(animated[i], pose[k].rotation, weight);
         }
     }
+    scratch.animated = animated;
+    scratch.chain = path;
     clamped
 }

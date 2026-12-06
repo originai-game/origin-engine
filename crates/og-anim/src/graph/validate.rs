@@ -8,14 +8,14 @@ impl GraphAsset {
             let mut seen = std::collections::BTreeSet::new();
             names.into_iter().all(|n| !n.is_empty() && seen.insert(n))
         }
-        if self.params.len() > GRAPH_PARAMS
+        if self.params.len() > MAX_GRAPH_PARAMS
             || !unique(self.params.iter().map(String::as_str))
             || !unique(self.sync_groups.iter().map(String::as_str))
             || !unique(self.nodes.iter().map(|n| n.name.as_str()))
             || !unique(self.layers.iter().map(|l| l.name.as_str()))
         {
             return Err(invalid(
-                "names must be nonempty and unique; at most eight parameters",
+                "names must be nonempty and unique; at most 32 parameters",
             ));
         }
         let param = |p: usize| p < self.params.len();

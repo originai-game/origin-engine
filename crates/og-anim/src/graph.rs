@@ -1,6 +1,6 @@
 //! Native animation graphs: blend trees and layered state machines.
 use crate::asset::{NONE, SkeletonAsset};
-use crate::schema::GRAPH_PARAMS;
+use crate::schema::MAX_GRAPH_PARAMS;
 use og_core::glam::Vec2;
 use og_core::{Error, ErrorKind, Result};
 
@@ -80,7 +80,7 @@ pub struct Condition {
 }
 
 impl Condition {
-    pub fn holds(&self, params: &[f32; GRAPH_PARAMS]) -> bool {
+    pub fn holds(&self, params: &[f32; MAX_GRAPH_PARAMS]) -> bool {
         let v = params[self.param];
         match self.op {
             Op::Gt => v > self.value,
@@ -152,7 +152,7 @@ pub struct Layer {
 }
 
 impl Layer {
-    pub fn weight(&self, params: &[f32; GRAPH_PARAMS]) -> f32 {
+    pub fn weight(&self, params: &[f32; MAX_GRAPH_PARAMS]) -> f32 {
         match self.weight_param {
             Some(p) => params[p].clamp(0.0, 1.0),
             None => self.weight,
@@ -213,7 +213,7 @@ impl GraphAsset {
     pub fn leaves(
         &self,
         node: usize,
-        params: &[f32; GRAPH_PARAMS],
+        params: &[f32; MAX_GRAPH_PARAMS],
         weight: f32,
         out: &mut Vec<(usize, f32)>,
     ) {

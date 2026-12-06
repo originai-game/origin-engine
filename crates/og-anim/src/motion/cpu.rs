@@ -95,10 +95,9 @@ fn block<const R: usize, const O: usize>(x: [&[f32]; R], w: [&[f32]; O]) -> [[f3
     finish(x, w, n * LANES, acc)
 }
 
-/// [`block`] in wasm's simd128 (the engine's wasm is built without it;
-/// every browser with WebGPU has it).
-#[cfg(target_arch = "wasm32")]
-#[target_feature(enable = "simd128")]
+/// [`block`] in wasm's simd128, strictly gated on `target_feature = "simd128"`.
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[inline(always)]
 fn block<const R: usize, const O: usize>(x: [&[f32]; R], w: [&[f32]; O]) -> [[f32; O]; R] {
     use std::arch::wasm32::{f32x4_add, f32x4_mul, f32x4_splat, v128, v128_load, v128_store};
     let k = w[0].len();
@@ -135,8 +134,11 @@ fn block<const R: usize, const O: usize>(x: [&[f32]; R], w: [&[f32]; O]) -> [[f3
     finish(x, w, n * LANES, acc)
 }
 
-/// [`block`] in portable Rust, which LLVM vectorises (x86's SSE).
-#[cfg(not(any(target_arch = "aarch64", target_arch = "wasm32")))]
+/// [`block`] in portable Rust (x86 SSE and non-simd128 wasm fallback).
+#[cfg(not(any(
+    target_arch = "aarch64",
+    all(target_arch = "wasm32", target_feature = "simd128")
+)))]
 #[inline(always)]
 fn block<const R: usize, const O: usize>(x: [&[f32]; R], w: [&[f32]; O]) -> [[f32; O]; R] {
     let k = w[0].len();
@@ -182,10 +184,17 @@ fn finish<const R: usize, const O: usize>(
 /// single rows and outputs at the edges); a row's values never depend on
 /// the rows beside it.
 pub(crate) fn linear(x: &[f32], rows: usize, w: &[f32], b: &[f32]) -> Vec<f32> {
+    let mut y = Vec::new();
+    linear_into(x, rows, w, b, &mut y);
+    y
+}
+
+fn linear_into(x: &[f32], rows: usize, w: &[f32], b: &[f32], y: &mut Vec<f32>) {
     let out = b.len();
     let k = w.len() / out;
     debug_assert_eq!(x.len(), rows * k);
-    let mut y = vec![0.0; rows * out];
+    y.clear();
+    y.resize(rows * out, 0.0);
     let row = |r: usize| &x[r * k..(r + 1) * k];
     let weights = |o: usize| &w[o * k..(o + 1) * k];
     let mut put = |r: usize, o: usize, v: f32| y[r * out + o] = b[o] + v;
@@ -205,15 +214,10 @@ pub(crate) fn linear(x: &[f32], rows: usize, w: &[f32], b: &[f32]) -> Vec<f32> {
             };
             macro_rules! run {
                 ($rs:literal, $os:literal) => {{
-                    // SAFETY: `block` enables simd128 on wasm, which every
-                    // browser the engine runs in has; elsewhere it is safe.
-                    #[allow(unused_unsafe)]
-                    let s = unsafe {
-                        block::<$rs, $os>(
-                            std::array::from_fn(|i| row(r + i)),
-                            std::array::from_fn(|i| weights(o + i)),
-                        )
-                    };
+                    let s = block::<$rs, $os>(
+                        std::array::from_fn(|i| row(r + i)),
+                        std::array::from_fn(|i| weights(o + i)),
+                    );
                     for (i, v) in s.iter().enumerate() {
                         for (j, v) in v.iter().enumerate() {
                             put(r + i, o + j, *v);
@@ -231,52 +235,46 @@ pub(crate) fn linear(x: &[f32], rows: usize, w: &[f32], b: &[f32]) -> Vec<f32> {
         }
         o += outputs;
     }
-    y
+}
+
+/// Fixed-order 4-lane pairwise sum matching [`dot`]'s deterministic reduction.
+#[inline(always)]
+fn fold4(a: [f32; 4]) -> f32 {
+    (a[0] + a[2]) + (a[1] + a[3])
 }
 
 fn layer_norm(x: &mut [f32], width: usize, w: &[f32], b: &[f32]) {
-    use wide::f32x4;
     for row in x.chunks_exact_mut(width) {
-        let mut sum_v = f32x4::ZERO;
-        let mut i = 0;
-        while i + 4 <= width {
-            sum_v += f32x4::new([row[i], row[i + 1], row[i + 2], row[i + 3]]);
-            i += 4;
+        let mut sum_acc = [0.0f32; 4];
+        let (chunks, tail) = row.as_chunks::<4>();
+        for c in chunks {
+            sum_acc[0] += c[0];
+            sum_acc[1] += c[1];
+            sum_acc[2] += c[2];
+            sum_acc[3] += c[3];
         }
-        let mut sum = sum_v.reduce_add();
-        while i < width {
-            sum += row[i];
-            i += 1;
+        for (l, &v) in tail.iter().enumerate() {
+            sum_acc[l] += v;
         }
-        let mean = sum / width as f32;
-        let mean_v = f32x4::splat(mean);
-        let mut var_v = f32x4::ZERO;
-        i = 0;
-        while i + 4 <= width {
-            let d = f32x4::new([row[i], row[i + 1], row[i + 2], row[i + 3]]) - mean_v;
-            var_v += d * d;
-            i += 4;
+        let mean = fold4(sum_acc) / width as f32;
+        let mut var_acc = [0.0f32; 4];
+        for c in chunks {
+            let d0 = c[0] - mean;
+            let d1 = c[1] - mean;
+            let d2 = c[2] - mean;
+            let d3 = c[3] - mean;
+            var_acc[0] += d0 * d0;
+            var_acc[1] += d1 * d1;
+            var_acc[2] += d2 * d2;
+            var_acc[3] += d3 * d3;
         }
-        let mut var = var_v.reduce_add();
-        while i < width {
-            let d = row[i] - mean;
-            var += d * d;
-            i += 1;
+        for (l, &v) in tail.iter().enumerate() {
+            let d = v - mean;
+            var_acc[l] += d * d;
         }
-        let inv = 1.0 / (var / width as f32 + 1e-5).sqrt();
-        let inv_v = f32x4::splat(inv);
-        i = 0;
-        while i + 4 <= width {
-            let v = f32x4::new([row[i], row[i + 1], row[i + 2], row[i + 3]]);
-            let wv = f32x4::new([w[i], w[i + 1], w[i + 2], w[i + 3]]);
-            let bv = f32x4::new([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-            let out: [f32; 4] = ((v - mean_v) * inv_v * wv + bv).into();
-            row[i..i + 4].copy_from_slice(&out);
-            i += 4;
-        }
-        while i < width {
+        let inv = 1.0 / (fold4(var_acc) / width as f32 + 1e-5).sqrt();
+        for i in 0..width {
             row[i] = (row[i] - mean) * inv * w[i] + b[i];
-            i += 1;
         }
     }
 }
@@ -298,17 +296,37 @@ fn relu(x: &mut [f32]) {
     }
 }
 
+/// Reusable scratch buffers for `DoubleCondDecoder` 1D convolutions (zero
+/// per-conv `im2col` / transpose allocations).
+#[derive(Default)]
+struct ConvScratch {
+    cols: Vec<f32>,
+    ty: Vec<f32>,
+    tmp: Vec<f32>,
+}
+
 /// `x [C,T]`, `w [O,C,K]`, 'same' padding (`dilation · (K/2)` zeros each
-/// side): each position's taps gathered in `w`'s order (channel, then tap),
-/// then a [`linear`] over the positions, transposed back to `[O,T]`.
-fn conv1d(x: &[f32], t: usize, w: &[f32], b: &[f32], kernel: usize, dilation: usize) -> Vec<f32> {
-    let out = b.len();
+/// side): gathers taps into `scratch.cols`, runs [`linear_into`] into
+/// `scratch.ty`, and transposes into `out [O,T]`.
+#[allow(clippy::too_many_arguments)]
+fn conv1d_into(
+    x: &[f32],
+    t: usize,
+    w: &[f32],
+    b: &[f32],
+    kernel: usize,
+    dilation: usize,
+    scratch: &mut ConvScratch,
+    out: &mut Vec<f32>,
+) {
+    let out_ch = b.len();
     let channels = x.len() / t;
     let pad = (dilation * (kernel / 2)) as isize;
     let taps = channels * kernel;
-    let mut cols = vec![0.0; t * taps];
+    scratch.cols.clear();
+    scratch.cols.resize(t * taps, 0.0);
     for s in 0..t {
-        let row = &mut cols[s * taps..(s + 1) * taps];
+        let row = &mut scratch.cols[s * taps..(s + 1) * taps];
         for c in 0..channels {
             for k in 0..kernel {
                 let at = s as isize + (k * dilation) as isize - pad;
@@ -318,14 +336,51 @@ fn conv1d(x: &[f32], t: usize, w: &[f32], b: &[f32], kernel: usize, dilation: us
             }
         }
     }
-    let ty = linear(&cols, t, w, b);
-    let mut y = vec![0.0; out * t];
+    linear_into(&scratch.cols, t, w, b, &mut scratch.ty);
+    out.clear();
+    out.resize(out_ch * t, 0.0);
     for s in 0..t {
-        for o in 0..out {
-            y[o * t + s] = ty[s * out + o];
+        for o in 0..out_ch {
+            out[o * t + s] = scratch.ty[s * out_ch + o];
         }
     }
-    y
+}
+
+struct LinearWeight {
+    w: Vec<f32>,
+    b: Vec<f32>,
+}
+
+struct StudentWeights {
+    slot_pos: Vec<f32>,
+    cls: Vec<f32>,
+    queries: Vec<f32>,
+    slot_in: LinearWeight,
+    allowed_in: LinearWeight,
+    count_emb: Vec<f32>,
+    norm: LinearWeight,
+    count_out: LinearWeight,
+    root_out: LinearWeight,
+    pose_out: LinearWeight,
+}
+
+struct ResBlockWeights {
+    conv1: LinearWeight,
+    conv2: LinearWeight,
+}
+
+struct DecoderLevelWeights {
+    target_cond: LinearWeight,
+    external_cond: LinearWeight,
+    blocks: Vec<ResBlockWeights>,
+    upsample: LinearWeight,
+}
+
+struct DecoderWeights {
+    input_conv: LinearWeight,
+    levels: Vec<DecoderLevelWeights>,
+    mid_conv: LinearWeight,
+    out_conv: LinearWeight,
 }
 
 struct EncoderLayer {
@@ -337,11 +392,12 @@ struct EncoderLayer {
     linear2: (Vec<f32>, Vec<f32>),
 }
 
-/// Both networks' weights, f32, PyTorch layouts.
+/// Both networks' weights, f32, PyTorch layouts — single-copy ownership (1x RAM).
 pub struct Cpu {
     config: Config,
-    get: std::collections::HashMap<String, Vec<f32>>,
+    student: StudentWeights,
     layers: Vec<EncoderLayer>,
+    decoder: DecoderWeights,
     /// `[26·26]`, true where attention is not allowed.
     mask: Vec<bool>,
 }
@@ -373,6 +429,7 @@ pub struct Job {
     kv: Vec<Vec<f32>>,
     student: Option<StudentOutput>,
     decoder: Option<(DecoderInputs, Vec<f32>, Vec<f32>)>,
+    conv_scratch: ConvScratch,
     local: Option<Vec<f32>>,
 }
 
@@ -514,54 +571,173 @@ pub(crate) fn check_config(config: &Config) -> Result<(), BundleError> {
 }
 
 impl Cpu {
+    /// Builds [`Cpu`] by consuming `bundle` (moving weight buffers once for 1x RAM).
+    pub fn from_bundle(mut bundle: Bundle) -> Result<Cpu, BundleError> {
+        let config = bundle.config.clone();
+        Self::build(config, |name, shape| bundle.take(name, shape))
+    }
+
+    /// Builds [`Cpu`] from a borrowed `bundle` (clones weights once into structured fields).
     pub fn new(bundle: &Bundle) -> Result<Cpu, BundleError> {
         let config = bundle.config.clone();
-        check_config(&config)?;
-        let mut get = std::collections::HashMap::new();
-        for (name, shape) in tensor_shapes(&config) {
-            get.insert(name.clone(), bundle.get(&name, &shape)?.to_vec());
-        }
-        let pair =
-            |get: &std::collections::HashMap<String, Vec<f32>>, p: &str, a: &str, b: &str| {
-                (
-                    get[&format!("{p}{a}")].clone(),
-                    get[&format!("{p}{b}")].clone(),
-                )
-            };
-        let layers = (0..config.student.layers)
-            .map(|l| {
-                let p = format!("student.encoder.layers.{l}.");
-                EncoderLayer {
-                    norm1: pair(&get, &p, "norm1.weight", "norm1.bias"),
-                    in_proj: pair(
-                        &get,
-                        &p,
-                        "self_attn.in_proj_weight",
-                        "self_attn.in_proj_bias",
-                    ),
-                    out_proj: pair(
-                        &get,
-                        &p,
-                        "self_attn.out_proj.weight",
-                        "self_attn.out_proj.bias",
-                    ),
-                    norm2: pair(&get, &p, "norm2.weight", "norm2.bias"),
-                    linear1: pair(&get, &p, "linear1.weight", "linear1.bias"),
-                    linear2: pair(&get, &p, "linear2.weight", "linear2.bias"),
-                }
-            })
-            .collect();
-        let mask = get["student.attn_mask"].iter().map(|v| *v > 0.5).collect();
-        Ok(Cpu {
-            config,
-            get,
-            layers,
-            mask,
+        Self::build(config, |name, shape| {
+            bundle.get(name, shape).map(|s| s.to_vec())
         })
     }
 
-    fn w(&self, name: &str) -> &[f32] {
-        &self.get[name]
+    fn build(
+        config: Config,
+        mut take: impl FnMut(&str, &[usize]) -> Result<Vec<f32>, BundleError>,
+    ) -> Result<Cpu, BundleError> {
+        check_config(&config)?;
+        let s = &config.student;
+        let (w, ff) = (s.width, s.width * s.ff);
+        let student = StudentWeights {
+            slot_pos: take("student.slot_pos", &[SLOTS, w])?,
+            cls: take("student.cls", &[w])?,
+            queries: take("student.queries", &[MAX_TOKENS, w])?,
+            slot_in: LinearWeight {
+                w: take("student.slot_in.weight", &[w, SLOT_FEATURES])?,
+                b: take("student.slot_in.bias", &[w])?,
+            },
+            allowed_in: LinearWeight {
+                w: take("student.allowed_in.weight", &[w, COUNTS])?,
+                b: take("student.allowed_in.bias", &[w])?,
+            },
+            count_emb: take("student.count_emb.weight", &[COUNTS, w])?,
+            norm: LinearWeight {
+                w: take("student.norm.weight", &[w])?,
+                b: take("student.norm.bias", &[w])?,
+            },
+            count_out: LinearWeight {
+                w: take("student.count_out.weight", &[COUNTS + 1, w])?,
+                b: take("student.count_out.bias", &[COUNTS + 1])?,
+            },
+            root_out: LinearWeight {
+                w: take("student.root_out.weight", &[20, w])?,
+                b: take("student.root_out.bias", &[20])?,
+            },
+            pose_out: LinearWeight {
+                w: take("student.pose_out.weight", &[HEADS * CODES, w])?,
+                b: take("student.pose_out.bias", &[HEADS * CODES])?,
+            },
+        };
+        let mask_raw = take("student.attn_mask", &[SEQUENCE, SEQUENCE])?;
+        let mask = mask_raw.into_iter().map(|v| v > 0.5).collect();
+        let mut layers = Vec::with_capacity(s.layers);
+        for l in 0..s.layers {
+            let p = format!("student.encoder.layers.{l}.");
+            layers.push(EncoderLayer {
+                norm1: (
+                    take(&format!("{p}norm1.weight"), &[w])?,
+                    take(&format!("{p}norm1.bias"), &[w])?,
+                ),
+                in_proj: (
+                    take(&format!("{p}self_attn.in_proj_weight"), &[3 * w, w])?,
+                    take(&format!("{p}self_attn.in_proj_bias"), &[3 * w])?,
+                ),
+                out_proj: (
+                    take(&format!("{p}self_attn.out_proj.weight"), &[w, w])?,
+                    take(&format!("{p}self_attn.out_proj.bias"), &[w])?,
+                ),
+                norm2: (
+                    take(&format!("{p}norm2.weight"), &[w])?,
+                    take(&format!("{p}norm2.bias"), &[w])?,
+                ),
+                linear1: (
+                    take(&format!("{p}linear1.weight"), &[ff, w])?,
+                    take(&format!("{p}linear1.bias"), &[ff])?,
+                ),
+                linear2: (
+                    take(&format!("{p}linear2.weight"), &[w, ff])?,
+                    take(&format!("{p}linear2.bias"), &[w])?,
+                ),
+            });
+        }
+        let d = &config.decoder;
+        let dw = d.width;
+        let input_conv = LinearWeight {
+            w: take("decoder.model.0.weight", &[dw, d.output_emb_width, 3])?,
+            b: take("decoder.model.0.bias", &[dw])?,
+        };
+        let mut levels = Vec::with_capacity(d.down_t);
+        for i in 0..d.down_t {
+            let per = 1 << (d.down_t - i);
+            let target_cond = LinearWeight {
+                w: take(
+                    &format!("decoder.target_cond_blocks.{}.weight", 2 * i),
+                    &[dw / per, d.target_cond_dim],
+                )?,
+                b: take(
+                    &format!("decoder.target_cond_blocks.{}.bias", 2 * i),
+                    &[dw / per],
+                )?,
+            };
+            let external_cond = LinearWeight {
+                w: take(
+                    &format!("decoder.external_cond_blocks.{}.weight", 2 * i),
+                    &[dw, per * d.external_cond_dim + dw],
+                )?,
+                b: take(
+                    &format!("decoder.external_cond_blocks.{}.bias", 2 * i),
+                    &[dw],
+                )?,
+            };
+            let mut blocks = Vec::with_capacity(d.depth);
+            for b in 0..d.depth {
+                let p = format!("decoder.model.{}.0.model.{b}.", i + 2);
+                blocks.push(ResBlockWeights {
+                    conv1: LinearWeight {
+                        w: take(&format!("{p}conv1.weight"), &[dw, dw, 3])?,
+                        b: take(&format!("{p}conv1.bias"), &[dw])?,
+                    },
+                    conv2: LinearWeight {
+                        w: take(&format!("{p}conv2.weight"), &[dw, dw, 1])?,
+                        b: take(&format!("{p}conv2.bias"), &[dw])?,
+                    },
+                });
+            }
+            let upsample = LinearWeight {
+                w: take(&format!("decoder.model.{}.2.weight", i + 2), &[dw, dw, 3])?,
+                b: take(&format!("decoder.model.{}.2.bias", i + 2), &[dw])?,
+            };
+            levels.push(DecoderLevelWeights {
+                target_cond,
+                external_cond,
+                blocks,
+                upsample,
+            });
+        }
+        let mid_conv = LinearWeight {
+            w: take(
+                &format!("decoder.model.{}.weight", 2 + d.down_t),
+                &[dw, dw, 3],
+            )?,
+            b: take(&format!("decoder.model.{}.bias", 2 + d.down_t), &[dw])?,
+        };
+        let out_conv = LinearWeight {
+            w: take(
+                &format!("decoder.model.{}.weight", 4 + d.down_t),
+                &[d.input_emb_width, dw, 3],
+            )?,
+            b: take(
+                &format!("decoder.model.{}.bias", 4 + d.down_t),
+                &[d.input_emb_width],
+            )?,
+        };
+        let decoder = DecoderWeights {
+            input_conv,
+            levels,
+            mid_conv,
+            out_conv,
+        };
+        Ok(Cpu {
+            config,
+            student,
+            layers,
+            decoder,
+            mask,
+        })
     }
 
     /// The student's units: two per encoder layer in each of the two passes.
@@ -590,17 +766,17 @@ impl Cpu {
         let slot_tokens = linear(
             &student_inputs.slots,
             SLOTS,
-            self.w("student.slot_in.weight"),
-            self.w("student.slot_in.bias"),
+            &self.student.slot_in.w,
+            &self.student.slot_in.b,
         );
         let allowed = linear(
             &student_inputs.allowed,
             1,
-            self.w("student.allowed_in.weight"),
-            self.w("student.allowed_in.bias"),
+            &self.student.allowed_in.w,
+            &self.student.allowed_in.b,
         );
-        let cls = (0..width).map(|c| self.w("student.cls")[c] + allowed[c]);
-        let slots = (0..SLOTS * width).map(|k| slot_tokens[k] + self.w("student.slot_pos")[k]);
+        let cls = (0..width).map(|c| self.student.cls[c] + allowed[c]);
+        let slots = (0..SLOTS * width).map(|k| slot_tokens[k] + self.student.slot_pos[k]);
         Job {
             unit: 0,
             inputs,
@@ -609,6 +785,7 @@ impl Cpu {
             kv: Vec::with_capacity(self.layers.len()),
             student: None,
             decoder: None,
+            conv_scratch: ConvScratch::default(),
             local: None,
         }
     }
@@ -665,14 +842,14 @@ impl Cpu {
         layer_norm(
             &mut job.x,
             width,
-            self.w("student.norm.weight"),
-            self.w("student.norm.bias"),
+            &self.student.norm.w,
+            &self.student.norm.b,
         );
         let logits = linear(
             &job.x[..width],
             1,
-            self.w("student.count_out.weight"),
-            self.w("student.count_out.bias"),
+            &self.student.count_out.w,
+            &self.student.count_out.b,
         );
         let allowed = &job.student_inputs.allowed[..COUNTS];
         let index = argmax((0..COUNTS).map(|c| {
@@ -682,8 +859,8 @@ impl Cpu {
                 f32::NEG_INFINITY
             }
         }));
-        let count = &self.w("student.count_emb.weight")[index * width..(index + 1) * width];
-        job.x = [count, self.w("student.queries")].concat();
+        let count = &self.student.count_emb[index * width..(index + 1) * width];
+        job.x = [count, &self.student.queries].concat();
         job.student = Some(StudentOutput {
             counts: vec![(index + 6) as u32],
             root: Vec::new(),
@@ -698,21 +875,21 @@ impl Cpu {
         layer_norm(
             &mut job.x,
             width,
-            self.w("student.norm.weight"),
-            self.w("student.norm.bias"),
+            &self.student.norm.w,
+            &self.student.norm.b,
         );
         let queries = &job.x[width..];
         let root = linear(
             queries,
             MAX_TOKENS,
-            self.w("student.root_out.weight"),
-            self.w("student.root_out.bias"),
+            &self.student.root_out.w,
+            &self.student.root_out.b,
         );
         let pose = linear(
             queries,
             MAX_TOKENS,
-            self.w("student.pose_out.weight"),
-            self.w("student.pose_out.bias"),
+            &self.student.pose_out.w,
+            &self.student.pose_out.b,
         );
         let student = job.student.as_mut().expect("pass 1 ran");
         student.root = root;
@@ -825,47 +1002,57 @@ impl Cpu {
     fn decoder_unit(&self, job: &mut Job, u: usize) {
         let d = &self.config.decoder;
         let (width, down, depth) = (d.width, d.down_t, d.depth);
+        let scratch = &mut job.conv_scratch;
         let (inputs, mask, h) = job.decoder.as_mut().expect("the student ran");
         if u == 0 {
-            let mut y = conv1d(
+            let mut y = std::mem::take(&mut scratch.tmp);
+            conv1d_into(
                 h,
                 MAX_TOKENS,
-                self.w("decoder.model.0.weight"),
-                self.w("decoder.model.0.bias"),
+                &self.decoder.input_conv.w,
+                &self.decoder.input_conv.b,
                 3,
                 1,
+                scratch,
+                &mut y,
             );
             relu(&mut y);
-            *h = y;
+            std::mem::swap(h, &mut y);
+            scratch.tmp = y;
             return;
         }
         if u == self.decoder_units() - 1 {
             masked(h, mask);
-            let name = format!("decoder.model.{}", 2 + down);
-            let mut y = conv1d(
+            let mut y = std::mem::take(&mut scratch.tmp);
+            conv1d_into(
                 h,
                 FRAMES,
-                self.w(&format!("{name}.weight")),
-                self.w(&format!("{name}.bias")),
+                &self.decoder.mid_conv.w,
+                &self.decoder.mid_conv.b,
                 3,
                 1,
+                scratch,
+                &mut y,
             );
             relu(&mut y);
             masked(&mut y, mask);
-            let name = format!("decoder.model.{}", 4 + down);
-            let mut y = conv1d(
+            let mut y2 = Vec::new();
+            conv1d_into(
                 &y,
                 FRAMES,
-                self.w(&format!("{name}.weight")),
-                self.w(&format!("{name}.bias")),
+                &self.decoder.out_conv.w,
+                &self.decoder.out_conv.b,
                 3,
                 1,
+                scratch,
+                &mut y2,
             );
-            masked(&mut y, mask);
+            masked(&mut y2, mask);
+            scratch.tmp = y;
             let mut out = vec![0.0; FRAMES * LOCAL_FEATURES];
             for f in 0..FRAMES {
                 for c in 0..LOCAL_FEATURES {
-                    out[f * LOCAL_FEATURES + c] = y[c * FRAMES + f];
+                    out[f * LOCAL_FEATURES + c] = y2[c * FRAMES + f];
                 }
             }
             job.local = Some(out);
@@ -874,6 +1061,7 @@ impl Cpu {
         }
         let level = (u - 1) / (depth + 2);
         let stage = (u - 1) % (depth + 2);
+        let lvl = &self.decoder.levels[level];
         let per = 1 << (down - level);
         let positions = FRAMES / per;
         let part = width / per;
@@ -881,12 +1069,7 @@ impl Cpu {
             let target = &inputs.target[..FRAMES * TARGET_FEATURES];
             let has = &inputs.has_target[..FRAMES];
             let external = &inputs.external[..FRAMES * 2];
-            let mut ht = linear(
-                target,
-                FRAMES,
-                self.w(&format!("decoder.target_cond_blocks.{}.weight", 2 * level)),
-                self.w(&format!("decoder.target_cond_blocks.{}.bias", 2 * level)),
-            );
+            let mut ht = linear(target, FRAMES, &lvl.target_cond.w, &lvl.target_cond.b);
             relu(&mut ht);
             // h [W,P] → rows [P, W + 2·per]: the frames' pose condition replaces
             // their part of h, then the ground velocity of the position's frames.
@@ -907,63 +1090,70 @@ impl Cpu {
             let mut rows = linear(
                 &fused,
                 positions,
-                self.w(&format!(
-                    "decoder.external_cond_blocks.{}.weight",
-                    2 * level
-                )),
-                self.w(&format!("decoder.external_cond_blocks.{}.bias", 2 * level)),
+                &lvl.external_cond.w,
+                &lvl.external_cond.b,
             );
             relu(&mut rows);
-            *h = (0..width * positions)
-                .map(|k| rows[(k % positions) * width + k / positions])
-                .collect();
+            h.clear();
+            h.extend((0..width * positions).map(|k| rows[(k % positions) * width + k / positions]));
         } else if stage <= depth {
             let b = stage - 1;
-            let p = format!("decoder.model.{}.0.model.{b}.", level + 2);
+            let blk = &lvl.blocks[b];
             let dilation = d.dilation_growth_rate.pow((depth - 1 - b) as u32);
             masked(h, mask);
-            let mut y = h.clone();
+            let mut y = std::mem::take(&mut scratch.tmp);
+            y.clone_from(h);
             relu(&mut y);
             masked(&mut y, mask);
-            let mut y = conv1d(
+            let mut y1 = Vec::new();
+            conv1d_into(
                 &y,
                 positions,
-                self.w(&format!("{p}conv1.weight")),
-                self.w(&format!("{p}conv1.bias")),
+                &blk.conv1.w,
+                &blk.conv1.b,
                 3,
                 dilation,
+                scratch,
+                &mut y1,
             );
-            relu(&mut y);
-            masked(&mut y, mask);
-            let y = conv1d(
-                &y,
+            relu(&mut y1);
+            masked(&mut y1, mask);
+            conv1d_into(
+                &y1,
                 positions,
-                self.w(&format!("{p}conv2.weight")),
-                self.w(&format!("{p}conv2.bias")),
+                &blk.conv2.w,
+                &blk.conv2.b,
                 1,
                 1,
+                scratch,
+                &mut y,
             );
             for (a, b) in h.iter_mut().zip(&y) {
                 *a += b;
             }
             masked(h, mask);
+            scratch.tmp = y;
         } else {
             // Nearest upsampling ×2.
-            let up: Vec<f32> = (0..width * positions * 2)
-                .map(|k| h[(k / (positions * 2)) * positions + (k % (positions * 2)) / 2])
-                .collect();
+            let mut up = std::mem::take(&mut scratch.tmp);
+            up.clear();
+            up.extend(
+                (0..width * positions * 2)
+                    .map(|k| h[(k / (positions * 2)) * positions + (k % (positions * 2)) / 2]),
+            );
             *mask = (0..positions * 2).map(|t| mask[t / 2]).collect();
-            let mut up = up;
             masked(&mut up, mask);
-            let name = format!("decoder.model.{}.2", level + 2);
-            *h = conv1d(
+            conv1d_into(
                 &up,
                 positions * 2,
-                self.w(&format!("{name}.weight")),
-                self.w(&format!("{name}.bias")),
+                &lvl.upsample.w,
+                &lvl.upsample.b,
                 3,
                 1,
+                scratch,
+                h,
             );
+            scratch.tmp = up;
         }
     }
 

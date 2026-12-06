@@ -5,19 +5,23 @@
 
 mod constraints;
 mod playback;
+mod prefetch;
 mod state;
 
 use constraints::{Limits, aim, foot_lock, hold, joint, solve, spring};
 use playback::{eval_graph, eval_player};
+use prefetch::Prefetched;
 use state::AnimState;
 
 use crate::asset::{ClipAsset, NONE, SkeletonAsset, bind};
 use crate::graph::{GraphAsset, Interrupt, LayerMode, Motion};
 use crate::ik;
 use crate::machine::{LayerState, Phase};
+use crate::named_params::orthonormalize_basis;
 use crate::pose::{Blend, Dominance, Fired, Leaf, Pose, RootMotion, stepped};
 use crate::retarget::{FootPlants, HumanoidMap, TwistBone, share_twist, twist_bones};
 use crate::schema::*;
+use crate::scratch::AnimScratch;
 use crate::xform::{Trs, nlerp, rotation_arc, unit};
 use og_core::IdMap;
 use og_core::bytes::{ByteReader, ByteWriter};
@@ -26,7 +30,7 @@ use og_core::{Error, ErrorKind, Result, Str64};
 use og_ecs::{Entity, QueryDesc, StateBlock, SystemContext, SystemDesc, World};
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 /// The scheduled system's and the state block's name.
 pub const SYSTEM_NAME: &str = "og.anim";
@@ -368,20 +372,15 @@ pub(crate) struct Shared {
     skeletons: IdMap<u64, Arc<SkeletonAsset>>,
     clips: IdMap<u64, Arc<ClipAsset>>,
     graphs: IdMap<u64, Arc<GraphAsset>>,
-    /// A cache filled by the lanes as they meet (skeleton, clip) pairs.
-    bindings: Mutex<Bindings>,
-    /// A cache filled as foot locks meet (skeleton, clip, foot) triples.
-    plants: Mutex<Plants>,
-    /// A cache filled as graphs play mirrored clips on skeletons.
-    mirrors: Mutex<Mirrors>,
-    /// Caches filled as skeletons with clips meet twist distribution.
-    twist_rigs: Mutex<TwistRigs>,
-    twist_roles: Mutex<TwistRoles>,
-    /// Caches filled as skeletons meet root motion, graph layers' masks
-    /// and additive clips.
-    roots: Mutex<RootMotions>,
-    masks: Mutex<Masks>,
-    references: Mutex<References>,
+    /// Caches pre-resolved sequentially in `gather` (0 locks in `og_lanes`).
+    bindings: RwLock<Bindings>,
+    plants: RwLock<Plants>,
+    mirrors: RwLock<Mirrors>,
+    twist_rigs: RwLock<TwistRigs>,
+    twist_roles: RwLock<TwistRoles>,
+    roots: RwLock<RootMotions>,
+    masks: RwLock<Masks>,
+    references: RwLock<References>,
     states: IdMap<u64, EntityState>,
     locks: IdMap<u64, LockState>,
     springs: IdMap<u64, SpringState>,
@@ -400,20 +399,12 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-fn lock_bindings(b: &Mutex<Bindings>) -> MutexGuard<'_, Bindings> {
-    b.lock().unwrap_or_else(|p| p.into_inner())
+fn read_cache<T>(m: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    m.read().unwrap_or_else(|p| p.into_inner())
 }
 
-fn lock_plants(p: &Mutex<Plants>) -> MutexGuard<'_, Plants> {
-    p.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-fn lock_mirrors(m: &Mutex<Mirrors>) -> MutexGuard<'_, Mirrors> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-fn lock_cache<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
+fn write_cache<T>(m: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
+    m.write().unwrap_or_else(|p| p.into_inner())
 }
 
 impl Shared {
@@ -427,14 +418,12 @@ impl Shared {
     }
 
     fn binding(&self, skeleton: u64, clip: u64) -> Option<Arc<Vec<u32>>> {
-        if let Some(b) = lock_bindings(&self.bindings).get(&(skeleton, clip)) {
+        if let Some(b) = read_cache(&self.bindings).get(&(skeleton, clip)) {
             return Some(b.clone());
         }
-        // Computed outside the lock: two lanes may both bind a pair, to the
-        // same value.
         let b = Arc::new(bind(self.skeletons.get(&skeleton)?, self.clips.get(&clip)?));
         Some(
-            lock_bindings(&self.bindings)
+            write_cache(&self.bindings)
                 .entry((skeleton, clip))
                 .or_insert(b)
                 .clone(),
@@ -448,7 +437,7 @@ impl Shared {
         foot: u32,
     ) -> Option<Arc<FootPlants>> {
         let key = (skeleton, clip, mirrored, foot);
-        if let Some(p) = lock_plants(&self.plants).get(&key) {
+        if let Some(p) = read_cache(&self.plants).get(&key) {
             return Some(p.clone());
         }
         let skel = self.skeletons.get(&skeleton)?;
@@ -457,25 +446,23 @@ impl Shared {
         } else {
             FootPlants::new(skel, self.clips.get(&clip)?, foot)
         });
-        Some(lock_plants(&self.plants).entry(key).or_insert(p).clone())
+        Some(write_cache(&self.plants).entry(key).or_insert(p).clone())
     }
 
     /// Clip `clip` mirrored for skeleton `skeleton` and its binding, made
     /// on first use (`None` when either is not registered).
     fn mirrored(&self, skeleton: u64, clip: u64) -> Result<Option<Mirrored>> {
-        if let Some(m) = lock_mirrors(&self.mirrors).get(&(skeleton, clip)) {
+        if let Some(m) = read_cache(&self.mirrors).get(&(skeleton, clip)) {
             return Ok(Some(m.clone()));
         }
         let (Some(skel), Some(c)) = (self.skeletons.get(&skeleton), self.clips.get(&clip)) else {
             return Ok(None);
         };
-        // Computed outside the lock: two lanes may both mirror a pair, to
-        // the same value.
         let m = crate::retarget::mirror(skel, c)?;
         let b = bind(skel, &m);
         let m = Arc::new((m, b));
         Ok(Some(
-            lock_mirrors(&self.mirrors)
+            write_cache(&self.mirrors)
                 .entry((skeleton, clip))
                 .or_insert(m)
                 .clone(),
@@ -484,13 +471,13 @@ impl Shared {
 
     /// Skeleton `skeleton`'s twist rig, made on first use.
     fn twist_rig(&self, skeleton: u64, asset: &SkeletonAsset) -> Arc<TwistRig> {
-        if let Some(r) = lock_cache(&self.twist_rigs).get(&skeleton) {
+        if let Some(r) = read_cache(&self.twist_rigs).get(&skeleton) {
             return r.clone();
         }
         let rest = asset.model_space(&asset.rest_pose());
         let bones = twist_bones(asset, &HumanoidMap::detect(asset), &rest);
         let r = Arc::new(TwistRig { bones, rest });
-        lock_cache(&self.twist_rigs)
+        write_cache(&self.twist_rigs)
             .entry(skeleton)
             .or_insert(r)
             .clone()
@@ -505,7 +492,7 @@ impl Shared {
         (clip, mirrored): (u64, bool),
     ) -> Result<Option<Arc<Vec<u8>>>> {
         let key = (skeleton, clip, mirrored);
-        if let Some(r) = lock_cache(&self.twist_roles).get(&key) {
+        if let Some(r) = read_cache(&self.twist_roles).get(&key) {
             return Ok(Some(r.clone()));
         }
         let turned: Vec<u32> = if mirrored {
@@ -535,7 +522,7 @@ impl Shared {
             .collect();
         let r = Arc::new(roles);
         Ok(Some(
-            lock_cache(&self.twist_roles)
+            write_cache(&self.twist_roles)
                 .entry(key)
                 .or_insert(r)
                 .clone(),
@@ -544,14 +531,14 @@ impl Shared {
 
     /// Forgets what was derived from skeleton `skeleton` or clip `clip`.
     fn forget(&self, skeleton: Option<u64>, clip: Option<u64>) {
-        lock_cache(&self.twist_rigs).retain(|&k, _| Some(k) != skeleton);
-        lock_cache(&self.twist_roles).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
-        lock_bindings(&self.bindings).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
-        lock_plants(&self.plants).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
-        lock_mirrors(&self.mirrors).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
-        lock_cache(&self.roots).retain(|k, _| Some(k.0) != skeleton);
-        lock_cache(&self.masks).retain(|k, _| Some(k.2) != skeleton);
-        lock_cache(&self.references).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
+        write_cache(&self.twist_rigs).retain(|&k, _| Some(k) != skeleton);
+        write_cache(&self.twist_roles).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
+        write_cache(&self.bindings).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
+        write_cache(&self.plants).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
+        write_cache(&self.mirrors).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
+        write_cache(&self.roots).retain(|k, _| Some(k.0) != skeleton);
+        write_cache(&self.masks).retain(|k, _| Some(k.2) != skeleton);
+        write_cache(&self.references).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
     }
 
     /// og.WorldOrigin moved the world's zero ([`og_ecs::StateBlock::shift`]).
@@ -607,11 +594,11 @@ impl Shared {
         mode: u32,
     ) -> Arc<RootMotion> {
         let key = (skeleton, node, mode);
-        if let Some(r) = lock_cache(&self.roots).get(&key) {
+        if let Some(r) = read_cache(&self.roots).get(&key) {
             return r.clone();
         }
         let r = Arc::new(RootMotion::new(asset, node, mode));
-        lock_cache(&self.roots).entry(key).or_insert(r).clone()
+        write_cache(&self.roots).entry(key).or_insert(r).clone()
     }
 
     /// Layer `index` of graph `graph`'s mask as node weights on skeleton
@@ -625,11 +612,11 @@ impl Shared {
         asset: &SkeletonAsset,
     ) -> Option<Arc<Vec<f32>>> {
         let key = (graph, index, skeleton);
-        if let Some(m) = lock_cache(&self.masks).get(&key) {
+        if let Some(m) = read_cache(&self.masks).get(&key) {
             return m.clone();
         }
         let m = layer.node_weights(asset).map(Arc::new);
-        lock_cache(&self.masks).entry(key).or_insert(m).clone()
+        write_cache(&self.masks).entry(key).or_insert(m).clone()
     }
 
     /// The additive reference pose of clip `clip` (mirrored or not) on
@@ -642,16 +629,19 @@ impl Shared {
         make: impl FnOnce() -> Pose,
     ) -> Arc<Pose> {
         let key = (skeleton, clip, mirrored, mesh);
-        if let Some(r) = lock_cache(&self.references).get(&key) {
+        if let Some(r) = read_cache(&self.references).get(&key) {
             return r.clone();
         }
         let r = Arc::new(make());
-        lock_cache(&self.references).entry(key).or_insert(r).clone()
+        write_cache(&self.references)
+            .entry(key)
+            .or_insert(r)
+            .clone()
     }
 
     /// Forgets the masks derived from graph `graph`.
     fn forget_graph(&self, graph: u64) {
-        lock_cache(&self.masks).retain(|k, _| k.0 != graph);
+        write_cache(&self.masks).retain(|k, _| k.0 != graph);
     }
 }
 
@@ -921,16 +911,17 @@ impl AnimationSystem {
                         .and_then(|env| env.posed_nodes(world, parent, asset, &animated))
                         .unwrap_or(animated)
                 });
-                let matrix = nodes
-                    .get(attachment.node as usize)
-                    .copied()
-                    .ok_or_else(|| {
-                        invalid(format!(
-                            "og.BoneAttachment.node {} is outside Animation.nodes ({} nodes)",
-                            attachment.node,
-                            nodes.len()
-                        ))
-                    })?;
+                let node_idx = asset.resolve_bone(
+                    skeleton.skin,
+                    &attachment.bone,
+                    attachment.node,
+                    true,
+                    "og.BoneAttachment",
+                )?;
+                let mut matrix = nodes[node_idx as usize];
+                if !attachment.inherit_scale {
+                    matrix = orthonormalize_basis(matrix);
+                }
                 frames.insert(e.to_bits(), matrix);
             }
         }
@@ -962,12 +953,13 @@ impl AnimationSystem {
         Ok(())
     }
 
-    /// Registers (or replaces) graph asset `handle` (not 0); every clip it
-    /// plays must be registered.
+    /// Registers (or replaces) graph asset `handle` (not 0); validates the
+    /// graph and checks that every clip it plays is registered.
     pub fn add_graph(&self, handle: u64, asset: GraphAsset) -> Result<()> {
         if handle == 0 {
             return Err(invalid("asset handle 0 means none".into()));
         }
+        asset.validate()?;
         let mut sh = lock(&self.shared);
         if let Some(c) = asset
             .clips()
@@ -1143,6 +1135,9 @@ struct Eval {
     graph_asset: Option<Arc<GraphAsset>>,
     root: Option<Arc<RootMotion>>,
     mesh: u32,
+    /// All shared caches pre-resolved sequentially in [`gather`] so the
+    /// parallel lane acquires 0 locks.
+    prefetched: Prefetched,
     /// The lane's result: the root motion delta and the events fired.
     out: Result<(Trs, Vec<Fired>)>,
 }
@@ -1258,6 +1253,18 @@ fn gather(
         ),
         None => None,
     };
+    let prefetched = Prefetched::gather(
+        sh,
+        skeleton.asset,
+        &asset,
+        mesh,
+        player.as_ref(),
+        &state.player,
+        graph
+            .as_ref()
+            .zip(graph_asset.as_deref())
+            .map(|(g, ga)| (g.asset, ga)),
+    );
     Ok(Eval {
         work: Work {
             dt: 0.0,
@@ -1295,24 +1302,25 @@ fn gather(
         graph_asset,
         root,
         mesh,
+        prefetched,
         out: Ok((Trs::IDENTITY, Vec::new())),
     })
 }
 
 /// One entity's lane: its graph and player evaluated into `work.pose`, from
-/// what [`gather`] read and the shared assets only.
-fn evaluate(sh: &Shared, ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
+/// what [`gather`] read and pre-resolved into `ev.prefetched` (0 locks).
+fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
     let step_default = ev.step_default;
+    let pre = &ev.prefetched;
     let w = &mut ev.work;
-    let (e, skeleton) = (w.entity, w.skeleton.asset);
+    let e = w.entity;
     let mut events: Vec<Fired> = Vec::new();
     let mut delta = Trs::IDENTITY;
     match (w.graph.as_mut(), ev.graph_asset.as_ref()) {
         (Some(g), Some(ga)) => {
             let (gp, gd) = eval_graph(
-                sh,
+                pre,
                 e,
-                skeleton,
                 &w.asset,
                 ga,
                 g,
@@ -1337,9 +1345,8 @@ fn evaluate(sh: &Shared, ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
     match w.player.as_mut() {
         Some(p) => {
             if let Some((pp, pd)) = eval_player(
-                sh,
+                pre,
                 e,
-                skeleton,
                 &w.asset,
                 p,
                 &mut w.state.player,
@@ -1442,13 +1449,10 @@ fn run(
             }
         }
     }
-    {
-        let sh: &Shared = &sh;
-        og_lanes::for_each_mut(og_lanes::Site::Anim, &mut evals, GRAIN, |ev| {
-            let dt = ev.work.dt;
-            ev.out = evaluate(sh, ev, dt)
-        });
-    }
+    og_lanes::for_each_mut(og_lanes::Site::Anim, &mut evals, GRAIN, |ev| {
+        let dt = ev.work.dt;
+        ev.out = evaluate(ev, dt)
+    });
     let mut work: Vec<Work> = Vec::with_capacity(evals.len());
     let mut fired: Vec<(Entity, Fired)> = Vec::new();
     for ev in evals {
@@ -1516,6 +1520,10 @@ fn run(
         }
     }
 
+    // Reusable scratch for all constraints this tick (zero per-constraint Vec allocs
+    // and incremental dirty-subtree FK).
+    let mut scratch = AnimScratch::new();
+
     // Hangs, after root motion and before foot locks and IK chains, in
     // query order: each places its skeleton's Transform on the rope and
     // gives its limbs' chains their targets there.
@@ -1525,7 +1533,7 @@ fn run(
         let mut hang: Hang = ctx.get(h)?;
         hang.held = false;
         if let Some(&wi) = work_index.get(&hang.skeleton) {
-            hold(&mut work[wi], &mut hang, &mut reaches)?;
+            hold(&mut work[wi], &mut hang, &mut reaches, &mut scratch)?;
         }
         hung.push((h, hang));
     }
@@ -1553,7 +1561,7 @@ fn run(
                 continue;
             }
             let prev = prev.map_or(Lock::Free, |l| l.lock);
-            let lock = foot_lock(&sh, w, &mut fl, prev, w.step, &limits)?;
+            let lock = foot_lock(&sh, w, &mut fl, prev, w.step, &limits, &mut scratch)?;
             if lock != Lock::Free {
                 locks.insert(
                     f.to_bits(),
@@ -1582,7 +1590,7 @@ fn run(
         chain.reached = false;
         chain.error = 0.0;
         if let Some(wi) = wi {
-            solve(&mut work[wi], &mut chain, &limits)?;
+            solve(&mut work[wi], &mut chain, &limits, &mut scratch)?;
         }
         solved.push((c, chain));
     }
@@ -1596,7 +1604,7 @@ fn run(
         }
         look.clamped = false;
         if let Some(wi) = wi {
-            aim(&mut work[wi], &mut look, &limits)?;
+            aim(&mut work[wi], &mut look, &limits, &mut scratch)?;
         }
         aimed.push((l, look));
     }
@@ -1604,6 +1612,7 @@ fn run(
     for w in work.iter_mut().filter(|w| w.posed) {
         distribute_twist(&sh, w)?;
     }
+    scratch.invalidate_fk();
     // Spring colliders, in query order, with the node each rides on.
     let mut colliders: Vec<(u32, SpringCollider)> = Vec::with_capacity(spring_colliders.len());
     for &c in &spring_colliders {
@@ -1644,6 +1653,7 @@ fn run(
                     &limits,
                     sh.environment.as_deref(),
                     dt,
+                    &mut scratch,
                 )?,
             );
         }

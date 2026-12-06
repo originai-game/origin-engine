@@ -50,11 +50,11 @@ pub const RIGHT_ANKLE: usize = 28;
 pub enum Compute {
     /// The opt-in: the same bits on every host.
     Cpu(Arc<Cpu>),
-    /// The default: the same bits on one host and GPU.
+    /// The default: the same bits on one host and GPU, running up to
+    /// [`MAX_GPU_IN_FLIGHT`] non-blocking batches in [`Ready::gpu_ring`].
     Gpu {
-        /// None while a batch has it.
-        gpu: Option<Box<Gpu>>,
-        /// Polled to wait for a batch (native only).
+        gpu: Arc<Gpu>,
+        /// Polled non-blockingly (`PollType::Poll`) to drive readbacks natively.
         #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
         device: wgpu::Device,
     },
@@ -62,10 +62,11 @@ pub enum Compute {
 
 pub struct Ready {
     pub compute: Compute,
-    /// The batches being computed, in the order they started: at most one
-    /// on the GPU, all of every character asking at once; on the CPU one a
+    /// The CPU batches being computed, in the order they started: one a
     /// character, started the tick it asks, each with its own due tick.
     pub flights: Vec<Flight>,
+    /// The GPU's non-blocking 3-in-flight batch ring (engine-thread owned).
+    pub gpu_ring: GpuFlightRing,
     /// Batches computed and held until their tick, in the order they landed.
     pub landings: Vec<Landing>,
     /// A restored checkpoint's batches with their ticks: started again (on
@@ -134,11 +135,13 @@ pub fn parts(weights: &[u8], gpu: Option<(wgpu::Device, wgpu::Queue)>) -> Result
             gpu.set_blocking(false);
             gpu.set_frame_budget(Some(FRAME_BUDGET_MS));
             Compute::Gpu {
-                gpu: Some(Box::new(gpu)),
+                gpu: Arc::new(gpu),
                 device,
             }
         }
-        None => Compute::Cpu(Arc::new(Cpu::new(&bundle).map_err(|e| e.to_string())?)),
+        None => Compute::Cpu(Arc::new(
+            Cpu::from_bundle(bundle).map_err(|e| e.to_string())?,
+        )),
     };
     Ok(Parts {
         compute,
@@ -154,7 +157,7 @@ pub fn parts(weights: &[u8], gpu: Option<(wgpu::Device, wgpu::Queue)>) -> Result
 /// (the diagnostics' only).
 pub fn resident(parts: Parts, now_ms: fn() -> f64) -> Ready {
     let gpu = match &parts.compute {
-        Compute::Gpu { gpu: Some(g), .. } => Some(g),
+        Compute::Gpu { gpu, .. } => Some(gpu.as_ref()),
         _ => None,
     };
     let startup = Startup {
@@ -172,6 +175,7 @@ pub fn resident(parts: Parts, now_ms: fn() -> f64) -> Ready {
         generations: 0,
         compute: parts.compute,
         flights: Vec::new(),
+        gpu_ring: GpuFlightRing::new(),
         landings: Vec::new(),
         queued: Vec::new(),
         failure: None,
@@ -190,18 +194,39 @@ pub fn resident(parts: Parts, now_ms: fn() -> f64) -> Ready {
 
 impl Ready {
     /// Whether a starved character's frames may come from a batch
-    /// outstanding: on the GPU any (its batch may be the next), on the CPU
+    /// outstanding: on the GPU any in-flight/landed/queued batch, on the CPU
     /// its own.
     pub fn awaits(&self, character: usize) -> bool {
-        let mut batches = self
-            .flights
-            .iter()
-            .map(|f| &f.batch)
-            .chain(self.landings.iter().map(|l| &l.batch))
-            .chain(self.queued.iter().map(|q| &q.0));
-        match self.compute {
-            Compute::Gpu { .. } => batches.next().is_some(),
-            Compute::Cpu(_) => batches.any(|b| b.characters.contains(&character)),
+        match &self.compute {
+            Compute::Gpu { .. } => {
+                self.gpu_ring.in_flight_count() > 0
+                    || !self.landings.is_empty()
+                    || !self.queued.is_empty()
+            }
+            Compute::Cpu(_) => self
+                .flights
+                .iter()
+                .map(|f| &f.batch)
+                .chain(self.landings.iter().map(|l| &l.batch))
+                .chain(self.queued.iter().map(|q| &q.0))
+                .any(|b| b.characters.contains(&character)),
+        }
+    }
+
+    /// Number of batches currently in flight (CPU jobs or GPU ring slots).
+    pub fn in_flight(&self) -> usize {
+        match &self.compute {
+            Compute::Cpu(_) => self.flights.len(),
+            Compute::Gpu { .. } => self.gpu_ring.in_flight_count(),
+        }
+    }
+
+    /// Marks every in-flight batch stale (on checkpoint restore): CPU flights
+    /// are dropped immediately; GPU ring slots drop their results when they land.
+    pub fn mark_stale(&mut self) {
+        match &mut self.compute {
+            Compute::Cpu(_) => self.flights.clear(),
+            Compute::Gpu { .. } => self.gpu_ring.mark_all_stale(),
         }
     }
 
@@ -213,12 +238,12 @@ impl Ready {
         }
     }
 
-    /// Whether a batch can start: the CPU always can, the GPU once the last
-    /// batch gave it back.
+    /// Whether a batch can start: the CPU always can, the GPU whenever
+    /// [`GpuFlightRing`] has a free slot (`< MAX_GPU_IN_FLIGHT`).
     pub fn free(&self) -> bool {
         match &self.compute {
             Compute::Cpu(_) => true,
-            Compute::Gpu { gpu, .. } => gpu.is_some(),
+            Compute::Gpu { .. } => self.gpu_ring.has_free_slot(),
         }
     }
 }

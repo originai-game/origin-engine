@@ -54,34 +54,6 @@ pub(crate) fn set_backend(eng: &Engine, gpu: bool) {
     }
 }
 
-/// The backend chosen: "gpu" or "cpu".
-#[cfg(not(feature = "publish"))]
-pub(crate) fn backend(eng: &Engine) -> &'static str {
-    if eng.render.borrow().motion.cpu {
-        "cpu"
-    } else {
-        "gpu"
-    }
-}
-
-/// A system read og.motion's presentation on the GPU backend: one warning
-/// in the engine's log, the first time.
-#[cfg(not(feature = "publish"))]
-pub(crate) fn warn_read(eng: &Engine) {
-    let tick = eng.world().map_or(0, |w| w.time().tick);
-    let first = {
-        let mut rs = eng.render.borrow_mut();
-        !std::mem::replace(&mut rs.motion.warned_read, true)
-    };
-    if first {
-        eng.state.borrow_mut().log.push(json!({
-            "tick": tick,
-            "warning": true,
-            "text": "og.motion.presentation was read inside a system on the gpu backend: game logic must not read og.motion's presentation or poses (they arrive when the GPU answers and differ run to run); a game that needs poses in its simulation sets og.motion.setBackend(world, \"cpu\")",
-        }));
-    }
-}
-
 /// og.motion.capabilities.
 pub(crate) fn capabilities(eng: &Engine) -> MotionCapabilities {
     let mut rs = eng.render.borrow_mut();
@@ -169,7 +141,7 @@ pub(crate) fn dump(eng: &Engine) -> Value {
         "reason": reason,
         "modelBytes": p.model_bytes as f64,
         "poses": POSES,
-        "inFlight": ready.map_or(0, |r| r.flights.len()),
+        "inFlight": ready.map_or(0, |r| r.in_flight()),
         "batches": p.batches,
         // [taken, due] ticks of the last batches: their schedule, the
         // same however late their results came back.

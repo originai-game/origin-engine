@@ -395,8 +395,27 @@ struct Plan {
 /// [`Gpu::new`] needs.
 pub const STORAGE_BUFFERS: u32 = 7;
 
+/// Batch size buckets for cached GPU plans (max padding waste < 14%, replacing
+/// power-of-two buckets that wasted up to 44% compute).
+pub const BATCH_BUCKETS: [usize; 9] = [1, 2, 4, 6, 8, 12, 16, 24, 32];
+
+/// Rounds batch size `n` up to the smallest bucket in [`BATCH_BUCKETS`] (or the
+/// next multiple of 16 above 32).
+pub fn batch_bucket(n: usize) -> usize {
+    let n = n.max(1);
+    for &b in &BATCH_BUCKETS {
+        if n <= b {
+            return b;
+        }
+    }
+    n.div_ceil(16) * 16
+}
+
 /// Batch sizes whose plans are kept; past it the cache starts over.
-const PLANS: usize = 8;
+const PLANS: usize = 12;
+
+/// Maximum cached plans per bucket (matches `MAX_GPU_IN_FLIGHT = 3`).
+const MAX_PLANS_PER_BUCKET: usize = 3;
 
 /// The slices of one plan that are timed; later ones run untimed.
 const TIMED_SLICES: u32 = 64;
@@ -461,6 +480,10 @@ impl Future for Mapped {
 }
 
 /// Both networks' weights on a device, with the compute pipelines.
+///
+/// Plans and throughput state use interior mutability so an `Arc<Gpu>` can run
+/// up to 3 concurrent in-flight batches in [`crate::motion::runner::GpuFlightRing`]
+/// with independent scratch and staging buffers.
 pub struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -473,15 +496,17 @@ pub struct Gpu {
     mask_count: wgpu::Buffer,
     mask_full: wgpu::Buffer,
     statics: Statics,
-    students: HashMap<usize, Plan>,
-    decoders: HashMap<usize, Plan>,
+    students: Mutex<HashMap<usize, Vec<Plan>>>,
+    decoders: Mutex<HashMap<usize, Vec<Plan>>>,
     /// Readbacks block in a device poll ([`Gpu::set_blocking`]).
     blocking: bool,
     /// The GPU time one submit may take, ms ([`Gpu::set_frame_budget`]).
     budget: Option<f64>,
     /// The device's measured rate, FLOP a millisecond.
-    rate: f64,
+    rate: Mutex<f64>,
     timer: Option<Timer>,
+    /// Guards exclusive use of `timer`'s single `QuerySet` across concurrent flights.
+    timer_busy: std::sync::atomic::AtomicBool,
     /// Native wall time in pipeline creation and weight/mask buffer creation.
     /// Buffer creation is CPU upload submission, not a GPU completion fence.
     #[cfg(not(target_arch = "wasm32"))]
@@ -565,7 +590,39 @@ impl Gpu {
     /// The device's rate as measured on the slices run so far, GFLOP/s
     /// (1000 before the first timed slice, or without timestamp queries).
     pub fn rate(&self) -> f64 {
-        self.rate / 1.0e6
+        *self.rate.lock().unwrap_or_else(|e| e.into_inner()) / 1.0e6
+    }
+
+    /// Whether the device supports GPU `TIMESTAMP_QUERY` hardware timing.
+    pub fn has_hardware_timer(&self) -> bool {
+        self.timer.is_some()
+    }
+
+    /// Rolling wall-clock throughput calibration (EMA) for backends without
+    /// hardware `TIMESTAMP_QUERY` (such as WebGPU).
+    pub fn record_wall_throughput(&self, flops: f64, wall_ms: f64) {
+        if self.timer.is_some() || !(flops > 0.0 && wall_ms > 0.25) {
+            return;
+        }
+        let sample = (flops / wall_ms).clamp(1.0e7, 1.0e11);
+        let mut r = self.rate.lock().unwrap_or_else(|e| e.into_inner());
+        *r = 0.7 * *r + 0.3 * sample;
+    }
+
+    /// Rough estimated FLOPs for one student + decoder batch of `n` characters
+    /// (bucketed via [`batch_bucket`]), used for rolling throughput calibration.
+    pub fn estimated_batch_flops(&self, n: usize) -> f64 {
+        let bucket = batch_bucket(n) as f64;
+        let s = &self.config.student;
+        let d = &self.config.decoder;
+        let sw = s.width as f64;
+        let s_flops = bucket
+            * (s.layers as f64)
+            * ((CONDITION_ROWS.len() + SEQUENCE) as f64)
+            * (8.0 * sw * sw + 4.0 * sw * sw * s.ff as f64);
+        let dw = d.width as f64;
+        let d_flops = bucket * (d.down_t * d.depth) as f64 * (FRAMES as f64) * (6.0 * dw * dw);
+        (s_flops + d_flops).max(DISPATCH)
     }
 
     /// The model on `device` (one of its own, or a renderer's). Refused for
@@ -691,19 +748,20 @@ impl Gpu {
             mask_count,
             mask_full,
             statics: Statics::new(bundle)?,
-            students: HashMap::new(),
-            decoders: HashMap::new(),
+            students: Mutex::new(HashMap::new()),
+            decoders: Mutex::new(HashMap::new()),
             blocking: true,
             budget: None,
-            rate: FIRST_RATE,
+            rate: Mutex::new(FIRST_RATE),
             timer,
+            timer_busy: std::sync::atomic::AtomicBool::new(false),
             #[cfg(not(target_arch = "wasm32"))]
             startup_ms: (compile_ms, upload_ms),
         })
     }
 
     /// Generates motion for encoded inputs: [`crate::motion::Model::generate`] on the GPU.
-    pub async fn generate(&mut self, inputs: &Inputs) -> Result<Generation, GpuError> {
+    pub async fn generate(&self, inputs: &Inputs) -> Result<Generation, GpuError> {
         let student = self.student(&student_inputs(&self.statics, inputs)).await?;
         let local = self
             .decoder(&decoder_inputs(&self.statics, inputs, &student))
@@ -728,12 +786,24 @@ impl Gpu {
     /// Runs `plan` with `inputs` written into its input buffers and returns
     /// its outputs as 32-bit words: in one submit, or with a frame budget
     /// in slices, yielding after each but the last.
-    async fn run(&mut self, plan: &Plan, inputs: &[&[u8]]) -> Result<Vec<Vec<u32>>, GpuError> {
+    async fn run(&self, plan: &Plan, inputs: &[&[u8]]) -> Result<Vec<Vec<u32>>, GpuError> {
         for (buffer, data) in plan.inputs.iter().zip(inputs) {
             self.queue.write_buffer(buffer, 0, data);
         }
-        let slices = slices(&plan.ops, self.budget.map(|ms| ms * self.rate));
-        let timed = if self.budget.is_some() && self.timer.is_some() {
+        let cur_rate = *self.rate.lock().unwrap_or_else(|e| e.into_inner());
+        let slices = slices(&plan.ops, self.budget.map(|ms| ms * cur_rate));
+        let claimed_timer = self.budget.is_some()
+            && self.timer.is_some()
+            && self
+                .timer_busy
+                .compare_exchange(
+                    false,
+                    true,
+                    std::sync::atomic::Ordering::Acquire,
+                    std::sync::atomic::Ordering::Relaxed,
+                )
+                .is_ok();
+        let timed = if claimed_timer {
             slices.len().min(TIMED_SLICES as usize)
         } else {
             0
@@ -764,14 +834,19 @@ impl Gpu {
             }
         }
         let mut sources: Vec<&wgpu::Buffer> = plan.outputs.iter().collect();
-        if let Some(t) = &self.timer {
+        if claimed_timer && let Some(t) = &self.timer {
             if timed > 0 {
                 encoder.resolve_query_set(&t.set, 0..2 * timed as u32, &t.resolve, 0);
             }
             sources.push(&t.resolve);
         }
-        let mut out = self.read(encoder, &sources, &plan.staging).await?;
-        if let Some(t) = &self.timer {
+        let read_res = self.read(encoder, &sources, &plan.staging).await;
+        if claimed_timer {
+            self.timer_busy
+                .store(false, std::sync::atomic::Ordering::Release);
+        }
+        let mut out = read_res?;
+        if claimed_timer && let Some(t) = &self.timer {
             let ticks = out.pop().expect("the timer's buffer was read");
             let (mut ms, mut work) = (0.0, 0.0);
             for (i, range) in slices.iter().take(timed).enumerate() {
@@ -784,7 +859,8 @@ impl Gpu {
                     .sum::<f64>();
             }
             if ms > 0.05 {
-                self.rate = 0.5 * self.rate + 0.5 * (work / ms);
+                let mut r = self.rate.lock().unwrap_or_else(|e| e.into_inner());
+                *r = 0.5 * *r + 0.5 * (work / ms);
             }
         }
         Ok(out)
@@ -863,15 +939,17 @@ impl Gpu {
 
     /// The student: pass 1 picks the count on the GPU, pass 2 gives the root
     /// path and the token logits, whose argmax is taken on readback. Plans are
-    /// cached by power-of-two batch bucket (`1, 2, 4, 8, ...`) so varying
-    /// agent counts never thrash GPU scratch allocations.
-    pub async fn student(&mut self, inputs: &StudentInputs) -> Result<StudentOutput, GpuError> {
+    /// cached in [`BATCH_BUCKETS`] (`1, 2, 4, 6, 8, 12, 16, 24, 32`) with a
+    /// per-bucket pool so up to 3 flights execute concurrently without buffer
+    /// aliasing.
+    pub async fn student(&self, inputs: &StudentInputs) -> Result<StudentOutput, GpuError> {
         let n = inputs.n;
-        let bucket = n.max(1).next_power_of_two();
-        let plan = match self.students.remove(&bucket) {
-            Some(plan) => plan,
-            None => self.student_plan(bucket),
-        };
+        let bucket = batch_bucket(n);
+        let plan = {
+            let mut pool = self.students.lock().unwrap_or_else(|e| e.into_inner());
+            pool.get_mut(&bucket).and_then(Vec::pop)
+        }
+        .unwrap_or_else(|| self.student_plan(bucket));
         let (slots_pad, allowed_pad);
         let (slots_slice, allowed_slice) = if bucket == n {
             (inputs.slots.as_slice(), inputs.allowed.as_slice())
@@ -899,10 +977,16 @@ impl Gpu {
                 ],
             )
             .await;
-        if self.students.len() >= PLANS {
-            self.students.clear();
+        {
+            let mut pool = self.students.lock().unwrap_or_else(|e| e.into_inner());
+            if pool.len() >= PLANS && !pool.contains_key(&bucket) {
+                pool.clear();
+            }
+            let list = pool.entry(bucket).or_default();
+            if list.len() < MAX_PLANS_PER_BUCKET {
+                list.push(plan);
+            }
         }
-        self.students.insert(bucket, plan);
         let read = read?;
         let root_all: &[f32] = bytemuck::cast_slice(&read[1]);
         let pose_all: &[f32] = bytemuck::cast_slice(&read[2]);
@@ -1098,14 +1182,16 @@ impl Gpu {
     }
 
     /// The decoder: `[n,64,365]` normalised local motion features. Plans are
-    /// cached by power-of-two batch bucket (`1, 2, 4, 8, ...`).
-    pub async fn decoder(&mut self, inputs: &DecoderInputs) -> Result<Vec<f32>, GpuError> {
+    /// cached in [`BATCH_BUCKETS`] (`1, 2, 4, 6, 8, 12, 16, 24, 32`) with a
+    /// per-bucket pool for concurrent flights.
+    pub async fn decoder(&self, inputs: &DecoderInputs) -> Result<Vec<f32>, GpuError> {
         let n = inputs.n;
-        let bucket = n.max(1).next_power_of_two();
-        let plan = match self.decoders.remove(&bucket) {
-            Some(plan) => plan,
-            None => self.decoder_plan(bucket),
-        };
+        let bucket = batch_bucket(n);
+        let plan = {
+            let mut pool = self.decoders.lock().unwrap_or_else(|e| e.into_inner());
+            pool.get_mut(&bucket).and_then(Vec::pop)
+        }
+        .unwrap_or_else(|| self.decoder_plan(bucket));
         let (codes_p, mask_p, ext_p, tgt_p, has_p);
         let pad_f32 = |src: &[f32]| {
             let stride = src.len() / n.max(1);
@@ -1147,10 +1233,16 @@ impl Gpu {
                 ],
             )
             .await;
-        if self.decoders.len() >= PLANS {
-            self.decoders.clear();
+        {
+            let mut pool = self.decoders.lock().unwrap_or_else(|e| e.into_inner());
+            if pool.len() >= PLANS && !pool.contains_key(&bucket) {
+                pool.clear();
+            }
+            let list = pool.entry(bucket).or_default();
+            if list.len() < MAX_PLANS_PER_BUCKET {
+                list.push(plan);
+            }
         }
-        self.decoders.insert(bucket, plan);
         let read = read?;
         let all: &[f32] = bytemuck::cast_slice(&read[0]);
         Ok(all[..n * FRAMES * LOCAL_FEATURES].to_vec())

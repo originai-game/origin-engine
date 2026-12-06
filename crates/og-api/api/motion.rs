@@ -423,8 +423,8 @@ pub fn setBackend(
 ) -> Result<Void> {
 }
 
-/// Presentation-only readiness on both hosts, for a host's cover: ready once generated frames and their palette exist for the current rendered frame (authored fallback does not count), or failed with a reason. Game logic must not branch on it: it depends on GPU timing and is outside snapshots and hashes; a development build warns when a system reads it on the gpu backend.
-#[og::returns("Refused for an entity without og.MotionAgent.")]
+/// Presentation-only readiness on both hosts, for a host's cover or presentation hooks: ready once generated frames and their palette exist for the current rendered frame (authored fallback does not count), or failed with a reason. Calling this during a simulation tick is refused with `DeterminismViolation`.
+#[og::returns("Refused with DeterminismViolation during a simulation tick, or for an entity without og.MotionAgent.")]
 pub fn presentation(
     /// The world.
     world: World,

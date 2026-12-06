@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 #[serde(deny_unknown_fields)]
 pub struct GraphDefinition {
     #[serde(default)]
-    #[cfg_attr(feature = "source", schemars(length(max = 8)))]
+    #[cfg_attr(feature = "source", schemars(length(max = 32)))]
     pub params: Vec<String>,
     pub motions: BTreeMap<String, MotionInput>,
     #[cfg_attr(feature = "source", schemars(length(min = 1)))]

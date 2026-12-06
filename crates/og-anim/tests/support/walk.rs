@@ -73,8 +73,8 @@ pub fn build(seed: u32) -> (World, AnimationSystem) {
                     let i = w.index;
                     if w.role == 0 {
                         if let Ok(mut g) = ctx.get::<AnimationGraph>(e) {
-                            g.p0 = speed_of(i, tick);
-                            g.p1 = 0.5 + 0.5 * math::sin(tick as f32 / 47.0 + i as f32);
+                            g.set_param(0, speed_of(i, tick));
+                            g.set_param(1, 0.5 + 0.5 * math::sin(tick as f32 / 47.0 + i as f32));
                             ctx.set(e, g)?;
                         }
                         if let Ok(mut p) = ctx.get::<AnimationPlayer>(e) {

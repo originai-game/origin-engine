@@ -126,30 +126,47 @@ pub struct FlipClip {
 }
 
 impl FlipClip {
-    /// The frames of one cycle in play order (ping-pong adds the way back).
-    fn cycle(&self) -> Vec<u32> {
-        let n = self.frames.len() as u32;
-        let mut c: Vec<u32> = (0..n).collect();
+    /// Number of frame steps in one cycle (ping-pong adds the return trip).
+    pub fn cycle_len(&self) -> usize {
+        let n = self.frames.len();
         if self.mode == FlipMode::PingPong && n > 2 {
-            c.extend((1..n - 1).rev());
+            2 * n - 2
+        } else {
+            n
         }
-        c
     }
 
-    /// Seconds of one cycle.
+    /// Clip frame index at cycle step `step` in O(1), zero allocation.
+    pub fn cycle_frame(&self, step: usize) -> u32 {
+        let n = self.frames.len();
+        if n == 0 {
+            return 0;
+        }
+        let len = self.cycle_len();
+        let idx = step % len;
+        if idx < n {
+            idx as u32
+        } else {
+            (2 * n - 2 - idx) as u32
+        }
+    }
+
+    /// Seconds of one cycle (zero allocation).
     pub fn duration(&self) -> f32 {
-        self.cycle()
-            .iter()
-            .map(|&i| self.durations[i as usize])
-            .sum()
+        let len = self.cycle_len();
+        let mut total = 0.0f32;
+        for step in 0..len {
+            total += self.durations[self.cycle_frame(step) as usize];
+        }
+        total
     }
 
     /// The clip time at which the frame shown at `time` ends (a `once`
-    /// clip's last frame ends at the clip's end).
+    /// clip's last frame ends at the clip's end). Zero allocation.
     fn frame_end(&self, time: f32) -> f32 {
-        let cycle = self.cycle();
-        let total: f32 = cycle.iter().map(|&i| self.durations[i as usize]).sum();
-        if total <= 0.0 || cycle.is_empty() {
+        let len = self.cycle_len();
+        let total = self.duration();
+        if total <= 0.0 || len == 0 {
             return 0.0;
         }
         if self.mode == FlipMode::Once && time >= total {
@@ -157,8 +174,8 @@ impl FlipClip {
         }
         let k = (time / total).floor().max(0.0);
         let mut end = k * total;
-        for &i in &cycle {
-            end += self.durations[i as usize];
+        for step in 0..len {
+            end += self.durations[self.cycle_frame(step) as usize];
             if time < end {
                 break;
             }
@@ -167,31 +184,52 @@ impl FlipClip {
     }
 
     /// The clip frame shown `time` seconds in (what og.flipbook writes to
-    /// og.Flipbook.frame): one driving `time` itself shows the same.
+    /// og.Flipbook.frame): zero allocation, O(1) index arithmetic for uniform
+    /// frame durations.
     pub fn frame_at(&self, time: f32) -> u32 {
         self.at(time).1
     }
 
-    /// (step, clip frame) at `time` seconds: `step` counts frames entered
-    /// since the clip started (across cycles), for events.
+    /// (step, clip frame, finished) at `time` seconds: `step` counts frames
+    /// entered since the clip started (across cycles), for events. Zero
+    /// allocation; uses O(1) arithmetic when all frames have equal duration.
     fn at(&self, time: f32) -> (u64, u32, bool) {
-        let cycle = self.cycle();
-        let total: f32 = cycle.iter().map(|&i| self.durations[i as usize]).sum();
-        if total <= 0.0 || cycle.is_empty() {
+        let len = self.cycle_len();
+        if len == 0 {
             return (0, 0, true);
         }
-        let len = cycle.len() as u64;
+        let d0 = self.durations[0];
+        if d0 > 0.0 && self.durations.iter().all(|&d| d == d0) {
+            let total = d0 * len as f32;
+            let len_u64 = len as u64;
+            if self.mode == FlipMode::Once && time >= total {
+                return (len_u64 - 1, self.cycle_frame(len - 1), true);
+            }
+            let k = (time / total).floor().max(0.0);
+            let t = (time - k * total).max(0.0);
+            let i = ((t / d0).floor() as usize).min(len - 1);
+            return (k as u64 * len_u64 + i as u64, self.cycle_frame(i), false);
+        }
+        let total = self.duration();
+        if total <= 0.0 {
+            return (0, 0, true);
+        }
+        let len_u64 = len as u64;
         if self.mode == FlipMode::Once && time >= total {
-            return (len - 1, *cycle.last().expect("non-empty"), true);
+            return (len_u64 - 1, self.cycle_frame(len - 1), true);
         }
         let k = (time / total).floor().max(0.0);
         let mut t = time - k * total;
         let mut i = 0usize;
-        while i + 1 < cycle.len() && t >= self.durations[cycle[i] as usize] {
-            t -= self.durations[cycle[i] as usize];
+        while i + 1 < len {
+            let dur = self.durations[self.cycle_frame(i) as usize];
+            if t < dur {
+                break;
+            }
+            t -= dur;
             i += 1;
         }
-        (k as u64 * len + i as u64, cycle[i], false)
+        (k as u64 * len_u64 + i as u64, self.cycle_frame(i), false)
     }
 }
 
@@ -406,7 +444,7 @@ fn run(ctx: &mut SystemContext<'_>, shared: &Mutex<Shared>) -> Result<()> {
             continue;
         };
         seen.insert(key);
-        let len = clip.cycle().len().max(1) as u64;
+        let len = clip.cycle_len().max(1) as u64;
         let total = clip.duration();
         let prev = sh.playback.get(&key).copied();
         let fresh = prev.is_none_or(|p| p.clip != f.clip || p.sheet != f.sheet);
@@ -541,10 +579,12 @@ fn fire(
     if clip.events.is_empty() {
         return;
     }
-    let cycle = clip.cycle();
-    let len = cycle.len() as u64;
+    let len = clip.cycle_len() as u64;
+    if len == 0 {
+        return;
+    }
     for s in from..=to {
-        let frame = cycle[(s % len) as usize];
+        let frame = clip.cycle_frame((s % len) as usize);
         for (f, name) in &clip.events {
             if *f == frame
                 && let Ok(name) = Str64::new(name)

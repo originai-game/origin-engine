@@ -177,9 +177,6 @@ pub(crate) struct Presenter {
     /// it was behind (`dump_motion`'s `late`): how often a result came
     /// after its tick. A tick never waits for one; only a capture does.
     late: (u64, usize),
-    /// A system read the presentation on the GPU backend ([`warn_read`]).
-    #[cfg(not(feature = "publish"))]
-    warned_read: bool,
     model_bytes: u64,
     batches: u64,
     last_batch: (usize, f64),
@@ -270,15 +267,11 @@ impl Presenter {
             self.forget();
             return;
         };
-        // A CPU batch is dropped; a GPU one, natively, waited for and dropped.
-        if matches!(r.compute, Compute::Cpu(_)) {
-            r.flights.clear();
-        }
-        for f in &mut r.flights {
-            f.stale = true;
-        }
+        // A CPU batch is dropped; in-flight GPU ring slots are marked stale and
+        // dropped as they complete non-blockingly.
+        r.mark_stale();
         #[cfg(not(target_arch = "wasm32"))]
-        run_flights(r, 0, |_| true, true, &mut self.errors);
+        run_flights(r, 0, |_, _| true, true, &mut self.errors);
         r.landings.clear();
         r.motion = motion.clone();
         r.queued = c.outstanding.clone();

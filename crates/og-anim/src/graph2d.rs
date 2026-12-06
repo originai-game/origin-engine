@@ -215,6 +215,7 @@ impl Machine {
             comp.state = l.state;
             comp.state_time = l.time;
         }
+        comp.clear_triggers();
         out.retain(|p| p.weight > 0.0);
         let sum: f32 = out.iter().map(|p| p.weight).sum();
         if sum > 0.0 {

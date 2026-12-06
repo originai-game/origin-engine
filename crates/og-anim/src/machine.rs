@@ -4,7 +4,7 @@
 
 use crate::asset::NONE;
 use crate::graph::{Interrupt, Layer};
-use crate::schema::GRAPH_PARAMS;
+use crate::schema::MAX_GRAPH_PARAMS;
 use og_core::block_form::{Field, Record};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -78,7 +78,7 @@ impl LayerState {
     /// Fires the first of `layer`'s transitions (file order) that is open
     /// and whose conditions hold: the state it leaves fades out over the
     /// transition's `fade`. Returns whether one fired.
-    pub(crate) fn transition(&mut self, layer: &Layer, params: &[f32; GRAPH_PARAMS]) -> bool {
+    pub(crate) fn transition(&mut self, layer: &Layer, params: &[f32; MAX_GRAPH_PARAMS]) -> bool {
         let ls = self;
         if ls.state as usize >= layer.states.len() {
             ls.state = layer.entry as u32;

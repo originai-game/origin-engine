@@ -39,9 +39,8 @@ fn phase_leaf<'a>(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn eval_graph(
-    sh: &Shared,
+    pre: &Prefetched,
     e: Entity,
-    skeleton_handle: u64,
     skel: &SkeletonAsset,
     graph: &GraphAsset,
     comp: &mut AnimationGraph,
@@ -92,10 +91,7 @@ pub(super) fn eval_graph(
                     clip, speed: cs, ..
                 } = graph.nodes[n].motion
                 {
-                    let c = sh
-                        .clips
-                        .get(&clip)
-                        .ok_or_else(|| missing(e, "clip", clip))?;
+                    let c = pre.clip(clip).ok_or_else(|| missing(e, "clip", clip))?;
                     duration += lw * c.duration / cs;
                 }
             }
@@ -127,22 +123,17 @@ pub(super) fn eval_graph(
                 };
                 let mirrored = if mirror {
                     Some(
-                        sh.mirrored(skeleton_handle, clip)?
+                        pre.mirrored(clip)?
                             .ok_or_else(|| missing(e, "clip", clip))?,
                     )
                 } else {
                     None
                 };
-                let c = sh
-                    .clips
-                    .get(&clip)
-                    .ok_or_else(|| missing(e, "clip", clip))?;
-                let b = sh
-                    .binding(skeleton_handle, clip)
-                    .ok_or_else(|| missing(e, "clip", clip))?;
-                let (c, b): (&ClipAsset, &[u32]) = match &mirrored {
+                let c = pre.clip(clip).ok_or_else(|| missing(e, "clip", clip))?;
+                let b = pre.binding(clip).ok_or_else(|| missing(e, "clip", clip))?;
+                let (c, b): (&ClipAsset, &[u32]) = match mirrored {
                     Some(m) => (&m.0, &m.1),
-                    None => (c, &b),
+                    None => (c, b),
                 };
                 let leaf = phase_leaf(
                     clip,
@@ -166,10 +157,11 @@ pub(super) fn eval_graph(
                 });
                 if layer.mode == LayerMode::Additive {
                     reference.push_with(Trs::IDENTITY, lw * w, |p| {
-                        let r = sh.reference(skeleton_handle, (clip, mirror), mesh, || {
-                            leaf.reference(skel, mesh)
-                        });
-                        p.clone_from(&r)
+                        if let Some(r) = pre.reference(clip, mirror) {
+                            p.clone_from(r);
+                        } else {
+                            *p = leaf.reference(skel, mesh);
+                        }
                     });
                 }
             }
@@ -195,13 +187,13 @@ pub(super) fn eval_graph(
         ls.settle(alpha);
         if let Some(pose) = pose.as_mut() {
             let layer_pose = layer_blend.pose.unwrap_or_else(|| Pose::rest(skel));
-            let mask = sh.mask(comp.asset, li, layer, skeleton_handle, skel);
-            match (layer.mode, &mask) {
+            let mask = pre.mask(li);
+            match (layer.mode, mask) {
                 (LayerMode::Override, None) => pose.lerp_to(&layer_pose, layer_weight),
                 (LayerMode::Override, Some(m)) => pose.lerp_to_masked(&layer_pose, layer_weight, m),
                 (LayerMode::Additive, _) => {
                     let r = reference.pose.unwrap_or_else(|| Pose::rest(skel));
-                    match &mask {
+                    match mask {
                         None => pose.add(&layer_pose, &r, layer_weight),
                         Some(m) => pose.add_masked(&layer_pose, &r, layer_weight, m),
                     }
@@ -216,6 +208,7 @@ pub(super) fn eval_graph(
         comp.state = l.state;
         comp.state_time = l.time;
     }
+    comp.clear_triggers();
     Ok((pose, delta))
 }
 
@@ -239,9 +232,8 @@ fn advance_time(t: f32, d: f32, len: f32, looping: bool) -> (f32, i32) {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn eval_player(
-    sh: &Shared,
+    pre: &Prefetched,
     e: Entity,
-    skeleton_handle: u64,
     skel: &SkeletonAsset,
     comp: &mut AnimationPlayer,
     ps: &mut PlayerState,
@@ -262,7 +254,7 @@ pub(super) fn eval_player(
         step_default
     };
     if comp.clip != ps.clip {
-        if ps.clip != 0 && comp.fade > 0.0 && sh.clips.contains_key(&ps.clip) {
+        if ps.clip != 0 && comp.fade > 0.0 && pre.clip(ps.clip).is_some() {
             ps.prev_clip = ps.clip;
             ps.prev_time = ps.time;
             ps.prev_speed = ps.speed;
@@ -284,9 +276,8 @@ pub(super) fn eval_player(
         ps.written = comp.time;
         return Ok(None);
     }
-    let clip = sh
-        .clips
-        .get(&ps.clip)
+    let clip = pre
+        .clip(ps.clip)
         .ok_or_else(|| missing(e, "og.AnimationPlayer.clip", ps.clip))?;
     let alpha = if ps.prev_clip != 0 {
         ps.fade += dt;
@@ -306,12 +297,11 @@ pub(super) fn eval_player(
     let mut blend = if posed { Blend::new() } else { Blend::deltas() };
     let mut dom = Dominance::new(events.len());
     if ps.prev_clip != 0 && alpha < 1.0 {
-        let pc = sh
-            .clips
-            .get(&ps.prev_clip)
+        let pc = pre
+            .clip(ps.prev_clip)
             .ok_or_else(|| missing(e, "clip", ps.prev_clip))?;
-        let b = sh
-            .binding(skeleton_handle, ps.prev_clip)
+        let b = pre
+            .binding(ps.prev_clip)
             .ok_or_else(|| missing(e, "clip", ps.prev_clip))?;
         let (t1, wraps) = advance_time(
             ps.prev_time,
@@ -322,7 +312,7 @@ pub(super) fn eval_player(
         let leaf = Leaf {
             handle: ps.prev_clip,
             clip: pc,
-            binding: &b,
+            binding: b,
             t0: ps.prev_time,
             t1,
             wraps,
@@ -339,14 +329,14 @@ pub(super) fn eval_player(
     if alpha >= 1.0 {
         ps.prev_clip = 0;
     }
-    let b = sh
-        .binding(skeleton_handle, ps.clip)
+    let b = pre
+        .binding(ps.clip)
         .ok_or_else(|| missing(e, "clip", ps.clip))?;
     let (t1, wraps) = advance_time(ps.time, dt * comp.speed, clip.duration, comp.looping);
     let leaf = Leaf {
         handle: ps.clip,
         clip,
-        binding: &b,
+        binding: b,
         t0: ps.time,
         t1,
         wraps,

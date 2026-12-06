@@ -374,18 +374,22 @@ pub(crate) fn validate_attachment_edit(
     use og_ecs::transform::Parent;
     let err = |e: og_core::Error| e.reason().to_string();
     let decode = |schema: og_core::Schema| og_core::Layout::of(&schema);
-    let validate_node = |skeleton: og_anim::Skeleton, node: u32| -> Result<(), String> {
-        let asset = system(eng)?
-            .skeleton(skeleton.asset)
-            .ok_or("og.BoneAttachment's skeleton asset is not loaded")?;
-        if node as usize >= asset.nodes.len() {
-            return Err(format!(
-                "og.BoneAttachment.node {node} is outside Animation.nodes ({} nodes)",
-                asset.nodes.len()
-            ));
-        }
-        Ok(())
-    };
+    let validate_attachment =
+        |skeleton: og_anim::Skeleton, attachment: og_anim::BoneAttachment| -> Result<(), String> {
+            let asset = system(eng)?
+                .skeleton(skeleton.asset)
+                .ok_or("og.BoneAttachment's skeleton asset is not loaded")?;
+            asset
+                .resolve_bone(
+                    skeleton.skin,
+                    &attachment.bone,
+                    attachment.node,
+                    true,
+                    "og.BoneAttachment",
+                )
+                .map(|_| ())
+                .map_err(err)
+        };
     if component == "og.BoneAttachment" || component == "og.Parent" {
         let attachment = if component == "og.BoneAttachment" {
             Some(
@@ -409,7 +413,7 @@ pub(crate) fn validate_attachment_edit(
             let skeleton = world
                 .get::<og_anim::Skeleton>(og_ecs::Entity::from_bits(parent.entity))
                 .map_err(|_| "og.BoneAttachment's parent must have og.Skeleton")?;
-            validate_node(skeleton, attachment.node)?;
+            validate_attachment(skeleton, attachment)?;
             if let Ok(id) = world.id_by_name("og.RigidBody")
                 && let Ok(body) = world.get_bytes(e, id)
                 && decode(og_physics::RigidBody::schema())
@@ -437,12 +441,9 @@ pub(crate) fn validate_attachment_edit(
                     .get::<Parent>(child)
                     .is_ok_and(|p| p.entity == e.to_bits())
                 {
-                    validate_node(
+                    validate_attachment(
                         skeleton,
-                        world
-                            .get::<og_anim::BoneAttachment>(child)
-                            .map_err(err)?
-                            .node,
+                        world.get::<og_anim::BoneAttachment>(child).map_err(err)?,
                     )?;
                 }
             }
@@ -871,4 +872,79 @@ pub fn og_anim_mirror(world: u32, desc: Option<&[u8]>) -> Result<ClipInfo, Strin
 
 pub fn og_anim_graph(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     engine(world).and_then(|eng| graph(&eng, &wire::decode(desc, "desc")?))
+}
+
+fn resolve_graph_asset(eng: &Engine, handle: u64) -> Option<std::sync::Arc<GraphAsset>> {
+    if let Ok(sys) = system(eng)
+        && let Some(g) = sys.graph(handle)
+    {
+        return Some(g);
+    }
+    eng.state
+        .borrow()
+        .feel_assets
+        .graphs
+        .get(&handle)
+        .map(|sg| std::sync::Arc::new(sg.asset.clone()))
+}
+
+/// `og.anim.setParams`: resolves parameter names against the entity's
+/// `og.AnimationGraph` asset and writes their 0..32 slots (or arms trigger bits).
+// Re-exported via `bind.rs` + `host_impl/animation.rs` during Track 2C integration.
+#[allow(dead_code)]
+pub fn og_anim_set_params(world: u32, entity: f64, params: Option<&[u8]>) -> Result<(), String> {
+    let eng = engine(world)?;
+    let e = og_ecs::Entity::from_bits(entity as u64);
+    let raw: wire::WireValue = wire::decode(params, "params")?;
+    let wire::WireValue::Object(map) = raw else {
+        return Err("og.anim.setParams: params must be an object mapping names to values".into());
+    };
+    let mut comp = {
+        let w = eng.world()?;
+        w.get::<og_anim::AnimationGraph>(e)
+            .map_err(|err| format!("og.anim.setParams: {}", err.reason()))?
+    };
+    let graph = resolve_graph_asset(&eng, comp.asset).ok_or_else(|| {
+        format!(
+            "og.anim.setParams: graph {} is not registered on this world",
+            comp.asset
+        )
+    })?;
+    let mut updates = Vec::with_capacity(map.len());
+    for (name, value) in &map {
+        let pv = match value {
+            wire::WireValue::Number(n) => og_anim::ParamValue::Float(*n as f32),
+            wire::WireValue::Bool(b) => og_anim::ParamValue::Bool(*b),
+            wire::WireValue::String(s) if s == "trigger" => og_anim::ParamValue::Trigger,
+            other => {
+                return Err(format!(
+                    "og.anim.setParams: parameter '{name}' expects a number, boolean, or \"trigger\" (got {other:?})"
+                ));
+            }
+        };
+        updates.push((name.as_str(), pv));
+    }
+    og_anim::apply_named_params(&graph, &mut comp, updates)
+        .map_err(|err| format!("og.anim.setParams: {}", err.reason()))?;
+    let w = eng.world()?;
+    w.insert(e, comp)
+        .map_err(|err| format!("og.anim.setParams: {}", err.reason()))
+}
+
+/// `og.anim.stateName`: returns the current base-layer state name of the
+/// entity's `og.AnimationGraph`, or `None` if no valid graph/state is active.
+// Re-exported via `bind.rs` + `host_impl/animation.rs` during Track 2C integration.
+#[allow(dead_code)]
+pub fn og_anim_state_name(world: u32, entity: f64) -> Result<Option<String>, String> {
+    let eng = engine(world)?;
+    let e = og_ecs::Entity::from_bits(entity as u64);
+    let comp = {
+        let w = eng.world()?;
+        w.get::<og_anim::AnimationGraph>(e)
+            .map_err(|err| format!("og.anim.stateName: {}", err.reason()))?
+    };
+    let Some(graph) = resolve_graph_asset(&eng, comp.asset) else {
+        return Ok(None);
+    };
+    Ok(og_anim::state_name(&graph, &comp).map(str::to_string))
 }
