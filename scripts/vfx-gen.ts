@@ -43,15 +43,16 @@
 // first frame. Each frame is
 // cropped to one square round everything the effect ever covers, scaled into
 // nine tenths of its cell and faded at the rim, so no frame bleeds into its
-// neighbour. A black background is keyed by brightness; a magenta one by each
+// neighbour. A black background is keyed by brightness; a coloured one (the element's
+// chroma, for the styles that keep dark lines) by each
 // pixel's distance from the colour the frame's rim has in that frame, with
 // what the background mixed into an edge taken back out.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { encodePngBest } from "../packages/engine/src/node/png.ts";
-import { ELEMENTS, FORMS, type Element, type Form } from "./vfx-gen/effects.ts";
-import { BACKGROUND, STYLES, type Style } from "./vfx-gen/styles.ts";
+import { CHROMA, ELEMENTS, FORMS, type Element, type Form } from "./vfx-gen/effects.ts";
+import { background, STYLES, type Style } from "./vfx-gen/styles.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const MODEL = "minimax-h3-cinematic-fast";
@@ -77,11 +78,12 @@ interface Job {
 function prompt(style: Style, e: Effect): string {
   return [
     style.look,
-    `One single effect in the exact centre of the frame on ${BACKGROUND[style.key]}.`,
+    `One single effect in the exact centre of the frame on ${background(style.key === "black" ? "black" : CHROMA[e.element.chroma].says)}.`,
     e.form.action.replace("{matter}", e.element.matter),
+    style.render,
     "Locked static camera: no camera motion, no zoom, no cuts. No ground, no horizon, no characters, no hands, no weapons, no text, no border, no vignette.",
     "The effect fills only the middle half of the frame's height and never reaches the frame's edges; the background stays the same flat colour everywhere, from the first frame to the last.",
-  ].join(" ");
+  ].filter(Boolean).join(" ");
 }
 
 // ── arguments ────────────────────────────────────────────────────────────────
@@ -116,27 +118,31 @@ function backdrop(f: Uint8Array, w: number, h: number): [number, number, number]
   return ring.map((v) => v.sort((p, q) => p - q)[v.length >> 1]! / 255) as [number, number, number];
 }
 
-/** How far a colour stands from the frame's background, 0 the background and 1 the effect. */
-function keyed(r: number, g: number, b: number, bg: [number, number, number]): number {
-  const d = Math.sqrt((r - bg[0]) ** 2 + (g - bg[1]) ** 2 + (b - bg[2]) ** 2);
+/** How far a colour stands from the frame's background, 0 the background and 1 the effect, and the
+ *  background as it is under that pixel: `bg` lit a little more or less (a generated backdrop is flat
+ *  in hue, not in brightness: lighter in the middle, darker at the corners). */
+function keyed(r: number, g: number, b: number, bg: [number, number, number]): [number, [number, number, number]] {
+  const lit = Math.min(1.5, Math.max(0.6, (r * bg[0] + g * bg[1] + b * bg[2]) / (bg[0] ** 2 + bg[1] ** 2 + bg[2] ** 2 + 1e-6)));
+  const under: [number, number, number] = [Math.min(1, bg[0] * lit), Math.min(1, bg[1] * lit), Math.min(1, bg[2] * lit)];
+  const d = Math.sqrt((r - under[0]) ** 2 + (g - under[1]) ** 2 + (b - under[2]) ** 2);
   const apart = Math.min(1, Math.max(0, (d - 0.07) / 0.3));
   // Nothing darker than the background in any channel: the background with light over it, as thin as that light.
   const c = [r, g, b];
-  if (c.some((v, i) => v < bg[i]! - 0.03)) return apart;
+  if (c.some((v, i) => v < bg[i]! - 0.03)) return [apart, under];
   const light = Math.max(...c.map((v, i) => (v - bg[i]!) / (1.001 - bg[i]!)));
-  return Math.min(apart, Math.max(0, light - 0.05) / 0.95);
+  return [Math.min(apart, Math.max(0, light - 0.05) / 0.95), under];
 }
 
 /** How much of the effect each pixel of each frame shows, 0 to 1. */
-function presence(key: Style["key"], rgb: Uint8Array[]): { cover: Float32Array[]; background: number } {
+function presence(key: [number, number, number] | "black", rgb: Uint8Array[]): { cover: Float32Array[]; background: number } {
   const n = rgb[0]!.length / 3;
-  if (key === "magenta") {
+  if (key !== "black") {
     let off = 0;
     const cover = rgb.map((f) => {
       const bg = backdrop(f, LOW[0], LOW[1]);
-      off += Math.sqrt((1 - bg[0]) ** 2 + bg[1] ** 2 + (1 - bg[2]) ** 2);
+      off += Math.sqrt((key[0] - bg[0]) ** 2 + (key[1] - bg[1]) ** 2 + (key[2] - bg[2]) ** 2);
       const c = new Float32Array(n);
-      for (let i = 0; i < n; i++) c[i] = keyed(f[i * 3]! / 255, f[i * 3 + 1]! / 255, f[i * 3 + 2]! / 255, bg);
+      for (let i = 0; i < n; i++) c[i] = keyed(f[i * 3]! / 255, f[i * 3 + 1]! / 255, f[i * 3 + 2]! / 255, bg)[0];
       return c;
     });
     return { cover, background: off / rgb.length };
@@ -167,7 +173,7 @@ interface Facts {
   touches: string[];
   /** Its box's height as a share of the frame's, and how far its centre is from the frame's (shares of the frame's height). */
   extent: number; offCentre: [number, number];
-  /** On black, how bright the background is; on magenta, how far its colour is from magenta. 0 exact. */
+  /** On black, how bright the background is; on a chroma, how far its colour is from the one asked for. 0 exact. */
   background: number;
   /** The share of the window's frames that barely differ from the one before. */
   still: number;
@@ -181,7 +187,7 @@ function measure(style: Style, e: Effect, video: string): Facts {
   const fps = num! / (den || 1);
   const low = frames(video, `scale=${LOW[0]}:${LOW[1]}:flags=area`, LOW[0], LOW[1]);
   if (low.length < 8) fail(`${video}: ${low.length} frames`);
-  const { cover, background } = presence(style.key, low);
+  const { cover, background } = presence(style.key === "black" ? "black" : [...CHROMA[e.element.chroma].rgb], low);
   const n = LOW[0] * LOW[1];
   const energy = cover.map((c) => c.reduce((a, b) => a + b, 0));
   const peak = Math.max(...energy);
@@ -278,9 +284,10 @@ function sheet(style: Style, video: string, facts: Facts): { width: number; heig
         const gain = m > 1e-3 ? Math.min(1, Math.max(0.35, m / 0.85) ** 0.5) / m : 0;
         [r, g, b] = [r * gain, g * gain, b * gain];
       } else {
-        alpha = keyed(r, g, b, bg!);
+        const [apart, under] = keyed(r, g, b, bg!);
+        alpha = apart;
         // An edge is the effect mixed with the background: what the background added goes.
-        if (alpha > 0 && alpha < 1) [r, g, b] = [r, g, b].map((v, c) => Math.min(1, Math.max(0, (v - (1 - alpha) * bg![c]!) / alpha))) as [number, number, number];
+        if (alpha > 0 && alpha < 1) [r, g, b] = [r, g, b].map((v, c) => Math.min(1, Math.max(0, (v - (1 - alpha) * under[c]!) / alpha))) as [number, number, number];
       }
       // The rim of the cell fades, so nothing is cut off hard.
       const rim = Math.min(px, py, inner - 1 - px, inner - 1 - py) / (inner * 0.05);

@@ -11,7 +11,16 @@ export interface Element {
   matter: string;
   /** Its light, linear RGB: the glow and the flash the engine adds. */
   light: [number, number, number];
+  /** The flat background a chroma-keyed style draws it on: of CHROMA, the colour its own are farthest from. */
+  chroma: keyof typeof CHROMA;
 }
+
+/** The backgrounds a chroma-keyed take is drawn on: as a prompt names them, and their colour. */
+export const CHROMA = {
+  magenta: { says: "magenta (#FF00FF)", rgb: [1, 0, 1] },
+  green: { says: "green (#00FF00)", rgb: [0, 1, 0] },
+  blue: { says: "blue (#0000FF)", rgb: [0, 0, 1] },
+} as const;
 
 export interface Form {
   id: string;
@@ -36,17 +45,17 @@ export interface Form {
 }
 
 export const ELEMENTS: readonly Element[] = [
-  { id: "fire", tag: "fire", matter: "fire with a white-yellow core, orange and red flames and a little dark smoke", light: [3, 1.6, 0.5] },
-  { id: "ice", tag: "ice", matter: "ice in pale blue and white: frost, sharp crystals and cold mist", light: [1.2, 2.2, 3] },
-  { id: "lightning", tag: "lightning", matter: "lightning in white and electric yellow-violet: jagged forking bolts and crackling arcs", light: [2.6, 2.4, 3.2] },
-  { id: "poison", tag: "poison", matter: "poison in acid green and sickly purple: bubbling liquid, droplets and toxic vapour", light: [1.2, 2.6, 0.6] },
-  { id: "dark", tag: "dark", matter: "shadow in deep violet and black with a magenta rim: writhing tendrils and smoke", light: [1.6, 0.6, 2.4] },
-  { id: "light", tag: "arcane", matter: "holy light in white and gold: radiant rays, soft halos and drifting motes", light: [3, 2.6, 1.4] },
-  { id: "water", tag: "water", matter: "water in clear blue and white foam: splashing sheets, droplets and spray", light: [0.8, 1.8, 2.8] },
-  { id: "wind", tag: "wind", matter: "wind in pale green-white: curling streaks of air, swirling leaves of light", light: [1.6, 2.4, 2] },
-  { id: "earth", tag: "earth", matter: "earth in brown and ochre: cracked rock, flying stones and dust", light: [2.2, 1.6, 0.9] },
-  { id: "nature", tag: "nature", matter: "nature in leaf green and blossom pink: vines, leaves and petals", light: [1.2, 2.4, 0.9] },
-  { id: "arcane", tag: "arcane", matter: "arcane energy in violet and cyan: glowing runes, rings and sparkling motes", light: [2, 1.2, 3] },
+  { id: "fire", tag: "fire", matter: "fire with a white-yellow core, orange and red flames and a little dark smoke", light: [3, 1.6, 0.5], chroma: "blue" },
+  { id: "ice", tag: "ice", matter: "ice in pale blue and white: frost, sharp crystals and cold mist", light: [1.2, 2.2, 3], chroma: "magenta" },
+  { id: "lightning", tag: "lightning", matter: "lightning in white and electric yellow-violet: jagged forking bolts and crackling arcs", light: [2.6, 2.4, 3.2], chroma: "green" },
+  { id: "poison", tag: "poison", matter: "poison in acid green and sickly yellow: bubbling liquid, droplets and toxic vapour", light: [1.2, 2.6, 0.6], chroma: "blue" },
+  { id: "dark", tag: "dark", matter: "shadow in deep violet and black with a pale violet rim: writhing tendrils and smoke", light: [1.6, 0.6, 2.4], chroma: "green" },
+  { id: "light", tag: "arcane", matter: "holy light in white and gold: radiant rays, soft halos and drifting motes", light: [3, 2.6, 1.4], chroma: "blue" },
+  { id: "water", tag: "water", matter: "water in clear blue and white foam: splashing sheets, droplets and spray", light: [0.8, 1.8, 2.8], chroma: "magenta" },
+  { id: "wind", tag: "wind", matter: "wind in pale green-white: curling streaks of air, swirling leaves of light", light: [1.6, 2.4, 2], chroma: "magenta" },
+  { id: "earth", tag: "earth", matter: "earth in brown and ochre: cracked rock, flying stones and dust", light: [2.2, 1.6, 0.9], chroma: "blue" },
+  { id: "nature", tag: "nature", matter: "nature in leaf green and blossom pink: vines, leaves and petals", light: [1.2, 2.4, 0.9], chroma: "blue" },
+  { id: "arcane", tag: "arcane", matter: "arcane energy in violet and cyan: glowing runes, rings and sparkling motes", light: [2, 1.2, 3], chroma: "green" },
 ];
 
 export const FORMS: readonly Form[] = [
