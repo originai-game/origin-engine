@@ -907,6 +907,10 @@ pub(crate) struct SpriteState {
     pub(crate) sprite_glow_pipeline: Deferred<wgpu::RenderPipeline>,
     pub(crate) msdf_pipeline: Sampled<wgpu::RenderPipeline>,
     pub(crate) sprite_fx_layout: wgpu::BindGroupLayout,
+    /// Cached per-view sprite effect bind groups (`light_map`, `sprite_fx_buffer`, `light_dir`).
+    pub(crate) view_fx_cache: std::cell::RefCell<
+        crate::gpu::bind_cache::BindCache<(wgpu::TextureView, wgpu::Buffer, wgpu::TextureView)>,
+    >,
     pub(crate) sprite_fx_buffer: wgpu::Buffer,
     pub(crate) sprite_buffer: wgpu::Buffer,
     /// What `sprite_buffer` holds: a frame writes only the instances that

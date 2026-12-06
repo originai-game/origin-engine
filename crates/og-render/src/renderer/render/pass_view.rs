@@ -505,28 +505,38 @@ impl Pass for ViewPass {
             })
             .collect();
         // Each view's sprite effect group: its 2D light map (white
-        // without 2D lighting) and its image's size.
+        // without 2D lighting) and its image's size, cached per view.
+        let mut view_fx_cache = r.sprite.view_fx_cache.borrow_mut();
+        view_fx_cache.begin_frame();
         frame.sprite_fx = view_plans
             .iter()
             .map(|p| {
                 let slot = r.views.slots[p.index].as_ref().expect("written");
-                bind_group(
-                    &r.device,
-                    "sprite fx (view)",
-                    &r.sprite.sprite_fx_layout,
-                    &[
-                        wgpu::BindingResource::TextureView(
-                            slot.light_map.as_ref().map_or(&r.default_white, |(_, v)| v),
-                        ),
-                        wgpu::BindingResource::Sampler(&r.sprite.sprite_sampler),
-                        slot.sprite_fx_buffer.as_entire_binding(),
-                        wgpu::BindingResource::TextureView(
-                            slot.light_dir.as_ref().unwrap_or(&r.post.black),
-                        ),
-                    ],
-                )
+                let light_map = slot.light_map.as_ref().map_or(&r.default_white, |(_, v)| v);
+                let light_dir = slot.light_dir.as_ref().unwrap_or(&r.post.black);
+                let key = (
+                    light_map.clone(),
+                    slot.sprite_fx_buffer.clone(),
+                    light_dir.clone(),
+                );
+                view_fx_cache
+                    .get_or_insert_with(key, || {
+                        bind_group(
+                            &r.device,
+                            "sprite fx (view)",
+                            &r.sprite.sprite_fx_layout,
+                            &[
+                                wgpu::BindingResource::TextureView(light_map),
+                                wgpu::BindingResource::Sampler(&r.sprite.sprite_sampler),
+                                slot.sprite_fx_buffer.as_entire_binding(),
+                                wgpu::BindingResource::TextureView(light_dir),
+                            ],
+                        )
+                    })
+                    .clone()
             })
             .collect();
+        drop(view_fx_cache);
         // Each view's particle and line groups over its own camera's
         // uniforms (views.rs).
         frame.particle_groups = view_plans

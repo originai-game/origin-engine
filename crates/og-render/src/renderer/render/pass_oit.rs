@@ -568,15 +568,27 @@ impl Renderer {
         let Some((layout, pipeline)) = self.oit.resolver.get(samples, None) else {
             return 0;
         };
-        let resources = [
-            wgpu::BindingResource::TextureView(self.graph.view("oit.accum")),
-            wgpu::BindingResource::TextureView(self.graph.view("oit.reveal")),
-            wgpu::BindingResource::TextureView(self.graph.view("oit.front")),
-            wgpu::BindingResource::TextureView(self.graph.view("oit.emit")),
-        ];
-        let group = bind_group(&self.device, "oit resolve", layout, &resources);
+        let accum = self.graph.view("oit.accum");
+        let reveal = self.graph.view("oit.reveal");
+        let front = self.graph.view("oit.front");
+        let emit = self.graph.view("oit.emit");
+        let key = (
+            layout.clone(),
+            [accum.clone(), reveal.clone(), front.clone(), emit.clone()],
+            None,
+        );
+        let mut cache = self.oit.resolve_cache.borrow_mut();
+        let group = cache.get_or_insert_with(key, || {
+            let resources = [
+                wgpu::BindingResource::TextureView(accum),
+                wgpu::BindingResource::TextureView(reveal),
+                wgpu::BindingResource::TextureView(front),
+                wgpu::BindingResource::TextureView(emit),
+            ];
+            bind_group(&self.device, "oit resolve", layout, &resources)
+        });
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
         1
     }
@@ -607,18 +619,34 @@ impl Renderer {
         let Some((layout, pipeline)) = self.oit.resolver.get(samples, list_limit) else {
             return 0;
         };
-        let mut resources = vec![
-            wgpu::BindingResource::TextureView(self.graph.view("oit.accum")),
-            wgpu::BindingResource::TextureView(self.graph.view("oit.reveal")),
-            wgpu::BindingResource::TextureView(self.graph.view("oit.front")),
-            wgpu::BindingResource::TextureView(self.graph.view("oit.emit")),
-        ];
-        if list {
+        let accum = self.graph.view("oit.accum");
+        let reveal = self.graph.view("oit.reveal");
+        let front = self.graph.view("oit.front");
+        let emit = self.graph.view("oit.emit");
+        let list_extra = list.then(|| {
+            let depth = self.graph.view("depth");
             let arena = self.oit.arena.as_ref().expect("a list frame's arena");
-            resources.push(wgpu::BindingResource::TextureView(self.graph.view("depth")));
-            resources.push(arena.buffer.as_entire_binding());
-        }
-        let group = bind_group(&self.device, "oit resolve", layout, &resources);
+            (depth, &arena.buffer)
+        });
+        let key = (
+            layout.clone(),
+            [accum.clone(), reveal.clone(), front.clone(), emit.clone()],
+            list_extra.map(|(d, b)| (d.clone(), b.clone())),
+        );
+        let mut cache = self.oit.resolve_cache.borrow_mut();
+        let group = cache.get_or_insert_with(key, || {
+            let mut resources = vec![
+                wgpu::BindingResource::TextureView(accum),
+                wgpu::BindingResource::TextureView(reveal),
+                wgpu::BindingResource::TextureView(front),
+                wgpu::BindingResource::TextureView(emit),
+            ];
+            if let Some((depth, buffer)) = list_extra {
+                resources.push(wgpu::BindingResource::TextureView(depth));
+                resources.push(buffer.as_entire_binding());
+            }
+            bind_group(&self.device, "oit resolve", layout, &resources)
+        });
         let view = if self.samples > 1 {
             self.graph.view("hdr-msaa")
         } else {
@@ -653,7 +681,7 @@ impl Renderer {
             multiview_mask: None,
         });
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
         1
     }

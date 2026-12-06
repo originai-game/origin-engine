@@ -596,6 +596,12 @@ pub(crate) enum LitModule {
     PhysicalShader(usize),
 }
 
+pub(crate) type OitResolveKey = (
+    wgpu::BindGroupLayout,
+    [wgpu::TextureView; 4],
+    Option<(wgpu::TextureView, wgpu::Buffer)>,
+);
+
 /// The order-independent passes' state: the resolved mode, the frame
 /// group layout with the arena (linked lists), the arena, the resolve
 /// and the participants' OIT pipelines, made at first use.
@@ -612,6 +618,9 @@ pub(crate) struct OitState {
     pub frame_list_layout: Option<wgpu::BindGroupLayout>,
     pub arena: Option<Arena>,
     pub resolver: Resolver,
+    /// Cached resolve bind group reused across frames until targets/arena/layout change.
+    pub resolve_cache:
+        std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<OitResolveKey>>,
     /// Made on the compile workers natively, as the variant for a frame's
     /// features and the full one (pipeline_features.rs).
     pub pipelines: std::collections::HashMap<
@@ -651,6 +660,7 @@ impl OitState {
             frame_list_layout,
             arena: None,
             resolver: Resolver::default(),
+            resolve_cache: Default::default(),
             pipelines: Default::default(),
             layouts: Default::default(),
         }

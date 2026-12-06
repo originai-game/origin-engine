@@ -232,6 +232,7 @@ impl Renderer {
             );
             clouds::CloudsLow {
                 sky: sky_state(&sky_low_pl, "vs_sky", "fs_sky_look_low"),
+                sky_cache: Default::default(),
                 over_opaque,
                 over_opaque_layout,
                 over_opaque_cache: Default::default(),

@@ -481,26 +481,20 @@ impl Renderer {
         pass.set_bind_group(2, fx_group, &[]);
         // The clouds the cloud pass marched at half the frame's size, when it ran (pass_clouds.rs): the sky draws
         // them from there.
-        let clouds_low = self.graph.try_view("clouds").map(|clouds| {
-            bind_group(
-                &self.device,
-                "clouds low",
-                &self.sky.clouds_low.layout,
-                &[wgpu::BindingResource::TextureView(clouds)],
-            )
-        });
+        let clouds_view = self.graph.try_view("clouds");
+        let has_clouds_low = clouds_view.is_some();
         // A grounded ground that takes shadows (ground_heights.rs): its own
         // pipeline, the cloud pass's clouds and its openness as group 2.
         let ground = ground_heights::wanted(scene)
             .then(|| {
-                let clouds = self.graph.try_view("clouds").unwrap_or(&self.post.black);
+                let clouds = clouds_view.unwrap_or(&self.post.black);
                 self.sky.ground.group(&self.device, clouds)
             })
             .flatten();
         let use_ground = matches!(scene.lighting.background(), Background::Sky) && ground.is_some();
         let sky = match scene.lighting.background() {
             Background::Sky if use_ground => self.sky.ground.pipeline.get(),
-            _ if clouds_low.is_some() => self.sky.clouds_low.sky.get(),
+            _ if has_clouds_low => self.sky.clouds_low.sky.get(),
             Background::Sky | Background::Color(_) => self.sky.sky_pipeline.get(),
             Background::Procedural => self.sky.sky_look_pipeline.get(),
         }
@@ -570,11 +564,20 @@ impl Renderer {
             pass.set_bind_group(1, sky_group, &[]);
             if use_ground && let Some(ground) = &ground {
                 pass.set_bind_group(2, ground, &[]);
-            } else if let Some(clouds_low) = &clouds_low {
-                pass.set_bind_group(2, clouds_low, &[]);
+            } else if let Some(clouds) = clouds_view {
+                let mut cache = self.sky.clouds_low.sky_cache.borrow_mut();
+                let group = cache.get_or_insert_with(clouds.clone(), || {
+                    bind_group(
+                        &self.device,
+                        "clouds low",
+                        &self.sky.clouds_low.layout,
+                        &[wgpu::BindingResource::TextureView(clouds)],
+                    )
+                });
+                pass.set_bind_group(2, group, &[]);
             }
             pass.draw(0..3, 0..1);
-            if clouds_low.is_some() || use_ground {
+            if has_clouds_low || use_ground {
                 // The effects' back for what follows.
                 pass.set_bind_group(2, fx_group, &[]);
             }
@@ -597,7 +600,7 @@ impl Renderer {
         }
         // Without water, composite depth-aware clouds over opaque terrain/meshes
         // before any transmission copy so glass canopies refract the cloud sea.
-        if !water_copy && clouds_low.is_some() {
+        if !water_copy && has_clouds_low {
             stats.draw_calls += draw_clouds_over_opaque(&mut pass, self.graph.try_view("lindepth"));
         }
         if split {
@@ -678,7 +681,7 @@ impl Renderer {
             }
             // With water, the depth-aware clouds over the opaque surfaces and
             // the water's (so what the water refracts stays clear).
-            if water_copy && clouds_low.is_some() {
+            if water_copy && has_clouds_low {
                 stats.draw_calls +=
                     draw_clouds_over_opaque(&mut pass, self.graph.try_view("lindepth"));
             }

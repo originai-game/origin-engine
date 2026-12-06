@@ -34,6 +34,8 @@ pub(crate) struct CloudsLow {
     /// The procedural sky drawn at the frame's size under the cloud target's clouds, in place of
     /// `SkyState::sky_look_pipeline`.
     pub sky: crate::deferred::Sampled<wgpu::RenderPipeline>,
+    /// Cached group 2 binding the low-res cloud target for `sky`.
+    pub sky_cache: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>>,
     /// Depth-aware bilateral composite drawing clouds OVER opaque/water pixels (`depth_compare: Less`).
     pub over_opaque: crate::deferred::Sampled<wgpu::RenderPipeline>,
     pub over_opaque_cache: std::cell::RefCell<

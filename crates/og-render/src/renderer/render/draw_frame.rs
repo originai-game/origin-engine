@@ -15,6 +15,14 @@ impl Renderer {
         if let Some(stale) = scene.stale_handle() {
             return Err(RenderError::InvalidHandle(stale));
         }
+        // Fork s70: a covered surface needs neither CPU frame preparation nor
+        // GPU uploads for a canvas nobody sees. RetainedUpload snapshots and
+        // scene sync versions catch up cleanly on the first uncovered frame.
+        if matches!(target, RenderTarget::Surface)
+            && COVERED.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Ok(FrameStats::default());
+        }
         // A display frame draws without what still compiles; every other
         // frame, a capture's among them, waits for it (gpu/deferred.rs).
         // So does a renderer's first frame natively: the host shows it,
@@ -1228,17 +1236,6 @@ impl Renderer {
             ui_uniform: uploads.ui_uniform,
             glass_on,
         });
-        // Fork s70: a covered surface's frame ends prepared: its passes would
-        // only be decoded and validated by the browser's GPU process for a
-        // canvas nobody sees.
-        if matches!(target, RenderTarget::Surface)
-            && COVERED.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            if let Some(gc) = self.visibility.gpu_cull.as_mut().filter(|_| cull.gpu_cull) {
-                gc.dropped();
-            }
-            return Ok(FrameStats::default());
-        }
         let surface_frame = match target {
             RenderTarget::Surface => {
                 let (surface, config) = self.surface.as_ref().ok_or_else(|| {
@@ -1271,9 +1268,17 @@ impl Renderer {
                         Some((t, view, twin))
                     }
                     wgpu::CurrentSurfaceTexture::Occluded => {
+                        if let Some(gc) = self.visibility.gpu_cull.as_mut().filter(|_| cull.gpu_cull)
+                        {
+                            gc.dropped();
+                        }
                         return Err(RenderError::SurfaceOccluded);
                     }
                     other => {
+                        if let Some(gc) = self.visibility.gpu_cull.as_mut().filter(|_| cull.gpu_cull)
+                        {
+                            gc.dropped();
+                        }
                         if let Some(reason) = self.lost() {
                             return Err(RenderError::DeviceLost(reason));
                         }

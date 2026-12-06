@@ -159,6 +159,7 @@ impl SpriteState {
             sprite_glow_pipeline,
             msdf_pipeline,
             sprite_fx_layout,
+            view_fx_cache: std::cell::RefCell::new(crate::gpu::bind_cache::BindCache::new(60)),
             sprite_fx_buffer,
             sprite_buffer,
             sprite_upload: Default::default(),
