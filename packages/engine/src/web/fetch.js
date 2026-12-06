@@ -1,10 +1,9 @@
-// One transport policy for the web host, including synchronous split-wasm
-// placeholders. Plain JS so the unbundled rayon pool imports this same code.
-// Four asynchronous bodies plus one reserved synchronous body stay below
-// Stage's six per-thread streams, leaving one for browser-owned scripts or
-// serial offline precaching.
-// The reservation matters: a blocking placeholder must never wait for an
-// asynchronous body whose reader runs on its own blocked Worker.
+// One async transport policy for the web host and rayon pool Workers.
+// Plain JS so the unbundled rayon pool imports this same code.
+// Four asynchronous bodies stay below Stage's six per-thread streams, leaving
+// room for browser-owned scripts or serial offline precaching.
+// Zero synchronous XHR: all capability WASM modules load
+// asynchronously during 4-track Parallel DAG Web Boot.
 export const FETCH_CONCURRENCY = 4;
 export const FETCH_DEADLINE_MS = 300_000;
 const ATTEMPTS = 6;
@@ -13,28 +12,28 @@ let active = 0;
 
 export function fetchState(state) {
   if (state) shared = new Int32Array(state);
-  else if (!shared && typeof SharedArrayBuffer === "function") shared = new Int32Array(new SharedArrayBuffer(8));
+  else if (!shared && typeof SharedArrayBuffer === "function") shared = new Int32Array(new SharedArrayBuffer(4));
   return shared?.buffer;
 }
 
-function enter(sync) {
+function enter() {
   fetchState();
   if (!shared) {
-    if (!sync && active >= FETCH_CONCURRENCY) return false;
-    if (!sync) active++;
+    if (active >= FETCH_CONCURRENCY) return false;
+    active++;
     return true;
   }
-  const index = sync ? 1 : 0;
-  const limit = sync ? 1 : FETCH_CONCURRENCY;
-  const n = Atomics.load(shared, index);
-  return n < limit && Atomics.compareExchange(shared, index, n, n + 1) === n;
+  const n = Atomics.load(shared, 0);
+  return n < FETCH_CONCURRENCY && Atomics.compareExchange(shared, 0, n, n + 1) === n;
 }
 
-function leave(sync) {
+function leave() {
   if (shared) {
-    Atomics.sub(shared, sync ? 1 : 0, 1);
-    Atomics.notify(shared, sync ? 1 : 0);
-  } else if (!sync) active--;
+    Atomics.sub(shared, 0, 1);
+    Atomics.notify(shared, 0);
+  } else {
+    active--;
+  }
 }
 
 function delay(attempt, retryAfter) {
@@ -76,7 +75,7 @@ export async function fetchResource(url, init = {}, progress) {
   let attempt = 0;
   try {
     for (; attempt < ATTEMPTS; attempt++) {
-      while (!enter(false)) await pause(10, signal);
+      while (!enter()) await pause(10, signal);
       let response;
       let retryAfter = null;
       let invalidIntegrity = false;
@@ -125,11 +124,9 @@ export async function fetchResource(url, init = {}, progress) {
       } catch (e) {
         if (!invalidIntegrity) status = 0;
         cause = e;
-        // A read can fail after headers; abandoning it must also release the
-        // upstream stream before another attempt acquires a slot.
         if (response?.body && !response.body.locked) await response.body.cancel().catch(() => {});
       } finally {
-        leave(false);
+        leave();
       }
       progress?.(0, 0);
       if (!retry(status) || attempt === ATTEMPTS - 1) break;
@@ -159,7 +156,7 @@ export async function fetchResourceStream(url, init = {}, progress) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw failure(url, status, attempt, "deadline exceeded");
       const signal = outer ? AbortSignal.any([outer, AbortSignal.timeout(remaining)]) : AbortSignal.timeout(remaining);
-      while (!enter(false)) await pause(10, signal);
+      while (!enter()) await pause(10, signal);
       let retryAfter = null;
       let response;
       let handedOff = false;
@@ -174,7 +171,7 @@ export async function fetchResourceStream(url, init = {}, progress) {
           const release = () => {
             if (released) return;
             released = true;
-            leave(false);
+            leave();
           };
           const ts = new TransformStream({
             transform(chunk, controller) {
@@ -187,7 +184,6 @@ export async function fetchResourceStream(url, init = {}, progress) {
             },
           });
           const body = response.body.pipeThrough(ts);
-          // Also release the concurrency slot if the downstream consumer cancels early.
           const wrapped = new ReadableStream({
             async start(controller) {
               const reader = body.getReader();
@@ -229,7 +225,7 @@ export async function fetchResourceStream(url, init = {}, progress) {
         cause = e;
         if (response?.body && !response.body.locked) await response.body.cancel().catch(() => {});
       } finally {
-        if (!handedOff) leave(false);
+        if (!handedOff) leave();
       }
       progress?.(0, 0);
       if (!retry(status) || attempt === ATTEMPTS - 1) break;
@@ -237,46 +233,4 @@ export async function fetchResourceStream(url, init = {}, progress) {
     }
   } catch (e) { cause = e; }
   throw failure(url, status, Math.min(attempt, ATTEMPTS - 1), cause);
-}
-
-// A synchronous placeholder already blocks its Worker. Atomics.wait sleeps
-// without burning CPU on isolated pages (all lanes pages); without SAB the
-// host still supports synchronous lazy modules, with the same bounded delay.
-function sleep(ms) {
-  if (shared) Atomics.wait(shared, 1, Atomics.load(shared, 1), ms);
-  else { const until = Date.now() + ms; while (Date.now() < until) { /* blocking host */ } }
-}
-
-export function fetchResourceSync(url) {
-  url = String(url).replaceAll("#", "%23");
-  const until = Date.now() + FETCH_DEADLINE_MS;
-  let status = 0;
-  let cause;
-  let attempt = 0;
-  for (; attempt < ATTEMPTS; attempt++) {
-    while (!enter(true)) {
-      if (Date.now() >= until) throw failure(url, status, attempt, "deadline exceeded");
-      sleep(10);
-    }
-    let retryAfter = null;
-    try {
-      const x = new XMLHttpRequest();
-      x.open("GET", url, false);
-      x.responseType = "arraybuffer";
-      x.timeout = Math.max(1, until - Date.now());
-      x.send();
-      status = x.status;
-      if (status >= 200 && status < 300) return x.response;
-      retryAfter = x.getResponseHeader("retry-after");
-      cause = undefined;
-    } catch (e) { status = 0; cause = e; }
-    finally { leave(true); }
-    if (!retry(status) || attempt === ATTEMPTS - 1) break;
-    const wait = delay(attempt, retryAfter);
-    if (Date.now() + wait >= until) { cause = "retry exceeds deadline"; break; }
-    // Notifications from other streams cannot shorten Retry-After.
-    const wake = Date.now() + wait;
-    while (Date.now() < wake) sleep(wake - Date.now());
-  }
-  throw failure(url, status, attempt, cause);
 }

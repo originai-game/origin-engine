@@ -157,10 +157,9 @@ impl Hooks for WebHooks {
     }
 
     fn prefetch_modules(&self, modules: &[String]) {
-        crate::MODULE_PREFETCHER.with(|f| {
+        crate::CAPABILITY_PREFETCHER.with(|f| {
             if let Some(prefetch) = &*f.borrow() {
                 let names = wire::encode_value(modules);
-                // A failed prefetch is the first call's to load or report.
                 let _ = prefetch.call1(&JsValue::NULL, &js_sys::Uint8Array::from(names.as_slice()));
             }
         });

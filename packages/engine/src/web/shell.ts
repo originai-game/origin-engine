@@ -104,8 +104,8 @@ export interface ShellOptions {
    * device has the cores for it (laneChoice).
    */
   readonly lanes?: { readonly glue: string; readonly wasm: string; readonly bytes?: number };
-  /** A split engine's modules (StartMessage `modules`, docs/web-export.md §Modules). */
-  readonly modules?: Start["modules"];
+  /** Explicit async capability sidecars (`og-cap-*.wasm`, StartMessage `capabilities`). */
+  readonly capabilities?: Start["capabilities"];
   /** A replay seed; omitted is GameDesc.seed. */
   readonly seed?: number;
   /** Tick and render with the display (default true); false leaves ticks to `call("advance", n)`. */

@@ -19,7 +19,7 @@
 //   stream instead, with its codec string and its avcC or hvcC record, and
 //   WebCodecs plays it the same way.
 // - Otherwise rav1d built for wasm32-wasip1 (crates/og-video-wasm,
-//   dist/av1/og-av1.wasm), fetched only then, in a Worker of its own running
+//   dist/av1/og-cap-av1.wasm), fetched only then, in a Worker of its own running
 //   `av1WorkerSource()` (av1/av1-worker.js beside a built page, else a
 //   `blob:` copy); it answers packed I420 planes, which become a VideoFrame
 //   the browser converts on the GPU.
@@ -54,7 +54,7 @@ export function planStep(n: number, keys: ArrayLike<number>, pos: number, has: (
 }
 
 /**
- * The rav1d wasm module (`og-av1.wasm`, a WASI reactor) instantiated from
+ * The rav1d wasm module (`og-cap-av1.wasm`, a WASI reactor) instantiated from
  * its bytes, with the few WASI calls rav1d's std makes answered here: a
  * monotonic clock, its log to the console, no environment. Self-contained:
  * the fallback decoder Worker's source includes it (and `bun` runs it in
@@ -205,8 +205,8 @@ export interface VideoDecoderChoice {
  */
 export const FALLBACK_MAX = { width: 1280, height: 720 } as const;
 
-/** The fallback module in the package (a built page passes `av1/og-av1.wasm` beside it). */
-export const FALLBACK_URL = new URL("../../dist/av1/og-av1.wasm", import.meta.url).href;
+/** The fallback module in the package (a built page passes `av1/og-cap-av1.wasm` beside it). */
+export const FALLBACK_URL = new URL("../../dist/av1/og-cap-av1.wasm", import.meta.url).href;
 
 /** Which decoder this browser plays AV1 with, and which renditions' codecs WebCodecs decodes. */
 export async function chooseDecoder(): Promise<VideoDecoderChoice> {
@@ -609,7 +609,7 @@ export class VideoStreams {
   failure: string | null = null;
 
   readonly choice: VideoDecoderChoice;
-  /** The fallback module's URL (dist/av1/og-av1.wasm, or av1/og-av1.wasm beside a built page). */
+  /** The fallback module's URL (dist/av1/og-cap-av1.wasm, or av1/og-cap-av1.wasm beside a built page). */
   readonly fallbackUrl: string;
 
   /** The fallback Worker's script (av1/av1-worker.js beside a built page); null: a `blob:` copy of `av1WorkerSource()`. */

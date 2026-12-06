@@ -185,21 +185,16 @@ fi
 # step_wasm_build, OG_WASM_VARIANTS): `dev` has no publish or lanes module,
 # so dist/web-publish* stay empty and the tests that load them skip.
 variants="${OG_WASM_VARIANTS:-$(cat "$gate_wasm/variants" 2>/dev/null || echo all)}"
-# A split module (scripts/gate/commands.sh wasm_split, docs/web-export.md
-# §Modules): its primary over the whole module, and its modules beside it in
-# modules/ (a lanes module's in modules-lanes/). A build without
-# wasm-split's output ships whole.
-use_split() {
-  [ -d "$gate_wasm/split/$1" ] || {
-    if [ "${OG_RELEASE:-}" = 1 ] || [ "${OG_GATE:-}" = 1 ]; then
-      echo "build.sh: $gate_wasm/split/$1 is missing; release and gate builds require wasm-split output (scripts/install-tools.sh installs wasm-split)" >&2
-      exit 1
+# Copy explicit async capability WASM sidecars (`og-cap-*.wasm`) beside the
+# core publish module in dist/web-publish/capabilities/.
+copy_capabilities() {
+  mkdir -p "$here/dist/$1/capabilities"
+  for cap in physics3d nav procgen story motion; do
+    src="$gate_modules/og_cap_${cap}.wasm"
+    if [ -f "$src" ]; then
+      cp "$src" "$here/dist/$1/capabilities/og-cap-${cap}.wasm"
     fi
-    echo "build.sh: $gate_wasm/split/$1 is missing, so dist/$2 ships $1 whole (scripts/install-tools.sh installs wasm-split)" >&2
-    return 0
-  }
-  for f in "$gate_wasm/split/$1"/*_bg.wasm; do cp "$f" "$here/dist/$2/"; done
-  for d in "$gate_wasm/split/$1"/modules*; do rm -rf "$here/dist/$2/$(basename "$d")"; cp -R "$d" "$here/dist/$2/"; done
+  done
 }
 if [ -f "$gate_wasm/bindgen/og_host_web/origin-engine_bg.wasm" ] \
     && { [ -f "$gate_modules/og_host_web-publish.wasm" ] || [ "$variants" = dev ]; }; then
@@ -209,7 +204,7 @@ if [ -f "$gate_wasm/bindgen/og_host_web/origin-engine_bg.wasm" ] \
   [ "$variants" != dev ] || exit 0
   cp "$gate_wasm/bindgen/og_host_web-publish/"* "$here/dist/web-publish/"
   cp "$gate_modules/og_host_web-publish.wasm" "$here/dist/web-publish/origin-engine_bg.wasm"
-  use_split og_host_web-publish web-publish
+  copy_capabilities web-publish
   # The gate builds the lanes variant whenever scripts/wasm-crates.txt
   # marks og-host-web `lanes`; without it every publish build here would
   # quietly ship single-threaded, so a missing one stops the build.
@@ -222,7 +217,6 @@ if [ -f "$gate_wasm/bindgen/og_host_web/origin-engine_bg.wasm" ] \
       cp "$gate_modules/og_host_web-$1.wasm" "$here/dist/$2/origin-engine-lanes_bg.wasm"
       # The pool Workers start the glue with its single-object init (scripts/rayon-worker.sh).
       sh "$here/scripts/rayon-worker.sh" "$here/dist/$2"
-      use_split "og_host_web-$1" "$2"
     elif [ -n "$lanes_expected" ]; then
       echo "build.sh: $gate_modules/og_host_web-$1.wasm is missing; prepare all lanes variants again (docs/ci.md §Toolchain)" >&2
       [ "${OG_WASM_STALE:-0}" = 1 ] || exit 1

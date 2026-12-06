@@ -94,6 +94,11 @@ const LAYERS: &[(&str, &[&str])] = &[
     (
         "hosts",
         &[
+            "og-cap-motion",
+            "og-cap-nav",
+            "og-cap-physics3d",
+            "og-cap-procgen",
+            "og-cap-story",
             "og-host-c",
             "og-host-node",
             "og-host-web",

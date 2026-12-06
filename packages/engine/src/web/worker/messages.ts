@@ -8,7 +8,7 @@ import type { AudioLatencyMessage, AudioMessage } from "../audio.ts";
 import type { InjectedInput } from "../input.ts";
 import type { RpcRings } from "../rpc-ring.ts";
 import type { SessionGrant } from "./shared.ts";
-import type { EngineModules } from "../split.ts";
+import type { CapabilitySpec } from "../capabilities.ts";
 
 export interface Start {
   type: "start";
@@ -24,11 +24,11 @@ export interface Start {
   /** Why the shell did not choose lanes, reported back in ready. */
   lanesWhy?: string;
   /**
-   * A split engine's modules (docs/web-export.md §Modules): where the
-   * single-threaded and the lanes module's are, and the ones the game
-   * references, fetched beside the primary. Absent: an unsplit engine.
+   * Explicit async capability sidecars (`og-cap-*.wasm`) declared in
+   * `manifest.json` / `og-config`, preloaded concurrently during 4-track
+   * Parallel DAG Web Boot before tick 0.
    */
-  modules?: { single: EngineModules; lanes?: EngineModules };
+  capabilities?: CapabilitySpec;
   canvas?: OffscreenCanvas;
   /** A headless WebGPU texture target instead of a transferred canvas. */
   offscreen?: { width: number; height: number };
@@ -55,7 +55,7 @@ export interface Start {
   contentLater?: boolean;
   /** The Basis transcoder's script and module. */
   basis?: { js: string; wasm: string };
-  /** The rav1d fallback decoder's module URL (dist/av1/og-av1.wasm by default). */
+  /** The rav1d fallback decoder's module URL (dist/av1/og-cap-av1.wasm by default). */
   av1?: string;
   /**
    * The decoder Workers' scripts on the page's origin (a built page's audio-decoder.js and

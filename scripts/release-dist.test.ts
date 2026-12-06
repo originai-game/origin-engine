@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { finish, writeCreation, writeLooks, writeVfxArchives, writeWasmModules, type Slot } from "./release-dist.ts";
+import { finish, writeCreation, writeLooks, writeVfxArchives, writeWasmCapabilities, type Slot } from "./release-dist.ts";
 import { createHash } from "node:crypto";
 
 const fixture = join(import.meta.dir, "../tests/fixtures/vfx-release");
@@ -27,16 +27,39 @@ describe("vfx archives", () => {
     const vfx = writeVfxArchives(dir, "0.2.3", fixture);
     const symbols = "origingame-engine-wasm-symbols-0.2.3.tgz";
     writeFileSync(join(dir, symbols), "matching named modules");
-    // A split engine module in the engine package: copied under the platform's
-    // wasm route, signed, and its listing told where it is served.
-    const engine = scratch("og-wasm-modules-");
-    mkdirSync(join(engine, "dist/web-publish/modules"), { recursive: true });
-    const module = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
-    const hash = createHash("sha256").update(module).digest("hex");
-    writeFileSync(join(engine, `dist/web-publish/modules/physics.${hash.slice(0, 12)}.wasm`), module);
-    writeFileSync(join(engine, "dist/web-publish/modules/modules.json"), JSON.stringify({ physics: { file: `modules/physics.${hash.slice(0, 12)}.wasm`, bytes: 8, sha256: hash } }));
-    expect(writeWasmModules(engine, dir, "0.2.3")).toEqual([`wasm/publish/physics.${hash.slice(0, 12)}.wasm`]);
-    expect(JSON.parse(readFileSync(join(engine, "dist/web-publish/modules/modules.json"), "utf8")).physics.base).toBe("https://origingame.ai/downloads/engine/0.2.3/wasm/publish/");
+    // Modular WASM core + async capability sidecars in the engine package:
+    // copied under wasm/, written to manifest.json's `wasm` section, and signed.
+    const engine = scratch("og-wasm-caps-");
+    mkdirSync(join(engine, "dist/web-publish/capabilities"), { recursive: true });
+    mkdirSync(join(engine, "dist/av1"), { recursive: true });
+    const coreBytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+    const lanesBytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 1]);
+    const physBytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 2]);
+    const av1Bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 3]);
+    const coreHash = createHash("sha256").update(coreBytes).digest("hex");
+    const lanesHash = createHash("sha256").update(lanesBytes).digest("hex");
+    const physHash = createHash("sha256").update(physBytes).digest("hex");
+    const av1Hash = createHash("sha256").update(av1Bytes).digest("hex");
+    writeFileSync(join(engine, "dist/web-publish/origin-engine_bg.wasm"), coreBytes);
+    writeFileSync(join(engine, "dist/web-publish/origin-engine-lanes_bg.wasm"), lanesBytes);
+    writeFileSync(join(engine, "dist/web-publish/capabilities/og-cap-physics3d.wasm"), physBytes);
+    writeFileSync(join(engine, "dist/av1/og-cap-av1.wasm"), av1Bytes);
+    const wasmPack = writeWasmCapabilities(engine, dir, "0.2.3");
+    expect(wasmPack.wasm).toEqual({
+      core: `og-core.${coreHash.slice(0, 12)}.wasm`,
+      lanesCore: `og-core-lanes.${lanesHash.slice(0, 12)}.wasm`,
+      capabilities: {
+        physics3d: `og-cap-physics3d.${physHash.slice(0, 12)}.wasm`,
+        av1: `og-cap-av1.${av1Hash.slice(0, 12)}.wasm`,
+      },
+    });
+    expect(wasmPack.files).toEqual([
+      `wasm/og-cap-av1.${av1Hash.slice(0, 12)}.wasm`,
+      `wasm/og-cap-physics3d.${physHash.slice(0, 12)}.wasm`,
+      `wasm/og-core-lanes.${lanesHash.slice(0, 12)}.wasm`,
+      `wasm/og-core.${coreHash.slice(0, 12)}.wasm`,
+    ]);
+    expect(JSON.parse(readFileSync(join(engine, "dist/web-publish/capabilities/capabilities.json"), "utf8")).physics3d.base).toBe("https://origingame.ai/downloads/engine/0.2.3/wasm/");
     const drawn = drawLooks(dir, "0.2.3", "0".repeat(40));
     const defaultPreview = join(dir, "previews/realistic-default.webp");
     rmSync(defaultPreview);
@@ -44,11 +67,12 @@ describe("vfx archives", () => {
     writeFileSync(defaultPreview, "realistic");
     const { looks, filled } = drawn.looks();
     const creation = writeCreation(dir, "0.2.3", { previews: filled });
-    finish(dir, "0.2.3", "0".repeat(40), "2026-11-07T00:00:00.000Z", vfx, { looks, creation, files: ["looks/catalogue.json", ...SLOTS.map((s) => s.path), "creation.json"] });
+    finish(dir, "0.2.3", "0".repeat(40), "2026-11-07T00:00:00.000Z", vfx, { looks, creation, files: ["looks/catalogue.json", ...SLOTS.map((s) => s.path), "creation.json"] }, wasmPack.wasm);
     const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     expect(manifest.vfx).toEqual(vfx);
-    // The shape a platform reads (AGENTS.md §Ownership, docs/release.md §1): changing it is a break.
-    expect(Object.keys(manifest).sort()).toEqual(["checksums", "creation", "looks", "releasedAt", "revision", "signature", "targets", "version", "vfx"]);
+    expect(manifest.wasm).toEqual(wasmPack.wasm);
+    // The shape a platform reads (AGENTS.md §Ownership, RFC-01 §6 manifest.json v2).
+    expect(Object.keys(manifest).sort()).toEqual(["checksums", "creation", "looks", "releasedAt", "revision", "signature", "targets", "version", "vfx", "wasm"]);
     // Origin reads looks.catalogue and looks.previews.<slug> (docs/release.md §1 The looks).
     expect(manifest.looks).toEqual({
       catalogue: { url: "https://origingame.ai/downloads/engine/0.2.3/looks/catalogue.json", sha256: expect.stringMatching(/^[0-9a-f]{64}$/), size: expect.any(Number) },
@@ -66,7 +90,8 @@ describe("vfx archives", () => {
     const sums = readFileSync(join(dir, "SHA256SUMS"), "utf8");
     expect(sums).not.toContain(symbols);
     expect(sums).toContain(`${vfx["spark-pack"]!.sha256}  vfx/spark-pack.tar.gz\n`);
-    expect(sums).toContain(`${hash}  wasm/publish/physics.${hash.slice(0, 12)}.wasm\n`);
+    expect(sums).toContain(`${coreHash}  wasm/og-core.${coreHash.slice(0, 12)}.wasm\n`);
+    expect(sums).toContain(`${physHash}  wasm/og-cap-physics3d.${physHash.slice(0, 12)}.wasm\n`);
     expect(sums).toContain("  manifest.json\n");
     expect(sums).toContain(`${manifest.looks.catalogue.sha256}  looks/catalogue.json\n`);
     expect(sums).toContain(`${sha("pix")}  previews/pixel.webp\n`);

@@ -53,6 +53,7 @@ pub use ui_frame::ui_frame;
 
 mod author;
 mod bind;
+pub mod capability;
 pub mod data_plane;
 mod engine;
 mod host;

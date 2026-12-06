@@ -7,7 +7,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_PUBLISH, settingsOf, webBuild } from "../../src/node/web-build.ts";
-import type { EngineModules } from "../../src/web/split.ts";
+import type { CapabilitySpec } from "../../src/web/capabilities.ts";
 import { cookProject } from "../support/og-bin.ts";
 import { decodePng } from "../support/png.ts";
 import { Browser, chromePath, type Page } from "./cdp.ts";
@@ -59,18 +59,18 @@ const publish = args.includes("--publish");
 const built = await webBuild(project, join(project, "main.ts"), dist, publish, { ...settingsOf(project), publish: { ...DEFAULT_PUBLISH, gate: "none" } });
 if (!built.ok) throw new Error(built.reason);
 const manifest = built.manifest!;
-const config = JSON.parse(/<script type="application\/json" id="og-config">([^<]*)<\/script>/.exec(readFileSync(join(dist, "index.html"), "utf8"))![1]!) as { modules?: { single: EngineModules } };
+const config = JSON.parse(/<script type="application\/json" id="og-config">([^<]*)<\/script>/.exec(readFileSync(join(dist, "index.html"), "utf8"))![1]!) as { capabilities?: CapabilitySpec };
 const shellEntry = join(project, "page.ts");
 writeFileSync(shellEntry, `import { Shell } from ${JSON.stringify(join(pkg, "src/web/shell.ts"))};
 globalThis.__error = null;
 globalThis.__logs = [];
 try {
-  const modules = ${JSON.stringify(config.modules)};
-  if (modules) modules.single.base = new URL(modules.single.base || "/game/", location.href).href;
+  const capabilities = ${JSON.stringify(config.capabilities)};
+  if (capabilities) capabilities.base = new URL(capabilities.base || "/game/", location.href).href;
   globalThis.__shell = await Shell.start({ canvas: document.querySelector("canvas"),
     worker: new Worker(${JSON.stringify(`/game/${manifest.worker}`)}, { type: "module" }),
     glue: ${JSON.stringify(`/game/${manifest.names["origin-engine.js"] ?? "origin-engine.js"}`)},
-    wasm: ${JSON.stringify(`/game/${manifest.wasm}`)}, modules, root: "/game", locale: "ja", autoplay: false, prime: true,
+    wasm: ${JSON.stringify(`/game/${manifest.wasm}`)}, capabilities, root: "/game", locale: "ja", autoplay: false, prime: true,
     onFirstFrame: () => { globalThis.__firstFrame = true; },
     onLog: (lines) => globalThis.__logs.push(...lines),
     onCrash: (message) => { globalThis.__error = message; } });

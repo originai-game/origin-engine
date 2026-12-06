@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { webBuildMismatch, type WebGlue } from "../../src/web/host.ts";
 import { ENGINE_BUILD } from "../../src/build-identity.ts";
-import { instantiateSplit } from "../../src/web/split.ts";
 
 declare const Bun: {
   spawnSync(cmd: string[], options: { stdout: "pipe"; stderr: "pipe" }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
@@ -16,7 +15,7 @@ if (import.meta.main) {
   let glue: Record<string, unknown> = {};
   if (existsSync(script) && existsSync(wasm)) {
     const module: WebGlue = await import(pathToFileURL(script).href);
-    await instantiateSplit(null, () => module.default({ module_or_path: readFileSync(wasm) }));
+    await module.default({ module_or_path: readFileSync(wasm) });
     glue = module;
   }
   process.stdout.write(webBuildMismatch(glue, process.env.OG_ENGINE_BUILD ?? ENGINE_BUILD) ?? "");

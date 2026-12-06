@@ -11,11 +11,37 @@ import type { MemoryColumn } from "../../types/internal.d.ts";
 import type { Result } from "../runtime/result.ts";
 import type { HostAbi } from "../generated/abi.ts";
 import bindings from "../../types/bindings.json" with { type: "json" };
-import { fetchModuleHost, instantiateSplit, type ModuleHost } from "./split.ts";
+import {
+  type CapabilityHost,
+  type CapabilityRegistrationGlue,
+  initCapabilityLoader,
+} from "./capabilities.ts";
 import { fetchResource } from "./fetch.js";
 import { ENGINE_BUILD } from "../build-identity.ts";
 
-export { fetchModuleHost, loadEngineModules, loadedEngineModules, settleEngineModules, type ModuleHost } from "./split.ts";
+export {
+  CAPABILITY_ABI_VERSION,
+  CAPABILITY_NAMES,
+  CapabilityLoader,
+  bindCapabilityInstance,
+  capabilityLoader,
+  capabilityUrl,
+  fetchCapabilityHost,
+  initCapabilityLoader,
+  instantiateCapability,
+  isCapabilityName,
+  loadCapabilities,
+  loadedCapabilities,
+  parseWasmManifest,
+  settleCapabilities,
+  type CapabilityHandshake,
+  type CapabilityHost,
+  type CapabilityInstance,
+  type CapabilityName,
+  type CapabilityRegistrationGlue,
+  type CapabilitySpec,
+  type WasmManifest,
+} from "./capabilities.ts";
 
 interface CallDecl {
   readonly symbol: string;
@@ -52,7 +78,7 @@ export function withPublishRefusals(glue: Record<string, unknown>): Record<strin
 }
 
 /** The wasm-bindgen glue module: its default export initialises it. */
-export interface WebGlue extends Record<string, unknown> {
+export interface WebGlue extends Record<string, unknown>, CapabilityRegistrationGlue {
   default(input?: { module_or_path: unknown }): Promise<{ memory: WebAssembly.Memory }>;
   og_web_init(): void;
   /** The lanes variant only (wasm-bindgen-rayon): starts `threads` Workers sharing the module's memory. */
@@ -70,22 +96,14 @@ export function webBuildMismatch(glue: Record<string, unknown>, expected = ENGIN
 }
 
 /**
- * How long the lanes pool may take to start. wasm-bindgen-rayon waits for
- * each pool Worker's ready message with no timeout and no error handler, so
- * a Worker that never loads (a `worker-src` that refuses `blob:`, a failed
- * module import inside it) would otherwise hang the boot.
+ * Hard 2-second cap for lanes pool startup (RFC-01 §4.3): prevents a broken
+ * `worker-src` CSP or unresponsive Worker from stalling boot for 10 s.
  */
-export const LANES_POOL_DEADLINE_MS = 10_000;
+export const LANES_POOL_DEADLINE_MS = 2_000;
 
 /**
  * Runs `start` (the glue's `initThreadPool`) and settles when it does, when a
  * Worker it creates fires `error`, or at the deadline, whichever comes first.
- * While it runs, `globalThis.Worker` is wrapped to record the pool's Workers;
- * on a failure they are terminated. The pool can still be creating Workers
- * after a failure (wasm-bindgen-rayon fetches its script per Worker), so the
- * wrapper stays until `start` settles and terminates each late one; a pool
- * that never settles leaves it for the life of the engine Worker, which
- * starts no other Workers.
  */
 async function startPool(start: () => Promise<unknown>, deadlineMs: number): Promise<void> {
   const scope = globalThis as { Worker?: typeof Worker };
@@ -137,20 +155,22 @@ async function startPool(start: () => Promise<unknown>, deadlineMs: number): Pro
 
 /**
  * Initialise the glue with the wasm (a URL, a Response or the bytes) and bind
- * the runtime to it. With `threads`, the glue is the lanes variant and its
- * Worker pool starts first, within {@link LANES_POOL_DEADLINE_MS}; a failure
- * there (an error, a pool Worker's `error` event or the deadline) terminates
- * the pool's Workers and throws before the engine is told or anything is
- * bound, so the caller can discard this glue and load the single-threaded
- * variant instead. A split wasm (a publish build's: split.ts) loads its
- * modules through `modules`, by default fetched beside a wasm given as a URL.
+ * the runtime to it. Zero `WebAssembly.instantiate` monkey-patching and zero
+ * synchronous XHR: optional capabilities load asynchronously through
+ * `capabilities` ({@link CapabilityHost}) and register into `CapabilityVTable`
+ * before tick 0.
  */
-export async function loadWebHost(glue: WebGlue, wasm?: unknown, threads?: number, modules?: ModuleHost): Promise<HostBinding> {
+export async function loadWebHost(
+  glue: WebGlue,
+  wasm?: unknown,
+  threads?: number,
+  capabilities?: CapabilityHost | null,
+): Promise<HostBinding> {
   const bound = boundHost();
   if (bound) return bound;
-  const host = modules ?? (typeof wasm === "string" || wasm instanceof URL ? fetchModuleHost(wasm) : null);
+  const loader = initCapabilityLoader(capabilities ?? null);
   const input = typeof wasm === "string" || wasm instanceof URL ? await fetchResource(wasm) : wasm;
-  const exports = await instantiateSplit(host, () => glue.default(input === undefined ? undefined : { module_or_path: input }));
+  const exports = await glue.default(input === undefined ? undefined : { module_or_path: input });
   const mismatch = webBuildMismatch(glue);
   if (mismatch) throw new Error(mismatch);
   if (threads !== undefined) {
@@ -160,14 +180,13 @@ export async function loadWebHost(glue: WebGlue, wasm?: unknown, threads?: numbe
     glue.og_lanes_ready(threads);
   }
   glue.og_web_init();
+  if (capabilities?.required && capabilities.required.length > 0) {
+    await loader.loadAll(capabilities.required);
+    loader.registerAllIntoHost(glue, false);
+  }
   const memory = exports.memory;
   const abi = withPublishRefusals(glue) as unknown as HostAbi<unknown>;
-  // The shared buffer's place in the module's memory: fixed, while the
-  // buffer over the memory is replaced when it grows.
   const sharedOffset = abi.og_host_shared() as number;
-  // Arrays by offset over the current buffer (a column's offset is one
-  // field's, so its kind; the length is checked): a system's views cost no
-  // allocation while its columns stay put.
   let cache = new Map<number, ColumnArray>();
   let cachedBuffer: ArrayBufferLike = memory.buffer;
   const binding: HostBinding = {
@@ -198,7 +217,6 @@ export async function loadWebHost(glue: WebGlue, wasm?: unknown, threads?: numbe
         return a;
       });
     },
-    // A grown memory detaches every array over the old buffer.
     fresh: (array) => array.buffer === memory.buffer,
   };
   bindHost(binding);
@@ -206,7 +224,7 @@ export async function loadWebHost(glue: WebGlue, wasm?: unknown, threads?: numbe
 }
 
 /** The wasm exports the Worker uses beyond the binding symbols. */
-export interface WebExtras {
+export interface WebExtras extends CapabilityRegistrationGlue {
   og_web_put_file(path: string, bytes: Uint8Array, integrity?: string): void;
   og_web_fail_file(path: string, reason: string): void;
   /** A transcoder job's answer, by the key the engine gave it (og_web_set_transcoder), as OGWire Result<void>. */
@@ -215,9 +233,9 @@ export interface WebExtras {
   /** The boot's cache fill as OGWire WebPreparedTextures. */
   og_web_prepare_textures(engine: number): Uint8Array;
   og_web_set_fetcher(fetch: (path: string, integrity?: string) => void): void;
-  /** Bytes received of a file the fetcher is fetching, for og.stream's and og.load's progress; absent in an older engine module. */
+  /** Bytes received of a file the fetcher is fetching, for og.stream's and og.load's progress. */
   og_web_file_progress?(path: string, received: number, total: number): void;
-  /** The loading screen (og.loading): `report` for its stages and `done`, `idle` while the renderer has nothing waiting; absent in an older engine module. */
+  /** The loading screen (og.loading): `report` for its stages and `done`, `idle` while the renderer has nothing waiting. */
   og_web_set_loading?(report: (engine: number, stage: string, fraction: number, label: string) => void, idle: (engine: number) => boolean): void;
   /** Streamed video's decoders (video.ts): OGWire VideoCapabilities in, Result<void> out. */
   og_web_install_video?(
@@ -235,8 +253,18 @@ export interface WebExtras {
   og_web_put_inflated?(key: number, bytes: Uint8Array): void;
   og_web_fail_inflated?(key: number, reason: string): void;
   og_web_set_image_decoder?(decode: (key: number, bytes: Uint8Array) => void): void;
-  /** OGWire List<string> of engine modules content being prepared needs: fetched now (split.ts loadEngineModules). */
-  og_web_set_module_prefetcher?(prefetch: (names: Uint8Array) => void): void;
+  /** OGWire List<string> of optional capabilities content being prepared needs (capabilities.ts). */
+  og_web_set_capability_prefetcher?(prefetch: (names: Uint8Array) => void): void;
+  /** OGWire List<string> of capabilities compiled directly into core WASM. */
+  og_web_compiled_capabilities?(): Uint8Array;
+  /** OGWire List<string> of capabilities registered in CapabilityVTable. */
+  og_web_loaded_capabilities?(): Uint8Array;
+  /** Whether capability `name` is loaded (compiled-in or vtable-registered). */
+  og_web_capability_loaded?(name: string): boolean;
+  /** Unregisters a previously registered capability vtable. */
+  og_web_unregister_capability?(name: string): boolean;
+  /** Invokes a registered capability opcode synchronously; returns OGWire Result<Vec<u8>>. */
+  og_web_invoke_capability?(name: string, op: number, payload: Uint8Array): Uint8Array;
   /** RGBA8 rows top to bottom. */
   og_web_put_image?(key: number, width: number, height: number, rgba: Uint8Array): void;
   og_web_fail_image?(key: number, reason: string): void;
@@ -258,15 +286,15 @@ export interface WebExtras {
   og_web_gpu?(engine: number): Uint8Array;
   /** Make one pipeline no frame used yet (og-render's Renderer::warm); false when none is left. */
   og_web_warm?(engine: number): boolean;
-  /** The work a played tick first reaches, without a tick (og_runtime::warm_tick): the UI's documents built on a copy, the height fields' chunk shapes. */
+  /** The work a played tick first reaches, without a tick (og_runtime::warm_tick). */
   og_web_warm_tick?(engine: number): void;
-  /** Brackets the probe's `frame` with "scripted" and "display" (og-runtime's FrameKind): a harness's frame draws at the configured quality, never waits and is no sample of automatic quality. */
+  /** Brackets the probe's `frame` with "scripted" and "display" (og-runtime's FrameKind). */
   og_web_frame_kind(engine: number, kind: "display" | "scripted" | "recorded"): Uint8Array;
   /** Test hook: destroy the GPU device; the renderer is made again on a new one and the game goes on. */
   og_web_lose_device?(engine: number): boolean;
-  /** The frames the renderer drew that the GPU has not finished (og-render's Renderer::frames_in_flight): a harness's `frame` answers once one is left. */
+  /** The frames the renderer drew that the GPU has not finished (og-render's Renderer::frames_in_flight). */
   og_web_frames_in_flight(engine: number): number;
-  /** How og-render's pipeline cache makes its pipelines (gpu/deferred.rs): `async` with createRenderPipelineAsync, `prewarm` only behind the gate, else at once. */
+  /** How og-render's pipeline cache makes its pipelines (gpu/deferred.rs). */
   og_web_pipeline_mode?(mode: "sync" | "async" | "prewarm"): void;
   /** The cache's pipelines made each way so far, as OGWire WebPipelineStats. */
   og_web_pipeline_stats?(): Uint8Array;
@@ -274,16 +302,16 @@ export interface WebExtras {
   og_web_pipeline_compiles?(): Uint8Array;
   /** og_web_warm behind the play gate: under `prewarm` its pipelines are asked for asynchronously. */
   og_web_warm_behind_gate?(engine: number): boolean;
-  /** The draws the last frame skipped and the work it left for a later frame, each for a pipeline not ready (og-render `frame_skipped`). */
+  /** The draws the last frame skipped and the work it left for a later frame. */
   og_web_frame_skipped(): number;
   /** Fork s63: the texture bytes a frame uploads at most (0: no limit). */
   og_web_upload_budget?(bytes: number): void;
   /** Fork s63: the textures still drawn from their stand-ins after the last frame. */
   og_web_textures_deferred?(): number;
   og_web_fonts_pending?(): number;
-  /** Fork s70: the page's loading screen covers the canvas: frames prepare without drawing (og-render set_covered). */
+  /** Fork s70: the page's loading screen covers the canvas: frames prepare without drawing. */
   og_web_covered?(on: boolean): void;
-  /** `og render`'s every-frame capture (development builds): the display frame drawn last as RGBA8 rows at the canvas's size; empty until its readback lands. */
+  /** `og render`'s every-frame capture (development builds): the display frame drawn last as RGBA8 rows. */
   og_web_render_frame?(engine: number): Uint8Array;
   /** The first Rust panic recorded, as OGWire WebPanicReport | null. */
   og_web_panic?(): Uint8Array;

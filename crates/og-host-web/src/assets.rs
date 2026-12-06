@@ -479,12 +479,11 @@ pub fn og_web_install_video(
     wire::encode_result(Ok(()))
 }
 
-/// The Worker's `prefetch(OGWire List<String>)`, called with the engine wasm modules
-/// content being prepared needs (the cooked manifest's `modules`): it
-/// fetches and puts in place those not loaded yet (docs/web-export.md §Modules).
+/// The Worker's async `prefetch(OGWire List<String>)`, called with optional
+/// capability names content being prepared needs (`capabilities.ts`).
 #[wasm_bindgen]
-pub fn og_web_set_module_prefetcher(prefetch: js_sys::Function) {
-    crate::MODULE_PREFETCHER.with(|f| *f.borrow_mut() = Some(prefetch));
+pub fn og_web_set_capability_prefetcher(prefetch: js_sys::Function) {
+    crate::CAPABILITY_PREFETCHER.with(|f| *f.borrow_mut() = Some(prefetch));
 }
 
 /// The Worker's `decodeImage(key, bytes)`, called to decode an uncooked

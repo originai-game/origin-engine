@@ -1,4 +1,4 @@
-/** Optional, bounded cache of bindgen or split output trees under the gate lock. */
+/** Optional, bounded cache of wasm-bindgen output trees under the gate lock. */
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -19,17 +19,14 @@ export function manifest(path: string): Record<string, string> {
   return files;
 }
 export function key(kind: string, variant: string, source: string, command: string[]): string {
-  const tools = kind === "bindgen" ? ["wasm-bindgen"] : ["bun", "wasm-split", "rustfilt"];
+  const tools = ["wasm-bindgen"];
   const hashes = tools.map(t => fileHash(Bun.which(t) ?? ""));
-  // Splitting executes engine TS: retain the complete source snapshot.
-  const tree = kind === "split" ? process.env.OG_GATE_TREE : null;
-  if (kind === "split" && !tree) throw new Error("no source snapshot for splitter");
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(BUN_|WASM_|WBG_)/.test(k)));
-  return createHash("sha256").update(receiptJson([1, kind, variant, source, command, hashes, manifest(source), tree, env])).digest("hex");
+  return createHash("sha256").update(receiptJson([1, kind, variant, source, command, hashes, manifest(source), null, env])).digest("hex");
 }
 function main(): number {
   const [kind, variant, source, output, ...command] = process.argv.slice(2);
-  if (!["bindgen", "split"].includes(kind) || !/^[a-zA-Z0-9_-]+$/.test(variant)) throw new Error("invalid product");
+  if (kind !== "bindgen" || !/^[a-zA-Z0-9_-]+$/.test(variant)) throw new Error("invalid product");
   const cache = join(process.env.OG_TARGET_DIR!, "og-wasm-products", kind, variant), product = join(cache, "product");
   let wanted: string | null = null;
   try { wanted = key(kind, variant, source, command); } catch { /* Unknown inputs run normally. */ }

@@ -53,9 +53,9 @@
 import { ENGINE_BUILD } from "../build-identity.ts";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { referencedModules } from "./modules.ts";
+import { referencedCapabilities } from "./modules.ts";
 import { readProject } from "./project.ts";
-import type { EngineModules } from "../web/split.ts";
+import { CAPABILITY_NAMES, type CapabilityName, type CapabilitySpec } from "../web/capabilities.ts";
 import bindingsJson from "../../types/bindings.json" with { type: "json" };
 import { fileURLToPath } from "node:url";
 import { bundleGame, ENGINE_ROOT } from "./build.ts";
@@ -305,7 +305,7 @@ export const HASHED_FILES = [
   "origin-engine-lanes_bg.wasm",
   "basis/basis_transcoder.js",
   "basis/basis_transcoder.wasm",
-  "av1/og-av1.wasm",
+  "av1/og-cap-av1.wasm",
   "av1/av1-worker.js",
 ] as const;
 /** `game.js` named by its content, `game.<first 12 hex of sha256>.js`. */
@@ -424,39 +424,50 @@ export async function webBuild(project: string, entry: string, out: string, publ
   if (lanes) {
     for (const f of LANES_FILES) cpSync(join(engineDir, f), join(out, f), { recursive: true });
   }
-  // A split engine's modules (docs/web-export.md §Modules): served from the
-  // engine version's directory on the CDN, or copied here (`--modules
-  // local`, and an engine built in a checkout, which no CDN serves yet).
-  const referenced = publish ? referencedModules(project, bindingsJson as never, reachedGameFiles) : [];
-  const splitOf = (dir: string): EngineModules | null => {
-    const listing = join(engineDir, dir, "modules.json");
-    if (!publish || !existsSync(listing)) return null;
-    const listed = JSON.parse(readFileSync(listing, "utf8")) as Record<string, { file: string; base?: string; sha256?: string }>;
-    const entries = Object.entries(listed);
+  // Explicit async WASM capability sidecars (`capabilities/og-cap-*.wasm`):
+  // served from the engine version's CDN directory, or copied locally beside the page.
+  const referenced = publish ? referencedCapabilities(project, bindingsJson as never, reachedGameFiles) : [];
+  const capabilitiesSpec = ((): CapabilitySpec | null => {
+    const capDir = join(engineDir, "capabilities");
+    if (!publish || !existsSync(capDir)) return null;
+    const listing = join(capDir, "capabilities.json");
+    const listed = existsSync(listing)
+      ? (JSON.parse(readFileSync(listing, "utf8")) as Record<string, { file: string; base?: string; sha256?: string }>)
+      : {};
+    const entries: Array<[CapabilityName, { file: string; base?: string; sha256?: string }]> = [];
+    for (const cap of CAPABILITY_NAMES) {
+      if (listed[cap]) {
+        entries.push([cap, listed[cap]!]);
+      } else if (existsSync(join(capDir, `og-cap-${cap}.wasm`))) {
+        entries.push([cap, { file: `capabilities/og-cap-${cap}.wasm` }]);
+      }
+    }
+    if (entries.length === 0) return null;
     const cdn = p.modules === "cdn" ? entries[0]?.[1].base : undefined;
-    if (!cdn) cpSync(join(engineDir, dir), join(out, dir), { recursive: true });
-    rmSync(join(out, dir, "modules.json"), { force: true });
-    const files = Object.fromEntries(entries.map(([m, e]) => [m, cdn ? basename(e.file) : e.file]));
-    const hashes: Record<string, string> = {};
-    for (const [m, e] of entries) {
+    if (!cdn) {
+      cpSync(capDir, join(out, "capabilities"), { recursive: true });
+      rmSync(join(out, "capabilities", "capabilities.json"), { force: true });
+    }
+    const files: Partial<Record<CapabilityName, string>> = {};
+    const hashes: Partial<Record<CapabilityName, string>> = {};
+    for (const [cap, e] of entries) {
+      files[cap] = cdn ? basename(e.file) : e.file.startsWith("capabilities/") ? e.file : `capabilities/${basename(e.file)}`;
       if (cdn) {
-        if (typeof e.sha256 === "string" && e.sha256.length === 64) hashes[m] = e.sha256;
+        if (typeof e.sha256 === "string" && e.sha256.length === 64) hashes[cap] = e.sha256;
       } else {
-        const localFile = join(out, e.file);
-        if (existsSync(localFile)) hashes[m] = sha256(new Uint8Array(readFileSync(localFile)));
+        const localFile = join(out, files[cap]!);
+        if (existsSync(localFile)) hashes[cap] = sha256(new Uint8Array(readFileSync(localFile)));
       }
     }
     return {
       base: cdn ?? "",
       files,
-      referenced: referenced.filter((m) => m in listed),
+      required: referenced.filter((cap) => cap in files),
       ...(Object.keys(hashes).length > 0 ? { hashes } : {}),
     };
-  };
-  const single = splitOf("modules");
-  const laneModules = lanes ? splitOf("modules-lanes") : null;
-  if (publish && p.modules === "cdn" && single && single.base === "") {
-    process.stderr.write(`og build: note: this engine (${ENGINE_VERSION}) names no CDN for its modules (an engine built in a checkout), so they are copied into ${join(out, "modules")}\n`);
+  })();
+  if (publish && p.modules === "cdn" && capabilitiesSpec && capabilitiesSpec.base === "") {
+    process.stderr.write(`og build: note: this engine (${ENGINE_VERSION}) names no CDN for its capability modules (checkout build), so they are copied into ${join(out, "capabilities")}\n`);
   }
   const finalManifest = assets ? decodeBundleManifest(assets.manifestBytes) : cookedManifest;
   const usesRuntimeBundle = (reachedGameFiles ?? []).some((f) => {
@@ -468,13 +479,13 @@ export async function webBuild(project: string, entry: string, out: string, publ
   // AV1 fallback decoder when video is present or referenced.
   const allManifests = deliveryManifests.length ? deliveryManifests.map((pack) => pack.manifest) : [finalManifest];
   const needsBasis = !publish || Boolean(p.content) || usesRuntimeBundle || allManifests.some((m) => m.outputs.some((o) => o.type === "og.Texture" || o.type === "og.TextureArray" || o.type === "og.Lightmap"));
-  const needsAv1 = Boolean(p.content) || usesRuntimeBundle || referenced.includes("video") || allManifests.some((m) => m.outputs.some((o) => o.type === "og.Video" || o.type === "og.VideoStream" || o.type === "og.VideoChunk" || VIDEO_STREAM.test(o.file)));
+  const needsAv1 = Boolean(p.content) || usesRuntimeBundle || referenced.includes("av1") || allManifests.some((m) => m.outputs.some((o) => o.type === "og.Video" || o.type === "og.VideoStream" || o.type === "og.VideoChunk" || VIDEO_STREAM.test(o.file)));
   if (needsBasis) cpSync(vendor, join(out, "basis"), { recursive: true });
   // The AV1 fallback decoder, fetched only by a browser without AV1 in WebCodecs (src/web/video.ts).
-  const av1 = join(ENGINE_ROOT, "dist", "av1", "og-av1.wasm");
+  const av1 = join(ENGINE_ROOT, "dist", "av1", "og-cap-av1.wasm");
   const hasAv1 = needsAv1 && existsSync(av1);
   if (hasAv1) {
-    cpSync(av1, join(out, "av1", "og-av1.wasm"));
+    cpSync(av1, join(out, "av1", "og-cap-av1.wasm"));
     writeFileSync(join(out, "av1", "av1-worker.js"), av1WorkerSource());
   }
   // The shell's CSS, its install hook and the audio decoder's Worker are files, never inline
@@ -584,8 +595,8 @@ export async function webBuild(project: string, entry: string, out: string, publ
     // this integrity, and every other file against the manifest's.
     ...(p.assets ? { assets: { base: p.assets, manifest: integrityOf(new Uint8Array(readFileSync(join(out, "cooked", MANIFEST_FILE)))) } } : {}),
     ...(p.content ? { content: p.content } : {}),
-    // The page resolves a module base given as "" against itself (shell/page.ts).
-    ...(single ? { modules: { single, ...(laneModules ? { lanes: laneModules } : {}) } } : {}),
+    // The page resolves a capability base given as "" against itself (shell/page.ts).
+    ...(capabilitiesSpec ? { capabilities: capabilitiesSpec } : {}),
     ...(needsBasis ? {} : { noBasis: true }),
     ...(hasAv1 ? {} : { noAv1: true }),
   };
@@ -673,20 +684,21 @@ export async function webBuild(project: string, entry: string, out: string, publ
     // Each file's content, so a new build's worker carries what did not change over from the old cache.
     const known = new Set([...lists.files, ...lists.single, ...lists.lanes, ...lists.lazy]);
     const hashes: Record<string, string> = Object.fromEntries(rows.filter((f) => known.has(f.path)).map((f) => [f.path, f.sha256.slice(0, 16)]));
-    const addCdn = (m: EngineModules | null, target: string[]) => {
+    const addCdn = (m: CapabilitySpec | null, target: string[]) => {
       if (!m || m.base === "") return;
-      const refSet = new Set(m.referenced);
+      const refSet = new Set(m.required);
       const dir = m.base.endsWith("/") ? m.base : `${m.base}/`;
       for (const [name, file] of Object.entries(m.files)) {
+        if (!file) continue;
         const url = new URL(file, dir).href;
-        if (refSet.has(name)) target.push(url);
+        if (refSet.has(name as CapabilityName)) target.push(url);
         else lists.lazy.push(url);
-        const h = m.hashes?.[name];
+        const h = m.hashes?.[name as CapabilityName];
         if (h) hashes[url] = h.slice(0, 16);
       }
     };
-    addCdn(single, lists.single);
-    addCdn(laneModules, lists.lanes);
+    addCdn(capabilitiesSpec, lists.single);
+    if (lanes) addCdn(capabilitiesSpec, lists.lanes);
     lists.lazy = [...new Set(lists.lazy)].sort();
     writeFileSync(join(out, "sw.js"), `const OG_SW=${JSON.stringify({ version: version.slice(0, 16), ...lists, hashes, ...(p.assets ? { assets: p.assets } : {}) })};\n${sw}`);
     version = identity(fileRows());
@@ -711,8 +723,8 @@ export async function webBuild(project: string, entry: string, out: string, publ
     crossOriginIsolation: p.isolation,
     assets: p.assets ? { base: p.assets, origin: new URL(p.assets).origin } : null,
     content: p.content ? { base: p.content, origin: new URL(p.content).origin } : null,
-    modules: single
-      ? { referenced: single.referenced, base: single.base || "modules/", origin: single.base ? new URL(single.base).origin : null, local: single.base === "" }
+    modules: capabilitiesSpec
+      ? { referenced: capabilitiesSpec.required, base: capabilitiesSpec.base || "capabilities/", origin: capabilitiesSpec.base ? new URL(capabilitiesSpec.base).origin : null, local: capabilitiesSpec.base === "" }
       : null,
     display: { fit: p.fit, aspect: p.aspect, orientation: p.orientation, dprCap: p.dprCap, fullscreen: p.fullscreen, gate: p.gate, madeWith: p.madeWith },
     icons,

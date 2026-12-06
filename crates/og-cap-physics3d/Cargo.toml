@@ -1,0 +1,16 @@
+[package]
+name = "og-cap-physics3d"
+version = "0.1.1"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Origin Engine explicit async WASM capability module for 3D physics (rapier3d, 3D controllers, vehicles, fracture)."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+og-core = { path = "../og-core" }
+og-build-id = { path = "../og-build-id" }
+og-physics = { path = "../og-physics", default-features = false, features = ["dim3"] }

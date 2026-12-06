@@ -21,6 +21,6 @@ export CARGO_ENCODED_RUSTFLAGS
 cargo build --release -q --target wasm32-wasip1 \
   -p og-video-wasm --lib --target-dir "$target/wasip1"
 mkdir -p "$here/dist/av1"
-out="$here/dist/av1/og-av1.wasm"
+out="$here/dist/av1/og-cap-av1.wasm"
 built="$target/wasip1/wasm32-wasip1/release/og_video_wasm.wasm"
 cp "$built" "$out"

@@ -49,7 +49,7 @@ import { mapStack } from "../src/sourcemap.ts";
 import { fetchResource } from "../src/web/fetch.js";
 import { PROBE_GLOBAL, REPLAY_SEED_PARAM } from "../src/generated/consts.ts";
 import { browserOf, crashFields, deviceOf, gpuOf, memoryOf, playFields, type Context, type MemoryInfo } from "./telemetry.ts";
-import type { EngineModules } from "../src/web/split.ts";
+import type { CapabilitySpec } from "../src/web/capabilities.ts";
 
 declare const __OG_PUBLISH__: boolean | undefined;
 
@@ -115,12 +115,10 @@ export interface ShellConfig {
   /** The content base og.load.data reads catalogs from (`og build --content`, project.ts `publish { content }`); absent: none. */
   readonly content?: string;
   /**
-   * A split engine's modules (docs/web-export.md §Modules), for the
-   * single-threaded and the lanes module: their base (the CDN's, or "" for
-   * beside the page), files and the ones the game references. Absent: an
-   * unsplit engine.
+   * Explicit async WASM capability sidecars (`og-cap-*.wasm`) declared for this build:
+   * their base (CDN or "" for beside the page), files, and required capabilities.
    */
-  readonly modules?: { readonly single: EngineModules; readonly lanes?: EngineModules };
+  readonly capabilities?: CapabilitySpec;
   /** True when the build omitted `basis/` because no cooked Basis textures are present. */
   readonly noBasis?: boolean;
   /** True when the build omitted `av1/` because no video assets or video code are present. */
@@ -260,15 +258,15 @@ export function readConfig(doc: Document = document): ShellConfig {
     files: c.files && typeof c.files === "object" ? c.files : {},
     ...(c.assets && typeof c.assets.base === "string" && typeof c.assets.manifest === "string" ? { assets: { base: c.assets.base, manifest: c.assets.manifest } } : {}),
     ...(typeof c.content === "string" && c.content !== "" ? { content: c.content } : {}),
-    ...(c.modules && typeof c.modules.single?.base === "string" ? { modules: c.modules } : {}),
+    ...(c.capabilities && typeof c.capabilities.base === "string" ? { capabilities: c.capabilities } : {}),
     ...(c.noBasis === true ? { noBasis: true } : {}),
     ...(c.noAv1 === true ? { noAv1: true } : {}),
   };
 }
 
-/** The modules' base as the Worker resolves it: the CDN's, or the page's directory. */
-function modulesAt(m: EngineModules, page: string): EngineModules {
-  return { ...m, base: m.base === "" ? new URL(".", page).href : m.base };
+/** The capability modules' base as the Worker resolves it: the CDN's, or the page's directory. */
+function capabilitiesAt(c: CapabilitySpec, page: string): CapabilitySpec {
+  return { ...c, base: c.base === "" ? new URL(".", page).href : c.base };
 }
 
 /**
@@ -775,15 +773,13 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
       glue: at("origin-engine.js"),
       wasm: at("origin-engine_bg.wasm"),
       ...(config.expect.lanes > 0 ? { lanes: { glue: at("origin-engine-lanes.js"), wasm: at("origin-engine-lanes_bg.wasm"), bytes: config.expect.lanes } } : {}),
-      ...(config.modules
-        ? { modules: { single: modulesAt(config.modules.single, location.href), ...(config.modules.lanes ? { lanes: modulesAt(config.modules.lanes, location.href) } : {}) } }
-        : {}),
+      ...(config.capabilities ? { capabilities: capabilitiesAt(config.capabilities, location.href) } : {}),
       // The package: next to the page, or on its asset base, every file checked.
       ...(config.assets ? { root: config.assets.base.replace(/\/$/, ""), rootIntegrity: config.assets.manifest } : { root: new URL(".", location.href).href.replace(/\/$/, "") }),
       ...(content ? { content } : {}),
       ...(deferred ? { contentLater: true } : {}),
       ...(config.noBasis ? {} : { basis: { js: at("basis/basis_transcoder.js"), wasm: at("basis/basis_transcoder.wasm") } }),
-      ...(config.noAv1 ? {} : { av1: at("av1/og-av1.wasm") }),
+      ...(config.noAv1 ? {} : { av1: at("av1/og-cap-av1.wasm") }),
       // The decoders' Workers from the page's own files: no `blob:` script (a strict CSP).
       decoders: { audio: at("audio-decoder.js"), ...(config.noAv1 ? {} : { av1: at("av1/av1-worker.js") }) },
       autoplay: false,

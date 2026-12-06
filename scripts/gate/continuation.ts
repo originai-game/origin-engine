@@ -40,11 +40,6 @@ export function fingerprint(scope: string): string | null {
   if (scope === "browser") {
     const chrome = realpathSync(command("bun", "-e", 'import {chromePath} from "./packages/engine/tests/web/cdp.ts"; console.log(chromePath())'));
     runtime.chrome = [chrome, fileHash(chrome), command(chrome, "--version")];
-    for (const tool of ["wasm-split", "rustfilt"]) {
-      const path = Bun.which(tool);
-      if (!path) return null;
-      runtime[tool] = [fileHash(path), command(path, "--version")];
-    }
   }
   const products: Record<string, string> = {};
   const roots = ["packages/engine/native", ...readdirSync("packages/engine/dist").filter(n => n.startsWith("web")).sort().map(n => join("packages/engine/dist", n))];

@@ -117,7 +117,7 @@ function exportNames(path: string, seen = new Set<string>()): string[] {
 }
 
 function uiNamespaces(): string[] {
-  const names = ["@origingame/engine/ui", "@origingame/engine/ui/rt", "@origingame/engine/ui/hot", "@origingame/engine/ui/workbench", "@origingame/engine/ui/components"];
+  const names = ["@origingame/engine/ui", "@origingame/engine/ui/rt", "@origingame/engine/ui/hot", "@origingame/engine/ui/workbench", "@origingame/engine/ui/controls", "@origingame/engine/ui/game"];
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const file = join(dir, entry.name);
@@ -128,7 +128,7 @@ function uiNamespaces(): string[] {
       }
     }
   };
-  for (const dir of ["components", "controls", "screens", "layout"]) walk(join(ENGINE_ROOT, "src/ui", dir));
+  for (const dir of ["components", "controls", "game", "screens", "layout"]) walk(join(ENGINE_ROOT, "src/ui", dir));
   return names;
 }
 

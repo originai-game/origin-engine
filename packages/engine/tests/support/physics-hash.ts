@@ -48,20 +48,17 @@ if (which === "node") {
   const dir = argv.includes("--dir") ? opt("--dir", "") : join(pkg, "dist", "web-publish");
   const { loadWebHost } = await import("../../src/web/host.ts");
   const glue = await import(join(dir, "origin-engine-lanes.js"));
-  const { fileModuleHost } = await import("../../src/node/modules.ts");
-  await loadWebHost(glue, readFileSync(join(dir, "origin-engine-lanes_bg.wasm")), threads, fileModuleHost(dir, true));
+  const { fileCapabilityHost } = await import("../../src/node/modules.ts");
+  await loadWebHost(glue, readFileSync(join(dir, "origin-engine-lanes_bg.wasm")), threads, fileCapabilityHost(dir));
   lanesReport = glue.og_web_lanes;
 } else {
-  const { loadWebHost, loadEngineModules } = await import("../../src/web/host.ts");
+  const { loadWebHost, loadCapabilities } = await import("../../src/web/host.ts");
   const directory = which === "publish" ? "web-publish" : "web";
   const dir = argv.includes("--dir") ? opt("--dir", "") : join(pkg, "dist", directory);
   const glue = await import(join(dir, "origin-engine.js"));
-  // A split module's modules come from modules/ beside it (docs/web-export.md
-  // §Modules): synchronously when an engine call first needs one, or all of
-  // --modules (comma-separated) before the engine starts.
-  const { fileModuleHost } = await import("../../src/node/modules.ts");
-  await loadWebHost(glue, readFileSync(join(dir, "origin-engine_bg.wasm")), undefined, fileModuleHost(dir));
-  if (argv.includes("--modules")) await loadEngineModules(opt("--modules", "").split(","));
+  const { fileCapabilityHost } = await import("../../src/node/modules.ts");
+  await loadWebHost(glue, readFileSync(join(dir, "origin-engine_bg.wasm")), undefined, fileCapabilityHost(dir));
+  if (argv.includes("--modules")) await loadCapabilities(opt("--modules", "").split(","));
 }
 
 const Tally = defineResource("PhTally", { entered: u32(), started: u32(), inside: u32(), sensor: Entity() });
@@ -164,7 +161,7 @@ console.log(
     advanceMs: +ms.toFixed(2),
     ...(snapshot ? { snapshot: snapshot.value } : {}),
     ...(lanesReport ? { lanes: JSON.parse(lanesReport()) } : {}),
-    ...(which === "publish" || which === "lanes" ? { modules: (await import("../../src/web/host.ts")).loadedEngineModules() } : {}),
+    ...(which === "publish" || which === "lanes" ? { modules: (await import("../../src/web/host.ts")).loadedCapabilities() } : {}),
   }),
 );
 // The lanes glue's wasm-bindgen-rayon snippet listens for a pool Worker's

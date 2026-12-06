@@ -1,0 +1,16 @@
+[package]
+name = "og-cap-story"
+version = "0.1.1"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Origin Engine explicit async WASM capability module for Yarn Spinner 3.2 story runtime (og-story)."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+og-core = { path = "../og-core" }
+og-build-id = { path = "../og-build-id" }
+og-story = { path = "../og-story" }

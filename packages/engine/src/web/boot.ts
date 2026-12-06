@@ -145,7 +145,7 @@ export interface Preloaded {
 /**
  * Streamed video's decoders for this Worker (video.ts): the decoder this
  * browser plays AV1 with, reported by og.video.capabilities; the rav1d
- * fallback module (`av1`, dist/av1/og-av1.wasm by default) is fetched only
+ * fallback module (`av1`, dist/av1/og-cap-av1.wasm by default) is fetched only
  * when WebCodecs cannot decode AV1, when a stream first plays. The engine
  * Worker fetches it through the shared loader and sends its bytes to the
  * decoder Worker (`worker`, av1/av1-worker.js beside a built page).
@@ -197,24 +197,60 @@ export interface Fetched {
   readonly integrityByDir: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
+/** A fetched cooked file (or failure) staged in memory before WASM joins. */
+export interface StagedFile {
+  readonly path: string;
+  readonly bytes?: Uint8Array;
+  readonly integrity?: string;
+  readonly error?: string;
+}
+
+/** Staged bundle files fetched in Track D before `og-core.wasm` finishes compiling. */
+export interface StagedBundle {
+  readonly fetched: Fetched;
+  readonly staged: readonly StagedFile[];
+}
+
 /**
- * Fetch the bundle under `root` into the wasm: the manifest and every blob
- * of the first group (everything no streaming group holds, the proxies
- * included). Its textures are prepared by `prepareTextures` once the
- * renderer is attached, as the engine asks for them. A streaming
- * group's outputs are not fetched: the engine reads its pack
- * (`cooked/stream/<name>.ogb`) through the fetcher when the group loads;
- * nor are the chunks of a sound cooked in chunks, which the engine reads
- * through the fetcher ahead of the playheads, nor a streamed video's index
- * (og.VideoStream) and chunks (og.VideoChunk), which its players ask the
- * fetcher for ahead of their playheads, nor a
- * font pack's faces not explicitly referenced by the game, which the
- * locale's chain asks the fetcher for, nor a
- * streamed texture's whole chain (`<id>#mips`, `texture { stream true }`):
- * the bundle carries its mip tail as `<id>`, and the engine reads `#mips`
- * through the fetcher when the texture is big on screen. The engine asks for at most
- * four such files at a time (og-runtime's `stream::fetch`): the chunks a
- * playhead needs soonest first, then the packs by their group's priority.
+ * Track D of the 4-track Parallel DAG Web Boot: fetches `cooked/bundle.ogb`
+ * and every boot cooked file into memory concurrently with WASM compilation,
+ * GPU adapter probing, and Basis warmup. Commit into WASM at the join barrier
+ * via {@link commitStagedBundle}.
+ */
+export async function stageBundle(
+  root: string,
+  progress: (value: number, stage: string) => void,
+  received?: Received,
+  manifestIntegrity?: string,
+): Promise<StagedBundle> {
+  const staged: StagedFile[] = [];
+  const sink = {
+    og_web_put_file(path: string, bytes: Uint8Array, integrity?: string) {
+      staged.push(integrity === undefined ? { path, bytes } : { path, bytes, integrity });
+    },
+    og_web_fail_file(path: string, reason: string) {
+      staged.push({ path, error: reason });
+    },
+  };
+  const fetched = await preloadDirectory(sink, cookedDir(root), progress, received, manifestIntegrity, new Map());
+  return { fetched, staged };
+}
+
+/** Flushes staged Track D cooked files into the instantiated WASM host at the DAG join barrier. */
+export function commitStagedBundle(
+  glue: Pick<WebExtras, "og_web_put_file" | "og_web_fail_file">,
+  bundle: StagedBundle,
+): Fetched {
+  for (const entry of bundle.staged) {
+    if (entry.bytes !== undefined) glue.og_web_put_file(entry.path, entry.bytes, entry.integrity);
+    else if (entry.error !== undefined) glue.og_web_fail_file(entry.path, entry.error);
+  }
+  return bundle.fetched;
+}
+
+/**
+ * Fetch the bundle under `root` into the wasm: stages all boot files via
+ * {@link stageBundle} and commits them via {@link commitStagedBundle}.
  */
 export async function preloadBundle(
   glue: Pick<WebExtras, "og_web_put_file" | "og_web_fail_file">,
@@ -223,7 +259,7 @@ export async function preloadBundle(
   received?: Received,
   manifestIntegrity?: string,
 ): Promise<Fetched> {
-  return preloadDirectory(glue, cookedDir(root), progress, received, manifestIntegrity, new Map());
+  return commitStagedBundle(glue, await stageBundle(root, progress, received, manifestIntegrity));
 }
 
 async function preloadDirectory(
@@ -384,11 +420,25 @@ export async function basisJob(data: { id: number; ktx2: Uint8Array; target: str
  * besides. Answers null for a job no Worker did, for this Worker to do: where none starts, and
  * after one broke.
  */
-function transcodeHelpers(basis: { js: string; wasm: string } | undefined): (ktx2: Uint8Array, target: string) => Promise<BasisAnswer | null> {
+/**
+ * Track C of the 4-track Parallel DAG Web Boot: pre-fetches the Basis
+ * transcoder `.wasm` bytes concurrently with WASM compile and bundle fetches
+ * so the transcoder Worker pool starts without waiting on an extra network roundtrip.
+ */
+export async function warmBasisTranscoder(basis: { js: string; wasm: string } | undefined): Promise<Uint8Array | undefined> {
+  try {
+    const response = await fetchResource(basis?.wasm ?? VENDORED.wasm);
+    return new Uint8Array(await response.arrayBuffer());
+  } catch {
+    return undefined;
+  }
+}
+
+function transcodeHelpers(basis: { js: string; wasm: string } | undefined, preloadedWasm?: Uint8Array): (ktx2: Uint8Array, target: string) => Promise<BasisAnswer | null> {
   const url = (globalThis as { location?: { href: string } }).location?.href;
   const most = Math.max(1, poolSize());
   const lanes: { worker: Worker; last: Promise<BasisAnswer | null>; jobs: number; initialized: boolean }[] = [];
-  let binary: Promise<Uint8Array> | undefined;
+  let binary: Promise<Uint8Array> | undefined = preloadedWasm ? Promise.resolve(preloadedWasm) : undefined;
   let off = !url || typeof Worker !== "function";
   let asked = 0;
   return (ktx2, target) => {
@@ -452,12 +502,16 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
  * transcoding is other Workers' (`transcodeHelpers`), so no frame waits on
  * it; this Worker's own transcoder is only for a job none of them did.
  */
-export function installTranscoder(glue: Pick<WebExtras, "og_web_set_transcoder" | "og_web_put_texture" | "og_web_put_texture_encoded" | "og_web_fail_texture">, basis: { js: string; wasm: string } | undefined): void {
+export function installTranscoder(
+  glue: Pick<WebExtras, "og_web_set_transcoder" | "og_web_put_texture" | "og_web_put_texture_encoded" | "og_web_fail_texture">,
+  basis: { js: string; wasm: string } | undefined,
+  preloadedWasm?: Uint8Array,
+): void {
   let transcoder: Promise<BasisTranscoder> | null = null;
   const loaded = (): Promise<BasisTranscoder> => {
     let loading = transcoder;
     if (!loading) {
-      const started = basis ? loadBasisTranscoder(basis.js, basis.wasm) : loadBasisTranscoder();
+      const started = basis ? loadBasisTranscoder(basis.js, preloadedWasm ?? basis.wasm) : loadBasisTranscoder(undefined, preloadedWasm);
       transcoder = loading = started;
       // A load that failed is not kept: the next texture tries again.
       started.catch(() => {
@@ -466,7 +520,7 @@ export function installTranscoder(glue: Pick<WebExtras, "og_web_set_transcoder" 
     }
     return loading;
   };
-  const helped = transcodeHelpers(basis);
+  const helped = transcodeHelpers(basis, preloadedWasm);
   const transcode = async (key: string, ktx2: Uint8Array, target: string) => {
     let out: Pick<BasisAnswer, "format" | "width" | "height" | "srgb" | "levels" | "mipLevels"> | null = await helped(ktx2, target);
     if (!out) {

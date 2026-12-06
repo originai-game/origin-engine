@@ -234,46 +234,7 @@ wasm_bindgen_one() {
   rm -rf "$dir"
   wasm_product bindgen "$name" "$raw" "$dir" \
     wasm-bindgen --target web --out-dir "$dir" --out-name "$out" "$raw" || return 1
-  # A publish module's relocations (og-host-web's build.rs) are the split's,
-  # read from the raw module; the bound one ships without them.
-  bun "$OG_ROOT/packages/engine/scripts/wasm-split-data.ts" strip "$dir/${out}_bg.wasm" || return 1
   cp "$dir/${out}_bg.wasm" "$OG_WASM_OUT/dev/$name.wasm"
-}
-
-# The publish and lanes modules split (docs/web-export.md §Modules): each
-# bound module's primary and its on-demand modules in
-# $OG_WASM_OUT/split/<name>/ (packages/engine/scripts/wasm-split.ts; a lanes
-# module's in modules-lanes/), which scripts/build.sh puts in
-# dist/web-publish*. A lanes pool Worker loads a module into its own
-# instance when a lane first calls it (scripts/og-pool-split.js). The
-# remote-frame twins ship whole. The size gate measures the whole modules:
-# the largest download is a game that uses every module.
-wasm_split() {
-  local d name pid pids=() failed=0 workers=0 limit="${OG_BUILD_CONCURRENCY:-1}" cores="${OG_BUILD_CORES:-1}"
-  rm -rf "$OG_WASM_OUT/split"
-  for d in "$OG_WASM_OUT"/bindgen/og_host_web-publish* "$OG_WASM_OUT"/bindgen/og_host_web-lanes*; do
-    [ ! -d "$d" ] || workers=$((workers + 1))
-  done
-  [ "$workers" -le "$limit" ] || workers="$limit"
-  [ "$workers" -le "$cores" ] || workers="$cores"
-  [ "$workers" -gt 0 ] || return 0
-  for d in "$OG_WASM_OUT"/bindgen/og_host_web-publish* "$OG_WASM_OUT"/bindgen/og_host_web-lanes*; do
-    [ -d "$d" ] || continue
-    name="$(basename "$d")"
-    og_need wasm-split || return 1
-    og_need rustfilt || return 1
-    mkdir -p "$OG_WASM_OUT/split/$name"
-    BINARYEN_CORES="$((cores / workers))" wasm_product split "$name" "$d" "$OG_WASM_OUT/split/$name" \
-      bun "$OG_ROOT/packages/engine/scripts/wasm-split.ts" "$d" "$OG_WASM_OUT/split/$name" "$OG_WASM_OUT/raw/$name.wasm" > "$OG_WASM_OUT/split/$name.log" 2>&1 &
-    pids+=($!)
-    if [ "${#pids[@]}" -ge "$workers" ]; then
-      for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-      pids=()
-    fi
-  done
-  for d in "${pids[@]:-}"; do [ -z "$d" ] || wait "$d" || failed=1; done
-  for d in "$OG_WASM_OUT"/split/*.log; do [ -f "$d" ] && sed "s|^|split $(basename "$d" .log): |" "$d"; done
-  [ "$failed" = 0 ] || { og_err "wasm split failed (scripts/install-tools.sh installs wasm-split)"; return 1; }
 }
 
 step_wasm_bindgen() {
@@ -292,7 +253,6 @@ step_wasm_bindgen() {
     printf '%s\n' "$OG_WASM_OUT/dev/$name.wasm" >> "$OG_WASM_OUT/dev-all.txt.part"
   done < "$OG_WASM_OUT/built.txt"
   grep -E -- '-(publish|lanes)[a-z0-9]*\.wasm$' "$OG_WASM_OUT/dev-all.txt.part" > "$OG_WASM_OUT/dev.txt.part" || cp "$OG_WASM_OUT/dev-all.txt.part" "$OG_WASM_OUT/dev.txt.part"
-  wasm_split || return 1
   mv -f "$OG_WASM_OUT/dev.txt.part" "$OG_WASM_OUT/dev.txt"
   mv -f "$OG_WASM_OUT/dev-all.txt.part" "$OG_WASM_OUT/dev-all.txt"
   wasm_stamp
@@ -423,11 +383,7 @@ step_preflight() {
   case " ${OG_GATE_STEPS:-} " in
     *' wasm-bindgen '*)
       og_need wasm-bindgen || return 1
-      check_bindgen_lock || return 1
-      if [ "${OG_WASM_VARIANTS:-dev}" != dev ]; then
-        og_need wasm-split || return 1
-        check_binaryen wasm-split || return 1
-      fi ;;
+      check_bindgen_lock || return 1 ;;
   esac
 }
 

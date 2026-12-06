@@ -1,26 +1,62 @@
-// A split engine wasm's modules read from disk (docs/web-export.md §Modules):
-// the web host run outside a browser (og build's probe, og explore, the
-// cross-host tests) loads them from the directory beside the module, where
-// scripts/build.sh and `og build --modules local` put them.
+// Async modular WASM capability discovery and file-backed loader for non-browser
+// hosts (`og build` probe, `og explore`, cross-host tests). Zero synchronous XHR
+// and zero Binaryen `wasm-split` placeholder tables.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { decodeBundleManifest, MANIFEST_FILE } from "../bundle-manifest.ts";
-import type { ModuleHost } from "../web/split.ts";
+import {
+  instantiateCapability,
+  isCapabilityName,
+  type CapabilityHost,
+  type CapabilityName,
+} from "../web/capabilities.ts";
 
-/** The modules listed in `<dir>/modules[-lanes]/modules.json`; none (an unsplit module) when it is absent. */
-export function fileModuleHost(dir: string, lanes = false): ModuleHost {
-  const listing = join(dir, lanes ? "modules-lanes" : "modules", "modules.json");
-  const listed = existsSync(listing) ? (JSON.parse(readFileSync(listing, "utf8")) as Record<string, { file: string }>) : {};
-  const instance = (name: string, imports: WebAssembly.Imports) => {
-    const entry = listed[name];
-    if (!entry) throw new Error(`engine module ${name} is not in ${listing}`);
-    return new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(readFileSync(join(dir, entry.file)))), imports);
+/**
+ * File-backed async {@link CapabilityHost} reading `og-cap-<name>.wasm` from
+ * `<dir>/capabilities/` (and `<dir>/../av1/og-cap-av1.wasm` for AV1).
+ */
+export function fileCapabilityHost(dir: string, required: readonly CapabilityName[] = []): CapabilityHost {
+  const listing = join(dir, "capabilities", "capabilities.json");
+  const listed = existsSync(listing)
+    ? (JSON.parse(readFileSync(listing, "utf8")) as Record<string, { file: string }>)
+    : {};
+  return {
+    required,
+    async load(name: CapabilityName) {
+      const entry = listed[name];
+      const candidates = [
+        ...(entry ? [join(dir, "capabilities", entry.file), join(dir, entry.file)] : []),
+        join(dir, "capabilities", `og-cap-${name}.wasm`),
+        ...(name === "av1" ? [join(dir, "..", "av1", "og-cap-av1.wasm")] : []),
+      ];
+      const file = candidates.find((p) => existsSync(p));
+      if (!file) {
+        throw new Error(`capability '${name}' wasm not found under ${join(dir, "capabilities")}`);
+      }
+      const bytes = new Uint8Array(readFileSync(file));
+      return instantiateCapability(name, bytes);
+    },
   };
-  // The lanes pool's Workers read the same files (scripts/og-pool-split.js).
-  const pool = existsSync(listing) ? { base: pathToFileURL(join(dir, "/")).href, files: Object.fromEntries(Object.entries(listed).map(([m, e]) => [m, e.file])) } : undefined;
-  return { load: async (name, imports) => instance(name, imports), loadSync: instance, ...(pool ? { pool } : {}) };
+}
+
+/** Maps a legacy or domain module tag onto one of the 6 canonical WASM capabilities. */
+export function toCapabilityName(tag: string): CapabilityName | null {
+  if (isCapabilityName(tag)) return tag;
+  switch (tag) {
+    case "destruction3d":
+      return "physics3d";
+    case "ai":
+      return "nav";
+    case "shape":
+    case "worldgen":
+    case "world3d":
+      return "procgen";
+    case "video":
+      return "av1";
+    default:
+      return null;
+  }
 }
 
 interface Bindings {
@@ -201,4 +237,18 @@ export function referencedModules(project: string, bindings: Bindings, reachedFi
     if (!found.has("destruction2d") && !found.has("destruction3d")) found.add(is2d ? "destruction2d" : "destruction3d");
   }
   return [...found].sort();
+}
+
+/**
+ * The canonical async WASM capability sidecars (`physics3d`, `nav`, `procgen`,
+ * `story`, `motion`, `av1`) statically required by `project`.
+ */
+export function referencedCapabilities(project: string, bindings: Bindings, reachedFiles?: readonly string[]): CapabilityName[] {
+  const raw = referencedModules(project, bindings, reachedFiles);
+  const caps = new Set<CapabilityName>();
+  for (const tag of raw) {
+    const cap = toCapabilityName(tag);
+    if (cap) caps.add(cap);
+  }
+  return [...caps].sort();
 }

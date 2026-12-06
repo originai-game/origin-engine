@@ -212,8 +212,8 @@ async function probeOfUncached(glue: string, wasm: string, profile: "2d" | "3d")
     const { og } = await import(${JSON.stringify(pathToFileURL(join(here, "..", "index.ts")).href)});
     const { createEngine } = await import(${JSON.stringify(pathToFileURL(join(here, "..", "runtime.ts")).href)});
     const { readFileSync } = await import("node:fs");
-    const { fileModuleHost } = await import(${JSON.stringify(pathToFileURL(join(here, "modules.ts")).href)});
-    await loadWebHost(glue, readFileSync(${JSON.stringify(wasm)}), undefined, fileModuleHost(${JSON.stringify(dirname(wasm))}));
+    const { fileCapabilityHost } = await import(${JSON.stringify(pathToFileURL(join(here, "modules.ts")).href)});
+    await loadWebHost(glue, readFileSync(${JSON.stringify(wasm)}), undefined, fileCapabilityHost(${JSON.stringify(dirname(wasm))}));
     const e = createEngine(og.game({}), {project: {profile: ${JSON.stringify(profile)}}});
     if (!e.ok) throw new Error(e.reason);
     const hello = JSON.parse(e.value.call(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params: {} }))).result;

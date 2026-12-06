@@ -1,18 +1,49 @@
-// The engine Worker's boot (worker.ts), on the shell's `start`: the wasm
-// (the lanes variant when the shell chose it, else the single-threaded
-// build), the game's cooked bundle, the engine, the renderer on the canvas
-// and the bundle's textures; then `ready`, and either play or the first
-// frame behind the gate, the platform's first answers applied.
+// The engine Worker's 4-track Parallel DAG Web Boot (RFC-01 §4.3):
+//   Track A (`gpu`):    WebGPU readiness probe + video decoder capability probe
+//   Track B (`wasm`):   Microsecond SAB probe + stream-compile `og-core.wasm`
+//                       (or `og-core-lanes.wasm`, 2 s pool cap) + concurrently
+//                       stream & instantiate declared `og-cap-*.wasm` sidecars
+//   Track C (`basis`):  Warm the Basis transcoder `.wasm` bytes concurrently
+//   Track D (`bundle`): Fetch `cooked/bundle.ogb` manifest + parallel-fetch boot
+//                       cooked files into staging memory before WASM joins
+//
+// Zero synchronous XHR, zero `WebAssembly.instantiate` monkey-patch,
+// and zero post-first-tick blocking capability loads.
 
 import { boundHost, createEngine, isPublishBuild, systemClock, type GameToken } from "../../runtime.ts";
 import { decodeWire, encodeWire } from "../../runtime/wire.ts";
 import type { Result } from "../../runtime/result.ts";
 import { SourceMap } from "../../sourcemap.ts";
 import { useSourceMap } from "../../spawn-site.ts";
-import { type Fetched, Received, TRACE_BEFORE_ENGINE, UPLOAD_BUDGET, deviceReport, installFetcher, installImageDecoder, installInflater, installTranscoder, installVideo, onBar, preloadBundle, prepareTextures } from "../boot.ts";
+import {
+  type Fetched,
+  type StagedBundle,
+  Received,
+  TRACE_BEFORE_ENGINE,
+  UPLOAD_BUDGET,
+  commitStagedBundle,
+  deviceReport,
+  installFetcher,
+  installImageDecoder,
+  installInflater,
+  installTranscoder,
+  installVideo,
+  onBar,
+  prepareTextures,
+  stageBundle,
+  warmBasisTranscoder,
+} from "../boot.ts";
+import { probeSharedWasmMemory, runParallelBootDag } from "../dag-boot.ts";
 import { fetchResource, fetchResourceStream, fetchState } from "../fetch.js";
-import { fetchModuleHost, loadEngineModules, loadWebHost, settleEngineModules } from "../host.ts";
-import type { EngineModules } from "../split.ts";
+import {
+  capabilityLoader,
+  fetchCapabilityHost,
+  loadCapabilities,
+  loadWebHost,
+  loadedCapabilities,
+  settleCapabilities,
+  type CapabilityHost,
+} from "../host.ts";
 import { settle, SETTLE_FIRST_MS, SETTLE_MS } from "../settle.ts";
 import type { Gate } from "./gate.ts";
 import { choose, onDeviceAdapter, usePipelines } from "./device.ts";
@@ -37,89 +68,114 @@ async function loadOwnSourceMap(): Promise<void> {
   }
 }
 
-/** Boots `game` as `data` asks; a failure is the run's crash (an `error` before ready). */
+/** Track A: pre-checks WebGPU availability concurrently with network tracks. */
+async function probeGpuTrack(data: Start): Promise<{ unsupportedReason: string | null }> {
+  if (!data.canvas && !data.offscreen) return { unsupportedReason: null };
+  const gpu = (globalThis as { navigator?: { gpu?: { requestAdapter?(opts?: { powerPreference?: string }): Promise<unknown> } } }).navigator?.gpu;
+  if (!gpu || typeof gpu.requestAdapter !== "function") {
+    return { unsupportedReason: null };
+  }
+  try {
+    const adapter = await gpu.requestAdapter({ powerPreference: data.lowPower ? "low-power" : "high-performance" });
+    if (!adapter) return { unsupportedReason: "the browser found no WebGPU adapter" };
+  } catch {
+    // Let `og_web_attach_canvas` surface the authoritative wgpu diagnostic.
+  }
+  return { unsupportedReason: null };
+}
+
+/** Boots `game` via the 4-track Parallel DAG Web Boot; a failure is the run's crash. */
 export async function start(game: GameToken, data: Start, run: Run, gate: Gate, loop: FrameLoop): Promise<void> {
   try {
     fetchState(data.network);
     gate.pageStages(data.stages === true);
     const received = new Received((data.expect?.wasm ?? 0) + (data.expect?.cooked ?? 0));
-    // Fork s61: the bar runs on past the download (BOOT_SPANS): the bytes, then the transcode by
-    // texture, the first tick, and the first frame's pipelines (present below).
     const progress = (value: number, stage: string) =>
       self.postMessage({ type: "progress", value: onBar(stage, value), fraction: Math.max(0, Math.min(1, value)), stage, loaded: received.loaded, total: received.total });
     progress(0, "wasm");
     run.boot.restart();
-    // Stream the wasm straight into `WebAssembly.instantiateStreaming` so the
-    // browser compiles concurrently with the download instead of buffering the
-    // entire binary first.
+
     const counted = async (url: string, expected: number | undefined): Promise<unknown> => {
-      let counted = 0;
+      let seen = 0;
       return fetchResourceStream(url, {}, (loaded) => {
         if (expected) {
-          received.loaded += loaded - counted;
-          counted = loaded;
+          received.loaded += loaded - seen;
+          seen = loaded;
           progress(received.value, "wasm");
         }
       });
     };
-    // Lanes: the atomics build on a pool of Workers sharing its memory. A
-    // variant that does not load or whose pool does not start falls back
-    // to the single-threaded build, the same engine with the same API.
-    let lanes: { on: boolean; threads: number; why: string } = { on: false, threads: 1, why: data.lanesWhy ?? "the page offered no lanes variant" };
-    let glue: Glue | null = null;
-    // A split engine's referenced modules start downloading with the
-    // primary; the rest load on their first call (docs/web-export.md §Modules).
-    const moduleHost = (m: EngineModules | undefined) => (m ? fetchModuleHost(m.base, m.files, m.referenced, m.hashes) : undefined);
-    let referenced: readonly string[] = [];
-    if (data.lanes) {
-      // Pre-probe shared WebAssembly.Memory availability before downloading
-      // `lanes.wasm` to avoid wasting a double download on restricted hosts.
-      let sabOk = typeof SharedArrayBuffer === "function";
-      if (sabOk) {
-        try {
-          new WebAssembly.Memory({ initial: 16, maximum: 16384, shared: true });
-        } catch {
-          sabOk = false;
+
+    // Launch all 4 independent boot tracks concurrently in the same turn.
+    const dag = await runParallelBootDag({
+      // Track A: GPU adapter pre-warm (overlaps with WASM and bundle fetches).
+      trackGpu: () => probeGpuTrack(data),
+
+      // Track B: Microsecond SAB probe + stream-compile core WASM + concurrent async `og-cap-*.wasm` sidecars.
+      trackWasm: async () => {
+        const capHost: CapabilityHost | null = data.capabilities ? fetchCapabilityHost(data.capabilities) : null;
+        let lanes: { on: boolean; threads: number; why: string } = {
+          on: false,
+          threads: 1,
+          why: data.lanesWhy ?? "the page offered no lanes variant",
+        };
+        let glue: Glue | null = null;
+
+        if (data.lanes) {
+          if (!probeSharedWasmMemory()) {
+            lanes = { on: false, threads: 1, why: "shared WebAssembly memory unavailable; single-threaded" };
+          } else {
+            const total = received.total;
+            const loaded = received.loaded;
+            const lanesBytes = data.lanes.bytes ?? data.expect?.wasm;
+            try {
+              const [g, stream] = await Promise.all([
+                import(data.lanes.glue) as Promise<Glue>,
+                counted(data.lanes.wasm, lanesBytes),
+              ]);
+              if (data.expect) received.total = total + (lanesBytes ?? 0) - (data.expect.wasm ?? 0);
+              await loadWebHost(g, stream, data.lanes.threads, capHost);
+              glue = g;
+              lanes = { on: true, threads: data.lanes.threads, why: "" };
+            } catch (e) {
+              if (data.expect) received.total = total + (received.loaded - loaded);
+              lanes = {
+                on: false,
+                threads: 1,
+                why: `the lanes variant did not start (${e instanceof Error ? e.message : String(e)}); single-threaded`,
+              };
+            }
+          }
         }
-      }
-      if (!sabOk) {
-        lanes = { on: false, threads: 1, why: "shared WebAssembly memory unavailable; single-threaded" };
-      } else {
-        // The bar's total counts the lanes wasm in place of the
-        // single-threaded one; after a failure it counts what the lanes
-        // wasm downloaded plus the single-threaded wasm, once on every path.
-        const total = received.total;
-        const loaded = received.loaded;
-        const lanesBytes = data.lanes.bytes ?? data.expect?.wasm;
-        try {
-          const g = (await import(data.lanes.glue)) as Glue;
-          if (data.expect) received.total = total + (lanesBytes ?? 0) - (data.expect.wasm ?? 0);
-          await loadWebHost(g, await counted(data.lanes.wasm, lanesBytes), data.lanes.threads, moduleHost(data.modules?.lanes));
+        if (!glue) {
+          const [g, stream] = await Promise.all([
+            import(data.glue) as Promise<Glue>,
+            counted(data.wasm, data.expect?.wasm),
+          ]);
+          await loadWebHost(g, stream, undefined, capHost);
           glue = g;
-          referenced = data.modules?.lanes?.referenced ?? [];
-          lanes = { on: true, threads: data.lanes.threads, why: "" };
-        } catch (e) {
-          // The lanes glue is discarded: loadWebHost bound nothing and told the engine nothing.
-          if (data.expect) received.total = total + (received.loaded - loaded);
-          lanes = { on: false, threads: 1, why: `the lanes variant did not start (${e instanceof Error ? e.message : String(e)}); single-threaded` };
         }
-      }
+        return { glue, lanes };
+      },
+
+      // Track C: Warm Basis transcoder WASM bytes concurrently with network I/O.
+      trackBasis: () => (data.basis ? warmBasisTranscoder(data.basis) : Promise.resolve(undefined)),
+
+      // Track D: Fetch bundle manifest + boot cooked files in parallel with WASM compile.
+      trackBundle: (): Promise<StagedBundle | null> =>
+        data.root !== undefined
+          ? stageBundle(data.root, progress, data.expect ? received : undefined, data.rootIntegrity)
+          : Promise.resolve(null),
+    });
+
+    if (dag.gpu.unsupportedReason) {
+      return self.postMessage({ type: "unsupported", reason: dag.gpu.unsupportedReason });
     }
-    if (!glue) {
-      glue = (await import(data.glue)) as Glue;
-      await loadWebHost(glue, await counted(data.wasm, data.expect?.wasm), undefined, moduleHost(data.modules?.single));
-      referenced = data.modules?.single.referenced ?? [];
-    }
-    // In place before the game's first tick, so no tick waits on a module it references.
-    await loadEngineModules(referenced);
+
+    const { glue, lanes } = dag.wasm;
     run.glue = glue;
-    // Fork s63: at most UPLOAD_BUDGET texture bytes a frame; the rest in the frames after.
     glue.og_web_upload_budget?.(UPLOAD_BUDGET);
-    // The renderer's pipeline cache compiles off the browser's GPU-process main task (wgpu's
-    // create_*_pipeline_async, og-render gpu/deferred.rs)
-    // as the build asks, or for auto (absent) on every GPU but Apple's, picked at the adapter: a cold
-    // driver compiles a large scene's for seconds each, and synchronous ones past Chrome's GPU
-    // watchdog lose the device (docs/web-export.md §The shell).
+
     {
       const asked = data.pipelines;
       const g = glue;
@@ -129,36 +185,33 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
         console.info(`[og] pipelines ${choice.mode}: ${choice.reason}`);
       });
     }
-    // Fork s70: frames prepare without drawing while the page's loading screen covers the canvas.
     if (gate.covered) glue.og_web_covered?.(true);
-    // og.loading's stages and done reach the page; its idle asks the renderer here.
     glue.og_web_set_loading?.(
       (_engine, stage, fraction, label) => gate.report(stage, fraction, label),
       () => gate.idle(),
     );
     run.boot.phase("wasm");
-    // Terrain tiles are inflated by the browser off the engine's thread where it can.
+
+    // Wire browser-backed async helpers (zero sync XHR).
     installInflater(glue);
-    // Streamed video: WebCodecs where the browser decodes AV1, else rav1d's own wasm module (fetched only then).
     await installVideo(glue, data.av1, data.decoders?.av1);
     run.audioDecoder = data.decoders?.audio;
-    // The engine modules a bundle, scene or pre-roll needs, fetched as it is
-    // prepared rather than at its first call (docs/web-export.md §Modules).
-    glue.og_web_set_module_prefetcher?.((names) => {
-      loadEngineModules(decodeWire<string[]>(names)).catch(() => {});
+    glue.og_web_set_capability_prefetcher?.((names) => {
+      loadCapabilities(decodeWire<string[]>(names))
+        .then(() => capabilityLoader().registerAllIntoHost(glue, false))
+        .catch(() => {});
     });
-    // Uncooked images (og.load.imageData) are decoded by the browser, never in the wasm.
     installImageDecoder(glue);
-    // Every Basis texture the engine asks for, from any bundle or pack, is transcoded by the Workers' pool.
-    installTranscoder(glue, data.basis);
-    progress(data.expect ? received.value : 0.1, "bundle");
+    installTranscoder(glue, data.basis, dag.basis);
+
+    // Join Track D staged cooked files into the instantiated WASM host.
     let fetched: Fetched | null = null;
-    if (data.root !== undefined) {
-      fetched = await preloadBundle(glue, data.root, progress, data.expect ? received : undefined, data.rootIntegrity);
+    if (dag.bundle) {
+      fetched = commitStagedBundle(glue, dag.bundle);
       installFetcher(glue, fetched.integrity, fetched.integrityByDir);
     }
     run.boot.phase("bundle");
-    // A trace from the boot on records the boot scene's loads too.
+
     if (data.trace) boundHost()?.abi.og_engine_trace(TRACE_BEFORE_ENGINE, true);
     const created = createEngine(game, {
       ...(data.seed === undefined ? {} : { seed: data.seed }),
@@ -173,16 +226,12 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     if (!created.ok) throw new Error(created.reason);
     const engine = created.value;
     run.engine = engine;
-    // Field telemetry's frames are the performance record's (author/perf.rs), binned by the `telemetry` call.
     if (data.telemetry) boundHost()?.abi.og_engine_perf(engine.id, true, false);
-    // A dev build serves its bundle's map beside it: the game's spawns name their lines with it (spawn-site.ts).
     const sourceMap = (typeof __OG_PUBLISH__ !== "undefined" && __OG_PUBLISH__) || isPublishBuild() === true ? null : loadOwnSourceMap();
     if (data.trace) {
       run.trace.turn(engine, true);
       boundHost()?.abi.og_engine_trace(TRACE_BEFORE_ENGINE, false);
     }
-    // og.platform: calls go to the page, which answers them (the Player, or the browser's storage).
-    // The time is the browser's until the Player's answers carry its own (docs/web-export.md, Platform services).
     engine.setClock(systemClock("browser"));
     engine.attachPlatform(toPage("none", [], run.platformCounter));
     engine.attachServer(serverToPage("none", false));
@@ -190,17 +239,12 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     run.ring = data.ring;
     run.probes.rings = data.rpc;
     run.boot.phase("create");
+
     let tier = "none";
     if (data.canvas || data.offscreen) {
       run.canvas = data.canvas;
-      // WebKit's getMappedRange synchronously waits on its GPU process even
-      // after mapAsync resolves. Don't put pass profiling on the play clock.
       const ua = data.canvas ? navigator.userAgent : "";
       const cpuPassTimingOnly = /AppleWebKit\//.test(ua) && !/Chrome\/|Chromium\//.test(ua);
-      // The adapter is asked here, where boot first needs the device: after the wasm and the
-      // world, never on the page's main thread (webgpu.ts). The page checked navigator.gpu
-      // itself. WebGPU only: a rejection is the reason the renderer did not start (no
-      // fallback), and no adapter says the browser cannot run the engine (the page shows why).
       const attaching = data.canvas
         ? glue.og_web_attach_canvas(engine.id, data.canvas, data.lowPower === true, data.highDynamicRange, cpuPassTimingOnly, data.renderTier)
         : glue.og_web_attach_offscreen(engine.id, data.offscreen!.width, data.offscreen!.height, data.renderTier);
@@ -219,20 +263,21 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       run.rendering = true;
     }
     run.boot.phase("attach");
-    // Field telemetry: the device the renderer runs on, never a second adapter (gpuOf, shell/telemetry.ts).
+
     const gpu = data.telemetry && run.rendering ? deviceReport(glue, engine.id, run.canvas) : null;
     run.lastTier = tier;
     run.lanes = lanes;
-    // The boot's textures prepared to the renderer's encodings, so after it is attached (the game starts later).
     const loaded = fetched ? await prepareTextures(glue, engine.id, fetched, progress) : null;
     run.boot.phase("transcode");
     await sourceMap;
-    // Ready means the same started tick-zero world on every host, not a
-    // partially loaded world whose first hash depends on fetch timing.
+
     const prepared = await engine.prepare();
     if (!prepared.ok) throw new Error(prepared.reason);
-    // The modules the engine asked for while it started (its bundle's, and its systems' records') are in place before the first tick.
-    await settleEngineModules();
+    // Settle all async capability sidecars and lock the vtable before tick 0
+    // (guarantees zero post-first-tick blocking loads).
+    await settleCapabilities();
+    capabilityLoader().registerAllIntoHost(glue, true);
+
     progress(1, "ready");
     run.ready = true;
     self.postMessage({
@@ -246,6 +291,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       files: loaded?.files ?? 0,
       textures: loaded?.textures ?? 0,
       lanes,
+      capabilities: loadedCapabilities(),
       ...(gpu ? { gpu } : {}),
     });
     void loop.requests();
@@ -261,9 +307,6 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       }
       run.boot.phase("prime");
       progress(1, "prime");
-      // The platform's answers to the first tick's reads (the saved language, a slot's
-      // meta) applied behind the gate: before the first frame while they come quickly,
-      // then each settling tick drawn as it lands (settle.ts).
       const at = performance.now();
       const behindGate = {
         stop: () => run.playing || run.crashed,

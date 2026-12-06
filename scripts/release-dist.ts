@@ -77,6 +77,7 @@ import { MAX_ARCHIVE, archivePath, packArchive, type VfxEntry } from "../package
 import { installers, pinnedKey } from "../packages/launcher/build.ts";
 import { VERSION_RE } from "../packages/launcher/og.ts";
 import { checkPacks, recordName, type PackRecord } from "./release-stage.ts";
+import { CAPABILITY_NAMES, type CapabilityName, type WasmManifest } from "../packages/engine/src/web/capabilities.ts";
 
 export const TARGETS = {
   "x86_64-unknown-linux-gnu": { platform: "linux-x64", tsrs: "linux-x64-gnu", exe: "og" },
@@ -533,7 +534,7 @@ function sign(dir: string, version: string, revision: string): boolean {
  * (null for a backfill) names the catalogue, previews and creation document. Returns
  * the archives' targets.
  */
-export function finish(dir: string, version: string, revision: string, releasedAt: string, vfx: Record<string, VfxEntry>, looks: LooksRelease | null): { archives: Target[]; signed: boolean } {
+export function finish(dir: string, version: string, revision: string, releasedAt: string, vfx: Record<string, VfxEntry>, looks: LooksRelease | null, wasm: WasmManifest | null = null): { archives: Target[]; signed: boolean } {
   if (!VERSION_RE.test(version) || !/^[0-9a-f]{40}$/.test(revision)) die("manifest requires x.y.z and a full commit id");
   const archives = (Object.keys(TARGETS) as Target[]).filter((t) => existsSync(join(dir, archiveName(version, t))));
   const manifest = {
@@ -549,6 +550,7 @@ export function finish(dir: string, version: string, revision: string, releasedA
       }),
     ),
     vfx,
+    ...(wasm ? { wasm } : {}),
     ...(looks ? { looks: looks.looks } : {}),
     ...(looks?.creation ? { creation: looks.creation } : {}),
   };
@@ -567,45 +569,71 @@ export function finish(dir: string, version: string, revision: string, releasedA
 }
 
 /**
- * The engine wasm's split modules (docs/web-export.md §Modules), served from
- * the version's directory: each `dist/<host>/modules[-lanes]/` of the engine
- * package under `wasm/<variant>/<module>.<hash12>.wasm` (the platform's
- * route), its variant as scripts/wasm-crates.txt names it. Each listing in
- * the package gets the `base` they are served from, so a game built with this
- * engine fetches them there (og build's default). Returns the files written,
- * relative to `dir`.
+ * Modular WASM core + async capability sidecars (RFC-01 §3.4.5, §6):
+ * copies `og-core.<hash12>.wasm`, optional `og-core-lanes.<hash12>.wasm`, and
+ * every `og-cap-<name>.<hash12>.wasm` under `<dir>/wasm/`, updates
+ * `dist/web-publish/capabilities/capabilities.json` with the CDN base URL, and
+ * returns the `"wasm"` section for `manifest.json` v2 plus relative file paths
+ * for `SHA256SUMS`.
  */
-export const WASM_HOSTS: Record<string, string> = {
-  "web-publish/modules": "publish",
-  "web-publish/modules-lanes": "lanes",
-};
-export function writeWasmModules(engine: string, dir: string, version: string): string[] {
+export function writeWasmCapabilities(engine: string, dir: string, version: string): { wasm: WasmManifest | null; files: string[] } {
   rmSync(join(dir, "wasm"), { recursive: true, force: true });
   const files: string[] = [];
-  for (const [from, variant] of Object.entries(WASM_HOSTS)) {
-    const listing = join(engine, "dist", from, "modules.json");
-    if (!existsSync(listing)) continue;
-    const listed = JSON.parse(readFileSync(listing, "utf8")) as Record<string, { file: string; bytes: number; sha256: string; base?: string }>;
-    const base = `${DOWNLOADS}/${version}/wasm/${variant}/`;
-    for (const [m, entry] of Object.entries(listed)) {
-      const source = join(engine, "dist", dirname(from), entry.file);
-      if (sha256(source) !== entry.sha256) die(`${source} is not the module ${listing} names`);
-      const name = `wasm/${variant}/${basename(entry.file)}`;
-      if (!/^wasm\/[a-z0-9-]+\/[a-z0-9]+\.[0-9a-f]{12}\.wasm$/.test(name)) die(`${name} is not a name the platform's wasm route serves`);
-      mkdirSync(join(dir, "wasm", variant), { recursive: true });
-      copyFileSync(source, join(dir, name));
-      files.push(name);
-      listed[m] = { ...entry, base };
-    }
-    writeFileSync(listing, `${JSON.stringify(listed, null, 2)}\n`);
+  const publishDir = join(engine, "dist", "web-publish");
+  const coreSrc = existsSync(join(publishDir, "og-core.wasm"))
+    ? join(publishDir, "og-core.wasm")
+    : join(publishDir, "origin-engine_bg.wasm");
+  if (!existsSync(coreSrc)) return { wasm: null, files: [] };
+
+  mkdirSync(join(dir, "wasm"), { recursive: true });
+  const copyHashed = (src: string, stem: string): { filename: string; rel: string; digest: string; bytes: number } => {
+    const digest = sha256(src);
+    const filename = `${stem}.${digest.slice(0, 12)}.wasm`;
+    const rel = `wasm/${filename}`;
+    copyFileSync(src, join(dir, rel));
+    files.push(rel);
+    return { filename, rel, digest, bytes: statSync(src).size };
+  };
+
+  const core = copyHashed(coreSrc, "og-core");
+  const lanesSrc = existsSync(join(publishDir, "og-core-lanes.wasm"))
+    ? join(publishDir, "og-core-lanes.wasm")
+    : join(publishDir, "origin-engine-lanes_bg.wasm");
+  const lanes = existsSync(lanesSrc) ? copyHashed(lanesSrc, "og-core-lanes") : null;
+
+  const capabilities: Partial<Record<CapabilityName, string>> = {};
+  const capListing: Record<string, { file: string; bytes: number; sha256: string; base: string }> = {};
+  const base = `${DOWNLOADS}/${version}/wasm/`;
+  for (const cap of CAPABILITY_NAMES) {
+    const candidates =
+      cap === "av1"
+        ? [join(publishDir, "capabilities", "og-cap-av1.wasm"), join(engine, "dist", "av1", "og-cap-av1.wasm")]
+        : [join(publishDir, "capabilities", `og-cap-${cap}.wasm`)];
+    const found = candidates.find((p) => existsSync(p));
+    if (!found) continue;
+    const copied = copyHashed(found, `og-cap-${cap}`);
+    capabilities[cap] = copied.filename;
+    capListing[cap] = { file: copied.filename, bytes: copied.bytes, sha256: copied.digest, base };
   }
-  return files.sort();
+  if (Object.keys(capListing).length > 0) {
+    mkdirSync(join(publishDir, "capabilities"), { recursive: true });
+    writeFileSync(join(publishDir, "capabilities", "capabilities.json"), `${JSON.stringify(capListing, null, 2)}\n`);
+  }
+
+  return {
+    wasm: { core: core.filename, lanesCore: lanes?.filename ?? null, capabilities },
+    files: files.sort(),
+  };
 }
 
-/** The `wasm/<variant>/*.wasm` files of a version's directory, sorted. */
+/** The `wasm/*.wasm` files of a version's directory, sorted. */
 function wasmFiles(dir: string): string[] {
-  if (!existsSync(join(dir, "wasm"))) return [];
-  return readdirSync(join(dir, "wasm")).flatMap((v) => readdirSync(join(dir, "wasm", v)).map((f) => `wasm/${v}/${f}`)).sort();
+  const root = join(dir, "wasm");
+  if (!existsSync(root)) return [];
+  return readdirSync(root, { withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith(".wasm"))
+    .map((e) => `wasm/${e.name}`)
+    .sort();
 }
 
 /** The platform ingress's request body limit (210 MiB). */
@@ -632,12 +660,12 @@ function signAgain(dir: string, version: string) {
     const f = archivePath(name);
     if (!existsSync(join(dir, f)) || before.get(f) !== sha256(join(dir, f)) || vfx[name]!.sha256 !== before.get(f)) die(`${f} is not the archive SHA256SUMS and manifest.json named; archive again (and verify) instead`);
   }
-  // The catalogue and previews in place, as the last manifest named them.
-  const prior = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { looks?: Looks; creation?: LookFile };
+  // The catalogue, previews, and wasm manifest in place, as the last manifest named them.
+  const prior = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { looks?: Looks; creation?: LookFile; wasm?: WasmManifest };
   const files = [...before.keys()].filter((f) => LOOK_FILE.test(f)).sort();
   for (const f of files) if (!existsSync(join(dir, f)) || before.get(f) !== sha256(join(dir, f))) die(`${f} is not the file SHA256SUMS named; archive again (and verify) instead`);
   const looks: LooksRelease | null = prior.looks ? { looks: prior.looks, creation: prior.creation ?? null, files } : null;
-  const { archives, signed } = finish(dir, version, record.revision, releasedAt, vfx, looks);
+  const { archives, signed } = finish(dir, version, record.revision, releasedAt, vfx, looks, prior.wasm ?? null);
   writeFileSync(recordFile, `${JSON.stringify({ ...record, releasedAt, targets: archives, signed }, null, 2)}\n`);
   say(`${version}: SHA256SUMS over ${archives.length} archive(s), manifest.json, install.sh, install.ps1${signed ? "; signed" : "; unsigned"}`);
 }
@@ -707,9 +735,9 @@ async function main() {
     }
     mkdirSync(join(common, "files"), { recursive: true });
     const vfx = writeVfxArchives(dir, version, vfxSource(revision, work));
-    // Before the archives are assembled: each target's engine names where its modules are served.
-    const wasm = writeWasmModules(join(common, "engine"), dir, version);
-    if (wasm.length) say(`${wasm.length} split engine module(s) under wasm/`);
+    // Before the archives are assembled: publish modular WASM core + capability sidecars under wasm/.
+    const wasmPack = writeWasmCapabilities(join(common, "engine"), dir, version);
+    if (wasmPack.files.length) say(`${wasmPack.files.length} modular wasm file(s) under wasm/`);
     const downloadable = Object.keys(vfx);
 
     const builds: Partial<Record<Target, Layout>> = {};
@@ -741,7 +769,7 @@ async function main() {
       }
       say(`looks/catalogue.json, ${slots.length} previews drawn by ${version} on ${PREVIEW_TIER}${looks.creation ? ", creation.json" : " (this create-game has no creation document)"}`);
     }
-    const { archives, signed } = finish(dir, version, revision, releasedAt, vfx, looks);
+    const { archives, signed } = finish(dir, version, revision, releasedAt, vfx, looks, wasmPack.wasm);
     // The local record publish reads; the install test adds its passes (new archives clear them).
     writeFileSync(recordFile, `${JSON.stringify({ version, revision, releasedAt, dirty, source: registry ? "registry" : "build", builtAt: new Date().toISOString(), targets: archives, signed, looks: looks !== null, verified: {} }, null, 2)}\n`);
     if (dirty) say("note: the working tree is dirty; publish refuses these until a clean tree is packed");

@@ -29,8 +29,8 @@ if (host === "node") {
   const dir = host === "publish" ? "web-publish" : "web";
   const { loadWebHost } = await import("../../src/web/host.ts");
   const glue = await import(join(pkg, "dist", dir, "origin-engine.js"));
-  const { fileModuleHost } = await import("../../src/node/modules.ts");
-  await loadWebHost(glue, readFileSync(join(pkg, "dist", dir, "origin-engine_bg.wasm")), undefined, fileModuleHost(join(pkg, "dist", dir)));
+  const { fileCapabilityHost } = await import("../../src/node/modules.ts");
+  await loadWebHost(glue, readFileSync(join(pkg, "dist", dir, "origin-engine_bg.wasm")), undefined, fileCapabilityHost(join(pkg, "dist", dir)));
 }
 
 function start(game: unknown): Engine {
@@ -95,7 +95,7 @@ if (which === "startup") {
   replay.value.destroy();
   engine.destroy();
   // The split modules these games loaded (docs/web-export.md §Modules).
-  if (host === "publish") out.modules = (await import("../../src/web/host.ts")).loadedEngineModules();
+  if (host === "publish") out.modules = (await import("../../src/web/host.ts")).loadedCapabilities();
 } else if (which === "rng") {
   const { default: game, Repro } = await import("../fixtures/rng-readonly/src/main.ts");
   const engine = start(game);

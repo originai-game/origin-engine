@@ -39,11 +39,16 @@ export function withoutNames(wasm: Uint8Array): Uint8Array {
   return result;
 }
 
-/** Each web host directory of dist, and its split modules' directories (`modules*`, scripts/wasm-split.ts). */
+/** Each web host directory of dist, and its async capability sidecars directory (`capabilities`). */
 function wasmDirs(dist: string): string[] {
   return readdirSync(dist, { withFileTypes: true })
     .filter((d) => d.isDirectory() && d.name.startsWith("web"))
-    .flatMap((d) => [d.name, ...readdirSync(join(dist, d.name), { withFileTypes: true }).filter((m) => m.isDirectory() && m.name.startsWith("modules")).map((m) => join(d.name, m.name))]);
+    .flatMap((d) => [
+      d.name,
+      ...readdirSync(join(dist, d.name), { withFileTypes: true })
+        .filter((m) => m.isDirectory() && m.name === "capabilities")
+        .map((m) => join(d.name, m.name)),
+    ]);
 }
 
 export function splitSymbols(dist: string, symbols: string): void {

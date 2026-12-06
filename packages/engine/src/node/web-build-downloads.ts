@@ -113,12 +113,15 @@ export function downloadsOf(files: readonly SizeRow[], preloads: ReadonlySet<str
   const shell = sum((p) => /^(index\.html|shell\.css|install\.js|play\.js|game\.js)$/.test(p));
   const basis = sum((p) => /^basis\/basis_transcoder\.(js|wasm)$/.test(p));
   const page = (engine: DownloadSum): DownloadBoot => ({ ...add(engine, cooked, shell, basis), engine, cooked, shell, basis });
-  // A split module, `modules/<name>.wasm` once unhashed, of the single-threaded (`modules`) or lanes (`modules-lanes`) engine.
-  const splitOf = (dir: string, p: string) => (SPLIT_MODULE.test(p) && p.startsWith(`${dir}/`) ? p.slice(dir.length + 1, -".wasm".length) : null);
-  const booted = (dir: string, p: string) => referenced.has(splitOf(dir, p) ?? "");
-  const lanes = sum((p) => LANES_ENGINE.test(p) || booted("modules-lanes", p));
+  // An explicit async capability sidecar (`capabilities/og-cap-<name>.wasm`).
+  const capOf = (p: string) => {
+    const m = /^capabilities\/og-cap-([a-z0-9]+)\.wasm$/.exec(p);
+    return m ? m[1]! : null;
+  };
+  const booted = (p: string) => referenced.has(capOf(p) ?? "");
+  const lanes = sum((p) => LANES_ENGINE.test(p) || booted(p));
   return {
-    boot: { single: page(sum((p) => SINGLE_ENGINE.test(p) || booted("modules", p))), lanes: lanes.files > 0 ? page(lanes) : null },
+    boot: { single: page(sum((p) => SINGLE_ENGINE.test(p) || booted(p))), lanes: lanes.files > 0 ? page(lanes) : null },
     later: {
       packs: sum(isPack),
       chunks: sum((p) => !isPack(p) && SOUND_CHUNK.test(p)),
@@ -127,7 +130,7 @@ export function downloadsOf(files: readonly SizeRow[], preloads: ReadonlySet<str
       worklet: sum((p) => p === "audio-worklet.js" || p === "audio-decoder.js"),
       videos: sum(isVideo),
       av1: sum((p) => p.startsWith("av1/")),
-      modules: sum((p) => splitOf("modules", p) !== null && !booted("modules", p)),
+      modules: sum((p) => capOf(p) !== null && !booted(p)),
       pwa: sum((p) => p === "sw.js" || p === "manifest.webmanifest" || p.startsWith("icons/")),
     },
   };
@@ -151,8 +154,8 @@ export function downloadsOf(files: readonly SizeRow[], preloads: ReadonlySet<str
 export function serviceWorkerLists(paths: readonly string[], packs: ReadonlySet<string>, preloads: ReadonlySet<string> = new Set()): { files: string[]; lazy: string[]; single: string[]; lanes: string[] } {
   const onDemand = (f: string) => packs.has(f) || SOUND_CHUNK.test(f) || TEXTURE_MIPS.test(f) || (FONT_FACE.test(f) && !preloads.has(f)) || WORD_DICTIONARY.test(f) || (f.startsWith("cooked/") && VIDEO_STREAM.test(f)) || f.startsWith("av1/");
   const precache = paths.filter((f) => !NOT_PRECACHED.test(f) && !onDemand(f));
-  const isSingle = (f: string) => SINGLE_ENGINE.test(f) || (SPLIT_MODULE.test(f) && f.startsWith("modules/"));
-  const isLanes = (f: string) => LANES_ENGINE.test(f) || (SPLIT_MODULE.test(f) && f.startsWith("modules-lanes/"));
+  const isSingle = (f: string) => SINGLE_ENGINE.test(f) || CAPABILITY_MODULE.test(f);
+  const isLanes = (f: string) => LANES_ENGINE.test(f) || CAPABILITY_MODULE.test(f);
   return {
     files: ["./", ...precache.filter((f) => !isSingle(f) && !isLanes(f))],
     lazy: paths.filter(onDemand).sort(),
@@ -189,8 +192,8 @@ const SINGLE_ENGINE = /^origin-engine(\.[0-9a-f]{12})?(\.js|_bg(\.[0-9a-f]{12})?
 /** A streamed video's index and chunks (og-cook's output files of `<id>#stream`, its renditions `<id>#stream720`, `<id>#streamhevc` and `<id>#streamh264`, and each one's chunks `<stream>.<n>`). */
 export const VIDEO_STREAM = /\.stream(720|hevc|h264)?(\.\d+)?\.ogb$/;
 const LANES_ENGINE = /^(origin-engine-lanes(\.[0-9a-f]{12})?(\.js|_bg(\.[0-9a-f]{12})?\.wasm)|snippets\/.*)$/;
-/** Split engine WASM modules copied locally (`--modules local` or checkout builds). */
-const SPLIT_MODULE = /^modules(?:-lanes)?\/.+\.wasm$/;
+/** Explicit async capability WASM sidecars copied locally (`capabilities/og-cap-*.wasm`). */
+const CAPABILITY_MODULE = /^capabilities\/og-cap-[a-z0-9]+(\.[0-9a-f]{12})?\.wasm$/;
 /** og.motion's model (og cook writes it for a project that uses og.motion): fetched in the background once the bundle is open (the manifest's motion entry), never in the boot bundle, cached then. */
 export const MOTION_MODEL = "cooked/motion/model.ogb";
 /** A chunk of a sound cooked in chunks: fetched as its playhead nears it, cached then. */

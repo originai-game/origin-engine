@@ -3,7 +3,6 @@
 # One "crate status" pair per line; '#' starts a comment.
 #   required  built together in one cargo invocation; a build failure fails the gate
 #   pending   built one at a time; a build failure prints WARN and is tolerated
-#             (use while a crate is being ported; flip to required once it builds)
 # A crate without a cdylib crate-type builds but yields no .wasm;
 # consumers requiring wasm reject incomplete output lists.
 # A third word `publish` builds the crate a second time with its `publish`
@@ -11,21 +10,16 @@
 # build.sh puts in dist/web-publish).
 # A fourth word `lanes` builds the publish variant again with wasm atomics
 # through scripts/wasm-lanes.sh (the lanes variant, bound as
-# origin-engine-lanes: docs/web-export.md §Lanes); the size gate measures it
-# as its own download.
-# A line `variant NAME CRATE FEATURES` replaces the crate's one publish
-# variant with one per line: built with --no-default-features --features
-# FEATURES (comma-separated, the crate's own), raw name <crate>-NAME.wasm.
-# A line `lanes NAME CRATE FEATURES` does the same for the lanes variant:
-# one lanes module per line, through scripts/wasm-lanes.sh, raw name
-# <crate>-NAME.wasm (NAME starts with `lanes`). og-host-web ships one of
-# each for every game, 2D or 3D (docs/web-export.md §Variants): `publish`
-# and `lanes` (dist/web-publish), with both physics simulations and the 3D
-# world, each an on-demand module (rapier2d is `physics2d`, rapier3d
-# `physics3d`, terrain and water `world3d`); every engine module is in each, split into
-# the parts the web loads on first use (packages/engine/scripts/
-# wasm-modules.json). Compressed download sizes are reported, not gated.
-og-render   required
-og-host-web required publish lanes
-variant publish         og-host-web publish
-lanes   lanes           og-host-web publish
+# origin-engine-lanes: docs/web-export.md §Lanes).
+# Optional heavy capabilities ship as explicit async `og-cap-*.wasm` cdylib
+# sidecars registered into `og-host-web` via `CapabilityVTable` during the
+# 4-track Parallel DAG Web Boot (RFC-01 §3.4.5).
+og-render        required
+og-host-web      required publish lanes
+og-cap-physics3d required
+og-cap-nav       required
+og-cap-procgen   required
+og-cap-story     required
+og-cap-motion    required
+variant publish  og-host-web core,publish
+lanes   lanes    og-host-web core,publish

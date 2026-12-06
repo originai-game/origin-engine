@@ -1,11 +1,14 @@
-# Informational comparison used by scripts/wasm-size-report.sh.
+# Hard and warning budgets for modular WASM and MCP tool surfaces (RFC-00 §2.5, Seam 6).
 # One "key value" pair per line; '#' starts a comment.
 
-# brotli -q 11 size of each shipping wasm the release builds (the 3D and 2D
-# publish variants and the 3D and 2D lanes variants, scripts/wasm-crates.txt), after
-# wasm-bindgen. Per download: a page downloads one of them,
-# so compare each download, never the sum
-# (docs/web-export.md
-# §Variants, §Lanes). Raised from 4 MB (4194304) on 2026-11-01, the owner's
-# quality-first decision. This comparison does not refuse a build or release.
-wasm_core_brotli_bytes 16777216
+# Core `og-core.wasm` Brotli -q 11 size budgets (bytes).
+wasm_core_brotli_warn_bytes 1310720
+wasm_core_brotli_hard_bytes 1572864
+# Full WASM (core + all 6 async capability sidecars) Brotli -q 11 hard cap (bytes).
+wasm_full_brotli_hard_bytes 4194304
+# Informational baseline key retained for size report scripts.
+wasm_core_brotli_bytes 1572864
+
+# MCP `tools/list` hard caps.
+mcp_tools_list_max_count 26
+mcp_tools_list_max_bytes 49152
