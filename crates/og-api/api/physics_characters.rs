@@ -1,5 +1,25 @@
 #![og::part(physics)]
 
+/// One-shot velocity operation consumed by CharacterController or PlatformerController next step.
+pub enum VelocityOp {
+    /// No velocity operation.
+    none,
+    /// Add `velocityArg` to velocity.
+    add,
+    /// Replace full velocity with `velocityArg`.
+    set,
+    /// Replace horizontal X velocity with `velocityArg.x`.
+    setX,
+    /// Replace vertical Y velocity with `velocityArg.y`.
+    setY,
+    /// Replace horizontal XZ velocity with `velocityArg.x`/`z`.
+    setXZ,
+}
+
+/// Column storage for `VelocityOp` (`Uint32Array`).
+#[og::column(array = Uint32Array, stride = 1, value = VelocityOp)]
+pub struct VelocityOp;
+
 /// A kinematic character (3D, or top-down 2D): the entity's capsule (or any og.Collider) moved by `move` each tick, sliding along walls, climbing slopes up to `maxSlope` and steps up to `stepHeight`, snapped to the ground, carried by the moving platform it stands on and falling by gravity. It keeps `skin` off every surface. What blocks it is every solid collider its og.Collider's `layers` and `mask` interact with, as for bodies. It needs an og.Transform and an og.Collider; the step makes it a kinematic body that pushes dynamic bodies (`pushBodies`, `pushStrength`).
 #[og::aliases(
     "player controller, kinematic character, Unity CharacterController, Godot CharacterBody3D"
@@ -13,6 +33,11 @@ pub struct CharacterController {
     /// Velocity added once next step, then cleared: knockback or a spring.
     #[og::unit(mps)]
     pub addVelocity: Vector3,
+    /// One-shot velocity operation consumed next step, then reset to `none`.
+    pub velocityOp: VelocityOp,
+    /// Operand vector for `velocityOp`, reset to zero after consumption.
+    #[og::unit(mps)]
+    pub velocityArg: Vector3,
     /// Animation displacement consumed once by the character sweep, including vertical travel; cleared after the move.
     #[og::unit(m)]
     pub rootDelta: Vector3,
@@ -189,6 +214,11 @@ pub struct PlatformerController {
     /// A velocity change to take on the next step (a knock-back, a spring, a recoil): added to `velocity`, then set back to zero. One with an upward y leaves the ground; the run's acceleration and gravity act on the result from then on.
     #[og::unit(mps)]
     pub addVelocity: Vector2,
+    /// One-shot velocity operation consumed next step, then reset to `none`.
+    pub velocityOp: VelocityOp,
+    /// Operand vector for `velocityOp`, reset to zero after consumption.
+    #[og::unit(mps)]
+    pub velocityArg: Vector2,
     /// The top running speed.
     #[og::default(8)]
     #[og::min(0)]
