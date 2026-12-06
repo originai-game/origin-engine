@@ -10,6 +10,7 @@
 import type { World, UiLayout, UiMaterialBinding, UiRect, UiScrollExtents, Viewport } from "@origingame/engine";
 import type { UiOp, UiHostTag, UiEventKind } from "../../types/internal.d.ts";
 import { decodeUiPatchReply, encodeUiPatch } from "../generated/ui-wire.ts";
+import { hasPendingUiEvents, isFrameHeaderActive, pushUiPatchToCommandBuffer } from "../runtime/ui-sync.ts";
 import {
   type Accessor,
   createMemo,
@@ -92,14 +93,6 @@ export class Renderer {
   private readonly listClass = new Map<number, string>();
   /** Each node's children as the renderer put them, to free their ids with it. */
   private readonly kids = new Map<number, Set<number>>();
-  /** Each `Scroll`'s built-in vertical & horizontal bar tracks `[verticalId, horizontalId]`. */
-  private readonly bars = new Map<number, [number, number]>();
-  /** Per-scroll axis bar visibility `[showV, showH]`. */
-  private readonly barVisibility = new Map<number, [boolean, boolean]>();
-  /** Raw `contentClass` supplied for a `<Scroll>`'s inner document. */
-  private readonly docContentClass = new Map<number, string>();
-  /** A viewport's intrinsic document; only the viewport participates in its parent's flex sizing. */
-  private readonly documents = new Map<number, UiNode>();
   private readonly parents = new Map<number, number>();
   /** Each node's host tag (`#text` for a text run), so a text run outside a <Text> is refused. */
   private readonly tags = new Map<number, string>();
@@ -110,6 +103,11 @@ export class Renderer {
   private tablesSent = 0;
   private viewportBytes: Uint8Array | null = null;
   private layoutBytes: Uint8Array | null = null;
+  /** Last FrameHeader revision counters synced by `readUiState()` (-1 until first sync). */
+  lastLocaleRev = -1;
+  lastViewportRev = -1;
+  lastLayoutRev = -1;
+  private readonly useFrameHeaderGate: boolean;
   errors: string[] = [];
   /**
    * The world's tick and its length in seconds, set at each tick boundary
@@ -130,7 +128,12 @@ export class Renderer {
 
   private readonly transport: Transport;
   readonly world: World;
-  constructor(transport: Transport, world: World) { this.transport = transport; this.world = world; renderers.add(this); }
+  constructor(transport: Transport, world: World, options?: { useFrameHeaderGate?: boolean }) {
+    this.transport = transport;
+    this.world = world;
+    this.useFrameHeaderGate = options?.useFrameHeaderGate ?? false;
+    renderers.add(this);
+  }
 
   refresh(begin: boolean): void {
     this.flush();
@@ -168,74 +171,9 @@ export class Renderer {
     if (!TAGS.includes(tag as UiHostTag)) throw new Error(`og.ui: no host element <${tag}>`);
     const node = this.alloc();
     this.tags.set(node.id, tag);
+    // Native `<Scroll>` allocates its internal document + dual-axis scrollbars in Rust.
     this.ops.push({ op: "create", id: node.id, tag: tag as UiHostTag });
-    if (tag === "scroll") {
-      this.scrollbar(node);
-      const document = this.element("view");
-      this.barVisibility.set(node.id, [true, true]);
-      this.insert(node.id, document, null);
-      this.documents.set(node.id, document);
-      this.emitDocumentClass(node.id);
-      this.emitClass(node);
-    }
     return node;
-  }
-  private static readonly VBAR_CLASS = "@Scrollbar.track group-data-overflow-x/scroll:bottom-3.5";
-  private static readonly HBAR_CLASS = "@Scrollbar.track.horizontal group-data-overflow-y/scroll:end-3.5";
-
-  private emitDocumentClass(scrollId: number): void {
-    const document = this.documents.get(scrollId);
-    if (!document) return;
-    const [showV, showH] = this.barVisibility.get(scrollId) ?? [true, true];
-    const extra = this.docContentClass.get(scrollId) ?? "";
-    const gutterV = showV && !/\bpe-/.test(extra) ? " group-data-overflow-y/scroll:pe-3.5" : "";
-    const gutterH = showH && !/\bpb-/.test(extra) ? " group-data-overflow-x/scroll:pb-3.5" : "";
-    this.setClass(document, `@Layout.document${gutterV}${gutterH}${extra ? ` ${extra}` : ""}`);
-  }
-
-  /**
-   * A `Scroll`'s own dual-axis bars (vertical + horizontal): each track sits
-   * pinned over its edge (`Scrollbar.track` / `Scrollbar.track.horizontal`,
-   * `Scrollbar.thumb` / `Scrollbar.thumb.horizontal`), whose thumb the tree
-   * sizes and moves along that axis and automatically hides while that axis
-   * has no overflow. `scrollbar={false}` hides both; `"x"` or `"y"` shows
-   * only one axis.
-   */
-  private scrollbar(scroll: UiNode): void {
-    const vTrack = this.alloc();
-    const vThumb = this.alloc();
-    const hTrack = this.alloc();
-    const hThumb = this.alloc();
-    this.bars.set(scroll.id, [vTrack.id, hTrack.id]);
-    this.ops.push(
-      { op: "create", id: vTrack.id, tag: "view" },
-      { op: "setClass", id: vTrack.id, text: Renderer.VBAR_CLASS },
-      { op: "setProp", id: vTrack.id, name: "pinned", value: "true" },
-      { op: "setProp", id: vTrack.id, name: "role", value: "scrollbar" },
-      { op: "setProp", id: vTrack.id, name: "data-axis", value: "y" },
-      { op: "create", id: vThumb.id, tag: "view" },
-      { op: "setClass", id: vThumb.id, text: "@Scrollbar.thumb" },
-      { op: "setProp", id: vThumb.id, name: "thumb", value: "." },
-      { op: "insert", parent: vTrack.id, child: vThumb.id, before: APPEND },
-      { op: "insert", parent: scroll.id, child: vTrack.id, before: APPEND },
-      { op: "create", id: hTrack.id, tag: "view" },
-      { op: "setClass", id: hTrack.id, text: Renderer.HBAR_CLASS },
-      { op: "setProp", id: hTrack.id, name: "pinned", value: "true" },
-      { op: "setProp", id: hTrack.id, name: "role", value: "scrollbar" },
-      { op: "setProp", id: hTrack.id, name: "data-axis", value: "x" },
-      { op: "create", id: hThumb.id, tag: "view" },
-      { op: "setClass", id: hThumb.id, text: "@Scrollbar.thumb.horizontal" },
-      { op: "setProp", id: hThumb.id, name: "thumb", value: "." },
-      { op: "insert", parent: hTrack.id, child: hThumb.id, before: APPEND },
-      { op: "insert", parent: scroll.id, child: hTrack.id, before: APPEND },
-    );
-    this.parents.set(vThumb.id, vTrack.id);
-    this.parents.set(vTrack.id, scroll.id);
-    this.parents.set(hThumb.id, hTrack.id);
-    this.parents.set(hTrack.id, scroll.id);
-    this.kids.set(vTrack.id, new Set([vThumb.id]));
-    this.kids.set(hTrack.id, new Set([hThumb.id]));
-    this.kids.set(scroll.id, new Set([vTrack.id, hTrack.id]));
   }
   text(value: string): UiNode {
     const node = this.alloc();
@@ -253,7 +191,7 @@ export class Renderer {
     const base = this.baseClass.get(node.id) ?? "";
     const extra = this.listClass.get(node.id) ?? "";
     const combined = base && extra ? `${base} ${extra}` : base || extra;
-    this.ops.push({ op: "setClass", id: node.id, text: this.documents.has(node.id) ? `group/scroll @Layout.viewport ${combined}` : combined });
+    this.ops.push({ op: "setClass", id: node.id, text: combined });
   }
   setClass(node: UiNode, value: string): void {
     if (value) this.baseClass.set(node.id, value);
@@ -282,24 +220,6 @@ export class Renderer {
     this.ops.push({ op: "control", id, value });
   }
   setProp(node: UiNode, name: string, value: string): void {
-    if (name === "contentClass" && this.documents.has(node.id)) {
-      this.docContentClass.set(node.id, value);
-      this.emitDocumentClass(node.id);
-      return;
-    }
-    const bar = name === "scrollbar" ? this.bars.get(node.id) : undefined;
-    if (bar !== undefined) {
-      const [vBar, hBar] = bar;
-      const showV = value !== "false" && value !== "x";
-      const showH = value !== "false" && value !== "y";
-      this.barVisibility.set(node.id, [showV, showH]);
-      this.ops.push(
-        { op: "setClass", id: vBar, text: showV ? Renderer.VBAR_CLASS : `${Renderer.VBAR_CLASS} hidden` },
-        { op: "setClass", id: hBar, text: showH ? Renderer.HBAR_CLASS : `${Renderer.HBAR_CLASS} hidden` },
-      );
-      this.emitDocumentClass(node.id);
-      return;
-    }
     this.ops.push({ op: "setProp", id: node.id, name, value });
   }
   listen(node: UiNode, name: string, handler: ((e: UiEvent) => void) | undefined): void {
@@ -319,7 +239,6 @@ export class Renderer {
     if (into !== undefined && into !== "text" && this.tags.get(child.id) === "#text") {
       throw new Error(`og.ui: the text "${child.text ?? ""}" is a bare child of <${into}>: put it in a <Text>`);
     }
-    parent = this.documents.get(parent)?.id ?? parent;
     this.ops.push({ op: "insert", parent, child: child.id, before: before ? before.id : APPEND });
     const old = this.parents.get(child.id);
     if (old !== undefined) this.kids.get(old)?.delete(child.id);
@@ -330,7 +249,6 @@ export class Renderer {
     this.orphans.delete(child.id);
   }
   remove(parent: number, child: UiNode): void {
-    parent = this.documents.get(parent)?.id ?? parent;
     this.ops.push({ op: "remove", parent, child: child.id });
     this.kids.get(parent)?.delete(child.id);
     this.parents.delete(child.id);
@@ -344,10 +262,6 @@ export class Renderer {
     this.baseClass.clear();
     this.listClass.clear();
     this.kids.clear();
-    this.bars.clear();
-    this.barVisibility.clear();
-    this.docContentClass.clear();
-    this.documents.clear();
     this.parents.clear();
     this.tags.clear();
     this.orphans.clear();
@@ -356,14 +270,13 @@ export class Renderer {
     this.ops.length = 0;
     this.viewportBytes = null;
     this.layoutBytes = null;
+    this.lastLocaleRev = -1;
+    this.lastViewportRev = -1;
+    this.lastLayoutRev = -1;
   }
   private forget(id: number): void {
     for (const kid of this.kids.get(id) ?? []) this.forget(kid);
     this.kids.delete(id);
-    this.bars.delete(id);
-    this.barVisibility.delete(id);
-    this.docContentClass.delete(id);
-    this.documents.delete(id);
     this.parents.delete(id);
     this.tags.delete(id);
     this.handlers.delete(id);
@@ -374,18 +287,40 @@ export class Renderer {
   }
 
   /**
-   * Sends the ops written since the last flush (an empty batch asks only for
-   * the events) and runs the handlers of the events in the reply. Their writes
-   * are sent before this returns.
+   * Sends the ops written since the last flush (zero FFI on idle ticks when
+   * `FrameHeader.ui_events_pending === 0`) and runs handlers of any reply events.
    */
   flush(): void {
     if (this.flushing) return;
+    // Zero-FFI idle tick gate: skip `og_engine_ui_patch` entirely when no ops,
+    // no orphans, no new string tables, and no pending Rust UI events.
+    if (
+      this.useFrameHeaderGate &&
+      !this.pending &&
+      this.tablesSent >= tables.length &&
+      isFrameHeaderActive() &&
+      !hasPendingUiEvents()
+    ) {
+      return;
+    }
     this.flushing = true;
     try {
       for (; this.tablesSent < tables.length; this.tablesSent++) this.ops.push({ op: "strings", id: tables[this.tablesSent]! });
       for (let round = 0; round < 16; round++) {
         for (const id of this.orphans) { this.ops.push({ op: "release", id }); this.forget(id); }
         this.orphans.clear();
+        // Zero-FFI TickCommandBuffer fast path (`CMD_UI_PATCH_SLICE 0x000B`) when
+        // no Rust events need synchronous draining and commands are open.
+        if (
+          this.useFrameHeaderGate &&
+          this.ops.length > 0 &&
+          isFrameHeaderActive() &&
+          !hasPendingUiEvents() &&
+          pushUiPatchToCommandBuffer(this.ops)
+        ) {
+          this.ops.length = 0;
+          return;
+        }
         const reply = this.transport(encodeUiPatch({ ops: this.ops, checkpoint: null, stores: false }));
         this.ops.length = 0;
         const dispatched = this.events(reply);
@@ -487,9 +422,42 @@ export function prop(node: UiNode, name: string, value: unknown): void {
   ui.setProp(node, name, scalar(value));
 }
 
-/** Follows prop `name`: set again whenever `read`'s value changes. */
+const UNSET = Symbol("unset");
+
+function propEqual(name: string, a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (
+    (name === "classList" || name === "style") &&
+    a !== null &&
+    b !== null &&
+    typeof a === "object" &&
+    typeof b === "object" &&
+    !Array.isArray(a) &&
+    !Array.isArray(b)
+  ) {
+    const ao = a as Record<string, unknown>;
+    const bo = b as Record<string, unknown>;
+    const ak = Object.keys(ao);
+    const bk = Object.keys(bo);
+    if (ak.length !== bk.length) return false;
+    for (let i = 0; i < ak.length; i++) {
+      const k = ak[i]!;
+      if (!Object.hasOwn(bo, k) || !Object.is(ao[k], bo[k])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+/** Follows prop `name`: set again only when `read`'s value actually changes. */
 export function bindProp(node: UiNode, name: string, read: () => unknown): void {
-  createRenderEffect(() => prop(node, name, read()));
+  let prev: unknown = UNSET;
+  createRenderEffect(() => {
+    const next = read();
+    if (prev !== UNSET && propEqual(name, prev, next)) return;
+    prev = next;
+    prop(node, name, next);
+  });
 }
 
 /**
@@ -708,7 +676,6 @@ export function ref(target: unknown, node: UiNode, name?: string): boolean {
 
 export function metaUrl(path: string): string { return path; }
 export function setup(): void {}
-export function list(): never { throw new Error("og.ui: <List> is not an engine primitive; use <For>"); }
 
 /**
  * @internal The development inspector's panel component: src/ui/inspector.tsx

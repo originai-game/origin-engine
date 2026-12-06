@@ -453,8 +453,9 @@ pub(super) fn transformed(
     t: &crate::record::Transform,
     rect: [f32; 4],
     scale: f32,
+    force_slot: bool,
 ) -> u32 {
-    if t.is_identity() {
+    if t.is_identity() && !force_slot {
         return parent;
     }
     if p.transforms.is_empty() {

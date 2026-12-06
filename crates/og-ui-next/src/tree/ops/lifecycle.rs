@@ -224,6 +224,21 @@ impl Tree {
         if id == 0 || self.by_js.get(id as usize).is_some_and(|&e| e != NONE) {
             return Err(format!("og.ui ops: node {id} exists"));
         }
+        let e = self.alloc_el(id, false, kind, text);
+        if self.by_js.len() <= id as usize {
+            self.by_js.resize(id as usize + 1, NONE);
+        }
+        self.by_js[id as usize] = e;
+        Ok(e)
+    }
+
+    /// Creates a private Rust-owned internal element (e.g. `<Scroll>` document/scrollbar)
+    /// that participates in styling and layout without occupying a JS node ID.
+    pub(super) fn create_internal(&mut self, kind: Kind) -> u32 {
+        self.alloc_el(NONE, true, kind, false)
+    }
+
+    fn alloc_el(&mut self, id: u32, internal: bool, kind: Kind, text: bool) -> u32 {
         let class = self.classes.get("", "");
         self.classes.acquire(class);
         let record = self.classes.records[class as usize].clone();
@@ -234,6 +249,7 @@ impl Tree {
             disabled: false,
             clickable: false,
             squash: false,
+            internal,
             js: id,
             layer: 0,
             listens: 0,
@@ -261,6 +277,9 @@ impl Tree {
             queued: false,
             ruby: Box::default(),
             scroller: false,
+            scroll: None,
+            direct_xf: DirectXf::default(),
+            has_direct_xf: false,
             container_w: -1.0,
             container_h: -1.0,
             pending_scroll: [None; 2],
@@ -279,10 +298,6 @@ impl Tree {
             self.els.push(fresh);
             slot
         };
-        if self.by_js.len() <= id as usize {
-            self.by_js.resize(id as usize + 1, NONE);
-        }
-        self.by_js[id as usize] = e;
         if self.input.per.len() <= e as usize {
             self.input.per.resize(e as usize + 1, input::Per::default());
         } else {
@@ -291,7 +306,7 @@ impl Tree {
         self.input.per[e as usize].tab = input::NO_TAB;
         self.entering.push(e);
         self.inherit(e);
-        Ok(e)
+        e
     }
 
     /// Frees element `e` and every element under it. Inside an element on
@@ -409,9 +424,13 @@ impl Tree {
         }
         let (node, leaf, js, class, data) = (el.node, el.leaf.take(), el.js, el.class, el.data);
         el.js = NONE;
+        el.internal = false;
         el.arena_parent = NONE;
         el.data = 0;
         el.scroller = false;
+        el.scroll = None;
+        el.direct_xf = DirectXf::default();
+        el.has_direct_xf = false;
         el.pending_scroll = [None; 2];
         el.text.clear();
         el.attrs.clear();

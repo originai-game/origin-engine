@@ -10,18 +10,21 @@
 //! `--radius-card` the radius `card`, `--font-scale-body-size` the font
 //! size `body`), so the theme speaks the design language's words.
 
+#[cfg(feature = "design-gen")]
 use crate::tokens::Tokens;
+#[cfg(feature = "design-gen")]
 use serde_json::{Map, Value, json};
 
+#[cfg(feature = "design-gen")]
 const SEED: &str = include_str!("../../../../packages/design/tokens/seed.css");
+#[cfg(feature = "design-gen")]
 const COLOR: &str = include_str!("../../../../packages/design/tokens/color.css");
+#[cfg(feature = "design-gen")]
 const MOTION: &str = include_str!("../../../../packages/design/tokens/motion.css");
 
 /// The token files the theme reads, in the order the design applies them.
-/// Only the generator ([`default_pack_json`]) reads them all; at run time
-/// the palette ([`colors`]) reads the seeds and colours and the durations
-/// ([`durations`]) the motion tokens, so a game's module carries no more
-/// of the design's CSS than those.
+/// Compiled only under the `design-gen` feature.
+#[cfg(feature = "design-gen")]
 const FILES: [&str; 8] = [
     SEED,
     COLOR,
@@ -34,36 +37,31 @@ const FILES: [&str; 8] = [
 ];
 
 /// The palette's files: the seeds and the colours derived from them.
+#[cfg(feature = "design-gen")]
 const PALETTE: [&str; 2] = [SEED, COLOR];
 
-/// The generated default pack.
+/// The generated default pack JSON (used by cook/tooling drift checks; runtime
+/// decodes `default/pack.ogp` via [`super::PackBlob::default_cached`]).
 pub const DEFAULT_PACK: &str = include_str!("../../default/pack.json");
 
 /// The token table of `files`.
+#[cfg(feature = "design-gen")]
 fn table(files: &[&str]) -> Tokens {
     Tokens::parse(&files.concat())
 }
 
 /// The design's motion durations (`--motion-duration-<name>`) by name, in
-/// milliseconds: what og.ui.theme answers as `durations`.
+/// milliseconds: read directly from the pre-compiled binary [`super::PackBlob`]
+/// with zero CSS or JSON parsing.
 pub fn durations() -> std::collections::BTreeMap<String, f32> {
-    const PREFIX: &str = "--motion-duration-";
-    let t = table(&[MOTION]);
-    names(&[MOTION])
-        .into_iter()
-        .filter_map(|name| {
-            let key = name.strip_prefix(PREFIX)?.to_owned();
-            let v = t.get(&name)?.trim();
-            let ms = match v.strip_suffix("ms") {
-                Some(n) => n.trim().parse::<f32>().ok()?,
-                None => v.strip_suffix('s')?.trim().parse::<f32>().ok()? * 1000.0,
-            };
-            Some((key, ms))
-        })
-        .collect()
+    super::blob::PackBlob::default_cached()
+        .theme
+        .duration_ms
+        .clone()
 }
 
 /// Every token's name in `files`, in their order.
+#[cfg(feature = "design-gen")]
 fn names(files: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for file in files {
@@ -79,6 +77,7 @@ fn names(files: &[&str]) -> Vec<String> {
 }
 
 /// A resolved colour as `#rrggbb` or `#rrggbbaa`.
+#[cfg(feature = "design-gen")]
 fn hex(text: &str) -> Option<String> {
     let c = og_css::color::parse_str(text).ok()?.literal()?;
     let [r, g, b] = c.rgb;
@@ -92,6 +91,7 @@ fn hex(text: &str) -> Option<String> {
 /// The design palette (`--color-*`), derived from `seeds` via the Rust
 /// OKLCH perceptual palette engine as a dark or a light palette (`dark`),
 /// or directly from `color.css` when no custom seeds are given.
+#[cfg(feature = "design-gen")]
 pub fn colors(seeds: &str, dark: bool) -> Map<String, Value> {
     if !seeds.trim().is_empty() {
         return crate::theme::palette_from_seed_css(seeds, dark);
@@ -110,21 +110,25 @@ pub fn colors(seeds: &str, dark: bool) -> Map<String, Value> {
 }
 
 /// `12px` or `12` as points.
+#[cfg(feature = "design-gen")]
 fn px(text: &str) -> Option<f64> {
     let t = text.trim();
     t.strip_suffix("px").unwrap_or(t).trim().parse().ok()
 }
 
 /// `-0.01em` as ems.
+#[cfg(feature = "design-gen")]
 fn em(text: &str) -> Option<f64> {
     text.trim().strip_suffix("em")?.parse().ok()
 }
 
+#[cfg(feature = "design-gen")]
 fn round(v: f64) -> Value {
     json!((v * 10000.0).round() / 10000.0)
 }
 
 /// `cubic-bezier(a, b, c, d)` as its four numbers.
+#[cfg(feature = "design-gen")]
 fn bezier(text: &str) -> Option<Value> {
     let inner = text
         .trim()
@@ -139,6 +143,7 @@ fn bezier(text: &str) -> Option<Value> {
 
 /// A box shadow with each layer's colour evaluated (a token's relative
 /// colour or `var()` as `#rrggbbaa`), which NSH's theme reads.
+#[cfg(feature = "design-gen")]
 fn shadow(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut depth = 0;
@@ -168,6 +173,7 @@ fn shadow(text: &str) -> String {
 }
 
 /// The theme in a token table.
+#[cfg(feature = "design-gen")]
 fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
     let mut sections: Map<String, Value> = Map::new();
     let mut put = |section: &str, name: &str, v: Value| {
@@ -317,13 +323,18 @@ fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
     sections
 }
 
+#[cfg(feature = "design-gen")]
 mod assets;
+#[cfg(feature = "design-gen")]
 mod slots;
+#[cfg(feature = "design-gen")]
 use assets::{Timing, icons, shapes, sounds};
+#[cfg(feature = "design-gen")]
 pub use slots::SLOTS;
 
 /// What the theme takes in high contrast: the entries of the
 /// `:root[data-contrast=more]` tokens' theme that differ from the plain one.
+#[cfg(feature = "design-gen")]
 fn contrast(names: &[String]) -> Value {
     let t = table(&FILES);
     let (plain, more) = (theme(&t, names), theme(&t.table(true), names));
@@ -342,6 +353,7 @@ fn contrast(names: &[String]) -> Value {
 }
 
 /// `default/pack.json`: the design tokens as a pack.
+#[cfg(feature = "design-gen")]
 pub fn default_pack_json() -> String {
     let names = names(&FILES);
     let motion = table(&[MOTION]);
@@ -584,8 +596,10 @@ pub const EFFECTS: &[(&str, &str, &str)] = &[
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "design-gen")]
     use super::*;
 
+    #[cfg(feature = "design-gen")]
     #[test]
     fn default_pack_json_is_the_generators_output() {
         assert!(

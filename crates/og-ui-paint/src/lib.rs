@@ -55,7 +55,10 @@ macro_rules! wgsl_library {
 }
 
 pub mod filter;
+pub mod geometry;
 mod material;
+
+pub use geometry::{PaintGeometry, PaintTables, SharedPaint};
 
 use bytemuck::{Pod, Zeroable};
 use filter::{
@@ -1068,6 +1071,42 @@ impl PaintRenderer {
         fx.kept = kept;
         fx.prints = prints;
         (self.lead_of, self.capture_keys) = self.capture_keys(paint);
+    }
+
+    /// Uploads a [`SharedPaint`] frame: skips completely when generation/target/atlas
+    /// are unchanged, and shares [`Arc<PaintGeometry>`] across retable frames.
+    #[allow(clippy::too_many_arguments)]
+    pub fn upload_shared(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        paint: &SharedPaint,
+        glyphs: &Atlas,
+        texture: impl Fn(TextureHandle) -> bool,
+        revisions: u64,
+        (width, height): (u32, u32),
+    ) {
+        self.upload_glyphs(device, queue, glyphs);
+        let now = Uploaded {
+            generation: paint.tables.generation,
+            revisions,
+            width,
+            height,
+            glyph_pages: [0, 1, 2].map(|t: usize| self.glyph_pages[t].len() as u32),
+        };
+        if self.uploaded == Some(now) {
+            return;
+        }
+        let flat = paint.to_paint();
+        self.upload(
+            device,
+            queue,
+            &flat,
+            glyphs,
+            texture,
+            revisions,
+            (width, height),
+        );
     }
 
     /// What filter group `k`'s drawn result is made from, hashed: its

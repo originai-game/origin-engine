@@ -6,6 +6,7 @@
 
 import type { AnyComponent, AnyResource, Entity, ParticleEmitter, Texture, UiHudSlot, UiLayout, Value, VfxAsset, Viewport, World } from "@origingame/engine";
 import { abi } from "../runtime/host.ts";
+import { isFrameHeaderActive, readUiHeaderRevs } from "../runtime/ui-sync.ts";
 import { decodeWire, encodeWireOpt } from "../runtime/wire.ts";
 import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as RtUiNode, component, cond, each, element, insert, spread } from "./rt.ts";
 import { type Accessor, batch, catchError, createContext, createMemo, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
@@ -276,7 +277,11 @@ let capturingPresentation: Set<() => void> | null = null;
 export function rendererFor(world: World): Renderer {
   let ui = renderers.get(idOf(world));
   if (!ui) {
-    ui = new UiRenderer((bytes) => abi().og_engine_ui_patch(idOf(world), bytes), world);
+    ui = new UiRenderer(
+      (bytes) => abi().og_engine_ui_patch(idOf(world), bytes),
+      world,
+      { useFrameHeaderGate: true },
+    );
     renderers.set(idOf(world), ui);
   }
   return ui;
@@ -323,8 +328,34 @@ export function readLocale(ui: Renderer, world: number): void {
   ui.locale.set(`${locale.active}|${locale.locales.join(",")}|${locale.generation}`);
 }
 
-/** @internal Syncs locale, viewport, and resolved layout into `ui`'s reactive signals in one batch. */
+/** @internal Syncs locale, viewport, and resolved layout into `ui`'s reactive signals in one batch.
+ * Zero-FFI on idle ticks when `FrameHeader` revision counters are unchanged. */
 export function readUiState(ui: Renderer, world: number): void {
+  if (isFrameHeaderActive()) {
+    const revs = readUiHeaderRevs();
+    const localeChanged = revs.localeRev !== ui.lastLocaleRev;
+    const viewportChanged = revs.viewportRev !== ui.lastViewportRev;
+    const layoutChanged = revs.layoutRev !== ui.lastLayoutRev;
+    if (!localeChanged && !viewportChanged && !layoutChanged) return;
+    batch(() => {
+      if (localeChanged) {
+        readLocale(ui, world);
+        ui.lastLocaleRev = revs.localeRev;
+      }
+      if (viewportChanged || layoutChanged) {
+        const h = abi();
+        if (viewportChanged) {
+          ui.syncViewport(h.og_ui_viewport(world), (b) => decodeWire<Viewport>(b));
+          ui.lastViewportRev = revs.viewportRev;
+        }
+        if (layoutChanged) {
+          ui.syncLayout(h.og_ui_layout(world), (b) => decodeWire<UiLayout>(b));
+          ui.lastLayoutRev = revs.layoutRev;
+        }
+      }
+    });
+    return;
+  }
   batch(() => {
     readLocale(ui, world);
     const h = abi();

@@ -34,6 +34,7 @@ interface Computation extends Owner, Source {
   value: unknown;
   sources: Set<Source>;
   state: number;
+  queued: boolean;
   /** A memo has observers to tell; an effect runs after the render effects. */
   kind: "memo" | "render" | "effect";
   equals: ((a: unknown, b: unknown) => boolean) | false;
@@ -44,9 +45,24 @@ const CLEAN: number = 0, STALE: number = 1, PENDING: number = 2, DISPOSED: numbe
 let owner: Owner | null = null;
 let listener: Computation | null = null;
 let batching = 0;
-const queue = new Set<Computation>();
+/** O(1) depth-bucketed priority queue indexed by owner depth (shallowest runs first). */
+const buckets: Computation[][] = [];
+let minDepth = Infinity;
+let queuedCount = 0;
+/** Deferred user effects with O(1) cursor dequeue (`effectHead`). */
 const effects: Computation[] = [];
+let effectHead = 0;
 let runs = 0;
+
+function enqueue(c: Computation): void {
+  if (c.queued || c.state === DISPOSED) return;
+  c.queued = true;
+  let bucket = buckets[c.depth];
+  if (!bucket) buckets[c.depth] = bucket = [];
+  bucket.push(c);
+  if (c.depth < minDepth) minDepth = c.depth;
+  queuedCount++;
+}
 
 function track(source: Source): void {
   if (!listener) return;
@@ -60,7 +76,7 @@ function mark(source: Source): void {
   for (const c of source.observers) {
     if (c.state !== CLEAN && c.state !== PENDING) continue;
     c.state = STALE;
-    queue.add(c);
+    enqueue(c);
     if (c.kind === "memo") pend(c);
   }
 }
@@ -69,7 +85,7 @@ function pend(memo: Computation): void {
   for (const c of memo.observers) {
     if (c.state !== CLEAN) continue;
     c.state = PENDING;
-    queue.add(c);
+    enqueue(c);
     if (c.kind === "memo") pend(c);
   }
 }
@@ -100,7 +116,6 @@ function clean(c: Owner): void {
 
 function dispose(c: Computation): void {
   c.state = DISPOSED;
-  queue.delete(c);
   clean(c);
 }
 
@@ -113,9 +128,8 @@ function run(c: Computation): void {
       if ("fn" in s) run(s as Computation);
       if ((c.state as number) === STALE) break;
     }
-    if ((c.state as number) === PENDING) { c.state = CLEAN; queue.delete(c); return; }
+    if ((c.state as number) === PENDING) { c.state = CLEAN; return; }
   }
-  queue.delete(c);
   c.state = CLEAN;
   const [prevOwner, prevListener] = [owner, listener];
   owner = c;
@@ -139,22 +153,27 @@ function run(c: Computation): void {
   c.value = value;
   if (c.kind === "memo" && !same) {
     for (const o of c.observers) {
-      if (o.state === CLEAN || o.state === PENDING) { o.state = STALE; queue.add(o); }
+      if (o.state === CLEAN || o.state === PENDING) { o.state = STALE; enqueue(o); }
     }
   }
 }
 
-/** Picks the shallowest owner-depth computation so parent branches (<Show>/<For>) dispose stale children before they run. */
+/** O(1) amortized dequeue of the shallowest owner-depth computation so parent branches (<Show>/<For>) dispose stale children before they run. */
 function nextQueued(): Computation {
-  let best: Computation | null = null;
-  for (const c of queue) {
-    if (!best || c.depth < best.depth) {
-      best = c;
-      if (best.depth === 0) break;
+  while (minDepth < buckets.length) {
+    const bucket = buckets[minDepth];
+    if (bucket && bucket.length > 0) {
+      const c = bucket.pop()!;
+      c.queued = false;
+      queuedCount--;
+      if (queuedCount === 0) minDepth = Infinity;
+      return c;
     }
+    minDepth++;
   }
-  queue.delete(best!);
-  return best!;
+  queuedCount = 0;
+  minDepth = Infinity;
+  throw new Error("og.ui: scheduler queue underflow");
 }
 
 function flush(): void {
@@ -162,22 +181,42 @@ function flush(): void {
   batching++;
   let ok = false;
   try {
-    while (queue.size > 0 || effects.length > 0) {
-      while (queue.size > 0) {
+    while (queuedCount > 0 || effectHead < effects.length) {
+      while (queuedCount > 0) {
         if (++runs > 1_000_000) throw new Error("og.ui: a computation keeps writing what it reads");
         const c = nextQueued();
+        if (c.state === DISPOSED || c.state === CLEAN) continue;
         if (c.kind === "effect") effects.push(c);
         else run(c);
       }
-      const effect = effects.shift();
-      if (effect) run(effect);
+      if (effectHead < effects.length) {
+        const effect = effects[effectHead++]!;
+        if (effectHead >= effects.length) {
+          effects.length = 0;
+          effectHead = 0;
+        }
+        run(effect);
+      }
     }
     ok = true;
   } finally {
     if (!ok) {
-      for (const c of [...queue, ...effects]) if (c.state !== DISPOSED) c.state = CLEAN;
-      queue.clear();
+      for (const bucket of buckets) {
+        if (!bucket) continue;
+        for (const c of bucket) {
+          c.queued = false;
+          if (c.state !== DISPOSED) c.state = CLEAN;
+        }
+        bucket.length = 0;
+      }
+      queuedCount = 0;
+      minDepth = Infinity;
+      for (let i = effectHead; i < effects.length; i++) {
+        const c = effects[i]!;
+        if (c.state !== DISPOSED) c.state = CLEAN;
+      }
       effects.length = 0;
+      effectHead = 0;
     }
     batching--;
     runs = 0;
@@ -186,7 +225,7 @@ function flush(): void {
 
 function computation(fn: (prev: unknown) => unknown, value: unknown, kind: Computation["kind"], equals: Computation["equals"] = Object.is): Computation {
   const depth = owner ? owner.depth + 1 : 0;
-  const c: Computation = { fn, value, kind, equals, sources: new Set(), observers: new Set(), state: STALE, owner, owned: null, cleanups: null, context: null, depth };
+  const c: Computation = { fn, value, kind, equals, sources: new Set(), observers: new Set(), state: STALE, queued: false, owner, owned: null, cleanups: null, context: null, depth };
   if (owner) (owner.owned ??= []).push(c);
   return c;
 }

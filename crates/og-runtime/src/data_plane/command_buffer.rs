@@ -283,10 +283,10 @@ pub(crate) fn execute_packet(
             CmdOpcode::TagOp => {
                 exec_tag_op(eng, in_sys, payload)?;
             }
-            CmdOpcode::AudioOp
-            | CmdOpcode::RenderImmediate
-            | CmdOpcode::PhysicsOp
-            | CmdOpcode::UiPatchSlice => {
+            CmdOpcode::UiPatchSlice => {
+                crate::present::ui_next::apply_command_slice(eng, payload)?;
+            }
+            CmdOpcode::AudioOp | CmdOpcode::RenderImmediate | CmdOpcode::PhysicsOp => {
                 // Domain-specific sub-op slices are forwarded to their domain queues in Wave 2.2/2.3;
                 // validating alignment & length guarantees forward-clean binary framing.
                 let mut r = PosReader::new(payload);

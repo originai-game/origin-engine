@@ -9,6 +9,10 @@ autotests = false
 
 [features]
 source = ["og-core/source"]
+# Offline design-token CSS -> default/pack.json + pack.ogp generator.
+# Off by default so runtime/WASM builds never compile pack/design/{slots,assets}
+# or embed packages/design/tokens/*.css.
+design-gen = []
 
 [dependencies]
 og-css = { path = "../og-css" }
@@ -49,6 +53,7 @@ og-env = { path = "../og-env" }
 [[example]]
 name = "gen-pack"
 path = "scripts/gen_pack.rs"
+required-features = ["design-gen"]
 
 # packages/design/tokens.json's generator (scripts/gen-tokens.sh runs it).
 [[example]]

@@ -88,16 +88,58 @@ fn srgb_byte_to_linear(v: u8) -> f32 {
     }
 }
 
-/// `c` as `#rrggbb`, mapped into sRGB as CSS maps it.
-pub fn hex(c: Lch) -> String {
+/// Converts OKLCH `(l, c, h_deg)` directly to gamut-mapped sRGB8 `[r, g, b]`
+/// using `rune_motion::oklab_to_linear` and CSS Color 4 chroma binary search
+/// (zero string formatting or CSS re-parsing).
+pub fn lch_to_srgb8(c: Lch) -> [u8; 3] {
     let l = c.l.clamp(0.0, 1.0);
+    if l <= 0.0 {
+        return [0, 0, 0];
+    }
+    if l >= 1.0 {
+        return [255, 255, 255];
+    }
     let ch = c.c.max(0.0);
-    let h = c.h.rem_euclid(360.0);
-    let text = format!("oklch({l:.5} {ch:.5} {h:.3})");
-    let rgb = og_css::color::parse_str(&text)
-        .ok()
-        .and_then(|c| c.literal())
-        .map_or([0; 3], |s| s.rgb);
+    let h_rad = c.h.rem_euclid(360.0).to_radians();
+    let cos_h = og_core::math::cos(h_rad);
+    let sin_h = og_core::math::sin(h_rad);
+
+    let in_gamut = |lin: [f32; 3]| {
+        lin[0] >= -1e-5
+            && lin[0] <= 1.0 + 1e-5
+            && lin[1] >= -1e-5
+            && lin[1] <= 1.0 + 1e-5
+            && lin[2] >= -1e-5
+            && lin[2] <= 1.0 + 1e-5
+    };
+
+    let lin0 = rune_motion::oklab_to_linear([l, ch * cos_h, ch * sin_h]);
+    let lin = if in_gamut(lin0) {
+        lin0
+    } else {
+        // CSS Color 4 gamut mapping: binary search chroma in OKLCH at constant L and H.
+        let mut lo = 0.0f32;
+        let mut hi = ch;
+        let mut best = rune_motion::oklab_to_linear([l, 0.0, 0.0]);
+        for _ in 0..18 {
+            let mid = 0.5 * (lo + hi);
+            let cand = rune_motion::oklab_to_linear([l, mid * cos_h, mid * sin_h]);
+            if in_gamut(cand) {
+                best = cand;
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        best
+    };
+
+    lin.map(|v| (og_core::color::linear_to_srgb(v.clamp(0.0, 1.0)) * 255.0).round() as u8)
+}
+
+/// `c` as `#rrggbb`, mapped into sRGB directly in OKLCH (zero CSS string roundtrip).
+pub fn hex(c: Lch) -> String {
+    let rgb = lch_to_srgb8(c);
     format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
 }
 

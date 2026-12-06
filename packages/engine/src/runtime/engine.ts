@@ -1,7 +1,7 @@
 import type * as Api from "@origingame/engine";
 import type * as Internal from "../../types/internal.d.ts";
 import { type Custom, EngineProbe, RuntimeProbe } from "../generated/calls.ts";
-import { DISPATCH_COMMAND, DISPATCH_CONDITION, DISPATCH_FACTS, DISPATCH_HOOK, DISPATCH_PLATFORM, DISPATCH_SYSTEM, DISPATCH_UI, type Dispatcher } from "../generated/abi.ts";
+import { DISPATCH_COMMAND, DISPATCH_CONDITION, DISPATCH_FACTS, DISPATCH_HOOK, DISPATCH_PLATFORM, DISPATCH_SYSTEM, DISPATCH_UI, DISPATCH_UI_CHECKPOINT_CAPTURE, type Dispatcher } from "../generated/abi.ts";
 import type { A11yUpdate } from "../web/a11y.ts";
 import { type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink, type PlatformNotice, noPlatform } from "../platform-local.ts";
 import { type ServerAnswer, type ServerCall, type ServerHost, type ServerLink, type ServerNoticePayload, noServer } from "../server-host.ts";
@@ -39,6 +39,14 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
 };
 
 function dispatchCall(kind: number, engine: number, id: number, query: number, tick: number, dt: number, elapsed: number, payload: unknown): Result<unknown> {
+  if (kind === DISPATCH_UI_CHECKPOINT_CAPTURE) {
+    try {
+      uiReactors.get(engine)?.pushCheckpoint();
+      return { ok: true, value: null };
+    } catch (e) {
+      return refused(message(e));
+    }
+  }
   if (kind === DISPATCH_PLATFORM) {
     try {
       const eng = engines.get(engine);

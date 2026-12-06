@@ -44,12 +44,10 @@ pub struct Layer {
 }
 
 impl Layer {
-    /// Only engine-generated design data uses JSON; it is not an author input
-    /// or a runtime asset fallback. gen-pack and gen-tokens stay drift-checked.
+    /// Default engine pack, decoded directly from the embedded binary
+    /// `default/pack.ogp` blob with zero runtime JSON parsing.
     pub fn default_pack() -> Layer {
-        let fields: input::PackInput =
-            serde_json::from_str(design::DEFAULT_PACK).expect("generated design fields");
-        Self::from_input(fields, Clone::clone).expect("valid generated design")
+        super::blob::PackBlob::default_cached().to_layer()
     }
 
     pub fn role_families(&self) -> [Vec<String>; 4] {

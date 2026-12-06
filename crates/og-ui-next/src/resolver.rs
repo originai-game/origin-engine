@@ -5,8 +5,9 @@
 //!
 //! [`Tree::set_resolver`]: crate::tree::Tree::set_resolver
 
-use crate::classes::{Classes, Env, is_ultrawide, nine_slice};
+use crate::classes::{ClassMeta, Classes, Env, StyleResolver, is_ultrawide, nine_slice};
 use crate::pack::Pack;
+use crate::record::{Record, Rgba};
 use crate::tree::Resolve;
 use og_draw::paint::PaintMaterial;
 use serde_json::Value;
@@ -107,6 +108,39 @@ pub fn themed(theme: String, roles: &[String; 4]) -> String {
     Value::Object(t).to_string()
 }
 
+struct PackStyleResolver {
+    classes: RefCell<Classes>,
+    env: Env,
+    sized: Rc<Cell<bool>>,
+    dynamic_widths: Rc<RefCell<Vec<f32>>>,
+    container_widths: Rc<RefCell<Vec<f32>>>,
+}
+
+impl StyleResolver for PackStyleResolver {
+    fn resolve(&self, class: &str, style: &str, states: u16, data: &str) -> Record {
+        let env = Env { states, ..self.env };
+        let mut c = self.classes.borrow_mut();
+        let record = c.record_data(class, style, &env, data);
+        self.sized.set(self.sized.get() || c.sized());
+        sync_thresholds(&self.dynamic_widths, c.widths());
+        sync_thresholds(&self.container_widths, c.container_widths());
+        record
+    }
+
+    fn class_meta(&self, class: &str) -> ClassMeta {
+        let mut c = self.classes.borrow_mut();
+        let meta = c.class_meta(class);
+        self.sized.set(self.sized.get() || c.sized());
+        sync_thresholds(&self.dynamic_widths, c.widths());
+        sync_thresholds(&self.container_widths, c.container_widths());
+        meta
+    }
+
+    fn tone(&self, role: &str) -> Rgba {
+        self.classes.borrow().tone(role)
+    }
+}
+
 /// The op nodes' class resolver for `desc`, and the widths its theme
 /// breaks at.
 pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
@@ -133,20 +167,12 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
         widths.extend(b.values().filter_map(Value::as_f64).map(|w| w as f32));
     }
     let slots = slots.clone();
-    // The classes of the pack's theme, variants and images.
+    // Build Classes directly from the compiled theme (zero JSON for default pack).
     let classes = RefCell::new({
-        // The cook checked the theme: what it left out, it reported then.
-        let theme = if high_contrast {
-            pack.theme_json_high_contrast()
-        } else {
-            pack.theme_json()
-        };
-        // The text roles' families as the UI's fonts are configured.
-        let theme = themed(theme, &font_roles);
-        let mut classes = Classes::new(Some(&theme))
-            .or_else(|_| Classes::new(None))
-            .expect("the default theme reads")
-            .0;
+        let compiled = pack
+            .compiled_theme(high_contrast)
+            .with_font_roles(&font_roles);
+        let mut classes = Classes::from_compiled(&compiled);
         // `packClass` at runtime: `@Component.slot[.variant]` tokens, with the
         // active layout's slot overrides applied over the pack's variants.
         let mut variants = pack.variants().clone();
@@ -177,16 +203,12 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
         rtl,
         ..Default::default()
     };
-    // The tree asks for an entry's state records (motion's `starting:`
-    // and `exit:`; the input's); the inline style lies over the classes.
-    let resolve: Resolve = Box::new(move |class, style, states, data| {
-        let env = Env { states, ..env };
-        let mut c = classes.borrow_mut();
-        let record = c.record_data(class, style, &env, data);
-        sized.set(sized.get() || c.sized());
-        sync_thresholds(&dynamic_widths, c.widths());
-        sync_thresholds(&container_widths, c.container_widths());
-        record
+    let resolve: Resolve = Box::new(PackStyleResolver {
+        classes,
+        env,
+        sized,
+        dynamic_widths,
+        container_widths,
     });
     (resolve, widths)
 }

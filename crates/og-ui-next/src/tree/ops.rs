@@ -51,12 +51,9 @@ impl Fired {
     }
 }
 
-/// A class string and inline style to their record under the given
-/// [`crate::classes::state`] bits: 0, or `STARTING` and `EXIT` for the
-/// records motion enters from and leaves to.
-/// `data` is the node's data context ([`Classes::data_id`]): its own
-/// `data-*` names and its nearest groups' as `group/name`, by spaces.
-pub type Resolve = Box<dyn Fn(&str, &str, u16, &str) -> Record>;
+/// A boxed [`crate::classes::StyleResolver`] used by [`Tree::set_resolver`].
+pub type Resolve = Box<dyn crate::classes::StyleResolver>;
+pub use crate::classes::{ClassMeta, ClassesResolver, StyleResolver};
 
 use crate::classes::state::{
     ARIA_PRESSED, BUSY, CHECKED, DISABLED, EXIT, EXPANDED, FOCUS_VISIBLE, FOCUS_WITHIN, FOCUSED,
@@ -66,8 +63,10 @@ use crate::classes::state::{
 mod cache;
 mod inspect;
 mod lifecycle;
+mod scroll;
 pub use cache::Classes;
 pub(super) use cache::GROUP_STATES;
+pub(in crate::tree) use scroll::ScrollParts;
 
 impl Tree {
     fn apply_ops(&mut self, ops: &[UiOp]) -> Result<(), String> {
@@ -101,6 +100,9 @@ impl Tree {
                     if tag == UiHostTag::Input {
                         self.field_class(e);
                     }
+                    if tag == UiHostTag::Scroll {
+                        self.init_scroll(e);
+                    }
                 }
                 // createText
                 UiOp::CreateText(op) => {
@@ -125,6 +127,11 @@ impl Tree {
                     if class && self.input.per[e as usize].input {
                         self.input.per[e as usize].own_class = text.into();
                         self.field_class(e);
+                        continue;
+                    }
+                    // A native `<Scroll>` keeps `group/scroll @Layout.viewport`.
+                    if class && self.els[e as usize].scroll.is_some() {
+                        self.set_scroll_class(e, text);
                         continue;
                     }
                     let old = self.els[e as usize].class;
@@ -170,6 +177,22 @@ impl Tree {
                         self.sound(e, "step");
                     }
                     match name {
+                        "contentClass" if self.els[e as usize].scroll.is_some() => {
+                            self.set_scroll_content_class(e, value);
+                        }
+                        "scrollbar" if self.els[e as usize].scroll.is_some() => {
+                            let show_v = value != "false" && value != "x";
+                            let show_h = value != "false" && value != "y";
+                            self.set_scroll_bars(e, Some(show_v), Some(show_h));
+                        }
+                        "scaleX" | "scaleY" | "translateX" | "translateY" | "rotateRad"
+                        | "directOpacity" => {
+                            if let Ok(v) = value.trim().parse::<f32>()
+                                && v.is_finite()
+                            {
+                                self.apply_direct_xf_prop(e, name, v);
+                            }
+                        }
                         "disabled" => {
                             let on = !matches!(value, "" | "false" | "0");
                             let was = self.els[e as usize].disabled;
@@ -916,7 +939,8 @@ impl Tree {
                     let (p, pnode) = match parent {
                         0 => (NONE, 0),
                         id => {
-                            let p = self.op(id)?;
+                            let raw_p = self.op(id)?;
+                            let p = self.scroll_content_target(raw_p);
                             (p, self.els[p as usize].node)
                         }
                     };
@@ -1144,6 +1168,14 @@ impl Tree {
         std::mem::take(&mut self.strings)
     }
 
+    /// Flushes deferred scroll/layout events and returns the number of queued
+    /// events awaiting TS dispatch (published to `FrameHeader::ui_events_pending`).
+    pub fn pending_event_count(&mut self) -> usize {
+        self.fire_scrolled();
+        self.fire_layout();
+        self.events.len()
+    }
+
     pub fn take_events(&mut self) -> Vec<og_api::wire::UiFiredEvent> {
         self.fire_scrolled();
         self.fire_layout();
@@ -1203,5 +1235,119 @@ impl Tree {
             });
             self.events.push(event);
         }
+    }
+
+    /// Applies a direct scalar transform/opacity override (`DirectXf`) without touching
+    /// inline styles or Taffy layout. First transform binding reserves a transform slot;
+    /// every subsequent update sets `direct_xf_dirty` to take the zero-clone `retable()` path.
+    pub(super) fn apply_direct_xf_prop(&mut self, e: u32, name: &str, value: f32) {
+        let el = &mut self.els[e as usize];
+        let mut changed = false;
+        let mut is_xf = false;
+        match name {
+            "scaleX" => {
+                if el.direct_xf.scale_x != value {
+                    el.direct_xf.scale_x = value;
+                    changed = true;
+                }
+                is_xf = true;
+            }
+            "scaleY" => {
+                if el.direct_xf.scale_y != value {
+                    el.direct_xf.scale_y = value;
+                    changed = true;
+                }
+                is_xf = true;
+            }
+            "translateX" => {
+                if el.direct_xf.tx != value {
+                    el.direct_xf.tx = value;
+                    changed = true;
+                }
+                is_xf = true;
+            }
+            "translateY" => {
+                if el.direct_xf.ty != value {
+                    el.direct_xf.ty = value;
+                    changed = true;
+                }
+                is_xf = true;
+            }
+            "rotateRad" => {
+                if el.direct_xf.rotate != value {
+                    el.direct_xf.rotate = value;
+                    changed = true;
+                }
+                is_xf = true;
+            }
+            "directOpacity" => {
+                let v = value.clamp(0.0, 1.0);
+                if el.direct_xf.opacity != v {
+                    el.direct_xf.opacity = v;
+                    changed = true;
+                }
+            }
+            _ => {}
+        }
+        if is_xf && !el.has_direct_xf {
+            el.has_direct_xf = true;
+            self.paint = true;
+        } else if changed {
+            self.direct_xf_dirty = true;
+        }
+    }
+
+    /// Decodes and applies a binary `CMD_UI_PATCH_SLICE` (`UiOpV2`) payload.
+    /// Direct transform scalars (`ScaleX`, `ScaleY`, `TranslateX`, `TranslateY`,
+    /// `RotateRad`, `Opacity`) and `<Scroll>` `SetContentClass` execute with zero
+    /// intermediate string allocations.
+    pub fn apply_v2(&mut self, bytes: &[u8]) -> Result<(), String> {
+        use crate::wire_v2::{ScalarProp, UiOpV2, decode_v2_ops, to_wire_op};
+        let v2_ops = decode_v2_ops(bytes)?;
+        let mut buffered: Vec<UiOp> = Vec::new();
+        for op in v2_ops {
+            match op {
+                UiOpV2::SetScalar { id, prop, value }
+                    if matches!(
+                        prop,
+                        ScalarProp::Opacity
+                            | ScalarProp::ScaleX
+                            | ScalarProp::ScaleY
+                            | ScalarProp::TranslateX
+                            | ScalarProp::TranslateY
+                            | ScalarProp::RotateRad
+                    ) =>
+                {
+                    if !buffered.is_empty() {
+                        self.apply(&buffered)?;
+                        buffered.clear();
+                    }
+                    let e = self.op(id)?;
+                    let name = match prop {
+                        ScalarProp::Opacity => "directOpacity",
+                        ScalarProp::ScaleX => "scaleX",
+                        ScalarProp::ScaleY => "scaleY",
+                        ScalarProp::TranslateX => "translateX",
+                        ScalarProp::TranslateY => "translateY",
+                        ScalarProp::RotateRad => "rotateRad",
+                        _ => unreachable!(),
+                    };
+                    self.apply_direct_xf_prop(e, name, value);
+                }
+                UiOpV2::SetContentClass { id, text } => {
+                    if !buffered.is_empty() {
+                        self.apply(&buffered)?;
+                        buffered.clear();
+                    }
+                    let e = self.op(id)?;
+                    self.set_scroll_content_class(e, &text);
+                }
+                other => buffered.push(to_wire_op(other)),
+            }
+        }
+        if !buffered.is_empty() {
+            self.apply(&buffered)?;
+        }
+        Ok(())
     }
 }

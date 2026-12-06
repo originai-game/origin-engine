@@ -9,4 +9,4 @@ set -eu -o pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../.." && pwd)"
 cd "$root"
-cargo run -q -p og-ui-next --example gen-pack -- crates/og-ui-next/default/pack.json
+cargo run -q -p og-ui-next --features design-gen --example gen-pack -- crates/og-ui-next/default/pack.json

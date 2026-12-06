@@ -24,5 +24,6 @@ pub mod tokens;
 pub mod tree;
 pub mod view;
 pub mod wire;
+pub mod wire_v2;
 
 pub use tokens::Tokens;

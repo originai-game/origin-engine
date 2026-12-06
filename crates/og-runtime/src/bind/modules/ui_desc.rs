@@ -42,15 +42,22 @@ pub(crate) fn building(call: &str) -> Option<std::rc::Rc<Engine>> {
 }
 
 pub fn og_ui_viewport(world: u32) -> crate::host::wire::Viewport {
-    // In og-ui units, as the frame lays out (og.ui.frameViewport).
+    // Unified UiDescCache shared with og_ui_frame_viewport (zero duplicate wire builds).
     let css = viewport_of(world);
     let unit = engine(world).map_or(1.0, |e| unit_of(&e, &css));
+    let zoomed = css.zoomed(unit);
     let max_aspect = crate::present::ui_next::active_layout(world)
         .1
         .hud
         .max_aspect
         .unwrap_or(og_ui_model::HUD_MAX_ASPECT);
-    viewport_wire(&css.zoomed(unit), max_aspect)
+    answered_for(world, |a| {
+        if let Some(a) = a {
+            a.viewport_typed(zoomed, max_aspect)
+        } else {
+            viewport_wire(&zoomed, max_aspect)
+        }
+    })
 }
 
 pub fn og_ui_theme(world: u32) -> crate::host::wire::UiTheme {
@@ -65,12 +72,22 @@ pub fn og_ui_theme(world: u32) -> crate::host::wire::UiTheme {
 }
 
 pub fn og_ui_layout(world: u32) -> crate::host::wire::UiLayout {
+    // Unified UiDescCache shared with og_ui_frame_layout.
     let css = viewport_of(world);
     let unit = engine(world).map_or(1.0, |e| unit_of(&e, &css));
     let v = css.zoomed(unit);
-    let (id, layout) = crate::present::ui_next::active_layout(world);
+    let bp = v.breakpoint();
     let ultrawide = og_ui_next::classes::is_ultrawide(v.width, v.height);
-    layout_wire(&layout.resolve(id, v.breakpoint(), ultrawide))
+    let style_key = crate::present::ui_next::style_id(world);
+    let layout_key = crate::present::ui_next::layout_id(world);
+    answered_for(world, |a| {
+        if let Some(a) = a {
+            a.layout_typed(world, style_key, layout_key, bp, ultrawide)
+        } else {
+            let (id, layout) = crate::present::ui_next::active_layout(world);
+            layout_wire(&layout.resolve(id, bp, ultrawide))
+        }
+    })
 }
 
 pub fn og_ui_frame_viewport() -> Vec<u8> {
@@ -81,22 +98,12 @@ pub fn og_ui_frame_viewport() -> Vec<u8> {
         .hud
         .max_aspect
         .unwrap_or(og_ui_model::HUD_MAX_ASPECT);
-    // The UI kit asks many times a tick (each component that adapts to the
-    // surface) and the viewport rarely changes: the last answer is kept with
-    // what it was made from, as og_ui_frame_theme's is.
     answered(|a| {
-        let last = a.map(|a| &mut a.viewport);
-        if let Some(Some((lv, lm, bytes))) = last.as_deref()
-            && *lv == v
-            && lm.to_bits() == max_aspect.to_bits()
-        {
-            return bytes.clone();
+        if let Some(a) = a {
+            a.viewport_bytes(v, max_aspect)
+        } else {
+            wire::encode_value(&viewport_wire(&v, max_aspect))
         }
-        let bytes = wire::encode_value(&viewport_wire(&v, max_aspect));
-        if let Some(last) = last {
-            *last = Some((v, max_aspect, bytes.clone()));
-        }
-        bytes
     })
 }
 
@@ -108,28 +115,20 @@ pub fn og_ui_frame_layout() -> Vec<u8> {
     let style_key = crate::present::ui_next::style_id(id);
     let layout_key = crate::present::ui_next::layout_id(id);
     answered(|a| {
-        let last = a.map(|a| &mut a.layout);
-        if let Some(Some(cached)) = last.as_deref()
-            && cached.style == style_key
-            && cached.layout == layout_key
-            && cached.breakpoint == bp
-            && cached.ultrawide == ultrawide
-        {
-            return cached.bytes.clone();
+        if let Some(a) = a {
+            a.layout_bytes(id, style_key, layout_key, bp, ultrawide)
+        } else {
+            let (active_id, layout) = crate::present::ui_next::active_layout(id);
+            wire::encode_value(&layout_wire(&layout.resolve(active_id, bp, ultrawide)))
         }
-        let (active_id, layout) = crate::present::ui_next::active_layout(id);
-        let bytes = wire::encode_value(&layout_wire(&layout.resolve(active_id, bp, ultrawide)));
-        if let Some(last) = last {
-            *last = Some(CachedLayout {
-                style: style_key,
-                layout: layout_key,
-                breakpoint: bp,
-                ultrawide,
-                bytes: bytes.clone(),
-            });
-        }
-        bytes
     })
+}
+
+struct CachedViewport {
+    viewport: Viewport,
+    max_aspect: f32,
+    typed: wire::Viewport,
+    bytes: Option<Vec<u8>>,
 }
 
 struct CachedLayout {
@@ -137,16 +136,167 @@ struct CachedLayout {
     layout: Option<String>,
     breakpoint: og_ui_model::Breakpoint,
     ultrawide: bool,
-    bytes: Vec<u8>,
+    typed: wire::UiLayout,
+    bytes: Option<Vec<u8>>,
 }
 
-/// The frame answers an engine's UI gave last, each with what it was made
-/// from (`State::ui_answers`).
+/// Unified per-engine UI descriptor cache (`UiDescCache`) backing both
+/// `og_ui_{viewport,layout}` and `og_ui_frame_{viewport,layout}` as well as
+/// `FrameHeader` revision counters (`locale_rev`, `viewport_rev`, `layout_rev`).
 #[derive(Default)]
 pub(crate) struct UiAnswers {
-    viewport: Option<(Viewport, f32, Vec<u8>)>,
+    viewport: Option<CachedViewport>,
     theme: Option<(super::UiSettings, String, Vec<u8>)>,
     layout: Option<CachedLayout>,
+    locale_tag: Option<(String, String, u32)>,
+    pub(crate) viewport_rev: u32,
+    pub(crate) layout_rev: u32,
+    pub(crate) locale_rev: u32,
+}
+
+impl UiAnswers {
+    fn ensure_viewport(&mut self, v: Viewport, max_aspect: f32) -> &mut CachedViewport {
+        let same = self
+            .viewport
+            .as_ref()
+            .is_some_and(|c| c.viewport == v && c.max_aspect.to_bits() == max_aspect.to_bits());
+        if !same {
+            self.viewport_rev = self.viewport_rev.wrapping_add(1).max(1);
+            self.viewport = Some(CachedViewport {
+                viewport: v,
+                max_aspect,
+                typed: viewport_wire(&v, max_aspect),
+                bytes: None,
+            });
+        }
+        self.viewport.as_mut().unwrap()
+    }
+
+    fn viewport_typed(&mut self, v: Viewport, max_aspect: f32) -> wire::Viewport {
+        self.ensure_viewport(v, max_aspect).typed.clone()
+    }
+
+    fn viewport_bytes(&mut self, v: Viewport, max_aspect: f32) -> Vec<u8> {
+        let entry = self.ensure_viewport(v, max_aspect);
+        entry
+            .bytes
+            .get_or_insert_with(|| wire::encode_value(&entry.typed))
+            .clone()
+    }
+
+    fn ensure_layout(
+        &mut self,
+        engine_id: u32,
+        style: Option<String>,
+        layout_key: Option<String>,
+        breakpoint: og_ui_model::Breakpoint,
+        ultrawide: bool,
+    ) -> &mut CachedLayout {
+        let same = self.layout.as_ref().is_some_and(|c| {
+            c.style == style
+                && c.layout == layout_key
+                && c.breakpoint == breakpoint
+                && c.ultrawide == ultrawide
+        });
+        if !same {
+            self.layout_rev = self.layout_rev.wrapping_add(1).max(1);
+            let (active_id, layout) = crate::present::ui_next::active_layout(engine_id);
+            let typed = layout_wire(&layout.resolve(active_id, breakpoint, ultrawide));
+            self.layout = Some(CachedLayout {
+                style,
+                layout: layout_key,
+                breakpoint,
+                ultrawide,
+                typed,
+                bytes: None,
+            });
+        }
+        self.layout.as_mut().unwrap()
+    }
+
+    fn layout_typed(
+        &mut self,
+        engine_id: u32,
+        style: Option<String>,
+        layout_key: Option<String>,
+        breakpoint: og_ui_model::Breakpoint,
+        ultrawide: bool,
+    ) -> wire::UiLayout {
+        self.ensure_layout(engine_id, style, layout_key, breakpoint, ultrawide)
+            .typed
+            .clone()
+    }
+
+    fn layout_bytes(
+        &mut self,
+        engine_id: u32,
+        style: Option<String>,
+        layout_key: Option<String>,
+        breakpoint: og_ui_model::Breakpoint,
+        ultrawide: bool,
+    ) -> Vec<u8> {
+        let entry = self.ensure_layout(engine_id, style, layout_key, breakpoint, ultrawide);
+        entry
+            .bytes
+            .get_or_insert_with(|| wire::encode_value(&entry.typed))
+            .clone()
+    }
+}
+
+/// Syncs `locale_rev`, `viewport_rev`, and `layout_rev` into the shared
+/// 256-byte `FrameHeader` once per tick (zero encoding on steady frames).
+pub(crate) fn sync_frame_header_revs(engine_id: u32) {
+    let Ok(eng) = engine(engine_id) else {
+        return;
+    };
+    let css = viewport_of(engine_id);
+    let unit = unit_of(&eng, &css);
+    let v = css.zoomed(unit);
+    let max_aspect = crate::present::ui_next::active_layout(engine_id)
+        .1
+        .hud
+        .max_aspect
+        .unwrap_or(og_ui_model::HUD_MAX_ASPECT);
+    let bp = v.breakpoint();
+    let ultrawide = og_ui_next::classes::is_ultrawide(v.width, v.height);
+    let style_key = crate::present::ui_next::style_id(engine_id);
+    let layout_key = crate::present::ui_next::layout_id(engine_id);
+    let locale = crate::bind::i18n::og_i18n_locale(engine_id);
+
+    let (locale_rev, viewport_rev, layout_rev) = match eng.state.try_borrow_mut() {
+        Ok(mut st) => {
+            let a = &mut st.ui_answers;
+            let _ = a.ensure_viewport(v, max_aspect);
+            let _ = a.ensure_layout(engine_id, style_key, layout_key, bp, ultrawide);
+            let same_locale = a
+                .locale_tag
+                .as_ref()
+                .is_some_and(|(active, dir, generation)| {
+                    *active == locale.active
+                        && *dir == locale.direction
+                        && *generation == locale.generation
+                });
+            if !same_locale {
+                a.locale_rev = a.locale_rev.wrapping_add(1).max(1);
+                a.locale_tag = Some((locale.active, locale.direction, locale.generation));
+            }
+            (a.locale_rev, a.viewport_rev, a.layout_rev)
+        }
+        Err(_) => return,
+    };
+    crate::data_plane::frame_header::update(|h| {
+        h.locale_rev = locale_rev;
+        h.viewport_rev = viewport_rev;
+        h.layout_rev = layout_rev;
+    });
+}
+
+fn answered_for<T>(world: u32, f: impl FnOnce(Option<&mut UiAnswers>) -> T) -> T {
+    let eng = engine(world).ok();
+    match eng.as_ref().map(|e| e.state.try_borrow_mut()) {
+        Some(Ok(mut st)) => f(Some(&mut st.ui_answers)),
+        _ => f(None),
+    }
 }
 
 /// Runs `f` on the kept answers of the engine whose UI frame is open (else
@@ -238,66 +388,39 @@ pub fn og_ui_frame_theme() -> Vec<u8> {
     })
 }
 
-/// og.ui.theme's answer: the pack's theme in the settings' contrast, by its own names, with the settings.
+/// og.ui.theme's answer: reads directly from the compiled theme tables
+/// (zero JSON serialization/parsing and zero `og_css::parse_color`).
 fn theme_wire(engine: u32, s: &super::UiSettings) -> crate::host::wire::UiTheme {
-    let theme = crate::present::ui_next::pack_theme(engine, s.high_contrast);
-    let group = |key: &str| theme.get(key).and_then(Value::as_object);
-    // Colours by token name; a nested group (`brand: { 500 }`) as
-    // `brand-500`, normalised to hex.
-    let mut colors = BTreeMap::new();
-    fn flatten(prefix: &str, v: &Value, out: &mut BTreeMap<String, String>) {
-        match v {
-            Value::String(c) => {
-                let c = og_css::parse_color(c).map_or_else(|| c.clone(), hex);
-                out.insert(prefix.to_string(), c);
-            }
-            Value::Object(o) => {
-                for (k, v) in o {
-                    let name = if k == "DEFAULT" {
-                        prefix.to_string()
-                    } else {
-                        format!("{prefix}-{k}")
-                    };
-                    flatten(&name, v, out);
-                }
-            }
-            _ => {}
-        }
-    }
-    for (name, v) in group("colors").into_iter().flatten() {
-        flatten(name, v, &mut colors);
-    }
-    let numbers = |key: &str| -> BTreeMap<String, f32> {
-        group(key)
-            .into_iter()
-            .flatten()
-            .filter_map(|(k, v)| {
-                let n = v.as_f64().or_else(|| v.as_array()?.first()?.as_f64())?;
-                Some((k.clone(), n as f32))
-            })
-            .collect()
-    };
-    // A font size is `[size, lineHeight]` or `[size, { lineHeight }]`.
-    let line_height = group("fontSize")
-        .into_iter()
-        .flatten()
-        .filter_map(|(k, v)| {
-            let second = v.as_array()?.get(1)?;
-            let lh = second
-                .as_f64()
-                .or_else(|| second.get("lineHeight")?.as_f64())?;
-            Some((k.clone(), lh as f32))
-        })
+    let compiled = crate::present::ui_next::pack_compiled_theme(engine, s.high_contrast);
+    let colors: BTreeMap<String, String> = compiled
+        .colors
+        .iter()
+        .map(|(k, &rgba)| (k.clone(), og_core::color::hex_string(rgba)))
         .collect();
+    let font_size: BTreeMap<String, f32> = compiled
+        .font_size
+        .iter()
+        .map(|(k, &[sz, _])| (k.clone(), sz))
+        .collect();
+    let line_height: BTreeMap<String, f32> = compiled
+        .font_size
+        .iter()
+        .map(|(k, &[_, lh])| (k.clone(), lh))
+        .collect();
+    let durations = if compiled.duration_ms.is_empty() {
+        (*crate::present::ui_next::durations()).clone()
+    } else {
+        compiled.duration_ms
+    };
     wire::UiTheme {
         colors,
-        radius: numbers("radius"),
-        font_size: numbers("fontSize"),
+        radius: compiled.radius,
+        font_size,
         line_height,
-        tracking: numbers("tracking"),
-        font_weight: numbers("fontWeight"),
-        blur: numbers("blur"),
-        durations: (*crate::present::ui_next::durations()).clone(),
+        tracking: compiled.tracking,
+        font_weight: compiled.font_weight,
+        blur: compiled.blur,
+        durations,
         style: s
             .style
             .trim_end_matches('/')
@@ -317,12 +440,6 @@ fn theme_wire(engine: u32, s: &super::UiSettings) -> crate::host::wire::UiTheme 
         color_vision_filter: s.color_vision_filter,
         color_vision_strength: s.color_vision_strength,
     }
-}
-
-/// A colour as `#rrggbb`, or `#rrggbbaa` when it is translucent.
-fn hex(c: Srgba) -> String {
-    let [r, g, b] = c.rgb;
-    og_core::color::hex_string([r, g, b, (c.alpha.clamp(0.0, 1.0) * 255.0).round() as u8])
 }
 
 /// The engine whose UI frame is open, else the one opened last.

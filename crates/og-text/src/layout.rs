@@ -200,7 +200,7 @@ pub struct GlyphRun<'a> {
 }
 
 /// One text: shaped once per text or style, broken at each width asked.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Text {
     layout: parley::Layout<u16>,
     /// A shaped line ending, shared by all taken discretionary breaks.
@@ -229,6 +229,11 @@ pub struct Text {
 impl Text {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether the text was truncated with an ellipsis during the last line break.
+    pub fn is_truncated(&self) -> bool {
+        self.cut.is_some()
     }
 
     /// Shapes `text` in `style`. Its lines are broken at no width until

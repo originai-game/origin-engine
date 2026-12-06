@@ -3479,10 +3479,13 @@ dependencies = [
 name = "og-conform"
 version = "0.1.1"
 dependencies = [
+ "blake3",
  "glam 0.34.1",
  "image",
+ "og-bundle",
  "og-core",
  "og-render-data",
+ "serde",
 ]
 
 [[package]]
@@ -4066,7 +4069,6 @@ dependencies = [
  "resvg",
  "skrifa 0.44.0",
  "tiny-skia",
- "ttf-parser",
 ]
 
 [[package]]

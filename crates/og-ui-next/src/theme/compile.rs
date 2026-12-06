@@ -21,10 +21,11 @@ const BOX_CORNER_SLOTS: [&str; 6] = [
 const CAPSULE_TRACK_SLOTS: [&str; 2] = ["Surface.track", "Surface.fill"];
 
 fn default_variants() -> Map<String, Value> {
-    serde_json::from_str::<Value>(crate::pack::design::DEFAULT_PACK)
-        .ok()
-        .and_then(|v| v.get("variants").and_then(Value::as_object).cloned())
-        .unwrap_or_default()
+    crate::pack::PackBlob::default_cached()
+        .variants
+        .iter()
+        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+        .collect()
 }
 
 fn has_corner_token(classes: &str) -> bool {

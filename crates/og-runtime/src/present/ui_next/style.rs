@@ -282,17 +282,23 @@ pub(crate) fn pack_layer(engine: u32, id: &str) -> Option<og_ui_next::pack::Laye
     og_ui_next::pack::Layer::from_bytes(&data).ok()
 }
 
-/// The style pack's theme (the default pack with the game's over it) in
-/// the contrast given, as og.ui.theme reads it: the theme the
-/// class resolver styles with.
-pub(crate) fn pack_theme(engine: u32, high_contrast: bool) -> serde_json::Map<String, Value> {
-    let pack = Pack::new(&layers(engine, style_id(engine).as_deref()));
-    let text = if high_contrast {
-        pack.theme_json_high_contrast()
-    } else {
-        pack.theme_json()
-    };
-    serde_json::from_str(&text).unwrap_or_default()
+/// The style pack's typed compiled theme (default pack + game pack + seeds)
+/// in the requested contrast, with zero runtime JSON serialization or parsing.
+pub(crate) fn pack_compiled_theme(
+    engine: u32,
+    high_contrast: bool,
+) -> og_ui_next::pack::CompiledTheme {
+    let style = style_id(engine);
+    let seeds = configured_seeds(engine);
+    if style.is_none() && seeds.is_empty() {
+        let blob = og_ui_next::pack::PackBlob::default_cached();
+        let mut theme = blob.theme.clone();
+        if high_contrast && !blob.contrast.is_empty() {
+            theme.merge(&blob.contrast);
+        }
+        return theme;
+    }
+    Pack::new(&layers(engine, style.as_deref())).compiled_theme(high_contrast)
 }
 
 /// The design's motion durations (`--motion-duration-*`) by name, in

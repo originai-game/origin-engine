@@ -85,6 +85,11 @@ impl Next {
             // its old transitions must not survive into the rewound clock.
             t.restore(tree.unwrap_or(&Default::default()));
         }
+        self.store_restored_rev = self.store_restored_rev.wrapping_add(1).max(1);
+        let rev = self.store_restored_rev;
+        crate::data_plane::frame_header::update(|h| {
+            h.store_restored_rev = rev;
+        });
     }
 
     /// On a frame drawn between ticks: the anchored nodes the tick showed

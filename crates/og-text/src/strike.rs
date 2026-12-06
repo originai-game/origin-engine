@@ -24,7 +24,7 @@ use skrifa::instance::NormalizedCoord;
 use skrifa::outline::HintingInstance;
 use skrifa::raw::types::Tag;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 /// What of a glyph is drawn.
@@ -66,8 +66,46 @@ impl Strike {
     }
 }
 
-/// The hinting instances kept: beyond this many the oldest sizes go.
+/// The hinting instances kept: beyond this many the single least-recently-used
+/// entry is evicted (no cliff clear).
 const HINTERS: usize = 96;
+
+/// Key for a cached `HintingInstance`: `(face_id, face_index, size_64ths, location_id)`.
+type HinterKey = (u32, u32, u32, u32);
+
+/// Bounded 96-entry LRU cache of hinting instances (O(1) lookup, single-entry LRU eviction).
+#[derive(Default)]
+struct HinterLru {
+    entries: HashMap<HinterKey, (Option<HintingInstance>, u64)>,
+    clock: u64,
+}
+
+impl HinterLru {
+    fn get_or_insert_with(
+        &mut self,
+        key: HinterKey,
+        make: impl FnOnce() -> Option<HintingInstance>,
+    ) -> Option<&HintingInstance> {
+        self.clock = self.clock.wrapping_add(1);
+        let tick = self.clock;
+        if let Some(slot) = self.entries.get_mut(&key) {
+            slot.1 = tick;
+            return slot.0.as_ref();
+        }
+        if self.entries.len() >= HINTERS
+            && let Some(oldest_key) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (_, last))| *last)
+                .map(|(&k, _)| k)
+        {
+            self.entries.remove(&oldest_key);
+        }
+        let instance = make();
+        self.entries.insert(key, (instance, tick));
+        self.entries.get(&key).and_then(|(h, _)| h.as_ref())
+    }
+}
 
 /// The most distance fields a budgeted [`Strikes`] makes in one frame of
 /// the atlas ([`Atlas::frame`]): a field takes a millisecond or more, so a
@@ -104,8 +142,8 @@ struct FaceKinds {
 #[derive(Default)]
 pub struct Strikes {
     raster: Rasterizer,
-    /// By face, index, size (1/64 px) and location.
-    hinters: BTreeMap<(u32, u32, u32, u32), Option<HintingInstance>>,
+    /// By face, index, size (1/64 px) and location (96-entry LRU, zero cliff clear).
+    hinters: HinterLru,
     /// By face file (its address) and face index.
     faces: HashMap<(usize, u32), FaceKinds>,
     /// The most fields made an atlas frame ([`Strikes::budgeted`]); `None`
@@ -291,14 +329,9 @@ impl Strikes {
                 strike.key.size,
                 strike.key.location,
             );
-            if !self.hinters.contains_key(&k) {
-                if self.hinters.len() >= HINTERS {
-                    self.hinters.clear();
-                }
-                let h = crate::raster::hinter(&font, strike.size, &self.coords);
-                self.hinters.insert(k, h);
-            }
-            self.hinters.get(&k).and_then(Option::as_ref)
+            let coords = &self.coords;
+            self.hinters
+                .get_or_insert_with(k, || crate::raster::hinter(&font, strike.size, coords))
         } else {
             None
         };
@@ -739,5 +772,27 @@ fn union(
         top,
         width: w as u32,
         height: h as u32,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hinter_lru_evicts_single_oldest_entry_without_cliff_clear() {
+        let mut lru = HinterLru::default();
+        for i in 0..HINTERS as u32 {
+            let _ = lru.get_or_insert_with((0, 0, i, 0), || None);
+        }
+        assert_eq!(lru.entries.len(), HINTERS);
+        // Touch entry 0 so entry 1 becomes the least-recently-used.
+        let _ = lru.get_or_insert_with((0, 0, 0, 0), || panic!("should hit cache"));
+        // Insert entry HINTERS: only entry 1 should be evicted.
+        let _ = lru.get_or_insert_with((0, 0, HINTERS as u32, 0), || None);
+        assert_eq!(lru.entries.len(), HINTERS);
+        assert!(lru.entries.contains_key(&(0, 0, 0, 0)));
+        assert!(!lru.entries.contains_key(&(0, 0, 1, 0)));
+        assert!(lru.entries.contains_key(&(0, 0, HINTERS as u32, 0)));
     }
 }

@@ -6,6 +6,15 @@ license.workspace = true
 rust-version.workspace = true
 description = "Origin Engine text: measurement, line breaking, bidi and shaping over cooked MSDF fonts and their font files, and run-time glyphs; og-ui lays out and draws with it."
 
+[features]
+default = ["colr-glyphs"]
+# OpenType SVG glyph tables (`SVG `): opt-in for projects shipping SVG fonts.
+svg-glyphs = ["dep:resvg", "colr-glyphs"]
+# OpenType bitmap glyph tables (`sbix`/`CBDT`/`EBDT`/`bdat`): opt-in for bitmap PNG fonts.
+bitmap-glyphs = ["image/png"]
+# COLRv0/v1 vector colour glyphs (Noto Emoji): minimal tiny-skia path fill, no PNG/SVG.
+colr-glyphs = ["dep:tiny-skia"]
+
 [dependencies]
 og-core = { path = "../og-core" }
 # The glyph atlas text's glyphs are put into.
@@ -35,11 +44,9 @@ libm = "0.2.16"
 fdsm = "0.8.0"
 # fdsm's transforms, at fdsm's version.
 nalgebra = "0.34.1"
-# fdsm's field images and embedded sbix/CBDT PNG strikes.
-image = { version = "0.25.6", default-features = false, features = ["png"] }
-# OpenType SVG glyphs use the same SVG renderer as cooked vector art.
-resvg = { version = "0.48.1", default-features = false, features = ["raster-images"] }
+# fdsm's field ImageBuffer (default-features = false: no PNG codec unless `bitmap-glyphs`).
+image = { version = "0.25.6", default-features = false }
+# OpenType SVG glyphs (opt-in via `svg-glyphs`).
+resvg = { version = "0.48.1", default-features = false, features = ["raster-images"], optional = true }
 # Colour glyphs' paint graphs painted (vendored: exact reciprocals); no PNG.
-tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
-# A pixel font's outlines on its grid (src/glyphs.rs).
-ttf-parser = { version = "0.25.1", default-features = false, features = ["std", "variable-fonts"] }
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"], optional = true }

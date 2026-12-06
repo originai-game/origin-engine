@@ -42,10 +42,45 @@ pub struct Env {
     pub states: u16,
 }
 
-/// A theme and the class strings resolved against it, each parsed once.
+/// Static metadata extracted once when parsing a Tailwind class string.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClassMeta {
+    /// Interaction and accessibility state bits (`hover:`, `active:`, `disabled:`,
+    /// `checked:`, `selected:`, etc.) read by this class string, excluding
+    /// `STARTING` and `EXIT`.
+    pub tracked: u16,
+    /// Whether the class string declares any `starting:` rule.
+    pub has_starting: bool,
+    /// Whether the class string declares any `exit:` rule.
+    pub has_exit: bool,
+    /// `nsh_tailwind::tailwind::deps` bits read by this class string.
+    pub deps: u16,
+}
+
+/// Style resolver contract used by [`crate::tree::Tree`].
+///
+/// Replaces brute-force state probing with a single AST metadata query
+/// ([`StyleResolver::class_meta`]) plus a single base [`StyleResolver::resolve`].
+pub trait StyleResolver {
+    fn resolve(&self, class: &str, style: &str, states: u16, data: &str) -> Record;
+    fn class_meta(&self, class: &str) -> ClassMeta;
+    fn tone(&self, role: &str) -> Rgba {
+        self.resolve(&format!("text-{role}"), "", 0, "").skin.ink
+    }
+}
+
+/// Bounded LRU capacity for parsed Tailwind class AST entries.
+const PARSED_CACHE_CAP: usize = 2048;
+
+/// A theme and the class strings resolved against it, each parsed once and
+/// cached in a bounded 2,048-entry LRU.
 pub struct Classes {
+    core: ClassesCore,
+    lists: ParsedCache,
+}
+
+struct ClassesCore {
     theme: Theme,
-    lists: FxHashMap<Box<str>, Parsed>,
     /// The pack's variant class strings by `Component.slot[.variant]`.
     variants: std::collections::BTreeMap<String, String>,
     /// The pack's nine-slice images by name ([`nine_slice`]).
@@ -64,6 +99,44 @@ pub struct Classes {
     /// `fg-muted`, which the ink solver holds on every ground. `None` until
     /// first read.
     placeholder: Option<Option<Rgba>>,
+}
+
+#[derive(Default)]
+struct ParsedCache {
+    entries: FxHashMap<Box<str>, Parsed>,
+    clock: u64,
+}
+
+/// Simple [`StyleResolver`] backed by a [`Classes`] instance and a fixed [`Env`].
+pub struct ClassesResolver {
+    classes: std::cell::RefCell<Classes>,
+    env: Env,
+}
+
+impl ClassesResolver {
+    pub fn new(classes: Classes, env: Env) -> Self {
+        Self {
+            classes: std::cell::RefCell::new(classes),
+            env,
+        }
+    }
+}
+
+impl StyleResolver for ClassesResolver {
+    fn resolve(&self, class: &str, style: &str, states: u16, data: &str) -> Record {
+        let env = Env { states, ..self.env };
+        self.classes
+            .borrow_mut()
+            .record_data(class, style, &env, data)
+    }
+
+    fn class_meta(&self, class: &str) -> ClassMeta {
+        self.classes.borrow_mut().class_meta(class)
+    }
+
+    fn tone(&self, role: &str) -> Rgba {
+        self.classes.borrow().tone(role)
+    }
 }
 
 /// Whether `class` is a pack-slot token (`@Component.slot[.variant]`, starting
@@ -92,6 +165,12 @@ struct Parsed {
     /// Resource utilities projected to independent z-index lists so NSH
     /// applies its own variant and order rules to each resource kind.
     resources: [(Vec<Box<str>>, Option<ClassList>); 5],
+    /// Pre-scanned `group` / `group/<name>` declarations.
+    groups: Vec<String>,
+    /// Pre-scanned `@container` / `@container/<name>` declarations.
+    containers: Vec<String>,
+    /// Pre-computed tracked interaction/presence state bits and deps.
+    meta: ClassMeta,
     /// Its last `stagger-<step>[/<cap>]`, in seconds.
     stagger: Option<[f32; 2]>,
     /// It has `transition-count`.
@@ -102,6 +181,42 @@ struct Parsed {
     text_fit: Option<f32>,
     /// `rotate-edge`: rotate toward the enclosing edge-clamped anchor's bearing.
     edge_rotate: bool,
+    /// Monotonic LRU access stamp.
+    last_used: u64,
+}
+
+/// Scans colon-separated Tailwind variant prefixes on a single token to capture
+/// state bits that `nsh-tailwind`'s `ClassList::tracked_states()` excludes
+/// (`DISABLED`, the 7 accessibility bits, and explicit `starting:`/`exit:`).
+fn scan_variant_states(variants: &str) -> (u16, bool, bool) {
+    let mut bits = 0u16;
+    let mut has_starting = false;
+    let mut has_exit = false;
+    if variants.is_empty() {
+        return (0, false, false);
+    }
+    for v in variants.split(':') {
+        let base = v.strip_prefix("not-").unwrap_or(v);
+        match base {
+            "disabled" | "enabled" => bits |= state::DISABLED,
+            "hover" => bits |= state::HOVERED | state::DISABLED,
+            "active" => bits |= state::PRESSED | state::DISABLED,
+            "focus" => bits |= state::FOCUSED | state::DISABLED,
+            "focus-within" => bits |= state::FOCUS_WITHIN | state::DISABLED,
+            "focus-visible" => bits |= state::FOCUS_VISIBLE | state::DISABLED,
+            "selected" | "aria-selected" => bits |= state::SELECTED,
+            "checked" | "aria-checked" => bits |= state::CHECKED,
+            "indeterminate" => bits |= state::INDETERMINATE,
+            "aria-expanded" => bits |= state::EXPANDED,
+            "aria-pressed" => bits |= state::ARIA_PRESSED,
+            "aria-busy" => bits |= state::BUSY,
+            "invalid" | "aria-invalid" => bits |= state::INVALID,
+            "starting" => has_starting = true,
+            "exit" => has_exit = true,
+            _ => {}
+        }
+    }
+    (bits, has_starting, has_exit)
 }
 
 /// Default minimum font size (CSS px) for `text-fit` auto-shrink.
@@ -194,6 +309,18 @@ pub fn nine_slice(image: &NineSlice, texture: u32) -> Slice {
     }
 }
 
+fn default_nsh_theme() -> &'static Theme {
+    static THEME: std::sync::OnceLock<Theme> = std::sync::OnceLock::new();
+    THEME.get_or_init(|| {
+        let json =
+            serde_json::Value::Object(crate::pack::PackBlob::default_cached().theme.to_map())
+                .to_string();
+        Theme::from_json_lenient(&json)
+            .map(|(t, _)| t)
+            .unwrap_or_default()
+    })
+}
+
 impl Classes {
     /// Tailwind's default theme extended by `theme_json` (NSH's
     /// `Theme::from_json` keys). Answers the theme and the entries it left
@@ -203,10 +330,28 @@ impl Classes {
             Some(json) => Theme::from_json_lenient(json).map_err(|e| e.0)?,
             None => (Theme::default(), Vec::new()),
         };
-        Ok((
-            Classes {
+        Ok((Self::from_nsh_theme(theme), ignored))
+    }
+
+    /// Constructs [`Classes`] from a pre-compiled [`crate::pack::CompiledTheme`].
+    /// When `compiled` matches the embedded default pack theme, reuses the
+    /// process-cached `Theme` with zero JSON parsing.
+    pub fn from_compiled(compiled: &crate::pack::CompiledTheme) -> Classes {
+        let theme = if compiled == &crate::pack::PackBlob::default_cached().theme {
+            default_nsh_theme().clone()
+        } else {
+            let json = serde_json::Value::Object(compiled.to_map()).to_string();
+            Theme::from_json_lenient(&json)
+                .map(|(t, _)| t)
+                .unwrap_or_default()
+        };
+        Self::from_nsh_theme(theme)
+    }
+
+    fn from_nsh_theme(theme: Theme) -> Classes {
+        Classes {
+            core: ClassesCore {
                 theme,
-                lists: FxHashMap::default(),
                 variants: Default::default(),
                 images: Default::default(),
                 materials: Default::default(),
@@ -217,23 +362,23 @@ impl Classes {
                 ultrawide: false,
                 placeholder: None,
             },
-            ignored,
-        ))
+            lists: ParsedCache::default(),
+        }
     }
 
     /// The pack's variants (`Pack::variants`), which `@Component.slot` and
     /// `@Component.slot.variant` tokens in a class string stand for
     /// (`packClass` at runtime): the slot's classes, then the variant's.
     pub fn set_variants(&mut self, variants: std::collections::BTreeMap<String, String>) {
-        self.variants = variants;
-        self.lists.clear();
+        self.core.variants = variants;
+        self.lists.entries.clear();
     }
 
     /// The pack's nine-slice images by name ([`nine_slice`]): a
     /// `nine-<name>` class draws its image as the box's, under any variant
     /// (the variant is not read); the last one named wins.
     pub fn set_images(&mut self, images: std::collections::BTreeMap<String, Slice>) {
-        self.images = images;
+        self.core.images = images;
     }
 
     /// Pack resources, including declared but unloaded ones
@@ -245,18 +390,36 @@ impl Classes {
         material: impl Fn(&str) -> Option<og_draw::paint::PaintMaterial>,
         effect: impl Fn(&str) -> Option<u64>,
     ) {
-        self.materials = pack
+        self.core.materials = pack
             .materials
             .iter()
             .map(|(name, src)| (name.clone(), material(src)))
             .collect();
-        self.effects = pack
+        self.core.effects = pack
             .effects
             .iter()
             .map(|(name, src)| (name.clone(), effect(src)))
             .collect();
     }
 
+    /// Resolves a theme color role (`"fg"`, `"accent"`, etc.) directly from the
+    /// theme table in O(1) without running a Tailwind resolve pass.
+    pub fn tone(&self, role: &str) -> Rgba {
+        self.core
+            .theme
+            .color(role)
+            .map(record::linear)
+            .unwrap_or([0.0; 4])
+    }
+
+    /// Static interaction/presence metadata for `classes`, computed once on AST
+    /// parse (1× solve, zero brute-force probes).
+    pub fn class_meta(&mut self, classes: &str) -> ClassMeta {
+        self.lists.get_or_insert(classes, &mut self.core).meta
+    }
+}
+
+impl ClassesCore {
     /// `classes` with its `@Component.slot[.variant]` tokens replaced by the
     /// variants they name; Tailwind `@container` markers and `@sm:` container
     /// queries stay untouched, while unknown pack slots stay so they report.
@@ -323,129 +486,189 @@ impl Classes {
         any_slot
     }
 
-    fn parsed(&mut self, classes: &str) -> &Parsed {
-        if !self.lists.contains_key(classes) {
-            let expanded = self.expand(classes);
-            let mut rest = String::new();
-            let mut resources: [(Vec<Box<str>>, String); 5] = Default::default();
-            let (mut stag, mut count) = (None, false);
-            let mut glide = None;
-            let mut fit = None;
-            let mut edge_rotate = false;
-            for class in expanded
-                .as_deref()
-                .unwrap_or(classes)
-                .split_ascii_whitespace()
-            {
-                let (variants, utility) = class.rsplit_once(':').unwrap_or(("", class));
-                match class {
-                    // A number in its text rolls to a new one on its
-                    // transition's curve (the tree's counts).
-                    "transition-count" => {
-                        count = true;
-                        continue;
-                    }
-                    // A selection's indicator slides from the one it
-                    // replaces (the tree's glides).
-                    c if c.starts_with("glide-") && c.len() > 6 => {
-                        glide = Some(Box::from(&c[6..]));
-                        continue;
-                    }
-                    c if stagger(c).is_some() => {
-                        stag = stagger(c);
-                        continue;
-                    }
-                    c if text_fit(c).is_some() => {
-                        fit = text_fit(c);
-                        continue;
-                    }
-                    "rotate-edge" => {
-                        edge_rotate = true;
-                        continue;
-                    }
-                    _ => {}
-                }
-                let Some((kind, name)) = RESOURCES
-                    .iter()
-                    .enumerate()
-                    .find_map(|(i, prefix)| utility.strip_prefix(prefix).map(|n| (i, n)))
-                else {
-                    rest.push_str(class);
-                    rest.push(' ');
-                    continue;
-                };
-                let (names, stand) = &mut resources[kind];
-                names.push(Box::from(name));
-                if !variants.is_empty() {
-                    stand.push_str(variants);
-                    stand.push(':');
-                }
-                stand.push_str(&format!("z-[{}] ", names.len()));
+    fn parse_entry(&mut self, classes: &str, stamp: u64) -> Parsed {
+        let expanded = self.expand(classes);
+        let mut rest = String::new();
+        let mut resources: [(Vec<Box<str>>, String); 5] = Default::default();
+        let mut groups = Vec::new();
+        let mut containers = Vec::new();
+        let (mut stag, mut count) = (None, false);
+        let mut glide = None;
+        let mut fit = None;
+        let mut edge_rotate = false;
+        let mut scanned_states = 0u16;
+        let mut scanned_starting = false;
+        let mut scanned_exit = false;
+        for class in expanded
+            .as_deref()
+            .unwrap_or(classes)
+            .split_ascii_whitespace()
+        {
+            match class {
+                "group" => groups.push(String::new()),
+                "@container" => containers.push(String::new()),
+                c if c.starts_with("group/") => groups.push(c[6..].into()),
+                c if c.starts_with("@container/") => containers.push(c[11..].into()),
+                _ => {}
             }
-            let list = tailwind::parse(&self.theme, &rest);
-            self.sized |= list.deps() & tailwind::deps::SIZE != 0;
-            merge_thresholds(&mut self.widths, list.width_breakpoints());
-            merge_thresholds(&mut self.container_widths, list.container_breakpoints());
-            self.ultrawide |= list.uses_ultrawide();
-            let resources = resources.map(|(names, stand)| {
-                let list = (!names.is_empty()).then(|| tailwind::parse(&self.theme, &stand));
-                if let Some(l) = &list {
-                    self.sized |= l.deps() & tailwind::deps::SIZE != 0;
-                    merge_thresholds(&mut self.widths, l.width_breakpoints());
-                    merge_thresholds(&mut self.container_widths, l.container_breakpoints());
-                    self.ultrawide |= l.uses_ultrawide();
+            let (variants, utility) = class.rsplit_once(':').unwrap_or(("", class));
+            let (st_bits, has_st, has_ex) = scan_variant_states(variants);
+            scanned_states |= st_bits;
+            scanned_starting |= has_st;
+            scanned_exit |= has_ex;
+            match class {
+                // A number in its text rolls to a new one on its
+                // transition's curve (the tree's counts).
+                "transition-count" => {
+                    count = true;
+                    continue;
                 }
-                (names, list)
-            });
-            self.lists.insert(
-                classes.into(),
-                Parsed {
-                    list,
-                    resources,
-                    stagger: stag,
-                    count,
-                    glide,
-                    text_fit: fit,
-                    edge_rotate,
-                },
-            );
+                // A selection's indicator slides from the one it
+                // replaces (the tree's glides).
+                c if c.starts_with("glide-") && c.len() > 6 => {
+                    glide = Some(Box::from(&c[6..]));
+                    continue;
+                }
+                c if stagger(c).is_some() => {
+                    stag = stagger(c);
+                    continue;
+                }
+                c if text_fit(c).is_some() => {
+                    fit = text_fit(c);
+                    continue;
+                }
+                "rotate-edge" => {
+                    edge_rotate = true;
+                    continue;
+                }
+                _ => {}
+            }
+            let Some((kind, name)) = RESOURCES
+                .iter()
+                .enumerate()
+                .find_map(|(i, prefix)| utility.strip_prefix(prefix).map(|n| (i, n)))
+            else {
+                rest.push_str(class);
+                rest.push(' ');
+                continue;
+            };
+            let (names, stand) = &mut resources[kind];
+            names.push(Box::from(name));
+            if !variants.is_empty() {
+                stand.push_str(variants);
+                stand.push(':');
+            }
+            stand.push_str(&format!("z-[{}] ", names.len()));
         }
-        &self.lists[classes]
+        let list = tailwind::parse(&self.theme, &rest);
+        let mut deps = list.deps();
+        self.sized |= deps & tailwind::deps::SIZE != 0;
+        merge_thresholds(&mut self.widths, list.width_breakpoints());
+        merge_thresholds(&mut self.container_widths, list.container_breakpoints());
+        self.ultrawide |= list.uses_ultrawide();
+        let mut raw_tracked = list.tracked_states();
+        let resources = resources.map(|(names, stand)| {
+            let list = (!names.is_empty()).then(|| tailwind::parse(&self.theme, &stand));
+            if let Some(l) = &list {
+                let ld = l.deps();
+                deps |= ld;
+                raw_tracked |= l.tracked_states();
+                self.sized |= ld & tailwind::deps::SIZE != 0;
+                merge_thresholds(&mut self.widths, l.width_breakpoints());
+                merge_thresholds(&mut self.container_widths, l.container_breakpoints());
+                self.ultrawide |= l.uses_ultrawide();
+            }
+            (names, list)
+        });
+        const INTERACTIVE_MASK: u16 = state::PRESSED
+            | state::HOVERED
+            | state::FOCUSED
+            | state::FOCUS_WITHIN
+            | state::FOCUS_VISIBLE;
+        if (raw_tracked & INTERACTIVE_MASK) != 0 {
+            scanned_states |= state::DISABLED;
+        }
+        let has_starting = scanned_starting || (raw_tracked & state::STARTING) != 0;
+        let has_exit = scanned_exit || (raw_tracked & state::EXIT) != 0;
+        let tracked = (raw_tracked | scanned_states) & !(state::STARTING | state::EXIT);
+        let meta = ClassMeta {
+            tracked,
+            has_starting,
+            has_exit,
+            deps,
+        };
+        Parsed {
+            list,
+            resources,
+            groups,
+            containers,
+            meta,
+            stagger: stag,
+            count,
+            glide,
+            text_fit: fit,
+            edge_rotate,
+            last_used: stamp,
+        }
     }
+}
 
+impl ParsedCache {
+    fn get_or_insert(&mut self, classes: &str, core: &mut ClassesCore) -> &Parsed {
+        self.clock = self.clock.wrapping_add(1);
+        let stamp = self.clock;
+        if let Some(entry) = self.entries.get_mut(classes) {
+            entry.last_used = stamp;
+            return &self.entries[classes];
+        }
+        if self.entries.len() >= PARSED_CACHE_CAP
+            && let Some(oldest_key) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, v)| v.last_used)
+                .map(|(k, _)| k.clone())
+        {
+            self.entries.remove(&oldest_key);
+        }
+        let entry = core.parse_entry(classes, stamp);
+        self.entries.insert(classes.into(), entry);
+        &self.entries[classes]
+    }
+}
+
+impl Classes {
     /// Whether a class string it resolved reads the window's exact size
     /// (`w-screen`, `h-[16vh]`): its records change with every resize, not
     /// only at a breakpoint.
     pub fn sized(&self) -> bool {
-        self.sized
+        self.core.sized
     }
 
     /// Viewport width thresholds (`min-[...]:`, `max-[...]:`, `sm:` ...) parsed so far.
     pub fn widths(&self) -> &[f32] {
-        &self.widths
+        &self.core.widths
     }
 
     /// Container width thresholds (`@sm:`, `@[400px]:` ...) parsed so far.
     pub fn container_widths(&self) -> &[f32] {
-        &self.container_widths
+        &self.core.container_widths
     }
 
     /// Whether any parsed class reads `ultrawide:`.
     pub fn uses_ultrawide(&self) -> bool {
-        self.ultrawide
+        self.core.ultrawide
     }
 
     /// Unknown utilities and resource names not declared in the pack.
     pub fn unknown(&mut self, classes: &str) -> Vec<String> {
-        let p = self.parsed(classes);
+        let p = self.lists.get_or_insert(classes, &mut self.core);
         let mut out: Vec<String> = p.list.unknown().iter().map(|c| c.to_string()).collect();
-        let names = p.resources.clone().map(|(names, _)| names);
         for (i, prefix) in RESOURCES.iter().enumerate() {
-            for name in &names[i] {
+            for name in &p.resources[i].0 {
                 let known = match i {
-                    0 => self.images.contains_key(&**name),
-                    1 => self.materials.contains_key(&**name),
-                    2 => self.effects.contains_key(&**name),
+                    0 => self.core.images.contains_key(&**name),
+                    1 => self.core.materials.contains_key(&**name),
+                    2 => self.core.effects.contains_key(&**name),
                     3 => orbit(name).is_some(),
                     _ => clip_shape(name).is_some(),
                 };
@@ -460,12 +683,7 @@ impl Classes {
     /// The state bits `classes` reads (`hover:` …): an element whose
     /// classes read none keeps one record.
     pub fn tracked(&mut self, classes: &str) -> u16 {
-        let p = self.parsed(classes);
-        p.resources
-            .iter()
-            .fold(p.list.tracked_states(), |states, (_, list)| {
-                states | list.as_ref().map_or(0, ClassList::tracked_states)
-            })
+        self.class_meta(classes).tracked
     }
 
     /// The record `classes` give an element in `env`.
@@ -487,6 +705,7 @@ impl Classes {
     /// separated by spaces (`name`, `group/name`, `group/@states`,
     /// `container/#width`).
     pub fn record_data(&mut self, classes: &str, style: &str, env: &Env, data: &str) -> Record {
+        let placeholder = self.ensure_placeholder(env);
         let has = |group: Option<&str>, name: &str| {
             data.split(' ').any(|t| match group {
                 None => t == name,
@@ -501,35 +720,8 @@ impl Classes {
                     .ok()
             })
         };
-        let expanded = self.expand(classes);
-        let mut groups = Vec::new();
-        let mut containers = Vec::new();
-        for c in expanded
-            .as_deref()
-            .unwrap_or(classes)
-            .split_ascii_whitespace()
-        {
-            match c {
-                "group" => groups.push(String::new()),
-                "@container" => containers.push(String::new()),
-                c if c.starts_with("group/") => groups.push(c[6..].into()),
-                c if c.starts_with("@container/") => containers.push(c[11..].into()),
-                _ => {}
-            }
-        }
-        let parsed = self.parsed(classes);
-        let (list, resources) = (parsed.list.clone(), parsed.resources.clone());
-        let deps = resources
-            .iter()
-            .filter_map(|(_, l)| l.as_ref())
-            .fold(list.deps(), |d, l| d | l.deps());
-        let (stag, count, glide, fit, edge_rotate) = (
-            parsed.stagger,
-            parsed.count,
-            parsed.glide.clone(),
-            parsed.text_fit,
-            parsed.edge_rotate,
-        );
+        let parsed = self.lists.get_or_insert(classes, &mut self.core);
+        let core = &self.core;
         let cx = Context {
             env: ClassEnvironment {
                 pointer: if env.touch {
@@ -560,17 +752,17 @@ impl Classes {
         out.layout.flex_shrink = 1.0;
         out.layout.min_size = taffy::Size::auto();
         let mut props = ClassProps::default();
-        list.apply_data_responsive(
+        parsed.list.apply_data_responsive(
             &cx,
             &has,
             &container,
-            &self.theme,
+            &core.theme,
             Some(CURRENT_SENTINEL),
             &mut out,
             &mut props,
             |out| {
                 for (name, value) in declarations(style) {
-                    let value = self.theme.rem_lengths(value);
+                    let value = core.theme.rem_lengths(value);
                     let value = match value.parse::<f32>() {
                         Ok(n) => StyleValue::Number(n),
                         Err(_) => StyleValue::Str(&value),
@@ -593,9 +785,9 @@ impl Classes {
         let (direction, logical) = (out.layout.direction, out.logical);
         nsh_tailwind::style::apply_direction(&mut out.layout, &mut out.view, &logical, env.rtl);
         out.layout.direction = direction;
-        let mut record = record_of(&out, &props, &self.theme);
-        record.groups = groups;
-        record.containers = containers;
+        let mut record = record_of(&out, &props, &core.theme);
+        record.groups = parsed.groups.clone();
+        record.containers = parsed.containers.clone();
         // `space-x-*` ends each child but the last with a margin, the
         // start one with `space-x-reverse`: physical sides by direction.
         if let Some(space) = &props.space {
@@ -609,23 +801,23 @@ impl Classes {
             record.space.x = margin(K::MarginRight, &space.x).map(|m| (m.right, left));
             record.space.y = margin(K::MarginBottom, &space.y).map(|m| (m.bottom, space.reverse_y));
         }
-        record.stagger = stag;
-        record.count = count;
-        record.glide = glide;
-        record.edge_rotate = edge_rotate;
-        if let Some(min_px) = fit {
+        record.stagger = parsed.stagger;
+        record.count = parsed.count;
+        record.glide = parsed.glide.clone();
+        record.edge_rotate = parsed.edge_rotate;
+        if let Some(min_px) = parsed.text_fit {
             record.text.fit_min = min_px;
             record.text.set |= Text::FIT;
         }
-        record.deps = deps;
-        for (kind, (names, list)) in resources.into_iter().enumerate() {
+        record.deps = parsed.meta.deps;
+        for (kind, (names, list)) in parsed.resources.iter().enumerate() {
             let Some(list) = list else { continue };
             let mut stand = Style::default();
             list.apply_data_responsive(
                 &cx,
                 &has,
                 &container,
-                &self.theme,
+                &core.theme,
                 None,
                 &mut stand,
                 &mut ClassProps::default(),
@@ -639,12 +831,12 @@ impl Classes {
             if let Some(name) = held {
                 match kind {
                     0 => {
-                        if let Some(image) = self.images.get(&**name) {
+                        if let Some(image) = core.images.get(&**name) {
                             record.skin.image = *image;
                         }
                     }
-                    1 => record.material = self.materials.get(&**name).copied().flatten(),
-                    2 => record.effect = self.effects.get(&**name).copied().flatten(),
+                    1 => record.material = core.materials.get(&**name).copied().flatten(),
+                    2 => record.effect = core.effects.get(&**name).copied().flatten(),
                     3 => record.orbit = orbit(name),
                     _ => {
                         if let Some(packed) = clip_shape(name) {
@@ -655,24 +847,19 @@ impl Classes {
             }
         }
         if record.skin.placeholder.is_none() {
-            record.skin.placeholder = self.placeholder(env);
+            record.skin.placeholder = placeholder;
         }
         record
     }
 
     /// The theme's placeholder ink: `fg-muted`, held on every ground,
     /// where half the field's ink alpha read too faint on dark art.
-    fn placeholder(&mut self, env: &Env) -> Option<Rgba> {
-        if let Some(c) = self.placeholder {
+    fn ensure_placeholder(&mut self, _env: &Env) -> Option<Rgba> {
+        if let Some(c) = self.core.placeholder {
             return c;
         }
-        self.placeholder = Some(None);
-        let env = Env { states: 0, ..*env };
-        let c = self
-            .record_styled("placeholder:text-fg-muted", "", &env)
-            .skin
-            .placeholder;
-        self.placeholder = Some(c);
+        let c = self.core.theme.color("fg-muted").map(record::linear);
+        self.core.placeholder = Some(c);
         c
     }
 }

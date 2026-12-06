@@ -75,7 +75,32 @@ impl Tree {
         self.retained.generation += 1;
         self.retained.serial = self.serial;
         self.retained.same_quads_as = Some(self.quads_serial);
-        self.drawn.clone_from(&self.retained);
+        // Zero-clone geometry sharing: `drawn_shared` shares `Arc<PaintGeometry>` directly.
+        self.retained_shared.retable_into(
+            &mut self.drawn_shared,
+            &self.retained.transforms,
+            &self.retained.alphas,
+            self.retained.generation,
+            self.retained.serial,
+            self.quads_serial,
+        );
+        // On steady-state retable frames where `self.drawn` already holds `quads_serial`,
+        // update ONLY transforms + alphas (0 PaintQuad clones, 0 allocations).
+        let drawn_matches = (self.drawn.serial == self.quads_serial
+            || self.drawn.same_quads_as == Some(self.quads_serial))
+            && self.drawn.quads.len() == self.retained.quads.len();
+        if drawn_matches {
+            self.drawn.width = self.retained.width;
+            self.drawn.height = self.retained.height;
+            self.drawn.time = self.retained.time;
+            self.drawn.transforms.clone_from(&self.retained.transforms);
+            self.drawn.alphas.clone_from(&self.retained.alphas);
+            self.drawn.generation = self.retained.generation;
+            self.drawn.serial = self.retained.serial;
+            self.drawn.same_quads_as = self.retained.same_quads_as;
+        } else {
+            self.drawn.clone_from(&self.retained);
+        }
         self.painted_transforms
             .clone_from(&self.retained.transforms);
         true
@@ -112,7 +137,7 @@ impl Tree {
             let owned = !shared && shown.alpha != 1.0;
             if whole != placed.whole
                 || owned != placed.owned
-                || (s.opacity < 1.0) != placed.faded
+                || ((s.opacity * el.direct_xf.opacity) < 1.0) != placed.faded
                 || s.transform.is_identity() != placed.plain
             {
                 return false;
@@ -129,7 +154,8 @@ impl Tree {
             shown.slot = if placed.group { 0 } else { placed.outer };
             self.shown[e] = shown;
             let t = self.own_transform(e as u32, s);
-            if t.is_identity() == placed.own {
+            let has_own = !t.is_identity() || el.has_direct_xf;
+            if has_own != placed.own {
                 return false;
             }
             let xf = placed.xf as usize;
@@ -147,7 +173,7 @@ impl Tree {
                 continue;
             }
             if placed.fixed
-                || moves(&transforms[xf]) != placed.shift
+                || (!el.has_direct_xf && moves(&transforms[xf]) != placed.shift)
                 || (placed.culls && outside(placed.area, transforms, xf as u32, placed.clip))
                     != placed.culled
             {

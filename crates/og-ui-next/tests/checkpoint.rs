@@ -80,22 +80,15 @@ fn pack_tree() -> Tree {
     let mut t = Tree::new();
     t.resize(800.0, 600.0);
     let pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
-    let theme = pack.theme_json();
-    let mut classes = og_ui_next::classes::Classes::new(Some(&theme)).unwrap().0;
+    let mut classes = og_ui_next::classes::Classes::from_compiled(&pack.compiled_theme(false));
     classes.set_variants(pack.variants().clone());
-    let classes = std::cell::RefCell::new(classes);
     let env = og_ui_next::classes::Env {
         window: [800.0, 600.0],
         ..Default::default()
     };
-    t.set_resolver(Box::new(move |class, style, states, data| {
-        classes.borrow_mut().record_data(
-            class,
-            style,
-            &og_ui_next::classes::Env { states, ..env },
-            data,
-        )
-    }));
+    t.set_resolver(Box::new(og_ui_next::classes::ClassesResolver::new(
+        classes, env,
+    )));
     t
 }
 
@@ -311,17 +304,15 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
     // The default pack with its slots.
     let mut tree = pack_tree();
     let pack = Pack::new(&[Layer::default_pack()]);
-    let mut classes = Classes::new(Some(&pack.theme_json())).unwrap().0;
+    let mut classes = Classes::from_compiled(&pack.compiled_theme(false));
     classes.set_variants(pack.variants().clone());
-    let classes = std::cell::RefCell::new(classes);
-    tree.set_resolver(Box::new(move |class, style, states, data| {
-        let env = Env {
-            states,
+    tree.set_resolver(Box::new(og_ui_next::classes::ClassesResolver::new(
+        classes,
+        Env {
             window: [800.0, 600.0],
             ..Default::default()
-        };
-        classes.borrow_mut().record_data(class, style, &env, data)
-    }));
+        },
+    )));
     let mut fonts = face();
     let mut atlas = Atlas::default();
     let icons = IconAtlas::default();
@@ -1004,8 +995,8 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     assert_eq!(layer.assets(), ["base/frost", "base/snow"]);
     let resolve = |layer: Layer| -> og_ui_next::tree::Resolve {
         let pack = Pack::new(&[Layer::default_pack(), layer]);
-        let classes = std::cell::RefCell::new({
-            let mut classes = Classes::new(Some(&pack.theme_json())).unwrap().0;
+        let classes = {
+            let mut classes = Classes::from_compiled(&pack.compiled_theme(false));
             classes.set_variants(pack.variants().clone());
             classes.set_effects(
                 &pack,
@@ -1020,19 +1011,14 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
             assert!(classes.unknown("@Test.frame @Test.particles").is_empty());
             assert_eq!(classes.unknown("material-absent"), ["material-absent"]);
             classes
-        });
-        Box::new(move |class, style, states, data| {
-            classes.borrow_mut().record_data(
-                class,
-                style,
-                &Env {
-                    states,
-                    window: [800.0, 600.0],
-                    ..Default::default()
-                },
-                data,
-            )
-        })
+        };
+        Box::new(og_ui_next::classes::ClassesResolver::new(
+            classes,
+            Env {
+                window: [800.0, 600.0],
+                ..Default::default()
+            },
+        ))
     };
     let mut tree = pack_tree();
     tree.set_resolver(resolve(layer.clone()));

@@ -15,3 +15,5 @@ mod design_tokens_test;
 mod frame_allocations;
 #[path = "../paint_tables.rs"]
 mod paint_tables;
+#[path = "../ui_v2_contracts.rs"]
+mod ui_v2_contracts;

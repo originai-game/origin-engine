@@ -182,8 +182,8 @@ export function Button(props: ButtonProps): UiChild {
     >
       <Show when={hasHold() && holdShare() > 0}>
         <View
-          class={`absolute inset-y-0 start-0 pointer-events-none ${holdFillClass()}`}
-          style={{ width: `${holdShare() * 100}%` }}
+          class={`absolute inset-0 origin-left rtl:origin-right pointer-events-none ${holdFillClass()}`}
+          scaleX={holdShare()}
         >
           <View class={`absolute inset-x-0 top-0 h-1/4 ${holdTopSheenClass()}`} />
           <View class={`absolute inset-x-0 bottom-0 h-1/4 ${holdBottomGlowClass()}`} />

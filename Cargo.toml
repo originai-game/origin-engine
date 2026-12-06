@@ -149,7 +149,7 @@ opt-level = 3
 [profile.wasm.package.og-text]
 opt-level = 3
 [profile.wasm.package.og-css]
-opt-level = 3
+opt-level = "z"
 # The UI's geometry and codec.
 [profile.wasm.package.og-ui-model]
 opt-level = 3

@@ -108,6 +108,19 @@ pub struct Theme {
 }
 
 impl Theme {
+    /// Constructs a [`Theme`] directly from a pre-compiled [`crate::pack::CompiledTheme`]
+    /// with zero JSON text parsing.
+    pub fn from_compiled(compiled: &crate::pack::CompiledTheme) -> Theme {
+        let mut pack = Map::new();
+        pack.insert("theme".into(), Value::Object(compiled.to_map()));
+        Theme {
+            pack,
+            over: Map::new(),
+            effects: None,
+            density: None,
+        }
+    }
+
     /// The layer: the compiled fields under the recipe's own `pack` patch.
     pub fn layer(&self) -> Result<Layer, String> {
         let mut pack = Value::Object(self.pack.clone());

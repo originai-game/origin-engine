@@ -46,6 +46,32 @@ struct Inherit {
     decoration: Decoration,
 }
 
+/// Direct scalar transform/opacity overrides driven by `UiOpV2::SetScalar`
+/// (`Opacity`, `ScaleX`, `ScaleY`, `TranslateX`, `TranslateY`, `RotateRad`):
+/// bypasses inline CSS styles and Taffy layout, hitting `retable()` directly.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DirectXf {
+    pub opacity: f32,
+    pub scale_x: f32,
+    pub scale_y: f32,
+    pub tx: f32,
+    pub ty: f32,
+    pub rotate: f32,
+}
+
+impl Default for DirectXf {
+    fn default() -> Self {
+        Self {
+            opacity: 1.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            tx: 0.0,
+            ty: 0.0,
+            rotate: 0.0,
+        }
+    }
+}
+
 struct El {
     node: Id,
     /// Its `disabled` prop.
@@ -55,6 +81,9 @@ struct El {
     /// A press moves it: its own classes under `active:`, or the pack's
     /// `Press.feedback` (`restyle`).
     squash: bool,
+    /// Internal native child (e.g. `<Scroll>` built-in document/scrollbar) owned by Rust:
+    /// styled like an op node without consuming a JS node id.
+    internal: bool,
     /// The renderer's id of the op node ([`ops`]).
     js: u32,
     /// Mount layer rank (`hud`=0 .. `system`=6) for top-level roots.
@@ -118,6 +147,13 @@ struct El {
     /// Whether this element is a `<Scroll>` host element (establishes a
     /// stacking context so scrollbar `z-10` tracks never leak outside).
     scroller: bool,
+    /// Built-in `<Scroll>` document & dual-axis scrollbar elements (`None` for non-scroll nodes).
+    scroll: Option<Box<ops::ScrollParts>>,
+    /// Direct scalar transform/opacity overrides (retable fast path, zero relayout).
+    direct_xf: DirectXf,
+    /// True once any direct transform scalar (`ScaleX`/`ScaleY`/`Translate*`/`RotateRad`) is
+    /// bound on this node so a dedicated transform slot stays reserved for `retable()`.
+    has_direct_xf: bool,
     /// Last quantized content-box inline width and block height for
     /// `@container` / `@container/<name>` elements (`< 0.0` until first measured).
     container_w: f32,
@@ -174,6 +210,13 @@ pub struct Tree {
     /// copy, `retained`, which a frame of motion alone changes in place.
     pub drawn: Paint,
     retained: Paint,
+    /// Shared copy-on-write paint snapshots (`Arc<PaintGeometry>` + `PaintTables`):
+    /// `retable()` shares `geometry` via `Arc::clone` with zero `PaintQuad` clones.
+    pub drawn_shared: paint::SharedPaint,
+    retained_shared: paint::SharedPaint,
+    /// Set when a direct scalar transform/opacity (`DirectXf`) changed since last frame:
+    /// triggers the zero-relayout `retable()` fast path instead of a full `repaint()`.
+    direct_xf_dirty: bool,
     /// Its paints counted ([`Paint::serial`]), the last made afresh, and
     /// what that one made of each element ([`paint::Placed`]).
     serial: u64,
@@ -369,8 +412,9 @@ pub use effect::{EffectPart, EffectSource, EffectSprite};
 pub(crate) use hit::TOUCH_TARGET;
 pub use input::{Cue, HapticTable, Play, SoundTable};
 use ops::EventBit;
-pub use ops::{Event as OpEvent, Fired, Resolve};
+pub use ops::{ClassMeta, ClassesResolver, Event as OpEvent, Fired, Resolve, StyleResolver};
 pub(crate) use paint::{ImageProps, Line};
+pub use paint::{PaintGeometry, PaintTables, SharedPaint};
 pub use vcursor::{Pad as CursorPad, Pointer as CursorPointer, VirtualCursorDesc};
 
 /// An image's source, a texture handle as the game holds it, as its
@@ -427,6 +471,11 @@ impl Tree {
         self.paint = true;
     }
 
+    /// The retained shared paint snapshot (`Arc<PaintGeometry>` + `PaintTables`).
+    pub fn retained_shared(&self) -> &paint::SharedPaint {
+        &self.retained_shared
+    }
+
     /// An empty tree. Its root passes down the default body text until a
     /// class resolver gives it the theme's ([`Tree::set_resolver`]).
     pub fn new() -> Tree {
@@ -456,6 +505,9 @@ impl Tree {
             fixed_count: 0,
             drawn: Paint::default(),
             retained: Paint::default(),
+            drawn_shared: paint::SharedPaint::default(),
+            retained_shared: paint::SharedPaint::default(),
+            direct_xf_dirty: false,
             serial: 0,
             quads_serial: 0,
             placed: Vec::new(),
@@ -946,8 +998,19 @@ impl Tree {
                 self.paint = true;
             }
         }
+        // Synchronize modal visibility & focus BEFORE repainting so opening/closing
+        // a modal triggers at most ONE `repaint()` per frame (never double-repaints).
+        if !self.input.modals.is_empty() || !self.input.modal_els.is_empty() {
+            self.prepare_modal_visibility();
+            self.sync_modals();
+            if self.has_data_dirty() {
+                self.refresh_data();
+            }
+        }
         // An `<Effect>` with anything still to draw paints every frame.
-        let painted = laid_out || self.paint || moving || self.effects.live;
+        let direct_moving = self.direct_xf_dirty;
+        self.direct_xf_dirty = false;
+        let painted = laid_out || self.paint || moving || direct_moving || self.effects.live;
         if painted {
             // What moved is transforms and opacities alone: their tables
             // change, and what was drawn stays.
@@ -966,14 +1029,6 @@ impl Tree {
             } else {
                 self.repaint(fonts, atlas, icons);
             }
-            if !self.input.modals.is_empty() || !self.input.modal_els.is_empty() {
-                self.sync_modals();
-                if self.paint {
-                    self.refresh_data();
-                    self.paint = false;
-                    self.repaint(fonts, atlas, icons);
-                }
-            }
             self.paints += 1;
             let drawn = self.drawn_boxes();
             self.sem.set_drawn(drawn);
@@ -983,6 +1038,58 @@ impl Tree {
             }
         }
         (laid_out, painted)
+    }
+
+    /// Computes live visibility for active/declared modal roots directly from layout &
+    /// element state before `sync_modals()`, eliminating post-repaint double `repaint()`.
+    fn prepare_modal_visibility(&mut self) {
+        if self.abs.len() < self.els.len() {
+            self.abs.resize(self.els.len(), (0.0, 0.0, false, [0.0; 4]));
+        }
+        if self.shown.len() < self.els.len() {
+            let unseen = Shown {
+                alpha: f32::NAN,
+                ..self.top()
+            };
+            self.shown.resize(self.els.len(), unseen);
+        }
+        let check = |tree: &Tree, mut e: u32| -> (bool, bool) {
+            let mut out = false;
+            while e != NONE {
+                let el = &tree.els[e as usize];
+                if el.dead
+                    || el.hidden != 0
+                    || el.record.hidden
+                    || el.record.layout.display() == taffy::Display::None
+                {
+                    return (false, true);
+                }
+                let s = tree.motion.skin(el.node, &el.record.skin);
+                if s.opacity * el.direct_xf.opacity <= 0.0 {
+                    return (false, out);
+                }
+                if tree.motion.exiting(el.node) || tree.leaving.iter().any(|l| l.0 == e) {
+                    out = true;
+                }
+                let parent = el.parent;
+                if parent == NONE && !tree.arena.children(0).contains(&el.node) {
+                    return (false, out);
+                }
+                e = parent;
+            }
+            (true, out)
+        };
+        let mut targets: Vec<u32> = self.input.modal_els.clone();
+        for &(m, _) in &self.input.modals {
+            if !targets.contains(&m) {
+                targets.push(m);
+            }
+        }
+        for m in targets {
+            let (vis, out) = check(self, m);
+            self.abs[m as usize].2 = vis;
+            self.shown[m as usize].out = out;
+        }
     }
 
     /// This frame's screen transition cover (`None`: none), drawn over
@@ -1004,26 +1111,18 @@ mod tests {
     use super::*;
     use crate::classes::{Classes, Env};
     use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiListenOp, UiOp, UiPropOp, UiTextOp};
-    use std::cell::RefCell;
-    use std::rc::Rc;
 
     fn test_tree() -> Tree {
         let mut tree = Tree::new();
         tree.resize(800.0, 600.0);
         let (classes, _) = Classes::new(None).unwrap();
-        let classes = Rc::new(RefCell::new(classes));
-        tree.set_resolver(Box::new(move |c, s, states, data| {
-            classes.borrow_mut().record_data(
-                c,
-                s,
-                &Env {
-                    window: [800.0, 600.0],
-                    states,
-                    ..Env::default()
-                },
-                data,
-            )
-        }));
+        tree.set_resolver(Box::new(ClassesResolver::new(
+            classes,
+            Env {
+                window: [800.0, 600.0],
+                ..Env::default()
+            },
+        )));
         tree
     }
 

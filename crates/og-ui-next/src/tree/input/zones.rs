@@ -392,26 +392,18 @@ mod tests {
     use super::*;
     use crate::classes::{Classes, Env};
     use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiOp, UiPropOp, UiTextOp};
-    use std::cell::RefCell;
-    use std::rc::Rc;
 
     fn test_tree() -> Tree {
         let mut tree = Tree::new();
         tree.resize(400.0, 400.0);
         let (classes, _) = Classes::new(None).unwrap();
-        let classes = Rc::new(RefCell::new(classes));
-        tree.set_resolver(Box::new(move |c, s, states, data| {
-            classes.borrow_mut().record_data(
-                c,
-                s,
-                &Env {
-                    window: [400.0, 400.0],
-                    states,
-                    ..Env::default()
-                },
-                data,
-            )
-        }));
+        tree.set_resolver(Box::new(ClassesResolver::new(
+            classes,
+            Env {
+                window: [400.0, 400.0],
+                ..Env::default()
+            },
+        )));
         tree
     }
 

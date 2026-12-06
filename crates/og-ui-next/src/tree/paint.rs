@@ -96,7 +96,7 @@ impl ImageProps {
 
 impl Tree {
     /// What the root passes down.
-    fn top(&self) -> Shown {
+    pub(super) fn top(&self) -> Shown {
         Shown {
             alpha: 1.0,
             ink: self.root.ink,
@@ -138,7 +138,10 @@ impl Tree {
         let el = &self.els[e];
         let r = &el.record;
         let s = self.motion.skin(el.node, &r.skin);
-        let alpha = from.alpha * s.opacity * el.anchored().map_or(1.0, Anchor::alpha);
+        let alpha = from.alpha
+            * s.opacity
+            * el.direct_xf.opacity
+            * el.anchored().map_or(1.0, Anchor::alpha);
         let own_ink = if r.inked { s.ink } else { from.ink };
         let text_shadows = if r.shadowed {
             s.text_shadows
@@ -176,7 +179,9 @@ impl Tree {
     /// Whether element `e`, shown in skin `s`, fades no more than what it
     /// inherits: its opacity and its anchor's are 1.
     fn whole(&self, e: usize, s: &crate::record::Skin) -> bool {
-        s.opacity == 1.0 && self.els[e].anchored().map_or(1.0, Anchor::alpha) == 1.0
+        s.opacity == 1.0
+            && self.els[e].direct_xf.opacity == 1.0
+            && self.els[e].anchored().map_or(1.0, Anchor::alpha) == 1.0
     }
 
     /// Element `e`'s own transform in skin `s` as it draws: a `knob` node
@@ -188,7 +193,13 @@ impl Tree {
         let [kx, ky] = self.knob_of(e);
         let [hx, hy] = self.thumb_shift(e);
         let mut t = s.transform;
-        t.translate = [t.translate[0] + kx + hx, t.translate[1] + ky + hy];
+        let dxf = self.els[e as usize].direct_xf;
+        t.translate = [
+            t.translate[0] + kx + hx + dxf.tx,
+            t.translate[1] + ky + hy + dxf.ty,
+        ];
+        t.scale = [t.scale[0] * dxf.scale_x, t.scale[1] * dxf.scale_y];
+        t.rotate += dxf.rotate;
         if let Some(a) = self.els[e as usize].anchored() {
             let ds = a.dist_scale();
             t.scale = [t.scale[0] * ds, t.scale[1] * ds];
@@ -582,7 +593,14 @@ impl Tree {
                 (false, false) => 0,
             };
             let t = self.own_transform(e as u32, s);
-            let xf = transformed(&mut self.drawn, pxf, &t, [x, y, b.w, b.h], scale);
+            let xf = transformed(
+                &mut self.drawn,
+                pxf,
+                &t,
+                [x, y, b.w, b.h],
+                scale,
+                el.has_direct_xf,
+            );
             self.xfs[e] = xf;
             let hole = self.hole(e as u32);
             // Its `blur-*`, `drop-shadow-*`, custom material, programmable blend
@@ -1089,11 +1107,11 @@ impl Tree {
                 owned,
                 outer: outer_slot,
                 group,
-                faded: s.opacity < 1.0,
+                faded: (s.opacity * el.direct_xf.opacity) < 1.0,
                 plain: s.transform.is_identity(),
-                own: !t.is_identity(),
+                own: !t.is_identity() || el.has_direct_xf,
                 xf,
-                shift: shift.is_some(),
+                shift: shift.is_some() && !el.has_direct_xf,
                 rect: [x, y, b.w, b.h],
                 fixed: (xf != 0 && cuts) || !open.is_empty() || group_clipped || backdrop_clipped,
                 culls,
@@ -2085,11 +2103,16 @@ impl Tree {
         self.drawn.serial = self.serial;
         self.drawn.same_quads_as = None;
         self.retained.clone_from(&self.drawn);
+        self.retained_shared
+            .capture_full(&self.drawn, self.quads_serial);
+        self.drawn_shared = self.retained_shared.clone();
     }
 }
 
 mod geom;
 mod retable;
+mod shared;
 use geom::*;
 pub(super) use geom::{affine, radii};
 pub(super) use retable::Placed;
+pub use shared::{PaintGeometry, PaintTables, SharedPaint};

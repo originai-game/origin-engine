@@ -69,10 +69,10 @@ fn nameplates() -> Batch {
     b
 }
 
-fn tree() -> Tree {
-    let mut t = Tree::new();
-    t.resize(1280.0, 720.0);
-    t.set_resolver(Box::new(|class, _, states, _| {
+struct SimpleBenchResolver;
+
+impl og_ui_next::classes::StyleResolver for SimpleBenchResolver {
+    fn resolve(&self, class: &str, _style: &str, states: u16, _data: &str) -> Record {
         let mut s = taffy::Style::default();
         for c in class.split_whitespace() {
             if c == "row" {
@@ -89,7 +89,24 @@ fn tree() -> Tree {
             r.skin.fill = [0.2, 0.4, 0.9, 1.0];
         }
         r
-    }));
+    }
+
+    fn class_meta(&self, class: &str) -> og_ui_next::classes::ClassMeta {
+        og_ui_next::classes::ClassMeta {
+            tracked: if class.contains("hover:bg-accent") {
+                og_ui_next::classes::state::HOVERED
+            } else {
+                0
+            },
+            ..Default::default()
+        }
+    }
+}
+
+fn tree() -> Tree {
+    let mut t = Tree::new();
+    t.resize(1280.0, 720.0);
+    t.set_resolver(Box::new(SimpleBenchResolver));
     t
 }
 
@@ -97,21 +114,14 @@ fn tree() -> Tree {
 fn pack_tree() -> Tree {
     let mut t = tree();
     let pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
-    let theme = pack.theme_json();
-    let classes =
-        std::cell::RefCell::new(og_ui_next::classes::Classes::new(Some(&theme)).unwrap().0);
+    let classes = og_ui_next::classes::Classes::from_compiled(&pack.compiled_theme(false));
     let env = og_ui_next::classes::Env {
         window: [1280.0, 720.0],
         ..Default::default()
     };
-    t.set_resolver(Box::new(move |class, style, states, data| {
-        classes.borrow_mut().record_data(
-            class,
-            style,
-            &og_ui_next::classes::Env { states, ..env },
-            data,
-        )
-    }));
+    t.set_resolver(Box::new(og_ui_next::classes::ClassesResolver::new(
+        classes, env,
+    )));
     t
 }
 

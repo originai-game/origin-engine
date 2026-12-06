@@ -419,6 +419,10 @@ impl Leaf {
     pub fn laid(&self) -> &str {
         self.layout.laid(self.drawn_str())
     }
+    /// Whether the last line break truncated this leaf with an ellipsis.
+    pub fn is_truncated(&self) -> bool {
+        self.layout.is_truncated()
+    }
     pub fn line_step(&self, at: usize, lines: isize) -> usize {
         let shaped_at = map_raw_to_shaped(&self.raw_to_shaped, at);
         map_shaped_to_raw(&self.raw_to_shaped, self.layout.line_step(shaped_at, lines))
@@ -435,6 +439,124 @@ type EmptyLineKey = (
     u16,
     bool,
 );
+
+/// Maximum UTF-8 byte length eligible for the cross-leaf [`ShortShapeCache`].
+const SHORT_SHAPE_MAX_BYTES: usize = 32;
+/// Bounded 512-slot LRU capacity for [`ShortShapeCache`].
+const SHORT_SHAPE_CAP: usize = 512;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct ShortShapeKey {
+    font_rev: u64,
+    writing_rev: u64,
+    size_bits: u32,
+    tracking_bits: u32,
+    line_bits: u32,
+    weight: u16,
+    clamp: u16,
+    family: Option<nsh_tailwind::style::FontFamily>,
+    flags: u32,
+    text_len: u8,
+    text: [u8; SHORT_SHAPE_MAX_BYTES],
+}
+
+impl ShortShapeKey {
+    fn new(font_rev: u64, writing_rev: u64, run: &Run, text: &str) -> Self {
+        let flags = u32::from(run.nowrap)
+            | (u32::from(run.italic) << 1)
+            | (u32::from(run.ellipsis) << 2)
+            | (u32::from(run.field) << 3)
+            | (u32::from(run.variant) << 4)
+            | (u32::from(run.wrap) << 12)
+            | (u32::from(run.align) << 16)
+            | (u32::from(run.hyphens as u8) << 20);
+        let bytes = text.as_bytes();
+        let len = bytes.len().min(SHORT_SHAPE_MAX_BYTES);
+        let mut buf = [0u8; SHORT_SHAPE_MAX_BYTES];
+        buf[..len].copy_from_slice(&bytes[..len]);
+        Self {
+            font_rev,
+            writing_rev,
+            size_bits: run.size.to_bits(),
+            tracking_bits: run.tracking.to_bits(),
+            line_bits: run.line.to_bits(),
+            weight: run.weight,
+            clamp: run.clamp,
+            family: run.family,
+            flags,
+            text_len: len as u8,
+            text: buf,
+        }
+    }
+
+    fn fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = rustc_hash::FxHasher::default();
+        self.hash(&mut h);
+        h.finish().max(1)
+    }
+}
+
+/// 512-entry 2-hit-admitted LRU shaping cache shared across short single-run text leaves
+/// (repeated health readouts, currency counters, button labels, keycap prompts).
+/// One-shot unique numbers never allocate or thrash the cache.
+struct ShortShapeCache {
+    entries: rustc_hash::FxHashMap<ShortShapeKey, (Text, u64)>,
+    seen: [u64; 256],
+    clock: u64,
+    hits: u64,
+    misses: u64,
+}
+
+impl Default for ShortShapeCache {
+    fn default() -> Self {
+        Self {
+            entries: rustc_hash::FxHashMap::default(),
+            seen: [0u64; 256],
+            clock: 0,
+            hits: 0,
+            misses: 0,
+        }
+    }
+}
+
+impl ShortShapeCache {
+    fn get(&mut self, key: &ShortShapeKey) -> Option<&Text> {
+        self.clock = self.clock.wrapping_add(1);
+        let tick = self.clock;
+        if let Some(slot) = self.entries.get_mut(key) {
+            slot.1 = tick;
+            self.hits = self.hits.wrapping_add(1);
+            return Some(&slot.0);
+        }
+        self.misses = self.misses.wrapping_add(1);
+        None
+    }
+
+    /// Admits `key` into the cache only on its second sighting (zero heap allocations
+    /// for one-shot strings like monotonically increasing damage numbers).
+    fn insert_if_repeated(&mut self, key: ShortShapeKey, layout: &Text) {
+        let fp = key.fingerprint();
+        let slot = &mut self.seen[(fp as usize) & 255];
+        if *slot != fp {
+            *slot = fp;
+            return;
+        }
+        self.clock = self.clock.wrapping_add(1);
+        let tick = self.clock;
+        if self.entries.len() >= SHORT_SHAPE_CAP
+            && !self.entries.contains_key(&key)
+            && let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (_, t))| *t)
+                .map(|(&k, _)| k)
+        {
+            self.entries.remove(&oldest);
+        }
+        self.entries.insert(key, (layout.clone(), tick));
+    }
+}
 
 /// Every text leaf's layout, by arena node.
 pub struct Texts {
@@ -454,6 +576,8 @@ pub struct Texts {
     /// Scratch layout + cache for measuring empty text height without mutating leaves.
     empty_scratch: Text,
     empty_cache: Option<(EmptyLineKey, f32)>,
+    /// 512-entry LRU cache sharing shaped `Text` across identical short leaves.
+    short_shapes: ShortShapeCache,
 }
 
 impl Default for Texts {
@@ -470,6 +594,7 @@ impl Default for Texts {
             features: Vec::new(),
             empty_scratch: Text::default(),
             empty_cache: None,
+            short_shapes: ShortShapeCache::default(),
         }
     }
 }
@@ -654,28 +779,48 @@ impl Texts {
             leaf.fitted_size = run.size;
             leaf.fitted_scale = 1.0;
             leaf.shaped = at;
-            let eff_run = effective_rich_run(run, &leaf.rich);
-            let family = eff_run.family.map(|f| f.name());
-            features_of(eff_run.variant, &mut self.features);
-            let drawn: &str = if leaf.shaped_text.is_empty() {
-                &leaf.text
+            let short_eligible = text.len() <= SHORT_SHAPE_MAX_BYTES
+                && leaf.rich.spans.is_empty()
+                && leaf.rich.boxes.is_empty()
+                && !run.vertical
+                && run.fit_min == 0.0
+                && run.transform == 0;
+            let short_key = short_eligible.then(|| ShortShapeKey::new(at.0, at.1, run, text));
+            let cache_hit = if let Some(ref key) = short_key
+                && let Some(cached) = self.short_shapes.get(key)
+            {
+                leaf.layout.clone_from(cached);
+                true
             } else {
-                &leaf.shaped_text
+                false
             };
-            let s = style(
-                &eff_run,
-                family.as_deref().unwrap_or(SANS),
-                &self.features,
-                self.direction,
-                &self.locale,
-                false,
-                has_cjk(drawn),
-            );
-            let layout = &mut leaf.layout;
-            let map = &leaf.raw_to_shaped;
-            with_rich(drawn, &leaf.rich, map, 1.0, |spans, boxes| {
-                layout.shape(fonts, drawn, &Style { spans, boxes, ..s })
-            });
+            if !cache_hit {
+                let eff_run = effective_rich_run(run, &leaf.rich);
+                let family = eff_run.family.map(|f| f.name());
+                features_of(eff_run.variant, &mut self.features);
+                let drawn: &str = if leaf.shaped_text.is_empty() {
+                    &leaf.text
+                } else {
+                    &leaf.shaped_text
+                };
+                let s = style(
+                    &eff_run,
+                    family.as_deref().unwrap_or(SANS),
+                    &self.features,
+                    self.direction,
+                    &self.locale,
+                    false,
+                    has_cjk(drawn),
+                );
+                let layout = &mut leaf.layout;
+                let map = &leaf.raw_to_shaped;
+                with_rich(drawn, &leaf.rich, map, 1.0, |spans, boxes| {
+                    layout.shape(fonts, drawn, &Style { spans, boxes, ..s })
+                });
+                if let Some(key) = short_key {
+                    self.short_shapes.insert_if_repeated(key, &leaf.layout);
+                }
+            }
             leaf.broken = None;
             leaf.painted = None;
             leaf.decorations = None;

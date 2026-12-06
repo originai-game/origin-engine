@@ -79,6 +79,18 @@ export interface HostProps {
   classList?: Record<string, boolean | undefined> | undefined;
   /** Inline declarations beside its classes, as text (`"width: 40%"`) or an object (`{ width: "40%" }`, camelCase keys); for a value no class states. */
   style?: string | Record<string, string | number | undefined> | undefined;
+  /** Direct X-axis scale transform (retable fast path: zero layout, zero geometry clone). */
+  scaleX?: number | undefined;
+  /** Direct Y-axis scale transform (retable fast path). */
+  scaleY?: number | undefined;
+  /** Direct X-axis pixel translation (retable fast path). */
+  translateX?: number | undefined;
+  /** Direct Y-axis pixel translation (retable fast path). */
+  translateY?: number | undefined;
+  /** Direct rotation in radians (retable fast path). */
+  rotateRad?: number | undefined;
+  /** Direct opacity multiplier in 0..1 (retable fast path). */
+  directOpacity?: number | undefined;
   /** Given the node once it is made: a function, or a signal whose `set` takes it. */
   ref?: ((node: UiNode) => void) | { set(node: UiNode): void } | undefined;
   /** What it holds: nodes, text, lists and functions of them. */

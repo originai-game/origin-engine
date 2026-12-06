@@ -2,6 +2,11 @@
 //! its outline fills, and lengths snapped to whole cells, for the raster
 //! to draw a pixel face at whole multiples of its grid.
 
+use skrifa::instance::{LocationRef, Size};
+use skrifa::outline::{DrawSettings, OutlinePen};
+use skrifa::raw::TableProvider;
+use skrifa::{FontRef, GlyphId, MetadataProvider};
+
 /// Line segments of a glyph's outline in font units (y up), curves
 /// flattened into a fixed number of pieces.
 #[derive(Default)]
@@ -32,7 +37,7 @@ impl Flatten {
     }
 }
 
-impl ttf_parser::OutlineBuilder for Flatten {
+impl OutlinePen for Flatten {
     fn move_to(&mut self, x: f32, y: f32) {
         let p = self.point(x, y);
         self.start = p;
@@ -112,7 +117,7 @@ pub struct PixelCells {
 }
 
 /// The cells of glyph `gid` of `face` on a `grid`-cell em ([`PixelCells`]).
-pub fn pixel_cells(face: &ttf_parser::Face, gid: ttf_parser::GlyphId, grid: u32) -> PixelCells {
+pub fn pixel_cells(face: &FontRef<'_>, gid: GlyphId, grid: u32) -> PixelCells {
     let empty = PixelCells {
         x0: 0,
         y0: 0,
@@ -120,10 +125,14 @@ pub fn pixel_cells(face: &ttf_parser::Face, gid: ttf_parser::GlyphId, grid: u32)
         height: 0,
         filled: Vec::new(),
     };
-    let Some(bbox) = face.glyph_bounding_box(gid) else {
+    let Ok(head) = face.head() else {
         return empty;
     };
-    let cell = f32::from(face.units_per_em()) / grid.max(1) as f32;
+    let upem = f32::from(head.units_per_em().max(1));
+    let Some(glyph) = face.outline_glyphs().get(gid) else {
+        return empty;
+    };
+    let cell = upem / grid.max(1) as f32;
     let mut outline = Flatten {
         scale: 1.0,
         tx: 0.0,
@@ -132,13 +141,27 @@ pub fn pixel_cells(face: &ttf_parser::Face, gid: ttf_parser::GlyphId, grid: u32)
         at: (0.0, 0.0),
         segments: Vec::new(),
     };
-    if face.outline_glyph(gid, &mut outline).is_none() {
+    let settings = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
+    if glyph.draw(settings, &mut outline).is_err() || outline.segments.is_empty() {
         return empty;
     }
-    let x0 = (f32::from(bbox.x_min) / cell).floor() as i32;
-    let y0 = (f32::from(bbox.y_min) / cell).floor() as i32;
-    let x1 = (f32::from(bbox.x_max) / cell).ceil() as i32;
-    let y1 = (f32::from(bbox.y_max) / cell).ceil() as i32;
+    let mut x_min = f32::INFINITY;
+    let mut y_min = f32::INFINITY;
+    let mut x_max = f32::NEG_INFINITY;
+    let mut y_max = f32::NEG_INFINITY;
+    for &[ax, ay, bx, by] in &outline.segments {
+        x_min = x_min.min(ax).min(bx);
+        y_min = y_min.min(ay).min(by);
+        x_max = x_max.max(ax).max(bx);
+        y_max = y_max.max(ay).max(by);
+    }
+    if !(x_min.is_finite() && y_min.is_finite() && x_max.is_finite() && y_max.is_finite()) {
+        return empty;
+    }
+    let x0 = (x_min / cell).floor() as i32;
+    let y0 = (y_min / cell).floor() as i32;
+    let x1 = (x_max / cell).ceil() as i32;
+    let y1 = (y_max / cell).ceil() as i32;
     let (width, height) = ((x1 - x0).max(0) as u32, (y1 - y0).max(0) as u32);
     let mut filled = vec![false; (width * height) as usize];
     for j in 0..height {
@@ -270,7 +293,7 @@ impl PixelCells {
 
     /// Feeds [`PixelCells::contours`] to `b` in font units of `cell` per
     /// cell.
-    pub fn outline(&self, cell: f32, b: &mut impl ttf_parser::OutlineBuilder) {
+    pub fn outline(&self, cell: f32, b: &mut impl OutlinePen) {
         for c in self.contours() {
             let p = |(x, y): (i32, i32)| (x as f32 * cell, y as f32 * cell);
             let (sx, sy) = p(c[0]);

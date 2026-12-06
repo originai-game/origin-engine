@@ -103,6 +103,13 @@ pub(crate) struct Next {
     /// Each of `textures`' size in texels (0 unknown): `object-*` fits an
     /// image's source by it.
     texture_sizes: Rc<RefCell<Vec<[f32; 2]>>>,
+    /// Monotonic revision bumped whenever `textures` or any texture dimension changes.
+    texture_sizes_rev: u64,
+    /// Monotonic revision bumped when `UiInputSnapshot::touch_zones` changes.
+    control_zones_rev: u32,
+    last_zones_hash: u64,
+    /// Monotonic revision bumped on `restore_checkpoint` (published to `FrameHeader`).
+    store_restored_rev: u32,
     /// The og-ui unit the tree lays out in (`UiFrame::unit`): its CSS px
     /// are that many of the surface's, as og-ui's are, so `unitScale`
     /// and a large surface enlarge it. What leaves the tree for the
@@ -134,8 +141,8 @@ pub(crate) use checkpoint::{
 pub use probe::CheckPaint;
 use style::{Resolved, TextureSize};
 pub(crate) use style::{
-    active_layout, configured_seeds, durations, glyph_of, layout_id, pack_images, pack_layer,
-    pack_theme, style_id,
+    active_layout, configured_seeds, durations, glyph_of, layout_id, pack_compiled_theme,
+    pack_images, pack_layer, style_id,
 };
 
 /// Engine `engine`'s UI frame, as og.ui.begin recorded it last; the
@@ -242,6 +249,10 @@ impl Next {
             pack_effects: BTreeMap::new(),
             time: 0.0,
             texture_sizes: Rc::default(),
+            texture_sizes_rev: 0,
+            control_zones_rev: 0,
+            last_zones_hash: 0,
+            store_restored_rev: 0,
             generation: 0,
             unit: 1.0,
         }
@@ -493,18 +504,29 @@ impl Next {
             atlas.advance();
             return warnings;
         };
-        // A texture loaded, replaced or resized in place (a streamed video's
-        // starts parked at 1x1 and takes its frame size when it plays):
-        // images resolve and fit again.
-        let sizes_now: Vec<[f32; 2]> = textures
-            .iter()
-            .map(|&h| size_of(h).map_or([0.0; 2], |(w, h)| [w as f32, h as f32]))
-            .collect();
-        if *self.textures.borrow() != textures || *self.texture_sizes.borrow() != sizes_now {
+        // Zero-allocation texture handle/size change check gated by `texture_sizes_rev`:
+        // steady frames allocate nothing and skip `repaint_images()`.
+        let textures_changed = {
+            let prev_handles = self.textures.borrow();
+            let prev_sizes = self.texture_sizes.borrow();
+            *prev_handles != textures
+                || prev_sizes.len() != textures.len()
+                || textures.iter().enumerate().any(|(i, &h)| {
+                    let cur = size_of(h).map_or([0.0; 2], |(w, h)| [w as f32, h as f32]);
+                    prev_sizes[i] != cur
+                })
+        };
+        if textures_changed {
             let mut t = self.textures.borrow_mut();
             t.clear();
             t.extend_from_slice(textures);
-            *self.texture_sizes.borrow_mut() = sizes_now;
+            let mut sizes = self.texture_sizes.borrow_mut();
+            sizes.clear();
+            sizes.reserve(textures.len());
+            for &h in textures {
+                sizes.push(size_of(h).map_or([0.0; 2], |(w, h)| [w as f32, h as f32]));
+            }
+            self.texture_sizes_rev = self.texture_sizes_rev.wrapping_add(1);
             tree.repaint_images();
         }
         let v = frame.viewport();
@@ -839,6 +861,9 @@ pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
                     )
                 } else {
                     let reply = next.ops(world, &patch.ops, ui_faces);
+                    crate::data_plane::frame_header::update(|h| {
+                        h.ui_events_pending = 0;
+                    });
                     (reply, next.take_strings())
                 }
             };
@@ -872,4 +897,120 @@ impl Next {
             self.held.push(error);
         }
     }
+
+    /// Publishes Seam 2 UI flags (`0xA0`), `control_zones_rev` (`0xA4`),
+    /// `ui_events_pending` (`0x0C`), and `store_restored_rev` (`0x10`) into
+    /// the shared 256-byte `FrameHeader`.
+    pub(crate) fn publish_frame_header(
+        &mut self,
+        engine_id: u32,
+        snapshot: &og_ui_model::UiInputSnapshot,
+    ) {
+        let settings = settings_of(engine_id);
+        // Hash touch zone layout to bump `control_zones_rev` only on change.
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for z in &snapshot.touch_zones {
+            for b in [
+                z.action_hash as u32,
+                (z.action_hash >> 32) as u32,
+                z.rect.x.to_bits(),
+                z.rect.y.to_bits(),
+                z.rect.width.to_bits(),
+                z.rect.height.to_bits(),
+            ] {
+                hash ^= u64::from(b);
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        if hash != self.last_zones_hash {
+            self.last_zones_hash = hash;
+            self.control_zones_rev = self.control_zones_rev.wrapping_add(1).max(1);
+        }
+        let mounted = self.tree.as_ref().is_some_and(|t| t.has_ops());
+        let events_pending = self
+            .tree
+            .as_mut()
+            .map_or(0, |t| t.pending_event_count() as u32);
+        let coarse_pointer = self
+            .device
+            .is_some_and(|(d, _)| d == og_input::Device::Touch);
+        let pointer_captured = !snapshot.capture_regions.is_empty();
+        crate::data_plane::frame_header::publish_ui_flags(
+            mounted,
+            snapshot.text_input_focused,
+            snapshot.has_modal,
+            settings.high_contrast,
+            settings.reduced_motion,
+            coarse_pointer,
+            pointer_captured,
+            self.control_zones_rev,
+        );
+        let store_restored_rev = self.store_restored_rev;
+        crate::data_plane::frame_header::update(|h| {
+            h.ui_events_pending = events_pending;
+            h.store_restored_rev = store_restored_rev;
+        });
+    }
+}
+
+/// Applies a binary `CMD_UI_PATCH_SLICE (0x000B)` payload from `TickCommandBuffer`.
+/// Payload layout matches `TickCommandEncoder::pushUiPatchSlice`:
+/// `[byte_len: u32 (LE)][UiOpV2 bytes; byte_len]`.
+pub(crate) fn apply_command_slice(
+    eng: &crate::engine::Engine,
+    payload: &[u8],
+) -> og_core::Result<()> {
+    if payload.len() < 4 {
+        return Err(og_core::Error::with_code(
+            og_core::ErrorCode::InvalidArgument,
+            "CMD_UI_PATCH_SLICE payload shorter than 4-byte length header",
+        ));
+    }
+    let slice_len = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
+    let slice = payload.get(4..4 + slice_len).ok_or_else(|| {
+        og_core::Error::with_code(
+            og_core::ErrorCode::InvalidArgument,
+            format!(
+                "CMD_UI_PATCH_SLICE length {slice_len} exceeds payload {}",
+                payload.len() - 4
+            ),
+        )
+    })?;
+    let world = eng.id;
+    if eng.state.borrow().ui_frame.tick == 0 {
+        let css = crate::bind::modules::viewport_of(world);
+        let unit = crate::bind::modules::unit_of(eng, &css);
+        let frame = &mut eng.state.borrow_mut().ui_frame;
+        (frame.css, frame.unit) = (css, unit);
+    }
+    {
+        eng.render
+            .borrow_mut()
+            .ui_next
+            .get_or_insert_with(|| Box::new(Next::new()))
+            .draws = true;
+    }
+    pack_images(world);
+    let tables = {
+        let mut rs = eng.render.borrow_mut();
+        let super::extract::RenderState {
+            ui_next,
+            ui_draw,
+            scene,
+            ..
+        } = &mut *rs;
+        let next = ui_next.get_or_insert_with(|| Box::new(Next::new()));
+        next.sync_materials(ui_draw, scene);
+        next.pack = style_id(world);
+        next.build(world, &crate::author::probe::now_ms);
+        next.resolve(world);
+        let tree = next.tree.as_mut().expect("built above");
+        tree.apply_v2(slice)
+            .map_err(|msg| og_core::Error::with_code(og_core::ErrorCode::InvalidArgument, msg))?;
+        next.take_strings()
+    };
+    if !tables.is_empty() {
+        crate::bind::i18n::component_tables(eng, tables);
+    }
+    Ok(())
 }

@@ -4,7 +4,7 @@ version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Origin Engine CSS values: the value lexer and calc(), shared by og-ui's documents and style packs."
+description = "Origin Engine CSS values: the value lexer, color parser, and calc() subset; optimized for minimal WASM footprint ([profile.wasm.package.og-css] opt-level = \"z\")."
 
 [dependencies]
 og-core = { path = "../og-core" }

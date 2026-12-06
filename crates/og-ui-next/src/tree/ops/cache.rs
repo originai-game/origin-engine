@@ -48,16 +48,8 @@ pub(in crate::tree) const GROUP_STATES: u16 = {
     all
 };
 
-/// Cached interaction-state and presence metadata for a class string alone
-/// (`style == ""`). Inline declarations carry no Tailwind variants, so every
-/// `(class, style)` entry reuses its class string's metadata without
-/// re-probing all interaction states or presence variants.
-#[derive(Clone, Copy, Default)]
-struct ClassMeta {
-    tracked: u16,
-    has_starting: bool,
-    has_exit: bool,
-}
+/// Bounded LRU capacity for per-class-string [`ClassMeta`] entries.
+const CLASS_META_CAP: usize = 2048;
 
 /// How many unreferenced inline-styled entries may remain cached before
 /// orphaned ones are evicted and their slot ids recycled.
@@ -85,7 +77,8 @@ pub struct Classes {
     refs: Vec<u32>,
     free: Vec<u32>,
     orphan_styled: Vec<u32>,
-    class_meta: FxHashMap<Box<str>, ClassMeta>,
+    class_meta: FxHashMap<Box<str>, (ClassMeta, u64)>,
+    class_meta_clock: u64,
     stated: FxHashMap<(u32, u16, u32), Record>,
     /// The data contexts met, by id less one (0: none), reference-counted
     /// and bounded via [`DATA_ORPHAN_CAP`].
@@ -96,26 +89,6 @@ pub struct Classes {
     orphan_datas: Vec<u32>,
     buf: String,
     resolve: Option<Resolve>,
-}
-
-/// The interaction states an entry's record reads: each one that changes
-/// it alone, or all of them when only a combination (`hover:focus:`)
-/// does.
-fn tracks(resolve: Option<&Resolve>, c: &str, s: &str, base: &Record) -> u16 {
-    let Some(f) = resolve else {
-        return 0;
-    };
-    let mut t = 0;
-    for bit in INTERACTION {
-        if f(c, s, bit, "") != *base {
-            t |= bit;
-        }
-    }
-    let all = INTERACTION.iter().fold(0, |a, b| a | b);
-    if t != all && f(c, s, all, "") != f(c, s, t, "") {
-        t = all;
-    }
-    t
 }
 
 /// An entry's record, and its `starting:` and `exit:` ones where they
@@ -129,26 +102,26 @@ fn resolved_with(
     let Some(f) = resolve else {
         return (Record::default(), [None, None]);
     };
-    let base = f(c, s, 0, "");
+    let base = f.resolve(c, s, 0, "");
     let starting = meta
         .has_starting
-        .then(|| Box::new(f(c, s, STARTING, "")))
+        .then(|| Box::new(f.resolve(c, s, STARTING, "")))
         .filter(|r| **r != base);
     let exit = meta
         .has_exit
-        .then(|| Box::new(f(c, s, EXIT, "")))
+        .then(|| Box::new(f.resolve(c, s, EXIT, "")))
         .filter(|r| **r != base);
     (base, [starting, exit])
 }
 
 impl Classes {
-    /// Theme colour role `role` as `text-<role>` resolves it;
+    /// Theme colour role `role` resolved via the active [`StyleResolver`];
     /// transparent without a resolver.
     pub(in crate::tree) fn tone(&self, role: &str) -> Rgba {
         let Some(f) = &self.resolve else {
             return [0.0; 4];
         };
-        f(&format!("text-{role}"), "", 0, "").skin.ink
+        f.tone(role)
     }
 
     /// The interaction states entry `i` reads.
@@ -168,7 +141,7 @@ impl Classes {
         let d = data.checked_sub(1).map_or("", |d| &*self.datas[d as usize]);
         self.stated.entry((i, st, data)).or_insert_with(|| {
             let (c, s) = Self::split(key);
-            resolve.map_or_else(Record::default, |f| f(c, s, st, d))
+            resolve.map_or_else(Record::default, |f| f.resolve(c, s, st, d))
         })
     }
 
@@ -318,19 +291,26 @@ impl Classes {
     }
 
     fn class_meta(&mut self, c: &str) -> ClassMeta {
-        if let Some(&m) = self.class_meta.get(c) {
-            return m;
+        self.class_meta_clock = self.class_meta_clock.wrapping_add(1);
+        let stamp = self.class_meta_clock;
+        if let Some((meta, used)) = self.class_meta.get_mut(c) {
+            *used = stamp;
+            return *meta;
         }
         let Some(f) = self.resolve.as_ref() else {
             return ClassMeta::default();
         };
-        let base = f(c, "", 0, "");
-        let meta = ClassMeta {
-            tracked: tracks(Some(f), c, "", &base),
-            has_starting: f(c, "", STARTING, "") != base,
-            has_exit: f(c, "", EXIT, "") != base,
-        };
-        self.class_meta.insert(c.into(), meta);
+        let meta = f.class_meta(c);
+        if self.class_meta.len() >= CLASS_META_CAP
+            && let Some(oldest) = self
+                .class_meta
+                .iter()
+                .min_by_key(|(_, (_, u))| *u)
+                .map(|(k, _)| k.clone())
+        {
+            self.class_meta.remove(&oldest);
+        }
+        self.class_meta.insert(c.into(), (meta, stamp));
         meta
     }
 
@@ -355,42 +335,17 @@ impl Classes {
         self.lookup()
     }
 
-    /// The entry of the key in `buf`, resolved the first time it is seen.
+    /// The entry of the key in `buf`, resolved the first time it is seen
+    /// via 1× AST metadata extraction (`class_meta`) and 1× base `resolve`.
     fn lookup(&mut self) -> u32 {
         if let Some(&i) = self.index.get(self.buf.as_str()) {
             return i;
         }
         let key: Box<str> = self.buf.as_str().into();
         let (c, s) = Self::split(&key);
-        let (record, presence, tracked) = if s.is_empty() {
-            if let Some(f) = self.resolve.as_ref() {
-                let base = f(c, "", 0, "");
-                let starting = Some(Box::new(f(c, "", STARTING, ""))).filter(|r| **r != base);
-                let exit = Some(Box::new(f(c, "", EXIT, ""))).filter(|r| **r != base);
-                let tr = match self.class_meta.get(c) {
-                    Some(&m) => m.tracked,
-                    None => {
-                        let tr = tracks(Some(f), c, "", &base);
-                        self.class_meta.insert(
-                            c.into(),
-                            ClassMeta {
-                                tracked: tr,
-                                has_starting: starting.is_some(),
-                                has_exit: exit.is_some(),
-                            },
-                        );
-                        tr
-                    }
-                };
-                (base, [starting, exit], tr)
-            } else {
-                (Record::default(), [None, None], 0)
-            }
-        } else {
-            let meta = self.class_meta(c);
-            let (record, presence) = resolved_with(self.resolve.as_ref(), c, s, meta);
-            (record, presence, meta.tracked)
-        };
+        let meta = self.class_meta(c);
+        let (record, presence) = resolved_with(self.resolve.as_ref(), c, s, meta);
+        let tracked = meta.tracked;
         if let Some(i) = self.free.pop() {
             let slot = i as usize;
             self.records[slot] = record;
@@ -491,7 +446,10 @@ impl Tree {
         let again = self.classes.reresolve_reading(deps);
         for e in 0..self.els.len() as u32 {
             let el = &self.els[e as usize];
-            if el.js != NONE && !el.dead && again.get(el.class as usize) == Some(&true) {
+            if (el.js != NONE || el.internal)
+                && !el.dead
+                && again.get(el.class as usize) == Some(&true)
+            {
                 self.restyle(e);
                 self.paint = true;
             }
@@ -511,13 +469,17 @@ impl Tree {
     /// the theme's body text in its ink, which the root passes down as the
     /// page's body does.
     fn take_root(&mut self, resolve: &Resolve) {
-        let mut shadow = resolve("bg-bg", "", 0, "").skin.fill;
+        let mut shadow = resolve.resolve("bg-bg", "", 0, "").skin.fill;
         if shadow[3] <= 0.0 {
             shadow = [0.0, 0.0, 0.0, 1.0];
         }
         shadow[3] = (shadow[3] * 0.60).clamp(0.38, 0.72);
-        let primary = resolve("text-fg bg-focus border-rim", "", 0, "").skin;
-        let secondary = resolve("bg-accent border-rim-strong", "", 0, "").skin;
+        let primary = resolve
+            .resolve("text-fg bg-focus border-rim", "", 0, "")
+            .skin;
+        let secondary = resolve
+            .resolve("bg-accent border-rim-strong", "", 0, "")
+            .skin;
         let ink = if primary.ink[3] > 0.0 {
             primary.ink
         } else {
@@ -547,7 +509,7 @@ impl Tree {
             rim,
             ink,
         };
-        let mut root = resolve("text-fg text-body font-body", "", 0, "");
+        let mut root = resolve.resolve("text-fg text-body font-body", "", 0, "");
         root.text.set = 0;
         self.root = Inherit {
             size: root.font_size,
@@ -568,7 +530,7 @@ impl Tree {
         self.classes.reresolve();
         for e in 0..self.els.len() as u32 {
             let el = &self.els[e as usize];
-            if el.js != NONE && !el.dead {
+            if (el.js != NONE || el.internal) && !el.dead {
                 self.restyle(e);
             }
         }
@@ -941,7 +903,7 @@ impl Tree {
 
     fn apply_data_ctx(&mut self, e: u32, ctx: &AncestorCtx, buf: &mut String) {
         let el = &self.els[e as usize];
-        if el.js == NONE || el.dead {
+        if (el.js == NONE && !el.internal) || el.dead {
             return;
         }
         buf.clear();

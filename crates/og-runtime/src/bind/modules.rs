@@ -49,7 +49,6 @@ pub(crate) mod ui_world;
 use crate::engine::{Engine, engine, running};
 use crate::host::wire;
 use og_core::glam::Vec3;
-use og_css::Srgba;
 use og_ecs::{Entity, SystemDesc, World};
 use og_physics::{
     MeshDesc, OverlapDesc, Physics, PhysicsQuery, PhysicsSystem, QueryFilter, RaycastDesc,
@@ -57,7 +56,7 @@ use og_physics::{
 };
 use og_ui_model::{Insets, Viewport};
 use og_ui_next::icons::IconAtlas;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::cell::Cell;
 
 /// The system that opens the UI frame, before the game's systems.
@@ -278,8 +277,10 @@ pub(crate) fn mount_back(
                     // Export fresh read-only UiInputSnapshot for next frame's
                     // Pre-Tick HostInputRouter (never touches og-input directly).
                     let snapshot = next.export_input_snapshot();
+                    next.publish_frame_header(engine_id, &snapshot);
                     crate::host::input_router::lock(&router_back).update_snapshot(snapshot);
                 }
+                ui_desc::sync_frame_header_revs(engine_id);
                 if !warnings.is_empty() {
                     note_warnings(engine_id, ctx.time().tick, warnings);
                 }

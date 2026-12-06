@@ -2,7 +2,15 @@ import type { UiCollection, UiCollectionDesc, UiReadable, UiScope, UiSource, UiS
 import type { UiStoreCheckpoint } from "../../types/internal.d.ts";
 import type { Result } from "../runtime.ts";
 import { decodeUiPatchReply, decodeUiStoreCheckpoint, encodeUiPatch, encodeUiStoreCheckpoint } from "../generated/ui-wire.ts";
+import { isFrameHeaderActive, readStoreRestoredRev } from "../runtime/ui-sync.ts";
 import { batch, createMemo, createRenderEffect, createRoot, createSignal, untrack, type Accessor, type Signal } from "./signals.ts";
+
+/** Incremental store delta emitted since the last capture (O(dirty stores)). */
+export interface UiStoreDelta {
+  readonly epoch: number;
+  readonly upserts: readonly { readonly scope: string; readonly id: string; readonly value: WireValue }[];
+  readonly removes: readonly { readonly scope: string; readonly id: string }[];
+}
 
 type Kind = "writable" | "readable" | "derived" | "collection";
 type Registration = Map<Scope, Set<string>>;
@@ -60,6 +68,10 @@ export class UiReactor {
   private computationFailed = false;
   private notifying = false;
   private dirty = false;
+  private readonly dirtyStores = new Set<Store>();
+  private readonly removedStores: { readonly scope: string; readonly id: string }[] = [];
+  private deltaEpoch = 0;
+  private lastRestoredRev = -1;
   private saved = new Map<string, Map<string, unknown>>();
   private readonly transport: (bytes: Uint8Array) => Uint8Array;
 
@@ -114,22 +126,84 @@ export class UiReactor {
     return { ok: false, reason: message };
   }
 
-  changed(): void { this.dirty = true; }
+  changed(store?: Store): void {
+    this.dirty = true;
+    if (store && store.kind !== "derived") this.dirtyStores.add(store);
+  }
 
-  /** Whether any reactive UI store has been written since the last checkpoint flush. */
+  /** Whether any reactive UI store has been written since the last checkpoint capture. */
   get isDirty(): boolean { return this.dirty; }
 
-  /** Checkpoint exchanges occur at host boundaries, not in store reads, writes or derivations. */
+  /** Captures only the stores modified or removed since the last delta capture (O(dirty)). */
+  captureDelta(): UiStoreDelta | null {
+    if (this.dirtyStores.size === 0 && this.removedStores.length === 0) return null;
+    const upserts = [...this.dirtyStores]
+      .filter((s) => !s.disposed && s.kind !== "derived")
+      .sort((a, b) =>
+        a.source.scope !== b.source.scope
+          ? (a.source.scope < b.source.scope ? -1 : 1)
+          : (a.source.id < b.source.id ? -1 : a.source.id > b.source.id ? 1 : 0),
+      )
+      .map((store) => ({ ...store.source, value: valueCopy(untrack(store.read)) }));
+    const removes = this.removedStores.splice(0);
+    this.dirtyStores.clear();
+    return { epoch: ++this.deltaEpoch, upserts, removes };
+  }
+
+  /**
+   * On-demand full checkpoint capture (invoked for `DISPATCH_UI_CHECKPOINT_CAPTURE = 5`,
+   * save/snapshot, or explicit rollback capture). Never runs on idle or normal ticks.
+   */
+  captureCheckpoint(): Uint8Array {
+    const values = [...this.scopes.values()]
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .flatMap((scope) =>
+        [...scope.stores.values()]
+          .filter((store) => store.kind !== "derived")
+          .sort((a, b) => (a.source.id < b.source.id ? -1 : a.source.id > b.source.id ? 1 : 0))
+          .map((store) => ({ ...store.source, value: valueCopy(untrack(store.read)) })),
+      );
+    const bytes = encodeUiStoreCheckpoint({ values });
+    this.dirty = false;
+    this.dirtyStores.clear();
+    this.removedStores.length = 0;
+    return bytes;
+  }
+
+  /**
+   * Pushes an on-demand full checkpoint to the host (`DISPATCH_UI_CHECKPOINT_CAPTURE = 5`).
+   */
+  pushCheckpoint(): void {
+    const written = decodeUiPatchReply(
+      this.transport(encodeUiPatch({ ops: [], checkpoint: this.captureCheckpoint(), stores: true })),
+    );
+    if (written.refusal) throw new Error(written.refusal);
+  }
+
+  /**
+   * Host-boundary sync:
+   * - When `FrameHeader` is active: **0 FFI calls** on normal and idle ticks!
+   *   Pulls restored checkpoints ONLY when `FrameHeader.store_restored_rev` advances;
+   *   full checkpoints are captured strictly on demand via `pushCheckpoint()` /
+   *   `DISPATCH_UI_CHECKPOINT_CAPTURE = 5`.
+   * - When no `FrameHeader` is active (standalone unit tests): retains immediate exchange.
+   */
   flush(): void {
+    if (isFrameHeaderActive()) {
+      const rev = readStoreRestoredRev();
+      if (this.lastRestoredRev === -1) {
+        this.lastRestoredRev = rev;
+        if (rev > 0) this.pull();
+      } else if (rev !== this.lastRestoredRev) {
+        this.lastRestoredRev = rev;
+        this.pull();
+      }
+      return;
+    }
     if (this.scopes.size === 0 && !this.dirty) return;
     this.pull();
     if (!this.dirty) return;
-    const values = [...this.scopes.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).flatMap(scope =>
-      [...scope.stores.values()].filter(store => store.kind !== "derived").sort((a, b) => a.source.id < b.source.id ? -1 : a.source.id > b.source.id ? 1 : 0)
-        .map(store => ({ ...store.source, value: valueCopy(untrack(store.read)) })));
-    const written = decodeUiPatchReply(this.transport(encodeUiPatch({ ops: [], checkpoint: encodeUiStoreCheckpoint({ values }), stores: true })));
-    if (written.refusal) throw new Error(written.refusal);
-    this.dirty = false;
+    this.pushCheckpoint();
   }
 
   /** Whether no scope exists yet: a flush exchanges nothing then, so the first stores start from what `pull` last took. */
@@ -210,7 +284,7 @@ export class UiReactor {
       const current = untrack(store.value);
       const next = valueCopy(value, current);
       if (Object.is(next, current)) return ok();
-      this.changed();
+      this.changed(store);
       store.value.set(next);
       return ok();
     } catch (error) { return this.error(store.source, String(error)); }
@@ -260,7 +334,11 @@ export class UiReactor {
 
   dispose(scope: Scope): Result<void> {
     if (this.computing || this.notifying) return this.error({ scope: scope.id, id: "dispose" }, "cannot dispose during a store callback");
-    for (const store of scope.stores.values()) store.dispose();
+    for (const store of scope.stores.values()) {
+      if (store.kind !== "derived") this.removedStores.push({ ...store.source });
+      this.dirtyStores.delete(store);
+      store.dispose();
+    }
     this.scopes.delete(scope.id);
     this.saved.delete(scope.id);
     this.managed.delete(scope);
@@ -331,7 +409,7 @@ class Scope implements UiScope {
     try { if (initial !== undefined) value = valueCopy(initial); } catch (error) { this.reactor.error(source, String(error)); value = null; }
     const store = new Store(this.reactor, source, kind, value);
     this.stores.set(id, store);
-    this.reactor.changed();
+    this.reactor.changed(store);
     return store;
   }
 

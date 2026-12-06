@@ -6,8 +6,13 @@
 //! A pack has one look: its theme is plain Tailwind theme JSON
 //! ([`Pack::theme_json`]).
 
+pub mod blob;
 pub mod design;
 pub mod input;
+pub use blob::{
+    CompiledTheme, DEFAULT_PACK_BLOB, DensityScale, PACK_BLOB_MAGIC, PACK_BLOB_VERSION, PackBlob,
+    parse_hex_rgba, rgba_to_hex,
+};
 
 /// The default UI faces, bundled for games with UI documents and drawn
 /// first wherever no game font or style names a role: the condensed game
@@ -291,6 +296,22 @@ impl Pack {
         let mut theme = self.theme.clone();
         merge(&mut theme, &self.contrast);
         Value::Object(theme).to_string()
+    }
+
+    /// Typed compiled theme without JSON serialization. When `high_contrast` is
+    /// true, merges `self.contrast` over `self.theme`.
+    pub fn compiled_theme(&self, high_contrast: bool) -> CompiledTheme {
+        let mut out = CompiledTheme::from_map(&self.theme);
+        if high_contrast && !self.contrast.is_empty() {
+            out.merge(&CompiledTheme::from_map(&self.contrast));
+        }
+        out
+    }
+
+    /// Constructs a [`Pack`] directly from a pre-compiled binary [`PackBlob`]
+    /// with zero JSON parsing.
+    pub fn from_blob(blob: &PackBlob) -> Pack {
+        Pack::new(&[blob.to_layer()])
     }
 
     /// The theme, as a JSON object.

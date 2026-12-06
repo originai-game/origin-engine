@@ -9,12 +9,19 @@
 //! (third_party/tiny-skia/PATCHED.md), so both hosts paint the same bytes.
 
 use crate::raster::Placement;
-use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode, Extend, Transform};
-use skrifa::instance::{LocationRef, NormalizedCoord, Size};
+use skrifa::color::{Brush, ColorPainter, CompositeMode, Transform};
+#[cfg(feature = "colr-glyphs")]
+use skrifa::color::{ColorStop, Extend};
+#[cfg(feature = "colr-glyphs")]
+use skrifa::instance::Size;
+use skrifa::instance::{LocationRef, NormalizedCoord};
+#[cfg(feature = "colr-glyphs")]
 use skrifa::outline::{DrawSettings, OutlinePen};
+#[cfg(feature = "colr-glyphs")]
 use skrifa::raw::TableProvider;
 use skrifa::raw::types::BoundingBox;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
+#[cfg(feature = "colr-glyphs")]
 use tiny_skia as ts;
 
 /// What to paint: a colour glyph of a face at a size and position, its
@@ -35,7 +42,8 @@ pub struct ColorGlyph<'a> {
 
 /// Paints `glyph` into `out` (replaced) as premultiplied RGBA, rows from
 /// the top, placed as [`crate::raster::Rasterizer::raster`] places a
-/// glyph. `None` when the face has no colour glyph for it.
+/// glyph. `None` when the face has no colour glyph for it (or `colr-glyphs` is disabled).
+#[cfg(feature = "colr-glyphs")]
 pub fn paint(glyph: ColorGlyph, out: &mut Vec<u8>) -> Option<Placement> {
     out.clear();
     let glyphs = glyph.font.color_glyphs();
@@ -92,6 +100,12 @@ pub fn paint(glyph: ColorGlyph, out: &mut Vec<u8>) -> Option<Placement> {
     })
 }
 
+#[cfg(not(feature = "colr-glyphs"))]
+pub fn paint(_glyph: ColorGlyph, out: &mut Vec<u8>) -> Option<Placement> {
+    out.clear();
+    None
+}
+
 /// Whether colour glyph `id`'s paint takes the text colour anywhere
 /// (palette entry 0xFFFF): only then does its raster depend on the ink.
 /// Walks the paint graph without painting. False when the face has no
@@ -128,11 +142,13 @@ impl ColorPainter for Foreground {
 }
 
 /// skrifa's transform as tiny-skia's.
+#[cfg(feature = "colr-glyphs")]
 fn transform(t: Transform) -> ts::Transform {
     ts::Transform::from_row(t.xx, t.yx, t.xy, t.yy, t.dx, t.dy)
 }
 
 /// A glyph's outline in font units as a tiny-skia path.
+#[cfg(feature = "colr-glyphs")]
 fn outline(font: &FontRef, coords: &[NormalizedCoord], id: GlyphId) -> Option<ts::Path> {
     struct P(ts::PathBuilder);
     impl OutlinePen for P {
@@ -163,6 +179,7 @@ fn outline(font: &FontRef, coords: &[NormalizedCoord], id: GlyphId) -> Option<ts
 
 /// The union of the boxes of the glyphs a paint graph clips by, under
 /// their transforms: a COLRv0 glyph's box, which has no clip box.
+#[cfg(feature = "colr-glyphs")]
 struct Bounds<'a> {
     font: &'a FontRef<'a>,
     coords: &'a [NormalizedCoord],
@@ -170,6 +187,7 @@ struct Bounds<'a> {
     bounds: Option<BoundingBox<f32>>,
 }
 
+#[cfg(feature = "colr-glyphs")]
 impl ColorPainter for Bounds<'_> {
     fn push_transform(&mut self, t: Transform) {
         let top = *self.transforms.last().unwrap_or(&Transform::default());
@@ -209,6 +227,7 @@ impl ColorPainter for Bounds<'_> {
 
 /// Paints a paint graph with tiny-skia: a transform stack (font units to
 /// pixels at its root), a clip stack and a layer stack.
+#[cfg(feature = "colr-glyphs")]
 struct Painter<'a> {
     glyph: ColorGlyph<'a>,
     transforms: Vec<ts::Transform>,
@@ -216,6 +235,7 @@ struct Painter<'a> {
     layers: Vec<(ts::Pixmap, CompositeMode)>,
 }
 
+#[cfg(feature = "colr-glyphs")]
 impl Painter<'_> {
     fn top(&self) -> ts::Transform {
         *self.transforms.last().unwrap_or(&ts::Transform::identity())
@@ -267,6 +287,7 @@ impl Painter<'_> {
     }
 }
 
+#[cfg(feature = "colr-glyphs")]
 fn spread(extend: Extend) -> ts::SpreadMode {
     match extend {
         Extend::Repeat => ts::SpreadMode::Repeat,
@@ -275,6 +296,7 @@ fn spread(extend: Extend) -> ts::SpreadMode {
     }
 }
 
+#[cfg(feature = "colr-glyphs")]
 fn blend(mode: CompositeMode) -> ts::BlendMode {
     use CompositeMode as C;
     use ts::BlendMode as B;
@@ -310,6 +332,7 @@ fn blend(mode: CompositeMode) -> ts::BlendMode {
     }
 }
 
+#[cfg(feature = "colr-glyphs")]
 impl ColorPainter for Painter<'_> {
     fn push_transform(&mut self, t: Transform) {
         let top = self.top();
