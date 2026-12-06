@@ -360,7 +360,7 @@ fn tangent_axes(n: glam::Vec3) -> (glam::Vec3, glam::Vec3) {
 pub fn tangent_pack(n: glam::Vec3, t: [f32; 4]) -> u16 {
     let (a, b) = tangent_axes(n);
     let v = glam::Vec3::new(t[0], t[1], t[2]);
-    let angle = v.dot(b).atan2(v.dot(a));
+    let angle = og_core::math::atan2(v.dot(b), v.dot(a));
     let step = (angle / std::f32::consts::TAU * 32768.0).round() as i32;
     step.rem_euclid(32768) as u16 | if t[3] < 0.0 { 0x8000 } else { 0 }
 }
@@ -369,7 +369,7 @@ pub fn tangent_pack(n: glam::Vec3, t: [f32; 4]) -> u16 {
 pub fn tangent_unpack(n: glam::Vec3, q: u16) -> [f32; 4] {
     let (a, b) = tangent_axes(n);
     let angle = (q & 0x7fff) as f32 / 32768.0 * std::f32::consts::TAU;
-    let (s, c) = angle.sin_cos();
+    let (s, c) = og_core::math::sin_cos(angle);
     let t = (a * c + b * s).normalize_or_zero();
     [t.x, t.y, t.z, if q & 0x8000 != 0 { -1.0 } else { 1.0 }]
 }

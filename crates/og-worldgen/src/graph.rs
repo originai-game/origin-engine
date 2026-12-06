@@ -13,7 +13,7 @@
 use crate::region::{Field, Lattice, Region};
 use og_core::hash::StableHasher;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 /// One output of a stage.
@@ -192,7 +192,7 @@ pub trait Store {
 /// A store in memory, for one process (Tune, tests, the runtime); its
 /// forks share it.
 #[derive(Clone, Default)]
-pub struct MemoryStore(Arc<Mutex<HashMap<u64, Vec<Layer>>>>);
+pub struct MemoryStore(Arc<Mutex<BTreeMap<u64, Vec<Layer>>>>);
 
 impl Store for MemoryStore {
     fn get(&mut self, key: u64) -> Option<Vec<Layer>> {

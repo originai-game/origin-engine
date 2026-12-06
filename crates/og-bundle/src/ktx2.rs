@@ -432,7 +432,7 @@ fn srgb_u8_to_linear(v: u8) -> f32 {
     if x <= 0.04045 {
         x / 12.92
     } else {
-        ((x + 0.055) / 1.055).powf(2.4)
+        og_core::math::pow((x + 0.055) / 1.055, 2.4)
     }
 }
 
@@ -441,7 +441,7 @@ fn linear_to_srgb_u8(v: f32) -> u8 {
     let s = if x <= 0.0031308 {
         x * 12.92
     } else {
-        1.055 * x.powf(1.0 / 2.4) - 0.055
+        1.055 * og_core::math::pow(x, 1.0 / 2.4) - 0.055
     };
     (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
 }

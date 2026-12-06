@@ -194,7 +194,12 @@ impl HdrRows {
             if p[3] == 0 {
                 rgb.extend_from_slice(&[0.0; 3]);
             } else {
-                let f = 2f32.powi(p[3] as i32 - 136);
+                let exp = p[3] as i32 - 136;
+                let f = if exp >= -126 {
+                    f32::from_bits(((exp + 127) as u32) << 23)
+                } else {
+                    f32::from_bits(1u32 << (exp + 149))
+                };
                 rgb.extend(p[..3].iter().map(|&v| (v as f32 + 0.5) * f));
             }
         }

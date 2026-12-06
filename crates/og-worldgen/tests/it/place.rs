@@ -262,8 +262,10 @@ fn tiles_with_a_halo_place_and_edit_what_one_region_does_and_keep_their_spacing(
     assert_eq!(tiles, one);
     // The edits: the clearing is empty, rocks stay in their strip, and
     // each pin stands once (the shared corner's in one tile only).
-    let near =
-        |p: &Placed, x: f64, z: f64, r: f64| (p.at[0] - x).powi(2) + (p.at[2] - z).powi(2) <= r * r;
+    let near = |p: &Placed, x: f64, z: f64, r: f64| {
+        let (dx, dz) = (p.at[0] - x, p.at[2] - z);
+        dx * dx + dz * dz <= r * r
+    };
     assert!(!one.iter().any(|p| near(p, 2_100_100.0, -1_699_900.0, 15.0)));
     assert!(
         one.iter()
@@ -294,7 +296,8 @@ fn tiles_with_a_halo_place_and_edit_what_one_region_does_and_keep_their_spacing(
     // largest bounds it), across layers by the larger footprint.
     for (i, a) in one.iter().enumerate() {
         for b in &one[i + 1..] {
-            let d = ((a.at[0] - b.at[0]).powi(2) + (a.at[2] - b.at[2]).powi(2)).sqrt();
+            let (dx, dz) = (a.at[0] - b.at[0], a.at[2] - b.at[2]);
+            let d = (dx * dx + dz * dz).sqrt();
             let least = match (a.kind, b.kind) {
                 (3, 3) => 3.0,
                 (1, 1) => 2.0,
