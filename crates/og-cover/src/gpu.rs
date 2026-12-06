@@ -408,8 +408,7 @@ impl CoverBatch {
     /// `context_prefix..` run darts+resolve+emit.
     pub fn steps(&self) -> Vec<Step> {
         let mut out = Vec::new();
-        let any_owned_footprint = self.job.gpu.rules
-            [self.context_prefix..self.job.grids.len()]
+        let any_owned_footprint = self.job.gpu.rules[self.context_prefix..self.job.grids.len()]
             .iter()
             .any(|r| r.rules[0] > 0);
         for (k, g) in self.job.grids.iter().enumerate() {
@@ -509,8 +508,9 @@ impl ChunkedCoverPlan {
             let mut set = vec![false; p];
             for q in 0..p {
                 let earlier = &rules[full_order[q]];
-                let direct =
-                    r.footprint > 0 || earlier.footprint > 0 || (reads_canopy && earlier.canopy > 0);
+                let direct = r.footprint > 0
+                    || earlier.footprint > 0
+                    || (reads_canopy && earlier.canopy > 0);
                 if direct {
                     set[q] = true;
                     for &tr in &deps[q] {
@@ -752,9 +752,15 @@ mod tests {
         let plan = ChunkedCoverPlan::new(&ground, &rules, &[], area, own).unwrap();
         assert_eq!(plan.batches.len(), 2);
         assert_eq!(plan.batches[0].context_prefix, 0);
-        assert_eq!(plan.batches[0].emitted_rule_indices(), &[0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(
+            plan.batches[0].emitted_rule_indices(),
+            &[0, 1, 2, 3, 4, 5, 6, 7]
+        );
         assert_eq!(plan.batches[1].context_prefix, 3);
-        assert_eq!(plan.batches[1].rule_indices, vec![0, 1, 2, 8, 9, 10, 11, 12]);
+        assert_eq!(
+            plan.batches[1].rule_indices,
+            vec![0, 1, 2, 8, 9, 10, 11, 12]
+        );
         assert_eq!(plan.batches[1].emitted_rule_indices(), &[8, 9, 10, 11, 12]);
 
         // Context prefix rules in batch 1 must NOT schedule PASS_EMIT.

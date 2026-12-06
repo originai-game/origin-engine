@@ -292,7 +292,10 @@ mod tests {
                 current = rows * DATA_WIDTH;
             }
         }
-        assert_eq!(reallocations, 1, "must allocate once at ceiling, never loop");
+        assert_eq!(
+            reallocations, 1,
+            "must allocate once at ceiling, never loop"
+        );
         assert_eq!(current, max_texels);
     }
 

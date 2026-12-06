@@ -627,10 +627,7 @@ fn step_here(
 /// Refresh broad-phase bounds only for colliders inserted/modified this tick
 /// and colliders on non-fixed bodies, without consuming Rapier's pending
 /// collision changes or scanning untouched static colliders.
-pub(crate) fn refresh_controller_queries(
-    w: &mut rp::PhysicsWorld,
-    dirty: &[rp::ColliderHandle],
-) {
+pub(crate) fn refresh_controller_queries(w: &mut rp::PhysicsWorld, dirty: &[rp::ColliderHandle]) {
     w.bodies
         .propagate_modified_body_positions_to_colliders(&mut w.colliders);
     for &h in dirty {

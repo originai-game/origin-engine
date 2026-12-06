@@ -619,8 +619,8 @@ impl Tree {
                 } else {
                     og_i18n::Direction::Ltr
                 };
-                let is_rtl = og_i18n::paragraph_direction(&p.value, default_dir)
-                    == og_i18n::Direction::Rtl;
+                let is_rtl =
+                    og_i18n::paragraph_direction(&p.value, default_dir) == og_i18n::Direction::Rtl;
                 let logical_back = if is_rtl {
                     code == "ArrowRight"
                 } else {

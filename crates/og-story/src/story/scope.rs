@@ -38,7 +38,9 @@ impl Scope for ReadOnlyScope<'_> {
             name,
             "random" | "random_range" | "random_range_float" | "dice"
         ) {
-            return Err(format!("{name} cannot be called in a read-only story query"));
+            return Err(format!(
+                "{name} cannot be called in a read-only story query"
+            ));
         }
         invoke_read_only(self, self.story, self.lib, self.dialogue, name, args)
     }

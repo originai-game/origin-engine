@@ -286,7 +286,9 @@ fn timeline_auto_kills_by_default_and_reaps_dead_entity_targets() {
             .ease(Ease::Linear),
         ),
     )]);
-    let h1 = tweens.start(Node::Timeline(Box::new(tl1)), false, 1).unwrap();
+    let h1 = tweens
+        .start(Node::Timeline(Box::new(tl1)), false, 1)
+        .unwrap();
 
     let e2 = world.spawn((Counter { value: 0.0 },)).unwrap();
     let mut tl2 = Timeline::default();
@@ -302,11 +304,15 @@ fn timeline_auto_kills_by_default_and_reaps_dead_entity_targets() {
             .ease(Ease::Linear),
         ),
     )]);
-    let h2 = tweens.start(Node::Timeline(Box::new(tl2)), false, 2).unwrap();
+    let h2 = tweens
+        .start(Node::Timeline(Box::new(tl2)), false, 2)
+        .unwrap();
 
     let mut tl3 = Timeline::default();
     tl3.insert(vec![Child::new(0.2, Item::Call("ping".to_string()))]);
-    let h3 = tweens.start(Node::Timeline(Box::new(tl3)), false, 3).unwrap();
+    let h3 = tweens
+        .start(Node::Timeline(Box::new(tl3)), false, 3)
+        .unwrap();
 
     world.step().unwrap();
     assert!(!tweens.is_active(h1), "default timeline must auto-kill");

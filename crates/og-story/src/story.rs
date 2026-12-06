@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 mod quests;
 mod scope;
-pub(crate) use scope::{ConvScope, ReadOnlyScope};
 pub use scope::Read;
+pub(crate) use scope::{ConvScope, ReadOnlyScope};
 
 /// The steps a conversation may run without showing a line before it is
 /// stopped as a loop.
@@ -674,7 +674,11 @@ impl Story {
         Ok(d)
     }
 
-    fn check_resolve(&self, lib: &Library, id: u32) -> Result<(Arc<Dialogue>, Option<u32>), String> {
+    fn check_resolve(
+        &self,
+        lib: &Library,
+        id: u32,
+    ) -> Result<(Arc<Dialogue>, Option<u32>), String> {
         let c = self
             .convs
             .get(&id)

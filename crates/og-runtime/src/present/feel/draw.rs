@@ -713,7 +713,8 @@ fn tile_layers(
                 && !layer.repeat_y
                 && axes[0].z.abs() < 1e-4
                 && axes[1].z.abs() < 1e-4
-                && let og_render::Projection::Orthographic { height } = scene.frame.camera.projection
+                && let og_render::Projection::Orthographic { height } =
+                    scene.frame.camera.projection
             {
                 let ax0 = axes[0].truncate();
                 let ax1 = axes[1].truncate();
@@ -726,8 +727,8 @@ fn tile_layers(
                     };
                     let half_h = height * 0.5;
                     let half_w = half_h * aspect;
-                    let layer_base = origin.truncate()
-                        + Vec2::new(cam.x * (1.0 - p.x), cam.y * (1.0 - p.y));
+                    let layer_base =
+                        origin.truncate() + Vec2::new(cam.x * (1.0 - p.x), cam.y * (1.0 - p.y));
                     let inv_det = 1.0 / det;
                     let mut v_min = Vec2::splat(f32::INFINITY);
                     let mut v_max = Vec2::splat(f32::NEG_INFINITY);
@@ -744,7 +745,9 @@ fn tile_layers(
                     for (cx, cy) in og_tilemap::chunks_in(&live.state, li, v_min, v_max) {
                         rect = Some(match rect {
                             None => (cx, cy, cx, cy),
-                            Some((x0, y0, x1, y1)) => (x0.min(cx), y0.min(cy), x1.max(cx), y1.max(cy)),
+                            Some((x0, y0, x1, y1)) => {
+                                (x0.min(cx), y0.min(cy), x1.max(cx), y1.max(cy))
+                            }
                         });
                     }
                     Some(rect)

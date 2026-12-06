@@ -53,10 +53,11 @@ fn collider_pose(w: &rp::PhysicsWorld, c: &rp::Collider) -> rp::Pose {
 }
 
 fn hook<'a>(scene: &'a Scene, c: &rp::Collider) -> Option<&'a ContactHook> {
-    scene
-        .hooks
-        .get(&(c.user_data as u64))
-        .or_else(|| scene.hooks.get(&(((c.user_data & !USER_DATA_HEIGHTFIELD_BIT) >> 64) as u64)))
+    scene.hooks.get(&(c.user_data as u64)).or_else(|| {
+        scene
+            .hooks
+            .get(&(((c.user_data & !USER_DATA_HEIGHTFIELD_BIT) >> 64) as u64))
+    })
 }
 
 fn ground_body(w: &rp::PhysicsWorld, wheel: &Wheel) -> Option<rp::RigidBodyHandle> {
@@ -194,8 +195,7 @@ fn cast(
         })
     };
     let predicate = |_h: rp::ColliderHandle, c: &rp::Collider| {
-        if !c.is_enabled()
-            || own.is_some_and(|a| !a.collision_groups().test(c.collision_groups()))
+        if !c.is_enabled() || own.is_some_and(|a| !a.collision_groups().test(c.collision_groups()))
         {
             return false;
         }

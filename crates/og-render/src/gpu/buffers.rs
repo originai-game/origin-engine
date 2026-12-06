@@ -83,7 +83,8 @@ impl RetainedUpload {
                 texture.texture.usage(),
             );
         }
-        if plan.truncated_texels > 0 && (plan.reallocate || self.last_truncated != plan.truncated_texels)
+        if plan.truncated_texels > 0
+            && (plan.reallocate || self.last_truncated != plan.truncated_texels)
         {
             log::warn!(
                 "RetainedUpload `{label}` truncated {} texels past device DataTexture limit ({})",

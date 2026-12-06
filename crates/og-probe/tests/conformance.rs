@@ -678,11 +678,7 @@ fn dump_forwards_id_and_args_to_parameterized_subsystem_handlers() {
     // Missing required id/args is refused with INVALID_PARAMS naming usage.
     t.err("dump", json!({"what": "ai"}), INVALID_PARAMS);
     t.err("dump", json!({"what": "ai", "id": 123}), INVALID_PARAMS);
-    t.err(
-        "dump",
-        json!({"what": "ai", "args": [123]}),
-        INVALID_PARAMS,
-    );
+    t.err("dump", json!({"what": "ai", "args": [123]}), INVALID_PARAMS);
 
     // Forwarding via `id` (as dump_ai / dump_nav expect).
     let by_id = t.ok("dump", json!({"what": "ai", "id": "player"}));

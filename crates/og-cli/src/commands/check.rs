@@ -411,14 +411,7 @@ pub fn content(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
                     .nth(1)
                     .or_else(|| message.split('`').nth(1))
                     .map(str::to_owned);
-                error_at(
-                    &p.root,
-                    report,
-                    9116,
-                    Some(file),
-                    token.as_deref(),
-                    message,
-                );
+                error_at(&p.root, report, 9116, Some(file), token.as_deref(), message);
             }
         }
         Err(message) => error_at(&p.root, report, 9116, None, None, message),
@@ -721,10 +714,7 @@ mod tests {
 
     #[test]
     fn error_at_resolves_line_and_col_for_og9115_through_og9118() {
-        let dir = std::env::temp_dir().join(format!(
-            "og-check-loc-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("og-check-loc-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("content/strings")).unwrap();
         std::fs::write(
@@ -769,16 +759,17 @@ mod tests {
             ),
             (Some("content/strings/ui.en.ts"), Some(3), Some(3))
         );
-        assert!(report.raw.contains("content/strings/ui.en.ts(3,3): error OG9117:"));
+        assert!(
+            report
+                .raw
+                .contains("content/strings/ui.en.ts(3,3): error OG9117:")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn run_incremental_checks_code_contracts_like_og_check() {
-        let dir = std::env::temp_dir().join(format!(
-            "og-check-dev-parity-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("og-check-dev-parity-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(

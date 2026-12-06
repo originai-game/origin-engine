@@ -619,8 +619,7 @@ pub(crate) struct OitState {
     pub arena: Option<Arena>,
     pub resolver: Resolver,
     /// Cached resolve bind group reused across frames until targets/arena/layout change.
-    pub resolve_cache:
-        std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<OitResolveKey>>,
+    pub resolve_cache: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<OitResolveKey>>,
     /// Made on the compile workers natively, as the variant for a frame's
     /// features and the full one (pipeline_features.rs).
     pub pipelines: std::collections::HashMap<

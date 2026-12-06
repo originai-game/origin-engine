@@ -361,13 +361,7 @@ impl SoundData {
                 let at = k / c.per_chunk;
                 let chunk = c.chunk(at).or_else(|| self.load_chunk(c, at))?;
                 let &(a, b) = chunk.frames.get(k % c.per_chunk)?;
-                Some((
-                    OpusBlock::Chunked {
-                        chunk,
-                        range: a..b,
-                    },
-                    self.frame_len(k),
-                ))
+                Some((OpusBlock::Chunked { chunk, range: a..b }, self.frame_len(k)))
             }
             _ => None,
         }

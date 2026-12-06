@@ -354,7 +354,7 @@ fn tweens(
             }
             Child::new(offset + delay, Item::Timeline(Box::new(nested)))
         } else {
-            let mut l = leaf(to.clone().unwrap_or_default(), duration, ease)
+            let mut l = leaf(to.unwrap_or_default(), duration, ease)
                 .loops(repeat, yoyo)
                 .repeat_delay(repeat_delay);
             if mode == Mode::From {
@@ -368,7 +368,7 @@ fn tweens(
                 l.relative = false;
             }
             if matches!(mode, Mode::From | Mode::FromTo) {
-                l.from = from.clone();
+                l.from = from;
             }
             l.check().map_err(err)?;
             let mut c = Child::new(offset + delay, Item::Tween(l));

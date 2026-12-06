@@ -1268,14 +1268,16 @@ impl Renderer {
                         Some((t, view, twin))
                     }
                     wgpu::CurrentSurfaceTexture::Occluded => {
-                        if let Some(gc) = self.visibility.gpu_cull.as_mut().filter(|_| cull.gpu_cull)
+                        if let Some(gc) =
+                            self.visibility.gpu_cull.as_mut().filter(|_| cull.gpu_cull)
                         {
                             gc.dropped();
                         }
                         return Err(RenderError::SurfaceOccluded);
                     }
                     other => {
-                        if let Some(gc) = self.visibility.gpu_cull.as_mut().filter(|_| cull.gpu_cull)
+                        if let Some(gc) =
+                            self.visibility.gpu_cull.as_mut().filter(|_| cull.gpu_cull)
                         {
                             gc.dropped();
                         }
