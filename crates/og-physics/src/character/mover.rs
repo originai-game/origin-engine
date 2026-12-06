@@ -46,7 +46,7 @@ pub(crate) fn collider_entity(c: &rp::Collider) -> u64 {
 }
 
 pub(crate) fn collider_body(c: &rp::Collider) -> u64 {
-    let body = (c.user_data >> 64) as u64;
+    let body = ((c.user_data & !super::sim::USER_DATA_HEIGHTFIELD_BIT) >> 64) as u64;
     if body == 0 { collider_entity(c) } else { body }
 }
 

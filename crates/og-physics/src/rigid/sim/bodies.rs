@@ -6,6 +6,10 @@ use super::*;
 pub(crate) struct Handles<'s> {
     scene: &'s Scene,
     pub(crate) by_body: Vec<rp::RigidBodyHandle>,
+    /// Colliders inserted or whose position/shape/enabled state changed during `sync`.
+    pub(crate) dirty_colliders: Vec<rp::ColliderHandle>,
+    /// Newly inserted colliders during `sync` (for incremental `sync_hooks`).
+    pub(crate) added_colliders: Vec<rp::ColliderHandle>,
     by_entity: std::sync::OnceLock<IdMap<u64, rp::RigidBodyHandle>>,
 }
 
@@ -417,6 +421,8 @@ pub(super) fn sync<'s>(
         })
     };
     let mut by_body = Vec::with_capacity(scene.bodies.len());
+    let mut dirty_colliders: Vec<rp::ColliderHandle> = Vec::new();
+    let mut added_colliders: Vec<rp::ColliderHandle> = Vec::new();
     for (b, plan) in scene.bodies.iter().zip(plans) {
         let h = match plan {
             Plan::Keep {
@@ -489,6 +495,7 @@ pub(super) fn sync<'s>(
                     rb.set_additional_solver_iterations(
                         b.body.additional_solver_iterations.min(32) as usize,
                     );
+                    dirty_colliders.extend_from_slice(rb.colliders());
                 }
                 if patch_own_collider
                     && let Some(bc) = &b.collider
@@ -502,6 +509,7 @@ pub(super) fn sync<'s>(
                         w.colliders[ch].set_shape(shape);
                         w.colliders[ch].set_position_wrt_parent(local_pose(bc, b.scale));
                     }
+                    dirty_colliders.push(ch);
                 }
                 if patch_children {
                     let skip = usize::from(b.collider.is_some());
@@ -511,13 +519,14 @@ pub(super) fn sync<'s>(
                         .skip(skip)
                         .copied()
                         .collect();
-                    for (child, ch) in b.children.iter().zip(handles_copy) {
+                    for (child, ch) in b.children.iter().zip(&handles_copy) {
                         patch_collider_in_place(
-                            &mut w.colliders[ch],
+                            &mut w.colliders[*ch],
                             &child.collider,
                             child.entity,
                         )?;
                     }
+                    dirty_colliders.extend_from_slice(&handles_copy);
                     compounds.insert(
                         b.entity.to_bits(),
                         b.children.iter().map(TrackedChild::of).collect(),
@@ -526,6 +535,7 @@ pub(super) fn sync<'s>(
                 let rb = &mut w.bodies[handle];
                 if let Some(at) = position {
                     rb.set_position(at, true);
+                    dirty_colliders.extend_from_slice(rb.colliders());
                 }
                 if let Some((linear, angular)) = velocity {
                     let wake = b.body.kind == BODY_DYNAMIC
@@ -546,7 +556,11 @@ pub(super) fn sync<'s>(
                 } else {
                     compounds.insert(key, b.children.iter().map(TrackedChild::of).collect());
                 }
-                insert_body(w, b, shared)?
+                let built = insert_body(w, b, shared)?;
+                let cs = w.bodies[built].colliders();
+                dirty_colliders.extend_from_slice(cs);
+                added_colliders.extend_from_slice(cs);
+                built
             }
         };
         by_body.push(h);
@@ -596,7 +610,11 @@ pub(super) fn sync<'s>(
                             w.remove_collider(*h);
                             let c =
                                 chunk_collider(&s.collider, f, k, s.scale, at, s.entity, shared)?;
-                            *h = w.colliders.insert(c);
+                            let inserted = w.colliders.insert(c);
+                            w.colliders[inserted].user_data |= USER_DATA_HEIGHTFIELD_BIT;
+                            *h = inserted;
+                            dirty_colliders.push(inserted);
+                            added_colliders.push(inserted);
                         }
                         t.handle = handles[0];
                         if moved {
@@ -614,6 +632,7 @@ pub(super) fn sync<'s>(
                             if *has_stamps {
                                 w.colliders[handles[*chunk_count]].set_position(at);
                             }
+                            dirty_colliders.extend_from_slice(handles);
                         }
                         if params_changed {
                             for &h in handles.iter() {
@@ -623,11 +642,13 @@ pub(super) fn sync<'s>(
                                     s.entity,
                                 )?;
                             }
+                            dirty_colliders.extend_from_slice(handles);
                         }
                     }
                     _ => {
                         if moved {
                             w.colliders[t.handle].set_position(at);
+                            dirty_colliders.push(t.handle);
                         }
                         if params_changed {
                             patch_collider_in_place(
@@ -635,6 +656,7 @@ pub(super) fn sync<'s>(
                                 &s.collider,
                                 s.entity,
                             )?;
+                            dirty_colliders.push(t.handle);
                         }
                     }
                 }
@@ -679,14 +701,22 @@ pub(super) fn sync<'s>(
                             handles.push(w.colliders.insert(c));
                         }
                         let first = handles[0];
+                        dirty_colliders.extend_from_slice(&handles);
+                        added_colliders.extend_from_slice(&handles);
                         if handles.len() > 1 {
+                            for &h in &handles {
+                                w.colliders[h].user_data |= USER_DATA_HEIGHTFIELD_BIT;
+                            }
                             fields.insert(key, handles);
                         }
                         first
                     }
                     None => {
                         let c = collider(&s.collider, s.scale, at, s.entity, 0.0, shared)?;
-                        w.colliders.insert(c)
+                        let inserted = w.colliders.insert(c);
+                        dirty_colliders.push(inserted);
+                        added_colliders.push(inserted);
+                        inserted
                     }
                 };
                 tracked_statics.insert(
@@ -711,6 +741,8 @@ pub(super) fn sync<'s>(
     Ok(Handles {
         scene,
         by_body,
+        dirty_colliders,
+        added_colliders,
         by_entity: std::sync::OnceLock::new(),
     })
 }

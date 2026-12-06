@@ -152,7 +152,7 @@ impl StateBlock for PhysicsState {
             .downcast::<Saved>()
             .expect("decoded by PhysicsState::decode");
         let mut out = Records::default();
-        let profile = bytes.get(1).map_or(0, |&t| u32::from(t));
+        let profile = bytes.first().map_or(0, |&t| u32::from(t));
         out.global.push(("profile".to_owned(), Field::of(&profile)));
         let pushes = match saved {
             Saved::Empty => Vec::new(),
@@ -554,5 +554,57 @@ impl serde::ser::SerializeStruct for StripStruct<'_, '_> {
     }
     fn end(self) -> bincode::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_core::block_form::{BlockForm, Field};
+    use og_ecs::{World, WorldDesc};
+
+    #[test]
+    fn physics_state_form_reports_actual_profile_from_byte_zero() {
+        for profile in [PROFILE_2D, PROFILE_3D] {
+            let mut world = World::new(&WorldDesc::default()).unwrap();
+            world.register::<Transform>().unwrap();
+            world.register::<Parent>().unwrap();
+            world.register::<Velocity>().unwrap();
+            let physics = crate::install(
+                &mut world,
+                Physics {
+                    profile,
+                    ..Physics::default()
+                },
+            )
+            .unwrap();
+            world
+                .spawn((
+                    Transform::default(),
+                    RigidBody::default(),
+                    Collider::default(),
+                ))
+                .unwrap();
+            world.step().unwrap();
+
+            let block = PhysicsState(physics.shared.clone());
+            let mut bytes = Vec::new();
+            block.save(&mut bytes);
+            assert_eq!(bytes[0], profile as u8);
+
+            let BlockForm::Entities(records) = block.form(&bytes).unwrap() else {
+                panic!("expected BlockForm::Entities");
+            };
+            let reported = records
+                .global
+                .iter()
+                .find(|(k, _)| k == "profile")
+                .map(|(_, v)| v.clone());
+            assert_eq!(
+                reported,
+                Some(Field::of(&profile)),
+                "PhysicsState::form() must report profile={profile} from bytes[0]"
+            );
+        }
     }
 }

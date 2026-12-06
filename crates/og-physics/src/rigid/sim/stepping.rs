@@ -368,7 +368,7 @@ fn compound_masses(b: &Body, shared: &mut Shared) -> Result<Option<Vec<f32>>> {
 /// The entity of the body a collider belongs to: a compound child's body
 /// (the user data's high bits), else the collider's own entity.
 pub(super) fn body_of(c: &rp::Collider) -> Entity {
-    match (c.user_data >> 64) as u64 {
+    match ((c.user_data & !USER_DATA_HEIGHTFIELD_BIT) >> 64) as u64 {
         0 => entity_of(c),
         body => Entity::from_bits(body),
     }
@@ -481,7 +481,7 @@ fn step_here(
         &mut out,
     )?;
     laps.lap(Phase::Water);
-    sync_hooks(scene, sim);
+    sync_hooks(scene, sim, &handles.added_colliders);
     let _ = sleep::before_step(settings, scene, sim, &handles);
     laps.lap(Phase::Readout);
 
@@ -624,15 +624,33 @@ fn step_here(
     Ok(out)
 }
 
-/// Refresh queries without consuming Rapier's pending collision changes or
-/// contact events. The solver still observes all of them in its next step.
-pub(crate) fn refresh_controller_queries(w: &mut rp::PhysicsWorld) {
+/// Refresh broad-phase bounds only for colliders inserted/modified this tick
+/// and colliders on non-fixed bodies, without consuming Rapier's pending
+/// collision changes or scanning untouched static colliders.
+pub(crate) fn refresh_controller_queries(
+    w: &mut rp::PhysicsWorld,
+    dirty: &[rp::ColliderHandle],
+) {
     w.bodies
         .propagate_modified_body_positions_to_colliders(&mut w.colliders);
-    for (h, c) in w.colliders.iter() {
-        if c.is_enabled() {
+    for &h in dirty {
+        if let Some(c) = w.colliders.get(h)
+            && c.is_enabled()
+        {
             w.broad_phase
                 .set_aabb(&w.integration_parameters, h, c.compute_aabb());
+        }
+    }
+    for (_, rb) in w.bodies.iter() {
+        if !rb.is_fixed() {
+            for &h in rb.colliders() {
+                if let Some(c) = w.colliders.get(h)
+                    && c.is_enabled()
+                {
+                    w.broad_phase
+                        .set_aabb(&w.integration_parameters, h, c.compute_aabb());
+                }
+            }
         }
     }
 }
@@ -698,7 +716,16 @@ fn pre_step_controllers(
     handles: &Handles<'_>,
     out: &mut StepOut,
 ) -> Result<Vec<ControllerPath>> {
-    refresh_controller_queries(&mut sim.world);
+    let has_controllers = scene.bodies.iter().any(|b| b.control.is_some());
+    out.moved.resize(scene.bodies.len(), None);
+    if !has_controllers {
+        // 3D vehicle wheel casts also query the broad phase before the first substep.
+        if !scene.vehicles.is_empty() {
+            refresh_controller_queries(&mut sim.world, &handles.dirty_colliders);
+        }
+        return Ok(Vec::new());
+    }
+    refresh_controller_queries(&mut sim.world, &handles.dirty_colliders);
     let starts: Vec<_> = scene
         .bodies
         .iter()
@@ -708,7 +735,6 @@ fn pre_step_controllers(
             (h, *sim.world.bodies[h].position())
         })
         .collect();
-    out.moved.resize(scene.bodies.len(), None);
     ext::characters(scene, settings, dt, shared, sim, handles, out)?;
     super::platformers(scene, settings, dt, shared, sim, handles, out)?;
     Ok(starts
@@ -729,7 +755,7 @@ fn all_hooks() -> rp::ActiveHooks {
 /// When a hook is added, removed or edited, wakes affected bodies and their
 /// touching partners so sleeping bodies respond immediately (e.g. a conveyor
 /// turning on or an ignore list changing).
-fn sync_hooks(scene: &Scene, sim: &mut Sim) {
+fn sync_hooks(scene: &Scene, sim: &mut Sim, added_colliders: &[rp::ColliderHandle]) {
     if scene.hooks.is_empty() && !sim.ext.hooked {
         return;
     }
@@ -744,9 +770,47 @@ fn sync_hooks(scene: &Scene, sim: &mut Sim) {
             changed_entities.insert(e);
         }
     }
+    if changed_entities.is_empty() && added_colliders.is_empty() {
+        return;
+    }
+    let mut candidates: Vec<rp::ColliderHandle> = added_colliders.to_vec();
+    if !changed_entities.is_empty() {
+        let mut need_compound_children = false;
+        for &e in &changed_entities {
+            let mut found = false;
+            if let Some(t) = sim.bodies.get(&e)
+                && let Some(rb) = sim.world.bodies.get(t.handle)
+            {
+                candidates.extend_from_slice(rb.colliders());
+                found = true;
+            }
+            if let Some(chunks) = sim.ext.fields.get(&e) {
+                candidates.extend_from_slice(chunks);
+                found = true;
+            } else if let Some(t) = sim.statics.get(&e) {
+                candidates.push(t.handle);
+                found = true;
+            }
+            if !found {
+                need_compound_children = true;
+            }
+        }
+        if need_compound_children {
+            for &bkey in sim.ext.compounds.keys() {
+                if let Some(t) = sim.bodies.get(&bkey)
+                    && let Some(rb) = sim.world.bodies.get(t.handle)
+                {
+                    candidates.extend_from_slice(rb.colliders());
+                }
+            }
+        }
+    }
     let mut change = Vec::new();
     let mut wake_colliders = Vec::new();
-    for (h, c) in sim.world.colliders.iter() {
+    for h in candidates {
+        let Some(c) = sim.world.colliders.get(h) else {
+            continue;
+        };
         let ce = entity_of(c).to_bits();
         let cb = body_of(c).to_bits();
         let want = if scene.hooks.get(&ce).is_some() || scene.hooks.get(&cb).is_some() {
@@ -789,7 +853,7 @@ fn sync_hooks(scene: &Scene, sim: &mut Sim) {
     sim.ext.hooked = !scene.hooks.is_empty();
     if scene.hooks.is_empty() {
         sim.ext.last_hooks.clear();
-    } else {
+    } else if !changed_entities.is_empty() {
         sim.ext.last_hooks = scene.hooks.clone();
     }
 }

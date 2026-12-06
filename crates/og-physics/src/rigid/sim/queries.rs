@@ -123,11 +123,9 @@ impl Sim {
         no_chunks: bool,
         run: impl FnOnce(&rp::QueryPipeline<'_>) -> T,
     ) -> T {
-        let chunk = |h: rp::ColliderHandle| {
-            no_chunks && self.ext.fields.values().any(|chunks| chunks.contains(&h))
-        };
-        let predicate = |h: rp::ColliderHandle, c: &rp::Collider| {
-            !chunk(h) && keep(c, f, &self.world.bodies, &self.ext.last_hooks)
+        let predicate = |_h: rp::ColliderHandle, c: &rp::Collider| {
+            !(no_chunks && (c.user_data & USER_DATA_HEIGHTFIELD_BIT) != 0)
+                && keep(c, f, &self.world.bodies, &self.ext.last_hooks)
         };
         let mut filter = rp::QueryFilter::new().predicate(&predicate);
         if !f.include_sensors {

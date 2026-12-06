@@ -1,6 +1,6 @@
 //! Independent wheel dynamics. Contacts are cast against current collider poses
 //! (including frame zero), then solved sequentially against both bodies.
-use super::sim::Sim;
+use super::sim::{Sim, USER_DATA_HEIGHTFIELD_BIT};
 use super::{rp, unv, v};
 use crate::gather::Scene;
 use crate::schema::*;
@@ -10,6 +10,7 @@ use og_core::Result;
 use og_core::glam::{Quat, Vec2, Vec3};
 use og_core::math::{atan, atan2, cos, exp, quat_from_axis_angle, sin, sin_cos};
 use rapier3d::parry::query::{ShapeCastOptions, cast_shapes};
+use rp::BoundingVolume as _;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -55,7 +56,7 @@ fn hook<'a>(scene: &'a Scene, c: &rp::Collider) -> Option<&'a ContactHook> {
     scene
         .hooks
         .get(&(c.user_data as u64))
-        .or_else(|| scene.hooks.get(&((c.user_data >> 64) as u64)))
+        .or_else(|| scene.hooks.get(&(((c.user_data & !USER_DATA_HEIGHTFIELD_BIT) >> 64) as u64)))
 }
 
 fn ground_body(w: &rp::PhysicsWorld, wheel: &Wheel) -> Option<rp::RigidBodyHandle> {
@@ -163,38 +164,60 @@ fn cast(
     wheel.side_speed = 0.0;
     let own = rb.colliders().first().map(|h| &world.colliders[*h]);
     let own_hook = own.and_then(|c| hook(scene, c));
-    let shape = if cast == 2 {
-        rp::SharedShape::cylinder(s.radius * 0.25, s.radius)
+    let shape = if cast == 0 {
+        None
+    } else if cast == 2 {
+        Some(rp::SharedShape::cylinder(s.radius * 0.25, s.radius))
     } else {
-        rp::SharedShape::ball(s.radius)
+        Some(rp::SharedShape::ball(s.radius))
     };
     let orientation = p.rotation
         * super::rot(quat_from_axis_angle(Vec3::Y, wheel.steering))
         * super::rot(quat_from_axis_angle(Vec3::Z, std::f32::consts::FRAC_PI_2));
     let start = rp::Pose::from_parts(hard, orientation);
-    let mut closest = f32::MAX;
-    for (handle, c) in world.colliders.iter() {
+    let sweep_aabb = if let Some(ref shape) = shape {
+        let end = rp::Pose::from_parts(hard + down * max, orientation);
+        shape.compute_aabb(&start).merged(&shape.compute_aabb(&end))
+    } else {
+        let tip = hard + down * (max + s.radius);
+        let lo = v(unv(hard).min(unv(tip)) - Vec3::splat(1e-3));
+        let hi = v(unv(hard).max(unv(tip)) + Vec3::splat(1e-3));
+        rp::Aabb::new(lo, hi)
+    };
+    let ignored = |h: Option<&ContactHook>, other: &rp::Collider| {
+        let other_body = ((other.user_data & !USER_DATA_HEIGHTFIELD_BIT) >> 64) as u64;
+        h.is_some_and(|h| {
+            h.ignore
+                .as_slice()
+                .iter()
+                .any(|&e| e != 0 && (e == other.user_data as u64 || e == other_body))
+        })
+    };
+    let predicate = |_h: rp::ColliderHandle, c: &rp::Collider| {
         if !c.is_enabled()
-            || c.is_sensor()
-            || c.parent() == Some(chassis)
             || own.is_some_and(|a| !a.collision_groups().test(c.collision_groups()))
         {
-            continue;
+            return false;
         }
         let other_hook = hook(scene, c);
-        let ignored = |h: Option<&ContactHook>, other: &rp::Collider| {
-            h.is_some_and(|h| {
-                h.ignore.as_slice().iter().any(|&e| {
-                    e != 0 && (e == other.user_data as u64 || e == (other.user_data >> 64) as u64)
-                })
-            })
-        };
-        if ignored(own_hook, c) || own.is_some_and(|a| ignored(other_hook, a)) {
-            continue;
-        }
+        !(ignored(own_hook, c) || own.is_some_and(|a| ignored(other_hook, a)))
+    };
+    let qp = world.broad_phase.as_query_pipeline(
+        world.narrow_phase.query_dispatcher(),
+        &world.bodies,
+        &world.colliders,
+        rp::QueryFilter::new()
+            .exclude_rigid_body(chassis)
+            .exclude_sensors()
+            .predicate(&predicate),
+    );
+    let mut closest = f32::MAX;
+    for (handle, c) in qp.intersect_aabb_conservative(sweep_aabb) {
+        let other_hook = hook(scene, c);
         let pos = collider_pose(world, c);
-        let hit = if cast == 0 {
-            c.shape()
+        let hit = match shape.as_ref() {
+            None => c
+                .shape()
                 .cast_ray_and_get_normal(&pos, &rp::Ray::new(hard, down), max + s.radius, true)
                 .map(|h| {
                     (
@@ -202,9 +225,8 @@ fn cast(
                         hard + down * h.time_of_impact,
                         h.normal,
                     )
-                })
-        } else {
-            cast_shapes(
+                }),
+            Some(shape) => cast_shapes(
                 &pos,
                 rp::Vector::ZERO,
                 c.shape(),
@@ -225,14 +247,20 @@ fn cast(
                     pos.transform_point(h.witness1),
                     pos.rotation * h.normal1,
                 )
-            })
+            }),
         };
         let Some((length, point, normal)) = hit else {
             continue;
         };
         let normal = unv(normal).normalize_or_zero();
         // A grazing wall is not a load-bearing suspension contact.
-        if normal.dot(-unv(down)) <= 0.1 || length >= closest {
+        if normal.dot(-unv(down)) <= 0.1
+            || length > closest
+            || (length == closest
+                && wheel
+                    .ground
+                    .is_some_and(|g| handle.into_raw_parts() >= g.into_raw_parts()))
+        {
             continue;
         }
         let one_way = |h: Option<&ContactHook>, n: Vec3| {

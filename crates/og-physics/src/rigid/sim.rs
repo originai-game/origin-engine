@@ -83,6 +83,11 @@ fn slow(v: &Velocity, limit: f32) -> bool {
     v.linear.length_squared() < limit * limit && v.angular.length_squared() < limit * limit
 }
 
+/// High bit in `Collider::user_data` tagging height-field chunk/stamp colliders
+/// for O(1) filtering in `QueryPipeline` predicates (standalone static colliders
+/// never carry a compound body entity in the upper 64 bits).
+pub(crate) const USER_DATA_HEIGHTFIELD_BIT: u128 = 1u128 << 127;
+
 fn entity_of(c: &rp::Collider) -> Entity {
     Entity::from_bits(c.user_data as u64)
 }
@@ -392,6 +397,13 @@ impl Sim {
     /// Takes the extension sections a save held.
     pub(crate) fn restore_sections(&mut self, sections: &[(u16, &[u8])]) -> Result<()> {
         self.ext = SimExt::from_sections(sections)?;
+        for chunks in self.ext.fields.values() {
+            for &h in chunks {
+                if let Some(c) = self.world.colliders.get_mut(h) {
+                    c.user_data |= USER_DATA_HEIGHTFIELD_BIT;
+                }
+            }
+        }
         ext::restore_joint_section(&mut self.joints, sections)
     }
 
