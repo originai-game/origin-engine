@@ -1,16 +1,18 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatDuration, t } from "@origingame/engine/ui";
-import { Art } from "../controls/art";
-import { HintBar } from "../controls/hint-bar";
-import { Panel } from "../controls/panel";
-import { RowCursor } from "../controls/row-cursor";
-import { AdaptiveSplit } from "../layout/adaptive-split";
-import { ScreenStage } from "../layout/screen-stage";
+import { Art } from "../../controls/art";
+import { HintBar } from "../../controls/hint-bar";
+import { Panel } from "../../controls/panel";
+import { RowCursor } from "../../controls/row-cursor";
+import { AdaptiveSplit } from "../../layout/adaptive-split";
+import { ScreenStage } from "../../layout/screen-stage";
 import "./save-load.en.strings.ts";
 
-export interface SaveLoadScreenProps {
-  /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
+export interface SaveLoadPanelProps {
+  /** Classes after the panel's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
+  /** Render the save/load panel directly without a full-screen `ScreenStage` wrapper, for embedding inside a custom screen or tabbed container; default false. */
+  embedded?: boolean | undefined;
   /** save or load: the title and the main action; anything but save loads. */
   mode: string;
   /** The saves in order: { id, title, place (empty: none), played (seconds), date (text; empty: none), auto (bool: an Auto tag), empty (bool: a free slot), thumb (texture; 0: an icon) }. */
@@ -48,7 +50,7 @@ export interface SaveLoadScreenProps {
  *
  * Also known as: save game, load game, save slots, save menu, load menu, continue game, save files.
  */
-export function SaveLoadScreen(props: SaveLoadScreenProps) {
+export function SaveLoadPanel(props: SaveLoadPanelProps) {
   const current = () => props.slots.find((s) => s.id === props.selected);
   const selectedFull = () => current() !== undefined && !current()!.empty;
   const saving = () => props.mode === "save";
@@ -74,16 +76,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
       : selectedFull()
         ? t("screen.save-load.load")
         : t("screen.common.select");
-  return (
-    <ScreenStage
-      stageClass="@container/save-load-stage"
-      screen="save-load"
-      measure="xl"
-      glass
-      class={props.class}
-      mainClass="@container/save-load-body @Layout.fill"
-      onAction={{ back: (e) => props.onBack?.(e), details: remove }}
-    >
+  const panel = () => (
       <Panel
         class="@Layout.fill w-full min-h-0"
         title={saving() ? t("screen.save-load.saveTitle") : t("screen.save-load.loadTitle")}
@@ -216,14 +209,40 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
           )}
         />
       </Panel>
-    </ScreenStage>
+  );
+
+  const actionMap = { back: (e: UiEvent) => props.onBack?.(e), details: remove };
+
+  return (
+    <Show
+      when={!props.embedded}
+      fallback={
+        <View class={`@container/save-load-stage @container/save-load-body @Layout.fill w-full min-h-0 ${props.class ?? ""}`} onAction={actionMap}>
+          {panel()}
+        </View>
+      }
+    >
+      <ScreenStage
+        stageClass="@container/save-load-stage"
+        screen="save-load"
+        measure="xl"
+        glass
+        class={props.class}
+        mainClass="@container/save-load-body @Layout.fill"
+        onAction={actionMap}
+      >
+        {panel()}
+      </ScreenStage>
+    </Show>
   );
 }
 
 /** The fixtures' handler: a row is drawn only where the game passes one. */
 const press = () => {};
 
-export const fixtures: Record<string, Partial<SaveLoadScreenProps>> = {
+export const ground = "screen";
+
+export const fixtures: Record<string, Partial<SaveLoadPanelProps>> = {
   default: {"mode":"load","selected":"item-0","slots":[{"auto":true,"date":"Today 18:42","empty":false,"id":"item-0","place":"Old mill","played":15120,"thumb":0,"title":"Chapter 3"},{"auto":false,"date":"Yesterday","empty":false,"id":"item-1","place":"Harbour","played":9800,"thumb":0,"title":"Chapter 2"},{"auto":false,"date":"3 days ago","empty":false,"id":"item-3","place":"The sunken archive","played":6120,"thumb":0,"title":"Chapter 1"},{"auto":false,"date":"","empty":true,"id":"item-2","place":"","played":0,"thumb":0,"title":""}],"onBack":press,"onDelete":press,"onLoad":press,"onNewSlot":press,"onSave":press},
 };
 

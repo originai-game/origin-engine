@@ -1,15 +1,15 @@
 import {Scroll, For, Icon, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
-import { EmptyState } from "../components/base/empty-state";
-import { Art } from "../controls/art";
-import { Button } from "../controls/button";
-import { HintBar } from "../controls/hint-bar";
-import { Panel } from "../controls/panel";
-import { ScreenStage } from "../layout/screen-stage";
+import { EmptyState } from "../base/empty-state";
+import { Art } from "../../controls/art";
+import { Button } from "../../controls/button";
+import { HintBar } from "../../controls/hint-bar";
+import { Panel } from "../../controls/panel";
+import { ScreenStage } from "../../layout/screen-stage";
 import { FlowCardArt } from "./flow-chapters";
 import "./flow-gallery.en.strings.ts";
 
-export interface FlowGalleryScreenProps {
+export interface FlowGalleryPanelProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
   /** The endings, in order (og.flow.load's endings): keyed rows of { id, title, thumb (texture: the ending segment's poster), locked (not reached in any playthrough: its title stays hidden) }. */
@@ -31,7 +31,7 @@ export interface FlowGalleryScreenProps {
  *
  * Also known as: endings, ending list, unlocked endings, extras gallery, cinematic gallery, replay ending.
  */
-export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
+export function FlowGalleryPanel(props: FlowGalleryPanelProps) {
   return (
     <ScreenStage stageClass="@container/flow-gallery-stage"
       screen="flow-gallery"
@@ -89,7 +89,9 @@ export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<FlowGalleryScreenProps>> = {
+export const ground = "screen";
+
+export const fixtures: Record<string, Partial<FlowGalleryPanelProps>> = {
   default: {"selected":"c2","endings":[{"id":"c1","title":"Dawn","thumb":0,"locked":false},{"id":"c2","title":"The cellar","thumb":0,"locked":false},{"id":"c3","title":"Alone","thumb":0,"locked":true},{"id":"c4","title":"The fire","thumb":0,"locked":true},{"id":"c5","title":"The keeper's return","thumb":0,"locked":false},{"id":"c6","title":"Drowned","thumb":0,"locked":true}]},
 };
 

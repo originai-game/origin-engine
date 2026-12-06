@@ -4,7 +4,7 @@
 //! every name with the first line of its doc comment.
 //!
 //! A name is the file's path under the engine package's `src/ui/components/`
-//! (`hud/stat-bar`, `card/hand`), or `screens/<name>` or `controls/<name>`.
+//! (`hud/stat-bar`, `system/settings`, `card/hand`), or `controls/<name>`.
 //! The copy is `src/ui/<name>.tsx`:
 //!
 //! - its relative imports become the engine's package paths
@@ -109,14 +109,10 @@ pub(super) struct Entry {
     summary: String,
 }
 
-/// Every component, screen and control of the package's `src/ui`, by name.
+/// Every component and control of the package's `src/ui`, by name.
 pub(super) fn library(ui: &Path) -> Vec<Entry> {
     let mut out = Vec::new();
-    for (dir, named) in [
-        ("components", ""),
-        ("screens", "screens/"),
-        ("controls", "controls/"),
-    ] {
+    for (dir, named) in [("components", ""), ("controls", "controls/")] {
         let mut files = Vec::new();
         walk(&ui.join(dir), &mut files);
         for f in files {
@@ -203,7 +199,7 @@ fn distance(a: &str, b: &str) -> usize {
 
 /// The names nearest `name`, at most three: those a few edits from it, or
 /// whose last segment or a word of their summary is a few edits from its
-/// last segment (`settings` finds `screens/settings`).
+/// last segment (`settings` finds `system/settings`).
 fn closest<'a>(name: &str, lib: &'a [Entry]) -> Vec<&'a str> {
     let short = name.rsplit('/').next().unwrap_or(name);
     // How far `a` is from `b`, when near enough to suggest; containment
@@ -273,7 +269,7 @@ fn exported_symbols(text: &str, source: &Path) -> Result<BTreeSet<String>, Strin
             }
         } else if let Some(rest) = t.strip_prefix("export const ")
             && let Some(name) = ident(rest)
-            && !matches!(name, "fixtures" | "actions" | "screen")
+            && !matches!(name, "fixtures" | "actions" | "screen" | "ground")
         {
             out.insert(name.to_string());
             if name.starts_with(char::is_uppercase) && t.contains("=>") {

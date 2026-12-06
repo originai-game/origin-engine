@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
 import { createSignal, For, Match, Show, Switch, Text, View, type UiChild, type UiEvent, type ViewportValue } from "@origingame/engine/ui";
-import { ActionButton, AmmoCounter, Button, FlowChartScreen, HoldButton, IconButton, MinimapView, NodeGraph, LevelPath, QtePrompt, QuestJournal, WorldMap, TacticalMap, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
+import { ActionButton, AmmoCounter, Button, FlowChartPanel, HoldButton, IconButton, MinimapView, NodeGraph, LevelPath, QtePrompt, QuestJournal, WorldMap, TacticalMap, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
 
 /** Test data: the box semantic-ui.test.ts reads back exactly through onLayout (`layout:11,17,123,47`). */
 const LAYOUT_PROBE = { x: 11, y: 17, width: 123, height: 47 };
@@ -115,7 +115,7 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
                   onViewportChange={viewportEnabled() ? moveViewport : undefined} onChoose={(_e, id) => intent.set(`pick:${id}`)} />
               </Match>
               <Match when={page() === "flow-chart"}>
-                <FlowChartScreen id="viewport" view={[0, 0, 360, 240]} nodes={[]} links={[]} selected="" detail="" canPlay={false}
+                <FlowChartPanel id="viewport" view={[0, 0, 360, 240]} nodes={[]} links={[]} selected="" detail="" canPlay={false}
                   panX={viewport().x} panY={viewport().y} zoom={viewport().zoom} minZoom={0.5} maxZoom={2.5} panStep={32}
                   onViewportChange={viewportEnabled() ? moveViewport : undefined} />
               </Match>

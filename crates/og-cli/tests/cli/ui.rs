@@ -561,11 +561,7 @@ fn every_builtin_ui_file_copies_into_a_game_and_checks() {
         }
     }
     let mut names = Vec::new();
-    for (folder, prefix) in [
-        ("components", ""),
-        ("screens", "screens/"),
-        ("controls", "controls/"),
-    ] {
+    for (folder, prefix) in [("components", ""), ("controls", "controls/")] {
         let mut files = Vec::new();
         walk(&ui.join(folder), &mut files);
         for file in files {

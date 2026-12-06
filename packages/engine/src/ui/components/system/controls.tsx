@@ -1,12 +1,12 @@
 import { For, Icon, Scroll, Show, Text, View, apiEvent, createSignal, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
-import { InputGlyph } from "../controls/input-glyph";
-import { KeybindCapture } from "../controls/keybind-capture";
-import { RowCursor } from "../controls/row-cursor";
-import { Tab, Tabs } from "../controls/tabs";
-import { EmptyState } from "../components/base/empty-state";
-import { HintBar } from "../controls/hint-bar";
-import { Panel } from "../controls/panel";
-import { ScreenStage } from "../layout/screen-stage";
+import { InputGlyph } from "../../controls/input-glyph";
+import { KeybindCapture } from "../../controls/keybind-capture";
+import { RowCursor } from "../../controls/row-cursor";
+import { Tab, Tabs } from "../../controls/tabs";
+import { EmptyState } from "../base/empty-state";
+import { HintBar } from "../../controls/hint-bar";
+import { Panel } from "../../controls/panel";
+import { ScreenStage } from "../../layout/screen-stage";
 import "./controls.en.strings.ts";
 
 export interface ControlsBinding {
@@ -28,9 +28,11 @@ export interface ControlsBinding {
 
 export type ControlsDevice = "key" | "pad";
 
-export interface ControlsScreenProps {
-  /** Classes after the screen's own. */
+export interface ControlsPanelProps {
+  /** Classes after the panel's own. */
   class?: string | undefined;
+  /** Render the controls panel directly without a full-screen `ScreenStage` wrapper, for embedding inside a custom screen or tabbed container; default false. */
+  embedded?: boolean | undefined;
   /** The bindings, in the order the game lists them; their categories, in first-seen order, become the tabs. Empty or absent: an empty state. */
   bindings?: ReadonlyArray<ControlsBinding> | undefined;
   /** The category shown; empty shows all. The game owns it (each `onCategory` writes it back). */
@@ -69,7 +71,7 @@ export interface ControlsScreenProps {
  *
  * Also known as: key bindings, rebind keys, remap controls, input mapping, keybinds, button mapping, control scheme.
  */
-export function ControlsScreen(props: ControlsScreenProps) {
+export function ControlsPanel(props: ControlsPanelProps) {
   const world = useWorld();
   const categories = () => {
     const seen: string[] = [];
@@ -114,21 +116,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
       <Text class="@max-reflow/controls-body:hidden">{name}</Text>
     </View>
   );
-  return (
-    <ScreenStage
-      stageClass="@container/controls-stage"
-      screen="controls"
-      measure="xl"
-      veil="full"
-      class={props.class}
-      mainClass="@container/controls-body @Layout.fill"
-      onAction={{
-        back: (e) => props.onBack?.(e),
-        details: (e) => props.onReset?.(e),
-        tabPrev: (e) => stepCategory(e, -1),
-        tabNext: (e) => stepCategory(e, 1),
-      }}
-    >
+  const panel = () => (
       <Panel
         class="@Layout.fill w-full min-h-0"
         title={t("screen.controls.title")}
@@ -226,13 +214,44 @@ export function ControlsScreen(props: ControlsScreenProps) {
           </View>
         </Scroll>
       </Panel>
-    </ScreenStage>
+  );
+
+  const actionMap = {
+    back: (e: UiEvent) => props.onBack?.(e),
+    details: (e: UiEvent) => props.onReset?.(e),
+    tabPrev: (e: UiEvent) => stepCategory(e, -1),
+    tabNext: (e: UiEvent) => stepCategory(e, 1),
+  };
+
+  return (
+    <Show
+      when={!props.embedded}
+      fallback={
+        <View class={`@container/controls-stage @container/controls-body @Layout.fill w-full min-h-0 ${props.class ?? ""}`} onAction={actionMap}>
+          {panel()}
+        </View>
+      }
+    >
+      <ScreenStage
+        stageClass="@container/controls-stage"
+        screen="controls"
+        measure="xl"
+        veil="full"
+        class={props.class}
+        mainClass="@container/controls-body @Layout.fill"
+        onAction={actionMap}
+      >
+        {panel()}
+      </ScreenStage>
+    </Show>
   );
 }
 
 const press = () => {};
 
-export const fixtures: Record<string, Partial<ControlsScreenProps>> = {
+export const ground = "screen";
+
+export const fixtures: Record<string, Partial<ControlsPanelProps>> = {
   default: {
     bindings: [
       { id: "forward", label: "Move forward", category: "Movement", key: "W", pad: "LS" },

@@ -1,10 +1,7 @@
-import { Show, View } from "@origingame/engine/ui";
-import { BossBar, CardFace, MinimapView, VitalsPanel } from "@origingame/engine/ui/components";
+import { Show, Text, View, packClass } from "@origingame/engine/ui";
+import { BossBar, CardFace, MenuEntry, MenuList, MinimapView, ScreenStage, VitalsPanel, Wordmark } from "@origingame/engine/ui/components";
 import { fixtures as vitals, type VitalsPanelProps } from "@origingame/engine/ui/components/hud/vitals-panel.tsx";
 import { fixtures as minimap, type MinimapViewProps } from "@origingame/engine/ui/components/world/minimap-view.tsx";
-import { PauseScreen } from "@origingame/engine/ui/screens/pause.tsx";
-import { MainMenuScreen } from "@origingame/engine/ui/screens/main-menu.tsx";
-import { fixtures as menu, type MainMenuScreenProps } from "@origingame/engine/ui/screens/main-menu.tsx";
 import type { Texture, UiMaterial } from "@origingame/engine";
 
 export interface ReelCard {
@@ -61,11 +58,31 @@ export function Reel(props: ReelProps) {
         </View>
       </Show>
       <Show when={props.mode === "pause"}>
-        <PauseScreen objective="Reach the lighthouse" played={4520} canSave={true}
-          onResume={press} onSettings={press} onControls={press} onSave={press} onLoad={press} onQuitToMenu={press} onQuit={press} />
+        <ScreenStage stageClass="@container/stage" screen="paused" veil="side" mainClass="items-start justify-center gap-y-xl">
+          <View class="gap-y-xs">
+            <Text role="heading" level={1} class={`text-display-xl ${packClass("Screen", "heading")}`}>Paused</Text>
+            <Text class={packClass("Screen", "note")}>Reach the lighthouse</Text>
+          </View>
+          <MenuList wrap label="Paused">
+            <MenuEntry id="resume" label="Resume" size="md" autofocus onPress={press} />
+            <MenuEntry id="settings" label="Settings" size="md" onPress={press} />
+            <MenuEntry id="controls" label="Controls" size="md" onPress={press} />
+            <MenuEntry id="save" label="Save Game" size="md" onPress={press} />
+            <MenuEntry id="load" label="Load Game" size="md" onPress={press} />
+            <MenuEntry id="quit-to-menu" label="Quit to menu" size="md" danger minor onPress={press} />
+          </MenuList>
+        </ScreenStage>
       </Show>
       <Show when={props.mode === "menu"}>
-        <MainMenuScreen {...(menu.default as MainMenuScreenProps)} name="The Last Light" keyArt={props.keyArt} news="The lighthouse is lit" saveLine="Chapter 1 · The cliff path" />
+        <ScreenStage stageClass="@container/stage" screen="menu" keyArt={props.keyArt} veil="side" mainClass="items-start justify-center gap-y-2xl">
+          <Wordmark name="The Last Light" tagline="The lighthouse is lit" align="start" size="menu" />
+          <MenuList label="The Last Light">
+            <MenuEntry id="continue" label="Continue" line="Chapter 1 · The cliff path" autofocus onPress={press} />
+            <MenuEntry id="new" label="New Game" onPress={press} />
+            <MenuEntry id="settings" label="Settings" onPress={press} />
+            <MenuEntry id="credits" label="Credits" minor onPress={press} />
+          </MenuList>
+        </ScreenStage>
       </Show>
     </View>
   );

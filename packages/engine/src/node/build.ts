@@ -244,7 +244,7 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
   const gameRoot = projectRoot(absEntry) ?? dirname(absEntry);
   const checkedProject = readProject(gameRoot);
   const languages = new Set((checkedProject?.input.create?.lang ?? ["en"]).map((tag) => new Intl.Locale(tag).language));
-  const flowScreen = checkedProject?.startup.flow ? join(ENGINE_ROOT, "src/ui/screens/flow-screen.tsx") : null;
+  const flowScreen = checkedProject?.startup.flow ? join(ENGINE_ROOT, "src/ui/components/flow/flow-screen.tsx") : null;
   const localeTables = checkedProject ? readStringTableIndex(gameRoot) : [];
   const localeIds = new Map(localeTables.map(t => [resolve(gameRoot, t.path), t.id]));
   const engine = {

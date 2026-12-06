@@ -57,7 +57,6 @@
     "./ui/components/*": "./src/ui/components/*",
     "./ui/controls/*": "./src/ui/controls/*",
     "./ui/layout/*": "./src/ui/layout/*",
-    "./ui/screens/*": "./src/ui/screens/*",
     "./ui/rt": {
       "types": "./src/ui/rt.ts",
       "default": "./src/ui/rt.ts"

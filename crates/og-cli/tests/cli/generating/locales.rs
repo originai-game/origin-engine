@@ -17,7 +17,7 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
     );
     write(
         "src/main.ts",
-        "import {Confirm} from '@origingame/engine/ui/screens/confirm.tsx';export {Confirm};",
+        "import {SettingsPanel} from '@origingame/engine/ui/components/system/settings.tsx';export {SettingsPanel};",
     );
     let declaration = "import {file} from '@origingame/engine/author';\n// keep this comment and spacing\nexport default file.strings({locale:'en',base:true,entries:{keep:'Untouched'}});\n";
     write("modules/north/content/labels.ts", declaration);
@@ -221,17 +221,17 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
         serde_json::json!([{"id":"north/labels","path":"modules/north/content/labels.ts"}])
     );
     write("modules/north/content/labels.ts", declaration);
-    let out = run(&["add", "ui", "screens/confirm"]);
+    let out = run(&["add", "ui", "system/settings"]);
     assert!(out.status.success(), "{}", text(&out));
-    assert!(root.join("src/ui/screens/confirm.tsx").is_file());
-    let copied = std::fs::read_to_string(root.join("src/ui/screens/confirm.tsx")).unwrap();
+    assert!(root.join("src/ui/system/settings.tsx").is_file());
+    let copied = std::fs::read_to_string(root.join("src/ui/system/settings.tsx")).unwrap();
     assert!(copied.contains("@origingame/engine/ui/controls/button.tsx"));
     assert!(
-        root.join("content/ui/screens/confirm.en.strings.ts")
+        root.join("content/ui/system/settings.en.strings.ts")
             .is_file()
     );
     assert!(
-        root.join("content/ui/screens/confirm.zh-CN.strings.ts")
+        root.join("content/ui/system/settings.zh-CN.strings.ts")
             .is_file()
     );
     let out = run(&["inspect", "i18n", "--tables", "--json"]);
@@ -241,12 +241,9 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["id"] == "base/ui/screens/confirm.en.strings")
+        .find(|t| t["id"] == "base/ui/system/settings.en.strings")
         .unwrap();
-    assert_eq!(
-        table["entries"]["game.screen.confirm.undone"],
-        "Cannot be undone"
-    );
+    assert_eq!(table["entries"]["game.screen.settings.title"], "Settings");
     // Component tables are fragments, not exhaustive translations of Yarn.
     // Its authored base line remains a runtime fallback in every locale.
     let extracted = og_cook::cook::strings_extract::extract(&root).unwrap();
@@ -306,11 +303,11 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
     ] {
         std::fs::remove_file(root.join(file)).unwrap();
     }
-    let before = std::fs::read(root.join("src/ui/screens/confirm.tsx")).unwrap();
-    let out = run(&["add", "ui", "screens/confirm"]);
+    let before = std::fs::read(root.join("src/ui/system/settings.tsx")).unwrap();
+    let out = run(&["add", "ui", "system/settings"]);
     assert!(!out.status.success(), "{}", text(&out));
     assert_eq!(
-        std::fs::read(root.join("src/ui/screens/confirm.tsx")).unwrap(),
+        std::fs::read(root.join("src/ui/system/settings.tsx")).unwrap(),
         before
     );
     // A requested locale with no declaration has a coverage diagnostic at
@@ -321,7 +318,7 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
         "entry:'src/main.ts',create:{lang:['en','fr']},",
     );
     write("project.ts", &configuration);
-    let english = std::fs::read(root.join("content/ui/screens/confirm.en.strings.ts")).unwrap();
+    let english = std::fs::read(root.join("content/ui/system/settings.en.strings.ts")).unwrap();
     let out = run(&["add", "strings", "--locale", "fr", "--json"]);
     assert!(out.status.success(), "{}", text(&out));
     let out = run(&["add", "strings", "--locale", "fr", "--sync", "--json"]);
@@ -331,7 +328,7 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
         configuration
     );
     assert_eq!(
-        std::fs::read(root.join("content/ui/screens/confirm.en.strings.ts")).unwrap(),
+        std::fs::read(root.join("content/ui/system/settings.en.strings.ts")).unwrap(),
         english
     );
     let out = run(&["inspect", "i18n", "--tables", "--json"]);

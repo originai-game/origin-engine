@@ -256,21 +256,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "nine-celebrate-crest",
     ),
     (
-        "Results.metric",
-        "One result metric, including score, race-player summary and combo; the pack owns its padding",
-        "ps-md py-xs border-s border-border-strong",
-    ),
-    (
-        "Results.row",
-        "A classification or judgement row in the single canonical result board; the pack owns its padding",
-        "@Surface.row min-h-row p-sm text-fg data-player:@Surface.row.selected data-dnf:text-fg-muted data-dsq:text-fg-muted data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:opacity-quiet",
-    ),
-    (
-        "Results.actions",
-        "Spacing of the pinned results action row; controls remain Button primitives",
-        "gap-sm pt-md border-t border-outline inset-shadow-lit",
-    ),
-    (
         "Toast.stack.inline",
         "Toast.stack.inline",
         "relative inset-auto @Layout.content max-w-full max-h-full p-0",

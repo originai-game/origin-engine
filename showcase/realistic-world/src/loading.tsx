@@ -3,7 +3,7 @@
 // og.loading.done shows the first frame of play.
 import { og, type World } from "@origingame/engine";
 import { mount, Show, Text, useStore, View } from "@origingame/engine/ui";
-import { LoadingScreen } from "@origingame/engine/ui/screens/loading.tsx";
+import { LoadingPanel } from "@origingame/engine/ui/components/system/loading.tsx";
 
 const TIPS = [
   "Hold Shift to run. In the sea, Space swims up.",
@@ -24,7 +24,7 @@ export function mountLoading(world: World) {
   mount(world, () => {
     const a = useStore(store);
     return <Show when={!a().done}>
-      <LoadingScreen keyArt={0} place="Skerra" tip={TIPS[a().tip % TIPS.length]!} progress={a().progress} ready={a().done}
+      <LoadingPanel keyArt={0} place="Skerra" tip={TIPS[a().tip % TIPS.length]!} progress={a().progress} ready={a().done}
         onNextTip={() => store.set({ ...a(), tip: a().tip + 1 })} />
     </Show>;
   }, {});

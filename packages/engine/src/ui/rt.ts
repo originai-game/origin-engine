@@ -718,7 +718,7 @@ export function list(): never { throw new Error("og.ui: <List> is not an engine 
 export const inspector: { panel: ((props: never) => unknown) | null } = { panel: null };
 
 /**
- * @internal The built-in FlowScreen (src/ui/screens/flow-screen.tsx), set
+ * @internal The built-in FlowScreen (src/ui/components/flow/flow-screen.tsx), set
  * by the entry of a bundle whose project.ts declares a `flow`
  * (node/build.ts); the UI registration pass mounts it for that flow.
  */

@@ -63,7 +63,7 @@ export function pages(game?: string): Page[] {
   const out: Page[] = [];
   const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (SKIP.has(e.name) ? [] : walk(join(dir, e.name))) : e.name.endsWith(".tsx") ? [join(dir, e.name)] : []));
-  for (const area of ["components", "controls", "screens", "sheets", ...(game ? ["game"] : [])]) {
+  for (const area of ["components", "controls", "sheets", ...(game ? ["game"] : [])]) {
     if (area === "game") {
       // The game's own components: a TSX module under its src/ that exports a component and its fixtures.
       for (const file of walk(join(game!, "src")).sort()) {
@@ -72,7 +72,7 @@ export function pages(game?: string): Page[] {
         const block = code.match(/^export const fixtures[^=]*=\s*\{([\s\S]*?)^\};?/m)?.[1] ?? code.match(/^export const fixtures[^=]*=\s*\{(.*)\};?$/m)?.[1];
         if (!component || block === undefined) continue;
         const rel = relative(join(game!, "src"), file).split(sep).join("/");
-        const place = /^export const ground = "panel"/m.test(code) ? "panel" : /^export const ground = "veil"/m.test(code) ? "veil" : "scene";
+        const place = /^export const ground = "screen"/m.test(code) ? "screen" : /^export const ground = "panel"/m.test(code) ? "panel" : /^export const ground = "veil"/m.test(code) ? "veil" : "scene";
         for (const fixture of fixtureNames(block)) out.push({ module: `game/${rel}`, name: `game/${rel.replace(/\.tsx$/, "")}`, component, fixture, place });
       }
       continue;
@@ -85,7 +85,7 @@ export function pages(game?: string): Page[] {
       if (!component || block === undefined) continue;
       const rel = area === "sheets" ? `sheets/${relative(sheets, file).split(sep).join("/")}` : relative(ui, file).split(sep).join("/");
       const name = rel.replace(/^components\//, "").replace(/\.tsx$/, "");
-      const place = /^export const ground = "panel"/m.test(code) ? "panel" : /^export const ground = "veil"/m.test(code) ? "veil" : area === "screens" || area === "sheets" ? "screen" : "scene";
+      const place = /^export const ground = "screen"/m.test(code) ? "screen" : /^export const ground = "panel"/m.test(code) ? "panel" : /^export const ground = "veil"/m.test(code) ? "veil" : area === "sheets" ? "screen" : "scene";
       for (const fixture of fixtureNames(block)) out.push({ module: area === "sheets" ? rel : `ui/${rel}`, name, component, fixture, place });
     }
   }
@@ -206,11 +206,9 @@ export const ART: Record<string, Record<string, string[]>> = {
   "card/face · default": { art: CARDS },
   "card/hand · default": { art: CARDS },
   "card/hand · overflow": { art: CARDS },
-  "screens/title · default": { keyArt: ["banner-coast.png"] },
-  "screens/main-menu · default": { keyArt: ["banner-coast.png"] },
-  "screens/loading · default": { keyArt: ["banner-coast.png"] },
-  "screens/loading · ready": { keyArt: ["banner-coast.png"] },
-  "screens/credits · default": { keyArt: ["banner-coast.png"] },
+  "system/loading · default": { keyArt: ["banner-coast.png"] },
+  "system/loading · ready": { keyArt: ["banner-coast.png"] },
+  "system/credits · default": { keyArt: ["banner-coast.png"] },
 };
 
 /**

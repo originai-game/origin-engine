@@ -182,6 +182,8 @@ export function Subtitles(props: SubtitlesProps) {
   );
 }
 
+export const ground = "screen";
+
 export const fixtures: Record<string, Partial<SubtitlesProps>> = {
   default: { lines: [{ id: "0", speaker: "Aren", text: "Who tends the light now?" }, { id: "1", speaker: "Keeper", text: "The lamps went dark three nights ago. Nobody has climbed the stair since." }], captions: [] },
   captions: { lines: [], captions: [{ id: "7:0:2", speaker: "林然", text: "你在等谁？" }, { id: "7:0:3", text: "Who are you waiting for?" }] },

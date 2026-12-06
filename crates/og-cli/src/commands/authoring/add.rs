@@ -376,7 +376,6 @@ fn eject(
     }
     let builtin = options.flag("--builtin").unwrap_or(name);
     let source_name = match kind {
-        "screen" if !builtin.starts_with("screens/") => format!("screens/{builtin}"),
         "hud" if !builtin.starts_with("hud/") => format!("hud/{builtin}"),
         _ => builtin.into(),
     };
@@ -619,7 +618,6 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
             let package = crate::project::engine_package(Some(&options.root))
                 .ok_or(crate::project::NO_ENGINE)?;
             let builtin = match kind {
-                "screen" => package.join(format!("src/ui/screens/{name}.tsx")),
                 "hud" => package.join(format!("src/ui/components/hud/{name}.tsx")),
                 _ => PathBuf::new(),
             };

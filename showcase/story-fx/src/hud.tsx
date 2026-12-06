@@ -2,7 +2,7 @@
 // and the Archive's reading plate (volume, pack, spell) with its page controls.
 import { og, type World } from "@origingame/engine";
 import { Show, Text, View, t, useStore } from "@origingame/engine/ui";
-import { FlowScreen, HudDivider, HudLabel, HudPlate, LoadingScreen, Conversation, QuestTracker } from "@origingame/engine/ui/components";
+import { FlowScreen, HudDivider, HudLabel, HudPlate, LoadingPanel, Conversation, QuestTracker } from "@origingame/engine/ui/components";
 import { Button } from "@origingame/engine/ui/controls/button.tsx";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import { archiveOf, sendArchive, stageProgress } from "./archive.ts";
@@ -138,7 +138,7 @@ export function renderHud(world: World) {
         <FlowScreen class="absolute inset-0" flow={hud().flow as never} />
       </Show>
       <Show when={hud().loading}>
-        <LoadingScreen class="pointer-events-auto" keyArt={hud().keyArt as never} place={t(hud().place)} tip={t("loading.tip")} progress={hud().loaded} />
+        <LoadingPanel class="pointer-events-auto" keyArt={hud().keyArt as never} place={t(hud().place)} tip={t("loading.tip")} progress={hud().loaded} />
       </Show>
       <Show when={hud().quest !== ""}>
         <HudDock slot="objectives" fallbackZone="top-start" class="max-w-pane-sm">

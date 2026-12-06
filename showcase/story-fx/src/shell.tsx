@@ -1,24 +1,23 @@
 // Customize copy in content/strings/; the menus' key art and logo are the art slots in shell-state.ts (SHELL_ART), their music its audio slot (SHELL_AUDIO).
 // Keep the built-in screens: they supply responsive layout, focus and input semantics.
 import { og, type World, type Texture } from "@origingame/engine";
-import { View, Text, Show, mount, useStore, t, formatDuration, type UiChild } from "@origingame/engine/ui";
+import { View, Text, Show, mount, useStore, packClass, t, formatDuration, type UiChild } from "@origingame/engine/ui";
 import { HudDock, HudStage } from "@origingame/engine/ui/layout/hud-stage.tsx";
-import { ScreenHold } from "@origingame/engine/ui/layout/screen-stage.tsx";
+import { ScreenFooter } from "@origingame/engine/ui/layout/screen-chrome.tsx";
+import { ScreenHold, ScreenStage } from "@origingame/engine/ui/layout/screen-stage.tsx";
 import { Button } from "@origingame/engine/ui/controls/button.tsx";
-import { MenuEntry } from "@origingame/engine/ui/controls/menu-list.tsx";
+import { Dialog } from "@origingame/engine/ui/controls/dialog.tsx";
+import { MenuEntry, MenuList } from "@origingame/engine/ui/controls/menu-list.tsx";
 import { ToastStack } from "@origingame/engine/ui/controls/toast.tsx";
-import { TitleScreen } from "@origingame/engine/ui/screens/title.tsx";
-import { MainMenuScreen } from "@origingame/engine/ui/screens/main-menu.tsx";
-import { PauseScreen, type PauseRow } from "@origingame/engine/ui/screens/pause.tsx";
-import { SettingsScreen } from "@origingame/engine/ui/screens/settings.tsx";
-import { SaveLoadScreen } from "@origingame/engine/ui/screens/save-load.tsx";
-import { LoadingScreen } from "@origingame/engine/ui/screens/loading.tsx";
-import { ControlsScreen } from "@origingame/engine/ui/screens/controls.tsx";
-import { CreditsScreen } from "@origingame/engine/ui/screens/credits.tsx";
-import { Confirm } from "@origingame/engine/ui/screens/confirm.tsx";
-import { FlowChartScreen } from "@origingame/engine/ui/screens/flow-chart.tsx";
-import { FlowChaptersScreen } from "@origingame/engine/ui/screens/flow-chapters.tsx";
-import { FlowGalleryScreen } from "@origingame/engine/ui/screens/flow-gallery.tsx";
+import { Wordmark } from "@origingame/engine/ui/components/base/wordmark.tsx";
+import { SettingsPanel } from "@origingame/engine/ui/components/system/settings.tsx";
+import { SaveLoadPanel } from "@origingame/engine/ui/components/system/save-load.tsx";
+import { LoadingPanel } from "@origingame/engine/ui/components/system/loading.tsx";
+import { ControlsPanel } from "@origingame/engine/ui/components/system/controls.tsx";
+import { CreditsPanel } from "@origingame/engine/ui/components/system/credits.tsx";
+import { FlowChartPanel } from "@origingame/engine/ui/components/flow/flow-chart.tsx";
+import { FlowChaptersPanel } from "@origingame/engine/ui/components/flow/flow-chapters.tsx";
+import { FlowGalleryPanel } from "@origingame/engine/ui/components/flow/flow-gallery.tsx";
 import { beginFilm } from "./film.ts";
 import { shellConfig } from "./shell-config.ts";
 import { shellStores, shellReset, sendShell } from "./shell-state.ts";
@@ -138,22 +137,10 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
         locked: unlocked[n.ending] === undefined,
       }));
     };
-    const pauseFlowRows = (): PauseRow[] => {
-      const f = flow();
-      if (f.dialogue === "") return [];
-      const rows: PauseRow[] = [{ key: "flowchart", label: t("screen.flow-chart.title"), after: "resume" }];
-      if (f.hasChapters) rows.push({ key: "chapters", label: t("screen.flow-chapters.title"), after: "flowchart" });
-      if (f.hasEndings) rows.push({ key: "gallery", label: t("screen.flow-gallery.title"), after: f.hasChapters ? "chapters" : "flowchart" });
-      return rows;
-    };
-    // Only built-in screens and controls: each brings its own ground, motion
-    // and focus. Every screen on the stack stays mounted and only the top one
-    // shows: a screen come back to is as it was left, focus included.
+    const logo = () => art().logo as Texture | 0;
+    const canSave = () => og.platform.supports(world, "store.set");
     const open = (name: string) => stack().includes(name);
     const layer = (name: string) => (view() === name ? "absolute inset-0" : "hidden");
-    // The game held under a screen: its picture goes out of focus once, under
-    // them all, and stays so from one screen to the next. The screens that
-    // frost the picture themselves (ScreenStage's glass) need none.
     const frosted = ["save", "load", "flowchart", "chapters", "gallery"];
     const held = () => stack().includes("playing") && view() !== "playing" && !frosted.includes(view());
     return <View class="absolute inset-0 overflow-hidden" focusGroup="wrap" focusMemory label={shellConfig.name}>
@@ -165,42 +152,115 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
       </Show>)}
       <Show when={open("title")}>
         <View class={layer("title")} modal focusGroup="stop" focusMemory>
-          <TitleScreen {...identity()} legal="" onStart={() => send("menu")} />
+          <ScreenStage
+            stageClass="@container/stage"
+            screen="title"
+            arrangement="center"
+            keyArt={backdrop()}
+            onPress={() => send("menu")}
+            onAction={{ confirm: () => send("menu"), start: () => send("menu") }}
+          >
+            <View class="@Layout.fill items-center justify-center gap-y-3xl">
+              <Wordmark name={shellConfig.name} logo={logo()} size="hero" />
+              <Button variant="ghost" size="lg" autofocus onPress={() => send("menu")} label={t("screen.title.press")}>
+                <Text class="pointer-coarse:hidden animate-breathe text-xl font-semibold tracking-wide text-stage-fg text-shadow-lift">{t("screen.title.press")}</Text>
+                <Text class="hidden pointer-coarse:flex animate-breathe text-xl font-semibold tracking-wide text-stage-fg text-shadow-lift">{t("screen.title.tap")}</Text>
+              </Button>
+            </View>
+          </ScreenStage>
         </View>
       </Show>
       <Show when={open("menu")}>
         <View class={layer("menu")} modal focusGroup="stop" focusMemory>
-          <MainMenuScreen {...identity()} canContinue={saved()} saveLine={t("screen.pause.Played", { played: formatDuration(slot().played) })} news=""
-            onNewGame={() => { beginFilm(world); send("new"); }} onContinue={() => send("load")}
-            onSettings={() => send("settings")} onCredits={() => send("credits")}
-            extra={hasFlow() ? () => (
-              <View class="gap-y-0.5">
-                <Show when={flow().hasChapters}>
-                  <MenuEntry id="chapters" label={t("screen.flow-chapters.title")} onPress={() => send("chapters")} minor />
-                </Show>
-                <MenuEntry id="flowchart" label={t("screen.flow-chart.title")} onPress={() => send("flowchart")} minor />
-                <Show when={flow().hasEndings}>
-                  <MenuEntry id="gallery" label={t("screen.flow-gallery.title")} onPress={() => send("gallery")} minor />
-                </Show>
-              </View>
-            ) : undefined} />
+          <ScreenStage
+            stageClass="@container/stage"
+            screen="menu"
+            keyArt={backdrop()}
+            veil="side"
+            mainClass="items-start justify-center gap-y-2xl"
+            footer={() => <ScreenFooter hints={[{ action: "confirm", label: t("screen.common.select") }]} />}
+          >
+            <Wordmark name={shellConfig.name} logo={logo()} align="start" size="menu" />
+            <MenuList label={shellConfig.name}>
+              <Show when={saved()}>
+                <MenuEntry id="continue" label={t("screen.main-menu.continue")} line={t("screen.pause.Played", { played: formatDuration(slot().played) })} autofocus={saved()} onPress={() => send("load")} />
+              </Show>
+              <MenuEntry id="new" label={t("screen.main-menu.newGame")} autofocus={!saved()} onPress={() => { beginFilm(world); send("new"); }} />
+              <MenuEntry id="settings" label={t("screen.main-menu.settings")} onPress={() => send("settings")} />
+              <MenuEntry id="credits" label={t("screen.main-menu.credits")} minor onPress={() => send("credits")} />
+              <Show when={hasFlow()}>
+                <View class="gap-y-0.5 pt-sm">
+                  <Show when={flow().hasChapters}>
+                    <MenuEntry id="chapters" label={t("screen.flow-chapters.title")} onPress={() => send("chapters")} minor />
+                  </Show>
+                  <MenuEntry id="flowchart" label={t("screen.flow-chart.title")} onPress={() => send("flowchart")} minor />
+                  <Show when={flow().hasEndings}>
+                    <MenuEntry id="gallery" label={t("screen.flow-gallery.title")} onPress={() => send("gallery")} minor />
+                  </Show>
+                </View>
+              </Show>
+            </MenuList>
+          </ScreenStage>
         </View>
       </Show>
       <Show when={open("paused")}>
         <View class={layer("paused")} modal focusGroup="stop" focusMemory>
-          <PauseScreen objective="" played={played()} canSave={og.platform.supports(world, "store.set")}
-            rows={pauseFlowRows()} onRow={(_, key) => send(key)}
-            onResume={() => send("resume")} onSettings={() => send("settings")}
-            onSave={() => send("save-menu")} onLoad={() => send("load-menu")}
-            onControls={() => send("controls")} onQuitToMenu={() => send("ask", "quit-to-menu")} />
-          <Confirm open={confirm() === "quit-to-menu"} danger title={t("shell.quitToMenu")} body={t("shell.quitToMenu.about")}
-            confirm={t("shell.quitToMenu.confirm")} cancel={t("shell.cancel")}
-            onConfirm={() => send("confirm")} onCancel={() => send("cancel")} />
+          <ScreenStage
+            stageClass="@container/stage"
+            screen="paused"
+            veil="side"
+            mainClass="items-start justify-center gap-y-xl"
+            onAction={{ back: () => send("resume"), start: () => send("resume") }}
+            footer={() => (
+              <ScreenFooter
+                hints={[
+                  { action: "confirm", label: t("screen.common.select") },
+                  { action: "back", label: t("screen.pause.resume"), onPress: () => send("resume") },
+                ]}
+              />
+            )}
+          >
+            <View class="gap-y-xs">
+              <Text role="heading" level={1} class={`text-display-xl ${packClass("Screen", "heading")}`}>{t("screen.pause.title")}</Text>
+              <Text class={packClass("Screen", "note")}>{t("screen.pause.Played", { played: formatDuration(played()) })}</Text>
+            </View>
+            <MenuList wrap label={t("screen.pause.title")}>
+              <MenuEntry id="resume" label={t("screen.pause.resume")} size="md" autofocus onPress={() => send("resume")} />
+              <MenuEntry id="settings" label={t("screen.pause.settings")} size="md" onPress={() => send("settings")} />
+              <Show when={hasFlow()}>
+                <MenuEntry id="flowchart" label={t("screen.flow-chart.title")} size="md" onPress={() => send("flowchart")} />
+                <Show when={flow().hasChapters}>
+                  <MenuEntry id="chapters" label={t("screen.flow-chapters.title")} size="md" onPress={() => send("chapters")} />
+                </Show>
+                <Show when={flow().hasEndings}>
+                  <MenuEntry id="gallery" label={t("screen.flow-gallery.title")} size="md" onPress={() => send("gallery")} />
+                </Show>
+              </Show>
+              <Show when={canSave()}>
+                <MenuEntry id="save" label={t("screen.pause.save")} size="md" onPress={() => send("save-menu")} />
+                <MenuEntry id="load" label={t("screen.pause.load")} size="md" onPress={() => send("load-menu")} />
+              </Show>
+              <MenuEntry id="controls" label={t("screen.pause.controls")} size="md" onPress={() => send("controls")} />
+              <MenuEntry id="quit-to-menu" label={t("screen.pause.quitToMenu")} size="md" danger minor onPress={() => send("ask", "quit-to-menu")} />
+            </MenuList>
+          </ScreenStage>
+          <Dialog
+            open={confirm() === "quit-to-menu"}
+            title={t("shell.quitToMenu")}
+            description={t("shell.quitToMenu.about")}
+            onClose={() => send("cancel")}
+            actions={
+              <>
+                <Button variant="neutral" onPress={() => send("cancel")}><Text>{t("shell.cancel")}</Text></Button>
+                <Button variant="danger" autofocus onPress={() => send("confirm")}><Text>{t("shell.quitToMenu.confirm")}</Text></Button>
+              </>
+            }
+          />
         </View>
       </Show>
       <Show when={open("flowchart")}>
         <View class={layer("flowchart")} modal focusGroup="stop" focusMemory>
-          <FlowChartScreen id="flow-chart"
+          <FlowChartPanel id="flow-chart"
             nodes={chartNodes()} links={chartLinks()} view={chartView()}
             zoom={flow().zoom} panX={flow().panX} panY={flow().panY}
             selected={flow().selectedNode} detail={selectedDetail().detail} canPlay={selectedDetail().canPlay}
@@ -212,21 +272,21 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
       </Show>
       <Show when={open("chapters")}>
         <View class={layer("chapters")} modal focusGroup="stop" focusMemory>
-          <FlowChaptersScreen chapters={chapterRows()} selected={flow().selectedChapter}
+          <FlowChaptersPanel chapters={chapterRows()} selected={flow().selectedChapter}
             onSelect={(_, key) => { if (key) send("flow-chapter", key); }}
             onBack={() => send("back")} />
         </View>
       </Show>
       <Show when={open("gallery")}>
         <View class={layer("gallery")} modal focusGroup="stop" focusMemory>
-          <FlowGalleryScreen endings={endingRows()} selected={flow().selectedEnding}
+          <FlowGalleryPanel endings={endingRows()} selected={flow().selectedEnding}
             onSelect={(_, key) => { if (key) send("flow-ending", key); }}
             onBack={() => send("back")} />
         </View>
       </Show>
       <Show when={open("settings")}>
         <View class={layer("settings")} modal focusGroup="stop" focusMemory>
-          <SettingsScreen note="" pages={[{ id: "general", name: t("shell.general") }]} page="general" pending={false}
+          <SettingsPanel note="" pages={[{ id: "general", name: t("shell.general") }]} page="general" pending={false}
             entries={[
               { id: "volume", page: "general", name: t("shell.volume"), description: t("shell.volume.about"), kind: "range", value: settings().volume, min: 0, max: 1, step: 0.05 },
               { id: "music", page: "general", name: t("shell.music"), description: t("shell.music.about"), kind: "range", value: settings().music, min: 0, max: 1, step: 0.05 },
@@ -243,25 +303,25 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
         <View class={layer("loading")} modal focusGroup="stop" focusMemory>
           {/* The stage bundle can land after setup (a web build fetches it): the
               film then starts from Continue, as og.flow.start runs outside a system. */}
-          <LoadingScreen keyArt={keyArt()} place={shellConfig.name} tip={t("shell.tip")} progress={loading().progress}
+          <LoadingPanel keyArt={keyArt()} place={shellConfig.name} tip={t("shell.tip")} progress={loading().progress}
             ready={loading().progress >= 1} waits={loading().progress >= 1 && !loading().film} onContinue={() => beginFilm(world)} />
         </View>
       </Show>
       <Show when={open("controls")}>
         <View class={layer("controls")} modal focusGroup="stop" focusMemory>
-          <ControlsScreen bindings={bindings()} listening={listening()} hidePad={shellConfig.input === "touch"}
+          <ControlsPanel bindings={bindings()} listening={listening()} hidePad={shellConfig.input === "touch"}
             onRebind={(_, id, device) => send("rebind", `${id}:${device}`)} onReset={() => send("reset-bindings")} onBack={() => send("back")} />
         </View>
       </Show>
       <Show when={open("credits")}>
         <View class={layer("credits")} modal focusGroup="stop" focusMemory>
-          <CreditsScreen sections={[]} offset={credits()} keyArt={backdrop()} logo={art().logo as Texture | 0}
+          <CreditsPanel sections={[]} offset={credits()} keyArt={backdrop()} logo={logo()} name={shellConfig.name}
             onFaster={() => send("faster")} onBack={() => send("back")} />
         </View>
       </Show>
       <Show when={open("save") || open("load")}>
         <View class={view() === "save" || view() === "load" ? "absolute inset-0" : "hidden"} modal focusGroup="stop" focusMemory>
-          <SaveLoadScreen mode={view()} selected="progress"
+          <SaveLoadPanel mode={view()} selected="progress"
             slots={[{ id: "progress", title: shellConfig.name, place: "", played: slot().played, date: "", auto: false, empty: !saved(), thumb: keyArt() }]}
             onBack={() => send("back")} onSelect={() => {}}
             onSave={() => send("save")} onLoad={() => send("load")} />

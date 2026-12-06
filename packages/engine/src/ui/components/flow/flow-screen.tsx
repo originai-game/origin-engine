@@ -1,9 +1,9 @@
 import { og, type Entity, type FlowView, type Texture } from "@origingame/engine";
 import { Image, Show, Text, View, createMemo, packClass, t, useClock, useWorld, type UiEvent } from "@origingame/engine/ui";
-import { Progress } from "../controls/progress";
-import { Button } from "../controls/button";
+import { Progress } from "../../controls/progress";
+import { Button } from "../../controls/button";
 import { FlowChoices, type VideoBox } from "./flow-choices";
-import { Subtitles } from "./subtitles";
+import { Subtitles } from "../hud/subtitles";
 import "./flow-screen.en.strings.ts";
 
 export interface FlowPictureProps {
@@ -211,6 +211,8 @@ export function FlowScreen(props: FlowScreenProps) {
     </View>
   );
 }
+
+export const ground = "screen";
 
 export const fixtures: Record<string, Partial<FlowPictureProps>> = {
   default: { picture: 0, previous: 0, mix: 1, letterbox: true, onSkip: () => {} },

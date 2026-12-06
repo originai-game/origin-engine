@@ -1,12 +1,12 @@
 import {For, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
-import { Art } from "../controls/art";
-import { ScreenFooter } from "../layout/screen-chrome";
-import { ScreenStage } from "../layout/screen-stage";
+import { ScreenFooter } from "../../layout/screen-chrome";
+import { ScreenStage } from "../../layout/screen-stage";
+import { Wordmark } from "../base/wordmark";
 import { engineCredits } from "./engine-credits";
 import "./credits.en.strings.ts";
 
-export interface CreditsScreenProps {
+export interface CreditsPanelProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
   /** The sections in order: { id, title, names: [{ id, name, role }] } (role empty: the name alone; more than three names: two columns). The engine's own credits (its art's authors) follow them. */
@@ -40,7 +40,7 @@ export interface CreditsScreenProps {
  *
  * Also known as: end credits, credits roll, staff roll, scrolling credits, acknowledgements, attributions.
  */
-export function CreditsScreen(props: CreditsScreenProps) {
+export function CreditsPanel(props: CreditsPanelProps) {
   return (
     <ScreenStage
       stageClass="@container/credits-stage"
@@ -62,11 +62,7 @@ export function CreditsScreen(props: CreditsScreenProps) {
     >
       <View class="relative @Layout.fill w-full overflow-hidden mask-[linear-gradient(to_bottom,transparent,black_6%,black_80%,transparent_90%)]">
         <View class="absolute top-0 inset-x-0 items-center gap-y-section pt-section pb-section px-xl" style={{ translate: `0 ${-props.offset}px` }}>
-          <Show when={props.logo === 0} fallback={<Art class="w-full max-w-pane-sm aspect-12/5 h-auto object-contain" kind="logo" src={props.logo} />}>
-            <Show when={props.name}>
-              <Text class={`text-center max-w-full text-display-2xl ${packClass("Title", "wordmark")} @max-md/credits-body:text-display-xl`}>{props.name}</Text>
-            </Show>
-          </Show>
+          <Wordmark logo={props.logo} name={props.name} size="compact" />
           <For each={[...props.sections, ...engineCredits.map((s) => ({ ...s, title: t(s.title) }))]}>
             {(s) => (
             <View class="w-full max-w-pane-lg items-center text-center gap-y-lg">
@@ -104,7 +100,9 @@ export function CreditsScreen(props: CreditsScreenProps) {
   );
 }
 
-export const fixtures: Record<string, Partial<CreditsScreenProps>> = {
+export const ground = "screen";
+
+export const fixtures: Record<string, Partial<CreditsPanelProps>> = {
   default: {
     keyArt: 0,
     logo: 0,

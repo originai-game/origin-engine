@@ -1,13 +1,13 @@
 import type { Texture } from "@origingame/engine";
 import { Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
-import { Spinner } from "../components/base/spinner";
-import { Button } from "../controls/button";
-import { InputGlyph } from "../controls/input-glyph";
-import { Progress } from "../controls/progress";
-import { ScreenStage } from "../layout/screen-stage";
+import { Spinner } from "../base/spinner";
+import { Button } from "../../controls/button";
+import { InputGlyph } from "../../controls/input-glyph";
+import { Progress } from "../../controls/progress";
+import { ScreenStage } from "../../layout/screen-stage";
 import "./loading.en.strings.ts";
 
-export interface LoadingScreenProps {
+export interface LoadingPanelProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
   /** What it stands on: the key art's texture (og.load.texture), 0 for the pack's designed ground, or "scene" for the running scene (a level streaming in behind it). */
@@ -43,7 +43,7 @@ export interface LoadingScreenProps {
  *
  * Also known as: load screen, loading tips, level loading, transition screen, progress screen, travel screen.
  */
-export function LoadingScreen(props: LoadingScreenProps) {
+export function LoadingPanel(props: LoadingPanelProps) {
   const percent = () => (props.progress <= 0 ? 0 : props.progress >= 1 ? 1 : props.progress) * 100;
   return (
     <ScreenStage
@@ -133,7 +133,9 @@ export function LoadingScreen(props: LoadingScreenProps) {
 
 const press = () => {};
 
-export const fixtures: Record<string, Partial<LoadingScreenProps>> = {
+export const ground = "screen";
+
+export const fixtures: Record<string, Partial<LoadingPanelProps>> = {
   default: { keyArt: 0, place: "The Sunken Archive", progress: 0.62, ready: false, tip: "Dodging through an attack at the last moment slows time for a breath.", waits: true, onNextTip: press },
   ready: { keyArt: 0, place: "The Sunken Archive", progress: 1, ready: true, tip: "Dodging through an attack at the last moment slows time for a breath.", waits: true, onContinue: press, onNextTip: press },
 };

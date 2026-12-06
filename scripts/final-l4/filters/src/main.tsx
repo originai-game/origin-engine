@@ -1,13 +1,13 @@
 // The UI filter scenes the final L4 pass shoots and times (scripts/final-l4-pass.sh filters):
 // glass (backdrop blur over busy ground), shadows (blur, drop shadow and float shadow on cards,
-// text and a turned box), spotlight (TutorialScreen's shade with its round hole) and minimap
+// text and a turned box), spotlight (a dim scrim with a round hole) and minimap
 // (MinimapView's round clip). `scene:<name>` mounts one; `scene:all` mounts the four in quarters
 // of the screen; `scene:hud` is the filter plan's §6 HUD, which the budget is measured on. A second argument `plain` draws the same nodes with no filter
 // classes, the off side of `og cost`.
 import { og, type World } from "@origingame/engine";
 import { Text, View, mount } from "@origingame/engine/ui";
 import { MinimapView } from "@origingame/engine/ui/components/world/minimap-view.tsx";
-import { TutorialScreen } from "@origingame/engine/ui/screens/tutorial.tsx";
+import { Panel } from "@origingame/engine/ui/controls/panel.tsx";
 
 type Fx = { on: boolean };
 const fx = (p: Fx, cls: string) => (p.on ? cls : "");
@@ -59,7 +59,12 @@ function Spotlight(p: Fx) {
   return (
     <View class="relative size-full bg-bg-subtle">
       <View name="dodge" class="absolute left-1/4 top-1/5 size-24 rounded-full border-2 border-rim-strong bg-card shadow-float" />
-      <TutorialScreen step={3} steps={5} target={p.on ? "dodge" : ""} title="Your dodge" text="This is your dodge. Press it just before an attack lands." waits texture={0} x={64} y={120} />
+      <View class={`absolute inset-0 ${p.on ? "bg-scrim" : ""}`} spotlight={p.on ? "dodge" : undefined} />
+      <View class="absolute left-16 top-32 w-pane-xs">
+        <Panel title="Your dodge">
+          <Text class="text-fg-muted">This is your dodge. Press it just before an attack lands.</Text>
+        </Panel>
+      </View>
     </View>
   );
 }

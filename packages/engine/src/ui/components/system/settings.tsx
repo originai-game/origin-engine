@@ -1,17 +1,17 @@
 import { og, type Texture } from "@origingame/engine";
 import { For, Icon, Scroll, Show, Text, View, apiEvent, createEffect, createSignal, onCleanup, packClass, t, useClock, useWorld, type UiEvent } from "@origingame/engine/ui";
-import { Art } from "../controls/art";
-import { Button } from "../controls/button";
-import { HintBar, type HintEntry } from "../controls/hint-bar";
-import { InputGlyph } from "../controls/input-glyph";
-import { OptionCycle } from "../controls/option-cycle";
-import { Progress } from "../controls/progress";
-import { Slider } from "../controls/slider";
-import { Switch } from "../controls/switch";
-import { Tab, Tabs } from "../controls/tabs";
-import { RowCursor } from "../controls/row-cursor";
-import { Panel } from "../controls/panel";
-import { ScreenStage } from "../layout/screen-stage";
+import { Art } from "../../controls/art";
+import { Button } from "../../controls/button";
+import { HintBar, type HintEntry } from "../../controls/hint-bar";
+import { InputGlyph } from "../../controls/input-glyph";
+import { OptionCycle } from "../../controls/option-cycle";
+import { Progress } from "../../controls/progress";
+import { Slider } from "../../controls/slider";
+import { Switch } from "../../controls/switch";
+import { Tab, Tabs } from "../../controls/tabs";
+import { RowCursor } from "../../controls/row-cursor";
+import { Panel } from "../../controls/panel";
+import { ScreenStage } from "../../layout/screen-stage";
 import "./settings.en.strings.ts";
 
 export interface SettingsEntry {
@@ -45,9 +45,11 @@ export interface SettingsEntry {
   preview?: Texture | 0;
 }
 
-export interface SettingsScreenProps {
-  /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
+export interface SettingsPanelProps {
+  /** Classes after the panel's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
+  /** Render the settings panel directly without a full-screen `ScreenStage` wrapper, for embedding inside a custom screen or tabbed container; default false. */
+  embedded?: boolean | undefined;
   /** A line under the details column (Some changes apply after a restart); empty: none. */
   note: string;
   /** The settings' pages as a keyed collection of { id, name, icon? (atlas name) }; tabs show only with more than one. */
@@ -104,7 +106,7 @@ function settingIcon(kind: string): string {
  *
  * Also known as: options menu, preferences, configuration, game options, audio video settings, key rebinding, control remapping.
  */
-export function SettingsScreen(props: SettingsScreenProps) {
+export function SettingsPanel(props: SettingsPanelProps) {
   const listening = createSignal("");
   const world = useWorld(), clock = useClock();
   let bindingEvent: UiEvent | undefined;
@@ -228,24 +230,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
     </View>
   );
 
-  return (
-    <ScreenStage
-      stageClass="@container/settings-stage"
-      screen="settings"
-      arrangement="center"
-      measure="xl"
-      veil="full"
-      class={props.class}
-      mainClass="@Layout.fill max-h-full transition duration-base ease-out starting:opacity-0 starting:translate-y-lg"
-      onAction={{
-        back,
-        cancel: revert,
-        tabPrev: (e) => stepPage(e, -1),
-        tabNext: (e) => stepPage(e, 1),
-        rotate: defaults,
-        details: apply,
-      }}
-    >
+  const panel = () => (
       <Panel
         class="@Layout.fill w-full min-h-0"
         title={t("screen.settings.title")}
@@ -398,14 +383,48 @@ export function SettingsScreen(props: SettingsScreenProps) {
           {details()}
         </Show>
       </Panel>
-    </ScreenStage>
+  );
+
+  const actionMap = {
+    back,
+    cancel: revert,
+    tabPrev: (e: UiEvent) => stepPage(e, -1),
+    tabNext: (e: UiEvent) => stepPage(e, 1),
+    rotate: defaults,
+    details: apply,
+  };
+
+  return (
+    <Show
+      when={!props.embedded}
+      fallback={
+        <View class={`@container/settings-stage @Layout.fill w-full min-h-0 ${props.class ?? ""}`} onAction={actionMap}>
+          {panel()}
+        </View>
+      }
+    >
+      <ScreenStage
+        stageClass="@container/settings-stage"
+        screen="settings"
+        arrangement="center"
+        measure="xl"
+        veil="full"
+        class={props.class}
+        mainClass="@Layout.fill max-h-full transition duration-base ease-out starting:opacity-0 starting:translate-y-lg"
+        onAction={actionMap}
+      >
+        {panel()}
+      </ScreenStage>
+    </Show>
   );
 }
 
 /** The fixtures' handler: a row is drawn only where the game passes one. */
 const press = () => {};
 
-export const fixtures: Record<string, Partial<SettingsScreenProps>> = {
+export const ground = "screen";
+
+export const fixtures: Record<string, Partial<SettingsPanelProps>> = {
   default: {
     note: "Some changes apply after a restart.",
     pages: [

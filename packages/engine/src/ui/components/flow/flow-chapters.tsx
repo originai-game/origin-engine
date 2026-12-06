@@ -1,14 +1,14 @@
 import {Scroll, For, Icon, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
-import { EmptyState } from "../components/base/empty-state";
-import { Art } from "../controls/art";
-import { Button } from "../controls/button";
-import { HintBar } from "../controls/hint-bar";
-import { Panel } from "../controls/panel";
-import { ScreenStage } from "../layout/screen-stage";
+import { EmptyState } from "../base/empty-state";
+import { Art } from "../../controls/art";
+import { Button } from "../../controls/button";
+import { HintBar } from "../../controls/hint-bar";
+import { Panel } from "../../controls/panel";
+import { ScreenStage } from "../../layout/screen-stage";
 import "./flow-chapters.en.strings.ts";
 
-export interface FlowChaptersScreenProps {
+export interface FlowChaptersPanelProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
   /** The chapters, in order (og.flow.load's chapters): keyed rows of { id, title, thumb (texture: the chapter's save's poster), locked (not reached yet: no save to play from) }. */
@@ -30,7 +30,7 @@ export interface FlowChaptersScreenProps {
  *
  * Also known as: chapter select, scene select, level select, episode select, story chapters, replay chapter.
  */
-export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
+export function FlowChaptersPanel(props: FlowChaptersPanelProps) {
   return (
     <ScreenStage stageClass="@container/flow-chapters-stage"
       screen="flow-chapters"
@@ -106,7 +106,9 @@ export function FlowCardArt(props: { index: number; children?: JSX.Element }) {
   );
 }
 
-export const fixtures: Record<string, Partial<FlowChaptersScreenProps>> = {
+export const ground = "screen";
+
+export const fixtures: Record<string, Partial<FlowChaptersPanelProps>> = {
   default: {"selected":"c2","chapters":[{"id":"c1","title":"1 · The kitchen","thumb":0,"locked":false},{"id":"c2","title":"2 · The hall","thumb":0,"locked":false},{"id":"c3","title":"3 · The stairs","thumb":0,"locked":false},{"id":"c4","title":"4 · The cellar","thumb":0,"locked":false},{"id":"c5","title":"5 · The lighthouse","thumb":0,"locked":true},{"id":"c6","title":"6 · Dawn","thumb":0,"locked":true}]},
 };
 

@@ -264,7 +264,11 @@ export function createProject(options: CreateOptions): Created {
   if (!english) throw new Error("scaffold has no base/strings/shell.en table");
   const builtinTables = readStringTables(template, true);
   const chinese: Record<string, string> = {
-    "shell.pause": "暂停", "shell.general": "通用", "shell.volume": "主音量", "shell.textScale": "文字大小",
+    "shell.back": "返回", "shell.continue": "继续游戏", "shell.controls": "操作设置", "shell.credits": "制作人员",
+    "shell.loadGame": "读取存档", "shell.newGame": "新游戏", "shell.pause": "暂停", "shell.paused": "已暂停",
+    "shell.played": "已游玩 {played}", "shell.pressStart": "按任意键开始", "shell.resume": "继续游玩",
+    "shell.saveGame": "保存游戏", "shell.select": "选择", "shell.settings": "设置", "shell.tapStart": "轻触开始",
+    "shell.general": "通用", "shell.volume": "主音量", "shell.textScale": "文字大小",
     "shell.reducedMotion": "减少动态效果", "shell.language": "语言", "shell.saved": "进度已保存",
     "shell.failed": "未能完成请求，请重试。", "shell.busy": "请稍候…",
     "shell.volume.about": "整个游戏的音量。", "shell.music": "音乐音量", "shell.music.about": "音乐的音量。",
@@ -283,10 +287,10 @@ export function createProject(options: CreateOptions): Created {
     read(english.entries);
     const isSimplifiedZh = /^zh(?:$|[-_])/i.test(locale) && !/(?:^|[-_])(hant|tw|hk|mo)(?:$|[-_])/i.test(locale);
     for (const table of [
-      "screens/title", "screens/main-menu", "screens/pause", "screens/settings",
-      "screens/save-load", "screens/confirm", "screens/loading", "screens/controls", "screens/credits",
-      "screens/results", "screens/game-over",
-      "screens/flow-screen", "screens/flow-choices", "screens/flow-chart", "screens/flow-chapters", "screens/flow-gallery",
+      "components/system/settings", "components/system/save-load", "components/system/loading",
+      "components/system/controls", "components/system/credits",
+      "components/flow/flow-screen", "components/flow/flow-choices", "components/flow/flow-chart",
+      "components/flow/flow-chapters", "components/flow/flow-gallery",
       "components/panels/node-graph",
       "components/hud/touch-controls", "components/hud/stat-bar", "components/hud/ammo-counter",
       "components/hud/crosshair", "components/hud/quest-tracker", "components/hud/combo",

@@ -483,31 +483,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "focus-visible:ring-regular focus-visible:ring-focus",
     ),
     (
-        "GameOver.best",
-        "the best score plate under the score: muted, or gold and glowing on a new best",
-        "@Type.label @Type.stage text-xl text-stage-muted data-new:text-hud-accent data-new:animate-breathe",
-    ),
-    (
-        "GameOver.offer",
-        "the revive offer: a dark board edged in the defeat colour",
-        "@Surface.plate inset-ring-regular inset-ring-danger/70",
-    ),
-    (
-        "GameOver.rule",
-        "the red rules above and below the defeat title",
-        "h-line-thick bg-linear-to-r from-transparent via-stage-danger to-transparent",
-    ),
-    (
-        "GameOver.stat",
-        "a stat tile of the run",
-        "@Type.figure @Type.stage text-3xl",
-    ),
-    (
-        "GameOver.title",
-        "the defeat title, huge in the stage's danger colour",
-        "@Type.title @Type.stage text-display-3xl text-stage-danger",
-    ),
-    (
         "Credits.heading",
         "a credits section's heading: large display type in gold over the key art",
         "@Type.title @Type.stage text-hud-accent tracking-xl whitespace-nowrap",
@@ -521,71 +496,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Credits.role",
         "a person's role over their name in the credits",
         "@Type.kicker text-stage-muted text-shadow-lift",
-    ),
-    (
-        "Splash.dot",
-        "a mark's dot under the splash: lit and long for the mark showing",
-        "@Surface.track data-on:w-md data-on:@Surface.fill",
-    ),
-    (
-        "Splash.glow",
-        "the light that blooms behind a splash mark",
-        "bg-radial from-accent/30 to-transparent to-60%",
-    ),
-    (
-        "Splash.sheen",
-        "the sheen that sweeps once across a splash mark",
-        "bg-linear-to-r from-transparent via-fx-sheen/60 to-transparent",
-    ),
-    (
-        "ResultsStage.grade-letter",
-        "the grade's letter on its medallion: gold, red on a loss",
-        "@Type.figure text-accent-fill-fg group-data-outcome-lost/results-stage:text-danger-fill-fg",
-    ),
-    (
-        "ResultsStage.medallion",
-        "the grade's octagon medallion, stamped in after the verdict: gold and glowing, red on a loss",
-        "@Surface.face @Surface.face.accent shadow-glow-lg shadow-accent/50 group-data-outcome-lost/results-stage:@Surface.face.danger group-data-outcome-lost/results-stage:via-danger group-data-outcome-lost/results-stage:shadow-danger/50",
-    ),
-    (
-        "ResultsStage.rule",
-        "the rules above and below the verdict",
-        "h-line-thick bg-linear-to-r from-transparent via-accent to-transparent group-data-outcome-lost/results-stage:via-danger",
-    ),
-    (
-        "ResultsStage.verdict",
-        "the verdict (Victory, Defeat) in huge display type: gold on a win, red on a loss",
-        "@Type.title @Type.stage text-display-2xl leading-flat group-data-outcome-won/results-stage:text-hud-accent group-data-outcome-lost/results-stage:text-stage-danger",
-    ),
-    (
-        "Leaderboard.portrait",
-        "a player's portrait medallion, rimmed gold, silver or bronze on the podium",
-        "@Surface.slot rounded-full text-fg-muted data-[rank=1]:@Surface.slot.selected",
-    ),
-    (
-        "Leaderboard.rank",
-        "a rank figure in the list",
-        "@Type.figure text-xl text-fg-muted data-[rank=1]:text-gold-fg data-[rank=2]:text-silver-fg data-[rank=3]:text-bronze-fg",
-    ),
-    (
-        "Leaderboard.row",
-        "a ranked row: a dark plate, the player's own lit in the accent, promotion and demotion edged",
-        "@Surface.row transition duration-control hover:bg-hover focus-visible:@Focus.ring data-selected:@Surface.row.selected data-you:@Surface.row.selected data-you:text-fg data-promote:inset-shadow-bar data-promote:text-fg data-demote:text-fg-subtle",
-    ),
-    (
-        "Leaderboard.score",
-        "a score figure",
-        "@Type.figure text-end whitespace-nowrap text-fg",
-    ),
-    (
-        "ModeSelect.art",
-        "the bright glow behind a mode's medallion when it has no picture; grey when locked",
-        "bg-radial from-fg/10 via-transparent to-transparent to-75% group-data-selected/mode:from-accent/35 group-data-locked/mode:from-transparent",
-    ),
-    (
-        "ModeSelect.medallion",
-        "a mode's icon medallion: a lit accent hex, gold when chosen, steel when locked",
-        "@Surface.face text-fg transition duration-base group-hover/mode:scale-105 group-data-selected/mode:@Surface.face.accent group-data-selected/mode:shadow-glow group-data-selected/mode:shadow-accent/50 group-data-locked/mode:text-fg-subtle group-data-locked/mode:brightness-75",
     ),
     (
         "Controls.action",
@@ -611,11 +521,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "SaveLoad.slot",
         "a save slot's row: type and its picture on the stage, not a card, dim until it is the current one (data-current), which the MenuList.indicator stands behind",
         "@Surface.plate text-fg-muted transition duration-control hover:brightness-110 focus-visible:@Focus.ring data-current:text-fg data-current:inset-ring-accent-border",
-    ),
-    (
-        "Tutorial.pip",
-        "a step segment of a tutorial's progress: lit for steps done",
-        "@Surface.track data-on:@Surface.fill",
     ),
     (
         "Panel.window",
@@ -715,56 +620,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.stage text-stroke-2 @Type.kicker text-hud-accent text-base tracking-xl",
     ),
     (
-        "MainMenu.name",
-        "the player's name on the plate at the top end",
-        "@Type.label @Type.stage text-xl",
-    ),
-    (
-        "MainMenu.wallet",
-        "a currency's well under the player's name",
-        "@Surface.well rounded-capsule gap-1.5 h-7 ps-1 pe-2.5",
-    ),
-    (
-        "MainMenu.amount",
-        "a currency's amount in its well",
-        "@Type.figure text-base",
-    ),
-    (
-        "MainMenu.level",
-        "the level's tag at the portrait's foot",
-        "@Surface.tag @Type.figure text-xs text-accent-ink px-1.5 py-0.5",
-    ),
-    (
-        "MainMenu.news",
-        "the news plate at the bottom end; it lifts when pressable",
-        "@Surface.plate transition duration-control hover:brightness-110 focus-visible:@Focus.ring",
-    ),
-    (
-        "MainMenu.news-art",
-        "the news picture's well across the plate's top",
-        "@Surface.well rounded-none",
-    ),
-    (
-        "MainMenu.news-shade",
-        "the shade that fades the picture into the plate",
-        "bg-linear-to-t from-plate-lo via-transparent to-transparent pointer-events-none",
-    ),
-    (
-        "MainMenu.news-badge",
-        "the badge over the news picture (Live)",
-        "@Surface.face @Surface.face.danger @Type.label text-xs h-6 px-2 rounded-control",
-    ),
-    (
-        "MainMenu.news-title",
-        "the news line under its kicker",
-        "@Type.title normal-case tracking-normal text-2xl text-shadow-none leading-tight",
-    ),
-    (
-        "MainMenu.news-dot",
-        "a news slide's segment; the lit one is filled",
-        "@Surface.track data-on:@Surface.fill",
-    ),
-    (
         "Title.shade",
         "the soft shade at the screen's middle, under the lockup",
         "bg-radial from-stage/70 via-scrim/45 via-45% to-transparent to-85%",
@@ -808,61 +663,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Hero.frame.primary",
         "the face of the one big action at rest: the accent",
         "@Surface.face.accent",
-    ),
-    (
-        "GameOver.stat-label",
-        "what a run figure counts, under it",
-        "@Type.kicker text-stage-muted text-shadow-lift",
-    ),
-    (
-        "GameOver.stat-icon",
-        "the icon before a run figure",
-        "text-stage-muted",
-    ),
-    (
-        "GameOver.stat-rule",
-        "the upright rule between two run figures",
-        "bg-linear-to-b from-transparent via-border-strong to-transparent",
-    ),
-    (
-        "GameOver.offer-title",
-        "the revive offer's question",
-        "@Type.label text-lg text-fg",
-    ),
-    (
-        "ModeSelect.card",
-        "a mode's socket; the selected one takes the gilt rim, a locked one stays put",
-        "@Surface.slot rounded-panel transition duration-control focus-visible:@Focus.ring hover:-translate-y-xxs data-selected:@Surface.slot.selected data-locked:hover:translate-y-0",
-    ),
-    (
-        "ModeSelect.ground",
-        "the ground behind a mode's picture or medallion",
-        "bg-linear-to-b from-stage-raised via-stage-surface to-stage",
-    ),
-    (
-        "ModeSelect.shade",
-        "the shade that lets a mode's words read over its picture",
-        "bg-linear-to-b from-transparent from-40% via-stage/70 via-70% to-stage",
-    ),
-    (
-        "ModeSelect.tag",
-        "a mode's small label in its corner (Ranked, New), or its lock",
-        "@Surface.tag @Type.label text-xs px-2 py-1",
-    ),
-    (
-        "ModeSelect.name",
-        "a mode's name",
-        "@Type.title @Type.stage leading-tight",
-    ),
-    (
-        "ModeSelect.line",
-        "a mode's line under its name",
-        "text-stage-fg text-shadow-lift",
-    ),
-    (
-        "ModeSelect.reason",
-        "why a mode is locked, with its lock",
-        "@Type.label text-sm text-warn text-shadow-lift",
     ),
     (
         "Settings.name",
@@ -925,104 +725,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-sm tabular-nums text-fg-muted",
     ),
     (
-        "Leaderboard.medal",
-        "the diamond under a top-three place: gilt, silver or bronze",
-        "rotate-45 rounded-control shadow-raise data-[rank=1]:bg-linear-to-b data-[rank=1]:from-accent-edge-hi data-[rank=1]:via-accent-active data-[rank=1]:to-accent-edge-lo data-[rank=2]:bg-linear-to-b data-[rank=2]:from-silver-hi data-[rank=2]:to-silver data-[rank=3]:bg-linear-to-b data-[rank=3]:from-bronze-hi data-[rank=3]:to-bronze",
-    ),
-    (
-        "Leaderboard.name",
-        "a player's name on their row and on the foot band",
-        "@Type.label text-lg text-fg",
-    ),
-    (
-        "Leaderboard.cut",
-        "the words on a league's promotion or demotion line",
-        "@Type.kicker data-[zone=promote]:text-success data-[zone=demote]:text-danger",
-    ),
-    (
-        "Leaderboard.cut-rule",
-        "a league's promotion or demotion line",
-        "h-px data-[zone=promote]:bg-success/60 data-[zone=demote]:bg-danger/60",
-    ),
-    (
-        "Leaderboard.league-name",
-        "the league's name on its banner",
-        "@Type.title text-2xl text-accent-ink",
-    ),
-    (
-        "Confirm.warning",
-        "the line that says confirming cannot be undone",
-        "@Type.label text-base text-danger",
-    ),
-    (
-        "Tutorial.spot",
-        "the shade over the rest of the screen while a step lights an element",
-        "data-lit:bg-scrim",
-    ),
-    (
-        "ResultsStage.level",
-        "the level's plate at the head of the progression",
-        "@Surface.face @Surface.face.accent",
-    ),
-    (
-        "ResultsStage.level-figure",
-        "the level's figure on its plate",
-        "@Type.figure text-accent-fill-fg",
-    ),
-    (
-        "ResultsStage.level-label",
-        "the level's words beside its bar",
-        "@Type.label text-lg text-fg",
-    ),
-    (
-        "ResultsStage.gained",
-        "the XP gained, at the bar's end",
-        "@Type.figure text-xl text-accent-ink",
-    ),
-    (
-        "Results.tag",
-        "a small label on a figure or a row (Best); its tone colours it",
-        "@Surface.tag @Type.label text-xs px-1.5 py-0.5 data-[tone=gold]:text-accent-ink data-[tone=success]:text-success data-[tone=danger]:text-danger data-[tone=warn]:text-warn",
-    ),
-    (
-        "Results.metric-label",
-        "what a metric counts, over its figure",
-        "@Type.kicker text-fg-muted",
-    ),
-    (
-        "Results.column",
-        "a board column's name",
-        "@Type.kicker text-fg-muted",
-    ),
-    (
-        "Results.cell",
-        "a board cell's words",
-        "font-semibold tabular-nums",
-    ),
-    (
-        "Results.heading",
-        "a section's heading on the results (Rewards)",
-        "@Type.label text-xl text-fg",
-    ),
-    (
-        "Results.amount",
-        "a reward's amount on its slot",
-        "@Type.figure text-base text-accent-ink text-shadow-lift",
-    ),
-    (
-        "Results.reward-name",
-        "a reward's name under its slot",
-        "font-semibold leading-snug text-fg",
-    ),
-    (
         "Screen.quiet",
         "quiet running text on the scene: lore, a legal line",
         "text-stage-muted text-shadow-lift",
-    ),
-    (
-        "Splash.figure",
-        "the boot progress figure over its track",
-        "@Type.figure @Type.stage",
     ),
     (
         "Subtitles.scrim",

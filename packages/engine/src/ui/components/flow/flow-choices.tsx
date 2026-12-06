@@ -1,7 +1,7 @@
 import { For, Show, Text, View, createMemo, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { CheckView, FlowView, QteView, TextSpan } from "@origingame/engine";
-import { Progress } from "../controls/progress";
-import { Button } from "../controls/button";
+import { Progress } from "../../controls/progress";
+import { Button } from "../../controls/button";
 import "./flow-choices.en.strings.ts";
 
 /** Rendered video rectangle in normalized surface fractions (`0..1`), as returned by `computeVideoBox`. */
@@ -306,6 +306,8 @@ const view = (pending: number | null, locked = false) => ({
   qtes: [{ choice: 2, kind: "hold", action: "confirm", direction: "", progress: 0.45, zoneStart: 0, zoneEnd: 0, grade: "", done: false }],
   previous: 0, mix: 1, paused: false, held: false, looping: false, buffering: false, bufferProgress: 1, fit: "cover", chapter: "", ending: "", ended: false,
 }) as unknown as FlowView;
+
+export const ground = "screen";
 
 export const fixtures: Record<string, Partial<FlowChoicesProps>> = {
   default: { view: view(1) },
