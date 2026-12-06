@@ -102,7 +102,7 @@ A built-in is in the catalogue because many kinds of game need what it does,
 or because it holds behaviour that is hard to get right: input and focus, world
 anchoring, timing, layout arithmetic. One built-in answers one function, and it
 is named and filed for that function (`base`, `hud`, `world`, `panels`, `card`,
-with `controls` and `screens`), never for a genre. The catalogue holds no genre
+`flow`, `system`, `layout`, and `controls`), never for a genre. The catalogue holds no genre
 copy of a generic component and no whole HUD of one genre. Each engine service
 (purchases, achievements, the player, friends and invites, the leaderboards)
 and each loop live games share (mail, the pass, daily rewards and quests, news,

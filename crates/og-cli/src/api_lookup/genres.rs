@@ -89,7 +89,6 @@ fn known(
     }
     for (name, body) in components {
         let kind = match group(body) {
-            Some("screens") => "screen",
             Some("controls") => "control",
             _ => "component",
         };
@@ -122,7 +121,7 @@ pub fn pages(
     let known = known(idl, files, components, behaviors);
     let mut groups: BTreeMap<&str, Vec<(&str, String)>> = BTreeMap::new();
     for (name, body) in components {
-        if let Some(group) = group(body).filter(|g| !matches!(*g, "screens" | "controls")) {
+        if let Some(group) = group(body).filter(|g| *g != "controls") {
             groups
                 .entry(group)
                 .or_default()
@@ -180,7 +179,7 @@ pub fn pages(
         for name in strings(&guide["ui"], "ui")? {
             let (kind, summary) = known
                 .get(name)
-                .filter(|(kind, _)| matches!(kind.as_str(), "component" | "screen" | "control"))
+                .filter(|(kind, _)| matches!(kind.as_str(), "component" | "control"))
                 .ok_or(format!(
                     "genre catalogue: {id} names the UI component `{name}`, which the engine does not have"
                 ))?;
@@ -188,7 +187,7 @@ pub fn pages(
         }
         let _ = write!(
             body,
-            "\nEvery built-in component, by what it is for: {every}. `og api list --kind component` lists them all, `og api list --kind screen` the screens and `og api list --kind behavior` what a component of the game's own is built from.\n"
+            "\nEvery built-in component, by what it is for: {every}. `og api list --kind component` lists them all, `og api list --kind control` the controls and `og api list --kind behavior` what a component of the game's own is built from.\n"
         );
         out.push(super::catalogue::page("genre", id, &body));
     }

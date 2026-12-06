@@ -121,7 +121,6 @@ impl CommandSpec {
                     "behavior",
                     "ui",
                     "file",
-                    "screen",
                     "control",
                     "layout",
                     "system",

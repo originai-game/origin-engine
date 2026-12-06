@@ -79,8 +79,10 @@ pub fn ui() -> StaticUi {
         opaque: false,
         ..UiElement::default()
     };
+    let mut menu = el("Menu", "", "", 0.0, 0.0);
+    menu.opaque = true;
     StaticUi(vec![
-        el("Menu", "", "", 0.0, 0.0),
+        menu,
         el("Start", "Menu", "Start game", 10.0, 10.0),
         el("Options", "Menu", "Options", 10.0, 60.0),
         el("Dialog", "", "", 200.0, 0.0),
