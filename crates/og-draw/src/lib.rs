@@ -33,7 +33,6 @@ pub use ui::{
     UiGlassShadow, UiGlassStyle, UiGlassWeight, UiGradient, UiGradientImage, UiGradientKind,
     UiGround, UiImage, UiJoin, UiLayer, UiLight, UiList, UiMask, UiMaterial, UiMaterialHandle,
     UiMode, UiOccluder, UiOrientation, UiPaint, UiPath, UiRepeat, UiShape, UiSpread, UiStop,
-    UiStroke, UiTransfer, UiVectorData, UiVectorDraw, UiVectorHandle, UiVectorPaint,
-    UiVectorStroke, UiVectorVertex, flatten_cubic, glam_vec2, kurbo_point, oklab, oklab_to_linear,
+    UiStroke, UiTransfer, flatten_cubic, glam_vec2, kurbo_point, oklab, oklab_to_linear,
     parse_svg_path, polylines, square_to_quad, ui_scrim,
 };

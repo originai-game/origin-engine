@@ -13,7 +13,6 @@ pub(crate) const KINDS: &[(&str, Kind)] = &[
     ("vfx", &vfx::VFX),
     ("sound", &audio::SOUND),
     ("texture-array", &texture_array::TEXTURE_ARRAY),
-    ("vector", &vector::VECTOR),
     ("sfx", &sfx::SFX),
     ("environment", &environment::ENVIRONMENT),
     ("icons", &icons::ICONS),

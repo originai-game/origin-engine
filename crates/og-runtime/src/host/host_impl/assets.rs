@@ -12,9 +12,6 @@ macro_rules! __og_host_bindings_assets {
             fn og_load_shader(&self, world: u32, path: String) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_load_shader(world, path))
             }
-            fn og_load_vector(&self, world: u32, path: String) -> Self::Bytes {
-                $crate::host_impl::answer::<Self, _>($crate::og_load_vector(world, path))
-            }
             fn og_load_ui_material(&self, world: u32, path: String) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_load_ui_material(world, path))
             }

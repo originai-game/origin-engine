@@ -46,7 +46,6 @@ pub(super) fn retained(
             | "og.SoundChunk"
             | "og.UiLayout"
             | "og.UiMaterial"
-            | "og.Vector"
             | "og.VideoChunk"
             | "og.WordDictionary"
     ) {
@@ -183,22 +182,6 @@ pub(super) fn retained(
         }
         "og.Rig2D" => {
             out.insert(bundle.rig2d(id, &bytes)?.texture);
-        }
-        "og.RiveArtboard" => {
-            fn assets(board: og_rive::Artboard, out: &mut BTreeSet<String>) {
-                out.extend(board.images.into_iter().map(|i| i.id));
-                out.extend(board.fonts.into_iter().map(|f| f.id));
-                for nested in board.nested {
-                    assets(nested, out);
-                }
-            }
-            let board = og_rive::decode(&bundle.rive_artboard(id, &bytes)?).map_err(|reason| {
-                LoadError::Invalid {
-                    path: id.into(),
-                    reason,
-                }
-            })?;
-            assets(board, &mut out);
         }
         "og.AnimGraph" => {
             let graph = bundle.animgraph(id, &bytes)?;

@@ -4,8 +4,6 @@
 use crate::registry::{SceneDef, Tier, Variant};
 
 mod compositing;
-#[cfg(not(target_arch = "wasm32"))]
-mod cooked;
 mod glass;
 mod ground;
 mod overlay;
@@ -33,7 +31,4 @@ pub const SCENES: &[SceneDef] = &[
 ];
 
 #[cfg(not(target_arch = "wasm32"))]
-pub const NATIVE: &[SceneDef] = &[
-    SceneDef::new("ui-vector", cooked::vector),
-    SceneDef::new("ui-rive", cooked::rive),
-];
+pub const NATIVE: &[SceneDef] = &[];

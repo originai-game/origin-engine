@@ -297,7 +297,6 @@ pub(crate) fn scan_with(
                         &texture::TEXTURE,
                         &font::FONT,
                         &audio::SOUND,
-                        &riv::RIVE,
                         &tilemap::TILEMAP,
                     ]
                     .contains(&kind) =>

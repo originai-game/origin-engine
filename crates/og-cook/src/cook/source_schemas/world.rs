@@ -75,10 +75,6 @@ pub(super) const KINDS: &[Kind] = &[
         schema: || source_data::IconSet::schema(),
     },
     Kind {
-        name: "vector",
-        schema: || source_data::VectorInput::schema(),
-    },
-    Kind {
         name: "texture-array",
         schema: || source_data::TextureArrayInput::schema(),
     },

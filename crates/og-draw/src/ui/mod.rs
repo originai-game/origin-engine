@@ -1394,74 +1394,6 @@ pub fn square_to_quad(quad: &[Vec2; 4]) -> Option<[[f32; 3]; 3]> {
     Some(m.map(|r| r.map(|v| v as f32)))
 }
 
-/// A scene's cooked vector ([`crate::RenderScene::add_ui_vector`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct UiVectorHandle(pub u32);
-
-impl UiVectorHandle {
-    pub fn index(self) -> usize {
-        self.0 as usize
-    }
-}
-
-/// A vector vertex: a position in the view box, the outline's outward
-/// normal there (zero inside), `aa` −1 on the fill's side of the edge
-/// (moved half a device pixel in, full coverage) and +1 on the fringe's
-/// outer side (half a pixel out, none), and the paint of its path.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct UiVectorVertex {
-    pub position: [f32; 2],
-    pub normal: [f32; 2],
-    pub aa: f32,
-    pub paint: u32,
-}
-
-/// A vector's line: a polyline drawn as an analytic [`UiGeometry::Polyline`].
-#[derive(Clone, Debug, PartialEq)]
-pub struct UiVectorStroke {
-    pub points: Vec<Vec2>,
-    pub closed: bool,
-    pub width: f32,
-    pub cap: UiCap,
-    pub join: UiJoin,
-    pub paint: u32,
-    /// Dash and gap (0: solid), view box units.
-    pub dash: [f32; 2],
-}
-
-/// A vector's paint: gradients' `from` and `to` in view box units.
-#[derive(Clone, Debug, PartialEq)]
-pub enum UiVectorPaint {
-    Solid([f32; 4]),
-    Gradient(UiGradient),
-}
-
-/// A cooked `type vector` (og-cook's `vector`): its fills as triangles with
-/// their antialiasing fringe, its strokes as polylines, in the view box
-/// `[x, y, width, height]`.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct UiVectorData {
-    pub view_box: [f32; 4],
-    pub vertices: Vec<UiVectorVertex>,
-    pub indices: Vec<u32>,
-    pub paints: Vec<UiVectorPaint>,
-    pub strokes: Vec<UiVectorStroke>,
-}
-
-/// A vector drawn with its view box fitted (contained, centred) into `rect`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct UiVectorDraw {
-    pub vector: UiVectorHandle,
-    pub rect: [f32; 4],
-    /// About the rectangle's centre, as [`UiShape::transform`].
-    pub transform: [f32; 4],
-    /// Multiplies every paint.
-    pub tint: [f32; 4],
-    pub layer: i32,
-    pub clip: Option<u32>,
-}
-
 /// The UI pass's content of one overlay. See the module documentation.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UiList {
@@ -1471,7 +1403,6 @@ pub struct UiList {
     pub shapes: Vec<UiShape>,
     pub clips: Vec<UiClip>,
     pub layers: Vec<UiLayer>,
-    pub vectors: Vec<UiVectorDraw>,
     /// The UI clock in seconds: patterns scroll and materials move by it.
     pub time: f32,
     pub occluders: Vec<UiOccluder>,
@@ -1494,7 +1425,7 @@ impl UiList {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.shape_count() == 0 && self.vectors.is_empty()
+        self.shape_count() == 0
     }
 
     /// Whether it reads the frame's depth (occluders, a projected layer's

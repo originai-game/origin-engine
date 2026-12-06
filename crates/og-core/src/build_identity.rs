@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 pub const ENGINE_LEN: usize = 64;
 
 /// Number of cook source areas tracked by [`cook`].
-pub const COOK_COUNT: usize = 19;
+pub const COOK_COUNT: usize = 18;
 
 const TEST_ENGINE: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 const TEST_COOK: [&str; COOK_COUNT] = [
@@ -33,7 +33,6 @@ const TEST_COOK: [&str; COOK_COUNT] = [
     "000000000000000f",
     "0000000000000010",
     "0000000000000011",
-    "0000000000000012",
 ];
 
 static ENGINE_ID: OnceLock<&'static str> = OnceLock::new();

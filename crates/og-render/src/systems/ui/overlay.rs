@@ -9,8 +9,8 @@
 use crate::RenderError;
 use crate::deferred::Deferred;
 use crate::scene::{Overlay, TextureArrayHandle, TextureHandle};
+use crate::ui::UiLayer;
 use crate::ui::build::{self as ub, ShapePipe, ShapeSource, UiGpu, UiTables};
-use crate::ui::{UiLayer, UiVectorData, UiVectorHandle};
 use glam::Vec2;
 use std::collections::HashMap;
 
@@ -54,14 +54,12 @@ pub(crate) enum OverlaySource {
     Array(TextureArrayHandle),
     /// UI shapes ([`crate::ui`]): instances of the UI buffer.
     Ui(ShapeSource),
-    /// A cooked vector's mesh, instanced from the UI buffer.
-    Vector(UiVectorHandle),
 }
 
 impl OverlaySource {
     /// Whether its instances are the UI buffer's.
     pub fn is_ui(self) -> bool {
-        matches!(self, OverlaySource::Ui(_) | OverlaySource::Vector(_))
+        matches!(self, OverlaySource::Ui(_))
     }
 
     /// Reads the blur pyramid of what is under it.
@@ -227,11 +225,10 @@ pub(crate) struct OverlayTarget {
 /// an uploaded texture array (`None`: not uploaded or removed). A sprite drawn
 /// from an array ([`Overlay::sprite_arrays`]) joins its array's run.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build<'a>(
+pub(crate) fn build(
     overlay: &Overlay,
     texture_count: usize,
     array_layers: impl Fn(TextureArrayHandle) -> Option<u32>,
-    vector: impl Fn(UiVectorHandle) -> Option<&'a UiVectorData>,
     panel_target: impl Fn(crate::TextureHandle) -> Option<crate::TargetTexture>,
     orientation: impl Fn(crate::TextureHandle) -> og_draw::UiOrientation,
     target: OverlayTarget,
@@ -351,47 +348,6 @@ pub(crate) fn build<'a>(
     };
     for (i, s) in ui.shapes().enumerate() {
         add_shape(&mut keyed, &mut uv, &mut tables, i, s, None)?;
-    }
-    for (i, d) in ui.vectors.iter().enumerate() {
-        let data = vector(d.vector).ok_or_else(|| {
-            RenderError::InvalidHandle(format!("ui vector draw {i}: vector {}", d.vector.0))
-        })?;
-        if !data.indices.is_empty() {
-            let base = tables.gradients.len() as u32;
-            for p in &data.paints {
-                match p {
-                    crate::ui::UiVectorPaint::Solid(c) => tables.solid(*c),
-                    crate::ui::UiVectorPaint::Gradient(g) => {
-                        tables.gradient(&ub::vector_gradient(g, data.view_box), None)
-                    }
-                };
-            }
-            if data.paints.is_empty() {
-                tables.solid([0.0, 0.0, 0.0, 1.0]);
-            }
-            let (clip, shape) = clip_rect(overlay, &heads, d.clip, &format!("ui vector {i}"))?;
-            let [x, y, w, h] = d.rect;
-            let mut g = UiGpu {
-                center_half: [x + 0.5 * w, y + 0.5 * h, 0.5 * w.max(0.0), 0.5 * h.max(0.0)],
-                xform: d.transform,
-                geo: data.view_box,
-                color: d.tint,
-                clip,
-                extra: [1.0, base as f32, 0.0, d.layer as f32],
-                ..Default::default()
-            };
-            g.kinds[3] = shape;
-            keyed.push((
-                target_of(d.layer, layers),
-                d.layer,
-                OverlaySource::Vector(d.vector),
-                uv.len() as u32,
-            ));
-            uv.push(g);
-        }
-        for (s, b) in ub::vector_strokes(d, data) {
-            add_shape(&mut keyed, &mut uv, &mut tables, i, &s, Some(b))?;
-        }
     }
     sprites += uv.len() as u32;
     let glyphs_from = keyed.len();
@@ -719,7 +675,6 @@ pub(crate) struct KeptOverlay {
     /// overlay is built into (its orientation, layers, a panel's size).
     pub revisions: u64,
     pub textures: usize,
-    pub vectors: usize,
 }
 
 impl OverlayRenderer {

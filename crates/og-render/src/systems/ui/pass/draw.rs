@@ -162,20 +162,6 @@ impl Renderer {
                     pass.set_bind_group(2, backdrop, &[]);
                     pass.draw(0..6, range);
                 }
-                OverlaySource::Vector(h) => {
-                    let Some(mesh) = self.ui.vectors.get(&(scene.id(), h.index())) else {
-                        continue;
-                    };
-                    let Some(pipeline) = ui.vector.get() else {
-                        continue;
-                    };
-                    pass.set_pipeline(pipeline);
-                    pass.set_bind_group(1, &self.sprite.white_sprite_group, &[]);
-                    pass.set_bind_group(2, backdrop, &[]);
-                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..mesh.count, 0, range);
-                }
             }
             draws += 1;
         }

@@ -8,7 +8,7 @@
 /// Exact source-derived SHA-256 identity of the engine build.
 pub const ENGINE: &str = env!("OG_BUILD_ID");
 
-/// Content hashes of the cook's 19 source areas, never hand-bumped revisions.
+/// Content hashes of the cook's 18 source areas, never hand-bumped revisions.
 pub const COOK: [&str; og_core::build_identity::COOK_COUNT] = [
     env!("OG_BUILD_BLOB"),
     env!("OG_BUILD_TEXTURE"),
@@ -18,7 +18,6 @@ pub const COOK: [&str; og_core::build_identity::COOK_COUNT] = [
     env!("OG_BUILD_AUDIO"),
     env!("OG_BUILD_FONT"),
     env!("OG_BUILD_VIDEO"),
-    env!("OG_BUILD_VECTOR"),
     env!("OG_BUILD_SCENE"),
     env!("OG_BUILD_DATA"),
     env!("OG_BUILD_NAV"),

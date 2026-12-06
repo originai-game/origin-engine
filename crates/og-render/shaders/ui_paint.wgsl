@@ -75,14 +75,12 @@ struct PaintGpu {
 @group(0) @binding(2) var<storage, read> gradients: array<vec4<f32>>;
 // Two entries a stop: its colour (linear, straight), then its offset in x.
 @group(0) @binding(3) var<storage, read> stops: array<vec4<f32>>;
-// The built-in icons' segments, a b in their 24-unit space.
-@group(0) @binding(4) var<storage, read> segments: array<vec4<f32>>;
 // Paint-time transforms, two entries each: CSS's matrix a b c d, then e f;
 // a data texture (data_texture.rs) the vertex stage reads.
-@group(0) @binding(5) var transforms: texture_2d<f32>;
-// The quads as a fragment-only storage buffer (4 FS storage buffers total,
+@group(0) @binding(4) var transforms: texture_2d<f32>;
+// The quads as a fragment-only storage buffer (3 FS storage buffers total,
 // within WebGPU compatibility mode's limit of 4).
-@group(0) @binding(6) var<storage, read> quads_fs: array<PaintGpu>;
+@group(0) @binding(5) var<storage, read> quads_fs: array<PaintGpu>;
 
 @group(1) @binding(0) var page: texture_2d<f32>;
 @group(1) @binding(1) var page_sampler: sampler;
@@ -800,17 +798,6 @@ fn median(r: f32, g: f32, b: f32) -> f32 {
   return max(min(r, g), min(max(r, g), b));
 }
 
-fn icon_distance(p: vec2<f32>, first: u32, count: u32) -> f32 {
-  var best = 1e9;
-  for (var k = 0u; k < count; k++) {
-    let s = segments[first + k];
-    let ab = s.zw - s.xy;
-    let h = clamp(dot(p - s.xy, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
-    best = min(best, length(p - s.xy - ab * h));
-  }
-  return best - 1.0;
-}
-
 fn preblend(c: f32, row: u32) -> f32 {
   let i = (row & 7u) * 256u + u32(round(clamp(c, 0.0, 1.0) * 255.0));
   let word = frame.preblend[i / 16u][(i / 4u) % 4u];
@@ -900,12 +887,6 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           dither = true;
           encoded = true;
         }
-      }
-      case 3u: {
-        let side = max(min(q.rect.z, q.rect.w), 1e-3);
-        let p = (in.local + vec2<f32>(0.5 * side)) * (24.0 / side);
-        let d = icon_distance(p, q.k.y, q.k.z) * (side / 24.0);
-        a *= clamp(0.5 - d * scale, 0.0, 1.0);
       }
       case 4u: {
         // Border ring: the analytic coverage difference

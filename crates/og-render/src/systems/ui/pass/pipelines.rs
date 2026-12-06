@@ -110,11 +110,9 @@ pub(super) fn pipeline(
     fs: &'static str,
     format: wgpu::TextureFormat,
     blend: wgpu::BlendState,
-    vector: bool,
 ) -> Deferred<wgpu::RenderPipeline> {
     let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
     Deferred::new(move || {
-        const VECTOR: &[Option<wgpu::VertexBufferLayout<'static>>] = &[Some(VECTOR_LAYOUT)];
         crate::traffic::create_render_pipeline(
             &device,
             &wgpu::RenderPipelineDescriptor {
@@ -124,7 +122,7 @@ pub(super) fn pipeline(
                     module: &module,
                     entry_point: Some(vs),
                     compilation_options: Default::default(),
-                    buffers: if vector { VECTOR } else { &[] },
+                    buffers: &[],
                 },
                 primitive: Default::default(),
                 depth_stencil: None,

@@ -89,8 +89,6 @@ pub enum Area {
     Font,
     /// Video frames, streams, chunks and posters.
     Video,
-    /// SVG vectors and Rive artboards.
-    Vector,
     /// Scenes, prefabs and timelines.
     Scene,
     /// Text data: behaviours, dialogue, quests, tables, strings, tilesets
@@ -115,7 +113,7 @@ pub enum Area {
 }
 
 impl Area {
-    pub const ALL: [Area; 19] = [
+    pub const ALL: [Area; 18] = [
         Area::Blob,
         Area::Texture,
         Area::Model,
@@ -124,7 +122,6 @@ impl Area {
         Area::Audio,
         Area::Font,
         Area::Video,
-        Area::Vector,
         Area::Scene,
         Area::Data,
         Area::Nav,
@@ -209,8 +206,6 @@ fn kinds() -> &'static [(&'static str, u64)] {
             Shader,
             Post,
             UiMaterial,
-            Vector,
-            RiveArtboard,
             Emitter,
             Effect,
             Vfx,

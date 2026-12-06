@@ -550,7 +550,7 @@ impl Next {
     pub(crate) fn probe(&self) -> Value {
         let s = &self.spans;
         let p = &self.paint;
-        let (mut solid, mut gradient, mut glyph, mut icon) = (0usize, 0usize, 0usize, 0usize);
+        let (mut solid, mut gradient, mut glyph) = (0usize, 0usize, 0usize);
         let (mut border, mut shadow, mut image, mut line, mut group) =
             (0usize, 0usize, 0usize, 0usize, 0usize);
         for q in &p.quads {
@@ -558,7 +558,6 @@ impl Next {
                 k if k == og_render::paint::PaintKind::Solid as u32 => solid += 1,
                 k if k == og_render::paint::PaintKind::Gradient as u32 => gradient += 1,
                 k if k == og_render::paint::PaintKind::Raster as u32 => glyph += 1,
-                k if k == og_render::paint::PaintKind::Icon as u32 => icon += 1,
                 k if k == og_render::paint::PaintKind::Border as u32 => border += 1,
                 k if k == og_render::paint::PaintKind::Shadow as u32
                     || k == og_render::paint::PaintKind::InsetShadow as u32 =>
@@ -588,7 +587,6 @@ impl Next {
             "solid": solid,
             "gradient": gradient,
             "glyph": glyph,
-            "icon": icon,
             "border": border,
             "shadow": shadow,
             "image": image,

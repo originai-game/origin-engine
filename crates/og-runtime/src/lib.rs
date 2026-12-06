@@ -146,7 +146,7 @@ pub use present::loading::{
     og_loading_done, og_loading_idle, og_loading_stage, og_loading_status, og_render_compile,
     warm_tick,
 };
-pub use present::ui_draw::{og_load_ui_material, og_load_vector};
+pub use present::ui_draw::og_load_ui_material;
 pub use present::ui_next::og_engine_ui_patch;
 pub use present::views::{
     og_load_post, og_render_post_errors, og_render_render_target, og_render_set_post_param,

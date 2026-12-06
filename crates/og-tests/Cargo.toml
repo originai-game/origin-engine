@@ -36,8 +36,6 @@ og-anim = { path = "../og-anim" }
 # The scenes whose content the cook makes (stage::assets::cook): the browser's wasm
 # build of the scenes does not carry them.
 og-cook = { path = "../og-cook" }
-# ui-rive plays its converted artboards with og-rive's player.
-og-rive = { path = "../og-rive" }
 # og-gfx is an entry point: its build identity keys the cook cache.
 og-build-id = { path = "../og-build-id" }
 # The glTF scenes write their JSON.

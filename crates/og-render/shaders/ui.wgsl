@@ -574,38 +574,3 @@ fn fs_backdrop(in: UiOut) -> @location(0) vec4<f32> {
   let c = (rgb * ga + sc * sa * (1.0 - ga)) / max(a, 1e-4);
   return finish_color(c, a);
 }
-
-// ── vectors ──────────────────────────────────────────────────────────────
-
-// A cooked vector's vertex (UiVectorVertex) drawn by instance `ii`: its
-// view box (geo) fitted into the instance's box, the edge vertices moved
-// half a device pixel along the outline's normal, in (-1) or out (+1).
-@vertex
-fn vs_vector(@location(0) pn: vec4<f32>, @location(1) ap: vec2<u32>, @builtin(instance_index) ii: u32) -> UiOut {
-  let s = ui_instance(ii);
-  let vb = s.geo;
-  let k = min(2.0 * s.center_half.z / max(vb.z, 1e-4), 2.0 * s.center_half.w / max(vb.w, 1e-4));
-  var local = (pn.xy - (vb.xy + 0.5 * vb.zw)) * k;
-  let side = bitcast<f32>(ap.x);
-  let det = abs(s.xform.x * s.xform.w - s.xform.y * s.xform.z);
-  let half_px = 0.5 / (frame.output.z * sqrt(max(det, 1e-8)));
-  local += pn.zw * side * half_px;
-  var o: UiOut;
-  o.position = device_position(s.center_half.xy + mat_apply(s.xform, local));
-  o.local = pn.xy;
-  o.instance = ii;
-  o.vpaint = ap.y;
-  o.aa = select(1.0, 0.0, side > 0.0);
-  return o;
-}
-
-@fragment
-fn fs_vector(in: UiOut) -> @location(0) vec4<f32> {
-  let s = instances_fs[in.instance];
-  let vb = s.geo;
-  let k = min(2.0 * s.center_half.z / max(vb.z, 1e-4), 2.0 * s.center_half.w / max(vb.w, 1e-4));
-  let f = (in.local - vb.xy) / max(vb.zw, vec2<f32>(1e-4));
-  let c = gradient_color(u32(s.extra.y) + in.vpaint, f, vb.zw * k, in.position.xy) * s.color;
-  let a = clamp(in.aa * c.a * s.extra.x * instance_clip(s, in.position.xy), 0.0, 1.0);
-  return finish_color(c.rgb, a);
-}

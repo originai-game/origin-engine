@@ -20,7 +20,6 @@ mod terrain;
 mod texture_arrays;
 mod tilemaps;
 mod timelines;
-mod vectors;
 mod videos;
 
 fn terminal_json(out: &Output) -> serde_json::Value {

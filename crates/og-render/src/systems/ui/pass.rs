@@ -38,7 +38,6 @@ pub(crate) struct UiPipelines {
     operators: [Deferred<wgpu::RenderPipeline>; 4],
     composite_operators: [Deferred<wgpu::RenderPipeline>; 4],
     backdrop: Deferred<wgpu::RenderPipeline>,
-    vector: Deferred<wgpu::RenderPipeline>,
     composite: Deferred<wgpu::RenderPipeline>,
 }
 
@@ -58,13 +57,6 @@ enum Compiled {
         pending: Option<std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>>>>>,
     },
     Failed(String),
-}
-
-/// A vector's mesh on the device.
-struct VectorMesh {
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    count: u32,
 }
 
 /// A layer's target, kept across frames by size.
@@ -161,7 +153,6 @@ pub(crate) struct UiRenderer {
     layer_params: Vec<wgpu::Buffer>,
     targets: Vec<LayerTarget>,
     custom: HashMap<(u64, usize), (UiMaterialShader, Compiled)>,
-    vectors: HashMap<(u64, usize), VectorMesh>,
     pub frame: UiFrameGroups,
 }
 
@@ -189,29 +180,22 @@ fn uniform_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer
     )
 }
 
-const VECTOR_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
-    array_stride: std::mem::size_of::<super::UiVectorVertex>() as u64,
-    step_mode: wgpu::VertexStepMode::Vertex,
-    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Uint32x2],
-};
-
 impl UiRenderer {
     /// Makes one of the pipelines a HUD draws with that no frame used yet
-    /// (Renderer::warm): the shapes, vectors and layer composites of the
+    /// (Renderer::warm): the shapes and layer composites of the
     /// output, then of its sRGB view. The blend modes and operators a
     /// document rarely uses stay made on first use.
     pub(crate) fn warm(&self) -> bool {
-        let common =
-            |p: &UiPipelines| crate::deferred::warm_one(&[&p.normal, &p.vector, &p.composite]);
+        let common = |p: &UiPipelines| crate::deferred::warm_one(&[&p.normal, &p.composite]);
         common(&self.output) || self.linear.as_ref().is_some_and(common)
     }
 
     /// Compiles the custom materials the frame's layers use (inside an
-    /// error scope) and uploads the vectors it draws that are new.
+    /// error scope).
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        _queue: &wgpu::Queue,
         scene: &RenderScene,
         frame: &OverlayFrame,
     ) {
@@ -246,44 +230,6 @@ impl UiRenderer {
                         *entry = Compiled::Failed(e.to_string());
                     }
                 }
-            }
-        }
-        for run in &frame.runs {
-            if let OverlaySource::Vector(h) = run.source {
-                let key = (scene.id(), h.index());
-                if self.vectors.contains_key(&key) {
-                    continue;
-                }
-                let Some(data) = scene.ui.ui_vectors.get(h.index()) else {
-                    continue;
-                };
-                let init = |label, contents: &[u8], usage| {
-                    crate::buffer_init(
-                        device,
-                        queue,
-                        &wgpu::util::BufferInitDescriptor {
-                            label: Some(label),
-                            contents,
-                            usage,
-                        },
-                    )
-                };
-                self.vectors.insert(
-                    key,
-                    VectorMesh {
-                        vertices: init(
-                            "ui vector vertices",
-                            bytemuck::cast_slice(&data.vertices),
-                            wgpu::BufferUsages::VERTEX,
-                        ),
-                        indices: init(
-                            "ui vector indices",
-                            bytemuck::cast_slice(&data.indices),
-                            wgpu::BufferUsages::INDEX,
-                        ),
-                        count: data.indices.len() as u32,
-                    },
-                );
             }
         }
     }

@@ -28,7 +28,6 @@ fn import_and_model_program_author_contracts() {
         json!({"kind":"sound","source":"assets/music.ogg","codec":"opus","bitrate":96,"stream":false,"chunk":4}),
         json!({"kind":"font","source":"assets/grid.ttf","pixel":12}),
         json!({"kind":"tilemap","source":"sources/city.ldtk","unit":2,"level":"North","solid":[-1,2],"tileset":{"$ogRef":"base/tileset/city"}}),
-        json!({"kind":"rive","source":"assets/menu.riv","artboards":["Menu"],"settings":{"Menu":{"stateMachine":"main","role":"button","name":"Open","fit":"scale-down","align":"top-right"}},"fonts":{"Body":{"source":"assets/body.ttf"}}}),
     ];
     let ImportInput::Model(defaults) = ImportInput::schema()
         .decode(json!({"kind":"model","source":"assets/person.glb"}))
@@ -61,7 +60,6 @@ fn import_and_model_program_author_contracts() {
         json!({"kind":"texture","source":"a.png","normal":{"kind":"auto","source":"b.png"}}),
         json!({"kind":"sound","source":"a.wav","bitrate":257}),
         json!({"kind":"font","source":"a.ttf","pixel":3}),
-        json!({"kind":"rive","source":"a.riv","settings":{"Main":{"role":"invented"}}}),
     ] {
         assert!(ImportInput::schema().decode(bad).is_err());
     }
@@ -971,7 +969,7 @@ pack.scheme = "light";
 #[test]
 fn source_data_author_contracts() {
     use og_cook::cook::source_schemas::world::source_data::{
-        EnvironmentInput, FieldData, IconSet, PcmInput, TextureArrayInput, TextureKind, VectorInput,
+        EnvironmentInput, FieldData, IconSet, PcmInput, TextureArrayInput, TextureKind,
     };
     let inputs = [
         (
@@ -990,11 +988,6 @@ fn source_data_author_contracts() {
             "Icons",
             json!({"icons":[["close","xmark"],["heart","heart"]],
             "join":"round", "sticker":[1.5,-2,3]}),
-        ),
-        (
-            "vector",
-            "Vector",
-            json!({"svg":"<svg viewBox='0 0 2 3'><path d='M0 0L2 3'/></svg>", "tolerance":0.01}),
         ),
         (
             "texture-array",
@@ -1048,12 +1041,6 @@ fn source_data_author_contracts() {
             .kind,
         TextureKind::Color
     ));
-    assert!(matches!(
-        VectorInput::schema()
-            .decode(json!({"source":"icon.svg"}))
-            .unwrap(),
-        VectorInput::File { .. }
-    ));
     assert!(
         EnvironmentInput::schema()
             .decode(json!({"source":{"equirect":"sky.png"}}))
@@ -1099,10 +1086,6 @@ fn source_data_author_contracts() {
         ("icons", json!({"icons":[["a","b"]],"join":"arcs"})),
         ("icons", json!({"icons":[["a","b"]],"sticker":[-0.1,0,0]})),
         ("icons", json!({"icons":[["a","b"]],"sticker":[0,4.1,0]})),
-        ("vector", json!({})),
-        ("vector", json!({"source":"a.svg","svg":"<svg/>"})),
-        ("vector", json!({"source":"a.svg","tolerance":0})),
-        ("vector", json!({"source":"a.svg","tolerance":1e39})),
         ("texture-array", json!({"kind":5,"layers":["a.png"]})),
         ("texture-array", json!({"kind":"height","layers":["a.png"]})),
         ("texture-array", json!({"layers":[]})),
@@ -1139,7 +1122,6 @@ fn source_data_author_contracts() {
     }
     ts.push_str(
         r#"
-const fileVector: Vector = {source:"icon.svg"};
 const defaultArray: TextureArray = {layers:["mask.png"]};
 const imageSky: Environment = {source:{equirect:"sky.png"},hemisphere:"upper",ground:[0,0.5,1]};
 const cubeSky: Environment = {source:{ktx2:"studio.ktx2"},prefiltered:true};
@@ -1151,12 +1133,6 @@ const badPcm: Sound = {rate:48000,channels:1,samples:"AA=="};
 const badIcons: Icons = {icons:["heart"]};
 // @ts-expect-error SVG's internal join aliases are not author enum members.
 const badJoin: Icons = {icons:[["a","b"]],join:"arcs"};
-// @ts-expect-error A vector must name an actual source.
-const missingSvg: Vector = {tolerance:0.1};
-// @ts-expect-error No arbitrary parser block is exposed as an author escape hatch.
-const vectorBlock: Vector = {source:"a.svg",config:{}};
-// @ts-expect-error File and inline SVG branches are mutually exclusive.
-const mixedVector: Vector = {source:"a.svg",svg:"<svg/>"};
 // @ts-expect-error Texture kind names are not runtime numeric codes.
 const numericKind: TextureArray = {kind:5,layers:["a.png"]};
 // @ts-expect-error Six cubemap faces have fixed order and arity.

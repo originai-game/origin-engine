@@ -62,9 +62,6 @@ impl Settings {
                 }
                 paths.extend(d.sway.iter().filter_map(|s| s.parts.clone()));
             }
-            ImportInput::Rive(d) => {
-                paths.extend(d.fonts.values().filter_map(|f| f.source.clone()));
-            }
             _ => {}
         }
         paths.sort();
@@ -110,13 +107,6 @@ impl Settings {
         }
     }
 
-    pub fn rive(&self) -> Option<&import::rive::Rive> {
-        match self.input.as_deref()? {
-            ImportInput::Rive(d) => Some(d),
-            _ => None,
-        }
-    }
-
     pub fn source(&self) -> Option<&str> {
         Some(match self.input.as_deref()? {
             ImportInput::Model(d) => &d.source,
@@ -124,19 +114,17 @@ impl Settings {
             ImportInput::Sound(d) => &d.source,
             ImportInput::Font(d) => &d.source,
             ImportInput::Tilemap(d) => &d.source,
-            ImportInput::Rive(d) => &d.source,
         })
     }
 
     pub fn kind(&self) -> crate::cook::Kind {
-        use crate::cook::{audio, font, model, riv, texture, tilemap};
+        use crate::cook::{audio, font, model, texture, tilemap};
         match self.input.as_deref().expect("import input") {
             ImportInput::Model(_) => &model::MODEL,
             ImportInput::Texture(_) => &texture::TEXTURE,
             ImportInput::Sound(_) => &audio::SOUND,
             ImportInput::Font(_) => &font::FONT,
             ImportInput::Tilemap(_) => &tilemap::TILEMAP,
-            ImportInput::Rive(_) => &riv::RIVE,
         }
     }
 
@@ -242,7 +230,7 @@ pub(crate) fn prepare(
 
 /// Subresources the native import actually produces, not guessed filenames.
 pub(crate) fn outputs(s: &crate::cook::Source) -> Result<BTreeMap<String, String>, String> {
-    use crate::cook::{anim, anim_settings, audio, model, riv, texture};
+    use crate::cook::{anim, anim_settings, audio, model, texture};
     let mut out = BTreeMap::new();
     if s.kind == &model::MODEL {
         if s.gltf.as_ref().is_some_and(anim::wanted) || !anim_settings(s)?.clips.is_empty() {
@@ -274,19 +262,6 @@ pub(crate) fn outputs(s: &crate::cook::Source) -> Result<BTreeMap<String, String
                 .into_iter()
                 .flat_map(|(_, count)| 1..count)
                 .map(|n| (format!("chunk{n}"), "sound-chunk".into())),
-        );
-    } else if s.kind == &riv::RIVE {
-        let (names, images, fonts) = riv::plan(s, &Default::default())?;
-        out.extend(names.into_iter().map(|n| (n, "component".into())));
-        out.extend(
-            images
-                .into_iter()
-                .map(|n| (format!("image{n}"), "texture".into())),
-        );
-        out.extend(
-            fonts
-                .into_iter()
-                .map(|f| (format!("font{}", f.index), "font".into())),
         );
     }
     Ok(out)

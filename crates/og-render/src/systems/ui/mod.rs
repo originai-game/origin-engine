@@ -16,8 +16,6 @@
 //! - [`UiLayer`]s: the overlay layers in a range drawn offscreen, then
 //!   composited by a [`UiShape`] whose paint is [`UiPaint::Layer`] through a
 //!   built-in or custom material ([`UiMaterialShader`]).
-//! - [`UiVectorDraw`]s: a cooked vector ([`UiVectorData`], tessellated at
-//!   cook with an antialiasing fringe) drawn into a rectangle.
 //! - [`UiOccluder`]s: a depth test against the scene for what uses a clip
 //!   rectangle (anchored elements behind a wall fade or hide).
 //!
@@ -40,12 +38,6 @@ use glam::Vec2;
 pub use og_render_data::ui::*;
 
 impl crate::RenderScene {
-    /// Adds a cooked vector for the overlay's [`UiVectorDraw`]s.
-    pub fn add_ui_vector(&mut self, vector: UiVectorData) -> UiVectorHandle {
-        self.ui.ui_vectors.push(vector);
-        UiVectorHandle(self.ui.ui_vectors.len() as u32 - 1)
-    }
-
     /// Adds a custom UI material for layers ([`UiMaterial::Custom`]).
     pub fn add_ui_material(&mut self, material: UiMaterialShader) -> UiMaterialHandle {
         self.ui.ui_materials.push(material);

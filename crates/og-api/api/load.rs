@@ -518,16 +518,6 @@ pub fn post(
 ) -> Result<Post> {
 }
 
-/// A cooked vector from a TS file.vector declaration: source is a module-relative SVG path, or svg supplies inline XML, with optional positive tolerance in view-box units. Paths, basic shapes, groups, transforms, colours and linear/radial gradients become antialiased triangles; unsupported SVG elements are refused by name. Loaded once per path.
-#[og::returns("Refused for a path not in the bundle or not a vector.")]
-pub fn vector(
-    /// The world whose renderer owns it.
-    world: World,
-    /// The canonical asset id, such as `base/ui/emblem`.
-    path: String,
-) -> Result<VectorArt> {
-}
-
 /// A custom UI material resource from a cooked TS file['ui-material'] declaration: code (inline WGSL or input.text of a module-relative source) defining fn material(m: MaterialInput, p: Params) -> vec4<f32>, and up to four params with name, kind (float|vec2|vec3|vec4|color), and optional default. The cook compiles it for every back end. Loaded once per path.
 #[og::returns("Refused for a path not in the bundle or not a UI material.")]
 pub fn uiMaterial(

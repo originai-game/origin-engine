@@ -1681,24 +1681,6 @@ impl Tree {
                             )
                         });
                     }
-                    Some((IconCell::Builtin(name), _)) => {
-                        let set = crate::icons::icons();
-                        if p.icons.is_none() {
-                            p.icons = Some(set.segments.clone());
-                        }
-                        if let Some((first, count)) = set.find(name) {
-                            p.quads.push(quad(
-                                PaintKind::Icon,
-                                square,
-                                clip,
-                                icon_ink,
-                                [0.0; 4],
-                                [0.0; 4],
-                                first,
-                                count,
-                            ));
-                        }
-                    }
                     None => {}
                 }
             }

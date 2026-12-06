@@ -32,7 +32,6 @@ macro_rules! vocabulary {
 }
 
 pub mod animation;
-pub mod rive;
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
@@ -43,7 +42,6 @@ pub enum ImportInput {
     Sound(Sound),
     Font(Font),
     Tilemap(Tilemap),
-    Rive(rive::Rive),
 }
 
 input!(Model {

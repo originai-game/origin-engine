@@ -17,7 +17,6 @@ const areas: Record<string, string[]> = {
   audio: ["crates/og-audio/src/synth", "crates/og-cook/src/cook/formats/audio.rs", "crates/og-cook/src/cook/formats/sfx"],
   font: ["crates/og-text", "crates/og-draw", "crates/og-ui-next", "crates/og-cook/src/cook/formats/font", "crates/og-cook/src/cook/formats/icons.rs", "third_party/fdsm", "third_party/font-rs", "third_party/parley", "third_party/parley_engine", "third_party/taffy", "third_party/tiny-skia"],
   video: ["crates/og-cook/src/cook/formats/video", "crates/og-cook/src/cook/systems/flipbook"],
-  vector: ["crates/og-rive", "crates/og-cook/src/cook/riv", "crates/og-cook/src/cook/vector.rs", "third_party/tiny-skia"],
   scene: ["crates/og-cook/src/cook/formats/scene", "crates/og-cook/src/cook/formats/timeline.rs"],
   data: ["crates/og-story", "crates/og-tilemap", "crates/og-cook/src/cook/systems/table", "crates/og-cook/src/cook/systems/strings.rs", "crates/og-cook/src/cook/systems/story.rs", "crates/og-cook/src/cook/systems/tilemap.rs", "crates/og-cook/src/cook/systems/behaviour.rs"],
   nav: ["crates/og-ai", "crates/og-cook/src/cook/systems/navmesh.rs"],

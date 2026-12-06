@@ -3518,7 +3518,6 @@ dependencies = [
  "og-records",
  "og-render",
  "og-render-data",
- "og-rive",
  "og-shape",
  "og-shape-formats",
  "og-story",
@@ -3894,20 +3893,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "og-rive"
-version = "0.1.1"
-dependencies = [
- "og-core",
- "og-css",
- "og-draw",
- "og-i18n",
- "og-text",
- "og-ui-model",
- "parley",
- "parley_engine",
-]
-
-[[package]]
 name = "og-runtime"
 version = "0.1.1"
 dependencies = [
@@ -3934,7 +3919,6 @@ dependencies = [
  "og-play",
  "og-probe",
  "og-render",
- "og-rive",
  "og-shape",
  "og-shared",
  "og-story",
@@ -4032,7 +4016,6 @@ dependencies = [
  "og-idl",
  "og-probe",
  "og-render",
- "og-rive",
  "og-shape",
  "og-text",
  "og-tilemap",

@@ -29,11 +29,10 @@ og-audio = { path = "../og-audio" }
 # og-ui's new core: every document runs on it.
 og-ui-model = { path = "../og-ui-model" }
 og-ui-next = { path = "../og-ui-next" }
-# Text shaping, run-time glyphs and fonts (`shaping`), and Rive files.
+# Text shaping, run-time glyphs and fonts (`shaping`).
 og-text = { path = "../og-text", default-features = false }
 # og.load.fontInfo's family, weight and axes, from the font file.
 skrifa = { version = "=0.44.0", default-features = false, features = ["libm"] }
-og-rive = { path = "../og-rive" }
 og-css = { path = "../og-css" }
 og-input = { path = "../og-input" }
 # og.motion's model runs on wgpu (og-anim's `motion`).

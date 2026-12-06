@@ -36,31 +36,6 @@ pub enum TextureKind {
     Pixel,
 }
 
-/// Exactly one SVG source. SVG syntax/element support belongs to the vector
-/// domain validator.
-#[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(untagged, deny_unknown_fields)]
-pub enum VectorInput {
-    File {
-        /// Explicit canonical SVG path relative to the owning module
-        /// (e.g. assets/ui/emblem.svg), without sibling/assets fallback.
-        #[schemars(length(min = 1), extend("x-og-input" = "text"))]
-        source: String,
-        /// Positive flattening error in SVG view-box units; omitted uses the
-        /// longer view-box side divided by 2000.
-        #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "viewBox"))]
-        tolerance: Option<f32>,
-    },
-    Inline {
-        #[schemars(length(min = 1))]
-        svg: String,
-        /// Positive flattening error in SVG view-box units.
-        #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "viewBox"))]
-        tolerance: Option<f32>,
-    },
-}
-
 /// Sky source and explicit overrides. Omission is retained, not replaced by
 /// normalized defaults: e.g. LDR extracts the sun while HDR keeps it. Source
 /// compatibility, prefilter/sample conflicts, hemisphere/ground relationships,
@@ -119,13 +94,6 @@ impl TextureArrayInput {
     pub fn schema() -> &'static InputSchema<Self> {
         static SCHEMA: OnceLock<InputSchema<TextureArrayInput>> = OnceLock::new();
         SCHEMA.get_or_init(|| InputSchema::new().expect("texture array input schema"))
-    }
-}
-
-impl VectorInput {
-    pub fn schema() -> &'static InputSchema<Self> {
-        static SCHEMA: OnceLock<InputSchema<VectorInput>> = OnceLock::new();
-        SCHEMA.get_or_init(|| InputSchema::new().expect("vector input schema"))
     }
 }
 

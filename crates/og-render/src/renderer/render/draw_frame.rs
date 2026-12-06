@@ -515,7 +515,6 @@ impl Renderer {
                         .copied(),
                 ),
                 textures: self.cache.textures.len(),
-                vectors: scene.ui.ui_vectors.len(),
             })
         });
         let kept_frame = match self.overlay.kept.take() {
@@ -529,7 +528,6 @@ impl Renderer {
                 o,
                 self.cache.textures.len(),
                 array_layers,
-                |v| scene.ui.ui_vectors.get(v.index()),
                 |t| scene.target_texture(t),
                 |t| scene.texture_orientation(t),
                 overlay::OverlayTarget {

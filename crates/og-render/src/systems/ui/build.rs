@@ -266,18 +266,6 @@ impl UiTables {
         self.gradients.len() as u32 - 1
     }
 
-    /// A solid colour as a one-stop gradient (a vector's flat paints).
-    pub fn solid(&mut self, color: [f32; 4]) -> u32 {
-        self.gradient(
-            &UiGradient {
-                stops: vec![UiStop { offset: 0.0, color }],
-                dither: false,
-                ..Default::default()
-            },
-            None,
-        )
-    }
-
     /// Adds a polyline's points relative to the middle of their bounds and
     /// returns the instance's centre offset (local), half extent, `geo` and
     /// `geo2`, and its kind word.
@@ -820,86 +808,4 @@ fn fit_word(g: &mut UiGpu, fit: UiFit) -> u32 {
         }
     };
     fit << 4 | edges << 8 | center << 12
-}
-
-/// A vector's fitted scale and the box it fills: the view box contained
-/// and centred in the draw's rectangle.
-pub(crate) fn vector_fit(view_box: [f32; 4], rect: [f32; 4]) -> (f32, [f32; 4]) {
-    let k = (rect[2] / view_box[2].max(1e-6)).min(rect[3] / view_box[3].max(1e-6));
-    let (w, h) = (view_box[2] * k, view_box[3] * k);
-    (
-        k,
-        [
-            rect[0] + 0.5 * (rect[2] - w),
-            rect[1] + 0.5 * (rect[3] - h),
-            w,
-            h,
-        ],
-    )
-}
-
-/// A vector's paint as the gradient table takes it: its `from` and `to`
-/// out of view box units into fractions of the view box.
-pub(crate) fn vector_gradient(g: &UiGradient, vb: [f32; 4]) -> UiGradient {
-    let size = Vec2::new(vb[2].max(1e-6), vb[3].max(1e-6));
-    let origin = Vec2::new(vb[0], vb[1]);
-    let mut out = g.clone();
-    out.from = (g.from - origin) / size;
-    out.to = match g.kind {
-        UiGradientKind::Linear => (g.to - origin) / size,
-        UiGradientKind::Radial | UiGradientKind::Diamond => g.to / size,
-        UiGradientKind::Conic => g.to,
-    };
-    out
-}
-
-/// The polyline shapes of a vector draw's strokes, in its local space,
-/// each with the box (CSS px) its gradient spans: the fitted view box.
-pub(crate) fn vector_strokes(d: &UiVectorDraw, data: &UiVectorData) -> Vec<(UiShape, [f32; 4])> {
-    let (k, fitted) = vector_fit(data.view_box, d.rect);
-    let vb = data.view_box;
-    let vb_mid = Vec2::new(vb[0] + 0.5 * vb[2], vb[1] + 0.5 * vb[3]);
-    let center = Vec2::new(d.rect[0] + 0.5 * d.rect[2], d.rect[1] + 0.5 * d.rect[3]);
-    let t = d.tint;
-    data.strokes
-        .iter()
-        .map(|st| {
-            let paint = match data.paints.get(st.paint as usize) {
-                Some(UiVectorPaint::Gradient(g)) => UiPaint::Gradient(vector_gradient(g, vb)),
-                Some(UiVectorPaint::Solid(c)) => {
-                    UiPaint::Solid([c[0] * t[0], c[1] * t[1], c[2] * t[2], c[3] * t[3]])
-                }
-                None => UiPaint::Solid([0.0, 0.0, 0.0, t[3]]),
-            };
-            let shape = UiShape {
-                geometry: UiGeometry::Polyline {
-                    points: st.points.iter().map(|p| (*p - vb_mid) * k).collect(),
-                    closed: st.closed,
-                    filled: false,
-                    width: st.width * k,
-                    cap: st.cap,
-                    join: st.join,
-                },
-                center,
-                half: Vec2::new(fitted[2], fitted[3]) * 0.5,
-                transform: d.transform,
-                paint,
-                mode: if st.dash[0] > 0.0 {
-                    UiMode::Stroke(UiStroke {
-                        width: st.width * k,
-                        dash: [st.dash[0] * k, st.dash[1] * k],
-                        dash_cap: st.cap,
-                        ..Default::default()
-                    })
-                } else {
-                    UiMode::Fill
-                },
-                opacity: 1.0,
-                blend: UiBlend::Normal,
-                layer: d.layer,
-                clip: d.clip,
-            };
-            (shape, fitted)
-        })
-        .collect()
 }

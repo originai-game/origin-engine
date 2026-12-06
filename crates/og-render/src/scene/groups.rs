@@ -45,8 +45,6 @@ pub struct SceneUi {
     /// quads read: whoever paints fills it, the paint pass uploads the
     /// plots whose pixels changed.
     pub glyphs: og_draw::glyphs::SharedAtlas,
-    /// Cooked vectors the overlay's UI draws ([`RenderScene::add_ui_vector`]).
-    pub ui_vectors: Vec<crate::ui::UiVectorData>,
     /// Custom materials UI layers composite through
     /// ([`RenderScene::add_ui_material`]).
     pub ui_materials: Vec<crate::ui::UiMaterialShader>,

@@ -86,7 +86,6 @@ impl UiRenderer {
                     fs,
                     format,
                     blend_state(pipe),
-                    false,
                 )
             };
             UiPipelines {
@@ -109,7 +108,6 @@ impl UiRenderer {
                     "fs_layer",
                     format,
                     wgpu::BlendState::REPLACE,
-                    false,
                 ),
                 operators: OPERATORS.map(|o| p("ui operator", "fs_shape", Some(o))),
                 composite_operators: OPERATORS.map(|o| {
@@ -122,21 +120,9 @@ impl UiRenderer {
                         "fs_layer",
                         format,
                         blend_state(Some(o)),
-                        false,
                     )
                 }),
                 backdrop: p("ui backdrop", "fs_backdrop", None),
-                vector: pipeline(
-                    device,
-                    "ui vectors",
-                    &shape_layout,
-                    &module,
-                    "vs_vector",
-                    "fs_vector",
-                    format,
-                    wgpu::BlendState::ALPHA_BLENDING,
-                    true,
-                ),
                 composite: pipeline(
                     device,
                     "ui composite",
@@ -146,7 +132,6 @@ impl UiRenderer {
                     "fs_layer",
                     format,
                     wgpu::BlendState::ALPHA_BLENDING,
-                    false,
                 ),
             }
         };
@@ -232,7 +217,6 @@ impl UiRenderer {
             layer_params: Vec::new(),
             targets: Vec::new(),
             custom: HashMap::new(),
-            vectors: HashMap::new(),
             frame: UiFrameGroups::default(),
         }
     }

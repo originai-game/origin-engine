@@ -1,6 +1,5 @@
 //! Bytes of og-ui's saved state: og-core's little-endian bytes
-//! ([`og_core::bytes`]) and the UI's types over them. og-ui and og-rive
-//! write their own types with these.
+//! ([`og_core::bytes`]) and the UI's types over them.
 
 use crate::{Affine, Rect};
 use og_core::bytes::{ByteReader, ByteWriter};

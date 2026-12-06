@@ -1,18 +1,14 @@
-//! The assets an element draws with, `og.load.vector` and
-//! `og.load.uiMaterial` (`docs/ui.md` §3.3), and their hot reload.
+//! The assets an element draws with, `og.load.uiMaterial` (`docs/ui.md` §3.3), and their hot reload.
 
 use crate::engine::engine;
 use crate::world::assets::handle;
-use og_render::{UiMaterialHandle, UiVectorHandle};
+use og_render::UiMaterialHandle;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 /// What a world's renderer holds of this module.
 #[derive(Default)]
 pub(crate) struct UiDrawState {
-    /// Vectors by VectorArt handle index, and the asset each came from.
-    vectors: Vec<UiVectorHandle>,
-    vector_paths: BTreeMap<String, usize>,
     /// UI materials by UiMaterial handle index, their parameters' defaults,
     /// and the asset each came from.
     materials: Vec<(UiMaterialHandle, [[f32; 4]; og_render::UI_MATERIAL_PARAMS])>,
@@ -178,40 +174,6 @@ pub(crate) fn tune_material(
     }
     render.ui_draw.materials[i].1[slot] = values;
     Ok(())
-}
-
-/// `og.load.vector`: a cooked vector, added to the scene once per path.
-pub fn og_load_vector(world: u32, path: String) -> Result<u64, String> {
-    (|| -> Result<u64, String> {
-        let eng = engine(world)?;
-        Ok(handle(load_vector(&eng, &path)?.0))
-    })()
-}
-
-/// A cooked vector added to the scene once per path: its VectorArt index
-/// and its handle.
-pub(crate) fn load_vector(
-    eng: &crate::engine::Engine,
-    path: &str,
-) -> Result<(usize, UiVectorHandle), String> {
-    let id = og_bundle::runtime::asset_id(path).to_string();
-    if let Some(&i) = eng.render.borrow().ui_draw.vector_paths.get(&id) {
-        return Ok((i, eng.render.borrow().ui_draw.vectors[i]));
-    }
-    let vector = {
-        let assets = eng.assets.borrow();
-        let (bytes, bundle) = assets.blob(&id)?;
-        bundle
-            .vector(&id, bytes.bytes())
-            .map_err(|e| e.to_string())?
-    };
-    let mut rs = eng.render.borrow_mut();
-    let h = rs.scene.add_ui_vector(vector);
-    let st = &mut rs.ui_draw;
-    st.vectors.push(h);
-    let i = st.vectors.len() - 1;
-    st.vector_paths.insert(id, i);
-    Ok((i, h))
 }
 
 /// `og.load.uiMaterial`: a cooked UI material, added to the scene once per path.

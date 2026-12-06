@@ -58,7 +58,6 @@ pub mod source_server;
 pub mod source_transaction;
 pub mod source_types;
 pub use conform::{ConformAction, ConformEntry};
-pub mod riv;
 mod schemas;
 pub use schemas::engine_schemas;
 #[cfg(test)]
@@ -67,7 +66,6 @@ mod test_dir;
 pub mod ui_layouts;
 pub mod ui_packs;
 pub mod ui_themes;
-pub mod vector;
 
 use execute::run;
 pub use graph::CodeGraph;

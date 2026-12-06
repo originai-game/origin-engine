@@ -392,7 +392,6 @@ pub struct PaintRenderer {
     quads_fs: wgpu::Buffer,
     gradients: wgpu::Buffer,
     stops: wgpu::Buffer,
-    segments: wgpu::Buffer,
     transforms: DataTexture,
     group: Option<wgpu::BindGroup>,
     uploaded: Option<Uploaded>,
@@ -405,8 +404,6 @@ pub struct PaintRenderer {
     /// The four-colour borders' first stops and opacities, which their
     /// stops' rows are drawn times.
     stop_fades: Vec<(u32, f32)>,
-    /// The icon table uploaded (its address and length).
-    icons: (usize, usize),
     /// The glyph atlas's pages by tier, what binds one, and the atlas
     /// (its id) and revision they were last written from.
     glyph_pages: [Vec<GlyphPage>; 3],
@@ -759,9 +756,8 @@ impl PaintRenderer {
                 data_entry(1, wgpu::ShaderStages::VERTEX, true),
                 entry(2, wgpu::ShaderStages::FRAGMENT, storage),
                 entry(3, wgpu::ShaderStages::FRAGMENT, storage),
-                entry(4, wgpu::ShaderStages::FRAGMENT, storage),
-                data_entry(5, wgpu::ShaderStages::VERTEX, false),
-                entry(6, wgpu::ShaderStages::FRAGMENT, storage),
+                data_entry(4, wgpu::ShaderStages::VERTEX, false),
+                entry(5, wgpu::ShaderStages::FRAGMENT, storage),
             ],
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -899,7 +895,6 @@ impl PaintRenderer {
             quads_fs: buffer(device, "ui paint quads fs", 0),
             gradients: buffer(device, "ui paint gradients", 0),
             stops: buffer(device, "ui paint stops", 0),
-            segments: buffer(device, "ui paint icons", 0),
             transforms: DataTexture::new(
                 device,
                 "ui paint transforms",
@@ -913,7 +908,6 @@ impl PaintRenderer {
             transform_rows: Vec::new(),
             alphas: Vec::new(),
             stop_fades: Vec::new(),
-            icons: (0, 0),
             glyph_pages: Default::default(),
             glyph_sides: [0; 3],
             glyph_layout: sprite_layout.clone(),
@@ -1059,13 +1053,6 @@ impl PaintRenderer {
             &self.gpu,
         );
         grew |= self.write_tables(device, queue, paint);
-        if let Some(icons) = &paint.icons {
-            let at = (icons.as_ptr() as usize, icons.len());
-            if at != self.icons {
-                self.icons = at;
-                grew |= write(device, queue, &mut self.segments, "ui paint icons", icons);
-            }
-        }
         if grew {
             self.group = Some(self.group0(device, &self.uniform));
         }
@@ -1183,7 +1170,7 @@ impl PaintRenderer {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             l.rect.hash(&mut h);
             (l.level, l.unit, self.scale.to_bits()).hash(&mut h);
-            (paint.width.to_bits(), paint.height.to_bits(), self.icons).hash(&mut h);
+            (paint.width.to_bits(), paint.height.to_bits()).hash(&mut h);
             format!("{:?}{:?}", l.filter, l.filter_over).hash(&mut h);
             let (mut groups, mut images) = (Vec::new(), Vec::new());
             let mut known = true;
@@ -1442,7 +1429,6 @@ impl PaintRenderer {
                 wgpu::BindingResource::TextureView(&self.quads.view),
                 self.gradients.as_entire_binding(),
                 self.stops.as_entire_binding(),
-                self.segments.as_entire_binding(),
                 wgpu::BindingResource::TextureView(&self.transforms.view),
                 self.quads_fs.as_entire_binding(),
             ],

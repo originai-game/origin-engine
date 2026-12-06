@@ -737,29 +737,6 @@ fn other_stats(bundle: &Bundle, id: &str, ty: &str) -> Result<Option<(String, Va
                 json!({ "params": s.params.len(), "codeBytes": s.code.len() }),
             )
         }
-        "og.Vector" => {
-            let v = bundle.vector(id, &bytes()?).map_err(e)?;
-            (
-                "vector",
-                json!({
-                    "triangles": v.indices.len() / 3,
-                    "paints": v.paints.len(),
-                    "viewBox": v.view_box,
-                }),
-            )
-        }
-        "og.RiveArtboard" => {
-            let a = og_rive::decode(&bundle.rive_artboard(id, &bytes()?).map_err(e)?)?;
-            (
-                "rive",
-                json!({
-                    "nodes": a.nodes.len(),
-                    "animations": a.animations.len(),
-                    "nested": a.nested.len(),
-                    "size": [a.size.x, a.size.y],
-                }),
-            )
-        }
         "og.ParticleEmitter" => {
             let p = bundle.emitter(id, &bytes()?).map_err(e)?.data;
             (

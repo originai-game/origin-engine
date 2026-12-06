@@ -17,7 +17,6 @@
 //! backdrop filter).
 
 use bytemuck::{Pod, Zeroable};
-use std::sync::Arc;
 
 /// What a [`PaintQuad`] draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,9 +27,6 @@ pub enum PaintKind {
     /// A box rounded by `radius`, filled by gradient `a` of
     /// [`Paint::gradients`], at `color`'s alpha.
     Gradient = 1,
-    /// Built-in icon segments `a..a + b` of [`Paint::icons`] (24-unit icon
-    /// space, 2 units wide, round), in `rect`, in `color`.
-    Icon = 3,
     /// The ring between the box rounded by `radius` and it inset by `p`'s
     /// widths (top, right, bottom, left), in `color`: a border, or an
     /// outline drawn as the ring of a box grown around its owner. The sides
@@ -488,12 +484,7 @@ pub struct PaintStop {
 /// The identity of [`Paint::transforms`].
 pub const IDENTITY: [f32; 8] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
 
-/// A built-in icon's stroke segment, `[ax, ay, bx, by]` in its 24-unit
-/// space.
-pub type IconSegment = [f32; 4];
-
-/// The UI's paint: the quads in painter's order, their gradients and the
-/// built-in icons' segments.
+/// The UI's paint: the quads in painter's order and their gradients.
 #[derive(Debug, Default, PartialEq)]
 pub struct Paint {
     /// The CSS px size it was laid out in (the overlay's: fitted to the
@@ -520,8 +511,6 @@ pub struct Paint {
     pub transforms: Vec<[f32; 8]>,
     /// The points of the [`PaintKind::Line`] quads.
     pub points: Vec<[f32; 2]>,
-    /// Every built-in icon's segments: one table, shared by every paint.
-    pub icons: Option<Arc<[IconSegment]>>,
     /// The opacities [`PaintQuad::alpha`] names; entry 0 is 1.
     pub alphas: Vec<f32>,
     /// Bumped each time anything above changes.
@@ -558,7 +547,6 @@ impl Clone for Paint {
         self.effects.clone_from(&source.effects);
         self.transforms.clone_from(&source.transforms);
         self.points.clone_from(&source.points);
-        self.icons.clone_from(&source.icons);
         self.alphas.clone_from(&source.alphas);
         self.generation = source.generation;
         self.serial = source.serial;
