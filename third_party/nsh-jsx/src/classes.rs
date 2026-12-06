@@ -106,13 +106,10 @@ impl<'a> Visit<'a> for Checker<'_> {
             return walk::walk_jsx_attribute(self, attr);
         };
         match (name.name.as_str(), &attr.value) {
-            ("class" | "contentContainerClass", Some(JSXAttributeValue::StringLiteral(s))) => {
+            ("class" | "contentClass", Some(JSXAttributeValue::StringLiteral(s))) => {
                 self.classes(&s.value.display().to_string(), s.span.start + 1);
             }
-            (
-                "class" | "contentContainerClass",
-                Some(JSXAttributeValue::ExpressionContainer(c)),
-            ) => {
+            ("class" | "contentClass", Some(JSXAttributeValue::ExpressionContainer(c))) => {
                 if let Some(e) = c.expression.as_expression() {
                     self.expression(e);
                 }
@@ -175,5 +172,22 @@ export function A(p: { on: boolean }) {
         )
         .unwrap();
         assert!(unknown_classes("a.tsx", source, &theme).is_empty());
+    }
+
+    #[test]
+    fn reports_unknown_classes_in_content_class() {
+        let source = r#"
+import { Scroll } from "nsh";
+export function List(p: { dense: boolean }) {
+  return (
+    <Scroll contentClass="p-4 not-a-real-class">
+      <Scroll contentClass={p.dense ? "gap-1" : "bogus-expr-class"} />
+    </Scroll>
+  );
+}
+"#;
+        let found = unknown_classes("list.tsx", source, &Theme::default());
+        let names: Vec<&str> = found.iter().map(|u| u.class.as_str()).collect();
+        assert_eq!(names, ["not-a-real-class", "bogus-expr-class"]);
     }
 }

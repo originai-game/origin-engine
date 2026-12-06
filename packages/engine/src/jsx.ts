@@ -28,6 +28,7 @@ export interface JsxCompiler {
 
 interface Glue {
   default(input: { module_or_path: JsxWasm }): Promise<unknown>;
+  initSync?(input: { module: WebAssembly.Module }): unknown;
   og_jsx_compile(path: string, source: string, hot: boolean): Uint8Array;
 }
 
@@ -38,13 +39,42 @@ export async function loadJsxCompiler(wasm?: JsxWasm): Promise<JsxCompiler> {
   const glue = (await import(glueUrl)) as Glue;
   const compiled = await module(wasm ?? new URL("../dist/jsx/og-jsx_bg.wasm", import.meta.url));
   await glue.default({ module_or_path: compiled });
+  let poisoned = false;
+  let recovering: Promise<void> | null = null;
+  const reset = () => {
+    if (typeof glue.initSync === "function") {
+      try {
+        glue.initSync({ module: compiled });
+        poisoned = false;
+        return;
+      } catch {
+        // Browser main thread may forbid sync instantiation > 4 KiB; serialize async reset instead of racing.
+      }
+    }
+    poisoned = true;
+    if (!recovering) {
+      recovering = glue.default({ module_or_path: compiled }).then(
+        () => {
+          poisoned = false;
+          recovering = null;
+        },
+        () => {
+          recovering = null;
+        },
+      );
+    }
+  };
   return {
     compile(path, source, hot = false) {
+      if (poisoned) {
+        return { ok: false, reason: `${path}: the JSX compiler is still resetting after a previous trap; retry once ready` };
+      }
       try {
         return decodeWire<Result<NativeJsxOutput>>(glue.og_jsx_compile(path, source, hot));
       } catch (error) {
-        // A trap leaves the instance's memory as the compile left it: a fresh one for the next module.
-        void glue.default({ module_or_path: compiled });
+        // A trap leaves the instance's memory corrupted: re-instantiate synchronously before returning,
+        // or block subsequent calls while async recovery completes.
+        reset();
         return { ok: false, reason: `${path}: the JSX compiler failed on this file (a compiler bug): ${String(error)}` };
       }
     },

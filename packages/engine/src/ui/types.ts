@@ -181,8 +181,8 @@ export interface HostProps {
   agentId?: string | undefined;
   /** An agent called one of its `agentActions`: `key` the action, `value` its argument as text ("" for none). */
   onAgent?: Handler;
-  /** A `Scroll`'s own bar (`Scrollbar.track`, `Scrollbar.thumb`): its thumb follows the scroll and drags it; `false` hides it. Default true. */
-  scrollbar?: boolean | undefined;
+  /** A `Scroll`'s own bar (`Scrollbar.track`, `Scrollbar.thumb`): its thumb follows the scroll and drags it; `false` hides it, `"x"` or `"y"` shows only that axis. Default true. */
+  scrollbar?: boolean | "x" | "y" | undefined;
   /** An on-screen stick: its box feeds this input action's x and y (from its centre, y up, over the radius of the ring its `knob` node rides in), with no handler. Like `touchPad` and `touchButton`, it is `active:` while a touch holds it. */
   touchStick?: string | undefined;
   /** Centre a `touchStick` where its finger lands: its knob's ring moves there from where it rests. Its box remains the activation zone. */

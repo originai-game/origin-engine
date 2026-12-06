@@ -310,3 +310,35 @@ pub fn graphemes(text: &str) -> Vec<(usize, usize)> {
     }
     out
 }
+
+/// Byte offset of the grapheme cluster boundary strictly before `at` in `text`
+/// (UAX #29, zero heap allocation), or `0` when `at == 0`.
+pub fn prev_grapheme_byte(text: &str, at: usize) -> usize {
+    let at = at.min(text.len());
+    if at == 0 {
+        return 0;
+    }
+    let mut prev = 0;
+    for b in GraphemeClusterSegmenter::new().segment_str(text) {
+        if b >= at {
+            break;
+        }
+        prev = b;
+    }
+    prev
+}
+
+/// Byte offset of the grapheme cluster boundary strictly after `at` in `text`
+/// (UAX #29, zero heap allocation), or `text.len()` when at the end.
+pub fn next_grapheme_byte(text: &str, at: usize) -> usize {
+    let at = at.min(text.len());
+    if at >= text.len() {
+        return text.len();
+    }
+    for b in GraphemeClusterSegmenter::new().segment_str(text) {
+        if b > at {
+            return b;
+        }
+    }
+    text.len()
+}

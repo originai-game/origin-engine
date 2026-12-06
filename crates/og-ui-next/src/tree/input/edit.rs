@@ -4,109 +4,42 @@
 use super::*;
 
 /// The grapheme cluster edge before (`back`) or after byte `at` in `text`
-/// (og-i18n's UAX #29 segmenter): one step of the caret, one Backspace.
+/// (og-i18n's UAX #29 segmenter, zero heap allocations): one step of the caret,
+/// one Backspace.
 fn cluster_edge(text: &str, at: usize, back: bool) -> usize {
-    // The segmenter counts in characters; the caret is in bytes.
-    let bytes: Vec<usize> = text
-        .char_indices()
-        .map(|(b, _)| b)
-        .chain([text.len()])
-        .collect();
-    let edges = og_i18n::graphemes(text)
-        .into_iter()
-        .map(|(_, end)| bytes[end]);
-    let edges: Vec<usize> = std::iter::once(0).chain(edges).collect();
     if back {
-        edges.iter().rev().copied().find(|&b| b < at).unwrap_or(0)
+        og_i18n::prev_grapheme_byte(text, at)
     } else {
-        edges
-            .iter()
-            .copied()
-            .find(|&b| b > at)
-            .unwrap_or(text.len())
+        og_i18n::next_grapheme_byte(text, at)
     }
 }
 
-/// Word class for Ctrl/Alt+Arrow and Ctrl/Alt+Backspace/Delete.
-/// Separates ASCII/Latin words, CJK ideographs/kana (stepped per character so
-/// Ctrl+Backspace never deletes an entire CJK paragraph), whitespace, and punctuation.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum WordClass {
-    Space,
-    Word,
-    Cjk,
-    Punct,
-}
-
-fn word_class(c: char) -> WordClass {
-    if c.is_whitespace() {
-        WordClass::Space
-    } else if matches!(
-        c as u32,
-        0x3040..=0x30ff   // Hiragana & Katakana
-            | 0x3400..=0x4dbf // CJK Extension A
-            | 0x4e00..=0x9fff // CJK Unified Ideographs
-            | 0xac00..=0xd7af // Hangul Syllables
-            | 0xf900..=0xfaff // CJK Compatibility Ideographs
-            | 0x20000..=0x2ebef // CJK Extensions B–F
-    ) {
-        WordClass::Cjk
-    } else if c.is_alphanumeric() || c == '_' {
-        WordClass::Word
-    } else {
-        WordClass::Punct
-    }
-}
-
-/// Word boundary before (`back`) or after byte `at` in `text`, for Ctrl/Alt+Arrow
-/// and Ctrl/Alt+Backspace/Delete.
+/// Word boundary before (`back`) or after byte `at` in `text`, using ICU4X
+/// UAX #29 word segmentation (`og_i18n::segmenter::word()`, zero heap
+/// allocations) so Ctrl/Alt+Arrow and Ctrl/Alt+Backspace/Delete match Parley
+/// word boundaries across Latin, Arabic, Thai, and CJK scripts.
 fn word_edge(text: &str, at: usize, back: bool) -> usize {
     let at = at.min(text.len());
+    let mut segs = og_i18n::segmenter::word().segment_str(text);
+    let mut prev = segs.next().unwrap_or(0);
     if back {
-        let mut iter = text[..at].char_indices().rev().peekable();
-        while let Some(&(_, c)) = iter.peek() {
-            if word_class(c) == WordClass::Space {
-                iter.next();
-            } else {
+        let mut last_non_ws = 0;
+        for b in segs {
+            if prev >= at {
                 break;
             }
-        }
-        let Some((first_i, first_c)) = iter.next() else {
-            return 0;
-        };
-        let target = word_class(first_c);
-        if target == WordClass::Cjk {
-            return first_i;
-        }
-        let mut pos = first_i;
-        for (i, c) in iter {
-            if word_class(c) == target {
-                pos = i;
-            } else {
-                break;
+            if !text[prev..b].chars().all(char::is_whitespace) {
+                last_non_ws = prev;
             }
+            prev = b;
         }
-        pos
+        last_non_ws
     } else {
-        let mut iter = text[at..].char_indices().peekable();
-        while let Some(&(_, c)) = iter.peek() {
-            if word_class(c) == WordClass::Space {
-                iter.next();
-            } else {
-                break;
+        for b in segs {
+            if b > at && !text[prev..b].chars().all(char::is_whitespace) {
+                return b;
             }
-        }
-        let Some((first_i, first_c)) = iter.next() else {
-            return text.len();
-        };
-        let target = word_class(first_c);
-        if target == WordClass::Cjk {
-            return at + first_i + first_c.len_utf8();
-        }
-        for (i, c) in iter {
-            if word_class(c) != target {
-                return at + i;
-            }
+            prev = b;
         }
         text.len()
     }
@@ -680,23 +613,30 @@ impl Tree {
                 self.paint = true;
                 return true;
             }
-            "ArrowLeft" => {
-                p.caret = if !shift && p.anchor != at {
-                    p.anchor.min(at)
-                } else if word {
-                    word_edge(&p.value, at, true)
+            "ArrowLeft" | "ArrowRight" => {
+                let default_dir = if self.rtl {
+                    og_i18n::Direction::Rtl
                 } else {
-                    cluster_edge(&p.value, at, true)
-                }
-            }
-            "ArrowRight" => {
-                p.caret = if !shift && p.anchor != at {
-                    p.anchor.max(at)
-                } else if word {
-                    word_edge(&p.value, at, false)
+                    og_i18n::Direction::Ltr
+                };
+                let is_rtl = og_i18n::paragraph_direction(&p.value, default_dir)
+                    == og_i18n::Direction::Rtl;
+                let logical_back = if is_rtl {
+                    code == "ArrowRight"
                 } else {
-                    cluster_edge(&p.value, at, false)
-                }
+                    code == "ArrowLeft"
+                };
+                p.caret = if !shift && p.anchor != at {
+                    if logical_back {
+                        p.anchor.min(at)
+                    } else {
+                        p.anchor.max(at)
+                    }
+                } else if word {
+                    word_edge(&p.value, at, logical_back)
+                } else {
+                    cluster_edge(&p.value, at, logical_back)
+                };
             }
             "Home" => p.caret = 0,
             "End" => p.caret = p.value.len(),
@@ -717,5 +657,76 @@ impl Tree {
         self.show_value(e);
         let value = self.input.per[e as usize].value.clone();
         self.fire_value(e, OpEvent::Change, &value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiOp};
+
+    #[test]
+    fn cluster_edge_steps_graphemes_without_splitting_clusters() {
+        let s = "e\u{0301}👨‍👩‍👧‍👦a";
+        let first = cluster_edge(s, 0, false);
+        assert_eq!(&s[..first], "e\u{0301}");
+        let second = cluster_edge(s, first, false);
+        assert_eq!(&s[first..second], "👨‍👩‍👧‍👦");
+        let end = cluster_edge(s, second, false);
+        assert_eq!(end, s.len());
+        assert_eq!(cluster_edge(s, end, true), second);
+        assert_eq!(cluster_edge(s, second, true), first);
+        assert_eq!(cluster_edge(s, first, true), 0);
+    }
+
+    #[test]
+    fn word_edge_follows_icu_boundaries() {
+        let s = "can't stop  now";
+        assert_eq!(word_edge(s, 0, false), 5); // "can't" as a single UAX #29 word
+        assert_eq!(word_edge(s, 5, false), 10); // skips space -> "stop"
+        assert_eq!(word_edge(s, 10, false), 15); // skips spaces -> "now"
+        assert_eq!(word_edge(s, 15, true), 12); // start of "now"
+        assert_eq!(word_edge(s, 12, true), 6); // start of "stop"
+        assert_eq!(word_edge(s, 6, true), 0); // start of "can't"
+    }
+
+    #[test]
+    fn rtl_arrow_left_moves_forward_and_arrow_right_moves_backward() {
+        let mut tree = Tree::new();
+        tree.rtl = true;
+        tree.apply(&[
+            UiOp::Create(UiCreateOp {
+                id: 1,
+                tag: UiHostTag::Input,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 1,
+                before: u32::MAX,
+            }),
+        ])
+        .unwrap();
+        let e = tree
+            .els
+            .iter()
+            .position(|el| !el.dead && el.js == 1)
+            .unwrap() as u32;
+        let text = "مرحبا بكم";
+        {
+            let p = &mut tree.input.per[e as usize];
+            p.value = text.into();
+            p.caret = 0;
+            p.anchor = 0;
+        }
+        // In RTL text, ArrowLeft advances logically forward (visually left).
+        assert!(tree.edit_key(e, "ArrowLeft", false, false));
+        let after_left = tree.input.per[e as usize].caret;
+        assert_eq!(after_left, "م".len());
+        // Word step with ArrowLeft advances to end of first Arabic word.
+        assert!(tree.edit_key(e, "ArrowLeft", false, true));
+        assert_eq!(tree.input.per[e as usize].caret, "مرحبا".len());
+        // ArrowRight moves logically backward (visually right).
+        assert!(tree.edit_key(e, "ArrowRight", false, true));
+        assert_eq!(tree.input.per[e as usize].caret, 0);
     }
 }

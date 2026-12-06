@@ -1110,11 +1110,102 @@ impl Tree {
                 if el.listens & OpEvent::Key.bit() == 0 {
                     return false;
                 }
+                let explicit_horizontal =
+                    el.attrs.iter().any(|a| &**a == "[orientation=horizontal]");
+                let explicit_vertical = el.attrs.iter().any(|a| &**a == "[orientation=vertical]");
+                let horizontal = if explicit_horizontal {
+                    true
+                } else if explicit_vertical {
+                    false
+                } else {
+                    let is_slider = matches!(
+                        self.sem.get(el.node).role,
+                        Some(Some(accesskit::Role::Slider))
+                    );
+                    let b = self.arena.box_of(el.node);
+                    is_slider && b.w > b.h
+                };
+                let key = if horizontal {
+                    let right = if self.rtl { !up } else { up };
+                    if right { "ArrowRight" } else { "ArrowLeft" }
+                } else if up {
+                    "ArrowUp"
+                } else {
+                    "ArrowDown"
+                };
                 let mut ev = Fired::at(el.js, OpEvent::Key, 0.0, 0.0);
-                ev.key = if up { "ArrowUp" } else { "ArrowDown" }.into();
+                ev.key = key.into();
                 self.events.push(ev);
                 true
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiListenOp, UiOp, UiPropOp};
+
+    #[test]
+    fn a11y_act_respects_horizontal_orientation_and_rtl() {
+        let mut tree = Tree::new();
+        tree.apply(&[
+            UiOp::Create(UiCreateOp {
+                id: 1,
+                tag: UiHostTag::View,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 1,
+                before: u32::MAX,
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 1,
+                name: "role".into(),
+                value: "slider".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 1,
+                name: "data-orientation".into(),
+                value: "horizontal".into(),
+            }),
+            UiOp::Listen(UiListenOp {
+                id: 1,
+                event: OpEvent::Key,
+                on: true,
+            }),
+        ])
+        .unwrap();
+        let e = tree
+            .els
+            .iter()
+            .position(|el| !el.dead && el.js == 1)
+            .unwrap();
+        let node = tree.els[e].node;
+
+        assert!(tree.a11y_act(node, Some(true)));
+        assert_eq!(tree.events.pop().unwrap().key.as_ref(), "ArrowRight");
+        assert!(tree.a11y_act(node, Some(false)));
+        assert_eq!(tree.events.pop().unwrap().key.as_ref(), "ArrowLeft");
+
+        // In RTL, Increment maps to ArrowLeft and Decrement maps to ArrowRight.
+        tree.rtl = true;
+        assert!(tree.a11y_act(node, Some(true)));
+        assert_eq!(tree.events.pop().unwrap().key.as_ref(), "ArrowLeft");
+        assert!(tree.a11y_act(node, Some(false)));
+        assert_eq!(tree.events.pop().unwrap().key.as_ref(), "ArrowRight");
+
+        // Explicit vertical orientation uses ArrowUp / ArrowDown regardless of RTL.
+        tree.apply(&[UiOp::SetProp(UiPropOp {
+            id: 1,
+            name: "data-orientation".into(),
+            value: "vertical".into(),
+        })])
+        .unwrap();
+        assert!(tree.a11y_act(node, Some(true)));
+        assert_eq!(tree.events.pop().unwrap().key.as_ref(), "ArrowUp");
+        assert!(tree.a11y_act(node, Some(false)));
+        assert_eq!(tree.events.pop().unwrap().key.as_ref(), "ArrowDown");
     }
 }

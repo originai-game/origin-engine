@@ -41,7 +41,8 @@ pub use plural::{PluralCategory, format_ordinal, plural_category};
 pub use table::{Catalog, MissingKey, StringTable, base_table, check_tables, merge_locales};
 pub use text::{
     WordKind, WordSegment, graphemes, is_bidi_control, is_rtl_char, needs_shaping,
-    paragraph_direction, takes_emphasis, word_per_character, word_segments,
+    next_grapheme_byte, paragraph_direction, prev_grapheme_byte, takes_emphasis,
+    word_per_character, word_segments,
 };
 
 #[cfg(test)]
