@@ -695,3 +695,60 @@ fn instanced_collider_rejects_composite_subshapes_without_panicking() {
     let err = w.step().unwrap_err();
     assert_eq!(err.kind(), og_core::ErrorKind::Invalid);
 }
+
+#[test]
+fn snapshot_roundtrips_with_breakable_joints_and_underwater_state_together() {
+    use og_core::glam::{Quat, Vec2};
+    let lake = || WaterBody {
+        entity: 1 << 40,
+        sub_id: 0,
+        position: Vec3::ZERO,
+        depth: 50.0,
+        shape: WaterShape::Plane {
+            extent: Some((Vec2::splat(100.0), Quat::IDENTITY)),
+            shore: None,
+        },
+    };
+    let build = || {
+        let (mut w, p) = world(Physics::default(), 13);
+        support::enable_lazy(&mut w);
+        p.set_waters(vec![lake()]);
+        // Body submerged in the lake (populates EXT_UNDER = 9) AND held by a
+        // breakable joint (populates EXT_JOINTS = 8) at the same time.
+        let bob = spawn_body(
+            &mut w,
+            at(0.0, -1.0, 0.0),
+            RigidBody {
+                mass: 5.0,
+                ..RigidBody::dynamic()
+            },
+            Collider::sphere(0.4),
+        );
+        w.insert(
+            bob,
+            Joint {
+                kind: JOINT_BALL,
+                anchor: Vec3::new(0.0, 1.0, 0.0),
+                other_anchor: Vec3::new(0.0, 0.0, 0.0),
+                break_force: 500.0,
+                ..Joint::default()
+            },
+        )
+        .unwrap();
+        w.insert(bob, Buoyancy::default()).unwrap();
+        (w, p, bob)
+    };
+
+    let (mut w, _, _) = build();
+    run(&mut w, 20);
+    let snap = w.snapshot();
+    let hash = w.world_hash();
+    run(&mut w, 20);
+
+    let (mut w2, _, _) = build();
+    w2.restore(&snap).unwrap();
+    assert_eq!(w2.world_hash(), hash);
+    run(&mut w2, 20);
+    assert_eq!(w2.world_hash(), w.world_hash());
+    assert_eq!(w2.snapshot(), w.snapshot());
+}

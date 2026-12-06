@@ -61,7 +61,10 @@ pub mod trailer {
         if sections.is_empty() {
             return;
         }
-        debug_assert!(sections.windows(2).all(|w| w[0].0 < w[1].0));
+        assert!(
+            sections.windows(2).all(|w| w[0].0 < w[1].0),
+            "extension trailer tags must be strictly ascending"
+        );
         out.extend_from_slice(&TRAILER_MAGIC);
         for (tag, bytes) in sections {
             out.extend_from_slice(&tag.to_le_bytes());
@@ -107,5 +110,32 @@ pub mod trailer {
             rest = &rest[len..];
         }
         Ok(out)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn ascending_tags_round_trip() {
+            let mut buf = Vec::new();
+            write(&mut buf, &[(8, vec![1, 2]), (9, vec![3, 4, 5])]);
+            let read_back = read("test", &buf).unwrap();
+            assert_eq!(read_back, vec![(8, &[1, 2][..]), (9, &[3, 4, 5][..])]);
+        }
+
+        #[test]
+        #[should_panic(expected = "strictly ascending")]
+        fn out_of_order_tags_panic() {
+            let mut buf = Vec::new();
+            write(&mut buf, &[(9, vec![1]), (8, vec![2])]);
+        }
+
+        #[test]
+        #[should_panic(expected = "strictly ascending")]
+        fn duplicate_tags_panic() {
+            let mut buf = Vec::new();
+            write(&mut buf, &[(8, vec![1]), (8, vec![2])]);
+        }
     }
 }

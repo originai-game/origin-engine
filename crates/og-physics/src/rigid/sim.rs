@@ -182,8 +182,10 @@ pub(crate) const EXT_JOINTS: u16 = 8;
 pub(crate) const EXT_UNDER: u16 = 9;
 
 impl SimExt {
-    /// Its sections, each `(tag, bytes)`; none for what is empty.
-    pub(crate) fn sections(&self) -> Vec<(u16, Vec<u8>)> {
+    /// Its sections, each `(tag, bytes)`, in strictly ascending tag order
+    /// (including `joints` at [`EXT_JOINTS`] before [`EXT_UNDER`]); none for
+    /// what is empty.
+    pub(crate) fn sections(&self, joints: Option<(u16, Vec<u8>)>) -> Vec<(u16, Vec<u8>)> {
         let mut out = Vec::new();
         if !self.compounds.is_empty() {
             let mut bytes = Vec::new();
@@ -232,6 +234,9 @@ impl SimExt {
             let list: Vec<(&u64, &Vec<rp::ColliderHandle>)> = self.fields.iter().collect();
             crate::encode(&mut bytes, &list).expect("field chunks serialize into memory");
             out.push((EXT_FIELDS, bytes));
+        }
+        if let Some(joints) = joints {
+            out.push(joints);
         }
         if !self.under.is_empty() {
             let mut bytes = Vec::new();
@@ -379,11 +384,9 @@ impl Sim {
         }
     }
 
-    /// The block's extension sections: [`SimExt`]'s, then the joints'.
+    /// The block's extension sections in strictly ascending tag order.
     pub(crate) fn sections(&self) -> Vec<(u16, Vec<u8>)> {
-        let mut out = self.ext.sections();
-        out.extend(ext::joint_section(&self.joints));
-        out
+        self.ext.sections(ext::joint_section(&self.joints))
     }
 
     /// Takes the extension sections a save held.
