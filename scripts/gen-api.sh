@@ -66,13 +66,13 @@ else
 fi
 
 if [ -n "$cur_hash" ] && [ -f "$hash_file" ] && [ "$(cat "$hash_file" 2>/dev/null || true)" = "$cur_hash" ]; then
-  bun "$root/scripts/build-identity.ts" "$root" >/dev/null
+  cargo run -q -p og-build-id --bin og-build-id-sync -- "$root"
   exit 0
 fi
 
 cargo run -q -p og-idl --bin og-idl-gen
 cargo run -q -p og-cook --bin og-api-types
-bun "$root/scripts/build-identity.ts" "$root" >/dev/null
+cargo run -q -p og-build-id --bin og-build-id-sync -- "$root"
 
 if [ -n "$cur_hash" ] || [ "${OG_GEN_API_FORCE:-0}" = 1 ]; then
   mkdir -p "$(dirname "$hash_file")"

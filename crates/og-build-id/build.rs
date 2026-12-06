@@ -1,162 +1,17 @@
-// Pure-Rust build identity generator (exact SHA-256 parity with
-// scripts/build-identity.ts, zero external crates, zero bun spawn).
-// No Git, timestamps, or host paths enter the identity, so native and wasm
-// builds agree.
+// Single-source pure-Rust build identity generator (Seam 6).
+// Emits 3-way identities with zero external crates and zero JS script duplication:
+// - `OG_SIM_ABI_ID`: deterministic simulation crates + reflection layouts (Cargo DAG closure)
+// - `OG_HOST_BUILD_ID` (and `OG_BUILD_ID`): full host + JS runtime ABI
+// - `OG_BUILD_<AREA>` (18 areas): Cargo-DAG-derived cook area hashes (auto-covers `og-css` etc.)
+
+#[path = "build/dag.rs"]
+mod dag;
+#[path = "build/sha256.rs"]
+mod sha256;
 
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::Path;
-
-const SHARED: &[&str] = &[
-    "Cargo.lock",
-    "Cargo.toml",
-    "crates/og-core",
-    "crates/og-core-derive",
-    "crates/og-blob",
-    "crates/og-bundle",
-    "crates/og-render-data",
-    "crates/og-cook/src/cook/mod.rs",
-    "crates/og-cook/src/cook/pipeline",
-    "crates/og-cook/src/cook/generator",
-    "crates/og-cook/src/cook/generator_value.js",
-    "crates/og-generation",
-    "crates/og-worldgen",
-    "crates/og-cook/src/cook/source_schemas",
-    "third_party/glamx",
-    "third_party/nsh-jsx",
-    "packages/engine/src/author.js",
-    "packages/engine/src/schema.ts",
-    "packages/engine/src/records.ts",
-    "packages/engine/src/server-schema.ts",
-    "scripts/build-identity.ts",
-];
-
-const AREAS: &[(&str, &[&str])] = &[
-    ("blob", SHARED),
-    (
-        "texture",
-        &[
-            "crates/og-cook/src/cook/formats/texture",
-            "crates/og-cook/src/cook/formats/ktx2_source.rs",
-            "crates/og-cook/src/cook/formats/texture_array.rs",
-            "crates/og-cook/src/cook/conform/texture2d",
-            "crates/og-cook/src/cook/conform/mesh.rs",
-            "third_party/basis-universal",
-            "third_party/basis-universal-sys",
-        ],
-    ),
-    (
-        "model",
-        &[
-            "crates/og-shape",
-            "crates/og-cook/src/cook/formats/model",
-            "crates/og-cook/src/cook/conform/mesh",
-        ],
-    ),
-    (
-        "anim",
-        &[
-            "crates/og-anim",
-            "crates/og-cook/src/cook/formats/anim",
-            "crates/og-cook/src/cook/systems/rig2d.rs",
-        ],
-    ),
-    (
-        "fracture",
-        &[
-            "crates/og-physics-data",
-            "crates/og-cook/src/cook/systems/fracture",
-        ],
-    ),
-    (
-        "audio",
-        &[
-            "crates/og-audio/src/synth",
-            "crates/og-cook/src/cook/formats/audio.rs",
-            "crates/og-cook/src/cook/formats/sfx",
-        ],
-    ),
-    (
-        "font",
-        &[
-            "crates/og-text",
-            "crates/og-draw",
-            "crates/og-ui-next",
-            "crates/og-cook/src/cook/formats/font",
-            "crates/og-cook/src/cook/formats/icons.rs",
-            "third_party/fdsm",
-            "third_party/font-rs",
-            "third_party/parley",
-            "third_party/parley_engine",
-            "third_party/taffy",
-            "third_party/tiny-skia",
-        ],
-    ),
-    (
-        "video",
-        &[
-            "crates/og-cook/src/cook/formats/video",
-            "crates/og-cook/src/cook/systems/flipbook",
-        ],
-    ),
-    (
-        "scene",
-        &[
-            "crates/og-cook/src/cook/formats/scene",
-            "crates/og-cook/src/cook/formats/timeline.rs",
-        ],
-    ),
-    (
-        "data",
-        &[
-            "crates/og-story",
-            "crates/og-tilemap",
-            "crates/og-cook/src/cook/systems/table",
-            "crates/og-cook/src/cook/systems/strings.rs",
-            "crates/og-cook/src/cook/systems/story.rs",
-            "crates/og-cook/src/cook/systems/tilemap.rs",
-            "crates/og-cook/src/cook/systems/behaviour.rs",
-        ],
-    ),
-    (
-        "nav",
-        &["crates/og-ai", "crates/og-cook/src/cook/systems/navmesh.rs"],
-    ),
-    (
-        "look",
-        &["crates/og-cook/src/cook/systems/look", "templates/looks"],
-    ),
-    (
-        "shader",
-        &["crates/og-cook/src/cook/systems/shader_check.rs"],
-    ),
-    (
-        "ui",
-        &[
-            "crates/og-ui-model",
-            "crates/og-ui-next",
-            "crates/og-cook/src/cook/ui_packs.rs",
-            "crates/og-cook/src/cook/ui_layouts.rs",
-        ],
-    ),
-    (
-        "effect",
-        &[
-            "crates/og-cook/src/cook/systems/effect",
-            "crates/og-cook/src/cook/systems/vfx2d",
-            "crates/og-cook/src/cook/systems/flipbook",
-        ],
-    ),
-    (
-        "lighting",
-        &[
-            "crates/og-bake",
-            "crates/og-cook/src/cook/systems/environment.rs",
-        ],
-    ),
-    ("terrain", &["crates/og-cook/src/cook/systems/terrain"]),
-    ("hlod", &["crates/og-cook/src/cook/systems/hlod"]),
-];
 
 const EXCLUDED_ENGINE_FILES: &[&str] = &[
     "packages/engine/src/build-identity.ts",
@@ -308,18 +163,23 @@ fn matches_input(path: &str, input: &str) -> bool {
     false
 }
 
-fn digest(root: &Path, paths: &[String]) -> String {
-    let mut sha = Sha256::new();
-    for path in paths {
-        let bytes = fs::read(root.join(path))
-            .unwrap_or_else(|e| panic!("og-build-id: cannot read {path}: {e}"));
-        sha.update(path.as_bytes());
-        sha.update(b"\0");
-        sha.update(bytes.len().to_string().as_bytes());
-        sha.update(b"\0");
-        sha.update(&bytes);
+fn collect_matching_files(
+    files: &[String],
+    embedded: &[(String, String)],
+    roots: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut paths = BTreeSet::new();
+    for path in files {
+        if roots.iter().any(|input| matches_input(path, input)) {
+            paths.insert(path.clone());
+        }
     }
-    sha.finish_hex()
+    for (owner, target) in embedded {
+        if paths.contains(owner) {
+            paths.insert(target.clone());
+        }
+    }
+    paths.into_iter().collect()
 }
 
 fn main() {
@@ -334,7 +194,6 @@ fn main() {
         "Cargo.lock".into(),
         "Cargo.toml".into(),
         "rust-toolchain.toml".into(),
-        "scripts/build-identity.ts".into(),
     ];
     walk(root, "crates", &mut sources);
     walk(root, "third_party", &mut sources);
@@ -369,23 +228,34 @@ fn main() {
     println!("cargo:rerun-if-changed={root_str}/rust-toolchain.toml");
     println!("cargo:rerun-if-changed={root_str}/Cargo.lock");
     println!("cargo:rerun-if-changed={root_str}/Cargo.toml");
-    println!("cargo:rerun-if-changed={root_str}/scripts/build-identity.ts");
     for (_, path) in &embedded {
         println!("cargo:rerun-if-changed={root_str}/{path}");
     }
 
-    let identity = digest(root, &files);
-    println!("cargo:rustc-env=OG_BUILD_ID={identity}");
+    let workspace_dag = dag::build_workspace_dag(root);
 
+    // 1. HOST_BUILD_ID (and legacy env name OG_BUILD_ID): full host + JS runtime ABI.
+    let host_build = sha256::digest_files(root, &files);
+    println!("cargo:rustc-env=OG_HOST_BUILD_ID={host_build}");
+    println!("cargo:rustc-env=OG_BUILD_ID={host_build}");
+
+    // 2. SIM_ABI_ID: Cargo-DAG closure of deterministic simulation crates + TS math.
+    let sim_roots = dag::expand_roots(&workspace_dag, dag::SIM_ABI_ROOTS);
+    let sim_files = collect_matching_files(&files, &embedded, &sim_roots);
+    let sim_abi = sha256::digest_files(root, &sim_files);
+    println!("cargo:rustc-env=OG_SIM_ABI_ID={sim_abi}");
+
+    // Write packages/engine/src/build-identity.ts directly from single Rust source of truth.
     let module = root.join("packages/engine/src/build-identity.ts");
     let ts_source = format!(
-        "// Generated by scripts/build-identity.ts during Cargo builds.\nexport const ENGINE_BUILD = \"{identity}\";\n"
+        "// Generated by og-build-id during Cargo builds.\nexport const HOST_BUILD_ID = \"{host_build}\";\nexport const SIM_ABI_ID = \"{sim_abi}\";\nexport const ENGINE_BUILD = HOST_BUILD_ID;\n"
     );
     if fs::read_to_string(&module).ok().as_deref() != Some(ts_source.as_str()) {
         fs::write(&module, &ts_source).expect("og-build-id: write build-identity.ts");
     }
 
-    let owned: Vec<&str> = AREAS
+    // 3. COOK_AREA_ID[18]: Cargo-DAG closure per cook area (auto-covers og-css etc.).
+    let owned: Vec<&str> = dag::AREAS
         .iter()
         .flat_map(|(_, inputs)| inputs.iter().copied())
         .collect();
@@ -398,13 +268,16 @@ fn main() {
         })
         .collect();
 
-    for (area, inputs) in AREAS {
+    let shared_roots = dag::expand_roots(&workspace_dag, dag::SHARED_COOK_ROOTS);
+    for (area, inputs) in dag::AREAS {
+        let mut area_roots = dag::expand_roots(&workspace_dag, inputs);
+        area_roots.extend(shared_roots.iter().cloned());
+        area_roots.insert("crates/og-shape-formats".to_string());
+
         let mut paths = BTreeSet::new();
         for path in &files {
             if common_cook.contains(path.as_str())
-                || path.starts_with("crates/og-shape-formats/")
-                || SHARED.iter().any(|input| matches_input(path, input))
-                || inputs.iter().any(|input| matches_input(path, input))
+                || area_roots.iter().any(|input| matches_input(path, input))
             {
                 paths.insert(path.clone());
             }
@@ -415,136 +288,11 @@ fn main() {
             }
         }
         let sorted: Vec<String> = paths.into_iter().collect();
-        let hash = digest(root, &sorted);
+        let hash = sha256::digest_files(root, &sorted);
         println!(
             "cargo:rustc-env=OG_BUILD_{}={}",
             area.to_ascii_uppercase(),
             &hash[..16]
         );
-    }
-}
-
-// Minimal self-contained FIPS 180-4 SHA-256 (zero external build-dependencies).
-struct Sha256 {
-    state: [u32; 8],
-    buf: [u8; 64],
-    buf_len: usize,
-    total_bits: u64,
-}
-
-impl Sha256 {
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
-        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
-        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
-        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
-        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
-        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
-        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
-        0xc67178f2,
-    ];
-
-    fn new() -> Self {
-        Self {
-            state: [
-                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-                0x5be0cd19,
-            ],
-            buf: [0; 64],
-            buf_len: 0,
-            total_bits: 0,
-        }
-    }
-
-    fn update(&mut self, mut data: &[u8]) {
-        self.total_bits = self.total_bits.wrapping_add((data.len() as u64) * 8);
-        if self.buf_len > 0 {
-            let need = 64 - self.buf_len;
-            if data.len() < need {
-                self.buf[self.buf_len..self.buf_len + data.len()].copy_from_slice(data);
-                self.buf_len += data.len();
-                return;
-            }
-            self.buf[self.buf_len..64].copy_from_slice(&data[..need]);
-            let block = self.buf;
-            self.compress(&block);
-            self.buf_len = 0;
-            data = &data[need..];
-        }
-        while data.len() >= 64 {
-            let block: [u8; 64] = data[..64].try_into().unwrap();
-            self.compress(&block);
-            data = &data[64..];
-        }
-        if !data.is_empty() {
-            self.buf[..data.len()].copy_from_slice(data);
-            self.buf_len = data.len();
-        }
-    }
-
-    fn compress(&mut self, block: &[u8; 64]) {
-        let mut w = [0u32; 64];
-        for (wi, chunk) in w[..16].iter_mut().zip(block.as_chunks::<4>().0) {
-            *wi = u32::from_be_bytes(*chunk);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
-        for (&k, &wi) in Self::K.iter().zip(&w) {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let t1 = h
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(k)
-                .wrapping_add(wi);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            h = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
-        }
-        for (s, v) in self.state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-            *s = s.wrapping_add(v);
-        }
-    }
-
-    fn finish_hex(mut self) -> String {
-        let bits = self.total_bits;
-        self.buf[self.buf_len] = 0x80;
-        self.buf_len += 1;
-        if self.buf_len > 56 {
-            self.buf[self.buf_len..64].fill(0);
-            let block = self.buf;
-            self.compress(&block);
-            self.buf_len = 0;
-        }
-        self.buf[self.buf_len..56].fill(0);
-        self.buf[56..64].copy_from_slice(&bits.to_be_bytes());
-        let block = self.buf;
-        self.compress(&block);
-        let mut out = String::with_capacity(64);
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        for word in self.state {
-            for b in word.to_be_bytes() {
-                out.push(HEX[(b >> 4) as usize] as char);
-                out.push(HEX[(b & 0xf) as usize] as char);
-            }
-        }
-        out
     }
 }

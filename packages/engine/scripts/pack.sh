@@ -35,7 +35,7 @@ if [ "$(cat "$here/native/build-profile" 2>/dev/null)" != release ]; then
   exit 1
 fi
 # Recreate the ignored TS output even when Cargo reused its cached build.
-bun "$root/scripts/build-identity.ts" "$root" >/dev/null
+cargo run -q -p og-build-id --bin og-build-id-sync -- "$root"
 rm -rf "$out"
 mkdir -p "$out/stage"
 # The pinned files the package ships or copies in (extensions, vendor, the templates'

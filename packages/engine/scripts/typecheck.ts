@@ -16,7 +16,7 @@ declare const Bun: {
 
 const pkg = fileURLToPath(new URL("..", import.meta.url));
 const root = join(pkg, "..", "..");
-const identity = Bun.spawnSync(["bun", join(root, "scripts/build-identity.ts"), root], { cwd: pkg, stdout: "ignore", stderr: "inherit" });
+const identity = Bun.spawnSync(["cargo", "run", "-q", "-p", "og-build-id", "--bin", "og-build-id-sync", "--", root], { cwd: root, stdout: "ignore", stderr: "inherit" });
 if (identity.exitCode !== 0) process.exit(identity.exitCode);
 let failed = 0;
 for (const config of ["tsconfig.json", "tsconfig.runtime.json", "tsconfig.templates.json"]) {
