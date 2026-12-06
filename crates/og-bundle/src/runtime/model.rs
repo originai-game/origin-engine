@@ -462,16 +462,11 @@ impl CookedModel {
         let indices = blob.raw("indices")?;
         let cluster_indices = blob.raw("cluster_indices")?;
         let bad = |r: String| invalid(blob, r);
-        // The raycast BVHs: zlib-compressed rows, as many as the
+        // The raycast BVHs: LZ4-compressed rows, as many as the
         // primitives' ranges reach.
         let inflate = |name: &str, len: usize| -> Result<Vec<u8>, LoadError> {
             let z = blob.raw(name)?;
-            let out = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(z, len)
-                .map_err(|e| bad(format!("{name}: {e:?}")))?;
-            if out.len() != len {
-                return Err(bad(format!("{name}: {} bytes, expected {len}", out.len())));
-            }
-            Ok(out)
+            og_blob::lz4::decompress(z, len).map_err(|e| bad(format!("{name}: {e}")))
         };
         let node_rows = prims
             .iter()
@@ -530,6 +525,9 @@ impl CookedModel {
                 .ok_or_else(|| bad(format!("{what} out of range")))
         };
         let mut primitives = Vec::with_capacity(prims.len());
+        let mut meshopt_scratch = meshopt_codec::MeshoptScratch::new();
+        let mut raw_buf = Vec::new();
+        let mut refs_buf = Vec::new();
         for (i, p) in prims.iter().enumerate() {
             let vb = &vertices[range(vertices, p.vertex_offset, p.vertex_size, "vertex stream")?];
             let ib = &indices[range(indices, p.index_offset, p.index_size, "index stream")?];
@@ -546,8 +544,16 @@ impl CookedModel {
             } else {
                 (vb, p.vertex_count as usize, None)
             };
-            let raw = meshopt_codec::decode_vertex_buffer(vb, base_count, p.vertex_stride as usize)
-                .map_err(|e| bad(format!("primitive {i}: {e}")))?;
+            raw_buf.resize(base_count * p.vertex_stride as usize, 0);
+            meshopt_codec::decode_vertex_buffer_into(
+                vb,
+                base_count,
+                p.vertex_stride as usize,
+                &mut raw_buf,
+                &mut meshopt_scratch,
+            )
+            .map_err(|e| bad(format!("primitive {i}: {e}")))?;
+            let raw = raw_buf.as_slice();
             let idx = meshopt_codec::decode_index_buffer(ib, p.index_count as usize)
                 .map_err(|e| bad(format!("primitive {i}: {e}")))?;
             // None for a model cooked without clusters (`cook { clusters
@@ -575,15 +581,19 @@ impl CookedModel {
             if idx.iter().chain(&cluster_idx).any(|&v| v >= p.vertex_count) {
                 return Err(bad(format!("primitive {i}: index out of range")));
             }
-            let (mut verts, mut tangents) = dequantize(p, &raw);
+            let (mut verts, mut tangents) = dequantize(p, raw);
             if let Some(refs) = uv_refs {
-                let refs = meshopt_codec::decode_vertex_buffer(
+                let ref_count = p.vertex_count as usize - base_count;
+                refs_buf.resize(ref_count * 8, 0);
+                meshopt_codec::decode_vertex_buffer_into(
                     refs,
-                    p.vertex_count as usize - base_count,
+                    ref_count,
                     8,
+                    &mut refs_buf,
+                    &mut meshopt_scratch,
                 )
                 .map_err(|e| bad(format!("primitive {i}: UV references: {e}")))?;
-                for row in refs.as_chunks::<8>().0 {
+                for row in refs_buf.as_chunks::<8>().0 {
                     let source = u32::from_le_bytes(row[..4].try_into().expect("4 bytes")) as usize;
                     if source >= base_count {
                         return Err(bad(format!("primitive {i}: UV source vertex out of range")));

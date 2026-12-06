@@ -143,9 +143,8 @@ pub fn pages_from_ktx2(bytes: &[u8]) -> Result<(u32, u32, Vec<Vec<u16>>), String
         .ok_or("lightmap pages overflow")?;
     let raw = match supercompression {
         0 => stored.to_vec(),
-        crate::ktx2::SS_ZLIB => {
-            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(stored, size)
-                .map_err(|e| format!("zlib: {e:?}"))?
+        crate::ktx2::SS_LZ4 => {
+            og_blob::lz4::decompress(stored, size).map_err(|e| format!("lz4: {e}"))?
         }
         s => return Err(format!("supercompression {s} is not read")),
     };

@@ -21,6 +21,8 @@ log = "0.4"
 # The Opus codec (RFC 6716), pure Rust and no dependencies (BSD-3-Clause):
 # og-bundle's `opus` (the cook encodes, og-audio decodes).
 opus-pure = "0.2.2"
+# Fast, pure-Rust safe LZ4 block codec for cooked .ogb compressed sections.
+lz4_flex = { version = "0.14.2", default-features = false, features = ["alloc", "safe-encode", "safe-decode", "checked-decode"] }
 
 # No debuginfo in dev. On macOS, debuginfo stays in the object files
 # (split-debuginfo unpacked) and rustc never removes an incremental unit's
@@ -191,7 +193,9 @@ opt-level = "z"
 [profile.wasm.package.og-bundle]
 opt-level = 3
 [profile.wasm.package.og-blob]
-opt-level = "z"
+opt-level = 3
+[profile.wasm.package.lz4_flex]
+opt-level = 3
 [profile.wasm.package.miniz_oxide]
 opt-level = "z"
 [profile.wasm.package.spade]
@@ -208,6 +212,8 @@ opt-level = 3
 [profile.dev.package.basis-universal]
 opt-level = 3
 [profile.dev.package.meshopt]
+opt-level = 3
+[profile.dev.package.lz4_flex]
 opt-level = 3
 # The Opus codec: the cook encodes every Opus sound and the mixer decodes
 # its blocks as voices reach them; at -O0 a packet costs about 20 times

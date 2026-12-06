@@ -95,10 +95,9 @@ impl CookedTerrain {
         }
     }
 
-    /// The compressed bytes of a tile: its zlib'd 16-bit heights (then its
-    /// horizon's words) and, with a control map, its zlib'd texels (for an
-    /// inflater elsewhere: the web host's DecompressionStream).
-    pub fn tile_zlib(&self, index: u32) -> Option<(&[u8], Option<&[u8]>)> {
+    /// The LZ4-compressed bytes of a tile: its 16-bit heights (then its
+    /// horizon's words) and, with a control map, its texels.
+    pub fn tile_compressed(&self, index: u32) -> Option<(&[u8], Option<&[u8]>)> {
         let t = self.tiles.rows.get(index as usize)?;
         let h = self
             .tiles
@@ -191,22 +190,21 @@ impl CookedTerrain {
 
     fn inflate(&self, index: u32) -> Result<(Vec<u8>, Option<Vec<u8>>), LoadError> {
         let (h, c) = self
-            .tile_zlib(index)
+            .tile_compressed(index)
             .ok_or_else(|| self.bad(format!("tile {index} is out of range")))?;
-        let h = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(h, self.stream_bytes())
+        let h = og_blob::lz4::decompress(h, self.stream_bytes())
             .map_err(|_| self.bad(format!("tile {index} does not inflate")))?;
-        let c = match c {
-            None => None,
-            Some(c) => {
-                let side = self.layout.control_side() as usize;
-                let bytes = side * side * 4 * self.layout.pages.max(1) as usize;
-                Some(
-                    miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(c, bytes).map_err(
-                        |_| self.bad(format!("tile {index}'s control does not inflate")),
-                    )?,
-                )
-            }
-        };
+        let c =
+            match c {
+                None => None,
+                Some(c) => {
+                    let side = self.layout.control_side() as usize;
+                    let bytes = side * side * 4 * self.layout.pages.max(1) as usize;
+                    Some(og_blob::lz4::decompress(c, bytes).map_err(|_| {
+                        self.bad(format!("tile {index}'s control does not inflate"))
+                    })?)
+                }
+            };
         Ok((h, c))
     }
 
@@ -593,12 +591,8 @@ impl Bundle {
                 ),
             ));
         }
-        let bytes =
-            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(blob.raw("texels")?, want * 4)
-                .map_err(|e| invalid(&blob, format!("texels: {e:?}")))?;
-        if bytes.len() != want * 4 {
-            return Err(invalid(&blob, "texels: truncated"));
-        }
+        let bytes = og_blob::lz4::decompress(blob.raw("texels")?, want * 4)
+            .map_err(|e| invalid(&blob, format!("texels: {e}")))?;
         let texels = bytes
             .as_chunks::<4>()
             .0
@@ -636,14 +630,8 @@ impl Bundle {
                 let want = og_render_data::EnvironmentMapData::background_texel_count(
                     meta.background_size,
                 );
-                let bytes = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
-                    blob.raw("background")?,
-                    want * 4,
-                )
-                .map_err(|e| invalid(&blob, format!("background: {e:?}")))?;
-                if bytes.len() != want * 4 {
-                    return Err(invalid(&blob, "background: truncated"));
-                }
+                let bytes = og_blob::lz4::decompress(blob.raw("background")?, want * 4)
+                    .map_err(|e| invalid(&blob, format!("background: {e}")))?;
                 bytes
                     .as_chunks::<4>()
                     .0

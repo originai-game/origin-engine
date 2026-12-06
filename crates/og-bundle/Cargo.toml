@@ -33,7 +33,6 @@ glam = { workspace = true }
 # pod_collect_to_vec (the vertex tables), which og-render's own
 # dependencies turned on before.
 bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
-miniz_oxide = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 bincode = "1.3"

@@ -835,8 +835,12 @@ pub fn cook(
         .raw("vertices", vertices, 16)
         .raw("indices", indices, 16)
         .raw("cluster_indices", cluster_indices, 16)
-        .raw("bvh_nodes", zlib(bytemuck::cast_slice(&bvh_nodes)), 4)
-        .raw("bvh_tris", zlib(bytemuck::cast_slice(&bvh_tris)), 4)
+        .raw(
+            "bvh_nodes",
+            compress_bvh(bytemuck::cast_slice(&bvh_nodes)),
+            4,
+        )
+        .raw("bvh_tris", compress_bvh(bytemuck::cast_slice(&bvh_tris)), 4)
         .table("lights", &lights, row_hash::<LightRow>())
         .table("instances", &instances, row_hash::<InstanceRow>())
         .table("variants", &variants, row_hash::<VariantRow>())

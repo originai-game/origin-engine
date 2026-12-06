@@ -524,14 +524,14 @@ pub(crate) struct CookedPrimitive {
     pub(super) hull: Vec<[i16; 2]>,
 }
 
-/// zlib at the best level (the BVH sections: about 2.5 times smaller).
-pub(super) fn zlib(bytes: &[u8]) -> Vec<u8> {
-    miniz_oxide::deflate::compress_to_vec_zlib(bytes, 9)
+/// LZ4 block compression for cooked BVH sections (`og_blob::lz4`).
+pub(super) fn compress_bvh(bytes: &[u8]) -> Vec<u8> {
+    og_blob::lz4::compress(bytes)
 }
 
 /// The bytes the BVH sections take in the blob, compressed.
 pub(super) fn w_len_of_bvh(nodes: &[BvhNodeRow], tris: &[u32]) -> usize {
-    zlib(bytemuck::cast_slice(nodes)).len() + zlib(bytemuck::cast_slice(tris)).len()
+    compress_bvh(bytemuck::cast_slice(nodes)).len() + compress_bvh(bytemuck::cast_slice(tris)).len()
 }
 
 /// The raycast BVH og-render builds over LOD 0 as the runtime decodes it

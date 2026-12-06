@@ -173,7 +173,7 @@ pub fn cook(
     });
     let wants_srgb = kind == format::kind::COLOR || kind == format::kind::PIXEL;
     let takes = match codec {
-        format::codec::RGBA8 => matches!(info.supercompression, ktx2::SS_NONE | ktx2::SS_ZLIB),
+        format::codec::RGBA8 => matches!(info.supercompression, ktx2::SS_NONE | ktx2::SS_LZ4),
         _ => ktx2::to_basis(bytes).is_ok(),
     };
     let what = format!(

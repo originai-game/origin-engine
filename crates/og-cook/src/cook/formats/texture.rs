@@ -814,7 +814,7 @@ fn cook_with(
     if k == kind::PIXEL {
         // Pixel art: lossless RGBA8, sRGB, one level (the runtime samples
         // it nearest; mips would blur sprite sheets across frames).
-        let ktx = ktx2::write_rgba8_zlib(
+        let ktx = ktx2::write_rgba8_lz4(
             img.width,
             img.height,
             &img.rgba,

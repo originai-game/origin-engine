@@ -1,39 +1,16 @@
-//! Pure-Rust decoders for meshoptimizer's vertex codec (versions 0 and 1)
-//! and index codec (versions 0 and 1), ported from the scalar paths of
-//! meshoptimizer 0.25 (`vertexcodec.cpp`, `indexcodec.cpp`, MIT). The cook
-//! encodes with the C library; the runtime decodes here so the wasm build
-//! needs no C toolchain. Malformed input is an error value, never a panic.
+//! Single-pass scalar meshoptimizer vertex (v0/v1) and index (v0/v1) decoders.
+//! Decodes planes directly into `MeshoptScratch` (no per-plane stack copies)
+//! and writes delta-decoded attributes directly into `dst` (no intermediate
+//! `transposed` buffer).
 
-const VERTEX_HEADER: u8 = 0xa0;
-const INDEX_HEADER: u8 = 0xe0;
-const VERTEX_BLOCK_SIZE_BYTES: usize = 8192;
-const VERTEX_BLOCK_MAX_SIZE: usize = 256;
-const BYTE_GROUP_SIZE: usize = 16;
-const BYTE_GROUP_DECODE_LIMIT: usize = 24;
-const TAIL_MIN_SIZE_V0: usize = 32;
-const TAIL_MIN_SIZE_V1: usize = 24;
-const BITS_V0: [u32; 4] = [0, 2, 4, 8];
-const BITS_V1: [u32; 5] = [0, 1, 2, 4, 8];
+use super::{
+    BITS_V0, BITS_V1, BYTE_GROUP_DECODE_LIMIT, BYTE_GROUP_SIZE, INDEX_HEADER, MeshoptScratch,
+    Reader, VERTEX_BLOCK_MAX_SIZE,
+};
 
-fn vertex_block_size(vertex_size: usize) -> usize {
-    let result = (VERTEX_BLOCK_SIZE_BYTES / vertex_size) & !(BYTE_GROUP_SIZE - 1);
-    result.min(VERTEX_BLOCK_MAX_SIZE)
-}
-
-struct Reader<'a> {
-    data: &'a [u8],
-    pos: usize,
-    end: usize,
-}
-
-impl Reader<'_> {
-    fn left(&self) -> usize {
-        self.end - self.pos
-    }
-}
-
-/// Decodes one 16-byte group of `bits`-bit values into `out`.
-fn decode_bytes_group(r: &mut Reader, out: &mut [u8], bits: u32) {
+/// Decodes one 16-byte group of `bits`-bit values into `out[..16]`.
+#[inline]
+pub(super) fn decode_bytes_group(r: &mut Reader<'_>, out: &mut [u8], bits: u32) {
     match bits {
         0 => out[..BYTE_GROUP_SIZE].fill(0),
         8 => {
@@ -49,7 +26,6 @@ fn decode_bytes_group(r: &mut Reader, out: &mut [u8], bits: u32) {
             for hb in 0..header_bytes {
                 let mut byte = r.data[r.pos + hb] as u32;
                 if bits == 1 {
-                    // 1-bit groups store their bits reversed within each byte.
                     byte = byte.reverse_bits() >> 24;
                 }
                 for _ in 0..per_byte {
@@ -70,7 +46,7 @@ fn decode_bytes_group(r: &mut Reader, out: &mut [u8], bits: u32) {
     }
 }
 
-fn decode_bytes(r: &mut Reader, buffer: &mut [u8], bits: &[u32]) -> Option<()> {
+pub(super) fn decode_bytes(r: &mut Reader<'_>, buffer: &mut [u8], bits: &[u32]) -> Option<()> {
     debug_assert!(buffer.len().is_multiple_of(BYTE_GROUP_SIZE));
     let groups = buffer.len() / BYTE_GROUP_SIZE;
     let header_size = groups.div_ceil(4);
@@ -93,17 +69,25 @@ fn decode_bytes(r: &mut Reader, buffer: &mut [u8], bits: &[u32]) -> Option<()> {
     Some(())
 }
 
+#[inline]
 fn unzigzag(v: u32) -> u32 {
     (0u32.wrapping_sub(v & 1)) ^ (v >> 1)
 }
 
-/// `decodeDeltas1` for one 4-byte channel group, element width `W` (1, 2 or
-/// 4 bytes). The width is a const so that each width's byte loops unroll and
-/// each plane and vertex is bounds-checked once: with the width read at run
-/// time this was the costliest step of decoding a model in the wasm build.
+#[inline]
+fn unzigzag_width(v: u32, width: usize) -> u32 {
+    match width {
+        1 => unzigzag(v & 0xff) & 0xff,
+        2 => unzigzag(v & 0xffff) & 0xffff,
+        _ => unzigzag(v),
+    }
+}
+
+/// Single-pass `decodeDeltas1` for one 4-byte channel group, writing directly
+/// into `dst[..vertex_count * vertex_size]` (zero intermediate transpose copy).
 fn decode_deltas<const W: usize>(
-    buffer: &[u8],
-    transposed: &mut [u8],
+    planes_buf: &[u8],
+    dst: &mut [u8],
     k: usize,
     vertex_count: usize,
     vertex_size: usize,
@@ -115,16 +99,16 @@ fn decode_deltas<const W: usize>(
     } else {
         (1u32 << (W * 8)) - 1
     };
-    let out = &mut transposed[..vertex_count * vertex_size];
+    let out = &mut dst[..vertex_count * vertex_size];
     let mut sub = 0;
     while sub < 4 {
         let mut p: u32 = 0;
         for j in 0..W {
             p |= (last_vertex[k + sub + j] as u32) << (8 * j);
         }
-        // The element's W byte planes, `vertex_count` bytes each.
-        let planes: [&[u8]; W] =
-            std::array::from_fn(|j| &buffer[(sub + j) * vertex_count..][..vertex_count]);
+        let planes: [&[u8]; W] = std::array::from_fn(|j| {
+            &planes_buf[(sub + j) * VERTEX_BLOCK_MAX_SIZE..][..vertex_count]
+        });
         for (i, vertex) in (0..vertex_count).zip(out.chunks_exact_mut(vertex_size)) {
             let mut v: u32 = 0;
             for (j, plane) in planes.iter().enumerate() {
@@ -141,25 +125,15 @@ fn decode_deltas<const W: usize>(
     }
 }
 
-fn unzigzag_width(v: u32, width: usize) -> u32 {
-    match width {
-        1 => unzigzag(v & 0xff) & 0xff,
-        2 => unzigzag(v & 0xffff) & 0xffff,
-        _ => unzigzag(v),
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
-fn decode_vertex_block(
-    r: &mut Reader,
-    vertex_data: &mut [u8],
+pub(super) fn decode_vertex_block(
+    r: &mut Reader<'_>,
+    dst: &mut [u8],
     vertex_count: usize,
     vertex_size: usize,
-    last_vertex: &mut [u8; 256],
     channels: Option<&[u8]>,
     version: u8,
-    buffer: &mut [u8],
-    transposed: &mut [u8],
+    scratch: &mut MeshoptScratch,
 ) -> Option<()> {
     let aligned = vertex_count.div_ceil(BYTE_GROUP_SIZE) * BYTE_GROUP_SIZE;
     let control_size = if version == 0 { 0 } else { vertex_size / 4 };
@@ -176,7 +150,8 @@ fn decode_vertex_block(
         };
         for j in 0..4 {
             let ctrl = (ctrl_byte >> (j * 2)) & 3;
-            let plane = &mut buffer[j * vertex_count..j * vertex_count + aligned];
+            let plane =
+                &mut scratch.planes[j * VERTEX_BLOCK_MAX_SIZE..j * VERTEX_BLOCK_MAX_SIZE + aligned];
             match ctrl {
                 3 => {
                     if r.left() < vertex_count {
@@ -187,127 +162,55 @@ fn decode_vertex_block(
                 }
                 2 => plane[..vertex_count].fill(0),
                 _ => {
-                    // Group decoding writes whole 16-byte groups; decode into
-                    // scratch so the neighbouring plane is not overwritten.
-                    let mut scratch = [0u8; VERTEX_BLOCK_MAX_SIZE];
                     let bits: &[u32] = if version == 0 {
                         &BITS_V0
                     } else {
                         &BITS_V1[ctrl as usize..]
                     };
-                    decode_bytes(r, &mut scratch[..aligned], bits)?;
-                    plane[..vertex_count].copy_from_slice(&scratch[..vertex_count]);
+                    decode_bytes(r, plane, bits)?;
                 }
             }
         }
         let channel = channels.map_or(0, |c| c[k / 4]);
         match channel & 3 {
             0 => decode_deltas::<1>(
-                buffer,
-                transposed,
+                &*scratch.planes,
+                dst,
                 k,
                 vertex_count,
                 vertex_size,
-                last_vertex,
+                &scratch.last_vertex,
                 None,
             ),
             1 => decode_deltas::<2>(
-                buffer,
-                transposed,
+                &*scratch.planes,
+                dst,
                 k,
                 vertex_count,
                 vertex_size,
-                last_vertex,
+                &scratch.last_vertex,
                 None,
             ),
             2 => decode_deltas::<4>(
-                buffer,
-                transposed,
+                &*scratch.planes,
+                dst,
                 k,
                 vertex_count,
                 vertex_size,
-                last_vertex,
+                &scratch.last_vertex,
                 Some((32 - (channel as u32 >> 4)) & 31),
             ),
             _ => return None,
         }
     }
-    vertex_data[..vertex_count * vertex_size]
-        .copy_from_slice(&transposed[..vertex_count * vertex_size]);
-    last_vertex[..vertex_size]
-        .copy_from_slice(&transposed[vertex_size * (vertex_count - 1)..vertex_size * vertex_count]);
+    let last_start = vertex_size * (vertex_count - 1);
+    scratch.last_vertex[..vertex_size].copy_from_slice(&dst[last_start..last_start + vertex_size]);
     Some(())
 }
 
-/// Decodes `vertex_count` vertices of `vertex_size` bytes (a multiple of 4,
-/// at most 256) from a meshopt vertex stream.
-pub fn decode_vertex_buffer(
-    encoded: &[u8],
-    vertex_count: usize,
-    vertex_size: usize,
-) -> Result<Vec<u8>, String> {
-    if vertex_size == 0 || vertex_size > 256 || !vertex_size.is_multiple_of(4) {
-        return Err(format!(
-            "vertex size {vertex_size} is not a multiple of 4 up to 256"
-        ));
-    }
-    let malformed = || "malformed meshopt vertex stream".to_string();
-    let header = *encoded.first().ok_or_else(malformed)?;
-    if header & 0xf0 != VERTEX_HEADER {
-        return Err("not a meshopt vertex stream".into());
-    }
-    let version = header & 0x0f;
-    if version > 1 {
-        return Err(format!(
-            "meshopt vertex codec version {version} is not supported"
-        ));
-    }
-    let tail_size = vertex_size + if version == 0 { 0 } else { vertex_size / 4 };
-    let tail_min = if version == 0 {
-        TAIL_MIN_SIZE_V0
-    } else {
-        TAIL_MIN_SIZE_V1
-    };
-    let tail_pad = tail_size.max(tail_min);
-    if encoded.len() - 1 < tail_pad {
-        return Err(malformed());
-    }
-    let tail = encoded.len() - tail_size;
-    let mut last_vertex = [0u8; 256];
-    last_vertex[..vertex_size].copy_from_slice(&encoded[tail..tail + vertex_size]);
-    let channels = (version != 0).then(|| &encoded[tail + vertex_size..]);
-    let block = vertex_block_size(vertex_size);
-    let mut out = vec![0u8; vertex_count * vertex_size];
-    let mut buffer = vec![0u8; VERTEX_BLOCK_MAX_SIZE * 4 + BYTE_GROUP_SIZE];
-    let mut transposed = vec![0u8; VERTEX_BLOCK_SIZE_BYTES];
-    let mut r = Reader {
-        data: encoded,
-        pos: 1,
-        end: encoded.len(),
-    };
-    let mut offset = 0;
-    while offset < vertex_count {
-        let n = block.min(vertex_count - offset);
-        decode_vertex_block(
-            &mut r,
-            &mut out[offset * vertex_size..],
-            n,
-            vertex_size,
-            &mut last_vertex,
-            channels,
-            version,
-            &mut buffer,
-            &mut transposed,
-        )
-        .ok_or_else(malformed)?;
-        offset += n;
-    }
-    if r.left() != tail_pad {
-        return Err(malformed());
-    }
-    Ok(out)
-}
+// ── index buffer decoder ────────────────────────────────────────────────────
 
+#[inline]
 fn decode_vbyte(data: &[u8], pos: &mut usize) -> u32 {
     let lead = data[*pos];
     *pos += 1;
@@ -328,24 +231,28 @@ fn decode_vbyte(data: &[u8], pos: &mut usize) -> u32 {
     result
 }
 
+#[inline]
 fn decode_index(data: &[u8], pos: &mut usize, last: u32) -> u32 {
     let v = decode_vbyte(data, pos);
     let d = (v >> 1) ^ 0u32.wrapping_sub(v & 1);
     last.wrapping_add(d)
 }
 
+#[inline]
 fn push_vertex(fifo: &mut [u32; 16], off: &mut usize, v: u32, cond: bool) {
     fifo[*off] = v;
     *off = (*off + cond as usize) & 15;
 }
 
+#[inline]
 fn push_edge(fifo: &mut [[u32; 2]; 16], off: &mut usize, a: u32, b: u32) {
     fifo[*off] = [a, b];
     *off = (*off + 1) & 15;
 }
 
-/// Decodes `index_count` (a multiple of 3) indices from a meshopt index buffer.
-pub fn decode_index_buffer(encoded: &[u8], index_count: usize) -> Result<Vec<u32>, String> {
+/// Decodes `dst.len()` (a multiple of 3) indices directly into `dst`.
+pub(super) fn decode_index_buffer_into(encoded: &[u8], dst: &mut [u32]) -> Result<(), String> {
+    let index_count = dst.len();
     if !index_count.is_multiple_of(3) {
         return Err(format!(
             "{index_count} indices is not a whole number of triangles"
@@ -372,8 +279,6 @@ pub fn decode_index_buffer(encoded: &[u8], index_count: usize) -> Result<Vec<u32
     let mut data = 1 + index_count / 3;
     let data_safe_end = encoded.len() - 16;
     let codeaux_table = &encoded[data_safe_end..];
-    let mut out = vec![0u32; index_count];
-    // Every read of `data` is bounded by data_safe_end + 16 (checked per triangle).
     for (code, i) in (1usize..).zip((0..index_count).step_by(3)) {
         if data > data_safe_end {
             return Err(malformed());
@@ -392,7 +297,6 @@ pub fn decode_index_buffer(encoded: &[u8], index_count: usize) -> Result<Vec<u32
                 push_vertex(&mut vertex, &mut vertex_off, c, fec0);
             } else {
                 c = if fec != 15 {
-                    // 13, 14 decode to -1, +1.
                     last.wrapping_add((fec as i32 - (fec ^ 3) as i32) as u32)
                 } else {
                     decode_index(encoded, &mut data, last)
@@ -402,7 +306,7 @@ pub fn decode_index_buffer(encoded: &[u8], index_count: usize) -> Result<Vec<u32
             }
             push_edge(&mut edge, &mut edge_off, c, b);
             push_edge(&mut edge, &mut edge_off, a, c);
-            out[i..i + 3].copy_from_slice(&[a, b, c]);
+            dst[i..i + 3].copy_from_slice(&[a, b, c]);
         } else if codetri < 0xfe {
             let codeaux = codeaux_table[(codetri & 15) as usize];
             let feb = (codeaux >> 4) as usize;
@@ -415,7 +319,7 @@ pub fn decode_index_buffer(encoded: &[u8], index_count: usize) -> Result<Vec<u32
             let cf = vertex[(vertex_off.wrapping_sub(fec)) & 15];
             let c = if fec == 0 { next } else { cf };
             next += (fec == 0) as u32;
-            out[i..i + 3].copy_from_slice(&[a, b, c]);
+            dst[i..i + 3].copy_from_slice(&[a, b, c]);
             push_vertex(&mut vertex, &mut vertex_off, a, true);
             push_vertex(&mut vertex, &mut vertex_off, b, feb == 0);
             push_vertex(&mut vertex, &mut vertex_off, c, fec == 0);
@@ -461,7 +365,7 @@ pub fn decode_index_buffer(encoded: &[u8], index_count: usize) -> Result<Vec<u32
                 c = decode_index(encoded, &mut data, last);
                 last = c;
             }
-            out[i..i + 3].copy_from_slice(&[a, b, c]);
+            dst[i..i + 3].copy_from_slice(&[a, b, c]);
             push_vertex(&mut vertex, &mut vertex_off, a, true);
             push_vertex(&mut vertex, &mut vertex_off, b, feb == 0 || feb == 15);
             push_vertex(&mut vertex, &mut vertex_off, c, fec == 0 || fec == 15);
@@ -473,5 +377,5 @@ pub fn decode_index_buffer(encoded: &[u8], index_count: usize) -> Result<Vec<u32
     if data != data_safe_end {
         return Err(malformed());
     }
-    Ok(out)
+    Ok(())
 }

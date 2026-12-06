@@ -9,3 +9,4 @@ description = "Origin Engine .ogb: the current cooked blob container (header wit
 
 [dependencies]
 bytemuck = { workspace = true }
+lz4_flex = { workspace = true }

@@ -513,7 +513,7 @@ pub(crate) fn environment_blob(
         })
         .collect();
     let texels: Vec<u8> = map.texels.iter().flat_map(|t| t.to_le_bytes()).collect();
-    let packed = miniz_oxide::deflate::compress_to_vec_zlib(&texels, 6);
+    let packed = og_blob::lz4::compress(&texels);
     let (raw, zipped) = (texels.len(), packed.len());
     let mut w = BlobWriter::new(format::EnvironmentMap::type_hash(), stamp);
     w.table(
@@ -536,11 +536,7 @@ pub(crate) fn environment_blob(
             .iter()
             .flat_map(|t| t.to_le_bytes())
             .collect();
-        w.raw(
-            "background",
-            miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 6),
-            16,
-        );
+        w.raw("background", og_blob::lz4::compress(&bytes), 16);
     }
     (w.finish(), raw, zipped)
 }

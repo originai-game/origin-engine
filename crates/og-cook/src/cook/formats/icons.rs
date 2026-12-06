@@ -603,7 +603,7 @@ fn cook(
         .table("kerning", &Vec::<KernRow>::new(), row_hash::<KernRow>())
         .raw(
             "atlas.0",
-            ktx2::write_rgba8_zlib(width, height, &page, false, false, format::KTX_WRITER),
+            ktx2::write_rgba8_lz4(width, height, &page, false, false, format::KTX_WRITER),
             16,
         )
         .raw("names", names.join("\n").into_bytes(), 16);

@@ -21,6 +21,8 @@ pub const SS_NONE: u32 = 0;
 pub const SS_BASISLZ: u32 = 1;
 pub const SS_ZSTD: u32 = 2;
 pub const SS_ZLIB: u32 = 3;
+/// Vendor-private LZ4 block supercompression for cooked lossless `.ogb` KTX2 textures.
+pub const SS_LZ4: u32 = 0x0001_0001;
 pub const VK_FORMAT_R8G8B8A8_UNORM: u32 = 37;
 pub const VK_FORMAT_R8G8B8A8_SRGB: u32 = 43;
 const HEADER_SIZE: usize = 80;
@@ -536,9 +538,9 @@ pub fn write_rgba8_raw(width: u32, height: u32, rgba: &[u8], srgb: bool, writer:
     })
 }
 
-/// An RGBA8 texture with a box-filtered mip chain, each level zlib-compressed
-/// (deterministic: miniz level 9). Rows top to bottom.
-pub fn write_rgba8_zlib(
+/// An RGBA8 texture with a box-filtered mip chain, each level LZ4-compressed
+/// (deterministic `og_blob::lz4`). Rows top to bottom.
+pub fn write_rgba8_lz4(
     width: u32,
     height: u32,
     rgba: &[u8],
@@ -551,10 +553,7 @@ pub fn write_rgba8_zlib(
     let (mut level, mut w, mut h) = (rgba.to_vec(), width, height);
     let count = if mips { mip_count(width, height) } else { 1 };
     for i in 0..count {
-        levels.push((
-            miniz_oxide::deflate::compress_to_vec_zlib(&level, 9),
-            level.len(),
-        ));
+        levels.push((og_blob::lz4::compress(&level), level.len()));
         if i + 1 < count {
             (level, w, h) = box_down(&level, w, h, srgb);
         }
@@ -568,7 +567,7 @@ pub fn write_rgba8_zlib(
         type_size: 1,
         width,
         height,
-        supercompression: SS_ZLIB,
+        supercompression: SS_LZ4,
         dfd: rgba8_dfd(srgb),
         sgd: Vec::new(),
         levels,
@@ -594,7 +593,7 @@ fn rgba16f_dfd() -> Vec<u8> {
 }
 
 /// An RGBA16F 2D array (`layers` of `f16` bits, RGBA, rows top to bottom),
-/// one level, zlib-compressed (deterministic: miniz level 9).
+/// one level, LZ4-compressed (deterministic `og_blob::lz4`).
 pub fn write_layers_rgba16f(width: u32, height: u32, layers: &[Vec<u16>], writer: &str) -> Vec<u8> {
     let raw: Vec<u8> = layers
         .iter()
@@ -608,13 +607,10 @@ pub fn write_layers_rgba16f(width: u32, height: u32, layers: &[Vec<u16>], writer
         type_size: 2,
         width,
         height,
-        supercompression: SS_ZLIB,
+        supercompression: SS_LZ4,
         dfd: rgba16f_dfd(),
         sgd: Vec::new(),
-        levels: vec![(
-            miniz_oxide::deflate::compress_to_vec_zlib(&raw, 9),
-            raw.len(),
-        )],
+        levels: vec![(og_blob::lz4::compress(&raw), raw.len())],
         level_align: 1,
         writer,
         extra: Vec::new(),
@@ -624,7 +620,7 @@ pub fn write_layers_rgba16f(width: u32, height: u32, layers: &[Vec<u16>], writer
     out
 }
 
-/// Level `level` of an RGBA8 KTX2 file (supercompression none or zlib).
+/// Level `level` of an RGBA8 KTX2 file (supercompression none or LZ4).
 pub fn decode_rgba8(bytes: &[u8], level: usize) -> Result<(u32, u32, Vec<u8>), String> {
     let info = parse(bytes)?;
     if info.vk_format != VK_FORMAT_R8G8B8A8_UNORM && info.vk_format != VK_FORMAT_R8G8B8A8_SRGB {
@@ -635,10 +631,8 @@ pub fn decode_rgba8(bytes: &[u8], level: usize) -> Result<(u32, u32, Vec<u8>), S
     let stored = &bytes[l.offset..l.offset + l.length];
     let pixels = match info.supercompression {
         SS_NONE => stored.to_vec(),
-        SS_ZLIB => {
-            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(stored, (w * h * 4) as usize)
-                .map_err(|e| format!("KTX2 zlib level {level}: {e:?}"))?
-        }
+        SS_LZ4 => og_blob::lz4::decompress(stored, (w * h * 4) as usize)
+            .map_err(|e| format!("KTX2 lz4 level {level}: {e}"))?,
         s => return Err(format!("KTX2 supercompression {s} is not lossless RGBA8")),
     };
     if pixels.len() != (w * h * 4) as usize {

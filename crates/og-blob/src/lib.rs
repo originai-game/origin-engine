@@ -16,15 +16,16 @@
 //! All integers are little-endian. The crate has no knowledge of what the
 //! sections mean; `og-cook` defines the asset blobs on top of it.
 
+pub mod lz4;
 mod refs;
 pub use refs::{OptStrRef, STRINGS_SECTION, SliceRef, StrRef, StringPool};
 
 use std::borrow::Cow;
 use std::fmt;
 
-/// The first eight bytes of every blob: `\x89OGB\r\n\x1a\n` (PNG-style, so a
-/// text-mode transfer or a truncated download is detected at once).
-pub const MAGIC: [u8; 8] = [0x89, b'O', b'G', b'B', 0x0d, 0x0a, 0x1a, 0x0a];
+/// The first eight bytes of every `.ogb` v2 blob: `\x89OGB2\n\x1a\n`
+/// (PNG-style binary guard; bumped cleanly from v1 for the LZ4 container format).
+pub const MAGIC: [u8; 8] = [0x89, b'O', b'G', b'B', b'2', 0x0a, 0x1a, 0x0a];
 /// Bytes in the header.
 pub const HEADER_SIZE: usize = 56;
 /// Bytes in one section table entry.

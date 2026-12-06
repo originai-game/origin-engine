@@ -120,7 +120,6 @@ pub(crate) struct Streamer {
     #[cfg(not(target_arch = "wasm32"))]
     next_job: u64,
     inflating: BTreeMap<Key, Inflating>,
-    next_key: u64,
     #[cfg(not(target_arch = "wasm32"))]
     worker: Option<Worker>,
     pub stats: StreamStats,
@@ -164,35 +163,10 @@ impl Streamer {
         &mut self,
         key: Key,
         cooked: &CookedTerrain,
-        hooks: Option<&dyn crate::Hooks>,
+        _hooks: Option<&dyn crate::Hooks>,
     ) -> bool {
-        if let Some(h) = hooks
-            && let Some((zh, zc)) = cooked.tile_zlib(key.1)
-        {
-            let hk = self.next_key;
-            if h.inflate_start(hk, zh) {
-                self.next_key += 1;
-                let control = zc.map(|zc| {
-                    let ck = self.next_key;
-                    self.next_key += 1;
-                    // A host that took the heights takes the control too.
-                    let _ = h.inflate_start(ck, zc);
-                    ck
-                });
-                self.inflating.insert(
-                    key,
-                    Inflating {
-                        heights: hk,
-                        control,
-                        got_heights: None,
-                        got_control: None,
-                        failed: false,
-                    },
-                );
-                self.in_flight.insert(key);
-                return true;
-            }
-        }
+        // Terrain tiles use LZ4 block compression (`og_blob::lz4`), decoded
+        // directly on the native worker thread or in-WASM within frame budget.
         #[cfg(not(target_arch = "wasm32"))]
         {
             let w = self.worker.get_or_insert_with(Worker::new);
@@ -204,6 +178,8 @@ impl Streamer {
                 return true;
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (key, cooked);
         false
     }
 

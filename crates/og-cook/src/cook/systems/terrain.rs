@@ -1525,10 +1525,10 @@ pub(crate) fn cook_terrain(
         if let Some(h) = &holes {
             q.extend_from_slice(&h.tile_mask(&layout, index));
         }
-        let z_heights = miniz_oxide::deflate::compress_to_vec_zlib(&q, 6);
+        let z_heights = og_blob::lz4::compress(&q);
         let (control_offset, control_bytes) = match &pyramid {
             Some(p) => {
-                let zc = miniz_oxide::deflate::compress_to_vec_zlib(&p.tile(&layout, index), 6);
+                let zc = og_blob::lz4::compress(&p.tile(&layout, index));
                 let at = control_packed.len() as u32;
                 control_packed.extend_from_slice(&zc);
                 (at, zc.len() as u32)
