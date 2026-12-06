@@ -73,6 +73,13 @@ impl TagStorage {
         }
     }
 
+    /// Replaces the raw word bitset for `tag` (used when restoring a snapshot).
+    pub fn set_words(&mut self, tag: SchemaId, words: Vec<u64>) {
+        if words.iter().any(|&w| w != 0) {
+            self.bits.insert(tag.index(), words);
+        }
+    }
+
     /// Deterministic ordered iteration over `(SchemaId, &[u64])` for streaming hashing.
     pub fn iter_sets(&self) -> impl Iterator<Item = (SchemaId, &[u64])> + '_ {
         self.bits

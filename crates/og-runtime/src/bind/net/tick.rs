@@ -140,12 +140,12 @@ struct Kept<'a>(&'a World);
 
 impl og_net::TickWorld for Kept<'_> {
     fn hash(&mut self) -> u64 {
-        shared_hash(&self.0.snapshot()).unwrap_or(0)
+        self.0.world_hash()
     }
 
     fn snapshot(&mut self) -> (u64, Vec<u8>) {
-        let bytes = self.0.snapshot();
-        (shared_hash(&bytes).unwrap_or(0), bytes)
+        let bytes = self.0.snapshot_with_mode(og_core::SnapshotMode::SimOnly);
+        (self.0.world_hash(), bytes)
     }
 }
 

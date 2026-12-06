@@ -32,6 +32,8 @@ mod bundle_release_ownership;
 mod declared_weather;
 #[path = "../default_look.rs"]
 mod default_look;
+#[path = "../determinism_firewall.rs"]
+mod determinism_firewall;
 #[path = "../flow_acceptance.rs"]
 mod flow_acceptance;
 #[path = "../mid_tick_save.rs"]

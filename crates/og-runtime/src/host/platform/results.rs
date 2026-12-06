@@ -22,8 +22,7 @@ pub(super) fn result_of(id: u32, r: &Record) -> Option<PlatformResult> {
 
 /// Whether the running system may not hear platform answers and notices:
 /// inside a running lockstep or rollback session, a system that writes
-/// shared state (anything but the session's own records, og-net's
-/// SESSION_RESOURCES and SESSION_EVENTS). An answer is this peer's alone,
+/// shared state (anything with `StateScope::Sim`). An answer is this peer's alone,
 /// so applying it to shared state would make this world differ from the
 /// other peers'; such a system hears nothing, and the engine logs it once.
 pub(crate) fn withheld(world: u32) -> bool {
@@ -36,9 +35,7 @@ pub(crate) fn withheld(world: u32) -> bool {
     let Ok(eng) = engine(world) else {
         return false;
     };
-    let session = |n: &str| {
-        og_net::state::SESSION_RESOURCES.contains(&n) || og_net::state::SESSION_EVENTS.contains(&n)
-    };
+    let session = |n: &str| crate::engine::schema_scope(n) == og_core::StateScope::Session;
     let mut st = eng.state.borrow_mut();
     let Some(s) = st.systems.get(f.system) else {
         return false;

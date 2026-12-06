@@ -53,7 +53,8 @@ struct Whole {
     free: Vec<u32>,
     /// Per type: the events delivered this tick, and those for the next.
     events: Vec<EventList>,
-    blocks: Vec<(String, Vec<u8>)>,
+    tags: Vec<(usize, Vec<u64>)>,
+    blocks: Vec<(String, og_core::StateScope, Vec<u8>)>,
     resume: Option<String>,
 }
 
@@ -70,6 +71,7 @@ pub struct TypeValues {
 #[derive(Clone, Debug)]
 pub struct SnapshotEdit {
     types: Vec<Schema>,
+    type_scopes: Vec<og_core::StateScope>,
     archetypes: Vec<Arch>,
     resources: Vec<(usize, Vec<u8>)>,
     names: Vec<(Entity, String)>,
@@ -82,11 +84,12 @@ fn sizes(schema: &Schema) -> Vec<usize> {
     schema.fields.iter().map(|f| f.ty.size()).collect()
 }
 
-fn write_types(w: &mut ByteWriter<'_>, types: &[Schema]) {
+fn write_types(w: &mut ByteWriter<'_>, types: &[Schema], scopes: &[og_core::StateScope]) {
     w.length(types.len());
-    for t in types {
+    for (t, &scope) in types.iter().zip(scopes.iter()) {
         w.sized(t.name.as_bytes());
         w.u64(t.layout_hash());
+        w.u8(scope as u8);
         w.length(t.fields.len());
         for f in &t.fields {
             w.sized(f.name.as_bytes());
@@ -102,8 +105,10 @@ fn write_types(w: &mut ByteWriter<'_>, types: &[Schema]) {
 impl SnapshotEdit {
     fn from_parsed(p: Parsed<'_>) -> Result<SnapshotEdit> {
         let mut types = Vec::with_capacity(p.types.len());
+        let mut type_scopes = Vec::with_capacity(p.types.len());
         for t in &p.types {
             types.push(t.schema.clone());
+            type_scopes.push(t.scope);
         }
         let archetypes = p
             .archetypes
@@ -135,16 +140,18 @@ impl SnapshotEdit {
                         )
                     })
                     .collect(),
+                tags: p.tags,
                 blocks: p
                     .blocks
                     .iter()
-                    .map(|(n, b)| (n.to_string(), b.to_vec()))
+                    .map(|(n, scope, b)| (n.to_string(), *scope, b.to_vec()))
                     .collect(),
                 resume: p.resume.map(str::to_string),
             }),
         };
         Ok(SnapshotEdit {
             types,
+            type_scopes,
             archetypes,
             resources: p.resources.iter().map(|(t, b)| (*t, b.to_vec())).collect(),
             names: p.names,
@@ -252,7 +259,7 @@ impl SnapshotEdit {
     pub fn blocks(&self) -> Vec<&str> {
         self.whole
             .iter()
-            .flat_map(|w| w.blocks.iter().map(|(n, _)| n.as_str()))
+            .flat_map(|w| w.blocks.iter().map(|(n, ..)| n.as_str()))
             .collect()
     }
 
@@ -262,8 +269,8 @@ impl SnapshotEdit {
             .as_ref()?
             .blocks
             .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, b)| b.as_slice())
+            .find(|(n, ..)| n == name)
+            .map(|(_, _, b)| b.as_slice())
     }
 
     /// Replaces a state block's saved bytes. Refused for a block the
@@ -272,14 +279,14 @@ impl SnapshotEdit {
         let slot = self
             .whole
             .as_mut()
-            .and_then(|w| w.blocks.iter_mut().find(|(n, _)| n == name))
+            .and_then(|w| w.blocks.iter_mut().find(|(n, ..)| n == name))
             .ok_or_else(|| {
                 Error::new(
                     ErrorKind::NotFound,
                     format!("snapshot: no state block '{name}'"),
                 )
             })?;
-        slot.1 = bytes;
+        slot.2 = bytes;
         Ok(())
     }
 
@@ -379,10 +386,12 @@ impl SnapshotEdit {
         // The new type table: the kept types in order, then the added ones.
         let mut renumber = vec![usize::MAX; self.types.len()];
         let mut types = Vec::new();
+        let mut type_scopes = Vec::new();
         for (i, t) in self.types.iter().enumerate() {
             if !removed.contains(&i) {
                 renumber[i] = types.len();
                 types.push(t.clone());
+                type_scopes.push(self.type_scopes[i]);
             }
         }
         // Per entity, the added components: (new type index, bytes).
@@ -431,6 +440,7 @@ impl SnapshotEdit {
                 resources.push((at, bytes));
             }
             types.push(v.schema);
+            type_scopes.push(og_core::StateScope::Sim);
         }
         let new_sizes: Vec<Vec<usize>> = types.iter().map(sizes).collect();
         let mut archetypes: Vec<Arch> = Vec::new();
@@ -498,6 +508,12 @@ impl SnapshotEdit {
                 .filter(|(t, ..)| !removed.contains(t))
                 .map(|(t, c, p)| (renumber[*t], c.clone(), p.clone()))
                 .collect();
+            w.tags = w
+                .tags
+                .iter()
+                .filter(|(t, _)| !removed.contains(t))
+                .map(|(t, words)| (renumber[*t], words.clone()))
+                .collect();
         }
         self.filter = self
             .filter
@@ -506,6 +522,7 @@ impl SnapshotEdit {
             .map(|t| renumber[*t])
             .collect();
         self.types = types;
+        self.type_scopes = type_scopes;
         self.archetypes = archetypes;
         self.resources = resources;
         self.whole = whole;
@@ -539,6 +556,7 @@ impl SnapshotEdit {
         let mut stored = Vec::new();
         let mut values = Vec::new();
         let mut types = self.types.clone();
+        let mut type_scopes = self.type_scopes.clone();
         for (schema, bytes) in components {
             let t = match types.iter().position(|t| t.name == schema.name) {
                 Some(t) if types[t].layout_hash() == schema.layout_hash() => t,
@@ -553,6 +571,7 @@ impl SnapshotEdit {
                 }
                 None => {
                     types.push(schema.clone());
+                    type_scopes.push(og_core::StateScope::Sim);
                     types.len() - 1
                 }
             };
@@ -593,6 +612,7 @@ impl SnapshotEdit {
             }
         };
         self.types = types;
+        self.type_scopes = type_scopes;
         let mut key = stored.clone();
         key.sort_unstable();
         let at = match self.archetypes.iter().position(|a| {
@@ -640,7 +660,7 @@ impl SnapshotEdit {
         w.build_identity();
         let Some(whole) = &self.whole else {
             w.bool(true);
-            write_types(&mut w, &self.types);
+            write_types(&mut w, &self.types, &self.type_scopes);
             w.length(self.filter.len());
             for &t in &self.filter {
                 w.length(t);
@@ -649,7 +669,7 @@ impl SnapshotEdit {
             return out;
         };
         w.bool(false);
-        write_types(&mut w, &self.types);
+        write_types(&mut w, &self.types, &self.type_scopes);
         w.length(whole.slots.len());
         for s in &whole.slots {
             w.length(s.generation as usize);
@@ -675,10 +695,19 @@ impl SnapshotEdit {
             }
         }
         self.write_names(&mut w);
+        w.length(whole.tags.len());
+        for (t, words) in &whole.tags {
+            w.length(*t);
+            w.length(words.len());
+            for &word in words {
+                w.u64(word);
+            }
+        }
         {
             w.length(whole.blocks.len());
-            for (name, bytes) in &whole.blocks {
+            for (name, scope, bytes) in &whole.blocks {
                 w.sized(name.as_bytes());
+                w.u8(*scope as u8);
                 w.sized(bytes);
             }
         }
@@ -845,6 +874,10 @@ impl World {
             types: table
                 .iter()
                 .map(|&id| self.registry.info(id).schema.clone())
+                .collect(),
+            type_scopes: table
+                .iter()
+                .map(|&id| self.registry.info(id).scope)
                 .collect(),
             archetypes,
             resources: saved,

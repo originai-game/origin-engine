@@ -325,18 +325,19 @@ impl InputEvent {
 /// `og.Gamepad`, `og.TextInput`, `og.A11yAction`, `og.PointerLock`.
 /// Idempotent.
 pub fn register(world: &mut World) -> og_core::Result<()> {
-    world.register::<Input>()?;
-    world.register::<KeyDown>()?;
-    world.register::<KeyUp>()?;
-    world.register::<PointerDown>()?;
-    world.register::<PointerUp>()?;
-    world.register::<PointerMove>()?;
-    world.register::<Wheel>()?;
-    world.register::<Pointers>()?;
-    world.register::<Gamepad>()?;
-    world.register::<TextInput>()?;
-    world.register::<A11yAction>()?;
-    world.register::<PointerLock>()?;
+    let session = og_core::StateScope::Session;
+    world.register_scoped::<Input>(session)?;
+    world.register_scoped::<KeyDown>(session)?;
+    world.register_scoped::<KeyUp>(session)?;
+    world.register_scoped::<PointerDown>(session)?;
+    world.register_scoped::<PointerUp>(session)?;
+    world.register_scoped::<PointerMove>(session)?;
+    world.register_scoped::<Wheel>(session)?;
+    world.register_scoped::<Pointers>(session)?;
+    world.register_scoped::<Gamepad>(session)?;
+    world.register_scoped::<TextInput>(session)?;
+    world.register_scoped::<A11yAction>(session)?;
+    world.register_scoped::<PointerLock>(session)?;
     world.register::<PauseIntent>()?;
     Ok(())
 }

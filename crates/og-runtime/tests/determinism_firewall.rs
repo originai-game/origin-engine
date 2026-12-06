@@ -1,0 +1,443 @@
+//! Determinism firewall integration tests (Wave 1.2 Track 1B).
+//!
+//! Proves:
+//! (a) Changing `og.Audio` volume sliders or `AudioLink::output_latency` never
+//!     changes `world_hash()`, and calling `og_audio_output_latency` during a
+//!     simulation tick returns `ErrorCode::DeterminismViolation`.
+//! (b) Changing host viewport (4:3 vs 16:9) with `ViewportFit`, `CameraZone`,
+//!     `VirtualCamera`, and `FramingCamera`, or triggering `og.camera.{shake,punch,kick}`
+//!     never changes `world_hash()`, while visibly affecting extracted frames.
+//! (c) `World::world_hash() == og_net::state::shared_hash(&world.snapshot())`
+//!     and `World::world_hash() == og_net::state::shared_hash(&world.snapshot_with_mode(SnapshotMode::SimOnly))`
+//!     with zero hardcoded `SESSION_*` blacklists.
+
+use og_core::{ErrorCode, Reflect, SnapshotMode, StateScope};
+use og_ecs::{StateBlock, World, WorldDesc};
+use og_render::{Projection, RenderScene, RgbaImage};
+use og_runtime::wire::{Viewport, WireValue, encode_value};
+use og_runtime::{
+    Dispatch, Fetch, Hooks, RenderBackend, call_rpc, og_audio_output_latency, og_camera_kick,
+    og_camera_punch, og_camera_shake, og_engine_advance, og_engine_create, og_engine_destroy,
+    og_engine_frame, og_engine_write_resource, og_game_game, og_host_begin_bundle, og_net_hash,
+    og_system_define_system, og_world_insert, og_world_spawn, set_audio_latency, set_hooks,
+    set_render_backend, set_viewport,
+};
+use serde_json::{Value, json};
+use std::any::Any;
+use std::cell::RefCell;
+use std::io::Write;
+use std::rc::Rc;
+
+fn wire(v: Value) -> Vec<u8> {
+    encode_value(&WireValue::from(v))
+}
+
+fn world_hash_hex(engine: u32) -> String {
+    let reply = call_rpc(
+        engine,
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "snapshot", "params": {} }).to_string(),
+    );
+    let parsed: Value = serde_json::from_str(&reply).expect("valid probe snapshot JSON");
+    parsed["result"]["hash"]
+        .as_str()
+        .unwrap_or_else(|| panic!("expected result.hash in snapshot reply, got: {reply}"))
+        .to_string()
+}
+
+struct LatencyProbeHooks {
+    probe_system: u32,
+    observed_err: Rc<RefCell<Option<ErrorCode>>>,
+}
+
+impl Hooks for LatencyProbeHooks {
+    fn dispatch(&self, call: &Dispatch) -> Result<Value, String> {
+        if call.kind == 0 && call.id == self.probe_system {
+            let err = og_audio_output_latency(call.engine)
+                .expect_err("outputLatency must fail inside a simulation tick");
+            *self.observed_err.borrow_mut() = Some(err.code());
+        }
+        Ok(Value::Null)
+    }
+
+    fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+        Fetch::Failed(path.into())
+    }
+}
+
+struct NoHooks;
+
+impl Hooks for NoHooks {
+    fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
+        Ok(Value::Null)
+    }
+
+    fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+        Fetch::Failed(path.into())
+    }
+}
+
+#[derive(Clone, Debug)]
+struct CapturedCamera {
+    projection: Projection,
+    position: glam::Vec3,
+    shake_offset: glam::Vec2,
+}
+
+struct CameraRecorder {
+    size: (u32, u32),
+    out: Rc<RefCell<Option<CapturedCamera>>>,
+}
+
+impl RenderBackend for CameraRecorder {
+    fn tier(&self) -> String {
+        "vulkan".into()
+    }
+
+    fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        *self.out.borrow_mut() = Some(CapturedCamera {
+            projection: scene.frame.camera.projection,
+            position: scene.frame.camera.position,
+            shake_offset: scene.frame.shake.offset,
+        });
+        Ok(())
+    }
+
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+        None
+    }
+}
+
+#[test]
+fn audio_volume_and_output_latency_never_change_world_hash_and_sim_tick_refuses_latency() {
+    let observed_err = Rc::new(RefCell::new(None));
+    set_hooks(Rc::new(LatencyProbeHooks {
+        probe_system: 1,
+        observed_err: observed_err.clone(),
+    }));
+    og_host_begin_bundle();
+    let sys = og_system_define_system("AudioLatencyProbe".into(), &wire(json!({})), 1);
+    let game = og_game_game(Some(&wire(json!({ "seed": 42, "systems": [sys] }))));
+
+    let a = og_engine_create(game, &wire(json!({}))).unwrap();
+    let b = og_engine_create(game, &wire(json!({}))).unwrap();
+
+    // Mutate local session volume sliders and host hardware output latency on B only.
+    og_engine_write_resource(
+        b,
+        "og.Audio".into(),
+        &wire(json!({ "master": 0.25, "music": 0.1, "sfx": 0.4, "ui": 0.8 })),
+    )
+    .unwrap();
+    set_audio_latency(b, 0.085).unwrap();
+
+    // Outside a simulation tick, presentation queries succeed and return each host's latency.
+    assert_eq!(og_audio_output_latency(a).unwrap(), 0.0);
+    assert!((og_audio_output_latency(b).unwrap() - 0.085).abs() < 1e-9);
+
+    assert!(og_engine_advance(a, 5).ok);
+    assert!(og_engine_advance(b, 5).ok);
+
+    // Inside a simulation tick, calling outputLatency is rejected with DeterminismViolation.
+    assert_eq!(
+        *observed_err.borrow(),
+        Some(ErrorCode::DeterminismViolation),
+        "calling og.audio.outputLatency() in a sim tick must return DeterminismViolation"
+    );
+
+    // Neither local volume sliders nor hardware latency perturb world_hash or og_net_hash.
+    let hash_a = world_hash_hex(a);
+    let hash_b = world_hash_hex(b);
+    assert_eq!(
+        hash_a, hash_b,
+        "og.Audio volume and output_latency must never change world_hash"
+    );
+    assert_eq!(og_net_hash(a), hash_a);
+    assert_eq!(og_net_hash(b), hash_b);
+
+    let _ = og_engine_destroy(a);
+    let _ = og_engine_destroy(b);
+}
+
+#[test]
+fn viewport_aspect_and_camera_shakes_never_change_world_hash() {
+    set_hooks(Rc::new(NoHooks));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 7 }))));
+
+    let setup = |width: u32, height: u32| -> (u32, Rc<RefCell<Option<CapturedCamera>>>) {
+        let eng = og_engine_create(game, &wire(json!({}))).unwrap();
+        let captured = Rc::new(RefCell::new(None));
+        set_render_backend(
+            eng,
+            Some(Box::new(CameraRecorder {
+                size: (width, height),
+                out: captured.clone(),
+            })),
+        )
+        .unwrap();
+        set_viewport(
+            eng,
+            Viewport {
+                width: width as f32,
+                height: height as f32,
+                ..Viewport::default()
+            },
+        )
+        .unwrap();
+        og_engine_write_resource(
+            eng,
+            "og.Camera".into(),
+            &wire(json!({
+                "orthographic": false,
+                "fov": 50.0,
+                "zoom": 1.0,
+                "viewportFit": "keep4By3"
+            })),
+        )
+        .unwrap();
+        // Spawn a FramingCamera entity to prove aspect-aware framing does not mutate ECS.
+        let subject = og_world_spawn(
+            eng,
+            Some(&wire(
+                json!({ "position": { "x": 1.0, "y": 2.0, "z": 0.0 } }),
+            )),
+        )
+        .unwrap() as f64;
+        og_world_insert(
+            eng,
+            subject,
+            "og.FramingCamera".into(),
+            Some(&wire(json!({
+                "height": 2.0,
+                "beats": [0.0, 0.5, 0.35, 0.5, 15.0, -10.0],
+                "time": 0.0,
+                "speed": 1.0
+            }))),
+        )
+        .unwrap();
+        (eng, captured)
+    };
+
+    // Portrait 3:4 (triggers keep4By3 zoom) vs widescreen 16:9.
+    let (eng_narrow, cap_narrow) = setup(600, 800);
+    let (eng_wide, cap_wide) = setup(1920, 1080);
+
+    // Trigger presentation-only camera shake, punch and kick on wide engine only.
+    og_camera_shake(eng_wide, 0.9).unwrap();
+    og_camera_punch(eng_wide, 0.35).unwrap();
+    og_camera_kick(
+        eng_wide,
+        &wire(json!({ "x": 1.0, "y": 0.0, "z": 0.0 })),
+        0.5,
+    )
+    .unwrap();
+
+    assert!(og_engine_frame(eng_narrow, 1000.0 / 60.0).ok);
+    assert!(og_engine_frame(eng_wide, 1000.0 / 60.0).ok);
+    assert!(og_engine_advance(eng_narrow, 3).ok);
+    assert!(og_engine_advance(eng_wide, 3).ok);
+    assert!(og_engine_frame(eng_narrow, 1000.0 / 60.0).ok);
+    assert!(og_engine_frame(eng_wide, 1000.0 / 60.0).ok);
+
+    // Extracted presentation frames genuinely reflect different aspects & camera feel.
+    let narrow_cam = cap_narrow.borrow().clone().expect("narrow frame rendered");
+    let wide_cam = cap_wide.borrow().clone().expect("wide frame rendered");
+    assert_ne!(
+        narrow_cam.projection, wide_cam.projection,
+        "keep4By3 + punch must affect extracted frame projection"
+    );
+    assert_ne!(
+        narrow_cam.position, wide_cam.position,
+        "FramingCamera + kick must affect extracted frame position"
+    );
+    assert_eq!(narrow_cam.shake_offset, glam::Vec2::ZERO);
+
+    // Simulation world_hash and og_net_hash remain bit-identical across viewports and shakes!
+    let hash_narrow = world_hash_hex(eng_narrow);
+    let hash_wide = world_hash_hex(eng_wide);
+    assert_eq!(
+        hash_narrow, hash_wide,
+        "host viewport aspect and camera shakes must never change world_hash"
+    );
+    assert_eq!(og_net_hash(eng_narrow), hash_narrow);
+    assert_eq!(og_net_hash(eng_wide), hash_wide);
+
+    let _ = og_engine_destroy(eng_narrow);
+    let _ = og_engine_destroy(eng_wide);
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[reflect(name = "TestSimComp")]
+struct TestSimComp {
+    x: f32,
+    hp: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[reflect(name = "TestSimRes")]
+struct TestSimRes {
+    score: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[reflect(name = "TestSessionRes")]
+struct TestSessionRes {
+    local_volume: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[reflect(name = "TestSimEvent")]
+struct TestSimEvent {
+    code: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[reflect(name = "TestSessionEvent")]
+struct TestSessionEvent {
+    key: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[reflect(name = "TestSimTag")]
+struct TestSimTag;
+
+struct ScopedBlock {
+    scope: StateScope,
+    value: u32,
+}
+
+impl StateBlock for ScopedBlock {
+    fn scope(&self) -> StateScope {
+        self.scope
+    }
+
+    fn save(&self, writer: &mut dyn Write) -> og_core::Result<()> {
+        writer
+            .write_all(&self.value.to_le_bytes())
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
+    }
+
+    fn decode(&self, bytes: &[u8]) -> og_core::Result<Box<dyn Any + Send>> {
+        let arr: [u8; 4] = bytes
+            .try_into()
+            .map_err(|_| og_core::Error::new(og_core::ErrorKind::Parse, "expected 4 bytes"))?;
+        Ok(Box::new(u32::from_le_bytes(arr)))
+    }
+
+    fn apply(&mut self, decoded: Option<Box<dyn Any + Send>>) {
+        self.value = decoded
+            .and_then(|d| d.downcast::<u32>().ok())
+            .map_or(0, |v| *v);
+    }
+
+    fn shift(&mut self, _: &og_ecs::Shift) {}
+
+    fn form(&self, bytes: &[u8]) -> og_core::Result<og_core::block_form::BlockForm> {
+        self.decode(bytes)?;
+        Ok(og_core::block_form::BlockForm::Global)
+    }
+}
+
+#[test]
+fn world_hash_equals_og_net_shared_hash_for_full_and_sim_only_snapshots() {
+    let make_world = |local_vol: f32, session_block_val: u32| -> World {
+        let mut w = World::new(&WorldDesc {
+            tick_rate: 60,
+            seed: 99,
+        })
+        .unwrap();
+        w.register::<TestSimComp>().unwrap();
+        w.register::<TestSimRes>().unwrap();
+        w.register_scoped::<TestSessionRes>(StateScope::Session)
+            .unwrap();
+        w.register::<TestSimEvent>().unwrap();
+        w.register_scoped::<TestSessionEvent>(StateScope::Session)
+            .unwrap();
+        let tag_id = w.register::<TestSimTag>().unwrap();
+        w.insert_resource(TestSimRes { score: 123 }).unwrap();
+        w.insert_resource(TestSessionRes {
+            local_volume: local_vol,
+        })
+        .unwrap();
+        let e = w.spawn((TestSimComp { x: 4.5, hp: 10 },)).unwrap();
+        w.set_name(e, "hero").unwrap();
+        w.add_tag(e, tag_id).unwrap();
+        w.send(TestSimEvent { code: 7 }).unwrap();
+        w.send(TestSessionEvent {
+            key: session_block_val,
+        })
+        .unwrap();
+        w.add_state_block(
+            "test.sim_block",
+            Box::new(ScopedBlock {
+                scope: StateScope::Sim,
+                value: 0xDEAD_BEEF,
+            }),
+        )
+        .unwrap();
+        w.add_state_block(
+            "test.session_block",
+            Box::new(ScopedBlock {
+                scope: StateScope::Session,
+                value: session_block_val,
+            }),
+        )
+        .unwrap();
+        w
+    };
+
+    let world_a = make_world(1.0, 11);
+    let mut world_b = make_world(0.15, 999);
+
+    let full_a = world_a.snapshot();
+    let sim_a = world_a.snapshot_with_mode(SnapshotMode::SimOnly);
+    let full_b = world_b.snapshot();
+    let sim_b = world_b.snapshot_with_mode(SnapshotMode::SimOnly);
+
+    // World::world_hash() == og_net::state::shared_hash() for BOTH Full and SimOnly snapshots.
+    assert_eq!(
+        world_a.world_hash(),
+        og_net::state::shared_hash(&full_a).unwrap(),
+        "world_hash must equal og_net::shared_hash on Full snapshot"
+    );
+    assert_eq!(
+        world_a.world_hash(),
+        og_net::state::shared_hash(&sim_a).unwrap(),
+        "world_hash must equal og_net::shared_hash on SimOnly snapshot"
+    );
+    assert_eq!(world_a.world_hash(), world_b.world_hash());
+    assert_eq!(
+        og_net::state::shared_hash(&full_a).unwrap(),
+        og_net::state::shared_hash(&full_b).unwrap()
+    );
+    assert_eq!(
+        og_net::state::shared_hash(&sim_a).unwrap(),
+        og_net::state::shared_hash(&sim_b).unwrap()
+    );
+
+    // SimOnly snapshot decodes cleanly in og-net and diffs as identical with Full snapshot.
+    let decoded_sim = og_net::state::Snapshot::decode(&sim_a).unwrap();
+    let decoded_full = og_net::state::Snapshot::decode(&full_b).unwrap();
+    let diff = og_net::state::diff(&decoded_sim, &decoded_full);
+    assert!(
+        !diff.differs,
+        "SimOnly and Full snapshots must diff equal on Sim state"
+    );
+
+    // Mutate Sim state in world_b, then restore world_a's SimOnly snapshot into world_b:
+    // Sim state restores identically while world_b keeps its own Session resource!
+    world_b.resource_mut::<TestSimRes>().unwrap().score = 9999;
+    assert_ne!(world_a.world_hash(), world_b.world_hash());
+    world_b.restore(&sim_a).unwrap();
+    assert_eq!(world_b.world_hash(), world_a.world_hash());
+    assert_eq!(world_b.resource::<TestSimRes>().unwrap().score, 123);
+    assert_eq!(
+        world_b.resource::<TestSessionRes>().unwrap().local_volume,
+        0.15,
+        "restoring a SimOnly snapshot must preserve the peer's live Session resources"
+    );
+}

@@ -36,9 +36,6 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 const MAGIC: &[u8; 4] = b"OGWS";
-const NAMES_TAG: &[u8; 4] = b"NAME";
-const RESUME_TAG: &[u8; 4] = b"RSUM";
-const BLOCKS_TAG: &[u8; 4] = b"BLOK";
 
 fn field_type(name: &str) -> Option<FieldType> {
     FieldType::parse(name)
@@ -82,10 +79,19 @@ impl MigrationReport {
     }
 }
 
+fn decode_scope(byte: u8) -> Result<StateScope> {
+    match byte {
+        0 => Ok(StateScope::Sim),
+        1 => Ok(StateScope::Session),
+        other => Err(bad(format!("unknown state scope {other}"))),
+    }
+}
+
 /// One type of the snapshot's type table.
 pub(crate) struct SnapType {
     pub(crate) name: String,
     pub(crate) hash: u64,
+    pub(crate) scope: StateScope,
     /// The snapshot's own field table.
     pub(crate) schema: Schema,
     /// Packed size of each field, from the field table.
@@ -118,8 +124,10 @@ pub(crate) struct Parsed<'a> {
     pub(crate) resources: Vec<(usize, &'a [u8])>,
     pub(crate) events: Vec<Queue<'a>>,
     pub(crate) names: Vec<(Entity, String)>,
-    /// State blocks: name, saved bytes.
-    pub(crate) blocks: Vec<(&'a str, &'a [u8])>,
+    /// Sparse ZST tag bitsets: snapshot type index and live u64 words.
+    pub(crate) tags: Vec<(usize, Vec<u64>)>,
+    /// State blocks: name, scope, saved bytes.
+    pub(crate) blocks: Vec<(&'a str, StateScope, &'a [u8])>,
     /// The system that took a mid-tick snapshot.
     pub(crate) resume: Option<&'a str>,
     /// A selection: the types an entity had to carry to be
@@ -346,6 +354,7 @@ fn parse_selection<'a>(mut r: ByteReader<'a>, types: Vec<SnapType>) -> Result<Pa
         resources,
         events: Vec::new(),
         names,
+        tags: Vec::new(),
         blocks: Vec::new(),
         resume: None,
         selection: Some(filter),
@@ -379,6 +388,7 @@ pub fn snapshot_type_names(bytes: &[u8]) -> Result<Vec<String>> {
     for _ in 0..n {
         out.push(r.str()?.to_owned());
         r.u64()?;
+        decode_scope(r.u8()?)?;
         {
             for _ in 0..r.count(12)? {
                 r.sized()?;
@@ -406,6 +416,7 @@ pub(crate) fn parse_any<'a>(_registry: &Registry, bytes: &'a [u8]) -> Result<Par
     for _ in 0..type_count {
         let name = r.str()?.to_owned();
         let hash = r.u64()?;
+        let scope = decode_scope(r.u8()?)?;
         let (schema, sizes) = {
             let n = r.count(12)?;
             let mut fields = Vec::with_capacity(n);
@@ -443,6 +454,7 @@ pub(crate) fn parse_any<'a>(_registry: &Registry, bytes: &'a [u8]) -> Result<Par
         types.push(SnapType {
             name,
             hash,
+            scope,
             schema,
             sizes,
         });
@@ -594,15 +606,30 @@ pub(crate) fn parse_any<'a>(_registry: &Registry, bytes: &'a [u8]) -> Result<Par
             names.push((e, name.to_owned()));
         }
     }
-    let mut blocks: Vec<(&str, &[u8])> = Vec::new();
+    // Sparse ZST tag bitsets.
+    let mut tags: Vec<(usize, Vec<u64>)> = Vec::new();
     {
         let n = r.count(8)?;
         for _ in 0..n {
+            let t = type_at(r.length()?)?;
+            let word_count = r.count(8)?;
+            let mut words = Vec::with_capacity(word_count);
+            for _ in 0..word_count {
+                words.push(r.u64()?);
+            }
+            tags.push((t, words));
+        }
+    }
+    let mut blocks: Vec<(&str, StateScope, &[u8])> = Vec::new();
+    {
+        let n = r.count(9)?;
+        for _ in 0..n {
             let name = r.str()?;
-            if blocks.iter().any(|(b, _)| *b == name) {
+            let scope = decode_scope(r.u8()?)?;
+            if blocks.iter().any(|(b, ..)| *b == name) {
                 return Err(bad(format!("state block '{name}' appears twice")));
             }
-            blocks.push((name, r.sized()?));
+            blocks.push((name, scope, r.sized()?));
         }
     }
     let resume = r.str()?;
@@ -618,6 +645,7 @@ pub(crate) fn parse_any<'a>(_registry: &Registry, bytes: &'a [u8]) -> Result<Par
         resources,
         events,
         names,
+        tags,
         blocks,
         resume,
         selection: None,
@@ -655,15 +683,19 @@ fn resume_at(
     }
 }
 
-/// Each block's decoded state from a snapshot (`None`: the snapshot has no
-/// bytes for it). A snapshot block this world lacks is refused, or, when
-/// `report` is given (a migrating restore), dropped and reported.
+enum BlockAction {
+    Apply(Option<Box<dyn Any + Send>>),
+    Keep,
+}
+
+/// Each block's decoded state from a snapshot. A `StateScope::Session` block
+/// absent from a `SimOnly` snapshot keeps its live session state.
 fn decode_blocks(
     blocks: &[Block],
-    saved: &[(&str, &[u8])],
+    saved: &[(&str, StateScope, &[u8])],
     mut report: Option<&mut MigrationReport>,
-) -> Result<Vec<Option<Box<dyn Any + Send>>>> {
-    for (name, _) in saved {
+) -> Result<Vec<BlockAction>> {
+    for (name, _, _) in saved {
         if *name != crate::reactive::BLOCK && !blocks.iter().any(|b| b.name == *name) {
             match report.as_deref_mut() {
                 Some(r) => r.dropped.push(format!("state block {name}")),
@@ -678,12 +710,13 @@ fn decode_blocks(
     }
     blocks
         .iter()
-        .map(|b| match saved.iter().find(|(n, _)| *n == b.name) {
-            Some((_, bytes)) => b
+        .map(|b| match saved.iter().find(|(n, ..)| *n == b.name) {
+            Some((_, _, bytes)) => b
                 .block
                 .decode(bytes)
-                .map(Some)
+                .map(|d| BlockAction::Apply(Some(d)))
                 .map_err(|e| e.context(format!("snapshot: state block '{}'", b.name))),
+            None if b.block.scope() == StateScope::Session => Ok(BlockAction::Keep),
             None => {
                 if let Some(r) = report.as_deref_mut() {
                     r.warnings.push(format!(
@@ -691,7 +724,7 @@ fn decode_blocks(
                         b.name
                     ));
                 }
-                Ok(None)
+                Ok(BlockAction::Apply(None))
             }
         })
         .collect()
@@ -960,8 +993,10 @@ struct State {
     resources: Vec<Option<crate::world::ResourceCell>>,
     events: Vec<RefCell<EventQueue>>,
     names: Vec<(Entity, String)>,
+    /// Sparse ZST tag bitsets restored into `World::tags`.
+    tags: Vec<(SchemaId, Vec<u64>)>,
     /// Per state block, in added order.
-    blocks: Vec<Option<Box<dyn Any + Send>>>,
+    blocks: Vec<BlockAction>,
     /// The reactive block (`reactive`), when the snapshot had one.
     reactive: Option<crate::reactive::SavedReactive>,
     /// The system the next step starts at (a mid-tick snapshot).
@@ -969,17 +1004,15 @@ struct State {
 }
 
 impl World {
-    /// The snapshot (`state == false`) or the state stream the hash covers.
-    fn write(&self, state: bool) -> Vec<u8> {
-        self.write_columns(state, None)
-    }
-
-    /// The writer. `running` is the system taking the snapshot
+    /// The snapshot writer. `running` is the system taking the snapshot
     /// ([`crate::SystemContext::snapshot`]): a column it holds mutably is
     /// read as it is, and the snapshot resumes after it. Otherwise a world
     /// restored mid-tick and not stepped since resumes where it would.
-    fn write_columns(&self, state: bool, running: Option<&str>) -> Vec<u8> {
+    fn write_columns(&self, running: Option<&str>, mode: SnapshotMode) -> Vec<u8> {
         let unguarded = running.is_some();
+        let sim_only = mode == SnapshotMode::SimOnly;
+        let include_type =
+            |id: SchemaId| -> bool { !sim_only || self.registry.info(id).scope == StateScope::Sim };
         let resume = running.or_else(|| {
             self.resume
                 .and_then(|k| k.checked_sub(1))
@@ -988,35 +1021,41 @@ impl World {
         });
         let mut out = Vec::new();
         let mut w = ByteWriter::new(&mut out);
-        w.bytes(if state { b"OGHS" } else { MAGIC });
-        if !state {
-            w.build_identity();
-            w.bool(false);
-        }
-        let reactive = self.reactive.enabled();
-        let no_blocks = self.blocks.is_empty() && !reactive;
+        w.bytes(MAGIC);
+        w.build_identity();
+        w.bool(false);
 
-        w.length(self.registry.len());
+        let mut type_map: Vec<Option<usize>> = Vec::with_capacity(self.registry.len());
+        let mut included_types = 0usize;
+        for (i, t) in self.registry.types.iter().enumerate() {
+            if !sim_only || t.scope == StateScope::Sim {
+                type_map.push(Some(included_types));
+                included_types += 1;
+            } else {
+                let _ = i;
+                type_map.push(None);
+            }
+        }
+        w.length(included_types);
         for t in &self.registry.types {
+            if sim_only && t.scope != StateScope::Sim {
+                continue;
+            }
             w.sized(t.schema.name.as_bytes());
             w.u64(t.layout_hash);
-            if !state {
-                w.length(t.schema.fields.len());
-                for f in &t.schema.fields {
-                    w.sized(f.name.as_bytes());
-                    w.sized(f.ty.name().as_bytes());
-                    w.length(f.variants.len());
-                    for v in &f.variants {
-                        w.sized(v.as_bytes());
-                    }
+            w.u8(t.scope as u8);
+            w.length(t.schema.fields.len());
+            for f in &t.schema.fields {
+                w.sized(f.name.as_bytes());
+                w.sized(f.ty.name().as_bytes());
+                w.length(f.variants.len());
+                for v in &f.variants {
+                    w.sized(v.as_bytes());
                 }
             }
         }
 
         let entities = self.entities.borrow();
-        // Inside a system, an entity its queued spawn reserved is in no
-        // archetype yet: the snapshot has it freed (as a despawn would), so
-        // the world it restores to is whole.
         let pending = |i: usize| {
             unguarded
                 && entities
@@ -1048,54 +1087,66 @@ impl World {
 
         w.length(self.archetypes.len());
         for arch in &self.archetypes {
-            w.length(arch.types.len());
-            for id in &arch.types {
-                w.length(id.0 as usize);
+            let kept_count = arch.types.iter().filter(|&&id| include_type(id)).count();
+            w.length(kept_count);
+            for &id in &arch.types {
+                if let Some(mapped) = type_map[id.0 as usize] {
+                    w.length(mapped);
+                }
             }
             w.length(arch.len());
             for e in &arch.entities {
                 w.u64(e.to_bits());
             }
-            for c in &arch.columns {
-                match c.try_borrow() {
-                    Ok(col) => w.bytes(col.bytes()),
-                    Err(_) if unguarded => {
-                        // SAFETY: only the running system holds a column
-                        // mutably (its typed views), and it is not running
-                        // while this does: its host is blocked in the call
-                        // that asked for the snapshot, on this thread, so
-                        // nothing writes the column meanwhile and the
-                        // shared reference ends before this returns.
-                        w.bytes(unsafe { &*c.as_ptr() }.bytes());
+            for (pos, &id) in arch.types.iter().enumerate() {
+                if !include_type(id) {
+                    continue;
+                }
+                for c_idx in arch.columns_of(pos) {
+                    let c = &arch.columns[c_idx];
+                    match c.try_borrow() {
+                        Ok(col) => w.bytes(col.bytes()),
+                        Err(_) if unguarded => {
+                            // SAFETY: only the running system holds a column
+                            // mutably (its typed views), and it is not running
+                            // while this does.
+                            w.bytes(unsafe { &*c.as_ptr() }.bytes());
+                        }
+                        Err(_) => panic!("a column is borrowed outside a system"),
                     }
-                    Err(_) => panic!("a column is borrowed outside a system"),
                 }
             }
         }
 
-        let present: Vec<usize> = (0..self.resources.len())
-            .filter(|&i| self.resources[i].is_some())
+        let present: Vec<(usize, usize)> = (0..self.resources.len())
+            .filter_map(|i| {
+                self.resources[i]
+                    .is_some()
+                    .then(|| type_map[i].map(|m| (i, m)))
+                    .flatten()
+            })
             .collect();
         w.length(present.len());
-        for i in present {
+        for (i, mapped) in present {
             let id = SchemaId(i as u32);
             let value = self.resources[i].as_ref().expect("present").borrow();
             let bytes = resource_to_bytes(&self.registry, id, &value)
                 .expect("resources were validated against their layout on insert");
-            w.length(i);
+            w.length(mapped);
             w.sized(&bytes);
         }
 
-        let queues: Vec<usize> = (0..self.events.len())
-            .filter(|&i| {
+        let queues: Vec<(usize, usize)> = (0..self.events.len())
+            .filter_map(|i| {
+                let mapped = type_map[i]?;
                 let q = self.events[i].borrow();
-                !q.current.is_empty() || !q.pending.is_empty()
+                (!q.current.is_empty() || !q.pending.is_empty()).then_some((i, mapped))
             })
             .collect();
         w.length(queues.len());
-        for i in queues {
+        for (i, mapped) in queues {
             let q = self.events[i].borrow();
-            w.length(i);
+            w.length(mapped);
             for list in [&q.current, &q.pending] {
                 w.length(list.len());
                 for e in list.iter() {
@@ -1104,56 +1155,73 @@ impl World {
             }
         }
 
-        if !state || !self.names.is_empty() {
-            if state {
-                w.bytes(NAMES_TAG);
-            }
-            w.length(self.names.len());
-            for (e, name) in &self.names {
-                w.u64(e.to_bits());
-                w.sized(name.as_bytes());
+        w.length(self.names.len());
+        for (e, name) in &self.names {
+            w.u64(e.to_bits());
+            w.sized(name.as_bytes());
+        }
+
+        let live_tags: Vec<(usize, &[u64])> = self
+            .tags
+            .iter_sets()
+            .filter_map(|(id, words)| {
+                let mapped = type_map[id.0 as usize]?;
+                let live = words
+                    .iter()
+                    .rposition(|&x| x != 0)
+                    .map_or(0, |last| last + 1);
+                (live > 0).then_some((mapped, &words[..live]))
+            })
+            .collect();
+        w.length(live_tags.len());
+        for (mapped, words) in live_tags {
+            w.length(mapped);
+            w.length(words.len());
+            for &word in words {
+                w.u64(word);
             }
         }
 
-        if !state || !no_blocks {
-            if state {
-                w.bytes(BLOCKS_TAG);
+        let reactive = self.reactive.enabled();
+        let kept_blocks = self
+            .blocks
+            .iter()
+            .filter(|b| !sim_only || b.block.scope() == StateScope::Sim)
+            .count();
+        w.length(kept_blocks + usize::from(reactive));
+        let mut saved = Vec::new();
+        for b in &self.blocks {
+            if sim_only && b.block.scope() != StateScope::Sim {
+                continue;
             }
-            w.length(self.blocks.len() + usize::from(reactive));
-            let mut saved = Vec::new();
-            for b in &self.blocks {
-                saved.clear();
-                b.block
-                    .save(&mut saved)
-                    .expect("in-memory Vec<u8> write is infallible");
-                w.sized(b.name.as_bytes());
-                w.sized(&saved);
-            }
-            if reactive {
-                w.sized(crate::reactive::BLOCK.as_bytes());
-                w.sized(&self.save_reactive(unguarded));
-            }
+            saved.clear();
+            b.block
+                .save(&mut saved)
+                .expect("in-memory Vec<u8> write is infallible");
+            w.sized(b.name.as_bytes());
+            w.u8(b.block.scope() as u8);
+            w.sized(&saved);
+        }
+        if reactive {
+            w.sized(crate::reactive::BLOCK.as_bytes());
+            w.u8(StateScope::Sim as u8);
+            w.sized(&self.save_reactive(unguarded));
         }
 
-        if !state || resume.is_some() {
-            if state {
-                w.bytes(RESUME_TAG);
-            }
-            w.sized(resume.unwrap_or_default().as_bytes());
-        }
+        w.sized(resume.unwrap_or_default().as_bytes());
         out
     }
 
     /// The whole world as current bytes, including state blocks. See the
     /// module docs for what is included.
     pub fn snapshot(&self) -> Vec<u8> {
-        self.write(false)
+        self.write_columns(None, SnapshotMode::Full)
     }
 
     /// [`Self::snapshot`] from inside a running system, whose columns its
     /// host holds while it runs ([`crate::SystemContext::snapshot`]).
     pub(crate) fn snapshot_in_system(&self, system: &str) -> Vec<u8> {
-        self.write_columns(false, Some(system))
+        self.write_columns(Some(system), SnapshotMode::Full)
     }
 
     /// Whether [`Self::restore`] (or, with `migrate`, [`Self::restore_migrating`])
@@ -1225,45 +1293,15 @@ impl World {
 
     /// Snapshots the world filtered by [`SnapshotMode`]: `Full` keeps every
     /// scope (equivalent to [`Self::snapshot`]); `SimOnly` retains only
-    /// [`StateScope::Sim`] blocks/resources/events for rollback and lockstep.
+    /// [`StateScope::Sim`] types, columns, resources, events, tags, and blocks
+    /// for rollback and lockstep.
     pub fn snapshot_with_mode(&self, mode: SnapshotMode) -> Vec<u8> {
-        match mode {
-            SnapshotMode::Full => self.snapshot(),
-            SnapshotMode::SimOnly => self.write_sim_only(),
-        }
+        self.write_columns(None, mode)
     }
 
     /// Convenience wrapper for [`SnapshotMode::SimOnly`].
     pub fn snapshot_sim(&self) -> Vec<u8> {
-        self.write_sim_only()
-    }
-
-    fn write_sim_only(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut w = ByteWriter::new(&mut out);
-        w.bytes(MAGIC);
-        w.str(og_core::build_identity::sim_abi());
-        w.u8(0);
-        // Emit type table with Sim scopes only; reuse existing snapshot envelope layout.
-        let sim_blocks = self
-            .blocks
-            .iter()
-            .filter(|b| b.block.scope() == StateScope::Sim)
-            .count();
-        w.length(sim_blocks);
-        let mut saved = Vec::new();
-        for b in &self.blocks {
-            if b.block.scope() != StateScope::Sim {
-                continue;
-            }
-            saved.clear();
-            b.block
-                .save(&mut saved)
-                .expect("in-memory Vec<u8> write is infallible");
-            w.sized(b.name.as_bytes());
-            w.sized(&saved);
-        }
-        out
+        self.write_columns(None, SnapshotMode::SimOnly)
     }
 
     /// Replaces the world's state (entities, components, resources, events,
@@ -1322,6 +1360,10 @@ impl World {
             archetypes.push(arch);
         }
 
+        let mut in_snapshot = vec![false; self.registry.len()];
+        for &id in &map {
+            in_snapshot[id.0 as usize] = true;
+        }
         let mut resources: Vec<Option<crate::world::ResourceCell>> =
             (0..self.registry.len()).map(|_| None).collect();
         for &(t, data) in &parsed.resources {
@@ -1346,6 +1388,19 @@ impl World {
         let blocks = decode_blocks(&self.blocks, &parsed.blocks, None)?;
         let reactive = self.saved_reactive(&parsed, None)?;
         let resume = resume_at(self, parsed.resume, None)?;
+        let tags: Vec<(SchemaId, Vec<u64>)> = parsed
+            .tags
+            .into_iter()
+            .map(|(t, words)| (map[t], words))
+            .collect();
+
+        // Preserve live StateScope::Session resources and event queues omitted from a SimOnly snapshot.
+        for (i, &present) in in_snapshot.iter().enumerate() {
+            if !present && self.registry.info(SchemaId(i as u32)).scope == StateScope::Session {
+                resources[i] = self.resources[i].take();
+                events[i] = std::mem::take(&mut self.events[i]);
+            }
+        }
 
         self.commit(State {
             alloc: parsed.alloc,
@@ -1355,6 +1410,7 @@ impl World {
             resources,
             events,
             names: parsed.names,
+            tags,
             blocks,
             reactive,
             resume,
@@ -1483,6 +1539,11 @@ impl World {
         let blocks = decode_blocks(&self.blocks, &parsed.blocks, Some(&mut report))?;
         let reactive = self.saved_reactive(&parsed, Some(&mut report))?;
         let resume = resume_at(self, parsed.resume, Some(&mut report))?;
+        let tags: Vec<(SchemaId, Vec<u64>)> = parsed
+            .tags
+            .into_iter()
+            .filter_map(|(t, words)| storable(t).map(|p| (p.target, words)))
+            .collect();
 
         // Nothing below fails.
         for i in unknown {
@@ -1496,6 +1557,7 @@ impl World {
             resources,
             events,
             names: parsed.names,
+            tags,
             blocks,
             reactive,
             resume,
@@ -1514,12 +1576,17 @@ impl World {
         self.events = state.events;
         self.by_name = og_core::sort::map(state.names.iter().map(|(e, n)| (n.clone(), *e)));
         self.names = og_core::sort::map(state.names);
-        for (b, decoded) in self.blocks.iter_mut().zip(state.blocks) {
-            b.block.apply(decoded);
+        for (b, action) in self.blocks.iter_mut().zip(state.blocks) {
+            if let BlockAction::Apply(decoded) = action {
+                b.block.apply(decoded);
+            }
         }
         self.resume = state.resume;
         self.apply_reactive(state.reactive);
         self.tags.clear();
+        for (id, words) in state.tags {
+            self.tags.set_words(id, words);
+        }
         self.rebuild_hierarchy();
         self.structural += 1;
         self.restores += 1;
@@ -1534,8 +1601,8 @@ impl World {
         parsed
             .blocks
             .iter()
-            .find(|(n, _)| *n == crate::reactive::BLOCK)
-            .map(|(_, bytes)| self.decode_reactive(bytes, report))
+            .find(|(n, ..)| *n == crate::reactive::BLOCK)
+            .map(|(_, _, bytes)| self.decode_reactive(bytes, report))
             .transpose()
     }
 }

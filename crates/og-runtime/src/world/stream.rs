@@ -564,7 +564,7 @@ fn push(eng: &Engine, group: &str, slot: Slot) {
 pub(crate) fn mount(world: &mut World, mount: crate::engine::Mount<'_>) -> Result<(), String> {
     let pending = mount.modules.stream.0.clone();
     world
-        .register::<StreamEvent>()
+        .register_scoped::<StreamEvent>(og_core::StateScope::Session)
         .map_err(|e| e.reason().to_string())?;
     world
         .add_system(

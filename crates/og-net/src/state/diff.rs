@@ -1,6 +1,5 @@
-use super::{
-    MAX_DIFFERENCES, Queue, Row, SESSION_BLOCKS, SESSION_EVENTS, SESSION_RESOURCES, Snapshot,
-};
+use super::{MAX_DIFFERENCES, Queue, Row, Snapshot};
+use og_core::StateScope;
 use og_core::reflect::{FieldSchema, FieldType};
 use serde_json::{Value, json};
 
@@ -203,10 +202,10 @@ pub fn diff(local: &Snapshot, remote: &Snapshot) -> SnapshotDiff {
         .collect();
     let mut resources = Vec::new();
     for (t, bytes) in &local.resources {
-        let name = local.type_name(*t);
-        if SESSION_RESOURCES.contains(&name) {
+        if local.is_session_type(*t) {
             continue;
         }
+        let name = local.type_name(*t);
         if let Some((u, b2)) = remote
             .resources
             .iter()
@@ -222,10 +221,10 @@ pub fn diff(local: &Snapshot, remote: &Snapshot) -> SnapshotDiff {
     }
     let mut events = Vec::new();
     for q in &local.events {
-        let name = local.type_name(q.ty);
-        if SESSION_EVENTS.contains(&name) {
+        if local.is_session_type(q.ty) {
             continue;
         }
+        let name = local.type_name(q.ty);
         let theirs = remote
             .events
             .iter()
@@ -237,15 +236,17 @@ pub fn diff(local: &Snapshot, remote: &Snapshot) -> SnapshotDiff {
         }
     }
     let mut blocks = Vec::new();
-    for (name, bytes) in &local.blocks {
-        if SESSION_BLOCKS.contains(&name.as_str()) {
+    for b in &local.blocks {
+        if b.scope != StateScope::Sim {
             continue;
         }
+        let name = &b.name;
+        let bytes = &b.bytes;
         let theirs = remote
             .blocks
             .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, b)| b);
+            .find(|rb| rb.name == *name)
+            .map(|rb| &rb.bytes);
         if theirs != Some(bytes) {
             blocks.push(json!({ "block": name, "localBytes": bytes.len(), "remoteBytes": theirs.map(Vec::len) }));
         }

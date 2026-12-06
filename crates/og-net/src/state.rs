@@ -7,21 +7,14 @@
 //! [`field_json`] reads any field by its type. Lockstep only reads snapshots
 //! this engine build just took.
 //!
-//! Two peers' worlds are the same simulation when everything but each
-//! peer's own session is equal. [`Snapshot::shared_hash`] is FNV-1a over the
-//! snapshot with the session left out: the resources that are each peer's
-//! own ([`SESSION_RESOURCES`]: input, the player's audio volumes, the view,
-//! og.Lockstep with its `localPlayer`), the events each host delivers on its
-//! own (input, room, platform answers, asset loads, og.Desync:
-//! [`SESSION_EVENTS`]) and the UI's interaction state and the gameplay
-//! actions ([`SESSION_BLOCKS`]: focus and hover follow the local pointer,
-//! actions this peer's input and bindings). Everything else (every
-//! entity and component, the entity allocator, the other resources with
-//! og.Time and og.Rng, the other events, names, and the modules' state:
-//! physics, animation, tweens, AI, navigation) is hashed, in snapshot order.
+//! Two peers' worlds are the same simulation when everything in
+//! [`og_core::StateScope::Sim`] is equal. [`shared_hash`] streams the exact same
+//! `OGHS` deterministic stream as `World::world_hash()`, filtering strictly by
+//! each type's and state block's encoded `StateScope` (zero hardcoded name lists).
 //! [`diff`] compares two snapshots the same way and names every entity,
 //! component, field, resource and state block that differs.
 
+use og_core::StateScope;
 use og_core::bytes::ByteReader;
 use og_core::reflect::{FieldSchema, FieldType, Layout, Schema};
 use serde_json::{Map, Value};
@@ -34,60 +27,35 @@ pub use diff::{SnapshotDiff, diff, field_json};
 pub use hash::shared_hash;
 pub use restart::{Forms, Ignore, Names, RestartDiff, restart_diff, restart_kept};
 
-/// Resources that are each peer's own: never hashed, never diffed.
-pub const SESSION_RESOURCES: &[&str] = &[
-    "og.Input",
-    "og.Pointers",
-    "og.Gamepad",
-    "og.PointerLock",
-    "og.Audio",
-    "og.Camera",
-    "og.Lockstep",
-];
-
-/// Events each host delivers on its own timeline.
-pub const SESSION_EVENTS: &[&str] = &[
-    "og.KeyDown",
-    "og.KeyUp",
-    "og.TextInput",
-    "og.PointerDown",
-    "og.PointerUp",
-    "og.PointerMove",
-    "og.Wheel",
-    "og.A11yAction",
-    "og.RoomJoined",
-    "og.RoomPeerJoined",
-    "og.RoomPeerLeft",
-    "og.RoomMessage",
-    "og.Desync",
-    "og.PeerStalled",
-    "og.PlatformAnswered",
-    "og.PlatformNotice",
-    "og.ServerAnswered",
-    "og.ServerNotice",
-    "og.AssetReady",
-    "og.AssetFailed",
-    "og.StreamEvent",
-    "og.WorldRestored",
-];
-
-/// State blocks that follow the local player: the UI's focus and hover,
-/// and the gameplay actions (read from this peer's input, with this
-/// player's bindings).
-pub const SESSION_BLOCKS: &[&str] = &["og.ui", "og.input.actions"];
-
 /// The most differences [`diff`] lists (it says how many more there were).
 pub const MAX_DIFFERENCES: usize = 200;
 
 const MAGIC: &[u8; 4] = b"OGWS";
 
-/// One registered type, with its field table and packed layout.
+fn decode_scope(byte: u8) -> Result<StateScope, String> {
+    match byte {
+        0 => Ok(StateScope::Sim),
+        1 => Ok(StateScope::Session),
+        other => Err(format!("snapshot: unknown state scope {other}")),
+    }
+}
+
+/// One registered type, with its field table, packed layout and scope.
 #[derive(Clone, Debug)]
 pub struct Type {
     pub name: String,
     pub hash: u64,
+    pub scope: StateScope,
     pub schema: Schema,
     pub layout: Layout,
+}
+
+/// One saved state block, with its scope.
+#[derive(Clone, Debug)]
+pub struct Block {
+    pub name: String,
+    pub scope: StateScope,
+    pub bytes: Vec<u8>,
 }
 
 /// One live entity: its id bits and its components (type index, packed bytes).
@@ -117,7 +85,8 @@ pub struct Snapshot {
     pub resources: Vec<(usize, Vec<u8>)>,
     pub events: Vec<Queue>,
     pub names: Vec<(u64, String)>,
-    pub blocks: Vec<(String, Vec<u8>)>,
+    pub tags: Vec<(usize, Vec<u64>)>,
+    pub blocks: Vec<Block>,
     /// The system a mid-tick snapshot was taken in.
     pub resume: Option<String>,
 }
@@ -173,6 +142,7 @@ impl Snapshot {
         for _ in 0..n {
             let name = r.str()?;
             let hash = r.u64()?;
+            let scope = decode_scope(r.u8()?)?;
             let fields = r.count(12)?;
             let mut list = Vec::with_capacity(fields);
             for _ in 0..fields {
@@ -196,6 +166,7 @@ impl Snapshot {
             types.push(Type {
                 name,
                 hash,
+                scope,
                 schema,
                 layout,
             });
@@ -278,12 +249,28 @@ impl Snapshot {
             let e = r.u64()?;
             names.push((e, r.str()?));
         }
+        let n = r.count(8)?;
+        let mut tags = Vec::with_capacity(n);
+        for _ in 0..n {
+            let ty = type_at(r.u32()?)?;
+            let word_count = r.count(8)?;
+            let mut words = Vec::with_capacity(word_count);
+            for _ in 0..word_count {
+                words.push(r.u64()?);
+            }
+            tags.push((ty, words));
+        }
         let mut blocks = Vec::new();
         {
-            let n = r.count(8)?;
+            let n = r.count(9)?;
             for _ in 0..n {
                 let name = r.str()?;
-                blocks.push((name, r.sized()?.to_vec()));
+                let scope = decode_scope(r.u8()?)?;
+                blocks.push(Block {
+                    name,
+                    scope,
+                    bytes: r.sized()?.to_vec(),
+                });
             }
         }
         let resume = match r.str()? {
@@ -301,6 +288,7 @@ impl Snapshot {
             resources,
             events,
             names,
+            tags,
             blocks,
             resume,
         })
@@ -308,6 +296,10 @@ impl Snapshot {
 
     fn type_name(&self, t: usize) -> &str {
         &self.types[t].name
+    }
+
+    fn is_session_type(&self, t: usize) -> bool {
+        self.types[t].scope == StateScope::Session
     }
 
     /// An entity's probe id: its name, or `#index.generation`.
@@ -409,6 +401,7 @@ mod tests {
         Type {
             name: name.into(),
             hash: og_core::hash::hash_bytes(fields.join(",").as_bytes()),
+            scope: StateScope::Sim,
             layout: Layout::of(&schema),
             schema,
         }
@@ -442,7 +435,12 @@ mod tests {
             resources: vec![(2, floats(&[0.5]))],
             events: vec![],
             names: vec![(1, "player".into())],
-            blocks: vec![("og.physics".into(), vec![1, 2, 3])],
+            tags: vec![],
+            blocks: vec![Block {
+                name: "og.physics".into(),
+                scope: StateScope::Sim,
+                bytes: vec![1, 2, 3],
+            }],
             resume: None,
         }
     }

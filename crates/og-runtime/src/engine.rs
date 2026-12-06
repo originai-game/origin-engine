@@ -12,6 +12,7 @@ pub(crate) use creation::Assembled;
 pub(crate) use creation::assemble;
 pub(crate) use creation::initial;
 pub(crate) use creation::run_ui_registration;
+pub(crate) use creation::schema_scope;
 pub use creation::{
     antialias_name, create, destroy, render_desc, render_options, set_render_backend,
     transparency_name, warm_renderer,

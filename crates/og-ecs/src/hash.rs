@@ -41,6 +41,16 @@ impl World {
         w.finish()
     }
 
+    /// Compact 0-based ordinal of a `StateScope::Sim` type among all registered
+    /// `StateScope::Sim` types (0 heap allocations; invariant to `Session` types).
+    #[inline]
+    fn sim_ordinal(&self, target: SchemaId) -> usize {
+        self.registry.types[..target.0 as usize]
+            .iter()
+            .filter(|t| t.scope == StateScope::Sim)
+            .count()
+    }
+
     fn hash_sim_types(&self, w: &mut HashWriter) {
         let sim_types = self
             .registry
@@ -49,11 +59,13 @@ impl World {
             .filter(|t| t.scope == StateScope::Sim)
             .count();
         w.write_length(sim_types);
-        for (idx, info) in self.registry.types.iter().enumerate() {
+        let mut sim_idx = 0usize;
+        for info in &self.registry.types {
             if info.scope != StateScope::Sim {
                 continue;
             }
-            w.write_length(idx);
+            w.write_length(sim_idx);
+            sim_idx += 1;
             w.write_str(&info.schema.name);
             w.write_u64(info.layout_hash);
             w.write_length(info.schema.fields.len());
@@ -94,7 +106,7 @@ impl World {
             w.write_length(sim_count);
             for &id in &arch.types {
                 if self.registry.info(id).scope == StateScope::Sim {
-                    w.write_length(id.0 as usize);
+                    w.write_length(self.sim_ordinal(id));
                 }
             }
             w.write_length(arch.len());
@@ -130,7 +142,7 @@ impl World {
             if info.scope != StateScope::Sim {
                 continue;
             }
-            w.write_length(i);
+            w.write_length(self.sim_ordinal(id));
             let value = cell.borrow();
             match &*value {
                 ResourceValue::Raw(bytes) => w.write_sized(bytes),
@@ -178,7 +190,7 @@ impl World {
             if q.current.is_empty() && q.pending.is_empty() {
                 continue;
             }
-            w.write_length(i);
+            w.write_length(self.sim_ordinal(SchemaId(i as u32)));
             for list in [&q.current, &q.pending] {
                 w.write_length(list.len());
                 for item in list {
@@ -221,7 +233,7 @@ impl World {
                 if live_words == 0 {
                     continue;
                 }
-                w.write_length(id.index() as usize);
+                w.write_length(self.sim_ordinal(id));
                 w.write_length(live_words);
                 for &word in &words[..live_words] {
                     w.write_u64(word);

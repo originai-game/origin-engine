@@ -1,6 +1,5 @@
-use super::{
-    MAX_DIFFERENCES, Queue, SESSION_BLOCKS, SESSION_EVENTS, SESSION_RESOURCES, Snapshot, field_json,
-};
+use super::{MAX_DIFFERENCES, Queue, Snapshot, field_json};
+use og_core::StateScope;
 use og_core::block_form::{BlockForm, Field, Record, Records};
 use og_core::hash::StableHasher;
 use og_core::reflect::{FieldSchema, FieldType};
@@ -345,10 +344,9 @@ fn structural_hash(s: &Snapshot, order: &[usize], ignore: &Ignore, names: Names<
     let mut resources: Vec<(&str, usize, &[u8])> = s
         .resources
         .iter()
+        .filter(|(t, _)| !s.is_session_type(*t))
         .map(|(t, b)| (s.type_name(*t), *t, b.as_slice()))
-        .filter(|(n, _, _)| {
-            !SESSION_RESOURCES.contains(n) && ignored(ignore, n).is_none_or(|f| !f.is_empty())
-        })
+        .filter(|(n, _, _)| ignored(ignore, n).is_none_or(|f| !f.is_empty()))
         .collect();
     resources.sort_by_key(|p| p.0);
     for (name, t, bytes) in resources {
@@ -358,7 +356,7 @@ fn structural_hash(s: &Snapshot, order: &[usize], ignore: &Ignore, names: Names<
     let mut events: Vec<&Queue> = s
         .events
         .iter()
-        .filter(|q| !SESSION_EVENTS.contains(&s.type_name(q.ty)))
+        .filter(|q| !s.is_session_type(q.ty))
         .collect();
     events.sort_by_key(|q| s.type_name(q.ty));
     for q in events {
@@ -667,7 +665,7 @@ pub fn restart_diff(
     for (t, bytes) in &start.resources {
         let name = start.type_name(*t);
         let skip = ignored(ignore, name);
-        if SESSION_RESOURCES.contains(&name) || skip.is_some_and(<[String]>::is_empty) {
+        if start.is_session_type(*t) || skip.is_some_and(<[String]>::is_empty) {
             continue;
         }
         match now
@@ -692,7 +690,7 @@ pub fn restart_diff(
     }
     for (u, _) in &now.resources {
         let name = now.type_name(*u);
-        if !SESSION_RESOURCES.contains(&name)
+        if !now.is_session_type(*u)
             && !ignored(ignore, name).is_some_and(<[String]>::is_empty)
             && !start
                 .resources
@@ -705,10 +703,8 @@ pub fn restart_diff(
     let mut events = Vec::new();
     for q in &start.events {
         let name = start.type_name(q.ty);
-        // The session's input queues, and a type the ignore table leaves out whole (the queue
-        // of an event the input path delivers, which the host names: og.input.intent's).
-        if SESSION_EVENTS.contains(&name) || ignored(ignore, name).is_some_and(<[String]>::is_empty)
-        {
+        // Skip StateScope::Session queues and types the ignore table leaves out whole.
+        if start.is_session_type(q.ty) || ignored(ignore, name).is_some_and(<[String]>::is_empty) {
             continue;
         }
         let theirs = now.events.iter().find(|r| now.type_name(r.ty) == name);
@@ -738,21 +734,23 @@ pub fn restart_diff(
         }
     }
     let (mut blocks, mut records, mut unchecked) = (Vec::new(), Vec::new(), Vec::new());
-    let mut block_names: Vec<&str> = start.blocks.iter().map(|(n, _)| n.as_str()).collect();
-    for (n, _) in &now.blocks {
-        if !block_names.contains(&n.as_str()) {
-            block_names.push(n);
+    let mut block_names: Vec<&str> = start
+        .blocks
+        .iter()
+        .filter(|b| b.scope == StateScope::Sim)
+        .map(|b| b.name.as_str())
+        .collect();
+    for b in &now.blocks {
+        if b.scope == StateScope::Sim && !block_names.contains(&b.name.as_str()) {
+            block_names.push(b.name.as_str());
         }
     }
     for name in block_names {
-        if SESSION_BLOCKS.contains(&name) {
-            continue;
-        }
         fn bytes_of<'s>(s: &'s Snapshot, name: &str) -> Option<&'s [u8]> {
             s.blocks
                 .iter()
-                .find(|(n, _)| n == name)
-                .map(|(_, b)| b.as_slice())
+                .find(|b| b.name == name)
+                .map(|b| b.bytes.as_slice())
         }
         let (ours, theirs) = (bytes_of(start, name), bytes_of(now, name));
         if ours == theirs {

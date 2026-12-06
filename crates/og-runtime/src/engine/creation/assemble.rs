@@ -110,10 +110,41 @@ pub(crate) struct Assembled {
     pub feel_records: super::feel::Records,
 }
 
-/// Engine-owned records registered as `StateScope::Session` (local peer settings/camera).
+/// Engine-owned records registered as `StateScope::Session` (local peer settings,
+/// input, camera, and host-local session/network/platform/asset events).
 pub(crate) fn schema_scope(name: &str) -> og_core::StateScope {
     match name {
-        "og.Audio" | "og.Camera" | "og.CameraBrain" => og_core::StateScope::Session,
+        "og.Input"
+        | "og.Pointers"
+        | "og.Gamepad"
+        | "og.PointerLock"
+        | "og.Audio"
+        | "og.Camera"
+        | "og.CameraBrain"
+        | "og.Lockstep"
+        | "og.SharedWorld"
+        | "og.KeyDown"
+        | "og.KeyUp"
+        | "og.TextInput"
+        | "og.PointerDown"
+        | "og.PointerUp"
+        | "og.PointerMove"
+        | "og.Wheel"
+        | "og.A11yAction"
+        | "og.RoomJoined"
+        | "og.RoomPeerJoined"
+        | "og.RoomPeerLeft"
+        | "og.RoomMessage"
+        | "og.Desync"
+        | "og.PeerStalled"
+        | "og.PlatformAnswered"
+        | "og.PlatformNotice"
+        | "og.ServerAnswered"
+        | "og.ServerNotice"
+        | "og.AssetReady"
+        | "og.AssetFailed"
+        | "og.StreamEvent"
+        | "og.WorldRestored" => og_core::StateScope::Session,
         _ => og_core::StateScope::Sim,
     }
 }
@@ -265,7 +296,7 @@ pub(crate) fn assemble(
     // og.stream's event (its group is a str64), registered as it is sent.
     {
         world
-            .register::<super::stream::StreamEvent>()
+            .register_scoped::<super::stream::StreamEvent>(og_core::StateScope::Session)
             .map_err(err)?;
         let id = world.id_by_name(super::stream::EVENT).map_err(err)?;
         let layout = Layout::from_schema(world.schema(id).map_err(err)?, RecordKind::Event);
