@@ -164,8 +164,15 @@ impl BarrierGuard {
         self.emitted.insert(buffer);
     }
 
+    /// Clears the per-render-pass emitted set before opening another render
+    /// pass inside the same logical graph node (since `wgpu-flash` returns
+    /// storage buffers to their home state at the end of every render pass).
+    #[inline]
+    pub fn reset_emitted(&mut self) {
+        self.emitted.clear();
+    }
+
     /// Emits all `RasterStorageBuffer` barriers for this pass and records them.
-    #[allow(dead_code)]
     pub(crate) fn emit_all<'a, F>(
         &mut self,
         encoder: &mut crate::Encoder,
@@ -213,5 +220,44 @@ impl BarrierGuard {
         }
         #[cfg(not(any(debug_assertions, feature = "graph-validate")))]
         let _ = buffer;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn barrier_guard_passes_when_declared_and_emitted() {
+        let mut barriers = PassBarriers::default();
+        barriers.ops.push(BarrierOp::RasterStorageBuffer {
+            buffer: GraphBuffer::OitArena,
+            state: wgpu::BufferUses::STORAGE_READ_WRITE,
+        });
+        let mut guard = BarrierGuard::new("main (oit)", &barriers);
+        guard.mark_emitted(GraphBuffer::OitArena);
+        guard.verify_raster_storage_write(GraphBuffer::OitArena);
+    }
+
+    #[test]
+    #[cfg(any(debug_assertions, feature = "graph-validate"))]
+    #[should_panic(expected = "undeclared writable storage buffer")]
+    fn barrier_guard_panics_on_undeclared_raster_storage_write() {
+        let barriers = PassBarriers::default();
+        let guard = BarrierGuard::new("main (oit)", &barriers);
+        guard.verify_raster_storage_write(GraphBuffer::OitArena);
+    }
+
+    #[test]
+    #[cfg(any(debug_assertions, feature = "graph-validate"))]
+    #[should_panic(expected = "was not transitioned before raster pass")]
+    fn barrier_guard_panics_when_declared_but_not_emitted() {
+        let mut barriers = PassBarriers::default();
+        barriers.ops.push(BarrierOp::RasterStorageBuffer {
+            buffer: GraphBuffer::OitArena,
+            state: wgpu::BufferUses::STORAGE_READ_WRITE,
+        });
+        let guard = BarrierGuard::new("main (oit)", &barriers);
+        guard.verify_raster_storage_write(GraphBuffer::OitArena);
     }
 }

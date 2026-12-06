@@ -911,8 +911,13 @@ impl Fluid3dRenderer {
 
     /// Draws the surface into the main pass (group 0: the frame). Returns
     /// the draw calls.
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass, frame: &Fluid3dFrame) -> u32 {
-        let Some(composite) = self.composite.get() else {
+    pub(crate) fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass,
+        frame: &Fluid3dFrame,
+        marked: bool,
+    ) -> u32 {
+        let Some(composite) = crate::post::reactive::pick(&self.composite, marked) else {
             return 0;
         };
         pass.set_pipeline(composite);

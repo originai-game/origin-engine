@@ -15,6 +15,7 @@ mod presentation;
 pub(crate) mod readback;
 mod render;
 pub(crate) use render::Particles;
+pub use render::{MainSplitInputs, MainSplitPlan, MainTargetConfig};
 mod resources;
 pub(crate) use resources::{Lights, Shadows};
 mod settings;

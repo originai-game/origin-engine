@@ -703,9 +703,11 @@ pub(crate) struct Volumetric {
     >,
     /// The module and the apply pipeline's layout, made on first use.
     module: Option<(wgpu::ShaderModule, wgpu::PipelineLayout)>,
-    /// The apply pipeline of the fog and of the water, each made on the
-    /// first frame with its medium.
-    apply: [Option<wgpu::RenderPipeline>; 2],
+    /// The apply pipeline of the fog and of the water, indexed by
+    /// `[water as usize][marked as usize]` (`marked` binds reactive slot 1
+    /// with `ColorWrites::EMPTY` so `MainTargetConfig::HdrWithReactive` stays
+    /// open continuously across water + volumetric fog + overlays).
+    apply: [[Option<wgpu::RenderPipeline>; 2]; 2],
     /// Sample count the `apply` pipelines were compiled for.
     apply_samples: u32,
     /// Last prepared froxel max distance (0 when inactive).
@@ -869,7 +871,7 @@ impl Volumetric {
             apply_layout,
             apply_cache: Default::default(),
             module: None,
-            apply: [None, None],
+            apply: [[None, None], [None, None]],
             apply_samples: 1,
             froxel_distance: 0.0,
             light_reach: 0.0,
@@ -936,23 +938,34 @@ impl Volumetric {
         let Some((module, layout)) = &self.module else {
             return;
         };
-        // Both methods apply to opaque colour, before the reactive overlays.
-        let samples = samples & !crate::post::reactive::MARKED;
-        if self.apply_samples != samples {
-            self.apply = [None, None];
-            self.apply_samples = samples;
+        let want_marked = samples & crate::post::reactive::MARKED != 0;
+        let base_samples = samples & !crate::post::reactive::MARKED;
+        if self.apply_samples != base_samples {
+            self.apply = [[None, None], [None, None]];
+            self.apply_samples = base_samples;
         }
-        if let Some(water) = medium
-            && self.apply[water as usize].is_none()
-        {
-            self.apply[water as usize] = Some(apply_pipeline(
-                device,
-                module,
-                layout,
-                froxel,
-                Medium::constants(water),
-                samples,
-            ));
+        if let Some(water) = medium {
+            let slot = &mut self.apply[water as usize];
+            if slot[0].is_none() {
+                slot[0] = Some(apply_pipeline(
+                    device,
+                    module,
+                    layout,
+                    froxel,
+                    Medium::constants(water),
+                    base_samples,
+                ));
+            }
+            if want_marked && slot[1].is_none() {
+                slot[1] = Some(apply_pipeline(
+                    device,
+                    module,
+                    layout,
+                    froxel,
+                    Medium::constants(water),
+                    1 | crate::post::reactive::MARKED,
+                ));
+            }
         }
         if let (Some(f), Some(inject)) = (&mut self.froxels, inject)
             && f.inject[inject as usize].is_none()
@@ -1173,8 +1186,9 @@ impl Volumetric {
         pass: &mut wgpu::RenderPass<'_>,
         frame_group: &wgpu::BindGroup,
         depth: &wgpu::TextureView,
+        marked: bool,
     ) {
-        let Some(pipeline) = &self.apply[self.water as usize] else {
+        let Some(pipeline) = &self.apply[self.water as usize][usize::from(marked)] else {
             return;
         };
         let froxels = self

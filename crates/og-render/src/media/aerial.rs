@@ -97,8 +97,9 @@ pub(crate) struct Aerial {
     sampler: wgpu::Sampler,
     module: Option<wgpu::ShaderModule>,
     fill: Option<wgpu::ComputePipeline>,
-    /// The apply pipeline and the sample count it is made for.
-    apply: Option<(u32, wgpu::RenderPipeline)>,
+    /// The apply pipeline (plain and reactive-attached twin) and the base sample
+    /// count it is made for.
+    apply: Option<(u32, wgpu::RenderPipeline, Option<wgpu::RenderPipeline>)>,
     volume: Option<Volume>,
     /// The fill's group 0, made again when the clouds' shadow is.
     fill_frame_cache: crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>,
@@ -241,14 +242,23 @@ impl Aerial {
                 },
             ));
         }
-        let samples = samples & !crate::post::reactive::MARKED;
-        if self.apply.as_ref().is_none_or(|(s, _)| *s != samples) {
+        let want_marked = samples & crate::post::reactive::MARKED != 0;
+        let base_samples = samples & !crate::post::reactive::MARKED;
+        let need_rebuild = match &self.apply {
+            None => true,
+            Some((s, _, marked)) => *s != base_samples || (want_marked && marked.is_none()),
+        };
+        if need_rebuild {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("aerial apply"),
                 bind_group_layouts: &[Some(frame_layout), Some(&self.apply_layout)],
                 immediate_size: 0,
             });
-            self.apply = Some((samples, apply_pipeline(device, module, &layout, samples)));
+            let plain = apply_pipeline(device, module, &layout, base_samples);
+            let marked = want_marked.then(|| {
+                apply_pipeline(device, module, &layout, 1 | crate::post::reactive::MARKED)
+            });
+            self.apply = Some((base_samples, plain, marked));
         }
         let size = [AIR_ACROSS, AIR_ACROSS, quality.air_slices()];
         if self.volume.as_ref().is_none_or(|v| v.size != size) {
@@ -333,9 +343,18 @@ impl Aerial {
         pass: &mut wgpu::RenderPass<'_>,
         frame_group: &wgpu::BindGroup,
         depth: &wgpu::TextureView,
+        marked: bool,
     ) -> u32 {
-        let (Some((_, pipeline)), Some(v)) = (&self.apply, &self.volume) else {
+        let (Some((_, plain, marked_pipe)), Some(v)) = (&self.apply, &self.volume) else {
             return 0;
+        };
+        let pipeline = if marked {
+            let Some(p) = marked_pipe.as_ref() else {
+                return 0;
+            };
+            p
+        } else {
+            plain
         };
         let mut cache = self.apply_cache.borrow_mut();
         let group = cache.get_or_insert_with(depth.clone(), || {
@@ -386,6 +405,15 @@ fn apply_pipeline(
             operation: wgpu::BlendOperation::Add,
         },
     });
+    let (samples, reactive) = crate::post::reactive::split(samples, blend);
+    let targets = [
+        Some(wgpu::ColorTargetState {
+            format: crate::HDR_FORMAT,
+            blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        reactive.clone(),
+    ];
     crate::traffic::create_render_pipeline(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -413,11 +441,7 @@ fn apply_pipeline(
                 module,
                 entry_point: Some("fs_aerial"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: crate::HDR_FORMAT,
-                    blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &targets[..1 + usize::from(reactive.is_some())],
             }),
             multiview_mask: None,
             cache: crate::pipeline_cache::of(device).as_ref(),

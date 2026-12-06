@@ -776,6 +776,9 @@ pub struct FrameStats {
     /// Passes of the frame's render graph, and the transient textures it allocated.
     pub graph_passes: u32,
     pub transient_textures: u32,
+    /// Full-resolution HDR+Depth render pass openings inside `MainPass`
+    /// (coalesced via `MainTargetConfig::HdrWithReactive`).
+    pub main_pass_splits: u16,
     /// Instance draws of the depth-normal prepass (0: it did not run).
     pub prepass_draws: u32,
     /// Particle systems, their summed capacity, the live particles of the

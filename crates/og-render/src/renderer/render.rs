@@ -45,6 +45,8 @@ use pass_water::{WaterPrepassPass, WaterPrepassPlan};
 mod pass_reflection;
 use pass_reflection::{ReflectionBindIn, ReflectionIn, ReflectionPass};
 
+mod main_coalesce;
+pub use main_coalesce::{MainSplitInputs, MainSplitPlan, MainTargetConfig};
 mod pass_oit;
 use pass_oit::BlendedPart;
 mod pass_main;

@@ -139,12 +139,14 @@ impl Renderer {
         // others.
         let reactive_view = self.graph.try_view(GraphTarget::Reactive);
         let reactive_written = std::cell::Cell::new(false);
+        let main_pass_splits = std::cell::Cell::new(0u16);
         let begin = |encoder: &mut crate::Encoder,
                      first: bool,
                      keep: bool,
                      label: &'static str,
-                     marked: bool| {
-            let marked = reactive_view.filter(|_| marked).map(|view| {
+                     config: MainTargetConfig| {
+            main_pass_splits.set(main_pass_splits.get().saturating_add(1));
+            let marked = reactive_view.filter(|_| config.is_reactive()).map(|view| {
                 let load = if reactive_written.replace(true) {
                     wgpu::LoadOp::Load
                 } else {
@@ -326,12 +328,15 @@ impl Renderer {
         // timing.rs `split_queries`). Every pass loads and stores what
         // the one before it left: the image is the same.
         let serial = super::settings::gpu_serial(self.frame_index);
+        let mut target_config = MainTargetConfig::HdrOnly {
+            samples: self.samples,
+        };
         let mut pass = begin(
             encoder,
             true,
             serial || split || oit.is_some() || distort,
             if serial { "main: opaque" } else { "main" },
-            false,
+            target_config,
         );
         pass.set_bind_group(0, frame_bind_group, &[]);
         pass.set_bind_group(2, fx_group, &[]);
@@ -340,7 +345,7 @@ impl Renderer {
                 if serial {
                     drop(pass);
                     self.serial_cut(encoder);
-                    pass = begin(encoder, false, true, $label, false);
+                    pass = begin(encoder, false, true, $label, target_config);
                     pass.set_bind_group(0, frame_bind_group, &[]);
                     pass.set_bind_group(2, fx_group, &[]);
                 }
@@ -518,47 +523,49 @@ impl Renderer {
             pass.draw(0..3, 0..1);
             stats.draw_calls += 2;
         }
-        let draw_clouds_over_opaque =
-            |pass: &mut wgpu::RenderPass, scene_depth: Option<&wgpu::TextureView>| -> u32 {
-                let (Some(clouds), Some(clouds_depth), Some(depth_view), Some(pipeline)) = (
-                    self.graph.try_view(GraphTarget::Clouds),
-                    self.graph.try_view(GraphTarget::CloudsDepth),
-                    scene_depth,
-                    self.sky.clouds_low.over_opaque.get(),
-                ) else {
-                    return 0;
-                };
-                let mut cache = self.sky.clouds_low.over_opaque_cache.borrow_mut();
-                let group = cache.get_or_insert_with(
-                    (clouds.clone(), depth_view.clone(), clouds_depth.clone()),
-                    || {
-                        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("clouds over opaque"),
-                            layout: &self.sky.clouds_low.over_opaque_layout,
-                            entries: &[
-                                wgpu::BindGroupEntry {
-                                    binding: 0,
-                                    resource: wgpu::BindingResource::TextureView(clouds),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 1,
-                                    resource: wgpu::BindingResource::TextureView(depth_view),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 7,
-                                    resource: wgpu::BindingResource::TextureView(clouds_depth),
-                                },
-                            ],
-                        })
-                    },
-                );
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, frame_bind_group, &[]);
-                pass.set_bind_group(2, group, &[]);
-                pass.draw(0..3, 0..1);
-                pass.set_bind_group(2, fx_group, &[]);
-                1
+        let draw_clouds_over_opaque = |pass: &mut wgpu::RenderPass,
+                                       scene_depth: Option<&wgpu::TextureView>,
+                                       marked: bool|
+         -> u32 {
+            let (Some(clouds), Some(clouds_depth), Some(depth_view), Some(pipeline)) = (
+                self.graph.try_view(GraphTarget::Clouds),
+                self.graph.try_view(GraphTarget::CloudsDepth),
+                scene_depth,
+                crate::post::reactive::pick(&self.sky.clouds_low.over_opaque, marked),
+            ) else {
+                return 0;
             };
+            let mut cache = self.sky.clouds_low.over_opaque_cache.borrow_mut();
+            let group = cache.get_or_insert_with(
+                (clouds.clone(), depth_view.clone(), clouds_depth.clone()),
+                || {
+                    self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("clouds over opaque"),
+                        layout: &self.sky.clouds_low.over_opaque_layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(clouds),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(depth_view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 7,
+                                resource: wgpu::BindingResource::TextureView(clouds_depth),
+                            },
+                        ],
+                    })
+                },
+            );
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, frame_bind_group, &[]);
+            pass.set_bind_group(2, group, &[]);
+            pass.draw(0..3, 0..1);
+            pass.set_bind_group(2, fx_group, &[]);
+            1
+        };
         if let Some(sky) = sky {
             pass.set_pipeline(sky);
             pass.set_bind_group(1, sky_group, &[]);
@@ -587,23 +594,39 @@ impl Renderer {
         // surfaces by their depth, before the clouds in front of them (which
         // bring their own air) and the lit fog.
         let air = self.graph.order().contains(&FramePass::Aerial);
-        let draw_air = |pass: &mut wgpu::RenderPass, depth: &wgpu::TextureView| -> u32 {
-            let n = self
-                .aerial
-                .draw_apply(&self.device, pass, frame_bind_group, depth);
-            pass.set_bind_group(0, frame_bind_group, &[]);
-            pass.set_bind_group(2, fx_group, &[]);
-            n
-        };
+        let draw_air =
+            |pass: &mut wgpu::RenderPass, depth: &wgpu::TextureView, marked: bool| -> u32 {
+                let n = self
+                    .aerial
+                    .draw_apply(&self.device, pass, frame_bind_group, depth, marked);
+                pass.set_bind_group(0, frame_bind_group, &[]);
+                pass.set_bind_group(2, fx_group, &[]);
+                n
+            };
         if air && !water_copy {
-            stats.draw_calls += draw_air(&mut pass, self.graph.view(GraphTarget::LinDepth));
+            stats.draw_calls += draw_air(&mut pass, self.graph.view(GraphTarget::LinDepth), false);
         }
         // Without water, composite depth-aware clouds over opaque terrain/meshes
         // before any transmission copy so glass canopies refract the cloud sea.
         if !water_copy && has_clouds_low {
-            stats.draw_calls +=
-                draw_clouds_over_opaque(&mut pass, self.graph.try_view(GraphTarget::LinDepth));
+            stats.draw_calls += draw_clouds_over_opaque(
+                &mut pass,
+                self.graph.try_view(GraphTarget::LinDepth),
+                false,
+            );
         }
+        // Whether post-opaque effects attach the reactive target.
+        let attached = reactive.attached()
+            && (oit.is_some()
+                || half_ready
+                || particle_frame.has_draws()
+                || !ribbon_frame.runs.is_empty()
+                || !sprite_frame.runs.is_empty()
+                || !sprite_frame.billboards.is_empty()
+                || !sprite_frame.billboard_shadows.is_empty());
+        // The part the pass is currently in carries the reactive target at slot 1
+        // (`MainTargetConfig::HdrWithReactive`).
+        let mut marked = false;
         if split {
             drop(pass);
             if transmission_view.is_some() {
@@ -641,72 +664,78 @@ impl Renderer {
             if serial {
                 self.serial_cut(encoder);
             }
-            // The bodies of water, marking the reactive target beside the
-            // HDR one where the frame attaches it (their foam and glitter:
-            // post/reactive.rs), in a part of their own.
-            let water_marked = reactive.attached() && !water_draws.is_empty();
-            let keep = serial || oit.is_some() || distort || reactive.attached();
+            // Coalesce water, 3D fluids, aerial, clouds-over-opaque, volumetric
+            // fog, water overlays and effects under one continuous
+            // `MainTargetConfig::HdrWithReactive` pass whenever reactive is
+            // attached: non-reactive pipelines bind slot 1 with
+            // `ColorWrites::EMPTY`, eliminating TBDR store/load round-trips.
+            let post_split_reactive =
+                reactive.attached() && (!water_draws.is_empty() || overlays.is_some() || attached);
+            target_config = if post_split_reactive {
+                MainTargetConfig::HdrWithReactive { samples: 1 }
+            } else {
+                MainTargetConfig::HdrOnly {
+                    samples: self.samples,
+                }
+            };
+            marked = target_config.is_reactive();
+            let keep = serial || oit.is_some() || distort || (reactive.attached() && !marked);
             pass = begin(
                 encoder,
                 false,
-                keep || water_marked,
-                if serial || water_marked {
+                keep,
+                if serial || !water_draws.is_empty() {
                     "main: water"
                 } else {
                     "main (after water)"
                 },
-                water_marked,
+                target_config,
             );
             pass.set_bind_group(0, frame_bind_group, &[]);
+            pass.set_bind_group(2, fx_group, &[]);
             // Each body and the fluids, group 0 the frame's.
             stats.draw_calls += self.world.water.get().map_or(Default::default(), |x| {
-                x.draw(&mut pass, water_draws, self.frame_features, water_marked)
+                x.draw(&mut pass, water_draws, self.frame_features, marked)
             });
-            if water_marked {
-                drop(pass);
-                pass = begin(encoder, false, keep, "main (after water)", false);
-                pass.set_bind_group(0, frame_bind_group, &[]);
-            }
             if let Some(f) = fluid_frame {
                 stats.draw_calls += self
                     .world
                     .fluid3d
                     .get()
-                    .map_or(Default::default(), |x| x.draw(&mut pass, f));
+                    .map_or(Default::default(), |x| x.draw(&mut pass, f, marked));
             }
             // The air over the opaque surfaces and the water's, by the view
             // depth (which holds the water's surfaces): the scene copy the
             // water refracted holds none of it.
             if air {
-                stats.draw_calls += draw_air(&mut pass, self.graph.view(GraphTarget::LinDepth));
+                stats.draw_calls +=
+                    draw_air(&mut pass, self.graph.view(GraphTarget::LinDepth), marked);
             }
             // With water, the depth-aware clouds over the opaque surfaces and
             // the water's (so what the water refracts stays clear).
             if water_copy && has_clouds_low {
-                stats.draw_calls +=
-                    draw_clouds_over_opaque(&mut pass, self.graph.try_view(GraphTarget::LinDepth));
+                stats.draw_calls += draw_clouds_over_opaque(
+                    &mut pass,
+                    self.graph.try_view(GraphTarget::LinDepth),
+                    marked,
+                );
             }
         }
         // Forward volumetric fog: when 3D froxels are active, apply the volume
         // to opaque surfaces, sky and water/fluids directly inside the open
-        // Main pass (no MSAA HDR/depth spill) so particles, effect meshes and
-        // ribbons sample the 3D froxel volume at their own true world depth
-        // and 2D sprites are never fogged by 3D scene depth.
-        // Without MRT there is no linear-depth prepass. Resolve the live
-        // depth where the fog composites (including water drawn so far),
-        // never sample it while it is the writable attachment.
+        // Main pass (keeping `HdrWithReactive` open without spilling tiles).
         if volumetric_fog.is_some() {
             let depth = if let Some(depth) = fog_depth {
                 drop(pass);
                 resolve_depth(encoder, depth);
                 stats.draw_calls += 1;
-                pass = begin(encoder, false, true, "main (fog)", false);
+                pass = begin(encoder, false, true, "main (fog)", target_config);
                 depth
             } else {
                 self.graph.view(GraphTarget::LinDepth)
             };
             self.volumetric
-                .draw_apply(&self.device, &mut pass, frame_bind_group, depth);
+                .draw_apply(&self.device, &mut pass, frame_bind_group, depth, marked);
             stats.draw_calls += 1;
             pass.set_bind_group(0, frame_bind_group, &[]);
             pass.set_bind_group(2, fx_group, &[]);
@@ -729,46 +758,43 @@ impl Renderer {
             )
         };
         let diagnostic = scene.frame.debug != DebugView::None;
-        // Whether the parts after the opaque surfaces carry the reactive
-        // target: when the frame attaches it and draws something there
-        // (the raymarched fog's pipeline is made for it).
-        let attached = reactive.attached()
-            && (oit.is_some()
-                || half_ready
-                || particle_frame.has_draws()
-                || !ribbon_frame.runs.is_empty()
-                || !sprite_frame.runs.is_empty()
-                || !sprite_frame.billboards.is_empty()
-                || !sprite_frame.billboard_shadows.is_empty());
-        // The part the pass is in carries it.
-        let mut marked = false;
         if let Some(water) = overlays {
-            if reactive.attached() {
+            if reactive.attached() && !marked {
                 drop(pass);
-                pass = begin(encoder, false, true, "main: water overlays", true);
+                target_config = MainTargetConfig::HdrWithReactive { samples: 1 };
+                marked = true;
+                pass = begin(encoder, false, true, "main: water overlays", target_config);
                 pass.set_bind_group(0, frame_bind_group, &[]);
                 pass.set_bind_group(2, fx_group, &[]);
             }
-            stats.draw_calls += water.draw_over(&mut pass, water_draws, reactive.attached());
-            if reactive.attached() {
-                drop(pass);
-                pass = begin(encoder, false, true, "main (after water overlays)", false);
-                pass.set_bind_group(0, frame_bind_group, &[]);
-                pass.set_bind_group(2, fx_group, &[]);
-            }
+            stats.draw_calls += water.draw_over(&mut pass, water_draws, marked);
         }
         match oit {
             None => {
                 // Transparent meshes and the billboards among them, back
-                // to front over the opaque scene; with the target, the
-                // billboards alone after the opaque part (with meshes
-                // among them, before it, unmarked).
+                // to front over the opaque scene. When no lit blended meshes
+                // draw, stay inside the open `HdrWithReactive` pass without
+                // splitting.
                 part!("main: blended");
-                pass.set_bind_group(2, fx_group, &[]);
-                let boards_marked = attached
-                    && blended_list.ranges.is_empty()
-                    && !skinned_visible.iter().any(|b| b.transparent);
-                if !boards_marked {
+                let has_lit_blended = !blended_list.ranges.is_empty()
+                    || skinned_visible.iter().any(|b| b.transparent);
+                if has_lit_blended {
+                    if marked {
+                        drop(pass);
+                        target_config = MainTargetConfig::HdrOnly {
+                            samples: self.samples,
+                        };
+                        marked = false;
+                        pass = begin(
+                            encoder,
+                            false,
+                            attached || distort,
+                            "main (blended)",
+                            target_config,
+                        );
+                        pass.set_bind_group(0, frame_bind_group, &[]);
+                    }
+                    pass.set_bind_group(2, fx_group, &[]);
                     stats.draw_calls += ctx.draw_blended(
                         &mut pass,
                         blended_list,
@@ -778,25 +804,35 @@ impl Renderer {
                         false,
                         false,
                     );
-                }
-                stats.draw_calls += ctx.draw_skinned(
-                    &mut pass,
-                    skinned_visible,
-                    true,
-                    1,
-                    3,
-                    lit_skinned,
-                    physical_fx,
-                    main_list.indirect,
-                );
-                if attached {
-                    drop(pass);
-                    pass = begin(encoder, false, distort, "main (effects)", true);
-                    marked = true;
-                    pass.set_bind_group(0, frame_bind_group, &[]);
-                    pass.set_bind_group(2, fx_group, &[]);
-                }
-                if boards_marked {
+                    stats.draw_calls += ctx.draw_skinned(
+                        &mut pass,
+                        skinned_visible,
+                        true,
+                        1,
+                        3,
+                        lit_skinned,
+                        physical_fx,
+                        main_list.indirect,
+                    );
+                    if attached {
+                        drop(pass);
+                        target_config = MainTargetConfig::HdrWithReactive { samples: 1 };
+                        marked = true;
+                        pass = begin(encoder, false, distort, "main (effects)", target_config);
+                        pass.set_bind_group(0, frame_bind_group, &[]);
+                        pass.set_bind_group(2, fx_group, &[]);
+                    }
+                } else {
+                    if attached && !marked {
+                        drop(pass);
+                        target_config = MainTargetConfig::HdrWithReactive { samples: 1 };
+                        marked = true;
+                        pass = begin(encoder, false, distort, "main (effects)", target_config);
+                        pass.set_bind_group(0, frame_bind_group, &[]);
+                        pass.set_bind_group(2, fx_group, &[]);
+                    } else {
+                        pass.set_bind_group(2, fx_group, &[]);
+                    }
                     stats.draw_calls += ctx.draw_blended(
                         &mut pass,
                         blended_list,
@@ -804,7 +840,7 @@ impl Renderer {
                         (fx_group, sprite_fx_group),
                         physical_fx,
                         false,
-                        true,
+                        marked,
                     );
                 }
                 if half_ready {
@@ -829,14 +865,26 @@ impl Renderer {
                 // The transmissive meshes (depth written, the scene copy
                 // refracted) and the debris (depth written) first: the
                 // blended surfaces test against them.
+                let has_transmissive = ctx.has_oit_transmissive();
+                if has_transmissive && marked {
+                    drop(pass);
+                    target_config = MainTargetConfig::HdrOnly {
+                        samples: self.samples,
+                    };
+                    marked = false;
+                    pass = begin(encoder, false, true, "main (transmissive)", target_config);
+                    pass.set_bind_group(0, frame_bind_group, &[]);
+                }
                 pass.set_bind_group(2, fx_group, &[]);
-                stats.draw_calls += ctx.draw_oit_part(&mut pass, BlendedPart::Transmissive);
+                if has_transmissive {
+                    stats.draw_calls += ctx.draw_oit_part(&mut pass, BlendedPart::Transmissive);
+                }
                 stats.draw_calls += particles(
                     &mut pass,
                     particles_gpu::ParticlePart::Before,
                     None,
                     None,
-                    false,
+                    marked,
                 );
                 drop(pass);
                 // The blended surfaces in any order into the weighted
@@ -846,21 +894,28 @@ impl Renderer {
                 if let Some(a) = arena {
                     a.clear(encoder);
                 }
-                // The passes below write the arena from their shaders:
-                // declared ahead of each (wgpu-flash transitions nothing
-                // inside a render pass, and leaves the arena readable after
-                // one). A no-op in the browser.
-                let write_arena = |encoder: &mut crate::Encoder| {
-                    if let Some(a) = arena {
-                        encoder.transition_resources(
-                            std::iter::once(wgpu::BufferTransition {
-                                buffer: &a.buffer,
-                                state: wgpu::BufferUses::STORAGE_READ_WRITE,
-                            }),
-                            std::iter::empty(),
-                        );
-                    }
-                };
+                // Automatic wgpu-flash raster storage barrier emission driven
+                // by RenderGraph's synthesized `BarrierOp::RasterStorageBuffer`
+                // + debug/`graph-validate` panic guard (replaces manual
+                // `transition_resources` closures).
+                let empty_barriers = crate::graph::PassBarriers::default();
+                let main_barriers = self
+                    .graph
+                    .barriers_for(FramePass::Main)
+                    .unwrap_or(&empty_barriers);
+                let mut barrier_guard =
+                    crate::graph::BarrierGuard::new("main (oit)", main_barriers);
+                let emit_oit_barriers =
+                    |encoder: &mut crate::Encoder, guard: &mut crate::graph::BarrierGuard| {
+                        guard.reset_emitted();
+                        if arena.is_some() {
+                            guard.emit_all(encoder, main_barriers, |buf| match buf {
+                                crate::graph::GraphBuffer::OitArena => arena.map(|a| &a.buffer),
+                                _ => None,
+                            });
+                            guard.verify_raster_storage_write(crate::graph::GraphBuffer::OitArena);
+                        }
+                    };
                 let frame_group = match (mode.arena(), oit_frame_group) {
                     (true, Some(g)) => g,
                     _ => frame_bind_group,
@@ -870,7 +925,7 @@ impl Renderer {
                 // the OIT pass then keeps exact (oit_arena.wgsl).
                 if mode == oit::Oit::Front {
                     let mark = oit::Oit::Mark;
-                    write_arena(encoder);
+                    emit_oit_barriers(encoder, &mut barrier_guard);
                     let mut mark_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("main (oit front)"),
                         color_attachments: &[],
@@ -922,7 +977,7 @@ impl Renderer {
                         },
                     })
                 };
-                write_arena(encoder);
+                emit_oit_barriers(encoder, &mut barrier_guard);
                 let mut oit_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("main (oit)"),
                     color_attachments: &[
@@ -964,7 +1019,14 @@ impl Renderer {
                 if let Some(a) = arena.filter(|_| mode == oit::Oit::List) {
                     a.copy_count(encoder, self.frame_index);
                 }
-                marked = attached;
+                target_config = if attached {
+                    MainTargetConfig::HdrWithReactive { samples: 1 }
+                } else {
+                    MainTargetConfig::HdrOnly {
+                        samples: self.samples,
+                    }
+                };
+                marked = target_config.is_reactive();
                 if mode == oit::Oit::List {
                     let reactive = reactive_view
                         .filter(|_| marked)
@@ -974,7 +1036,7 @@ impl Renderer {
                 // Over the resolved scene: the billboards the OIT pass
                 // cannot take, back to front, then half-res soft clouds,
                 // then what adds light (never weighted down).
-                pass = begin(encoder, false, distort, "main (after oit)", marked);
+                pass = begin(encoder, false, distort, "main (after oit)", target_config);
                 if mode != oit::Oit::List {
                     stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked);
                 }
@@ -1021,7 +1083,7 @@ impl Renderer {
                     },
                 );
             }
-            pass = begin(encoder, false, false, "main (distortion)", marked);
+            pass = begin(encoder, false, false, "main (distortion)", target_config);
             pass.set_bind_group(0, frame_bind_group, &[]);
             pass.set_bind_group(2, fx_group, &[]);
             stats.draw_calls += particles(
@@ -1081,6 +1143,7 @@ impl Renderer {
             stats.draw_calls += 1;
         }
         drop(pass);
+        stats.main_pass_splits = main_pass_splits.get();
         // What it drew without a history of its own, marked for TAA in a
         // pass of its own when the parts above did not carry the target.
         self.encode_reactive(plan, encoder, stats, half_ready, reactive_written.get());

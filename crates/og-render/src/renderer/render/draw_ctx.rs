@@ -103,6 +103,18 @@ impl<'f> DrawCtx<'f> {
             .collect()
     }
 
+    /// Whether any transmissive lit mesh draws before OIT in this frame.
+    pub(super) fn has_oit_transmissive(&self) -> bool {
+        self.blended_list
+            .ranges
+            .iter()
+            .any(|r| !self.batches[r.0 as usize].blend)
+            || self
+                .skinned_visible
+                .iter()
+                .any(|b| b.transparent && !b.blend)
+    }
+
     /// A part of the main camera's transparent surfaces under OIT
     /// (`BlendedPart`): the transmissive meshes, the blended surfaces
     /// into the OIT pass of its mode, or the billboards it cannot take

@@ -168,6 +168,12 @@ impl FrameGraph {
         self.plan.as_ref()
     }
 
+    pub fn barriers_for(&self, pass: FramePass) -> Option<&crate::graph::PassBarriers> {
+        self.plan
+            .as_ref()?
+            .barriers_for(crate::graph::PassKey::Frame(pass))
+    }
+
     pub fn order(&self) -> &[FramePass] {
         &self.order
     }

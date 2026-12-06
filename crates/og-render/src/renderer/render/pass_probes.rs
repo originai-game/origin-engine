@@ -273,7 +273,7 @@ impl Renderer {
                             .world
                             .fluid3d
                             .get()
-                            .map_or(Default::default(), |x| x.draw(&mut pass, f));
+                            .map_or(Default::default(), |x| x.draw(&mut pass, f, false));
                     }
                     pass.set_bind_group(2, fx_group, &[]);
                 }
