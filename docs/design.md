@@ -58,7 +58,7 @@ Every host ABI value is OGWire. The shell, never game code, picks providers
 credentials, return game-scoped IDs and answer unadvertised methods
 `unavailable`. `og.PlatformGrants` records delivery, not proof of payment.
 Peer-local answers never write shared lockstep state; a published page never
-fakes money. Rooms: [`protocol.rs`](../crates/og-net/src/protocol.rs). Game
+fakes money. Rooms: [`protocol/mod.rs`](../crates/og-net/src/protocol/mod.rs). Game
 server answers arrive at tick boundaries.
 
 ### 2.9 The video producer

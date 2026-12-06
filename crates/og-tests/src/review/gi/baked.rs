@@ -286,7 +286,7 @@ fn bake_parts(
     use std::sync::Arc;
 
     let mut bake = og_bake::Scene {
-        sky: light.sky,
+        sky: og_bake::SkyModel::Constant(light.sky),
         ..Default::default()
     };
     for (i, (mesh, color)) in parts.iter().enumerate() {
@@ -325,18 +325,25 @@ fn bake_parts(
         },
     )?;
     let lit: Vec<usize> = (0..parts.len()).collect();
-    let lightmap = og_bake::lightmap::bake(
-        &bake,
-        &atlas,
-        &lit,
-        &og_bake::TraceSettings {
-            samples: 64,
-            threads: 1,
-            ..Default::default()
-        },
-        &mut |_, _, _| {},
-    );
-    let volume = og_bake::volume::bake(&bake, &light.volume, 64, 3, 1, 1);
+    let lightmap_profile = og_bake::BakeProfile::CanonicalCpu {
+        samples: 64,
+        pass: 32,
+        bounces: 3,
+        denoise: true,
+        threads: 1,
+        seed: 1,
+    };
+    let lightmap =
+        og_bake::lightmap::bake(&bake, &atlas, &lit, &lightmap_profile, &mut |_, _, _| {});
+    let volume_profile = og_bake::BakeProfile::CanonicalCpu {
+        samples: 64,
+        pass: 32,
+        bounces: 3,
+        denoise: false,
+        threads: 1,
+        seed: 1,
+    };
+    let volume = og_bake::volume::bake(&bake, &light.volume, &volume_profile);
     let pages = Arc::new(LightmapPages {
         width: lightmap.width,
         height: lightmap.height,

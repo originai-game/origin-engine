@@ -188,7 +188,7 @@ const Drive = defineSystem("Drive", { reads: [og.FlipbookEvent, og.PixelDetached
   if (graph.state === 2) og.assert.reachable("the knight slashes");
   const moving = graph.state === 1 ? play.speed : 0;
   must(world.set(knight, og.Transform, { position: { x: t.position.x + moving * time.dt, y: t.position.y, z: 0 } }));
-  must(world.set(knight, og.AnimationGraph, { p0: play.speed, p1: play.attack }));
+  must(og.anim.setParams(world, knight, { speed: play.speed, attack: play.attack }));
   if (graph.state === 2) play.attack = 0;
   for (const e of world.events(og.FlipbookEvent)) {
     if (e.entity !== knight) continue;

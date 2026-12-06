@@ -208,6 +208,23 @@ macro_rules! __og_host_bindings_animation {
                 $crate::host_impl::answer::<Self, _>($crate::og_anim_graph(world, desc.as_deref()))
             }
 
+            fn og_anim_set_params(
+                &self,
+                world: u32,
+                entity: f64,
+                params: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_anim_set_params(
+                    world,
+                    entity,
+                    Some(&params),
+                ))
+            }
+
+            fn og_anim_state_name(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_anim_state_name(world, entity))
+            }
+
             fn og_anim_humanoid(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_anim_humanoid(
                     world,

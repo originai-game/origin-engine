@@ -890,8 +890,6 @@ fn resolve_graph_asset(eng: &Engine, handle: u64) -> Option<std::sync::Arc<Graph
 
 /// `og.anim.setParams`: resolves parameter names against the entity's
 /// `og.AnimationGraph` asset and writes their 0..32 slots (or arms trigger bits).
-// Re-exported via `bind.rs` + `host_impl/animation.rs` during Track 2C integration.
-#[allow(dead_code)]
 pub fn og_anim_set_params(world: u32, entity: f64, params: Option<&[u8]>) -> Result<(), String> {
     let eng = engine(world)?;
     let e = og_ecs::Entity::from_bits(entity as u64);
@@ -933,8 +931,6 @@ pub fn og_anim_set_params(world: u32, entity: f64, params: Option<&[u8]>) -> Res
 
 /// `og.anim.stateName`: returns the current base-layer state name of the
 /// entity's `og.AnimationGraph`, or `None` if no valid graph/state is active.
-// Re-exported via `bind.rs` + `host_impl/animation.rs` during Track 2C integration.
-#[allow(dead_code)]
 pub fn og_anim_state_name(world: u32, entity: f64) -> Result<Option<String>, String> {
     let eng = engine(world)?;
     let e = og_ecs::Entity::from_bits(entity as u64);

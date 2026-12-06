@@ -317,7 +317,10 @@ fn a_bone_attachment_follows_its_ragdoll() {
             Parent {
                 entity: body.to_bits(),
             },
-            BoneAttachment { node: 1 },
+            BoneAttachment {
+                node: 1,
+                ..Default::default()
+            },
         ))
         .unwrap();
     for _ in 0..60 {

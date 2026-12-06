@@ -28,10 +28,10 @@ const Seen = defineResource("Seen", {
 });
 
 /** go rises on FADE_AT: both base layers leave their first state. */
-const Drive = defineSystem("Drive", { writes: [og.AnimationGraph] }, (q, time) => {
+const Drive = defineSystem("Drive", { writes: [og.AnimationGraph] }, (q, time, world) => {
+  const go = time.tick >= FADE_AT ? 1 : 0;
   for (const a of q.archetypes()) {
-    const g = a.column(og.AnimationGraph);
-    for (let i = 0; i < a.count; i++) g.p0[i] = time.tick >= FADE_AT ? 1 : 0;
+    for (let i = 0; i < a.count; i++) must(og.anim.setParams(world, a.entityAt(i), { go }));
   }
 });
 
@@ -84,7 +84,8 @@ function start(world: World): void {
   const spawn = (name: string, x: number, asset: GraphAsset, mix: number) => {
     const e = must(world.spawn({ name, position: { x, y: 0, z: 0 } }));
     must(world.insert(e, og.Skeleton, { asset: a.skeleton, rootMotion: "off" }));
-    must(world.insert(e, og.AnimationGraph, { asset, p1: mix }));
+    must(world.insert(e, og.AnimationGraph, { asset }));
+    must(og.anim.setParams(world, e, { mix }));
     return e;
   };
   const s = must(world.resource(Seen));
