@@ -3644,6 +3644,7 @@ dependencies = [
 name = "og-gpu"
 version = "0.1.1"
 dependencies = [
+ "blake3",
  "bytemuck",
  "js-sys",
  "log",

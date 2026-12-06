@@ -17,6 +17,7 @@
 pub mod data_texture;
 pub mod deferred;
 pub mod pipeline_cache;
+pub mod pipeline_pool;
 pub mod shader_composer;
 pub mod traffic;
 

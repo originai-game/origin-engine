@@ -12,6 +12,10 @@ wgpu = { workspace = true }
 bytemuck = { workspace = true }
 log = { workspace = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# 32-byte DiskCache v2 integrity digest (native Vulkan cache only; 0 bytes in WASM).
+blake3 = "1"
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # performance.now() for the compile log (deferred.rs).
 js-sys = "=0.3.106"

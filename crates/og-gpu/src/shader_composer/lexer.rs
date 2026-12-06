@@ -29,7 +29,7 @@ impl Token {
     }
 
     #[inline]
-    pub fn text<'a>(self, src: &'a str) -> &'a str {
+    pub fn text(self, src: &str) -> &str {
         &src[self.start..self.end]
     }
 }
