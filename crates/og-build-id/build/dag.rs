@@ -49,13 +49,11 @@ pub const SHARED_COOK_ROOTS: &[&str] = &[
     "crates/og-idl",
     "crates/og-net",
     "crates/og-render-data",
+    "crates/og-author",
     "crates/og-cook/src/cook/mod.rs",
     "crates/og-cook/src/cook/pipeline",
-    "crates/og-cook/src/cook/generator",
-    "crates/og-cook/src/cook/generator_value.js",
     "crates/og-generation",
     "crates/og-worldgen",
-    "crates/og-cook/src/cook/source_schemas",
     "third_party/glamx",
     "third_party/nsh-jsx",
     "packages/engine/src/author.js",
@@ -72,6 +70,7 @@ pub const AREAS: &[(&str, &[&str])] = &[
     (
         "texture",
         &[
+            "crates/og-conform",
             "crates/og-cook/src/cook/formats/texture",
             "crates/og-cook/src/cook/formats/ktx2_source.rs",
             "crates/og-cook/src/cook/formats/texture_array.rs",
@@ -85,6 +84,8 @@ pub const AREAS: &[(&str, &[&str])] = &[
         "model",
         &[
             "crates/og-shape",
+            "crates/og-conform",
+            "crates/og-interop",
             "crates/og-cook/src/cook/formats/model",
             "crates/og-cook/src/cook/conform/mesh",
         ],
