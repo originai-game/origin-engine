@@ -94,17 +94,25 @@ export function emptyDocument(player = "You"): LocalDocument {
   return { player, store: {}, boards: {}, points: { balance: 0, grants: [] }, marks: [], events: [] };
 }
 
+// Read from globalThis, not the DOM lib's globals: games import this module
+// (through @origingame/engine) and are typechecked with lib ES2022 alone,
+// which has no btoa/atob.
+const base64 = globalThis as unknown as {
+  btoa(data: string): string;
+  atob(data: string): string;
+};
+
 function bytesToBase64(bytes: Uint8Array): string {
   let bin = "";
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {
     bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + chunk, bytes.length)));
   }
-  return btoa(bin);
+  return base64.btoa(bin);
 }
 
 function base64ToBytes(text: string): Uint8Array {
-  const bin = atob(text);
+  const bin = base64.atob(text);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;

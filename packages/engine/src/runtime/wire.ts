@@ -25,8 +25,15 @@ export const TA_F32 = 3;
 export const TA_F64 = 4;
 
 const IS_LE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
-const encoder = new TextEncoder();
-const decoder = new TextDecoder("utf-8", { fatal: true });
+// Read from globalThis, not the DOM lib's globals: games import this module
+// (through @origingame/engine) and are typechecked with lib ES2022 alone,
+// which has no TextEncoder/TextDecoder.
+const utf8 = globalThis as unknown as {
+  TextEncoder: new () => { encode(text: string): Uint8Array };
+  TextDecoder: new (label?: string, options?: { fatal?: boolean; ignoreBOM?: boolean }) => { decode(bytes: Uint8Array): string };
+};
+const encoder = new utf8.TextEncoder();
+const decoder = new utf8.TextDecoder("utf-8", { fatal: true });
 export const MAX_WIRE_DEPTH = 128;
 
 export type TypedView = Uint8Array | Int32Array | Uint32Array | Float32Array | Float64Array;
