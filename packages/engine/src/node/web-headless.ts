@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Start, Message } from "../web/worker/messages.ts";
 import { noPlatform, type PlatformCall } from "../platform-local.ts";
+import { installFileFetch } from "./file-fetch.ts";
 
 export interface WebReplay {
   readonly bundle: string;
@@ -88,14 +89,13 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
     if (!Number.isSafeInteger(shot.tick) || shot.tick < 0 || shot.tick > replay.ticks) throw new Error("shot tick must be inside the replay");
   }
   const shots: string[] = [];
-  const savedFetch = globalThis.fetch;
   const savedSelf = Object.getOwnPropertyDescriptor(globalThis, "self");
   const savedConsole = { error: console.error, warn: console.warn, log: console.log, info: console.info };
   let dawn: Awaited<ReturnType<typeof installDawn>> | undefined;
   const scope = {
     onmessage: null as ((event: { data: Message }) => unknown) | null,
     postMessage(message: unknown) {
-      const m = message as { type: string; id?: number; value?: unknown; error?: unknown; message?: string; reason?: string; lines?: string[]; calls?: PlatformCall[]; frame?: string };
+      const m = message as { type: string; id?: number; value?: unknown; error?: unknown; message?: string; reason?: string; lines?: string[]; calls?: PlatformCall[]; frame?: string; rate?: number };
       if (m.type === "error" || m.type === "crash") throw new Error(m.message ?? JSON.stringify(m.error));
       if (m.type === "unsupported") throw new Error(m.reason ?? "WebGPU unavailable: frame unchecked");
       if (m.type === "log" && m.lines?.length) process.stderr.write(`${m.lines.join("\n")}\n`);
@@ -111,22 +111,16 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
         if (rpc.error) answer?.reject(new Error(JSON.stringify(rpc.error)));
         else answer?.resolve(rpc.result);
       }
-      if (m.type === "ready") ready = true;
+      if (m.type === "ready") {
+        ready = true;
+        rate = m.rate;
+      }
     },
   };
   let answer: { resolve(value: unknown): void; reject(error: Error): void } | undefined;
   let ready = false;
-  // Node's fetch does not read file URLs. Keep every other transport (and
-  // integrity checking for network resources) on the host's own fetch.
-  globalThis.fetch = async (input, init) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (!url.startsWith("file:")) return savedFetch(input, init);
-    try {
-      return new Response(new Uint8Array(readFileSync(new URL(url))), { headers: { "content-type": url.endsWith(".wasm") ? "application/wasm" : "application/octet-stream" } });
-    } catch {
-      return new Response(null, { status: 404 });
-    }
-  };
+  let rate: number | undefined;
+  const restoreFetch = installFileFetch();
   // js-sys discovers its global through self before globalThis. Forward
   // host globals (including Dawn's navigator.gpu), not just the message port.
   Object.setPrototypeOf(scope, globalThis);
@@ -139,6 +133,9 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
     if (!scope.onmessage) throw new Error("bundle did not install the engine Worker");
     await send({ ...replay.start, type: "start", autoplay: false, prime: false });
     if (!ready) throw new Error("web Worker did not become ready");
+    if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) {
+      throw new Error("web Worker ready message did not report a positive simulation tick rate");
+    }
     const request = (data: Message) => new Promise<unknown>((resolve, reject) => {
       answer = { resolve, reject };
       void send(data).catch(reject);
@@ -212,7 +209,7 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
       // not only when a load holds the tick. Replays that compare hashes
       // across JS engines run as fast as they can.
       if (replay.capture) {
-        const due = paced + ((tick + 1) * 1000) / (replay.start.project?.tick ?? 60);
+        const due = paced + ((tick + 1) * 1000) / rate;
         await new Promise((done) => setTimeout(done, Math.max(0, due - performance.now())));
       }
       const shot = performance.now();
@@ -228,7 +225,7 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
         await dawn?.close();
       } finally {
         scope.onmessage = null;
-        globalThis.fetch = savedFetch;
+        restoreFetch();
         Object.assign(console, savedConsole);
         if (savedSelf) Object.defineProperty(globalThis, "self", savedSelf);
         else Reflect.deleteProperty(globalThis, "self");

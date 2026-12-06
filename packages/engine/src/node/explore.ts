@@ -102,27 +102,53 @@ const pkg = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // ── the engine, on either host ───────────────────────────────────────────
 
+let hostKind: "node" | "web" = "node";
+
 /** A fresh engine of the game on the host this process loaded. */
 async function boot(): Promise<{ engine: Engine; game: GameToken }> {
   const mod = (await import(pathToFileURL(resolve(entry)).href)) as { default?: GameToken };
   if (!mod.default) fail(`${entry} has no default export: export default og.game({ ... })`);
   const project = readProject(root)?.startup;
-  const created = createEngine(mod.default!, { ...(root ? { root } : {}), ...(project === undefined ? {} : { project }) });
+  const engineRoot = hostKind === "web" && root ? pathToFileURL(root).href : root;
+  const created = createEngine(mod.default!, {
+    ...(engineRoot ? { root: engineRoot } : {}),
+    ...(project === undefined ? {} : { project }),
+    ...(hostKind === "web" ? { deferStart: true } : {}),
+  });
   if (!created.ok) fail(`${entry}: ${created.reason}`);
   const engine = created.value;
   // As og run and runPlaytest: the playtest clock, a local platform in memory.
   engine.setClock(fixedClock(engine, PLAYTEST_CLOCK));
   engine.attachPlatform(localPlatform());
+  if (hostKind === "web") {
+    const prepared = await engine.prepare();
+    if (!prepared.ok) fail(`${entry}: ${prepared.reason}`);
+  }
   drain(engine);
   return { engine, game: mod.default! };
 }
 
 async function loadHost(host: string): Promise<void> {
-  if (host === "node") (await import("./index.ts")).loadNativeHost();
-  else if (host === "web") {
+  if (host === "node") {
+    hostKind = "node";
+    (await import("./index.ts")).loadNativeHost();
+  } else if (host === "web") {
+    hostKind = "web";
+    const { installFileFetch } = await import("./file-fetch.ts");
+    installFileFetch();
     const dir = join(pkg, "dist", "web");
     const { loadWebHost } = await import("../web/host.ts");
-    await loadWebHost(await import(join(dir, "origin-engine.js")), readFileSync(join(dir, "origin-engine_bg.wasm")));
+    const { installFetcher, installInflater, installTranscoder, preloadBundle } = await import("../web/boot.ts");
+    const glue = (await import(join(dir, "origin-engine.js"))) as import("../web/host.ts").WebGlue & import("../web/host.ts").WebExtras;
+    await loadWebHost(glue, readFileSync(join(dir, "origin-engine_bg.wasm")));
+    installInflater(glue);
+    installTranscoder(glue, undefined);
+    if (root && existsSync(join(root, "cooked", "manifest.ogb"))) {
+      const fetched = await preloadBundle(glue, pathToFileURL(root).href, () => {});
+      installFetcher(glue, fetched.integrity, fetched.integrityByDir);
+    } else {
+      installFetcher(glue);
+    }
   } else usage(`--host takes node or web, not '${host}'`);
 }
 
@@ -189,7 +215,7 @@ function events(engine: Engine): Event[] {
  * channel one tick at a time, on a report started afresh: what fired and was violated, and the
  * world's hash at the end (a fresh `og run` of the script, frame by frame, is checked against it).
  */
-function replay(engine: Engine, save: string, steps: readonly Step[], end: number): { events: Event[]; hash: string; tick: number } {
+async function replay(engine: Engine, save: string, steps: readonly Step[], end: number): Promise<{ events: Event[]; hash: string; tick: number }> {
   const restored = engine.world.restore(save, { session: true });
   if (!restored.ok) fail(`the start snapshot does not restore: ${restored.reason}`);
   engine.probe.assertions(true);
@@ -201,13 +227,25 @@ function replay(engine: Engine, save: string, steps: readonly Step[], end: numbe
   // One tick a step, as the search played it: due command steps run before each tick.
   const seen: Event[] = [];
   while (tickOf(engine) < end) {
-    const answer = engine.advance(1);
-    drain(engine);
-    seen.push(...events(engine));
-    if (!answer.ok) {
-      seen.push(errorEvent(answer.reason, tickOf(engine)));
-      break;
+    const before = tickOf(engine);
+    const deadline = performance.now() + 30_000;
+    let stopped = false;
+    for (;;) {
+      const answer = engine.advance(1);
+      drain(engine);
+      seen.push(...events(engine));
+      if (!answer.ok) {
+        seen.push(errorEvent(answer.reason, tickOf(engine)));
+        stopped = true;
+        break;
+      }
+      if (tickOf(engine) > before) break;
+      if (performance.now() >= deadline) fail(`replay stalled before tick ${before + 1}`);
+      // Async bundle/asset reads on the web host can hold advance at the same tick;
+      // yield so pending fetches and decoders can settle instead of deadlocking.
+      await new Promise((done) => setTimeout(done, 0));
     }
+    if (stopped) break;
   }
   return { events: seen, hash: hashOf(engine), tick: tickOf(engine) };
 }
@@ -721,26 +759,26 @@ function compact(steps: readonly Step[]): Step[] {
  * ticks), then ddmin over its presses (a press's down and up go together), then the idle time
  * cut again, and the steps after the finding dropped. Each candidate is replayed from tick 0.
  */
-function shrink(engine: Engine, save: string, f: Found, limit0: number): { steps: Step[]; tick: number; tests: number } {
+async function shrink(engine: Engine, save: string, f: Found, limit0: number): Promise<{ steps: Step[]; tick: number; tests: number }> {
   let tests = 0;
   let limit = limit0;
-  const reaches = (steps: Step[]): Event | null => {
+  const reaches = async (steps: Step[]): Promise<Event | null> => {
     tests++;
-    const r = replay(engine, save, steps, limit + 1);
+    const r = await replay(engine, save, steps, limit + 1);
     return r.events.find((e) => siteOf(e) === f.site && e.tick <= limit) ?? null;
   };
   let steps = f.steps;
-  const cut = (): void => {
+  const cut = async (): Promise<void> => {
     const c = compact(steps);
     if (c.every((s, i) => s.tick === steps[i]!.tick)) return;
-    const e = reaches(c);
+    const e = await reaches(c);
     if (e) {
       steps = c;
       limit = e.tick;
     }
   };
   const groups = (steps: Step[]) => [...new Set(steps.map((s) => s.unit))];
-  cut();
+  await cut();
   let units = groups(steps);
   let n = 2;
   while (units.length >= 2) {
@@ -749,7 +787,7 @@ function shrink(engine: Engine, save: string, f: Found, limit0: number): { steps
     for (let i = 0; i < units.length; i += size) {
       const drop = new Set(units.slice(i, i + size));
       const candidate = steps.filter((s) => !drop.has(s.unit));
-      const e = reaches(candidate);
+      const e = await reaches(candidate);
       if (e) {
         steps = candidate;
         limit = e.tick;
@@ -764,11 +802,11 @@ function shrink(engine: Engine, save: string, f: Found, limit0: number): { steps
       n = Math.min(units.length, n * 2);
     }
   }
-  cut();
+  await cut();
   // Steps after the finding (its tick moved earlier as presses went) change nothing it shows,
   // and a script's quit at the tick after it must be its last step.
   steps = steps.filter((s) => s.tick <= limit);
-  const last = reaches(steps);
+  const last = await reaches(steps);
   if (!last) fail("a shrunk trace stopped reaching its finding: the replay is not deterministic");
   return { steps, tick: last.tick, tests };
 }
@@ -808,7 +846,7 @@ if (opt["--replay"]) {
   const { engine } = await boot();
   const save = engine.world.snapshot();
   if (!save.ok) fail(save.reason);
-  const r = replay(engine, save.value, repro.steps, repro.end);
+  const r = await replay(engine, save.value, repro.steps, repro.end);
   process.stdout.write(JSON.stringify({ host: opt["--host"] ?? "node", hash: r.hash, tick: r.tick, events: r.events }) + "\n");
   process.exit(0);
 }
@@ -903,10 +941,10 @@ for (const f of toReport.sort((a, b) => (a.event.outcome === b.event.outcome ? a
   const id = `${kindOf(f.event)}-${index}`;
   const before = new Set(f.steps.map((s) => s.unit)).size;
   const s0 = performance.now();
-  const small = flags.has("--no-shrink") ? { steps: f.steps, tick: f.event.tick, tests: 0 } : shrink(engine, start.value, f, f.event.tick);
+  const small = flags.has("--no-shrink") ? { steps: f.steps, tick: f.event.tick, tests: 0 } : await shrink(engine, start.value, f, f.event.tick);
   const end = small.tick + 1;
-  const first = replay(engine, start.value, small.steps, end);
-  const second = replay(engine, start.value, small.steps, end);
+  const first = await replay(engine, start.value, small.steps, end);
+  const second = await replay(engine, start.value, small.steps, end);
   const event = first.events.find((e) => siteOf(e) === f.site) ?? f.event;
   const commands = script(small.steps, rate, end);
   const reproFile = join(out, `${id}.repro.json`);

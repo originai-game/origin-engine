@@ -85,7 +85,7 @@ try {
       // The browser bundle has no node:fs branch. Carry the transcoder's
       // bytes over its ordinary URL transport, not its unbundled file reader.
       basis: { js: url(resolve(here, "../../vendor/basis/basis_transcoder.js")), wasm: `data:application/wasm;base64,${readFileSync(resolve(here, "../../vendor/basis/basis_transcoder.wasm"), "base64")}` },
-      root: url(root), project: checked.startup, locale: "en",
+      root: url(root), project: checked.startup,
       ...(capture ? { offscreen: { width, height }, viewport: { width, height, dpr: 1, safeArea: { top: 0, right: 0, bottom: 0, left: 0 } } } : {}),
       ...(seed === undefined ? {} : { seed }),
     },
