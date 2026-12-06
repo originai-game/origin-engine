@@ -25,6 +25,8 @@ pub(crate) struct Host {
     pub(super) memory: Option<MemoryFn>,
     pub(super) derive: Option<DeriveFn>,
     pub(super) register: Option<RegisterFn>,
+    #[cfg(not(feature = "publish"))]
+    pub(crate) seam5: Option<Box<dyn crate::seam5_hooks::Seam5Facts>>,
 }
 
 /// Whether the next tick runs: the holds and the host's hooks around a tick.
@@ -483,9 +485,11 @@ impl Host {
     /// [`Probe::hello`].
     pub(super) fn hello(&self, world: &World) -> Value {
         json!({
-            "engineBuild": og_core::build_identity::engine(),
+            "protocolVersion": crate::protocol::PROTOCOL_VERSION,
             "substrate": "origin-engine",
             "engine": self.engine,
+            "hostBuildId": og_core::build_identity::host_build(),
+            "simAbiId": og_core::build_identity::sim_abi(),
             "ticksPerSecond": world.time().rate,
             "tier": self.capture.as_ref().map_or("none", |c| c.tier()),
             "build": BUILD,
@@ -529,6 +533,24 @@ impl Host {
         region: Option<[f32; 4]>,
     ) -> Option<Value> {
         let frame = self.capture.as_mut()?.capture(world, width, height)?;
+        self.frame_json(world, frame, fit, region)
+    }
+
+    /// [`Probe::capture_with_debug`].
+    #[cfg(not(feature = "publish"))]
+    pub(super) fn capture_with_debug(
+        &mut self,
+        world: &World,
+        width: u32,
+        height: u32,
+        fit: u32,
+        region: Option<[f32; 4]>,
+        debug_view: og_render_data::DebugView,
+    ) -> Option<Value> {
+        let frame = self
+            .capture
+            .as_mut()?
+            .capture_with_debug(world, width, height, debug_view)?;
         self.frame_json(world, frame, fit, region)
     }
 

@@ -3,11 +3,19 @@ use serde_json::{Map, Value, json};
 use std::{path::PathBuf, process::ExitCode};
 
 mod catalogue;
+mod docs;
+mod mcp_schema;
 mod schema;
 #[cfg(test)]
 mod template;
+#[cfg(test)]
+mod tests;
 
 pub use catalogue::commands;
+pub use docs::{ArgSpec, McpExposure, OptionSpec, ValueType};
+#[cfg(test)]
+pub use mcp_schema::{MCP_TOOLS_LIST_MAX_BYTES, MCP_TOOLS_MAX_COUNT};
+pub use mcp_schema::{mcp_tools, resolve_mcp_call};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -23,6 +31,9 @@ pub struct CommandSpec {
     /// `name=type` is valued, `name` is boolean; `...` is repeatable.
     pub options: &'static str,
     pub scope: Scope,
+    pub mcp: McpExposure,
+    /// JSON pointers into terminal JSON whose PNG file paths MCP attaches as image blocks.
+    pub image_pointers: &'static [&'static str],
     pub execute: fn(&[&str]) -> ExitCode,
 }
 
@@ -95,17 +106,7 @@ impl CommandSpec {
 
     /// JSON pointers to image output subtrees, recursively scanned for PNGs.
     pub fn image_outputs(&self) -> &'static [&'static str] {
-        match self.path {
-            "inspect compare" => &["/sheet", "/flip/heatMap"],
-            "inspect sprite" => &["/out"],
-            "inspect video" => &["/first", "/last", "/sheet"],
-            "inspect ui" | "preview ui" => &["/frames", "/sheets", "/film"],
-            "preview style" | "preview terrain" => &[""],
-            "preview model" => &["/images"],
-            "preview vfx" => &["/items"],
-            "probe" => &[""],
-            _ => &[],
-        }
+        self.image_pointers
     }
 
     fn resolve_paths(&self, values: &mut Map<String, Value>, cwd: &std::path::Path) {
@@ -406,10 +407,16 @@ pub fn help(prefix: &[&str]) -> Option<String> {
             "  {} {}\n      {}\n",
             spec.path, spec.positional, spec.summary
         ));
-        for positional in spec.positional.split_whitespace() {
-            let name = positional.trim_end_matches(['?', '*', '+']);
-            if let Some(choices) = spec.positional_enum(name) {
-                text.push_str(&format!("      <{name}>: {}\n", choices.join("|")));
+        for arg in spec.arg_specs() {
+            if let Some(choices) = spec.positional_enum(arg.name) {
+                text.push_str(&format!(
+                    "      <{}>: {} — {}\n",
+                    arg.name,
+                    choices.join("|"),
+                    arg.doc
+                ));
+            } else {
+                text.push_str(&format!("      <{}>: {}\n", arg.name, arg.doc));
             }
         }
         for (name, ty, repeat) in spec.fields() {
@@ -419,8 +426,9 @@ pub fn help(prefix: &[&str]) -> Option<String> {
             let (base_ty, optional_value) = ty
                 .strip_suffix('?')
                 .map_or((ty, false), |base| (base, true));
+            let doc = docs::option_doc(spec.path, name);
             text.push_str(&format!(
-                "      --{name}{}{}{}\n",
+                "      --{name}{}{}{} — {doc}\n",
                 if base_ty == "boolean" {
                     String::new()
                 } else if optional_value {

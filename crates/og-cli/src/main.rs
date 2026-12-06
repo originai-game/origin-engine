@@ -9,6 +9,7 @@ mod device;
 mod keyframes;
 mod module_state;
 mod output;
+mod output_error;
 mod project;
 mod publish;
 mod relay;
@@ -71,7 +72,8 @@ fn main() -> ExitCode {
                 code
             }
             Err(error) => {
-                println!("{}", serde_json::json!({"ok":false,"error":error}));
+                let err = output::OgCliError::new("CLI_TRANSPORT_ERROR", error).to_value();
+                println!("{}", serde_json::json!({"ok":false,"error":err}));
                 ExitCode::FAILURE
             }
         }

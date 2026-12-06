@@ -354,13 +354,13 @@ function parseSpecCatalogueFlags(catalogueText: string): Set<string> {
     addOptionsString(m[1]!);
   }
 
-  // c!(path, pos, opts, summary, run) and add!(kind, pos, opts, summary).
-  for (const m of cleaned.matchAll(/\b(?:c|add)!\(\s*"[^"]*"\s*,\s*"[^"]*"\s*,\s*"([^"]*)"/g)) {
+  // direct!/routed!/blocking!/c!/add! macro forms in spec/catalogue.rs.
+  for (const m of cleaned.matchAll(/\b(?:c|direct|routed|blocking|add)!\(\s*"[^"]*"\s*,\s*"[^"]*"\s*,\s*"([^"]*)"/g)) {
     addOptionsString(m[1]!);
   }
 
-  // Tuple tables: (path, step_or_pos, options) and (path, options, execute).
-  for (const m of cleaned.matchAll(/\(\s*"[^"]*"\s*,\s*"[^"]*"\s*,\s*"([^"]*)"\s*,?\s*\)/g)) {
+  // Tuple tables: (path, step_or_pos, options[, execute]) and (path, options, execute).
+  for (const m of cleaned.matchAll(/\(\s*"[^"]*"\s*,\s*"[^"]*"\s*,\s*"([^"]*)"\s*(?:,|\))/g)) {
     addOptionsString(m[1]!);
   }
   for (const m of cleaned.matchAll(/\(\s*"(?:relay|world-server[^"]*|api [^"]*)"\s*,\s*"([^"]*)"/g)) {
@@ -426,7 +426,7 @@ export function checkCliSpecAndSessionParity(root: string): string[] {
 
   // REJECTED_SESSION_FLAGS exact set parity between Rust and TS.
   const rustSessionPath = join(root, "crates/og-cli/src/commands/session.rs");
-  const tsSessionPath = join(root, "packages/engine/src/node/session.ts");
+  const tsSessionPath = join(root, "packages/engine/src/node/session-protocol.ts");
   if (!existsSync(rustSessionPath)) {
     failures.push(`crates/og-cli/src/commands/session.rs:1: missing Rust session command`);
   } else if (!existsSync(tsSessionPath)) {

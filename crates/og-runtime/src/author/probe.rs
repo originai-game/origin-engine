@@ -175,6 +175,17 @@ impl Capture for RuntimeCapture {
     fn capture(&mut self, world: &World, width: u32, height: u32) -> Option<Frame> {
         shoot(self.engine, world, None, width, height)
     }
+
+    #[cfg(not(feature = "publish"))]
+    fn capture_with_debug(
+        &mut self,
+        world: &World,
+        width: u32,
+        height: u32,
+        debug_view: og_probe::DebugView,
+    ) -> Option<Frame> {
+        shoot_debug(self.engine, world, None, width, height, debug_view)
+    }
 }
 
 /// The probe's capture of the world's tick, from `view` (`None`: og.Camera)
@@ -206,7 +217,22 @@ fn shoot(
 ) -> Option<Frame> {
     let eng = engine(id).ok()?;
     og_lanes::with_enabled(eng.lanes.get(), || {
-        shoot_here(&eng, world, view, width, height)
+        shoot_here(&eng, world, view, width, height, None)
+    })
+}
+
+#[cfg(not(feature = "publish"))]
+fn shoot_debug(
+    id: u32,
+    world: &World,
+    view: Option<&og_probe::Viewpoint>,
+    width: u32,
+    height: u32,
+    debug_view: og_probe::DebugView,
+) -> Option<Frame> {
+    let eng = engine(id).ok()?;
+    og_lanes::with_enabled(eng.lanes.get(), || {
+        shoot_here(&eng, world, view, width, height, Some(debug_view))
     })
 }
 
@@ -216,6 +242,7 @@ fn shoot_here(
     view: Option<&og_probe::Viewpoint>,
     width: u32,
     height: u32,
+    debug_view_override: Option<og_probe::DebugView>,
 ) -> Option<Frame> {
     let lost = eng.render.borrow_mut().backend.as_mut()?.recover();
     if !matches!(lost, Ok(false)) {
@@ -235,6 +262,12 @@ fn shoot_here(
     let rs = &mut *rs;
     rs.scene.frame.reference = reference;
     let main = rs.scene.frame.camera;
+    let prev_debug = rs.scene.frame.debug;
+    if let Some(dv) = debug_view_override
+        && dv.is_active()
+    {
+        rs.scene.frame.debug = dv;
+    }
     if let Some(view) = view {
         // The frame is drawn from its render origin: the view moves with it.
         let back = rs.scene.frame.origin - rs.zero;
@@ -257,6 +290,7 @@ fn shoot_here(
     let t0 = now_ms();
     let image = rs.backend.as_mut()?.capture(&rs.scene, width, height);
     rs.scene.frame.camera = main;
+    rs.scene.frame.debug = prev_debug;
     rs.scene.frame.reference = false;
     crate::world::assets::release_uploaded_textures(eng, rs);
     // The probe's work, not the game's: the tick's step time leaves it out.
@@ -704,6 +738,12 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
     // explicit OXC transactions in og, never runtime filesystem mutations.
     #[cfg(not(feature = "publish"))]
     probe.set_scene_author(Box::new(crate::author::scene_save::RuntimeAuthor {
+        engine: id,
+    }));
+    // Seam 5 read-only diagnostic providers (project/unproject, raycast/overlap/clearance,
+    // ecs_diff, trace_events, ui_facts, frame_telemetry, world_semantics).
+    #[cfg(not(feature = "publish"))]
+    probe.set_seam5_facts(Box::new(crate::author::seam5::RuntimeSeam5Facts {
         engine: id,
     }));
     // expect:frame: its reference, a path in the project, read through the

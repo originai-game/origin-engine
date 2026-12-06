@@ -102,6 +102,22 @@ pub trait RenderBackend {
     /// (blocking, between ticks); the web host asks for the next frame's,
     /// which a later call reads (null before).
     fn read_counts(&mut self) {}
+    /// Requests a one-shot 1,044-byte exposure histogram + pixel-health readback
+    /// on the next rendered frame (Seam 5, dev builds only).
+    #[cfg(not(feature = "publish"))]
+    fn request_frame_telemetry(&mut self) {}
+    /// Reads the canonical [`og_render::FrameTelemetry`] snapshot combining the
+    /// GPU exposure histogram with [`og_render::FrameStats`] (Seam 5, dev builds only).
+    #[cfg(not(feature = "publish"))]
+    fn frame_telemetry(
+        &mut self,
+        _tick: u64,
+        _stats: &og_render::FrameStats,
+        _exposure_ev100: f32,
+        _include_passes: bool,
+    ) -> Option<og_render::FrameTelemetry> {
+        None
+    }
     /// What the main camera's cull made of each drawable of the last frame
     /// drawn (og-render's `Renderer::cull_record`); `None` for a backend
     /// without a renderer, or in a publish build.

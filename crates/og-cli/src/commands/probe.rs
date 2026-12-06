@@ -17,8 +17,6 @@ use tungstenite::Message;
 
 pub const DEFAULT_PORT: u16 = 47800;
 pub const DEFAULT_TIMEOUT_SECS: u64 = 30;
-const USAGE: &str =
-    "usage: og probe <method> [params-json] [--port P] [--out file.png] [--timeout S] [--raw]";
 
 /// One call with an explicit connect/read/write timeout: the answer frame as JSON.
 pub fn call_with_timeout(
@@ -31,8 +29,11 @@ pub fn call_with_timeout(
         && let Some(params) = params.as_object_mut()
     {
         params
-            .entry("engineBuild")
-            .or_insert_with(|| og_core::build_identity::engine().into());
+            .entry("hostBuildId")
+            .or_insert_with(|| og_core::build_identity::host_build().into());
+        params
+            .entry("simAbiId")
+            .or_insert_with(|| og_core::build_identity::sim_abi().into());
     }
     let url = format!("ws://127.0.0.1:{port}/probe");
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -175,7 +176,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             "--json" => {}
             "--port" => {
                 let Some(p) = args.get(i + 1).and_then(|p| p.parse().ok()) else {
-                    eprintln!("og probe: --port takes a port number. {USAGE}");
+                    eprintln!("og probe: --port takes a port number");
                     return ExitCode::from(2);
                 };
                 port = p;
@@ -183,7 +184,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             }
             "--out" => {
                 let Some(o) = args.get(i + 1) else {
-                    eprintln!("og probe: --out takes a path. {USAGE}");
+                    eprintln!("og probe: --out takes a path");
                     return ExitCode::from(2);
                 };
                 out = o.to_string();
@@ -195,7 +196,7 @@ pub fn run(args: &[&str]) -> ExitCode {
                     .and_then(|t| t.parse::<u64>().ok())
                     .filter(|&s| s > 0)
                 else {
-                    eprintln!("og probe: --timeout takes positive seconds. {USAGE}");
+                    eprintln!("og probe: --timeout takes positive seconds");
                     return ExitCode::from(2);
                 };
                 timeout_secs = s;
@@ -218,7 +219,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             }
         },
         _ => {
-            eprintln!("og probe: {USAGE}");
+            eprintln!("og probe: expected `<method> [params-json]`; run `og probe --help`");
             return ExitCode::from(2);
         }
     };

@@ -1,5 +1,5 @@
 //! Seam 5 dev-only diagnostic providers and non-sim observation rings for
-//! `og-probe` v2:
+//! `og-probe`:
 //!
 //! - [`WorldSemanticsProvider`] -> `crate::bind::terrain::semantics::world_semantics_facts`
 //! - [`ui_facts`] -> `crate::ui_frame::ui_facts`
@@ -14,9 +14,11 @@
 #![allow(dead_code)]
 
 mod ecs_diff;
+mod probe_impl;
 mod trace_events;
 
 pub(crate) use ecs_diff::{EcsDiffParams, EcsDiffResult, EcsDiffTracker};
+pub(crate) use probe_impl::RuntimeSeam5Facts;
 pub(crate) use trace_events::{TraceEventRing, TraceEventsParams, TraceEventsResult};
 
 use crate::engine::engine;
@@ -67,11 +69,24 @@ pub(crate) fn frame_telemetry(
 ) -> Result<FrameTelemetry, String> {
     let eng = engine(engine_id)?;
     crate::author::probe::read_counts(&eng);
+    let include_passes = params.include_passes.unwrap_or(false);
     let st = eng.state.borrow();
-    let rs = eng.render.borrow();
+    let mut rs = eng.render.borrow_mut();
+    let exposure_ev100 = match rs.scene.frame.camera.exposure {
+        og_render::Exposure::Manual { ev } => ev,
+        og_render::Exposure::Auto { compensation, .. } => compensation,
+    };
+    if let Some(backend) = rs.backend.as_mut() {
+        backend.request_frame_telemetry();
+        if let Some(telemetry) =
+            backend.frame_telemetry(world.time().tick, &st.frame, exposure_ev100, include_passes)
+        {
+            return Ok(telemetry);
+        }
+    }
     let (width, height) = rs.backend.as_ref().map_or((0, 0), |b| b.size());
     let total_pixels = u32::try_from(u64::from(width) * u64::from(height)).unwrap_or(u32::MAX);
-    let passes = if params.include_passes.unwrap_or(false) {
+    let passes = if include_passes {
         let mut out = Vec::with_capacity(st.pass_ms.len().max(st.gpu_ms.len()));
         if !st.pass_ms.is_empty() {
             for p in &st.pass_ms {

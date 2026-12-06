@@ -97,7 +97,8 @@ fn outcome(args: &[&str], operation: &str, result: Result<Value, String>) -> Exi
         }
         Err(error) => {
             if args.contains(&"--json") {
-                println!("{}", json!({"ok":false,"error":error}));
+                let err = crate::output::OgCliError::new("CLI_SOURCE_ERROR", error).to_value();
+                println!("{}", json!({"ok":false,"error":err}));
             } else {
                 eprintln!("og {operation}: {error}");
             }

@@ -1,5 +1,6 @@
 //! The CLI/MCP transport boundary for leaf commands and their child tools.
 //! Anonymous pipes are drained while the command runs, on both Unix and Windows.
+pub use crate::output_error::{MAX_STDERR_BYTES, OgCliError, cap_stderr};
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
@@ -167,7 +168,11 @@ impl Events {
             && terminal.get("error").is_none()
             && !diagnostics.trim().is_empty()
         {
-            terminal["error"] = json!(diagnostics.trim());
+            terminal["error"] = OgCliError::from_stderr(diagnostics).to_value();
+        } else if code != ExitCode::SUCCESS
+            && let Some(Value::String(msg)) = terminal.get("error").cloned()
+        {
+            terminal["error"] = OgCliError::new("CLI_COMMAND_FAILED", msg).to_value();
         }
         if original.as_ref() != Some(&terminal) {
             self.values.push(terminal);
@@ -565,7 +570,11 @@ mod tests {
         let terminal = values.last().unwrap();
         assert_eq!(terminal["value"], "done");
         assert_eq!(terminal["ok"], false);
-        assert_eq!(terminal["error"].as_str().unwrap().len(), 128 * 1024);
+        assert_eq!(terminal["error"]["code"], "CLI_INTERNAL_STDERR");
+        assert!(
+            terminal["error"]["message"].as_str().unwrap().len() <= MAX_STDERR_BYTES,
+            "fallback stderr envelope must be capped at 8 KiB"
+        );
         assert_eq!(completed.stderr.len(), 128 * 1024);
     }
 }

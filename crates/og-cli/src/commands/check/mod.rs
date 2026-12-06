@@ -44,6 +44,7 @@ use std::time::Instant;
 
 mod content;
 mod fields;
+pub mod system_access;
 mod tsgo;
 mod ui;
 
@@ -59,8 +60,6 @@ pub const TSGO_VERSION: &str = "7.0.2";
 /// tsconfig.json of its own.
 const TEMPLATE_TSCONFIG: &str =
     include_str!("../../../../../packages/create/template/tsconfig.json");
-
-const USAGE: &str = "usage: og check [project|entry|tsconfig.json] [--json] [--checkers N] [--tool tsrs|tsgo] [--require-checked]";
 
 pub use content::content;
 pub(crate) use tsgo::settled_tsgo_fault;
@@ -289,7 +288,7 @@ fn project_dirs(p: &Project) -> Vec<PathBuf> {
 
 /// Full project code + content contract suite shared by `og check`, `og dev`,
 /// `og run`, `og test` and `og build` so dev reloads never silently diverge
-/// from the static gate (`OG9101`–`OG9119`).
+/// from the static gate (`OG9101`–`OG9120`).
 pub fn run_incremental(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
     project_contracts(p, report)
 }
@@ -323,6 +322,7 @@ fn project_contracts(p: &Project, report: &mut Report) -> Vec<serde_json::Value>
     length_dirs.push(&assets_ui);
     crate::ui_lengths::check(&p.root, &length_dirs, report);
     fields::check(p, report);
+    system_access::check(&p.root, &dirs, report);
     content(p, report)
 }
 
@@ -378,14 +378,14 @@ pub fn run(args: &[&str]) -> ExitCode {
             "--require-checked" => {} // Type checking never skips a GPU check.
             flag @ ("--checkers" | "--tool") => {
                 let Some(v) = args.get(i + 1) else {
-                    eprintln!("og check: {flag} needs a value. {USAGE}");
+                    eprintln!("og check: {flag} needs a value");
                     return ExitCode::from(2);
                 };
                 if flag == "--checkers" {
                     match v.parse::<usize>() {
                         Ok(n) if n > 0 => checkers = Some(n),
                         _ => {
-                            eprintln!("og check: --checkers takes a number above 0. {USAGE}");
+                            eprintln!("og check: --checkers takes a number above 0");
                             return ExitCode::from(2);
                         }
                     }
@@ -394,7 +394,7 @@ pub fn run(args: &[&str]) -> ExitCode {
                         "tsrs" => Some(Tool::Tsrs),
                         "tsgo" => Some(Tool::Tsgo),
                         _ => {
-                            eprintln!("og check: --tool is tsrs or tsgo. {USAGE}");
+                            eprintln!("og check: --tool is tsrs or tsgo");
                             return ExitCode::from(2);
                         }
                     };
@@ -402,7 +402,7 @@ pub fn run(args: &[&str]) -> ExitCode {
                 i += 1;
             }
             a if a.starts_with('-') => {
-                eprintln!("og check: unknown option `{a}`. {USAGE}");
+                eprintln!("og check: unknown option `{a}`");
                 return ExitCode::from(2);
             }
             a => path = a.to_string(),

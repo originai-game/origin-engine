@@ -3,8 +3,9 @@
 // Only the Worker's message port and file transport are supplied here;
 // boot, game registration, wasm binding, input and ticks stay in that bundle.
 // Run in a fresh process: the engine binding and Worker scope are process-wide.
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Start, Message } from "../web/worker/messages.ts";
 import { noPlatform, type PlatformCall } from "../platform-local.ts";
@@ -26,6 +27,45 @@ export interface WebShot {
   readonly tick: number;
   readonly file: string;
   readonly dump_ui?: string;
+}
+
+/**
+ * Resolves the Dawn `webgpu` module bundled with the engine under
+ * `packages/engine/vendor/webgpu/<platform-arch>/`, falling back to the engine
+ * or monorepo checkout's installed `webgpu` package during local development.
+ */
+export function resolveBundledWebgpu(hereDir: string, projectRoot?: string): string {
+  const platformKey = `${process.platform}-${process.arch}`;
+  const vendorDirs = [
+    resolve(hereDir, "../../vendor/webgpu", platformKey),
+    resolve(hereDir, "../../vendor/webgpu"),
+  ];
+  for (const dir of vendorDirs) {
+    for (const rel of ["index.mjs", "index.js", "dist/index.mjs", "dist/index.js"]) {
+      const candidate = join(dir, rel);
+      if (existsSync(candidate)) return pathToFileURL(candidate).href;
+    }
+    const pkg = join(dir, "package.json");
+    if (existsSync(pkg)) {
+      try {
+        return pathToFileURL(createRequire(pathToFileURL(pkg).href).resolve(dir)).href;
+      } catch {}
+    }
+  }
+  const searchBases = [
+    resolve(hereDir, "../../package.json"),
+    resolve(hereDir, "../../../../package.json"),
+    ...(projectRoot ? [join(projectRoot, "package.json")] : []),
+  ];
+  for (const base of searchBases) {
+    if (!existsSync(base)) continue;
+    try {
+      return pathToFileURL(createRequire(pathToFileURL(base).href).resolve("webgpu")).href;
+    } catch {}
+  }
+  throw new Error(
+    `Dawn WebGPU runtime not found: expected bundled runtime in ${vendorDirs[0]} (or monorepo node_modules/webgpu)`,
+  );
 }
 
 /** Dawn supplies WebGPU itself; neither a canvas nor a DOM is emulated. */

@@ -23,6 +23,7 @@ use std::process::{Command, ExitCode};
 
 pub(crate) mod eject;
 pub mod extensions;
+pub(crate) mod recipes;
 
 const USAGE: &str = "usage: og inspect ui [--project <dir>] [--screen <name>[=<commands>]]... [--show <template>] [--styles a,b] [--style-cmd <template>] [--layouts @layouts/standard,base/ui/hud] [--breakpoints desktop,ultrawide,phonePortrait,phoneLandscape,tablet] [--locales game,pseudo,<cjk>,<rtl>] [--scales 100,150] [--high-contrast] [--settle S] [--out DIR] [--json]\n       og preview ui [same options] [--film <commands> --at t,...]";
 

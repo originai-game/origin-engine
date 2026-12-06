@@ -338,6 +338,21 @@ impl RenderBackend for CanvasBackend {
     fn frame_stats(&self) -> og_render::FrameStats {
         self.stats
     }
+    #[cfg(not(feature = "publish"))]
+    fn request_frame_telemetry(&mut self) {
+        self.renderer.request_frame_telemetry();
+    }
+    #[cfg(not(feature = "publish"))]
+    fn frame_telemetry(
+        &mut self,
+        tick: u64,
+        stats: &og_render::FrameStats,
+        exposure_ev100: f32,
+        include_passes: bool,
+    ) -> Option<og_render::FrameTelemetry> {
+        self.renderer
+            .frame_telemetry(tick, stats, exposure_ev100, include_passes)
+    }
     fn post_errors(&self, scene: &RenderScene) -> Vec<(u32, String)> {
         self.renderer
             .post_errors(scene)

@@ -207,7 +207,7 @@ impl Probe {
     }
 
     /// Each component of an entity with its schema and packed value.
-    fn components(world: &World, e: Entity) -> Vec<(Schema, Vec<u8>)> {
+    pub(super) fn components(world: &World, e: Entity) -> Vec<(Schema, Vec<u8>)> {
         world
             .components_of(e)
             .unwrap_or_default()
@@ -491,98 +491,6 @@ impl Probe {
         }
     }
 
-    /// `run`: a program of members, stopping at the first refusal.
-    pub fn run(&mut self, world: &mut World, program: &[Value]) -> og_core::Result<Value> {
-        let mut results = Vec::new();
-        if program.len() > PROBE_PROGRAM_MAX_OPERATIONS {
-            return Ok(json!({"results": results, "refused": 0, "tick": self.tick(world)}));
-        }
-        let watched: Vec<String> = program
-            .iter()
-            .filter(|o| o.get("op").and_then(Value::as_str) == Some("expect"))
-            .filter_map(|o| o.get("what").and_then(Value::as_str))
-            .filter_map(|w| w.strip_prefix("event:"))
-            .map(|w| w.split(':').next().unwrap_or("").to_owned())
-            .collect();
-        self.checks.watch_events(watched.iter().map(String::as_str));
-        for (index, operation) in program.iter().enumerate() {
-            let op = operation.get("op").and_then(Value::as_str).unwrap_or("");
-            let answer: Option<Value> = match op {
-                "advance" => match operation
-                    .get("steps")
-                    .and_then(Value::as_u64)
-                    .filter(|s| (1..=PLAYTEST_MAX_TICKS).contains(s))
-                {
-                    Some(steps) => Some(json!(self.advance(world, steps)?)),
-                    None => None,
-                },
-                "input" => Some(json!(operation.get("event").is_some_and(|v| {
-                    InjectedInput::from_json(v)
-                        .is_some_and(|e| self.input_at(world, &e, stamp_of(v)))
-                }))),
-                "pause" => Some(json!(self.pause())),
-                "resume" => Some(json!(self.resume())),
-                "read" => Some(json!({"tick": self.tick(world), "state": self.state(world)})),
-                "pick" => {
-                    let x = operation
-                        .get("x")
-                        .and_then(Value::as_f64)
-                        .filter(|v| v.is_finite());
-                    let y = operation
-                        .get("y")
-                        .and_then(Value::as_f64)
-                        .filter(|v| v.is_finite());
-                    match (x, y) {
-                        (Some(x), Some(y)) => {
-                            Some(self.pick(world, x as f32, y as f32).unwrap_or(Value::Null))
-                        }
-                        _ => None,
-                    }
-                }
-                "entity" => operation
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .and_then(|id| self.entity(world, id))
-                    .map(Value::Object),
-                // An expectation answers its result, failed or not: the
-                // program goes on and the caller reads `status`.
-                "expect" => operation
-                    .get("what")
-                    .and_then(Value::as_str)
-                    .and_then(|what| self.expect(world, what).ok())
-                    .map(|r| r.to_json()),
-                "describe" => Some(self.describe(world)),
-                "ui" => Some(self.ui(world, operation.get("within").and_then(Value::as_str))),
-                // A refused act answers why, and stops the program there.
-                "ui_act" => {
-                    let answer = match UiAct::from_json(operation) {
-                        Ok(act) => self.ui_act(world, &act),
-                        Err(error) => json!({"ok": false, "error": error, "candidates": []}),
-                    };
-                    if answer["ok"] != json!(true) {
-                        results.push(answer);
-                        return Ok(
-                            json!({"results": results, "refused": index, "tick": self.tick(world)}),
-                        );
-                    }
-                    Some(answer)
-                }
-                _ => None,
-            };
-            match answer {
-                None | Some(Value::Bool(false)) => {
-                    return Ok(
-                        json!({"results": results, "refused": index, "tick": self.tick(world)}),
-                    );
-                }
-                Some(value) => results.push(value),
-            }
-        }
-        Ok(json!({"results": results, "refused": Value::Null, "tick": self.tick(world)}))
-    }
-
-    // ---- the engine's wire members ----------------------------------------
-
     /// `capture`: the frame at the current tick; `None` without a renderer.
     pub fn capture(
         &mut self,
@@ -593,6 +501,21 @@ impl Probe {
         region: Option<[f32; 4]>,
     ) -> Option<Value> {
         self.host.capture(world, width, height, fit, region)
+    }
+
+    /// `capture` with an explicit [`og_render_data::DebugView`] (dev builds only).
+    #[cfg(not(feature = "publish"))]
+    pub fn capture_with_debug(
+        &mut self,
+        world: &World,
+        width: u32,
+        height: u32,
+        fit: u32,
+        region: Option<[f32; 4]>,
+        debug_view: og_render_data::DebugView,
+    ) -> Option<Value> {
+        self.host
+            .capture_with_debug(world, width, height, fit, region, debug_view)
     }
 
     /// `capture_views`: the frame of the current tick from each viewpoint,
@@ -834,90 +757,6 @@ impl Probe {
             "dropped": dropped,
             "warnings": warnings,
         }))
-    }
-
-    /// `observe`: the game's reflected state as values, by record: each
-    /// resource's fields, and each component's fields on up to
-    /// [`OBSERVE_ROWS`] entities by probe id. `records` names the records
-    /// (engine ones too); none is every record the game declared (a name
-    /// without the `og.` prefix). Events hold no state and are left out.
-    pub fn observe(&self, world: &World, records: Option<&[String]>, with_types: bool) -> Value {
-        let mut resources = Map::new();
-        let mut components = Map::new();
-        let mut types = Map::new();
-        let mut truncated = Map::new();
-        for i in 0..world.type_count() {
-            let id = og_ecs::SchemaId::from_index(i as u32);
-            let Ok(schema) = world.schema(id) else {
-                continue;
-            };
-            let wanted = match records {
-                Some(r) => r.contains(&schema.name),
-                None => !schema.name.starts_with("og."),
-            };
-            if !wanted {
-                continue;
-            }
-            if with_types {
-                let fields: Vec<Value> = schema
-                    .fields
-                    .iter()
-                    .map(|f| {
-                        json!({ "name": f.name, "type": f.ty.name(), "min": f.min, "max": f.max, "variants": f.variants })
-                    })
-                    .collect();
-                types.insert(schema.name.clone(), json!({ "fields": fields }));
-            }
-            if world.has_resource_id(id) {
-                if let Some(v) = resource_json(world, &schema.name) {
-                    resources.insert(schema.name.clone(), v);
-                }
-                continue;
-            }
-            let sizes: Vec<usize> = schema.fields.iter().map(|f| f.ty.size()).collect();
-            let mut rows = Map::new();
-            let mut total = 0usize;
-            world.scan_component(id, None, None, None, |entities, cols, _| {
-                total += entities.len();
-                for (row, &e) in entities.iter().enumerate() {
-                    if rows.len() >= OBSERVE_ROWS {
-                        break;
-                    }
-                    let mut bytes = Vec::new();
-                    for (k, size) in sizes.iter().enumerate() {
-                        bytes.extend_from_slice(&cols[k][row * size..(row + 1) * size]);
-                    }
-                    rows.insert(
-                        self.names.id_of(world, e),
-                        Value::Object(value::component_json(schema, &bytes)),
-                    );
-                }
-            });
-            if total > OBSERVE_ROWS {
-                truncated.insert(schema.name.clone(), json!(total));
-            }
-            if !rows.is_empty() {
-                components.insert(schema.name.clone(), Value::Object(rows));
-            }
-        }
-        // A record's kind: a resource is present, a component has rows; the
-        // host names the others (`Probe::observe`'s caller knows its layouts).
-        for (name, t) in types.iter_mut() {
-            if resources.contains_key(name) {
-                t["kind"] = json!("resource");
-            } else if components.contains_key(name) {
-                t["kind"] = json!("component");
-            }
-        }
-        let mut out =
-            json!({ "tick": world.time().tick, "resources": resources, "components": components });
-        if !truncated.is_empty() {
-            out["truncated"] = Value::Object(truncated);
-        }
-        if with_types {
-            out["types"] = Value::Object(types);
-        }
-        out
     }
 
     /// `snapshot`: the whole world, kept in this process.

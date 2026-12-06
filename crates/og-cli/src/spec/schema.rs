@@ -1,14 +1,17 @@
-use super::CommandSpec;
+use super::{ArgSpec, CommandSpec, OptionSpec, ValueType, docs};
 use serde_json::{Map, Value, json};
 
+#[cfg(test)]
 fn object_schema(properties: Value) -> Value {
     json!({"type":"object","properties":properties,"additionalProperties":true})
 }
 
+#[cfg(test)]
 fn array_schema(items: Value) -> Value {
     json!({"type":"array","items":items})
 }
 
+#[cfg(test)]
 fn nullable_schema(schema: Value) -> Value {
     json!({"anyOf":[schema,{"type":"null"}]})
 }
@@ -17,6 +20,7 @@ impl CommandSpec {
     pub fn name(&self) -> String {
         self.path.replace(' ', "_")
     }
+    #[cfg(test)]
     pub fn output_schema(&self) -> Value {
         let s = json!({"type":"string"});
         let n = json!({"type":"number"});
@@ -274,10 +278,17 @@ impl CommandSpec {
                 json!({"jsonrpc":s,"id":{},"result":{},"value":{},"items":array_schema(json!({})),"code":i,"message":s,"data":{}})
             }
             "test" => json!({
-                "event":s,"suites":i,"failed":i,"passed":i,"uncheckedSuites":i,"uncheckedCount":i,"skipped":i,
+                "event":s,"host":s,"jobs":i,"durationMs":i,"simAbiId":s,
+                "summary":object_schema(json!({
+                    "suites":i,"cases":i,"passed":i,"failed":i,"skipped":i,"uncheckedSuites":i,"uncheckedCount":i
+                })),
+                "suites":array_schema(object_schema(json!({
+                    "file":s,"ok":b,"durationMs":i,"workerId":i,"cases":records
+                }))),
+                "shots":strings,
                 "renderer":nullable_schema(s.clone()),"adapterError":nullable_schema(s.clone()),"adapterErrors":strings,
                 "check":nullable_schema(object_schema(json!({"ok":b,"ms":n,"errors":i,"error":s}))),
-                "host":s,"capture":s,"frames":i,"ticks":i
+                "capture":s,"frames":i,"ticks":i
             }),
             "explore" => json!({
                 "kind":s,"engine":s,"entry":s,"seed":i,
@@ -328,14 +339,76 @@ impl CommandSpec {
         };
         let mut schema = object_schema(properties);
         schema["properties"]["ok"] = b;
-        schema["properties"]["error"] = if self.path == "probe" {
-            // The external JSON-RPC probe's error is a structured value.
-            json!({"oneOf":[s,object_schema(json!({"code":i,"message":s,"data":{}}))]})
-        } else {
-            s
-        };
+        schema["properties"]["error"] = object_schema(json!({
+            "code": s,
+            "message": s,
+            "location": nullable_schema(object_schema(json!({
+                "file": s,
+                "line": nullable_schema(i.clone()),
+                "col": nullable_schema(i)
+            }))),
+            "fix": nullable_schema(s.clone()),
+            "context": {}
+        }));
         schema["required"] = json!(["ok"]);
         schema
+    }
+
+    /// Structured positional argument descriptors with mandatory documentation.
+    pub fn arg_specs(&self) -> Vec<ArgSpec> {
+        self.positional
+            .split_whitespace()
+            .map(|p| {
+                let name = p.trim_end_matches(['?', '*', '+']);
+                let variadic = p.ends_with(['*', '+']);
+                let required = !p.ends_with(['?', '*']);
+                ArgSpec {
+                    name,
+                    ty: ValueType::String,
+                    required,
+                    variadic,
+                    doc: docs::positional_doc(self.path, name),
+                    example: None,
+                }
+            })
+            .collect()
+    }
+
+    /// Structured option/flag descriptors with mandatory documentation.
+    pub fn option_specs(&self) -> Vec<OptionSpec> {
+        let mut out = Vec::new();
+        for raw in self.options.split_whitespace() {
+            let (name, raw_ty) = raw.split_once('=').unwrap_or((raw, "boolean"));
+            let required = raw_ty.ends_with('!');
+            let ty_clean = raw_ty.trim_end_matches('!');
+            let repeated = ty_clean.ends_with("...");
+            let base = ty_clean.trim_end_matches("...");
+            let ty = parse_value_type(base, repeated);
+            out.push(OptionSpec {
+                name,
+                ty,
+                required,
+                doc: docs::option_doc(self.path, name),
+                example: None,
+            });
+        }
+        if self.path != "bake textures" {
+            out.push(OptionSpec {
+                name: "project",
+                ty: ValueType::String,
+                required: false,
+                doc: docs::option_doc(self.path, "project"),
+                example: None,
+            });
+        }
+        out.push(OptionSpec {
+            name: "json",
+            ty: ValueType::Flag,
+            required: false,
+            doc: docs::option_doc(self.path, "json"),
+            example: None,
+        });
+        out
     }
     pub(super) fn fields(&self) -> Vec<(&str, &str, bool)> {
         self.options
@@ -377,14 +450,13 @@ impl CommandSpec {
         for p in self.positional.split_whitespace() {
             let name = p.trim_end_matches(['?', '*', '+']);
             let array = p.ends_with(['*', '+']);
-            properties.insert(
-                name.into(),
-                if array {
-                    json!({"type":"array","items":{"type":"string"},"minItems":usize::from(p.ends_with('+'))})
-                } else {
-                    json!({"type":"string"})
-                },
-            );
+            let mut prop = if array {
+                json!({"type":"array","items":{"type":"string"},"minItems":usize::from(p.ends_with('+'))})
+            } else {
+                json!({"type":"string"})
+            };
+            prop["description"] = json!(docs::positional_doc(self.path, name));
+            properties.insert(name.into(), prop);
             if let Some(choices) = self.positional_enum(name) {
                 properties[name]["enum"] = json!(choices);
             }
@@ -413,14 +485,13 @@ impl CommandSpec {
             } else {
                 value
             };
-            properties.insert(
-                name.replace('-', "_"),
-                if repeated {
-                    json!({"type":"array","items":value,"minItems":1})
-                } else {
-                    value
-                },
-            );
+            let mut prop = if repeated {
+                json!({"type":"array","items":value,"minItems":1})
+            } else {
+                value
+            };
+            prop["description"] = json!(docs::option_doc(self.path, name));
+            properties.insert(name.replace('-', "_"), prop);
         }
         for field in self.options.split_whitespace().filter(|f| f.ends_with('!')) {
             required.push(
@@ -438,24 +509,10 @@ impl CommandSpec {
             }
             "add content" => {
                 schema["anyOf"] = json!([{"required":["value"]},{"required":["from"]}]);
-                let mut definitions = Map::new();
-                let mut branches = Vec::new();
-                for kind in og_cook::cook::source_schemas::all() {
-                    let mut document = (kind.schema)().document().clone();
-                    // A factory's local references must still point into that
-                    // factory after its document is embedded in the tool schema.
-                    relocate_refs(&mut document, &format!("#/$defs/{}", kind.name));
-                    definitions.insert(kind.name.into(), document);
-                    branches.push(json!({
-                        "if":{"properties":{"kind":{"const":kind.name}},"required":["kind"]},
-                        "then":{"properties":{"value":{"$ref":format!("#/$defs/{}",kind.name)}}}
-                    }));
-                }
-                schema["$defs"] = json!(definitions);
-                schema["allOf"] = json!(branches);
-                schema["properties"]["value"]["description"] = json!(
-                    "The selected factory's authored fields. Scene, prefab and table fields are checked against project-local record schemas when the declaration is added."
-                );
+                schema["properties"]["value"] = json!({
+                    "type": "object",
+                    "description": "Content payload matching the schema returned by api_show(entry='file:<kind>')."
+                });
             }
             "replay record" => {
                 schema["anyOf"] = json!([{"required":["commands"]},{"required":["commands_file"]}]);
@@ -536,6 +593,13 @@ impl CommandSpec {
                 }]);
             }
             "test" => {
+                schema["properties"]["jobs"] = json!({
+                    "oneOf": [
+                        {"type": "string"},
+                        {"type": "integer", "minimum": 1}
+                    ],
+                    "description": docs::option_doc("test", "jobs")
+                });
                 // Native playtests and web replay use different harnesses, not
                 // one permissive union of options accepted by neither host.
                 schema["allOf"] = json!([{
@@ -558,23 +622,26 @@ impl CommandSpec {
     }
 }
 
-fn relocate_refs(schema: &mut Value, prefix: &str) {
-    match schema {
-        Value::Object(fields) => {
-            if let Some(Value::String(reference)) = fields.get_mut("$ref")
-                && let Some(local) = reference.strip_prefix('#')
-            {
-                *reference = format!("{prefix}{local}");
-            }
-            for value in fields.values_mut() {
-                relocate_refs(value, prefix);
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                relocate_refs(value, prefix);
-            }
-        }
-        _ => {}
+fn parse_value_type(base: &str, repeated: bool) -> ValueType {
+    static STR_TY: ValueType = ValueType::String;
+    static INT_TY: ValueType = ValueType::Integer;
+    static NUM_TY: ValueType = ValueType::Number;
+    static JSON_TY: ValueType = ValueType::JsonObject;
+    let inner = match base {
+        "boolean" => ValueType::Flag,
+        "integer" => ValueType::Integer,
+        "number" => ValueType::Number,
+        "json" => ValueType::JsonObject,
+        "string?" => ValueType::OptionalString,
+        _ => ValueType::String,
+    };
+    if !repeated {
+        return inner;
+    }
+    match inner {
+        ValueType::Integer => ValueType::Repeated(&INT_TY),
+        ValueType::Number => ValueType::Repeated(&NUM_TY),
+        ValueType::JsonObject => ValueType::Repeated(&JSON_TY),
+        _ => ValueType::Repeated(&STR_TY),
     }
 }

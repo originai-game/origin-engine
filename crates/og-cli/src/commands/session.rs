@@ -223,9 +223,14 @@ mod local {
         fs::remove_file(&log).map_err(|e| e.to_string())?;
         // The host inherits the locked descriptor for its entire lifetime.
         // No private CLI grammar or recursive session warm invocation exists.
-        let mut child = project::bun(&package, "src/node/session.ts")
-            .arg(&socket)
-            .arg(build(&package)?)
+        let mut cmd = project::bun(&package, "src/node/session.ts");
+        cmd.arg(&socket).arg(build(&package)?);
+        if let Ok(workers) = std::env::var("OG_SESSION_WORKERS")
+            && !workers.is_empty()
+        {
+            cmd.arg("--workers").arg(workers);
+        }
+        let mut child = cmd
             .stdin(Stdio::from(lock))
             .stdout(Stdio::null())
             .stderr(Stdio::from(errors.try_clone().map_err(|e| e.to_string())?))
@@ -465,6 +470,7 @@ fn game(args: &[&str], action: &str) -> Result<serde_json::Value, String> {
 
     let mut root = ".";
     let mut port = super::probe::DEFAULT_PORT;
+    let mut workers: Option<String> = None;
     let mut it = args.iter().copied();
     while let Some(arg) = it.next() {
         match arg {
@@ -475,6 +481,21 @@ fn game(args: &[&str], action: &str) -> Result<serde_json::Value, String> {
                     .ok_or("--port needs a port")?
                     .parse::<u16>()
                     .map_err(|e| e.to_string())?
+            }
+            "--workers" => {
+                let raw = it
+                    .next()
+                    .ok_or("--workers needs 'auto' or a positive integer")?;
+                if raw != "auto"
+                    && raw
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|n| (1..=16).contains(n))
+                        .is_none()
+                {
+                    return Err(format!("--workers must be 'auto' or 1..16 (got '{raw}')"));
+                }
+                workers = Some(raw.to_string());
             }
             "--json" => {}
             _ => return Err(format!("unknown argument {arg}")),
@@ -590,6 +611,14 @@ fn game(args: &[&str], action: &str) -> Result<serde_json::Value, String> {
     }
     let p = Project::open(root)?;
     let package = project::engine_package(Some(&p.root)).ok_or(project::NO_ENGINE)?;
+    if let Some(ref w) = workers {
+        // SAFETY: CLI session command is single-threaded when configuring pool size.
+        unsafe { std::env::set_var("OG_SESSION_WORKERS", w) };
+        #[cfg(unix)]
+        if action == "start" {
+            drop(local::connect(&p.root)?);
+        }
+    }
     let bundle = super::run::prepare(&p, &package, true, args.contains(&"--json"))?;
     if action == "warm" {
         #[cfg(unix)]

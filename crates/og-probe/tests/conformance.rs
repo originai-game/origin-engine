@@ -86,18 +86,31 @@ fn every_member_answers_the_current_contract() {
     t.err("hello", json!({}), INVALID_PARAMS);
     t.err(
         "hello",
-        json!({"engineBuild": "different-build"}),
+        json!({"hostBuildId": "different-build"}),
+        INVALID_PARAMS,
+    );
+    t.err(
+        "hello",
+        json!({
+            "hostBuildId": og_core::build_identity::host_build(),
+            "simAbiId": "different-sim-abi"
+        }),
         INVALID_PARAMS,
     );
     // hello: who is speaking.
     let hello = t.ok(
         "hello",
-        json!({"engineBuild": og_core::build_identity::engine()}),
+        json!({
+            "hostBuildId": og_core::build_identity::host_build(),
+            "simAbiId": og_core::build_identity::sim_abi()
+        }),
     );
+    assert_eq!(hello["protocolVersion"], json!(og_probe::PROTOCOL_VERSION));
     assert_eq!(
-        hello["engineBuild"],
-        json!(og_core::build_identity::engine())
+        hello["hostBuildId"],
+        json!(og_core::build_identity::host_build())
     );
+    assert_eq!(hello["simAbiId"], json!(og_core::build_identity::sim_abi()));
     assert_eq!(hello["substrate"], json!("origin-engine"));
     assert!(
         hello["engine"]
@@ -109,7 +122,12 @@ fn every_member_answers_the_current_contract() {
     assert_eq!(hello["tier"], json!("vulkan"));
     assert!(["dev", "release"].contains(&hello["build"].as_str().unwrap()));
     assert_eq!(hello["members"], json!(MEMBERS));
-    assert_eq!(MEMBERS.len(), 38, "13 probe members + 25 wire members");
+    assert_eq!(
+        MEMBERS.len(),
+        51,
+        "og-probe members (read + 13 Seam 5 facts)"
+    );
+    t.err("observe", json!({}), METHOD_NOT_FOUND);
     t.err("save_scene", json!({"write":true}), -32601);
     // assertions: an empty report, a fresh one after take.
     let report = t.ok("assertions", json!({"take": true}));
@@ -619,7 +637,7 @@ fn every_member_answers_the_current_contract() {
     assert_eq!(
         bare.ok(
             "hello",
-            json!({"engineBuild": og_core::build_identity::engine()})
+            json!({"hostBuildId": og_core::build_identity::host_build()})
         )["tier"],
         json!("none")
     );

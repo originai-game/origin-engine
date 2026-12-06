@@ -44,6 +44,19 @@ pub trait Capture {
     /// PNG of `width`×`height` (0×0 is the render target's size). `None`
     /// when no frame can be produced.
     fn capture(&mut self, world: &World, width: u32, height: u32) -> Option<Frame>;
+    /// Render the world at its current tick with a temporary [`og_render_data::DebugView`]
+    /// override (dev builds only). Defaults to [`Capture::capture`].
+    #[cfg(not(feature = "publish"))]
+    fn capture_with_debug(
+        &mut self,
+        world: &World,
+        width: u32,
+        height: u32,
+        debug_view: og_render_data::DebugView,
+    ) -> Option<Frame> {
+        let _ = debug_view;
+        self.capture(world, width, height)
+    }
     /// Whether `capture` answers `None` until the readback lands and the
     /// frame on a later call at the same size (the web): the probe then
     /// waits for it (`screenshot`, `sweep`) instead of failing.

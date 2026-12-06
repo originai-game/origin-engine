@@ -5,10 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
 import { bundleGame } from "./build.ts";
 import { ogBin, readProject } from "./project.ts";
-import type { WebReplay } from "./web-headless.ts";
+import { resolveBundledWebgpu, type WebReplay } from "./web-headless.ts";
 
 declare const Bun: {
   build(options: { entrypoints: string[]; target: "node"; format: "esm"; outdir: string; naming: string }): Promise<{ success: boolean; logs: unknown[] }>;
@@ -72,8 +71,7 @@ try {
   const url = (path: string) => pathToFileURL(path).href;
   let webgpu: string | undefined;
   if (capture) {
-    try { webgpu = url(createRequire(url(join(root, "package.json"))).resolve("webgpu")); }
-    catch { throw new Error("Dawn capture needs webgpu: install webgpu@0.6.2 as a dev dependency in the project on the GPU host"); }
+    webgpu = resolveBundledWebgpu(here, root);
   }
   const replay: WebReplay = {
     bundle, ticks, commands,

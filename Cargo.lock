@@ -3893,6 +3893,8 @@ dependencies = [
  "og-core",
  "og-ecs",
  "og-input",
+ "og-render-data",
+ "serde",
  "serde_json",
  "tungstenite",
 ]

@@ -663,7 +663,7 @@ async function engineCommand(c: Config, args: string[], out: { report: Report; s
 }
 
 /** create's options that take a value (packages/create/bin/create.ts). */
-const CREATE_VALUES = new Set(["--name", "--id", "--premise", "--form", "--genre", "--view", "--look", "--variant", "--platform", "--input", "--players", "--lang", "--music"]);
+const CREATE_VALUES = new Set(["--name", "--id", "--premise", "--form", "--genre", "--view", "--look", "--variant", "--platform", "--input", "--players", "--lang", "--music", "--engine"]);
 
 function createSlug(name: string): string {
   return name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -709,15 +709,19 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
     else process.stdout.write(`og launcher ${LAUNCHER_VERSION}\n`);
     return 0;
   }
-  if (cmd === "--help" || cmd === "-h" || cmd === "help" || cmd === "--version" || cmd === "-V" || cmd === undefined) {
-    const root = projectOf(rest, process.cwd(), cmd);
+  const isTopHelpOrVersion = cmd === "--help" || cmd === "-h" || cmd === "help" || cmd === "--version" || cmd === "-V" || cmd === undefined;
+  const isSubHelp = !isTopHelpOrVersion && (rest.includes("--help") || rest.includes("-h"));
+  if (isTopHelpOrVersion || (isSubHelp && installed(c).length === 0)) {
     const cached = installed(c);
-    const pinned = root ? pinOf(root) : undefined;
-    const localVersion = pinned ? (cached.includes(pinned) ? pinned : undefined) : cached[0];
-    if (localVersion) {
-      const dist = join(c.cache, "engines", localVersion, c.target);
-      if (root) linkEngine(root, dist);
-      return exec(dist, argv);
+    if (cached.length > 0) {
+      const root = projectOf(rest, process.cwd(), cmd);
+      const pinned = root ? pinOf(root) : undefined;
+      const localVersion = pinned ? (cached.includes(pinned) ? pinned : undefined) : cached[0];
+      if (localVersion) {
+        const dist = join(c.cache, "engines", localVersion, c.target);
+        if (root) linkEngine(root, dist);
+        return exec(dist, argv);
+      }
     }
     if (cmd === "--version" || cmd === "-V") {
       if (out.stdout) writeResult({ ok: true, launcherVersion: LAUNCHER_VERSION, installed: [] });
@@ -746,10 +750,34 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
     const dist = await install(c, v, out.report);
     const args = without(rest, "--engine");
     const create = join(dist, "create", "bin", "create.ts");
-    const r = spawnSync("bun", [create, ...args], { stdio: "inherit", env: { ...process.env, OG_ENGINE_PACKAGE: join(dist, "engine") } });
+    const wantJson = args.includes("--json");
+    const r = spawnSync("bun", [create, ...args], {
+      stdio: wantJson ? ["inherit", "pipe", "inherit"] : "inherit",
+      encoding: wantJson ? "utf8" : undefined,
+      env: { ...process.env, OG_ENGINE_PACKAGE: join(dist, "engine") },
+    });
+    if (wantJson && typeof r.stdout === "string" && r.stdout.length > 0) process.stdout.write(r.stdout);
     if (r.error) fail(`cannot start bun (${r.error.message}); the engine runs on bun: https://bun.sh`, "internal");
     if (r.status !== 0) return r.status ?? 1;
-    const dir = resolveCreateDir(args);
+    let reportedDir: string | undefined;
+    if (wantJson && typeof r.stdout === "string") {
+      for (const line of r.stdout.split("\n").reverse()) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("{")) continue;
+        try {
+          const parsed = JSON.parse(trimmed) as { projectDir?: unknown; dir?: unknown };
+          if (typeof parsed.projectDir === "string" && parsed.projectDir.length > 0) {
+            reportedDir = parsed.projectDir;
+            break;
+          }
+          if (typeof parsed.dir === "string" && parsed.dir.length > 0) {
+            reportedDir = parsed.dir;
+            break;
+          }
+        } catch {}
+      }
+    }
+    const dir = reportedDir ?? resolveCreateDir(args);
     const root = projectRoot(resolve(dir));
     if (root) linkEngine(root, dist);
     return 0;

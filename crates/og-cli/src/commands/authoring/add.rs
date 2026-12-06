@@ -676,7 +676,32 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                 let names: Vec<&str> = std::iter::once(name.as_str())
                     .chain(rest.iter().map(String::as_str))
                     .collect();
-                wired.extend(eject(&options, &mut plan, kind, &names)?);
+                let mut eject_names = Vec::new();
+                for &item in &names {
+                    if kind == "ui"
+                        && let Some(recipe) = crate::commands::ui::recipes::try_scaffold(
+                            &options.root,
+                            &package,
+                            item,
+                        )?
+                    {
+                        for (rel_path, bytes) in recipe.files {
+                            transaction::put(
+                                &mut plan,
+                                &options.root,
+                                &rel_path,
+                                Some(bytes),
+                                options.force,
+                            )?;
+                        }
+                        wired.push(format!("recipe:{}", recipe.entry.name));
+                    } else {
+                        eject_names.push(item);
+                    }
+                }
+                if !eject_names.is_empty() {
+                    wired.extend(eject(&options, &mut plan, kind, &eject_names)?);
+                }
             }
             if kind == "screen" {
                 wired.push(super::screen::install(&options, &mut plan, name)?);

@@ -1,13 +1,22 @@
 //! MCP is a transport over CommandSpec, never a second command registry.
+//!
+//! Exposes the compact <=24 tool surface built by [`crate::spec::mcp_tools`],
+//! rejects blocking daemon commands (`dev`, `serve`, `ui`, `mcp`), attaches up
+//! to [`MAX_INLINE_IMAGES`] PNG blocks per call, and returns structured
+//! [`crate::output::OgCliError`] errors on failure.
+
 use crate::{
-    output,
-    spec::{self, Scope},
+    output::{self, OgCliError},
+    spec,
 };
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, Write},
     process::ExitCode,
 };
+
+/// Maximum PNG image blocks inlined per MCP `tools/call`; extra paths are listed in text.
+pub const MAX_INLINE_IMAGES: usize = 8;
 
 pub fn run(args: &[&str]) -> ExitCode {
     if !args.is_empty() {
@@ -46,44 +55,46 @@ pub fn run(args: &[&str]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn handle(message: &Value) -> Result<Value, String> {
+pub(crate) fn handle(message: &Value) -> Result<Value, String> {
     match message["method"].as_str().unwrap_or("") {
-        "initialize" => Ok(
-            json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"og","version":env!("CARGO_PKG_VERSION")}}),
-        ),
+        "initialize" => Ok(json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "og", "version": env!("CARGO_PKG_VERSION") }
+        })),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(
-            json!({"tools":spec::commands().iter().filter(|s|s.scope==Scope::Author && s.path!="mcp").map(|s|json!({"name":s.name(),"description":s.summary,"inputSchema":s.schema(),"outputSchema":s.output_schema()})).collect::<Vec<_>>()}),
-        ),
+        "tools/list" => Ok(json!({ "tools": spec::mcp_tools() })),
         "tools/call" => {
             let name = message["params"]["name"]
                 .as_str()
                 .ok_or("tool name required")?;
-            let specs = spec::commands();
-            let command = specs
-                .iter()
-                .find(|s| s.scope == Scope::Author && s.path != "mcp" && s.name() == name)
-                .ok_or("unknown tool")?;
             let empty = serde_json::Map::new();
-            let values = match message["params"].get("arguments") {
+            let raw_values = match message["params"].get("arguments") {
                 None => &empty,
                 Some(value) => value
                     .as_object()
                     .ok_or("tool arguments must be an object")?,
             };
-            let args = command.arguments(values)?;
+            let (command, values) = spec::resolve_mcp_call(name, raw_values)?;
+            let args = command.arguments(&values)?;
             let args = args.iter().map(String::as_str).collect::<Vec<_>>();
             let result = output::capture(|| spec::dispatch(&args))?;
-            let terminal = result.events.last().cloned().unwrap_or(json!({"ok":false}));
+            let terminal = result.events.last().cloned().unwrap_or_else(|| {
+                json!({
+                    "ok": false,
+                    "error": OgCliError::from_stderr(&result.stderr).to_value(),
+                })
+            });
             let text = result
                 .events
                 .iter()
                 .map(Value::to_string)
                 .collect::<Vec<_>>()
                 .join("\n");
-            let mut blocks = vec![json!({"type":"text","text":text})];
+            let mut blocks = vec![json!({"type": "text", "text": text})];
             if result.code != ExitCode::SUCCESS && !result.stderr.is_empty() {
-                blocks.push(json!({"type":"text","text":result.stderr}));
+                let (capped, _) = output::cap_stderr(&result.stderr, output::MAX_STDERR_BYTES);
+                blocks.push(json!({"type": "text", "text": capped}));
             }
             if !command.image_outputs().is_empty() {
                 let mut paths = Vec::new();
@@ -101,17 +112,37 @@ fn handle(message: &Value) -> Result<Value, String> {
                         images(value, &mut paths, base);
                     }
                 }
+                let mut attached = 0usize;
+                let mut overflow = Vec::new();
                 for path in paths {
-                    if let Ok(bytes) = std::fs::read(path) {
-                        blocks.push(
-                            json!({"type":"image","mimeType":"image/png","data":base64(&bytes)}),
-                        );
+                    if attached < MAX_INLINE_IMAGES {
+                        if let Ok(bytes) = std::fs::read(&path) {
+                            blocks.push(json!({
+                                "type": "image",
+                                "mimeType": "image/png",
+                                "data": base64(&bytes)
+                            }));
+                            attached += 1;
+                        }
+                    } else {
+                        overflow.push(path);
                     }
                 }
+                if !overflow.is_empty() {
+                    blocks.push(json!({
+                        "type": "text",
+                        "text": format!(
+                            "Additional PNG outputs omitted (inline limit {MAX_INLINE_IMAGES}):\n{}",
+                            overflow.join("\n")
+                        )
+                    }));
+                }
             }
-            Ok(
-                json!({"content":blocks,"structuredContent":terminal,"isError":result.code!=ExitCode::SUCCESS}),
-            )
+            Ok(json!({
+                "content": blocks,
+                "structuredContent": terminal,
+                "isError": result.code != ExitCode::SUCCESS
+            }))
         }
         method => Err(format!("unknown method {method}")),
     }
@@ -166,4 +197,67 @@ fn base64(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tools_list_obeys_count_byte_budget_and_blocks_daemons() {
+        let resp = handle(&json!({ "method": "tools/list" })).expect("tools/list");
+        let tools = resp["tools"].as_array().expect("tools array");
+        assert!(tools.len() <= spec::MCP_TOOLS_MAX_COUNT);
+        let bytes = serde_json::to_string(&resp).unwrap().len();
+        assert!(
+            bytes <= spec::MCP_TOOLS_LIST_MAX_BYTES,
+            "tools/list size {bytes} > {}",
+            spec::MCP_TOOLS_LIST_MAX_BYTES
+        );
+        for daemon in ["dev", "serve", "ui", "mcp"] {
+            let err = handle(&json!({
+                "method": "tools/call",
+                "params": { "name": daemon, "arguments": {} }
+            }))
+            .expect_err("blocking daemon must be rejected over MCP");
+            assert!(
+                err.contains("blocking") || err.contains("unknown tool"),
+                "{daemon}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn probe_mcp_call_accepts_structured_request_object() {
+        let (cmd, mapped) = spec::resolve_mcp_call(
+            "probe",
+            json!({
+                "request": { "method": "query", "params": { "with": ["og.Transform"], "limit": 32 } },
+                "port": 47800
+            })
+            .as_object()
+            .unwrap(),
+        )
+        .expect("probe resolves");
+        assert_eq!(cmd.path, "probe");
+        assert_eq!(mapped["method"], json!("query"));
+        assert!(mapped["params"].as_str().unwrap().contains("og.Transform"));
+    }
+
+    #[test]
+    fn routed_family_tools_dispatch_with_discriminator() {
+        let (cmd, mapped) = spec::resolve_mcp_call(
+            "inspect",
+            json!({
+                "target": "compare",
+                "args": { "reference": "a.png", "render": "b.png", "sheet": "s.png" }
+            })
+            .as_object()
+            .unwrap(),
+        )
+        .expect("inspect compare resolves");
+        assert_eq!(cmd.path, "inspect compare");
+        assert_eq!(mapped["reference"], json!("a.png"));
+        assert_eq!(mapped["sheet"], json!("s.png"));
+    }
 }

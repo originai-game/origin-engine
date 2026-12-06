@@ -1,18 +1,19 @@
-//! JSON-RPC 2.0 framing without batching (`engine/docs/probe-wire.md`):
+//! JSON-RPC 2.0 framing without batching for `og-probe`.
 //!
 //! `{"jsonrpc":"2.0","id":<n|s>,"method":"<member>","params":{...}}` →
 //! `{"jsonrpc":"2.0","id":..,"result":<value>}` or
 //! `{"jsonrpc":"2.0","id":..,"error":{"code":<int>,"message":<string>}}`.
 //!
-//! A refusal is `result: false` or `null`, exactly as in-page; `error` is only
-//! for a malformed call (`-32700`, `-32600`, `-32602`), an unknown method
-//! (`-32601`, also every member a `publish` build drops), or a fault inside
-//! the world (`-32603`: a system that failed, a panic).
+//! Every request deserializes into the strongly typed [`ProbeRequest`] enum.
+//! Under `--features publish`, only the 7 player-facing methods are compiled
+//! (`hello`, `tick`, `state`, `pick`, `entity`, `input`, `capture`); every other
+//! method returns `-32601` (`METHOD_NOT_FOUND`).
 
 use crate::input::InjectedInput;
 use crate::probe::{
     MAX_CAPTURE_EDGE, MAX_SWEEP_VALUES, PLAYTEST_MAX_TICKS, Probe, SweepDesc, served_members,
 };
+use crate::protocol::{CaptureParams, ProbeRequest};
 use og_ecs::World;
 use serde_json::{Map, Value, json};
 
@@ -38,14 +39,14 @@ pub struct RpcError {
 }
 
 impl RpcError {
-    fn invalid(message: impl Into<String>) -> RpcError {
+    pub(crate) fn invalid(message: impl Into<String>) -> RpcError {
         RpcError {
             code: INVALID_PARAMS,
             message: message.into(),
         }
     }
 
-    fn internal(message: impl Into<String>) -> RpcError {
+    pub(crate) fn internal(message: impl Into<String>) -> RpcError {
         RpcError {
             code: INTERNAL_ERROR,
             message: message.into(),
@@ -109,13 +110,6 @@ pub fn parse(text: &str) -> Result<Call, String> {
     })
 }
 
-fn string<'a>(params: &'a Value, key: &str) -> Result<&'a str, RpcError> {
-    params
-        .get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(|| RpcError::invalid(format!("{key} must be a string")))
-}
-
 /// Validate the fixed-step count for a probe advance.
 pub fn steps(params: &Value) -> Result<u64, RpcError> {
     params
@@ -129,48 +123,42 @@ pub fn steps(params: &Value) -> Result<u64, RpcError> {
         })
 }
 
-/// `width`/`height`: absent, null or 0 is the render target's; otherwise
-/// both, each in [1, 4096].
-fn size(params: &Value) -> Result<(u32, u32), RpcError> {
-    let edge = |key: &str| -> Result<u32, RpcError> {
-        match params.get(key) {
-            None | Some(Value::Null) => Ok(0),
-            Some(v) => v
-                .as_u64()
-                .filter(|n| *n <= u64::from(MAX_CAPTURE_EDGE))
-                .map(|n| n as u32)
-                .ok_or_else(|| RpcError::invalid("width and height must be integers in [0, 4096]")),
-        }
-    };
-    match (edge("width")?, edge("height")?) {
+fn validate_size(width: Option<u32>, height: Option<u32>) -> Result<(u32, u32), RpcError> {
+    let w = width.unwrap_or(0);
+    let h = height.unwrap_or(0);
+    if w > MAX_CAPTURE_EDGE || h > MAX_CAPTURE_EDGE {
+        return Err(RpcError::invalid(
+            "width and height must be integers in [0, 4096]",
+        ));
+    }
+    match (w, h) {
         (0, 0) => Ok((0, 0)),
         (w, h) if w > 0 && h > 0 => Ok((w, h)),
         _ => Err(RpcError::invalid("width and height go together")),
     }
 }
 
-/// `fit`: the long side a capture is fitted to, CAPTURE_FIT when absent.
-fn fit(params: &Value) -> Result<u32, RpcError> {
-    match params.get("fit") {
-        None | Some(Value::Null) => Ok(crate::frame::MODEL_LONG_SIDE),
-        Some(v) => v
-            .as_u64()
-            .filter(|n| *n <= u64::from(MAX_CAPTURE_EDGE))
-            .map(|n| n as u32)
-            .ok_or_else(|| RpcError::invalid("fit must be an integer in [0, 4096]")),
+fn validate_fit(fit: Option<u32>) -> Result<u32, RpcError> {
+    let f = fit.unwrap_or(crate::frame::MODEL_LONG_SIDE);
+    if f > MAX_CAPTURE_EDGE {
+        return Err(RpcError::invalid("fit must be an integer in [0, 4096]"));
     }
+    Ok(f)
 }
 
-/// A `{ x, y, width, height }` box of the play surface with a positive size.
-fn screen_box(v: &Value) -> Result<[f32; 4], RpcError> {
-    let n = |k: &str| v.get(k).and_then(Value::as_f64).filter(|n| n.is_finite());
-    match (n("x"), n("y"), n("width"), n("height")) {
-        (Some(x), Some(y), Some(w), Some(h)) if w > 0.0 && h > 0.0 => {
-            Ok([x as f32, y as f32, w as f32, h as f32])
-        }
-        _ => Err(RpcError::invalid(
+fn validate_region(r: &crate::protocol::ScreenRegion) -> Result<[f32; 4], RpcError> {
+    if r.x.is_finite()
+        && r.y.is_finite()
+        && r.width.is_finite()
+        && r.height.is_finite()
+        && r.width > 0.0
+        && r.height > 0.0
+    {
+        Ok([r.x, r.y, r.width, r.height])
+    } else {
+        Err(RpcError::invalid(
             "region must be { x, y, width, height } in CSS px, width and height above 0",
-        )),
+        ))
     }
 }
 
@@ -178,30 +166,17 @@ fn or_null<T: Into<Value>>(value: Option<T>) -> Value {
     value.map_or(Value::Null, Into::into)
 }
 
-fn coordinate(params: &Value, key: &str) -> Option<f32> {
-    params
-        .get(key)
-        .and_then(Value::as_f64)
-        .filter(|v| v.is_finite() && v.abs() <= f64::from(f32::MAX))
-        .map(|v| v as f32)
-}
-
-/// `capture_views`' viewpoints: 1 to MAX_CAPTURE_VIEWS of `{position,
-/// target, up?, fov?, height?, near?, far?}`, vectors as `[x, y, z]` or
-/// `{x, y, z}`.
 #[cfg(not(feature = "publish"))]
-fn viewpoints(p: &Value) -> Result<Vec<crate::Viewpoint>, RpcError> {
+fn viewpoints(raw: &[Value]) -> Result<Vec<crate::Viewpoint>, RpcError> {
     let bad = || {
         RpcError::invalid(format!(
             "views must be 1 to {} of {{ position, target, up?, fov?, height?, near?, far? }}, vectors [x, y, z]",
             crate::MAX_CAPTURE_VIEWS
         ))
     };
-    let views = p
-        .get("views")
-        .and_then(Value::as_array)
-        .filter(|v| !v.is_empty() && v.len() <= crate::MAX_CAPTURE_VIEWS)
-        .ok_or_else(bad)?;
+    if raw.is_empty() || raw.len() > crate::MAX_CAPTURE_VIEWS {
+        return Err(bad());
+    }
     let num = |v: Option<&Value>| {
         v.and_then(Value::as_f64)
             .filter(|n| n.is_finite())
@@ -222,8 +197,7 @@ fn viewpoints(p: &Value) -> Result<Vec<crate::Viewpoint>, RpcError> {
             some => num(some).filter(|n| *n > 0.0).map(Some).ok_or_else(bad),
         }
     };
-    views
-        .iter()
+    raw.iter()
         .map(|v| {
             let position = vec3(v.get("position")).ok_or_else(bad)?;
             let target = vec3(v.get("target")).ok_or_else(bad)?;
@@ -248,97 +222,6 @@ fn viewpoints(p: &Value) -> Result<Vec<crate::Viewpoint>, RpcError> {
         .collect()
 }
 
-/// `sweep`'s parameters.
-#[cfg(not(feature = "publish"))]
-fn sweep_desc(p: &Value) -> Result<SweepDesc, RpcError> {
-    let values = p
-        .get("values")
-        .and_then(Value::as_array)
-        .filter(|v| !v.is_empty() && v.len() <= MAX_SWEEP_VALUES)
-        .ok_or_else(|| {
-            RpcError::invalid(format!(
-                "values must be an array of 1 to {MAX_SWEEP_VALUES} values"
-            ))
-        })?;
-    let (width, height) = size(p)?;
-    Ok(SweepDesc {
-        id: string(p, "id")?.to_owned(),
-        parameter: string(p, "parameter")?.to_owned(),
-        values: values.clone(),
-        steps: steps(p)?,
-        width,
-        height,
-    })
-}
-
-/// `marks`' parameters.
-#[cfg(not(feature = "publish"))]
-fn marks_desc(p: &Value) -> Result<crate::probe::MarksDesc, RpcError> {
-    let (width, height) = size(p)?;
-    let flag = |k: &str| p.get(k).and_then(Value::as_bool).unwrap_or(true);
-    let max = match p.get("max") {
-        None | Some(Value::Null) => 64,
-        Some(v) => v
-            .as_u64()
-            .filter(|n| *n <= 999)
-            .ok_or_else(|| RpcError::invalid("max must be an integer in [0, 999]"))?
-            as usize,
-    };
-    Ok(crate::probe::MarksDesc {
-        width,
-        height,
-        fit: fit(p)?,
-        ui: flag("ui"),
-        entities: flag("entities"),
-        max,
-    })
-}
-
-/// `dump`'s parameters: what to dump, optional entity/target `id`, and optional
-/// extra positional `args` forwarded to registered subsystem `dump_<what>`
-/// handlers (such as `dump_ai` and `dump_nav`).
-#[cfg(not(feature = "publish"))]
-fn dump_target(p: &Value) -> Result<(&str, Vec<String>), RpcError> {
-    let what = string(p, "what")?;
-    let mut args = Vec::new();
-    if what == "entity" {
-        args.push(string(p, "id")?.to_owned());
-    } else if let Some(v) = p.get("id").filter(|v| !v.is_null()) {
-        let id = v
-            .as_str()
-            .ok_or_else(|| RpcError::invalid("id must be a string"))?;
-        if !id.is_empty() {
-            args.push(id.to_owned());
-        }
-    }
-    if let Some(v) = p.get("args").filter(|v| !v.is_null()) {
-        let list = v
-            .as_array()
-            .ok_or_else(|| RpcError::invalid("args must be an array of strings"))?;
-        for item in list {
-            let s = item
-                .as_str()
-                .ok_or_else(|| RpcError::invalid("args entries must be strings"))?;
-            args.push(s.to_owned());
-        }
-    }
-    Ok((what, args))
-}
-
-/// `listen`'s seconds: 0 to 2, 1 when absent.
-#[cfg(not(feature = "publish"))]
-fn listen_seconds(p: &Value) -> Result<f32, RpcError> {
-    Ok(match p.get("seconds") {
-        None | Some(Value::Null) => 1.0,
-        Some(v) => v
-            .as_f64()
-            .filter(|s| s.is_finite() && (0.0..=2.0).contains(s))
-            .ok_or_else(|| RpcError::invalid("seconds must be a number from 0 to 2"))?
-            as f32,
-    })
-}
-
-/// `expectations`' answer: the results taken, counted by status.
 #[cfg(not(feature = "publish"))]
 fn expectations_json(taken: &[crate::expect::ExpectResult]) -> Value {
     let failed = taken
@@ -358,9 +241,7 @@ fn expectations_json(taken: &[crate::expect::ExpectResult]) -> Value {
 }
 
 impl Probe {
-    /// The transport-free entry: one JSON-RPC text frame in, one out. The web
-    /// host drives it from its request ring; the WebSocket server from its
-    /// queue. Never call it while a system runs.
+    /// The transport-free entry: one JSON-RPC text frame in, one out.
     pub fn call(&mut self, world: &mut World, frame: &str) -> String {
         match parse(frame) {
             Ok(call) => self.answer(world, &call),
@@ -368,8 +249,7 @@ impl Probe {
         }
     }
 
-    /// Answer a parsed call with its complete frame. A fault inside the world
-    /// still answers (`-32603`), so a caller never waits forever.
+    /// Answer a parsed call with its complete frame.
     pub fn answer(&mut self, world: &mut World, call: &Call) -> String {
         let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.invoke(world, &call.method, &call.params)
@@ -392,7 +272,7 @@ impl Probe {
         }
     }
 
-    /// One member by name with JSON params, as the wire carries it.
+    /// One member by name with JSON params, parsed into [`ProbeRequest`] and dispatched.
     pub fn invoke(
         &mut self,
         world: &mut World,
@@ -405,175 +285,308 @@ impl Probe {
                 message: format!("method not found: {method}"),
             });
         }
-        // A publish build compiles only the player-facing members' arms
-        // (served_members refuses the rest above), so the others' code is
-        // not in the module.
+        let req = ProbeRequest::from_method_params(method, p.clone()).map_err(RpcError::invalid)?;
+        self.dispatch_request(world, req)
+    }
+
+    /// Executes a strongly typed [`ProbeRequest`] directly.
+    pub fn dispatch_request(
+        &mut self,
+        world: &mut World,
+        request: ProbeRequest,
+    ) -> Result<Value, RpcError> {
+        #[cfg(not(feature = "publish"))]
+        let method = request.method_name();
         #[cfg(not(feature = "publish"))]
         let internal =
             |err: og_core::Error| RpcError::internal(format!("{method}: {}", err.reason()));
-        Ok(match method {
-            "hello" => {
-                if p["engineBuild"].as_str() != Some(og_core::build_identity::engine()) {
+        #[cfg(not(feature = "publish"))]
+        fn to_json_val<T: serde::Serialize>(method: &str, v: T) -> Result<Value, RpcError> {
+            serde_json::to_value(v).map_err(|e| RpcError::internal(format!("{method}: {e}")))
+        }
+
+        Ok(match request {
+            ProbeRequest::Hello(params) => {
+                if params.host_build_id != og_core::build_identity::host_build() {
                     return Err(RpcError::invalid(
-                        "probe peers use different engine builds; hello.engineBuild must match the exact engine build",
+                        "probe peers use different host builds; hello.hostBuildId must match the exact HOST_BUILD_ID",
+                    ));
+                }
+                if let Some(ref sim) = params.sim_abi_id
+                    && sim != og_core::build_identity::sim_abi()
+                {
+                    return Err(RpcError::invalid(
+                        "probe peers use different simulation ABIs; hello.simAbiId must match SIM_ABI_ID",
                     ));
                 }
                 self.hello(world)
             }
-            "tick" => json!(self.tick(world)),
-            "state" => self.state(world),
-            #[cfg(not(feature = "publish"))]
-            "advance" => json!(self.advance(world, steps(p)?).map_err(internal)?),
-            #[cfg(not(feature = "publish"))]
-            "pause" => json!(self.pause()),
-            #[cfg(not(feature = "publish"))]
-            "resume" => json!(self.resume()),
-            #[cfg(not(feature = "publish"))]
-            "accepted" => json!(self.accepted()),
-            "input" => {
-                let event = p
-                    .get("event")
-                    .ok_or_else(|| RpcError::invalid("event is required"))?;
-                let at = crate::probe::stamp_of(event);
-                json!(InjectedInput::from_json(event).is_some_and(|e| self.input_at(world, &e, at)))
-            }
-            "pick" => match (coordinate(p, "x"), coordinate(p, "y")) {
-                (Some(x), Some(y)) => or_null(self.pick(world, x, y)),
-                _ => return Err(RpcError::invalid("x and y must be finite numbers")),
-            },
-            #[cfg(not(feature = "publish"))]
-            "pick_ui" => match (coordinate(p, "x"), coordinate(p, "y")) {
-                (Some(x), Some(y)) => or_null(self.pick_ui(world, x, y)),
-                _ => return Err(RpcError::invalid("x and y must be finite numbers")),
-            },
-            #[cfg(not(feature = "publish"))]
-            "ui" => self.ui(world, p.get("within").and_then(Value::as_str)),
-            #[cfg(not(feature = "publish"))]
-            "ui_act" => {
-                let act = crate::probe::UiAct::from_json(p).map_err(RpcError::invalid)?;
-                self.ui_act(world, &act)
-            }
-            "entity" => or_null(self.entity(world, string(p, "id")?)),
-            #[cfg(not(feature = "publish"))]
-            "bounds" => or_null(self.bounds(world, string(p, "id")?)),
-            #[cfg(not(feature = "publish"))]
-            "patch" => {
-                let id = string(p, "id")?.to_owned();
-                let parameter = string(p, "parameter")?.to_owned();
-                let value = p
-                    .get("value")
-                    .ok_or_else(|| RpcError::invalid("value is required"))?;
-                json!(self.patch(world, &id, &parameter, value))
-            }
-            #[cfg(not(feature = "publish"))]
-            "run" => {
-                let program = p
-                    .get("program")
-                    .and_then(Value::as_array)
-                    .ok_or_else(|| RpcError::invalid("program must be an array"))?;
-                self.run(world, program).map_err(internal)?
-            }
-            "capture" => {
-                let (width, height) = size(p)?;
-                let region = match p.get("region") {
-                    None | Some(Value::Null) => None,
-                    Some(r) => Some(screen_box(r)?),
-                };
-                let captured = self.capture(world, width, height, fit(p)?, region);
-                if captured.is_none()
-                    && let Some(why) = self.host.capture.as_ref().and_then(|c| c.capture_error())
-                {
-                    return Err(RpcError::internal(why));
+            ProbeRequest::Tick {} => json!(self.tick(world)),
+            ProbeRequest::State {} => self.state(world),
+            ProbeRequest::Pick(p) => {
+                if !p.x.is_finite() || !p.y.is_finite() {
+                    return Err(RpcError::invalid("x and y must be finite numbers"));
                 }
-                or_null(captured)
+                or_null(self.pick(world, p.x, p.y))
             }
-            #[cfg(not(feature = "publish"))]
-            "capture_views" => {
-                let views = viewpoints(p)?;
-                or_null(self.capture_views(world, &views, size(p)?, fit(p)?))
-            }
-            #[cfg(not(feature = "publish"))]
-            "marks" => or_null(self.marks(world, marks_desc(p)?)),
-            #[cfg(not(feature = "publish"))]
-            "timeline" => self.timeline(world),
-            #[cfg(not(feature = "publish"))]
-            "sweep" => or_null(self.sweep(world, &sweep_desc(p)?).map_err(internal)?),
-            #[cfg(not(feature = "publish"))]
-            "reload" => or_null(self.reload(world)),
-            #[cfg(not(feature = "publish"))]
-            "snapshot" => self.snapshot(world),
-            #[cfg(not(feature = "publish"))]
-            "restore" => json!(self.restore(world, string(p, "id")?)),
-            #[cfg(not(feature = "publish"))]
-            "dump" => {
-                let (what, args) = dump_target(p)?;
-                or_null(
-                    self.dump_named(world, what, &args)
-                        .map_err(RpcError::invalid)?,
+            ProbeRequest::Entity(p) => or_null(self.entity(world, &p.id)),
+            ProbeRequest::Input(p) => {
+                let at = crate::probe::stamp_of(&p.event);
+                json!(
+                    InjectedInput::from_json(&p.event)
+                        .is_some_and(|e| self.input_at(world, &e, at))
                 )
             }
+            ProbeRequest::Capture(p) => self.handle_capture(world, p)?,
+
+            // ── Development-only methods (compiled out in `publish`) ────────
             #[cfg(not(feature = "publish"))]
-            "visible" => or_null(self.visible(world, string(p, "id")?)),
+            ProbeRequest::Pause {} => json!(self.pause()),
             #[cfg(not(feature = "publish"))]
-            "commands" => or_null(self.commands(world, string(p, "script")?)),
+            ProbeRequest::Resume {} => json!(self.resume()),
             #[cfg(not(feature = "publish"))]
-            "listen" => or_null(self.listen(world, listen_seconds(p)?)),
-            #[cfg(not(feature = "publish"))]
-            "memory" => or_null(self.memory(world)),
-            #[cfg(not(feature = "publish"))]
-            "describe" => {
-                let joints = p.get("joints").and_then(Value::as_str);
-                self.describe_with(
-                    world,
-                    crate::Joints::parse(joints).map_err(RpcError::invalid)?,
-                )
+            ProbeRequest::Advance(p) => {
+                if p.steps > PLAYTEST_MAX_TICKS {
+                    return Err(RpcError::invalid(format!(
+                        "steps must be an integer in [0, {PLAYTEST_MAX_TICKS}]"
+                    )));
+                }
+                json!(self.advance(world, p.steps).map_err(internal)?)
             }
             #[cfg(not(feature = "publish"))]
-            "expect" => match self.expect(world, string(p, "what")?) {
+            ProbeRequest::Accepted {} => json!(self.accepted()),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Run(p) => self.run_program(world, &p).map_err(internal)?,
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Read(p) => match p.target {
+                Some(target) => self.get_target(world, &target),
+                None => json!({"tick": self.tick(world), "state": self.state(world)}),
+            },
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Set(p) => self.set_target(world, &p.target, &p.value),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Patch(p) => json!(self.patch(world, &p.id, &p.parameter, &p.value)),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Get(p) => self.get_target(world, &p.target),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Bounds(p) => or_null(self.bounds(world, &p.id)),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Expect(p) => match self.expect(world, &p.what) {
                 Ok(r) => r.to_json(),
                 Err(reason) => return Err(RpcError::invalid(reason)),
             },
             #[cfg(not(feature = "publish"))]
-            "expectations" => expectations_json(&self.take_expectations()),
+            ProbeRequest::Expectations {} => expectations_json(&self.take_expectations()),
             #[cfg(not(feature = "publish"))]
-            "assertions" => {
-                let take = p.get("take").and_then(Value::as_bool).unwrap_or(false);
+            ProbeRequest::Assertions(p) => {
                 let mut a = self.checks.assertions.borrow_mut();
-                if take { a.take() } else { a.report() }
+                if p.take { a.take() } else { a.report() }
             }
             #[cfg(not(feature = "publish"))]
-            "observe" => {
-                let records: Option<Vec<String>> =
-                    p.get("records").and_then(Value::as_array).map(|a| {
-                        a.iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    });
-                let types = p.get("types").and_then(Value::as_bool).unwrap_or(false);
-                self.observe(world, records.as_deref(), types)
+            ProbeRequest::AssertionEvents {} => self.checks.assertions.borrow_mut().take_events(),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Logs(p) => self.logs(p.take),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Describe(p) => self.describe_with(
+                world,
+                crate::Joints::parse(p.joints.as_deref()).map_err(RpcError::invalid)?,
+            ),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Marks(p) => {
+                let (width, height) = validate_size(p.width, p.height)?;
+                let max = p.max.unwrap_or(64);
+                if max > 999 {
+                    return Err(RpcError::invalid("max must be an integer in [0, 999]"));
+                }
+                or_null(self.marks(
+                    world,
+                    crate::probe::MarksDesc {
+                        width,
+                        height,
+                        fit: validate_fit(p.fit)?,
+                        ui: p.ui.unwrap_or(true),
+                        entities: p.entities.unwrap_or(true),
+                        max: max as usize,
+                    },
+                ))
             }
             #[cfg(not(feature = "publish"))]
-            "assertion_events" => self.checks.assertions.borrow_mut().take_events(),
+            ProbeRequest::Visible(p) => or_null(self.visible(world, &p.id)),
             #[cfg(not(feature = "publish"))]
-            "logs" => {
-                let take = p.get("take").and_then(Value::as_bool).unwrap_or(false);
-                self.logs(take)
+            ProbeRequest::PickUi(p) => {
+                if !p.x.is_finite() || !p.y.is_finite() {
+                    return Err(RpcError::invalid("x and y must be finite numbers"));
+                }
+                or_null(self.pick_ui(world, p.x, p.y))
             }
             #[cfg(not(feature = "publish"))]
-            "set" => {
-                let target = string(p, "target")?.to_owned();
-                let value = p
-                    .get("value")
-                    .ok_or_else(|| RpcError::invalid("value is required"))?;
-                self.set_target(world, &target, value)
+            ProbeRequest::Ui(p) => self.ui(world, p.within.as_deref()),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::UiAct(p) => {
+                let raw = to_json_val(method, &p)?;
+                let act = crate::probe::UiAct::from_json(&raw).map_err(RpcError::invalid)?;
+                self.ui_act(world, &act)
             }
             #[cfg(not(feature = "publish"))]
-            "get" => {
-                let target = string(p, "target")?;
-                self.get_target(world, target)
+            ProbeRequest::Listen(p) => {
+                let secs = p.seconds.unwrap_or(1.0);
+                if !secs.is_finite() || !(0.0..=2.0).contains(&secs) {
+                    return Err(RpcError::invalid("seconds must be a number from 0 to 2"));
+                }
+                or_null(self.listen(world, secs))
             }
-            _ => unreachable!("served_members lists only implemented members"),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Memory {} => or_null(self.memory(world)),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Commands(p) => or_null(self.commands(world, &p.script)),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Reload {} => or_null(self.reload(world)),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::CaptureViews(p) => {
+                let views = viewpoints(&p.views)?;
+                let (width, height) = validate_size(p.width, p.height)?;
+                or_null(self.capture_views(world, &views, (width, height), validate_fit(p.fit)?))
+            }
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Sweep(p) => {
+                if p.values.is_empty() || p.values.len() > MAX_SWEEP_VALUES {
+                    return Err(RpcError::invalid(format!(
+                        "values must be an array of 1 to {MAX_SWEEP_VALUES} values"
+                    )));
+                }
+                if p.steps > PLAYTEST_MAX_TICKS {
+                    return Err(RpcError::invalid(format!(
+                        "steps must be an integer in [0, {PLAYTEST_MAX_TICKS}]"
+                    )));
+                }
+                let (width, height) = validate_size(p.width, p.height)?;
+                let desc = SweepDesc {
+                    id: p.id,
+                    parameter: p.parameter,
+                    values: p.values,
+                    steps: p.steps,
+                    width,
+                    height,
+                };
+                or_null(self.sweep(world, &desc).map_err(internal)?)
+            }
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Snapshot(_) => self.snapshot(world),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Restore(p) => json!(self.restore(world, &p.id)),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Timeline(_) => self.timeline(world),
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Dump(p) => {
+                // Uniformly forward `id` followed by `args` to all dump handlers.
+                let mut call_args: Vec<String> = Vec::new();
+                if let Some(id) = p.id.filter(|s| !s.is_empty()) {
+                    call_args.push(id);
+                }
+                call_args.extend(p.args);
+                if p.what == "entity" && call_args.is_empty() {
+                    return Err(RpcError::invalid("dump 'entity' requires `id`"));
+                }
+                let result = self
+                    .dump_named(world, &p.what, &call_args)
+                    .map_err(RpcError::invalid)?;
+                if let (Some(path), Some(data)) = (p.path.as_ref(), result.as_ref()) {
+                    let out_path =
+                        crate::probe::output_path_checked(Some(path)).map_err(RpcError::invalid)?;
+                    if let Some(p_str) = out_path {
+                        self.out.emit(
+                            world.time().elapsed(),
+                            crate::Output {
+                                tick: world.time().tick,
+                                action: format!("dump_{}", p.what),
+                                path: Some(p_str),
+                                payload: crate::Payload::Json(data.clone()),
+                            },
+                        );
+                    }
+                }
+                or_null(result)
+            }
+
+            // ── 13 Seam 5 read-only fact primitives ─────────────────────────
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Project(p) => {
+                to_json_val(method, self.project(world, &p).map_err(RpcError::invalid)?)?
+            }
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Unproject(p) => to_json_val(
+                method,
+                self.unproject(world, &p).map_err(RpcError::invalid)?,
+            )?,
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Raycast(p) => {
+                to_json_val(method, self.raycast(world, &p).map_err(RpcError::invalid)?)?
+            }
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Overlap(p) => {
+                to_json_val(method, self.overlap(world, &p).map_err(RpcError::invalid)?)?
+            }
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Query(p) => to_json_val(method, self.query(world, &p))?,
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Diff(p) => {
+                to_json_val(method, self.diff(world, &p).map_err(RpcError::invalid)?)?
+            }
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::TraceEvents(p) => to_json_val(
+                method,
+                self.trace_events(world, &p).map_err(RpcError::invalid)?,
+            )?,
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Clearance(p) => to_json_val(
+                method,
+                self.clearance(world, &p).map_err(RpcError::invalid)?,
+            )?,
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::CaptureStrip(p) => {
+                match self.capture_strip(world, &p).map_err(internal)? {
+                    Some(res) => to_json_val(method, res)?,
+                    None => Value::Null,
+                }
+            }
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::UiFacts(p) => self.ui_facts(world, &p).map_err(RpcError::invalid)?,
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::FrameTelemetry(p) => to_json_val(
+                method,
+                self.frame_telemetry(world, &p).map_err(RpcError::invalid)?,
+            )?,
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::WorldSemantics(p) => {
+                self.world_semantics(world, &p).map_err(RpcError::invalid)?
+            }
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::WaitUntil(p) => {
+                to_json_val(method, self.wait_until(world, &p).map_err(internal)?)?
+            }
         })
+    }
+
+    fn handle_capture(&mut self, world: &World, p: CaptureParams) -> Result<Value, RpcError> {
+        let (width, height) = validate_size(p.width, p.height)?;
+        let fit = validate_fit(p.fit)?;
+        let region = match p.region.as_ref() {
+            None => None,
+            Some(r) => Some(validate_region(r)?),
+        };
+        #[cfg(not(feature = "publish"))]
+        let captured = if p.debug_view.is_active() {
+            self.capture_with_debug(world, width, height, fit, region, p.debug_view)
+        } else {
+            self.capture(world, width, height, fit, region)
+        };
+        #[cfg(feature = "publish")]
+        let captured = self.capture(world, width, height, fit, region);
+        if captured.is_none()
+            && let Some(why) = self.host.capture.as_ref().and_then(|c| c.capture_error())
+        {
+            return Err(RpcError::internal(why));
+        }
+        Ok(or_null(captured))
     }
 }

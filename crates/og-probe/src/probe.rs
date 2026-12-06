@@ -3,14 +3,20 @@
 
 mod actions;
 #[cfg(not(feature = "publish"))]
+mod facts;
+#[cfg(not(feature = "publish"))]
 mod marks;
 mod protocol;
+#[cfg(not(feature = "publish"))]
+mod run;
 mod semantic;
 pub(crate) mod state;
 pub(crate) mod timeline;
 
 #[cfg(not(feature = "publish"))]
 pub use marks::MarksDesc;
+#[cfg(not(feature = "publish"))]
+pub use run::RUN_OPS;
 pub use semantic::UiAct;
 
 use crate::assertions::Assertions;
@@ -53,8 +59,6 @@ pub const MAX_CAPTURE_VIEWS: usize = 16;
 pub const MAX_CAPTURE_EDGE: u32 = 4096;
 /// Snapshots kept by `snapshot`; the oldest is dropped beyond this.
 pub const MAX_SNAPSHOTS: usize = 16;
-/// The most entities `observe` reads of one component.
-pub const OBSERVE_ROWS: usize = 256;
 /// The most log lines kept for the probe's `logs` member.
 pub const MAX_RECENT_LOGS: usize = 512;
 /// The most calls a `screenshot` or `sweep` value waits for a frame that
@@ -83,6 +87,7 @@ pub const MEMBERS: &[&str] = &[
     "bounds",
     "patch",
     "run",
+    "read",
     "capture",
     "sweep",
     "reload",
@@ -97,7 +102,6 @@ pub const MEMBERS: &[&str] = &[
     "expectations",
     "assertions",
     "assertion_events",
-    "observe",
     "pick_ui",
     "ui",
     "ui_act",
@@ -108,6 +112,19 @@ pub const MEMBERS: &[&str] = &[
     "logs",
     "set",
     "get",
+    "project",
+    "unproject",
+    "raycast",
+    "overlap",
+    "query",
+    "diff",
+    "trace_events",
+    "clearance",
+    "capture_strip",
+    "ui_facts",
+    "frame_telemetry",
+    "world_semantics",
+    "wait_until",
 ];
 
 /// The player-facing members a `publish` build keeps.
@@ -297,6 +314,10 @@ pub type MemoryFn = Box<dyn Fn(&World) -> Value>;
 /// caller of the probe) cannot write outside the output directory, and so
 /// is a name starting with a dot, which the directory keeps for the harness.
 fn output_path(arg: Option<&String>) -> Result<Option<String>, String> {
+    output_path_checked(arg)
+}
+
+pub(crate) fn output_path_checked(arg: Option<&String>) -> Result<Option<String>, String> {
     let Some(path) = arg.filter(|p| !p.is_empty()) else {
         return Ok(None);
     };
@@ -442,6 +463,8 @@ impl Probe {
                 memory: None,
                 derive: None,
                 register: None,
+                #[cfg(not(feature = "publish"))]
+                seam5: None,
             },
             names: Names,
             checks: state::Checks {
@@ -528,6 +551,12 @@ impl Probe {
     /// Source provenance and memory-only prefab resets.
     pub fn set_scene_author(&mut self, author: Box<dyn SceneAuthor>) {
         self.host.scene_author = Some(author);
+    }
+
+    /// Read-only Seam 5 diagnostic fact providers (dev builds only).
+    #[cfg(not(feature = "publish"))]
+    pub fn set_seam5_facts(&mut self, seam5: Box<dyn crate::seam5_hooks::Seam5Facts>) {
+        self.host.seam5 = Some(seam5);
     }
 
     /// Reads `expect:frame` references (project-relative paths).

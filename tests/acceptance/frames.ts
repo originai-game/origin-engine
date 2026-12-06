@@ -44,8 +44,6 @@ const files: string[] = [];
 for (const g of games) {
   const shots = g.shots.map((s) => `${s}:screenshot:${g.name}-vulkan${g.shots.length > 1 ? `-${s}` : ""}.png`);
   run(engine, [...engine.og, "run", ".", "--size", "1280x720", "--commands", [...shots, `${Math.max(...g.shots) + 0.2}:quit`].join(";"), "--out", out], g.dir);
-  // The Dawn capture loads the webgpu package from the game (src/node/web-test.ts); og relinks the engine after.
-  run(engine, ["bun", "add", "--dev", "webgpu@0.6.2"], g.dir);
   run(engine, [...engine.og, "test", ".", "--host", "web", "--capture", join(out, `${g.name}-webgpu.png`), "--size", "1280x720", "--ticks", String(g.ticks)], g.dir);
   files.push(...g.shots.map((s) => `${g.name}-vulkan${g.shots.length > 1 ? `-${s}` : ""}.png`), `${g.name}-webgpu.png`);
 }

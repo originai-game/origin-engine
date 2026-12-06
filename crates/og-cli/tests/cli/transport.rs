@@ -71,15 +71,19 @@ fn external_paths_and_inspection_images_cross_the_command_boundary() {
     for (id, name, arguments) in [
         (
             1,
-            "inspect_compare",
-            json!({"reference":"input.png","render":"input.png","sheet":"same.png","flip":"same.png","project":game}),
+            "inspect",
+            json!({"target":"compare","args":{"reference":"input.png","render":"input.png","sheet":"same.png","flip":"same.png","project":game}}),
         ),
         (
             2,
-            "inspect_sprite",
-            json!({"input":"input.png","out":"sprite.png","project":game}),
+            "inspect",
+            json!({"target":"sprite","args":{"input":"input.png","out":"sprite.png","project":game}}),
         ),
-        (3, "probe", json!({"method":"capture","port":port})),
+        (
+            3,
+            "probe",
+            json!({"request":{"method":"capture","params":{}},"port":port}),
+        ),
     ] {
         writeln!(input, "{}", json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}})).unwrap();
     }

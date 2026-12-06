@@ -59,7 +59,6 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
 pub const BUDGET_MS: f64 = 300.0;
-const USAGE: &str = "usage: og dev [project] [--port P] [--exit-after N] [--reset-db] [--allow-data-loss] [--json] [--engine]\n       og dev [project] --web [--port P] [--host H] [--reset-db] [--allow-data-loss]";
 /// `--web`'s port when none is given.
 const WEB_PORT: &str = "47810";
 /// How often `--engine` looks at the engine's sources.
@@ -619,7 +618,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             "--allow-data-loss" => allow_data_loss = true,
             "--host" => {
                 let Some(v) = args.get(i + 1) else {
-                    eprintln!("og dev: --host needs a value. {USAGE}");
+                    eprintln!("og dev: --host needs a value");
                     return ExitCode::from(2);
                 };
                 host = v.to_string();
@@ -627,7 +626,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             }
             "--port" | "--exit-after" => {
                 let Some(v) = args.get(i + 1) else {
-                    eprintln!("og dev: {} needs a value. {USAGE}", args[i]);
+                    eprintln!("og dev: {} needs a value", args[i]);
                     return ExitCode::from(2);
                 };
                 if args[i] == "--port" {
@@ -636,7 +635,7 @@ pub fn run(args: &[&str]) -> ExitCode {
                 } else {
                     exit_after = v.parse().ok();
                     if exit_after.is_none() {
-                        eprintln!("og dev: --exit-after takes a number. {USAGE}");
+                        eprintln!("og dev: --exit-after takes a number");
                         return ExitCode::from(2);
                     }
                 }
@@ -645,7 +644,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             "--json" => json = true,
             "--engine" => engine_mode = true,
             a if a.starts_with('-') => {
-                eprintln!("og dev: unknown option `{a}`. {USAGE}");
+                eprintln!("og dev: unknown option `{a}`");
                 return ExitCode::from(2);
             }
             a => project = a.to_string(),
@@ -675,7 +674,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
     if web {
         if engine_mode || exit_after.is_some() {
-            eprintln!("og dev --web: --engine and --exit-after are the native loop's. {USAGE}");
+            eprintln!("og dev --web: --engine and --exit-after are the native loop's");
             return ExitCode::from(2);
         }
         return web_dev(

@@ -110,8 +110,18 @@ test("quits", async () => { expect((await runPlaytest({ commands: "0.1:quit" }))
   expect(a).toMatchObject({ ok: true, status: "passed", tests: 1, checks: 1, failures: [], uncheckedCount: 0, out: join(game, "og-out/test/a") });
   expect(b).toMatchObject({ ok: false, status: "failed", tests: 1 });
   expect(b.failures.join("\n")).toContain("quit");
-  for (const key of ["file", "frameChecks", "unchecked", "failureCaptures", "ms", "assertions", "runs", "adapterErrors", "hash", "tier"]) expect(a).toHaveProperty(key);
-  expect(last).toMatchObject({ ok: false, suites: 3, passed: 2, failed: 1, uncheckedSuites: 0, uncheckedCount: 0, skipped: 0, check: { ok: true, errors: 0 } });
+  for (const key of ["file", "frameChecks", "unchecked", "failureCaptures", "ms", "assertions", "runs", "adapterErrors", "hash", "tier", "cases", "shots"]) expect(a).toHaveProperty(key);
+  expect(last).toMatchObject({
+    ok: false,
+    host: "native",
+    summary: { suites: 3, passed: 2, failed: 1, uncheckedSuites: 0, uncheckedCount: 0, skipped: 0 },
+    check: { ok: true, errors: 0 },
+  });
+  expect(Array.isArray(last.suites)).toBe(true);
+  expect(Array.isArray(last.shots)).toBe(true);
+  expect(typeof last.jobs).toBe("number");
+  expect(typeof last.durationMs).toBe("number");
+  expect(typeof last.simAbiId).toBe("string");
   expect(last).not.toHaveProperty("unchecked");
   expect(r.code).toBe(1);
   // The bun tests' report and the summary are on stderr.

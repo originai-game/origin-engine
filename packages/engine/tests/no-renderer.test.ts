@@ -82,7 +82,12 @@ test("missing GPU reports unchecked frames, while simulation checks still run an
   expect(blind.unchecked).toEqual(["surface.png"]);
   expect(blind.failures).toEqual([]);
   const aggregate = JSON.parse(none.stdout.trim().split("\n").at(-1)!);
-  expect(aggregate).toMatchObject({ ok: true, passed: 0, failed: 0, uncheckedSuites: 1, uncheckedCount: 1, renderer: "none" });
+  expect(aggregate).toMatchObject({
+    ok: true,
+    host: "native",
+    summary: { passed: 0, failed: 0, uncheckedSuites: 1, uncheckedCount: 1 },
+    renderer: "none",
+  });
   expect(none.out).toContain("WARNING missing GPU");
   expect(none.out).not.toContain("unexpected");
   const out = join(game, "og-out/test/surface/run-1");
@@ -91,7 +96,10 @@ test("missing GPU reports unchecked frames, while simulation checks still run an
   const strict = run([...command, "--require-checked"], false);
   expect(strict.code).toBe(1);
   const strictAggregate = JSON.parse(strict.stdout.trim().split("\n").at(-1)!);
-  expect(strictAggregate).toMatchObject({ ok: false, failed: 0, uncheckedSuites: 1, uncheckedCount: 1 });
+  expect(strictAggregate).toMatchObject({
+    ok: false,
+    summary: { failed: 0, uncheckedSuites: 1, uncheckedCount: 1 },
+  });
   const runCommand = [ogBin(), "run", game, "--headless", "--no-check", "--json", "--commands", "0.1:screenshot:strict.png;0.2:quit"];
   expect(run(runCommand, false).code).toBe(0);
   const strictRun = run([...runCommand, "--require-checked"], false);

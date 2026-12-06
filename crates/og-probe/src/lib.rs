@@ -38,7 +38,10 @@ pub mod hooks;
 pub mod input;
 mod names;
 mod probe;
+pub mod protocol;
 pub mod rpc;
+#[cfg(not(feature = "publish"))]
+pub mod seam5_hooks;
 #[cfg(all(feature = "ws", not(target_arch = "wasm32")))]
 pub mod server;
 mod value;
@@ -55,9 +58,14 @@ pub use hooks::{
 };
 pub use input::{InjectedInput, InputSink};
 pub use names::Names;
+#[cfg(not(feature = "publish"))]
+pub use probe::RUN_OPS;
 pub use probe::{
     AfterTickFn, BUILD, DeriveFn, ENGINE_VERSION, FRAME_UNCHECKED, GateFn, Heard, InputFilterFn,
     ListenFn, MAX_CAPTURE_EDGE, MAX_CAPTURE_VIEWS, MAX_SNAPSHOTS, MAX_SWEEP_VALUES, MEMBERS,
     PLAYTEST_MAX_TICKS, PROBE_PROGRAM_MAX_OPERATIONS, PUBLISH_MEMBERS, Probe, ReaderFn, SweepDesc,
     UiAct, resource_json, served_members, time_json,
 };
+pub use protocol::{DebugView, FrameTelemetry, PROTOCOL_VERSION, ProbeRequest, ProbeResponse};
+#[cfg(not(feature = "publish"))]
+pub use seam5_hooks::Seam5Facts;

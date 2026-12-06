@@ -7,6 +7,19 @@ declare module "node:module" {
 }
 
 declare module "node:child_process" {
+  export interface ChildProcess {
+    readonly stderr: { on(event: "data", listener: (data: Uint8Array) => void): void } | null;
+    on(event: "exit", listener: (code: number | null, signal: string | null) => void): void;
+    kill(signal?: string): boolean;
+  }
+  export function spawn(
+    command: string,
+    args: string[],
+    options: {
+      stdio?: readonly ("ignore" | "pipe" | "inherit")[];
+      env?: Record<string, string | undefined>;
+    },
+  ): ChildProcess;
   export function spawnSync(command: string, args: string[], options: { encoding: "utf8"; maxBuffer?: number; timeout?: number; cwd?: string; env?: Record<string, string | undefined> }): {
     status: number | null;
     signal: string | null;
@@ -57,6 +70,7 @@ declare module "node:os" {
   export function tmpdir(): string;
   export function homedir(): string;
   export function totalmem(): number;
+  export function freemem(): number;
 }
 
 declare module "node:crypto" {
@@ -130,6 +144,7 @@ declare const process: {
   readonly platform: string;
   readonly arch: string;
   readonly argv: string[];
+  readonly execPath: string;
   readonly version: string;
   readonly pid: number;
   /** POSIX only: the user id (0 is root). */

@@ -217,6 +217,21 @@ impl RenderBackend for OffscreenBackend {
     fn scatter_counts(&self) -> Option<og_render::ScatterCounts> {
         self.renderer.scatter_counts().cloned()
     }
+    #[cfg(not(feature = "publish"))]
+    fn request_frame_telemetry(&mut self) {
+        self.renderer.request_frame_telemetry();
+    }
+    #[cfg(not(feature = "publish"))]
+    fn frame_telemetry(
+        &mut self,
+        tick: u64,
+        stats: &og_render::FrameStats,
+        exposure_ev100: f32,
+        include_passes: bool,
+    ) -> Option<og_render::FrameTelemetry> {
+        self.renderer
+            .frame_telemetry(tick, stats, exposure_ev100, include_passes)
+    }
     fn capture(
         &mut self,
         scene: &og_render::RenderScene,

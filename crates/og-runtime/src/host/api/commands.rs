@@ -255,11 +255,23 @@ pub fn og_runtime_probe_run(probe: u32, program: &[u8]) -> wire::ProbeProgramRes
 }
 
 pub fn og_engine_probe_hello(probe: u32) -> wire::Hello {
-    member(
+    let mut raw = member_json(
         probe,
         "hello",
-        json!({"engineBuild": og_core::build_identity::engine()}),
-    )
+        json!({
+            "hostBuildId": og_core::build_identity::host_build(),
+            "simAbiId": og_core::build_identity::sim_abi(),
+        }),
+    );
+    if let Some(obj) = raw.as_object_mut()
+        && !obj.contains_key("engineBuild")
+        && let Some(hb) = obj.get("hostBuildId").cloned()
+    {
+        obj.insert("engineBuild".into(), hb);
+    }
+    let value = wire::WireValue::from(raw);
+    let bytes = wire::encode_value(&value);
+    wire::decode(Some(&bytes), "hello").unwrap_or_default()
 }
 
 pub fn og_engine_probe_capture(
@@ -403,22 +415,102 @@ pub fn og_engine_probe_observe(
         .ok()
         .flatten()
         .filter(|a| !a.is_empty());
-    let mut out = member_json(
-        probe,
-        "observe",
-        json!({ "records": records, "types": types.unwrap_or(false) }),
-    );
-    // Each record's kind, from the layouts the game declared.
-    if let (Some(types), Ok(eng)) = (out["types"].as_object_mut(), crate::engine::engine(probe)) {
-        let st = eng.state.borrow();
-        for (name, t) in types.iter_mut() {
-            if let Some(l) = st.layouts.get(name) {
-                t["kind"] = json!(match l.kind {
-                    crate::host::codec::RecordKind::Component => "component",
-                    crate::host::codec::RecordKind::Resource => "resource",
-                    crate::host::codec::RecordKind::Event => "event",
-                });
+    let with_types = types.unwrap_or(false);
+    let mut out = json!({ "tick": 0, "resources": {}, "components": {} });
+    if let Ok(eng) = crate::engine::engine(probe)
+        && let Ok(world) = eng.world()
+    {
+        let mut resources = serde_json::Map::new();
+        let mut components = serde_json::Map::new();
+        let mut type_map = serde_json::Map::new();
+        let query_res = member_json(probe, "query", json!({ "limit": 1024 }));
+        if let Some(rows) = query_res.get("rows").and_then(Value::as_array) {
+            for row in rows {
+                let Some(id) = row.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                if let Some(comps) = row.get("components").and_then(Value::as_object) {
+                    for (name, val) in comps {
+                        let wanted = match &records {
+                            Some(r) => r.contains(name),
+                            None => !name.starts_with("og."),
+                        };
+                        if !wanted {
+                            continue;
+                        }
+                        components
+                            .entry(name.clone())
+                            .or_insert_with(|| Value::Object(serde_json::Map::new()))
+                            .as_object_mut()
+                            .unwrap()
+                            .insert(id.to_owned(), val.clone());
+                    }
+                }
             }
+        }
+        for i in 0..world.type_count() {
+            let sid = og_ecs::SchemaId::from_index(i as u32);
+            let Ok(schema) = world.schema(sid) else {
+                continue;
+            };
+            let wanted = match &records {
+                Some(r) => r.contains(&schema.name),
+                None => !schema.name.starts_with("og."),
+            };
+            if !wanted {
+                continue;
+            }
+            if world.has_resource_id(sid)
+                && let Some(v) = og_probe::resource_json(world, &schema.name)
+            {
+                resources.insert(schema.name.clone(), v);
+            }
+            if with_types {
+                let fields: Vec<Value> = schema
+                    .fields
+                    .iter()
+                    .map(|f| {
+                        json!({
+                            "name": f.name,
+                            "type": f.ty.name(),
+                            "min": f.min,
+                            "max": f.max,
+                            "variants": f.variants,
+                        })
+                    })
+                    .collect();
+                let kind = if resources.contains_key(&schema.name) {
+                    "resource"
+                } else if components.contains_key(&schema.name) {
+                    "component"
+                } else {
+                    "event"
+                };
+                type_map.insert(
+                    schema.name.clone(),
+                    json!({ "kind": kind, "fields": fields }),
+                );
+            }
+        }
+        if with_types {
+            let st = eng.state.borrow();
+            for (name, t) in type_map.iter_mut() {
+                if let Some(l) = st.layouts.get(name) {
+                    t["kind"] = json!(match l.kind {
+                        crate::host::codec::RecordKind::Component => "component",
+                        crate::host::codec::RecordKind::Resource => "resource",
+                        crate::host::codec::RecordKind::Event => "event",
+                    });
+                }
+            }
+        }
+        out = json!({
+            "tick": world.time().tick,
+            "resources": resources,
+            "components": components,
+        });
+        if with_types {
+            out["types"] = Value::Object(type_map);
         }
     }
     out.into()

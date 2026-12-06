@@ -19,6 +19,8 @@ publish = []
 og-api = { path = "../og-api" }
 og-core = { path = "../og-core" }
 og-ecs = { path = "../og-ecs" }
+og-render-data = { path = "../og-render-data" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 miniz_oxide = "0.8"
 
