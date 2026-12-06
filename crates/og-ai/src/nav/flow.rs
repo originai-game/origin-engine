@@ -80,14 +80,24 @@ impl FlowField {
                 if cost[i] == 0 || cost[i] == u64::MAX {
                     continue;
                 }
-                let mut best = (cost[i], NONE);
+                let mut best = (u64::MAX, NONE);
                 for (k, (dx, dy)) in DIRS.iter().enumerate() {
                     if !grid.can_step(x, y, *dx, *dy) {
                         continue;
                     }
-                    let c = cost[((y + dy) * w + x + dx) as usize];
-                    if c < best.0 {
-                        best = (c, k as u8);
+                    let (nx, ny) = (x + dx, y + dy);
+                    let nc = cost[(ny * w + nx) as usize];
+                    if nc == u64::MAX {
+                        continue;
+                    }
+                    let base = if *dx != 0 && *dy != 0 {
+                        crate::nav::grid::DIAG
+                    } else {
+                        crate::nav::grid::ORTHO
+                    } as u64;
+                    let step = nc.saturating_add(base * grid.cost(nx, ny) as u64);
+                    if step < best.0 {
+                        best = (step, k as u8);
                     }
                 }
                 dir[i] = best.1;
@@ -158,5 +168,38 @@ impl FlowField {
         let c = (p - self.origin) / self.cell_size;
         self.cell_dir(c.x.floor() as i32, c.y.floor() as i32)
             .unwrap_or(Vec2::ZERO)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flow_field_avoids_high_cost_cell_adjacent_to_target() {
+        // 5x3 grid, target at (4, 1), mud (cost 100) at (3, 1) directly left of target.
+        // Walking from (2, 1) straight into (3, 1) would incur 100*ORTHO, whereas stepping
+        // diagonally/around through (3, 0) or (3, 2) (cost 1) is much cheaper.
+        let mut grid = Grid::new(5, 3, 1.0, Vec2::ZERO);
+        assert!(grid.set(3, 1, 100));
+        let field = FlowField::build(&grid, &[(4, 1)]);
+
+        // Follow discrete flow directions from (0, 1) to target (4, 1).
+        let (mut x, mut y) = (0i32, 1i32);
+        let mut steps = 0;
+        while (x, y) != (4, 1) {
+            assert!(steps < 20, "flow field should reach target without looping");
+            let d = field.dir[(y * 5 + x) as usize];
+            assert_ne!(d, NONE, "reachable cell ({x}, {y}) must have a direction");
+            let (dx, dy) = DIRS[d as usize];
+            x += dx;
+            y += dy;
+            assert_ne!(
+                (x, y),
+                (3, 1),
+                "flow field steered into high-cost mud cell (3, 1)"
+            );
+            steps += 1;
+        }
     }
 }
