@@ -1,7 +1,7 @@
 //! KTX2 files as sources (`assets/**/*.ktx2`, authored or from another
-//! tool) and as `toktx`'s output: their `KTXorientation` and `KTXswizzle`
-//! metadata honoured, so a cooked texture is always rows top to bottom,
-//! columns left to right, channels as named.
+//! tool): their `KTXorientation` and `KTXswizzle` metadata honoured, so a
+//! cooked texture is always rows top to bottom, columns left to right,
+//! channels as named.
 //!
 //! A KTX2 the runtime can take as it is (Basis ETC1S or UASTC, or RGBA8;
 //! orientation `rd`, swizzle `rgba`, both or either absent; a colour or
@@ -146,26 +146,6 @@ pub fn decode_image(bytes: &[u8]) -> Result<super::texture::Image, String> {
     let (codec, cs) = shape(&info)?;
     let rgba = decode(bytes, &info, codec, cs)?;
     Ok(super::texture::Image {
-        width: info.width,
-        height: info.height,
-        rgba: apply(&rgba, info.width, info.height, o, s),
-    })
-}
-
-/// `toktx`'s output with its metadata honoured: as written when it is
-/// the identity, else decoded, fixed and handed to `encode` again.
-pub fn honour(
-    ktx: Vec<u8>,
-    encode: impl FnOnce(&super::texture::Image) -> Result<Vec<u8>, String>,
-) -> Result<Vec<u8>, String> {
-    let info = ktx2::parse(&ktx)?;
-    let (o, s) = (orientation(&info)?, swizzle(&info)?);
-    if is_identity(o, s) {
-        return Ok(ktx);
-    }
-    let (codec, cs) = shape(&info)?;
-    let rgba = decode(&ktx, &info, codec, cs)?;
-    encode(&super::texture::Image {
         width: info.width,
         height: info.height,
         rgba: apply(&rgba, info.width, info.height, o, s),

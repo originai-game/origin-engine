@@ -1,7 +1,7 @@
 //! A character's parts from its layered art: a PSD's layers, or a folder
 //! of PNGs, each named for a part of the template.
 
-use super::super::{psd, texture};
+use super::super::texture;
 use super::template::Template;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -221,115 +221,59 @@ pub fn read(
 ) -> Result<Art, String> {
     // (part, source, pieces), back to front by the first piece.
     let mut found: Vec<(String, String, Vec<Piece>)> = Vec::new();
-    let width;
-    if !id.to_lowercase().ends_with(".psd") && !id.to_lowercase().ends_with(".psb") {
-        let prefix = format!("{id}/");
-        let files = inputs
-            .keys()
-            .filter_map(|f| f.strip_prefix(&prefix))
-            .collect::<Vec<_>>();
-        if files.is_empty() {
-            return Err(format!(
-                "{id}: no PNG parts in the folder; export each layer as a PNG named for its part (head.png, 01-arm-upper-l.png, ...)"
-            ));
-        }
-        let mut size = None;
-        for f in &files {
-            let path = format!("{id}/{f}");
-            let img = texture::decode(&inputs[&path]).map_err(|e| format!("{path}: {e}"))?;
-            match size {
-                None => size = Some((img.width, img.height, path.clone())),
-                Some((w, h, ref first)) if (w, h) != (img.width, img.height) => {
-                    return Err(format!(
-                        "{path}: {}x{}, not the {w}x{h} of {first}; export every part at the canvas size, untrimmed, so each sits where it is drawn",
-                        img.width, img.height
-                    ));
-                }
-                _ => {}
-            }
-            let name = file_part(f);
-            if t.spec(&name).is_none() {
-                return Err(unknown(&path, &name, t));
-            }
-            if let Some(prev) = found.iter().find(|p| p.0 == name) {
+    let _ = notes;
+    if id.to_lowercase().ends_with(".psd") || id.to_lowercase().ends_with(".psb") {
+        return Err(format!(
+            "{id}: PSD/PSB import was removed; export each layer as an untrimmed canvas-sized PNG in a folder named for its part"
+        ));
+    }
+    let prefix = format!("{id}/");
+    let files = inputs
+        .keys()
+        .filter_map(|f| f.strip_prefix(&prefix))
+        .collect::<Vec<_>>();
+    if files.is_empty() {
+        return Err(format!(
+            "{id}: no PNG parts in the folder; export each layer as a PNG named for its part (head.png, 01-arm-upper-l.png, ...)"
+        ));
+    }
+    let mut size = None;
+    for f in &files {
+        let path = format!("{id}/{f}");
+        let img = texture::decode(&inputs[&path]).map_err(|e| format!("{path}: {e}"))?;
+        match size {
+            None => size = Some((img.width, img.height, path.clone())),
+            Some((w, h, ref first)) if (w, h) != (img.width, img.height) => {
                 return Err(format!(
-                    "{path}: a second `{name}` after {}; merge them into one PNG",
-                    prev.1
+                    "{path}: {}x{}, not the {w}x{h} of {first}; export every part at the canvas size, untrimmed, so each sits where it is drawn",
+                    img.width, img.height
                 ));
             }
-            found.push((
-                name,
-                path,
-                vec![Piece {
-                    left: 0,
-                    top: 0,
-                    width: img.width,
-                    height: img.height,
-                    rgba: img.rgba,
-                }],
+            _ => {}
+        }
+        let name = file_part(f);
+        if t.spec(&name).is_none() {
+            return Err(unknown(&path, &name, t));
+        }
+        if let Some(prev) = found.iter().find(|p| p.0 == name) {
+            return Err(format!(
+                "{path}: a second `{name}` after {}; merge them into one PNG",
+                prev.1
             ));
         }
-        width = size.expect("a file").0;
-    } else {
-        let bytes = inputs
-            .get(id)
-            .ok_or_else(|| format!("'{id}' was not captured"))?;
-        let doc = psd::layers(bytes).map_err(|e| format!("{id}: {e}"))?;
-        width = doc.width;
-        let mut hidden = Vec::new();
-        for l in doc
-            .layers
-            .iter()
-            .filter(|l| l.kind == psd::LayerKind::Pixels)
-        {
-            if l.name.starts_with('_') || l.groups.iter().any(|g| g.starts_with('_')) {
-                continue;
-            }
-            if l.hidden {
-                hidden.push(l.name.clone());
-                continue;
-            }
-            // A group named for a part merges what it holds into that part.
-            let group = l
-                .groups
-                .iter()
-                .map(|g| normalise(g))
-                .find(|g| t.spec(g).is_some());
-            let (name, source) = match &group {
-                Some(g) => (g.clone(), format!("group `{g}` of {id}")),
-                None => (normalise(&l.name), format!("layer `{}` of {id}", l.name)),
-            };
-            if let Some(why) = &l.refusal {
-                return Err(format!("{id}: layer `{}` {why}", l.name));
-            }
-            if t.spec(&name).is_none() {
-                return Err(unknown(&format!("{id}: layer `{}`", l.name), &name, t));
-            }
-            let piece = Piece {
-                left: l.left,
-                top: l.top,
-                width: l.width,
-                height: l.height,
-                rgba: l.rgba.clone(),
-            };
-            match found.iter_mut().find(|p| p.0 == name) {
-                Some(p) if group.is_some() && p.1 == source => p.2.push(piece),
-                Some(p) => {
-                    return Err(format!(
-                        "{id}: layer `{}` is a second `{name}` beside {}; merge them (Layer › Merge Layers) or put them in one group named `{name}`",
-                        l.name, p.1
-                    ));
-                }
-                None => found.push((name, source, vec![piece])),
-            }
-        }
-        if !hidden.is_empty() {
-            notes.push(format!(
-                "{id}: hidden layers left out: {}",
-                hidden.join(", ")
-            ));
-        }
+        found.push((
+            name,
+            path,
+            vec![Piece {
+                left: 0,
+                top: 0,
+                width: img.width,
+                height: img.height,
+                rgba: img.rgba,
+            }],
+        ));
     }
+    let width = size.expect("a file").0;
     let mut parts = Vec::new();
     for (name, source, pieces) in found {
         let Some((left, top, w, h, rgba)) = flatten(&pieces) else {

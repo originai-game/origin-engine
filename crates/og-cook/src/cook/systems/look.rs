@@ -653,7 +653,7 @@ fn lay_mood(base: &LookFile, mood: &str, keys: &[&str]) -> Result<LookFile, Stri
 /// What a handle column takes: the asset kinds by extension (for `@` built-ins).
 fn handle_extensions(column: &str) -> Option<&'static [&'static str]> {
     Some(match column {
-        "Texture" => &["png", "jpg", "jpeg", "webp", "tga", "psd", "dds"],
+        "Texture" => &["png", "jpg", "jpeg", "webp"],
         "Lut" => &["cube"],
         "Palette" => &["hex", "gpl"],
         "EnvironmentMap" | "Post" => &[],

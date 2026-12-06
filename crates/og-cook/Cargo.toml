@@ -13,9 +13,8 @@ default = ["cook", "basis", "transcode"]
 # og-render (og-bundle's `transcode`).
 transcode = ["og-bundle/transcode"]
 # The cook itself (native only): importers, encoders, the incremental manifest.
-cook = ["og-bundle/source", "dep:og-net", "og-core/source", "og-anim/source", "og-render-data/bake", "dep:og-generation", "dep:og-api", "dep:og-idl", "dep:og-worldgen", "dep:og-audio", "dep:resvg", "dep:blake3", "dep:og-story", "dep:og-i18n", "og-ai/bake", "og-ai/source", "dep:gltf", "og-render-data/gltf", "dep:image", "dep:image_dds", "dep:draco-core", "dep:meshopt", "dep:mikktspace", "dep:fdsm", "dep:ttf-parser", "dep:skera", "dep:read-fonts", "dep:icu_locale", "dep:icu_properties", "dep:skrifa", "dep:hound", "dep:symphonia", "dep:opus-pure", "dep:ruzstd", "dep:serde", "dep:serde_json", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_parser", "dep:oxc_span", "dep:nalgebra", "dep:og-ui-next", "dep:og-text", "dep:og-css", "dep:naga", "dep:og-records", "og-timeline/import", "dep:og-shape", "dep:og-shape-formats", "dep:og-video", "dep:ufbx", "dep:libm", "dep:og-bake", "dep:oxc_codegen", "dep:oxc_semantic", "dep:oxc_transformer", "dep:rquickjs", "dep:tempfile"]
-# Encode textures with the basis-universal crate (a default). Without it the
-# cook looks for KTX-Software's `toktx` on PATH.
+cook = ["og-bundle/source", "og-bundle/basis", "dep:basis-universal", "dep:og-net", "og-core/source", "og-anim/source", "og-render-data/bake", "dep:og-generation", "dep:og-api", "dep:og-idl", "dep:og-worldgen", "dep:og-audio", "dep:resvg", "dep:blake3", "dep:og-story", "dep:og-i18n", "og-ai/bake", "og-ai/source", "dep:gltf", "og-render-data/gltf", "dep:image", "dep:draco-core", "dep:meshopt", "dep:mikktspace", "dep:fdsm", "dep:ttf-parser", "dep:skera", "dep:read-fonts", "dep:icu_locale", "dep:icu_properties", "dep:skrifa", "dep:hound", "dep:symphonia", "dep:opus-pure", "dep:ruzstd", "dep:serde", "dep:serde_json", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_parser", "dep:oxc_span", "dep:nalgebra", "dep:og-ui-next", "dep:og-text", "dep:og-css", "dep:naga", "dep:og-records", "og-timeline/import", "dep:og-shape", "dep:og-shape-formats", "dep:og-video", "dep:libm", "dep:og-bake", "dep:oxc_codegen", "dep:oxc_semantic", "dep:oxc_transformer", "dep:rquickjs", "dep:tempfile"]
+# Built-in Basis Universal texture encoder.
 basis = ["og-bundle/basis", "dep:basis-universal", "dep:ruzstd"]
 
 [dependencies]
@@ -87,13 +86,10 @@ miniz_oxide = "0.8"
 basis-universal = { version = "0.3.1", optional = true }
 ruzstd = { version = "0.9.1", optional = true }
 gltf = { workspace = true, optional = true }
-# EXR heightmaps for terrains (`exr`), WebP and TGA texture sources
-# (`webp`, `tga`; a glTF's `EXT_texture_webp` images), animated GIF, WebP
-# and APNG flipbook sources (`gif`, `webp`, png's APNG), beside the
-# workspace's PNG and JPEG. The cook only: the wasm never decodes these.
-image = { workspace = true, optional = true, features = ["exr", "hdr", "webp", "tga", "gif"] }
-# DDS texture sources (BC1 to BC7 and the uncompressed formats, pure Rust).
-image_dds = { version = "0.7.2", default-features = false, features = ["ddsfile", "image"], optional = true }
+# EXR/HDR heightmaps and skyboxes (`exr`, `hdr`), WebP texture sources (`webp`;
+# glTF `EXT_texture_webp`), animated GIF, WebP and APNG flipbook sources (`gif`,
+# `webp`), beside the workspace's PNG and JPEG. The cook only: the wasm never decodes these.
+image = { workspace = true, optional = true, features = ["exr", "hdr", "webp", "gif"] }
 # glTF `KHR_draco_mesh_compression`: a pure-Rust Draco decoder, byte
 # compatible with Google's (draco 1.5.7); no `unsafe`. The cook only.
 draco-core = { version = "2.3.3", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"], optional = true }
@@ -134,10 +130,6 @@ nalgebra = { version = "0.34.1", optional = true }
 # The cook compiles material shaders for every back end (WGSL in; SPIR-V
 # and MSL out), as wgpu would at load.
 naga = { version = "30.0.1", optional = true, features = ["wgsl-in", "msl-out", "spv-out", "hlsl-out"] }
-# FBX (binary and ASCII, 3000 to 7700) and OBJ with its .mtl, read into a
-# glTF binary the model cook takes (`cook/formats/fbx.rs`): ufbx, one C99 file
-# compiled by `cc`, MIT or Unlicense. The cook only, never the wasm.
-ufbx = { version = "0.11.5", optional = true }
 # `type vfx2d`: the Forge renderer's f64 Math, the same on every host
 # (never the host's libm).
 libm = { version = "0.2.16", optional = true }

@@ -1002,7 +1002,7 @@ impl Strings {
 
 pub(crate) static MODEL: KindDef = KindDef {
     name: "model",
-    extensions: &["glb", "gltf", "vox", "fbx", "obj"],
+    extensions: &["glb", "gltf", "vox"],
     by_content: false,
     streams: true,
     plan: plan_model,
@@ -1641,12 +1641,6 @@ impl Job for GltfTextureJob<'_> {
                         (b, notes)
                     },
                 );
-            }
-            if t.cutout.is_some() && t.mipmaps && (t.force_toktx || !cfg!(feature = "basis")) {
-                notes.push(format!(
-                        "{id}: a cut-out with toktx's own mips (the basis-universal encoder, og-cook's `basis` \
-                         feature, makes the ones that keep its coverage)"
-                    ));
             }
             texture::cook(&img, k, &t, stamp).map(|b| (b, notes))
         };

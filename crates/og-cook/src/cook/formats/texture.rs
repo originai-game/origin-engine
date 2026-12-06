@@ -1,10 +1,6 @@
 //! Images → KTX2 Basis Universal texture blobs: ETC1S (BasisLZ) for colour,
-//! UASTC (+ Zstandard) for normals and linear data, with a full mip chain.
-//!
-//! The encoder is the basis-universal crate (basisu 1.16) when og-cook is
-//! built with the `basis` feature; otherwise KTX-Software's `toktx` found on
-//! PATH. With neither, texture cooking fails with a message naming both:
-//! a texture is never passed through uncompressed.
+//! UASTC (+ Zstandard) for normals and linear data, with a full mip chain,
+//! encoded with the built-in `basis-universal` crate (basisu 1.16).
 
 use super::{
     Action, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, Split,
@@ -24,12 +20,8 @@ pub struct Image {
     pub rgba: Vec<u8>,
 }
 
-/// Decodes a source image to RGBA8, by its bytes: PNG, JPEG, WebP, KTX2
-/// (Basis or RGBA8, `KTXorientation` and `KTXswizzle` honoured), DDS (BC1
-/// to BC7 and the uncompressed formats; level 0, layer 0), PSD (the
-/// flattened composite the file stores, 8 or 16 bits, RGB, greyscale or
-/// CMYK) and TGA, the one without a signature (tried when nothing else
-/// matches).
+/// Decodes a source image to RGBA8, by its bytes: PNG, JPEG, WebP, SVG, and
+/// KTX2 (Basis or RGBA8, `KTXorientation` and `KTXswizzle` honoured).
 pub fn decode(bytes: &[u8]) -> Result<Image, String> {
     if std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg")) {
         // `currentColor` is white, the tint, as in a cooked vector: a
@@ -74,23 +66,7 @@ pub fn decode(bytes: &[u8]) -> Result<Image, String> {
     if bytes.starts_with(super::model::FLAT_PACK) {
         return super::model::decode_flat(bytes);
     }
-    if bytes.starts_with(b"DDS ") {
-        let dds = image_dds::ddsfile::Dds::read(bytes).map_err(|e| format!("DDS: {e}"))?;
-        let rgba = image_dds::image_from_dds(&dds, 0).map_err(|e| format!("DDS: {e}"))?;
-        return Ok(Image {
-            width: rgba.width(),
-            height: rgba.height(),
-            rgba: rgba.into_raw(),
-        });
-    }
-    if bytes.starts_with(b"8BPS") {
-        return super::psd::composite(bytes);
-    }
-    let img = match image::guess_format(bytes) {
-        Ok(_) => image::load_from_memory(bytes),
-        Err(_) => image::load_from_memory_with_format(bytes, image::ImageFormat::Tga),
-    }
-    .map_err(|e| format!("image: {e}"))?;
+    let img = image::load_from_memory(bytes).map_err(|e| format!("image: {e}"))?;
     let rgba = img.to_rgba8();
     Ok(Image {
         width: rgba.width(),
@@ -272,32 +248,11 @@ pub fn head(whole: &[u8], stamp: u64) -> Result<Vec<u8>, CookError> {
 }
 
 /// Which encoder cooks textures, for the stamp and the report.
-pub fn encoder_name(opts: &TextureOptions) -> Result<String, CookError> {
-    #[cfg(feature = "basis")]
-    if !opts.force_toktx {
-        return Ok(
-            "basisu 1.16 (basis-universal crate, UASTC level as set, SSE colour distance fixed, fp-contract=off)".into(),
-        );
-    }
-    let _ = opts;
-    toktx_version().map(|v| format!("toktx {v}"))
-}
-
-fn toktx_version() -> Result<String, CookError> {
-    match std::process::Command::new("toktx").arg("--version").output() {
-        // toktx 4 prints its version on stderr.
-        Ok(out) => Ok(format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout).trim(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        )),
-        Err(_) => Err(CookError(
-            "texture cooking needs a Basis Universal encoder: build og-cook with its `basis` feature (the default), \
-             or install KTX-Software's `toktx` (https://github.com/KhronosGroup/KTX-Software/releases) on PATH; \
-             `og doctor` checks for both"
-                .into(),
-        )),
-    }
+pub fn encoder_name(_opts: &TextureOptions) -> Result<String, CookError> {
+    Ok(
+        "basisu 1.16 (basis-universal crate, UASTC level as set, SSE colour distance fixed, fp-contract=off)"
+            .into(),
+    )
 }
 
 /// A level of [`dilate_transparent`]'s pyramid: width, height, colours and
@@ -763,80 +718,6 @@ fn encode_basisu(
     Ok(c.basis_file().to_vec())
 }
 
-fn encode_toktx(img: &Image, k: u32, opts: &TextureOptions) -> Result<Vec<u8>, String> {
-    toktx_version().map_err(|e| e.0)?;
-    // One directory per encode: two textures of one size cook at once.
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "og-cook-toktx-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let (src, dst) = (dir.join("in.png"), dir.join("out.ktx2"));
-    image::save_buffer(
-        &src,
-        &img.rgba,
-        img.width,
-        img.height,
-        image::ColorType::Rgba8,
-    )
-    .map_err(|e| e.to_string())?;
-    let mut cmd = std::process::Command::new("toktx");
-    cmd.arg("--t2");
-    if !opts.uastc(k) {
-        cmd.args([
-            "--encode",
-            "etc1s",
-            "--clevel",
-            "1",
-            "--qlevel",
-            &opts.etc1s_quality.to_string(),
-        ]);
-    } else {
-        cmd.args([
-            "--encode",
-            "uastc",
-            "--uastc_quality",
-            &opts.uastc_level.to_string(),
-        ]);
-        if let Some(rdo) = opts.uastc_rdo {
-            cmd.args(["--uastc_rdo_l", &rdo.to_string()]);
-        }
-        if opts.zstd {
-            cmd.args(["--zcmp", "3"]);
-        }
-    }
-    // `cook` supplies either xyz/y or the ETC1S normal-mode xxx/y layout.
-    cmd.args([
-        "--assign_oetf",
-        if k == kind::COLOR { "srgb" } else { "linear" },
-    ]);
-    if opts.mipmaps {
-        cmd.arg("--genmipmap");
-    }
-    cmd.arg(&dst).arg(&src);
-    let out = cmd.output().map_err(|e| format!("toktx: {e}"))?;
-    let result = if out.status.success() {
-        std::fs::read(&dst).map_err(|e| e.to_string())
-    } else {
-        Err(format!(
-            "toktx failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))
-    };
-    let _ = std::fs::remove_dir_all(&dir);
-    result
-}
-
-/// `toktx`'s KTX2 with its `KTXorientation` and `KTXswizzle` honoured
-/// (`ktx2_source::honour`: re-encoded flipped and swizzled when not the
-/// identity).
-fn toktx(img: &Image, k: u32, opts: &TextureOptions) -> Result<Vec<u8>, String> {
-    let ktx = encode_toktx(img, k, opts)?;
-    super::ktx2_source::honour(ktx, |fixed| encode_toktx(fixed, k, opts))
-}
-
 /// Cooks an image into a texture blob.
 pub fn cook(img: &Image, k: u32, opts: &TextureOptions, stamp: u64) -> Result<Vec<u8>, CookError> {
     cook_oriented(img, k, opts, stamp, 1)
@@ -872,10 +753,6 @@ pub fn cook_roughness(
     let (first, levels, note) = spread::fold(rough, normal, scale, factor);
     let note = if !opts.mipmaps {
         "no mips, so no normal map spread to fold into its roughness".to_string()
-    } else if opts.force_toktx || !cfg!(feature = "basis") {
-        "toktx's own mips: the normal map's spread is not folded into its roughness (the \
-         basis-universal encoder, og-cook's `basis` feature, folds it)"
-            .to_string()
     } else {
         note
     };
@@ -987,19 +864,9 @@ fn cook_with(
         }
         None => img,
     };
-    #[cfg(feature = "basis")]
-    let ktx = if opts.force_toktx {
-        toktx(img, k, opts)
-    } else {
-        encode_basisu(img, k, opts, levels)
-            .and_then(|basis| ktx2::from_basis(&basis, srgb, opts.zstd, crate::format::KTX_WRITER))
-    };
-    #[cfg(not(feature = "basis"))]
-    let ktx = {
-        let _ = levels;
-        toktx(img, k, opts)
-    };
-    let ktx = ktx.map_err(CookError)?;
+    let ktx = encode_basisu(img, k, opts, levels)
+        .and_then(|basis| ktx2::from_basis(&basis, srgb, opts.zstd, crate::format::KTX_WRITER))
+        .map_err(CookError)?;
     let info = ktx2::parse(&ktx)
         .map_err(|e| CookError(format!("the encoder wrote an invalid KTX2: {e}")))?;
     let meta = TextureMeta {
@@ -1031,9 +898,7 @@ fn cook_with(
 /// An image file, a `.ktx2` as it is, or a sprite's 2D normal map.
 pub(crate) static TEXTURE: KindDef = KindDef {
     name: "texture",
-    extensions: &[
-        "png", "jpg", "jpeg", "ktx2", "webp", "tga", "psd", "dds", "svg",
-    ],
+    extensions: &["png", "jpg", "jpeg", "ktx2", "webp", "svg"],
     by_content: true,
     streams: true,
     plan: plan_texture,

@@ -45,15 +45,10 @@ pub struct PlaceDesc {
 /// The import options as a plain read and a [`Place`] that turns as they
 /// would, merged into `place`.
 pub fn plain_and_place(
-    format: &str,
+    _format: &str,
     import: &Import,
     place: &Place,
 ) -> Result<(Import, Place), Failure> {
-    if format == "fbx" && import.turns() {
-        return Err(Failure::Usage(
-            "up, front and z_up are for OBJ and glTF; an FBX file says its axes".into(),
-        ));
-    }
     let (plain, up, front) = import.as_turn().map_err(failed)?;
     if up.is_some() && (place.up.is_some() || place.front.is_some()) {
         return Err(Failure::Usage(

@@ -15,10 +15,10 @@
 //!   (normalised ones divided as glTF says), so every later reader sees
 //!   floats; a gltfpack file's dequantisation in its node transforms and
 //!   `KHR_texture_transform` is the file's own and stays.
-//! - `KHR_texture_basisu`, `EXT_texture_webp`, `MSFT_texture_dds`: a
+//! - `KHR_texture_basisu`, `EXT_texture_webp`: a
 //!   texture whose image is only in the extension takes it as its source
 //!   (one with a `source` keeps it: the fallback is the original's
-//!   quality); the texture cook decodes KTX2, WebP and DDS.
+//!   quality); the texture cook decodes KTX2 and WebP.
 //! - `KHR_animation_pointer` onto `KHR_node_visibility` ([`super::pointer_visibility`]).
 //!
 //! Nothing is renumbered: accessors, views and buffers are only appended,
@@ -37,7 +37,6 @@ pub const READ: &[&str] = &[
     "KHR_mesh_quantization",
     "KHR_texture_basisu",
     "EXT_texture_webp",
-    "MSFT_texture_dds",
     "KHR_texture_transform",
     "KHR_materials_unlit",
     "KHR_lights_punctual",
@@ -184,10 +183,10 @@ pub(crate) fn plain_with(
     })
 }
 
-/// A texture's image from `KHR_texture_basisu`, `EXT_texture_webp` or
-/// `MSFT_texture_dds` when it has no `source` of its own.
+/// A texture's image from `KHR_texture_basisu` or `EXT_texture_webp` when it
+/// has no `source` of its own.
 fn texture_sources(json: &mut Value) {
-    const IMAGES: [&str; 3] = ["KHR_texture_basisu", "EXT_texture_webp", "MSFT_texture_dds"];
+    const IMAGES: [&str; 2] = ["KHR_texture_basisu", "EXT_texture_webp"];
     let Some(textures) = json.get_mut("textures").and_then(Value::as_array_mut) else {
         return;
     };

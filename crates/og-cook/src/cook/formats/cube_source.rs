@@ -18,7 +18,6 @@
 //! | 106 | `R32G32B32_SFLOAT` | floats |
 //! | 123 | `E5B9G9R9_UFLOAT_PACK32` | RGB9E5, og-render's encoding |
 //! | 122 | `B10G11R11_UFLOAT_PACK32` | packed 11/11/10-bit floats |
-//! | 143, 144 | `BC6H_UFLOAT_BLOCK`, `BC6H_SFLOAT_BLOCK` | [`super::bc6h`], at cook time |
 //!
 //! with no supercompression, Zstandard (scheme 2) or zlib (scheme 3). A
 //! negative texel (signed formats) is light that cannot be: it reads as 0;
@@ -26,16 +25,25 @@
 //! position. A file whose `KTXorientation` is not `rd` (x right, y down)
 //! is refused: a cube map's faces have one orientation.
 
-use super::bc6h;
-
 pub const VK_R16G16B16_SFLOAT: u32 = 90;
 pub const VK_R16G16B16A16_SFLOAT: u32 = 97;
 pub const VK_R32G32B32_SFLOAT: u32 = 106;
 pub const VK_R32G32B32A32_SFLOAT: u32 = 109;
 pub const VK_B10G11R11_UFLOAT_PACK32: u32 = 122;
 pub const VK_E5B9G9R9_UFLOAT_PACK32: u32 = 123;
-pub const VK_BC6H_UFLOAT_BLOCK: u32 = 143;
-pub const VK_BC6H_SFLOAT_BLOCK: u32 = 144;
+
+/// Decodes an IEEE 754 binary16 half float to `f32`.
+fn half(h: u16) -> f32 {
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let exp = (h >> 10) & 0x1f;
+    let man = f32::from(h & 0x3ff);
+    sign * match exp {
+        0 => man * 2f32.powi(-24),
+        31 if man == 0.0 => f32::INFINITY,
+        31 => f32::NAN,
+        e => (1.0 + man / 1024.0) * 2f32.powi(i32::from(e) - 15),
+    }
+}
 
 /// A decoded cube map: six `size` x `size` faces of linear RGB, face after
 /// face in og-render's order.
@@ -57,8 +65,6 @@ pub fn format_name(vk_format: u32) -> Option<&'static str> {
         VK_R32G32B32A32_SFLOAT => "RGBA32F",
         VK_B10G11R11_UFLOAT_PACK32 => "B10G11R11",
         VK_E5B9G9R9_UFLOAT_PACK32 => "RGB9E5",
-        VK_BC6H_UFLOAT_BLOCK => "BC6H unsigned",
-        VK_BC6H_SFLOAT_BLOCK => "BC6H signed",
         _ => return None,
     })
 }
@@ -108,7 +114,7 @@ fn header(bytes: &[u8]) -> Result<Header, String> {
     let supercompression = u32_at(bytes, 44)?;
     let format = format_name(vk_format).ok_or_else(|| {
         format!(
-            "vkFormat {vk_format} is not an HDR cube map format the cook decodes (RGBA16F, RGB16F, RGBA32F, RGB32F, RGB9E5, B10G11R11 or BC6H)"
+            "vkFormat {vk_format} is not an HDR cube map format the cook decodes (RGBA16F, RGB16F, RGBA32F, RGB32F, RGB9E5 or B10G11R11)"
         )
     })?;
     if faces != 6 {
@@ -210,7 +216,6 @@ fn read_level(bytes: &[u8], h: &Header, k: u32) -> Result<Vec<f32>, String> {
     let texels = n * n;
     let mut rgb = vec![0f32; 6 * texels * 3];
     let face_bytes = match vk_format {
-        VK_BC6H_UFLOAT_BLOCK | VK_BC6H_SFLOAT_BLOCK => n.div_ceil(4) * n.div_ceil(4) * 16,
         VK_R16G16B16_SFLOAT => texels * 6,
         VK_R16G16B16A16_SFLOAT => texels * 8,
         VK_R32G32B32_SFLOAT => texels * 12,
@@ -227,46 +232,26 @@ fn read_level(bytes: &[u8], h: &Header, k: u32) -> Result<Vec<f32>, String> {
     for face in 0..6 {
         let src = &data[face * face_bytes..(face + 1) * face_bytes];
         let dst = &mut rgb[face * texels * 3..(face + 1) * texels * 3];
-        let h = |at: usize| bc6h::half(u16::from_le_bytes([src[at], src[at + 1]]));
+        let h = |at: usize| half(u16::from_le_bytes([src[at], src[at + 1]]));
         let f = |at: usize| f32::from_le_bytes(src[at..at + 4].try_into().expect("4 bytes"));
         let w = |at: usize| u32::from_le_bytes(src[at..at + 4].try_into().expect("4 bytes"));
-        match vk_format {
-            VK_BC6H_UFLOAT_BLOCK | VK_BC6H_SFLOAT_BLOCK => {
-                let blocks = n.div_ceil(4);
-                for by in 0..blocks {
-                    for bx in 0..blocks {
-                        let at = (by * blocks + bx) * 16;
-                        let block: &[u8; 16] = src[at..at + 16].try_into().expect("16 bytes");
-                        let t = bc6h::decode_block(block, vk_format == VK_BC6H_SFLOAT_BLOCK);
-                        for (i, c) in t.iter().enumerate() {
-                            let (x, y) = (bx * 4 + i % 4, by * 4 + i / 4);
-                            if x < n && y < n {
-                                dst[(y * n + x) * 3..(y * n + x) * 3 + 3].copy_from_slice(c);
-                            }
-                        }
-                    }
+        for i in 0..texels {
+            let c = match vk_format {
+                VK_R16G16B16_SFLOAT => [h(i * 6), h(i * 6 + 2), h(i * 6 + 4)],
+                VK_R16G16B16A16_SFLOAT => [h(i * 8), h(i * 8 + 2), h(i * 8 + 4)],
+                VK_R32G32B32_SFLOAT => [f(i * 12), f(i * 12 + 4), f(i * 12 + 8)],
+                VK_R32G32B32A32_SFLOAT => [f(i * 16), f(i * 16 + 4), f(i * 16 + 8)],
+                VK_E5B9G9R9_UFLOAT_PACK32 => og_render_data::rgb9e5_decode(w(i * 4)),
+                _ => {
+                    let v = w(i * 4);
+                    [
+                        small_float(v & 0x7ff, 6),
+                        small_float((v >> 11) & 0x7ff, 6),
+                        small_float(v >> 22, 5),
+                    ]
                 }
-            }
-            _ => {
-                for i in 0..texels {
-                    let c = match vk_format {
-                        VK_R16G16B16_SFLOAT => [h(i * 6), h(i * 6 + 2), h(i * 6 + 4)],
-                        VK_R16G16B16A16_SFLOAT => [h(i * 8), h(i * 8 + 2), h(i * 8 + 4)],
-                        VK_R32G32B32_SFLOAT => [f(i * 12), f(i * 12 + 4), f(i * 12 + 8)],
-                        VK_R32G32B32A32_SFLOAT => [f(i * 16), f(i * 16 + 4), f(i * 16 + 8)],
-                        VK_E5B9G9R9_UFLOAT_PACK32 => og_render_data::rgb9e5_decode(w(i * 4)),
-                        _ => {
-                            let v = w(i * 4);
-                            [
-                                small_float(v & 0x7ff, 6),
-                                small_float((v >> 11) & 0x7ff, 6),
-                                small_float(v >> 22, 5),
-                            ]
-                        }
-                    };
-                    dst[i * 3..i * 3 + 3].copy_from_slice(&c);
-                }
-            }
+            };
+            dst[i * 3..i * 3 + 3].copy_from_slice(&c);
         }
         if let Some(i) = dst.iter().position(|v| !v.is_finite()) {
             let t = i / 3;

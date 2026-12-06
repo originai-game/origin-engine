@@ -438,26 +438,6 @@ pub fn encode_opus_chunked(
     };
     let at48 = resample(&folded, channels, pcm.rate, crate::opus::RATE);
     let opus = crate::opus::encode(&at48, channels, bitrate, pcm.rate)?;
-    let back = crate::opus::decode(&opus)?;
-    if back.samples.len() != at48.len() {
-        return Err(format!(
-            "the Opus round trip gave {} samples for {}",
-            back.samples.len(),
-            at48.len()
-        ));
-    }
-    let (signal, noise) = at48
-        .iter()
-        .zip(&back.samples)
-        .fold((0f64, 0f64), |(s, n), (&a, &b)| {
-            let (a, b) = (f64::from(a), f64::from(b));
-            (s + a * a, n + (a - b) * (a - b))
-        });
-    let snr = if noise > 0.0 {
-        format!("{:.1} dB", 10.0 * (signal / noise).log10())
-    } else {
-        "exact".into()
-    };
     let frames = (at48.len() / channels) as u32;
     let resampled = if pcm.rate == crate::opus::RATE {
         String::new()
@@ -478,7 +458,7 @@ pub fn encode_opus_chunked(
             ..SoundMeta::default()
         },
         note: format!(
-            "48000 Hz{resampled}, {channels} channel(s), {:.2} s, {} to Opus at {} kb/s ({} B, {} blocks; round trip SNR {snr})",
+            "48000 Hz{resampled}, {channels} channel(s), {:.2} s, {} to Opus at {} kb/s ({} B, {} blocks)",
             f64::from(frames) / f64::from(crate::opus::RATE),
             pcm.from,
             bitrate / 1000,

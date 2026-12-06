@@ -706,23 +706,7 @@ fn import_source(
             }
         }
     }
-    // An FBX or OBJ is a model: read by ufbx and written as a glTF
-    // binary here (`fbx.rs`), so the rest of the cook sees a .glb; the
-    // files it read beside the glb's own (an OBJ's .mtl, the sources
-    // of packed images) join its hash and are consumed with it.
-    let mut imported = None;
-    if s.kind == &crate::cook::model::MODEL && fbx::handles(&extension) {
-        match fbx::to_glb_with(&s.bytes, &s.path, &extension, &read) {
-            Ok(i) => {
-                s.bytes = i.glb;
-                imported = Some((i.read, i.notes));
-            }
-            Err(e) => {
-                s.error = Some(e);
-                return None;
-            }
-        }
-    }
+    let mut imported: Option<(Vec<(String, Vec<u8>)>, Vec<String>)> = None;
     // Checked declarations write native geometry directly to glTF.
     if let Some(model) = &authored {
         match model.glb(0, og_shape::generators::Canopy::Leaves) {

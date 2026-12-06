@@ -4,9 +4,7 @@ use super::*;
 
 pub mod anim;
 pub mod audio;
-pub mod bc6h;
 pub mod cube_source;
-pub mod fbx;
 pub(super) mod font;
 pub(super) mod font_pack;
 pub(crate) mod geometry;
@@ -18,7 +16,6 @@ pub mod model_text;
 pub(super) mod motion;
 pub(super) mod normal2d;
 pub mod prefab;
-pub(super) mod psd;
 pub(super) mod scene;
 pub mod sfx;
 pub(super) mod sway2d;

@@ -48,13 +48,12 @@ pub enum Input {
     /// Nothing given.
     #[default]
     None,
-    /// A program (`.json`) or a mesh file (`.glb`, `.gltf`, `.obj`,
-    /// `.fbx`).
+    /// A program (`.json`) or a mesh file (`.glb`, `.gltf`).
     Path(PathBuf),
 }
 
 /// The extensions read as meshes.
-pub const MESH_EXTENSIONS: [&str; 4] = ["glb", "gltf", "obj", "fbx"];
+pub const MESH_EXTENSIONS: [&str; 2] = ["glb", "gltf"];
 
 /// A path's extension, lower case ("" if none).
 pub fn extension(p: &Path) -> String {
@@ -250,16 +249,6 @@ pub(crate) fn mesh_bytes(
     bytes: Vec<u8>,
     d: &Import,
 ) -> Result<Mesh, Failure> {
-    #[cfg_attr(target_arch = "wasm32", expect(unused_mut))]
-    let mut bytes = bytes;
-    #[cfg(not(target_arch = "wasm32"))]
-    if extension(path) == "fbx" {
-        // FBX has one reader, the cook's ufbx import: as glTF from here
-        // on (Y up, metres; the file's own axes and unit applied).
-        bytes = og_cook::cook::fbx::to_glb(&bytes, path, "fbx")
-            .map_err(Failure::Failed)?
-            .glb;
-    }
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let resolve = |uri: &str| -> Result<Vec<u8>, String> {
         files.read(&dir.join(uri)).map_err(|e| e.to_string())

@@ -700,10 +700,11 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                     .unwrap_or("")
                     .to_ascii_lowercase();
                 let import_kind = match extension.as_str() {
-                    "png" | "jpg" | "jpeg" | "webp" | "avif" | "svg" | "ktx2" | "hdr" | "exr"
-                    | "psd" | "tga" | "dds" => "texture",
+                    "png" | "jpg" | "jpeg" | "webp" | "avif" | "svg" | "ktx2" | "hdr" | "exr" => {
+                        "texture"
+                    }
                     "gif" => "flipbook",
-                    "glb" | "gltf" | "obj" | "fbx" | "vox" => "model",
+                    "glb" | "gltf" | "vox" => "model",
                     "wav" | "ogg" | "mp3" | "flac" | "opus" => "sound",
                     "mp4" | "webm" | "mov" => "video",
                     _ => {

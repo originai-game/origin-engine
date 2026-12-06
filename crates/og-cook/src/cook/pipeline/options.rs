@@ -184,8 +184,6 @@ pub struct TextureOptions {
     /// Zstandard supercompression of UASTC levels.
     pub zstd: bool,
     pub mipmaps: bool,
-    /// Encode with `toktx` even when the basis-universal crate is built in.
-    pub force_toktx: bool,
     /// Encode colour textures as UASTC (without ETC1S 4x4 block colour loss on
     /// foliage, bark and stone detail). On by default; project.ts's
     /// `cook { color_textures etc1s }` or `publish { color_textures etc1s }` can
@@ -199,7 +197,7 @@ pub struct TextureOptions {
     /// `keep_coverage`, so each level keeps at least the share of texels at or above the cut-off that the
     /// first has, where the encoder's own filter spreads a card's alpha into the transparent texels around it
     /// until minified levels fall under the cut-off. Set per texture by the cook (execute.rs), not a project
-    /// setting; through the basis-universal encoder only (toktx makes its own mips).
+    /// setting; through the basis-universal encoder.
     pub cutout: Option<u8>,
 }
 
@@ -213,7 +211,6 @@ impl Default for TextureOptions {
             uastc_rdo: Some(1.0),
             zstd: true,
             mipmaps: true,
-            force_toktx: false,
             color_uastc: true,
             data_etc1s: false,
             cutout: None,
