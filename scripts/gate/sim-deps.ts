@@ -11,9 +11,26 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 
-const SIMULATION = ["og-core", "og-ecs", "og-lanes", "og-physics", "og-physics-data", "og-anim", "og-ai",
-  "og-input", "og-play", "og-story", "og-tween", "og-timeline"];
-const FORBIDDEN = new Set(["og-render", "og-gpu", "og-ui-paint", "wgpu", "wgpu-core", "wgpu-hal"]);
+const SIMULATION = [
+  "og-core",
+  "og-ecs",
+  "og-lanes",
+  "og-physics",
+  "og-physics-data",
+  "og-anim",
+  "og-ai",
+  "og-input",
+  "og-play",
+  "og-story",
+  "og-tween",
+  "og-timeline",
+  "og-tilemap",
+  "og-net",
+  "og-shared",
+  "og-worldgen",
+  "og-generation",
+];
+const FORBIDDEN = new Set(["og-render", "og-gpu", "og-ui-paint", "og-ui-next", "wgpu", "wgpu-core", "wgpu-hal"]);
 // `crate feature`: an opt-in GPU path the simulation never reads. og-anim's
 // `motion` runs pose inference (presentation) on wgpu compute.
 const ALLOWED = new Set(["og-anim motion"]);
