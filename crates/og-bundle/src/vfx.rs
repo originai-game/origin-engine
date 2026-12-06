@@ -184,8 +184,9 @@ pub enum VfxKind {
         /// Metres tall; the width follows the frame.
         size: f32,
         color: [f32; 4],
-        /// A glow adds (an additive sprite); every other look is alpha
-        /// blended.
+        /// A glow adds (an additive sprite, exposed and tone mapped with
+        /// the scene as light is); every other look is alpha blended and
+        /// keeps the colours it was drawn in.
         look: FxLook,
     },
 }

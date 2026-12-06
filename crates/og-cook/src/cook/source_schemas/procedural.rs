@@ -1050,6 +1050,7 @@ pub enum VfxNode {
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         size: Option<f32>,
         color: Option<[f32; 4]>,
+        /// alpha (the default) lays the drawing over the scene in the colours it was drawn in, outside exposure, bloom, fog and the tone curve; additive adds it as light, exposed and tone mapped with the scene.
         blend: Option<SpriteBlend>,
     },
 }

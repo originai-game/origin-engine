@@ -815,6 +815,7 @@ fn flipbook_part(
         look.hue,
     );
     let size = size * look.scale * fx.amount(element, values);
+    let adds = matches!(fx_look, FxLook::Emissive { opacity, .. } if *opacity < 0.5);
     let mut sprite = json!({
         "texture": texture,
         "width": size * aspect,
@@ -822,7 +823,11 @@ fn flipbook_part(
         "facing": if look.layer.is_some() { "none" } else { "camera" },
         "color": { "r": c.x, "g": c.y, "b": c.z },
         "opacity": color[3],
-        "blend": if matches!(fx_look, FxLook::Emissive { opacity, .. } if *opacity < 0.5) { "additive" } else { "alpha" },
+        "blend": if adds { "additive" } else { "alpha" },
+        // A drawing keeps the colours it was drawn in, outside exposure,
+        // bloom, fog and the tone curve; an added one is light, and goes
+        // through them with the scene.
+        "toneMapped": adds,
         "layers": look.layers,
     });
     if let Some(layer) = look.layer {
