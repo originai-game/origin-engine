@@ -226,7 +226,7 @@ fn light_of(in: LightOut) -> vec3<f32> {
 
 @fragment
 fn fs(in: LightOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(light_of(in), 0.0);
+  return finite_half(vec4<f32>(light_of(in), 0.0));
 }
 
 struct LightDirOut {
@@ -240,10 +240,10 @@ fn fs_dir(in: LightOut) -> LightDirOut {
   // Global light `direction` points along light travel; negate to point toward light.
   var to_light = -in.direction.xy;
   if (in.flags.y < 1.5) { to_light = in.light.xy - in.world; }
-  let d = normalize(vec3<f32>(to_light, in.direction.z) + vec3<f32>(0.0, 0.0, 1e-6));
+  let d = safe_normalize(vec3<f32>(to_light, in.direction.z), vec3<f32>(0.0, 0.0, 1.0));
   let w = luma(c);
   var o: LightDirOut;
-  o.light = vec4<f32>(c, 0.0);
-  o.dir = vec4<f32>(d * w, w);
+  o.light = finite_half(vec4<f32>(c, 0.0));
+  o.dir = finite_half(vec4<f32>(d * w, w));
   return o;
 }

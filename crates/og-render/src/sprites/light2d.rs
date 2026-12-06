@@ -782,6 +782,11 @@ fn instance(l: &Light2d, row: i32, near: f32) -> LightInstance {
         .clamp(0.0, std::f32::consts::PI);
     let inner = l.inner_angle.clamp(0.0, outer);
     let d = l.direction.normalize_or(glam::Vec2::X);
+    let height = if l.height.is_finite() {
+        l.height.max(0.0)
+    } else {
+        0.0
+    };
     LightInstance {
         pos_radius: [l.position.x, l.position.y, l.radius.max(1e-3), l.falloff],
         color_source: c.extend(l.source_radius.max(0.0)).to_array(),
@@ -791,7 +796,7 @@ fn instance(l: &Light2d, row: i32, near: f32) -> LightInstance {
             outer.cos(),
             inner.cos(),
         ],
-        direction: [d.x, d.y, l.height.max(0.0), row as f32],
+        direction: [d.x, d.y, height, row as f32],
         shadow: [near, 0.0, 0.0, 0.0],
     }
 }
@@ -1002,5 +1007,28 @@ impl Shadows {
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_viewport(0.0, 0.0, self.map.0 as f32, self.rows as f32, 0.0, 1.0);
         pass.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instance_sanitizes_non_finite_and_negative_height() {
+        for bad in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN, -3.5] {
+            let l = Light2d {
+                height: bad,
+                ..Light2d::default()
+            };
+            let inst = instance(&l, -1, 1e20);
+            assert_eq!(inst.direction[2], 0.0, "height={bad:?}");
+            assert!(inst.direction[2].is_finite());
+        }
+        let finite = Light2d {
+            height: 2.5,
+            ..Light2d::default()
+        };
+        assert_eq!(instance(&finite, -1, 1e20).direction[2], 2.5);
     }
 }

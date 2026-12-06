@@ -85,7 +85,7 @@ fn grass_dryness(at: vec2<f32>, dryness: f32, clump: f32) -> f32 {
 
 // The colour of dried grass as bright as `c`.
 fn grass_straw(c: vec3<f32>) -> vec3<f32> {
-  return vec3<f32>(dot(c, vec3<f32>(0.3, 0.59, 0.11))) * vec3<f32>(1.25, 1.1, 0.6);
+  return vec3<f32>(luma(c)) * vec3<f32>(1.25, 1.1, 0.6);
 }
 
 // A blade as a chunk's fill stores it (cover_blades_fill.wgsl) and the draws

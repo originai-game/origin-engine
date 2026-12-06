@@ -220,6 +220,7 @@ fn a_mechanisms_shader_code_is_written_once() {
         (
             &["common.wgsl"],
             &[
+                "fn safe_normalize(",
                 "fn oct_encode(",
                 "fn oct_decode(",
                 "fn fullscreen_clip(",
@@ -247,6 +248,9 @@ fn a_mechanisms_shader_code_is_written_once() {
                 "0.299, 0.587",
             ],
         ),
+        // W3C CSS Compositing & Blending Level 1 §10.2 specifies (0.3, 0.59, 0.11)
+        // for non-separable blend modes; every other shader uses Rec.709 `luma()`.
+        (&["ui_blend_modes.wgsl"], &["0.3, 0.59"]),
         (
             &["noise.wgsl"],
             &[
@@ -386,5 +390,19 @@ fn every_wgsl_file_is_validated() {
     assert!(
         uncovered.is_empty(),
         "WGSL files not covered by shader_sources(): {uncovered:#?}"
+    );
+}
+
+/// `fsr_accumulate.wgsl` must load `previous_output_tex` via explicit integer
+/// `textureLoad` rather than hardware linear sampling, so fixed-point
+/// sub-texel quantization (e.g. PowerVR) cannot leak orthogonal neighbours.
+#[test]
+fn fsr_accumulate_does_not_sample_history_with_linear_sampler() {
+    let built = std::path::Path::new(env!("OG_RENDER_SHADERS"));
+    let text =
+        std::fs::read_to_string(built.join("fsr_accumulate.wgsl")).expect("fsr_accumulate.wgsl");
+    assert!(
+        !text.contains("textureSampleLevel(previous_output_tex"),
+        "fsr_accumulate.wgsl must use explicit textureLoad on previous_output_tex, not textureSampleLevel"
     );
 }

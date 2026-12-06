@@ -95,12 +95,19 @@ fn load_history(p: vec2<i32>) -> vec4<f32> {
   return textureLoad(previous_output_tex, p, 0);
 }
 
-// The history at `p` (previous_output_tex) with its texel coordinates in
-// `x` and `y`, `t` of the way from x.x to x.y (and y.x to y.y): one
-// filtered fetch for two (or four) texels at their weights' ratio.
-fn history_between(x: vec2<i32>, tx: f32, y: vec2<i32>, ty: f32) -> vec4<f32> {
-  let at = vec2<f32>(mix(f32(x.x), f32(x.y), tx), mix(f32(y.x), f32(y.y), ty)) + 0.5;
-  return textureSampleLevel(previous_output_tex, linear_clamp, at / vec2<f32>(previous_upscale_size()), 0.0);
+// Linear blend of two history texels at integer coordinates `p0` and `p1`
+// with weight `t` in [0, 1]. Uses explicit `textureLoad` instead of a
+// hardware linear sampler so fixed-point sub-texel quantization (e.g.
+// PowerVR's 8-bit filter fraction) cannot leak neighbours on the orthogonal
+// axis, with a 1-load fast path on borders and near-integer alignments.
+fn history_between(p0: vec2<i32>, p1: vec2<i32>, t: f32) -> vec4<f32> {
+  if (all(p0 == p1) || t < (1.0 / 1024.0)) {
+    return load_history(p0);
+  }
+  if (t > (1.0 - 1.0 / 1024.0)) {
+    return load_history(p1);
+  }
+  return mix(load_history(p0), load_history(p1), t);
 }
 
 // ClampCoord of ffx_fsr3upscaler_sample.h.
@@ -127,10 +134,11 @@ fn lanczos2_weights(t: f32) -> vec4<f32> {
 // engine's previous output (which holds FSR's history colour and alpha,
 // written once a frame). The kernel is separable, so its weights are made
 // once per axis; the middle 2x2 is loaded (for the deringing box too),
-// each edge's middle pair (two positive weights) is one filtered fetch at
-// their ratio, and the corners (together at most 1/64 of the weight, at a
-// half-texel offset on both axes) are left out and the sum renormalised:
-// 8 fetches, not 16.
+// each edge's middle pair (two positive weights) is loaded directly and
+// blended at their ratio (no sampler leakage on the orthogonal axis), and
+// the corners (together at most 1/64 of the weight, at a half-texel offset
+// on both axes) are left out and the sum renormalised: 8 loads on borders
+// and 1D pans, 12 L1 loads worst-case, instead of 16.
 fn history_sample(uv: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
   var px = uv * vec2<f32>(size) - 0.5;
   let f = fract(px);
@@ -148,12 +156,12 @@ fn history_sample(uv: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
   let c22 = load_history(mid1);
   let mx = wx.y + wx.z;
   let my = wy.y + wy.z;
-  let xs = vec2<i32>(mid0.x, mid1.x);
-  let ys = vec2<i32>(mid0.y, mid1.y);
-  let top = history_between(xs, wx.z / mx, vec2<i32>(lo.y), 0.0);
-  let bottom = history_between(xs, wx.z / mx, vec2<i32>(hi.y), 0.0);
-  let left = history_between(vec2<i32>(lo.x), 0.0, ys, wy.z / my);
-  let right = history_between(vec2<i32>(hi.x), 0.0, ys, wy.z / my);
+  let tx = wx.z / mx;
+  let ty = wy.z / my;
+  let top = history_between(vec2<i32>(mid0.x, lo.y), vec2<i32>(mid1.x, lo.y), tx);
+  let bottom = history_between(vec2<i32>(mid0.x, hi.y), vec2<i32>(mid1.x, hi.y), tx);
+  let left = history_between(vec2<i32>(lo.x, mid0.y), vec2<i32>(lo.x, mid1.y), ty);
+  let right = history_between(vec2<i32>(hi.x, mid0.y), vec2<i32>(hi.x, mid1.y), ty);
   let c = wy.y * (wx.y * c11 + wx.z * c21) + wy.z * (wx.y * c12 + wx.z * c22)
     + mx * (wy.x * top + wy.w * bottom)
     + my * (wx.x * left + wx.w * right);
