@@ -600,7 +600,7 @@ mod tests {
 
             let block = PhysicsState(physics.shared.clone());
             let mut bytes = Vec::new();
-            block.save(&mut bytes);
+            block.save(&mut bytes).unwrap();
             assert_eq!(bytes[0], profile as u8);
 
             let BlockForm::Entities(records) = block.form(&bytes).unwrap() else {
