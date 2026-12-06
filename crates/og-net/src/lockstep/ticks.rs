@@ -125,7 +125,7 @@ impl Lockstep {
                 // ring's base: in rollback, where a tick runs unconfirmed,
                 // every ring entry has one; without one the newcomers wait
                 // for the next boundary).
-                let world = if self.confirmed + 1 >= tick && self.rewind_to.is_none() {
+                let world = if self.confirmed_next >= tick && self.rewind_to.is_none() {
                     Some((tick, Rc::new(snapshot())))
                 } else {
                     self.ring
@@ -140,11 +140,27 @@ impl Lockstep {
                 }
             }
         }
+        // With zero input delay (rollback only), this peer's own input for `tick`
+        // is committed at the tick boundary before inputs_for(tick) runs.
+        if let Some(run) = self.run.as_ref()
+            && run.delay == 0
+            && tick >= self.frontier
+            && !self.own.contains_key(&tick)
+        {
+            let commands = std::mem::take(&mut self.commands);
+            if let Some(seat) = self.me.and_then(|me| run.seat_of(me, tick)) {
+                let mut bytes = self.local.clone();
+                bytes.extend_from_slice(&commands);
+                self.own.insert(tick, bytes.clone());
+                self.take_input(tick, seat, bytes);
+                self.send_inputs(None);
+            }
+        }
         self.advance_confirmed();
         let run = self.run.as_ref().expect("running");
         let predict = run.max_prediction.min(u64::from(cfg.budget));
-        if tick > self.confirmed + predict {
-            let next = self.confirmed + 1;
+        if tick >= self.confirmed_next + predict {
+            let next = self.confirmed_next;
             let have = self.inputs.get(&next);
             self.waiting_for = (0..run.seats.len())
                 .filter(|s| {
@@ -170,7 +186,11 @@ impl Lockstep {
 
     fn start(&mut self, cfg: &Config, tick: u64, bytes: Vec<u8>) {
         let players = cfg.players.max(1);
-        let delay = u64::from(cfg.input_delay_ticks.max(1));
+        let delay = if cfg.rollback {
+            u64::from(cfg.input_delay_ticks)
+        } else {
+            u64::from(cfg.input_delay_ticks.max(1))
+        };
         let peers: Vec<u32> = self.peers.keys().copied().collect();
         let mut seats = vec![Vec::new(); players as usize];
         for (s, p) in peers.iter().take(players as usize).enumerate() {
@@ -247,7 +267,7 @@ impl Lockstep {
         self.heard.insert(peer, self.now);
         run.admitted.insert(peer);
         run.running.insert(peer);
-        self.acks.insert(peer, at.saturating_sub(1));
+        self.acks.insert(peer, at);
         self.notes.push(format!(
             "lockstep: admitted peer {peer} at tick {tick} as {} (from the world of tick {at})",
             match free {
@@ -289,9 +309,9 @@ impl Lockstep {
         };
         // Every message carries the acknowledgement, inputs or not (a
         // spectator's, or a seated peer's before its first input).
-        let mut msg = json!({ "k": "inputs", "a": self.confirmed, "e": run.epoch() });
+        let mut msg = json!({ "k": "inputs", "a": self.confirmed_next, "e": run.epoch() });
         if let Some(floor) = floor
-            && let Some((&first, _)) = self.own.range(floor + 1..).next()
+            && let Some((&first, _)) = self.own.range(floor..).next()
             && let Some(seat) = run.seat_of(me, first)
         {
             let ticks: Vec<String> = self
@@ -325,16 +345,18 @@ impl Lockstep {
         if tick_after > self.frontier {
             self.frontier = tick_after;
             let target = ran + delay;
-            let commands = std::mem::take(&mut self.commands);
-            if let Some(seat) = self.me.and_then(|me| run.seat_of(me, target)) {
-                let mut bytes = self.local.clone();
-                bytes.extend_from_slice(&commands);
-                self.own.insert(target, bytes.clone());
-                self.take_input(target, seat, bytes);
+            if !self.own.contains_key(&target) {
+                let commands = std::mem::take(&mut self.commands);
+                if let Some(seat) = self.me.and_then(|me| run.seat_of(me, target)) {
+                    let mut bytes = self.local.clone();
+                    bytes.extend_from_slice(&commands);
+                    self.own.insert(target, bytes.clone());
+                    self.take_input(target, seat, bytes);
+                }
+                self.send_inputs(None);
             }
             let keep_own = tick_after.saturating_sub(KEEP_OWN + 2 * delay);
             self.own.retain(|t, _| *t >= keep_own);
-            self.send_inputs(None);
         }
         if rollback || (every > 0 && tick_after.is_multiple_of(every)) {
             let (hash, bytes) = world.snapshot();
@@ -348,7 +370,7 @@ impl Lockstep {
         loop {
             let h = self.hashed + 1;
             let ok = h <= tick_after
-                && h - 1 <= self.confirmed
+                && h <= self.confirmed_next
                 && self.rewind_to.is_none_or(|m| m > h - 1);
             if !ok {
                 break;
@@ -508,10 +530,10 @@ impl Lockstep {
             "spectators": run.map(|r| r.running.iter().filter(|p| r.open_seat(**p).is_none()).collect::<Vec<_>>()),
             "waitingFor": self.waiting_for,
             "waits": self.waits,
-            "confirmedTick": run.map(|_| self.confirmed),
+            "confirmedTick": run.map(|_| self.confirmed_next.saturating_sub(1)),
             "finalTick": run.map(|_| self.hashed),
-            "acknowledged": run.and(self.acks.values().copied().min()),
-            "predictedTicks": run.map(|_| self.frontier.saturating_sub(1).saturating_sub(self.confirmed)),
+            "acknowledged": run.and(self.acks.values().copied().min().map(|a| a.saturating_sub(1))),
+            "predictedTicks": run.map(|_| self.frontier.saturating_sub(self.confirmed_next)),
             "rollbacks": self.rollbacks,
             "resimulatedTicks": self.resimulated,
             "snapshotBytes": self.ring.values().filter_map(|(_, b)| b.as_ref()).map(|b| b.len()).sum::<usize>(),

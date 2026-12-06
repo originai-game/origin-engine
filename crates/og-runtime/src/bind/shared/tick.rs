@@ -422,7 +422,7 @@ fn apply(
                 s.transport = transport;
                 s.view = View::new();
                 let hello = Hello {
-                    engine_build: og_core::build_identity::engine().into(),
+                    engine_build: og_core::build_identity::sim_abi().into(),
                     token,
                     world: s.world.clone(),
                     shape: s.fingerprint,
@@ -745,6 +745,12 @@ fn message(
             OP_ANSWERED,
             &json!({ "op": seq, "taken": taken, "version": version }),
         )?,
+        ServerMsg::AuthoritativeSnapshot(snap) => {
+            with(engine_id, |s| {
+                s.snapshot_since = true;
+                s.newest = s.newest.max(snap.tick);
+            });
+        }
     }
     Ok(())
 }

@@ -42,8 +42,10 @@ pub const MAX_NAME: usize = 128;
 pub const MAX_TOKEN: usize = 8192;
 /// The most bytes of one section of a proposal.
 pub const MAX_SECTION: usize = 1024;
+/// Proposal section tag carrying a [`crate::simulate::ClientInputFrame`].
+pub const SECTION_INPUT_COMMAND: u8 = 0x10;
 /// The most bytes of one shared object's state.
-pub const MAX_OBJECT: usize = 256;
+pub const MAX_OBJECT: usize = 1024;
 /// The most bytes of a shared object's key.
 pub const MAX_KEY: usize = 64;
 /// How many snapshots back an acknowledgement reaches, and so a baseline.
@@ -119,11 +121,73 @@ pub struct AvatarState {
     pub pos: [u16; 3],
     /// The velocity in cm/s.
     pub vel: [i16; 3],
-    /// The yaw, in 1/65536 of a turn.
+    /// The yaw, in 1/65536 of a turn (used when `quat_packed` is `None`).
     pub yaw: u16,
+    /// Optional smallest-three packed 3D unit quaternion (2-bit largest index +
+    /// 3 × 10-bit components) for full 3D orientation (flight/vehicles) without
+    /// consuming `MAX_FIELDS`.
+    pub quat_packed: Option<u32>,
     /// The game's own fields, `fields_len` bytes of them.
     pub fields: [u8; MAX_FIELDS],
     pub fields_len: u8,
+}
+
+/// Packs a unit quaternion `[x, y, z, w]` into 32 bits using smallest-three
+/// encoding (2-bit largest-component index + three 10-bit quantized components).
+pub fn pack_quat(q: [f32; 4]) -> u32 {
+    let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+    let mut n = if len > 1e-6 {
+        [q[0] / len, q[1] / len, q[2] / len, q[3] / len]
+    } else {
+        [0.0, 0.0, 0.0, 1.0]
+    };
+    let mut largest = 0usize;
+    let mut max_abs = n[0].abs();
+    for (i, &v) in n.iter().enumerate().skip(1) {
+        if v.abs() > max_abs {
+            max_abs = v.abs();
+            largest = i;
+        }
+    }
+    if n[largest] < 0.0 {
+        for c in &mut n {
+            *c = -*c;
+        }
+    }
+    let mut comps = [0u32; 3];
+    let mut k = 0;
+    for (i, &c) in n.iter().enumerate() {
+        if i == largest {
+            continue;
+        }
+        let norm = (c * std::f32::consts::SQRT_2 * 0.5 + 0.5).clamp(0.0, 1.0);
+        comps[k] = (norm * 1023.0).round() as u32;
+        k += 1;
+    }
+    ((largest as u32) << 30) | (comps[0] << 20) | (comps[1] << 10) | comps[2]
+}
+
+/// Unpacks a 32-bit smallest-three quaternion back to a unit `[x, y, z, w]`.
+pub fn unpack_quat(packed: u32) -> [f32; 4] {
+    let largest = ((packed >> 30) & 3) as usize;
+    let q0 = ((packed >> 20) & 0x3ff) as f32;
+    let q1 = ((packed >> 10) & 0x3ff) as f32;
+    let q2 = (packed & 0x3ff) as f32;
+    let decode = |v: f32| ((v / 1023.0) * 2.0 - 1.0) * std::f32::consts::FRAC_1_SQRT_2;
+    let vals = [decode(q0), decode(q1), decode(q2)];
+    let sq = vals[0] * vals[0] + vals[1] * vals[1] + vals[2] * vals[2];
+    let missing = (1.0 - sq).max(0.0).sqrt();
+    let mut out = [0.0f32; 4];
+    let mut k = 0;
+    for (i, slot) in out.iter_mut().enumerate() {
+        if i == largest {
+            *slot = missing;
+        } else {
+            *slot = vals[k];
+            k += 1;
+        }
+    }
+    out
 }
 
 /// Where a shared object is: its cell, its place in the cell and its yaw,
@@ -301,6 +365,23 @@ impl AvatarState {
         f32::from(self.yaw) / 65536.0 * std::f32::consts::TAU
     }
 
+    /// Full 3D unit quaternion `[x, y, z, w]` (from `quat_packed` if present,
+    /// otherwise derived from `yaw` around +Y).
+    pub fn orientation(&self) -> [f32; 4] {
+        match self.quat_packed {
+            Some(p) => unpack_quat(p),
+            None => {
+                let half = self.yaw() * 0.5;
+                [0.0, og_core::math::sin(half), 0.0, og_core::math::cos(half)]
+            }
+        }
+    }
+
+    /// Stores a full 3D unit quaternion `[x, y, z, w]` in compact 32-bit form.
+    pub fn set_orientation(&mut self, q: [f32; 4]) {
+        self.quat_packed = Some(pack_quat(q));
+    }
+
     pub fn fields(&self) -> &[u8] {
         &self.fields[..usize::from(self.fields_len)]
     }
@@ -327,7 +408,7 @@ impl AvatarState {
         if self.vel != b.vel {
             m |= mask::VEL;
         }
-        if self.yaw != b.yaw {
+        if self.yaw != b.yaw || self.quat_packed != b.quat_packed {
             m |= mask::YAW;
         }
         if self.fields() != b.fields() {
@@ -355,7 +436,16 @@ impl AvatarState {
             }
         }
         if m & mask::YAW != 0 {
-            w.u16(self.yaw);
+            match self.quat_packed {
+                Some(q) => {
+                    w.u8(1);
+                    w.u32(q);
+                }
+                None => {
+                    w.u8(0);
+                    w.u16(self.yaw);
+                }
+            }
         }
         if m & mask::FIELDS != 0 {
             w.bytes(self.fields());
@@ -389,7 +479,16 @@ impl AvatarState {
             }
         }
         if m & mask::YAW != 0 {
-            s.yaw = r.u16()?;
+            match r.u8()? {
+                0 => {
+                    s.yaw = r.u16()?;
+                    s.quat_packed = None;
+                }
+                1 => {
+                    s.quat_packed = Some(r.u32()?);
+                }
+                _ => return Err(WireError("an unknown orientation mode")),
+            }
         }
         if m & mask::FIELDS != 0 {
             let f = r.bytes(MAX_FIELDS)?;
@@ -553,8 +652,10 @@ impl ClientMsg {
                     return Err(WireError("not a shared-world hello"));
                 }
                 let engine_build = r.str(64)?.to_string();
-                if engine_build != og_core::build_identity::engine() {
-                    return Err(WireError("shared-world peers use different engine builds"));
+                if engine_build != og_core::build_identity::sim_abi() {
+                    return Err(WireError(
+                        "shared-world peers use different simulation ABIs",
+                    ));
                 }
                 ClientMsg::Hello(Hello {
                     engine_build,
@@ -715,6 +816,8 @@ pub enum ServerMsg {
         taken: bool,
         version: u32,
     },
+    /// Authoritative server snapshot (`Authority::Simulate`).
+    AuthoritativeSnapshot(crate::simulate::AuthoritativeSnapshot),
 }
 
 pub const S_WELCOME: u8 = 1;
@@ -729,6 +832,7 @@ pub const S_PONG: u8 = 9;
 pub const S_OBJECT: u8 = 10;
 pub const S_OBJECT_GONE: u8 = 11;
 pub const S_OP: u8 = 12;
+pub const S_AUTH_SNAPSHOT: u8 = 13;
 
 /// Whether a client's message crosses WebTransport as a datagram (may be
 /// lost or reordered): a proposal. Every other one goes on the stream.
@@ -738,7 +842,7 @@ pub fn client_datagram(bytes: &[u8]) -> bool {
 
 /// Whether a server's message crosses WebTransport as a datagram: a snapshot.
 pub fn server_datagram(bytes: &[u8]) -> bool {
-    bytes.first() == Some(&S_SNAPSHOT)
+    matches!(bytes.first(), Some(&S_SNAPSHOT | &S_AUTH_SNAPSHOT))
 }
 
 impl ServerMsg {
@@ -746,7 +850,7 @@ impl ServerMsg {
         match self {
             ServerMsg::Welcome(v) => {
                 w.u8(S_WELCOME);
-                w.str(og_core::build_identity::engine());
+                w.str(og_core::build_identity::sim_abi());
                 w.u64(v.session);
                 w.str(&v.player);
                 w.str(&v.name);
@@ -819,6 +923,10 @@ impl ServerMsg {
                 w.u8(u8::from(*taken));
                 w.varint(u64::from(*version));
             }
+            ServerMsg::AuthoritativeSnapshot(s) => {
+                w.u8(S_AUTH_SNAPSHOT);
+                s.write(w);
+            }
         }
     }
 
@@ -832,8 +940,10 @@ impl ServerMsg {
         let mut r = Reader::new(b);
         let msg = match r.u8()? {
             S_WELCOME => {
-                if r.str(64)? != og_core::build_identity::engine() {
-                    return Err(WireError("shared-world peers use different engine builds"));
+                if r.str(64)? != og_core::build_identity::sim_abi() {
+                    return Err(WireError(
+                        "shared-world peers use different simulation ABIs",
+                    ));
                 }
                 ServerMsg::Welcome(Welcome {
                     session: r.u64()?,
@@ -889,6 +999,9 @@ impl ServerMsg {
                 taken: r.u8()? != 0,
                 version: r.varint_u32()?,
             },
+            S_AUTH_SNAPSHOT => ServerMsg::AuthoritativeSnapshot(
+                crate::simulate::AuthoritativeSnapshot::read(&mut r)?,
+            ),
             _ => return Err(WireError("an unknown server message")),
         };
         if !r.done() {
@@ -947,5 +1060,51 @@ impl SnapshotHead {
             return Err(WireError("too many updates"));
         }
         Ok((head, count as usize))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quat_smallest_three_pack_unpack_accuracy_and_delta_roundtrip() {
+        let samples = [
+            [0.0, 0.0, 0.0, 1.0],
+            [0.5, 0.5, 0.5, 0.5],
+            [-0.2706, 0.6533, 0.2706, 0.6533],
+            [0.0, 1.0, 0.0, 0.0],
+        ];
+        for q in samples {
+            let p = pack_quat(q);
+            let u = unpack_quat(p);
+            let dot = (q[0] * u[0] + q[1] * u[1] + q[2] * u[2] + q[3] * u[3]).abs();
+            assert!(dot > 0.9999, "quat roundtrip dot={dot} for {q:?} -> {u:?}");
+        }
+
+        let base = AvatarState::from_world(128.0, [1.0, 2.0, 3.0], [0.0; 3], 0.5);
+        let mut next = base;
+        next.set_orientation([0.5, 0.5, 0.5, 0.5]);
+        let m = next.diff(Some(&base));
+        assert_eq!(m, mask::YAW);
+        let mut w = Writer::new();
+        next.write_parts(m, Some(&base), &mut w);
+        let mut r = Reader::new(&w.buf);
+        let decoded = AvatarState::read_parts(m, Some(&base), &mut r).unwrap();
+        assert_eq!(decoded, next);
+    }
+
+    #[test]
+    fn shared_object_accepts_1024_byte_payload_and_preserves_max_message() {
+        assert_eq!(MAX_MESSAGE, 16 * 1024);
+        assert_eq!(MAX_OBJECT, 1024);
+        let obj = SharedObject {
+            key: "chest/1".into(),
+            version: 3,
+            place: Place::from_world(128.0, [10.0, 0.0, 20.0], 1.0),
+            data: vec![0x5a; MAX_OBJECT],
+        };
+        let wire = ServerMsg::Object(obj.clone()).to_bytes();
+        assert_eq!(ServerMsg::decode(&wire).unwrap(), ServerMsg::Object(obj));
     }
 }

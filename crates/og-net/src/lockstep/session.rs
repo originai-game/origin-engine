@@ -216,7 +216,7 @@ impl Lockstep {
         self.used.clear();
         self.ring.clear();
         self.ring.insert(tick, (0, Some(snapshot)));
-        self.confirmed = tick.saturating_sub(1);
+        self.confirmed_next = tick;
         self.frontier = tick;
         self.hashed = tick;
         self.rewind_to = None;
@@ -234,7 +234,7 @@ impl Lockstep {
             .running
             .iter()
             .filter(|p| Some(**p) != me)
-            .map(|p| (*p, tick.saturating_sub(1)))
+            .map(|p| (*p, tick))
             .collect();
         self.run = Some(run);
     }

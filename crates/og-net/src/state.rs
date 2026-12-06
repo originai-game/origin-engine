@@ -23,7 +23,7 @@ mod diff;
 mod hash;
 mod restart;
 
-pub use diff::{SnapshotDiff, diff, field_json};
+pub use diff::{SnapshotDiff, diff, diff_with_forms, field_json};
 pub use hash::shared_hash;
 pub use restart::{Forms, Ignore, Names, RestartDiff, restart_diff, restart_kept};
 
@@ -294,11 +294,11 @@ impl Snapshot {
         })
     }
 
-    fn type_name(&self, t: usize) -> &str {
+    pub(crate) fn type_name(&self, t: usize) -> &str {
         &self.types[t].name
     }
 
-    fn is_session_type(&self, t: usize) -> bool {
+    pub(crate) fn is_session_type(&self, t: usize) -> bool {
         self.types[t].scope == StateScope::Session
     }
 

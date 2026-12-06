@@ -334,8 +334,8 @@ pub struct Lockstep {
     commands: Vec<u8>,
     /// [`Config::state_bytes`], as the last gate read it.
     state_bytes: usize,
-    /// Every tick up to this one is confirmed.
-    confirmed: u64,
+    /// Every tick strictly below this one is confirmed (`0` before tick 0 confirms).
+    confirmed_next: u64,
     /// The furthest world tick reached: below it a tick is re-simulated.
     frontier: u64,
     /// The world's tick of the last final snapshot (the ring's base).
@@ -347,7 +347,7 @@ pub struct Lockstep {
     ring: IdMap<u64, Kept>,
     /// The first tick that ran with an input that turned out wrong.
     rewind_to: Option<u64>,
-    /// Per other peer, the tick it has every input through (its ack).
+    /// Per other peer, the first tick whose input it still lacks (its `confirmed_next`).
     acks: IdMap<u32, u64>,
     rollbacks: u64,
     resimulated: u64,
@@ -461,7 +461,7 @@ fn start_msg(
         .collect();
     json!({
         "k": "start",
-        "engineBuild": og_core::build_identity::engine(),
+        "engineBuild": og_core::build_identity::sim_abi(),
         "tick": tick,
         "start": run.start,
         "players": run.players,
@@ -483,8 +483,8 @@ fn start_msg(
 type Parsed = (Run, u64, Vec<u8>, Vec<(u64, u32, Vec<u8>)>, Vec<(u32, u64)>);
 
 fn parse_start(d: &Value) -> Result<Parsed, String> {
-    if d["engineBuild"].as_str() != Some(og_core::build_identity::engine()) {
-        return Err("lockstep peers use different engine builds; both peers need the exact same engine build".into());
+    if d["engineBuild"].as_str() != Some(og_core::build_identity::sim_abi()) {
+        return Err("lockstep peers use different simulation ABIs; both peers need the exact same sim_abi build".into());
     }
     parse_run(d).ok_or_else(|| "it is malformed".to_string())
 }
@@ -502,12 +502,19 @@ fn parse_run(d: &Value) -> Option<Parsed> {
         });
     }
     let set = |k: &str| -> Option<BTreeSet<u32>> { d[k].as_array()?.iter().map(u32_of).collect() };
+    let max_prediction = u64_of(&d["maxPrediction"])?;
+    let raw_delay = u64_of(&d["delay"])?;
+    let delay = if max_prediction > 0 {
+        raw_delay
+    } else {
+        raw_delay.max(1)
+    };
     let run = Run {
         start: u64_of(&d["start"])?,
         players,
-        delay: u64_of(&d["delay"])?.max(1),
+        delay,
         hash_every: u64_of(&d["hashEvery"])?,
-        max_prediction: u64_of(&d["maxPrediction"])?,
+        max_prediction,
         seats,
         running: set("running")?,
         admitted: set("admitted")?,
@@ -834,7 +841,7 @@ mod tests {
                 "stuck: {:?}",
                 self.peers
                     .iter()
-                    .map(|p| (p.world.tick, p.ls.confirmed))
+                    .map(|p| (p.world.tick, p.ls.confirmed_next))
                     .collect::<Vec<_>>()
             );
         }
@@ -947,6 +954,23 @@ mod tests {
                 "seed {seed}: {rb} rollbacks, {again} ticks again"
             );
         }
+    }
+
+    #[test]
+    fn rollback_zero_input_delay_converges_under_latency_jitter_and_loss() {
+        let n = 300;
+        let mut room = Room::new(lossy(77, 4, 3, 10));
+        room.join(0, rollback(2, 0, 8));
+        room.join(1, rollback(2, 0, 8));
+        room.run_to(n);
+        let h = room.hashes(n);
+        assert!(h[0].is_some() && h[0] == h[1], "zero-delay hashes: {h:?}");
+        for p in &room.peers {
+            assert_eq!(p.ls.status()["inputDelayTicks"], json!(0));
+            assert_eq!(p.ls.dump()["desync"], json!(false));
+        }
+        let rb: u64 = room.peers.iter().map(|p| p.ls.rollbacks).sum();
+        assert!(rb > 0, "expected rollbacks with delay=0 under latency");
     }
 
     #[test]

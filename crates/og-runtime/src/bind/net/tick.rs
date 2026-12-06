@@ -16,7 +16,11 @@ pub(super) fn config(eng: &Engine, world: &World) -> Config {
     Config {
         enabled: v.enabled,
         players: v.players.clamp(1, 16),
-        input_delay_ticks: v.input_delay_ticks.clamp(1, 30),
+        input_delay_ticks: if v.mode == NetMode::Rollback {
+            v.input_delay_ticks.min(30)
+        } else {
+            v.input_delay_ticks.clamp(1, 30)
+        },
         hash_every_ticks: v.hash_every_ticks,
         rollback: v.mode == NetMode::Rollback,
         max_prediction_ticks: v.max_prediction_ticks.clamp(1, 30),

@@ -292,19 +292,23 @@ pub struct Shard {
     ring: Vec<Vec<Motion>>,
     /// Shared objects by world name; they outlive their world's members.
     objects: HashMap<String, Objects>,
+    /// Per world and object key, the connected viewer sessions currently holding
+    /// that object (enables O(local_viewers) `object_op` broadcast).
+    object_holders: HashMap<String, HashMap<String, BTreeSet<u64>>>,
     /// Changes to them since the last [`Shard::take_changes`].
     changes: Vec<Change>,
 }
 
 /// What a baseline needs of a past state: its motion. Whether its fields
 /// differ from now is [`Cur::fields_at`] against its tick, so the ring
-/// holds 28 bytes a state instead of 60 (the read every update makes).
+/// holds 32 bytes a state instead of 68 (the read every update makes).
 #[derive(Clone, Copy, Default)]
 struct Motion {
     cell: [i32; 3],
     pos: [u16; 3],
     vel: [i16; 3],
     yaw: u16,
+    quat_packed: Option<u32>,
 }
 
 impl Motion {
@@ -314,6 +318,7 @@ impl Motion {
             pos: s.pos,
             vel: s.vel,
             yaw: s.yaw,
+            quat_packed: s.quat_packed,
         }
     }
 
@@ -324,6 +329,7 @@ impl Motion {
             pos: self.pos,
             vel: self.vel,
             yaw: self.yaw,
+            quat_packed: self.quat_packed,
             ..*now
         }
     }
@@ -377,6 +383,7 @@ impl Shard {
             alive: Vec::new(),
             ring: vec![Vec::new(); RING],
             objects: HashMap::new(),
+            object_holders: HashMap::new(),
             changes: Vec::new(),
         }
     }
@@ -413,11 +420,11 @@ impl Shard {
             this.stats.refusals += 1;
             Err((r, m))
         };
-        if h.engine_build != og_core::build_identity::engine() {
+        if h.engine_build != og_core::build_identity::sim_abi() {
             return refused(
                 self,
                 Refusal::Version,
-                "shared-world peers use different engine builds".into(),
+                "shared-world peers use different simulation ABIs".into(),
             );
         }
         if self.draining {
@@ -594,11 +601,21 @@ impl Shard {
 
     /// The connection of `session` is gone: its avatar lingers for `lingerTicks`.
     pub fn disconnect(&mut self, session: u64) {
+        let world_name = self.avatars.get(&session).map(|a| a.world_name.clone());
         if let Some(v) = self.viewers.get_mut(&session) {
             v.connected = false;
             v.lost_at = self.tick;
             v.out.clear();
             v.set.clear();
+            if let Some(w) = world_name.as_deref()
+                && let Some(wh) = self.object_holders.get_mut(w)
+            {
+                for key in v.objects.keys() {
+                    if let Some(set) = wh.get_mut(key) {
+                        set.remove(&session);
+                    }
+                }
+            }
             v.objects.clear();
         }
     }
@@ -606,7 +623,15 @@ impl Shard {
     fn remove(&mut self, session: u64) {
         if let Some(a) = self.avatars.remove(&session) {
             self.free_slots.push(a.slot);
-            self.viewers.remove(&session);
+            if let Some(v) = self.viewers.remove(&session)
+                && let Some(wh) = self.object_holders.get_mut(&a.world_name)
+            {
+                for key in v.objects.keys() {
+                    if let Some(set) = wh.get_mut(key) {
+                        set.remove(&session);
+                    }
+                }
+            }
             let name = self
                 .worlds
                 .iter()
@@ -928,6 +953,22 @@ impl Shard {
         self.objects.get(world)?.by_key.get(key)
     }
 
+    /// Returns sessions currently indexed in `self.grid` within `radius` cells
+    /// of `cell` in `world_id`.
+    fn sessions_near(&self, world_id: u32, cell: [i32; 3], radius: i32) -> Vec<u64> {
+        let mut out = Vec::new();
+        for dx in -radius..=radius {
+            for dz in -radius..=radius {
+                if let Some(entries) = self.grid.get(&(world_id, cell[0] + dx, cell[2] + dz)) {
+                    for &(sid, _, _) in entries {
+                        out.push(sid);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     fn object_op(&mut self, session: u64, op: ObjectOp) {
         let r = self.config.radius;
         let (cs, bmin, bmax) = (
@@ -936,6 +977,7 @@ impl Shard {
             self.config.bounds_max,
         );
         let a = self.avatars.get_mut(&session).expect("checked by receive");
+        let world_id = a.world;
         let world = a.world_name.clone();
         let current = self
             .objects
@@ -1001,7 +1043,7 @@ impl Shard {
         };
         let m = answer(true, version);
         self.viewers.get_mut(&session).unwrap().out.push(m);
-        // Everyone who holds it, or now has it in its radius, hears at once.
+        // O(local_viewers): notify only viewers in grid neighborhood + prior holders.
         let (whole, gone) = (
             now.as_ref()
                 .map(|o| ServerMsg::Object(o.clone()).to_bytes()),
@@ -1010,25 +1052,54 @@ impl Shard {
             }
             .to_bytes(),
         );
-        for (sid, v) in self.viewers.iter_mut().filter(|(_, v)| v.connected) {
-            let a = &self.avatars[sid];
-            let Some(cell) = a.state.map(|s| s.cell) else {
-                continue;
-            };
-            if a.world_name != world {
-                continue;
-            }
-            match (&now, &whole) {
-                (Some(o), Some(m)) if near(cell, o.place.cell, r) => {
+        let old_holders = self
+            .object_holders
+            .get_mut(&world)
+            .and_then(|wh| wh.remove(&op.key))
+            .unwrap_or_default();
+        let mut new_holders = BTreeSet::new();
+        if let (Some(o), Some(msg)) = (&now, &whole) {
+            let mut candidates = self.sessions_near(world_id, o.place.cell, r);
+            // Include the sender (and any existing holders that moved before next step).
+            candidates.push(session);
+            candidates.extend(old_holders.iter().copied());
+            candidates.sort_unstable();
+            candidates.dedup();
+            for sid in candidates {
+                let Some(a) = self.avatars.get(&sid) else {
+                    continue;
+                };
+                let Some(cell) = a.state.map(|s| s.cell) else {
+                    continue;
+                };
+                if a.world_name != world || !near(cell, o.place.cell, r) {
+                    continue;
+                }
+                if let Some(v) = self.viewers.get_mut(&sid)
+                    && v.connected
+                {
                     v.objects.insert(op.key.clone(), o.version);
-                    v.out.push(m.clone());
-                }
-                _ => {
-                    if v.objects.remove(&op.key).is_some() {
-                        v.out.push(gone.clone());
-                    }
+                    v.out.push(msg.clone());
+                    new_holders.insert(sid);
                 }
             }
+        }
+        for sid in old_holders {
+            if new_holders.contains(&sid) {
+                continue;
+            }
+            if let Some(v) = self.viewers.get_mut(&sid)
+                && v.connected
+                && v.objects.remove(&op.key).is_some()
+            {
+                v.out.push(gone.clone());
+            }
+        }
+        if !new_holders.is_empty() {
+            self.object_holders
+                .entry(world)
+                .or_default()
+                .insert(op.key, new_holders);
         }
     }
 
@@ -1049,16 +1120,27 @@ impl Shard {
                 continue;
             };
             let objects = self.objects.get(&a.world_name);
+            let mut removed_keys = Vec::new();
             v.objects.retain(|key, _| {
                 let keep = objects
                     .and_then(|w| w.by_key.get(key))
                     .is_some_and(|o| near(cell, o.place.cell, r + 1));
                 if !keep {
+                    removed_keys.push(key.clone());
                     v.out
                         .push(ServerMsg::ObjectGone { key: key.clone() }.to_bytes());
                 }
                 keep
             });
+            if !removed_keys.is_empty()
+                && let Some(wh) = self.object_holders.get_mut(&a.world_name)
+            {
+                for key in removed_keys {
+                    if let Some(set) = wh.get_mut(&key) {
+                        set.remove(sid);
+                    }
+                }
+            }
             let Some(objects) = objects else { continue };
             for dx in -r..=r {
                 for dz in -r..=r {
@@ -1070,6 +1152,12 @@ impl Shard {
                             let o = &objects.by_key[key];
                             v.objects.insert(key.clone(), o.version);
                             v.out.push(ServerMsg::Object(o.clone()).to_bytes());
+                            self.object_holders
+                                .entry(a.world_name.clone())
+                                .or_default()
+                                .entry(key.clone())
+                                .or_default()
+                                .insert(*sid);
                         }
                     }
                 }
@@ -1382,5 +1470,141 @@ impl Viewer {
             cap: usize::MAX,
             objects: HashMap::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{Place, Propose};
+
+    fn make_hello(world: &str) -> Hello {
+        Hello {
+            engine_build: og_core::build_identity::sim_abi().into(),
+            token: String::new(),
+            world: world.into(),
+            shape: 0,
+            fields_len: 0,
+            authority: Authority::Validate,
+            send_hz: 20,
+            kind: 0,
+            resume: None,
+        }
+    }
+
+    #[test]
+    fn grid_indexed_object_op_notifies_only_local_viewers_and_prior_holders() {
+        let cfg = Config {
+            cell_size: 100.0,
+            radius: 1,
+            bounds_min: [-10_000.0; 3],
+            bounds_max: [10_000.0; 3],
+            ..Config::default()
+        };
+        let mut shard = Shard::new(cfg, 42);
+
+        let near_a = shard
+            .hello(
+                &make_hello("w"),
+                Claims {
+                    player: "a".into(),
+                    ..Claims::default()
+                },
+            )
+            .unwrap();
+        let near_b = shard
+            .hello(
+                &make_hello("w"),
+                Claims {
+                    player: "b".into(),
+                    ..Claims::default()
+                },
+            )
+            .unwrap();
+        let far_c = shard
+            .hello(
+                &make_hello("w"),
+                Claims {
+                    player: "c".into(),
+                    ..Claims::default()
+                },
+            )
+            .unwrap();
+
+        let place_at = |shard: &mut Shard, sid: u64, x: f64| {
+            let st = AvatarState::from_world(100.0, [x, 0.0, 0.0], [0.0; 3], 0.0);
+            let p = ClientMsg::Propose(Propose {
+                seq: 1,
+                base: 0,
+                ack_tick: 0,
+                ack_bits: 0,
+                teleport: false,
+                state: st,
+                sections: Vec::new(),
+            });
+            shard.receive(sid, &p.to_bytes()).unwrap();
+        };
+        place_at(&mut shard, near_a, 10.0);
+        place_at(&mut shard, near_b, 20.0);
+        place_at(&mut shard, far_c, 5000.0);
+        shard.step();
+        let _ = shard.take_out(near_a);
+        let _ = shard.take_out(near_b);
+        let _ = shard.take_out(far_c);
+
+        // near_a creates an object at x=15 (cell 0); near_b is in cell 0, far_c is in cell 50.
+        let put = ClientMsg::Object(ObjectOp {
+            seq: 1,
+            key: "lamp".into(),
+            expect: Some(0),
+            set: Some((
+                Place::from_world(100.0, [15.0, 0.0, 0.0], 0.0),
+                vec![1, 2, 3],
+            )),
+        });
+        shard.receive(near_a, &put.to_bytes()).unwrap();
+
+        let msgs_b: Vec<ServerMsg> = shard
+            .take_out(near_b)
+            .into_iter()
+            .map(|b| ServerMsg::decode(&b).unwrap())
+            .collect();
+        let msgs_c: Vec<ServerMsg> = shard
+            .take_out(far_c)
+            .into_iter()
+            .map(|b| ServerMsg::decode(&b).unwrap())
+            .collect();
+        assert!(
+            msgs_b
+                .iter()
+                .any(|m| matches!(m, ServerMsg::Object(o) if o.key == "lamp")),
+            "nearby viewer must receive object update"
+        );
+        assert!(
+            msgs_c.is_empty(),
+            "distant viewer must not receive object update: {msgs_c:?}"
+        );
+
+        // Remove the object: near_b (prior holder) gets ObjectGone, far_c still gets nothing.
+        let _ = shard.take_out(near_a);
+        let rem = ClientMsg::Object(ObjectOp {
+            seq: 2,
+            key: "lamp".into(),
+            expect: Some(1),
+            set: None,
+        });
+        shard.receive(near_a, &rem.to_bytes()).unwrap();
+        let gone_b: Vec<ServerMsg> = shard
+            .take_out(near_b)
+            .into_iter()
+            .map(|b| ServerMsg::decode(&b).unwrap())
+            .collect();
+        assert!(
+            gone_b
+                .iter()
+                .any(|m| matches!(m, ServerMsg::ObjectGone { key } if key == "lamp")),
+            "prior holder must receive ObjectGone"
+        );
+        assert!(shard.take_out(far_c).is_empty());
     }
 }

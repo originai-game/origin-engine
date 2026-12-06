@@ -7,7 +7,8 @@ use crate::protocol::{
     ACK_WINDOW, AvatarState, ClientMsg, Enter, Propose, SnapshotHead, Update, mask,
 };
 use crate::wire::{Reader, WireError, WireResult, Writer};
-use std::collections::{HashMap, VecDeque};
+use og_core::IdMap;
+use std::collections::VecDeque;
 
 /// Whether `t` is in the set a `(newest, bits)` acknowledgement names: bit
 /// i is tick `newest - 1 - i`.
@@ -48,7 +49,7 @@ pub struct Applied {
 
 #[derive(Default)]
 pub struct View {
-    pub remotes: HashMap<u16, Remote>,
+    pub remotes: IdMap<u32, Remote>,
     newest: Option<u32>,
     bits: u32,
     /// Snapshots dropped for arriving after a newer one.
@@ -80,7 +81,7 @@ impl View {
 
     pub fn enter(&mut self, e: &Enter) {
         self.remotes.insert(
-            e.id,
+            u32::from(e.id),
             Remote {
                 player: e.player.clone(),
                 name: e.name.clone(),
@@ -95,7 +96,7 @@ impl View {
     }
 
     pub fn leave(&mut self, id: u16) -> Option<Remote> {
-        self.remotes.remove(&id)
+        self.remotes.remove(&u32::from(id))
     }
 
     /// Decode and apply a snapshot. `Ok(None)`: it is older than one
@@ -114,7 +115,7 @@ impl View {
             let id =
                 u16::try_from(r.varint()?).map_err(|_| WireError("an avatar id past 16 bits"))?;
             let m = r.u8()?;
-            let remote = self.remotes.get_mut(&id).ok_or(NOT_ENTERED)?;
+            let remote = self.remotes.get_mut(&u32::from(id)).ok_or(NOT_ENTERED)?;
             let base = match head.base {
                 _ if m & mask::WHOLE != 0 => None,
                 None => None,
@@ -153,7 +154,10 @@ impl View {
         self.others = head.others;
         let floor = head.tick.saturating_sub(2 * ACK_WINDOW);
         for u in &updates {
-            let remote = self.remotes.get_mut(&u.id).expect("checked above");
+            let remote = self
+                .remotes
+                .get_mut(&u32::from(u.id))
+                .expect("checked above");
             remote.state = u.state;
             remote.tick = head.tick;
             if u.jump {

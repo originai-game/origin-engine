@@ -57,7 +57,7 @@ impl Lockstep {
                 self.heard.insert(peer, self.now);
                 // The newcomer has none of this peer's inputs from its
                 // snapshot's tick on.
-                self.acks.insert(peer, tick.saturating_sub(1));
+                self.acks.insert(peer, tick);
                 self.send_inputs(Some(peer));
             }
             "inputs" => {
@@ -253,8 +253,8 @@ impl Lockstep {
 
     pub(super) fn advance_confirmed(&mut self) {
         let limit = self.frontier + CONFIRM_AHEAD;
-        while self.confirmed < limit && self.known(self.confirmed + 1) {
-            self.confirmed += 1;
+        while self.confirmed_next <= limit && self.known(self.confirmed_next) {
+            self.confirmed_next += 1;
         }
     }
 

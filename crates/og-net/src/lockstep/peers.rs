@@ -72,7 +72,7 @@ impl Lockstep {
             .as_ref()
             .and_then(|r| r.seats.get(seat as usize)?.last().map(|h| h.since))
             .unwrap_or(0);
-        let mut t = (self.confirmed + 1).max(since);
+        let mut t = self.confirmed_next.max(since);
         while self.inputs.get(&t).is_some_and(|m| m.contains_key(&seat)) {
             t += 1;
         }
