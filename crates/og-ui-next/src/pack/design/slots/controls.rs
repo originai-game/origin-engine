@@ -354,12 +354,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "InputGlyph.key",
         "a keyboard keycap or pad button cap: a raised bevelled key with a deep bottom lip, its legend in bold display type",
-        "@Surface.key px-2 py-0.5 uppercase transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-none group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75",
+        "@Surface.key px-2 py-0.5 uppercase transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-none group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:opacity-muted",
     ),
     (
         "InputGlyph.key.badge",
         "a compact recessed hotkey tag on a HUD slot or dialogue choice, subordinate to its icon",
-        "rounded-control bg-well/90 text-fg-muted shadow-edge inset-ring-hairline inset-ring-rim font-mono font-bold px-1.5 py-0 uppercase transition duration-instant group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fill-fg group-data-disabled/glyph:opacity-muted",
+        "bg-none @Surface.well text-fg rounded-control font-mono font-bold px-1.5 py-0 uppercase transition duration-instant group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fill-fg group-data-disabled/glyph:opacity-muted",
     ),
     (
         "Card.frame",

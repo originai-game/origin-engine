@@ -116,7 +116,7 @@ export function Reveal(props: RevealProps) {
     const tier = () => rarityOf(reward().rarity);
     return (
       <View class={`@Layout.content w-action items-center gap-1.5 ${packClass("List", "item")}`} data-rarity={tier()}>
-        <View class="min-h-5 items-center justify-center">
+        <View class="min-h-glyph-lg items-center justify-center">
           <Show when={reward().fresh}>
             <Text class={packClass("Reveal", "new")}>{t("meta.new")}</Text>
           </Show>

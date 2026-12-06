@@ -50,6 +50,7 @@ export function InputGlyph(props: InputGlyphProps) {
     <View
       class={`group/glyph flex-row items-center justify-center @Layout.content pointer-events-none ${props.class ?? ""}`}
       data-pressed={props.pressed === true}
+      disabled={props.disabled === true}
       data-disabled={props.disabled === true}
       data-pad={props.pad === true}
       hidden
