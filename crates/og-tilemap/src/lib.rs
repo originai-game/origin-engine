@@ -19,9 +19,9 @@ pub use map::{
     TilesetRef, cell_center, neighbours, world_to_cell,
 };
 pub use state::{
-    AnimatedQuad, CHUNK, ChunkQuads, MapCollider, MapOutline, MapRegion, MapShape, MapState, Rect,
-    TileQuad, animated_frame, chunk_outline, chunk_polygons, chunk_quads, chunks_in,
-    collision_rects, collision_rects_all, map_colliders, map_regions,
+    AnimatedQuad, CHUNK, ChunkQuads, MapOutline, MapState, TileQuad, animated_frame, cell_blocked,
+    cell_polygons, chunk_cell_polygons, chunk_outline, chunk_polygons, chunk_quads, chunks_in,
+    polygon_outline,
 };
 pub use tileset::{
     Collision, Filter, Terrain, TerrainMode, TileAnim, TileDef, Tileset, mask, reduce_blob,

@@ -78,3 +78,147 @@ fn collision_unions_keep_slopes_and_remove_chunk_seams() {
         d.x != 0.0 && d.y != 0.0
     }));
 }
+
+#[test]
+fn isometric_hex_cell_polygons_flips_and_cell_blocked() {
+    use glam::Vec2;
+    use og_tilemap::{
+        Collision, FLIP_X, FLIP_Y, Orientation, TileDef, Tileset, TilesetRef, cell_blocked,
+        cell_center, cell_polygons, chunk_cell_polygons, polygon_outline,
+    };
+    use std::sync::Arc;
+
+    // 1. Isometric + Hexagonal full cells + custom d.polygons
+    for orientation in [
+        Orientation::Isometric,
+        Orientation::Hexagonal { flat: false },
+        Orientation::Hexagonal { flat: true },
+    ] {
+        let mut ts = (*tileset("filled")).clone();
+        // Custom right-triangle polygon on tile 63
+        ts.tiles.insert(
+            63,
+            TileDef {
+                collision: None,
+                polygons: vec![vec![[0.0, 0.0], [16.0, 0.0], [0.0, 8.0]]],
+                ..Default::default()
+            },
+        );
+        let ts = Arc::new(ts);
+        let mut a = map(4, 4);
+        a.layers.truncate(1);
+        a.orientation = orientation;
+        a.tile_width_px = 32;
+        a.tile_height_px = 16;
+        a.layers[0].collision = true;
+        a.layers[0].cell_colliders = true;
+        let mut s = MapState::new(&a, &[ts]).unwrap();
+        s.set(0, 1, 1, 60).unwrap(); // Full cell
+        s.set(0, 2, 1, 63).unwrap(); // Custom polygon cell
+
+        let full_polys = cell_polygons(&s, 0, 1, 1);
+        assert_eq!(full_polys.len(), 1);
+        let expected_verts = match orientation {
+            Orientation::Isometric => 4,
+            Orientation::Hexagonal { .. } => 6,
+            _ => unreachable!(),
+        };
+        assert_eq!(full_polys[0].len(), expected_verts);
+        let c = cell_center(&a, 1, 1);
+        let centroid: Vec2 =
+            full_polys[0].iter().copied().sum::<Vec2>() / full_polys[0].len() as f32;
+        assert!((centroid - c).length() < 1e-4);
+
+        let custom_polys = cell_polygons(&s, 0, 2, 1);
+        assert_eq!(custom_polys.len(), 1);
+        assert_eq!(custom_polys[0].len(), 3);
+
+        let owned = chunk_cell_polygons(&s, 0, 0, 0);
+        assert_eq!(owned.len(), 2);
+        assert_eq!((owned[0].0, owned[0].1), (1, 1));
+        assert_eq!((owned[1].0, owned[1].1), (2, 1));
+
+        // polygon_outline produces closed single-cell boundary for custom polygon
+        let outline = polygon_outline(
+            &custom_polys
+                .iter()
+                .cloned()
+                .map(|p| (true, p))
+                .collect::<Vec<_>>(),
+            1e-5,
+            1,
+            u32::MAX,
+        );
+        assert_eq!(outline.segments.len(), 3);
+
+        // cell_blocked agrees for full, custom polygon, and empty neighbour
+        assert!(cell_blocked(&s, 0, 1, 1));
+        assert!(cell_blocked(&s, 0, 2, 1));
+        assert!(!cell_blocked(&s, 0, 0, 1));
+        assert!(!cell_blocked(&s, 0, 1, 0));
+    }
+
+    // 2. FLIP_X / FLIP_Y mirror custom polygon and Collision::Rect consistently
+    let mut ts = Tileset {
+        texture: "t.png".into(),
+        tile_width: 16,
+        tile_height: 16,
+        columns: 4,
+        rows: 4,
+        margin: 0,
+        spacing: 0,
+        filter: og_tilemap::Filter::Nearest,
+        tiles: Default::default(),
+        terrains: Vec::new(),
+    };
+    ts.tiles.insert(
+        0,
+        TileDef {
+            collision: None,
+            polygons: vec![vec![[0.0, 0.0], [16.0, 0.0], [0.0, 8.0]]],
+            ..Default::default()
+        },
+    );
+    ts.tiles.insert(
+        1,
+        TileDef {
+            collision: Some(Collision::Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 4.0,
+                h: 4.0,
+            }),
+            ..Default::default()
+        },
+    );
+    let ts = Arc::new(ts);
+    let mut a = map(4, 2);
+    a.tilesets = vec![TilesetRef::Embedded((*ts).clone())];
+    a.layers.truncate(1);
+    a.layers[0].collision = true;
+    a.layers[0].cells[0] = 1;
+    a.layers[0].cells[1] = 1 | FLIP_X;
+    a.layers[0].cells[2] = 2 | FLIP_X | FLIP_Y;
+    let s = MapState::new(&a, &[ts]).unwrap();
+
+    let p0 = &cell_polygons(&s, 0, 0, 0)[0];
+    let p1 = &cell_polygons(&s, 0, 1, 0)[0];
+    assert!((p0[0] - Vec2::new(0.0, 0.0)).length() < 1e-5);
+    assert!((p1[0] - Vec2::new(2.0, 0.0)).length() < 1e-5);
+    assert!((p1[2] - Vec2::new(2.0, -0.5)).length() < 1e-5);
+
+    let r_flipped = &cell_polygons(&s, 0, 2, 0)[0];
+    let min_x = r_flipped.iter().map(|v| v.x).fold(f32::INFINITY, f32::min);
+    let max_y = r_flipped
+        .iter()
+        .map(|v| v.y)
+        .fold(f32::NEG_INFINITY, f32::max);
+    // Top-left 4×4 mirrored in X & Y moves to bottom-right of cell (2,0): x in [2.75, 3.0], y in [-1.0, -0.75]
+    assert!((min_x - 2.75).abs() < 1e-5);
+    assert!((max_y - (-0.75)).abs() < 1e-5);
+
+    assert!(cell_blocked(&s, 0, 0, 0));
+    assert!(cell_blocked(&s, 0, 1, 0));
+    assert!(cell_blocked(&s, 0, 2, 0));
+    assert!(!cell_blocked(&s, 0, 3, 0));
+}

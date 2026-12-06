@@ -669,6 +669,114 @@ pub(super) fn tilemap_system(
             } else {
                 desc.collider_mask
             };
+            if desc.cell_colliders
+                && live.state.asset().orientation != og_tilemap::Orientation::Orthogonal
+            {
+                let asset = live.state.asset();
+                let ts = live.state.tileset(layer);
+                let base_size = asset.tile_size();
+                let eps = base_size.min_element() * 1e-5;
+                for (x, y, polygons) in
+                    og_tilemap::chunk_cell_polygons(&live.state, layer, cell % nx, cell / nx)
+                {
+                    let pure_full = live.state.tile(layer, x, y).is_some_and(|(tile, _, _)| {
+                        ts.is_some_and(|t| {
+                            t.collision(tile) == Some(og_tilemap::Collision::Full)
+                                && t.tiles.get(&tile).is_none_or(|d| d.polygons.is_empty())
+                        })
+                    });
+                    if pure_full {
+                        let c = og_tilemap::cell_center(asset, x, y) + desc.offset;
+                        let mut size = base_size;
+                        let (shape, tj) = match asset.orientation {
+                            og_tilemap::Orientation::Hexagonal { flat: false } => (
+                                og_physics::SHAPE_HEXAGON,
+                                json!({ "position": { "x": c.x, "y": c.y, "z": 0.0 } }),
+                            ),
+                            og_tilemap::Orientation::Hexagonal { flat: true } => {
+                                size = Vec2::new(size.y, size.x);
+                                let q = std::f32::consts::FRAC_1_SQRT_2;
+                                (
+                                    og_physics::SHAPE_HEXAGON,
+                                    json!({
+                                        "position": { "x": c.x, "y": c.y, "z": 0.0 },
+                                        "quaternion": { "x": 0.0, "y": 0.0, "z": q, "w": q },
+                                    }),
+                                )
+                            }
+                            _ => (
+                                og_physics::SHAPE_DIAMOND,
+                                json!({ "position": { "x": c.x, "y": c.y, "z": 0.0 } }),
+                            ),
+                        };
+                        let cj = json!({
+                            "shape": shape,
+                            "size": { "x": size.x, "y": size.y, "z": 1.0 },
+                            "friction": live.friction,
+                            "layers": layers,
+                            "mask": mask,
+                        });
+                        spawns.push((
+                            key,
+                            chunk,
+                            vec![
+                                (r.transform.0, encode_value(&r.transform.1, &tj)?),
+                                (r.collider.0, encode_value(&r.collider.1, &cj)?),
+                                (
+                                    r.parent.0,
+                                    encode_value(&r.parent.1, &json!({ "entity": key }))?,
+                                ),
+                            ],
+                        ));
+                        continue;
+                    }
+                    let owned: Vec<(bool, Vec<Vec2>)> =
+                        polygons.into_iter().map(|p| (true, p)).collect();
+                    let (handle, shape) = if profile == og_physics::PROFILE_2D {
+                        let outline = og_tilemap::polygon_outline(&owned, eps, layers, mask);
+                        if outline.segments.is_empty() {
+                            continue;
+                        }
+                        let mesh = og_physics::PolylineDesc {
+                            positions: outline.positions.iter().map(|p| p.extend(0.0)).collect(),
+                            segments: outline.segments,
+                        };
+                        let handle = og_physics::GENERATED_MESH
+                            | (mesh.content_hash() & (og_physics::GENERATED_MESH - 1));
+                        physics.set_polyline(handle, mesh)?;
+                        (handle, og_physics::SHAPE_POLYLINE)
+                    } else {
+                        let mesh = chunk_prisms(owned);
+                        if mesh.indices.is_empty() {
+                            continue;
+                        }
+                        let handle = og_physics::generated_mesh_handle(&mesh);
+                        physics.set_mesh(handle, mesh)?;
+                        (handle, og_physics::SHAPE_TRIMESH)
+                    };
+                    meshes.insert(handle);
+                    let cj = json!({
+                        "shape": shape,
+                        "mesh": handle,
+                        "friction": live.friction,
+                        "layers": layers,
+                        "mask": mask,
+                    });
+                    spawns.push((
+                        key,
+                        chunk,
+                        vec![
+                            (r.transform.0, encode_value(&r.transform.1, &json!({}))?),
+                            (r.collider.0, encode_value(&r.collider.1, &cj)?),
+                            (
+                                r.parent.0,
+                                encode_value(&r.parent.1, &json!({ "entity": key }))?,
+                            ),
+                        ],
+                    ));
+                }
+                continue;
+            }
             let (handle, shape) = if profile == og_physics::PROFILE_2D {
                 let outline = og_tilemap::chunk_outline(
                     &live.state,

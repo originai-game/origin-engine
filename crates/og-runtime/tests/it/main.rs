@@ -38,6 +38,8 @@ mod model_animation;
 mod no_renderer;
 #[path = "../render_compile.rs"]
 mod render_compile;
+#[path = "../tilemap_colliders_nav.rs"]
+mod tilemap_colliders_nav;
 #[path = "../vfx.rs"]
 mod vfx;
 #[path = "../wire.rs"]

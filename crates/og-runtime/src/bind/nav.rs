@@ -259,54 +259,54 @@ fn grid_from_tilemap(eng: &Engine, world: u32, desc: Option<&[u8]>) -> Result<u6
         )?;
         (t.map, p.position)
     };
-    let asset = {
+    let mut grid = {
         let st = eng.state.borrow();
         let feel = st.feel.as_ref().ok_or("this engine has no tilemaps")?;
         let tiles = feel.tiles.lock().unwrap_or_else(|e| e.into_inner());
-        tiles
-            .maps
-            .get(&map)
-            .cloned()
-            .ok_or("the og.Tilemap's map is not loaded: load it with og.load.tilemap")?
-    };
-    let state = og_tilemap::MapState::new(&asset.asset, &asset.tilesets)
-        .map_err(|e| e.reason().to_string())?;
-    let names = &d.layers;
-    let layers: Vec<usize> = (0..asset.asset.layers.len())
-        .filter(|&l| {
-            if names.is_empty() {
-                asset.asset.layers[l].collision
-            } else {
-                names.contains(&asset.asset.layers[l].name)
-            }
-        })
-        .collect();
-    let size = asset.asset.tile_size();
-    let (w, h) = (asset.asset.width, asset.asset.height);
-    // Cell (0, 0) is the map's bottom-left cell; its lower corner is the map's top-left minus its height.
-    let gorigin = Vec2::new(origin.x, origin.y - h as f32 * size.y);
-    let mut grid = Grid::new(w, h, size.x, gorigin);
-    // Game code names its cells as the map's: row 0 at the top
-    // (og.nav.setCost and og.nav.cellAt convert; the storage runs up).
-    grid.rows_down = true;
-    let mut rects = Vec::new();
-    for l in layers {
-        rects.extend(og_tilemap::collision_rects(&state, l));
-    }
-    for y in 0..h {
-        for x in 0..w {
-            let c = Vec2::new(
-                origin.x + (x as f32 + 0.5) * size.x,
-                gorigin.y + (y as f32 + 0.5) * size.y,
-            );
-            let local = c - Vec2::new(origin.x, origin.y);
-            if rects.iter().any(|r| {
-                local.x > r.min.x && local.x < r.max.x && local.y > r.min.y && local.y < r.max.y
-            }) {
-                grid.set(x, y, og_ai::nav::BLOCKED);
+        let fallback;
+        let state: &og_tilemap::MapState =
+            match tiles.live.get(&e.to_bits()).filter(|l| l.map == map) {
+                Some(live) => &live.state,
+                None => {
+                    let asset = tiles.maps.get(&map).ok_or(
+                        "the og.Tilemap's map is not loaded: load it with og.load.tilemap",
+                    )?;
+                    fallback = og_tilemap::MapState::new(&asset.asset, &asset.tilesets)
+                        .map_err(|e| e.reason().to_string())?;
+                    &fallback
+                }
+            };
+        let asset = state.asset();
+        let names = &d.layers;
+        let layers: Vec<usize> = (0..asset.layers.len())
+            .filter(|&l| {
+                if names.is_empty() {
+                    asset.layers[l].collision
+                } else {
+                    names.contains(&asset.layers[l].name)
+                }
+            })
+            .collect();
+        let size = asset.tile_size();
+        let (w, h) = (asset.width, asset.height);
+        // Cell (0, 0) is the map's bottom-left cell; its lower corner is the map's top-left minus its height.
+        let gorigin = Vec2::new(origin.x, origin.y - h as f32 * size.y);
+        let mut grid = Grid::new(w, h, size.x, gorigin);
+        // Game code names its cells as the map's: row 0 at the top
+        // (og.nav.setCost and og.nav.cellAt convert; the storage runs up).
+        grid.rows_down = true;
+        for l in layers {
+            for ty in 0..h {
+                for x in 0..w {
+                    if og_tilemap::cell_blocked(state, l, x, ty) {
+                        grid.set(x, grid.game_row(ty), og_ai::nav::BLOCKED);
+                    }
+                }
             }
         }
-    }
+        grid
+    };
+    let (w, h) = (grid.width, grid.height);
     let inflate = d.inflate.min(8) as i32;
     if inflate > 0 {
         let base = grid.clone();
