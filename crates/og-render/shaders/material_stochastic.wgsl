@@ -3,7 +3,11 @@
 // Unrotated patches share offsets across every PBR map and keep tangent frames.
 override OG_STOCHASTIC: bool = true;
 struct StochasticLookup { entries: array<vec4<u32>, 768>, };
+//#if !BINDLESS
 @group(1) @binding(10) var<uniform> stochastic_lookup: StochasticLookup;
+//#else
+//#hook bindless_stochastic_var
+//#endif
 
 struct StochasticGrid {
   a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, weights: vec3<f32>,

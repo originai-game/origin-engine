@@ -18,7 +18,7 @@
 //   totals      sums the frame's counts for its stats (cull_gpu.rs
 //               `CROWD_COUNT_WORDS`) after the draws
 
-const WG: u32 = 128u;
+//#const WG
 
 // Row kinds (cull_gpu.rs `PassKind`).
 const SHADOW: u32 = 0u;
@@ -231,18 +231,38 @@ fn visibility(@builtin(global_invocation_id) gid: vec3<u32>,
 }
 
 @compute @workgroup_size(WG)
+//#if SUBGROUPS
+fn scan_blocks(@builtin(subgroup_size) _sg_sz: u32,
+               @builtin(subgroup_invocation_id) _sg_id: u32,
+               @builtin(local_invocation_index) li: u32,
+               @builtin(workgroup_id) wid: vec3<u32>) {
+  scan_row_blocks(_sg_sz, _sg_id, li, blocks_at(wid.y), params.sizes.x);
+}
+//#else
 fn scan_blocks(@builtin(local_invocation_index) li: u32,
                @builtin(workgroup_id) wid: vec3<u32>) {
   scan_row_blocks(li, blocks_at(wid.y), params.sizes.x);
 }
+//#endif
 
 @compute @workgroup_size(WG)
+//#if SUBGROUPS
+fn prefix(@builtin(subgroup_size) _sg_sz: u32,
+          @builtin(subgroup_invocation_id) _sg_id: u32,
+          @builtin(global_invocation_id) gid: vec3<u32>,
+          @builtin(local_invocation_index) li: u32,
+          @builtin(workgroup_id) wid: vec3<u32>) {
+  let r = wid.y;
+  scan_row_prefix(_sg_sz, _sg_id, li, gid.x, n_members(), prefix_at(r), blocks_at(r) + wid.x);
+}
+//#else
 fn prefix(@builtin(global_invocation_id) gid: vec3<u32>,
           @builtin(local_invocation_index) li: u32,
           @builtin(workgroup_id) wid: vec3<u32>) {
   let r = wid.y;
   scan_row_prefix(li, gid.x, n_members(), prefix_at(r), blocks_at(r) + wid.x);
 }
+//#endif
 
 // Where clip `clip`'s fractional frame `frame` starts in the baked buffer,
 // and how far towards the next frame it is (skin.rs `BakedClip::at`).

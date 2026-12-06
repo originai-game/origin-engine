@@ -301,7 +301,9 @@ impl Shading {
             out.push_str(s::WEATHER_RAIN_WGSL);
         }
         if self.weather {
+            out.push_str("//#if !WEATHER_EXCLUDED\n");
             out.push_str(s::WEATHER_SURFACE_WGSL);
+            out.push_str("\n//#else\n//#hook weather_surface_stub\n//#endif\n");
         }
         out.push_str(crate::lightmap::ambient_wgsl());
         out.push_str(s::AREA_WGSL);

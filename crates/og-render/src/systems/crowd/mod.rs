@@ -78,9 +78,10 @@ use glam::{Mat4, Vec3};
 /// the shared depth pyramid test it reads; [`crowd_cull_source`] adds the
 /// level rule.
 const CROWD_CULL_WGSL: &str = concat!(
+    "//#if SUBGROUPS && WASM_TARGET\nenable subgroups;\n//#endif\n",
     wgsl!("instance.wgsl"),
     wgsl!("crowd_cull.wgsl"),
-    wgsl!("cull_scan.wgsl"),
+    "//#if SUBGROUPS\n//#include \"cull_scan_sg.wgsl\"\n//#else\n//#include \"cull_scan.wgsl\"\n//#endif\n",
     wgsl!("cull_compact.wgsl"),
     wgsl!("cull_plane.wgsl"),
     wgsl!("cull_box.wgsl"),
@@ -89,11 +90,7 @@ const CROWD_CULL_WGSL: &str = concat!(
 
 pub(crate) fn crowd_cull_source(subgroup: bool) -> String {
     let source = format!("{CROWD_CULL_WGSL}{}", crate::lod::wgsl_source());
-    if subgroup {
-        crate::cull_gpu::subgroup_scan_source(&source)
-    } else {
-        source
-    }
+    crate::cull_gpu::compose_scan_source(&source, subgroup)
 }
 
 /// The most levels a crowd draws: its mesh levels (`Crowd::errors`) and,

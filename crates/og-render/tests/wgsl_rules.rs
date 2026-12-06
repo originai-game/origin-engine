@@ -1146,3 +1146,112 @@ fn every_fragment_entry_has_at_most_one_discard() {
         "fragment entry points with >1 discard: {failures:#?}"
     );
 }
+
+/// Full-matrix Naga validation for every `ShaderComposer`-produced variant
+/// (standard, bindless, subgroup cull/crowd/meshlet, OIT list, weather-excluded,
+/// and compatibility-mode lowered).
+#[test]
+fn composer_matrix_passes_naga_validation() {
+    let sources = og_render::shader_sources();
+    let mut saw_bindless = false;
+    let mut saw_cull_compat = false;
+    let mut saw_cull_subgroup = false;
+    let mut saw_crowd_subgroup = false;
+    let mut saw_oit_list = false;
+    let mut saw_without = false;
+
+    for s in &sources {
+        let caps = crate::shaders::capabilities_for(s.needs);
+        crate::shaders::checked(&s.label, &s.wgsl, &s.constants, caps)
+            .unwrap_or_else(|e| panic!("{} failed naga: {e}", s.label));
+        if s.label.contains("bindless") {
+            saw_bindless = true;
+            assert!(
+                !s.wgsl.contains("//#"),
+                "{} left unresolved //# directive after ShaderComposer",
+                s.label
+            );
+        }
+        if s.label == "cull" {
+            saw_cull_compat = true;
+            assert!(
+                !s.wgsl.contains("//#"),
+                "cull left unresolved //# directive"
+            );
+        }
+        if s.label.contains("cull") && s.label.contains("subgroup") {
+            saw_cull_subgroup = true;
+            assert!(
+                !s.wgsl.contains("//#"),
+                "{} left unresolved //# directive",
+                s.label
+            );
+        }
+        if s.label.contains("crowd") && s.label.contains("subgroup") {
+            saw_crowd_subgroup = true;
+        }
+        if s.label.contains("oit") && s.label.contains("list") {
+            saw_oit_list = true;
+            assert!(
+                !s.wgsl.contains("//#"),
+                "{} left unresolved //# directive",
+                s.label
+            );
+        }
+        if s.label.contains("(left out)") {
+            saw_without = true;
+            assert!(
+                !s.wgsl.contains("//#"),
+                "{} left unresolved //# directive",
+                s.label
+            );
+        }
+    }
+    assert!(saw_bindless, "shader_sources missing bindless variant");
+    assert!(saw_cull_compat, "shader_sources missing compat cull");
+    assert!(saw_cull_subgroup, "shader_sources missing subgroup cull");
+    assert!(
+        saw_crowd_subgroup,
+        "shader_sources missing subgroup crowd cull"
+    );
+    assert!(saw_oit_list, "shader_sources missing oit list variant");
+    assert!(
+        saw_without,
+        "shader_sources missing RenderDesc::without variant"
+    );
+}
+
+/// Guards against reintroducing fragile WGSL `.replace()` string surgery in any
+/// of the 5 modules migrated to `og_gpu::shader_composer`.
+#[test]
+fn zero_fragile_wgsl_replace_calls() {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let files = [
+        manifest_dir.join("../og-gpu/src/lib.rs"),
+        manifest_dir.join("src/shading/bindless.rs"),
+        manifest_dir.join("src/visibility/cull_gpu.rs"),
+        manifest_dir.join("src/shader/pipeline_features.rs"),
+        manifest_dir.join("src/shading/oit.rs"),
+    ];
+    for path in files {
+        let src = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        for (idx, line) in src.lines().enumerate() {
+            // Allow `Cell::replace` (e.g. `self.crowded.replace(false)`), forbid WGSL string `.replace(`.
+            let trimmed = line.trim();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            if trimmed.contains(".replace(\"")
+                || trimmed.contains(".replace(\n")
+                || trimmed.contains(".replacen(")
+            {
+                panic!(
+                    "{}:{}: fragile WGSL string `.replace()` forbidden; use og_gpu::shader_composer",
+                    path.display(),
+                    idx + 1
+                );
+            }
+        }
+    }
+}

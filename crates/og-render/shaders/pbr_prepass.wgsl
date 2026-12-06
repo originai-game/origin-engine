@@ -1,3 +1,4 @@
+//#if !BINDLESS
 // The depth-normal prepass's fragment shader, after pbr_fs.wgsl.
 
 struct PrepassTargets {
@@ -172,3 +173,4 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   o.outline = outline_bytes(material.outline.rgb, width, in.object & 255u, false);
   return o;
 }
+//#endif

@@ -29,266 +29,85 @@ pub(crate) struct BindlessMaterialGpu {
     pub tex1: [u32; 4],
 }
 
-fn replace_once(text: &str, from: &str, to: &str, what: &str) -> String {
-    assert!(
-        text.contains(from),
-        "bindless lit variant cannot find {what} in standard module"
-    );
-    text.replacen(from, to, 1)
-}
-
-/// Removes every `@vertex` / `@fragment` entry-point function from `src` so
-/// the bindless module compiles only `vs_bindless` and `fs_bindless`.
-fn strip_entry_points(src: &str) -> String {
-    let mut out = String::with_capacity(src.len());
-    let lines: Vec<&str> = src.lines().collect();
-    let mut i = 0;
-    while i < lines.len() {
-        let trimmed = lines[i].trim();
-        if trimmed == "@vertex" || trimmed == "@fragment" {
-            i += 1;
-            let mut depth = 0i32;
-            let mut opened = false;
-            while i < lines.len() {
-                for ch in lines[i].chars() {
-                    if ch == '{' {
-                        depth += 1;
-                        opened = true;
-                    } else if ch == '}' {
-                        depth -= 1;
-                    }
-                }
-                i += 1;
-                if opened && depth <= 0 {
-                    break;
-                }
-            }
-            continue;
-        }
-        out.push_str(lines[i]);
-        out.push('\n');
-        i += 1;
-    }
-    out
-}
-
-/// Removes a top-level WGSL function starting with `prefix` (e.g. `fn prepass_targets(`).
-fn strip_fn(src: &str, prefix: &str) -> String {
-    let mut out = String::with_capacity(src.len());
-    let lines: Vec<&str> = src.lines().collect();
-    let mut i = 0;
-    while i < lines.len() {
-        if lines[i].trim_start().starts_with(prefix) {
-            let mut depth = 0i32;
-            let mut opened = false;
-            while i < lines.len() {
-                for ch in lines[i].chars() {
-                    if ch == '{' {
-                        depth += 1;
-                        opened = true;
-                    } else if ch == '}' {
-                        depth -= 1;
-                    }
-                }
-                i += 1;
-                if opened && depth <= 0 {
-                    break;
-                }
-            }
-            continue;
-        }
-        out.push_str(lines[i]);
-        out.push('\n');
-        i += 1;
-    }
-    out
-}
-
-fn replace_ident(src: &str, ident: &str, replacement: &str) -> String {
-    let is_id = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let bytes = src.as_bytes();
-    let mut out = String::with_capacity(src.len());
-    let mut pos = 0;
-    while let Some(rel) = src[pos..].find(ident) {
-        let start = pos + rel;
-        let end = start + ident.len();
-        let before_ok = start == 0 || !is_id(bytes[start - 1]);
-        let after_ok = end == bytes.len() || !is_id(bytes[end]);
-        out.push_str(&src[pos..start]);
-        if before_ok && after_ok {
-            out.push_str(replacement);
-        } else {
-            out.push_str(ident);
-        }
-        pos = end;
-    }
-    out.push_str(&src[pos..]);
-    out
-}
-
-/// Transforms the standard lit module (`lit_source_with`) into its native
-/// `Tier::Full` bindless material variant (`Caps::BINDLESS_TEXTURES |
-/// Caps::VERTEX_STORAGE`), preserving bit-identical PBR shading via
-/// `lit_fragment`.
+/// Composes the native `Tier::Full` bindless material variant
+/// (`Caps::BINDLESS_TEXTURES | Caps::VERTEX_STORAGE`) from the standard lit
+/// module via [`og_gpu::shader_composer`], preserving bit-identical PBR
+/// shading via `lit_fragment` with zero fragile `.replace()` surgery.
 pub(crate) fn bindless_lit_source(standard: &str) -> String {
-    let mut s = format!(
-        "enable wgpu_binding_array;\n{}",
-        strip_entry_points(standard)
+    use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
+    let material_bindings = format!(
+        "struct BindlessMaterial {{\n\
+           factors: MaterialFactors,\n\
+           tex0: vec4<u32>,\n\
+           tex1: vec4<u32>,\n\
+         }};\n\
+         @group(1) @binding(0) var<storage, read> bindless_materials: array<BindlessMaterial>;\n\
+         @group(1) @binding(1) var bindless_textures: binding_array<texture_2d<f32>, {MAX_BINDLESS_TEXTURES}>;\n\
+         @group(1) @binding(2) var material_sampler: sampler;\n\
+         @group(1) @binding(3) var<storage, read> bindless_instance_materials: array<u32>;\n\
+         var<private> material: MaterialFactors;\n\
+         var<private> bindless_tex0: vec4<u32>;\n\
+         var<private> bindless_tex1: vec4<u32>;"
     );
-    // Strip unused non-bindless helpers (OIT alpha mark, prepass, legacy sampler).
-    for dead in [
-        "fn material_sample(",
-        "fn lit_alpha_mark(",
-        "fn lightmapped_alpha_mark(",
-        "fn prepass_targets(",
-    ] {
-        s = strip_fn(&s, dead);
-    }
-    s = replace_once(
-        &s,
-        "@group(1) @binding(0) var<uniform> material: MaterialFactors;",
-        &format!(
-            "struct BindlessMaterial {{\n\
-               factors: MaterialFactors,\n\
-               tex0: vec4<u32>,\n\
-               tex1: vec4<u32>,\n\
-             }};\n\
-             @group(1) @binding(0) var<storage, read> bindless_materials: array<BindlessMaterial>;\n\
-             @group(1) @binding(1) var bindless_textures: binding_array<texture_2d<f32>, {MAX_BINDLESS_TEXTURES}>;\n\
-             @group(1) @binding(2) var material_sampler: sampler;\n\
-             @group(1) @binding(3) var<storage, read> bindless_instance_materials: array<u32>;\n\
-             var<private> material: MaterialFactors;\n\
-             var<private> bindless_tex0: vec4<u32>;\n\
-             var<private> bindless_tex1: vec4<u32>;"
-        ),
-        "material uniform",
-    );
-    for decl in [
-        "@group(1) @binding(1) var base_color_tex: texture_2d<f32>;",
-        "@group(1) @binding(2) var metalness_tex: texture_2d<f32>;",
-        "@group(1) @binding(3) var roughness_tex: texture_2d<f32>;",
-        "@group(1) @binding(4) var normal_tex: texture_2d<f32>;",
-        "@group(1) @binding(5) var emissive_tex: texture_2d<f32>;",
-        "@group(1) @binding(6) var ao_tex: texture_2d<f32>;",
-        "@group(1) @binding(7) var material_sampler: sampler;",
-        "@group(1) @binding(8) var gradient_tex: texture_2d<f32>;",
-        "@group(1) @binding(9) var dissolve_tex: texture_2d<f32>;",
-    ] {
-        s = replace_once(&s, decl, "", decl);
-    }
-    s = replace_once(
-        &s,
-        "@group(1) @binding(10) var<uniform> stochastic_lookup: StochasticLookup;",
-        "var<private> stochastic_lookup: StochasticLookup;",
-        "stochastic_lookup",
-    );
-    // Replace material_sample(...) calls (which cannot take a binding_array element as a texture_2d parameter).
-    for (from, to) in [
+    let hooks: [(&'static str, &str); 14] = [
+        ("bindless_material_bindings", &material_bindings),
         (
-            "material_sample(metalness_tex, UV_METALNESS, uv, 1u)",
-            "bindless_sample(bindless_tex0.y, UV_METALNESS, uv)",
+            "bindless_stochastic_var",
+            "var<private> stochastic_lookup: StochasticLookup;",
         ),
         (
-            "material_sample(roughness_tex, UV_METALNESS, uv, 2u)",
-            "bindless_sample(bindless_tex0.z, UV_METALNESS, uv)",
+            "bindless_vertex_out",
+            "  @location(7) @interpolate(flat, either) mat_id: u32,",
         ),
         (
-            "material_sample(emissive_tex, UV_EMISSIVE, uv, 4u)",
-            "bindless_sample(bindless_tex1.x, UV_EMISSIVE, uv)",
+            "bindless_material_samplers",
+            "fn sample_metalness_map(uv: vec2<f32>) -> vec4<f32> { return bindless_sample(bindless_tex0.y, UV_METALNESS, uv); }\n\
+             fn sample_roughness_map(uv: vec2<f32>) -> vec4<f32> { return bindless_sample(bindless_tex0.z, UV_METALNESS, uv); }\n\
+             fn sample_emissive_map(uv: vec2<f32>) -> vec4<f32> { return bindless_sample(bindless_tex1.x, UV_EMISSIVE, uv); }\n\
+             fn sample_ao_map(uv: vec2<f32>) -> vec4<f32> { return bindless_sample(bindless_tex1.y, UV_AO, uv); }",
+        ),
+        ("bindless_normal_dx", "  return analytic_dnx;"),
+        ("bindless_normal_dy", "  return analytic_dny;"),
+        (
+            "bindless_toon_edges",
+            "    let l_dir = normalize(frame.light_dir.xyz);\n\
+             let dndl = abs(dot(analytic_dnx, l_dir)) + abs(dot(analytic_dny, l_dir));\n\
+             toon_aa = clamp(dndl, 1e-4, 0.25) * px;",
+        ),
+        ("bindless_world_dx", "  return analytic_dx;"),
+        ("bindless_world_dy", "  return analytic_dy;"),
+        (
+            "bindless_base_sample_fallback",
+            "      base_sample = vec4<f32>(1.0);",
+        ),
+        ("bindless_a2c_fallback", "      coverage = 1.0;"),
+        (
+            "bindless_normal_sample_fallback",
+            "      normal_sample = vec4<f32>(0.5, 0.5, 1.0, 1.0);",
         ),
         (
-            "material_sample(ao_tex, UV_AO, uv, 5u)",
-            "bindless_sample(bindless_tex1.y, UV_AO, uv)",
+            "bindless_coarse_sample_fallback",
+            "          coarse_sample = base_sample;",
         ),
-    ] {
-        assert!(
-            s.contains(from),
-            "bindless lit variant cannot find `{from}`"
-        );
-        s = s.replace(from, to);
-    }
-    // Replace whole-identifier texture references (base_color_tex, normal_tex, gradient_tex, dissolve_tex).
-    s = replace_ident(&s, "base_color_tex", "bindless_textures[bindless_tex0.x]");
-    s = replace_ident(&s, "normal_tex", "bindless_textures[bindless_tex0.w]");
-    s = replace_ident(&s, "gradient_tex", "bindless_textures[bindless_tex1.z]");
-    s = replace_ident(&s, "dissolve_tex", "bindless_textures[bindless_tex1.w]");
-    // Bindless always runs with ANALYTIC = true and DISCARD = false (every
-    // derivative is evaluated in uniform control flow at the top of fs_bindless
-    // before per-instance material lookup). Remove unreachable non-analytic
-    // derivative fallbacks inside material-dependent branches.
-    for (from, to, what) in [
-        (
-            "    toon_aa = clamp(fwidthFine(n_dot_l), 1e-4, 0.25) * px;",
-            "    let l_dir = normalize(frame.light_dir.xyz);\n    let dndl = abs(dot(analytic_dnx, l_dir)) + abs(dot(analytic_dny, l_dir));\n    toon_aa = clamp(dndl, 1e-4, 0.25) * px;",
-            "toon_edges fallback",
-        ),
-        (
-            "fn world_dx(p: vec3<f32>) -> vec3<f32> {\n  if (ANALYTIC) { return analytic_dx; }\n  return dpdxFine(p);\n}",
-            "fn world_dx(p: vec3<f32>) -> vec3<f32> {\n  return analytic_dx;\n}",
-            "world_dx",
-        ),
-        (
-            "fn world_dy(p: vec3<f32>) -> vec3<f32> {\n  if (ANALYTIC) { return analytic_dy; }\n  return dpdyFine(p);\n}",
-            "fn world_dy(p: vec3<f32>) -> vec3<f32> {\n  return analytic_dy;\n}",
-            "world_dy",
-        ),
-        (
-            "base_sample = base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv));",
-            "base_sample = vec4<f32>(1.0);",
-            "base_sample fallback",
-        ),
-        (
-            "coverage = clamp((base.a - material.emissive.w) / max(fwidthFine(base.a), 1e-4) + 0.5, 0.0, 1.0);",
-            "coverage = 1.0;",
-            "a2c coverage fallback",
-        ),
-        (
-            "normal_sample = normal_texel(normal_uv, dpdxFine(normal_uv), dpdyFine(normal_uv));",
-            "normal_sample = vec4<f32>(0.5, 0.5, 1.0, 1.0);",
-            "normal_sample fallback",
-        ),
-        (
-            "coarse_sample = textureSampleBias(bindless_textures[bindless_tex0.x], material_sampler, base_uv, 6.0);",
-            "coarse_sample = base_sample;",
-            "coarse_sample fallback",
-        ),
-        (
-            "footprint = max(length(dpdxFine(in.local_pos)), length(dpdyFine(in.local_pos)));",
-            "footprint = 0.0;",
-            "local_pos footprint fallback",
-        ),
-        (
-            "dh = vec2<f32>(dpdxFine(hm), dpdyFine(hm));",
-            "dh = vec2<f32>(0.0);",
-            "material_surface dh fallback",
-        ),
-        (
-            "weathered = weather_surface_at(s, n, geo_n, in.world_pos, weather_cavity(ao_texel), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));",
-            "weathered = Weathered();",
-            "weather_surface_at fallback",
-        ),
-        (
-            "fn normal_dx(n_vertex: vec3<f32>) -> vec3<f32> {\n  if (ANALYTIC) { return analytic_dnx; }\n  return dpdxFine(n_vertex);\n}",
-            "fn normal_dx(n_vertex: vec3<f32>) -> vec3<f32> {\n  return analytic_dnx;\n}",
-            "normal_dx",
-        ),
-        (
-            "fn normal_dy(n_vertex: vec3<f32>) -> vec3<f32> {\n  if (ANALYTIC) { return analytic_dny; }\n  return dpdyFine(n_vertex);\n}",
-            "fn normal_dy(n_vertex: vec3<f32>) -> vec3<f32> {\n  return analytic_dny;\n}",
-            "normal_dy",
-        ),
-    ] {
-        s = replace_once(&s, from, to, what);
-    }
-    // Add flat mat_id at free location 7 of VertexOut.
-    s = replace_once(
-        &s,
-        "struct VertexOut {\n  @builtin(position) clip: vec4<f32>,\n",
-        "struct VertexOut {\n  @builtin(position) clip: vec4<f32>,\n  @location(7) @interpolate(flat, either) mat_id: u32,\n",
-        "VertexOut",
-    );
-    s.push_str(PBR_BINDLESS_WGSL);
-    s
+        ("bindless_footprint_fallback", "        footprint = 0.0;"),
+    ];
+    let mut all_hooks = hooks.to_vec();
+    all_hooks.push(("bindless_dh_fallback", "        dh = vec2<f32>(0.0);"));
+    all_hooks.push(("bindless_weather_fallback", "    weathered = Weathered();"));
+    let body = compose(&ShaderComposeRequest {
+        source: standard,
+        defines: ShaderDefines::BINDLESS,
+        hooks: &all_hooks,
+        ident_rewrites: &[
+            ("base_color_tex", "bindless_textures[bindless_tex0.x]"),
+            ("normal_tex", "bindless_textures[bindless_tex0.w]"),
+            ("gradient_tex", "bindless_textures[bindless_tex1.z]"),
+            ("dissolve_tex", "bindless_textures[bindless_tex1.w]"),
+        ],
+        ..ShaderComposeRequest::new(standard)
+    })
+    .expect("valid bindless lit WGSL composition");
+    format!("enable wgpu_binding_array;\n{body}{PBR_BINDLESS_WGSL}")
 }
 
 /// Shared bindless material table, texture binding array, instance material ID

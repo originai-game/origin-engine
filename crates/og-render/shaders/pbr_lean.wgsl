@@ -1,3 +1,4 @@
+//#if !BINDLESS
 // The lean lit path, after pbr_prepass.wgsl: the entry points a plain
 // material draws through (no texture, no effect, no outline, no material
 // shader, opaque, not physical, no alpha cut; `GpuMaterial::lean` in
@@ -128,3 +129,4 @@ fn fs_prepass_lean(in: LeanPrepassOut, @builtin(front_facing) front: bool) -> Pr
   full.tangent = vec4<f32>(0.0);
   return prepass_targets(full);
 }
+//#endif

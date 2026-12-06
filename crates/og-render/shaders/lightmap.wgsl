@@ -1,3 +1,4 @@
+//#if !BINDLESS
 // Lightmapped static surfaces (lightmap.rs): the standard lit shading of
 // pbr_fs.wgsl with the ambient light read from the baked lightmap pages
 // instead of the environment's irradiance (`baked_lightmap`, which
@@ -128,3 +129,4 @@ fn fs_lightmap_oit_mark(in: LightmappedOut, @builtin(front_facing) front_facing:
   oit_pass = true;
   oit_front_mark(in.clip, lightmapped_alpha_mark(in));
 }
+//#endif

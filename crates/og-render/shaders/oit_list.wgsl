@@ -7,8 +7,8 @@
 // drop fragments once a global pool is full; here a pixel past its own
 // nodes is resolved whole from the weighted sums instead.
 
-// The most nodes a pixel sorts; oit.rs specializes this to the arena's budget.
-const OIT_SORT_LIMIT: u32 = 32u;
+// The most nodes a pixel sorts; oit.rs specializes this via ShaderComposer.
+//#const OIT_SORT_LIMIT
 const OIT_HEADER_WORDS: u32 = 4u;
 const OIT_NODE_WORDS: u32 = 5u;
 

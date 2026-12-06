@@ -17,6 +17,7 @@
 pub mod data_texture;
 pub mod deferred;
 pub mod pipeline_cache;
+pub mod shader_composer;
 pub mod traffic;
 
 use wgpu::util::DeviceExt;
@@ -30,9 +31,7 @@ pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// takes so D3D12 filters as Metal does) as the plain ones, which that
 /// mode allows alone (gpuweb's compatibility-mode proposal).
 pub fn compat_wgsl(wgsl: &str) -> String {
-    wgsl.replace("dpdxFine", "dpdx")
-        .replace("dpdyFine", "dpdy")
-        .replace("fwidthFine", "fwidth")
+    shader_composer::lower_compat(wgsl)
 }
 
 /// `device.create_shader_module(desc)`, its WGSL rewritten by

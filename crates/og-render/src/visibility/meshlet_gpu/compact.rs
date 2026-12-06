@@ -3,14 +3,14 @@
 
 use super::{WORKGROUPS_PER_ROW, buffer, entry, grow, storage, storage_usage};
 
-pub(crate) const WGSL: &str = concat!(wgsl!("meshlet_compact.wgsl"), wgsl!("cull_scan.wgsl"));
+const WGSL: &str = concat!(
+    "//#if SUBGROUPS && WASM_TARGET\nenable subgroups;\n//#endif\n",
+    wgsl!("meshlet_compact.wgsl"),
+    "//#if SUBGROUPS\n//#include \"cull_scan_sg.wgsl\"\n//#else\n//#include \"cull_scan.wgsl\"\n//#endif\n",
+);
 
 pub(crate) fn compact_source(subgroup: bool) -> String {
-    if subgroup {
-        crate::cull_gpu::subgroup_scan_source(WGSL)
-    } else {
-        WGSL.to_string()
-    }
+    crate::cull_gpu::compose_scan_source(WGSL, subgroup)
 }
 
 pub(super) struct Compact {

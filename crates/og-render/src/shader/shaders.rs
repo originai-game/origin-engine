@@ -84,7 +84,7 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     add("meshlet cull", crate::meshlet_gpu::cull_source());
     add(
         "meshlet compact",
-        crate::meshlet_gpu::compact::WGSL.to_string(),
+        crate::meshlet_gpu::compact::compact_source(false),
     );
     add("shadow", crate::shadow_source(&hooks));
     // The vegetation's simulated wind field (G2).
@@ -195,7 +195,7 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     // Compute: GPU particles and GPU culling.
     add("particle sim", crate::particles_gpu::sim_source());
     add("particle compact", crate::particles_gpu::compact_source());
-    add("cull", crate::cull_gpu::CULL_WGSL.to_string());
+    add("cull", crate::cull_gpu::cull_source(false));
     add("depth pyramid", crate::cull_gpu::hiz_source());
     add("occluder depth", crate::cull_gpu::DEPTH_WGSL.to_string());
     // Order-independent transparency's resolve (oit.rs), each variant.

@@ -128,10 +128,11 @@ pub(crate) fn compute_stage(
     )
 }
 
-pub(crate) const CULL_WGSL: &str = concat!(
+const CULL_WGSL: &str = concat!(
+    "//#if SUBGROUPS && WASM_TARGET\nenable subgroups;\n//#endif\n",
     wgsl!("instance.wgsl"),
     wgsl!("cull.wgsl"),
-    wgsl!("cull_scan.wgsl"),
+    "//#if SUBGROUPS\n//#include \"cull_scan_sg.wgsl\"\n//#else\n//#include \"cull_scan.wgsl\"\n//#endif\n",
     wgsl!("cull_compact.wgsl"),
     wgsl!("cull_plane.wgsl"),
     wgsl!("cull_box.wgsl"),
@@ -150,17 +151,6 @@ pub(crate) fn supports_subgroup_256(device: &wgpu::Device) -> bool {
         && lim.max_compute_workgroup_size_x >= 256
 }
 
-fn inject_subgroup_builtins(src: &mut String, fn_name: &str) {
-    let needle = format!("fn {fn_name}(");
-    let Some(pos) = src.find(&needle) else {
-        return;
-    };
-    let arg_at = pos + needle.len();
-    let inject_args =
-        "@builtin(subgroup_size) _sg_sz: u32, @builtin(subgroup_invocation_id) _sg_id: u32, ";
-    src.insert_str(arg_at, inject_args);
-}
-
 /// WebGPU browsers (wasm32) require `enable subgroups;`, whereas wgpu-core's
 /// Naga frontend parses subgroup builtins directly and rejects the directive.
 pub(crate) const SUBGROUP_HEADER: &str = if cfg!(target_arch = "wasm32") {
@@ -169,40 +159,33 @@ pub(crate) const SUBGROUP_HEADER: &str = if cfg!(target_arch = "wasm32") {
     ""
 };
 
-/// Rewrites a `cull_scan.wgsl`-based compute module (`cull.wgsl`, `crowd_cull.wgsl`,
-/// `meshlet_compact.wgsl`) into its `Tier::Full` `Caps::SUBGROUP` WG=256 variant.
-pub(crate) fn subgroup_scan_source(base: &str) -> String {
-    let mut s = format!(
-        "{SUBGROUP_HEADER}{}",
-        base.replace("const WG: u32 = 128u;", "const WG: u32 = 256u;")
-            .replace(CULL_SCAN_WGSL, CULL_SCAN_SG_WGSL)
-            .replace("scan_shared(li)", "sg_scan_shared(li, _sg_sz, _sg_id)")
-            // Passing builtins as arguments preserves their uniformity;
-            // storing subgroup_size in a private global loses it in Tint.
-            .replace(
-                "fn scan_row_blocks(",
-                "fn scan_row_blocks(_sg_sz: u32, _sg_id: u32, ",
-            )
-            .replace(
-                "fn scan_row_prefix(",
-                "fn scan_row_prefix(_sg_sz: u32, _sg_id: u32, ",
-            )
-            .replace("scan_row_blocks(li,", "scan_row_blocks(_sg_sz, _sg_id, li,")
-            .replace("scan_row_prefix(li,", "scan_row_prefix(_sg_sz, _sg_id, li,")
-    );
-    inject_subgroup_builtins(&mut s, "scan_blocks");
-    inject_subgroup_builtins(&mut s, "prefix");
-    s
+/// Composes a `cull_scan`-based compute module (`cull.wgsl`, `crowd_cull.wgsl`,
+/// `meshlet_compact.wgsl`) for Compat (WG=128 Blelloch) or `Tier::Full`
+/// (`Caps::SUBGROUP`, WG=256) via `ShaderComposer`.
+pub(crate) fn compose_scan_source(template: &str, subgroup: bool) -> String {
+    use og_gpu::shader_composer::{ConstValue, ShaderComposeRequest, ShaderDefines, compose};
+    let mut defines = ShaderDefines::NONE.with(ShaderDefines::SUBGROUPS, subgroup);
+    if cfg!(target_arch = "wasm32") {
+        defines |= ShaderDefines::WASM_TARGET;
+    }
+    let wg = if subgroup { 256 } else { 128 };
+    compose(&ShaderComposeRequest {
+        source: template,
+        defines,
+        consts: &[("WG", ConstValue::U32(wg))],
+        includes: &[
+            ("cull_scan.wgsl", CULL_SCAN_WGSL),
+            ("cull_scan_sg.wgsl", CULL_SCAN_SG_WGSL),
+        ],
+        ..ShaderComposeRequest::new(template)
+    })
+    .expect("valid cull scan WGSL composition")
 }
 
 /// The instance cull shader, either Compat (WG=128 Blelloch) or `Tier::Full`
 /// (`Caps::SUBGROUP`, WG=256).
 pub(crate) fn cull_source(subgroup: bool) -> String {
-    if subgroup {
-        subgroup_scan_source(CULL_WGSL)
-    } else {
-        CULL_WGSL.to_string()
-    }
+    compose_scan_source(CULL_WGSL, subgroup)
 }
 
 /// Planes per pass (a cascade's box and the slice planes facing the light).

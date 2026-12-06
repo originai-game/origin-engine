@@ -160,39 +160,49 @@ impl Features {
     /// [`Self::leave_out`] set false is not among them: it is out of every
     /// pipeline already.
     pub(crate) fn declared(source: &str) -> Features {
-        let filters =
-            Features::NONE.with(Self::FILTERS, source.contains("override OG_SHADOW_FILTER:"));
-        NAMES.iter().fold(filters, |f, (bit, name)| {
-            f.with(
-                *bit,
-                source.contains(&format!("override {name}: bool = true;")),
-            )
-        })
+        let filter_on = og_gpu::shader_composer::has_override(source, "OG_SHADOW_FILTER");
+        let name_list: [&str; 14] = NAMES.map(|(_, name)| name);
+        let mask = og_gpu::shader_composer::scan_bool_overrides(source, &name_list);
+        let mut features = Features::NONE.with(Self::FILTERS, filter_on);
+        for (idx, &(bit, _)) in NAMES.iter().enumerate() {
+            if (mask & (1u32 << idx)) != 0 {
+                features = features | bit;
+            }
+        }
+        features
     }
 
     /// `source` (a WGSL module) with the overrides of the features in
     /// `self` false: every pipeline made from it, natively and on the web,
     /// then has their code folded away. A renderer made without them
     /// (`RenderDesc::without`) makes each module that carries them so.
-    /// The weather on surfaces also leaves the text: a false override's
-    /// code still reaches the browser's shader compilers, and the
-    /// weather's (its noise, masks, ripples and snow) is the largest, so
-    /// [`crate::WEATHER_SURFACE_STUB`] takes its place.
+    /// The weather on surfaces also leaves the text via `WEATHER_EXCLUDED`:
+    /// a false override's code still reaches the browser's shader compilers,
+    /// and the weather's (its noise, masks, ripples and snow) is the largest,
+    /// so [`crate::WEATHER_SURFACE_STUB`] takes its place via `ShaderComposer`.
     pub(crate) fn leave_out(self, source: String) -> String {
-        let source = if self.contains(Features::WEATHER) {
-            source.replace(crate::WEATHER_SURFACE_WGSL, crate::WEATHER_SURFACE_STUB)
+        let mut disabled = Vec::with_capacity(NAMES.len());
+        for &(bit, name) in &NAMES {
+            if self.contains(bit) {
+                disabled.push(name);
+            }
+        }
+        let defines = if self.contains(Features::WEATHER) {
+            og_gpu::shader_composer::ShaderDefines::WEATHER_EXCLUDED
         } else {
-            source
+            og_gpu::shader_composer::ShaderDefines::NONE
         };
-        NAMES
-            .iter()
-            .filter(|(bit, _)| self.contains(*bit))
-            .fold(source, |s, (_, name)| {
-                s.replace(
-                    &format!("override {name}: bool = true;"),
-                    &format!("override {name}: bool = false;"),
-                )
-            })
+        if disabled.is_empty() && defines == og_gpu::shader_composer::ShaderDefines::NONE {
+            return source;
+        }
+        og_gpu::shader_composer::compose(&og_gpu::shader_composer::ShaderComposeRequest {
+            source: &source,
+            defines,
+            disabled_overrides: &disabled,
+            hooks: &[("weather_surface_stub", crate::WEATHER_SURFACE_STUB)],
+            ..og_gpu::shader_composer::ShaderComposeRequest::new(&source)
+        })
+        .expect("valid pipeline_features WGSL composition")
     }
 
     /// The features `scene` draws with that no world system decides (each

@@ -61,9 +61,14 @@ fn strip(src: &str) -> Result<String, usize> {
             Some(b) => (b, "\n"),
             None => (line, ""),
         };
-        let code = match body.find("//") {
-            Some(at) => body[..at].trim_end(),
-            None => body,
+        let code = if body.trim_start().starts_with("//#") {
+            // Preserve `//#` ShaderComposer directives; keep line numbers intact.
+            body.trim_end()
+        } else {
+            match body.find("//") {
+                Some(at) => body[..at].trim_end(),
+                None => body,
+            }
         };
         if code.contains("/*") {
             return Err(n + 1);

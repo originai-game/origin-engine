@@ -755,10 +755,16 @@ fn oit_emit_at(p: vec2<i32>, s: u32) -> vec3<f32> {{ return textureLoad(oit_emit
     );
     if let Some(limit) = list_limit {
         let limit = limit.clamp(1, MAX_TRANSPARENCY_LAYERS);
-        let list_wgsl = LIST_WGSL.replace(
-            "const OIT_SORT_LIMIT: u32 = 32u;",
-            &format!("const OIT_SORT_LIMIT: u32 = {limit}u;"),
-        );
+        let list_wgsl =
+            og_gpu::shader_composer::compose(&og_gpu::shader_composer::ShaderComposeRequest {
+                source: LIST_WGSL,
+                consts: &[(
+                    "OIT_SORT_LIMIT",
+                    og_gpu::shader_composer::ConstValue::U32(limit),
+                )],
+                ..og_gpu::shader_composer::ShaderComposeRequest::new(LIST_WGSL)
+            })
+            .expect("valid oit_list.wgsl composition");
         // The depth as an unfilterable float texture: compatibility mode
         // loads no texture_depth_2d.
         let depth = if msaa {

@@ -21,7 +21,11 @@ struct MaterialFactors {
   stamp: vec4<u32>,  // x: the drawn frame `custom` was written in (frame.wgsl `params_moved`), yzw unused
 };
 
+//#if !BINDLESS
 @group(1) @binding(0) var<uniform> material: MaterialFactors;
+//#else
+//#hook bindless_material_bindings
+//#endif
 
 // How much of the light a blended or transmissive caster (mode 2048, its
 // shadow alpha-hashed: shadow_pass.wgsl `shadow_hashed`) keeps out where

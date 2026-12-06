@@ -1,6 +1,7 @@
 // The standard material's textures (group 1 after material.wgsl's
 // uniform) and its dissolve noise; the physical pipelines bind
 // material_physical.wgsl instead.
+//#if !BINDLESS
 @group(1) @binding(1) var base_color_tex: texture_2d<f32>;
 @group(1) @binding(2) var metalness_tex: texture_2d<f32>;
 @group(1) @binding(3) var roughness_tex: texture_2d<f32>;
@@ -10,6 +11,7 @@
 @group(1) @binding(7) var material_sampler: sampler;
 @group(1) @binding(8) var gradient_tex: texture_2d<f32>;
 @group(1) @binding(9) var dissolve_tex: texture_2d<f32>;
+//#endif
 
 // The dissolve noise of a fragment: the map's red channel by UV, or value
 // noise over the object-space position.

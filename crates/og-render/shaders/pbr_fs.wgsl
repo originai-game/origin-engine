@@ -36,6 +36,7 @@ fn analytic_grad(slot: u32, uv: vec2<f32>, d: vec2<f32>) -> vec2<f32> {
   return material_uv(slot, uv + d) - material_uv(slot, uv);
 }
 
+//#if !BINDLESS
 // A material map at slot `slot`'s uv (the analytic gradients with ANALYTIC).
 fn material_sample(t: texture_2d<f32>, slot: u32, uv: vec2<f32>, histogram: u32) -> vec4<f32> {
   let at = material_uv(slot, uv);
@@ -45,12 +46,20 @@ fn material_sample(t: texture_2d<f32>, slot: u32, uv: vec2<f32>, histogram: u32)
   return stochastic_texel(t, at, dpdxFine(at), dpdyFine(at), histogram);
 }
 
+fn sample_metalness_map(uv: vec2<f32>) -> vec4<f32> { return material_sample(metalness_tex, UV_METALNESS, uv, 1u); }
+fn sample_roughness_map(uv: vec2<f32>) -> vec4<f32> { return material_sample(roughness_tex, UV_METALNESS, uv, 2u); }
+fn sample_emissive_map(uv: vec2<f32>) -> vec4<f32> { return material_sample(emissive_tex, UV_EMISSIVE, uv, 4u); }
+fn sample_ao_map(uv: vec2<f32>) -> vec4<f32> { return material_sample(ao_tex, UV_AO, uv, 5u); }
+//#else
+//#hook bindless_material_samplers
+//#endif
+
 // The material's AO map at `uv` (its red channel), 1 without one: read
 // once for both of its uses, the weather's relief (`weather_cavity`) and
 // what the light around the surface keeps.
 fn ao_map(uv: vec2<f32>) -> f32 {
   if (material.flags.y < 0.0) { return 1.0; }
-  return material_sample(ao_tex, UV_AO, uv, 5u).r;
+  return sample_ao_map(uv).r;
 }
 
 // How high a point lies in the material's relief for the weather (0 a
@@ -67,13 +76,21 @@ fn weather_cavity(ao: f32) -> f32 {
 // bindless path's in uniform control flow), so every path takes the same
 // input.
 fn normal_dx(n_vertex: vec3<f32>) -> vec3<f32> {
+//#if !BINDLESS
   if (ANALYTIC) { return analytic_dnx; }
   return dpdxFine(n_vertex);
+//#else
+//#hook bindless_normal_dx
+//#endif
 }
 
 fn normal_dy(n_vertex: vec3<f32>) -> vec3<f32> {
+//#if !BINDLESS
   if (ANALYTIC) { return analytic_dny; }
   return dpdyFine(n_vertex);
+//#else
+//#hook bindless_normal_dy
+//#endif
 }
 
 // A toon metal's reflection as bands: the environment along the reflected
@@ -106,7 +123,11 @@ fn toon_edges(n_dot_l: f32) {
   if (ANALYTIC) {
     toon_aa = 0.01 * px;
   } else {
+//#if !BINDLESS
     toon_aa = clamp(fwidthFine(n_dot_l), 1e-4, 0.25) * px;
+//#else
+//#hook bindless_toon_edges
+//#endif
   }
 }
 
@@ -121,15 +142,24 @@ fn analytic_weather_grad(dpx: vec3<f32>, dpy: vec3<f32>, standing: f32) -> vec2<
 }
 
 fn world_dx(p: vec3<f32>) -> vec3<f32> {
+//#if !BINDLESS
   if (ANALYTIC) { return analytic_dx; }
   return dpdxFine(p);
+//#else
+//#hook bindless_world_dx
+//#endif
 }
 
 fn world_dy(p: vec3<f32>) -> vec3<f32> {
+//#if !BINDLESS
   if (ANALYTIC) { return analytic_dy; }
   return dpdyFine(p);
+//#else
+//#hook bindless_world_dy
+//#endif
 }
 
+//#if !BINDLESS
 @fragment
 fn fs(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
   hook_front = select(-1.0, 1.0, front_facing);
@@ -217,6 +247,7 @@ fn fs_oit_mark(in: VertexOut, @builtin(front_facing) front_facing: bool) {
   oit_pass = true;
   oit_front_mark(in.clip, lit_alpha_mark(in));
 }
+//#endif
 
 // The lit shading of a fragment (`fs`, and `fs_lean`).
 fn lit_fragment(in: VertexOut) -> vec4<f32> {
@@ -230,7 +261,11 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
       let gy = analytic_grad(UV_MAP, uv, analytic_uv.zw);
       base_sample = base_texel(base_uv, gx, gy);
     } else {
+//#if !BINDLESS
       base_sample = base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv));
+//#else
+//#hook bindless_base_sample_fallback
+//#endif
     }
   }
   // A material shader's hooks (identities with the built-in hooks).
@@ -255,7 +290,11 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   var coverage = 1.0;
   if (DISCARD) {
     if (!ANALYTIC) {
+//#if !BINDLESS
       coverage = clamp((base.a - material.emissive.w) / max(fwidthFine(base.a), 1e-4) + 0.5, 0.0, 1.0);
+//#else
+//#hook bindless_a2c_fallback
+//#endif
     } else if (material.emissive.w >= 0.0) {
       coverage = select(0.0, 1.0, base.a >= material.emissive.w);
     }
@@ -273,7 +312,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     // Unlit (MeshBasicMaterial): the colour plus the emissive term.
     var emissive_in = material.emissive.rgb;
     if ((mode & 512u) != 0u && any(emissive_in != vec3<f32>(0.0))) {
-      emissive_in *= material_sample(emissive_tex, UV_EMISSIVE, uv, 4u).rgb;
+      emissive_in *= sample_emissive_map(uv).rgb;
     }
     let e = surface_emissive(hook, params, emissive_in);
     var unlit = base.rgb + e + dissolve_edge;
@@ -292,15 +331,15 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   var roughness_factor = material.mr.y;
   if ((mode & 1024u) != 0u) {
     // One texture in both slots (a packed ORM map): one read for both.
-    let orm = material_sample(metalness_tex, UV_METALNESS, uv, 1u);
+    let orm = sample_metalness_map(uv);
     metalness_factor *= orm.b;
     roughness_factor *= orm.g;
   } else {
     if ((mode & 128u) != 0u && metalness_factor > 0.0) {
-      metalness_factor *= material_sample(metalness_tex, UV_METALNESS, uv, 1u).b;
+      metalness_factor *= sample_metalness_map(uv).b;
     }
     if ((mode & 256u) != 0u) {
-      roughness_factor *= material_sample(roughness_tex, UV_METALNESS, uv, 2u).g;
+      roughness_factor *= sample_roughness_map(uv).g;
     }
   }
   let dpx = world_dx(in.world_pos);
@@ -342,7 +381,11 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
       let gy = analytic_grad(UV_NORMAL, uv, analytic_uv.zw);
       normal_sample = normal_texel(normal_uv, gx, gy);
     } else {
+//#if !BINDLESS
       normal_sample = normal_texel(normal_uv, dpdxFine(normal_uv), dpdyFine(normal_uv));
+//#else
+//#hook bindless_normal_sample_fallback
+//#endif
     }
     var map = normal_sample.xyz * 2.0 - 1.0;
     if (material.flags.x > 2.5) {
@@ -387,7 +430,11 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
           let gy = analytic_grad(UV_MAP, uv, analytic_uv.zw) * 64.0;
           coarse_sample = textureSampleGrad(base_color_tex, material_sampler, base_uv, gx, gy);
         } else {
+//#if !BINDLESS
           coarse_sample = textureSampleBias(base_color_tex, material_sampler, base_uv, 6.0);
+//#else
+//#hook bindless_coarse_sample_fallback
+//#endif
         }
         let coarse = look_tint(season_base(coarse_sample, in.color, in.season), in.look).rgb;
         s.albedo = mix(s.albedo, coarse, select(0.5, 0.7, kind == 3u) * ms.y);
@@ -399,7 +446,11 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
       if (ANALYTIC) {
         footprint = max(length(analytic_local_dx), length(analytic_local_dy));
       } else {
+//#if !BINDLESS
         footprint = max(length(dpdxFine(in.local_pos)), length(dpdyFine(in.local_pos)));
+//#else
+//#hook bindless_footprint_fallback
+//#endif
       }
       let fade = clamp((ms.z / max(footprint, 1e-6) - 3.0) / 6.0, 0.0, 1.0);
       let made = material_surface(kind, ms.y, in.local_pos / ms.z, s, fade);
@@ -422,7 +473,11 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
         let hy = material_surface(kind, ms.y, (in.local_pos + analytic_local_dy) / ms.z, s, fade).height * ms.z;
         dh = vec2<f32>(hx - hm, hy - hm);
       } else {
+//#if !BINDLESS
         dh = vec2<f32>(dpdxFine(hm), dpdyFine(hm));
+//#else
+//#hook bindless_dh_fallback
+//#endif
       }
       let grad = sign(det) * (dh.x * r1 + dh.y * r2);
       // det is n · (dpx × dpy): where the shading normal lies in the face (a
@@ -453,7 +508,11 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     let grad = analytic_weather_grad(dpx, dpy, standing);
     weathered = weather_surface_grad(s, n, geo_n, in.world_pos, weather_cavity(ao_texel), material.uv[3].w, standing, grad.x, grad.y);
   } else {
+//#if !BINDLESS
     weathered = weather_surface_at(s, n, geo_n, in.world_pos, weather_cavity(ao_texel), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));
+//#else
+//#hook bindless_weather_fallback
+//#endif
   }
   s = weathered.s;
   n = weathered.n;
@@ -608,7 +667,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   let kept = keep * clamp(surface_ao(hook, params, ao), 0.0, 1.0);
   var emissive_in = material.emissive.rgb;
   if ((mode & 512u) != 0u && any(emissive_in != vec3<f32>(0.0))) {
-    emissive_in *= material_sample(emissive_tex, UV_EMISSIVE, uv, 4u).rgb;
+    emissive_in *= sample_emissive_map(uv).rgb;
   }
   let emitted = surface_emissive(hook, params, emissive_in);
   let shaded = surface_sum(s, color, around, emitted, material.flags.z, kept);

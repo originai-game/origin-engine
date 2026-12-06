@@ -12,7 +12,7 @@
 //   scatter     copies the visible transforms and writes the draws (the
 //               camera pass's previous transforms too, with object motion)
 
-const WG: u32 = 128u;
+//#const WG
 const MAX_PLANES: u32 = 12u;
 
 // Pass kinds.
@@ -244,19 +244,40 @@ fn visibility(@builtin(global_invocation_id) gid: vec3<u32>,
 }
 
 @compute @workgroup_size(WG)
+//#if SUBGROUPS
+fn scan_blocks(@builtin(subgroup_size) _sg_sz: u32,
+               @builtin(subgroup_invocation_id) _sg_id: u32,
+               @builtin(local_invocation_index) li: u32,
+               @builtin(workgroup_id) wid: vec3<u32>) {
+  let g = passes[pass_at(wid.y)].info.z;
+  scan_row_blocks(_sg_sz, _sg_id, li, blocks_at(g), params.sizes.x);
+}
+//#else
 fn scan_blocks(@builtin(local_invocation_index) li: u32,
                @builtin(workgroup_id) wid: vec3<u32>) {
   let g = passes[pass_at(wid.y)].info.z;
   scan_row_blocks(li, blocks_at(g), params.sizes.x);
 }
+//#endif
 
 @compute @workgroup_size(WG)
+//#if SUBGROUPS
+fn prefix(@builtin(subgroup_size) _sg_sz: u32,
+          @builtin(subgroup_invocation_id) _sg_id: u32,
+          @builtin(global_invocation_id) gid: vec3<u32>,
+          @builtin(local_invocation_index) li: u32,
+          @builtin(workgroup_id) wid: vec3<u32>) {
+  let g = passes[pass_at(wid.y)].info.z;
+  scan_row_prefix(_sg_sz, _sg_id, li, gid.x, n_instances(), prefix_at(g), blocks_at(g) + wid.x);
+}
+//#else
 fn prefix(@builtin(global_invocation_id) gid: vec3<u32>,
           @builtin(local_invocation_index) li: u32,
           @builtin(workgroup_id) wid: vec3<u32>) {
   let g = passes[pass_at(wid.y)].info.z;
   scan_row_prefix(li, gid.x, n_instances(), prefix_at(g), blocks_at(g) + wid.x);
 }
+//#endif
 
 @compute @workgroup_size(WG)
 fn scatter(@builtin(global_invocation_id) gid: vec3<u32>,

@@ -15,7 +15,7 @@
 @group(0) @binding(5) var<storage, read_write> items: array<vec2<u32>>;
 @group(0) @binding(6) var<storage, read_write> draws: array<u32>;
 @group(0) @binding(7) var<storage, read_write> block_sums: array<vec2<u32>>;
-const WG: u32 = 128u;
+//#const WG
 alias Sum = vec2<u32>;
 var<workgroup> shared_sum: array<Sum, WG>;
 
@@ -41,7 +41,11 @@ fn reduce(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index
 }
 
 @compute @workgroup_size(WG)
+//#if SUBGROUPS
+fn scan_blocks(@builtin(subgroup_size) _sg_sz: u32, @builtin(subgroup_invocation_id) _sg_id: u32, @builtin(local_invocation_index) li: u32) {
+//#else
 fn scan_blocks(@builtin(local_invocation_index) li: u32) {
+//#endif
   var carry = vec2<u32>(0u);
   for (var base = 0u; base < blocks(); base += WG) {
     let i = base + li;
@@ -49,7 +53,11 @@ fn scan_blocks(@builtin(local_invocation_index) li: u32) {
     if (i < blocks()) { v = block_sums[i]; }
     shared_sum[li] = v;
     workgroupBarrier();
+//#if SUBGROUPS
+    sg_scan_shared(li, _sg_sz, _sg_id);
+//#else
     scan_shared(li);
+//#endif
     if (i < blocks()) { block_sums[i] = carry + shared_sum[li] - v; }
     carry += shared_sum[WG - 1u];
     workgroupBarrier();
@@ -68,14 +76,22 @@ fn scan_blocks(@builtin(local_invocation_index) li: u32) {
 }
 
 @compute @workgroup_size(WG)
+//#if SUBGROUPS
+fn prefix(@builtin(subgroup_size) _sg_sz: u32, @builtin(subgroup_invocation_id) _sg_id: u32, @builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+//#else
 fn prefix(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+//#endif
   let b = block(wid);
   if (b >= blocks()) { return; }
   let k = b * WG + li;
   let v = value(k);
   shared_sum[li] = v;
   workgroupBarrier();
+//#if SUBGROUPS
+  sg_scan_shared(li, _sg_sz, _sg_id);
+//#else
   scan_shared(li);
+//#endif
   if (k < params.x) { sums[k] = block_sums[b] + shared_sum[li] - v; }
 }
 

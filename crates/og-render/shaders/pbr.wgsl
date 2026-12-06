@@ -74,6 +74,9 @@ struct PrevIn {
 
 struct VertexOut {
   @builtin(position) clip: vec4<f32>,
+//#if BINDLESS
+//#hook bindless_vertex_out
+//#endif
   @location(0) world_pos: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) uv: vec2<f32>,
@@ -259,12 +262,14 @@ fn lit_vertex(model: mat4x4<f32>, v: VertexIn) -> VertexOut {
   return o;
 }
 
+//#if !BINDLESS
 @vertex
 fn vs(v: VertexIn, i: InstanceIn, k: InstanceFxIn) -> VertexOut {
   var o = lit_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
   o.look = k.look;
   return o;
 }
+//#endif
 
 
 
@@ -277,6 +282,7 @@ fn morph_vertex(v: VertexIn, vi: u32, i: SkinnedInstanceIn) -> VertexIn {
   return o;
 }
 
+//#if !BINDLESS
 @vertex
 fn vs_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInstanceIn, s: SkinIn) -> VertexOut {
   var model = instance_matrix(i.m0, i.m1, i.m2, i.m3);
@@ -295,6 +301,7 @@ fn vs_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInstanceIn,
   o.moves = 1u;
   return o;
 }
+//#endif
 
 fn prepass_vertex(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn) -> PrepassOut {
   return prepass_vertex_from(model, prev, v, v.position);
@@ -339,6 +346,7 @@ fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, befor
   return p;
 }
 
+//#if !BINDLESS
 @vertex
 fn vs_prepass(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn) -> PrepassOut {
   var p = prepass_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), instance_matrix(prev.p0, prev.p1, prev.p2, prev.p3), v);
@@ -410,6 +418,7 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIns
   p.object = outline_object(i.m0, i.m1, i.m2, i.m3, i.look) | 256u;
   return p;
 }
+//#endif
 
 // False for materials and frames without effects: their code folds away.
 override EFFECTS: bool = true;
