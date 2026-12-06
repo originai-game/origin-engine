@@ -43,3 +43,43 @@ pub use text::{
     WordKind, WordSegment, graphemes, is_bidi_control, is_rtl_char, needs_shaping,
     paragraph_direction, takes_emphasis, word_per_character, word_segments,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn locale_negotiation_handles_canonical_chinese_scripts_and_direction() {
+        let available = vec![
+            "en".to_string(),
+            "zh-Hans".to_string(),
+            "zh-Hant".to_string(),
+            "ar-SA".to_string(),
+        ];
+        assert_eq!(negotiate(&["zh_TW"], &available), Some("zh-Hant"));
+        assert_eq!(negotiate(&["zh-CN"], &available), Some("zh-Hans"));
+        assert_eq!(negotiate(&["fr-FR", "en-GB"], &available), Some("en"));
+        assert_eq!(negotiate(&["ja-JP"], &available), None);
+        assert_eq!(direction_of_locale("ar-SA"), Direction::Rtl);
+        assert_eq!(direction_of_locale("he"), Direction::Rtl);
+        assert_eq!(direction_of_locale("en-US"), Direction::Ltr);
+    }
+
+    #[test]
+    fn icu_message_formats_arguments_and_plurals_and_rejects_malformed() {
+        let msg =
+            Message::parse("Hello {name}, {n, plural, =0 {no coins} one {# coin} other {# coins}}")
+                .expect("valid ICU message");
+        let mut args = BTreeMap::new();
+        args.insert("name".into(), Arg::Str("Ada".into()));
+        args.insert("n".into(), Arg::Num(0.0));
+        assert_eq!(msg.format("en", &args), "Hello Ada, no coins");
+        args.insert("n".into(), Arg::Num(1.0));
+        assert_eq!(msg.format("en", &args), "Hello Ada, 1 coin");
+        args.insert("n".into(), Arg::Num(5.0));
+        assert_eq!(msg.format("en", &args), "Hello Ada, 5 coins");
+
+        assert!(Message::parse("unclosed {name").is_err());
+    }
+}

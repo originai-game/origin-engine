@@ -71,3 +71,54 @@ pub const MATERIAL_FIELDS: &[&str] = &[
     "mapRepeat",
     "mapRotation",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_core::glam::Vec3;
+
+    #[test]
+    fn linear_path_samples_by_arc_length_and_finds_nearest() {
+        let path = Path::new(PathDesc {
+            points: vec![
+                Vec3::new(0.0, 0.0, 0.0),
+                Vec3::new(10.0, 0.0, 0.0),
+                Vec3::new(10.0, 0.0, 10.0),
+            ],
+            closed: false,
+            kind: PathKind::Linear,
+            tension: 0.5,
+        })
+        .expect("valid linear path");
+        assert!((path.length() - 20.0).abs() < 1e-4);
+        let start = path.sample(0.0);
+        let mid = path.sample(0.5);
+        let end = path.sample(1.0);
+        assert!((start.position - Vec3::new(0.0, 0.0, 0.0)).length() < 1e-4);
+        assert!((mid.position - Vec3::new(10.0, 0.0, 0.0)).length() < 1e-4);
+        assert!((end.position - Vec3::new(10.0, 0.0, 10.0)).length() < 1e-4);
+        let near = path.nearest(Vec3::new(5.0, 2.0, 0.0));
+        assert!((near.position - Vec3::new(5.0, 0.0, 0.0)).length() < 0.25);
+        assert!((near.distance - 2.0).abs() < 0.25);
+    }
+
+    #[test]
+    fn path_rejects_non_finite_and_too_few_points() {
+        assert!(
+            Path::new(PathDesc {
+                points: vec![Vec3::new(f32::NAN, 0.0, 0.0), Vec3::X],
+                kind: PathKind::Linear,
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(
+            Path::new(PathDesc {
+                points: vec![Vec3::ZERO],
+                kind: PathKind::Linear,
+                ..Default::default()
+            })
+            .is_err()
+        );
+    }
+}

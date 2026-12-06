@@ -969,3 +969,68 @@ mod form {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spring_converges_deterministically_and_settles() {
+        let spring = Spring::default();
+        let mut a = SpringState::default();
+        let mut b = SpringState::default();
+        for _ in 0..120 {
+            a = spring.step(a, 10.0, 1.0 / 60.0);
+            b = spring.step(b, 10.0, 1.0 / 60.0);
+        }
+        assert_eq!(
+            a.value.to_bits(),
+            b.value.to_bits(),
+            "spring step must be bit-deterministic"
+        );
+        assert_eq!(a.velocity.to_bits(), b.velocity.to_bits());
+        assert!(
+            Spring::settled(a, 10.0),
+            "critically damped spring should settle in 2s: {a:?}"
+        );
+        assert!((a.value - 10.0).abs() <= 1e-3);
+    }
+
+    #[test]
+    fn ease_endpoints_and_target_resolution_enforce_contracts() {
+        #[derive(Clone, Copy, Default, Reflect)]
+        #[reflect(name = "TestMover")]
+        struct Mover {
+            position: og_core::glam::Vec3,
+            active: bool,
+        }
+        for ease in [
+            Ease::Linear,
+            Ease::QuadIn,
+            Ease::QuadOut,
+            Ease::CubicInOut,
+            Ease::BackOut,
+        ] {
+            assert!(
+                (ease.sample(0.0, false) - 0.0).abs() < 1e-5,
+                "{ease:?} at 0"
+            );
+            assert!(
+                (ease.sample(1.0, false) - 1.0).abs() < 1e-5,
+                "{ease:?} at 1"
+            );
+        }
+        let schema = <Mover as og_core::Reflect>::schema();
+        let y = Target::resolve(&schema, 0, 1, "position.y").expect("vec3 lane resolves");
+        assert_eq!((y.offset, y.lanes, y.lane), (4, 1, Lane::F32));
+        assert!(
+            Target::resolve(&schema, 0, 1, "position.w").is_err(),
+            "vec3 has no w lane"
+        );
+        assert!(
+            Target::resolve(&schema, 0, 1, "active").is_err(),
+            "bool is not tweenable"
+        );
+        assert!(Target::resolve(&schema, 0, 1, "missing").is_err());
+    }
+}

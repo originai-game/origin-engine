@@ -6,6 +6,7 @@
 //! 2. World anchors honour `maxDistance` depth culling, `scaleAt` / `scaleMin`
 //!    / `scaleMax` distance scaling, and `lod` (`data-lod-{near,mid,far}`).
 
+use crate::support::Batch;
 use og_api::wire::{UiEventKind, UiHostTag};
 use og_draw::glyphs::Atlas;
 use og_ui_next::icons::IconAtlas;
@@ -15,8 +16,6 @@ use og_ui_next::tree::{
 };
 use std::collections::BTreeMap;
 use std::rc::Rc;
-mod support;
-use support::Batch;
 
 #[test]
 fn layout_events_report_local_boxes_not_camera_transforms() {

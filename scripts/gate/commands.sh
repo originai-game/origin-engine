@@ -354,6 +354,16 @@ step_sim_deps() {
   bun scripts/gate/sim-deps.ts
 }
 
+# Gate configuration invariants: nextest packages and GPU test runner wiring (gate-config.ts).
+step_gate_config() {
+  if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged gate-config .config/nextest.toml Cargo.toml Cargo.lock crates scripts/gate/gate-config.ts; then
+    SKIP_NOTE="unchanged gate configuration inputs"
+    echo "SKIPPED gate-config: $SKIP_NOTE"
+    return $SKIP
+  fi
+  bun scripts/gate/gate-config.ts
+}
+
 step_engine_typecheck() {
   if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged engine-typecheck packages/engine packages/create packages/knowledge packages/launcher packages/design templates; then
     SKIP_NOTE="unchanged TypeScript inputs"

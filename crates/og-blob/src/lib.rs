@@ -623,3 +623,82 @@ impl fmt::Debug for AlignedBytes {
         write!(f, "AlignedBytes({} bytes)", self.len)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blob_round_trip_is_deterministic_and_validates_type_and_stamp() {
+        let mut w = BlobWriter::new(0x1122_3344_5566_7788, 0xaaaa_bbbb_cccc_dddd);
+        w.raw("payload", vec![1u8, 2, 3, 4, 5], DEFAULT_ALIGN);
+        w.table::<u32>("indices", &[10, 20, 30], 0xdead_beef);
+        let bytes = w.finish();
+        assert_eq!(
+            bytes,
+            w.finish(),
+            "BlobWriter::finish must be deterministic"
+        );
+
+        let aligned = AlignedBytes::from_slice(&bytes);
+        let expect = Expect {
+            type_hash: 0x1122_3344_5566_7788,
+            stamp: Some(0xaaaa_bbbb_cccc_dddd),
+        };
+        let blob = Blob::open(&aligned, "test.ogb", &expect).expect("valid blob opens");
+        assert_eq!(blob.raw("payload").unwrap(), &[1, 2, 3, 4, 5]);
+        assert_eq!(
+            blob.table::<u32>("indices", 0xdead_beef).unwrap().as_ref(),
+            &[10, 20, 30]
+        );
+        assert!(matches!(
+            blob.raw("missing"),
+            Err(BlobError::MissingSection { .. })
+        ));
+
+        // Type mismatch and stamp mismatch are refused with the path.
+        assert!(matches!(
+            Blob::open(
+                &aligned,
+                "test.ogb",
+                &Expect {
+                    type_hash: 1,
+                    stamp: expect.stamp
+                }
+            ),
+            Err(BlobError::TypeMismatch { .. })
+        ));
+        assert!(matches!(
+            Blob::open(
+                &aligned,
+                "test.ogb",
+                &Expect {
+                    type_hash: expect.type_hash,
+                    stamp: Some(1)
+                }
+            ),
+            Err(BlobError::StampMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn blob_parse_rejects_corrupt_magic_and_truncated_input() {
+        let mut w = BlobWriter::new(1, 2);
+        w.raw("a", vec![9u8; 32], 16);
+        let mut bytes = w.finish();
+
+        assert!(matches!(
+            Blob::parse(&bytes[..16], "short.ogb"),
+            Err(BlobError::Malformed { .. })
+        ));
+        assert!(matches!(
+            Blob::parse(&bytes[..bytes.len() - 1], "trunc.ogb"),
+            Err(BlobError::Malformed { .. })
+        ));
+        bytes[0] ^= 0xff;
+        assert!(matches!(
+            Blob::parse(&bytes, "bad-magic.ogb"),
+            Err(BlobError::Malformed { .. })
+        ));
+    }
+}

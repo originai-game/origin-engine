@@ -1183,3 +1183,38 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
     ExitCode::SUCCESS
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrate_three_rewrites_imports_geometries_and_flags_manual_calls() {
+        let input = r#"import * as THREE from 'three';
+const scene = new THREE.Scene();
+const geo = new THREE.BoxGeometry(2, 3, 4);
+const mat = new THREE.MeshStandardMaterial({ color: 0xff0000 });
+const box = new THREE.Mesh(geo, mat);
+scene.add(box);
+"#;
+        let result = migrate(input).expect("three.js input migrates");
+        assert!(
+            result.output.contains("@origingame/engine"),
+            "{}",
+            result.output
+        );
+        assert!(result.output.contains("boxGeometry"), "{}", result.output);
+        assert!(
+            result.output.contains("standardMaterial"),
+            "{}",
+            result.output
+        );
+        assert!(result.items.iter().any(|i| i.kind == Kind::Rewritten));
+        assert!(result.items.iter().any(|i| i.kind == Kind::Removed));
+    }
+
+    #[test]
+    fn migrate_returns_none_for_non_three_files() {
+        assert!(migrate("export const answer = 42;\n").is_none());
+    }
+}

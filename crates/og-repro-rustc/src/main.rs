@@ -172,3 +172,54 @@ fn reproducible(args: &mut Vec<OsString>, remaps: &std::ffi::OsStr) {
         args.push(format!("--remap-path-prefix={remap}").into());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn host_compilations_pass_through_unchanged() {
+        let mut args: Vec<OsString> = vec![
+            "rustc".into(),
+            "--crate-name".into(),
+            "demo".into(),
+            "-C".into(),
+            "metadata=abc".into(),
+        ];
+        let before = args.clone();
+        reproducible(&mut args, OsStr::new("/src=/remapped"));
+        assert_eq!(args, before);
+    }
+
+    #[test]
+    fn wasm_compilations_rewrite_metadata_deterministically_and_append_remaps() {
+        let make = |cfg_order: [&str; 2]| -> Vec<OsString> {
+            let mut args: Vec<OsString> = vec![
+                "rustc".into(),
+                "--crate-name".into(),
+                "og_host_web".into(),
+                "--crate-type=cdylib".into(),
+                "--target".into(),
+                "wasm32-unknown-unknown".into(),
+                "--cfg".into(),
+                cfg_order[0].into(),
+                "--cfg".into(),
+                cfg_order[1].into(),
+                "-C".into(),
+                "metadata=host-dependent-hash".into(),
+                "-Cmetadata=second".into(),
+            ];
+            reproducible(&mut args, OsStr::new("/abs/a=/a\n/abs/b=/b"));
+            args
+        };
+        let a = make(["feature=\"publish\"", "web"]);
+        let b = make(["web", "feature=\"publish\""]);
+        assert_eq!(a[11], b[11], "sorted cfgs must yield identical -C metadata");
+        assert_ne!(a[11], OsString::from("metadata=host-dependent-hash"));
+        assert!(a[11].to_string_lossy().starts_with("metadata="));
+        assert!(a[12].to_string_lossy().starts_with("-Cmetadata="));
+        assert!(a.contains(&OsString::from("--remap-path-prefix=/abs/a=/a")));
+        assert!(a.contains(&OsString::from("--remap-path-prefix=/abs/b=/b")));
+    }
+}

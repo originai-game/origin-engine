@@ -34,3 +34,29 @@ pub const COOK: [&str; og_core::build_identity::COOK_COUNT] = [
 pub fn init() {
     og_core::build_identity::register(ENGINE, &COOK);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_identities_are_well_formed_hex_and_register_cleanly() {
+        assert_eq!(
+            ENGINE.len(),
+            64,
+            "ENGINE build id must be a 64-char SHA-256 hex digest"
+        );
+        assert!(ENGINE.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(COOK.len(), og_core::build_identity::COOK_COUNT);
+        for hash in COOK {
+            assert_eq!(
+                hash.len(),
+                16,
+                "cook area hash must be 16 hex chars: {hash}"
+            );
+            assert!(hash.bytes().all(|b| b.is_ascii_hexdigit()));
+        }
+        init();
+        assert_eq!(og_core::build_identity::engine(), ENGINE);
+    }
+}

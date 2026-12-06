@@ -29,3 +29,47 @@ pub use atlas::{Atlas, AtlasMesh, AtlasVertex, PackSettings, UnwrapMesh, unwrap}
 pub use lightmap::{Lightmap, LightmapPage, TraceSettings};
 pub use scene::{Image, Material, Mesh, Scene};
 pub use volume::{Volume, VolumeDesc};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+
+    #[test]
+    fn bvh_closest_hit_respects_distance_winding_and_empty_tree() {
+        let empty = bvh::Bvh::new(Vec::new());
+        assert!(empty.is_empty());
+        assert!(empty.closest(Vec3::ZERO, Vec3::NEG_Z, 100.0).is_none());
+
+        let tris = vec![
+            // Far quad triangle at z = -5
+            [
+                Vec3::new(-2.0, -2.0, -5.0),
+                Vec3::new(2.0, -2.0, -5.0),
+                Vec3::new(0.0, 2.0, -5.0),
+            ],
+            // Near triangle at z = -2 (CCW facing +Z)
+            [
+                Vec3::new(-1.0, -1.0, -2.0),
+                Vec3::new(1.0, -1.0, -2.0),
+                Vec3::new(0.0, 1.0, -2.0),
+            ],
+        ];
+        let tree = bvh::Bvh::new(tris);
+        assert_eq!(tree.len(), 2);
+        let hit = tree
+            .closest(Vec3::ZERO, Vec3::NEG_Z, 10.0)
+            .expect("should hit near triangle");
+        assert_eq!(hit.triangle, 1);
+        assert!((hit.t - 2.0).abs() < 1e-4);
+        assert!(!hit.back);
+        // Short t_max misses both triangles.
+        assert!(tree.closest(Vec3::ZERO, Vec3::NEG_Z, 1.5).is_none());
+        // Ray from behind hits back face.
+        let back = tree
+            .closest(Vec3::new(0.0, 0.0, -3.0), Vec3::Z, 10.0)
+            .expect("hits back");
+        assert_eq!(back.triangle, 1);
+        assert!(back.back);
+    }
+}

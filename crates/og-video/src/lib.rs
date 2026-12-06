@@ -21,3 +21,82 @@ pub mod ivf;
 pub mod mp4;
 pub mod stream;
 pub mod yuv;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ivf_reader_rejects_bad_magic_wrong_codec_zero_timebase_and_empty_stream() {
+        assert!(ivf::read(b"short").is_err());
+        let mut hdr = vec![0u8; 32];
+        hdr[0..4].copy_from_slice(b"DKIF");
+        hdr[6..8].copy_from_slice(&32u16.to_le_bytes());
+        hdr[8..12].copy_from_slice(b"VP90");
+        hdr[16..20].copy_from_slice(&30u32.to_le_bytes());
+        hdr[20..24].copy_from_slice(&1u32.to_le_bytes());
+        assert!(ivf::read(&hdr).unwrap_err().contains("not AV1"));
+
+        hdr[8..12].copy_from_slice(b"AV01");
+        hdr[16..20].copy_from_slice(&0u32.to_le_bytes());
+        assert!(ivf::read(&hdr).unwrap_err().contains("no time base"));
+
+        hdr[16..20].copy_from_slice(&30u32.to_le_bytes());
+        assert!(ivf::read(&hdr).unwrap_err().contains("no frames"));
+    }
+
+    #[test]
+    fn yuv_i420_converts_neutral_black_and_white_accurately() {
+        let y_black = [16u8; 4];
+        let uv_neutral = [128u8; 1];
+        let mut out = [0u8; 16];
+        yuv::i420_to_rgba(
+            yuv::Plane {
+                data: &y_black,
+                stride: 2,
+            },
+            yuv::Plane {
+                data: &uv_neutral,
+                stride: 1,
+            },
+            yuv::Plane {
+                data: &uv_neutral,
+                stride: 1,
+            },
+            2,
+            2,
+            yuv::Matrix::Bt709,
+            &mut out,
+        );
+        assert_eq!(
+            out,
+            [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]
+        );
+
+        let y_white = [235u8; 4];
+        yuv::i420_to_rgba(
+            yuv::Plane {
+                data: &y_white,
+                stride: 2,
+            },
+            yuv::Plane {
+                data: &uv_neutral,
+                stride: 1,
+            },
+            yuv::Plane {
+                data: &uv_neutral,
+                stride: 1,
+            },
+            2,
+            2,
+            yuv::Matrix::Bt709,
+            &mut out,
+        );
+        for px in out.as_chunks::<4>().0 {
+            assert!(
+                px[0] >= 253 && px[1] >= 253 && px[2] >= 253 && px[3] == 255,
+                "{px:?}"
+            );
+        }
+    }
+}

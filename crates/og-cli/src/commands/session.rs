@@ -662,3 +662,40 @@ fn game(args: &[&str], action: &str) -> Result<serde_json::Value, String> {
     }
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn session_directory_is_deterministic_and_fits_sun_path() {
+        let project = std::env::temp_dir().join("og-session-unit-test");
+        let a = local::directory(&project).expect("session dir resolves");
+        let b = local::directory(&project).expect("session dir is deterministic");
+        assert_eq!(a, b);
+        let sock = a.join("host.sock");
+        let limit = unsafe { std::mem::zeroed::<libc::sockaddr_un>() }
+            .sun_path
+            .len();
+        assert!(
+            sock.as_os_str().len() < limit,
+            "socket path {} >= {limit}",
+            sock.display()
+        );
+    }
+
+    #[test]
+    fn try_run_returns_none_when_sessions_disabled() {
+        // When OG_SESSION=0, session::try_run must immediately decline without spawning.
+        let prev = std::env::var_os("OG_SESSION");
+        unsafe { std::env::set_var("OG_SESSION", "0") };
+        let cmd = Command::new("bun");
+        let res = try_run(&std::env::temp_dir(), &std::env::temp_dir(), &cmd);
+        match prev {
+            Some(v) => unsafe { std::env::set_var("OG_SESSION", v) },
+            None => unsafe { std::env::remove_var("OG_SESSION") },
+        }
+        assert!(matches!(res, Ok(None)));
+    }
+}
