@@ -165,6 +165,8 @@ struct Ground2 {
     /// 1 inside the terrain's plots, 0 elsewhere, when it has a plots stage.
     plots: Option<Field<f32>>,
     holes: Option<(u32, Vec<u8>)>,
+    /// True when projected onto a tiled generated terrain (`generate.tiles`).
+    tiled: bool,
 }
 
 impl Ground2 {
@@ -261,6 +263,7 @@ impl Ground2 {
         ground.water = sampled(&field.shore);
         ground.scree = sampled(&field.scree);
         ground.apron = sampled(&field.aprons);
+        ground.tiled = field.tiled;
         ground
     }
 
@@ -319,6 +322,7 @@ impl Ground2 {
             weights,
             plots: None,
             holes,
+            tiled: false,
         }
     }
 
@@ -346,8 +350,13 @@ impl Ground2 {
             }
             ScatterField::Apron => {
                 return self.apron.as_ref().ok_or_else(|| {
-                    "scatter: field apron needs a projected generated terrain with a cliffs stage"
-                        .to_string()
+                    if self.tiled {
+                        "scatter: field apron is not available on a tiled terrain (tiled terrains do not support cliffs stages)"
+                            .to_string()
+                    } else {
+                        "scatter: field apron needs a projected generated terrain with a cliffs stage"
+                            .to_string()
+                    }
                 });
             }
             ScatterField::Layer0 => 0,

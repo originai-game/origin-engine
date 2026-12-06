@@ -148,6 +148,8 @@ pub struct Macro {
     pub water: Option<Waters>,
     /// Metres from each macro sample to the nearest water.
     shore: Option<Arc<Field<f32>>>,
+    /// Metres of scree laid by the macro thermal stage, if any.
+    scree: Option<Arc<Field<f32>>>,
     /// Each macro sample's lake (1 in one, else 0) and its level (NaN: no
     /// lake).
     lakes: Option<[Arc<Field<f32>>; 2]>,
@@ -181,6 +183,19 @@ pub struct Tile {
     /// With materials, the control map's pages over `region` (RGBA8 per
     /// sample, page after page).
     pub control: Option<Vec<u8>>,
+    /// Metres to the nearest water over `region`, when the macro level has a
+    /// water stage.
+    pub shore: Option<Vec<f32>>,
+    /// Metres of scree over `region`, when macro or detail ran thermal erosion.
+    pub scree: Option<Vec<f32>>,
+}
+
+/// The detail graph's output ports for one tile.
+struct DetailOutputs {
+    heights: Port,
+    control: Vec<Port>,
+    shore: Option<Port>,
+    scree: Option<Port>,
 }
 
 /// A store forked for one tile's thread.
@@ -262,8 +277,17 @@ impl Tiled {
                 return Err("detail.noise: octaves 1..=12, a wavelength above 0, lacunarity 1..=8, gain 0..=1, amplitude 0..=100000 m, warp 0..=1000000 m, finite altitudes and a floor of 0..=1".into());
             }
         }
-        // The steps' numbers as the single recipe checks them.
+        // The steps' numbers as the single recipe checks them. If the macro
+        // level ran a thermal step, detail materials reading `Input::Talus`
+        // can read its upsampled scree even without a detail thermal step.
+        let macro_thermal = self.macro_level.steps.iter().find_map(|s| match s {
+            Step::Thermal(t) => Some(*t),
+            _ => None,
+        });
         let mut steps = Vec::new();
+        if let Some(t) = macro_thermal {
+            steps.push(Step::Thermal(t));
+        }
         steps.extend(d.steps.iter().map(|s| match s {
             DetailStep::Erosion(e) => Step::Erosion(*e),
             DetailStep::Thermal(t) => Step::Thermal(*t),
@@ -294,7 +318,19 @@ impl Tiled {
             steps,
         }
         .check()
-        .map_err(|e| format!("detail.{e}"))
+        .map_err(|e| {
+            let adjusted = if macro_thermal.is_some()
+                && let Some(rest) = e.strip_prefix("stages[")
+                && let Some((idx, tail)) = rest.split_once(']')
+                && let Ok(n) = idx.parse::<usize>()
+                && n > 0
+            {
+                format!("stages[{}]{tail}", n - 1)
+            } else {
+                e
+            };
+            format!("detail.{adjusted}")
+        })
     }
 
     /// Runs the macro level over the whole world, reading and keeping its
@@ -318,6 +354,7 @@ impl Tiled {
         wanted.extend(&out.overlay);
         wanted.extend(out.water.iter().flatten());
         wanted.extend(out.shore);
+        wanted.extend(out.scree);
         let eval = g.eval(&m.lattice(), m.region(), m.seed, &wanted, store)?;
         let key = eval.keys[out.heights.node];
         let mut layers = eval.layers.into_iter();
@@ -421,6 +458,13 @@ impl Tiled {
             },
             None => None,
         };
+        let scree = match out.scree {
+            Some(_) => match layers.next() {
+                Some(Layer::F32(f)) => Some(Arc::new(f)),
+                _ => return Err("the macro thermal stage's scree is not a field".into()),
+            },
+            None => None,
+        };
         let mut carve = Carve::default();
         let mut lakes = None;
         if let Some(w) = &water {
@@ -474,13 +518,14 @@ impl Tiled {
             plots,
             water,
             shore,
+            scree,
             lakes,
             carve: Arc::new(carve),
         })
     }
 
-    /// The detail graph over `m`: the heights' port and the control pages'.
-    fn graph(&self, m: &Macro) -> Result<(Graph, Port, Vec<Port>), String> {
+    /// The detail graph over `m`: the heights', control pages', shore and scree ports.
+    fn graph(&self, m: &Macro) -> Result<(Graph, DetailOutputs), String> {
         let mut g = Graph::new();
         let sea = self.macro_level.sea;
         let [sx, sz] = self.extent();
@@ -496,14 +541,22 @@ impl Tiled {
         let mut h = g.port(src, "heights")?;
         let (source, hold) = (h, g.port(src, "hold")?);
         let gathered = g.port(src, "gathered")?;
-        let shore = g.port(src, "shore")?;
+        let shore = m
+            .shore
+            .is_some()
+            .then(|| g.port(src, "shore"))
+            .transpose()?;
         let macro_cell = {
             let l = self.macro_level.lattice();
             (l.spacing[0] * l.spacing[1]) as f32
         };
         let mut control = Vec::new();
-        // The latest thermal step's scree.
-        let mut scree = None;
+        // Macro scree baseline, accumulated with any detail thermal steps.
+        let mut scree = m
+            .scree
+            .is_some()
+            .then(|| g.port(src, "scree"))
+            .transpose()?;
         // The breakup follows the last step that changes the ground.
         let last = self
             .detail
@@ -534,7 +587,14 @@ impl Tiled {
                 }
                 DetailStep::Thermal(t) => {
                     let n = g.add(*t, &[h])?;
-                    scree = Some(g.port(n, "scree")?);
+                    let s = g.port(n, "scree")?;
+                    scree = Some(match scree {
+                        Some(prev) => {
+                            let sum = g.add(AddStage, &[prev, s])?;
+                            g.port(sum, "sum")?
+                        }
+                        None => s,
+                    });
                     g.port(n, "height")?
                 }
                 &DetailStep::Terraces {
@@ -592,7 +652,13 @@ impl Tiled {
                         inputs.push(gathered);
                     }
                     if stage.water {
-                        inputs.push(shore);
+                        inputs.push(match shore {
+                            Some(p) => p,
+                            None => {
+                                let dry = g.add(DryStage, &[])?;
+                                g.port(dry, "shore")?
+                            }
+                        });
                     }
                     if stage.talus {
                         inputs.push(scree.ok_or("detail materials: talus reads a thermal step's scree; list one before them")?);
@@ -613,7 +679,15 @@ impl Tiled {
                 h = breakup(&mut g, h)?;
             }
         }
-        Ok((g, h, control))
+        Ok((
+            g,
+            DetailOutputs {
+                heights: h,
+                control,
+                shore,
+                scree,
+            },
+        ))
     }
 
     /// Tile `at` over the macro level `m`, reading and keeping its stages
@@ -625,10 +699,12 @@ impl Tiled {
                 "tile {at:?} is outside the world's {tx} × {tz} tiles"
             ));
         }
-        let (g, heights, control) = self.graph(m)?;
+        let (g, out) = self.graph(m)?;
         let region = self.region(at);
-        let mut wanted = vec![heights];
-        wanted.extend(&control);
+        let mut wanted = vec![out.heights];
+        wanted.extend(out.shore);
+        wanted.extend(out.scree);
+        wanted.extend(&out.control);
         let eval = g.eval(
             &self.lattice(),
             region,
@@ -640,6 +716,20 @@ impl Tiled {
         let heights = match layers.next() {
             Some(Layer::F32(f)) => f.data,
             _ => return Err("a tile's heights are not a field".into()),
+        };
+        let shore = match out.shore {
+            Some(_) => match layers.next() {
+                Some(Layer::F32(f)) => Some(f.data),
+                _ => return Err("a tile's shore distance is not a field".into()),
+            },
+            None => None,
+        };
+        let scree = match out.scree {
+            Some(_) => match layers.next() {
+                Some(Layer::F32(f)) => Some(f.data),
+                _ => return Err("a tile's scree is not a field".into()),
+            },
+            None => None,
         };
         let mut pages: Option<Vec<u8>> = None;
         for layer in layers {
@@ -673,6 +763,8 @@ impl Tiled {
             region,
             heights,
             control: pages,
+            shore,
+            scree,
         })
     }
 
@@ -749,13 +841,26 @@ impl Tiled {
         let n = cols * rows;
         let mut heights = vec![0.0f32; n];
         let mut control: Option<Vec<u8>> = None;
+        let mut shore: Option<Vec<f32>> = None;
+        let mut scree: Option<Vec<f32>> = None;
         for tile in tiles {
             let tile = tile?;
             let side = tile.region.size[0] as usize;
             let [c0, r0] = tile.region.start.map(|v| v as usize);
-            for j in 0..side {
-                let at = (r0 + j) * cols + c0;
-                heights[at..at + side].copy_from_slice(&tile.heights[j * side..][..side]);
+            let stitch = |dst: &mut [f32], src: &[f32]| {
+                for j in 0..side {
+                    let at = (r0 + j) * cols + c0;
+                    dst[at..at + side].copy_from_slice(&src[j * side..][..side]);
+                }
+            };
+            stitch(&mut heights, &tile.heights);
+            if let Some(src) = &tile.shore {
+                let dst = shore.get_or_insert_with(|| vec![0.0; n]);
+                stitch(dst, src);
+            }
+            if let Some(src) = &tile.scree {
+                let dst = scree.get_or_insert_with(|| vec![0.0; n]);
+                stitch(dst, src);
             }
             if let Some(pages) = &tile.control {
                 let per = side * side * 4;
@@ -780,8 +885,8 @@ impl Tiled {
             sites: m.sites.clone(),
             plots: m.plots.clone(),
             cliffs: Vec::new(),
-            shore: None,
-            scree: None,
+            shore,
+            scree,
             aprons: None,
         })
     }
@@ -846,7 +951,12 @@ impl Stage for SourceStage {
         &[]
     }
     fn writes(&self) -> &'static [&'static str] {
-        &["heights", "gathered", "hold", "shore"]
+        match (self.m.shore.is_some(), self.m.scree.is_some()) {
+            (false, false) => &["heights", "gathered", "hold"],
+            (true, false) => &["heights", "gathered", "hold", "shore"],
+            (false, true) => &["heights", "gathered", "hold", "scree"],
+            (true, true) => &["heights", "gathered", "hold", "shore", "scree"],
+        }
     }
     fn reach(&self) -> Reach {
         Reach::Local(0)
@@ -854,6 +964,8 @@ impl Stage for SourceStage {
     fn params(&self, h: &mut StableHasher) {
         h.write_u64(self.m.key);
         h.write_u32(u32::from(self.m.gathered.is_some()));
+        h.write_u32(u32::from(self.m.shore.is_some()));
+        h.write_u32(u32::from(self.m.scree.is_some()));
         h.write_u32(self.fine[0]);
         h.write_u32(self.fine[1]);
         match &self.noise {
@@ -904,7 +1016,8 @@ impl Stage for SourceStage {
         let mut heights = Vec::with_capacity(r.len());
         let mut gathered = Vec::with_capacity(r.len());
         let mut hold = Vec::with_capacity(r.len());
-        let mut shore = Vec::with_capacity(r.len());
+        let mut shore = self.m.shore.as_ref().map(|_| Vec::with_capacity(r.len()));
+        let mut scree = self.m.scree.as_ref().map(|_| Vec::with_capacity(r.len()));
         // The pads that reach this region (with its halo).
         let (lo, hi) = (
             cx.lattice.position(r.index(0, 0)),
@@ -991,15 +1104,15 @@ impl Stage for SourceStage {
                 let c = self.m.carve.at(p[0] as f32, p[1] as f32, h, lake);
                 h = c.height;
                 held = held.max(smoothstep((BANK_HOLD - c.edge) / BANK_HOLD));
-                let wet = self
-                    .m
-                    .shore
-                    .as_ref()
-                    .map_or(1.0e6, |s| upsample(s, u, v).max(0.0))
-                    .min(c.edge.max(0.0));
                 heights.push(h);
                 hold.push(held);
-                shore.push(wet);
+                if let (Some(macro_shore), Some(out)) = (&self.m.shore, &mut shore) {
+                    let wet = upsample(macro_shore, u, v).max(0.0).min(c.edge.max(0.0));
+                    out.push(wet);
+                }
+                if let (Some(macro_scree), Some(out)) = (&self.m.scree, &mut scree) {
+                    out.push(upsample(macro_scree, u, v).max(0.0));
+                }
                 gathered.push(
                     self.m
                         .gathered
@@ -1009,12 +1122,14 @@ impl Stage for SourceStage {
             }
         }
         let field = |data| Layer::F32(Field { region: r, data });
-        Ok(vec![
-            field(heights),
-            field(gathered),
-            field(hold),
-            field(shore),
-        ])
+        let mut out = vec![field(heights), field(gathered), field(hold)];
+        if let Some(shore) = shore {
+            out.push(field(shore));
+        }
+        if let Some(scree) = scree {
+            out.push(field(scree));
+        }
+        Ok(out)
     }
 }
 
@@ -1104,5 +1219,217 @@ impl Stage for HoldStage {
             let (h, w) = (h.at(c, r), w.at(c, r));
             if w > 0.0 { h + (s.at(c, r) - h) * w } else { h }
         }))])
+    }
+}
+
+/// Distance to water for detail materials when the macro level has no water
+/// stage: everywhere far, never surfaced as `Tile::shore`.
+struct DryStage;
+
+impl Stage for DryStage {
+    fn kind(&self) -> &'static str {
+        "detail.dry"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        &["shore"]
+    }
+    fn reach(&self) -> Reach {
+        Reach::Local(0)
+    }
+    fn params(&self, _: &mut StableHasher) {}
+    fn run(&self, cx: &Context, _: &[&Layer]) -> Result<Vec<Layer>, String> {
+        Ok(vec![Layer::F32(Field {
+            region: cx.region,
+            data: vec![1.0e6; cx.region.len()],
+        })])
+    }
+}
+
+/// Sums two non-negative fields (macro scree baseline plus detail thermal
+/// scree) pointwise so adjacent tiles agree bit for bit.
+struct AddStage;
+
+impl Stage for AddStage {
+    fn kind(&self) -> &'static str {
+        "detail.add"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        &["a", "b"]
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        &["sum"]
+    }
+    fn reach(&self) -> Reach {
+        Reach::Local(0)
+    }
+    fn params(&self, _: &mut StableHasher) {}
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let (a, b) = (i[0].f32()?, i[1].f32()?);
+        Ok(vec![Layer::F32(Field::from_fn(cx.region, |c, r| {
+            a.at(c, r) + b.at(c, r)
+        }))])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::NoStore;
+    use crate::terrain::{Source, Water};
+
+    fn sloped_heights(cols: u32, rows: u32) -> Arc<[f32]> {
+        let mut h = Vec::with_capacity((cols * rows) as usize);
+        for r in 0..rows {
+            for c in 0..cols {
+                let x = c as f32 / (cols - 1) as f32;
+                let z = r as f32 / (rows - 1) as f32;
+                // Steep hill on one side sloping down to a basin below sea level.
+                let hill = (1.0 - x) * 40.0 + ((z - 0.5).abs() * 12.0);
+                h.push(hill - 10.0);
+            }
+        }
+        h.into()
+    }
+
+    fn base_tiled(
+        macro_steps: Vec<Step>,
+        detail_steps: Vec<DetailStep>,
+        sea: Option<f32>,
+    ) -> Tiled {
+        let (cols, rows) = (17, 17);
+        Tiled {
+            macro_level: Recipe {
+                columns: cols,
+                rows,
+                size: [64.0, 64.0],
+                seed: 7,
+                sea,
+                control: None,
+                holes: None,
+                source: Source::Heights(sloped_heights(cols, rows)),
+                steps: macro_steps,
+            },
+            detail: Detail {
+                tiles: [2, 2],
+                samples: 17,
+                noise: None,
+                steps: detail_steps,
+                breakup: None,
+            },
+        }
+    }
+
+    #[test]
+    fn tiled_without_water_or_thermal_returns_none_not_sentinel() {
+        let tiled = base_tiled(Vec::new(), Vec::new(), None);
+        let made = tiled.run(&mut NoStore, &mut |_, _| {}).unwrap();
+        assert!(
+            made.shore.is_none(),
+            "no water stage must yield shore: None"
+        );
+        assert!(
+            made.scree.is_none(),
+            "no thermal stage must yield scree: None"
+        );
+    }
+
+    #[test]
+    fn tiled_with_water_produces_fine_shore_matching_macro_water() {
+        let water = Water {
+            source: 32.0,
+            ..Water::default()
+        };
+        let tiled = base_tiled(vec![Step::Water(water)], Vec::new(), Some(2.0));
+        let m = tiled.run_macro(&mut NoStore).unwrap();
+        assert!(m.shore.is_some());
+        let t00 = tiled.tile(&m, [0, 0], &mut NoStore).unwrap();
+        let t10 = tiled.tile(&m, [1, 0], &mut NoStore).unwrap();
+        let s00 = t00.shore.as_ref().expect("tile shore");
+        let s10 = t10.shore.as_ref().expect("tile shore");
+        let side = tiled.detail.samples as usize;
+        // Shared vertical seam between tile (0,0) right edge and tile (1,0) left edge.
+        for r in 0..side {
+            assert_eq!(s00[r * side + (side - 1)], s10[r * side]);
+        }
+
+        let made = tiled.run(&mut NoStore, &mut |_, _| {}).unwrap();
+        let shore = made.shore.expect("stitched shore");
+        assert_eq!(shore.len(), (tiled.columns() * tiled.rows()) as usize);
+        assert!(shore.iter().all(|&v| v.is_finite() && v >= 0.0));
+        // Must have real wet samples near water (0 m) and dry samples (> 0 m), not 1e6 sentinel.
+        assert!(shore.iter().any(|&v| v < 1.0));
+        assert!(shore.iter().any(|&v| v > 2.0 && v < 1.0e5));
+    }
+
+    #[test]
+    fn tiled_thermal_macro_and_detail_produce_seamless_scree() {
+        let thermal = Thermal {
+            iterations: 8,
+            talus: 20.0,
+            rate: 0.5,
+            ..Thermal::default()
+        };
+
+        // 1. Macro-only Thermal
+        let macro_only = base_tiled(vec![Step::Thermal(thermal)], Vec::new(), None);
+        let m = macro_only.run_macro(&mut NoStore).unwrap();
+        assert!(m.scree.is_some());
+        let t00 = macro_only.tile(&m, [0, 0], &mut NoStore).unwrap();
+        let t10 = macro_only.tile(&m, [1, 0], &mut NoStore).unwrap();
+        let side = macro_only.detail.samples as usize;
+        for r in 0..side {
+            assert_eq!(
+                t00.scree.as_ref().unwrap()[r * side + (side - 1)],
+                t10.scree.as_ref().unwrap()[r * side],
+                "macro scree must agree across shared tile edge"
+            );
+        }
+        let made_macro = macro_only.run(&mut NoStore, &mut |_, _| {}).unwrap();
+        let macro_scree = made_macro.scree.expect("macro-only scree");
+        assert_eq!(
+            macro_scree.len(),
+            (macro_only.columns() * macro_only.rows()) as usize
+        );
+        assert!(macro_scree.iter().any(|&v| v > 0.0));
+
+        // 2. Detail-only Thermal
+        let detail_only = base_tiled(Vec::new(), vec![DetailStep::Thermal(thermal)], None);
+        let m = detail_only.run_macro(&mut NoStore).unwrap();
+        assert!(m.scree.is_none());
+        let t00 = detail_only.tile(&m, [0, 0], &mut NoStore).unwrap();
+        let t10 = detail_only.tile(&m, [1, 0], &mut NoStore).unwrap();
+        for r in 0..side {
+            assert_eq!(
+                t00.scree.as_ref().unwrap()[r * side + (side - 1)],
+                t10.scree.as_ref().unwrap()[r * side],
+                "detail scree must agree across shared tile edge"
+            );
+        }
+        let made_detail = detail_only.run(&mut NoStore, &mut |_, _| {}).unwrap();
+        let detail_scree = made_detail.scree.expect("detail-only scree");
+        assert!(detail_scree.iter().any(|&v| v > 0.0));
+
+        // 3. Macro + Detail Thermal accumulates cleanly and agrees across seams
+        let both = base_tiled(
+            vec![Step::Thermal(thermal)],
+            vec![DetailStep::Thermal(thermal)],
+            None,
+        );
+        let m = both.run_macro(&mut NoStore).unwrap();
+        let t00 = both.tile(&m, [0, 0], &mut NoStore).unwrap();
+        let t10 = both.tile(&m, [1, 0], &mut NoStore).unwrap();
+        for r in 0..side {
+            assert_eq!(
+                t00.scree.as_ref().unwrap()[r * side + (side - 1)],
+                t10.scree.as_ref().unwrap()[r * side],
+                "accumulated scree must agree across shared tile edge"
+            );
+        }
+        let made_both = both.run(&mut NoStore, &mut |_, _| {}).unwrap();
+        let both_scree = made_both.scree.expect("combined scree");
+        assert!(both_scree.iter().any(|&v| v > 0.0));
     }
 }

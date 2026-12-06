@@ -186,7 +186,7 @@ fn surface_hash(base: u64, s: &Source) -> u64 {
     stamp(
         &[Area::Terrain],
         &[
-            b"terrain surface",
+            b"terrain surface fields",
             &base.to_le_bytes(),
             &s.settings.hash().to_le_bytes(),
         ],
@@ -525,6 +525,8 @@ pub(crate) struct Field {
     pub shore: Option<Vec<f32>>,
     pub scree: Option<Vec<f32>>,
     pub aprons: Option<Vec<f32>>,
+    /// True when generated as a tiled terrain (`generate.tiles`).
+    pub tiled: bool,
 }
 
 /// The bedrock under a generated terrain's rivers' steps and falls, for
@@ -1034,10 +1036,11 @@ impl Field {
                 None
             };
             let water = r.bool()?;
+            let tiled = r.bool()?;
             r.finish()?;
-            Ok((columns, rows, size, exr, generated, control, water))
+            Ok((columns, rows, size, exr, generated, control, water, tiled))
         };
-        let (columns, rows, size, exr, generated, control, water) = meta().ok()?;
+        let (columns, rows, size, exr, generated, control, water, tiled) = meta().ok()?;
         let water = match water {
             true => Some(Water::read(&blob)?),
             false => None,
@@ -1078,6 +1081,7 @@ impl Field {
             shore: samples(&blob, "shore"),
             scree: samples(&blob, "scree"),
             aprons: samples(&blob, "aprons"),
+            tiled,
         })
     }
 
@@ -1104,6 +1108,7 @@ impl Field {
             w.u32(c.height);
         }
         w.bool(self.water.is_some());
+        w.bool(self.tiled);
         let mut blob = BlobWriter::new(SURFACE_TYPE_HASH, hash);
         blob.raw("meta", meta, 16).raw(
             "heights",
@@ -1288,6 +1293,7 @@ pub(crate) fn field(
             recipe.check()?;
         }
         // A tiled world: its macro level, then each tile in parallel.
+        let is_tiled = tiled.is_some();
         let (made, columns, rows) = match tiled {
             Some(t) => (t.run(store, stage)?, t.columns(), t.rows()),
             None => (recipe.run(store, stage)?, d.columns, d.rows),
@@ -1338,6 +1344,7 @@ pub(crate) fn field(
             shore: made.shore,
             scree: made.scree,
             aprons: made.aprons,
+            tiled: is_tiled,
         });
     }
     let map = base.expect("an ungenerated terrain has a source");
@@ -1404,6 +1411,7 @@ pub(crate) fn field(
         shore: None,
         scree: None,
         aprons: None,
+        tiled: false,
     })
 }
 
