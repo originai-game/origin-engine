@@ -18,6 +18,7 @@
 // The contract's types and vocabulary live in ./provider.ts (`@origingame/engine/provider`);
 // these names stay here for what imports them from this module.
 import { ERROR_CODES, failure, SERVICE_METHODS, staticCatalog, unavailable, type CatalogRead, type PlatformAnswer, type PlatformCall, type PlatformLink, type PlatformNotice, type PlatformProvider } from "./provider.ts";
+import { decodeWire, encodeWire } from "./runtime/wire.ts";
 export { ERROR_CODES, SERVICE_METHODS };
 export type { PlatformAnswer, PlatformCall, PlatformLink, PlatformNotice };
 
@@ -86,16 +87,38 @@ export interface LocalDocument {
 export interface LocalPersistence {
   load(): string | null;
   save(text: string): void;
+  clear(): void;
 }
 
 export function emptyDocument(player = "You"): LocalDocument {
   return { player, store: {}, boards: {}, points: { balance: 0, grants: [] }, marks: [], events: [] };
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + chunk, bytes.length)));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(text: string): Uint8Array {
+  const bin = atob(text);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function writeDocument(doc: LocalDocument): string {
+  return bytesToBase64(encodeWire(doc));
+}
+
 function readDocument(text: string | null): LocalDocument {
   if (!text) return emptyDocument();
-  const d = JSON.parse(text) as LocalDocument;
-  if (!d || typeof d.player !== "string" || !d.store || !d.boards || !d.points
+  const d = decodeWire<LocalDocument>(base64ToBytes(text));
+  if (!d || typeof d !== "object" || Array.isArray(d)
+    || typeof d.player !== "string" || !d.store || !d.boards || !d.points
     || !Array.isArray(d.marks) || !Array.isArray(d.events)
     || Object.keys(d).some(k => !["player", "store", "boards", "points", "marks", "events", "purchases", "achievements", "shares", "invitesSent", "ads", "seq"].includes(k))) {
     throw new Error("local platform document: expected the current player, store, boards, points, marks and events shape");
@@ -203,13 +226,13 @@ class Fake {
 
   /** Its state, to put back with `restore` (a fork of a run). */
   checkpoint(): FakeCheckpoint {
-    return { used: [...this.#used], later: JSON.parse(JSON.stringify(this.later)) as Later[], sent: [...this.#sent] };
+    return { used: [...this.#used], later: decodeWire<Later[]>(encodeWire(this.later)), sent: [...this.#sent] };
   }
 
   restore(c: FakeCheckpoint): void {
     this.#used.clear();
     for (const [k, v] of c.used) this.#used.set(k, v);
-    this.later.splice(0, this.later.length, ...(JSON.parse(JSON.stringify(c.later)) as Later[]));
+    this.later.splice(0, this.later.length, ...decodeWire<Later[]>(encodeWire(c.later)));
     this.#sent.clear();
     for (const n of c.sent) this.#sent.add(n);
   }
@@ -382,6 +405,7 @@ function localStore(persistence: LocalPersistence, fake: LocalFake | undefined):
     checkpoint: () => ({ text: persistence.load(), fake: faked?.checkpoint() ?? null }),
     restore(c) {
       if (c.text !== null) persistence.save(c.text);
+      else persistence.clear();
       doc = readDocument(persistence.load());
       if (faked && c.fake) faked.restore(c.fake);
     },
@@ -396,7 +420,7 @@ function localStore(persistence: LocalPersistence, fake: LocalFake | undefined):
           : answerLocally(doc, c);
         if (r) answers.push([c.request, r]);
       }
-      persistence.save(JSON.stringify(doc, null, 2));
+      persistence.save(writeDocument(doc));
       for (const [request, r] of answers) answer(request, r);
     },
     ...(faked
@@ -404,7 +428,7 @@ function localStore(persistence: LocalPersistence, fake: LocalFake | undefined):
           poll(link: PlatformLink) {
             if (faked.later.length === 0 && !(fake!.notices ?? []).length) return;
             doc = readDocument(persistence.load());
-            if (faked.poll(doc, link)) persistence.save(JSON.stringify(doc, null, 2));
+            if (faked.poll(doc, link)) persistence.save(writeDocument(doc));
           },
         }
       : {}),
@@ -413,8 +437,8 @@ function localStore(persistence: LocalPersistence, fake: LocalFake | undefined):
 
 /** A document kept in memory only. */
 export function memoryPersistence(initial: LocalDocument | null = null): LocalPersistence {
-  let text: string | null = initial ? JSON.stringify(initial) : null;
-  return { load: () => text, save: (t) => void (text = t) };
+  let text: string | null = initial ? writeDocument(initial) : null;
+  return { load: () => text, save: (t) => void (text = t), clear: () => void (text = null) };
 }
 
 /** No platform at all: every call is `unavailable`. */
@@ -430,7 +454,7 @@ export const noPlatform: PlatformHost = {
 export function storagePersistence(key: string): LocalPersistence {
   const store = (() => {
     try {
-      return (globalThis as { localStorage?: { getItem(k: string): string | null; setItem(k: string, v: string): void } }).localStorage ?? null;
+      return (globalThis as { localStorage?: { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void } }).localStorage ?? null;
     } catch {
       return null;
     }
@@ -450,6 +474,14 @@ export function storagePersistence(key: string): LocalPersistence {
         store?.setItem(key, text);
       } catch {
         /* storage full or refused: memory keeps it for this page */
+      }
+    },
+    clear: () => {
+      memory = null;
+      try {
+        store?.removeItem(key);
+      } catch {
+        /* storage refused: memory is cleared for this page */
       }
     },
   };

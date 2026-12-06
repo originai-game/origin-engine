@@ -20,6 +20,7 @@ import type { NativeProviderCall, WireValue } from "../../types/index.d.ts";
 export interface ShellServices {
   load(game: string): string | null;
   save(game: string, document: string): boolean;
+  clear?(game: string): void;
   open(path: string): Result<void>;
   call(request: Uint8Array): Uint8Array;
   warn(message: string): void;
@@ -40,6 +41,16 @@ export function shellPlatform(env: Readonly<Record<string, string | undefined>>,
       const saved = services.save(game, t);
       if (!saved && !refused) services.warn(`og.platform: could not save ${game}'s document in the data directory`);
       refused = !saved;
+    },
+    clear: () => {
+      text = null;
+      if (services.clear) {
+        services.clear(game);
+      } else {
+        const saved = services.save(game, "");
+        if (!saved && !refused) services.warn(`og.platform: could not save ${game}'s document in the data directory`);
+        refused = !saved;
+      }
     },
   });
   if (!factory) return local;

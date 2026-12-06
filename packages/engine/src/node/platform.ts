@@ -7,7 +7,7 @@
 // <file.json>` (a LocalFake; PlaytestDesc.platform) scripts their outcomes.
 // With `--content <dir>`, og.platform.catalogHead reads `<dir>/<catalog>/head.json`.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { localPlatform, memoryPersistence, type LocalFake, type LocalPersistence, type PlatformHost } from "../platform-local.ts";
 
@@ -18,6 +18,9 @@ export function filePersistence(path: string): LocalPersistence {
     save: (text) => {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, text);
+    },
+    clear: () => {
+      rmSync(path, { force: true });
     },
   };
 }
