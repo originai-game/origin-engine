@@ -214,7 +214,7 @@ export function Conversation(props: ConversationProps) {
                     onPress={(e) => props.onReply?.(e, r().id)}
                     data-used={r().used}
                   >
-                    <InputGlyph keyLabel={t("rpg.talk.number", { number: r().number })} />
+                    <InputGlyph keyLabel={t("rpg.talk.number", { number: r().number })} variant="badge" size="sm" />
                     <Show when={r().icon}>
                       <Icon class={`size-icon-lg @Layout.content ${packClass("Conversation", "reply-icon")}`} name={r().icon!} />
                     </Show>

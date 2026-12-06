@@ -115,8 +115,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Surface.fill",
-        "a meter's lit fill",
-        "rounded-capsule bg-linear-to-b from-accent-hi to-accent-lo",
+        "a meter's lit fill with a subtle top specular bevel",
+        "rounded-capsule bg-linear-to-b from-accent-hi via-accent to-accent-lo inset-shadow-lit",
     ),
     (
         "Surface.row",

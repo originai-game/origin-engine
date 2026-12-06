@@ -67,7 +67,7 @@ export function AmmoCounter(props: AmmoCounterProps) {
             <Text class={`@Layout.content ${packClass("AmmoCounter", "secondary-ammo")} whitespace-nowrap`}>{formatNumber(props.secondaryAmmo ?? 0)}</Text>
           </Show>
           <Show when={(props.secondaryKey ?? "") != ""}>
-            <InputGlyph class="max-w-1/2 pointer-coarse:hidden" keyLabel={props.secondaryKey} size="sm" />
+            <InputGlyph class="max-w-1/2 pointer-coarse:hidden" keyLabel={props.secondaryKey} variant="badge" size="sm" />
           </Show>
         </View>
       </Show>

@@ -7,6 +7,8 @@ export interface InputGlyphProps {
   keyLabel?: string | undefined;
   /** `sm`, `md` (default) or `lg`. */
   size?: "sm" | "md" | "lg" | undefined;
+  /** Visual presentation: `"cap"` (default tactile 3D keycap for prompts and hint bars) or `"badge"` (compact recessed corner tag for HUD slots and dialogue choices). */
+  variant?: "cap" | "badge" | undefined;
   /** A gamepad face button: a round cap (a capsule when `keyLabel` is over 2 characters). Only a `keyLabel` cap; default false. */
   pad?: boolean | undefined;
   /** The key is held: the cap sinks and lights. Default false. */
@@ -21,6 +23,11 @@ const CAP = {
   sm: "min-w-glyph-lg min-h-glyph-lg px-2 py-0.5 text-xs leading-tight",
   md: "min-w-md min-h-md px-2.5 py-0.5 text-sm leading-tight",
   lg: "min-w-lg min-h-lg px-3 py-1 text-lg leading-tight",
+};
+const BADGE = {
+  sm: "min-w-5 min-h-5 px-1.5 py-0 text-2xs leading-tight",
+  md: "min-w-6 min-h-6 px-2 py-0.5 text-xs leading-tight",
+  lg: "min-w-7 min-h-7 px-2.5 py-0.5 text-sm leading-tight",
 };
 const PAD = { sm: "min-w-glyph-lg aspect-square px-0", md: "min-w-md aspect-square px-0", lg: "min-w-lg aspect-square px-0" };
 const GLYPH = { sm: "text-xl", md: "text-2xl", lg: "text-3xl" };
@@ -37,6 +44,7 @@ const GLYPH = { sm: "text-xl", md: "text-2xl", lg: "text-3xl" };
  */
 export function InputGlyph(props: InputGlyphProps) {
   const size = () => props.size ?? "md";
+  const badge = () => props.variant === "badge";
   const widePad = () => props.pad === true && (props.keyLabel?.trim().length ?? 0) > 2;
   return (
     <View
@@ -50,7 +58,7 @@ export function InputGlyph(props: InputGlyphProps) {
         when={props.action}
         fallback={
           <Text
-            class={`flex items-center justify-center ${CAP[size()]} ${packClass("InputGlyph", "key")} ${props.pad ? (widePad() ? "w-auto px-2.5 rounded-capsule" : `${PAD[size()]} rounded-capsule`) : ""} text-center whitespace-nowrap`}
+            class={`flex items-center justify-center ${badge() ? BADGE[size()] : CAP[size()]} ${packClass("InputGlyph", "key", badge() ? "badge" : undefined)} ${props.pad ? (widePad() ? "w-auto px-2.5 rounded-capsule" : `${PAD[size()]} rounded-capsule`) : ""} text-center whitespace-nowrap`}
           >
             {props.keyLabel ?? ""}
           </Text>
@@ -75,4 +83,5 @@ export const fixtures: Record<string, Partial<InputGlyphProps>> = {
   padWide: { keyLabel: "Start", pad: true },
   pressed: { keyLabel: "F", pressed: true },
   disabled: { keyLabel: "Q", disabled: true },
+  badge: { keyLabel: "Q", variant: "badge", size: "sm" },
 };

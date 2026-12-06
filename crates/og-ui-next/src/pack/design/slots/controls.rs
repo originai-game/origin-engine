@@ -93,13 +93,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Button.cost",
-        "what a button's action costs, after its label: a darker inlay on the plate with the currency's icon and the figure",
-        "@Layout.content flex-row items-center gap-1 ms-1 px-2 py-0.5 rounded-control bg-shade-deep/30 @Type.figure font-bold text-base leading-tight whitespace-nowrap",
+        "what a button's action costs, after its label: a recessed inlay socket with the currency's icon and the figure",
+        "@Layout.content @Surface.well flex-row items-center gap-1 ms-1 px-2 py-0.5 rounded-control inset-ring-hairline inset-ring-rim @Type.figure font-bold text-sm leading-tight whitespace-nowrap",
     ),
     (
         "Button.cost-icon",
         "the currency icon in a button's cost",
-        "size-icon shrink-0 text-gold",
+        "size-icon-sm shrink-0 text-accent-ink",
     ),
     (
         "Button.badge",
@@ -357,6 +357,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.key px-2 py-0.5 uppercase transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-none group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75",
     ),
     (
+        "InputGlyph.key.badge",
+        "a compact recessed hotkey tag on a HUD slot or dialogue choice, subordinate to its icon",
+        "rounded-control bg-well/90 text-fg-muted shadow-edge inset-ring-hairline inset-ring-rim font-mono font-bold px-1.5 py-0 uppercase transition duration-instant group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fill-fg group-data-disabled/glyph:opacity-muted",
+    ),
+    (
         "Card.frame",
         "a playing card or item card outer frame on an opaque elevated surface so scene art never muddies card text",
         "@Surface.plate flex-col overflow-hidden",
@@ -408,13 +413,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Card.rarity.legendary",
-        "a legendary card's frame: a burnished gold metallic gradient rim and glow",
-        "border-regular @Surface.rim.legendary shadow-glow shadow-legendary/45",
+        "a legendary card's frame: a burnished gold metallic gradient rim, corner filigree and glow",
+        "border-regular @Surface.rim.legendary surface-filigree shadow-glow shadow-legendary/45",
     ),
     (
         "Card.rarity.mythic",
-        "a mythic card's frame: a prismatic crimson metallic gradient rim and glow",
-        "border-regular @Surface.rim.mythic shadow-glow shadow-mythic/50",
+        "a mythic card's frame: a prismatic crimson metallic gradient rim, corner filigree and glow",
+        "border-regular @Surface.rim.mythic surface-filigree shadow-glow shadow-mythic/50",
     ),
     (
         "Plate.frame",
@@ -448,28 +453,28 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Tile.rarity.uncommon",
-        "uncommon rarity rim and subtle glow on a game tile",
-        "@Surface.rim.uncommon",
+        "uncommon rarity rim and subtle inner glow on a game tile",
+        "@Surface.rim.uncommon bg-radial from-uncommon/12 to-transparent",
     ),
     (
         "Tile.rarity.rare",
-        "rare rarity rim and subtle glow on a game tile",
-        "@Surface.rim.rare",
+        "rare rarity rim and subtle inner glow on a game tile",
+        "@Surface.rim.rare bg-radial from-rare/15 to-transparent",
     ),
     (
         "Tile.rarity.epic",
-        "epic rarity rim and glow on a game tile",
-        "@Surface.rim.epic",
+        "epic rarity rim and inner glow on a game tile",
+        "@Surface.rim.epic bg-radial from-epic/18 to-transparent",
     ),
     (
         "Tile.rarity.legendary",
-        "legendary rarity rim and glow on a game tile",
-        "@Surface.rim.legendary",
+        "legendary rarity rim, filigree and warm inner glow on a game tile",
+        "@Surface.rim.legendary surface-filigree bg-radial from-legendary/22 to-transparent shadow-glow-sm shadow-legendary/35",
     ),
     (
         "Tile.rarity.mythic",
-        "mythic rarity rim and glow on a game tile",
-        "@Surface.rim.mythic shadow-glow-sm shadow-mythic/50",
+        "mythic rarity rim, filigree and prismatic inner glow on a game tile",
+        "@Surface.rim.mythic surface-filigree bg-radial from-mythic/25 to-transparent shadow-glow-sm shadow-mythic/50",
     ),
     (
         "Tile.badge",

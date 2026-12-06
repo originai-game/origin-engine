@@ -4,7 +4,7 @@
     "Surface.window": "rounded-panel bg-glass backdrop-blur-regular surface-scanlines text-fg shadow-panel border-hairline border-accent/55",
     "Surface.band": "bg-linear-to-r from-accent/25 to-transparent border-b border-accent/40",
     "Surface.strip": "bg-accent/5 border-b border-accent/20",
-    "Surface.plate": "rounded-card bg-layer-1/85 text-fg shadow-plate inset-ring-hairline inset-ring-accent/40",
+    "Surface.plate": "rounded-card bg-layer-1/85 surface-brackets text-fg shadow-plate inset-ring-hairline inset-ring-accent/40",
     "Surface.well": "rounded-field bg-accent/10 text-fg shadow-sunk inset-ring-hairline inset-ring-accent/35",
     "Surface.rim": "border-gradient-[linear-gradient(180deg,var(--color-accent)/45,var(--color-accent)/15)]",
     "Surface.slot": "rounded-card bg-bg text-fg border-regular @Surface.rim",
