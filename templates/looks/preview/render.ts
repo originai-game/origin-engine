@@ -32,35 +32,57 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { stage2d } from "./2d/stage.ts";
 import type { Scene2d } from "./2d/stage.ts";
 
+/** Records `path` and every ancestor inside `root` so `pruneStale` keeps them. */
+function keepPath(root: string, path: string, keep?: Set<string>): void {
+  if (!keep) return;
+  let cur = resolve(path);
+  const base = resolve(root);
+  while (cur.length >= base.length) {
+    keep.add(cur);
+    if (cur === base) break;
+    cur = resolve(cur, "..");
+  }
+}
+
 /** Writes `text` to `file` only when missing or different, preserving mtimes for incremental cook. */
-function writeIfChanged(file: string, text: string): void {
+function writeIfChanged(file: string, text: string, root?: string, keep?: Set<string>): void {
   mkdirSync(join(file, ".."), { recursive: true });
+  if (root) keepPath(root, file, keep);
   if (existsSync(file) && readFileSync(file, "utf8") === text) return;
   writeFileSync(file, text);
 }
 
-/** Copies `src` into `dst` without touching files whose bytes already match, preserving cook caches. */
-function syncDir(src: string, dst: string, filter?: (from: string) => boolean): void {
+/** Overlays `src` into `dst` without touching unchanged bytes or deleting sibling files. */
+function overlayDir(src: string, dst: string, root: string, filter?: (from: string) => boolean, keep?: Set<string>): void {
   mkdirSync(dst, { recursive: true });
-  const keep = new Set<string>();
+  keepPath(root, dst, keep);
   for (const entry of readdirSync(src, { withFileTypes: true })) {
     const from = join(src, entry.name);
     if (filter && !filter(from)) continue;
     const to = join(dst, entry.name);
-    keep.add(entry.name);
     if (entry.isDirectory()) {
-      syncDir(from, to, filter);
+      overlayDir(from, to, root, filter, keep);
     } else if (entry.isFile()) {
+      keepPath(root, to, keep);
       const bytes = readFileSync(from);
       if (existsSync(to) && statSync(to).isFile() && readFileSync(to).equals(bytes)) continue;
       writeFileSync(to, bytes);
     }
   }
-  for (const entry of readdirSync(dst, { withFileTypes: true })) {
-    if (keep.has(entry.name)) continue;
-    // Preserve incremental cook outputs and engine node_modules at the project root.
-    if (entry.name === "cooked" || entry.name === ".og" || entry.name === "node_modules") continue;
-    rmSync(join(dst, entry.name), { recursive: true, force: true });
+}
+
+/** Removes staged files under `dir` not in `keep`, preserving incremental cook caches and node_modules. */
+function pruneStale(dir: string, root: string, keep: Set<string>): void {
+  if (!existsSync(dir)) return;
+  const isRoot = resolve(dir) === resolve(root);
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (isRoot && (entry.name === "cooked" || entry.name === ".og" || entry.name === "node_modules")) continue;
+    const path = resolve(dir, entry.name);
+    if (!keep.has(path)) {
+      rmSync(path, { recursive: true, force: true });
+    } else if (entry.isDirectory()) {
+      pruneStale(path, root, keep);
+    }
   }
 }
 
@@ -162,7 +184,8 @@ async function renderSlot(slot: Slot): Promise<void> {
   const dir = join(repo, "target/look-previews", captureName);
   // Preserve incremental `cooked/` and `.og/` caches across runs while keeping
   // source files strictly synced to the current template & preview.json.
-  syncDir(join(import.meta.dir, scene.scene), dir, (from) => !/\/2d\/(tools|stage\.ts)/.test(from));
+  const keep = new Set<string>();
+  overlayDir(join(import.meta.dir, scene.scene), dir, dir, (from) => !/\/2d\/(tools|stage\.ts)/.test(from), keep);
   const engineLink = join(dir, "node_modules/@origingame/engine");
   mkdirSync(join(dir, "node_modules/@origingame"), { recursive: true });
   try {
@@ -174,29 +197,29 @@ async function renderSlot(slot: Slot): Promise<void> {
   symlinkSync(engine, engineLink);
   if (slot.kind === "default") {
     const project = join(dir, "project.ts");
-    writeIfChanged(project, readFileSync(project, "utf8").replace(/  "look": \{\n    "\$ogRef": "base\/looks\/main"\n  \},\n/, ""));
+    writeIfChanged(project, readFileSync(project, "utf8").replace(/  "look": \{\n    "\$ogRef": "base\/looks\/main"\n  \},\n/, ""), dir, keep);
     const entry = join(dir, "src/main.ts");
     writeIfChanged(entry, readFileSync(entry, "utf8")
       .replace('  look: "base/looks/main",\n', "")
-      .replace('    must(world.resource(og.RenderSettings)).sky = true;\n', ""));
+      .replace('    must(world.resource(og.RenderSettings)).sky = true;\n', ""), dir, keep);
   } else {
-    writeIfChanged(join(dir, "content/looks/main.ts"), `import {file} from '@origingame/engine/author';\nexport default file.look(${JSON.stringify({name: `Preview: ${name}`, extends: [slug], ...(variant ? {variant} : {})})});\n`);
+    writeIfChanged(join(dir, "content/looks/main.ts"), `import {file} from '@origingame/engine/author';\nexport default file.look(${JSON.stringify({name: `Preview: ${name}`, extends: [slug], ...(variant ? {variant} : {})})});\n`, dir, keep);
   }
   if (scene.models) {
-    syncDir(join(looks, scene.models), join(dir, "content/models"), (from) => !statSync(from).isFile() || from.endsWith(".ts"));
-    syncDir(join(looks, scene.models), join(dir, "assets/models"), (from) => !statSync(from).isFile() || !from.endsWith(".ts"));
+    overlayDir(join(looks, scene.models), join(dir, "content/models"), dir, (from) => !statSync(from).isFile() || from.endsWith(".ts"), keep);
+    overlayDir(join(looks, scene.models), join(dir, "assets/models"), dir, (from) => !statSync(from).isFile() || !from.endsWith(".ts"), keep);
   }
   if (scene.scene === "3d") {
     const sprites: Record<string, { path: string; width: number; height: number }> = {};
-    if (scene.art) syncDir(join(looks, scene.art), join(dir, "assets/art"));
+    if (scene.art) overlayDir(join(looks, scene.art), join(dir, "assets/art"), dir, undefined, keep);
     for (const [beat, s] of Object.entries(scene.sprites ?? {})) {
       const stem = s.file.replace(/\.[^.]+$/, "");
       const entry = join(dir, `content/art/${stem}.ts`);
-      writeIfChanged(entry, `import {file} from '@origingame/engine/author';export default file.import(${JSON.stringify({kind: "texture", source: `assets/art/${s.file}`, usage: "pixel", conform: {kind: "sprite"}})});\n`);
+      writeIfChanged(entry, `import {file} from '@origingame/engine/author';export default file.import(${JSON.stringify({kind: "texture", source: `assets/art/${s.file}`, usage: "pixel", conform: {kind: "sprite"}})});\n`, dir, keep);
       sprites[beat] = { path: `base/art/${stem}`, width: s.height * aspect(join(looks, scene.art!, s.file)), height: s.height };
     }
     const ground = existsSync(join(dir, "content/models/field.ts")) ? "base/models/field" : "base/models/ground";
-    writeIfChanged(join(dir, "src/sprites.ts"), `// Written by templates/looks/preview/render.ts from preview.json.\nexport const GROUND = ${JSON.stringify(ground)};\nexport const SPRITES: Record<string, { path: string; width: number; height: number }> = ${JSON.stringify(sprites)};\n`);
+    writeIfChanged(join(dir, "src/sprites.ts"), `// Written by templates/looks/preview/render.ts from preview.json.\nexport const GROUND = ${JSON.stringify(ground)};\nexport const SPRITES: Record<string, { path: string; width: number; height: number }> = ${JSON.stringify(sprites)};\n`, dir, keep);
   } else {
     stage2d(dir, name, scene, looks, repo);
   }
@@ -215,15 +238,16 @@ async function renderSlot(slot: Slot): Promise<void> {
       const tsconfig = JSON.parse(readFileSync(config, "utf8"));
       if (!tsconfig.include.includes("src/**/*.tsx")) tsconfig.include.push("src/**/*.tsx");
       tsconfig.compilerOptions.jsx = "preserve";
-      writeIfChanged(config, JSON.stringify(tsconfig, null, 2) + "\n");
-      writeIfChanged(join(dir, "src/screens.tsx"), readFileSync(join(import.meta.dir, "screens.tsx"), "utf8"));
+      writeIfChanged(config, JSON.stringify(tsconfig, null, 2) + "\n", dir, keep);
+      writeIfChanged(join(dir, "src/screens.tsx"), readFileSync(join(import.meta.dir, "screens.tsx"), "utf8"), dir, keep);
       source = `import { reviewUi, screen } from './screens.tsx';\n${source}`
         .replace("  start(world) {", "  ui: reviewUi,\n  commands: { screen },\n  start(world) {")
         .replace("  systems: [Hud],\n", "")
         .replace("    hud(world);\n", "");
     }
-    writeIfChanged(entry, source);
+    writeIfChanged(entry, source, dir, keep);
   }
+  if (scene.scene === "3d") pruneStale(dir, dir, keep);
   if (stageOnly) { console.log(`staged ${dir}`); return; }
   const file = `${captureName}.png`;
   rmSync(join(out, file), { force: true });
