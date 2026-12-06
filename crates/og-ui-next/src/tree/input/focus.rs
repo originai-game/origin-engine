@@ -319,12 +319,12 @@ impl Tree {
     /// value via `key` so gamepad players can operate sliders and steppers.
     /// With nothing focused it lands on the first stop. Whether a stop
     /// took it.
-    pub fn nav(&mut self, dir: og_input::frame::Nav) -> bool {
+    pub fn nav(&mut self, dir: og_ui_model::UiNav) -> bool {
         self.set_gamepad(true);
         self.nav_step(dir)
     }
 
-    fn nav_step(&mut self, dir: og_input::frame::Nav) -> bool {
+    fn nav_step(&mut self, dir: og_ui_model::UiNav) -> bool {
         self.sync_modals();
         self.settle_autofocus();
         self.tab_stops();
@@ -337,13 +337,11 @@ impl Tree {
             self.move_focus(first);
             return true;
         }
-        if matches!(
-            dir,
-            og_input::frame::Nav::Left | og_input::frame::Nav::Right
-        ) && self.is_range_control(f)
+        if matches!(dir, og_ui_model::UiNav::Left | og_ui_model::UiNav::Right)
+            && self.is_range_control(f)
         {
             self.set_state(f, FOCUS_VISIBLE, true);
-            let code = if dir == og_input::frame::Nav::Left {
+            let code = if dir == og_ui_model::UiNav::Left {
                 "ArrowLeft"
             } else {
                 "ArrowRight"
@@ -380,16 +378,16 @@ impl Tree {
     /// whole surface last, which does not wrap). Outside any group the
     /// move wraps to the far end of its row or column. Coming into a group
     /// that remembers lands on its last member.
-    fn step(&mut self, f: u32, dir: og_input::frame::Nav) -> Option<u32> {
+    fn step(&mut self, f: u32, dir: og_ui_model::UiNav) -> Option<u32> {
         let from = self.rect(f);
         let (fx, fy) = from.center();
         // A move that went back the other way is a wrap.
         let ahead = |r: &og_ui_model::Rect| {
             let (cx, cy) = r.center();
             match dir {
-                og_input::frame::Nav::Down => cy > fy,
-                og_input::frame::Nav::Up => cy < fy,
-                og_input::frame::Nav::Right => cx > fx,
+                og_ui_model::UiNav::Down => cy > fy,
+                og_ui_model::UiNav::Up => cy < fy,
+                og_ui_model::UiNav::Right => cx > fx,
                 _ => cx < fx,
             }
         };
@@ -520,10 +518,10 @@ impl Tree {
             }
         }
         let dir = match code {
-            "ArrowUp" => Some(og_input::frame::Nav::Up),
-            "ArrowDown" => Some(og_input::frame::Nav::Down),
-            "ArrowLeft" => Some(og_input::frame::Nav::Left),
-            "ArrowRight" => Some(og_input::frame::Nav::Right),
+            "ArrowUp" => Some(og_ui_model::UiNav::Up),
+            "ArrowDown" => Some(og_ui_model::UiNav::Down),
+            "ArrowLeft" => Some(og_ui_model::UiNav::Left),
+            "ArrowRight" => Some(og_ui_model::UiNav::Right),
             _ => None,
         };
         // An arrow moves the focus, unless the focused node takes keys
@@ -532,10 +530,8 @@ impl Tree {
         // move focus between rows while Left/Right adjust the value.
         let own = self.input.focus != NONE
             && self.takes_key(self.input.focus, code)
-            && !(matches!(
-                dir,
-                Some(og_input::frame::Nav::Up | og_input::frame::Nav::Down)
-            ) && self.is_range_control(self.input.focus));
+            && !(matches!(dir, Some(og_ui_model::UiNav::Up | og_ui_model::UiNav::Down))
+                && self.is_range_control(self.input.focus));
         if let Some(dir) = dir
             && !own
             && !(shift || ctrl || alt || meta)

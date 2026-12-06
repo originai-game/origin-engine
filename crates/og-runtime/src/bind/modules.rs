@@ -51,7 +51,6 @@ use crate::host::wire;
 use og_core::glam::Vec3;
 use og_css::Srgba;
 use og_ecs::{Entity, SystemDesc, World};
-use og_input::frame::InputFrame;
 use og_physics::{
     MeshDesc, OverlapDesc, Physics, PhysicsQuery, PhysicsSystem, QueryFilter, RaycastDesc,
     ShapeCastDesc, ShapeDesc,
@@ -87,14 +86,17 @@ pub(crate) struct Mounted {
     pub audio: og_audio::AudioLink,
     /// The world's gameplay actions (og-input's action map, og.input.*).
     pub actions: og_input::SharedActions,
+    /// Pre-tick host input router bridging UI snapshots and simulation deltas.
+    pub input_router: crate::host::input_router::SharedInputRouter,
 }
 
 /// The modules' systems that run before the game's: physics' one-time
-/// initialization and the UI's begin. Registers physics' types and settings.
+/// initialization, pre-tick host input routing, action sampling, and UI begin.
 pub(crate) fn mount_front(
     world: &mut World,
     engine_id: u32,
     profile: u32,
+    input_router: crate::host::input_router::SharedInputRouter,
 ) -> Result<(PhysicsSystem, og_input::SharedActions), String> {
     world
         .add_system(
@@ -120,39 +122,43 @@ pub(crate) fn mount_front(
     })));
     let (desc, run) = physics.query_system();
     world.add_system(desc, run).map_err(err)?;
-    // Gameplay actions, read from the tick's input before the UI and the
-    // game's systems (og-input's actions.rs), with whether the play
-    // surface's pointer is a finger.
+    // Pre-tick host input routing: converts previous frame's UiInputSnapshot
+    // touch zones + presentation pointers into 16B Q15 NormalizedVirtualActions
+    // for og-input::ActionMap before og.input.actions samples.
     let actions: og_input::SharedActions = Default::default();
-    og_input::install(world, actions.clone(), move || {
-        let v = viewport_of(engine_id);
-        Some(og_input::Surface {
-            coarse: v.coarse_pointer,
+    let route_actions = actions.clone();
+    let route_router = input_router.clone();
+    world
+        .add_system(SystemDesc::new("og.host.input_router"), move |_ctx| {
+            let coarse = viewport_of(engine_id).coarse_pointer;
+            let delta = {
+                let mut router = crate::host::input_router::lock(&route_router);
+                router.set_surface(og_input::InputSurface::from_coarse(coarse));
+                router.resolve_pre_tick()
+            };
+            let mut map = og_input::actions::lock(&route_actions);
+            map.set_surface(delta.surface);
+            map.set_virtual_actions(delta.virtual_actions);
+            Ok(())
         })
-    })
-    .map_err(err)?;
+        .map_err(err)?;
+    // Gameplay actions, read deterministically from og.Input/Pointers/Gamepad
+    // and pre-tick NormalizedVirtualActions (zero viewport/UI callbacks).
+    og_input::install(world, actions.clone()).map_err(err)?;
     let feed = actions.clone();
+    let ui_router = input_router;
     world
         .add_system(
             SystemDesc::new(UI_BEGIN)
-                .read::<og_probe::Input>()
+                .read::<og_input::Input>()
                 .read::<og_input::Gamepad>()
                 .read::<og_input::Pointers>()
                 .read::<og_input::TextInput>()
                 .read::<og_input::A11yAction>(),
             move |ctx| {
                 let pad = ctx.resource::<og_input::Gamepad>().ok().map(|g| *g);
-                let pointers = ctx.resource::<og_input::Pointers>().ok().map(|p| *p);
-                let typed = ctx.events::<og_input::TextInput>().unwrap_or_default();
-                let asked = ctx.events::<og_input::A11yAction>().unwrap_or_default();
-                let input = ctx
-                    .resource::<og_probe::Input>()
-                    .map(|i| InputFrame::read(&*i))
-                    .unwrap_or_default()
-                    .with(pad.as_ref(), pointers.as_ref())
-                    .with_text(&typed)
-                    .with_a11y(&asked)
-                    .with_actions(og_input::actions::lock(&feed).feed());
+                let input = crate::host::input_router::lock(&ui_router)
+                    .build_ui_frame(pad.as_ref(), og_input::actions::lock(&feed).feed());
                 let viewport = viewport_of(engine_id);
                 ui_frame::record(engine_id, &input, viewport, &ctx.time());
                 BUILDING.with(|b| b.set(Some(engine_id)));
@@ -175,6 +181,7 @@ pub(crate) fn mount_back(
     physics: PhysicsSystem,
     link: Option<og_audio::AudioLink>,
     actions: og_input::SharedActions,
+    input_router: crate::host::input_router::SharedInputRouter,
     feel: &crate::present::feel::Feel,
     feel_records: &crate::present::feel::Records,
     late: impl FnOnce(&mut World) -> Result<(), String>,
@@ -186,7 +193,7 @@ pub(crate) fn mount_back(
     late(world)?;
     crate::present::feel::install_camera(world, engine_id, feel, feel_records, &physics)?;
     let feed = ui_world::Feed::of(world);
-    let zones_to = actions.clone();
+    let router_back = input_router.clone();
     world
         .add_system(
             feed.desc(UI_END).write::<og_input::PauseIntent>(),
@@ -218,9 +225,12 @@ pub(crate) fn mount_back(
                         ..
                     } = rs
                 {
-                    // The controls show what the last sample read.
+                    // Apply visual-only touch zone feedback from HostInputRouter.
                     next.sync_materials(ui_draw, scene);
-                    next.zone_states(og_input::actions::lock(&zones_to).zone_states());
+                    {
+                        let router = crate::host::input_router::lock(&router_back);
+                        next.apply_zone_feedback(router.zone_feedback());
+                    }
                     // The tick's camera and anchored entities (docs/ui.md §1).
                     let view = feed.view(ctx, &viewport_of(engine_id));
                     let glyphs = scene.ui.glyphs.clone();
@@ -265,11 +275,10 @@ pub(crate) fn mount_back(
                         },
                     );
                     missing = next.take_missing();
-                    // The on-screen controls the core laid out feed their
-                    // actions from the next tick's sample (docs/ui.md §3.3).
-                    if let Some(zones) = next.control_zones() {
-                        og_input::actions::lock(&zones_to).set_zones(zones);
-                    }
+                    // Export fresh read-only UiInputSnapshot for next frame's
+                    // Pre-Tick HostInputRouter (never touches og-input directly).
+                    let snapshot = next.export_input_snapshot();
+                    crate::host::input_router::lock(&router_back).update_snapshot(snapshot);
                 }
                 if !warnings.is_empty() {
                     note_warnings(engine_id, ctx.time().tick, warnings);
@@ -356,6 +365,7 @@ pub(crate) fn mount_back(
         physics,
         audio,
         actions,
+        input_router,
     })
 }
 

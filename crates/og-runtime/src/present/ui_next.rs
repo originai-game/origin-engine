@@ -103,8 +103,6 @@ pub(crate) struct Next {
     /// Each of `textures`' size in texels (0 unknown): `object-*` fits an
     /// image's source by it.
     texture_sizes: Rc<RefCell<Vec<[f32; 2]>>>,
-    /// The on-screen controls' zones as last handed to the action map.
-    zones: Vec<og_input::ControlZone>,
     /// The og-ui unit the tree lays out in (`UiFrame::unit`): its CSS px
     /// are that many of the surface's, as og-ui's are, so `unitScale`
     /// and a large surface enlarge it. What leaves the tree for the
@@ -117,7 +115,7 @@ pub(crate) struct Next {
     /// takes them at the next tick's end.
     pub(crate) fired: Vec<String>,
     /// The left stick's held direction and when it moves the focus again.
-    stick: Option<(og_input::frame::Nav, f64)>,
+    stick: Option<(og_ui_model::UiNav, f64)>,
     /// og.ui.feedback's plays and haptic patterns since they were taken,
     /// its picks' generator, and the player's haptic strength
     /// (og.ui.setHaptics, 0 to 1).
@@ -245,7 +243,6 @@ impl Next {
             time: 0.0,
             texture_sizes: Rc::default(),
             generation: 0,
-            zones: Vec::new(),
             unit: 1.0,
         }
     }
@@ -334,36 +331,25 @@ impl Next {
             .unwrap_or_default()
     }
 
-    /// The action map's control zones, the tree's on-screen controls:
-    /// `None` when they did not change.
-    pub(crate) fn control_zones(&mut self) -> Option<Vec<og_input::ControlZone>> {
-        let own = match &mut self.tree {
-            Some(tree) => tree.take_zones(),
-            None => (!self.zones.is_empty()).then(Vec::new),
-        }?;
-        let u = self.unit;
-        self.zones = own
-            .into_iter()
-            .map(|z| og_input::ControlZone {
-                x: z.x * u,
-                y: z.y * u,
-                width: z.width * u,
-                height: z.height * u,
-                reach: z.reach * u,
-                ..z
-            })
-            .collect();
-        Some(self.zones.clone())
+    /// Refreshes active touch zones on the tree and exports a read-only
+    /// [`og_ui_model::UiInputSnapshot`] in surface CSS pixels for `HostInputRouter`.
+    pub(crate) fn export_input_snapshot(&mut self) -> og_ui_model::UiInputSnapshot {
+        match &mut self.tree {
+            Some(tree) => {
+                let _ = tree.take_zones();
+                tree.export_input_snapshot(self.unit)
+            }
+            None => og_ui_model::UiInputSnapshot {
+                unit: self.unit,
+                ..og_ui_model::UiInputSnapshot::default()
+            },
+        }
     }
 
-    /// What og-input read from the zones last handed out (its
-    /// `zone_states`): the tree's controls show their press and knob.
-    pub(crate) fn zone_states<'a>(
-        &mut self,
-        states: impl ExactSizeIterator<Item = &'a og_input::ZoneState>,
-    ) {
+    /// Applies visual-only touch zone feedback returned from `HostInputRouter`.
+    pub(crate) fn apply_zone_feedback(&mut self, states: &[og_ui_model::UiZoneFeedback]) {
         if let Some(tree) = &mut self.tree {
-            tree.zone_states(states, self.unit);
+            tree.apply_zone_feedback(states, self.unit);
         }
     }
 
@@ -624,7 +610,20 @@ impl Next {
         // Every finger: pinches, turns and swipes on the elements they
         // went down on.
         if tree.has_ops() {
-            tree.touches(&input.pointers);
+            let p = &input.pointers;
+            let ui_pointers = og_ui_model::UiPointers {
+                pressed: p.pressed,
+                held: p.held,
+                released: p.released,
+                positions: [
+                    p.position0.to_array(),
+                    p.position1.to_array(),
+                    p.position2.to_array(),
+                    p.position3.to_array(),
+                    p.position4.to_array(),
+                ],
+            };
+            tree.touches(&ui_pointers);
         }
         // Op nodes take the wheel, the keys, the UI's input actions and an
         // assistive technology's requests; the `<Glyph>` nodes follow the
@@ -674,7 +673,8 @@ impl Next {
             // half-way on its dominant axis once, then after og-ui's slow
             // duration every fast one while held, as og-ui's navigation.
             let g = &input.gamepad;
-            use og_input::frame::{GamepadFrame as Pad, Nav};
+            use og_input::frame::GamepadFrame as Pad;
+            use og_ui_model::UiNav as Nav;
             for (bit, nav, control) in [
                 (Pad::UP, Nav::Up, "pad.up"),
                 (Pad::DOWN, Nav::Down, "pad.down"),
@@ -696,7 +696,16 @@ impl Next {
             let d = durations();
             let ms = |name: &str, or: f32| d.get(name).copied().unwrap_or(or);
             let (fast, slow) = (ms("fast", 180.0), ms("slow", 400.0));
-            tree.repeat_text_keys(input, f64::from(slow) / 1000.0, f64::from(fast) / 1000.0);
+            tree.repeat_text_keys(
+                &input.keys_held,
+                &input.keys_pressed,
+                input.shift,
+                input.ctrl,
+                input.alt,
+                input.meta,
+                f64::from(slow) / 1000.0,
+                f64::from(fast) / 1000.0,
+            );
             self.stick = match (dir, self.stick) {
                 (None, _) => None,
                 (Some(dir), Some((held, next))) if held == dir => {

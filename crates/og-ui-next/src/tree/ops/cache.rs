@@ -746,7 +746,7 @@ impl Tree {
             || self
                 .input
                 .per(e)
-                .is_some_and(|p| matches!(p.zone, Some((og_input::ZoneKind::Button, _))))
+                .is_some_and(|p| matches!(p.zone, Some((og_ui_model::UiZoneKind::Button, _))))
     }
 
     /// Whether any node or subtree needs its `data-*` / group / `@container`

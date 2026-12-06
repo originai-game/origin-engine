@@ -158,13 +158,15 @@ impl InputSink for InputLayer {
     }
 
     /// The events it raises (KeyDown, KeyUp, PointerDown, PointerUp) carry
-    /// `at`, clamped to -1..1: when within the tick it happened.
+    /// a quantized Q15 sub-tick offset (`[-1.0..=1.0]` ticks) for deterministic
+    /// replay.
     fn inject_at(&mut self, world: &mut World, event: &InjectedInput, at: f32) -> bool {
-        let at = if at.is_finite() {
-            at.clamp(-1.0, 1.0)
+        let q15 = if at != 0.0 && at.is_finite() {
+            crate::event::quantize_subtick(at)
         } else {
-            0.0
+            event.subtick_q15()
         };
+        let at = crate::event::dequantize_subtick(q15);
         let mut events = Vec::new();
         match event {
             InjectedInput::Intent {

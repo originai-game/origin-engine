@@ -476,6 +476,7 @@ impl Input {
                 key,
                 action,
                 modifiers,
+                ..
             } => {
                 let index = key_index(key)?;
                 let key = code_str(index);
@@ -798,6 +799,7 @@ impl Pointers {
             id,
             movement_x,
             movement_y,
+            ..
         } = event
         else {
             return Some(Vec::new());

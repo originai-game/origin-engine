@@ -196,6 +196,8 @@ pub(crate) struct State {
     pub physics: Option<og_physics::PhysicsSystem>,
     /// The world's gameplay actions (og.input.defineAction and friends).
     pub actions: Option<og_input::SharedActions>,
+    /// Pre-tick host input router (traps UI focus/modal/HUD & resolves touch zones).
+    pub input_router: Option<crate::host::input_router::SharedInputRouter>,
     /// Every mesh registered with physics, replayed into a reload's physics.
     pub physics_meshes: IdMap<u64, og_physics::MeshDesc>,
     /// The triangle-mesh colliders the cook baked, by Geometry handle

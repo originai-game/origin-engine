@@ -6,7 +6,28 @@
 use og_core::glam::{Quat, Vec3};
 use og_core::{Reflect, Rng};
 use og_ecs::{QueryDesc, SystemDesc, World, WorldDesc};
-use og_probe::{Capture, Frame, Input, Pick, Probe, StaticUi, UiElement};
+use og_input::Input;
+use og_probe::{Capture, Frame, InputSink, Pick, Probe, StaticUi, UiElement};
+
+struct TestInputSink(og_input::InputLayer);
+
+impl InputSink for TestInputSink {
+    fn attach(&mut self, world: &mut World) -> og_core::Result<()> {
+        og_input::InputSink::attach(&mut self.0, world)
+    }
+    fn inject(&mut self, world: &mut World, event: &og_probe::InjectedInput) -> bool {
+        og_input::InputSink::inject(&mut self.0, world, event)
+    }
+    fn inject_at(&mut self, world: &mut World, event: &og_probe::InjectedInput, at: f32) -> bool {
+        og_input::InputSink::inject_at(&mut self.0, world, event, at)
+    }
+    fn end_tick(&mut self, world: &mut World) {
+        og_input::InputSink::end_tick(&mut self.0, world)
+    }
+    fn accepted(&self) -> u32 {
+        og_input::InputSink::accepted(&self.0)
+    }
+}
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
@@ -244,7 +265,11 @@ pub fn bundle(seed: u32, with_health: bool, declare: &mut dyn FnMut(&SystemDesc)
 
 pub fn build(seed: u32, with_renderer: bool) -> Harness {
     let mut world = bundle(seed, true, &mut |_| {});
-    let mut probe = Probe::new(&mut world).unwrap();
+    let mut probe = Probe::with_input(
+        &mut world,
+        Box::new(TestInputSink(og_input::InputLayer::new())),
+    )
+    .unwrap();
     world
         .insert_resource(Camera {
             position: Vec3::new(0.0, 0.0, 10.0),

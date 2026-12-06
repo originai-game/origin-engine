@@ -91,7 +91,7 @@ pub(super) fn icons() -> Value {
     let mut put = |name: String, file: &str| {
         out.insert(name, json!(format!("@styles/shared/glyphs/{file}.svg")));
     };
-    for code in og_input::KEY_CODES {
+    for code in og_api::input::KEY_CODES {
         let lower = code.to_ascii_lowercase();
         let file = match *code {
             c if c.starts_with("Key") => format!("key-{}", &lower[3..]),

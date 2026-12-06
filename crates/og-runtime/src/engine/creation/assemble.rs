@@ -136,6 +136,7 @@ pub(crate) fn assemble(
     profile: u32,
     project: Option<&ProjectStartup>,
     previous: Option<og_audio::AudioLink>,
+    previous_router: Option<crate::host::input_router::SharedInputRouter>,
 ) -> Result<Assembled, String> {
     let engine_id = mount.id;
     bump_layout_epoch();
@@ -295,8 +296,16 @@ pub(crate) fn assemble(
         }
     }
     // The probe, before any system that reads og.Input and before any snapshot.
-    let probe = og_probe::Probe::new(&mut world)
-        .map_err(|e| format!("the probe could not attach: {}", e.reason()))?;
+    // Wired with RuntimeInputSink at the assembly layer so og-probe has zero
+    // dependency on og-input.
+    let input_router = previous_router.unwrap_or_default();
+    let probe = og_probe::Probe::with_input(
+        &mut world,
+        Box::new(crate::host::input_router::RuntimeInputSink::new(
+            input_router.clone(),
+        )),
+    )
+    .map_err(|e| format!("the probe could not attach: {}", e.reason()))?;
     resources.push("og.Input".to_string());
     resources.push("og.Pointers".to_string());
     resources.push("og.Gamepad".to_string());
@@ -334,7 +343,8 @@ pub(crate) fn assemble(
     // after them, the game's late systems among those after og.physics. Every
     // module is mounted from here, by the registry's lists (FRONT, MIDDLE,
     // BACK): their order is the order its systems run in, written out there.
-    let (physics, actions) = super::modules::mount_front(&mut world, engine_id, profile)?;
+    let (physics, actions) =
+        super::modules::mount_front(&mut world, engine_id, profile, input_router.clone())?;
     let record_names: Vec<String> = layouts
         .keys()
         .filter(|n| world.id_by_name(n).is_ok())
@@ -594,6 +604,7 @@ pub(crate) fn assemble(
         physics,
         previous,
         actions,
+        input_router,
         &feel,
         &feel_records,
         |world| {

@@ -423,6 +423,7 @@ impl Inject {
             id: 0,
             movement_x: 0.0,
             movement_y: 0.0,
+            subtick_q15: 0,
         };
         if self.deliver(world, input, &event) {
             Ok(())

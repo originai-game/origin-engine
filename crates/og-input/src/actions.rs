@@ -19,12 +19,13 @@
 //! action at its threshold and releases it under three quarters of it.
 
 use crate::control::{
-    Axis, Axis2, Control, ControlZone, Half, PadDeadzone, ReadOptions, Reader, Reading, Shape,
-    Surface, ZoneKind, ZoneState, deadzone, deadzone2,
+    Axis, Axis2, Control, Half, PadDeadzone, ReadOptions, Reader, Reading, Shape, deadzone,
+    deadzone2,
 };
-use crate::event::{GAMEPAD_BUTTONS, MAX_GAMEPADS, MAX_POINTERS};
+use crate::event::{GAMEPAD_BUTTONS, MAX_GAMEPADS, dequantize_subtick, quantize_subtick};
 use crate::glyph::{Device, Glyph};
 use crate::resource::{Gamepad, GamepadAxis, Input, KeySet, Pointers};
+use crate::router::{InputSurface, NormalizedVirtualAction, hash_action_name};
 use og_core::glam::Vec2;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -274,14 +275,14 @@ pub struct ActionState {
     /// The device whose binding drove it last.
     pub device: Device,
     /// When in the tick it went down, in seconds from the tick's start
-    /// (-dt to dt), from the press events of its controls (0 when none
-    /// carried a time, or it did not go down this tick).
+    /// (-dt to dt), derived deterministically from [`Self::pressed_subtick`].
     pub pressed_at: f32,
+    /// Quantized Q15 sub-tick offset (`[-32767..=32767]` -> `[-1.0..=1.0]` ticks).
+    pub pressed_subtick: i16,
     /// A press [`ActionMap::consume`] would take now.
     pub buffered: bool,
     /// It went up this tick from an aimed touch button whose finger lifted
-    /// over a cancel target ([`crate::ZoneKind::Cancel`]): the player
-    /// called the skill off, so the game does not fire it.
+    /// over a cancel target: the player called the skill off.
     pub cancelled: bool,
 }
 
@@ -350,6 +351,9 @@ struct Runtime {
 #[derive(Clone, Debug, PartialEq)]
 struct Action {
     desc: ActionDesc,
+    /// FNV-1a 64-bit hash of `desc.name` for zero-alloc matching against
+    /// [`NormalizedVirtualAction::action_hash`].
+    hash: u64,
     /// The player's bindings, when they differ from the desc's.
     current: Option<Vec<Binding>>,
     /// The player's toggle, when set.
@@ -507,14 +511,10 @@ pub struct ActionMap {
     deflected: u64,
     /// Session output and settings: never saved.
     rumble: Vec<Rumble>,
-    surface: Surface,
-    /// The on-screen controls the UI lays out, input sources of actions,
-    /// and what each showed at the last sample.
-    zones: Vec<ControlZone>,
-    zone_states: Vec<(Reading, ZoneState)>,
-    /// Previous sampled positions for look pads; world state so a restored
-    /// drag produces the same next delta. Empty when no look pad is live.
-    look_pointers: Vec<(u32, Vec2)>,
+    surface: InputSurface,
+    /// Pre-tick normalized virtual actions routed from on-screen touch zones
+    /// by `HostInputRouter` (16B Q15 fixed-point, zero UI pixel dependencies).
+    virtual_actions: Vec<NormalizedVirtualAction>,
     /// The keys and buttons down that a live action map took as they went
     /// down, with that map: until let go they read nothing for another
     /// map's actions (the Escape that paused is no `back` of the menu its
@@ -583,8 +583,10 @@ impl ActionMap {
                     .pending_toggles
                     .remove(&desc.name)
                     .filter(|_| kind == ActionKind::Button);
+                let hash = hash_action_name(&desc.name);
                 self.actions.push(Action {
                     desc,
+                    hash,
                     current,
                     toggle,
                     rt: Runtime::default(),
@@ -717,29 +719,18 @@ impl ActionMap {
         self.device
     }
 
-    /// The on-screen controls the UI laid out: each feeds its action, from
-    /// the next sample, as one more binding would. Session state, as the
-    /// surface is: never saved, kept by a restore.
-    pub fn set_zones(&mut self, zones: Vec<ControlZone>) {
-        if self.zones != zones {
-            self.zones = zones;
-            self.zone_states.clear();
-        }
-    }
-
-    /// What each on-screen control showed at the last sample, in the
-    /// order [`ActionMap::set_zones`] gave them: the knob, the press and
-    /// the pointer holding it, for the UI to draw. Empty until a sample
-    /// after the zones changed.
-    pub fn zone_states(&self) -> impl ExactSizeIterator<Item = &ZoneState> {
-        self.zone_states.iter().map(|(_, s)| s)
+    /// Pre-tick normalized virtual actions produced by `HostInputRouter`
+    /// from on-screen touch zones for this tick's sample.
+    pub fn set_virtual_actions(&mut self, actions: Vec<NormalizedVirtualAction>) {
+        self.virtual_actions = actions;
     }
 
     /// The play surface: whether its pointer is a finger.
-    pub fn set_surface(&mut self, surface: Surface) {
+    pub fn set_surface(&mut self, surface: InputSurface) {
         // A touch screen's player starts on their finger: before any input
         // (a title's "Tap to start"), until a key, a pad or a mouse is used.
-        if surface.coarse && !self.surface.coarse && self.device == Device::KeyboardMouse {
+        if surface.is_coarse() && !self.surface.is_coarse() && self.device == Device::KeyboardMouse
+        {
             self.device = Device::Touch;
         }
         self.surface = surface;
@@ -865,14 +856,10 @@ impl ActionMap {
 
 /// Adds the map's sampling system and its state block to `world`, at the
 /// end of the schedule so far: add it before the game's systems. The
-/// system reads og.Input, og.Pointers and og.Gamepad (registered by
-/// [`crate::register`]); `surface` gives the play surface each tick
-/// (`None` keeps the map's).
-pub fn install(
-    world: &mut og_ecs::World,
-    shared: SharedActions,
-    surface: impl Fn() -> Option<Surface> + Send + 'static,
-) -> og_core::Result<()> {
+/// system reads `og.Input`, `og.Pointers` and `og.Gamepad` (registered by
+/// [`crate::register`]) along with any pre-tick [`NormalizedVirtualAction`]s
+/// routed by `HostInputRouter`.
+pub fn install(world: &mut og_ecs::World, shared: SharedActions) -> og_core::Result<()> {
     let sampler = shared.clone();
     world.add_system(
         og_ecs::SystemDesc::new(ACTIONS_SYSTEM)
@@ -904,9 +891,6 @@ pub fn install(
             }
             let time = ctx.time();
             let mut map = lock(&sampler);
-            if let Some(s) = surface() {
-                map.set_surface(s);
-            }
             map.sample(&input, &pointers, &pads, &presses, time.tick, time.dt());
             Ok(())
         },

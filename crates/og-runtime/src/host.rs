@@ -6,6 +6,7 @@
 pub(crate) mod api;
 pub(crate) mod codec;
 pub mod host_impl;
+pub mod input_router;
 pub(crate) mod platform;
 pub(crate) mod server;
 pub mod shared;

@@ -4,36 +4,36 @@
 use super::*;
 
 impl Tree {
-    /// Every pointer this frame (og-input's `og.Pointers`, in tree units):
-    /// two fingers down on an element that hears `onPinch` or `onRotate`
-    /// pinch and turn it (NSH's `Pinch`), and a pointer let go fast on one
-    /// that hears `onSwipe` swipes it (NSH's `VelocityTracker`). Each
-    /// pointer keeps the element it went down on.
-    pub fn touches(&mut self, pointers: &og_input::Pointers) {
+    /// Every pointer this frame (in tree units): two fingers down on an
+    /// element that hears `onPinch` or `onRotate` pinch and turn it (NSH's
+    /// `Pinch`), and a pointer let go fast on one that hears `onSwipe` swipes
+    /// it (NSH's `VelocityTracker`). Each pointer keeps the element it went
+    /// down on.
+    pub fn touches(&mut self, pointers: &og_ui_model::UiPointers) {
         if pointers.pressed != 0 {
             self.set_gamepad(false);
         }
         let hears: u32 = OpEvent::Pinch.bit() | OpEvent::Rotate.bit() | OpEvent::Swipe.bit();
         let ms = self.time * 1000.0;
         let at = |id: u32| {
-            let p = pointers.position(id);
+            let [px, py] = pointers.position(id);
             nsh_input::Point {
-                x: nsh_input::Points(p.x),
-                y: nsh_input::Points(p.y),
+                x: nsh_input::Points(px),
+                y: nsh_input::Points(py),
             }
         };
         for id in 0..5u32 {
             let bit = 1 << id;
-            let pos = pointers.position(id);
+            let [px, py] = pointers.position(id);
             if pointers.pressed & bit != 0 {
-                let hit = self.hit_where(pos.x, pos.y, |el| el.js != NONE);
+                let hit = self.hit_where(px, py, |el| el.js != NONE);
                 let e = self.up(hit, |el| el.listens & hears != 0);
                 self.input.gestures[id as usize] = (e != NONE).then(|| {
                     let mut tracker = nsh::VelocityTracker::default();
                     tracker.add(ms, at(id));
                     Gesturing {
                         e,
-                        from: (pos.x, pos.y),
+                        from: (px, py),
                         tracker,
                         pinched: false,
                     }
@@ -99,8 +99,8 @@ impl Tree {
             if g.pinched || el.dead || el.listens & OpEvent::Swipe.bit() == 0 {
                 continue;
             }
-            let pos = pointers.position(id);
-            let (dx, dy) = (pos.x - g.from.0, pos.y - g.from.1);
+            let [px, py] = pointers.position(id);
+            let (dx, dy) = (px - g.from.0, py - g.from.1);
             let (vx, vy) = g.tracker.velocity();
             let horizontal = vx.abs() >= vy.abs();
             let (d, v) = if horizontal { (dx, vx) } else { (dy, vy) };
@@ -113,7 +113,7 @@ impl Tree {
                 (false, true) => "down",
                 (false, false) => "up",
             };
-            let mut f = Fired::at(self.els[g.e as usize].js, OpEvent::Swipe, pos.x, pos.y);
+            let mut f = Fired::at(self.els[g.e as usize].js, OpEvent::Swipe, px, py);
             f.key = dir.into();
             f.value = format!("{vx} {vy}").into();
             self.events.push(f);
@@ -128,16 +128,10 @@ impl Tree {
         phase: &str,
         (scale, turn): (f32, f32),
         p: &Pinching,
-        pointers: &og_input::Pointers,
+        pointers: &og_ui_model::UiPointers,
     ) {
-        let (a, b) = (pointers.position(p.a), pointers.position(p.b));
-        self.fire_pinch_at(
-            e,
-            phase,
-            scale,
-            turn,
-            ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0),
-        );
+        let ([ax, ay], [bx, by]) = (pointers.position(p.a), pointers.position(p.b));
+        self.fire_pinch_at(e, phase, scale, turn, ((ax + bx) / 2.0, (ay + by) / 2.0));
     }
 
     fn fire_pinch_at(&mut self, e: u32, phase: &str, scale: f32, turn: f32, (x, y): (f32, f32)) {

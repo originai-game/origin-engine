@@ -12,6 +12,9 @@
 //! IDL's defaults and validation. The cook's record-only consumers still
 //! depend on `og-records` directly.
 
+/// Pure input protocol vocabulary shared across domains without sideways deps.
+pub mod input;
+
 /// Typed wire arguments and `OGWire` binary codec generated from the IDL.
 pub mod wire;
 

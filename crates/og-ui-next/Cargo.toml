@@ -21,9 +21,7 @@ og-api = { path = "../og-api" }
 # Tailwind classes resolved to styles (NSH's resolver).
 nsh-tailwind = { path = "../../third_party/nsh-tailwind" }
 nsh-input = { path = "../../third_party/nsh-input" }
-# On-screen controls feed og-input actions as its control zones.
-og-input = { path = "../og-input" }
-# Rectangles (the focus rule's, `nav`).
+# Rectangles, focus nav, pointers and routing snapshots (`UiInputSnapshot`).
 og-ui-model = { path = "../og-ui-model" }
 # An `Input`'s caret steps by grapheme cluster (UAX #29).
 og-i18n = { path = "../og-i18n" }

@@ -98,9 +98,8 @@ pub(super) struct Per {
     /// another (a focus request's fresh value) is.
     pub autofocus: u32,
     /// `touchStick`, `touchPad` or `touchButton`: an on-screen control,
-    /// its box an input source of the action named (og-input's zone),
-    /// with `deadZone` a stick's dead zone.
-    pub zone: Option<(og_input::ZoneKind, Box<str>)>,
+    /// exported via [`og_ui_model::UiTouchZone`] to `HostInputRouter`.
+    pub zone: Option<(og_ui_model::UiZoneKind, Box<str>)>,
     pub dead_zone: f32,
     /// `touchAim`: a touch button's drag feeds this two-axis action,
     /// og-input's aimed button.
@@ -445,7 +444,7 @@ pub struct Input {
     /// The elements that are on-screen controls, and the zones last
     /// handed out ([`Tree::take_zones`]).
     pub(super) zone_els: Vec<u32>,
-    zones: Vec<og_input::ControlZone>,
+    zones: Vec<og_ui_model::UiTouchZone>,
     /// The element each zone handed out came from, in their order, and
     /// the ones of the call before ([`Tree::take_zones`]'s scratch).
     zone_from: Vec<u32>,

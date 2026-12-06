@@ -98,87 +98,7 @@ impl ActionMap {
             }
         }
         let taken = &self.taken;
-        // Assign each down pointer exclusively to one zone in reverse paint
-        // order (topmost wins): Button/Stick/Pad claim before Look, and Cancel
-        // targets never claim pointers.
-        let mut owner = [None::<usize>; MAX_POINTERS];
-        for id in 0..MAX_POINTERS as u32 {
-            if !pointers.down(id) {
-                continue;
-            }
-            let start = pointers.start(id);
-            let control = self.zones.iter().rposition(|z| {
-                matches!(z.kind, ZoneKind::Button | ZoneKind::Stick | ZoneKind::Pad)
-                    && z.contains(start)
-            });
-            owner[id as usize] = control.or_else(|| {
-                self.zones
-                    .iter()
-                    .rposition(|z| z.kind == ZoneKind::Look && z.contains(start))
-            });
-        }
-        self.zone_states.clear();
-        for (k, z) in self.zones.iter().enumerate() {
-            let pointer = (0..MAX_POINTERS as u32).find(|&id| owner[id as usize] == Some(k));
-            let (mut r, mut state) = reader.read_zone(z, pointer);
-            if z.kind == ZoneKind::Look
-                && let Some(id) = state.pointer
-            {
-                let previous = if pointers.is_pressed(id) {
-                    pointers.start(id)
-                } else {
-                    self.look_pointers
-                        .iter()
-                        .find(|p| p.0 == id)
-                        .map_or(pointers.position(id), |p| p.1)
-                };
-                let delta = pointers.position(id) - previous;
-                r.value = Vec2::new(delta.x, -delta.y);
-                state.value = r.value;
-            }
-            self.zone_states.push((r, state));
-        }
-        // An aimed button's finger over a cancel target: the button shows
-        // it, its aim reads nothing, and every cancel target shows while
-        // any aimed button is held.
-        let aiming = self.zones.iter().zip(&self.zone_states).any(|(z, (_, s))| {
-            z.kind == ZoneKind::Button
-                && !z.aim.is_empty()
-                && (s.pointer.is_some() || z.input.is_some())
-        });
-        for k in 0..self.zones.len() {
-            let z = &self.zones[k];
-            let Some(id) = self.zone_states[k].1.pointer else {
-                continue;
-            };
-            if z.kind != ZoneKind::Button || z.aim.is_empty() {
-                continue;
-            }
-            let at = pointers.position(id);
-            let over = self
-                .zones
-                .iter()
-                .rposition(|c| c.kind == ZoneKind::Cancel && c.contains(at));
-            if let Some(c) = over {
-                self.zone_states[c].1.cancel = true;
-                let s = &mut self.zone_states[k].1;
-                s.cancel = true;
-                s.aim = Vec2::ZERO;
-            }
-        }
-        for (z, (_, s)) in self.zones.iter().zip(&mut self.zone_states) {
-            s.aiming = aiming && z.kind == ZoneKind::Cancel;
-        }
-        self.look_pointers.clear();
-        if self.zones.iter().any(|z| z.kind == ZoneKind::Look) {
-            self.look_pointers.extend(
-                (0..MAX_POINTERS as u32)
-                    .filter(|&id| pointers.down(id))
-                    .map(|id| (id, pointers.position(id))),
-            );
-        }
-        let zones = &self.zones;
-        let zone_states = &self.zone_states;
+        let virtual_actions = &self.virtual_actions;
         let senses = &self.senses;
         for a in &mut self.actions {
             let sense = senses.get(&a.desc.name);
@@ -202,31 +122,28 @@ impl ActionMap {
             let mut any_pressed = false;
             let mut cancelling = false;
             if rank.is_some() && !capturing {
-                for (z, (r, st)) in zones.iter().zip(zone_states) {
-                    // An aimed button's drag feeds its aim action, a stick's way.
-                    if z.aim == a.desc.name && (st.pointer.is_some() || z.input.is_some()) {
-                        let len = st.aim.length();
-                        if a.desc.kind == ActionKind::Axis2 && len > best_len {
-                            best_len = len;
-                            best = Reading {
-                                value: st.aim,
-                                device: r.device,
-                                ..Reading::default()
-                            };
-                        }
+                for va in virtual_actions {
+                    if va.action_hash != a.hash || va.player != 0 {
                         continue;
                     }
-                    if z.action != a.desc.name {
+                    cancelling |= va.cancelled();
+                    if !va.held() && !va.just_pressed() && va.value() == Vec2::ZERO {
                         continue;
                     }
-                    cancelling |= st.cancel;
-                    let mut r = *r;
-                    if a.desc.kind == ActionKind::Axis && z.kind == ZoneKind::Button {
+                    let mut r = Reading {
+                        value: va.value(),
+                        pressed: va.just_pressed(),
+                        released: false,
+                        device: Some(va.device()),
+                    };
+                    if a.desc.kind == ActionKind::Axis
+                        && va.kind == NormalizedVirtualAction::KIND_BUTTON
+                    {
                         r.value.x = r.value.length();
                     }
                     if let (Some(s), Some(d)) = (sense, r.device)
                         && a.desc.kind != ActionKind::Button
-                        && z.kind == ZoneKind::Look
+                        && va.kind == NormalizedVirtualAction::KIND_LOOK
                     {
                         r.value = s[sense_class(d)].apply(r.value, true);
                     }
@@ -334,7 +251,8 @@ impl ActionMap {
             if s.pressed {
                 rt.since = tick;
                 rt.unconsumed = Some(tick);
-                s.pressed_at = press_at * dt;
+                s.pressed_subtick = quantize_subtick(press_at);
+                s.pressed_at = dequantize_subtick(s.pressed_subtick) * dt;
             }
             s.buffered = rt
                 .unconsumed
@@ -391,13 +309,13 @@ impl ActionMap {
             }
         }
         let p = r.pointers;
-        let touch_mask = if r.surface.coarse { !0 } else { !1 };
+        let touch_mask = if r.surface.is_coarse() { !0 } else { !1 };
         if p.pressed & touch_mask != 0 {
             self.device = Device::Touch;
             return;
         }
         let keys = (0..4).any(|w| r.input.word(KeySet::Pressed, w) != 0);
-        let mouse = !r.surface.coarse
+        let mouse = !r.surface.is_coarse()
             && (r.input.buttons_pressed != 0
                 || r.input.wheel != Vec2::ZERO
                 || p.movement != Vec2::ZERO);

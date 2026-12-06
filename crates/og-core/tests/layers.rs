@@ -120,12 +120,8 @@ const DOMAINS: &[&[&str]] = &[
 /// carries them).
 const TOOLS_ONLY: &[&str] = &["og-interop"];
 
-/// `(crate, the crate it depends on)`.
-const KNOWN: &[(&str, &str)] = &[
-    ("og-probe", "og-input"),
-    // og-ui-next's control zones feed og-input actions (Cargo.toml).
-    ("og-ui-next", "og-input"),
-];
+/// `(crate, the crate it depends on)`. Zero remaining layer violations.
+const KNOWN: &[(&str, &str)] = &[];
 
 /// The `og-*` crates a manifest depends on outside its tests.
 fn dependencies(manifest: &str) -> BTreeSet<String> {

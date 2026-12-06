@@ -489,6 +489,7 @@ impl state::Inject {
             id: 0,
             movement_x: dx,
             movement_y: dy,
+            subtick_q15: 0,
         };
         if self.deliver(world, &mut *host.input, &event) {
             Ok(())
@@ -561,7 +562,7 @@ impl state::Inject {
             .arg(0, usage)?
             .parse()
             .ok()
-            .filter(|id| (1..og_input::MAX_POINTERS as u32).contains(id))
+            .filter(|id| (1..MAX_POINTERS as u32).contains(id))
             .ok_or("the touch id is 1 to 4 (0 is the pointer touch_start drives)")?;
         let action = match step.arg(1, usage)? {
             "down" => PointerAction::Down,
@@ -596,6 +597,7 @@ impl state::Inject {
             id,
             movement_x: 0.0,
             movement_y: 0.0,
+            subtick_q15: 0,
         };
         if self.deliver(world, &mut *host.input, &event) {
             Ok(())
@@ -635,25 +637,24 @@ impl state::Inject {
                 buttons,
                 pad.parse::<u32>()
                     .ok()
-                    .filter(|p| (*p as usize) < og_input::MAX_GAMEPADS)
+                    .filter(|p| (*p as usize) < MAX_GAMEPADS)
                     .ok_or_else(|| format!("'@{pad}' is not a pad (0 to 7); write `{usage}`"))?,
             ),
             None => (step.arg(0, usage)?, 0),
         };
-        let mut state = og_input::GamepadState {
-            connected: first != "off",
-            pad,
-            ..Default::default()
-        };
-        if state.connected && first != "-" {
+        let connected = first != "off";
+        let mut buttons = 0u32;
+        let mut axes_vals = [0.0f32; 4];
+        let mut triggers = [0.0f32; 2];
+        if connected && first != "-" {
             for name in first.split('+') {
-                let b = og_input::gamepad_button(name).ok_or_else(|| {
+                let b = gamepad_button(name).ok_or_else(|| {
                     format!(
                         "'{name}' is not a standard gamepad button ({})",
-                        og_input::GAMEPAD_BUTTONS.join(", ")
+                        GAMEPAD_BUTTONS.join(", ")
                     )
                 })?;
-                state.buttons |= 1 << b;
+                buttons |= 1 << b;
             }
         }
         if let Some(axes) = step.args.get(1) {
@@ -663,18 +664,18 @@ impl state::Inject {
                     "the axes are lx,ly or lx,ly,rx,ry; write `{usage}`"
                 ));
             }
-            state.axes[..v.len()].copy_from_slice(&v);
+            axes_vals[..v.len()].copy_from_slice(&v);
         }
         if let Some(t) = step.args.get(2) {
             let v = numbers(t)?;
             let [lt, rt] = v[..] else {
                 return Err(format!("the triggers are lt,rt; write `{usage}`"));
             };
-            state.triggers = [lt, rt];
+            triggers = [lt, rt];
         }
-        let raw = og_input::RawPad {
-            connected: state.connected,
-            ..og_input::RawPad::standard(state.pad, state.buttons, state.axes, state.triggers)
+        let raw = RawPad {
+            connected,
+            ..RawPad::standard(pad, buttons, axes_vals, triggers)
         };
         if self.deliver(world, &mut *host.input, &InjectedInput::Gamepad(raw)) {
             Ok(())
@@ -753,6 +754,7 @@ impl state::Inject {
             key: code.to_owned(),
             action,
             modifiers: Modifiers::default(),
+            subtick_q15: 0,
         };
         let mut events: Vec<InjectedInput> = Vec::new();
         if down {
@@ -762,6 +764,7 @@ impl state::Inject {
             key: key.clone(),
             action,
             modifiers,
+            subtick_q15: 0,
         });
         if !down {
             events.extend(held.iter().rev().map(|c| modifier(c)));
@@ -824,6 +827,7 @@ impl state::Schedule {
                         shift,
                         ..Modifiers::default()
                     },
+                    subtick_q15: 0,
                 };
                 self.push(at, Queued::Inject(event));
             }

@@ -234,11 +234,11 @@ impl Tree {
                         }
                         "touchStick" | "touchPad" | "touchButton" | "touchLook" | "touchCancel" => {
                             let kind = match name {
-                                "touchStick" => og_input::ZoneKind::Stick,
-                                "touchPad" => og_input::ZoneKind::Pad,
-                                "touchLook" => og_input::ZoneKind::Look,
-                                "touchCancel" => og_input::ZoneKind::Cancel,
-                                _ => og_input::ZoneKind::Button,
+                                "touchStick" => og_ui_model::UiZoneKind::Stick,
+                                "touchPad" => og_ui_model::UiZoneKind::Pad,
+                                "touchLook" => og_ui_model::UiZoneKind::Look,
+                                "touchCancel" => og_ui_model::UiZoneKind::Cancel,
+                                _ => og_ui_model::UiZoneKind::Button,
                             };
                             let action = value.trim();
                             let per = &mut self.input.per[e as usize];

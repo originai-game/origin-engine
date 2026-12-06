@@ -217,7 +217,7 @@ fn main() {
         for k in 0..8 {
             let a = allocations();
             let s = Instant::now();
-            t.nav(og_input::frame::Nav::Down);
+            t.nav(og_ui_model::UiNav::Down);
             t.frame(&mut fonts, &mut atlas, &icons);
             // The first move meets the stops' capacity.
             if k > 0 {

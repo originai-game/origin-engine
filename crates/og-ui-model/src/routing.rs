@@ -53,6 +53,58 @@ pub enum UiNavDir {
     Right = 3,
 }
 
+/// UI focus-navigation intent (directional + reading-order + activate/back).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum UiNav {
+    Up = 0,
+    Down = 1,
+    Left = 2,
+    Right = 3,
+    Next = 4,
+    Prev = 5,
+    Activate = 6,
+    Back = 7,
+}
+
+impl UiNav {
+    pub const fn index(self) -> u8 {
+        self as u8
+    }
+
+    pub fn from_index(i: u8) -> Option<UiNav> {
+        const ALL: [UiNav; 8] = [
+            UiNav::Up,
+            UiNav::Down,
+            UiNav::Left,
+            UiNav::Right,
+            UiNav::Next,
+            UiNav::Prev,
+            UiNav::Activate,
+            UiNav::Back,
+        ];
+        ALL.get(i as usize).copied()
+    }
+}
+
+/// Multi-touch pointer state in UI tree units (5 simultaneous pointers) for
+/// pinch/rotate/swipe recognition inside `og-ui-next`, without coupling to
+/// `og-input::Pointers`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UiPointers {
+    pub pressed: u32,
+    pub held: u32,
+    pub released: u32,
+    pub positions: [[f32; 2]; 5],
+}
+
+impl UiPointers {
+    #[inline]
+    pub fn position(&self, id: u32) -> [f32; 2] {
+        self.positions.get(id as usize).copied().unwrap_or([0.0; 2])
+    }
+}
+
 /// Canonical FNV-1a 64-bit hash of an action name (`0` for an empty name).
 #[inline]
 pub fn hash_action_name(name: &str) -> u64 {

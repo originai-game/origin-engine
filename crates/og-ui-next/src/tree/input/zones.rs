@@ -1,16 +1,18 @@
 //! On-screen touch control zones (`touchStick`, `touchPad`, `touchButton`,
-//! `touchLook`, `touchCancel`).
+//! `touchLook`, `touchCancel`) and read-only [`og_ui_model::UiInputSnapshot`]
+//! export for `og-runtime`'s pre-tick `HostInputRouter`.
 
 use super::*;
+use og_ui_model::{
+    Rect, UiCaptureRegion, UiInputSnapshot, UiLayer, UiTouchZone, UiZoneFeedback, UiZoneKind,
+    hash_action_name,
+};
 
 impl Tree {
-    /// The on-screen controls' zones for og-input's action map
-    /// ([`og_input::ActionMap::set_zones`]), after [`Tree::present`]: each
-    /// shown, enabled control's box in surface px. `None` when none came,
-    /// went, moved or changed since the last call; such a frame allocates
-    /// nothing. A control that is no zone any more (disabled, hidden,
-    /// gone) reads as let go: og-input no longer says so.
-    pub fn take_zones(&mut self) -> Option<Vec<og_input::ControlZone>> {
+    /// Active on-screen touch zones after [`Tree::present`], in stacking paint
+    /// order (back-to-front: later entries visually sit above earlier ones).
+    /// Returns `None` when nothing changed since the previous call (zero alloc).
+    pub fn take_zones(&mut self) -> Option<Vec<UiTouchZone>> {
         let mut k = 0;
         let mut changed = false;
         let mut was = std::mem::take(&mut self.input.zone_was);
@@ -48,27 +50,31 @@ impl Tree {
                     self.input.per[e].zone_input = None;
                     continue;
                 }
-                let same = |z: &og_input::ControlZone| {
-                    z.kind == *kind
+                let synthetic = p.zone_input.map(|v| [v.x, v.y]);
+                let rect = Rect::new(x, y, b.w, b.h);
+                let same = |z: &UiTouchZone| {
+                    z.node_id == e as u32
+                        && z.kind == *kind
                         && *z.action == **action
                         && z.floating == p.floating_stick
-                        && z.input == p.zone_input
-                        && *z.aim == *p.aim
-                        && [z.x, z.y, z.width, z.height, z.dead_zone, z.reach]
-                            == [x, y, b.w, b.h, p.dead_zone, reach]
+                        && z.synthetic_input == synthetic
+                        && *z.aim_action == *p.aim
+                        && z.rect == rect
+                        && [z.dead_zone, z.reach] == [p.dead_zone, reach]
                 };
-                let next = || og_input::ControlZone {
-                    action: action.to_string(),
+                let next = || UiTouchZone {
+                    node_id: e as u32,
+                    action_hash: hash_action_name(action),
+                    aim_action_hash: hash_action_name(&p.aim),
+                    player: 0,
+                    action: action.clone(),
+                    aim_action: p.aim.clone(),
                     kind: *kind,
-                    x,
-                    y,
-                    width: b.w,
-                    height: b.h,
+                    rect,
                     dead_zone: p.dead_zone,
-                    floating: p.floating_stick,
-                    aim: p.aim.to_string(),
                     reach,
-                    input: p.zone_input,
+                    floating: p.floating_stick,
+                    synthetic_input: synthetic,
                 };
                 match self.input.zone_from.get_mut(k) {
                     Some(f) => *f = e as u32,
@@ -110,42 +116,153 @@ impl Tree {
         changed.then(|| self.input.zones.clone())
     }
 
-    /// What og-input read from each zone [`Tree::take_zones`] handed out,
-    /// in that order (og-input's `ActionMap::zone_states`, surface px over
-    /// `scale` tree units): a control held by any pointer is `active:`,
-    /// its knob moves the nodes marked `knob` in it, as Unity's
-    /// OnScreenStick draws from its control, and a held d-pad carries the
-    /// way it reads as `data-dir-up|right|down|left` (two on a diagonal,
-    /// none in its dead middle), which its classes read. An aimed button
-    /// carries `data-aiming` while held and `data-cancel` while its finger
-    /// is over a cancel target; a cancel target `data-aiming` while any
-    /// aimed button is held and `data-cancel` while a finger is over it.
-    pub fn zone_states<'a>(
-        &mut self,
-        states: impl IntoIterator<Item = &'a og_input::ZoneState>,
-        scale: f32,
-    ) {
-        let mut states = states.into_iter();
+    /// Exports a read-only [`UiInputSnapshot`] in surface CSS pixels (scaled
+    /// by `unit`) for `HostInputRouter` to consume before the next tick.
+    pub fn export_input_snapshot(&self, unit: f32) -> UiInputSnapshot {
+        let u = if unit > 0.0 && unit.is_finite() {
+            unit
+        } else {
+            1.0
+        };
+        let editing = self.editing();
+        let text_input_focused = editing.is_some();
+        let text_input_composing = editing
+            .and_then(|e| self.input.per(e))
+            .is_some_and(|p| !p.composing.is_empty());
+        let has_modal = !self.input.modals.is_empty();
+        let modal_layer = has_modal.then_some(UiLayer::Modal);
+
+        let mut capture_regions = Vec::new();
+        for &raw in self.stacking.order.iter().rev() {
+            let e = raw as usize;
+            let el = &self.els[e];
+            if el.dead || el.js == NONE || self.shown.get(e).is_some_and(|s| s.out || !s.touch) {
+                continue;
+            }
+            // Only interactive controls, pointer-press listeners, or active modal
+            // roots capture pointers from the world underneath.
+            let is_modal_root = self.input.modals.iter().any(|&(m, _)| m == raw);
+            let pointer_bits = OpEvent::Press.bit()
+                | OpEvent::Tap.bit()
+                | OpEvent::PointerDown.bit()
+                | OpEvent::LongPress.bit()
+                | OpEvent::ContextMenu.bit();
+            let captures = el.clickable || (el.listens & pointer_bits != 0) || is_modal_root;
+            if !captures {
+                continue;
+            }
+            let Some(&(bx, by, shown, _)) = self.abs.get(e) else {
+                continue;
+            };
+            if !shown || !self.reachable(raw) {
+                continue;
+            }
+            let b = self
+                .motion
+                .box_of(el.node)
+                .unwrap_or_else(|| self.arena.box_of(el.node));
+            if b.w <= 0.0 || b.h <= 0.0 {
+                continue;
+            }
+            let all = [f32::MIN, f32::MIN, f32::MAX, f32::MAX];
+            let [cx0, cy0, cx1, cy1] = match el.arena_parent {
+                _ if el.anchored().is_some() => all,
+                NONE => all,
+                p => self.abs.get(p as usize).map_or(all, |a| a.3),
+            };
+            let skin = self.motion.skin(el.node, &el.record.skin);
+            let radii = super::super::paint::radii(skin.radius, b.w, b.h);
+            let scale_clip = |v: f32| if v.abs() > 1e20 { v } else { v * u };
+            let inv_xf = match self.painted_xf(raw) {
+                Some([a, b_x, c, d, tx, ty, ox, oy]) => {
+                    let det = a * d - b_x * c;
+                    if det.abs() > 1e-12 {
+                        let inv = 1.0 / det;
+                        let ia = d * inv;
+                        let ib = -b_x * inv;
+                        let ic = -c * inv;
+                        let id = a * inv;
+                        let sx = ox * u + tx * u;
+                        let sy = oy * u + ty * u;
+                        let itx = ox * u - (ia * sx + ic * sy);
+                        let ity = oy * u - (ib * sx + id * sy);
+                        [ia, ib, ic, id, itx, ity]
+                    } else {
+                        continue;
+                    }
+                }
+                None => UiCaptureRegion::IDENTITY_INV_XF,
+            };
+            capture_regions.push(UiCaptureRegion {
+                node_id: raw,
+                layer: if is_modal_root {
+                    UiLayer::Modal
+                } else {
+                    UiLayer::Hud
+                },
+                rect: [bx * u, by * u, b.w * u, b.h * u],
+                clip: [
+                    scale_clip(cx0),
+                    scale_clip(cy0),
+                    scale_clip(cx1),
+                    scale_clip(cy1),
+                ],
+                inv_xf,
+                radius: [radii[0] * u, radii[1] * u, radii[2] * u, radii[3] * u],
+                corner_shape: skin.corner_shape,
+                is_spotlight_hole: false,
+            });
+        }
+
+        let touch_zones = self
+            .input
+            .zones
+            .iter()
+            .map(|z| UiTouchZone {
+                rect: Rect::new(
+                    z.rect.x * u,
+                    z.rect.y * u,
+                    z.rect.width * u,
+                    z.rect.height * u,
+                ),
+                reach: z.reach * u,
+                ..z.clone()
+            })
+            .collect();
+
+        UiInputSnapshot {
+            unit: u,
+            text_input_focused,
+            text_input_composing,
+            has_modal,
+            modal_layer,
+            capture_regions,
+            touch_zones,
+        }
+    }
+
+    /// Applies visual-only touch zone feedback returned from `HostInputRouter`
+    /// (in surface CSS pixels, divided by `scale` tree units).
+    pub fn apply_zone_feedback(&mut self, states: &[UiZoneFeedback], scale: f32) {
+        let mut iter = states.iter();
         for k in 0..self.input.zone_from.len() {
             let e = self.input.zone_from[k];
             let zone = &self.input.zones[k];
-            let (held, knob, value, centre, marks) = match states.next() {
+            let (held, knob, value, centre, marks) = match iter.next() {
                 Some(s) => (
-                    s.pointer.is_some() || zone.input.is_some(),
-                    [s.knob.x / scale, s.knob.y / scale],
-                    [s.value.x, s.value.y],
+                    s.held || s.pointer.is_some() || zone.synthetic_input.is_some(),
+                    [s.knob_css[0] / scale, s.knob_css[1] / scale],
+                    s.value_norm,
                     if s.pointer.is_some() && zone.floating {
-                        // From where its ring rests to where the finger
-                        // landed: the ring comes to the thumb.
                         let [rx, ry] = self.ring_centre(e);
-                        [s.centre.x / scale - rx, s.centre.y / scale - ry]
+                        [s.centre_css[0] / scale - rx, s.centre_css[1] / scale - ry]
                     } else {
                         [0.0; 2]
                     },
                     [
                         s.aiming
-                            || ((s.pointer.is_some() || zone.input.is_some())
-                                && !zone.aim.is_empty()),
+                            || ((s.pointer.is_some() || zone.synthetic_input.is_some())
+                                && !zone.aim_action.is_empty()),
                         s.cancel,
                     ],
                 ),
@@ -190,8 +307,8 @@ impl Tree {
         [x + b.w / 2.0, y + b.h / 2.0]
     }
 
-    /// One control as og-input read it: whether a pointer holds it, its
-    /// knob in tree units, the value it gives its action (y up) and its
+    /// One control as `HostInputRouter` read it: whether a pointer holds it,
+    /// its knob in tree units, the value it gives its action (y up) and its
     /// aiming and cancel marks.
     fn zone_state(
         &mut self,
@@ -207,7 +324,7 @@ impl Tree {
         let node = self.els[e as usize].node;
         if matches!(
             self.input.per[e as usize].zone,
-            Some((og_input::ZoneKind::Button, _))
+            Some((UiZoneKind::Button, _))
         ) {
             self.sem
                 .prop(node, "pressed", if held { "true" } else { "false" });
@@ -224,7 +341,7 @@ impl Tree {
             p.knob = knob;
             self.paint = true;
         }
-        let pad = held && matches!(p.zone, Some((og_input::ZoneKind::Pad, _)));
+        let pad = held && matches!(p.zone, Some((UiZoneKind::Pad, _)));
         for (name, on) in [
             ("dir-up", value[1] > 0.0),
             ("dir-right", value[0] > 0.0),
@@ -235,14 +352,7 @@ impl Tree {
         }
     }
 
-    /// The knob offset node `e` moves by at paint: its control's, when it
-    /// is marked `knob`, held inside the ring it sits in (its parent's
-    /// radius less the knob's, each half its box's smaller side; the
-    /// control itself for a stick, an aimed button's aim ring): og-input
-    /// keeps the finger's offset to the ring's edge, and the knob is drawn
-    /// art.
-    /// A floating stick itself moves its ring and subtree to the sampled
-    /// centre at paint only; its laid-out activation box stays put.
+    /// The knob offset node `e` moves by at paint.
     pub(in crate::tree) fn knob_of(&self, e: u32) -> [f32; 2] {
         if let Some(p) = self.input.per(e)
             && p.floating_stick
@@ -356,7 +466,7 @@ mod tests {
         .unwrap();
         tree.present(&mut fonts, &mut atlas, &icons);
         let zones = tree.take_zones().expect("zones changed");
-        let names: Vec<&str> = zones.iter().map(|z| z.action.as_str()).collect();
+        let names: Vec<&str> = zones.iter().map(|z| &*z.action).collect();
         assert_eq!(names, vec!["back", "front"]);
 
         // Raising Node 2 above Node 1 (z-30 > z-20) flips emitted order cleanly.
@@ -369,7 +479,7 @@ mod tests {
         let zones = tree
             .take_zones()
             .expect("z-order change emits updated zones");
-        let names: Vec<&str> = zones.iter().map(|z| z.action.as_str()).collect();
+        let names: Vec<&str> = zones.iter().map(|z| &*z.action).collect();
         assert_eq!(names, vec!["front", "back"]);
     }
 }

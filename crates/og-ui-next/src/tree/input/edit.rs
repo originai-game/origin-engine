@@ -82,9 +82,15 @@ pub(in crate::tree) fn caret_bar(
 impl Tree {
     /// Repeat editing/navigation keys on the UI clock on every host. Holds
     /// never become fresh gameplay presses, and a focus change starts anew.
+    #[allow(clippy::too_many_arguments)]
     pub fn repeat_text_keys(
         &mut self,
-        frame: &og_input::frame::InputFrame,
+        keys_held: &[&'static str],
+        keys_pressed: &[&'static str],
+        shift: bool,
+        ctrl: bool,
+        alt: bool,
+        meta: bool,
         delay: f64,
         interval: f64,
     ) {
@@ -96,10 +102,8 @@ impl Tree {
         if focus == NONE {
             return;
         }
-        self.input
-            .repeats
-            .retain(|key, _| frame.keys_held.contains(key));
-        for &key in &frame.keys_held {
+        self.input.repeats.retain(|key, _| keys_held.contains(key));
+        for &key in keys_held {
             if !matches!(
                 key,
                 "Backspace"
@@ -114,11 +118,11 @@ impl Tree {
                 continue;
             }
             let next = self.input.repeats.entry(key).or_insert(self.time + delay);
-            if frame.keys_pressed.contains(&key) {
+            if keys_pressed.contains(&key) {
                 *next = self.time + delay;
             } else if self.time >= *next {
                 *next = self.time + interval;
-                self.key(key, frame.shift, frame.ctrl, frame.alt, frame.meta);
+                self.key(key, shift, ctrl, alt, meta);
             }
         }
     }

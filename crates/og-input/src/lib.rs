@@ -26,6 +26,7 @@ pub mod keys;
 pub mod padmap;
 pub mod resource;
 pub mod ring;
+pub mod router;
 pub mod sink;
 
 pub use actions::{
@@ -34,10 +35,10 @@ pub use actions::{
     ConflictPolicy, RebindAnswer, RebindDesc, Rumble, Sensitivity, SharedActions, UI_CONTEXT,
     binding_glyphs, combined_glyph, install, overlaps, ui_actions,
 };
-pub use control::{Control, ControlZone, PadDeadzone, Surface, ZoneKind, ZoneState};
+pub use control::{Control, PadDeadzone};
 pub use event::{
     A11yAct, GAMEPAD_BUTTONS, GamepadState, InjectedInput, KeyAction, MAX_GAMEPADS, MAX_POINTERS,
-    Modifiers, PointerAction, PointerButton, gamepad_button,
+    Modifiers, PointerAction, PointerButton, dequantize_subtick, gamepad_button, quantize_subtick,
 };
 pub use glyph::{Device, Glyph, key_glyph, key_labels, pad_glyph, set_key_labels};
 pub use keys::{KEY_CODES, KEY_SET_BITS, key_for_char, key_index};
@@ -45,5 +46,9 @@ pub use padmap::{PadLayout, RawPad};
 pub use resource::{
     A11yAction, Gamepad, GamepadAxis, Input, InputEvent, KeyDown, KeySet, KeyUp, PauseIntent,
     PointerDown, PointerLock, PointerMove, PointerUp, Pointers, TextInput, Wheel, register,
+};
+pub use router::{
+    InputCaptureMask, InputSurface, NormalizedVirtualAction, SimInputDelta, dequantize_look_q8,
+    dequantize_q15, hash_action_name, quantize_look_q8, quantize_q15,
 };
 pub use sink::{InputLayer, InputSink, RingReport, WorldInput};

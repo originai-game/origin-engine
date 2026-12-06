@@ -13,6 +13,9 @@ fn rt_json(rt: &Runtime) -> Value {
     if s.pressed_at != 0.0 {
         v["pressedAt"] = json!(s.pressed_at);
     }
+    if s.pressed_subtick != 0 {
+        v["pressedSubtick"] = json!(s.pressed_subtick);
+    }
     if s.buffered {
         v["buffered"] = json!(true);
     }
@@ -40,6 +43,7 @@ fn rt_of(v: &Value) -> Result<Runtime, String> {
             device: Device::from_index(v["device"].as_u64().unwrap_or(0) as u32)
                 .unwrap_or_default(),
             pressed_at: f32_of(v, "pressedAt", 0.0)?,
+            pressed_subtick: v["pressedSubtick"].as_i64().unwrap_or(0) as i16,
             buffered: bool_of(v, "buffered", false)?,
             cancelled: bool_of(v, "cancelled", false)?,
         },
@@ -87,14 +91,6 @@ impl ActionMap {
             "captured": self.captured.to_json(),
         });
         let mut v = v;
-        if !self.look_pointers.is_empty() {
-            v["lookPointers"] = self
-                .look_pointers
-                .iter()
-                .map(|(id, p)| json!([id, p.x, p.y]))
-                .collect::<Vec<_>>()
-                .into();
-        }
         if !self.taken.is_empty() {
             v["taken"] = self
                 .taken
@@ -124,12 +120,14 @@ impl ActionMap {
         let mut out = ActionMap {
             rumble: self.rumble.clone(),
             surface: self.surface,
-            zones: self.zones.clone(),
             ..ActionMap::default()
         };
         for a in v["actions"].as_array().into_iter().flatten() {
+            let desc = ActionDesc::from_json(&a["desc"])?;
+            let hash = hash_action_name(&desc.name);
             out.actions.push(Action {
-                desc: ActionDesc::from_json(&a["desc"])?,
+                desc,
+                hash,
                 current: match &a["current"] {
                     Value::Null => None,
                     c => Some(list_of(c)?),
@@ -140,15 +138,6 @@ impl ActionMap {
         }
         for (k, l) in v["pending"].as_object().into_iter().flatten() {
             out.pending.insert(k.clone(), list_of(l)?);
-        }
-        for p in v["lookPointers"].as_array().into_iter().flatten() {
-            out.look_pointers.push((
-                p[0].as_u64().unwrap_or(0) as u32,
-                Vec2::new(
-                    p[1].as_f64().unwrap_or(0.0) as f32,
-                    p[2].as_f64().unwrap_or(0.0) as f32,
-                ),
-            ));
         }
         for (k, t) in v["pendingToggles"].as_object().into_iter().flatten() {
             out.pending_toggles
@@ -230,7 +219,6 @@ impl og_ecs::StateBlock for ActionsBlock {
                 let mut fresh = ActionMap {
                     rumble: map.rumble.clone(),
                     surface: map.surface,
-                    zones: map.zones.clone(),
                     ..ActionMap::default()
                 };
                 fresh.define_ui();

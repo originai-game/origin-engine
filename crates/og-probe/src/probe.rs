@@ -21,8 +21,8 @@ use crate::command::{
 use crate::expect::{ExpectResult, Watch};
 use crate::hooks::{Capture, Reloader, SceneAuthor, SceneView, UiTree, find_by_id, find_by_text};
 use crate::input::{
-    A11yAct, InjectedInput, InputSink, KeyAction, Modifiers, PointerAction, PointerButton,
-    WorldInput, key_for_char,
+    A11yAct, GAMEPAD_BUTTONS, InjectedInput, InputSink, KeyAction, MAX_GAMEPADS, MAX_POINTERS,
+    Modifiers, PointerAction, PointerButton, RawPad, gamepad_button, key_for_char,
 };
 use crate::names::Names;
 use crate::value;
@@ -421,14 +421,9 @@ fn look_at(eye: Vec3, target: Vec3) -> Option<Quat> {
 }
 
 impl Probe {
-    /// A probe for `world`, with the default input sink ([`WorldInput`]),
-    /// which registers the `Input` resource. Create the probe before the
-    /// first snapshot so every snapshot has the same types.
-    pub fn new(world: &mut World) -> og_core::Result<Probe> {
-        Probe::with_input(world, Box::new(WorldInput::default()))
-    }
-
-    /// A probe delivering input through another sink (the input module's).
+    /// A probe delivering input through a host-supplied [`InputSink`] (zero
+    /// sideways dependency from `og-probe` onto `og-input`). Create the probe
+    /// before the first snapshot so every snapshot has the same types.
     pub fn with_input(world: &mut World, mut input: Box<dyn InputSink>) -> og_core::Result<Probe> {
         input.attach(world)?;
         Ok(Probe {

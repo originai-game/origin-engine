@@ -23,6 +23,7 @@ pub(crate) fn filter(engine_id: u32, _world: &World, event: &InjectedInput) -> b
         key,
         action,
         modifiers,
+        ..
     } = event
     {
         ins.tool.ctrl = match key.as_str() {
@@ -35,6 +36,7 @@ pub(crate) fn filter(engine_id: u32, _world: &World, event: &InjectedInput) -> b
             key,
             action,
             modifiers,
+            ..
         } if *key == ins.key => {
             if *action == KeyAction::Up {
                 return std::mem::take(&mut ins.toggle_held);
@@ -91,6 +93,7 @@ pub(crate) fn filter(engine_id: u32, _world: &World, event: &InjectedInput) -> b
             key,
             action,
             modifiers,
+            ..
         } if !ins.editing => {
             let over = ins.over_panel(ins.pointer.x, ins.pointer.y);
             // Ctrl+Z and Ctrl+Y over the panel undo and redo its edits.

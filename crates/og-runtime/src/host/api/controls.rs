@@ -544,19 +544,18 @@ pub fn set_audio_latency(engine_id: u32, seconds: f64) -> Result<(), String> {
 
 // ── input ───────────────────────────────────────────────────────────────────
 
-/// The `og.Input` resource as of this tick (inside a system, through its
-/// context; the resource is og-probe's input layer until og-input owns it).
-fn input<T>(world: u32, f: impl FnOnce(&og_probe::Input) -> T, refused: T) -> T {
+/// The `og.Input` resource as of this tick (inside a system, through its context).
+fn input<T>(world: u32, f: impl FnOnce(&og_input::Input) -> T, refused: T) -> T {
     if let Some(fr) = running(world) {
         // SAFETY: the frame is published while its system runs.
-        return match unsafe { fr.ctx() }.resource::<og_probe::Input>() {
+        return match unsafe { fr.ctx() }.resource::<og_input::Input>() {
             Ok(i) => f(&i),
             Err(_) => refused,
         };
     }
     match engine(world).and_then(|eng| {
         eng.world()?
-            .resource::<og_probe::Input>()
+            .resource::<og_input::Input>()
             .map(|i| *i)
             .map_err(err)
     }) {
@@ -565,8 +564,8 @@ fn input<T>(world: u32, f: impl FnOnce(&og_probe::Input) -> T, refused: T) -> T 
     }
 }
 
-fn button(name: &str) -> og_probe::input::PointerButton {
-    use og_probe::input::PointerButton as B;
+fn button(name: &str) -> og_input::PointerButton {
+    use og_input::PointerButton as B;
     match name {
         "left" => B::Left,
         "middle" => B::Middle,

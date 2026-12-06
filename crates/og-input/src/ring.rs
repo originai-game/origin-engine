@@ -193,6 +193,7 @@ pub fn decode_slot(slot: &[u8]) -> Result<InjectedInput, String> {
                 key: key.to_owned(),
                 action,
                 modifiers: Modifiers::default(),
+                subtick_q15: 0,
             })
         }
         1 => {
@@ -221,6 +222,7 @@ pub fn decode_slot(slot: &[u8]) -> Result<InjectedInput, String> {
                 id: w(8),
                 movement_x,
                 movement_y,
+                subtick_q15: 0,
             })
         }
         2 => {
@@ -276,6 +278,7 @@ pub fn encode_slot(event: &InjectedInput) -> [u8; SLOT_WORDS * 4] {
             id,
             movement_x,
             movement_y,
+            ..
         } => {
             set_word(&mut slot, 8, *id);
             set_word(&mut slot, 9, movement_x.to_bits());

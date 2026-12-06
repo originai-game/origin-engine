@@ -53,7 +53,7 @@ pub use hooks::{
     SceneView, Seen, SeenView, SemanticNode, Shown, ShownJoint, StaticUi, UiElement, UiTree,
     Viewpoint, pick_ui,
 };
-pub use input::{InjectedInput, Input, InputSink, WorldInput};
+pub use input::{InjectedInput, InputSink};
 pub use names::Names;
 pub use probe::{
     AfterTickFn, BUILD, DeriveFn, ENGINE_VERSION, FRAME_UNCHECKED, GateFn, Heard, InputFilterFn,
