@@ -140,10 +140,6 @@ resvg = { version = "0.48.1", default-features = false, features = ["text", "ras
 og-idl = { path = "../og-idl", optional = true }
 
 [dev-dependencies]
-# The GPU test runner (tests/gpu.rs) names og-render's wgpu and probes the
-# adapter with pollster.
-og-render = { path = "../og-render" }
-pollster = { workspace = true }
 image = { workspace = true }
 
 [[bin]]

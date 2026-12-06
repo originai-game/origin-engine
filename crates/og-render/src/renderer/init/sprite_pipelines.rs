@@ -16,6 +16,7 @@ pub(super) struct SpritePipelinesOutputs {
     pub sprite_pipeline: Sampled<wgpu::RenderPipeline>,
     pub sprite_additive_pipeline: Sampled<wgpu::RenderPipeline>,
     pub sprite_untonemapped_pipeline: Sampled<wgpu::RenderPipeline>,
+    pub sprite_clean_edge_pipelines: [Sampled<wgpu::RenderPipeline>; 3],
     pub sprite_cover_pipeline: Sampled<wgpu::RenderPipeline>,
     pub plate_pipeline: Sampled<wgpu::RenderPipeline>,
     pub plate_over_pipeline: Sampled<wgpu::RenderPipeline>,
@@ -47,13 +48,17 @@ impl Renderer {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        let sprite_state = |label: &'static str, fs: &'static str, blend| {
-            deferred_hdr(
+        let sprite_state = |label: &'static str,
+                            fs: &'static str,
+                            blend,
+                            extra: &'static [(&'static str, f64)]| {
+            deferred_hdr_with(
                 device,
                 sprite_pl,
                 sprite_shader.clone(),
                 samples,
                 fs == "fs",
+                extra,
                 move |layout, module| HdrPipeline {
                     alpha_to_coverage: false,
                     label,
@@ -70,10 +75,30 @@ impl Renderer {
                 },
             )
         };
-        let sprite_pipeline = sprite_state("sprite", "fs", wgpu::BlendState::ALPHA_BLENDING);
-        let sprite_additive_pipeline = sprite_state("sprite additive", "fs", additive);
-        let sprite_untonemapped_pipeline =
-            sprite_state("sprite untonemapped", "fs_untonemapped", UNTONEMAPPED_BLEND);
+        let sprite_pipeline = sprite_state("sprite", "fs", wgpu::BlendState::ALPHA_BLENDING, &[]);
+        let sprite_additive_pipeline = sprite_state("sprite additive", "fs", additive, &[]);
+        let sprite_untonemapped_pipeline = sprite_state(
+            "sprite untonemapped",
+            "fs_untonemapped",
+            UNTONEMAPPED_BLEND,
+            &[],
+        );
+        const CLEAN_EDGE: &[(&str, f64)] = &[("OG_SPRITE_CLEAN_EDGE", 1.0)];
+        let sprite_clean_edge_pipelines = [
+            sprite_state(
+                "sprite (cleanEdge)",
+                "fs",
+                wgpu::BlendState::ALPHA_BLENDING,
+                CLEAN_EDGE,
+            ),
+            sprite_state("sprite additive (cleanEdge)", "fs", additive, CLEAN_EDGE),
+            sprite_state(
+                "sprite untonemapped (cleanEdge)",
+                "fs_untonemapped",
+                UNTONEMAPPED_BLEND,
+                CLEAN_EDGE,
+            ),
+        ];
         // The colour kept, the alpha replaced by 1, over every pixel. No
         // groups: whichever sprite or array group is bound stays valid.
         let cover_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -165,7 +190,12 @@ impl Renderer {
                 samples,
             },
         );
-        let msdf_pipeline = sprite_state("msdf text", "fs_msdf", wgpu::BlendState::ALPHA_BLENDING);
+        let msdf_pipeline = sprite_state(
+            "msdf text",
+            "fs_msdf",
+            wgpu::BlendState::ALPHA_BLENDING,
+            &[],
+        );
         // The glow buffer: no depth, one sample, added.
         let sprite_glow_pipeline = {
             let (device, sprite_pl, sprite_shader) =
@@ -212,6 +242,7 @@ impl Renderer {
             sprite_pipeline,
             sprite_additive_pipeline,
             sprite_untonemapped_pipeline,
+            sprite_clean_edge_pipelines,
             sprite_cover_pipeline,
             plate_pipeline,
             plate_over_pipeline,

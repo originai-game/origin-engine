@@ -40,7 +40,7 @@ og_temp_prepare() {
 og_gpu_root="${OG_GPU_ROOT:-$HOME/.cache/og-gate}"
 og_gpu_impl() {
   cat <<'OG_GPU_IMPL'
-og_gpu_lock_version=10
+og_gpu_lock_version=11
 
 # Process birth, not command text, identifies an owner after PID reuse.
 # Keep the human-readable owner file compatible with older lanes.
@@ -283,6 +283,11 @@ og_gpu_capacity() {
   if [ -z "$og_gpu_capacity_value" ]; then
     og_gpu_memory="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null |
       awk '$1 ~ /^[0-9]+$/ { if (!m || $1 < m) m = $1 } END { if (m) print int(m / 1024) }' || true)"
+    if [ -z "$og_gpu_memory" ] && [ "$(uname -s)" = Darwin ]; then
+      # Apple Silicon unified memory: budget half of system RAM (clamped 4..=24 GiB).
+      og_gpu_memory="$(sysctl -n hw.memsize 2>/dev/null |
+        awk '$1 ~ /^[0-9]+$/ { g = int($1 / 1073741824 / 2); if (g < 4) g = 4; if (g > 24) g = 24; print g }' || true)"
+    fi
     og_gpu_capacity_value="${og_gpu_memory:-1}"
   fi
   case "$og_gpu_capacity_value" in

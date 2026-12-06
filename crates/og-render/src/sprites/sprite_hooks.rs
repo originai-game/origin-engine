@@ -15,11 +15,12 @@ struct Uniform {
 /// given it (the web answers on a later frame).
 type Pending = std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>>>>;
 
-/// One shader's pipelines: alpha, additive and untonemapped, or why the
-/// device refused them.
+/// One shader's lazy pipelines: 3 blend slots (alpha, additive, untonemapped)
+/// × 2 reactive modes (plain, marked) × 2 cleanEdge specializations, or why
+/// the device refused the shader module.
 struct Pipelines {
     key: u64,
-    sprite: Result<[crate::post::reactive::Twin; 3], String>,
+    sprite: Result<[crate::deferred::Deferred<wgpu::RenderPipeline>; 12], String>,
     pending: Option<Pending>,
 }
 
@@ -146,30 +147,6 @@ impl SpriteHooks {
                 source: wgpu::ShaderSource::Wgsl(self.off.leave_out(source(shader)).into()),
             },
         );
-        let pipeline = |label: &'static str, fs: &'static str, blend| {
-            let (device, layout, module) =
-                (device.clone(), self.pipeline_layout.clone(), module.clone());
-            crate::post::reactive::Twin::new(self.samples, move |samples| {
-                crate::hdr_pipeline_with(
-                    &device,
-                    &[filter],
-                    crate::HdrPipeline {
-                        alpha_to_coverage: false,
-                        label,
-                        layout: &layout,
-                        module: &module,
-                        vs: "vs_hooked",
-                        fs,
-                        buffers: crate::SPRITE_BUFFERS,
-                        cull: None,
-                        depth_write: false,
-                        depth_compare: wgpu::CompareFunction::GreaterEqual,
-                        blend: Some(blend),
-                        samples,
-                    },
-                )
-            })
-        };
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::SrcAlpha,
@@ -182,19 +159,69 @@ impl SpriteHooks {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        let sprite = [
-            pipeline(
+        let specs: [(&'static str, &'static str, wgpu::BlendState, bool); 3] = [
+            (
                 "sprite (material shader)",
                 "fs_hooked",
                 wgpu::BlendState::ALPHA_BLENDING,
+                true,
             ),
-            pipeline("sprite additive (material shader)", "fs_hooked", additive),
-            pipeline(
+            (
+                "sprite additive (material shader)",
+                "fs_hooked",
+                additive,
+                true,
+            ),
+            (
                 "sprite untonemapped (material shader)",
                 "fs_hooked_untonemapped",
                 crate::UNTONEMAPPED_BLEND,
+                false,
             ),
         ];
+        let base_samples = self.samples;
+        let sprite: [crate::deferred::Deferred<wgpu::RenderPipeline>; 12] =
+            std::array::from_fn(|slot| {
+                let (label, fs, blend, uses_shadow_filter) = specs[slot / 4];
+                let marked = (slot / 2) % 2 == 1;
+                let clean_edge = slot % 2 == 1;
+                let samples = if marked {
+                    1 | crate::post::reactive::MARKED
+                } else {
+                    base_samples
+                };
+                let (device, layout, module) =
+                    (device.clone(), self.pipeline_layout.clone(), module.clone());
+                crate::deferred::Deferred::anywhere(move || {
+                    let clean_edge_const =
+                        ("OG_SPRITE_CLEAN_EDGE", f64::from(u8::from(clean_edge)));
+                    let with_filter = [filter, clean_edge_const];
+                    let without_filter = [clean_edge_const];
+                    let constants: &[(&str, f64)] = if uses_shadow_filter {
+                        &with_filter
+                    } else {
+                        &without_filter
+                    };
+                    crate::hdr_pipeline_with(
+                        &device,
+                        constants,
+                        crate::HdrPipeline {
+                            alpha_to_coverage: false,
+                            label,
+                            layout: &layout,
+                            module: &module,
+                            vs: "vs_hooked",
+                            fs,
+                            buffers: crate::SPRITE_BUFFERS,
+                            cull: None,
+                            depth_write: false,
+                            depth_compare: wgpu::CompareFunction::GreaterEqual,
+                            blend: Some(blend),
+                            samples,
+                        },
+                    )
+                })
+            });
         let (sprite, pending) = match poll(Box::pin(scope.pop())) {
             Ok(pending) => (Ok(sprite), pending),
             Err(e) => (Err(e), None),
@@ -266,26 +293,29 @@ impl SpriteHooks {
     }
 
     /// Shader `shader`'s pipeline for `blend`, tone mapped or not, with
-    /// the reactive target (`marked`, post/reactive.rs) or not: none while
-    /// the device has not accepted it, or when it refused it.
+    /// the reactive target (`marked`, post/reactive.rs) or not, and with
+    /// `clean_edge` sampling enabled or specialized out: none while the
+    /// device has not accepted the shader, or when it refused it.
     pub fn pipeline(
         &self,
         shader: usize,
         blend: SpriteBlend,
         tone_mapped: bool,
         marked: bool,
+        clean_edge: bool,
     ) -> Option<&wgpu::RenderPipeline> {
         let p = self
             .pipelines
             .get(&shader)
             .filter(|p| p.pending.is_none())?;
         let p = p.sprite.as_ref().ok()?;
-        match (blend, tone_mapped) {
-            (SpriteBlend::Alpha, true) => &p[0],
-            (SpriteBlend::Additive, _) => &p[1],
-            (SpriteBlend::Alpha, false) => &p[2],
-        }
-        .get(marked)
+        let blend_slot = match (blend, tone_mapped) {
+            (SpriteBlend::Alpha, true) => 0,
+            (SpriteBlend::Additive, _) => 1,
+            (SpriteBlend::Alpha, false) => 2,
+        };
+        let slot = blend_slot * 4 + usize::from(marked) * 2 + usize::from(clean_edge);
+        p[slot].get()
     }
 
     /// Material `index`'s parameter group.

@@ -163,15 +163,34 @@ pub(crate) fn deferred_hdr(
     + crate::deferred::Anywhere
     + 'static,
 ) -> Sampled<wgpu::RenderPipeline> {
+    deferred_hdr_with(device, layout, module, samples, filtered, &[], state)
+}
+
+/// [`deferred_hdr`] with additional pipeline-overridable constants.
+pub(crate) fn deferred_hdr_with(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: impl AsModule + crate::deferred::Anywhere + 'static,
+    samples: u32,
+    filtered: bool,
+    extra: &'static [(&'static str, f64)],
+    state: impl for<'a> Fn(&'a wgpu::PipelineLayout, &'a wgpu::ShaderModule) -> HdrPipeline<'a>
+    + crate::deferred::Anywhere
+    + 'static,
+) -> Sampled<wgpu::RenderPipeline> {
     let (device, layout) = (device.clone(), layout.clone());
     Sampled::variants(
         samples,
         if filtered { 3 } else { 1 },
         move |samples, index| {
-            let filter = [("OG_SHADOW_FILTER", index as f64)];
+            let mut constants = Vec::with_capacity(usize::from(filtered) + extra.len());
+            if filtered {
+                constants.push(("OG_SHADOW_FILTER", index as f64));
+            }
+            constants.extend_from_slice(extra);
             hdr_pipeline_with(
                 &device,
-                if filtered { &filter } else { &[] },
+                &constants,
                 HdrPipeline {
                     samples,
                     ..state(&layout, module.module())

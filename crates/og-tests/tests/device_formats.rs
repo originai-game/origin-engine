@@ -14,23 +14,23 @@
 //! draws a texture replaced on its first frame differently from a fresh
 //! one.
 
+use glam::{Mat4, Vec3};
 use og_cook::runtime::{Bundle, CookedTexture};
 use og_cook::{CookOptions, cook_project};
 use og_render::{
-    RenderDesc, RenderError, RenderScene, RenderTarget, Renderer, RgbaImage, TextureCompression,
-    TextureFormat, TextureSource,
+    Antialias, Camera, DirectionalLight, Material, RenderDesc, RenderScene, RenderTarget, Renderer,
+    RgbaImage, TextureCompression, TextureFormat, TextureSource, shapes,
 };
 use og_tests::harness::pixels::out_dir;
 use og_tests::registry;
 
-/// A 64×64 colour texture cooked (ETC1S, a Basis encoding) into a scratch
-/// project.
+/// A 16×16 colour texture cooked (Basis encoding) into a scratch project.
 fn cooked() -> CookedTexture {
     let root = out_dir("og-device-formats");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("assets/tex")).expect("assets dir");
-    let image = image::RgbaImage::from_fn(64, 64, |x, y| {
-        image::Rgba([(x * 4) as u8, (y * 4) as u8, ((x ^ y) * 4) as u8, 255])
+    let image = image::RgbaImage::from_fn(16, 16, |x, y| {
+        image::Rgba([(x * 16) as u8, (y * 16) as u8, ((x ^ y) * 16) as u8, 255])
     });
     image
         .save(root.join("assets/tex/grad.png"))
@@ -76,9 +76,32 @@ fn draw(renderer: &mut Renderer, scene: &RenderScene) -> RgbaImage {
 #[ignore = "requires GPU"]
 fn a_device_with_other_encodings_draws_textures_transcoded_again_for_it() {
     let texture = cooked();
-    let g = registry::build("materials").expect("scene");
-    let mut scene = g.scene;
-    let mut renderer = Renderer::new_blocking(&g.desc).expect("renderer");
+    let base_desc = RenderDesc {
+        width: 160,
+        height: 90,
+        antialias: Antialias::Off,
+        ..registry::default_desc()
+    };
+    let mut scene = RenderScene::new();
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 0.0, 2.5),
+        target: Vec3::ZERO,
+        ..Default::default()
+    };
+    scene.lighting.light = DirectionalLight {
+        direction_to_light: Vec3::new(0.3, 0.6, 0.8).normalize(),
+        intensity: 2.0,
+        ..Default::default()
+    };
+    let mesh = scene.add_mesh(shapes::cuboid(Vec3::new(2.0, 2.0, 0.1)));
+    let m = scene.add_material(Material {
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 0.7,
+        ..Default::default()
+    });
+    scene.add_instance(mesh, m, Mat4::IDENTITY);
+
+    let mut renderer = Renderer::new_blocking(&base_desc).expect("renderer");
     let old = renderer.info().texture_formats.clone();
     let source = texture.to_texture_source(Some(&old)).expect("transcode");
     assert!(
@@ -86,7 +109,6 @@ fn a_device_with_other_encodings_draws_textures_transcoded_again_for_it() {
         "this device takes no compressed encoding ({old:?}): nothing to check"
     );
     let t = scene.add_texture_source(source);
-    let m = scene.material_handles().next().expect("a material");
     let mut material = *scene.standard_material(m).expect("standard");
     material.map = t.slot();
     scene.set_standard_material(m, material);
@@ -103,7 +125,7 @@ fn a_device_with_other_encodings_draws_textures_transcoded_again_for_it() {
     assert_eq!(new.supported, vec![TextureFormat::Rgba8], "{new:?}");
     // The old device's encoding is refused, not handed to the new device.
     match again.render(&scene, &RenderTarget::Offscreen) {
-        Err(RenderError::Unsupported(_)) => {}
+        Err(og_render::RenderError::Unsupported(_)) => {}
         other => panic!(
             "the lost device's encoding on the new one: {:?}",
             other.map(|_| ())
@@ -130,7 +152,7 @@ fn a_device_with_other_encodings_draws_textures_transcoded_again_for_it() {
 
     let desc = RenderDesc {
         texture_compression: TextureCompression::Off,
-        ..g.desc
+        ..base_desc
     };
     let mut fresh = Renderer::new_blocking(&desc).expect("renderer");
     let expected = draw(&mut fresh, &scene);

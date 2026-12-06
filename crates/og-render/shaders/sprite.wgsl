@@ -8,6 +8,11 @@
 // A drop shadow fades where its ground already lies in the sun's cascaded
 // shadow. Prepended by frame.wgsl and lighting.wgsl.
 
+// Pipeline-overridable gate for cleanEdge pixel-art upscaling.
+// Defaults to false so normal sprite pipelines dead-code-eliminate the 21-tap
+// clean_edge() body; CleanEdge sprite pipelines specialize it to true.
+override OG_SPRITE_CLEAN_EDGE: bool = false;
+
 struct SpriteParams {
   // x: MSDF distance range in atlas pixels (0: a plain sprite, -1: a page
   // of colour glyph pairs, foreground_mix), yz: atlas size in pixels, w:
@@ -325,7 +330,7 @@ fn foreground_mix(black: vec4<f32>, uv: vec2<f32>, fg: vec3<f32>) -> vec4<f32> {
 // flash. Without an outline or cleanEdge, the texture sampled as ever.
 fn sprite_color(in: SpriteOut) -> vec4<f32> {
   var t = textureSample(sprite_tex, sprite_sampler, in.uv);
-  if (sprite_params.msdf.w > 0.5) {
+  if (OG_SPRITE_CLEAN_EDGE && sprite_params.msdf.w > 0.5) {
     t = clean_edge(in.uv, in.region);
   } else if (sprite_params.msdf.w < -0.5) {
     // A colour glyph (world text's emoji): straight linear colour.

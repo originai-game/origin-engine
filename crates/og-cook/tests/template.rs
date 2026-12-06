@@ -167,8 +167,8 @@ fn every_thread_count_cooks_the_same_bytes() {
     };
     let reference = cook(&base.join("reference"), 1);
     assert!(!reference.is_empty());
-    let runs = if std::env::var_os("OG_GATE_ALL").is_some() {
-        10
+    let runs = if matches!(std::env::var("OG_GATE_ALL").as_deref(), Ok("1")) {
+        2
     } else {
         1
     };

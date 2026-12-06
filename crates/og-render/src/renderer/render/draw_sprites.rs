@@ -26,7 +26,7 @@ impl Renderer {
         use crate::post::reactive::pick;
         let mut draws = 0;
         pass.set_bind_group(2, fx, &[]);
-        let mut current: Option<(bool, SpriteBlend, bool)> = None;
+        let mut current: Option<(bool, SpriteBlend, bool, bool)> = None;
         // The main pass's plate or authored sky set the HDR alpha already.
         let mut covered =
             !view && (self.plate_group(scene).is_some() || self.authored_environment(scene));
@@ -217,9 +217,17 @@ impl Renderer {
                 RunSource::Shaded(blend, t, m) => {
                     let hooks = self.sprite.sprite_hooks.as_ref();
                     let shader = scene.sprite_shader(m).map(|(s, _)| s.index());
+                    let clean_edge = t.is_some_and(|t| {
+                        self.cache
+                            .filters
+                            .get(t.index())
+                            .copied()
+                            .unwrap_or_default()
+                            == TextureFilter::CleanEdge
+                    });
                     let pipeline = hooks
                         .zip(shader)
-                        .and_then(|(h, s)| h.pipeline(s, blend, tone_mapped, marked));
+                        .and_then(|(h, s)| h.pipeline(s, blend, tone_mapped, marked, clean_edge));
                     if let (Some(pipeline), Some(params)) =
                         (pipeline, hooks.and_then(|h| h.group(m.index())))
                     {
@@ -252,12 +260,20 @@ impl Renderer {
             if let RunSource::Sprite(blend, t) = source
                 && let Some(group) = self.normal_group(scene, t)
             {
+                let clean_edge = t.is_some_and(|t| {
+                    self.cache
+                        .filters
+                        .get(t.index())
+                        .copied()
+                        .unwrap_or_default()
+                        == TextureFilter::CleanEdge
+                });
                 let normals = self
                     .sprite
                     .sprite_normals
                     .as_ref()
                     .expect("made with the group");
-                let Some(pipeline) = normals.sprite(blend, tone_mapped, marked) else {
+                let Some(pipeline) = normals.sprite(blend, tone_mapped, marked, clean_edge) else {
                     continue;
                 };
                 pass.set_pipeline(pipeline);
@@ -272,7 +288,7 @@ impl Renderer {
                 current = None;
                 continue;
             }
-            let (msdf, blend, group) = match source {
+            let (msdf, blend, clean_edge, group) = match source {
                 RunSource::Strip(..)
                 | RunSource::Metaballs(_)
                 | RunSource::Mesh(_)
@@ -283,10 +299,18 @@ impl Renderer {
                 | RunSource::Particles(_) => {
                     unreachable!("drawn above")
                 }
-                RunSource::Sprite(blend, None) => (false, blend, &self.sprite.white_sprite_group),
+                RunSource::Sprite(blend, None) => {
+                    (false, blend, false, &self.sprite.white_sprite_group)
+                }
                 RunSource::Sprite(blend, Some(t)) => (
                     false,
                     blend,
+                    self.cache
+                        .filters
+                        .get(t.index())
+                        .copied()
+                        .unwrap_or_default()
+                        == TextureFilter::CleanEdge,
                     self.cache.sprite_groups[t.index()]
                         .as_ref()
                         .expect("made before the pass"),
@@ -297,25 +321,36 @@ impl Renderer {
                     };
                     // A colour page's glyphs are images: the sprite pipeline.
                     let colour = tier == og_draw::glyphs::GlyphTier::Color;
-                    (!colour, SpriteBlend::Alpha, group)
+                    (!colour, SpriteBlend::Alpha, false, group)
                 }
             };
-            if current != Some((msdf, blend, tone_mapped)) {
+            if current != Some((msdf, blend, tone_mapped, clean_edge)) {
                 let Some(pipeline) = pick(
-                    match (msdf, blend, tone_mapped) {
-                        (true, _, _) => &self.sprite.msdf_pipeline,
-                        (false, SpriteBlend::Alpha, false) => {
+                    match (msdf, blend, tone_mapped, clean_edge) {
+                        (true, _, _, _) => &self.sprite.msdf_pipeline,
+                        (false, SpriteBlend::Alpha, false, false) => {
                             &self.sprite.sprite_untonemapped_pipeline
                         }
-                        (false, SpriteBlend::Alpha, true) => &self.sprite.sprite_pipeline,
-                        (false, SpriteBlend::Additive, _) => &self.sprite.sprite_additive_pipeline,
+                        (false, SpriteBlend::Alpha, true, false) => &self.sprite.sprite_pipeline,
+                        (false, SpriteBlend::Additive, _, false) => {
+                            &self.sprite.sprite_additive_pipeline
+                        }
+                        (false, SpriteBlend::Alpha, true, true) => {
+                            &self.sprite.sprite_clean_edge_pipelines[0]
+                        }
+                        (false, SpriteBlend::Additive, _, true) => {
+                            &self.sprite.sprite_clean_edge_pipelines[1]
+                        }
+                        (false, SpriteBlend::Alpha, false, true) => {
+                            &self.sprite.sprite_clean_edge_pipelines[2]
+                        }
                     },
                     marked,
                 ) else {
                     continue;
                 };
                 pass.set_pipeline(pipeline);
-                current = Some((msdf, blend, tone_mapped));
+                current = Some((msdf, blend, tone_mapped, clean_edge));
             }
             pass.set_bind_group(1, group, &[]);
             let start = run.first as u64 * SPRITE_STRIDE;

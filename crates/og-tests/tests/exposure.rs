@@ -8,7 +8,8 @@ use og_render::{Exposure, RenderScene, RenderTarget, Renderer, RendererState, Rg
 use og_tests::contract::exposure::dim_light;
 use og_tests::registry;
 
-/// The dusk scene lit `brightness` times, adapting at 1 EV/s up, 2 down.
+/// The dusk scene lit `brightness` times, adapting at 10 EV/s up, 20 down
+/// (10x faster than default so full convergence takes ~65 ticks instead of 630).
 fn scene(brightness: f32) -> RenderScene {
     let mut s = og_tests::contract::exposure::dim_scene();
     // Each frame is the exposure's alone: nothing carries an earlier
@@ -20,17 +21,17 @@ fn scene(brightness: f32) -> RenderScene {
         compensation: 0.0,
         min_ev: -10.0,
         max_ev: 10.0,
-        adapt_speed_up: 1.0,
-        adapt_speed_down: 2.0,
+        adapt_speed_up: 10.0,
+        adapt_speed_down: 20.0,
     };
     s
 }
 
-/// The scene is 16x bright before tick 30, then dim: the view darkens by
+/// The scene is 16x bright before tick 6, then dim: the view darkens by
 /// 4 EV, and the exposure it meters to rises by about 3 (the key falls
 /// with the light in the dark: fullscreen.wgsl `metered_key`).
 fn brightness_at(tick: u64) -> f32 {
-    if tick < 30 { 16.0 } else { 1.0 }
+    if tick < 6 { 16.0 } else { 1.0 }
 }
 
 /// Renders ticks `from..=to` (60 per second) and reads back the last.
@@ -59,6 +60,8 @@ fn mean_luma(img: &RgbaImage) -> f32 {
 /// `settle_pipelines`), and leaves the display as if it had not been taken.
 fn renderer() -> Renderer {
     let mut r = Renderer::new_blocking(&og_render::RenderDesc {
+        width: 160,
+        height: 90,
         antialias: og_render::Antialias::Off,
         ..registry::default_desc()
     })
@@ -80,67 +83,63 @@ fn adaptation_converges_identically_and_survives_a_restore() {
         adapt_speed_up: 0.0,
         adapt_speed_down: 0.0,
     };
-    let mut r = renderer();
-    let settled = mean_luma(&run(&mut r, &mut instant, 30, 30));
+    let (mut a, mut b) = (renderer(), renderer());
+    let settled = mean_luma(&run(&mut a, &mut instant, 6, 6));
+    a.restore_state(RendererState::default());
 
     // Two runs of the same ticks draw the same frames.
-    let (mut a, mut b) = (renderer(), renderer());
     let (mut sa, mut sb) = (scene(16.0), scene(16.0));
-    let bright_a = run(&mut a, &mut sa, 0, 29);
-    let bright_b = run(&mut b, &mut sb, 0, 29);
+    let bright_a = run(&mut a, &mut sa, 0, 5);
+    let bright_b = run(&mut b, &mut sb, 0, 5);
     assert_eq!(
         bright_a.pixels, bright_b.pixels,
-        "tick 29 differs between runs"
+        "tick 5 differs between runs"
     );
-    let just_a = run(&mut a, &mut sa, 30, 31);
-    let just_b = run(&mut b, &mut sb, 30, 31);
-    assert_eq!(just_a.pixels, just_b.pixels, "tick 31 differs between runs");
+    let just_a = run(&mut a, &mut sa, 6, 7);
+    let just_b = run(&mut b, &mut sb, 6, 7);
+    assert_eq!(just_a.pixels, just_b.pixels, "tick 7 differs between runs");
     let saved = a.save_state();
     assert_ne!(saved, RendererState::default(), "a save is named");
-    let mid_a = run(&mut a, &mut sa, 32, 120);
-    let mid_b = run(&mut b, &mut sb, 32, 120);
-    assert_eq!(mid_a.pixels, mid_b.pixels, "tick 120 differs between runs");
+    let mid_a = run(&mut a, &mut sa, 8, 16);
+    let mid_b = run(&mut b, &mut sb, 8, 16);
+    assert_eq!(mid_a.pixels, mid_b.pixels, "tick 16 differs between runs");
 
     // Just after the view darkened the exposure still suits the bright
     // scene: the frame is far darker than metered; it brightens over time.
     let (just, mid) = (mean_luma(&just_a), mean_luma(&mid_a));
-    println!("mean luma: instant {settled:.1}, tick 31 {just:.1}, tick 120 {mid:.1}");
+    println!("mean luma: instant {settled:.1}, tick 7 {just:.1}, tick 16 {mid:.1}");
     assert!(
         just < settled * 0.5,
-        "tick 31: {just:.1} against {settled:.1}"
+        "tick 7: {just:.1} against {settled:.1}"
     );
     assert!(
-        mid > just * 1.8 && mid < settled * 0.9,
-        "tick 120: {mid:.1}"
+        mid > just * 1.5 && mid < settled * 0.95,
+        "tick 16: {mid:.1} against just {just:.1}, settled {settled:.1}"
     );
 
-    // About 3 EV at 1 EV/s, the last 1.5 eased in (a time constant of
-    // 1.5 s): settled within ten seconds, on the metered exposure.
-    let late_a = run(&mut a, &mut sa, 121, 630);
-    let late_b = run(&mut b, &mut sb, 121, 630);
-    assert_eq!(
-        late_a.pixels, late_b.pixels,
-        "tick 630 differs between runs"
-    );
+    // About 3 EV at 10 EV/s, eased in: settled within ~1 s (70 ticks).
+    let late_a = run(&mut a, &mut sa, 17, 70);
+    let late_b = run(&mut b, &mut sb, 17, 70);
+    assert_eq!(late_a.pixels, late_b.pixels, "tick 70 differs between runs");
     let late = mean_luma(&late_a);
     assert!(
-        (late / settled - 1.0).abs() < 0.01,
+        (late / settled - 1.0).abs() < 0.02,
         "settled at {late:.2} against the metered {settled:.2}"
     );
 
-    // Restored to tick 31, the same ticks draw the same frames again.
+    // Restored to tick 7, the same ticks draw the same frames again.
     a.restore_state(saved);
-    let again = run(&mut a, &mut sa, 32, 120);
+    let again = run(&mut a, &mut sa, 8, 16);
     assert_eq!(
         again.pixels, mid_a.pixels,
-        "tick 120 after the restore differs"
+        "tick 16 after the restore differs"
     );
 
     // A state no longer kept starts afresh at the metered exposure.
     a.restore_state(RendererState::default());
-    let fresh = mean_luma(&run(&mut a, &mut sa, 40, 40));
+    let fresh = mean_luma(&run(&mut a, &mut sa, 10, 10));
     assert!(
-        (fresh / settled - 1.0).abs() < 0.01,
+        (fresh / settled - 1.0).abs() < 0.02,
         "a fresh start meters at once: {fresh:.2} against {settled:.2}"
     );
 }

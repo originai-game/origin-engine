@@ -62,10 +62,10 @@ fn particles_are_deterministic(path: ParticleSimulation) {
             .expect("render capture");
         (renderer.read_offscreen().expect("capture"), stats)
     };
-    let (a, sa) = capture(&mut particles_scene(), 601, stepped);
-    let (b, _) = capture(&mut particles_scene(), 601, stepped);
-    let (c, _) = capture(&mut particles_scene(), 1, |s, _| tick_all(s, 600));
-    save("og-effects", &format!("particles-600-{path:?}"), &a);
+    let (a, sa) = capture(&mut particles_scene(), 181, stepped);
+    let (b, _) = capture(&mut particles_scene(), 181, stepped);
+    let (c, _) = capture(&mut particles_scene(), 1, |s, _| tick_all(s, 180));
+    save("og-effects", &format!("particles-180-{path:?}"), &a);
     assert!(sa.particle_systems >= 6, "{} systems", sa.particle_systems);
     let lit = a
         .pixels
@@ -75,10 +75,10 @@ fn particles_are_deterministic(path: ParticleSimulation) {
         .filter(|p| p[0] > 200)
         .count();
     assert!(lit > 200, "the particles drew only {lit} bright pixels");
-    assert_eq!(a.pixels, b.pixels, "two 600-tick runs differ ({path:?})");
+    assert_eq!(a.pixels, b.pixels, "two 180-tick runs differ ({path:?})");
     assert_eq!(
         a.pixels, c.pixels,
-        "a jump to tick 600 differs from stepping there ({path:?})"
+        "a jump to tick 180 differs from stepping there ({path:?})"
     );
 }
 

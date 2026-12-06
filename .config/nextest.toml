@@ -24,13 +24,12 @@ test(the_pile_is_deterministic_and_a_restore_at_tick_1800_ends_in_the_same_world
 '''
 threads-required = 2
 
-# The long poles start first: og-tests and og-tests-cooked are the most
-# GPU work, and og-cook's cooks,
-# the pile and the walk are the longest single tests. Started last, they
-# set the wall time.
+# The long poles start first: og-tests is the most GPU work, and og-cook's
+# cooks, the pile and the walk are the longest single tests. Started last,
+# they set the wall time.
 [[profile.default.overrides]]
 filter = '''
-package(og-tests) | package(og-tests-cooked) | (package(og-cook) & test(/^(animation|template)::/))
+package(og-tests) | (package(og-cook) & test(/^(animation|template)::/))
 | (package(og-physics) & test(/^pile::/)) | (package(og-anim) & test(/^walk::/))
 '''
 priority = 50
@@ -56,3 +55,14 @@ path = "junit.xml"
 test-threads = 1
 [profile.gpu.junit]
 path = "junit.xml"
+
+# Measured per-test adapter memory budgets (GiB credits). native.ts appends a
+# fallback `all()` override reserving the full adapter for any undeclared test;
+# nextest applies the first matching override, so declared suites share the GPU.
+[[profile.gpu.overrides]]
+filter = 'package(og-cover) | package(og-anim)'
+threads-required = 1
+
+[[profile.gpu.overrides]]
+filter = 'package(og-render) | package(og-runtime) | package(og-tests)'
+threads-required = 2

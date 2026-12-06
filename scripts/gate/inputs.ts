@@ -10,7 +10,13 @@ const TREE = process.env.OG_GATE_TREE ?? "";
 export interface Metadata {
   packages: { id: string; name: string; manifest_path: string; targets: { kind: string[] }[] }[];
   workspace_members: string[];
-  resolve: { nodes: { id: string; dependencies: string[] }[] };
+  resolve: {
+    nodes: {
+      id: string;
+      dependencies: string[];
+      deps?: { pkg: string; dep_kinds?: { kind: string | null }[] }[];
+    }[];
+  };
 }
 let meta: Metadata;
 export function metadata(): Metadata {
@@ -38,9 +44,10 @@ function pathReads(directory: string): Set<string> {
 export function crateInputs(names: string[]): Set<string> {
   const meta = metadata();
   const packages = new Map(meta.packages.map(p => [p.id, p]));
-  const nodes = new Map(meta.resolve.nodes.map(n => [n.id, n.dependencies]));
+  const nodes = new Map(meta.resolve.nodes.map(n => [n.id, n]));
   const ids = new Map(meta.packages.filter(p => meta.workspace_members.includes(p.id)).map(p => [p.name, p.id]));
   const pending = meta.packages.filter(p => names.includes(p.name)).map(p => p.id);
+  const roots = new Set(pending);
   if (pending.length < new Set(names).size) return new Set(["."]);
   const seen = new Set<string>(), paths = new Set<string>();
   while (pending.length) {
@@ -48,7 +55,24 @@ export function crateInputs(names: string[]): Set<string> {
     if (seen.has(id)) continue;
     seen.add(id);
     const pkg = packages.get(id)!;
-    pending.push(...nodes.get(id)!, ...(RUNS[pkg.name] ?? []).map(n => ids.get(n)!));
+    const node = nodes.get(id);
+    if (node) {
+      if (node.deps) {
+        for (const dep of node.deps) {
+          // Include dev-dependencies only for the requested root crates, never
+          // transitively from dependencies (so a lib crate's test deps don't
+          // invalidate every downstream consumer).
+          const include = roots.has(id) || !dep.dep_kinds?.length || dep.dep_kinds.some(k => k.kind !== "dev");
+          if (include) pending.push(dep.pkg);
+        }
+      } else {
+        pending.push(...node.dependencies);
+      }
+    }
+    for (const runDep of RUNS[pkg.name] ?? []) {
+      const runId = ids.get(runDep);
+      if (runId) pending.push(runId);
+    }
     const directory = relative(ROOT, dirname(pkg.manifest_path));
     if (directory !== ".." && !directory.startsWith("../") && !directory.startsWith("..\\") && !isAbsolute(directory)) {
       paths.add(directory || ".");

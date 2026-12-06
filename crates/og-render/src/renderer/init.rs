@@ -246,6 +246,7 @@ impl Renderer {
             fresh.sprite.sprite_pipeline = self.sprite.sprite_pipeline;
             fresh.sprite.sprite_additive_pipeline = self.sprite.sprite_additive_pipeline;
             fresh.sprite.sprite_untonemapped_pipeline = self.sprite.sprite_untonemapped_pipeline;
+            fresh.sprite.sprite_clean_edge_pipelines = self.sprite.sprite_clean_edge_pipelines;
             fresh.sprite.sprite_cover_pipeline = self.sprite.sprite_cover_pipeline;
             fresh.sprite.plate_pipeline = self.sprite.plate_pipeline;
             fresh.sprite.plate_over_pipeline = self.sprite.plate_over_pipeline;

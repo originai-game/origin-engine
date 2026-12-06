@@ -6,8 +6,9 @@
 
 use glam::{Vec2, Vec3};
 use og_render::{
-    Camera, ColorSpace, Material, MaterialShader, Mips, ParamKind, RenderDesc, RenderScene,
-    ShaderMode, ShaderParam, Sprite, SpriteShading, TextureData, render_to_rgba,
+    Camera, ColorSpace, Material, MaterialHandle, MaterialShader, Mips, ParamKind, RenderDesc,
+    RenderScene, RenderTarget, Renderer, ShaderMode, ShaderParam, Sprite, SpriteShading,
+    TextureData,
 };
 
 const W: u32 = 64;
@@ -17,7 +18,7 @@ const H: u32 = 32;
 /// green in the texture, in the flat look: its colours come out as
 /// authored whatever else the frame shows (no meter, no tone curve), over
 /// the blank background.
-fn scene(shader: Option<MaterialShader>, cut: Option<f32>) -> RenderScene {
+fn scene(shader: Option<MaterialShader>, cut: Option<f32>) -> (RenderScene, MaterialHandle) {
     let mut scene = RenderScene::new();
     scene.frame.camera = Camera::orthographic_2d(Vec2::ZERO, 1.0);
     scene.flat();
@@ -58,7 +59,7 @@ fn scene(shader: Option<MaterialShader>, cut: Option<f32>) -> RenderScene {
         sprite: 0,
         material,
     });
-    scene
+    (scene, material)
 }
 
 fn dissolve(mode: ShaderMode, code: &str) -> MaterialShader {
@@ -74,16 +75,12 @@ fn dissolve(mode: ShaderMode, code: &str) -> MaterialShader {
     }
 }
 
-/// The frame's pixel at (x, y), rgb.
-fn at(scene: &RenderScene, points: &[(u32, u32)]) -> Vec<[u8; 3]> {
-    let desc = RenderDesc {
-        width: W,
-        height: H,
-        ..Default::default()
-    };
-    let img = render_to_rgba(&desc, scene).expect(
-        "a GPU adapter: a GPU test, run where there is one (OG_RENDERER=none takes it away)",
-    );
+/// The frame's pixel at (x, y), rgb, rendered on a shared `Renderer`.
+fn at(renderer: &mut Renderer, scene: &RenderScene, points: &[(u32, u32)]) -> Vec<[u8; 3]> {
+    renderer
+        .render(scene, &RenderTarget::Offscreen)
+        .expect("render sprite hooks frame");
+    let img = renderer.read_offscreen().expect("read offscreen");
     points
         .iter()
         .map(|&(x, y)| {
@@ -110,8 +107,18 @@ fn blank(c: [u8; 3]) -> bool {
 #[test]
 #[ignore = "requires GPU"]
 fn a_material_shader_dissolves_tints_and_distorts_a_sprite() {
+    let desc = RenderDesc {
+        width: W,
+        height: H,
+        ..Default::default()
+    };
+    let mut renderer = Renderer::new_blocking(&desc).expect(
+        "a GPU adapter: a GPU test, run where there is one (OG_RENDERER=none takes it away)",
+    );
+
     // No shader on the material: plain.
-    let plain = at(&scene(None, None), &POINTS);
+    let (plain_scene, _) = scene(None, None);
+    let plain = at(&mut renderer, &plain_scene, &POINTS);
     assert!(
         red(plain[0]) && green(plain[1]) && green(plain[2]),
         "{plain:?}"
@@ -119,27 +126,21 @@ fn a_material_shader_dissolves_tints_and_distorts_a_sprite() {
 
     // A hooks shader (as a mesh would run it) cuts at uv.x > cut.
     let hooks = "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> {\n  return vec4<f32>(c.rgb, select(c.a, 0.0, h.uv.x > p.cut));\n}\n";
-    let cut = at(
-        &scene(Some(dissolve(ShaderMode::Hooks, hooks)), None),
-        &POINTS,
-    );
+    let (mut hooks_scene, material) = scene(Some(dissolve(ShaderMode::Hooks, hooks)), None);
+    let cut = at(&mut renderer, &hooks_scene, &POINTS);
     assert!(red(cut[0]) && green(cut[1]) && blank(cut[2]), "{cut:?}");
 
-    // The parameter set after: the cut moves to the middle.
-    let half = at(
-        &scene(Some(dissolve(ShaderMode::Hooks, hooks)), Some(0.5)),
-        &POINTS,
-    );
+    // The parameter set after: the cut moves to the middle (reusing the same shader/pipeline).
+    assert!(hooks_scene.set_shader_param(material, "cut", &[0.5]));
+    let half = at(&mut renderer, &hooks_scene, &POINTS);
     assert!(red(half[0]) && blank(half[1]) && blank(half[2]), "{half:?}");
 
     // A sprite shader reads the texel half the quad to its left: the right
     // half shows red, the left half (reading outside the texture, clamped)
     // red too; the emissive hook adds blue everywhere it draws.
     let shift = "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> {\n  return sprite_texel(h.uv - vec2<f32>(0.5, 0.0));\n}\nfn surface_emissive(h: Hook, p: Params, e: vec3<f32>) -> vec3<f32> {\n  return e + vec3<f32>(0.0, 0.0, 1.0);\n}\n";
-    let shifted = at(
-        &scene(Some(dissolve(ShaderMode::Sprite, shift)), None),
-        &POINTS,
-    );
+    let (shift_scene, _) = scene(Some(dissolve(ShaderMode::Sprite, shift)), None);
+    let shifted = at(&mut renderer, &shift_scene, &POINTS);
     for c in &shifted {
         assert!(red(*c) && c[2] > 150, "{shifted:?}");
     }

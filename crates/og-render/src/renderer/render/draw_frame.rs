@@ -50,6 +50,7 @@ impl Renderer {
                 &self.sprite.sprite_additive_pipeline,
             ]
             .into_iter()
+            .chain(&self.sprite.sprite_clean_edge_pipelines[..2])
             .chain(&self.strips.ribbon_pipelines)
             .chain(self.strips.gpu_trails.iter().flat_map(|g| &g.pipelines))
             {

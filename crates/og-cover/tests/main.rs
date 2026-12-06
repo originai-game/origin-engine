@@ -2,6 +2,12 @@
 //! does (its ground cropped to it), and the GPU places what the CPU does,
 //! to the bit.
 
+#![feature(custom_test_frameworks, test)]
+#![test_runner(gpu_tests::run)]
+use wgpu as gpu_wgpu;
+#[path = "../../../tests/gpu.rs"]
+mod gpu_tests;
+
 mod scene;
 
 use og_cover::grid::{self, Area};

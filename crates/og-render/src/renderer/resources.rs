@@ -890,6 +890,9 @@ pub(crate) struct SpriteState {
     /// that sets the HDR alpha to 1 before the first of them
     /// ([`UNTONEMAPPED_BLEND`]).
     pub(crate) sprite_untonemapped_pipeline: Sampled<wgpu::RenderPipeline>,
+    /// Lazy CleanEdge (`OG_SPRITE_CLEAN_EDGE = true`) sprite variants: alpha,
+    /// additive, untonemapped. Never compiled unless a sprite uses `TextureFilter::CleanEdge`.
+    pub(crate) sprite_clean_edge_pipelines: [Sampled<wgpu::RenderPipeline>; 3],
     pub(crate) sprite_cover_pipeline: Sampled<wgpu::RenderPipeline>,
     /// Background plate (`plate.wgsl` `fs_plate`, far plane) and over-scene
     /// plate (`fs_plate_over`, after sprites before Tonemap/Stylise), with

@@ -65,7 +65,7 @@ fn a_shader_cooks_for_every_back_end_and_loads() {
         "content/sprite.ts",
         "import {file} from '@origingame/engine/author';export default file.shader({mode:{kind:'sprite'},code:'fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> {return sprite_texel(h.uv)*c;}'});",
     );
-    let full = og_render::example_full_shader();
+    let full = og_render_data::custom::example();
     for lit in [false, true] {
         write(&root, &format!("content/full-{lit}.ts"), &format!("import {{file}} from '@origingame/engine/author';export default file.shader({{mode:{{kind:'full',lit:{lit}}},code:{},params:{}}});",
             serde_json::to_string(&full.code).unwrap(),
