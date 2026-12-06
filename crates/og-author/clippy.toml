@@ -1,0 +1,2 @@
+# Not a simulation crate: offline authoring, schema checking, and cache mtime tracking.
+disallowed-methods = []

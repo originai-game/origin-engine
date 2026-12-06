@@ -531,11 +531,6 @@ pub fn commands() -> Vec<CommandSpec> {
             "rig",
             "out=string skeleton=string check-clip unit-mm=number up=string front=string z-up",
         ),
-        (
-            "process compress",
-            "compress",
-            "out=string! draco sequential keep-order quantize position-bits=integer normal-bits=integer uv-bits=integer color-bits=integer weight-bits=integer",
-        ),
         ("process program", "build", "uvs"),
     ] {
         commands.push(CommandSpec {
@@ -552,7 +547,6 @@ pub fn commands() -> Vec<CommandSpec> {
                 "place" => |a| model::execute(a, model::place::run),
                 "collide" => |a| model::execute(a, model::collide::run),
                 "rig" => |a| model::execute(a, model::rig::run),
-                "compress" => |a| model::execute(a, model::compress::run),
                 _ => |a| model::execute(a, model::build::run),
             },
         });

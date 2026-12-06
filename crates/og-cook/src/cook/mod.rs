@@ -33,6 +33,8 @@ use systems::{
     table, terrain, vfx,
 };
 mod formats;
+#[cfg(feature = "basis")]
+pub use formats::texture::encode_ktx2;
 /// A source image decoded to RGBA8.
 pub use formats::texture::{
     Image as DecodedImage, decode as decode_image, orientation as image_orientation,

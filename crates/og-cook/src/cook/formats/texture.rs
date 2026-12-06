@@ -716,6 +716,21 @@ fn encode_basisu(
     Ok(c.basis_file().to_vec())
 }
 
+/// Encodes an RGBA8 image into a standalone KTX2 Basis Universal file (ETC1S or
+/// UASTC + Zstandard) using the workspace's single `basis-universal` encoder.
+#[cfg(feature = "basis")]
+pub fn encode_ktx2(img: &Image, color: bool, etc1s: bool, rdo: f64) -> Result<Vec<u8>, String> {
+    let k = if color { kind::COLOR } else { kind::LINEAR };
+    let opts = TextureOptions {
+        color_uastc: !etc1s,
+        data_etc1s: etc1s,
+        uastc_rdo: (rdo > 0.0).then_some(rdo as f32),
+        ..TextureOptions::default()
+    };
+    let basis = encode_basisu(img, k, &opts, None)?;
+    ktx2::from_basis(&basis, color, !etc1s, format::KTX_WRITER)
+}
+
 /// Cooks an image into a texture blob.
 pub fn cook(img: &Image, k: u32, opts: &TextureOptions, stamp: u64) -> Result<Vec<u8>, CookError> {
     cook_oriented(img, k, opts, stamp, 1)

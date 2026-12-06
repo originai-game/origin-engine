@@ -231,8 +231,7 @@ impl CommandSpec {
             }),
             "process script" => json!({"key":s,"output":nullable_schema(s.clone()),"data":{}}),
             "process mesh" | "process repair" | "process decimate" | "process unwrap"
-            | "process place" | "process collide" | "process rig" | "process compress"
-            | "process program" => json!({
+            | "process place" | "process collide" | "process rig" | "process program" => json!({
                 "import":imported,"repair":repair,"decimate":nullable_schema(decimate.clone()),"unwrap":nullable_schema(unwrap.clone()),"place":record,
                 "material":material,"textures":records,"measures":measure,"output":nullable_schema(written.clone()),
                 "triangles_in":i,"levels":array_schema(object_schema(json!({"decimate":decimate,"output":nullable_schema(written.clone())}))),

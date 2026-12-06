@@ -200,12 +200,23 @@ fn texture_budget(
                     small
                 });
             }
-            let packed = if etc1s {
-                og_interop::texture::to_ktx2_etc1s(from, d.color)?
-            } else {
-                og_interop::texture::to_ktx2_rdo(from, d.color, rdo)?
+            let decoded = og_interop::texture::decode(&from.bytes)?;
+            let img = og_cook::cook::DecodedImage {
+                width: decoded.width,
+                height: decoded.height,
+                rgba: decoded.rgba,
             };
-            Ok(packed.or(small))
+            let bytes = og_cook::cook::encode_ktx2(&img, d.color, etc1s, rdo)
+                .map_err(og_interop::texture::TextureError::Format)?;
+            let stem = from
+                .name
+                .rsplit_once('.')
+                .map_or(from.name.as_str(), |(s, _)| s);
+            Ok(Some(og_shape::tools::image::Texture {
+                name: format!("{stem}.ktx2"),
+                mime: "image/ktx2".into(),
+                bytes,
+            }))
         });
         let (after, error) = match changed {
             Ok(Some(new)) => {

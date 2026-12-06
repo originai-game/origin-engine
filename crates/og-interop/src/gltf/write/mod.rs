@@ -12,9 +12,7 @@ use og_shape::tools::json::{Json, f32n, nums};
 use og_shape::tools::surface::{METRES, split, y_up};
 
 pub mod animation;
-pub mod compress;
 pub mod plain;
-pub mod reorder;
 pub mod skin;
 pub(crate) use animation::*;
 

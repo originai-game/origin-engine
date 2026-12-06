@@ -10,18 +10,16 @@ use og_shape::tools::import::*;
 
 use crate::import::unique;
 
-use crate::draco::read as draco;
-use crate::json::read::{self as jsonread, Value};
-use crate::meshopt::read as meshopt;
-
 mod animation;
 mod buffers;
+mod codec;
 mod material;
 mod mesh;
 mod nodes;
 mod skin;
 pub(crate) use animation::*;
 pub(crate) use buffers::*;
+pub(crate) use codec::{Value, draco, jsonread, meshopt};
 pub(crate) use skin::*;
 
 pub(crate) const SUPPORTED_EXTENSIONS: [&str; 13] = [

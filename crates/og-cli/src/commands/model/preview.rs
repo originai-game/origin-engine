@@ -283,7 +283,7 @@ fn named(
             )
         })?;
         let path = dir.join(format!("{stem}.png"));
-        std::fs::write(&path, og_interop::png::write::png(&image))
+        std::fs::write(&path, og_interop::texture::encode_png(&image))
             .map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))?;
         out.push(serde_json::json!({
             "view": stem,
@@ -426,7 +426,7 @@ fn render_pose(
                         ("tiles", l.tiles.to_string()),
                         ("under", string(if l.textured { "map" } else { "checker" })),
                     ]);
-                    (og_interop::png::write::png(&l.image), about)
+                    (og_interop::texture::encode_png(&l.image), about)
                 })
                 .collect();
             return Ok(Rendered {
@@ -468,7 +468,7 @@ fn render_pose(
                 .enumerate()
                 .map(|(k, (im, c))| {
                     (
-                        og_interop::png::write::png(im),
+                        og_interop::texture::encode_png(im),
                         object(&[
                             ("view", k.to_string()),
                             ("camera", c.clone()),
@@ -484,7 +484,7 @@ fn render_pose(
                 d.columns
             };
             vec![(
-                og_interop::png::write::png(&og_shape::tools::sheet(&v.images, columns)),
+                og_interop::texture::encode_png(&og_shape::tools::sheet(&v.images, columns)),
                 object(&[
                     ("columns", columns.to_string()),
                     ("cameras", array(&cameras)),

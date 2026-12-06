@@ -3753,11 +3753,12 @@ dependencies = [
 name = "og-interop"
 version = "0.1.1"
 dependencies = [
- "image-webp",
- "miniz_oxide 0.9.1",
+ "draco-core",
+ "image",
+ "og-bundle",
  "og-core",
  "og-shape",
- "ruzstd",
+ "serde_json",
 ]
 
 [[package]]

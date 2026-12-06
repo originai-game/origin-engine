@@ -4,7 +4,7 @@
 //!
 //! `cargo run --release -p shape-bevel --example phase3 -- docs/previews/phase3`
 
-use og_interop::png::write::png;
+use og_interop::texture::encode_png as png;
 use og_shape::bevel::{Chamfer, Fillet, Miter, chamfer, fillet, quad_pairs};
 use og_shape::boolean::{BoolOp, Boolean, boolean};
 use og_shape::generators::solids::{

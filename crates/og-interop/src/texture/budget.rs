@@ -20,7 +20,7 @@ pub fn downsize(t: &Texture, d: &Downsize) -> Result<Option<Texture>, TextureErr
     };
     let small = resize(&image, scale(image.width), scale(image.height), d.color);
     if t.mime == "image/webp" {
-        return Ok(Some(webp_of(&t.name, &small)));
+        return Ok(Some(webp_of(&t.name, &small)?));
     }
     let name = match t.name.rsplit_once('.') {
         Some((stem, _)) => format!("{stem}.png"),
@@ -29,7 +29,7 @@ pub fn downsize(t: &Texture, d: &Downsize) -> Result<Option<Texture>, TextureErr
     Ok(Some(Texture {
         name,
         mime: "image/png".into(),
-        bytes: crate::png::write::png(&small),
+        bytes: crate::texture::encode_png(&small),
     }))
 }
 

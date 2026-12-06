@@ -5,14 +5,15 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 autotests = false
-description = "og-shape's file formats: glTF, OBJ, STL, USD, URDF, Draco, meshopt, KTX2 (UASTC, ETC1S), Zstandard, PNG, JPEG and WebP, read and written deterministically. Linked by the cook and the og tool only, never the runtime"
+description = "Thin interop exporters (glTF/GLB, USD, URDF, OBJ, STL) and shared-codec import adapters for og-shape. Linked by tools only, never the runtime."
 
 [dependencies]
 og-core = { path = "../og-core" }
 og-shape = { path = "../og-shape" }
-miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
-ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
-image-webp = "0.2.4"
+og-bundle = { path = "../og-bundle", features = ["transcode"] }
+image = { workspace = true, features = ["webp"] }
+serde_json = { version = "1.0.154", default-features = false, features = ["std", "float_roundtrip"] }
+draco-core = { version = "2.3.3", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"] }
 
 # The determinism lint (clippy.toml beside this file).
 [lints.rust]

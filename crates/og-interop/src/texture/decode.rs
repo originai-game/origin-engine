@@ -22,7 +22,7 @@ pub const MAX_PIXELS: u64 = 1 << 26;
 /// and the PNG encoder.
 pub const CODEC: og_shape::tools::image::Codec = og_shape::tools::image::Codec {
     decode,
-    png: crate::png::write::png,
+    png: crate::texture::encode_png,
 };
 
 /// The image an image file's bytes hold, as RGBA8, rows top to bottom.
