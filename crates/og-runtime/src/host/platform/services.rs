@@ -11,11 +11,12 @@
 //! however its answer or notice comes back (a replay, a relaunch, a save
 //! restored from before consume).
 
-use super::{MAX_VALUE, call, request, valid_key, with};
+use super::{MAX_VALUE, call, request, valid_key, with, wobj};
 use crate::engine::{engine, running};
-use crate::host::wire::{self, ToJson};
+use crate::host::wire::{self, WireValue};
 use og_core::Reflect;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 /// og.PlatformGrants' name.
 pub const GRANTS: &str = "og.PlatformGrants";
@@ -69,7 +70,7 @@ fn token(what: &str, id: &str) -> Result<(), String> {
 }
 
 /// A request from validated arguments, or the refusal.
-fn ask(world: u32, method: &str, args: Result<Value, String>) -> Result<u32, String> {
+fn ask(world: u32, method: &str, args: Result<WireValue, String>) -> Result<u32, String> {
     request(world, method, args?)
 }
 
@@ -91,7 +92,10 @@ pub fn og_platform_products(world: u32, desc: Option<&[u8]>) -> Result<u32, Stri
             for id in &ids {
                 named("a product id", id)?;
             }
-            Ok(json!({ "ids": ids }))
+            Ok(wobj([(
+                "ids",
+                WireValue::Array(ids.into_iter().map(WireValue::String).collect()),
+            )]))
         })(),
     )
 }
@@ -105,20 +109,30 @@ pub fn og_platform_purchase(world: u32, desc: Option<&[u8]>) -> Result<u32, Stri
             let product = d.product.as_str();
             named("a product id", product)?;
             let quantity = d.quantity.clamp(1, 99);
-            Ok(json!({ "product": product, "quantity": quantity }))
+            Ok(wobj([
+                ("product", WireValue::String(product.into())),
+                ("quantity", WireValue::Number(f64::from(quantity))),
+            ]))
         })(),
     )
 }
 
 pub fn og_platform_entitlements(world: u32) -> u32 {
-    call(world, "purchase.entitlements", json!({}), false).unwrap_or(0)
+    call(
+        world,
+        "purchase.entitlements",
+        WireValue::Object(BTreeMap::new()),
+        false,
+    )
+    .unwrap_or(0)
 }
 
 pub fn og_platform_consume(world: u32, purchase: String) -> Result<u32, String> {
     ask(
         world,
         "purchase.consume",
-        token("a purchase id", &purchase).map(|()| json!({ "purchase": purchase })),
+        token("a purchase id", &purchase)
+            .map(|()| wobj([("purchase", WireValue::String(purchase))])),
     )
 }
 
@@ -179,7 +193,7 @@ pub fn og_platform_granted(world: u32, purchase: String) -> bool {
 
 // ── ads ──────────────────────────────────────────────────────────────────
 
-fn ad_args(desc: Option<&[u8]>) -> Result<Value, String> {
+fn ad_args(desc: Option<&[u8]>) -> Result<WireValue, String> {
     let d: wire::AdDesc = wire::decode(desc, "desc")?;
     let kind = d.kind.as_str();
     let placement = d.placement.as_str();
@@ -189,7 +203,10 @@ fn ad_args(desc: Option<&[u8]>) -> Result<Value, String> {
         placement
     };
     named("a placement", placement)?;
-    Ok(json!({ "kind": kind, "placement": placement }))
+    Ok(wobj([
+        ("kind", WireValue::String(kind.into())),
+        ("placement", WireValue::String(placement.into())),
+    ]))
 }
 
 pub fn og_platform_ad_ready(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
@@ -206,7 +223,7 @@ pub fn og_platform_achievement_unlock(world: u32, id: String) -> Result<u32, Str
     ask(
         world,
         "achievement.unlock",
-        named("an achievement id", &id).map(|()| json!({ "id": id })),
+        named("an achievement id", &id).map(|()| wobj([("id", WireValue::String(id))])),
     )
 }
 
@@ -222,25 +239,46 @@ pub fn og_platform_achievement_progress(world: u32, desc: Option<&[u8]>) -> Resu
             if !(0.0..=100.0).contains(&percent) {
                 return Err(format!("percent is 0 to 100, got {percent}"));
             }
-            Ok(json!({ "id": id, "percent": percent }))
+            Ok(wobj([
+                ("id", WireValue::String(id.into())),
+                ("percent", WireValue::Number(percent)),
+            ]))
         })(),
     )
 }
 
 pub fn og_platform_achievements(world: u32) -> u32 {
-    call(world, "achievement.list", json!({}), false).unwrap_or(0)
+    call(
+        world,
+        "achievement.list",
+        WireValue::Object(BTreeMap::new()),
+        false,
+    )
+    .unwrap_or(0)
 }
 
 // ── the player, friends and invites ──────────────────────────────────────
 
 pub fn og_platform_player(world: u32) -> u32 {
-    call(world, "player.get", json!({}), false).unwrap_or(0)
+    call(
+        world,
+        "player.get",
+        WireValue::Object(BTreeMap::new()),
+        false,
+    )
+    .unwrap_or(0)
 }
 
 pub fn og_platform_friends(world: u32, desc: Option<&[u8]>) -> u32 {
     let d: wire::FriendsDesc = wire::decode(desc, "desc").unwrap_or_default();
     let count = d.count.clamp(1, 200);
-    call(world, "friends.list", json!({ "count": count }), false).unwrap_or(0)
+    call(
+        world,
+        "friends.list",
+        wobj([("count", WireValue::Number(f64::from(count)))]),
+        false,
+    )
+    .unwrap_or(0)
 }
 
 /// An invite's payload, encoded, at most this.
@@ -260,24 +298,36 @@ pub fn og_platform_invite_send(world: u32, desc: Option<&[u8]>) -> Result<u32, S
             if message.chars().count() > 120 {
                 return Err("an invite's message is at most 120 characters".into());
             }
-            let payload = d.payload.to_json();
-            let size = payload.to_string().len();
+            let size = wire::encode_value(&d.payload).len();
             if size > MAX_PAYLOAD {
                 return Err(format!(
                     "the payload is {size} bytes encoded; an invite carries at most {MAX_PAYLOAD}"
                 ));
             }
-            Ok(json!({
-                "to": if to.is_empty() { Value::Null } else { json!(to) },
-                "message": message,
-                "payload": payload,
-            }))
+            Ok(wobj([
+                (
+                    "to",
+                    if to.is_empty() {
+                        WireValue::Null
+                    } else {
+                        WireValue::String(to.into())
+                    },
+                ),
+                ("message", WireValue::String(message.into())),
+                ("payload", d.payload),
+            ]))
         })(),
     )
 }
 
 pub fn og_platform_invites(world: u32) -> u32 {
-    call(world, "invite.list", json!({}), false).unwrap_or(0)
+    call(
+        world,
+        "invite.list",
+        WireValue::Object(BTreeMap::new()),
+        false,
+    )
+    .unwrap_or(0)
 }
 
 // ── share ────────────────────────────────────────────────────────────────
@@ -309,12 +359,12 @@ pub fn og_platform_share(world: u32, desc: Option<&[u8]>) -> Result<u32, String>
                     "'{path}' is not a share path: at most 256 of letters, digits, '.', '_', '-', '/' and '='"
                 ));
             }
-            Ok(json!({
-                "text": text,
-                "title": title,
-                "path": path,
-                "image": d.image,
-            }))
+            Ok(wobj([
+                ("text", WireValue::String(text.into())),
+                ("title", WireValue::String(title.into())),
+                ("path", WireValue::String(path.into())),
+                ("image", WireValue::Bool(d.image)),
+            ]))
         })(),
     )
 }

@@ -64,13 +64,20 @@ pub(super) fn start_slot(
     world: u32,
     method: &str,
     slot: &str,
-    args: Value,
+    args: WireValue,
     op: SlotOp,
 ) -> Result<u32, String> {
     let tick = tick_now(world)?;
     with(world, |p| {
         let outer = issue(p, method, args, tick, false, true)?;
-        let get = match issue(p, "store.get", json!({ "key": slot }), tick, false, false) {
+        let get = match issue(
+            p,
+            "store.get",
+            wobj([("key", WireValue::String(slot.into()))]),
+            tick,
+            false,
+            false,
+        ) {
             Ok(id) => id,
             Err(e) => {
                 p.log.remove(&outer);
@@ -101,14 +108,19 @@ pub fn og_platform_save_slot(world: u32, desc: Option<&[u8]>) -> Result<u32, Str
             text.len()
         ));
     }
-    let meta = d.meta.to_json();
-    let meta_size = meta.to_string().len();
+    let meta = d.meta;
+    let meta_size = crate::host::wire::encode_value(&meta).len();
     if meta_size > MAX_META {
         return Err(format!(
             "the meta is {meta_size} bytes encoded; a slot's meta is at most {MAX_META}"
         ));
     }
-    let args = json!({ "slot": slot, "bytes": text.len(), "parts": parts, "meta": meta });
+    let args = wobj([
+        ("slot", WireValue::String(slot.clone())),
+        ("bytes", WireValue::Number(text.len() as f64)),
+        ("parts", WireValue::Number(parts as f64)),
+        ("meta", meta.clone()),
+    ]);
     start_slot(world, "slot.save", &slot, args, SlotOp::Save { text, meta })
 }
 
@@ -117,20 +129,50 @@ pub fn og_platform_load_slot(world: u32, desc: Option<&[u8]>) -> Result<u32, Str
     let slot = d.slot;
     valid_slot(&slot)?;
     let meta_only = d.meta_only;
-    let args = json!({ "slot": slot, "metaOnly": meta_only });
+    let args = wobj([
+        ("slot", WireValue::String(slot.clone())),
+        ("metaOnly", WireValue::Bool(meta_only)),
+    ]);
     start_slot(world, "slot.load", &slot, args, SlotOp::Load { meta_only })
 }
 
-pub(super) fn failure(code: &str, message: String) -> Value {
-    json!({ "ok": false, "error": { "code": code, "message": message, "retryable": RETRYABLE.contains(&code) } })
+pub(super) fn failure(code: &str, message: String) -> Answer {
+    Answer {
+        ok: false,
+        data: WireValue::Null,
+        error: Some(PlatformError {
+            code: code.to_string(),
+            message,
+            retryable: RETRYABLE.contains(&code),
+            revision: 0,
+        }),
+        time: 0.0,
+        clock: None,
+        tick: 0,
+    }
+}
+
+fn ok_answer(data: WireValue) -> Answer {
+    Answer {
+        ok: true,
+        data,
+        error: None,
+        time: 0.0,
+        clock: None,
+        tick: 0,
+    }
 }
 
 /// A store call's failure as the slot call's, with the slot named.
-pub(super) fn failed_with(answer: &Value, what: &str) -> Value {
+pub(super) fn failed_with(answer: &Answer, what: &str) -> Answer {
     let mut a = answer.clone();
-    let e = &mut a["error"];
-    let message = e["message"].as_str().unwrap_or("").to_string();
-    e["message"] = json!(format!("{what}: {message}"));
+    let e = a.error.get_or_insert_with(|| PlatformError {
+        code: "failed".into(),
+        message: String::new(),
+        retryable: false,
+        revision: 0,
+    });
+    e.message = format!("{what}: {}", e.message);
     a
 }
 
@@ -139,28 +181,35 @@ pub(super) fn failed_with(answer: &Value, what: &str) -> Value {
 pub(super) fn advance_slot(
     p: &mut Platform,
     sub: u32,
-    answer: &Value,
+    answer: &Answer,
     tick: u64,
-) -> Option<(u32, Value)> {
+) -> Option<(u32, Answer)> {
     let outer = p.sub.remove(&sub)?;
     let mut call = p.slots.remove(&outer)?;
-    let ok = answer["ok"].as_bool() == Some(true);
+    let ok = answer.ok;
     let slot = call.slot.clone();
-    let done = |v: Value| Some((outer, v));
+    let done = |v: Answer| Some((outer, v));
     match call.stage {
         Stage::Manifest(op) => {
             if !ok {
                 return done(failed_with(answer, &format!("reading slot '{slot}'")));
             }
-            let value = answer["data"]["value"].clone();
-            let revision = answer["data"]["revision"].as_u64().unwrap_or(0);
-            let is_manifest = value[MANIFEST].as_u64() == Some(1);
+            let value = wfield(&answer.data, "value")
+                .cloned()
+                .unwrap_or(WireValue::Null);
+            let revision = wu64(&answer.data, "revision").unwrap_or(0);
+            let is_manifest = wu64(&value, MANIFEST) == Some(1);
             match op {
                 SlotOp::Load { meta_only } => {
-                    if value.is_null() {
-                        return done(json!({ "ok": true, "data": {
-                            "slot": slot, "text": null, "meta": null, "parts": 0, "bytes": 0, "revision": 0,
-                        } }));
+                    if matches!(value, WireValue::Null) {
+                        return done(ok_answer(wobj([
+                            ("slot", WireValue::String(slot)),
+                            ("text", WireValue::Null),
+                            ("meta", WireValue::Null),
+                            ("parts", WireValue::Number(0.0)),
+                            ("bytes", WireValue::Number(0.0)),
+                            ("revision", WireValue::Number(0.0)),
+                        ])));
                     }
                     if !is_manifest {
                         return done(failure(
@@ -170,21 +219,37 @@ pub(super) fn advance_slot(
                             ),
                         ));
                     }
-                    let parts = value["parts"].as_u64().unwrap_or(0) as usize;
-                    let bank = value["bank"].as_str().unwrap_or("a").to_string();
+                    let parts = wu64(&value, "parts").unwrap_or(0) as usize;
+                    let bank = wstr(&value, "bank").unwrap_or("a").to_string();
                     if meta_only || parts == 0 {
-                        return done(json!({ "ok": true, "data": {
-                            "slot": slot, "text": if meta_only { Value::Null } else { json!("") },
-                            "meta": value["meta"].clone(), "parts": parts,
-                            "bytes": value["bytes"].as_u64().unwrap_or(0), "revision": revision,
-                        } }));
+                        return done(ok_answer(wobj([
+                            ("slot", WireValue::String(slot)),
+                            (
+                                "text",
+                                if meta_only {
+                                    WireValue::Null
+                                } else {
+                                    WireValue::String(String::new())
+                                },
+                            ),
+                            (
+                                "meta",
+                                wfield(&value, "meta").cloned().unwrap_or(WireValue::Null),
+                            ),
+                            ("parts", WireValue::Number(parts as f64)),
+                            (
+                                "bytes",
+                                WireValue::Number(wu64(&value, "bytes").unwrap_or(0) as f64),
+                            ),
+                            ("revision", WireValue::Number(revision as f64)),
+                        ])));
                     }
                     let mut subs = Vec::new();
                     for i in 0..parts.min(MAX_PARTS) {
                         match issue(
                             p,
                             "store.get",
-                            json!({ "key": part_key(&slot, &bank, i) }),
+                            wobj([("key", WireValue::String(part_key(&slot, &bank, i)))]),
                             tick,
                             false,
                             false,
@@ -204,7 +269,7 @@ pub(super) fn advance_slot(
                     };
                 }
                 SlotOp::Save { text, meta } => {
-                    if !value.is_null() && !is_manifest {
+                    if !matches!(value, WireValue::Null) && !is_manifest {
                         return done(failure(
                             "invalid",
                             format!(
@@ -212,7 +277,7 @@ pub(super) fn advance_slot(
                             ),
                         ));
                     }
-                    let bank = if value["bank"].as_str() == Some("a") {
+                    let bank = if wstr(&value, "bank") == Some("a") {
                         "b"
                     } else {
                         "a"
@@ -220,7 +285,12 @@ pub(super) fn advance_slot(
                     let parts = split(&text);
                     let mut left = BTreeSet::new();
                     for (i, part) in parts.iter().enumerate() {
-                        let args = json!({ "key": part_key(&slot, bank, i), "value": part, "revision": 0, "create": false });
+                        let args = wobj([
+                            ("key", WireValue::String(part_key(&slot, bank, i))),
+                            ("value", WireValue::String((*part).to_string())),
+                            ("revision", WireValue::Number(0.0)),
+                            ("create", WireValue::Bool(false)),
+                        ]);
                         match issue(p, "store.set", args, tick, false, false) {
                             Ok(id) => {
                                 p.sub.insert(id, outer);
@@ -229,10 +299,14 @@ pub(super) fn advance_slot(
                             Err(e) => return done(failure("failed", e)),
                         }
                     }
-                    let manifest = json!({
-                        (MANIFEST): 1, "bank": bank, "parts": parts.len(), "bytes": text.len(),
-                        "hash": checksum(&text), "meta": meta,
-                    });
+                    let manifest = wobj([
+                        (MANIFEST, WireValue::Number(1.0)),
+                        ("bank", WireValue::String(bank.into())),
+                        ("parts", WireValue::Number(parts.len() as f64)),
+                        ("bytes", WireValue::Number(text.len() as f64)),
+                        ("hash", WireValue::String(checksum(&text))),
+                        ("meta", meta),
+                    ]);
                     call.stage = Stage::Parts {
                         left,
                         manifest,
@@ -257,9 +331,14 @@ pub(super) fn advance_slot(
             if left.is_empty() {
                 // At the revision read: another save landing meanwhile is a
                 // conflict, and a slot never written must still be new.
-                let args = json!({ "key": slot, "value": manifest, "revision": revision, "create": revision == 0 });
-                let parts = manifest["parts"].as_u64().unwrap_or(0) as usize;
-                let bytes = manifest["bytes"].as_u64().unwrap_or(0) as usize;
+                let parts = wu64(&manifest, "parts").unwrap_or(0) as usize;
+                let bytes = wu64(&manifest, "bytes").unwrap_or(0) as usize;
+                let args = wobj([
+                    ("key", WireValue::String(slot.clone())),
+                    ("value", manifest),
+                    ("revision", WireValue::Number(revision as f64)),
+                    ("create", WireValue::Bool(revision == 0)),
+                ]);
                 match issue(p, "store.set", args, tick, false, false) {
                     Ok(id) => {
                         p.sub.insert(id, outer);
@@ -278,17 +357,24 @@ pub(super) fn advance_slot(
         Stage::Write { parts, bytes } => {
             if !ok {
                 let mut a = failed_with(answer, &format!("writing slot '{slot}'"));
-                if a["error"]["code"].as_str() == Some("conflict") {
-                    a["error"]["message"] = json!(format!(
+                if let Some(e) = &mut a.error
+                    && e.code == "conflict"
+                {
+                    e.message = format!(
                         "another save of slot '{slot}' landed while this one was written: the slot holds that one; load it, or save again"
-                    ));
+                    );
                 }
                 return done(a);
             }
-            return done(json!({ "ok": true, "data": {
-                "slot": slot, "parts": parts, "bytes": bytes,
-                "revision": answer["data"]["revision"].as_u64().unwrap_or(0),
-            } }));
+            return done(ok_answer(wobj([
+                ("slot", WireValue::String(slot)),
+                ("parts", WireValue::Number(parts as f64)),
+                ("bytes", WireValue::Number(bytes as f64)),
+                (
+                    "revision",
+                    WireValue::Number(wu64(&answer.data, "revision").unwrap_or(0) as f64),
+                ),
+            ])));
         }
         Stage::Read {
             parts,
@@ -302,10 +388,7 @@ pub(super) fn advance_slot(
                 }
                 return done(failed_with(answer, &format!("reading slot '{slot}'")));
             }
-            got.insert(
-                sub,
-                answer["data"]["value"].as_str().unwrap_or("").to_string(),
-            );
+            got.insert(sub, wstr(&answer.data, "value").unwrap_or("").to_string());
             if got.len() < parts.len() {
                 call.stage = Stage::Read {
                     parts,
@@ -318,8 +401,8 @@ pub(super) fn advance_slot(
                     .iter()
                     .filter_map(|id| got.get(id).map(String::as_str))
                     .collect();
-                let whole = Some(text.len() as u64) == manifest["bytes"].as_u64()
-                    && manifest["hash"].as_str() == Some(checksum(&text).as_str());
+                let whole = Some(text.len() as u64) == wu64(&manifest, "bytes")
+                    && wstr(&manifest, "hash") == Some(checksum(&text).as_str());
                 if !whole {
                     return done(failure(
                         "invalid",
@@ -328,10 +411,19 @@ pub(super) fn advance_slot(
                         ),
                     ));
                 }
-                return done(json!({ "ok": true, "data": {
-                    "slot": slot, "text": text, "meta": manifest["meta"].clone(),
-                    "parts": parts.len(), "bytes": text.len(), "revision": revision,
-                } }));
+                return done(ok_answer(wobj([
+                    ("slot", WireValue::String(slot)),
+                    ("text", WireValue::String(text.clone())),
+                    (
+                        "meta",
+                        wfield(&manifest, "meta")
+                            .cloned()
+                            .unwrap_or(WireValue::Null),
+                    ),
+                    ("parts", WireValue::Number(parts.len() as f64)),
+                    ("bytes", WireValue::Number(text.len() as f64)),
+                    ("revision", WireValue::Number(revision as f64)),
+                ])));
             }
         }
     }

@@ -2,8 +2,77 @@
 
 use super::*;
 use crate::host::wire::{
-    self, PlatformHostAnswer, PlatformHostCall, PlatformHostInfo, PlatformHostNotice,
+    self, PlatformHostAnswer, PlatformHostCall, PlatformHostError, PlatformHostInfo,
+    PlatformHostNotice,
 };
+
+fn valid_time(t: Option<f64>) -> Option<f64> {
+    t.filter(|v| v.is_finite() && *v > 0.0)
+}
+
+fn info_wire(info: &PlatformHostInfo) -> WireValue {
+    let mut map = BTreeMap::new();
+    map.insert("host".into(), WireValue::String(info.host.clone()));
+    map.insert(
+        "capabilities".into(),
+        WireValue::Array(
+            info.capabilities
+                .iter()
+                .cloned()
+                .map(WireValue::String)
+                .collect(),
+        ),
+    );
+    if let Some(t) = info.time {
+        map.insert("time".into(), WireValue::Number(t));
+    }
+    if let Some(c) = &info.clock {
+        map.insert("clock".into(), WireValue::String(c.clone()));
+    }
+    WireValue::Object(map)
+}
+
+fn notice_wire(notice: &PlatformHostNotice) -> WireValue {
+    let mut map = BTreeMap::new();
+    if let Some(k) = notice.kind {
+        map.insert("kind".into(), WireValue::String(k.as_str().into()));
+    }
+    map.insert("data".into(), notice.data.clone());
+    if let Some(t) = notice.time {
+        map.insert("time".into(), WireValue::Number(t));
+    }
+    if let Some(c) = &notice.clock {
+        map.insert("clock".into(), WireValue::String(c.clone()));
+    }
+    WireValue::Object(map)
+}
+
+fn answer_wire(answer: &PlatformHostAnswer) -> WireValue {
+    let mut map = BTreeMap::new();
+    if let Some(ok) = answer.ok {
+        map.insert("ok".into(), WireValue::Bool(ok));
+    }
+    map.insert("data".into(), answer.data.clone());
+    if let Some(e) = &answer.error {
+        let mut em = BTreeMap::new();
+        em.insert("code".into(), WireValue::String(e.code.clone()));
+        em.insert("message".into(), WireValue::String(e.message.clone()));
+        if let Some(r) = e.retryable {
+            em.insert("retryable".into(), WireValue::Bool(r));
+        }
+        if let Some(rev) = e.revision {
+            em.insert("revision".into(), WireValue::Number(f64::from(rev)));
+        }
+        map.insert("error".into(), WireValue::Object(em));
+    }
+    if let Some(t) = answer.time {
+        map.insert("time".into(), WireValue::Number(t));
+    }
+    if let Some(c) = &answer.clock {
+        map.insert("clock".into(), WireValue::String(c.clone()));
+    }
+    WireValue::Object(map)
+}
 
 /// Unasked host input: `{ kind, data, time? }`, applied at the next tick's
 /// start (og.PlatformNotice). False for a malformed notice, an unknown kind
@@ -18,11 +87,11 @@ pub fn og_platform_notify(engine: u32, notice: &[u8]) -> bool {
     if notice.kind.is_none() {
         return false;
     }
-    let v = notice.to_json();
+    let journal = notice_wire(&notice);
     let tick = tick_now(engine).unwrap_or(0);
     with(engine, |p| {
-        p.handed(tick, "notice", 0, &v);
-        p.notices_in.push(v);
+        p.handed(tick, "notice", 0, &journal);
+        p.notices_in.push(notice);
     });
     true
 }
@@ -37,7 +106,7 @@ pub fn og_platform_take(engine: u32) -> Vec<PlatformHostCall> {
                 Some(PlatformHostCall {
                     request: id,
                     method: r.method.clone(),
-                    args: r.args.clone().into(),
+                    args: r.args.clone(),
                     tick: r.tick as f64,
                 })
             })
@@ -50,23 +119,61 @@ pub fn og_platform_take(engine: u32) -> Vec<PlatformHostCall> {
 /// An answer longer than [`MAX_ANSWER`] answers the call with a
 /// `too_large` error instead.
 pub fn og_platform_answer(engine: u32, request: u32, answer: &[u8]) -> bool {
-    let v = if answer.len() > MAX_ANSWER {
-        json!({ "ok": false, "error": { "code": "too_large", "message": format!(
-            "the host's answer is {} bytes encoded; an answer is at most {MAX_ANSWER}",
-            answer.len()
-        ) } })
+    let applied = if answer.len() > MAX_ANSWER {
+        PlatformHostAnswer {
+            ok: Some(false),
+            data: WireValue::Null,
+            error: Some(PlatformHostError {
+                code: "too_large".into(),
+                message: format!(
+                    "the host's answer is {} bytes encoded; an answer is at most {MAX_ANSWER}",
+                    answer.len()
+                ),
+                retryable: Some(false),
+                revision: None,
+            }),
+            time: None,
+            clock: None,
+        }
     } else {
-        let Ok(answer) = wire::decode::<PlatformHostAnswer>(Some(answer), "answer") else {
+        let Ok(decoded) = wire::decode::<PlatformHostAnswer>(Some(answer), "answer") else {
             return false;
         };
-        if answer.ok.is_none() {
+        if decoded.ok.is_none() {
             return false;
         }
-        answer.to_json()
+        decoded
     };
-    if v["ok"].as_bool().is_none() {
+    let Some(ok) = applied.ok else {
         return false;
-    }
+    };
+    let journal = answer_wire(&applied);
+    let time = valid_time(applied.time).unwrap_or(0.0);
+    let error = (!ok).then(|| {
+        let e = applied.error.unwrap_or_default();
+        let code = if e.code.is_empty() {
+            "failed".to_string()
+        } else {
+            e.code
+        };
+        let retryable = e
+            .retryable
+            .unwrap_or_else(|| RETRYABLE.contains(&code.as_str()));
+        PlatformError {
+            code,
+            message: e.message,
+            retryable,
+            revision: e.revision.unwrap_or(0),
+        }
+    });
+    let parsed = Answer {
+        ok,
+        data: if ok { applied.data } else { WireValue::Null },
+        error,
+        time,
+        clock: applied.clock,
+        tick: 0,
+    };
     let tick = tick_now(engine).unwrap_or(0);
     with(engine, |p| {
         let open = p
@@ -75,8 +182,8 @@ pub fn og_platform_answer(engine: u32, request: u32, answer: &[u8]) -> bool {
             .is_some_and(|r| r.answer.is_none() && !r.oneway && !r.internal)
             && !p.inbox.iter().any(|(id, _)| *id == request);
         if open {
-            p.handed(tick, "answer", request, &v);
-            p.inbox.push((request, v));
+            p.handed(tick, "answer", request, &journal);
+            p.inbox.push((request, parsed));
         }
         open
     })
@@ -89,16 +196,16 @@ pub fn og_platform_set_host(engine: u32, info: &[u8]) {
     let Ok(info) = wire::decode::<PlatformHostInfo>(Some(info), "info") else {
         return;
     };
-    let v = info.to_json();
+    let journal = info_wire(&info);
     let tick = tick_now(engine).unwrap_or(0);
     let ms = tick_ms(engine);
     with(engine, |p| {
-        p.handed(tick, "host", 0, &v);
-        if let Some(t) = time_of(&v) {
-            rebase(p, t, tick, v["clock"].as_str(), ms);
+        p.handed(tick, "host", 0, &journal);
+        if let Some(t) = valid_time(info.time) {
+            rebase(p, t, tick, info.clock.as_deref(), ms);
         }
-        if let Some(c) = v["clock"].as_str() {
-            p.clock = Some(c.to_string());
+        if let Some(c) = info.clock {
+            p.clock = Some(c);
         }
         p.host = Some(info.host);
         p.capabilities = info.capabilities;

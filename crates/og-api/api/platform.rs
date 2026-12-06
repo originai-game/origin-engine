@@ -812,9 +812,9 @@ pub struct PlatformHanded {
     /// The world's tick (world.tick) when it was handed; it applies at the next tick's start.
     #[og::unit(ticks)]
     pub tick: f64,
-    /// `host` (what answers was attached, or its clock told), `answer`, `notice`, or `shared` (a shared-world event, og_shared_deliver's, without its token).
+    /// `host`, `answer`, `notice`, `shared` (a shared-world event, og_shared_deliver's, without its token), `server_host`, `server_answer`, or `server_notice`.
     pub kind: String,
-    /// The call an answer answers; 0 for the others.
+    /// The call an `answer` or `server_answer` answers; 0 for the others.
     pub request: u32,
     /// What was handed, with the time the host gave it: the host's info, the answer or the notice.
     pub value: WireValue,

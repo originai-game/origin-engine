@@ -25,7 +25,7 @@ pub fn og_platform_store_get(world: u32, key: String) -> Result<u32, String> {
             "'{key}' is not a store key: 1 to 64 of letters, digits, '.', '_' and '-'"
         ));
     }
-    request(world, "store.get", json!({ "key": key }))
+    request(world, "store.get", wobj([("key", WireValue::String(key))]))
 }
 
 /// og.platform.catalogHead: the current version of one of the game's
@@ -37,7 +37,11 @@ pub fn og_platform_catalog_head(world: u32, catalog: String) -> Result<u32, Stri
             "'{catalog}' is not a catalog name: 1 to 64 of letters, digits, '.', '_' and '-'"
         ));
     }
-    request(world, "catalog.head", json!({ "catalog": catalog }))
+    request(
+        world,
+        "catalog.head",
+        wobj([("catalog", WireValue::String(catalog))]),
+    )
 }
 
 pub fn og_platform_store_set(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
@@ -48,8 +52,7 @@ pub fn og_platform_store_set(world: u32, desc: Option<&[u8]>) -> Result<u32, Str
             "'{key}' is not a store key: 1 to 64 of letters, digits, '.', '_' and '-'"
         ));
     }
-    let value = d.value.to_json();
-    let size = value.to_string().len();
+    let size = wire::encode_value(&d.value).len();
     if size > MAX_VALUE {
         return Err(format!(
             "the value is {size} bytes encoded; a store value is at most {MAX_VALUE}"
@@ -60,7 +63,12 @@ pub fn og_platform_store_set(world: u32, desc: Option<&[u8]>) -> Result<u32, Str
     request(
         world,
         "store.set",
-        json!({ "key": key, "value": value, "revision": revision, "create": create }),
+        wobj([
+            ("key", WireValue::String(key)),
+            ("value", d.value),
+            ("revision", WireValue::Number(f64::from(revision))),
+            ("create", WireValue::Bool(create)),
+        ]),
     )
 }
 
@@ -68,26 +76,42 @@ pub fn og_platform_store_set(world: u32, desc: Option<&[u8]>) -> Result<u32, Str
 pub const SETTINGS_KEY: &str = "og.settings";
 
 pub fn og_platform_load_settings(world: u32) -> u32 {
-    call(world, "store.get", json!({ "key": SETTINGS_KEY }), false).unwrap_or(0)
+    call(
+        world,
+        "store.get",
+        wobj([("key", WireValue::String(SETTINGS_KEY.into()))]),
+        false,
+    )
+    .unwrap_or(0)
 }
 
 pub fn og_platform_save_settings(world: u32, value: &[u8]) -> Result<u32, String> {
-    let v = wire::decode::<WireValue>(Some(value), "value")?.to_json();
-    if !v.is_object() {
+    let v = wire::decode::<WireValue>(Some(value), "value")?;
+    if !matches!(v, WireValue::Object(_)) {
         return Err("settings are an object: { volume: 0.8, ... }".into());
     }
-    if v.to_string().len() > MAX_VALUE {
+    if value.len() > MAX_VALUE {
         return Err(format!("settings are at most {MAX_VALUE} bytes encoded"));
     }
     request(
         world,
         "store.set",
-        json!({ "key": SETTINGS_KEY, "value": v, "revision": 0 }),
+        wobj([
+            ("key", WireValue::String(SETTINGS_KEY.into())),
+            ("value", v),
+            ("revision", WireValue::Number(0.0)),
+        ]),
     )
 }
 
 pub fn og_platform_store_list(world: u32) -> u32 {
-    call(world, "store.list", json!({}), false).unwrap_or(0)
+    call(
+        world,
+        "store.list",
+        WireValue::Object(BTreeMap::new()),
+        false,
+    )
+    .unwrap_or(0)
 }
 
 pub fn og_platform_leaderboard_submit(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
@@ -100,7 +124,11 @@ pub fn og_platform_leaderboard_submit(world: u32, desc: Option<&[u8]>) -> Result
     request(
         world,
         "leaderboard.submit",
-        json!({ "board": board_of(d.board), "score": score, "order": d.order.as_str() }),
+        wobj([
+            ("board", WireValue::String(board_of(d.board))),
+            ("score", WireValue::Number(score)),
+            ("order", WireValue::String(d.order.as_str().into())),
+        ]),
     )
 }
 
@@ -110,7 +138,10 @@ pub(super) fn query(world: u32, method: &str, desc: Option<&[u8]>) -> u32 {
     call(
         world,
         method,
-        json!({ "board": board_of(d.board), "count": d.count.clamp(1, 100) }),
+        wobj([
+            ("board", WireValue::String(board_of(d.board))),
+            ("count", WireValue::Number(f64::from(d.count.clamp(1, 100)))),
+        ]),
         false,
     )
     .unwrap_or(0)
@@ -136,13 +167,20 @@ pub fn og_platform_telemetry(world: u32, name: String, attrs: Option<&[u8]>) -> 
         ));
     }
     let attrs = match attrs {
-        Some(a) => wire::decode::<WireValue>(Some(a), "attrs")?.to_json(),
-        None => json!({}),
+        Some(a) => wire::decode::<WireValue>(Some(a), "attrs")?,
+        None => WireValue::Object(BTreeMap::new()),
     };
-    let Some(o) = attrs.as_object() else {
+    let WireValue::Object(ref o) = attrs else {
         return Err("attrs is an object of strings, numbers, booleans or null".into());
     };
-    if o.len() > 16 || o.values().any(|v| v.is_array() || v.is_object()) {
+    if o.len() > 16
+        || o.values().any(|v| {
+            !matches!(
+                v,
+                WireValue::Null | WireValue::Bool(_) | WireValue::Number(_) | WireValue::String(_)
+            )
+        })
+    {
         return Err("attrs holds at most 16 strings, numbers, booleans or null".into());
     }
     let key_ok = |k: &str| {
@@ -156,14 +194,14 @@ pub fn og_platform_telemetry(world: u32, name: String, attrs: Option<&[u8]>) -> 
         ));
     }
     if o.values()
-        .any(|v| v.as_str().is_some_and(|t| t.chars().count() > 512))
+        .any(|v| matches!(v, WireValue::String(t) if t.chars().count() > 512))
     {
         return Err("an attribute's string is at most 512 characters".into());
     }
     match call(
         world,
         "telemetry",
-        json!({ "name": name, "attrs": attrs }),
+        wobj([("name", WireValue::String(name)), ("attrs", attrs)]),
         true,
     ) {
         Ok(_) => Ok(()),
@@ -183,7 +221,10 @@ pub fn og_platform_point(world: u32, desc: Option<&[u8]>) -> Result<u32, String>
     request(
         world,
         "point",
-        json!({ "reason": reason, "amount": amount }),
+        wobj([
+            ("reason", WireValue::String(reason)),
+            ("amount", WireValue::Number(f64::from(amount))),
+        ]),
     )
 }
 
@@ -199,12 +240,14 @@ pub fn og_platform_ai_mark(world: u32, desc: Option<&[u8]>) -> Result<u32, Strin
     if !kind_ok || label.is_empty() || label.chars().count() > 120 {
         return Err("an AI mark needs a kind (1 to 32 of a-z, 0-9, '_' and '-', a letter first: `text`, `image`) and a label of 1 to 120 characters".into());
     }
-    let mut args = json!({ "kind": kind, "label": label });
+    let mut map = BTreeMap::new();
+    map.insert("kind".into(), WireValue::String(kind));
+    map.insert("label".into(), WireValue::String(label));
     if let Some(m) = Some(d.model.as_str()).filter(|m| !m.is_empty()) {
         if m.chars().count() > 80 {
             return Err("an AI mark's model is at most 80 characters".into());
         }
-        args["model"] = json!(m);
+        map.insert("model".into(), WireValue::String(m.into()));
     }
-    request(world, "ai.mark", args)
+    request(world, "ai.mark", WireValue::Object(map))
 }

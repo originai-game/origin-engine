@@ -91,21 +91,26 @@ pub(crate) struct Data {
 /// A catalog.head answer's or `catalog` notice's data, `{ catalog, version,
 /// manifest }`: that version's manifest is read against `manifest` from
 /// now on. Anything else is ignored; a version already read keeps it.
-pub(crate) fn pin(eng: &Engine, data: &Value) {
-    let (Some(catalog), Some(version), Some(manifest)) = (
-        data["catalog"].as_str(),
-        data["version"].as_str(),
-        data["manifest"].as_str(),
-    ) else {
+pub(crate) fn pin(eng: &Engine, data: &wire::WireValue) {
+    let wire::WireValue::Object(map) = data else {
+        return;
+    };
+    let (
+        Some(wire::WireValue::String(catalog)),
+        Some(wire::WireValue::String(version)),
+        Some(wire::WireValue::String(manifest)),
+    ) = (map.get("catalog"), map.get("version"), map.get("manifest"))
+    else {
         return;
     };
     if !name_ok(catalog, 64) || !name_ok(version, 128) || digest_hex(manifest).is_none() {
         return;
     }
-    eng.assets.borrow_mut().data.pins.insert(
-        (catalog.to_string(), version.to_string()),
-        manifest.to_string(),
-    );
+    eng.assets
+        .borrow_mut()
+        .data
+        .pins
+        .insert((catalog.clone(), version.clone()), manifest.clone());
 }
 
 fn name_ok(s: &str, max: usize) -> bool {

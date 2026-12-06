@@ -1,6 +1,8 @@
 //! The og.platform system and the probe's dump.
 
 use super::*;
+use crate::host::wire::ToJson;
+use serde_json::{Value, json};
 
 /// Registers og.PlatformAnswered and the og.platform system (front).
 pub(crate) fn mount(world: &mut World, mount: crate::engine::Mount<'_>) -> Result<(), String> {
@@ -16,47 +18,50 @@ pub(crate) fn mount(world: &mut World, mount: crate::engine::Mount<'_>) -> Resul
                 let ms = tick_ms(engine_id);
                 // The catalog versions answers and notices named, pinned
                 // for og.load.data once the platform state is let go.
-                let mut pins = Vec::new();
+                let mut pins: Vec<WireValue> = Vec::new();
                 let arrived = with(engine_id, |p| {
                     let inbox = std::mem::take(&mut p.inbox);
                     let mut arrived = Vec::new();
-                    for (id, v) in inbox {
+                    for (id, mut ans) in inbox {
                         if !p.log.contains_key(&id) {
                             continue;
                         }
-                        let ok = v["ok"].as_bool() == Some(true);
-                        if let Some(t) = time_of(&v) {
-                            rebase(p, t, tick, v["clock"].as_str(), ms);
+                        let ok = ans.ok;
+                        let host_time =
+                            (ans.time > 0.0 && ans.time.is_finite()).then_some(ans.time);
+                        if let Some(t) = host_time {
+                            rebase(p, t, tick, ans.clock.as_deref(), ms);
                         }
-                        if let Some(c) = v["clock"].as_str() {
-                            p.clock = Some(c.to_string());
+                        if let Some(c) = &ans.clock {
+                            p.clock = Some(c.clone());
                         }
                         // A slot call's store call: the slot call moves on,
                         // and only its own answer is sent.
                         let slot = p.sub.contains_key(&id);
-                        let done = slot.then(|| advance_slot(p, id, &v, tick)).flatten();
-                        let host_time = time_of(&v);
+                        let done = slot.then(|| advance_slot(p, id, &ans, tick)).flatten();
                         if ok && p.log.get(&id).is_some_and(|r| r.method == "catalog.head") {
-                            pins.push(v["data"].clone());
+                            pins.push(ans.data.clone());
                         }
+                        ans.tick = tick;
                         if let Some(r) = p.log.get_mut(&id) {
-                            r.answer = Some((v, tick));
+                            r.answer = Some(ans);
                         }
                         if let Some((outer, mut answer)) = done {
                             // Every answer carries the host's time (og-platform-sdk
                             // §1): a slot call's, that of the store answer that
                             // ended it, or the clock moved on to this tick.
-                            if time_of(&answer).is_none()
+                            if answer.time <= 0.0
                                 && let Some(t) = host_time.or_else(|| {
                                     p.base
                                         .map(|(t, at)| t + tick.saturating_sub(at) as f64 * ms)
                                 })
                             {
-                                answer["time"] = json!(t);
+                                answer.time = t;
                             }
-                            let ok = answer["ok"].as_bool() == Some(true);
+                            answer.tick = tick;
+                            let ok = answer.ok;
                             if let Some(r) = p.log.get_mut(&outer) {
-                                r.answer = Some((answer, tick));
+                                r.answer = Some(answer);
                             }
                             arrived.push((outer, ok));
                         }
@@ -70,23 +75,24 @@ pub(crate) fn mount(world: &mut World, mount: crate::engine::Mount<'_>) -> Resul
                 // og.PlatformNotice (registered with the world).
                 let notices = with(engine_id, |p| {
                     let mut out = Vec::new();
-                    for v in std::mem::take(&mut p.notices_in) {
-                        if let Some(t) = time_of(&v) {
-                            rebase(p, t, tick, v["clock"].as_str(), ms);
+                    for n in std::mem::take(&mut p.notices_in) {
+                        let time = n.time.filter(|t| t.is_finite() && *t > 0.0);
+                        if let Some(t) = time {
+                            rebase(p, t, tick, n.clock.as_deref(), ms);
                         }
                         p.next_notice = p.next_notice.wrapping_add(1).max(1);
-                        let n = p.next_notice;
-                        let kind = v["kind"].as_str().unwrap_or("").to_string();
+                        let id = p.next_notice;
+                        let kind = n.kind.map_or("", |k| k.as_str()).to_string();
                         if kind == "catalog" {
-                            pins.push(v["data"].clone());
+                            pins.push(n.data.clone());
                         }
-                        out.push((n, kind.clone()));
+                        out.push((id, kind.clone()));
                         p.notices.insert(
-                            n,
+                            id,
                             Notice {
                                 kind,
-                                data: v.get("data").cloned().unwrap_or(Value::Null),
-                                time: time_of(&v).unwrap_or(0.0),
+                                data: n.data,
+                                time: time.unwrap_or(0.0),
                                 tick,
                             },
                         );
@@ -134,7 +140,7 @@ pub(crate) fn dump(engine: u32) -> Value {
             "host": p.host.clone().unwrap_or_else(|| "none".into()),
             "capabilities": p.capabilities,
             "calls": p.log.iter().map(|(id, r)| {
-                let mut c = json!({ "request": id, "method": r.method, "args": r.args, "tick": r.tick, "oneway": r.oneway });
+                let mut c = json!({ "request": id, "method": r.method, "args": r.args.to_json(), "tick": r.tick, "oneway": r.oneway });
                 match (&r.answer, r.oneway) {
                     (_, true) => c["state"] = json!("sent"),
                     (None, _) => c["state"] = json!("pending"),
@@ -146,7 +152,7 @@ pub(crate) fn dump(engine: u32) -> Value {
                 c
             }).collect::<Vec<_>>(),
             "notices": p.notices.iter().map(|(n, x)| json!({
-                "notice": n, "kind": x.kind, "data": x.data, "tick": x.tick, "time": x.time,
+                "notice": n, "kind": x.kind, "data": x.data.to_json(), "tick": x.tick, "time": x.time,
             })).collect::<Vec<_>>(),
         })
     })

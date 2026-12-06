@@ -50,7 +50,7 @@
 // Exit 1 on a failure (the game failed, a trace that cannot be read), 2 on
 // a usage error.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadNativeHost, native } from "./index.ts";
@@ -59,7 +59,8 @@ import { openAudio } from "./audio.ts";
 import { bundleHash } from "./bundle-hash.ts";
 import { readCommandsFile } from "./commands-file.ts";
 import { nativePlatform, readFake } from "./platform.ts";
-import type { PlatformAnswer, PlatformHost, PlatformLink, PlatformNotice } from "../platform-local.ts";
+import type { PlatformHost } from "../platform-local.ts";
+import type { ServerHost } from "../server-host.ts";
 import { boundHost, createEngine, fixedClock, type Engine, type GameToken } from "../runtime.ts";
 import { og } from "../index.ts";
 import type { LoadCompletion, World, NativeReplayHash, NativeReplayDiff } from "../../types/index.d.ts";
@@ -68,6 +69,27 @@ import { decodeWire, encodeWire } from "../runtime/wire.ts";
 
 /** Fields of a type the hash reads, by type name. */
 type Table = Record<string, string[]>;
+
+/** Authoritative list of valid `og.platform.journal` entry kinds (matches Rust `JOURNAL_KINDS`). */
+export const JOURNAL_KINDS = [
+  "host",
+  "answer",
+  "notice",
+  "shared",
+  "server_host",
+  "server_answer",
+  "server_notice",
+] as const;
+
+export type PlatformHandedKind = (typeof JOURNAL_KINDS)[number];
+
+/** An entry of `og.platform.journal`. */
+export interface PlatformHanded {
+  tick: number;
+  kind: PlatformHandedKind;
+  request: number;
+  value: unknown;
+}
 
 export interface ReplayTrace {
   kind: "og-replay";
@@ -84,392 +106,387 @@ export interface ReplayTrace {
   keyframes: { tick: number; save: string }[];
   /** The journal of host-timed loads (og.load.completions), when recorded. */
   loads?: LoadCompletion[];
-  /** The platform's journal, when recorded. */
-  platform?: PlatformJournal;
+  /** The engine's `og.platform.journal` (all 7 host-input kinds), when recorded. */
+  platform?: PlatformHanded[];
 }
 
-/** Every answer and notice the platform handed the engine, with the tick it was handed at. */
-export interface PlatformJournal {
-  host: string;
-  capabilities: string[];
-  entries: Array<{ tick: number; request: number; answer: PlatformAnswer } | { tick: number; notice: PlatformNotice }>;
-  /** A session's og.platform.journal (--platform-journal): handed back as the engine took it, instead of `entries`. */
-  handed?: PlatformHanded[];
+export interface ReplayJournalAbi {
+  og_platform_set_host(engine: number, info: Uint8Array): void;
+  og_platform_answer(engine: number, request: number, answer: Uint8Array): boolean;
+  og_platform_notify(engine: number, notice: Uint8Array): boolean;
+  og_shared_deliver(engine: number, event: Uint8Array): Uint8Array;
+  og_server_set_host(engine: number, info: Uint8Array): void;
+  og_server_answer(engine: number, request: number, answer: Uint8Array): boolean;
+  og_server_notify(engine: number, notice: Uint8Array): boolean;
 }
 
-/** An entry of og.platform.journal. */
-export interface PlatformHanded {
-  tick: number;
-  kind: "host" | "answer" | "notice";
-  request: number;
-  value: unknown;
-}
-
-const argv = process.argv.slice(2);
-let entry = "";
-let root: string | undefined;
-let content: string | undefined;
-let projectEntry: string | undefined;
-let recordPath: string | undefined;
-let comparePath: string | undefined;
-let commands: string | undefined;
-let ticks: number | undefined;
-let seed: number | undefined;
-let clock: number | undefined;
-let loadsPath: string | undefined;
-let locale: string | undefined;
-let platformFake: string | undefined;
-let platformJournal: string | undefined;
-let keyframeEvery = 30;
-let asJson = false;
-for (let i = 0; i < argv.length; i++) {
-  const a = argv[i]!;
-  const next = () => {
-    const v = argv[++i];
-    if (v === undefined) usage(`${a} needs a value`);
-    return v!;
-  };
-  if (a === "--entry") entry = next();
-  else if (a === "--root") root = resolve(next());
-  else if (a === "--content") content = resolve(next());
-  else if (a === "--project-entry") projectEntry = next();
-  else if (a === "--record") recordPath = resolve(next());
-  else if (a === "--compare") comparePath = resolve(next());
-  else if (a === "--commands") commands = next();
-  else if (a === "--commands-file") commands = readCommandsFile(next());
-  else if (a === "--ticks") ticks = Number(next());
-  else if (a === "--seed") seed = Number(next());
-  else if (a === "--clock") clock = Number(next());
-  else if (a === "--loads") loadsPath = next();
-  else if (a === "--locale") locale = next();
-  else if (a === "--keyframe-every") keyframeEvery = Number(next());
-  else if (a === "--platform-fake") platformFake = resolve(next());
-  else if (a === "--platform-journal") platformJournal = resolve(next());
-  else if (a === "--json") asJson = true;
-  else usage(`unknown argument '${a}'`);
-}
-
-function usage(reason: string): never {
-  process.stderr.write(`og replay: ${reason}\n`);
-  process.exit(2);
-}
-
-function fail(reason: string): never {
-  process.stderr.write(`og replay: ${reason}\n`);
-  process.exit(1);
-}
-
-if (!entry) usage("no game entry: pass --entry <file>");
-if ((recordPath === undefined) === (comparePath === undefined)) usage("pass one of --record <trace.json> or --compare <trace.json>");
-
-let trace: ReplayTrace | undefined;
-if (comparePath) {
-  try {
-    trace = JSON.parse(readFileSync(comparePath, "utf8")) as ReplayTrace;
-  } catch (e) {
-    fail(`${comparePath}: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  if (!trace || trace.kind !== "og-replay"
-    || Object.keys(trace).some(key => !["kind", "engine", "project", "seed", "clock", "locale", "commands", "ticks", "startTick", "table", "hashes", "keyframes", "loads", "platform"].includes(key))
-    || !Array.isArray(trace.hashes) || !Array.isArray(trace.keyframes) || !trace.table || typeof trace.table !== "object") fail(`${comparePath} is not an og replay trace (expected the current trace shape)`);
-  commands = trace!.commands;
-  ticks = trace!.ticks;
-  seed = trace!.seed ?? undefined;
-  clock = trace!.clock ?? undefined;
-  locale = trace!.locale ?? undefined;
-} else {
-  if (commands === undefined) usage("og replay record needs --commands or --commands-file");
-  if (ticks !== undefined && (!Number.isInteger(ticks) || ticks <= 0)) usage("--ticks takes a whole number of fixed steps");
-  if (!Number.isInteger(keyframeEvery) || keyframeEvery <= 0) usage("--keyframe-every takes a whole number of ticks");
-  if (platformFake !== undefined && platformJournal !== undefined) usage("--platform-fake scripts a live platform and --platform-journal replays a recorded one: pass one");
-}
-if (seed !== undefined && (!Number.isInteger(seed) || seed < 0)) usage("--seed takes a whole number");
-if (clock !== undefined && !(Number.isFinite(clock) && clock > 0)) usage("--clock takes UTC milliseconds since 1970, such as 1767225600000");
-
-/** This package's version: the engine the run is on. */
-function engineVersion(): string {
-  const pkg = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json");
-  return (JSON.parse(readFileSync(pkg, "utf8")) as { version: string }).version;
-}
-
-loadNativeHost();
-const extras = native();
-/**
- * The game's code as its bundle holds it: the sha256 of the bundle with what
- * names the machine left out (this package's absolute path in its engine
- * imports, the module-path comments the bundler writes relative to where og
- * ran), so the same game hashes the same in any checkout or install. The
- * imports spell the path as a string literal: on Windows each `\` is doubled,
- * and the rest of the path to the closing quote takes `/` as on POSIX.
- */
-const bundleSha256 = bundleHash(entry);
-const mod = (await import(pathToFileURL(resolve(entry)).href)) as { default?: GameToken };
-if (!mod.default) fail(`${entry} has no default export: export default og.game({ ... })`);
-
-const project = readProject(root);
-const projectId = project?.input.id ?? null;
-
-const created = createEngine(mod.default!, {
-  ...(seed === undefined ? {} : { seed }),
-  ...(root ? { root } : {}),
-  ...(content ? { content } : {}),
-  ...(project === undefined ? {} : { project: project.startup }),
-  ...(locale ? { locale } : {}),
-});
-if (!created.ok) fail(`${entry}: ${created.reason}`);
-const engine: Engine = created.value;
-if (clock !== undefined) engine.setClock(fixedClock(engine, clock));
-function fakeOf() {
-  if (platformFake === undefined) return {};
-  const f = readFake(platformFake);
-  if (!f.ok) fail(`--platform-fake: ${f.reason}`);
-  return f.ok ? f.value : {};
-}
-
-/** The recording's journal, filled by the host `recording` wraps. */
-const journal: PlatformJournal = { host: "none", capabilities: [], entries: [] };
-
-/** `host`, with every answer and notice it hands the engine kept in the journal at the engine's tick. */
-function recording(host: PlatformHost): PlatformHost {
-  journal.host = host.host;
-  journal.capabilities = [...host.capabilities];
-  const keep = (link: PlatformLink): PlatformLink => ({
-    get tick() {
-      return link.tick;
-    },
-    answer: (request, answer) => {
-      journal.entries.push({ tick: link.tick, request, answer });
-      link.answer(request, answer);
-    },
-    notify: (notice) => {
-      journal.entries.push({ tick: link.tick, notice });
-      link.notify(notice);
-    },
-    pause: () => link.pause(),
-    resume: () => link.resume(),
-  });
-  return {
-    host: host.host,
-    capabilities: host.capabilities,
-    time: host.time,
-    handle(calls, answer, link) {
-      // Every host the engine attaches gets a link (runtime.ts pumpPlatform).
-      const l = keep(link!);
-      host.handle(calls, l.answer, l);
-    },
-    poll: (link) => host.poll?.(keep(link)),
-  };
-}
-
-/** The journal as the host: each entry handed back at its tick, an answer once its call was made. */
-function journalHost(j: PlatformJournal): PlatformHost {
-  const asked = new Set<number>();
-  let at = 0;
-  return {
-    host: j.host,
-    capabilities: j.capabilities,
-    handle(calls) {
-      for (const c of calls) asked.add(c.request);
-    },
-    poll(link) {
-      while (at < j.entries.length) {
-        const e = j.entries[at]!;
-        if (e.tick > link.tick || ("request" in e && !asked.has(e.request))) return;
-        if ("request" in e) link.answer(e.request, e.answer);
-        else link.notify(e.notice);
-        at++;
-      }
-    },
-  };
-}
-
-/**
- * A session's og.platform.journal as the host: each entry handed to the engine at its tick as the engine took it
- * (an answer once its call was made), past Engine's timing, so the host's clock and its time reach the world as they
- * did in the session.
- */
-function handedHost(list: readonly PlatformHanded[]): PlatformHost {
-  const asked = new Set<number>();
-  let at = 0;
-  return {
-    host: "journal",
-    capabilities: [],
-    handle(calls) {
-      for (const c of calls) asked.add(c.request);
-    },
-    poll(link) {
-      const abi = boundHost()!.abi;
-      while (at < list.length) {
-        const e = list[at]!;
-        if (e.tick > link.tick || (e.kind === "answer" && !asked.has(e.request))) return;
-        const value = encodeWire(e.value);
-        if (e.kind === "host") abi.og_platform_set_host(engine.id, value);
-        else if (e.kind === "answer") abi.og_platform_answer(engine.id, e.request, value);
-        else abi.og_platform_notify(engine.id, value);
-        at++;
-      }
-    },
-  };
-}
-
-let handed: PlatformHanded[] | undefined = trace?.platform?.handed;
-if (platformJournal !== undefined) {
-  try {
-    handed = JSON.parse(readFileSync(platformJournal, "utf8")) as PlatformHanded[];
-  } catch (e) {
-    fail(`--platform-journal ${platformJournal}: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  if (!Array.isArray(handed)) fail(`--platform-journal ${platformJournal}: expected og.platform.journal's list`);
-}
-
-// Uncooked loads put in place at the ticks the recorded run did (og.load.replayCompletions).
-const loadsJournal = trace?.loads ?? (loadsPath ? (JSON.parse(readFileSync(loadsPath, "utf8")) as ReplayTrace["loads"]) : undefined);
-if (loadsJournal) {
-  const r = og.load.replayCompletions(engine.world as unknown as World, loadsJournal);
-  if (!r.ok) fail(`the loads journal: ${r.reason}`);
-}
-engine.attachPlatform(
-  handed ? handedHost(handed) : trace?.platform ? journalHost(trace.platform) : recording(nativePlatform(undefined, fakeOf(), content)),
-);
-const opened = openAudio(engine.id, "null");
-if (!opened.ok) fail(`audio: ${opened.reason}`);
-const sink = opened.value;
-
-/** The run's log on stderr; the outputs of `screenshot`/`dump_*` steps are not kept. */
-function drain(): void {
-  engine.takeOutputs();
-  for (const l of engine.takeLog()) if (l.warning) process.stderr.write(`WARN tick ${l.tick}: ${l.text}\n`);
-}
-drain();
-
-const scheduled = engine.probe.commands(commands!) as { scheduled: number; untilTick: number; warnings: string[] } | null;
-drain();
-if (!scheduled) fail("--commands: the script is malformed (the reason is above)");
-for (const w of scheduled!.warnings) process.stderr.write(`WARN ${w}\n`);
-
-function hashNow(table: Table | null): NativeReplayHash {
-  const h = decodeWire<Result<NativeReplayHash>>(extras.og_node_replay_hash(engine.id, encodeWire(table)));
-  if (!h.ok) fail(`the world's hash: ${h.reason}`);
-  return h.value;
-}
-
-function snapshot(): string {
-  const save = engine.world.snapshot();
-  if (!save.ok) fail(`the engine refused a snapshot (${save.reason})`);
-  return save.value;
-}
-
-const tickMs = 1000 / engine.rate;
-const table: Table = {};
-const hashTable = trace?.table ?? null;
-const hashes: string[] = [];
-const keyframes: { tick: number; save: string }[] = [];
-const recordedKeyframes = new Map((trace?.keyframes ?? []).map((k) => [k.tick, k.save]));
-let startTick: number | null = null;
-let lastTick = 0;
-let firstDivergentTick: number | null = null;
-let ticksCompared = 0;
-let keyframe: { tick: number; diff: unknown } | null = null;
-const divergentKeyframes: number[] = [];
-
-/** One tick's hash taken: recorded, or compared with the trace's. */
-function take(tick: number): void {
-  if (startTick === null) startTick = tick;
-  if (!trace) {
-    const h = hashNow(null);
-    for (const [name, fields] of Object.entries(h.table!)) table[name] ??= [...fields];
-    hashes.push(h.hash!);
-    return;
-  }
-  const want = trace.hashes[tick - trace.startTick];
-  if (want === undefined) return;
-  const got = hashNow(hashTable).hash;
-  ticksCompared++;
-  const differs = got !== want;
-  if (differs && firstDivergentTick === null) firstDivergentTick = tick;
-  const save = recordedKeyframes.get(tick);
-  if (save !== undefined) {
-    if (differs) divergentKeyframes.push(tick);
-    if (firstDivergentTick !== null && keyframe === null) {
-      const diff = decodeWire<Result<NativeReplayDiff>>(extras.og_node_replay_diff(engine.id, save));
-      if (!diff.ok) fail(`the keyframe diff: ${diff.reason}`);
-      keyframe = { tick, diff: diff.value };
+/** Routes one `og.platform.journal` entry to its exact host ABI symbol; throws on any unknown kind. */
+export function deliverHanded(abi: ReplayJournalAbi, engineId: number, e: PlatformHanded): void {
+  switch (e.kind) {
+    case "host":
+      abi.og_platform_set_host(engineId, encodeWire(e.value));
+      return;
+    case "answer":
+      abi.og_platform_answer(engineId, e.request, encodeWire(e.value));
+      return;
+    case "notice":
+      abi.og_platform_notify(engineId, encodeWire(e.value));
+      return;
+    case "shared": {
+      const r = decodeWire<Result<void>>(abi.og_shared_deliver(engineId, encodeWire(e.value)));
+      if (!r.ok) throw new Error(`og replay: shared journal delivery failed at tick ${e.tick}: ${r.reason}`);
+      return;
+    }
+    case "server_host":
+      abi.og_server_set_host(engineId, encodeWire(e.value));
+      return;
+    case "server_answer":
+      abi.og_server_answer(engineId, e.request, encodeWire(e.value));
+      return;
+    case "server_notice":
+      abi.og_server_notify(engineId, encodeWire(e.value));
+      return;
+    default: {
+      const bad: never = e.kind;
+      throw new Error(`og replay: unknown platform journal kind '${String(bad)}'`);
     }
   }
 }
 
-for (;;) {
-  const answer = engine.frame(tickMs);
-  if (!answer.ok) fail(`the game failed at tick ${lastTick + 1}: ${answer.reason ?? "the frame failed"}`);
-  sink.pump();
-  drain();
-  const tick = answer.tick ?? 0;
-  const stepped = answer.ticks ?? 0;
-  if (stepped > 1) fail(`a frame took ${stepped} ticks: the replay hashes one tick per frame`);
-  if (stepped === 1) {
-    take(tick);
-    lastTick = tick;
-    // The last tick's keyframe is taken once the run ends, below.
-    if (!trace && tick % keyframeEvery === 0) keyframes.push({ tick, save: snapshot() });
+/**
+ * Paired platform and server hosts backed by one `og.platform.journal`: each entry is handed to
+ * the engine at its recorded tick as the engine took it (with `answer` gated on platform requests
+ * and `server_answer` gated on server requests), and the server host replaces default `noServer`
+ * so recorded server calls are never answered `unavailable`.
+ */
+export function createHandedHosts(
+  list: readonly PlatformHanded[],
+  engineId: number,
+  getAbi: () => ReplayJournalAbi = () => boundHost()!.abi,
+): { platform: PlatformHost; server: ServerHost } {
+  const askedPlatform = new Set<number>();
+  const askedServer = new Set<number>();
+  let at = 0;
+
+  function pump(tick: number): void {
+    const abi = getAbi();
+    while (at < list.length) {
+      const e = list[at]!;
+      if (e.tick > tick) return;
+      if (e.kind === "answer" && !askedPlatform.has(e.request)) return;
+      if (e.kind === "server_answer" && !askedServer.has(e.request)) return;
+      deliverHanded(abi, engineId, e);
+      at++;
+    }
   }
-  if (answer.quit) break;
-  if (ticks !== undefined && tick >= ticks) break;
-  if (ticks === undefined && (answer.pending ?? (tick > scheduled!.untilTick ? 0 : 1)) === 0) break;
-}
-sink.close();
 
-if (!trace) {
-  if (keyframes.at(-1)?.tick !== lastTick) keyframes.push({ tick: lastTick, save: snapshot() });
-  const out: ReplayTrace = {
-    kind: "og-replay",
-    engine: engineVersion(),
-    project: { id: projectId, entry: projectEntry ?? entry, bundleSha256 },
-    seed: seed ?? null,
-    clock: clock ?? null,
-    locale: locale ?? null,
-    commands: commands!,
-    ticks: lastTick,
-    startTick: startTick ?? lastTick,
-    table,
-    hashes,
-    keyframes,
-    platform: handed ? { host: "journal", capabilities: [], entries: [], handed } : journal,
-    loads: [...og.load.completions(engine.world as unknown as World)],
+  const platform: PlatformHost = {
+    host: "journal",
+    capabilities: [],
+    handle(calls) {
+      for (const c of calls) askedPlatform.add(c.request);
+    },
+    poll(link) {
+      pump(link.tick);
+    },
   };
-  mkdirSync(dirname(recordPath!), { recursive: true });
-  writeFileSync(recordPath!, JSON.stringify(out) + "\n");
-  const summary = { trace: recordPath!, ticks: lastTick, hashes: hashes.length, keyframes: keyframes.length, engine: out.engine };
-  process.stdout.write(asJson ? JSON.stringify(summary) + "\n" : `recorded ${hashes.length} tick hashes (ticks ${out.startTick}..${lastTick}) and ${keyframes.length} keyframes on engine ${out.engine} into ${recordPath}\n`);
-  process.exit(0);
+
+  const server: ServerHost = {
+    host: "journal",
+    connected: false,
+    handle(calls) {
+      for (const c of calls) askedServer.add(c.request);
+    },
+    poll(link) {
+      pump(link.tick);
+    },
+  };
+
+  return { platform, server };
 }
 
-const t = trace;
-// A replay that stopped before the recording's last tick diverges there.
-if (firstDivergentTick === null && ticksCompared < t.hashes.length) firstDivergentTick = t.startTick + ticksCompared;
-const same = firstDivergentTick === null;
-const report = {
-  same,
-  recorded: { engine: t.engine, ticks: t.ticks },
-  replayed: { engine: engineVersion(), ticks: lastTick },
-  sourceChanged: t.project.bundleSha256 !== bundleSha256,
-  ticksCompared,
-  firstDivergentTick,
-  keyframe,
-  divergentKeyframes,
-};
-if (asJson) process.stdout.write(JSON.stringify(report) + "\n");
-else {
-  const lines = [
-    same
-      ? `same: ${ticksCompared} ticks replayed on engine ${report.replayed.engine} hash as recorded on ${t.engine}`
-      : `diverged at tick ${firstDivergentTick} (${ticksCompared} ticks compared; recorded on ${t.engine}, replayed on ${report.replayed.engine})`,
-  ];
-  if (report.sourceChanged) lines.push("the game's bundle changed since the recording: re-record it");
-  if (divergentKeyframes.length > 0) lines.push(`keyframes that differ: ${divergentKeyframes.join(", ")}`);
-  if (keyframe) lines.push(...describeDiff(keyframe));
-  process.stdout.write(lines.join("\n") + "\n");
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  let entry = "";
+  let root: string | undefined;
+  let content: string | undefined;
+  let projectEntry: string | undefined;
+  let recordPath: string | undefined;
+  let comparePath: string | undefined;
+  let commands: string | undefined;
+  let ticks: number | undefined;
+  let seed: number | undefined;
+  let clock: number | undefined;
+  let loadsPath: string | undefined;
+  let locale: string | undefined;
+  let platformFake: string | undefined;
+  let platformJournal: string | undefined;
+  let keyframeEvery = 30;
+  let asJson = false;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    const next = () => {
+      const v = argv[++i];
+      if (v === undefined) usage(`${a} needs a value`);
+      return v!;
+    };
+    if (a === "--entry") entry = next();
+    else if (a === "--root") root = resolve(next());
+    else if (a === "--content") content = resolve(next());
+    else if (a === "--project-entry") projectEntry = next();
+    else if (a === "--record") recordPath = resolve(next());
+    else if (a === "--compare") comparePath = resolve(next());
+    else if (a === "--commands") commands = next();
+    else if (a === "--commands-file") commands = readCommandsFile(next());
+    else if (a === "--ticks") ticks = Number(next());
+    else if (a === "--seed") seed = Number(next());
+    else if (a === "--clock") clock = Number(next());
+    else if (a === "--loads") loadsPath = next();
+    else if (a === "--locale") locale = next();
+    else if (a === "--keyframe-every") keyframeEvery = Number(next());
+    else if (a === "--platform-fake") platformFake = resolve(next());
+    else if (a === "--platform-journal") platformJournal = resolve(next());
+    else if (a === "--json") asJson = true;
+    else usage(`unknown argument '${a}'`);
+  }
+
+  function usage(reason: string): never {
+    process.stderr.write(`og replay: ${reason}\n`);
+    process.exit(2);
+  }
+
+  function fail(reason: string): never {
+    process.stderr.write(`og replay: ${reason}\n`);
+    process.exit(1);
+  }
+
+  if (!entry) usage("no game entry: pass --entry <file>");
+  if ((recordPath === undefined) === (comparePath === undefined)) usage("pass one of --record <trace.json> or --compare <trace.json>");
+
+  let trace: ReplayTrace | undefined;
+  if (comparePath) {
+    try {
+      trace = JSON.parse(readFileSync(comparePath, "utf8")) as ReplayTrace;
+    } catch (e) {
+      fail(`${comparePath}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!trace || trace.kind !== "og-replay"
+      || Object.keys(trace).some(key => !["kind", "engine", "project", "seed", "clock", "locale", "commands", "ticks", "startTick", "table", "hashes", "keyframes", "loads", "platform"].includes(key))
+      || !Array.isArray(trace.hashes) || !Array.isArray(trace.keyframes) || !trace.table || typeof trace.table !== "object"
+      || (trace.platform !== undefined && !Array.isArray(trace.platform))) fail(`${comparePath} is not an og replay trace (expected the current trace shape)`);
+    commands = trace!.commands;
+    ticks = trace!.ticks;
+    seed = trace!.seed ?? undefined;
+    clock = trace!.clock ?? undefined;
+    locale = trace!.locale ?? undefined;
+  } else {
+    if (commands === undefined) usage("og replay record needs --commands or --commands-file");
+    if (ticks !== undefined && (!Number.isInteger(ticks) || ticks <= 0)) usage("--ticks takes a whole number of fixed steps");
+    if (!Number.isInteger(keyframeEvery) || keyframeEvery <= 0) usage("--keyframe-every takes a whole number of ticks");
+    if (platformFake !== undefined && platformJournal !== undefined) usage("--platform-fake scripts a live platform and --platform-journal replays a recorded one: pass one");
+  }
+  if (seed !== undefined && (!Number.isInteger(seed) || seed < 0)) usage("--seed takes a whole number");
+  if (clock !== undefined && !(Number.isFinite(clock) && clock > 0)) usage("--clock takes UTC milliseconds since 1970, such as 1767225600000");
+
+  /** This package's version: the engine the run is on. */
+  function engineVersion(): string {
+    const pkg = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json");
+    return (JSON.parse(readFileSync(pkg, "utf8")) as { version: string }).version;
+  }
+
+  loadNativeHost();
+  const extras = native();
+  const bundleSha256 = bundleHash(entry);
+  const mod = (await import(pathToFileURL(resolve(entry)).href)) as { default?: GameToken };
+  if (!mod.default) fail(`${entry} has no default export: export default og.game({ ... })`);
+
+  const project = readProject(root);
+  const projectId = project?.input.id ?? null;
+
+  const created = createEngine(mod.default!, {
+    ...(seed === undefined ? {} : { seed }),
+    ...(root ? { root } : {}),
+    ...(content ? { content } : {}),
+    ...(project === undefined ? {} : { project: project.startup }),
+    ...(locale ? { locale } : {}),
+  });
+  if (!created.ok) fail(`${entry}: ${created.reason}`);
+  const engine: Engine = created.value;
+  if (clock !== undefined) engine.setClock(fixedClock(engine, clock));
+  function fakeOf() {
+    if (platformFake === undefined) return {};
+    const f = readFake(platformFake);
+    if (!f.ok) fail(`--platform-fake: ${f.reason}`);
+    return f.ok ? f.value : {};
+  }
+
+  let handed: PlatformHanded[] | undefined = trace?.platform;
+  if (platformJournal !== undefined) {
+    try {
+      handed = JSON.parse(readFileSync(platformJournal, "utf8")) as PlatformHanded[];
+    } catch (e) {
+      fail(`--platform-journal ${platformJournal}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!Array.isArray(handed)) fail(`--platform-journal ${platformJournal}: expected og.platform.journal's list`);
+  }
+
+  // Uncooked loads put in place at the ticks the recorded run did (og.load.replayCompletions).
+  const loadsJournal = trace?.loads ?? (loadsPath ? (JSON.parse(readFileSync(loadsPath, "utf8")) as ReplayTrace["loads"]) : undefined);
+  if (loadsJournal) {
+    const r = og.load.replayCompletions(engine.world as unknown as World, loadsJournal);
+    if (!r.ok) fail(`the loads journal: ${r.reason}`);
+  }
+  if (handed) {
+    const hosts = createHandedHosts(handed, engine.id);
+    engine.attachPlatform(hosts.platform);
+    engine.attachServer(hosts.server);
+  } else {
+    engine.attachPlatform(nativePlatform(undefined, fakeOf(), content));
+  }
+  const opened = openAudio(engine.id, "null");
+  if (!opened.ok) fail(`audio: ${opened.reason}`);
+  const sink = opened.value;
+
+  /** The run's log on stderr; the outputs of `screenshot`/`dump_*` steps are not kept. */
+  function drain(): void {
+    engine.takeOutputs();
+    for (const l of engine.takeLog()) if (l.warning) process.stderr.write(`WARN tick ${l.tick}: ${l.text}\n`);
+  }
+  drain();
+
+  const scheduled = engine.probe.commands(commands!) as { scheduled: number; untilTick: number; warnings: string[] } | null;
+  drain();
+  if (!scheduled) fail("--commands: the script is malformed (the reason is above)");
+  for (const w of scheduled!.warnings) process.stderr.write(`WARN ${w}\n`);
+
+  function hashNow(table: Table | null): NativeReplayHash {
+    const h = decodeWire<Result<NativeReplayHash>>(extras.og_node_replay_hash(engine.id, encodeWire(table)));
+    if (!h.ok) fail(`the world's hash: ${h.reason}`);
+    return h.value;
+  }
+
+  function snapshot(): string {
+    const save = engine.world.snapshot();
+    if (!save.ok) fail(`the engine refused a snapshot (${save.reason})`);
+    return save.value;
+  }
+
+  const tickMs = 1000 / engine.rate;
+  const table: Table = {};
+  const hashTable = trace?.table ?? null;
+  const hashes: string[] = [];
+  const keyframes: { tick: number; save: string }[] = [];
+  const recordedKeyframes = new Map((trace?.keyframes ?? []).map((k) => [k.tick, k.save]));
+  let startTick: number | null = null;
+  let lastTick = 0;
+  let firstDivergentTick: number | null = null;
+  let ticksCompared = 0;
+  let keyframe: { tick: number; diff: unknown } | null = null;
+  const divergentKeyframes: number[] = [];
+
+  /** One tick's hash taken: recorded, or compared with the trace's. */
+  function take(tick: number): void {
+    if (startTick === null) startTick = tick;
+    if (!trace) {
+      const h = hashNow(null);
+      for (const [name, fields] of Object.entries(h.table!)) table[name] ??= [...fields];
+      hashes.push(h.hash!);
+      return;
+    }
+    const want = trace.hashes[tick - trace.startTick];
+    if (want === undefined) return;
+    const got = hashNow(hashTable).hash;
+    ticksCompared++;
+    const differs = got !== want;
+    if (differs && firstDivergentTick === null) firstDivergentTick = tick;
+    const save = recordedKeyframes.get(tick);
+    if (save !== undefined) {
+      if (differs) divergentKeyframes.push(tick);
+      if (firstDivergentTick !== null && keyframe === null) {
+        const diff = decodeWire<Result<NativeReplayDiff>>(extras.og_node_replay_diff(engine.id, save));
+        if (!diff.ok) fail(`the keyframe diff: ${diff.reason}`);
+        keyframe = { tick, diff: diff.value };
+      }
+    }
+  }
+
+  for (;;) {
+    const answer = engine.frame(tickMs);
+    if (!answer.ok) fail(`the game failed at tick ${lastTick + 1}: ${answer.reason ?? "the frame failed"}`);
+    sink.pump();
+    drain();
+    const tick = answer.tick ?? 0;
+    const stepped = answer.ticks ?? 0;
+    if (stepped > 1) fail(`a frame took ${stepped} ticks: the replay hashes one tick per frame`);
+    if (stepped === 1) {
+      take(tick);
+      lastTick = tick;
+      // The last tick's keyframe is taken once the run ends, below.
+      if (!trace && tick % keyframeEvery === 0) keyframes.push({ tick, save: snapshot() });
+    }
+    if (answer.quit) break;
+    if (ticks !== undefined && tick >= ticks) break;
+    if (ticks === undefined && (answer.pending ?? (tick > scheduled!.untilTick ? 0 : 1)) === 0) break;
+  }
+  sink.close();
+
+  if (!trace) {
+    if (keyframes.at(-1)?.tick !== lastTick) keyframes.push({ tick: lastTick, save: snapshot() });
+    const out: ReplayTrace = {
+      kind: "og-replay",
+      engine: engineVersion(),
+      project: { id: projectId, entry: projectEntry ?? entry, bundleSha256 },
+      seed: seed ?? null,
+      clock: clock ?? null,
+      locale: locale ?? null,
+      commands: commands!,
+      ticks: lastTick,
+      startTick: startTick ?? lastTick,
+      table,
+      hashes,
+      keyframes,
+      platform: handed ?? ([...og.platform.journal(engine.world as unknown as World)] as PlatformHanded[]),
+      loads: [...og.load.completions(engine.world as unknown as World)],
+    };
+    mkdirSync(dirname(recordPath!), { recursive: true });
+    writeFileSync(recordPath!, JSON.stringify(out) + "\n");
+    const summary = { trace: recordPath!, ticks: lastTick, hashes: hashes.length, keyframes: keyframes.length, engine: out.engine };
+    process.stdout.write(asJson ? JSON.stringify(summary) + "\n" : `recorded ${hashes.length} tick hashes (ticks ${out.startTick}..${lastTick}) and ${keyframes.length} keyframes on engine ${out.engine} into ${recordPath}\n`);
+    process.exit(0);
+  }
+
+  const t = trace;
+  // A replay that stopped before the recording's last tick diverges there.
+  if (firstDivergentTick === null && ticksCompared < t.hashes.length) firstDivergentTick = t.startTick + ticksCompared;
+  const same = firstDivergentTick === null;
+  const report = {
+    same,
+    recorded: { engine: t.engine, ticks: t.ticks },
+    replayed: { engine: engineVersion(), ticks: lastTick },
+    sourceChanged: t.project.bundleSha256 !== bundleSha256,
+    ticksCompared,
+    firstDivergentTick,
+    keyframe,
+    divergentKeyframes,
+  };
+  if (asJson) process.stdout.write(JSON.stringify(report) + "\n");
+  else {
+    const lines = [
+      same
+        ? `same: ${ticksCompared} ticks replayed on engine ${report.replayed.engine} hash as recorded on ${t.engine}`
+        : `diverged at tick ${firstDivergentTick} (${ticksCompared} ticks compared; recorded on ${t.engine}, replayed on ${report.replayed.engine})`,
+    ];
+    if (report.sourceChanged) lines.push("the game's bundle changed since the recording: re-record it");
+    if (divergentKeyframes.length > 0) lines.push(`keyframes that differ: ${divergentKeyframes.join(", ")}`);
+    if (keyframe) lines.push(...describeDiff(keyframe));
+    process.stdout.write(lines.join("\n") + "\n");
+  }
+  process.exit(same ? 0 : 3);
 }
-process.exit(same ? 0 : 3);
+
+if (import.meta.main) {
+  await main();
+}
 
 /** A few lines naming what the keyframe's diff found. */
 function describeDiff(k: { tick: number; diff: unknown }): string[] {

@@ -230,16 +230,16 @@ pub fn og_shared_take(engine: u32) -> Vec<SharedHostOp> {
 /// `og_shared_deliver`: one event from the host, applied as the next tick
 /// starts and journaled now with the tick it was handed at.
 pub fn og_shared_deliver(engine: u32, event: &[u8]) -> Result<(), String> {
-    let event: SharedHostEvent = wire::decode(Some(event), "event")?;
-    // The journal is an internal document, not an ABI codec. Keep its
-    // credential-free value directly, with binary data as numeric bytes.
-    let mut kept = event.to_json();
-    if let Some(o) = kept.as_object_mut() {
+    let decoded: SharedHostEvent = wire::decode(Some(event), "event")?;
+    // The journal keeps the credential-free WireValue directly so binary
+    // payloads stay Uint8Array losslessly across replays.
+    let mut kept: wire::WireValue = wire::decode(Some(event), "event")?;
+    if let wire::WireValue::Object(ref mut o) = kept {
         // The token is the provider's credential: never kept.
         o.remove("token");
     }
-    crate::host::platform::journal_handed(engine, tick_of(engine), "shared", &kept);
-    with(engine, |s| s.inbox.push(SessionInput::Host(event)));
+    crate::host::platform::journal_handed(engine, tick_of(engine), "shared", 0, &kept);
+    with(engine, |s| s.inbox.push(SessionInput::Host(decoded)));
     Ok(())
 }
 

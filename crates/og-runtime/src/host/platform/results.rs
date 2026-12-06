@@ -1,39 +1,22 @@
 //! What a call came to: its result, the answers still withheld, the host's info and a notice.
 
 use super::*;
-
-/// An answer's or a hello's time: finite UTC milliseconds above 0.
-pub(super) fn time_of(v: &Value) -> Option<f64> {
-    v["time"].as_f64().filter(|t| t.is_finite() && *t > 0.0)
-}
+use serde_json::json;
 
 pub(super) fn result_of(id: u32, r: &Record) -> Option<PlatformResult> {
-    let (answer, tick) = r.answer.as_ref()?;
-    let ok = answer["ok"].as_bool() == Some(true);
-    let error = (!ok).then(|| {
-        let e = &answer["error"];
-        let code = e["code"].as_str().unwrap_or("failed");
-        PlatformError {
-            code: code.to_string(),
-            message: e["message"].as_str().unwrap_or("").to_string(),
-            retryable: e["retryable"]
-                .as_bool()
-                .unwrap_or(RETRYABLE.contains(&code)),
-            revision: e["revision"].as_u64().unwrap_or(0) as u32,
-        }
-    });
+    let a = r.answer.as_ref()?;
     Some(PlatformResult {
         request: id,
         method: r.method.clone(),
-        ok,
-        data: if ok {
-            answer.get("data").cloned().unwrap_or(Value::Null).into()
+        ok: a.ok,
+        data: if a.ok {
+            a.data.clone()
         } else {
-            crate::host::wire::WireValue::Null
+            WireValue::Null
         },
-        error,
-        tick: *tick as u32,
-        time: time_of(answer).unwrap_or(0.0),
+        error: a.error.clone(),
+        tick: a.tick as u32,
+        time: a.time,
     })
 }
 
@@ -117,7 +100,7 @@ pub fn og_platform_notice(world: u32, notice: u32) -> Option<PlatformNoticeData>
         p.notices.get(&notice).map(|n| PlatformNoticeData {
             notice,
             kind: n.kind.clone(),
-            data: n.data.clone().into(),
+            data: n.data.clone(),
             tick: n.tick as u32,
             time: n.time,
         })

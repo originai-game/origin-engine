@@ -6,8 +6,8 @@
 use crate::engine::engine;
 use crate::host::platform::{journal_handed, tick_now, withheld};
 use crate::host::wire::{
-    self, ServerCallKind, ServerError, ServerHostAnswer, ServerHostCall, ServerHostInfo,
-    ServerHostNotice, ServerInfo, ServerNoticeData, ServerResult, ToJson, WireValue,
+    self, ServerCallKind, ServerError, ServerHostAnswer, ServerHostCall, ServerHostError,
+    ServerHostInfo, ServerHostNotice, ServerInfo, ServerNoticeData, ServerResult, WireValue,
 };
 use og_core::IdMap;
 use og_ecs::{SystemDesc, World};
@@ -236,56 +236,100 @@ pub fn og_server_take(engine_id: u32) -> Vec<ServerHostCall> {
     })
 }
 
+fn answer_wire(answer: &ServerHostAnswer) -> WireValue {
+    let mut map = BTreeMap::new();
+    if let Some(ok) = answer.ok {
+        map.insert("ok".into(), WireValue::Bool(ok));
+    }
+    map.insert("data".into(), answer.data.clone());
+    if let Some(e) = &answer.error {
+        let mut em = BTreeMap::new();
+        em.insert("code".into(), WireValue::String(e.code.clone()));
+        em.insert("message".into(), WireValue::String(e.message.clone()));
+        if let Some(r) = e.retryable {
+            em.insert("retryable".into(), WireValue::Bool(r));
+        }
+        map.insert("error".into(), WireValue::Object(em));
+    }
+    if let Some(t) = answer.time {
+        map.insert("time".into(), WireValue::Number(t));
+    }
+    WireValue::Object(map)
+}
+
+fn host_info_wire(info: &ServerHostInfo) -> WireValue {
+    let mut map = BTreeMap::new();
+    map.insert("host".into(), WireValue::String(info.host.clone()));
+    map.insert("connected".into(), WireValue::Bool(info.connected));
+    map.insert("player".into(), WireValue::String(info.player.clone()));
+    map.insert("name".into(), WireValue::String(info.name.clone()));
+    WireValue::Object(map)
+}
+
+fn notice_wire(notice: &ServerHostNotice) -> WireValue {
+    let mut map = BTreeMap::new();
+    map.insert("name".into(), WireValue::String(notice.name.clone()));
+    map.insert("data".into(), notice.data.clone());
+    if let Some(t) = notice.time {
+        map.insert("time".into(), WireValue::Number(t));
+    }
+    WireValue::Object(map)
+}
+
 pub fn og_server_answer(engine_id: u32, request: u32, answer: &[u8]) -> bool {
-    let parsed = if answer.len() > MAX_ANSWER {
-        Answer {
-            ok: false,
+    let applied = if answer.len() > MAX_ANSWER {
+        ServerHostAnswer {
+            ok: Some(false),
             data: WireValue::Null,
-            error: Some(ServerError {
+            error: Some(ServerHostError {
                 code: "too_large".into(),
                 message: format!(
                     "the server answer is {} bytes encoded; at most {MAX_ANSWER}",
                     answer.len()
                 ),
-                retryable: false,
+                retryable: Some(false),
             }),
-            time: 0.0,
-            tick: 0,
+            time: None,
         }
     } else {
         let Ok(decoded) = wire::decode::<ServerHostAnswer>(Some(answer), "server answer") else {
             return false;
         };
-        let Some(ok) = decoded.ok else {
+        if decoded.ok.is_none() {
             return false;
-        };
-        let time = decoded
-            .time
-            .filter(|t| t.is_finite() && *t > 0.0)
-            .unwrap_or(0.0);
-        let error = (!ok).then(|| {
-            let e = decoded.error.unwrap_or_default();
-            let code = if e.code.is_empty() {
-                "failed".to_string()
-            } else {
-                e.code
-            };
-            let retryable = e
-                .retryable
-                .unwrap_or_else(|| RETRYABLE.contains(&code.as_str()));
-            ServerError {
-                code,
-                message: e.message,
-                retryable,
-            }
-        });
-        Answer {
-            ok,
-            data: if ok { decoded.data } else { WireValue::Null },
-            error,
-            time,
-            tick: 0,
         }
+        decoded
+    };
+    let Some(ok) = applied.ok else {
+        return false;
+    };
+    let journal = answer_wire(&applied);
+    let time = applied
+        .time
+        .filter(|t| t.is_finite() && *t > 0.0)
+        .unwrap_or(0.0);
+    let error = (!ok).then(|| {
+        let e = applied.error.unwrap_or_default();
+        let code = if e.code.is_empty() {
+            "failed".to_string()
+        } else {
+            e.code
+        };
+        let retryable = e
+            .retryable
+            .unwrap_or_else(|| RETRYABLE.contains(&code.as_str()));
+        ServerError {
+            code,
+            message: e.message,
+            retryable,
+        }
+    });
+    let parsed = Answer {
+        ok,
+        data: if ok { applied.data } else { WireValue::Null },
+        error,
+        time,
+        tick: 0,
     };
     let tick = tick_now(engine_id).unwrap_or(0);
     let accepted = with(engine_id, |s| {
@@ -296,14 +340,8 @@ pub fn og_server_answer(engine_id: u32, request: u32, answer: &[u8]) -> bool {
         }
         open
     });
-    if accepted && let Ok(decoded) = wire::decode::<ServerHostAnswer>(Some(answer), "server answer")
-    {
-        journal_handed(
-            engine_id,
-            tick,
-            "server_answer",
-            &json!({ "request": request, "answer": decoded.to_json() }),
-        );
+    if accepted {
+        journal_handed(engine_id, tick, "server_answer", request, &journal);
     }
     accepted
 }
@@ -313,14 +351,14 @@ pub fn og_server_set_host(engine_id: u32, info: &[u8]) {
         return;
     };
     let tick = tick_now(engine_id).unwrap_or(0);
-    let journal = info.to_json();
+    let journal = host_info_wire(&info);
     with(engine_id, |s| {
         s.host = Some(info.host);
         s.connected = info.connected;
         s.player = info.player;
         s.name = info.name;
     });
-    journal_handed(engine_id, tick, "server_host", &journal);
+    journal_handed(engine_id, tick, "server_host", 0, &journal);
 }
 
 pub fn og_server_notify(engine_id: u32, notice: &[u8]) -> bool {
@@ -334,9 +372,9 @@ pub fn og_server_notify(engine_id: u32, notice: &[u8]) -> bool {
         return false;
     }
     let tick = tick_now(engine_id).unwrap_or(0);
-    let journal = decoded.to_json();
+    let journal = notice_wire(&decoded);
     with(engine_id, |s| s.notices_in.push(decoded));
-    journal_handed(engine_id, tick, "server_notice", &journal);
+    journal_handed(engine_id, tick, "server_notice", 0, &journal);
     true
 }
 
@@ -415,4 +453,148 @@ pub(crate) fn mount(world: &mut World, mount: crate::engine::Mount<'_>) -> Resul
             Ok(())
         })
         .map_err(|e| e.reason().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::platform::og_platform_journal;
+    use crate::host::wire::encode_value;
+    use crate::{
+        Dispatch, Fetch, Hooks, og_engine_advance, og_engine_create, og_engine_destroy,
+        og_game_game, og_host_begin_bundle, set_hooks,
+    };
+    use serde_json::{Value, json};
+    use std::rc::Rc;
+
+    struct NoHooks;
+    impl Hooks for NoHooks {
+        fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
+            Ok(Value::Null)
+        }
+        fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+            Fetch::Failed(path.into())
+        }
+    }
+
+    fn make_engine() -> u32 {
+        set_hooks(Rc::new(NoHooks));
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&encode_value(&WireValue::from(json!({ "seed": 1 })))));
+        og_engine_create(game, &encode_value(&WireValue::Object(BTreeMap::new()))).unwrap()
+    }
+
+    #[test]
+    fn server_answer_too_large_journals_synthesized_error_with_request_id() {
+        let engine = make_engine();
+        let req = og_server_query(engine, "inventory.get".into(), None).unwrap();
+        let taken = og_server_take(engine);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].request, req);
+
+        // Oversized answer (> MAX_ANSWER) even with non-decodable trailing bytes:
+        // must synthesize too_large AND journal the exact synthesized ServerHostAnswer
+        // with PlatformHanded.request == req.
+        let oversized = vec![0xFFu8; MAX_ANSWER + 17];
+        assert!(og_server_answer(engine, req, &oversized));
+
+        assert!(og_engine_advance(engine, 1).ok);
+        let res = og_server_result(engine, req).unwrap();
+        assert!(!res.ok);
+        let err = res.error.expect("too_large error");
+        assert_eq!(err.code, "too_large");
+        assert!(!err.retryable);
+
+        let journal = og_platform_journal(engine);
+        let entry = journal
+            .iter()
+            .find(|e| e.kind == "server_answer")
+            .expect("server_answer entry must be journaled for too_large");
+        assert_eq!(entry.request, req);
+        let WireValue::Object(ref map) = entry.value else {
+            panic!("expected object value, got {:?}", entry.value);
+        };
+        assert_eq!(map.get("ok"), Some(&WireValue::Bool(false)));
+        let Some(WireValue::Object(emap)) = map.get("error") else {
+            panic!("expected error object, got {:?}", map.get("error"));
+        };
+        assert_eq!(
+            emap.get("code"),
+            Some(&WireValue::String("too_large".into()))
+        );
+        assert_eq!(emap.get("retryable"), Some(&WireValue::Bool(false)));
+
+        og_engine_destroy(engine);
+    }
+
+    #[test]
+    fn server_host_answer_and_notice_journal_lossless_wire_values() {
+        let engine = make_engine();
+        let info = ServerHostInfo {
+            host: "http".into(),
+            connected: true,
+            player: "p-1".into(),
+            name: "Alice".into(),
+        };
+        og_server_set_host(engine, &encode_value(&info));
+
+        let req = og_server_mutate(engine, "chest.open".into(), None).unwrap();
+        let _ = og_server_take(engine);
+
+        let mut payload = BTreeMap::new();
+        payload.insert("bin".into(), WireValue::U8(vec![7, 8, 9]));
+        payload.insert("neg_zero".into(), WireValue::Number(-0.0));
+        let ans = ServerHostAnswer {
+            ok: Some(true),
+            data: WireValue::Object(payload.clone()),
+            error: None,
+            time: Some(1_700_000_001_000.0),
+        };
+        assert!(og_server_answer(engine, req, &encode_value(&ans)));
+
+        let notice = ServerHostNotice {
+            name: "drop".into(),
+            data: WireValue::Object(payload),
+            time: Some(1_700_000_002_000.0),
+        };
+        assert!(og_server_notify(engine, &encode_value(&notice)));
+
+        let journal = og_platform_journal(engine);
+        let sh = journal
+            .iter()
+            .find(|e| e.kind == "server_host")
+            .expect("server_host");
+        assert_eq!(sh.request, 0);
+        let sa = journal
+            .iter()
+            .find(|e| e.kind == "server_answer")
+            .expect("server_answer");
+        assert_eq!(sa.request, req);
+        let WireValue::Object(ref sa_map) = sa.value else {
+            panic!("expected object");
+        };
+        let Some(WireValue::Object(data_map)) = sa_map.get("data") else {
+            panic!("expected data object");
+        };
+        assert_eq!(data_map.get("bin"), Some(&WireValue::U8(vec![7, 8, 9])));
+        match data_map.get("neg_zero") {
+            Some(WireValue::Number(n)) => assert!(*n == 0.0 && n.is_sign_negative()),
+            other => panic!("expected -0.0, got {other:?}"),
+        }
+
+        let sn = journal
+            .iter()
+            .find(|e| e.kind == "server_notice")
+            .expect("server_notice");
+        assert_eq!(sn.request, 0);
+        let WireValue::Object(ref sn_map) = sn.value else {
+            panic!("expected object");
+        };
+        let Some(WireValue::Object(ndata)) = sn_map.get("data") else {
+            panic!("expected notice data object");
+        };
+        assert_eq!(ndata.get("bin"), Some(&WireValue::U8(vec![7, 8, 9])));
+
+        og_engine_destroy(engine);
+    }
 }
