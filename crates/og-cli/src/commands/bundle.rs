@@ -141,31 +141,8 @@ pub fn run(args: &[&str]) -> ExitCode {
         eprintln!("og build: {}", project::NO_ENGINE);
         return ExitCode::FAILURE;
     };
-    if let Some(n) = project::pin_notice(&p, &package) {
-        eprintln!("og build: {n}");
-    }
-    if p.has_assets() {
-        build_trace("cook-start");
-        let cooked = crate::cook::code_graph(&p.entry)
-            .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, false, code));
-        match cooked {
-            Ok(r) => {
-                if !json {
-                    println!("{}", crate::cook::summary(&r));
-                }
-            }
-            Err(e) => {
-                eprintln!("{e}");
-                return ExitCode::FAILURE;
-            }
-        }
-        build_trace("cook-complete");
-    }
-    if check {
-        build_trace("check-start");
-    }
-    if check && let Err(e) = crate::check::require(&p, &package, json) {
-        eprintln!("og build: {e}");
+    if let Err(e) = prepare_web(&p, &package, publish, check, json, "og build") {
+        eprintln!("{e}");
         return ExitCode::FAILURE;
     }
     let out = out.unwrap_or_else(|| p.root.join(&p.out).display().to_string());
@@ -181,6 +158,36 @@ pub fn run(args: &[&str]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Shared preparation for web exports (`og build`, `og run --device`):
+/// engine pin notice, web cook (with `publish` overrides and code graph),
+/// and type/content/style check when `check` is true.
+pub(crate) fn prepare_web(
+    p: &Project,
+    package: &Path,
+    publish: bool,
+    check: bool,
+    json: bool,
+    label: &str,
+) -> Result<(), String> {
+    if let Some(n) = project::pin_notice(p, package) {
+        eprintln!("{label}: {n}");
+    }
+    if p.has_assets() {
+        build_trace("cook-start");
+        let r = crate::cook::code_graph(&p.root)
+            .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, false, code))?;
+        if !json {
+            println!("{}", crate::cook::summary(&r));
+        }
+        build_trace("cook-complete");
+    }
+    if check {
+        build_trace("check-start");
+        crate::check::require(p, package, json).map_err(|e| format!("{label}: {e}"))?;
+    }
+    Ok(())
 }
 
 /// `web-build.ts` writing the export of `p` (cooked already) into `out`,
@@ -205,4 +212,56 @@ pub fn web_build(
         cmd.arg("--publish");
     }
     cmd
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prepare_web_enforces_typecheck_when_requested() {
+        let dir = std::env::temp_dir().join(format!(
+            "og-prepare-web-{}-{}",
+            std::process::id(),
+            std::time::UNIX_EPOCH
+                .elapsed()
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let pkg_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/engine");
+        let pkg_json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(pkg_dir.join("package.json")).unwrap()).unwrap();
+        let version = pkg_json["version"].as_str().unwrap();
+        std::fs::write(
+            dir.join("og-project.json"),
+            format!("{{\"engine\":\"{version}\"}}\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("project.ts"),
+            "import { defineProject } from \"@origingame/engine/author\";\nexport default defineProject({ name: \"PrepTest\", id: \"prep-test\", entry: \"src/main.ts\" });\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("src/main.ts"),
+            "const bad: number = \"not-a-number\";\nexport default bad;\n",
+        )
+        .unwrap();
+
+        let p = Project::open(&dir).expect("temp project opens");
+        // Without check (and with no assets/), prepare_web succeeds.
+        prepare_web(&p, &pkg_dir, false, false, true, "og build")
+            .expect("prepare_web without check succeeds");
+        // With check = true (as `og build --publish` and `og run --device` require),
+        // prepare_web rejects the broken TypeScript file with the caller's label.
+        let err = prepare_web(&p, &pkg_dir, true, true, true, "og run --device")
+            .expect_err("prepare_web with check=true must fail on type error");
+        assert!(
+            err.starts_with("og run --device: "),
+            "expected label prefix, got: {err}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

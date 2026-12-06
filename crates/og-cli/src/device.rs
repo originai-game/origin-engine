@@ -70,9 +70,8 @@ pub fn run(project: &str, out: Option<&str>, port: Option<&str>, a: &DeviceArgs)
             return ExitCode::FAILURE;
         }
     }
-    if p.has_assets()
-        && let Err(e) = crate::cook::cook(&p.root, 0, true)
-    {
+    let json = a.forward.iter().any(|arg| arg == "--json");
+    if let Err(e) = crate::bundle::prepare_web(&p, &package, true, true, json, "og run --device") {
         eprintln!("{e}");
         return ExitCode::FAILURE;
     }

@@ -178,7 +178,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
-    let mut skipped = 0;
+    let mut counts = SuiteAccounting::default();
     if let Some(base) = affected {
         #[derive(serde::Deserialize)]
         struct Selection {
@@ -208,15 +208,12 @@ pub fn run(args: &[&str]) -> ExitCode {
         let total = unit.len() + playtests.len();
         unit.retain(|file| selection.selected.contains(file));
         playtests.retain(|file| selection.selected.contains(file));
-        skipped = total - unit.len() - playtests.len();
+        counts.skip(total - unit.len() - playtests.len());
         eprintln!(
-            "og test: {skipped} unaffected suite(s) skipped: {}",
-            selection.reason
+            "og test: {} unaffected suite(s) skipped: {}",
+            counts.skipped, selection.reason
         );
     }
-    let mut failed = 0;
-    let mut unchecked = 0;
-    let mut unchecked_suites = 0;
     let mut adapter_errors = std::collections::BTreeSet::new();
     // --no-check skips types, never freshness (unit tests can read cooked data too).
     if p.has_assets()
@@ -230,13 +227,13 @@ pub fn run(args: &[&str]) -> ExitCode {
             Ok(r) => {
                 if !r.ok() {
                     eprintln!("og test: {}", crate::check::refusal(&r));
-                    failed += 1;
+                    counts.record_check_failure();
                 }
                 Some(Ok(r))
             }
             Err(e) => {
                 eprintln!("og test: {e}");
-                failed += 1;
+                counts.record_check_failure();
                 Some(Err(e))
             }
         }
@@ -269,8 +266,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             })
             .status()
         {
-            Ok(s) if s.success() => {}
-            Ok(_) => failed += 1,
+            Ok(s) => counts.record_unit(s.success()),
             Err(e) => {
                 eprintln!("og test: {} ({e})", project::NO_BUN);
                 return ExitCode::FAILURE;
@@ -278,6 +274,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         }
     }
     if !playtests.is_empty() && check_failed {
+        counts.skip(playtests.len());
         say(format!(
             "og test: the {} playtest(s) did not run: the type check failed",
             playtests.len()
@@ -327,37 +324,38 @@ pub fn run(args: &[&str]) -> ExitCode {
             parallel(&playtests, jobs, command)
         };
         for (i, status) in statuses.iter().enumerate() {
-            match status {
-                Ok(true) => {}
-                Ok(false) => failed += 1,
+            let suite_ok = match status {
+                Ok(ok) => *ok,
                 Err(e) => {
                     eprintln!("og test: {} ({e})", project::NO_BUN);
                     let _ = std::fs::remove_dir_all(&results);
                     return ExitCode::FAILURE;
                 }
-            }
+            };
+            let mut suite_unchecked = 0;
             if let Ok(bytes) = std::fs::read(results.join(format!("{i}.json")))
                 && let Ok(result) = serde_json::from_slice::<serde_json::Value>(&bytes)
             {
-                let count = result["uncheckedCount"]
+                suite_unchecked = result["uncheckedCount"]
                     .as_u64()
                     .map(|n| n as usize)
                     .unwrap_or_else(|| result["unchecked"].as_array().map_or(0, Vec::len));
-                unchecked += count;
-                if count > 0 && matches!(status, Ok(true)) {
-                    unchecked_suites += 1;
-                }
                 if let Some(errors) = result["adapterErrors"].as_array() {
                     adapter_errors
                         .extend(errors.iter().filter_map(|v| v.as_str().map(str::to_owned)));
                 }
             }
+            counts.record_playtest(suite_ok, suite_unchecked);
         }
         let _ = std::fs::remove_dir_all(&results);
     }
-    let total = usize::from(!unit.is_empty()) + playtests.len() + usize::from(check_failed);
-    let passed = total - failed - unchecked_suites;
-    let ok = failed == 0 && (!require_checked || unchecked == 0);
+    let total = counts.total();
+    let passed = counts.passed;
+    let failed = counts.failed;
+    let unchecked_suites = counts.unchecked_suites;
+    let unchecked = counts.unchecked;
+    let skipped = counts.skipped;
+    let ok = counts.ok(require_checked);
     if json {
         println!(
             "{}",
@@ -427,4 +425,114 @@ fn parallel(
         }
     });
     statuses
+}
+
+/// Direct suite-level accounting for `og test` and its `--json` summary contract.
+#[derive(Default, Debug, PartialEq, Eq)]
+struct SuiteAccounting {
+    passed: usize,
+    failed: usize,
+    unchecked_suites: usize,
+    unchecked: usize,
+    skipped: usize,
+}
+
+impl SuiteAccounting {
+    fn record_check_failure(&mut self) {
+        self.failed += 1;
+    }
+
+    fn record_unit(&mut self, ok: bool) {
+        if ok {
+            self.passed += 1;
+        } else {
+            self.failed += 1;
+        }
+    }
+
+    fn record_playtest(&mut self, ok: bool, unchecked_count: usize) {
+        self.unchecked += unchecked_count;
+        if !ok {
+            self.failed += 1;
+        } else if unchecked_count > 0 {
+            self.unchecked_suites += 1;
+        } else {
+            self.passed += 1;
+        }
+    }
+
+    fn skip(&mut self, count: usize) {
+        self.skipped += count;
+    }
+
+    fn total(&self) -> usize {
+        self.passed + self.failed + self.unchecked_suites
+    }
+
+    fn ok(&self, require_checked: bool) -> bool {
+        self.failed == 0 && (!require_checked || self.unchecked == 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SuiteAccounting;
+
+    #[test]
+    fn check_failure_marks_unrun_playtests_skipped_never_passed() {
+        let mut counts = SuiteAccounting::default();
+        counts.record_check_failure();
+        counts.record_unit(true);
+        counts.skip(3); // 3 playtests did not run because type check failed
+        assert_eq!(counts.passed, 1);
+        assert_eq!(counts.failed, 1);
+        assert_eq!(counts.unchecked_suites, 0);
+        assert_eq!(counts.skipped, 3);
+        assert_eq!(counts.total(), 2);
+        assert_eq!(
+            counts.total(),
+            counts.passed + counts.failed + counts.unchecked_suites
+        );
+        assert!(!counts.ok(false));
+    }
+
+    #[test]
+    fn check_failure_with_only_playtests_reports_zero_passed() {
+        let mut counts = SuiteAccounting::default();
+        counts.record_check_failure();
+        counts.skip(4);
+        assert_eq!(counts.passed, 0);
+        assert_eq!(counts.failed, 1);
+        assert_eq!(counts.skipped, 4);
+        assert_eq!(counts.total(), 1);
+        assert!(!counts.ok(false));
+    }
+
+    #[test]
+    fn playtests_classify_into_passed_failed_and_unchecked_suites() {
+        let mut counts = SuiteAccounting::default();
+        counts.skip(2); // skipped via --affected
+        counts.record_unit(true);
+        counts.record_playtest(true, 0);
+        counts.record_playtest(true, 3);
+        counts.record_playtest(false, 2);
+        assert_eq!(counts.passed, 2);
+        assert_eq!(counts.failed, 1);
+        assert_eq!(counts.unchecked_suites, 1);
+        assert_eq!(counts.unchecked, 5);
+        assert_eq!(counts.skipped, 2);
+        assert_eq!(counts.total(), 4);
+        assert!(!counts.ok(false));
+    }
+
+    #[test]
+    fn unchecked_suites_respect_require_checked_flag() {
+        let mut counts = SuiteAccounting::default();
+        counts.record_playtest(true, 2);
+        assert_eq!(counts.passed, 0);
+        assert_eq!(counts.unchecked_suites, 1);
+        assert_eq!(counts.total(), 1);
+        assert!(counts.ok(false));
+        assert!(!counts.ok(true));
+    }
 }
