@@ -51,88 +51,99 @@ fn read_value(r: &mut ByteReader<'_>) -> Result<Value> {
 }
 
 impl StateBlock for AiBlock {
-    fn save(&self, o: &mut Vec<u8>) {
-        let st = lock(&self.0.state);
-        let mut w = ByteWriter::new(o);
-        w.u32(st.mems.len() as u32);
-        for (k, m) in &st.mems {
-            w.u64(*k);
-            w.u64(m.behaviour);
-            w.bool(m.started);
-            w.bool(m.entered);
-            w.u32(m.state);
-            w.u64(m.state_since);
-            w.u32(m.nodes.len() as u32);
-            for n in &m.nodes {
-                w.bool(n.running);
-                w.u32(n.index);
-                w.u32(n.count);
-                w.u64(n.since);
-                w.u64(n.until);
-                w.vec3(n.point);
-            }
-            w.u32(m.keys.len() as u32);
-            for (k, v) in &m.keys {
-                w.str(k);
-                put_value(&mut w, *v);
-            }
-            w.vec3(m.home);
-            w.f32(m.base_speed);
-            w.u32(m.leaf);
-            w.u32(m.status);
-            w.u32(m.path.len() as u32);
-            for p in &m.path {
-                w.u32(*p);
-            }
-        }
-        for map in [&st.seen_tick, &st.heard_tick] {
-            w.u32(map.len() as u32);
-            for (k, v) in map {
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let mut buf = Vec::new();
+        let write_into = |o: &mut Vec<u8>| {
+            let st = lock(&self.0.state);
+            let mut w = ByteWriter::new(o);
+            w.u32(st.mems.len() as u32);
+            for (k, m) in &st.mems {
                 w.u64(*k);
-                w.u64(*v);
-            }
-        }
-        w.u32(st.forward.len() as u32);
-        for (k, v) in &st.forward {
-            w.u64(*k);
-            w.vec3(*v);
-        }
-        w.u32(st.noises.len() as u32);
-        for n in &st.noises {
-            w.vec3(n.position);
-            w.f32(n.loudness);
-            w.u64(n.source);
-        }
-        // The trailer (og_ecs::trailer), written only when a section has
-        // something: tag 1, game actions the game finished that have not
-        // answered yet.
-        let pending: Vec<(&u64, &AgentMem)> = st
-            .mems
-            .iter()
-            .filter(|(_, m)| !m.results.is_empty())
-            .collect();
-        let mut sections = Vec::new();
-        if !pending.is_empty() {
-            let mut b = Vec::new();
-            let mut bw = ByteWriter::new(&mut b);
-            bw.u32(pending.len() as u32);
-            for (k, m) in pending {
-                bw.u64(*k);
-                bw.u32(m.results.len() as u32);
-                for (node, ok) in &m.results {
-                    bw.u32(*node);
-                    bw.bool(*ok);
+                w.u64(m.behaviour);
+                w.bool(m.started);
+                w.bool(m.entered);
+                w.u32(m.state);
+                w.u64(m.state_since);
+                w.u32(m.nodes.len() as u32);
+                for n in &m.nodes {
+                    w.bool(n.running);
+                    w.u32(n.index);
+                    w.u32(n.count);
+                    w.u64(n.since);
+                    w.u64(n.until);
+                    w.vec3(n.point);
+                }
+                w.u32(m.keys.len() as u32);
+                for (k, v) in &m.keys {
+                    w.str(k);
+                    put_value(&mut w, *v);
+                }
+                w.vec3(m.home);
+                w.f32(m.base_speed);
+                w.u32(m.leaf);
+                w.u32(m.status);
+                w.u32(m.path.len() as u32);
+                for p in &m.path {
+                    w.u32(*p);
                 }
             }
-            sections.push((TAG_RESULTS, b));
-        }
-        if st.origin != Vec3::ZERO {
-            let mut b = Vec::new();
-            let mut bw = ByteWriter::new(&mut b);
-            bw.vec3(st.origin);
-            sections.push((TAG_ORIGIN, b));
-        }
-        og_ecs::trailer::write(o, &sections);
+            for map in [&st.seen_tick, &st.heard_tick] {
+                w.u32(map.len() as u32);
+                for (k, v) in map {
+                    w.u64(*k);
+                    w.u64(*v);
+                }
+            }
+            w.u32(st.forward.len() as u32);
+            for (k, v) in &st.forward {
+                w.u64(*k);
+                w.vec3(*v);
+            }
+            w.u32(st.noises.len() as u32);
+            for n in &st.noises {
+                w.vec3(n.position);
+                w.f32(n.loudness);
+                w.u64(n.source);
+            }
+            // The trailer (og_ecs::trailer), written only when a section has
+            // something: tag 1, game actions the game finished that have not
+            // answered yet.
+            let pending: Vec<(&u64, &AgentMem)> = st
+                .mems
+                .iter()
+                .filter(|(_, m)| !m.results.is_empty())
+                .collect();
+            let mut sections = Vec::new();
+            if !pending.is_empty() {
+                let mut b = Vec::new();
+                let mut bw = ByteWriter::new(&mut b);
+                bw.u32(pending.len() as u32);
+                for (k, m) in pending {
+                    bw.u64(*k);
+                    bw.u32(m.results.len() as u32);
+                    for (node, ok) in &m.results {
+                        bw.u32(*node);
+                        bw.bool(*ok);
+                    }
+                }
+                sections.push((TAG_RESULTS, b));
+            }
+            if st.origin != Vec3::ZERO {
+                let mut b = Vec::new();
+                let mut bw = ByteWriter::new(&mut b);
+                bw.vec3(st.origin);
+                sections.push((TAG_ORIGIN, b));
+            }
+            og_ecs::trailer::write(o, &sections);
+        };
+        write_into(&mut buf);
+        writer
+            .write_all(&buf)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Box<dyn Any + Send>> {

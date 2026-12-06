@@ -277,20 +277,31 @@ pub(crate) fn rail_nearest(p: &[Vec3], target: Vec3) -> Vec3 {
 pub(super) struct CameraBlock(pub(super) Arc<Mutex<FeelShared>>);
 
 impl StateBlock for CameraBlock {
-    fn save(&self, out: &mut Vec<u8>) {
-        let sh = lock(&self.0);
-        out.extend_from_slice(&(sh.camera_ops.len() as u32).to_le_bytes());
-        for op in &sh.camera_ops {
-            let (k, v) = match *op {
-                CameraOp::Shake(t) => (0u32, Vec3::new(t, 0.0, 0.0)),
-                CameraOp::Punch(p) => (1, Vec3::new(p, 0.0, 0.0)),
-                CameraOp::Kick(v) => (2, v),
-            };
-            out.extend_from_slice(&k.to_le_bytes());
-            for x in v.to_array() {
-                out.extend_from_slice(&x.to_le_bytes());
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let mut buf = Vec::new();
+        let write_into = |out: &mut Vec<u8>| {
+            let sh = lock(&self.0);
+            out.extend_from_slice(&(sh.camera_ops.len() as u32).to_le_bytes());
+            for op in &sh.camera_ops {
+                let (k, v) = match *op {
+                    CameraOp::Shake(t) => (0u32, Vec3::new(t, 0.0, 0.0)),
+                    CameraOp::Punch(p) => (1, Vec3::new(p, 0.0, 0.0)),
+                    CameraOp::Kick(v) => (2, v),
+                };
+                out.extend_from_slice(&k.to_le_bytes());
+                for x in v.to_array() {
+                    out.extend_from_slice(&x.to_le_bytes());
+                }
             }
-        }
+        };
+        write_into(&mut buf);
+        writer
+            .write_all(&buf)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
 
     fn decode(&self, bytes: &[u8]) -> og_core::Result<Box<dyn Any + Send>> {

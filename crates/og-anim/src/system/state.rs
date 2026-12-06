@@ -439,9 +439,20 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
 }
 
 impl StateBlock for AnimState {
-    fn save(&self, out: &mut Vec<u8>) {
-        let sh = lock(&self.0);
-        encode(&sh.states, &sh.locks, &sh.springs, out);
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let mut buf = Vec::new();
+        let write_into = |out: &mut Vec<u8>| {
+            let sh = lock(&self.0);
+            encode(&sh.states, &sh.locks, &sh.springs, out);
+        };
+        write_into(&mut buf);
+        writer
+            .write_all(&buf)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Box<dyn Any + Send>> {

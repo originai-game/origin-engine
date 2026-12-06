@@ -81,35 +81,46 @@ pub(super) fn sprite_system(
 pub(super) struct SpriteBlock(pub(super) Arc<Mutex<FeelShared>>);
 
 impl StateBlock for SpriteBlock {
-    fn save(&self, out: &mut Vec<u8>) {
-        let sh = lock(&self.0);
-        let u32_ = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
-        let f32_ = |out: &mut Vec<u8>, v: f32| out.extend_from_slice(&v.to_le_bytes());
-        u32_(out, sh.ghosts.len() as u32);
-        for (k, list) in &sh.ghosts {
-            out.extend_from_slice(&k.to_le_bytes());
-            u32_(out, list.len() as u32);
-            for g in list {
-                for x in g.position.to_array() {
-                    f32_(out, x);
-                }
-                f32_(out, g.rotation);
-                f32_(out, g.scale.x);
-                f32_(out, g.scale.y);
-                out.extend_from_slice(&g.sheet.to_le_bytes());
-                u32_(out, g.clip);
-                u32_(out, g.frame);
-                u32_(out, u32::from(g.flip));
-                out.extend_from_slice(&g.tick.to_le_bytes());
-            }
-        }
-        for map in [&sh.squash, &sh.flash] {
-            u32_(out, map.len() as u32);
-            for (k, v) in map {
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let mut buf = Vec::new();
+        let write_into = |out: &mut Vec<u8>| {
+            let sh = lock(&self.0);
+            let u32_ = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
+            let f32_ = |out: &mut Vec<u8>, v: f32| out.extend_from_slice(&v.to_le_bytes());
+            u32_(out, sh.ghosts.len() as u32);
+            for (k, list) in &sh.ghosts {
                 out.extend_from_slice(&k.to_le_bytes());
-                out.extend_from_slice(&v.to_le_bytes());
+                u32_(out, list.len() as u32);
+                for g in list {
+                    for x in g.position.to_array() {
+                        f32_(out, x);
+                    }
+                    f32_(out, g.rotation);
+                    f32_(out, g.scale.x);
+                    f32_(out, g.scale.y);
+                    out.extend_from_slice(&g.sheet.to_le_bytes());
+                    u32_(out, g.clip);
+                    u32_(out, g.frame);
+                    u32_(out, u32::from(g.flip));
+                    out.extend_from_slice(&g.tick.to_le_bytes());
+                }
             }
-        }
+            for map in [&sh.squash, &sh.flash] {
+                u32_(out, map.len() as u32);
+                for (k, v) in map {
+                    out.extend_from_slice(&k.to_le_bytes());
+                    out.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+        };
+        write_into(&mut buf);
+        writer
+            .write_all(&buf)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
 
     fn decode(&self, bytes: &[u8]) -> og_core::Result<Box<dyn Any + Send>> {

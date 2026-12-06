@@ -3,7 +3,7 @@
 //! [`Reflect`]; hosts register a layout by schema (by name).
 
 use og_core::reflect::{FieldType, Layout, Reflect, Schema};
-use og_core::{Error, ErrorKind, Result};
+use og_core::{Error, ErrorKind, Result, StateScope};
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, HashMap};
 
@@ -37,6 +37,7 @@ pub(crate) type AnyValue = Box<dyn Any + Send>;
 pub(crate) struct RustType {
     pub decode: fn(&Layout, &[u8]) -> Result<AnyValue>,
     pub encode: fn(&Layout, &(dyn Any + Send)) -> Result<Vec<u8>>,
+    pub encode_into: fn(&Layout, &(dyn Any + Send), &mut [u8]) -> Result<()>,
 }
 
 fn decode_any<T: Reflect>(layout: &Layout, bytes: &[u8]) -> Result<AnyValue> {
@@ -50,10 +51,22 @@ fn encode_any<T: Reflect>(layout: &Layout, value: &(dyn Any + Send)) -> Result<V
     layout.encode(value)
 }
 
+fn encode_any_into<T: Reflect>(
+    layout: &Layout,
+    value: &(dyn Any + Send),
+    dst: &mut [u8],
+) -> Result<()> {
+    let value = value
+        .downcast_ref::<T>()
+        .ok_or_else(|| Error::new(ErrorKind::Invalid, format!("value is not a {}", T::NAME)))?;
+    layout.encode_into(value, dst)
+}
+
 pub(crate) struct TypeInfo {
     pub schema: Schema,
     pub layout: Layout,
     pub layout_hash: u64,
+    pub scope: StateScope,
     pub rust: Option<RustType>,
     /// Whether the schema has bool, enum or string fields, whose packed
     /// bytes are checked on the way in.
@@ -80,6 +93,16 @@ impl Registry {
         &self.info(id).schema.name
     }
 
+    pub fn scope(&self, id: SchemaId) -> StateScope {
+        self.info(id).scope
+    }
+
+    pub fn set_scope(&mut self, id: SchemaId, scope: StateScope) -> Result<()> {
+        self.check(id)?;
+        self.types[id.0 as usize].scope = scope;
+        Ok(())
+    }
+
     pub fn check(&self, id: SchemaId) -> Result<()> {
         if (id.0 as usize) < self.types.len() {
             Ok(())
@@ -91,9 +114,14 @@ impl Registry {
         }
     }
 
-    /// Registers a schema. Returns the id and whether it is new. A name that
-    /// is already registered with the same layout returns the existing id.
-    pub fn register_schema(&mut self, schema: Schema) -> Result<(SchemaId, bool)> {
+    /// Registers a schema with an explicit [`StateScope`]. Returns the id and
+    /// whether it is new. A name already registered with the same layout returns
+    /// the existing id.
+    pub fn register_schema_scoped(
+        &mut self,
+        schema: Schema,
+        scope: StateScope,
+    ) -> Result<(SchemaId, bool)> {
         schema.validate()?;
         let hash = schema.layout_hash();
         if let Some(&id) = self.by_name.get(&schema.name) {
@@ -113,6 +141,7 @@ impl Registry {
         self.types.push(TypeInfo {
             layout: Layout::of(&schema),
             layout_hash: hash,
+            scope,
             checked: schema.fields.iter().any(|f| f.ty.is_checked()),
             schema,
             rust: None,
@@ -120,19 +149,13 @@ impl Registry {
         Ok((id, true))
     }
 
-    /// Registers a Rust type (idempotent). A host schema of the same name and
-    /// layout is adopted by the Rust type.
-    ///
-    /// Another Rust type of the same name and layout (a module's mirror of
-    /// another module's component) shares the schema: components of either type are the same rows. A typed resource
-    /// keeps the first type's value; reading or writing it through the other
-    /// type is refused as a missing resource or a type mismatch.
-    pub fn register<T: Reflect>(&mut self) -> Result<(SchemaId, bool)> {
+    /// Registers a Rust type (idempotent) with an explicit [`StateScope`].
+    pub fn register_scoped<T: Reflect>(&mut self, scope: StateScope) -> Result<(SchemaId, bool)> {
         if let Some(&id) = self.by_type.get(&TypeId::of::<T>()) {
             return Ok((id, false));
         }
         let schema = T::schema();
-        let (id, new) = self.register_schema(schema)?;
+        let (id, new) = self.register_schema_scoped(schema, scope)?;
         let info = &mut self.types[id.0 as usize];
         // A derive that disagrees with its own schema is caught here, once.
         let probe = T::read_fields(&mut |_, buf| buf.fill(0));
@@ -144,6 +167,7 @@ impl Registry {
         info.rust = Some(RustType {
             decode: decode_any::<T>,
             encode: encode_any::<T>,
+            encode_into: encode_any_into::<T>,
         });
         self.by_type.insert(TypeId::of::<T>(), id);
         Ok((id, new))

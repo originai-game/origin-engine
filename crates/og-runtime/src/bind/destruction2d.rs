@@ -193,12 +193,23 @@ struct Block(Arc<Mutex<Shared>>);
 const MAGIC: &[u8; 8] = b"DESTR2DS";
 
 impl StateBlock for Block {
-    fn save(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(MAGIC);
-        out.extend(
-            bincode::serialize(&lock(&self.0).state)
-                .expect("the og.destruction2d state serialises"),
-        );
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let mut buf = Vec::new();
+        let write_into = |out: &mut Vec<u8>| {
+            out.extend_from_slice(MAGIC);
+            out.extend(
+                bincode::serialize(&lock(&self.0).state)
+                    .expect("the og.destruction2d state serialises"),
+            );
+        };
+        write_into(&mut buf);
+        writer
+            .write_all(&buf)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
     fn decode(&self, bytes: &[u8]) -> og_core::Result<Box<dyn Any + Send>> {
         let rest = bytes

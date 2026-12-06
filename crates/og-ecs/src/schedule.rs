@@ -396,7 +396,7 @@ impl<'w> SystemContext<'w> {
         let id = self.world.id::<og_core::TimeGroups>()?;
         let cell = self.world.resource_cell(id)?;
         let mut value = cell
-            .try_borrow_mut()
+            .try_borrow_mut(self.world.write_clock.next())
             .map_err(|_| crate::world::busy(name))?;
         match &mut *value {
             crate::world::ResourceValue::Typed(b) => {
@@ -425,7 +425,7 @@ impl<'w> SystemContext<'w> {
         let name = og_core::TimeScale::NAME;
         let cell = self.world.resource_cell(self.world.scale_id)?;
         let mut value = cell
-            .try_borrow_mut()
+            .try_borrow_mut(self.world.write_clock.next())
             .map_err(|_| crate::world::busy(name))?;
         match &mut *value {
             crate::world::ResourceValue::Typed(b) => match b.downcast_mut::<og_core::TimeScale>() {
@@ -585,7 +585,7 @@ impl<'w> SystemContext<'w> {
         self.require(id, true)?;
         let cell = self.world.resource_cell(id)?;
         let value = cell
-            .try_borrow_mut()
+            .try_borrow_mut(self.world.write_clock.next())
             .map_err(|_| crate::world::busy(T::NAME))?;
         RefMut::filter_map(value, |v| match v {
             ResourceValue::Typed(b) => b.downcast_mut::<T>(),
@@ -764,7 +764,9 @@ impl<'w> SystemContext<'w> {
         registry.check_value(id, bytes)?;
         let name = registry.name(id);
         let cell = self.world.resource_cell(id)?;
-        let mut value = cell.try_borrow_mut().map_err(|_| busy(name))?;
+        let mut value = cell
+            .try_borrow_mut(self.world.write_clock.next())
+            .map_err(|_| busy(name))?;
         let info = registry.info(id);
         *value = match &info.rust {
             Some(rust) => ResourceValue::Typed((rust.decode)(&info.layout, bytes)?),

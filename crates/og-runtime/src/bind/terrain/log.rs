@@ -104,13 +104,24 @@ fn take_str(bytes: &[u8], at: &mut usize) -> Option<String> {
 }
 
 impl og_ecs::StateBlock for TerrainBlock {
-    fn save(&self, out: &mut Vec<u8>) {
-        let log = self.0.lock().expect("the edit log");
-        out.extend_from_slice(&(log.edits.len() as u32).to_le_bytes());
-        for (id, brush) in &log.edits {
-            put_str(out, id);
-            put_str(out, brush);
-        }
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let mut buf = Vec::new();
+        let write_into = |out: &mut Vec<u8>| {
+            let log = self.0.lock().expect("the edit log");
+            out.extend_from_slice(&(log.edits.len() as u32).to_le_bytes());
+            for (id, brush) in &log.edits {
+                put_str(out, id);
+                put_str(out, brush);
+            }
+        };
+        write_into(&mut buf);
+        writer
+            .write_all(&buf)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
 
     fn decode(&self, bytes: &[u8]) -> og_core::Result<Box<dyn std::any::Any + Send>> {

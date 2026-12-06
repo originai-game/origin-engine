@@ -201,9 +201,27 @@ impl World {
                 };
                 let ty = self.registry.info(f.schema).layout.field_type(f.field);
                 let size = ty.size();
-                shift_column(arch.columns[c].get_mut().bytes_mut(), size, ty, &f.space, d);
-                if let Some(t) = &mut arch.ticks[position] {
-                    shift_column(&mut t.shadow[f.field], size, ty, &f.space, d);
+                let stamp = self.write_clock.next();
+                shift_column(
+                    arch.columns[c].get_mut().bytes_mut(stamp),
+                    size,
+                    ty,
+                    &f.space,
+                    d,
+                );
+                if arch.ticks[position].is_some() {
+                    let rows = arch.len();
+                    let hashes: Vec<u64> = (0..rows)
+                        .map(|r| arch.compute_row_hash(position, r, false))
+                        .collect();
+                    let last_written: Vec<u64> = arch
+                        .columns_of(position)
+                        .map(|col_idx| arch.columns[col_idx].get_mut().written())
+                        .collect();
+                    if let Some(t) = &mut arch.ticks[position] {
+                        t.row_hashes = hashes;
+                        t.last_written = last_written;
+                    }
                 }
             }
         }
@@ -215,7 +233,7 @@ impl World {
             let range = info.layout.range(f.field);
             let ty = info.layout.field_type(f.field);
             if let Some(cell) = self.resources[f.schema.0 as usize].as_mut() {
-                let value = cell.get_mut();
+                let value = cell.get_mut(self.write_clock.next());
                 let mut bytes = crate::world::resource_to_bytes(&self.registry, f.schema, value)?;
                 shift_value(&mut bytes[range.clone()], ty, &f.space, d);
                 *value = match &info.rust {

@@ -4,26 +4,15 @@
 //! Each column is a 16-byte-aligned byte buffer of `rows × field size`, so a
 //! field can be viewed as `&[f32]`, `&[Vec3]`, `&[Quat]`... (and, on the web,
 //! as a `Float32Array` over wasm memory) without copying.
+//!
+//! Change tracking uses [`DirtyBitset`] + per-world [`WriteClock`] (no global
+//! `AtomicU64` and no full-column `shadow` byte mirrors).
 
+use crate::dirty::{ChangeTick, DirtyBitset, RowTicks, hash_row_slices};
+use crate::edges::ArchetypeEdges;
 use crate::entity::Entity;
 use crate::registry::{Registry, SchemaId};
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-/// The write clock: every mutable access to a column takes the next value
-/// of it, process-wide, so a reader that remembers the clock can tell the
-/// columns written since ([`crate::World::write_clock`]). Not world state.
-static WRITES: AtomicU64 = AtomicU64::new(0);
-
-/// The write clock now: a column written after this returns has a later stamp.
-pub(crate) fn write_clock() -> u64 {
-    WRITES.load(Ordering::Relaxed)
-}
-
-/// The stamp of a write happening now.
-pub(crate) fn next_write() -> u64 {
-    WRITES.fetch_add(1, Ordering::Relaxed) + 1
-}
 
 #[derive(Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 #[repr(C, align(16))]
@@ -34,110 +23,91 @@ pub(crate) struct Column {
     size: usize,
     rows: usize,
     blocks: Vec<Block>,
-    /// The write clock at its last mutable access (a view written through,
-    /// a row set, pushed or removed); never read by the simulation.
+    /// Per-world write clock at its last mutable access; never read by the simulation.
     written: u64,
 }
 
 impl Column {
-    pub fn new(size: usize) -> Column {
+    pub fn new(size: usize, stamp: u64) -> Column {
         Column {
             size,
             rows: 0,
             blocks: Vec::new(),
-            written: next_write(),
+            written: stamp,
         }
     }
 
     /// The write clock at its last mutable access.
+    #[inline]
     pub fn written(&self) -> u64 {
         self.written
     }
 
+    #[inline]
     pub fn bytes(&self) -> &[u8] {
         &bytemuck::cast_slice(&self.blocks)[..self.rows * self.size]
     }
 
-    pub fn bytes_mut(&mut self) -> &mut [u8] {
-        self.written = next_write();
+    #[inline]
+    pub fn bytes_mut(&mut self, stamp: u64) -> &mut [u8] {
+        self.written = stamp;
         let len = self.rows * self.size;
         &mut bytemuck::cast_slice_mut(&mut self.blocks)[..len]
     }
 
+    #[inline]
     pub fn row(&self, row: usize) -> &[u8] {
         &self.bytes()[row * self.size..(row + 1) * self.size]
     }
 
-    pub fn set_row(&mut self, row: usize, value: &[u8]) {
+    #[inline]
+    pub fn set_row(&mut self, row: usize, value: &[u8], stamp: u64) {
         let size = self.size;
-        self.bytes_mut()[row * size..(row + 1) * size].copy_from_slice(value);
+        self.bytes_mut(stamp)[row * size..(row + 1) * size].copy_from_slice(value);
     }
 
-    fn resize_rows(&mut self, rows: usize) {
-        self.written = next_write();
+    fn resize_rows(&mut self, rows: usize, stamp: u64) {
+        self.written = stamp;
         self.rows = rows;
         self.blocks
             .resize((rows * self.size).div_ceil(16), Block([0; 16]));
     }
 
-    pub fn push(&mut self, value: &[u8]) {
+    pub fn push(&mut self, value: &[u8], stamp: u64) {
         debug_assert_eq!(value.len(), self.size);
         let row = self.rows;
-        self.resize_rows(row + 1);
-        self.set_row(row, value);
+        self.resize_rows(row + 1, stamp);
+        let size = self.size;
+        bytemuck::cast_slice_mut::<Block, u8>(&mut self.blocks)[row * size..(row + 1) * size]
+            .copy_from_slice(value);
     }
 
-    pub fn swap_remove(&mut self, row: usize) {
+    pub fn swap_remove(&mut self, row: usize, stamp: u64) {
         let last = self.rows - 1;
         if row != last {
             let size = self.size;
-            self.bytes_mut()
-                .copy_within(last * size..(last + 1) * size, row * size);
+            let buf =
+                &mut bytemuck::cast_slice_mut::<Block, u8>(&mut self.blocks)[..self.rows * size];
+            buf.copy_within(last * size..(last + 1) * size, row * size);
         }
-        self.resize_rows(last);
+        self.resize_rows(last, stamp);
     }
 
     /// Replaces every row with `bytes` (`rows × size` long).
-    pub fn fill_from(&mut self, rows: usize, bytes: &[u8]) {
-        self.resize_rows(rows);
-        self.bytes_mut().copy_from_slice(bytes);
+    pub fn fill_from(&mut self, rows: usize, bytes: &[u8], stamp: u64) {
+        self.resize_rows(rows, stamp);
+        let len = self.rows * self.size;
+        bytemuck::cast_slice_mut::<Block, u8>(&mut self.blocks)[..len].copy_from_slice(bytes);
     }
 
     /// Appends `rows` rows from `bytes` (`rows × size` long).
-    pub fn extend_from(&mut self, rows: usize, bytes: &[u8]) {
+    pub fn extend_from(&mut self, rows: usize, bytes: &[u8], stamp: u64) {
         let start = self.rows * self.size;
-        self.resize_rows(self.rows + rows);
-        self.bytes_mut()[start..].copy_from_slice(bytes);
+        self.resize_rows(self.rows + rows, stamp);
+        let len = self.rows * self.size;
+        bytemuck::cast_slice_mut::<Block, u8>(&mut self.blocks)[start..len].copy_from_slice(bytes);
     }
 }
-
-/// Change ticks of one tracked component in one archetype, one entry per
-/// row ([`crate::World`]'s change detection): the change tick it was added
-/// at, the change tick its value last changed at, and the value as it was
-/// when last compared (per field, the column's bytes), which the next
-/// comparison reads a write against.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Ticks {
-    pub added: Vec<u64>,
-    pub changed: Vec<u64>,
-    pub shadow: Vec<Vec<u8>>,
-    /// Per field column: the `Column::written` clock observed at the last
-    /// `diff()`. Untouched columns (`col.written() == last_written[k]`) skip
-    /// the full-column `memcmp` in O(1).
-    pub last_written: Vec<u64>,
-}
-
-/// A column's field size, whether or not it is borrowed (the size never
-/// changes).
-fn column_size(c: &RefCell<Column>) -> usize {
-    // SAFETY: `size` is written once, at creation; reading it through the
-    // pointer races with nothing, borrowed or not.
-    unsafe { (*c.as_ptr()).size }
-}
-
-/// A row's change ticks as it moves between archetypes: added, changed,
-/// and the value as last compared (its fields' bytes in order).
-pub(crate) type RowTicks = (u64, u64, Vec<u8>);
 
 pub(crate) struct Archetype {
     /// Component types, sorted by id.
@@ -146,12 +116,14 @@ pub(crate) struct Archetype {
     pub first_column: Vec<usize>,
     pub columns: Vec<RefCell<Column>>,
     pub entities: Vec<Entity>,
-    /// For each type, its change ticks when the world tracks it.
-    pub ticks: Vec<Option<Ticks>>,
+    /// For each type, its [`DirtyBitset`] change tracking when the world tracks it.
+    pub ticks: Vec<Option<DirtyBitset>>,
+    /// Cached `O(1)` add/remove archetype transition edges.
+    pub edges: ArchetypeEdges,
 }
 
 impl Archetype {
-    pub fn new(types: Vec<SchemaId>, registry: &Registry) -> Archetype {
+    pub fn new(types: Vec<SchemaId>, registry: &Registry, write_stamp: u64) -> Archetype {
         debug_assert!(types.windows(2).all(|w| w[0] < w[1]));
         let mut first_column = Vec::with_capacity(types.len());
         let mut columns = Vec::new();
@@ -159,7 +131,10 @@ impl Archetype {
             first_column.push(columns.len());
             let layout = &registry.info(id).layout;
             for f in 0..layout.field_count() {
-                columns.push(RefCell::new(Column::new(layout.range(f).len())));
+                columns.push(RefCell::new(Column::new(
+                    layout.range(f).len(),
+                    write_stamp,
+                )));
             }
         }
         Archetype {
@@ -168,69 +143,81 @@ impl Archetype {
             first_column,
             columns,
             entities: Vec::new(),
+            edges: ArchetypeEdges::default(),
         }
     }
 
+    /// Computes the 64-bit row hash across all field columns of `position` at `row`.
+    pub(crate) fn compute_row_hash(&self, position: usize, row: usize, unguarded: bool) -> u64 {
+        let mut h = og_core::hash::StableHasher::new();
+        for c in self.columns_of(position) {
+            match self.columns[c].try_borrow() {
+                Ok(col) => h.write(col.row(row)),
+                Err(_) if unguarded => {
+                    // SAFETY: only the running system holds a column mutably while
+                    // blocked in a host call on this thread.
+                    h.write(unsafe { &*self.columns[c].as_ptr() }.row(row));
+                }
+                Err(_) => panic!("a column is borrowed outside a system"),
+            }
+        }
+        h.finish()
+    }
+
+    fn compute_row_hash_mut(&mut self, position: usize, row: usize) -> u64 {
+        let range = self.columns_of(position);
+        let cols = &self.columns;
+        hash_row_slices(range.map(|c| {
+            // SAFETY: `&mut self` guarantees exclusive access to all columns.
+            unsafe { &*cols[c].as_ptr() }.row(row)
+        }))
+    }
+
     /// Starts tracking the type at `position`: every row present counts as
-    /// added and changed at tick 0 (before any system ran), its value as
-    /// compared.
+    /// added and changed at tick 0 (before any system ran).
     pub fn track(&mut self, position: usize) {
         if self.ticks[position].is_some() {
             return;
         }
         let rows = self.len();
-        let shadow = self
-            .columns_of(position)
-            .map(|c| self.columns[c].get_mut().bytes().to_vec())
+        let row_hashes = (0..rows)
+            .map(|r| self.compute_row_hash_mut(position, r))
             .collect();
         let last_written = self
             .columns_of(position)
             .map(|c| self.columns[c].get_mut().written())
             .collect();
-        self.ticks[position] = Some(Ticks {
-            added: vec![0; rows],
-            changed: vec![0; rows],
-            shadow,
-            last_written,
-        });
+        self.ticks[position] = Some(DirtyBitset::new(row_hashes, last_written));
     }
 
-    /// Appends the change ticks of a row just pushed at the end of the
-    /// columns of the type at `position` (if tracked): `from` the row's
-    /// ticks in the archetype it came from, or new at `stamp` (added and
-    /// changed then, its value as compared).
+    /// Appends the change ticks of a row just pushed at the end of `position` (if tracked).
     pub fn push_ticks(&mut self, position: usize, from: Option<RowTicks>, stamp: u64) {
         if self.ticks[position].is_none() {
             return;
         }
         let row = self.len() - 1;
-        let range = self.columns_of(position);
-        let sizes: Vec<usize> = range
-            .clone()
-            .map(|c| self.columns[c].get_mut().size)
-            .collect();
-        let shadow: Vec<u8> = match &from {
-            Some((_, _, shadow)) => shadow.clone(),
-            None => range
-                .flat_map(|c| self.columns[c].get_mut().row(row).to_vec())
-                .collect(),
+        let (added, changed, row_hash, dirty) = match from {
+            Some(carried) => carried,
+            None => (
+                stamp,
+                stamp,
+                self.compute_row_hash_mut(position, row),
+                false,
+            ),
         };
         let t = self.ticks[position].as_mut().expect("tracked");
-        let (added, changed) = from.map_or((stamp, stamp), |(a, c, _)| (a, c));
-        t.added.push(added);
-        t.changed.push(changed);
-        let mut at = 0;
-        for (s, size) in t.shadow.iter_mut().zip(sizes) {
-            s.extend_from_slice(&shadow[at..at + size]);
-            at += size;
-        }
+        t.push_row(added, changed, row_hash, dirty);
     }
 
-    /// The change ticks of `row` of the type at `position`, to carry to
-    /// another archetype; `None` when it is not tracked.
+    /// The change ticks of `row` of the type at `position`, to carry to another archetype.
     pub fn take_row_ticks(&self, position: usize, row: usize) -> Option<RowTicks> {
         let t = self.ticks[position].as_ref()?;
-        Some((t.added[row], t.changed[row], self.shadow_row(position, row)))
+        Some((
+            t.added[row],
+            t.changed[row],
+            t.row_hashes[row],
+            t.is_dirty(row),
+        ))
     }
 
     /// The (added, changed) ticks of `row` of the type at `position`.
@@ -240,117 +227,98 @@ impl Archetype {
             .map(|t| (t.added[row], t.changed[row]))
     }
 
-    /// Compares every row of the tracked type at `position` with its last
-    /// compared value: a row whose value differs changed at `stamp`.
-    /// Returns how many rows changed.
+    /// Reconciles every row of the tracked type at `position` against its
+    /// [`DirtyBitset`] fingerprint: a row whose hash differs changed at `stamp`.
+    /// Untouched columns skip scanning in O(1).
     pub fn diff(&mut self, position: usize, stamp: u64) -> usize {
         let range = self.columns_of(position);
         let Some(t) = &mut self.ticks[position] else {
             return 0;
         };
-        let mut changed = 0;
-        for (k, c) in range.enumerate() {
+        let mut any_written = false;
+        for (k, c) in range.clone().enumerate() {
             let col = self.columns[c].get_mut();
-            let size = col.size;
-            if size == 0 {
-                continue;
-            }
             let written = col.written();
-            if t.last_written.get(k) == Some(&written) {
-                continue;
-            }
-            if let Some(lw) = t.last_written.get_mut(k) {
-                *lw = written;
-            }
-            let now = col.bytes();
-            let shadow = &mut t.shadow[k];
-            if now == shadow.as_slice() {
-                continue;
-            }
-            for (row, (a, b)) in now
-                .chunks_exact(size)
-                .zip(shadow.chunks_exact_mut(size))
-                .enumerate()
-            {
-                if a != b {
-                    b.copy_from_slice(a);
-                    if t.changed[row] != stamp {
-                        t.changed[row] = stamp;
-                        changed += 1;
-                    }
+            if t.last_written.get(k) != Some(&written) {
+                any_written = true;
+                if let Some(lw) = t.last_written.get_mut(k) {
+                    *lw = written;
                 }
+            }
+        }
+        if !any_written {
+            return 0;
+        }
+        let rows = self.entities.len();
+        let mut changed = 0;
+        let cols = &self.columns;
+        let tick = ChangeTick(stamp);
+        for row in 0..rows {
+            let now_hash = hash_row_slices(range.clone().map(|c| {
+                // SAFETY: `&mut self` guarantees exclusive access to all columns.
+                unsafe { &*cols[c].as_ptr() }.row(row)
+            }));
+            if now_hash != t.row_hashes[row] {
+                t.row_hashes[row] = now_hash;
+                if t.changed[row] != stamp {
+                    t.mark_row(row, tick);
+                    changed += 1;
+                } else {
+                    t.set_dirty_bit(row, true);
+                }
+            } else {
+                t.set_dirty_bit(row, false);
             }
         }
         changed
     }
 
-    /// [`Self::diff`] of one row.
+    /// Reconciles a single row (`position`, `row`) in O(fields).
     pub fn diff_row(&mut self, position: usize, row: usize, stamp: u64) {
-        let range = self.columns_of(position);
-        let Some(t) = &mut self.ticks[position] else {
+        if self.ticks[position].is_none() {
             return;
-        };
-        for (k, c) in range.enumerate() {
-            let col = self.columns[c].get_mut();
-            let size = col.size;
-            let now = col.row(row);
-            let was = &mut t.shadow[k][row * size..(row + 1) * size];
-            if now != was {
-                was.copy_from_slice(now);
-                t.changed[row] = stamp;
-            }
+        }
+        let now_hash = self.compute_row_hash_mut(position, row);
+        let t = self.ticks[position].as_mut().expect("tracked");
+        if now_hash != t.row_hashes[row] {
+            t.row_hashes[row] = now_hash;
+            t.mark_row(row, ChangeTick(stamp));
         }
     }
 
-    /// Whether `row` of the tracked type at `position` differs from its last
-    /// compared value (a write no comparison has seen yet). `unguarded`: a
-    /// column the running system holds is read in place, as the snapshot
-    /// writer reads it (its reasoning holds here).
+    /// Whether `row` of the tracked type at `position` currently differs from
+    /// its last reconciled fingerprint.
     pub fn dirty(&self, position: usize, row: usize, unguarded: bool) -> bool {
         let Some(t) = &self.ticks[position] else {
             return false;
         };
-        self.columns_of(position).enumerate().any(|(k, c)| {
-            let size = column_size(&self.columns[c]);
-            match self.columns[c].try_borrow() {
-                Ok(col) => col.row(row) != &t.shadow[k][row * size..(row + 1) * size],
-                // SAFETY: see `World::write_columns`: only the running
-                // system holds a column mutably, blocked in this call.
-                Err(_) if unguarded => {
-                    unsafe { &*self.columns[c].as_ptr() }.row(row)
-                        != &t.shadow[k][row * size..(row + 1) * size]
-                }
-                Err(_) => panic!("a column is borrowed outside a system"),
-            }
-        })
+        self.compute_row_hash(position, row, unguarded) != t.row_hashes[row]
     }
 
-    /// The shadow bytes (the value as last compared) of `row` of the
-    /// tracked type at `position`, its fields in order.
-    pub fn shadow_row(&self, position: usize, row: usize) -> Vec<u8> {
-        let mut out = Vec::new();
-        if let Some(t) = &self.ticks[position] {
-            for (k, c) in self.columns_of(position).enumerate() {
-                let size = column_size(&self.columns[c]);
-                out.extend_from_slice(&t.shadow[k][row * size..(row + 1) * size]);
-            }
-        }
-        out
+    /// Last reconciled 64-bit fingerprint of `row` at `position`.
+    pub fn row_hash(&self, position: usize, row: usize) -> u64 {
+        self.ticks[position]
+            .as_ref()
+            .map_or(0, |t| t.row_hashes[row])
     }
 
+    #[inline]
     pub fn len(&self) -> usize {
         self.entities.len()
     }
 
+    #[inline]
     pub fn position(&self, id: SchemaId) -> Option<usize> {
         self.types.binary_search(&id).ok()
     }
 
+    #[inline]
     pub fn has(&self, id: SchemaId) -> bool {
         self.position(id).is_some()
     }
 
     /// Columns of the type at `position` in [`Self::types`].
+    #[inline]
     pub fn columns_of(&self, position: usize) -> std::ops::Range<usize> {
         let start = self.first_column[position];
         let end = self
@@ -379,23 +347,12 @@ impl Archetype {
     }
 
     /// Removes `row`; returns the entity that moved into it, if any.
-    pub fn swap_remove(&mut self, row: usize) -> Option<Entity> {
+    pub fn swap_remove(&mut self, row: usize, stamp: u64) -> Option<Entity> {
         for c in &mut self.columns {
-            c.get_mut().swap_remove(row);
+            c.get_mut().swap_remove(row, stamp);
         }
-        for (position, t) in self.ticks.iter_mut().enumerate() {
-            let Some(t) = t else { continue };
-            let last = t.added.len() - 1;
-            t.added.swap_remove(row);
-            t.changed.swap_remove(row);
-            let start = self.first_column[position];
-            for (k, s) in t.shadow.iter_mut().enumerate() {
-                let size = self.columns[start + k].get_mut().size;
-                if row != last {
-                    s.copy_within(last * size..(last + 1) * size, row * size);
-                }
-                s.truncate(last * size);
-            }
+        for t in self.ticks.iter_mut().flatten() {
+            t.swap_remove_row(row);
         }
         self.entities.swap_remove(row);
         self.entities.get(row).copied()

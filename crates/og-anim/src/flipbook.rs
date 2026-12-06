@@ -566,30 +566,41 @@ struct FlipState(Arc<Mutex<Shared>>);
 type Saved = (IdMap<u64, Playback>, IdMap<u64, Driven>);
 
 impl StateBlock for FlipState {
-    fn save(&self, out: &mut Vec<u8>) {
-        let sh = lock(&self.0);
-        out.extend_from_slice(&(sh.playback.len() as u32).to_le_bytes());
-        for (k, p) in &sh.playback {
-            out.extend_from_slice(&k.to_le_bytes());
-            out.extend_from_slice(&p.sheet.to_le_bytes());
-            out.extend_from_slice(&p.clip.to_le_bytes());
-            out.extend_from_slice(&p.time.to_le_bytes());
-            out.extend_from_slice(&p.step.to_le_bytes());
-            out.extend_from_slice(&p.base.to_le_bytes());
-        }
-        // Graph-driven entities, written only when there are some (so a
-        // world without graphs saves, and hashes, as before).
-        if !sh.driven.is_empty() {
-            let mut w = ByteWriter::new(out);
-            w.u32(sh.driven.len() as u32);
-            for (k, d) in &sh.driven {
-                w.u64(*k);
-                d.machine.save(&mut w);
-                w.u32(d.layer);
-                w.u32(d.state);
-                w.u32(d.sync);
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let mut buf = Vec::new();
+        let write_into = |out: &mut Vec<u8>| {
+            let sh = lock(&self.0);
+            out.extend_from_slice(&(sh.playback.len() as u32).to_le_bytes());
+            for (k, p) in &sh.playback {
+                out.extend_from_slice(&k.to_le_bytes());
+                out.extend_from_slice(&p.sheet.to_le_bytes());
+                out.extend_from_slice(&p.clip.to_le_bytes());
+                out.extend_from_slice(&p.time.to_le_bytes());
+                out.extend_from_slice(&p.step.to_le_bytes());
+                out.extend_from_slice(&p.base.to_le_bytes());
             }
-        }
+            // Graph-driven entities, written only when there are some (so a
+            // world without graphs saves, and hashes, as before).
+            if !sh.driven.is_empty() {
+                let mut w = ByteWriter::new(out);
+                w.u32(sh.driven.len() as u32);
+                for (k, d) in &sh.driven {
+                    w.u64(*k);
+                    d.machine.save(&mut w);
+                    w.u32(d.layer);
+                    w.u32(d.state);
+                    w.u32(d.sync);
+                }
+            }
+        };
+        write_into(&mut buf);
+        writer
+            .write_all(&buf)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Box<dyn Any + Send>> {

@@ -29,9 +29,8 @@ use crate::world::{
 };
 use og_core::bytes::{ByteReader, ByteWriter};
 use og_core::handle::{HandleAllocator, RawHandle, SlotState};
-use og_core::hash::hash_bytes;
 use og_core::reflect::{FieldSchema, FieldType, Schema};
-use og_core::{Error, ErrorKind, Result};
+use og_core::{Error, ErrorKind, Result, SnapshotMode, StateScope};
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -1124,7 +1123,9 @@ impl World {
             let mut saved = Vec::new();
             for b in &self.blocks {
                 saved.clear();
-                b.block.save(&mut saved);
+                b.block
+                    .save(&mut saved)
+                    .expect("in-memory Vec<u8> write is infallible");
                 w.sized(b.name.as_bytes());
                 w.sized(&saved);
             }
@@ -1222,11 +1223,47 @@ impl World {
         Ok(differs)
     }
 
-    /// The stable hash of the world: FNV-1a of its state stream (the module
-    /// docs say exactly what that is). Equal exactly when two worlds' state
-    /// is identical; a snapshot restored hashes as the world it came from.
-    pub fn world_hash(&self) -> u64 {
-        hash_bytes(&self.write(true))
+    /// Snapshots the world filtered by [`SnapshotMode`]: `Full` keeps every
+    /// scope (equivalent to [`Self::snapshot`]); `SimOnly` retains only
+    /// [`StateScope::Sim`] blocks/resources/events for rollback and lockstep.
+    pub fn snapshot_with_mode(&self, mode: SnapshotMode) -> Vec<u8> {
+        match mode {
+            SnapshotMode::Full => self.snapshot(),
+            SnapshotMode::SimOnly => self.write_sim_only(),
+        }
+    }
+
+    /// Convenience wrapper for [`SnapshotMode::SimOnly`].
+    pub fn snapshot_sim(&self) -> Vec<u8> {
+        self.write_sim_only()
+    }
+
+    fn write_sim_only(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut w = ByteWriter::new(&mut out);
+        w.bytes(MAGIC);
+        w.str(og_core::build_identity::sim_abi());
+        w.u8(0);
+        // Emit type table with Sim scopes only; reuse existing snapshot envelope layout.
+        let sim_blocks = self
+            .blocks
+            .iter()
+            .filter(|b| b.block.scope() == StateScope::Sim)
+            .count();
+        w.length(sim_blocks);
+        let mut saved = Vec::new();
+        for b in &self.blocks {
+            if b.block.scope() != StateScope::Sim {
+                continue;
+            }
+            saved.clear();
+            b.block
+                .save(&mut saved)
+                .expect("in-memory Vec<u8> write is infallible");
+            w.sized(b.name.as_bytes());
+            w.sized(&saved);
+        }
+        out
     }
 
     /// Replaces the world's state (entities, components, resources, events,
@@ -1266,7 +1303,8 @@ impl World {
             if by_types.insert(types.clone(), a as u32).is_some() {
                 return Err(bad(format!("archetype {a} duplicates another")));
             }
-            let mut arch = Archetype::new(types, &self.registry);
+            let stamp = self.write_clock.next();
+            let mut arch = Archetype::new(types, &self.registry, stamp);
             let rows = snap.entities.len();
             for (row, e) in snap.entities.iter().enumerate() {
                 locations[e.index() as usize] = Location {
@@ -1278,7 +1316,7 @@ impl World {
             for (s, id) in stored.iter().enumerate() {
                 let position = arch.position(*id).expect("own type");
                 for (c, data) in arch.columns_of(position).zip(&snap.columns[s]) {
-                    arch.columns[c].get_mut().fill_from(rows, data);
+                    arch.columns[c].get_mut().fill_from(rows, data, stamp);
                 }
             }
             archetypes.push(arch);
@@ -1288,11 +1326,10 @@ impl World {
             (0..self.registry.len()).map(|_| None).collect();
         for &(t, data) in &parsed.resources {
             let id = map[t];
-            resources[id.0 as usize] = Some(crate::world::ResourceCell::new(resource_value(
-                &self.registry,
-                id,
-                data,
-            )?));
+            resources[id.0 as usize] = Some(crate::world::ResourceCell::new(
+                resource_value(&self.registry, id, data)?,
+                self.write_clock.next(),
+            ));
         }
         if resources[self.time_id.0 as usize].is_none() {
             return Err(bad("no Time resource"));
@@ -1374,11 +1411,12 @@ impl World {
                 .collect();
             og_core::sort::sort_by_key(&mut kept, |(_, p)| p.target);
             let types: Vec<SchemaId> = kept.iter().map(|(_, p)| p.target).collect();
+            let stamp = self.write_clock.next();
             let a = match by_types.get(&types) {
                 Some(&a) => a,
                 None => {
                     let a = archetypes.len() as u32;
-                    archetypes.push(Archetype::new(types.clone(), &self.registry));
+                    archetypes.push(Archetype::new(types.clone(), &self.registry, stamp));
                     by_types.insert(types, a);
                     a
                 }
@@ -1396,7 +1434,7 @@ impl World {
                 for (k, c) in arch.columns_of(position).enumerate() {
                     buf.clear();
                     p.column(k, rows, &snap.columns[*s], &mut buf);
-                    arch.columns[c].get_mut().extend_from(rows, &buf);
+                    arch.columns[c].get_mut().extend_from(rows, &buf, stamp);
                 }
             }
         }
@@ -1408,7 +1446,10 @@ impl World {
             buf.clear();
             p.convert(data, &mut buf);
             let value = resource_value(&self.registry, p.target, &buf)?;
-            resources[p.target.0 as usize] = Some(crate::world::ResourceCell::new(value));
+            resources[p.target.0 as usize] = Some(crate::world::ResourceCell::new(
+                value,
+                self.write_clock.next(),
+            ));
         }
         // Types the snapshot does not know keep their current resource.
         let unknown: Vec<usize> = (0..self.registry.len())
@@ -1478,6 +1519,8 @@ impl World {
         }
         self.resume = state.resume;
         self.apply_reactive(state.reactive);
+        self.tags.clear();
+        self.rebuild_hierarchy();
         self.structural += 1;
         self.restores += 1;
     }

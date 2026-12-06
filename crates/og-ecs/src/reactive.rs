@@ -672,7 +672,7 @@ impl World {
                     w.u64(changed);
                     if arch.dirty(position, row, unguarded) {
                         w.u8(1);
-                        w.sized(&arch.shadow_row(position, row));
+                        w.u64(arch.row_hash(position, row));
                     } else {
                         w.u8(0);
                     }
@@ -702,6 +702,74 @@ impl World {
             w.sized(s.values[t.to as usize].as_bytes());
         }
         out
+    }
+
+    /// Streams reactive state directly into `w` with zero heap allocations
+    /// (for [`World::world_hash`]).
+    pub(crate) fn hash_reactive_into(&self, w: &mut og_core::HashWriter) {
+        let r = &self.reactive;
+        w.write_u64(r.change_tick);
+        w.write_u64(r.step_start);
+        w.write_length(self.systems.len());
+        for s in &self.systems {
+            w.write_str(&s.name);
+            w.write_u64(s.last_run);
+        }
+        let tracked_count = r.tracked.iter().filter(|&&b| b).count();
+        w.write_length(tracked_count);
+        for (i, &is_tracked) in r.tracked.iter().enumerate() {
+            if !is_tracked {
+                continue;
+            }
+            let id = SchemaId(i as u32);
+            w.write_str(self.registry.name(id));
+            let rows: usize = self
+                .archetypes
+                .iter()
+                .filter(|a| a.has(id))
+                .map(|a| a.len())
+                .sum();
+            w.write_length(rows);
+            for arch in &self.archetypes {
+                let Some(position) = arch.position(id) else {
+                    continue;
+                };
+                for (row, e) in arch.entities.iter().enumerate() {
+                    let (added, changed) = arch.row_ticks(position, row).unwrap_or((0, 0));
+                    w.write_u64(e.to_bits());
+                    w.write_u64(added);
+                    w.write_u64(changed);
+                    if arch.dirty(position, row, false) {
+                        w.write_u8(1);
+                        w.write_u64(arch.row_hash(position, row));
+                    } else {
+                        w.write_u8(0);
+                    }
+                }
+            }
+            let log = &r.removed[i];
+            w.write_length(log.len());
+            for (e, t) in log {
+                w.write_u64(e.to_bits());
+                w.write_u64(*t);
+            }
+        }
+        w.write_length(r.states.len());
+        for s in &r.states {
+            w.write_str(&s.name);
+            w.write_str(&s.values[s.current as usize]);
+            let pending = s.pending.map_or("", |p| s.values[p as usize].as_str());
+            w.write_str(pending);
+            w.write_u8(u8::from(s.entered));
+        }
+        w.write_length(r.transitions.len());
+        for t in &r.transitions {
+            let s = &r.states[t.state];
+            w.write_str(&s.name);
+            let from = t.from.map_or("", |f| s.values[f as usize].as_str());
+            w.write_str(from);
+            w.write_str(&s.values[t.to as usize]);
+        }
     }
 
     /// Reads a reactive block against this world's systems, tracked types
@@ -752,16 +820,16 @@ impl World {
                 let e = Entity(RawHandle::from_bits(r.u64()?));
                 let added = r.u64()?;
                 let changed = r.u64()?;
-                let shadow = match r.u8()? {
+                let dirty_hash = match r.u8()? {
                     0 => None,
-                    1 => Some(r.sized()?.to_vec()),
+                    1 => Some(r.u64()?),
                     v => return Err(bad(format!("change tick dirty byte {v}"))),
                 };
                 list.push(SavedRow {
                     entity: e,
                     added,
                     changed,
-                    shadow,
+                    dirty_hash,
                 });
             }
             let k = r.count(16)?;
@@ -869,24 +937,14 @@ impl World {
                     continue;
                 };
                 let r = loc.row as usize;
-                let sizes: Vec<usize> = arch
-                    .columns_of(position)
-                    .map(|c| arch.columns[c].get_mut().row(0).len())
-                    .collect();
                 let Some(t) = arch.ticks[position].as_mut() else {
                     continue;
                 };
                 t.added[r] = row.added;
                 t.changed[r] = row.changed;
-                if let Some(shadow) = row.shadow
-                    && shadow.len() == sizes.iter().sum::<usize>()
-                {
-                    let mut at = 0;
-                    for (k, size) in sizes.iter().enumerate() {
-                        t.shadow[k][r * size..(r + 1) * size]
-                            .copy_from_slice(&shadow[at..at + size]);
-                        at += size;
-                    }
+                if let Some(hash) = row.dirty_hash {
+                    t.row_hashes[r] = hash;
+                    t.set_dirty_bit(r, true);
                 }
             }
             self.reactive.removed[id.0 as usize] = log;
@@ -914,8 +972,8 @@ pub(crate) struct SavedRow {
     pub entity: Entity,
     pub added: u64,
     pub changed: u64,
-    /// The value as last compared, when it differs from the saved value.
-    pub shadow: Option<Vec<u8>>,
+    /// Last reconciled 64-bit row hash when dirty.
+    pub dirty_hash: Option<u64>,
 }
 
 /// One tracked type as saved: its rows and its removals.
@@ -956,7 +1014,7 @@ impl World {
                             "changedThisStep",
                             Field::of(&(row.changed >= saved.step_start)),
                         )
-                        .field("shadow", Field::of(&row.shadow)),
+                        .field("dirtyHash", Field::of(&row.dirty_hash)),
                 );
             }
             let removed = log.iter().filter(|(_, t)| *t >= saved.step_start).count();

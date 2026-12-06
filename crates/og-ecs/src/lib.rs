@@ -40,9 +40,14 @@
 //!   future, [`World::restore`] brings it back (only into the exact engine
 //!   build that took it), and [`World::world_hash`] hashes it.
 
+mod dirty;
+mod edges;
 mod edit;
 mod entity;
+mod hash;
+mod hierarchy;
 mod query;
+mod query_plan;
 mod reactive;
 mod registry;
 mod schedule;
@@ -51,12 +56,16 @@ mod snapshot;
 mod spatial;
 mod state;
 mod storage;
+mod tags;
 pub mod transform;
 mod world;
 
+pub use dirty::{ChangeTick, DirtyBitset};
 pub use edit::{SelectionReport, SnapshotEdit, TypeValues};
 pub use entity::Entity;
+pub use hierarchy::HierarchyIndex;
 pub use query::{ArchetypeView, QueryDesc, QueryIter};
+pub use query_plan::QueryPlan;
 pub use reactive::{HookDesc, HookEvent, StateDesc, StateRun, StateWhen};
 pub use registry::{FieldRef, SchemaId};
 pub use schedule::{SystemContext, SystemDesc, SystemInfo};
@@ -64,6 +73,7 @@ pub use shift::{Shift, ShiftField};
 pub use snapshot::{MigrationReport, snapshot_type_names};
 pub use spatial::{Neighbour, SpatialDesc, SpatialHash};
 pub use state::{StateBlock, trailer};
+pub use tags::TagStorage;
 pub use world::{Bundle, BundleEncoder, MAX_NAME, World, WorldDesc, last_tick};
 
-pub use og_core::{Error, ErrorKind, Reflect, Result};
+pub use og_core::{Error, ErrorCode, ErrorKind, Reflect, Result, SnapshotMode, StateScope};

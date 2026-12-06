@@ -893,51 +893,62 @@ const RUNTIME_SECTION: u16 = 1;
 const COUNTER_SECTION: u16 = 2;
 
 impl StateBlock for TileBlock {
-    fn save(&self, out: &mut Vec<u8>) {
-        let t = lock(&self.0);
-        out.extend_from_slice(&(t.live.len() as u32).to_le_bytes());
-        for (k, l) in &t.live {
-            out.extend_from_slice(&k.to_le_bytes());
-            out.extend_from_slice(&l.map.to_le_bytes());
-            for x in l.origin.to_array() {
-                out.extend_from_slice(&x.to_le_bytes());
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let mut buf = Vec::new();
+        let write_into = |out: &mut Vec<u8>| {
+            let t = lock(&self.0);
+            out.extend_from_slice(&(t.live.len() as u32).to_le_bytes());
+            for (k, l) in &t.live {
+                out.extend_from_slice(&k.to_le_bytes());
+                out.extend_from_slice(&l.map.to_le_bytes());
+                for x in l.origin.to_array() {
+                    out.extend_from_slice(&x.to_le_bytes());
+                }
+                out.extend_from_slice(&(l.collision as u32 | (l.dirty as u32) << 1).to_le_bytes());
+                out.extend_from_slice(&l.layers.to_le_bytes());
+                out.extend_from_slice(&l.friction.to_le_bytes());
+                out.extend_from_slice(&(l.colliders.len() as u32).to_le_bytes());
+                for (c, chunk) in &l.colliders {
+                    out.extend_from_slice(&c.to_le_bytes());
+                    out.extend_from_slice(&chunk.to_le_bytes());
+                }
+                out.extend_from_slice(&(l.dirty_chunks.len() as u32).to_le_bytes());
+                for chunk in &l.dirty_chunks {
+                    out.extend_from_slice(&chunk.to_le_bytes());
+                }
+                let mut s = Vec::new();
+                l.state.encode(&mut s);
+                put_bytes(out, &s);
             }
-            out.extend_from_slice(&(l.collision as u32 | (l.dirty as u32) << 1).to_le_bytes());
-            out.extend_from_slice(&l.layers.to_le_bytes());
-            out.extend_from_slice(&l.friction.to_le_bytes());
-            out.extend_from_slice(&(l.colliders.len() as u32).to_le_bytes());
-            for (c, chunk) in &l.colliders {
-                out.extend_from_slice(&c.to_le_bytes());
-                out.extend_from_slice(&chunk.to_le_bytes());
+            if t.runtime.is_empty() && t.next_runtime == 0 {
+                return;
             }
-            out.extend_from_slice(&(l.dirty_chunks.len() as u32).to_le_bytes());
-            for chunk in &l.dirty_chunks {
-                out.extend_from_slice(&chunk.to_le_bytes());
+            let mut maps = Vec::new();
+            maps.extend_from_slice(&(t.runtime.len() as u32).to_le_bytes());
+            for h in &t.runtime {
+                maps.extend_from_slice(&h.to_le_bytes());
+                let mut a = Vec::new();
+                if let Some(m) = t.maps.get(h) {
+                    m.asset.encode(&mut a);
+                }
+                put_bytes(&mut maps, &a);
             }
-            let mut s = Vec::new();
-            l.state.encode(&mut s);
-            put_bytes(out, &s);
-        }
-        if t.runtime.is_empty() && t.next_runtime == 0 {
-            return;
-        }
-        let mut maps = Vec::new();
-        maps.extend_from_slice(&(t.runtime.len() as u32).to_le_bytes());
-        for h in &t.runtime {
-            maps.extend_from_slice(&h.to_le_bytes());
-            let mut a = Vec::new();
-            if let Some(m) = t.maps.get(h) {
-                m.asset.encode(&mut a);
-            }
-            put_bytes(&mut maps, &a);
-        }
-        og_ecs::trailer::write(
-            out,
-            &[
-                (RUNTIME_SECTION, maps),
-                (COUNTER_SECTION, t.next_runtime.to_le_bytes().to_vec()),
-            ],
-        );
+            og_ecs::trailer::write(
+                out,
+                &[
+                    (RUNTIME_SECTION, maps),
+                    (COUNTER_SECTION, t.next_runtime.to_le_bytes().to_vec()),
+                ],
+            );
+        };
+        write_into(&mut buf);
+        writer
+            .write_all(&buf)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
 
     fn decode(&self, bytes: &[u8]) -> og_core::Result<Box<dyn Any + Send>> {

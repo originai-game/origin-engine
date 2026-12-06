@@ -9,6 +9,7 @@
 //! `write` list, `write` needs it in `write`, and the element type must match
 //! the field's [`og_core::FieldType`].
 
+use crate::dirty::WriteClock;
 use crate::entity::Entity;
 use crate::registry::{FieldRef, Registry, SchemaId};
 use crate::storage::Archetype;
@@ -153,6 +154,8 @@ impl QueryAccess {
 pub struct QueryIter<'w> {
     world: &'w World,
     access: Arc<QueryAccess>,
+    /// Optional pre-compiled archetype index list (from [`crate::QueryPlan`]).
+    planned: Option<Vec<usize>>,
     next: usize,
     /// The change tick filters read after.
     since: u64,
@@ -170,6 +173,28 @@ impl<'w> QueryIter<'w> {
         QueryIter {
             world,
             access,
+            planned: None,
+            next: 0,
+            since,
+            removed: Arc::new(removed),
+        }
+    }
+
+    pub(crate) fn from_plan(
+        world: &'w World,
+        access: Arc<QueryAccess>,
+        matched: &[usize],
+        since: u64,
+    ) -> QueryIter<'w> {
+        let removed = access
+            .removed
+            .iter()
+            .map(|id| world.removed_since(*id, since))
+            .collect();
+        QueryIter {
+            world,
+            access,
+            planned: Some(matched.to_vec()),
             next: 0,
             since,
             removed: Arc::new(removed),
@@ -205,9 +230,9 @@ impl<'w> QueryIter<'w> {
         Some(rows)
     }
 
-    /// Entities matched, summed over archetypes.
+    /// Entities matched, summed over archetypes (respecting change filters).
     pub fn entity_count(self) -> usize {
-        self.map(|v| v.len()).sum()
+        self.map(|v| v.matched_len()).sum()
     }
 }
 
@@ -215,6 +240,27 @@ impl<'w> Iterator for QueryIter<'w> {
     type Item = ArchetypeView<'w>;
 
     fn next(&mut self) -> Option<ArchetypeView<'w>> {
+        if let Some(ref planned) = self.planned {
+            while let Some(&idx) = planned.get(self.next) {
+                self.next += 1;
+                let arch = &self.world.archetypes[idx];
+                if arch.entities.is_empty() {
+                    continue;
+                }
+                let rows = self.filtered(arch);
+                if rows.as_ref().is_some_and(|r| r.is_empty()) {
+                    continue;
+                }
+                return Some(ArchetypeView {
+                    registry: &self.world.registry,
+                    arch,
+                    write_clock: &self.world.write_clock,
+                    access: self.access.clone(),
+                    rows,
+                });
+            }
+            return None;
+        }
         while let Some(arch) = self.world.archetypes.get(self.next) {
             self.next += 1;
             if !arch.entities.is_empty() && self.access.matches(arch) {
@@ -225,6 +271,7 @@ impl<'w> Iterator for QueryIter<'w> {
                 return Some(ArchetypeView {
                     registry: &self.world.registry,
                     arch,
+                    write_clock: &self.world.write_clock,
                     access: self.access.clone(),
                     rows,
                 });
@@ -238,14 +285,22 @@ impl<'w> Iterator for QueryIter<'w> {
 pub struct ArchetypeView<'w> {
     registry: &'w Registry,
     arch: &'w Archetype,
+    write_clock: &'w WriteClock,
     access: Arc<QueryAccess>,
     /// The rows the change filters pass; `None` without filters (all).
     rows: Option<Vec<u32>>,
 }
 
 impl<'w> ArchetypeView<'w> {
+    /// Total rows stored in the underlying archetype (columns hold this many entries).
     pub fn len(&self) -> usize {
         self.arch.len()
+    }
+
+    /// Number of rows passing any `changed`/`added`/`removed` filters on this view.
+    #[inline]
+    pub fn matched_len(&self) -> usize {
+        self.rows.as_ref().map_or(self.arch.len(), Vec::len)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -404,9 +459,10 @@ impl<'w> ArchetypeView<'w> {
 
     pub fn write_bytes(&self, field: FieldRef) -> Result<RefMut<'w, [u8]>> {
         let c = self.column(field, true)?;
+        let stamp = self.write_clock.next();
         let col = self.arch.columns[c]
             .try_borrow_mut()
             .map_err(|_| busy(&self.registry.field_name(field)))?;
-        Ok(RefMut::map(col, |c| c.bytes_mut()))
+        Ok(RefMut::map(col, |c| c.bytes_mut(stamp)))
     }
 }

@@ -6,9 +6,11 @@
 //! restore brings it back. Like systems, blocks are code: restore into a
 //! world that registered the same blocks.
 
-use og_core::Result;
 use og_core::block_form::BlockForm;
+use og_core::{Result, StateScope};
 use std::any::Any;
+use std::io::Write;
+use std::sync::Arc;
 
 /// One module's state, saved and restored with the world.
 ///
@@ -18,10 +20,14 @@ use std::any::Any;
 /// `apply(None)` means the snapshot had no bytes for this block (an older
 /// format, or a world that did not have it), and the block starts empty.
 pub trait StateBlock: Send {
-    /// Appends simulation state only, without build identity or other envelope
-    /// metadata: the world hash covers these bytes. The enclosing world
-    /// snapshot checks the exact engine build before decoding any block.
-    fn save(&self, out: &mut Vec<u8>);
+    /// Whether this block holds authoritative simulation state (`StateScope::Sim`)
+    /// or per-peer local session state (`StateScope::Session`). No default: every
+    /// block explicitly declares its scope (Seam 1).
+    fn scope(&self) -> StateScope;
+    /// Streams simulation state only, without build identity or other envelope
+    /// metadata: `World::world_hash` streams directly into `HashWriter` with zero
+    /// intermediate allocation.
+    fn save(&self, out: &mut dyn Write) -> Result<()>;
     /// Decodes saved bytes without changing the block.
     fn decode(&self, bytes: &[u8]) -> Result<Box<dyn Any + Send>>;
     /// Takes the decoded state (`Some`, from [`Self::decode`]) or resets.
@@ -40,6 +46,17 @@ pub trait StateBlock: Send {
     /// and the rest. Read through the block's own decoding, changing nothing.
     /// No default: a new block decides.
     fn form(&self, bytes: &[u8]) -> Result<BlockForm>;
+
+    /// Optional fast in-memory rollback capture (e.g., `PhysicsRollbackFrame`
+    /// sharing immutable shapes via `Arc`) for 60Hz same-process rollback.
+    fn capture_rollback(&self) -> Option<Arc<dyn Any + Send + Sync>> {
+        None
+    }
+
+    /// Restores an in-memory rollback snapshot produced by [`Self::capture_rollback`].
+    fn restore_rollback(&mut self, _snap: &dyn Any) -> bool {
+        false
+    }
 }
 
 pub(crate) struct Block {

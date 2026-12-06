@@ -63,31 +63,42 @@ fn reload(shared: &mut Shared, handle: u64, source: Restored) -> Result<bool> {
 }
 
 impl StateBlock for PhysicsState {
-    fn save(&self, out: &mut Vec<u8>) {
-        let shared = lock(&self.0);
-        let pushes = shared.pushes.clone();
-        let mut sections = Vec::new();
-        let block: Option<(u8, Block)> = match () {
-            _ if shared.sim3.is_some() => {
-                let sim = lock(shared.sim3.as_deref().unwrap());
-                sections = sim.sections();
-                let (holes, bytes) = dim3::save(&sim);
-                Some((PROFILE_3D as u8, (pushes, holes, bytes)))
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let mut buf = Vec::new();
+        let write_into = |out: &mut Vec<u8>| {
+            let shared = lock(&self.0);
+            let pushes = shared.pushes.clone();
+            let mut sections = Vec::new();
+            let block: Option<(u8, Block)> = match () {
+                _ if shared.sim3.is_some() => {
+                    let sim = lock(shared.sim3.as_deref().unwrap());
+                    sections = sim.sections();
+                    let (holes, bytes) = dim3::save(&sim);
+                    Some((PROFILE_3D as u8, (pushes, holes, bytes)))
+                }
+                _ if shared.sim2.is_some() => {
+                    let sim = lock(shared.sim2.as_deref().unwrap());
+                    sections = sim.sections();
+                    let (holes, bytes) = dim2::save(&sim);
+                    Some((PROFILE_2D as u8, (pushes, holes, bytes)))
+                }
+                _ if !pushes.is_empty() => Some((0, (pushes, Vec::new(), Vec::new()))),
+                _ => None,
+            };
+            if let Some((tag, block)) = block {
+                out.push(tag);
+                encode(out, &block).expect("a physics world always serializes into memory");
+                og_ecs::trailer::write(out, &sections);
             }
-            _ if shared.sim2.is_some() => {
-                let sim = lock(shared.sim2.as_deref().unwrap());
-                sections = sim.sections();
-                let (holes, bytes) = dim2::save(&sim);
-                Some((PROFILE_2D as u8, (pushes, holes, bytes)))
-            }
-            _ if !pushes.is_empty() => Some((0, (pushes, Vec::new(), Vec::new()))),
-            _ => None,
         };
-        if let Some((tag, block)) = block {
-            out.push(tag);
-            encode(out, &block).expect("a physics world always serializes into memory");
-            og_ecs::trailer::write(out, &sections);
-        }
+        write_into(&mut buf);
+        writer
+            .write_all(&buf)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Box<dyn Any + Send>> {

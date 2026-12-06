@@ -1,17 +1,21 @@
 //! The [`World`]: entities, archetype storage, resources, events and the
 //! system schedule, advanced one fixed tick at a time by [`World::step`].
 
+use crate::dirty::{ChangeTick, WriteClock};
 use crate::entity::Entity;
+use crate::hierarchy::HierarchyIndex;
 use crate::query::{QueryAccess, QueryDesc, QueryIter};
+use crate::query_plan::QueryPlan;
 use crate::reactive::{HookEvent, Slot};
 use crate::registry::{FieldRef, Registry, SchemaId};
 use crate::schedule::{Command, System, SystemContext, SystemDesc, SystemInfo};
 use crate::spatial::{SpatialDesc, SpatialHash};
 use crate::state::{Block, StateBlock};
 use crate::storage::Archetype;
-use og_core::handle::HandleAllocator;
+use crate::tags::TagStorage;
+use og_core::handle::{HandleAllocator, RawHandle};
 use og_core::reflect::{Reflect, Schema, schemas_to_json};
-use og_core::{Error, ErrorKind, Result, Rng, Time, TimeScale};
+use og_core::{Error, ErrorKind, Result, Rng, StateScope, Time, TimeScale};
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -99,10 +103,10 @@ pub(crate) struct ResourceCell {
 }
 
 impl ResourceCell {
-    pub fn new(value: ResourceValue) -> ResourceCell {
+    pub fn new(value: ResourceValue, stamp: u64) -> ResourceCell {
         ResourceCell {
             value: RefCell::new(value),
-            written: std::cell::Cell::new(crate::storage::next_write()),
+            written: std::cell::Cell::new(stamp),
         }
     }
 
@@ -118,14 +122,15 @@ impl ResourceCell {
 
     pub fn try_borrow_mut(
         &self,
+        stamp: u64,
     ) -> std::result::Result<std::cell::RefMut<'_, ResourceValue>, std::cell::BorrowMutError> {
         let value = self.value.try_borrow_mut()?;
-        self.written.set(crate::storage::next_write());
+        self.written.set(stamp);
         Ok(value)
     }
 
-    pub fn get_mut(&mut self) -> &mut ResourceValue {
-        self.written.set(crate::storage::next_write());
+    pub fn get_mut(&mut self, stamp: u64) -> &mut ResourceValue {
+        self.written.set(stamp);
         self.value.get_mut()
     }
 
@@ -178,6 +183,14 @@ pub struct World {
     /// og.input.intent): input, like og.KeyDown, not world state, so no
     /// snapshot carries it and a restore keeps it.
     pub(crate) input_events: RefCell<std::collections::BTreeSet<SchemaId>>,
+    /// Per-world monotonic write clock (replaces process-global `AtomicU64`).
+    pub(crate) write_clock: WriteClock,
+    /// Persistent bidirectional `og.Parent` <-> children index (`O(subtree)` despawn).
+    pub(crate) hierarchy: RefCell<HierarchyIndex>,
+    /// Cached schema id of `og.Parent` once registered.
+    pub(crate) parent_id: Option<SchemaId>,
+    /// Sparse bitset storage for ZST tags (`add_tag`/`remove_tag`/`has_tag`).
+    pub(crate) tags: TagStorage,
 }
 
 fn two_mut<T>(v: &mut [T], a: usize, b: usize) -> (&mut T, &mut T) {
@@ -221,6 +234,10 @@ impl World {
             reactive: Default::default(),
             parent_frames: None,
             input_events: RefCell::new(std::collections::BTreeSet::new()),
+            write_clock: WriteClock::default(),
+            hierarchy: RefCell::new(HierarchyIndex::default()),
+            parent_id: None,
+            tags: TagStorage::default(),
         };
         world.archetype_for(Vec::new());
         world.time_id = world.register::<Time>()?;
@@ -241,28 +258,59 @@ impl World {
     }
 
     /// Registers a Rust type as a component, resource or event type
-    /// (idempotent). Registration order defines [`SchemaId`]s, and with them
-    /// the snapshot layout, so register in a fixed order.
+    /// (idempotent) with default [`StateScope::Sim`].
     pub fn register<T: Reflect>(&mut self) -> Result<SchemaId> {
-        let (id, _) = self.registry.register::<T>()?;
+        self.register_scoped::<T>(StateScope::Sim)
+    }
+
+    /// Registers a Rust type with an explicit [`StateScope`].
+    pub fn register_scoped<T: Reflect>(&mut self, scope: StateScope) -> Result<SchemaId> {
+        let (id, _) = self.registry.register_scoped::<T>(scope)?;
+        if T::NAME == "og.Parent" {
+            self.parent_id = Some(id);
+        }
         self.grow_tables();
         // A host value of the layout the Rust type adopted becomes typed.
+        let stamp = self.write_clock.next();
         if let Some(slot) = self.resources[id.0 as usize].as_mut()
-            && let ResourceValue::Raw(bytes) = slot.get_mut()
+            && let ResourceValue::Raw(bytes) = slot.get_mut(stamp)
         {
             let value = self.registry.decode::<T>(id, bytes)?;
-            *slot.get_mut() = ResourceValue::Typed(Box::new(value));
+            *slot.get_mut(self.write_clock.next()) = ResourceValue::Typed(Box::new(value));
         }
         Ok(id)
     }
 
     /// Registers a layout declared by a host (a TypeScript `defineComponent`)
-    /// by its schema. Idempotent for the same name and layout; refused for
-    /// the same name with a different layout.
+    /// by its schema with default [`StateScope::Sim`].
     pub fn register_schema(&mut self, schema: Schema) -> Result<SchemaId> {
-        let (id, _) = self.registry.register_schema(schema)?;
+        self.register_schema_scoped(schema, StateScope::Sim)
+    }
+
+    /// Registers a host-declared schema with an explicit [`StateScope`].
+    pub fn register_schema_scoped(
+        &mut self,
+        schema: Schema,
+        scope: StateScope,
+    ) -> Result<SchemaId> {
+        let is_parent = schema.name == "og.Parent";
+        let (id, _) = self.registry.register_schema_scoped(schema, scope)?;
+        if is_parent {
+            self.parent_id = Some(id);
+        }
         self.grow_tables();
         Ok(id)
+    }
+
+    /// Returns the [`StateScope`] of a registered type.
+    pub fn scope_of(&self, id: SchemaId) -> Result<StateScope> {
+        self.registry.check(id)?;
+        Ok(self.registry.scope(id))
+    }
+
+    /// Overrides the [`StateScope`] of a registered type.
+    pub fn set_scope(&mut self, id: SchemaId, scope: StateScope) -> Result<()> {
+        self.registry.set_scope(id, scope)
     }
 
     /// The id of a registered Rust type.
@@ -366,11 +414,115 @@ impl World {
             return id;
         }
         let id = u32::try_from(self.archetypes.len()).expect("fewer than 2^32 archetypes");
+        let stamp = self.write_clock.next();
         self.archetypes
-            .push(Archetype::new(types.clone(), &self.registry));
+            .push(Archetype::new(types.clone(), &self.registry, stamp));
         self.archetype_by_types.insert(types, id);
         self.track_archetype(id as usize);
         id
+    }
+
+    fn sync_parent_bytes(&self, child: Entity, id: SchemaId, bytes: &[u8]) {
+        if self.parent_id == Some(id) && bytes.len() >= 8 {
+            let bits = u64::from_le_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ]);
+            let mut h = self.hierarchy.borrow_mut();
+            if bits == 0 {
+                h.clear_parent(child);
+            } else {
+                h.set_parent(child, Entity(RawHandle::from_bits(bits)));
+            }
+        }
+    }
+
+    pub(crate) fn rebuild_hierarchy(&mut self) {
+        let mut h = self.hierarchy.borrow_mut();
+        h.clear();
+        let Some(parent_id) = self.parent_id else {
+            return;
+        };
+        for arch in &self.archetypes {
+            let Some(pos) = arch.position(parent_id) else {
+                continue;
+            };
+            let col_idx = arch.columns_of(pos).start;
+            let col = arch.columns[col_idx].borrow();
+            for (row, &child) in arch.entities.iter().enumerate() {
+                let b = col.row(row);
+                if b.len() >= 8 {
+                    let bits = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+                    if bits != 0 {
+                        h.set_parent(child, Entity(RawHandle::from_bits(bits)));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Returns the direct parent of `child` from the persistent [`HierarchyIndex`].
+    pub fn parent_of(&self, child: Entity) -> Option<Entity> {
+        self.hierarchy.borrow().parent_of(child)
+    }
+
+    /// Returns direct children of `parent` from the persistent [`HierarchyIndex`].
+    pub fn children_of(&self, parent: Entity) -> Vec<Entity> {
+        self.hierarchy.borrow().children_of(parent).to_vec()
+    }
+
+    /// Returns `root` and all descendants in deterministic BFS order (`O(subtree)`).
+    pub fn descendants_of(&self, root: Entity) -> Vec<Entity> {
+        let mut out = Vec::new();
+        self.hierarchy.borrow().collect_subtree_into(root, &mut out);
+        out
+    }
+
+    /// Despawns `root` and every live descendant in `O(subtree_size)` using the
+    /// persistent [`HierarchyIndex`]. Returns the count of despawned entities.
+    pub fn despawn_recursive(&mut self, root: Entity) -> Result<usize> {
+        if !self.is_alive(root) {
+            return Err(dead(root));
+        }
+        let subtree = self.descendants_of(root);
+        let mut removed = 0;
+        for e in subtree.into_iter().rev() {
+            if self.is_alive(e) {
+                self.despawn(e)?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
+    /// Sets sparse ZST tag `tag` on `e` without moving archetypes.
+    pub fn add_tag(&mut self, e: Entity, tag: SchemaId) -> Result<bool> {
+        self.registry.check(tag)?;
+        self.location(e)?;
+        Ok(self.tags.set(tag, e))
+    }
+
+    /// Clears sparse ZST tag `tag` from `e` without moving archetypes.
+    pub fn remove_tag(&mut self, e: Entity, tag: SchemaId) -> Result<bool> {
+        self.registry.check(tag)?;
+        self.location(e)?;
+        Ok(self.tags.clear_tag(tag, e))
+    }
+
+    /// Whether `e` currently holds sparse ZST tag `tag`.
+    pub fn has_tag(&self, e: Entity, tag: SchemaId) -> Result<bool> {
+        self.registry.check(tag)?;
+        self.location(e)?;
+        Ok(self.tags.has(tag, e))
+    }
+
+    /// Pre-compiles a [`QueryDesc`] into a reusable [`QueryPlan`].
+    pub fn compile_query(&self, desc: &QueryDesc) -> Result<QueryPlan> {
+        QueryPlan::compile(self, desc)
+    }
+
+    /// Iterates a pre-compiled [`QueryPlan`] without re-parsing component names.
+    pub fn query_plan<'w>(&'w self, plan: &mut QueryPlan) -> QueryIter<'w> {
+        plan.iter(self)
     }
 
     pub(crate) fn location(&self, e: Entity) -> Result<Location> {
@@ -420,11 +572,14 @@ impl World {
         let types = components.iter().map(|(id, _)| *id).collect();
         let a = self.archetype_for(types);
         let stamp = self.stamp();
+        let wstamp = self.write_clock.next();
         let arch = &mut self.archetypes[a as usize];
         for (position, (id, bytes)) in components.iter().enumerate() {
             let layout = &self.registry.info(*id).layout;
             for (k, c) in arch.columns_of(position).enumerate() {
-                arch.columns[c].get_mut().push(&bytes[layout.range(k)]);
+                arch.columns[c]
+                    .get_mut()
+                    .push(&bytes[layout.range(k)], wstamp);
             }
         }
         arch.entities.push(e);
@@ -432,6 +587,9 @@ impl World {
             arch.push_ticks(position, None, stamp);
         }
         let row = arch.len() - 1;
+        for (id, bytes) in &components {
+            self.sync_parent_bytes(e, *id, bytes);
+        }
         self.set_location(e, a, row);
         self.structural += 1;
     }
@@ -477,9 +635,14 @@ impl World {
         let loc = self.location(e)?;
         let types = self.archetypes[loc.archetype as usize].types.clone();
         self.log_removed(e, &types);
-        if let Some(moved) = self.archetypes[loc.archetype as usize].swap_remove(loc.row as usize) {
+        let wstamp = self.write_clock.next();
+        if let Some(moved) =
+            self.archetypes[loc.archetype as usize].swap_remove(loc.row as usize, wstamp)
+        {
             self.set_location(moved, loc.archetype, loc.row as usize);
         }
+        self.hierarchy.borrow_mut().remove_entity(e);
+        self.tags.clear_entity(e);
         let entities = self.entities.get_mut();
         entities.alloc.free(e.0)?;
         entities.locations[e.index() as usize] = Location {
@@ -546,20 +709,31 @@ impl World {
         let row = loc.row as usize;
         let layout = &self.registry.info(id).layout;
         let stamp = self.stamp();
+        let wstamp = self.write_clock.next();
         if let Some(position) = self.archetypes[src].position(id) {
             let arch = &mut self.archetypes[src];
             for (k, c) in arch.columns_of(position).enumerate() {
                 arch.columns[c]
                     .get_mut()
-                    .set_row(row, &bytes[layout.range(k)]);
+                    .set_row(row, &bytes[layout.range(k)], wstamp);
             }
             arch.diff_row(position, row, stamp);
+            self.sync_parent_bytes(e, id, bytes);
             return Ok(false);
         }
-        let mut types = self.archetypes[src].types.clone();
-        let at = types.binary_search(&id).unwrap_err();
-        types.insert(at, id);
-        let dst = self.archetype_for(types) as usize;
+        let dst = if let Some(cached) = self.archetypes[src].edges.get_add(id) {
+            cached as usize
+        } else {
+            let mut types = self.archetypes[src].types.clone();
+            let at = types.binary_search(&id).unwrap_err();
+            types.insert(at, id);
+            let target = self.archetype_for(types);
+            self.archetypes[src].edges.set_add(id, target);
+            self.archetypes[target as usize]
+                .edges
+                .set_remove(id, src as u32);
+            target as usize
+        };
         let layout = &self.registry.info(id).layout;
         let (s, d) = two_mut(&mut self.archetypes, src, dst);
         let mut carried = Vec::with_capacity(d.types.len());
@@ -570,13 +744,15 @@ impl World {
                     for (sc, dc) in s.columns_of(sp).zip(dst_cols) {
                         d.columns[dc]
                             .get_mut()
-                            .push(s.columns[sc].get_mut().row(row));
+                            .push(s.columns[sc].get_mut().row(row), wstamp);
                     }
                     carried.push(s.take_row_ticks(sp, row));
                 }
                 None => {
                     for (k, dc) in dst_cols.enumerate() {
-                        d.columns[dc].get_mut().push(&bytes[layout.range(k)]);
+                        d.columns[dc]
+                            .get_mut()
+                            .push(&bytes[layout.range(k)], wstamp);
                     }
                     carried.push(None);
                 }
@@ -587,10 +763,11 @@ impl World {
             d.push_ticks(position, from, stamp);
         }
         let new_row = d.len() - 1;
-        let moved = s.swap_remove(row);
+        let moved = s.swap_remove(row, wstamp);
         if let Some(moved) = moved {
             self.set_location(moved, src as u32, row);
         }
+        self.sync_parent_bytes(e, id, bytes);
         self.set_location(e, dst as u32, new_row);
         self.structural += 1;
         Ok(true)
@@ -622,17 +799,28 @@ impl World {
         let loc = self.location(e)?;
         let src = loc.archetype as usize;
         let row = loc.row as usize;
-        let mut types = self.archetypes[src].types.clone();
-        let Ok(at) = types.binary_search(&id) else {
+        if !self.archetypes[src].has(id) {
             return Err(Error::new(
                 ErrorKind::NotFound,
                 format!("entity {e} has no '{}'", self.registry.name(id)),
             ));
-        };
-        types.remove(at);
+        }
         self.log_removed(e, &[id]);
-        let dst = self.archetype_for(types) as usize;
+        let dst = if let Some(cached) = self.archetypes[src].edges.get_remove(id) {
+            cached as usize
+        } else {
+            let mut types = self.archetypes[src].types.clone();
+            let at = types.binary_search(&id).expect("checked present");
+            types.remove(at);
+            let target = self.archetype_for(types);
+            self.archetypes[src].edges.set_remove(id, target);
+            self.archetypes[target as usize]
+                .edges
+                .set_add(id, src as u32);
+            target as usize
+        };
         let stamp = self.stamp();
+        let wstamp = self.write_clock.next();
         let (s, d) = two_mut(&mut self.archetypes, src, dst);
         let mut carried = Vec::with_capacity(d.types.len());
         for (position, &ty) in d.types.iter().enumerate() {
@@ -640,7 +828,7 @@ impl World {
             for (sc, dc) in s.columns_of(sp).zip(d.columns_of(position)) {
                 d.columns[dc]
                     .get_mut()
-                    .push(s.columns[sc].get_mut().row(row));
+                    .push(s.columns[sc].get_mut().row(row), wstamp);
             }
             carried.push(s.take_row_ticks(sp, row));
         }
@@ -649,8 +837,11 @@ impl World {
             d.push_ticks(position, from, stamp);
         }
         let new_row = d.len() - 1;
-        if let Some(moved) = s.swap_remove(row) {
+        if let Some(moved) = s.swap_remove(row, wstamp) {
             self.set_location(moved, src as u32, row);
+        }
+        if self.parent_id == Some(id) {
+            self.hierarchy.borrow_mut().clear_parent(e);
         }
         self.set_location(e, dst as u32, new_row);
         self.structural += 1;
@@ -703,12 +894,14 @@ impl World {
             )
         })?;
         let layout = &self.registry.info(id).layout;
+        let wstamp = self.write_clock.next();
         for (k, c) in arch.columns_of(position).enumerate() {
             let mut col = arch.columns[c]
                 .try_borrow_mut()
                 .map_err(|_| busy(self.registry.name(id)))?;
-            col.set_row(loc.row as usize, &bytes[layout.range(k)]);
+            col.set_row(loc.row as usize, &bytes[layout.range(k)], wstamp);
         }
+        self.sync_parent_bytes(e, id, bytes);
         Ok(())
     }
 
@@ -757,8 +950,10 @@ impl World {
         let id = self.id::<T>()?;
         let bytes = self.registry.encode(id, &value)?; // a layout mismatch is refused here, once
         self.registry.check_value(id, &bytes)?;
-        self.resources[id.0 as usize] =
-            Some(ResourceCell::new(ResourceValue::Typed(Box::new(value))));
+        self.resources[id.0 as usize] = Some(ResourceCell::new(
+            ResourceValue::Typed(Box::new(value)),
+            self.write_clock.next(),
+        ));
         Ok(())
     }
 
@@ -771,7 +966,7 @@ impl World {
             Some(rust) => ResourceValue::Typed((rust.decode)(&info.layout, bytes)?),
             None => ResourceValue::Raw(bytes.to_vec()),
         };
-        self.resources[id.0 as usize] = Some(ResourceCell::new(value));
+        self.resources[id.0 as usize] = Some(ResourceCell::new(value, self.write_clock.next()));
         Ok(())
     }
 
@@ -832,9 +1027,10 @@ impl World {
     /// Exclusive access to resource `T`.
     pub fn resource_mut<T: Reflect>(&mut self) -> Result<&mut T> {
         let id = self.id::<T>()?;
+        let stamp = self.write_clock.next();
         match self.resources[id.0 as usize]
             .as_mut()
-            .map(ResourceCell::get_mut)
+            .map(|c| c.get_mut(stamp))
         {
             Some(ResourceValue::Typed(value)) => value
                 .downcast_mut::<T>()
@@ -1110,11 +1306,16 @@ impl World {
         self.restores
     }
 
-    /// The process-wide write clock: every column written after this call
-    /// returns has a later write stamp ([`Self::scan_component`]'s
+    /// The per-world monotonic write clock: every column or resource written
+    /// after this call returns has a later write stamp ([`Self::scan_component`]'s
     /// `written_after`). Not world state.
     pub fn write_clock(&self) -> u64 {
-        crate::storage::write_clock()
+        self.write_clock.current()
+    }
+
+    /// The world's current [`ChangeTick`] wrapper.
+    pub fn change_tick_typed(&self) -> ChangeTick {
+        ChangeTick(self.reactive.change_tick)
     }
 
     // ---- schedule ---------------------------------------------------------

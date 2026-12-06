@@ -619,38 +619,49 @@ type Saved = (
 );
 
 impl StateBlock for SkeletonState {
-    fn save(&self, out: &mut Vec<u8>) {
-        let sh = lock(&self.0);
-        let mut w = ByteWriter::new(out);
-        w.length(sh.playback.len());
-        for (k, p) in &sh.playback {
-            w.u64(*k);
-            w.u64(p.rig);
-            w.u32(p.clip);
-            w.f32(p.time);
-        }
-        w.length(sh.boxes.len());
-        for (k, list) in &sh.boxes {
-            w.u64(*k);
-            w.length(list.len());
-            for b in list {
-                w.str(&b.slot);
-                w.str(&b.name);
-                w.length(b.points.len());
-                for p in &b.points {
-                    w.vec2(*p);
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let mut buf = Vec::new();
+        let write_into = |out: &mut Vec<u8>| {
+            let sh = lock(&self.0);
+            let mut w = ByteWriter::new(out);
+            w.length(sh.playback.len());
+            for (k, p) in &sh.playback {
+                w.u64(*k);
+                w.u64(p.rig);
+                w.u32(p.clip);
+                w.f32(p.time);
+            }
+            w.length(sh.boxes.len());
+            for (k, list) in &sh.boxes {
+                w.u64(*k);
+                w.length(list.len());
+                for b in list {
+                    w.str(&b.slot);
+                    w.str(&b.name);
+                    w.length(b.points.len());
+                    for p in &b.points {
+                        w.vec2(*p);
+                    }
                 }
             }
-        }
-        // Graph-driven skeletons, written only when there are some (so a
-        // world without graphs saves, and hashes, as before).
-        if !sh.driven.is_empty() {
-            w.length(sh.driven.len());
-            for (k, m) in &sh.driven {
-                w.u64(*k);
-                m.save(&mut w);
+            // Graph-driven skeletons, written only when there are some (so a
+            // world without graphs saves, and hashes, as before).
+            if !sh.driven.is_empty() {
+                w.length(sh.driven.len());
+                for (k, m) in &sh.driven {
+                    w.u64(*k);
+                    m.save(&mut w);
+                }
             }
-        }
+        };
+        write_into(&mut buf);
+        writer
+            .write_all(&buf)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Box<dyn Any + Send>> {

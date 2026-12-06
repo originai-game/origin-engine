@@ -147,210 +147,221 @@ fn traverse_json(t: &Traverse) -> serde_json::Value {
 }
 
 impl StateBlock for NavBlock {
-    fn save(&self, out: &mut Vec<u8>) {
-        let st = lock(&self.0.state);
-        let navs = lock(&self.0.navs);
-        let mut w = ByteWriter::new(out);
-        w.u32(st.paths.len() as u32);
-        for (k, p) in &st.paths {
-            w.u64(*k);
-            w.u32(p.corners.len() as u32);
-            for c in &p.corners {
-                w.vec3(*c);
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let mut buf = Vec::new();
+        let write_into = |out: &mut Vec<u8>| {
+            let st = lock(&self.0.state);
+            let navs = lock(&self.0.navs);
+            let mut w = ByteWriter::new(out);
+            w.u32(st.paths.len() as u32);
+            for (k, p) in &st.paths {
+                w.u64(*k);
+                w.u32(p.corners.len() as u32);
+                for c in &p.corners {
+                    w.vec3(*c);
+                }
+                w.u32(p.next);
+                w.vec3(p.target);
+                w.u64(p.nav);
+                w.u64(p.version);
+                w.u32(p.age);
+                w.u32(p.poly);
+                w.u32(p.status);
             }
-            w.u32(p.next);
-            w.vec3(p.target);
-            w.u64(p.nav);
-            w.u64(p.version);
-            w.u32(p.age);
-            w.u32(p.poly);
-            w.u32(p.status);
-        }
-        let grids: Vec<(&u64, &Grid)> = navs
-            .entries
-            .iter()
-            .filter_map(|(h, n)| {
-                if let Nav::Grid(g) = n {
-                    Some((h, g))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        w.u32(grids.len() as u32);
-        for (h, g) in grids {
-            w.u64(*h);
-            w.u32(g.costs().len() as u32);
-            w.bytes(g.costs());
-        }
-        let meshes: Vec<(&u64, &NavMesh)> = navs
-            .entries
-            .iter()
-            .filter_map(|(h, n)| {
-                if let Nav::Mesh(m) = n {
-                    Some((h, m.as_ref()))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        w.u32(meshes.len() as u32);
-        // Boxes in the block's first form; other shapes, areas and moved
-        // links in the trailer.
-        let mut shapes = Vec::new();
-        let mut shaped = 0u32;
-        let mut links = Vec::new();
-        let mut linked = 0u32;
-        for (h, m) in &meshes {
-            if m.links_moved() {
-                linked += 1;
-                let mut x = ByteWriter::new(&mut links);
-                x.u64(**h);
-                let list: Vec<(u32, &Link)> = m.links().collect();
-                x.u32(list.len() as u32);
-                for (id, l) in list {
-                    x.u32(id);
-                    l.write(x.out());
-                }
-            }
-            w.u64(**h);
-            let boxes: Vec<(u32, Vec3, Vec3)> = m
-                .obstacles()
-                .filter_map(|(id, o)| match o {
-                    Shape::Box { min, max } => Some((id, *min, *max)),
-                    _ => None,
+            let grids: Vec<(&u64, &Grid)> = navs
+                .entries
+                .iter()
+                .filter_map(|(h, n)| {
+                    if let Nav::Grid(g) = n {
+                        Some((h, g))
+                    } else {
+                        None
+                    }
                 })
                 .collect();
-            w.u32(boxes.len() as u32);
-            for (id, min, max) in boxes {
-                w.u32(id);
-                w.vec3(min);
-                w.vec3(max);
+            w.u32(grids.len() as u32);
+            for (h, g) in grids {
+                w.u64(*h);
+                w.u32(g.costs().len() as u32);
+                w.bytes(g.costs());
             }
-            let others: Vec<(u32, &Shape)> = m
-                .obstacles()
-                .filter(|(_, o)| !matches!(o, Shape::Box { .. }))
-                .collect();
-            let areas: Vec<(u32, &(Shape, u8))> = m.areas().collect();
-            if others.is_empty() && areas.is_empty() {
-                continue;
-            }
-            shaped += 1;
-            let mut x = ByteWriter::new(&mut shapes);
-            x.u64(**h);
-            x.u32(others.len() as u32);
-            for (id, o) in others {
-                x.u32(id);
-                put_shape(&mut x, o);
-            }
-            x.u32(areas.len() as u32);
-            for (id, (shape, area)) in areas {
-                x.u32(id);
-                x.u8(*area);
-                put_shape(&mut x, shape);
-            }
-        }
-        let flows: Vec<(&u64, &Vec<(u32, u32)>)> = navs
-            .entries
-            .iter()
-            .filter_map(|(h, n)| {
-                if let Nav::Flow { targets, .. } = n {
-                    Some((h, targets))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        w.u32(flows.len() as u32);
-        for (h, t) in flows {
-            w.u64(*h);
-            w.u32(t.len() as u32);
-            for &(x, y) in t {
-                w.u32(x);
-                w.u32(y);
-            }
-        }
-        let mut sections = Vec::new();
-        if linked > 0 {
-            let mut b = linked.to_le_bytes().to_vec();
-            b.extend_from_slice(&links);
-            sections.push((tag::LINKS, b));
-        }
-        if shaped > 0 {
-            let mut b = shaped.to_le_bytes().to_vec();
-            b.extend_from_slice(&shapes);
-            sections.push((tag::SHAPES, b));
-        }
-        let crossing: Vec<(&u64, &PathState)> = st
-            .paths
-            .iter()
-            .filter(|(_, p)| !p.links.is_empty() || p.traverse.is_some())
-            .collect();
-        if !crossing.is_empty() {
-            let mut b = Vec::new();
-            let mut x = ByteWriter::new(&mut b);
-            x.u32(crossing.len() as u32);
-            for (k, p) in crossing {
-                x.u64(*k);
-                x.u32(p.links.len() as u32);
-                for l in &p.links {
-                    x.u32(l.corner);
-                    x.u32(l.link);
-                    x.u8(u8::from(l.reverse));
-                }
-                match &p.traverse {
-                    Some(t) => {
-                        x.u8(1);
-                        put_traverse(&mut x, t);
+            let meshes: Vec<(&u64, &NavMesh)> = navs
+                .entries
+                .iter()
+                .filter_map(|(h, n)| {
+                    if let Nav::Mesh(m) = n {
+                        Some((h, m.as_ref()))
+                    } else {
+                        None
                     }
-                    None => x.u8(0),
+                })
+                .collect();
+            w.u32(meshes.len() as u32);
+            // Boxes in the block's first form; other shapes, areas and moved
+            // links in the trailer.
+            let mut shapes = Vec::new();
+            let mut shaped = 0u32;
+            let mut links = Vec::new();
+            let mut linked = 0u32;
+            for (h, m) in &meshes {
+                if m.links_moved() {
+                    linked += 1;
+                    let mut x = ByteWriter::new(&mut links);
+                    x.u64(**h);
+                    let list: Vec<(u32, &Link)> = m.links().collect();
+                    x.u32(list.len() as u32);
+                    for (id, l) in list {
+                        x.u32(id);
+                        l.write(x.out());
+                    }
+                }
+                w.u64(**h);
+                let boxes: Vec<(u32, Vec3, Vec3)> = m
+                    .obstacles()
+                    .filter_map(|(id, o)| match o {
+                        Shape::Box { min, max } => Some((id, *min, *max)),
+                        _ => None,
+                    })
+                    .collect();
+                w.u32(boxes.len() as u32);
+                for (id, min, max) in boxes {
+                    w.u32(id);
+                    w.vec3(min);
+                    w.vec3(max);
+                }
+                let others: Vec<(u32, &Shape)> = m
+                    .obstacles()
+                    .filter(|(_, o)| !matches!(o, Shape::Box { .. }))
+                    .collect();
+                let areas: Vec<(u32, &(Shape, u8))> = m.areas().collect();
+                if others.is_empty() && areas.is_empty() {
+                    continue;
+                }
+                shaped += 1;
+                let mut x = ByteWriter::new(&mut shapes);
+                x.u64(**h);
+                x.u32(others.len() as u32);
+                for (id, o) in others {
+                    x.u32(id);
+                    put_shape(&mut x, o);
+                }
+                x.u32(areas.len() as u32);
+                for (id, (shape, area)) in areas {
+                    x.u32(id);
+                    x.u8(*area);
+                    put_shape(&mut x, shape);
                 }
             }
-            sections.push((tag::CROSSING, b));
-        }
-        let planned = path_versions(st.paths.values());
-        let stale: Vec<(u64, u64)> = navs
-            .entries
-            .iter()
-            .filter_map(|(h, n)| {
-                let v = match n {
-                    Nav::Grid(g) => g.version(),
-                    Nav::Mesh(m) => m.version(),
-                    Nav::Flow { .. } => return None,
-                };
-                planned.get(h).is_some_and(|&p| p != v).then_some((*h, v))
-            })
-            .collect();
-        if !stale.is_empty() {
-            let mut b = Vec::new();
-            let mut x = ByteWriter::new(&mut b);
-            x.u32(stale.len() as u32);
-            for (h, v) in stale {
-                x.u64(h);
-                x.u64(v);
+            let flows: Vec<(&u64, &Vec<(u32, u32)>)> = navs
+                .entries
+                .iter()
+                .filter_map(|(h, n)| {
+                    if let Nav::Flow { targets, .. } = n {
+                        Some((h, targets))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            w.u32(flows.len() as u32);
+            for (h, t) in flows {
+                w.u64(*h);
+                w.u32(t.len() as u32);
+                for &(x, y) in t {
+                    w.u32(x);
+                    w.u32(y);
+                }
             }
-            sections.push((tag::VERSIONS, b));
-        }
-        if st.origin != Vec3::ZERO {
-            let mut b = Vec::new();
-            ByteWriter::new(&mut b).vec3(st.origin);
-            sections.push((tag::ORIGIN, b));
-        }
-        let down: Vec<u64> = navs
-            .entries
-            .iter()
-            .filter_map(|(h, n)| matches!(n, Nav::Grid(g) if g.rows_down).then_some(*h))
-            .collect();
-        if !down.is_empty() {
-            let mut b = Vec::new();
-            let mut x = ByteWriter::new(&mut b);
-            x.u32(down.len() as u32);
-            for h in down {
-                x.u64(h);
+            let mut sections = Vec::new();
+            if linked > 0 {
+                let mut b = linked.to_le_bytes().to_vec();
+                b.extend_from_slice(&links);
+                sections.push((tag::LINKS, b));
             }
-            sections.push((tag::ROWS_DOWN, b));
-        }
-        og_ecs::trailer::write(out, &sections);
+            if shaped > 0 {
+                let mut b = shaped.to_le_bytes().to_vec();
+                b.extend_from_slice(&shapes);
+                sections.push((tag::SHAPES, b));
+            }
+            let crossing: Vec<(&u64, &PathState)> = st
+                .paths
+                .iter()
+                .filter(|(_, p)| !p.links.is_empty() || p.traverse.is_some())
+                .collect();
+            if !crossing.is_empty() {
+                let mut b = Vec::new();
+                let mut x = ByteWriter::new(&mut b);
+                x.u32(crossing.len() as u32);
+                for (k, p) in crossing {
+                    x.u64(*k);
+                    x.u32(p.links.len() as u32);
+                    for l in &p.links {
+                        x.u32(l.corner);
+                        x.u32(l.link);
+                        x.u8(u8::from(l.reverse));
+                    }
+                    match &p.traverse {
+                        Some(t) => {
+                            x.u8(1);
+                            put_traverse(&mut x, t);
+                        }
+                        None => x.u8(0),
+                    }
+                }
+                sections.push((tag::CROSSING, b));
+            }
+            let planned = path_versions(st.paths.values());
+            let stale: Vec<(u64, u64)> = navs
+                .entries
+                .iter()
+                .filter_map(|(h, n)| {
+                    let v = match n {
+                        Nav::Grid(g) => g.version(),
+                        Nav::Mesh(m) => m.version(),
+                        Nav::Flow { .. } => return None,
+                    };
+                    planned.get(h).is_some_and(|&p| p != v).then_some((*h, v))
+                })
+                .collect();
+            if !stale.is_empty() {
+                let mut b = Vec::new();
+                let mut x = ByteWriter::new(&mut b);
+                x.u32(stale.len() as u32);
+                for (h, v) in stale {
+                    x.u64(h);
+                    x.u64(v);
+                }
+                sections.push((tag::VERSIONS, b));
+            }
+            if st.origin != Vec3::ZERO {
+                let mut b = Vec::new();
+                ByteWriter::new(&mut b).vec3(st.origin);
+                sections.push((tag::ORIGIN, b));
+            }
+            let down: Vec<u64> = navs
+                .entries
+                .iter()
+                .filter_map(|(h, n)| matches!(n, Nav::Grid(g) if g.rows_down).then_some(*h))
+                .collect();
+            if !down.is_empty() {
+                let mut b = Vec::new();
+                let mut x = ByteWriter::new(&mut b);
+                x.u32(down.len() as u32);
+                for h in down {
+                    x.u64(h);
+                }
+                sections.push((tag::ROWS_DOWN, b));
+            }
+            og_ecs::trailer::write(out, &sections);
+        };
+        write_into(&mut buf);
+        writer
+            .write_all(&buf)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Box<dyn Any + Send>> {
