@@ -171,49 +171,30 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
                         }
                     }
                     Slot::Model { .. } => {
-                        let out_file = &bundle.output(id).map_err(|e| e.to_string())?.file;
-                        let raw = s.file(group, out_file)?;
+                        let out = bundle.output(id).map_err(|e| e.to_string())?;
+                        let expected_stamp = out.stamp;
+                        let raw = s.file(group, &out.file)?;
                         #[cfg(not(target_arch = "wasm32"))]
                         {
-                            let owned_bytes = raw.to_vec();
                             let owned_id = og_bundle::runtime::asset_id(id).to_string();
-                            let (tx, rx) = std::sync::mpsc::channel();
-                            let spawned = std::thread::Builder::new()
-                                .name("og-model-decode".into())
-                                .spawn(move || {
-                                    let aligned = super::assets::aligned(&owned_bytes);
-                                    let res = og_bundle::runtime::Bundle::decode_model(
-                                        &owned_id,
-                                        aligned.bytes(),
-                                    )
-                                    .map(Box::new)
-                                    .map_err(|e| e.to_string());
-                                    let _ = tx.send(res);
-                                });
-                            match spawned {
-                                Ok(_) => PendingSlot::DecodingModel { slot_index: k, rx },
-                                Err(_) => {
-                                    let bytes = super::assets::aligned(raw);
-                                    let model = bundle
-                                        .model(id, bytes.bytes())
-                                        .map_err(|e| e.to_string())?;
-                                    let mut textures = Vec::with_capacity(model.textures.len());
-                                    for t in &model.textures {
-                                        textures.push(cooked_texture(bundle, s, group, &t.id)?);
-                                    }
-                                    PendingSlot::Model {
-                                        slot_index: k,
-                                        model: Box::new(model),
-                                        textures,
-                                    }
-                                }
-                            }
+                            let aligned =
+                                Arc::new(og_bundle::og_blob::AlignedBytes::from_slice(raw));
+                            let rx = super::decode_pool::global().submit_model_oneshot(
+                                owned_id,
+                                expected_stamp,
+                                aligned,
+                            );
+                            PendingSlot::DecodingModel { slot_index: k, rx }
                         }
                         #[cfg(target_arch = "wasm32")]
                         {
                             let bytes = super::assets::aligned(raw);
-                            let model =
-                                bundle.model(id, bytes.bytes()).map_err(|e| e.to_string())?;
+                            let model = og_bundle::runtime::Bundle::decode_model(
+                                id,
+                                bytes.bytes(),
+                                expected_stamp,
+                            )
+                            .map_err(|e| e.to_string())?;
                             let mut textures = Vec::with_capacity(model.textures.len());
                             for t in &model.textures {
                                 textures.push(cooked_texture(bundle, s, group, &t.id)?);
@@ -239,6 +220,7 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
                 if let PendingSlot::DecodingModel { slot_index, rx } = item {
                     match rx.try_recv() {
                         Ok(Ok(model)) => {
+                            super::decode_pool::global().acknowledge_oneshot();
                             let mut textures = Vec::with_capacity(model.textures.len());
                             for t in &model.textures {
                                 textures.push(cooked_texture(bundle, s, group, &t.id)?);
@@ -249,7 +231,10 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
                                 textures,
                             };
                         }
-                        Ok(Err(e)) => return Err(e),
+                        Ok(Err(e)) => {
+                            super::decode_pool::global().acknowledge_oneshot();
+                            return Err(e);
+                        }
                         Err(std::sync::mpsc::TryRecvError::Empty) => {
                             decoding_any = true;
                         }

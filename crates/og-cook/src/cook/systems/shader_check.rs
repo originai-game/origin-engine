@@ -313,6 +313,10 @@ impl Job for ShaderJob<'_> {
             )],
         ))
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
+    }
 }
 
 pub(crate) static POST: KindDef = KindDef {
@@ -367,6 +371,10 @@ impl Job for PostJob<'_> {
                 compiled.join(", ")
             )],
         ))
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
     }
 }
 
@@ -427,6 +435,10 @@ impl Job for UiMaterialJob<'_> {
                 compiled.join(", ")
             )],
         ))
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
     }
 }
 

@@ -659,6 +659,10 @@ impl Job for DensityJob {
         let blob = super::texture::cook(&img, format::kind::SINGLE, &ex.options.texture, p.stamp)?;
         Ok((blob, vec![format!("{width} × {height} density map")]))
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::content(&self.1, true)
+    }
 }
 
 /// A scatter's instance set into its `og.InstanceSet` blob.
@@ -674,6 +678,10 @@ impl Job for InstancesJob {
         )
         .raw("set", self.0.to_vec(), 8);
         Ok((w.finish(), vec![format!("{count} instances")]))
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::content(&self.0, false)
     }
 }
 
@@ -696,5 +704,9 @@ impl Job for SceneJob<'_> {
             },
             p.stamp,
         )
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
     }
 }

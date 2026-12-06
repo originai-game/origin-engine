@@ -219,4 +219,8 @@ impl Job for TableJob<'_> {
         .rows("rows", rows, size.max(1) as u32, t.schema.layout_hash());
         Ok((w.finish(), vec![format!("table: {} rows", t.rows.len())]))
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
+    }
 }

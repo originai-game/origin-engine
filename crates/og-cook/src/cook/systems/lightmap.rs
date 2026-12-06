@@ -165,4 +165,14 @@ impl Job for LightmapJob<'_> {
             )],
         ))
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::input_set(
+            &[
+                ("scene", self.0.file.scene.as_bytes()),
+                ("scene_hash", &self.0.file.scene_hash.to_le_bytes()),
+            ],
+            false,
+        )
+    }
 }

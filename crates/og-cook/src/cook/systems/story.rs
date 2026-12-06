@@ -339,4 +339,8 @@ impl Job for StoryJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         cook_story(self.0, p.stamp)
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
+    }
 }

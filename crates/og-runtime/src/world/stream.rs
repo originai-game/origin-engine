@@ -53,6 +53,7 @@
 pub(crate) mod cell_groups;
 pub(crate) mod cell_store;
 pub(crate) mod cells;
+pub mod decode_pool;
 mod kept;
 mod loading;
 pub(crate) mod mips;

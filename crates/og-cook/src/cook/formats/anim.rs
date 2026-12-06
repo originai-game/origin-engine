@@ -1374,6 +1374,10 @@ impl Job for RigJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         cook_rig(self.0, p.stamp)
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::content(format!("{:?}", self.0).as_bytes(), false)
+    }
 }
 
 pub(crate) static MOTION_ACTION: KindDef = KindDef {
@@ -1429,6 +1433,17 @@ impl Job for MotionActionJob<'_> {
             }
         }
         Ok(cook_motion_action(action, p.stamp))
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::input_set(
+            &[
+                ("source", self.0.source.as_bytes()),
+                ("clip", self.0.clip.as_bytes()),
+                ("rig", self.0.rig.as_bytes()),
+            ],
+            false,
+        )
     }
 }
 

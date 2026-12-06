@@ -882,4 +882,8 @@ impl Job for NavMeshJob<'_> {
                 .error(e.0)
         })
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
+    }
 }

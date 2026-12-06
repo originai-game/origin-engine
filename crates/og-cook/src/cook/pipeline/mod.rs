@@ -6,6 +6,7 @@ pub(super) mod action_cache;
 pub mod assets;
 pub(super) mod author;
 pub use og_author::cache;
+pub mod cook_index;
 pub(super) mod delivery;
 pub(super) mod execute;
 pub mod graph;

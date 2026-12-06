@@ -599,3 +599,256 @@ pub fn setLayer(
     layer: TerrainLayerDesc,
 ) -> Result<Void> {
 }
+
+// ── Persisted World Semantics (og.WorldSemantics) ────────────────────────
+
+/// Optional filter for persisted world-semantics queries.
+#[og::desc]
+pub struct WorldSemanticsFilter {
+    /// Filter by feature kind (`"settlement"`, `"outpost"`, `"landmark"`, `"cave_mouth"`, `"plot_building"`, `"cave_volume"`, `"bridge_end"`). Empty matches all.
+    pub kind: String,
+    /// Filter by parent site id (-1 matches all).
+    #[og::default(-1)]
+    pub siteId: i32,
+    /// Filter by portal owner id (-1 matches all).
+    #[og::default(-1)]
+    pub ownerId: i32,
+    /// Return only paved roads.
+    pub pavedOnly: bool,
+    /// Return only roads that include a bridge crossing.
+    pub bridgesOnly: bool,
+    /// Return only roads that include a ford crossing.
+    pub fordsOnly: bool,
+}
+
+/// One settlement, outpost, landmark or cave mouth from `og.WorldSemantics`.
+pub struct WorldSiteInfo {
+    /// Deterministic site identifier.
+    pub id: u32,
+    /// Site name.
+    pub name: String,
+    /// Site kind: `"settlement"`, `"outpost"`, `"landmark"` or `"cave_mouth"`.
+    pub kind: String,
+    /// World-space site centre.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Site radius in metres.
+    #[og::unit(m)]
+    pub radius: f32,
+    /// Suitability score computed during worldgen.
+    pub score: f32,
+    /// Horizontal distance from query point (`0` for unfiltered lists).
+    #[og::unit(m)]
+    pub distance: f32,
+}
+
+/// One sampled station along a road centreline.
+pub struct WorldRoadStationInfo {
+    /// Station world position.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Cumulative arc-length from road start in metres.
+    #[og::unit(m)]
+    pub distance: f32,
+    /// Crossing type: `"ground"`, `"ford"` or `"bridge"`.
+    pub crossing: String,
+}
+
+/// One road polyline connecting sites or districts.
+pub struct WorldRoadInfo {
+    /// Deterministic road identifier.
+    pub id: u32,
+    /// Origin site id (`0xFFFF_FFFF` if none).
+    pub fromSite: u32,
+    /// Destination site id (`0xFFFF_FFFF` if none).
+    pub toSite: u32,
+    /// Roadway width in metres.
+    #[og::unit(m)]
+    pub width: f32,
+    /// Whether the road is paved.
+    pub paved: bool,
+    /// Whether the road crosses water via a bridge.
+    pub hasBridge: bool,
+    /// Whether the road crosses water via a ford.
+    pub hasFord: bool,
+    /// Sampled centreline stations from start to end.
+    pub stations: List<WorldRoadStationInfo>,
+}
+
+/// Nearest road and closest centreline station to a query point.
+pub struct WorldRoadMatch {
+    /// Matched road.
+    pub road: WorldRoadInfo,
+    /// Closest centreline station on `road`.
+    pub station: WorldRoadStationInfo,
+    /// Horizontal distance in metres.
+    #[og::unit(m)]
+    pub distance: f32,
+}
+
+/// One building plot footprint along a street or settlement.
+pub struct WorldPlotInfo {
+    /// Deterministic plot identifier.
+    pub id: u32,
+    /// Parent site id (`0xFFFF_FFFF` if outside a named site).
+    pub siteId: u32,
+    /// Adjacent road id (`0xFFFF_FFFF` if none).
+    pub roadId: u32,
+    /// Assigned building asset/entity name (empty if vacant).
+    pub building: String,
+    /// Four counter-clockwise footprint corners `(x, z)` where `corners[0] -> corners[1]` faces the road.
+    pub corners: List<Vector2>,
+    /// Plot levelled pad elevation in metres.
+    #[og::unit(m)]
+    pub height: f32,
+    /// Lowest ground height across the plot footprint.
+    #[og::unit(m)]
+    pub low: f32,
+    /// Highest ground height across the plot footprint.
+    #[og::unit(m)]
+    pub high: f32,
+    /// Slope across the plot in degrees.
+    #[og::unit(deg)]
+    pub slopeDeg: f32,
+    /// Whether a structure occupies this plot.
+    pub occupied: bool,
+    /// Whether the terrain was levelled for this plot.
+    pub levelled: bool,
+}
+
+/// One interior doorway, cave entrance or bridge end portal.
+pub struct WorldPortalInfo {
+    /// Deterministic portal identifier.
+    pub id: u32,
+    /// Owner kind: `"plot_building"`, `"cave_volume"` or `"bridge_end"`.
+    pub ownerKind: String,
+    /// Owner row id (plot, volume or road id).
+    pub ownerId: u32,
+    /// Portal threshold world position.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Outward-facing unit direction vector.
+    pub direction: Vector3,
+    /// Opening width in metres.
+    #[og::unit(m)]
+    pub width: f32,
+    /// Opening height in metres.
+    #[og::unit(m)]
+    pub height: f32,
+}
+
+/// One biome entry sampled from the persisted biome grid.
+pub struct WorldBiomeInfo {
+    /// Numeric biome identifier.
+    pub id: u32,
+    /// Canonical biome name.
+    pub name: String,
+}
+
+/// List persisted world sites (settlements, outposts, landmarks, cave mouths) for a terrain. Deterministic and read-only.
+#[og::returns("Refused for an unknown terrain.")]
+pub fn sites(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// Optional site kind filter.
+    #[og::optional]
+    filter: WorldSemanticsFilter,
+) -> Result<List<WorldSiteInfo>> {
+}
+
+/// Return the nearest persisted site to `(x, z)` on a terrain, or `null` if the terrain has no persisted sites.
+#[og::returns("Refused for an unknown terrain.")]
+pub fn nearestSite(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// Query x coordinate in metres.
+    x: f32,
+    /// Query z coordinate in metres.
+    z: f32,
+) -> Result<Option<WorldSiteInfo>> {
+}
+
+/// List persisted roads (with centreline stations and bridge/ford crossings) for a terrain.
+#[og::returns("Refused for an unknown terrain.")]
+pub fn roads(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// Optional road filter (`pavedOnly`, `bridgesOnly`, `fordsOnly`).
+    #[og::optional]
+    filter: WorldSemanticsFilter,
+) -> Result<List<WorldRoadInfo>> {
+}
+
+/// Return the nearest persisted road and closest station to `(x, z)`, or `null` if none exist.
+#[og::returns("Refused for an unknown terrain.")]
+pub fn nearestRoad(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// Query x coordinate in metres.
+    x: f32,
+    /// Query z coordinate in metres.
+    z: f32,
+) -> Result<Option<WorldRoadMatch>> {
+}
+
+/// List persisted building plots for a terrain, optionally filtered by `siteId`.
+#[og::returns("Refused for an unknown terrain.")]
+pub fn plots(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// Optional plot filter (`siteId`).
+    #[og::optional]
+    filter: WorldSemanticsFilter,
+) -> Result<List<WorldPlotInfo>> {
+}
+
+/// Return the building plot containing world point `(x, z)`, or `null` if outside all plots.
+#[og::returns("Refused for an unknown terrain.")]
+pub fn plotAt(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// Query x coordinate in metres.
+    x: f32,
+    /// Query z coordinate in metres.
+    z: f32,
+) -> Result<Option<WorldPlotInfo>> {
+}
+
+/// List persisted portals (building doors, cave entrances, bridge ends) for a terrain.
+#[og::returns("Refused for an unknown terrain.")]
+pub fn portals(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// Optional portal filter (`kind`, `ownerId`).
+    #[og::optional]
+    filter: WorldSemanticsFilter,
+) -> Result<List<WorldPortalInfo>> {
+}
+
+/// Return the persisted biome at world point `(x, z)`, or `null` if the terrain has no biome grid.
+#[og::returns("Refused for an unknown terrain.")]
+pub fn biomeAt(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// Query x coordinate in metres.
+    x: f32,
+    /// Query z coordinate in metres.
+    z: f32,
+) -> Result<Option<WorldBiomeInfo>> {
+}

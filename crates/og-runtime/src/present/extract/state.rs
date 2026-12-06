@@ -140,7 +140,7 @@ pub(crate) struct RenderState {
     pub model_lods: IdMap<u64, ModelLods>,
     /// Per bundle, the textures and meshes loaded models share, and the
     /// materials theirs draw in the batches of (assets.rs `insert_model`).
-    pub shared: IdMap<usize, og_bundle::runtime::SharedParts>,
+    pub shared: IdMap<usize, og_bundle::runtime::GeometryCache>,
     /// The level each og.Model entity drew last (by entity bits): the
     /// hysteresis of the next choice, and what dump_entity reports.
     pub lod_drawn: IdMap<u64, u8>,

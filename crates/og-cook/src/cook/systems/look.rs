@@ -1047,6 +1047,10 @@ impl Job for LutJob<'_> {
         .raw("rgba", lut.rgba, 16);
         Ok((w.finish(), vec![format!("{0}³ colour table", lut.size)]))
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::content(&self.0.bytes, false)
+    }
 }
 
 pub(crate) static LOOK: KindDef = KindDef {
@@ -1078,6 +1082,10 @@ impl Job for LookJob<'_> {
         let LookJob(s) = self;
         let Exec { known, .. } = ex;
         cook_look(s, &|id| known.contains(id), p.stamp)
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
     }
 }
 
@@ -1112,6 +1120,10 @@ impl Job for PaletteJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         let PaletteJob(s) = self;
         cook_palette(s, p.stamp)
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::content(&self.0.bytes, false)
     }
 }
 

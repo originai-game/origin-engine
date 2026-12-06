@@ -184,8 +184,8 @@ impl Job for VideoMetaJob {
     }
 
     /// A video's outputs are cooked from the file each time.
-    fn action(&self) -> Action<'_> {
-        Action::Never
+    fn action(&self) -> ActionKey {
+        ActionKey::Never
     }
 }
 
@@ -203,8 +203,8 @@ impl Job for VideoArrayJob<'_> {
     }
 
     /// A video's outputs are cooked from the file each time.
-    fn action(&self) -> Action<'_> {
-        Action::Never
+    fn action(&self) -> ActionKey {
+        ActionKey::Never
     }
 }
 
@@ -219,8 +219,8 @@ impl Job for VideoFrameJob {
     }
 
     /// A video's outputs are cooked from the file each time.
-    fn action(&self) -> Action<'_> {
-        Action::Never
+    fn action(&self) -> ActionKey {
+        ActionKey::Never
     }
 }
 
@@ -243,8 +243,8 @@ impl Job for VideoAudioJob {
     }
 
     /// A video's outputs are cooked from the file each time.
-    fn action(&self) -> Action<'_> {
-        Action::Never
+    fn action(&self) -> ActionKey {
+        ActionKey::Never
     }
 }
 
@@ -258,8 +258,8 @@ impl Job for VideoAudioChunkJob {
         audio::cook_chunk(&e, *n, p.stamp).map(|b| (b, Vec::new()))
     }
 
-    fn action(&self) -> Action<'_> {
-        Action::Never
+    fn action(&self) -> ActionKey {
+        ActionKey::Never
     }
 }
 
@@ -273,8 +273,8 @@ impl Job for VideoChunkJob {
     }
 
     /// A video's outputs are cooked from the file each time.
-    fn action(&self) -> Action<'_> {
-        Action::Never
+    fn action(&self) -> ActionKey {
+        ActionKey::Never
     }
 }
 
@@ -288,8 +288,8 @@ impl Job for VideoStreamJob {
     }
 
     /// A video's outputs are cooked from the file each time.
-    fn action(&self) -> Action<'_> {
-        Action::Never
+    fn action(&self) -> ActionKey {
+        ActionKey::Never
     }
 }
 
@@ -304,7 +304,7 @@ impl Job for VideoPosterJob {
     }
 
     /// A video's outputs are cooked from the file each time.
-    fn action(&self) -> Action<'_> {
-        Action::Never
+    fn action(&self) -> ActionKey {
+        ActionKey::Never
     }
 }

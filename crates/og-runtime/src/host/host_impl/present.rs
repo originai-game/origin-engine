@@ -558,6 +558,86 @@ macro_rules! __og_host_bindings_present {
                     layer.as_deref(),
                 ))
             }
+            fn og_terrain_sites(
+                &self,
+                world: u32,
+                data: f64,
+                filter: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_sites(
+                    world,
+                    data,
+                    filter.as_deref(),
+                ))
+            }
+            fn og_terrain_nearest_site(
+                &self,
+                world: u32,
+                data: f64,
+                x: f64,
+                z: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_nearest_site(
+                    world, data, x as f32, z as f32,
+                ))
+            }
+            fn og_terrain_roads(
+                &self,
+                world: u32,
+                data: f64,
+                filter: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_roads(
+                    world,
+                    data,
+                    filter.as_deref(),
+                ))
+            }
+            fn og_terrain_nearest_road(
+                &self,
+                world: u32,
+                data: f64,
+                x: f64,
+                z: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_nearest_road(
+                    world, data, x as f32, z as f32,
+                ))
+            }
+            fn og_terrain_plots(
+                &self,
+                world: u32,
+                data: f64,
+                filter: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_plots(
+                    world,
+                    data,
+                    filter.as_deref(),
+                ))
+            }
+            fn og_terrain_plot_at(&self, world: u32, data: f64, x: f64, z: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_plot_at(
+                    world, data, x as f32, z as f32,
+                ))
+            }
+            fn og_terrain_portals(
+                &self,
+                world: u32,
+                data: f64,
+                filter: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_portals(
+                    world,
+                    data,
+                    filter.as_deref(),
+                ))
+            }
+            fn og_terrain_biome_at(&self, world: u32, data: f64, x: f64, z: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_biome_at(
+                    world, data, x as f32, z as f32,
+                ))
+            }
         }
 
         impl $crate::host_impl::api::VfxApi for $host {

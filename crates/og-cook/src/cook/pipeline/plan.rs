@@ -38,6 +38,7 @@ pub(crate) struct Cx<'a> {
     /// The shared action cache and the project's key in it
     /// (`action_cache`), which a plan may read before anything cooks.
     pub(crate) texture_cache: Option<&'a Path>,
+    #[allow(dead_code)]
     pub(crate) project_key: Option<&'a str>,
     /// project.ts's `cook { uses }`: the assets other cooked bundles provide.
     pub(crate) provided: &'a provided::Provided,
@@ -143,28 +144,26 @@ pub(crate) fn derive<'a>(cx: &Cx<'a>, plan: &[Planned<'a>], threads: usize) -> V
 }
 
 /// Takes the work from every planned output that is up to date.
+/// Fast path checks the 56-byte `.ogb` header (`magic`, `type_hash`,
+/// `cook_stamp`) + file size against the manifest record rather than reading
+/// and hashing the entire blob payload on every incremental cook.
 fn keep_fresh(cx: &Cx, plan: &mut [Planned], threads: usize) {
     let Cx {
         cooked_dir,
         old_outputs,
         ..
     } = *cx;
-    // Up to date: the manifest's stamp and file agree, and the file still
-    // holds the layout-derived type hash the loader expects today.
-    // Each output's file is read for it, all at once.
     let fresh = each(plan, threads, |p| {
-        let want = format::expected_header(p.ty);
+        let Some(want) = format::expected_header(p.ty) else {
+            return false;
+        };
         old_outputs.get(p.id.as_str()).is_some_and(|o| {
-            o.stamp == p.stamp
-                && o.ty == p.ty
-                && std::fs::read(cooked_dir.join(&o.file)).is_ok_and(|b| {
-                    b.len() as u64 == o.bytes
-                        && hash_bytes(&b) == o.hash
-                        && og_blob::Blob::parse(&b, &p.file).is_ok_and(|blob| {
-                            let h = blob.header();
-                            want == Some(h.type_hash)
-                        })
-                })
+            if o.stamp != p.stamp || o.ty != p.ty {
+                return false;
+            }
+            let path = cooked_dir.join(&o.file);
+            std::fs::metadata(&path).is_ok_and(|m| m.len() == o.bytes)
+                && super::cook_index::verify_header_56(&path, want, p.stamp)
         })
     });
     for (p, fresh) in plan.iter_mut().zip(fresh) {

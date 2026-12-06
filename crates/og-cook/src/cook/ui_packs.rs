@@ -459,4 +459,8 @@ impl Job for PackJob<'_> {
             )],
         ))
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
+    }
 }

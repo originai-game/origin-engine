@@ -123,6 +123,10 @@ pub enum Step {
     /// stepped ground under a bedded rock face ([`crate::cliffs`]). After
     /// the corridors, before the materials.
     Cliffs(crate::cliffs::Cliffs),
+    /// Signed-distance 3D volumes (caves, tunnels, arches, overhangs) carved
+    /// into or added onto the ground ([`crate::volume::Volumes`]). Points are
+    /// terrain-centred metres; cuts terrain holes and extracts watertight meshes.
+    Volumes(crate::volume::Volumes),
 }
 
 impl Step {
@@ -142,6 +146,7 @@ impl Step {
             Step::Edit(_) => "edit",
             Step::Streets(_) => "streets",
             Step::Cliffs(_) => "cliffs",
+            Step::Volumes(_) => "volumes",
         }
     }
 }
@@ -183,8 +188,10 @@ pub struct Outputs {
     /// The latest flow step's samples gathered through each sample.
     pub gathered: Option<Port>,
     /// The holes (one byte per cell), when the recipe starts from some or
-    /// an edit cuts them.
+    /// an edit or volume stage cuts them.
     pub holes: Option<Port>,
+    /// Each volumes stage's extracted surface mesh port (`Layer::Mesh`).
+    pub volumes: Vec<Port>,
 }
 
 impl Recipe {
@@ -1550,6 +1557,33 @@ impl Stage for HolesStage {
             return Err("holes: not one byte per cell of the terrain".into());
         }
         Ok(vec![Layer::U8(given(cells, self.size, &self.data))])
+    }
+}
+
+struct HolesOrStage;
+
+impl Stage for HolesOrStage {
+    slots!("holes-or", ["a", "b"], ["holes"], Reach::Local(0));
+    fn params(&self, _h: &mut StableHasher) {}
+    fn run(&self, _cx: &Context, inputs: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let a = match inputs[0] {
+            Layer::U8(f) => f,
+            _ => return Err("holes-or: expected a u8 field".into()),
+        };
+        let b = match inputs[1] {
+            Layer::U8(f) => f,
+            _ => return Err("holes-or: expected a u8 field".into()),
+        };
+        let data = a
+            .data
+            .iter()
+            .zip(&b.data)
+            .map(|(&x, &y)| u8::from(x != 0 || y != 0))
+            .collect();
+        Ok(vec![Layer::U8(Field {
+            region: a.region,
+            data,
+        })])
     }
 }
 

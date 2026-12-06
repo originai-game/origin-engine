@@ -121,4 +121,16 @@ impl Model {
         }
         crate::tools::measure(&s, &crate::tools::Measure::default()).uv
     }
+
+    /// Deduplicated encoded texture bytes across all active parts' materials.
+    pub fn texture_bytes(&self) -> u64 {
+        let mats: Vec<Material> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| !n.used_up && n.solid.is_some())
+            .map(|(i, _)| self.material_of(Id(i as u32)))
+            .collect();
+        crate::model::shape_ir::dedup_material_texture_bytes(mats.iter())
+    }
 }

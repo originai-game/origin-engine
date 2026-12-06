@@ -49,7 +49,7 @@
 //! set's `sticker` line gives them in 24ths of the em, a 24-unit grid's
 //! units; 0 0 0 when it has none).
 
-use super::{Action, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
+use super::{ActionKey, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
 use crate::format::{self, *};
 use crate::ktx2;
 use og_blob::BlobWriter;
@@ -701,7 +701,7 @@ impl Job for IconsJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         cook(&self.set, &self.svgs, p.stamp)
     }
-    fn action(&self) -> Action<'_> {
-        Action::Input(&self.source.bytes, false)
+    fn action(&self) -> ActionKey {
+        ActionKey::content(&self.source.bytes, false)
     }
 }

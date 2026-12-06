@@ -283,7 +283,7 @@ impl Job for TextureJob<'_> {
             )],
         ))
     }
-    fn action(&self) -> Action<'_> {
-        Action::Input(&self.source.bytes, true)
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::content(&self.source.bytes, true)
     }
 }

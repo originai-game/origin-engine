@@ -79,6 +79,11 @@ pub(crate) fn apply(t: &mut LoadedTerrain, b: &TerrainBrush) -> Result<(u32, Vec
             .as_ref()
             .ok_or("runtime terrain is missing its heightfield")?;
         t.field = Some(cooked.field().map_err(|e| e.to_string())?);
+    } else if let (Some(field), Some(cooked)) = (t.field.as_mut(), t.cooked.as_ref())
+        && field.control.is_none()
+        && cooked.layout.control > 0
+    {
+        field.control = cooked.splat_control().map_err(|e| e.to_string())?;
     }
     t.edited = true;
     t.generation = next_generation();

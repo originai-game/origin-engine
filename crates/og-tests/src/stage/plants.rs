@@ -82,7 +82,7 @@ pub fn plant(scene: &mut RenderScene, bundle: &Bundle, name: &str) -> Result<Pla
         .iter()
         .map(|t| texture(&t.id))
         .collect::<Result<_, _>>()?;
-    let (added, meshes) = model.add_to_shared(scene, &sources, None);
+    let (added, meshes) = model.add_to_cached(scene, &sources, None);
     let parts = added.parts;
     let level_materials = parts
         .iter()

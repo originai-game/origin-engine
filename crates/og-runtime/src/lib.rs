@@ -65,6 +65,9 @@ pub use data_plane::command_buffer::og_engine_flush_commands;
 pub use data_plane::wire_v2::handshake as og_engine_wire_handshake;
 pub use engine::parallel_batch;
 pub use host::{host_impl, shared, ui_cursor, wire};
+pub use world::stream::decode_pool::{
+    DecodeRequest, DecodeStage, DecodedArtifact, DecodedPayload, ResidencyDecoder,
+};
 
 pub use author::lanes::{panic_report, record_panic, report as lanes_report};
 

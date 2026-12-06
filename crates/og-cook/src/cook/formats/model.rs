@@ -3,7 +3,7 @@
 //! blobs (see `texture.rs`); the model refers to them by asset id.
 
 use super::{
-    Action, CookError, Cx, Exec, Job, KindDef, MeshOptions, NODE_ROWS, Out, PlanState, Planned,
+    ActionKey, CookError, Cx, Exec, Job, KindDef, MeshOptions, NODE_ROWS, Out, PlanState, Planned,
     Source, Split, anim, anim_settings, assets_root, conform_off, ext, fracture, hash_bytes,
     mesh_for, model_stream_textures, not_split, stamp, texture,
 };
@@ -15,6 +15,7 @@ use std::path::Path;
 mod blob;
 pub(crate) mod ext;
 mod impostor;
+pub mod ir_cook;
 mod leaf_surface;
 mod lod_bake;
 mod operand;
@@ -1208,13 +1209,12 @@ fn plan_model<'a>(
                     .filter(|b| hash_bytes(b) == old.hash)
             })
             .or_else(|| {
-                crate::cook::pipeline::action_cache::project_output(
+                let key = ActionKey::source(s, false);
+                crate::cook::pipeline::action_cache::lookup(
                     cx.texture_cache,
-                    &s.rel,
+                    &key,
                     format::Model::NAME,
                     st,
-                    options,
-                    cx.project_key,
                 )
             })?;
         let blob = og_blob::Blob::parse(&bytes, &s.rel).ok()?;
@@ -1476,6 +1476,10 @@ impl Job for ModelJob<'_> {
             .map(|t| self.0.lod_surface(t.id.clone()))
             .collect())
     }
+
+    fn action(&self) -> ActionKey {
+        ActionKey::source(self.0.source, false)
+    }
 }
 
 struct LodTextureJob<'a>(std::sync::Arc<PreparedModel<'a>>);
@@ -1499,6 +1503,10 @@ impl Job for LodTextureJob<'_> {
             )
         })
     }
+
+    fn action(&self) -> ActionKey {
+        ActionKey::source(self.0.source, true)
+    }
 }
 
 /// A model's physics proxy: its simplified collision mesh.
@@ -1517,6 +1525,10 @@ impl Job for ProxyJob<'_> {
                 n.notes.into_iter().map(|x| format!("proxy: {x}")).collect(),
             )
         })
+    }
+
+    fn action(&self) -> ActionKey {
+        ActionKey::source(self.0, false)
     }
 }
 
@@ -1546,6 +1558,13 @@ impl Job for ImpostorJob<'_> {
         );
         texture::cook(img, k, &options.texture, p.stamp).map(|t| (t, vec![note]))
     }
+
+    fn action(&self) -> ActionKey {
+        ActionKey::input_set(
+            &[("source", &self.0.bytes), ("impostor_kind", &[self.2])],
+            true,
+        )
+    }
 }
 
 /// A model's animation clips, with the skin and morph streams of the
@@ -1564,6 +1583,10 @@ impl Job for AnimationJob<'_> {
         let mesh = mesh_for(s, options)?;
         let primitives = &prepared.get(options)?.notes.sources;
         anim::cook(s, &mesh, a, p.stamp, rigs, primitives)
+    }
+
+    fn action(&self) -> ActionKey {
+        ActionKey::source(self.0.source, false)
     }
 }
 
@@ -1647,9 +1670,9 @@ impl Job for GltfTextureJob<'_> {
         texture::split_texture(s, u.image, split, p, cook)
     }
 
-    fn action(&self) -> Action<'_> {
+    fn action(&self) -> ActionKey {
         let GltfTextureJob(s, u, _) = self;
-        Action::Input(
+        ActionKey::content(
             s.gltf.as_ref().expect("parsed model").images[u.image].as_slice(),
             true,
         )
@@ -1668,5 +1691,9 @@ impl Job for FractureJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         let FractureJob(s) = self;
         Ok(fracture::cook(s, p.stamp))
+    }
+
+    fn action(&self) -> ActionKey {
+        ActionKey::source(self.0, false)
     }
 }

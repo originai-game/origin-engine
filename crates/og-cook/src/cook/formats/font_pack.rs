@@ -476,6 +476,10 @@ impl Job for FontPackJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         cook(self.0, &self.1, &self.2, p.stamp)
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
+    }
 }
 
 /// One of a font pack's word dictionaries.
@@ -484,5 +488,12 @@ struct WordsJob<'a>(&'a Source, &'static str);
 impl Job for WordsJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         cook_words(self.0, self.1, p.stamp)
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::input_set(
+            &[("source", &self.0.bytes), ("dict", self.1.as_bytes())],
+            false,
+        )
     }
 }

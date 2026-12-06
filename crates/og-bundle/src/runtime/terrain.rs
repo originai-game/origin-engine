@@ -188,24 +188,35 @@ impl CookedTerrain {
         ))
     }
 
-    fn inflate(&self, index: u32) -> Result<(Vec<u8>, Option<Vec<u8>>), LoadError> {
-        let (h, c) = self
+    fn inflate_heights_only(&self, index: u32) -> Result<Vec<u8>, LoadError> {
+        let (h, _) = self
             .tile_compressed(index)
             .ok_or_else(|| self.bad(format!("tile {index} is out of range")))?;
-        let h = og_blob::lz4::decompress(h, self.stream_bytes())
-            .map_err(|_| self.bad(format!("tile {index} does not inflate")))?;
-        let c =
-            match c {
-                None => None,
-                Some(c) => {
-                    let side = self.layout.control_side() as usize;
-                    let bytes = side * side * 4 * self.layout.pages.max(1) as usize;
-                    Some(og_blob::lz4::decompress(c, bytes).map_err(|_| {
-                        self.bad(format!("tile {index}'s control does not inflate"))
-                    })?)
-                }
-            };
-        Ok((h, c))
+        og_blob::lz4::decompress(h, self.stream_bytes())
+            .map_err(|_| self.bad(format!("tile {index} does not inflate")))
+    }
+
+    fn inflate_control_only(&self, index: u32) -> Result<Option<Vec<u8>>, LoadError> {
+        let (_, c) = self
+            .tile_compressed(index)
+            .ok_or_else(|| self.bad(format!("tile {index} is out of range")))?;
+        match c {
+            None => Ok(None),
+            Some(c) => {
+                let side = self.layout.control_side() as usize;
+                let bytes = side * side * 4 * self.layout.pages.max(1) as usize;
+                Ok(Some(og_blob::lz4::decompress(c, bytes).map_err(|_| {
+                    self.bad(format!("tile {index}'s control does not inflate"))
+                })?))
+            }
+        }
+    }
+
+    fn inflate(&self, index: u32) -> Result<(Vec<u8>, Option<Vec<u8>>), LoadError> {
+        Ok((
+            self.inflate_heights_only(index)?,
+            self.inflate_control_only(index)?,
+        ))
     }
 
     /// Inflates and decodes a tile.
@@ -215,18 +226,18 @@ impl CookedTerrain {
     }
 
     /// A tile's `(tile + 3)²` heights in metres and, with holes, its hole
-    /// mask (no normals, no control).
+    /// mask (no normals, zero control-map decompression).
     pub fn tile_heights(&self, index: u32) -> Result<(Vec<f32>, Option<Vec<u8>>), LoadError> {
-        let (h, _) = self.inflate(index)?;
+        let h = self.inflate_heights_only(index)?;
         Ok((
             self.heights_from(index, &h)?,
             self.holes_from(&h).map(<[u8]>::to_vec),
         ))
     }
 
-    /// The whole field from its level-0 tiles: every height, and the
-    /// control map at the tiles' resolution.
-    pub fn field(&self) -> Result<og_render_data::TerrainData, LoadError> {
+    /// Decodes ONLY level-0 heights and holes (for physics, NavMesh, and
+    /// raycast) without decompressing any splat control maps.
+    pub fn height_field(&self) -> Result<og_render_data::TerrainData, LoadError> {
         let l = &self.layout;
         let (cols, rows) = (l.columns as usize, l.rows as usize);
         let t = l.tile as usize;
@@ -234,18 +245,12 @@ impl CookedTerrain {
         let (tx, tz) = l.tiles(0);
         let mut heights = vec![0.0f32; cols * rows];
         let mut holes = vec![0u8; (cols - 1) * (rows - 1)];
-        let c = l.control as usize;
-        let cside = l.control_side() as usize;
-        let (cw, ch) = (c * tx as usize, c * tz as usize);
-        let pages = l.pages.max(1) as usize;
-        let mut rgba = vec![0u8; cw * ch * 4 * pages];
         for z in 0..tz as usize {
             for x in 0..tx as usize {
                 let index = l.index(0, x as u32, z as u32);
-                let (raw, cz) = self.inflate(index)?;
+                let raw = self.inflate_heights_only(index)?;
                 let h = self.heights_from(index, &raw)?;
                 let mask = self.holes_from(&raw);
-                // The tile's samples, a row at a time.
                 let n = (t + 1).min(cols - x * t);
                 for j in 0..=t {
                     let r = z * t + j;
@@ -262,7 +267,38 @@ impl CookedTerrain {
                             .copy_from_slice(&mask[(j + 1) * side + 1..][..m]);
                     }
                 }
-                if let Some(cz) = cz {
+            }
+        }
+        let data = og_render_data::TerrainData {
+            size: l.size,
+            columns: l.columns,
+            rows: l.rows,
+            heights: heights.into(),
+            control: None,
+            holes: l.holes.then(|| holes.into()),
+        };
+        data.check().map_err(|e| self.bad(e))?;
+        Ok(data)
+    }
+
+    /// Decodes ONLY the level-0 splat control map on demand (for rendering)
+    /// without decompressing height streams.
+    pub fn splat_control(&self) -> Result<Option<og_render_data::TerrainControl>, LoadError> {
+        let l = &self.layout;
+        let c = l.control as usize;
+        if c == 0 {
+            return Ok(None);
+        }
+        let t = l.tile as usize;
+        let (tx, tz) = l.tiles(0);
+        let cside = l.control_side() as usize;
+        let (cw, ch) = (c * tx as usize, c * tz as usize);
+        let pages = l.pages.max(1) as usize;
+        let mut rgba = vec![0u8; cw * ch * 4 * pages];
+        for z in 0..tz as usize {
+            for x in 0..tx as usize {
+                let index = l.index(0, x as u32, z as u32);
+                if let Some(cz) = self.inflate_control_only(index)? {
                     for p in 0..pages {
                         for j in 0..c {
                             let src = p * cside * cside * 4 + ((j + 1) * cside + 1) * 4;
@@ -273,82 +309,285 @@ impl CookedTerrain {
                 }
             }
         }
-        // The tiles' control texels cover whole tiles, which may reach past
-        // the terrain: the map is their texels over its own extent.
-        let control = (c > 0).then(|| {
-            let quads = ((l.columns - 1) as f32, (l.rows - 1) as f32);
-            let per = c as f32 / t as f32;
-            let w = ((quads.0 * per).round() as usize).max(1);
-            let hgt = ((quads.1 * per).round() as usize).max(1);
-            // Each output column's and row's two source texels (clamped to
-            // the tiles' texels) and its weight, made once: the same sums
-            // per texel as weighing each one on its own.
-            let taps = |n: usize, quads: f32, have: usize| -> Vec<(usize, usize, f32)> {
-                (0..n)
-                    .map(|i| {
-                        let g = (i as f32 + 0.5) / n as f32 * quads * per - 0.5;
-                        let g0 = g.floor();
-                        let at = |v: i64| v.clamp(0, have as i64 - 1) as usize;
-                        (at(g0 as i64), at(g0 as i64 + 1), g - g0)
-                    })
-                    .collect()
-            };
-            let (xs, ys) = (taps(w, quads.0, cw), taps(hgt, quads.1, ch));
-            // Each texel on its own (the tiles' texels span the terrain
-            // exactly): the map is the texels as they are.
-            let same = |taps: &[(usize, usize, f32)], have: usize| {
-                taps.len() == have
-                    && taps
-                        .iter()
-                        .enumerate()
-                        .all(|(i, &(a, _, f))| a == i && f == 0.0)
-            };
-            if same(&xs, cw) && same(&ys, ch) {
-                return og_render_data::TerrainControl {
-                    width: w as u32,
-                    height: hgt as u32,
-                    rgba: std::mem::take(&mut rgba).into(),
-                };
-            }
-            let mut out = vec![0u8; w * hgt * 4 * pages];
-            for p in 0..pages {
-                let page = &rgba[p * cw * ch * 4..][..cw * ch * 4];
-                let to = &mut out[p * w * hgt * 4..][..w * hgt * 4];
-                for (j, &(y0, y1, fy)) in ys.iter().enumerate() {
-                    let (row0, row1) = (
-                        &page[y0 * cw * 4..][..cw * 4],
-                        &page[y1 * cw * 4..][..cw * 4],
-                    );
-                    for (i, &(x0, x1, fx)) in xs.iter().enumerate() {
-                        for k in 0..4 {
-                            let t00 = row0[x0 * 4 + k] as f32;
-                            let t10 = row0[x1 * 4 + k] as f32;
-                            let t01 = row1[x0 * 4 + k] as f32;
-                            let t11 = row1[x1 * 4 + k] as f32;
-                            let a = t00 + (t10 - t00) * fx;
-                            let b = t01 + (t11 - t01) * fx;
-                            to[(j * w + i) * 4 + k] =
-                                (a + (b - a) * fy).round().clamp(0.0, 255.0) as u8;
-                        }
+        let quads = ((l.columns - 1) as f32, (l.rows - 1) as f32);
+        let per = c as f32 / t as f32;
+        let w = ((quads.0 * per).round() as usize).max(1);
+        let hgt = ((quads.1 * per).round() as usize).max(1);
+        let taps = |n: usize, quads: f32, have: usize| -> Vec<(usize, usize, f32)> {
+            (0..n)
+                .map(|i| {
+                    let g = (i as f32 + 0.5) / n as f32 * quads * per - 0.5;
+                    let g0 = g.floor();
+                    let at = |v: i64| v.clamp(0, have as i64 - 1) as usize;
+                    (at(g0 as i64), at(g0 as i64 + 1), g - g0)
+                })
+                .collect()
+        };
+        let (xs, ys) = (taps(w, quads.0, cw), taps(hgt, quads.1, ch));
+        let same = |taps: &[(usize, usize, f32)], have: usize| {
+            taps.len() == have
+                && taps
+                    .iter()
+                    .enumerate()
+                    .all(|(i, &(a, _, f))| a == i && f == 0.0)
+        };
+        if same(&xs, cw) && same(&ys, ch) {
+            return Ok(Some(og_render_data::TerrainControl {
+                width: w as u32,
+                height: hgt as u32,
+                rgba: rgba.into(),
+            }));
+        }
+        let mut out = vec![0u8; w * hgt * 4 * pages];
+        for p in 0..pages {
+            let page = &rgba[p * cw * ch * 4..][..cw * ch * 4];
+            let to = &mut out[p * w * hgt * 4..][..w * hgt * 4];
+            for (j, &(y0, y1, fy)) in ys.iter().enumerate() {
+                let (row0, row1) = (
+                    &page[y0 * cw * 4..][..cw * 4],
+                    &page[y1 * cw * 4..][..cw * 4],
+                );
+                for (i, &(x0, x1, fx)) in xs.iter().enumerate() {
+                    for k in 0..4 {
+                        let t00 = row0[x0 * 4 + k] as f32;
+                        let t10 = row0[x1 * 4 + k] as f32;
+                        let t01 = row1[x0 * 4 + k] as f32;
+                        let t11 = row1[x1 * 4 + k] as f32;
+                        let a = t00 + (t10 - t00) * fx;
+                        let b = t01 + (t11 - t01) * fx;
+                        to[(j * w + i) * 4 + k] =
+                            (a + (b - a) * fy).round().clamp(0.0, 255.0) as u8;
                     }
                 }
             }
-            og_render_data::TerrainControl {
-                width: w as u32,
-                height: hgt as u32,
-                rgba: out.into(),
-            }
-        });
-        let data = og_render_data::TerrainData {
-            size: l.size,
-            columns: l.columns,
-            rows: l.rows,
-            heights: heights.into(),
-            control,
-            holes: l.holes.then(|| holes.into()),
-        };
+        }
+        Ok(Some(og_render_data::TerrainControl {
+            width: w as u32,
+            height: hgt as u32,
+            rgba: out.into(),
+        }))
+    }
+
+    /// The whole field from its level-0 tiles: heights, holes, and control map.
+    pub fn field(&self) -> Result<og_render_data::TerrainData, LoadError> {
+        let mut data = self.height_field()?;
+        data.control = self.splat_control()?;
         data.check().map_err(|e| self.bad(e))?;
         Ok(data)
+    }
+}
+
+/// Decoded height + hole data from a single cell-native `og.TerrainChunk`
+/// (zero control-map decompression).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeightChunk {
+    pub cx: i32,
+    pub cz: i32,
+    pub size: [f32; 2],
+    pub origin: [f32; 2],
+    pub columns: u32,
+    pub rows: u32,
+    pub heights: Vec<f32>,
+    pub holes: Option<Vec<u8>>,
+}
+
+/// Decoded splat control data from a single cell-native `og.TerrainChunk`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlChunk {
+    pub cx: i32,
+    pub cz: i32,
+    pub width: u32,
+    pub height: u32,
+    pub pages: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Zero-copy view over a cell-native `og.TerrainChunk` blob, allowing
+/// `decode_height_and_holes` (physics/NavMesh) and `decode_splat_control`
+/// (renderer) to decompress independently.
+pub struct TerrainView<'a> {
+    blob: Blob<'a>,
+    meta: format::TerrainChunkMeta,
+}
+
+impl<'a> TerrainView<'a> {
+    pub fn open(bytes: &'a [u8], path: &str, expected_stamp: u64) -> Result<Self, LoadError> {
+        let expect = Expect {
+            type_hash: format::TerrainChunk::type_hash(),
+            stamp: Some(expected_stamp),
+        };
+        let blob = Blob::open(bytes, path, &expect)?;
+        Self::from_blob(blob)
+    }
+
+    pub fn from_blob(blob: Blob<'a>) -> Result<Self, LoadError> {
+        let meta = one::<format::TerrainChunkMeta>(&blob)?;
+        Ok(Self { blob, meta })
+    }
+
+    #[inline]
+    pub fn meta(&self) -> &format::TerrainChunkMeta {
+        &self.meta
+    }
+
+    /// Decodes ONLY the LZ4 height samples and optional hole mask (zero control-map work).
+    pub fn decode_height_and_holes(&self) -> Result<HeightChunk, LoadError> {
+        let bad = |r: String| invalid(&self.blob, r);
+        let count = (self.meta.columns as usize) * (self.meta.rows as usize);
+        let h_raw = og_blob::lz4::decompress(self.blob.raw("heights")?, count * 2).map_err(bad)?;
+        let span = self.meta.height_max - self.meta.height_min;
+        let heights: Vec<f32> = h_raw
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| self.meta.height_min + u16::from_le_bytes(c) as f32 / 65535.0 * span)
+            .collect();
+        let holes = if self.meta.has_holes != 0 {
+            let cells = (self.meta.columns.saturating_sub(1) as usize)
+                * (self.meta.rows.saturating_sub(1) as usize);
+            let raw = og_blob::lz4::decompress(self.blob.raw("holes")?, cells).map_err(bad)?;
+            Some(raw)
+        } else {
+            None
+        };
+        Ok(HeightChunk {
+            cx: self.meta.cx,
+            cz: self.meta.cz,
+            size: [self.meta.size_x, self.meta.size_z],
+            origin: [self.meta.origin_x, self.meta.origin_z],
+            columns: self.meta.columns,
+            rows: self.meta.rows,
+            heights,
+            holes,
+        })
+    }
+
+    /// Decodes ONLY the LZ4 splat control pages on demand for visible rendering chunks.
+    pub fn decode_splat_control(&self) -> Result<Option<ControlChunk>, LoadError> {
+        if self.meta.control_width == 0 || self.meta.control_height == 0 {
+            return Ok(None);
+        }
+        let Some(compressed) = self.blob.raw_opt("control") else {
+            return Ok(None);
+        };
+        let pages = self.meta.control_pages.max(1);
+        let expected = self.meta.control_width as usize
+            * self.meta.control_height as usize
+            * 4
+            * pages as usize;
+        let rgba =
+            og_blob::lz4::decompress(compressed, expected).map_err(|r| invalid(&self.blob, r))?;
+        Ok(Some(ControlChunk {
+            cx: self.meta.cx,
+            cz: self.meta.cz,
+            width: self.meta.control_width,
+            height: self.meta.control_height,
+            pages,
+            rgba,
+        }))
+    }
+}
+
+/// Decoded master index of a cell-native tiled terrain (`og.TerrainIndex`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CookedTerrainIndex {
+    pub id: String,
+    pub world_size: [f32; 2],
+    pub cell_size: f32,
+    pub cells_x: u32,
+    pub cells_z: u32,
+    pub sea_level: Option<f32>,
+    pub semantics_id: Option<String>,
+    pub cells: Vec<CookedTerrainCellEntry>,
+    pub layers: Vec<CookedTerrainLayer>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CookedTerrainCellEntry {
+    pub cx: i32,
+    pub cz: i32,
+    pub chunk_id: String,
+    pub height_min: f32,
+    pub height_max: f32,
+    pub flags: u32,
+}
+
+impl CookedTerrainIndex {
+    pub(super) fn decode(id: &str, blob: &Blob<'_>) -> Result<Self, LoadError> {
+        let meta = one::<format::TerrainIndexMeta>(blob)?;
+        let cell_rows = table::<format::TerrainIndexCellRow>(blob, "cells")?;
+        let layer_rows = table::<format::TerrainLayerRow>(blob, "layers")?;
+        let strings = blob.raw_opt("strings").unwrap_or(&[]);
+        let s = |o: u32, l: u32| -> Result<String, LoadError> {
+            pool_str(strings, o, l)
+                .map(str::to_string)
+                .ok_or_else(|| invalid(blob, "terrain index string out of range"))
+        };
+        let semantics_id = if meta.has_semantics != 0 {
+            Some(s(meta.semantics_id_offset, meta.semantics_id_len)?)
+        } else {
+            None
+        };
+        let mut cells = Vec::with_capacity(cell_rows.len());
+        for c in &cell_rows {
+            cells.push(CookedTerrainCellEntry {
+                cx: c.cx,
+                cz: c.cz,
+                chunk_id: s(c.chunk_id_offset, c.chunk_id_len)?,
+                height_min: c.height_min,
+                height_max: c.height_max,
+                flags: c.flags,
+            });
+        }
+        let mut layers = Vec::with_capacity(layer_rows.len());
+        for row in &layer_rows {
+            let opt_s = |at: u32, len: u32| -> Result<Option<String>, LoadError> {
+                if at == NONE {
+                    Ok(None)
+                } else {
+                    s(at, len).map(Some)
+                }
+            };
+            layers.push(CookedTerrainLayer {
+                albedo: opt_s(row.albedo_at, row.albedo_len)?,
+                normal: opt_s(row.normal_at, row.normal_len)?,
+                layer: og_render_data::TerrainLayer {
+                    albedo: None,
+                    normal: None,
+                    color: glam::Vec3::new(row.r, row.g, row.b),
+                    roughness: row.roughness,
+                    tile: row.tile,
+                    triplanar: row.triplanar != 0,
+                    normal_strength: row.normal_strength,
+                    slope: [row.slope_min, row.slope_max],
+                    slope_fade: row.slope_fade,
+                    altitude: [row.altitude_min, row.altitude_max],
+                    altitude_fade: row.altitude_fade,
+                    anti_tiling: row.anti_tiling,
+                    height_contrast: row.height_contrast,
+                    cover: row.cover,
+                    macro_tint: row.macro_tint,
+                    macro_color: glam::Vec3::new(row.macro_r, row.macro_g, row.macro_b),
+                    macro_relief: row.macro_relief,
+                    displacement: row.displacement,
+                    cell_variation: row.cell_variation,
+                    surface_only: row.surface_only != 0,
+                    detail: row.detail,
+                    detail_strength: row.detail_strength,
+                },
+            });
+        }
+        Ok(Self {
+            id: id.to_string(),
+            world_size: [meta.world_size_x, meta.world_size_z],
+            cell_size: meta.cell_size,
+            cells_x: meta.cells_x,
+            cells_z: meta.cells_z,
+            sea_level: (meta.sea != 0).then_some(meta.sea_level),
+            semantics_id,
+            cells,
+            layers,
+        })
     }
 }
 

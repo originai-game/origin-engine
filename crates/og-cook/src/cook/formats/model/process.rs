@@ -1,4 +1,5 @@
-//! Explicit static-mesh preparation through the same kernels as `og process mesh`.
+//! Model preparation through the same kernels as `og process mesh` (static
+//! topology edits) and `og-conform` (skinned + static normalization).
 //! The file owns the choices; processing never guesses a budget or a rig.
 use crate::cook::source_schemas::world::model::process as input;
 use og_shape::tools::{self, Atlas, Bake, BakeSource, Decimate, Part, Repair, Scene, Unwrap};
@@ -13,6 +14,15 @@ pub(crate) struct TransferInput {
     pub files: crate::cook::model_program::Read,
 }
 
+/// Normalizes a [`og_conform::CookModelIr`] (static OR skinned) directly in
+/// memory without any intermediate GLB round-trip, returning objective QA facts.
+pub fn normalize_model_ir(
+    ir: &mut og_conform::CookModelIr,
+    spec: &og_conform::ModelNormalizeSpec,
+) -> og_conform::AssetQaFacts {
+    og_conform::normalize_ir(ir, spec)
+}
+
 /// The result embeds maps; read dependencies remain attached to the original source.
 pub(crate) fn apply(
     bytes: &[u8],
@@ -24,11 +34,27 @@ pub(crate) fn apply(
 ) -> Result<(Vec<u8>, crate::cook::model_program::Read), String> {
     let (json, _) = super::plain::chunks(bytes)?;
     let json: serde_json::Value = serde_json::from_slice(json).map_err(|e| e.to_string())?;
-    if ["animations", "skins"]
+    let has_skin_or_anim = ["animations", "skins"]
         .iter()
-        .any(|key| json[*key].as_array().is_some_and(|v| !v.is_empty()))
-    {
-        return Err("process takes a static model, not existing skins or animation".into());
+        .any(|key| json[*key].as_array().is_some_and(|v| !v.is_empty()));
+    let wants_topology_edit = b.repair.is_some()
+        || b.decimate.is_some()
+        || b.unwrap.is_some()
+        || b.bake.is_some()
+        || b.rig.is_some()
+        || b.project.is_some()
+        || b.transfer.is_some();
+    // Skinned/animated models with no destructive static-only topology operations
+    // pass straight through to the `og-conform` in-memory skinned normalizer
+    // (preserving skeletons, inverse bind matrices, skin weights, and clips).
+    if has_skin_or_anim && !wants_topology_edit {
+        return Ok((bytes.to_vec(), Vec::new()));
+    }
+    if has_skin_or_anim {
+        return Err(
+            "destructive static mesh ops (repair/decimate/unwrap/bake/rig) require a static model; skinned models normalize through og-conform"
+                .into(),
+        );
     }
     let read = RefCell::new(Vec::new());
     let resolve_tracked = |uri: &str| {

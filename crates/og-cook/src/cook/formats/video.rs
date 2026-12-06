@@ -87,7 +87,7 @@
 
 use super::texture;
 use super::{
-    Action, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, TextureOptions,
+    ActionKey, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, TextureOptions,
     audio, stamp, texture_array,
 };
 use crate::format::{self, Area, BlobKind, VideoMeta, row_hash};

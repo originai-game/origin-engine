@@ -309,6 +309,7 @@ pub(crate) fn assemble(
                 integrity: sri,
                 bytes: size,
                 group: output_group(&p.id, &sources[p.source].rel, group_of),
+                flags: 0,
             },
             bytes,
             OutputReport {
@@ -406,6 +407,8 @@ pub(crate) fn write(
                     .map(|p| (p.file.scene.clone(), s.rel.clone()))
             })
             .collect(),
+        refs: Vec::new(),
+        stats: Vec::new(),
     };
     let mut keep: BTreeSet<String> = BTreeSet::new();
     for (si, outs) in new_outputs {

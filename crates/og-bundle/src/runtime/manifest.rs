@@ -21,6 +21,9 @@ pub struct ManifestOutput {
     /// The streaming group its asset belongs to (`None`: the first group,
     /// loaded at boot).
     pub group: Option<String>,
+    /// Capability flags (`format::output_flag::*`) written at cook time so
+    /// publish pruning and stats never decode asset blobs.
+    pub flags: u32,
 }
 
 /// What loads a streaming group.
@@ -132,6 +135,12 @@ pub struct Manifest {
     pub preload: Vec<String>,
     /// Actual scene output ID to its unique lightmap output ID.
     pub lightmaps: BTreeMap<String, String>,
+    /// Zero-decode directed dependency graph (`refs` section), sorted by
+    /// `(from_output, to_output, kind)`.
+    pub refs: Vec<format::ManifestRefRow>,
+    /// Lightweight per-output cook statistics (`stats` section), sorted by
+    /// `output_index`.
+    pub stats: Vec<format::ManifestStatRow>,
 }
 
 /// A file of the bundle outside its outputs and groups.
@@ -179,6 +188,14 @@ impl Manifest {
         let output_rows = blob
             .table::<format::ManifestOutputRow>("outputs", format::OUTPUT_HASH)
             .map_err(|e| bad(e.to_string()))?;
+        let ref_rows = blob
+            .table::<format::ManifestRefRow>("refs", format::REF_HASH)
+            .map_err(|e| bad(e.to_string()))?
+            .into_owned();
+        let stat_rows = blob
+            .table::<format::ManifestStatRow>("stats", format::STAT_HASH)
+            .map_err(|e| bad(e.to_string()))?
+            .into_owned();
         let stream_rows = blob
             .table::<format::ManifestStreamRow>("streams", format::STREAM_HASH)
             .map_err(|e| bad(e.to_string()))?;
@@ -272,6 +289,7 @@ impl Manifest {
                     integrity: str_of(o.integrity)?,
                     bytes: format::join_u64(o.bytes_lo, o.bytes_hi),
                     group: opt_str_of(o.group)?,
+                    flags: o.flags,
                 });
             }
             assets.push(ManifestAsset {
@@ -336,6 +354,8 @@ impl Manifest {
             motion,
             preload: str_list(meta.preload)?,
             lightmaps,
+            refs: ref_rows,
+            stats: stat_rows,
         })
     }
 
@@ -430,6 +450,8 @@ impl Manifest {
                         hash_hi,
                         bytes_lo,
                         bytes_hi,
+                        flags: o.flags,
+                        _pad: 0,
                     }
                 })
                 .collect();
@@ -540,11 +562,19 @@ impl Manifest {
             motion,
         };
 
+        let mut ref_rows = self.refs.clone();
+        ref_rows.sort();
+        ref_rows.dedup();
+        let mut stat_rows = self.stats.clone();
+        stat_rows.sort_by_key(|s| s.output_index);
+
         let mut writer = BlobWriter::new(format::BundleManifest::type_hash(), 0);
         writer
             .table("meta", &[meta], format::META_HASH)
             .table("assets", &asset_rows, format::ASSET_HASH)
             .table("outputs", &output_rows, format::OUTPUT_HASH)
+            .table("refs", &ref_rows, format::REF_HASH)
+            .table("stats", &stat_rows, format::STAT_HASH)
             .table("streams", &stream_rows, format::STREAM_HASH)
             .table(
                 "stream_sounds",

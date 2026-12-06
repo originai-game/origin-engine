@@ -471,6 +471,10 @@ impl Job for TilesetJob<'_> {
         let Exec { known, .. } = ex;
         cook_tileset(self.0, &|id| known.contains(id), p.stamp)
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::content(self.0.texture.as_bytes(), false)
+    }
 }
 
 pub(crate) static TILEMAP: KindDef = KindDef {
@@ -538,6 +542,10 @@ impl Job for TilemapJob<'_> {
             &imported
         };
         cook_tilemap(map, p.stamp)
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
     }
 }
 

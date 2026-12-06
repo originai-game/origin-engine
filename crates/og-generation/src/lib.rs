@@ -6,14 +6,18 @@
 
 mod building;
 mod edit;
+pub mod flipbook;
 mod fracture;
 mod grid;
 mod noise;
+pub mod pixel_art;
 mod place;
 mod plant;
+pub mod road_surface;
 mod rock;
 mod spline;
 mod terrain;
+pub mod vfx_pack;
 mod volume;
 
 pub use building::{building_of, og_procgen_building, og_procgen_modular};

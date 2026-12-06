@@ -139,6 +139,10 @@ impl Job for TreeJob<'_> {
         }
         Ok((w.finish(), notes))
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0.source, false)
+    }
 }
 
 /// A node's proxy model: `<scene>#hlod-<n>`.
@@ -187,6 +191,14 @@ impl Job for ProxyJob<'_> {
             )],
         ))
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        let idx = (self.1 as u64).to_le_bytes();
+        crate::cook::ActionKey::input_set(
+            &[("source", &self.0.source.bytes), ("node", &idx)],
+            false,
+        )
+    }
 }
 
 /// One of a proxy's textures: base colour, surface, normals or emission.
@@ -206,6 +218,19 @@ impl Job for PageJob<'_> {
         texture::split_texture(shared.source, image, split, p, |stamp| {
             self.whole(ex, stamp)
         })
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        let node = (self.1 as u64).to_le_bytes();
+        let page = (self.2 as u64).to_le_bytes();
+        crate::cook::ActionKey::input_set(
+            &[
+                ("source", &self.0.source.bytes),
+                ("node", &node),
+                ("page", &page),
+            ],
+            true,
+        )
     }
 }
 

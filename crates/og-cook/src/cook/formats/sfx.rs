@@ -1,7 +1,7 @@
 //! Typed sound declarations feed the shared deterministic synthesizer directly.
 //! The output remains an ordinary mono QOA sound; no author text is generated.
 
-use super::{Action, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
+use super::{ActionKey, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
 use crate::cook::source_schemas::procedural::{SampleInput, SfxInput, SfxPreset, SynthLayer};
 use crate::format::{self, *};
 use crate::qoa;
@@ -256,7 +256,7 @@ impl Job for SfxJob<'_> {
         cook_desc(self.1.as_ref().map_err(|e| CookError(e.clone()))?, p.stamp)
             .map(|(b, n)| (b, vec![n]))
     }
-    fn action(&self) -> Action<'_> {
-        Action::Input(&self.0.bytes, false)
+    fn action(&self) -> ActionKey {
+        ActionKey::content(&self.0.bytes, false)
     }
 }

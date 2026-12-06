@@ -820,6 +820,7 @@ impl UncookedGltf {
             bvh_parts: None,
             collider: None,
             foliage: None,
+            geom_hash: 0,
         })
     }
 

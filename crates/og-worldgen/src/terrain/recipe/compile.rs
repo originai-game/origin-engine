@@ -82,6 +82,7 @@ impl Recipe {
         let mut sites = Vec::new();
         let mut plots = Vec::new();
         let mut cliffs = Vec::new();
+        let mut volumes = Vec::new();
         // Every roads and streets step's weight so far, as one.
         let mut corridor: Option<Port> = None;
         // The latest roads step's blocked field, lines and sites.
@@ -135,6 +136,50 @@ impl Recipe {
                     at
                 }
                 Step::Clamp(range) => g.add(ClampStage(*range), &[heights])?,
+                Step::Volumes(v) => {
+                    let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
+                    let shift3 = |p: [f64; 3]| [p[0] + half[0], p[1], p[2] + half[1]];
+                    let shifted: Vec<crate::volume::Volume> = v
+                        .volumes
+                        .iter()
+                        .map(|vol| match vol {
+                            crate::volume::Volume::Tunnel(t) => {
+                                let mut t = t.clone();
+                                t.points = t.points.into_iter().map(shift3).collect();
+                                crate::volume::Volume::Tunnel(t)
+                            }
+                            crate::volume::Volume::Cave(c) => {
+                                let mut c = c.clone();
+                                c.min = shift3(c.min);
+                                c.max = shift3(c.max);
+                                crate::volume::Volume::Cave(c)
+                            }
+                            crate::volume::Volume::Arch(a) => {
+                                let mut a = a.clone();
+                                a.from = shift3(a.from);
+                                a.to = shift3(a.to);
+                                crate::volume::Volume::Arch(a)
+                            }
+                        })
+                        .collect();
+                    let stage = crate::volume::Volumes {
+                        volumes: shifted,
+                        subdivide: v.subdivide,
+                        step: v.step,
+                    };
+                    let at = g.add(stage, &[heights])?;
+                    let vol_holes = g.port(at, "holes")?;
+                    let vol_mesh = g.port(at, "mesh")?;
+                    holes = Some(match holes {
+                        Some(prev) => {
+                            let merged = g.add(HolesOrStage, &[prev, vol_holes])?;
+                            g.port(merged, "holes")?
+                        }
+                        None => vol_holes,
+                    });
+                    volumes.push(vol_mesh);
+                    continue;
+                }
                 Step::Cliffs(c) => {
                     let mut inputs = vec![heights];
                     inputs.extend(shore);
@@ -366,6 +411,7 @@ impl Recipe {
                 aprons,
                 gathered: Some(gathered),
                 holes,
+                volumes,
             },
         ))
     }

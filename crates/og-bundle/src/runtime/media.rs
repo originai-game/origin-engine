@@ -8,9 +8,9 @@ pub struct CookedTexture {
     pub id: String,
     pub meta: TextureMeta,
     pub ktx2: Vec<u8>,
-    /// The hash of `ktx2`, taken once when it is read: the part of
-    /// [`CookedTexture::prepared_key`] that reads every byte.
-    ktx2_hash: u64,
+    /// Precomputed cook-time content hash (or deterministic `StableHasher`
+    /// fallback when `meta.has_content_hash()` is false), avoiding runtime SipHash.
+    content_hash: u64,
     /// A streamed texture's whole chain, when this blob holds only its mip
     /// tail (`texture { stream true }`, G3-3); [`mips_id`] holds every level.
     pub mips: Option<MipChain>,
@@ -47,7 +47,7 @@ pub fn mips_id(id: &str) -> String {
 /// mips keep its coverage), the least alpha byte its material keeps, and,
 /// for a roughness map whose mips fold its material's normal map's spread
 /// in, that pairing's hash (og-cook's `NormalSpread::key`). Models
-/// loaded at run time share it ([`SharedParts`](super::SharedParts)).
+/// loaded at run time share it ([`GeometryCache`](super::GeometryCache)).
 pub fn gltf_texture_id(
     image_hash: u64,
     kind: u32,
@@ -191,13 +191,17 @@ impl CookedTexture {
         mips: Option<MipChain>,
         orientation: u32,
     ) -> CookedTexture {
-        use std::hash::{Hash, Hasher};
-        let mut hash = std::collections::hash_map::DefaultHasher::new();
-        ktx2.hash(&mut hash);
+        let content_hash = if meta.has_content_hash() {
+            meta.content_hash_u64()
+        } else {
+            let mut h = og_core::hash::StableHasher::new();
+            h.write(&ktx2);
+            h.finish()
+        };
         CookedTexture {
             id,
             meta,
-            ktx2_hash: hash.finish(),
+            content_hash,
             ktx2,
             mips,
             orientation,
@@ -261,12 +265,11 @@ impl CookedTexture {
     /// device that takes other encodings asks for its own. The bytes are
     /// hashed once, when the texture is read.
     pub fn prepared_key(&self, formats: Option<&TextureFormats>) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut hash = std::collections::hash_map::DefaultHasher::new();
-        self.ktx2_hash.hash(&mut hash);
-        self.target_format(formats).hash(&mut hash);
+        let mut h = og_core::hash::StableHasher::new();
+        h.write_u64(self.content_hash);
+        h.write_u32(self.target_format(formats) as u32);
         let m = &self.meta;
-        [
+        for w in [
             m.width,
             m.height,
             m.levels,
@@ -275,9 +278,10 @@ impl CookedTexture {
             m.color_space,
             m.has_alpha,
             m.supercompression,
-        ]
-        .hash(&mut hash);
-        hash.finish()
+        ] {
+            h.write_u32(w);
+        }
+        h.finish()
     }
 
     /// Whether its sides are whole 4x4 blocks, which a block format (BC,

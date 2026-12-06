@@ -457,7 +457,7 @@ pub(crate) fn insert_model(
             .filter(|_| shared)
             .filter(|_| group.is_none())
             .map(|b| rs.shared.entry(b).or_default());
-        model.add_to_shared(&mut rs.scene, textures, shared)
+        model.add_to_cached(&mut rs.scene, textures, shared)
     };
     for (h, t) in parts.textures.iter().zip(&model.textures) {
         rs.decoded.ids.insert(*h, t.id.clone());
@@ -496,7 +496,7 @@ pub(crate) fn insert_model(
             let levels = match bundle.filter(|_| shared) {
                 Some(bundle) => {
                     let rs = &mut *rs;
-                    model.add_lod_levels_shared(
+                    model.add_lod_levels_cached(
                         &mut rs.scene,
                         &prim_meshes,
                         rs.shared.entry(bundle).or_default(),

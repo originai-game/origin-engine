@@ -888,6 +888,8 @@ impl Tiled {
             shore,
             scree,
             aprons: None,
+            volumes: Vec::new(),
+            volume_envelopes: Vec::new(),
         })
     }
 }

@@ -20,6 +20,7 @@
 //! `transcode` adds native Basis Universal transcoding to RGBA8; `basis`
 //! the `.basis` → KTX2 wrapping og-cook's encoder uses.
 
+pub use og_blob;
 pub mod effect;
 pub mod field;
 pub mod format;

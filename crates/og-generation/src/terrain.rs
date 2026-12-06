@@ -389,6 +389,8 @@ pub fn og_procgen_terrain_tile(
         shore: None,
         scree: None,
         aprons: None,
+        volumes: Vec::new(),
+        volume_envelopes: Vec::new(),
     };
     heightmap_result(&d, side, side, out)
 }

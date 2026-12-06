@@ -2,7 +2,7 @@
 //! axes: the runtime still shapes and rasters the face at the drawn size.
 
 use super::{
-    Action, CookError, Cx, Exec, FontSettings, Job, KindDef, Out, PlanState, Planned, Source,
+    ActionKey, CookError, Cx, Exec, FontSettings, Job, KindDef, Out, PlanState, Planned, Source,
     font_settings, stamp,
 };
 use crate::format::{self, *};
@@ -245,7 +245,7 @@ impl Job for FontJob<'_> {
     }
 
     /// Settings and repertoire are already in the output stamp.
-    fn action(&self) -> Action<'_> {
-        Action::Input(self.0.bytes.as_slice(), false)
+    fn action(&self) -> ActionKey {
+        ActionKey::content(self.0.bytes.as_slice(), false)
     }
 }

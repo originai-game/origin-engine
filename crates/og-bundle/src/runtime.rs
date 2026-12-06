@@ -23,11 +23,14 @@ use og_render_data::{
 use std::collections::BTreeMap;
 use std::fmt;
 
+mod geometry_chunk;
 mod hdr;
 mod manifest;
+mod manifest_view;
 mod media;
 mod model;
 mod scene;
+mod scene_view;
 mod terrain;
 mod tilemap;
 mod uncooked;
@@ -63,11 +66,14 @@ impl Bundle {
     }
 }
 
+pub use geometry_chunk::*;
 pub use hdr::{HdrRows, exr_size, hdr_size, is_exr, is_hdr};
 pub use manifest::*;
+pub use manifest_view::*;
 pub use media::*;
 pub use model::*;
 pub use scene::*;
+pub use scene_view::*;
 pub use terrain::*;
 pub use uncooked::{UncookedGltf, leaf_season};
 
@@ -280,16 +286,77 @@ impl Bundle {
         Ok(Blob::open(bytes, &format!("cooked/{}", out.file), &expect)?)
     }
 
-    /// Decodes a model blob the cook has just written (no manifest yet:
-    /// its layout-derived type hash is checked, not its stamp). 16-aligned
-    /// `bytes`.
-    pub fn decode_model(id: &str, bytes: &[u8]) -> Result<CookedModel, LoadError> {
+    /// Opens a zero-copy view over a `cooked/bundle.ogb` slice.
+    pub fn manifest_view(bytes: &[u8]) -> Result<BundleManifestView<'_>, LoadError> {
+        BundleManifestView::open(bytes)
+    }
+
+    /// Decodes a model blob with mandatory `expected_stamp` verification
+    /// (eliminating the `stamp: None` runtime bypass). 16-aligned `bytes`.
+    pub fn decode_model(
+        id: &str,
+        bytes: &[u8],
+        expected_stamp: u64,
+    ) -> Result<CookedModel, LoadError> {
+        let expect = Expect {
+            type_hash: format::Model::type_hash(),
+            stamp: Some(expected_stamp),
+        };
+        let blob = Blob::open(bytes, id, &expect)?;
+        CookedModel::decode(asset_id(id), &blob)
+    }
+
+    /// Offline inspection helper (tools only): decodes a model blob without
+    /// verifying a manifest stamp. Never call on the runtime load path.
+    pub fn inspect_model_unchecked(id: &str, bytes: &[u8]) -> Result<CookedModel, LoadError> {
         let expect = Expect {
             type_hash: format::Model::type_hash(),
             stamp: None,
         };
         let blob = Blob::open(bytes, id, &expect)?;
         CookedModel::decode(asset_id(id), &blob)
+    }
+
+    /// Opens a zero-copy view over a content-addressed `og.GeometryChunk`.
+    pub fn geometry_chunk<'a>(
+        &self,
+        id: &str,
+        bytes: &'a [u8],
+    ) -> Result<GeometryChunkView<'a>, LoadError> {
+        let blob = self.blob::<format::GeometryChunk>(id, bytes)?;
+        GeometryChunkView::from_blob(blob)
+    }
+
+    /// Opens a zero-copy view over an `og.Scene` blob.
+    pub fn scene_view<'a>(&self, id: &str, bytes: &'a [u8]) -> Result<SceneView<'a>, LoadError> {
+        let blob = self.blob::<format::Scene>(id, bytes)?;
+        SceneView::from_blob(blob)
+    }
+
+    /// Decodes a cell-native `og.TerrainIndex` blob.
+    pub fn terrain_index(&self, id: &str, bytes: &[u8]) -> Result<CookedTerrainIndex, LoadError> {
+        let blob = self.blob::<format::TerrainIndex>(id, bytes)?;
+        CookedTerrainIndex::decode(asset_id(id), &blob)
+    }
+
+    /// Opens a zero-copy view over a cell-native `og.TerrainChunk` blob.
+    pub fn terrain_chunk<'a>(
+        &self,
+        id: &str,
+        bytes: &'a [u8],
+    ) -> Result<TerrainView<'a>, LoadError> {
+        let blob = self.blob::<format::TerrainChunk>(id, bytes)?;
+        TerrainView::from_blob(blob)
+    }
+
+    /// Decodes a persisted `og.WorldSemantics` blob.
+    pub fn world_semantics(
+        &self,
+        id: &str,
+        bytes: &[u8],
+    ) -> Result<format::CookedWorldSemantics, LoadError> {
+        let blob = self.blob::<format::WorldSemantics>(id, bytes)?;
+        format::CookedWorldSemantics::from_blob(&blob).map_err(|r| invalid(&blob, r))
     }
 
     /// Decodes a model blob.

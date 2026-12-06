@@ -116,7 +116,7 @@ impl Job for GraphJob {
         .raw("data", self.0.clone(), 16);
         Ok((w.finish(), Vec::new()))
     }
-    fn action(&self) -> Action<'_> {
-        Action::Input(&self.0, false)
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::content(&self.0, false)
     }
 }

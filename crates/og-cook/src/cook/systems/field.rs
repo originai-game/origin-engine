@@ -96,7 +96,7 @@ impl Job for FieldJob<'_> {
             )],
         ))
     }
-    fn action(&self) -> Action<'_> {
-        Action::Input(&self.0.bytes, false)
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::content(&self.0.bytes, false)
     }
 }

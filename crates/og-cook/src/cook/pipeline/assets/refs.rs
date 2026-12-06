@@ -36,6 +36,7 @@ pub(super) fn retained(
             | "og.Field"
             | "og.Font"
             | "og.Fracture"
+            | "og.GeometryChunk"
             | "og.Lightmap"
             | "og.Lut"
             | "og.MaterialShader"
@@ -44,21 +45,56 @@ pub(super) fn retained(
             | "og.PostPass"
             | "og.Rig"
             | "og.SoundChunk"
+            | "og.TerrainChunk"
             | "og.UiLayout"
             | "og.UiMaterial"
             | "og.VideoChunk"
             | "og.WordDictionary"
+            | "og.WorldSemantics"
     ) {
         return Ok(out);
     }
-    let bytes = bundle.read(id)?;
     let exists = |id: &str| bundle.output(id).is_ok();
-    // The runtime discovers these named companions, not all outputs made by
-    // the same source (which can include build-only inputs or unused rigs).
+    // Zero-decode fast path: when `manifest.refs` is populated for this output,
+    // read its directed edges directly from `BundleManifest` with 0 disk I/O!
+    let all_outputs: Vec<&ManifestOutput> = bundle.manifest().outputs().collect();
+    if !bundle.manifest().refs.is_empty()
+        && let Some(my_idx) = all_outputs.iter().position(|o| o.id == id)
+    {
+        let start = bundle
+            .manifest()
+            .refs
+            .partition_point(|r| r.from_output < my_idx as u32);
+        let mut found_any = false;
+        for edge in &bundle.manifest().refs[start..] {
+            if edge.from_output != my_idx as u32 {
+                break;
+            }
+            found_any = true;
+            if let Some(target) = all_outputs.get(edge.to_output as usize) {
+                out.insert(target.id.clone());
+            }
+        }
+        if found_any {
+            out.remove("");
+            out.remove(id);
+            return Ok(out);
+        }
+    }
+    // Companion sub-assets including `#impostor*`, `#proxy`, `#semantics` so
+    // publish pruning never drops derived sub-assets.
     let companions: &[&str] = match output.ty.as_str() {
-        "og.Model" => &["#anim", "#fracture"],
+        "og.Model" => &[
+            "#anim",
+            "#fracture",
+            "#impostor",
+            "#impostor-normal",
+            "#impostor-material",
+            "#proxy",
+        ],
         "og.Scene" => &["#hlod"],
         "og.Texture" => &["#normal", "#sway"],
+        "og.Terrain" | "og.TerrainIndex" => &["#semantics"],
         _ => &[],
     };
     out.extend(
@@ -67,6 +103,14 @@ pub(super) fn retained(
             .map(|s| format!("{id}{s}"))
             .filter(|s| exists(s)),
     );
+    // Zero-decode streamed mip check via ManifestOutput::flags when set.
+    if output.ty == "og.Texture" && (output.flags & format::output_flag::HAS_STREAMED_MIPS != 0) {
+        out.insert(crate::runtime::mips_id(id));
+        out.remove("");
+        out.remove(id);
+        return Ok(out);
+    }
+    let bytes = bundle.read(id)?;
     match output.ty.as_str() {
         "og.Model" => out.extend(bundle.model(id, &bytes)?.textures.into_iter().map(|t| t.id)),
         "og.Scene" => {
@@ -153,6 +197,19 @@ pub(super) fn retained(
         "og.Terrain" => {
             let terrain = bundle.terrain(id, &bytes)?;
             for layer in terrain.layers {
+                out.extend(layer.albedo);
+                out.extend(layer.normal);
+            }
+        }
+        "og.TerrainIndex" => {
+            let index = bundle.terrain_index(id, &bytes)?;
+            for cell in index.cells {
+                out.insert(cell.chunk_id);
+            }
+            if let Some(sem) = index.semantics_id {
+                out.insert(sem);
+            }
+            for layer in index.layers {
                 out.extend(layer.albedo);
                 out.extend(layer.normal);
             }

@@ -318,6 +318,127 @@ impl Index {
         self.publish_manifest(manifest).0
     }
 
+    /// Populates `manifest.refs` (`ManifestRefRow` sorted table) from this
+    /// asset graph so `publish_manifest_zero_decode` and `BundleManifestView`
+    /// traverse all primary and derived sub-asset edges (`#impostor*`, `#proxy`,
+    /// `_geom/*`, `TerrainChunk`, `WorldSemantics`) with zero blob decoding.
+    pub fn populate_manifest_refs(&self, manifest: &mut Manifest) {
+        let mut id_to_idx: BTreeMap<&str, u32> = BTreeMap::new();
+        for (i, o) in manifest.outputs().enumerate() {
+            id_to_idx.insert(o.id.as_str(), i as u32);
+        }
+        let mut rows = Vec::new();
+        for asset in &self.assets {
+            let Some(&from_idx) = id_to_idx.get(asset.id.as_str()) else {
+                continue;
+            };
+            for target_id in &asset.refs {
+                if let Some(&to_idx) = id_to_idx.get(target_id.as_str()) {
+                    rows.push(crate::format::ManifestRefRow {
+                        from_output: from_idx,
+                        to_output: to_idx,
+                        kind: classify_ref_kind(target_id),
+                        _pad: 0,
+                    });
+                }
+            }
+        }
+        rows.sort();
+        rows.dedup();
+        manifest.refs = rows;
+    }
+
+    /// Zero-decode publish pruning: reads ONLY `bundle.ogb` via
+    /// [`crate::runtime::BundleManifestView`] (0 disk reads of model/texture/terrain
+    /// blobs, 0 blob decodes) and retains every reachable output across all
+    /// `ref_kind::*` edges including `#impostor*`, `#proxy`, `_geom/*`,
+    /// `TerrainChunk`, and `WorldSemantics`.
+    pub fn publish_manifest_zero_decode(
+        manifest_bytes: &[u8],
+        roots: &[&str],
+    ) -> Result<(PublishPlan, Manifest), CookError> {
+        let view = crate::runtime::BundleManifestView::open(manifest_bytes)
+            .map_err(|e| CookError(e.to_string()))?;
+        let reachable_idx = view.reachable_outputs_zero_decode(roots);
+        let reachable_ids: BTreeSet<String> = reachable_idx
+            .iter()
+            .filter_map(|&i| view.output_id(i).map(str::to_owned))
+            .collect();
+        let manifest =
+            Manifest::from_bytes(manifest_bytes).map_err(|e| CookError(e.to_string()))?;
+        let mut kept = manifest.clone();
+        let mut omitted = Vec::new();
+        for asset in &mut kept.assets {
+            asset.outputs.retain(|output| {
+                if reachable_ids.contains(&output.id) {
+                    true
+                } else {
+                    omitted.push(Omitted {
+                        id: output.id.clone(),
+                        file: output.file.clone(),
+                        bytes: output.bytes,
+                    });
+                    false
+                }
+            });
+        }
+        kept.assets.retain(|asset| !asset.outputs.is_empty());
+        kept.streams.retain(|group| {
+            reachable_ids.contains(&group.scene)
+                || group.assets.iter().any(|id| reachable_ids.contains(id))
+        });
+        // Remap retained `refs` and `stats` indices to the pruned output table.
+        let mut old_to_new: BTreeMap<u32, u32> = BTreeMap::new();
+        let mut old_ids: BTreeMap<&str, u32> = BTreeMap::new();
+        for (i, o) in manifest.outputs().enumerate() {
+            old_ids.insert(o.id.as_str(), i as u32);
+        }
+        for (new_i, o) in kept.outputs().enumerate() {
+            if let Some(&old_i) = old_ids.get(o.id.as_str()) {
+                old_to_new.insert(old_i, new_i as u32);
+            }
+        }
+        kept.refs = manifest
+            .refs
+            .iter()
+            .filter_map(|r| {
+                Some(crate::format::ManifestRefRow {
+                    from_output: *old_to_new.get(&r.from_output)?,
+                    to_output: *old_to_new.get(&r.to_output)?,
+                    kind: r.kind,
+                    _pad: 0,
+                })
+            })
+            .collect();
+        kept.stats = manifest
+            .stats
+            .iter()
+            .filter_map(|s| {
+                let mut row = *s;
+                row.output_index = *old_to_new.get(&s.output_index)?;
+                Some(row)
+            })
+            .collect();
+        let files = |m: &Manifest| -> BTreeSet<String> {
+            m.outputs()
+                .map(|o| o.file.clone())
+                .chain(m.streams.iter().map(|g| g.file.clone()))
+                .collect()
+        };
+        let kept_files = files(&kept);
+        kept.preload.retain(|file| kept_files.contains(file));
+        let removed_files = files(&manifest).difference(&kept_files).cloned().collect();
+        omitted.sort_by(|a, b| a.id.cmp(&b.id));
+        let plan = PublishPlan {
+            input: super::integrity(manifest_bytes),
+            manifest: PUBLISH_MANIFEST.to_string(),
+            removed_files,
+            omitted,
+            computed: Vec::new(),
+        };
+        Ok((plan, kept))
+    }
+
     pub fn write_publish_plan(&self, root: &Path, manifest: &Manifest) -> Result<(), CookError> {
         let (plan, kept) = self.publish_manifest(manifest);
         let kept_bytes = kept.to_bytes();
@@ -353,6 +474,50 @@ impl Index {
                     .map(|(file, _)| file.clone()),
             )
             .collect()
+    }
+}
+
+/// Classifies a target output ID into its `format::ref_kind::*` edge kind.
+pub(crate) fn classify_ref_kind(target_id: &str) -> u32 {
+    use crate::format::ref_kind;
+    if crate::format::is_geometry_chunk(target_id) {
+        ref_kind::GEOMETRY_CHUNK
+    } else if target_id.ends_with("#anim") {
+        ref_kind::ANIMATION
+    } else if target_id.ends_with("#fracture") {
+        ref_kind::FRACTURE
+    } else if target_id.ends_with("#impostor-normal") {
+        ref_kind::IMPOSTOR_NORMAL
+    } else if target_id.ends_with("#impostor-material") {
+        ref_kind::IMPOSTOR_MATERIAL
+    } else if target_id.ends_with("#impostor") {
+        ref_kind::IMPOSTOR_ALBEDO
+    } else if target_id.ends_with("#proxy") {
+        ref_kind::STREAM_PROXY
+    } else if target_id.ends_with("#semantics") {
+        ref_kind::WORLD_SEMANTICS
+    } else if target_id.ends_with("#hlod") || target_id.contains("#hlod-") {
+        ref_kind::HLOD_PROXY
+    } else if target_id.contains("#stream") {
+        ref_kind::VIDEO_STREAM
+    } else if target_id.contains("#chunk") {
+        ref_kind::SOUND_CHUNK
+    } else if target_id.ends_with("#tex")
+        || target_id.contains("#tex")
+        || target_id.ends_with("#mips")
+        || target_id.ends_with("#normal")
+        || target_id.ends_with("#sway")
+        || target_id.ends_with("#poster")
+    {
+        ref_kind::TEXTURE
+    } else if target_id.contains(".c")
+        && target_id
+            .rsplit_once(".c")
+            .is_some_and(|(_, tail)| tail.contains('_'))
+    {
+        ref_kind::TERRAIN_CHUNK
+    } else {
+        ref_kind::GENERIC
     }
 }
 
@@ -716,4 +881,186 @@ pub(crate) fn add_code(
         index.users.insert(source, refs);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::{ManifestAsset, ManifestOutput};
+
+    fn out(id: &str, ty: &str, file: &str, bytes: u64) -> ManifestOutput {
+        ManifestOutput {
+            id: id.to_string(),
+            ty: ty.to_string(),
+            file: file.to_string(),
+            stamp: 42,
+            hash: 1234,
+            integrity: String::new(),
+            bytes,
+            group: None,
+            flags: 0,
+        }
+    }
+
+    fn asset_entry(source: &str, kind: &str, outputs: Vec<ManifestOutput>) -> ManifestAsset {
+        ManifestAsset {
+            source: source.to_string(),
+            kind: kind.to_string(),
+            source_hash: 99,
+            source_bytes: 128,
+            modules: Vec::new(),
+            dependencies: Vec::new(),
+            outputs,
+        }
+    }
+
+    #[test]
+    fn publish_manifest_keeps_impostor_and_proxy_zero_decode() {
+        let geom_id = "_geom/0123456789abcdef0123456789abcdef";
+        let mut manifest = Manifest {
+            cooker: "test".into(),
+            assets: vec![
+                asset_entry(
+                    "content/models/tree.ts",
+                    "model",
+                    vec![
+                        out("base/models/tree", "og.Model", "models/tree.ogb", 1024),
+                        out(
+                            "base/models/tree#impostor",
+                            "og.Texture",
+                            "textures/tree.imp.ogb",
+                            512,
+                        ),
+                        out(
+                            "base/models/tree#impostor-normal",
+                            "og.Texture",
+                            "textures/tree.imp.n.ogb",
+                            512,
+                        ),
+                        out(
+                            "base/models/tree#impostor-material",
+                            "og.Texture",
+                            "textures/tree.imp.m.ogb",
+                            512,
+                        ),
+                        out(
+                            "base/models/tree#proxy",
+                            "og.Model",
+                            "models/tree.proxy.ogb",
+                            256,
+                        ),
+                        out(geom_id, "og.GeometryChunk", "geom/012345.ogb", 2048),
+                    ],
+                ),
+                asset_entry(
+                    "content/terrain/island.ts",
+                    "terrain",
+                    vec![
+                        out(
+                            "base/terrain/island",
+                            "og.Terrain",
+                            "terrain/island.ogb",
+                            4096,
+                        ),
+                        out(
+                            "base/terrain/island#semantics",
+                            "og.WorldSemantics",
+                            "world/island.semantics.ogb",
+                            1024,
+                        ),
+                    ],
+                ),
+                asset_entry(
+                    "content/models/orphan.ts",
+                    "model",
+                    vec![out(
+                        "base/models/orphan",
+                        "og.Model",
+                        "models/orphan.ogb",
+                        999,
+                    )],
+                ),
+            ],
+            ..Manifest::default()
+        };
+
+        let mut tree_refs = BTreeSet::new();
+        for derived in [
+            "base/models/tree#impostor",
+            "base/models/tree#impostor-normal",
+            "base/models/tree#impostor-material",
+            "base/models/tree#proxy",
+            geom_id,
+        ] {
+            tree_refs.insert(derived.to_string());
+        }
+        let mut terrain_refs = BTreeSet::new();
+        terrain_refs.insert("base/terrain/island#semantics".to_string());
+
+        let index = Index {
+            assets: vec![
+                Asset {
+                    id: "base/models/tree".into(),
+                    source: "content/models/tree.ts".into(),
+                    kind: "model".into(),
+                    file: "models/tree.ogb".into(),
+                    group: None,
+                    bytes: 1024,
+                    hash: "1".into(),
+                    perceptual: None,
+                    refs: tree_refs,
+                },
+                Asset {
+                    id: "base/terrain/island".into(),
+                    source: "content/terrain/island.ts".into(),
+                    kind: "terrain".into(),
+                    file: "terrain/island.ogb".into(),
+                    group: None,
+                    bytes: 4096,
+                    hash: "2".into(),
+                    perceptual: None,
+                    refs: terrain_refs,
+                },
+            ],
+            ..Index::default()
+        };
+
+        index.populate_manifest_refs(&mut manifest);
+        assert!(
+            !manifest.refs.is_empty(),
+            "ManifestRefRow table must be populated from asset graph"
+        );
+
+        let manifest_bytes = manifest.to_bytes();
+        // Zero files exist on disk; publish_manifest_zero_decode operates strictly
+        // on the manifest bytes without decoding any asset blobs.
+        let (plan, kept) = Index::publish_manifest_zero_decode(
+            &manifest_bytes,
+            &["base/models/tree", "base/terrain/island"],
+        )
+        .expect("zero-decode publish");
+
+        let kept_ids: BTreeSet<&str> = kept.outputs().map(|o| o.id.as_str()).collect();
+        for must_keep in [
+            "base/models/tree",
+            "base/models/tree#impostor",
+            "base/models/tree#impostor-normal",
+            "base/models/tree#impostor-material",
+            "base/models/tree#proxy",
+            geom_id,
+            "base/terrain/island",
+            "base/terrain/island#semantics",
+        ] {
+            assert!(
+                kept_ids.contains(must_keep),
+                "zero-decode publish dropped required asset '{must_keep}'"
+            );
+        }
+        assert!(
+            !kept_ids.contains("base/models/orphan"),
+            "unreachable orphan must be pruned"
+        );
+        assert_eq!(plan.omitted.len(), 1);
+        assert_eq!(plan.omitted[0].id, "base/models/orphan");
+    }
 }

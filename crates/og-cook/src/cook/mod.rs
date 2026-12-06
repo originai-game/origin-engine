@@ -18,6 +18,7 @@
 mod pinned;
 mod pipeline;
 pub use pipeline::author::project_assets;
+pub use pipeline::cook_index::{CookIndex, OutputRecord, SourceFingerprint};
 pub use pipeline::delivery::PackReport;
 pub use pipeline::{assets, cache, graph, preview, stats, ts_refs};
 use pipeline::{
@@ -26,6 +27,7 @@ use pipeline::{
 mod systems;
 pub use systems::effect::Prepared;
 pub use systems::shader_check::material_shader;
+pub use systems::terrain::{cook_terrain_chunk_blob, cook_world_semantics_blob};
 pub use systems::{animated, look, probes, strings_extract, tilemap, vfx2d};
 use systems::{
     animgraph, behaviour, district, effect, effect_texture, environment, field, flipbook, fracture,
@@ -33,6 +35,8 @@ use systems::{
     table, terrain, vfx,
 };
 mod formats;
+pub use formats::model::ir_cook::{CookedIrOutput, IrCookOptions, cook_model_ir};
+pub use formats::model::process::normalize_model_ir;
 #[cfg(feature = "basis")]
 pub use formats::texture::encode_ktx2;
 /// A source image decoded to RGBA8.
@@ -70,7 +74,7 @@ use scan::{Scan, ext, output_group, plan_groups, scan};
 
 use crate::format::{self, Area, BlobKind, COOKER};
 use crate::runtime::{MANIFEST, Manifest, ManifestAsset, ManifestOutput};
-use kinds::{Action, Exec, Job, KindDef};
+use kinds::{ActionKey, Exec, Job, KindDef};
 use og_core::Schema;
 use og_core::hash::{StableHasher, hash_bytes};
 

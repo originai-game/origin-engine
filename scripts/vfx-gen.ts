@@ -55,7 +55,6 @@ import { CHROMA, ELEMENTS, FORMS, type Element, type Form } from "./vfx-gen/effe
 import { background, STYLES, type Style } from "./vfx-gen/styles.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
-const MODEL = "minimax-h3-cinematic-fast";
 const SECONDS = 5;
 const SIZE: [number, number] = [1344, 768];
 /** The analysis frame: the video scaled down by 8. */
@@ -71,7 +70,7 @@ const EFFECTS: Effect[] = ELEMENTS.flatMap((element) => FORMS.map((form) => ({ n
 
 interface Job {
   pack: string; effect: string; take: number;
-  model: string; seconds: number; size: string;
+  generator_tag?: string; seconds: number; size: string;
   operation_id: string; prompt: string; video: string; done: boolean;
 }
 
@@ -341,11 +340,14 @@ if (command === "list") {
   for (const f of FORMS) console.log(`  <element>-${f.id} — ${f.category}, ${f.loop ? "loops" : "plays once"} over ${f.seconds} s, ${f.size} m`);
 } else if (command === "plan") {
   const takes = Number(flag("--takes") ?? 1);
+  const generatorTag = flag("--generator");
   for (const style of argv[1] === "all" ? STYLES : [styleOf(argv[1])]) {
     const jobs: Job[] = effectsOf().flatMap((e) => Array.from({ length: takes }, (_, t) => {
       const video = takePath(style.pack, e.name, t + 1, "mp4");
       return {
-        pack: style.pack, effect: e.name, take: t + 1, model: MODEL, seconds: SECONDS, size: `${SIZE[0]}x${SIZE[1]}`,
+        pack: style.pack, effect: e.name, take: t + 1,
+        ...(generatorTag ? { generator_tag: generatorTag } : {}),
+        seconds: SECONDS, size: `${SIZE[0]}x${SIZE[1]}`,
         operation_id: `vfxgen-${style.pack}-${e.name}-t${t + 1}`, prompt: prompt(style, e), video, done: existsSync(video),
       };
     }));
@@ -388,7 +390,7 @@ if (command === "list") {
     write(join(work, `${style.pack}.spec.json`), json({
       minEngine: "0.1.0", style: style.tag, dim: "3d", keywords: style.keywords,
       files: [
-        { glob: "sheets/*.png", ...provenance, derived: `Frames of a video generated with ${MODEL} from the prompt scripts/vfx-gen.ts writes for the effect, keyed and packed by that script; no other source.` },
+        { glob: "sheets/*.png", ...provenance, derived: "Frames of a video generated from the platform-agnostic AssetBrief prompt scripts/vfx-gen.ts writes for the effect, keyed and packed by that script; no other source." },
         { glob: "*", ...provenance, derived: "Written by scripts/vfx-gen.ts from its tables of styles and effects." },
       ],
       effects: spec,

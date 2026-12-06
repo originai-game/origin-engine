@@ -3,7 +3,7 @@
 //! encoded with the built-in `basis-universal` crate (basisu 1.16).
 
 use super::{
-    Action, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, Split,
+    ActionKey, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, Split,
     TextureOptions, conform, ktx2_source, mesh_texture, normal2d, not_split, stamp, sway2d,
     texture_kind, texture_stream,
 };
@@ -822,6 +822,9 @@ fn cook_with(
             false,
             crate::format::KTX_WRITER,
         );
+        let hash = blake3::hash(&ktx);
+        let hw =
+            og_bundle::format::geom_hash_words(hash.as_bytes()[..16].try_into().expect("16 bytes"));
         let meta = TextureMeta {
             width: img.width,
             height: img.height,
@@ -834,6 +837,10 @@ fn cook_with(
             mean_r: mean[0],
             mean_g: mean[1],
             mean_b: mean[2],
+            content_hash_0: hw[0],
+            content_hash_1: hw[1],
+            content_hash_2: hw[2],
+            content_hash_3: hw[3],
         };
         let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
         w.table("meta", &[meta], row_hash::<TextureMeta>())
@@ -855,6 +862,9 @@ fn cook_with(
             srgb,
             crate::format::KTX_WRITER,
         );
+        let hash = blake3::hash(&ktx);
+        let hw =
+            og_bundle::format::geom_hash_words(hash.as_bytes()[..16].try_into().expect("16 bytes"));
         let meta = TextureMeta {
             width: img.width,
             height: img.height,
@@ -867,6 +877,10 @@ fn cook_with(
             mean_r: mean[0],
             mean_g: mean[1],
             mean_b: mean[2],
+            content_hash_0: hw[0],
+            content_hash_1: hw[1],
+            content_hash_2: hw[2],
+            content_hash_3: hw[3],
         };
         let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
         w.table("meta", &[meta], row_hash::<TextureMeta>())
@@ -918,6 +932,9 @@ fn cook_with(
         .map_err(CookError)?;
     let info = ktx2::parse(&ktx)
         .map_err(|e| CookError(format!("the encoder wrote an invalid KTX2: {e}")))?;
+    let hash = blake3::hash(&ktx);
+    let hw =
+        og_bundle::format::geom_hash_words(hash.as_bytes()[..16].try_into().expect("16 bytes"));
     let meta = TextureMeta {
         width: img.width,
         height: img.height,
@@ -934,6 +951,10 @@ fn cook_with(
         mean_r: mean[0],
         mean_g: mean[1],
         mean_b: mean[2],
+        content_hash_0: hw[0],
+        content_hash_1: hw[1],
+        content_hash_2: hw[2],
+        content_hash_3: hw[3],
     };
     let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<TextureMeta>())
@@ -1148,9 +1169,9 @@ impl Job for TextureJob<'_> {
         })
     }
 
-    fn action(&self) -> Action<'_> {
+    fn action(&self) -> ActionKey {
         let s = self.0;
-        Action::Input(s.conformed.as_deref().unwrap_or(&s.bytes).as_slice(), true)
+        ActionKey::content(s.conformed.as_deref().unwrap_or(&s.bytes).as_slice(), true)
     }
     fn cost(&self, options: &super::CookOptions) -> u64 {
         let TextureJob(s, k, _) = self;
@@ -1189,6 +1210,14 @@ impl Job for TextureNormalJob<'_> {
             cook(&img, format::kind::NORMAL, &options.texture, p.stamp).map(|b| (b, vec![note]))
         }
     }
+
+    fn action(&self) -> ActionKey {
+        let base = self.0.conformed.as_deref().unwrap_or(&self.0.bytes);
+        match &self.1 {
+            Some(extra) => ActionKey::input_set(&[("base", base), ("normal", extra)], true),
+            None => ActionKey::content(base, true),
+        }
+    }
 }
 
 /// A 2D plant's wind parts (`sway`): the parts packed into one texture of
@@ -1221,6 +1250,14 @@ impl Job for TextureSwayJob<'_> {
         );
         let blob = cook(&parts_img, *k, &options.texture, p.stamp)?;
         with_sway(&blob, &parts, p.stamp).map(|b| (b, vec![note]))
+    }
+
+    fn action(&self) -> ActionKey {
+        let base = self.0.conformed.as_deref().unwrap_or(&self.0.bytes);
+        match &self.3 {
+            Some(map) => ActionKey::input_set(&[("base", base), ("sway_map", map)], true),
+            None => ActionKey::content(base, true),
+        }
     }
 }
 

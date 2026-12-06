@@ -216,6 +216,6 @@ pub(crate) fn parts_value(m: &Model, parts: &[crate::model::PartMeasures]) -> Va
         // (each part's UVs are its own map's); null when none has UVs.
         "uvCoverage": coverage.map_or(Value::Null, Value::from),
         "uvOverlap": overlap.map_or(Value::Null, Value::from),
-        "textureBytes": 0,
+        "textureBytes": m.texture_bytes(),
     })
 }

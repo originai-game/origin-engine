@@ -24,6 +24,25 @@ pub use recipe::{Outputs, Recipe, Source, Step};
 pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Macro, Tile, Tiled};
 pub use water::{Lake, Reach, RiverPoint, Water, Waters, is_fall};
 
+/// Extracted 3D surface mesh produced by a [`Step::Volumes`] stage (caves,
+/// tunnels, overhangs, arches), in terrain-centred metres.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VolumeMesh {
+    pub positions: Vec<[f64; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub indices: Vec<u32>,
+}
+
+/// Axis-aligned volume envelope in terrain-centred metres for `og.WorldSemantics`
+/// persistence and scatter/NavMesh exclusion.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VolumeEnvelope {
+    /// `0` = tunnel, `1` = cave, `2` = arch.
+    pub kind: u32,
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Mask {
     #[default]
@@ -223,6 +242,12 @@ pub struct Generated {
     /// How much of each sample is a cliff's talus apron (0 to 1), the
     /// largest of the cliffs stages'.
     pub aprons: Option<Vec<f32>>,
+    /// Extracted 3D volume meshes (caves, tunnels, overhangs, arches) from
+    /// [`Step::Volumes`] stages, in terrain-centred metres.
+    pub volumes: Vec<VolumeMesh>,
+    /// Axis-aligned volume envelopes (caves, tunnels, arches) in terrain-centred
+    /// metres for `og.WorldSemantics` persistence and exclusion zones.
+    pub volume_envelopes: Vec<VolumeEnvelope>,
 }
 
 /// A plot a plots stage laid, in terrain-centred metres (x, z): its
@@ -840,4 +865,57 @@ pub(crate) fn material_page(
         .iter()
         .map(|w| w.map(|v| (v * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8))
         .collect())
+}
+
+#[cfg(test)]
+mod volumes_tests {
+    use super::*;
+    use crate::graph::NoStore;
+    use crate::volume::{Tunnel, Volume, Volumes};
+    use std::sync::Arc;
+
+    #[test]
+    fn volumes_step_cuts_holes_and_extracts_mesh() {
+        let cols = 17u32;
+        let rows = 17u32;
+        let heights = Arc::from(vec![12.0f32; (cols * rows) as usize]);
+        let recipe = Recipe {
+            columns: cols,
+            rows,
+            size: [32.0, 32.0],
+            seed: 7,
+            sea: None,
+            source: Source::Heights(heights),
+            control: None,
+            holes: None,
+            steps: vec![Step::Volumes(Volumes {
+                volumes: vec![Volume::Tunnel(Tunnel {
+                    points: vec![[-10.0, 11.0, 0.0], [10.0, 11.0, 0.0]],
+                    radius: vec![3.5, 3.5],
+                    spline: false,
+                    blend: 0.5,
+                })],
+                subdivide: 2,
+                step: 1.0,
+            })],
+        };
+        let generated = recipe
+            .run(&mut NoStore, &mut |_, _| {})
+            .expect("run volumes recipe");
+        let holes = generated
+            .holes
+            .as_ref()
+            .expect("volumes step must emit holes mask");
+        assert!(
+            holes.iter().any(|&b| b != 0),
+            "tunnel breaching surface must cut at least one terrain hole cell"
+        );
+        assert_eq!(generated.volumes.len(), 1);
+        assert!(
+            !generated.volumes[0].indices.is_empty(),
+            "volumes step must extract a non-empty 3D surface mesh"
+        );
+        assert_eq!(generated.volume_envelopes.len(), 1);
+        assert_eq!(generated.volume_envelopes[0].kind, 0);
+    }
 }

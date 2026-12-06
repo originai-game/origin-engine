@@ -86,6 +86,23 @@ row!(
     }
 );
 
+row!(
+    /// Binary content-binding row (`bindings_bin` section) replacing runtime JSON
+    /// parsing of asset references on entities and resources.
+    SceneBindingRow, "og.SceneBinding" {
+        /// Entity index, or [`NONE`] for a resource binding.
+        entity: u32,
+        record_offset: u32,
+        record_len: u32,
+        field_offset: u32,
+        field_len: u32,
+        value_offset: u32,
+        value_len: u32,
+        /// 0 = direct asset ref string, 1 = JSON value payload.
+        kind: u32,
+    }
+);
+
 /// The scene blob. A prefab's blob is one too (manifest type
 /// `og.Scene`), its entities all linked to it.
 pub struct Scene;
@@ -97,6 +114,7 @@ impl BlobKind for Scene {
             EntityRow::schema(),
             RefRow::schema(),
             ComponentRow::schema(),
+            SceneBindingRow::schema(),
         ]
     }
 }

@@ -219,6 +219,10 @@ impl Job for TimelineJob<'_> {
             )],
         ))
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::content(&self.encoded, false)
+    }
 }
 
 fn records_of(kind: FieldsKind) -> &'static [&'static str] {

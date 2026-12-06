@@ -1254,12 +1254,9 @@ pub(crate) fn field(
             None => None,
         };
         let mut recipe = og_generation::terrain_recipe(d, heights, preserve)?;
-        let tiled = og_generation::terrain_tiled(d, recipe.clone())?;
-        if tiled.is_some() && !streets.is_empty() {
-            return Err("a district is laid on a tiled terrain: districts lay their streets into an untiled terrain (one without generate.tiles)".into());
-        }
-        // The streets, after every stage that moves the ground and before
-        // the materials that classify it.
+        // Splice district streets before materials so both untiled and tiled
+        // terrains natively compose with districts (eliminating Tiled+District
+        // rejection).
         let at = recipe
             .steps
             .iter()
@@ -1268,6 +1265,7 @@ pub(crate) fn field(
         recipe
             .steps
             .splice(at..at, streets.iter().map(|s| s.step()));
+        let tiled = og_generation::terrain_tiled(d, recipe.clone())?;
         // An untiled recipe's edits start from the source's holes, and from
         // its control images when they are a page per four layers of the
         // samples; a tiled world cuts with its holes image.
@@ -1741,4 +1739,299 @@ impl Job for TerrainJob<'_> {
     fn cook(&self, p: &Planned, ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         cook_terrain(self.0, &|id| ex.known.contains(id), self.1, p.stamp)
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
+    }
+}
+
+/// Encodes one cell-native `og.TerrainChunk` blob with heights, optional holes,
+/// and splat control in separate LZ4 sections.
+#[allow(clippy::too_many_arguments)]
+pub fn cook_terrain_chunk_blob(
+    cx: i32,
+    cz: i32,
+    size: [f32; 2],
+    origin: [f32; 2],
+    columns: u32,
+    rows: u32,
+    heights: &[f32],
+    holes: Option<&[u8]>,
+    control: Option<(u32, u32, u32, &[u8])>,
+    cook_stamp: u64,
+) -> Vec<u8> {
+    let mut lo = f32::MAX;
+    let mut hi = f32::MIN;
+    for &h in heights {
+        lo = lo.min(h);
+        hi = hi.max(h);
+    }
+    if !lo.is_finite() || !hi.is_finite() {
+        lo = 0.0;
+        hi = 0.0;
+    }
+    let span = (hi - lo).max(1e-6);
+    let mut h_u16 = Vec::with_capacity(heights.len() * 2);
+    for &h in heights {
+        let q = (((h - lo) / span).clamp(0.0, 1.0) * 65535.0).round() as u16;
+        h_u16.extend_from_slice(&q.to_le_bytes());
+    }
+    let (cw, ch, cp, ctrl_lz4) = match control {
+        Some((w, h, p, rgba)) => (w, h, p, Some(og_blob::lz4::compress(rgba))),
+        None => (0, 0, 0, None),
+    };
+    let meta = format::TerrainChunkMeta {
+        cx,
+        cz,
+        size_x: size[0],
+        size_z: size[1],
+        origin_x: origin[0],
+        origin_z: origin[1],
+        columns,
+        rows,
+        height_min: lo,
+        height_max: hi,
+        control_width: cw,
+        control_height: ch,
+        control_pages: cp,
+        has_holes: u32::from(holes.is_some()),
+        flags: 0,
+    };
+    let mut w = BlobWriter::new(format::TerrainChunk::type_hash(), cook_stamp);
+    w.table(
+        "meta",
+        &[meta],
+        og_bundle::format::row_hash::<format::TerrainChunkMeta>(),
+    )
+    .raw("heights", og_blob::lz4::compress(&h_u16), 4);
+    if let Some(mask) = holes {
+        w.raw("holes", og_blob::lz4::compress(mask), 4);
+    }
+    if let Some(c) = ctrl_lz4 {
+        w.raw("control", c, 4);
+    }
+    w.finish()
+}
+
+/// Converts `og-worldgen`'s generated settlement/road/plot/volume/biome outputs
+/// into a persisted `og.WorldSemantics` binary blob (`<terrain_id>#semantics`).
+///
+/// Seam X-13: `og-cook` bridges `og-worldgen` -> `og-bundle` while `og-bundle`
+/// itself has zero dependency on `og-worldgen`.
+pub fn cook_world_semantics_blob(
+    seed: u64,
+    size: [f32; 2],
+    sea_level: Option<f32>,
+    generated: &og_worldgen::terrain::Generated,
+    biome_names: &[String],
+    biome_grid: Option<(u32, u32, Vec<u16>)>,
+    cook_stamp: u64,
+) -> Vec<u8> {
+    use og_bundle::format::{
+        CookedWorldSemantics, WorldPlotRow, WorldPortalRow, WorldRoadRow, WorldRoadStationRow,
+        WorldSemanticsMeta, WorldSiteRow, WorldVolumeRow, crossing_kind, plot_flag, portal_owner,
+        road_flag, site_kind,
+    };
+
+    let mut pool = og_blob::StringPool::new();
+    let half_x = size[0] * 0.5;
+    let half_z = size[1] * 0.5;
+    let mut min_y = f32::MAX;
+    let mut max_y = f32::MIN;
+    for &h in &generated.heights {
+        min_y = min_y.min(h);
+        max_y = max_y.max(h);
+    }
+    if !min_y.is_finite() || !max_y.is_finite() {
+        min_y = 0.0;
+        max_y = 0.0;
+    }
+
+    let mut sites = Vec::with_capacity(generated.sites.len());
+    for (idx, &[x, z, score]) in generated.sites.iter().enumerate() {
+        let name = format!("site_{idx}");
+        let name_ref = pool.push(&name);
+        sites.push(WorldSiteRow {
+            id: idx as u32,
+            name_offset: name_ref.offset,
+            name_len: name_ref.len,
+            kind: site_kind::SETTLEMENT,
+            x,
+            y: min_y,
+            z,
+            radius: 32.0,
+            score,
+        });
+    }
+
+    let mut roads = Vec::with_capacity(generated.roads.len());
+    let mut road_stations = Vec::new();
+    let mut portals = Vec::new();
+    let mut next_portal_id = 0u32;
+
+    for (r_idx, road) in generated.roads.iter().enumerate() {
+        let first = road_stations.len() as u32;
+        let has_bridge = !road.bridges.is_empty();
+        let has_ford = !road.fords.is_empty();
+        let mut flags = road_flag::PAVED;
+        if has_bridge {
+            flags |= road_flag::HAS_BRIDGE;
+        }
+        if has_ford {
+            flags |= road_flag::HAS_FORD;
+        }
+        let width = road
+            .section
+            .bands()
+            .last()
+            .map(|b| b.0 * 2.0)
+            .unwrap_or(6.0);
+        for st in &road.stations {
+            let d = st[3];
+            let crossing = if road.bridges.iter().any(|b| d >= b[0] && d <= b[1]) {
+                crossing_kind::BRIDGE
+            } else if road.fords.iter().any(|f| d >= f[0] && d <= f[1]) {
+                crossing_kind::FORD
+            } else {
+                crossing_kind::GROUND
+            };
+            road_stations.push(WorldRoadStationRow {
+                x: st[0],
+                y: st[1],
+                z: st[2],
+                distance: d,
+                crossing,
+            });
+        }
+        roads.push(WorldRoadRow {
+            id: r_idx as u32,
+            from_site: u32::MAX,
+            to_site: u32::MAX,
+            station_first: first,
+            station_count: road.stations.len() as u32,
+            width,
+            flags,
+        });
+    }
+
+    let mut plots = Vec::with_capacity(generated.plots.len());
+    for (p_idx, plot) in generated.plots.iter().enumerate() {
+        let empty = pool.push("");
+        let fp = plot.footprint;
+        plots.push(WorldPlotRow {
+            id: p_idx as u32,
+            site_id: plot.site,
+            road_id: plot.road,
+            building_entity_offset: empty.offset,
+            building_entity_len: empty.len,
+            x0: fp[0][0],
+            z0: fp[0][1],
+            x1: fp[1][0],
+            z1: fp[1][1],
+            x2: fp[2][0],
+            z2: fp[2][1],
+            x3: fp[3][0],
+            z3: fp[3][1],
+            height: plot.height,
+            low: plot.low,
+            high: plot.high,
+            slope_deg: plot.slope,
+            flags: plot_flag::LEVELLED,
+        });
+        // Emit plot frontage portal facing the road edge (0 -> 1).
+        let mx = 0.5 * (fp[0][0] + fp[1][0]);
+        let mz = 0.5 * (fp[0][1] + fp[1][1]);
+        let ex = fp[1][0] - fp[0][0];
+        let ez = fp[1][1] - fp[0][1];
+        let len = (ex * ex + ez * ez).sqrt().max(1e-6);
+        portals.push(WorldPortalRow {
+            id: next_portal_id,
+            owner_kind: portal_owner::PLOT_BUILDING,
+            owner_id: p_idx as u32,
+            x: mx,
+            y: plot.height,
+            z: mz,
+            dir_x: ez / len,
+            dir_y: 0.0,
+            dir_z: -ex / len,
+            width: 2.0,
+            height: 2.6,
+            flags: 0,
+        });
+        next_portal_id += 1;
+    }
+
+    let mut volumes = Vec::with_capacity(generated.volume_envelopes.len());
+    for (v_idx, env) in generated.volume_envelopes.iter().enumerate() {
+        let name = format!("volume_{v_idx}");
+        let name_ref = pool.push(&name);
+        volumes.push(WorldVolumeRow {
+            id: v_idx as u32,
+            name_offset: name_ref.offset,
+            name_len: name_ref.len,
+            kind: env.kind,
+            min_x: env.min[0] as f32,
+            min_y: env.min[1] as f32,
+            min_z: env.min[2] as f32,
+            max_x: env.max[0] as f32,
+            max_y: env.max[1] as f32,
+            max_z: env.max[2] as f32,
+            flags: 0,
+        });
+        portals.push(WorldPortalRow {
+            id: next_portal_id,
+            owner_kind: portal_owner::CAVE_VOLUME,
+            owner_id: v_idx as u32,
+            x: 0.5 * (env.min[0] + env.max[0]) as f32,
+            y: env.min[1] as f32,
+            z: env.min[2] as f32,
+            dir_x: 0.0,
+            dir_y: 0.0,
+            dir_z: -1.0,
+            width: ((env.max[0] - env.min[0]) as f32).clamp(2.0, 12.0),
+            height: ((env.max[1] - env.min[1]) as f32).clamp(2.5, 8.0),
+            flags: 0,
+        });
+        next_portal_id += 1;
+    }
+
+    let (biome_cols, biome_rows, biomes) = biome_grid.unwrap_or((0, 0, Vec::new()));
+    let (seed_lo, seed_hi) = og_bundle::format::manifest::split_u64(seed);
+    let sem = CookedWorldSemantics {
+        meta: WorldSemanticsMeta {
+            seed_lo,
+            seed_hi,
+            world_size_x: size[0],
+            world_size_z: size[1],
+            min_x: -half_x,
+            min_y,
+            min_z: -half_z,
+            max_x: half_x,
+            max_y,
+            max_z: half_z,
+            cell_size: size[0].max(size[1]),
+            cells_x: 1,
+            cells_z: 1,
+            site_count: sites.len() as u32,
+            road_count: roads.len() as u32,
+            road_station_count: road_stations.len() as u32,
+            plot_count: plots.len() as u32,
+            portal_count: portals.len() as u32,
+            volume_count: volumes.len() as u32,
+            biome_cols,
+            biome_rows,
+            sea_level: sea_level.unwrap_or(0.0),
+            has_sea: u32::from(sea_level.is_some()),
+        },
+        sites,
+        roads,
+        road_stations,
+        plots,
+        portals,
+        volumes,
+        biomes,
+        biome_names: biome_names.to_vec(),
+        strings: pool.into_bytes(),
+    };
+    sem.to_blob(cook_stamp)
 }

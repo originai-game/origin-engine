@@ -324,4 +324,11 @@ impl Job for FxJob<'_> {
         writer.raw("data", data.clone(), 16);
         Ok((writer.finish(), vec![notes]))
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        match &self.data {
+            Ok(bytes) => crate::cook::ActionKey::content(bytes, false),
+            Err(_) => crate::cook::ActionKey::Never,
+        }
+    }
 }

@@ -140,6 +140,15 @@ pub fn publish_pending_counts(
     });
 }
 
+/// Updates `pending_residency_commits` (`0x18 / w[6]`) so tick boundaries and
+/// host schedulers can see completed background asset decodes in `O(1)` without FFI.
+#[inline]
+pub fn set_pending_residency_commits(count: u32) {
+    update(|h| {
+        h.pending_residency_commits = count;
+    });
+}
+
 /// Bumps `world_change_rev` (`0xA8 / w[42]`) so RFC-06 `useRecord` can skip idle FFI.
 #[inline]
 pub fn bump_world_change_rev(rev: u32) {

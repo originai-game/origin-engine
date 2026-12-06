@@ -302,6 +302,7 @@ pub fn cook(
     );
 
     let mut prims: Vec<PrimitiveRow> = Vec::new();
+    let mut collider_meshes: Vec<Option<og_physics_data::MeshDesc>> = Vec::new();
     let mut mappings: Vec<VariantMappingRow> = Vec::new();
     let mut lods: Vec<LodRow> = Vec::new();
     let mut clusters: Vec<ClusterRow> = Vec::new();
@@ -559,6 +560,7 @@ pub fn cook(
                         });
                     }
                     sources.push((mesh.index(), pi, std::mem::take(&mut c.sources)));
+                    collider_meshes.push(c.collider_mesh.take());
                     prims.push(c.row);
                 }
                 None => {
@@ -927,9 +929,9 @@ pub fn cook(
             .into()
     });
     let bytes = if opts.collider {
-        let (section, baked) = colliders(&w.clone().finish(), opts.collider_kind)?;
+        let (section, baked) = colliders_from_memory(&collider_meshes, opts.collider_kind)?;
         notes.push(format!(
-            "collider: {baked} triangle mesh(es) baked, {} bytes (`model {{ collider false }}` leaves them out)",
+            "collider: {baked} triangle mesh(es) baked in memory (0 blob round-trips), {} bytes (`model {{ collider false }}` leaves them out)",
             section.len()
         ));
         w.raw("colliders", section, 4);
@@ -949,43 +951,41 @@ pub fn cook(
     ))
 }
 
-/// The `colliders` section of a model blob written without one (`blob`),
-/// and how many it baked: each primitive's triangle-mesh collider baked
-/// over LOD 0 as the runtime decodes the blob (og-bundle's
-/// `CookedPrimitive::mesh(0)`, the geometry physics registers), so
-/// physics takes it where a build would make the same shape. The section
-/// is the primitive count, each one's offset and length after the header
-/// (0: none), then the bytes.
-fn colliders(
-    blob: &[u8],
+/// Bakes every primitive's triangle-mesh collider directly in memory from the
+/// quantized LOD 0 [`og_physics_data::MeshDesc`] collected during primitive cook,
+/// eliminating the intermediate `.ogb` serialize + `Bundle::decode_model` round-trip.
+pub(crate) fn colliders_from_memory(
+    meshes: &[Option<og_physics_data::MeshDesc>],
     kind: og_physics_data::trimesh::BakeKind,
 ) -> Result<(Vec<u8>, usize), CookError> {
-    let words = og_blob::AlignedBytes::from_slice(blob);
-    let model = crate::runtime::Bundle::decode_model("model", words.as_slice())
-        .map_err(|e| CookError(format!("collider: {e}")))?;
-    let mut baked = Vec::new();
-    for (i, p) in model.primitives.iter().enumerate() {
-        let m = p.mesh(0);
-        let mesh = og_physics_data::MeshDesc {
-            positions: m.vertices.iter().map(|v| Vec3::from(v.position)).collect(),
-            indices: m.indices.chunks(3).map(|t| [t[0], t[1], t[2]]).collect(),
-        };
-        baked.push(
-            og_physics_data::trimesh::bake_collider(&mesh, kind)
-                .map_err(|e| CookError(format!("primitive {i}: collider: {}", e.reason())))?,
-        );
+    let mut baked: Vec<Vec<u8>> = Vec::with_capacity(meshes.len());
+    for (i, mesh_opt) in meshes.iter().enumerate() {
+        match mesh_opt {
+            Some(mesh) if !mesh.indices.is_empty() => {
+                baked.push(
+                    og_physics_data::trimesh::bake_collider(mesh, kind).map_err(|e| {
+                        CookError(format!("primitive {i}: collider: {}", e.reason()))
+                    })?,
+                );
+            }
+            _ => baked.push(Vec::new()),
+        }
     }
     let mut section = (baked.len() as u32).to_le_bytes().to_vec();
     let mut at = 0u32;
+    let mut count = 0usize;
     for c in &baked {
         section.extend(at.to_le_bytes());
         section.extend((c.len() as u32).to_le_bytes());
         at += c.len() as u32;
+        if !c.is_empty() {
+            count += 1;
+        }
     }
     for c in &baked {
         section.extend_from_slice(c);
     }
-    Ok((section, baked.len()))
+    Ok((section, count))
 }
 
 /// Bounds of the default scene's vertices with node transforms, from the

@@ -39,11 +39,13 @@ mod edit;
 pub(crate) mod instances;
 mod log;
 mod release;
+mod semantics;
 
 pub(crate) use draw::*;
 pub use edit::*;
 pub(crate) use log::*;
 pub(crate) use release::free_released;
+pub use semantics::*;
 
 /// The Geometry handles of terrains' height fields: a range of their own,
 /// beside glTF geometries' (`assets::handle`).
@@ -79,6 +81,8 @@ pub(crate) struct LoadedTerrain {
     /// reset, unique across engines: what a seabed made from it is keyed by
     /// ([`seabed_grid`]).
     pub generation: u64,
+    /// Persisted world semantics (`<id>#semantics`, `og.WorldSemantics`) if cooked.
+    pub semantics: Option<Arc<og_bundle::format::CookedWorldSemantics>>,
     /// The runtime bundle it was loaded from (an asset entry index); `None`
     /// for the boot bundle's or runtime-created terrains.
     pub bundle: Option<usize>,
@@ -559,9 +563,9 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
     owned.sort();
     owned.dedup();
     let index = eng.render.borrow().terrain.loaded.len();
-    // Physics needs the whole field (one height field); nothing else does.
+    // Physics needs ONLY the height field (zero control-map LZ4 decompression).
     let field = if cooked.collision {
-        let f = cooked.field().map_err(|e| e.to_string())?;
+        let f = cooked.height_field().map_err(|e| e.to_string())?;
         register(
             eng,
             GEOMETRY_BASE + index as u64,
@@ -571,6 +575,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
     } else {
         None
     };
+    let semantics = semantics::load_optional_semantics(eng, &id);
     let mut rs = eng.render.borrow_mut();
     let render = rs.scene.add_terrain_stream(cooked.layout, cooked.range);
     let layout = cooked.layout;
@@ -592,6 +597,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         cast_shadows: cooked.cast_shadows,
         collision: cooked.collision,
         generation: next_generation(),
+        semantics,
         bundle: bundle_of(&id),
         owned,
     };
@@ -776,6 +782,7 @@ pub fn og_terrain_create(
         cast_shadows: d.cast_shadows,
         collision: d.collision,
         generation: next_generation(),
+        semantics: None,
         bundle: None,
         owned: Vec::new(),
     };

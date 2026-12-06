@@ -70,6 +70,9 @@ pub struct CookedPrimitive {
         bool,
         LeafSurface,
     )>,
+    /// 128-bit cook-time geometry content hash (direct key for `GeometryCache`,
+    /// 0 when uncooked).
+    pub geom_hash: u128,
 }
 
 /// What a leaf primitive's material makes of its leaf cards
@@ -728,6 +731,12 @@ impl CookedModel {
                     Some((vertices, f.flags & 1 != 0, surface))
                 }
             };
+            let geom_hash = format::geom_hash_u128([
+                p.geom_hash_0,
+                p.geom_hash_1,
+                p.geom_hash_2,
+                p.geom_hash_3,
+            ]);
             primitives.push(CookedPrimitive {
                 foliage,
                 bvh_parts,
@@ -741,6 +750,7 @@ impl CookedModel {
                 cluster_indices: cluster_idx,
                 min,
                 max: min + Vec3::new(p.pos_scale_x, p.pos_scale_y, p.pos_scale_z),
+                geom_hash,
             });
         }
         let tex = |i: u32| -> Result<Option<usize>, LoadError> {
@@ -1256,21 +1266,20 @@ impl CookedModel {
     }
 
     /// [`CookedModel::add_lod_levels`] for a model added with
-    /// [`CookedModel::add_to_shared`]: a primitive whose mesh came from a
-    /// model added before (`meshes`, its answer) takes that mesh's levels, so
-    /// the shared copies batch at every level too.
-    pub fn add_lod_levels_shared(
+    /// [`CookedModel::add_to_cached`]: a primitive whose mesh came from
+    /// [`GeometryCache`] reuses that mesh's levels in O(1).
+    pub fn add_lod_levels_cached(
         &self,
         scene: &mut impl SceneResources,
         meshes: &[MeshHandle],
-        shared: &mut SharedParts,
+        cache: &mut GeometryCache,
     ) -> Vec<Vec<(MeshHandle, f32)>> {
         self.primitives
             .iter()
             .zip(meshes)
             .enumerate()
             .map(|(i, (p, mesh))| {
-                shared
+                cache
                     .lods
                     .entry(*mesh)
                     .or_insert_with(|| {
@@ -1290,30 +1299,23 @@ impl CookedModel {
         scene: &mut impl SceneResources,
         textures: &[TextureSource],
     ) -> ModelParts {
-        self.add_to_shared(scene, textures, None).0
+        self.add_to_cached(scene, textures, None).0
     }
 
-    /// [`CookedModel::add_to_with`], sharing with the models added before
-    /// through `shared`: a texture of the same cooked id (the cook writes
-    /// one per image and use: [`gltf_texture_id`]) and a mesh of the same vertices, indices and
-    /// foliage reuse that model's handle, so copies of one tree in many
-    /// models upload once. Materials stay the model's own (an edit of one
-    /// never shows on another model), each drawn in the batches of an
-    /// identical one added before (og-render's `RenderScene::alias_material`), so the
-    /// copies still draw in one instanced batch. Also answers each
-    /// primitive's mesh (shared ones are not the consecutive handles a
-    /// model adds alone).
-    pub fn add_to_shared(
+    /// Inserts this model into `scene`, deduplicating textures by shared ID and
+    /// primitives directly by cook-time `geom_hash: u128` in [`GeometryCache`]
+    /// (zero runtime vertex clone and zero runtime hashing).
+    pub fn add_to_cached(
         &self,
         scene: &mut impl SceneResources,
         textures: &[TextureSource],
-        mut shared: Option<&mut SharedParts>,
+        mut cache: Option<&mut GeometryCache>,
     ) -> (ModelParts, Vec<MeshHandle>) {
         let handles: Vec<_> = textures
             .iter()
             .zip(&self.textures)
             .map(
-                |(t, c)| match shared.as_deref_mut().filter(|_| is_shared_texture(&c.id)) {
+                |(t, c)| match cache.as_deref_mut().filter(|_| is_shared_texture(&c.id)) {
                     Some(s) => *s
                         .textures
                         .entry(c.id.clone())
@@ -1322,34 +1324,24 @@ impl CookedModel {
                 },
             )
             .collect();
-        // Pixel art (an art contract's `ArtTexels.filter nearest`) is
-        // sampled nearest, as og.load.texture samples it.
         for (h, t) in handles.iter().zip(&self.textures) {
             if t.kind == crate::format::kind::PIXEL {
                 scene.set_texture_filter(*h, og_render_data::TextureFilter::Nearest);
             }
         }
-        // A material with physical extensions, unlit or a texture
-        // transform is added as the standard material it draws as, the
-        // others in their glTF shape.
         let materials: Vec<MaterialHandle> = (0..self.materials.len())
             .map(|i| {
                 let h = match self.materials[i].needs_standard() {
                     false => scene.add_material(self.material(i, &handles)),
                     true => scene.add_standard_material(self.standard_material(i, &handles)),
                 };
-                if let Some(s) = shared.as_deref_mut()
+                if let Some(s) = cache.as_deref_mut()
                     && let Some(&born) = scene.standard_material(h)
                 {
                     let same = s
                         .materials
                         .entry(self.materials[i].name.clone())
                         .or_default();
-                    // The copy batches with the one loaded with its value,
-                    // also when the game edited that one since (a model
-                    // loaded while the game runs, as a web boot loads a
-                    // garden cell by cell): from the edit that makes them
-                    // alike again.
                     match same.iter().find(|(_, b)| *b == born) {
                         Some(&(o, _)) => {
                             scene.alias_material_when_alike(h, o);
@@ -1370,37 +1362,27 @@ impl CookedModel {
             .iter()
             .enumerate()
             .map(|(i, p)| {
-                let mesh = p.mesh(0);
-                let Some(s) = shared
-                    .as_deref_mut()
-                    .filter(|_| mesh.vertices.len() <= SHARED_MESH_VERTICES)
-                else {
-                    return scene.add_mesh(mesh);
-                };
-                // The same vertices and indices sway alike only with the
-                // same foliage (it holds the model's top and canopy).
-                // Across models only: a model's primitives keep a mesh each
-                // (a skin or a garment finds its primitive by its mesh).
-                let key = shared_mesh_key(&mesh);
-                let same = s.meshes.get(&key).and_then(|hs| {
-                    hs.iter().copied().find(|&h| {
-                        !own.contains(&h)
-                            && scene.mesh(h).is_some_and(|m| *m == mesh)
-                            && scene.mesh_foliage(h) == foliage[i].as_ref()
-                    })
-                });
-                let h = same.inspect(|_| added[i] = false).unwrap_or_else(|| {
-                    let h = scene.add_mesh(mesh);
-                    s.meshes.entry(key).or_default().push(h);
-                    h
-                });
+                if p.geom_hash != 0
+                    && foliage[i].is_none()
+                    && let Some(s) = cache.as_deref_mut()
+                {
+                    if let Some(&h) = s.meshes.get(&p.geom_hash)
+                        && !own.contains(&h)
+                    {
+                        added[i] = false;
+                        own.push(h);
+                        return h;
+                    }
+                    let h = scene.add_mesh(p.mesh(0));
+                    s.meshes.insert(p.geom_hash, h);
+                    own.push(h);
+                    return h;
+                }
+                let h = scene.add_mesh(p.mesh(0));
                 own.push(h);
                 h
             })
             .collect();
-        // Each mesh's levels as clusters, for the meshlet path (og-render's
-        // `meshlet`): its instances' levels are then picked on the GPU. A
-        // shared mesh has its own already.
         for ((p, &m), _) in self
             .primitives
             .iter()
@@ -1412,7 +1394,6 @@ impl CookedModel {
                 scene.set_mesh_clusters(m, Some(c));
             }
         }
-        // And its foliage: an instance sways by its `sway` (0: still).
         for ((&m, f), _) in meshes.iter().zip(foliage).zip(&added).filter(|x| *x.1) {
             if f.is_some() {
                 scene.set_mesh_foliage(m, f);
@@ -1428,8 +1409,6 @@ impl CookedModel {
         if let Some(s) = self.default_scene {
             for n in self.scene_nodes(s) {
                 if let Some(m) = self.nodes[n].mesh {
-                    // An instanced node: one part per instance, all of one
-                    // mesh and material (the renderer draws them instanced).
                     for (i, at) in self.node_draws(&world, n).into_iter().enumerate() {
                         for p in self.meshes[m].primitives.clone() {
                             parts.push((meshes[p], materials[self.primitives[p].material], at));
@@ -1457,57 +1436,6 @@ impl CookedModel {
             },
             meshes,
         )
-    }
-}
-
-/// A shared mesh's key ([`SharedParts`]), a word-at-a-time multiplicative
-/// hash of its vertices and indices (FxHash's mix). It only picks the
-/// meshes compared in full, so it need not resist collisions; SipHash over
-/// the same bytes was 1.5 s of a web boot that loads 1072 models.
-fn shared_mesh_key(mesh: &MeshData) -> u64 {
-    const K: u64 = 0x517c_c1b7_2722_0a95;
-    let mix = |h: u64, w: u64| (h.rotate_left(5) ^ w).wrapping_mul(K);
-    let mut h = mix(mesh.vertices.len() as u64, mesh.indices.len() as u64);
-    for bytes in [
-        bytemuck::cast_slice::<_, u8>(&mesh.vertices),
-        bytemuck::cast_slice::<_, u8>(&mesh.indices),
-    ] {
-        let (words, rest) = bytes.as_chunks::<8>();
-        for w in words {
-            h = mix(h, u64::from_le_bytes(*w));
-        }
-        let mut tail = [0u8; 8];
-        tail[..rest.len()].copy_from_slice(rest);
-        h = mix(h, u64::from_le_bytes(tail));
-    }
-    h
-}
-
-/// Meshes bigger than this are not compared ([`SharedParts`]): one of a kind.
-const SHARED_MESH_VERTICES: usize = 65_536;
-
-/// What models added with [`CookedModel::add_to_shared`] share: textures by
-/// cooked id ([`is_shared_texture`] ones), meshes by vertices, indices and foliage, and a shared mesh's
-/// coarser levels; and, per material name, the materials the next model's
-/// identical ones draw in the batches of.
-#[derive(Default)]
-pub struct SharedParts {
-    textures: std::collections::HashMap<String, TextureHandle>,
-    materials: std::collections::HashMap<String, Vec<(MaterialHandle, StandardMaterial)>>,
-    meshes: std::collections::HashMap<u64, Vec<MeshHandle>>,
-    lods: std::collections::HashMap<MeshHandle, Vec<(MeshHandle, f32)>>,
-}
-
-impl SharedParts {
-    /// Whether the texture of this cooked id is already in the scene (its
-    /// source then need not be decoded again).
-    pub fn has_texture(&self, id: &str) -> bool {
-        self.textures.contains_key(id)
-    }
-
-    /// The shared textures with their cooked ids.
-    pub fn textures(&self) -> impl Iterator<Item = (&str, TextureHandle)> {
-        self.textures.iter().map(|(id, &h)| (id.as_str(), h))
     }
 }
 

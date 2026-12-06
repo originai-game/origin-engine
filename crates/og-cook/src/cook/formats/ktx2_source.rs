@@ -128,6 +128,10 @@ fn decode(
             mean_r: 1.0,
             mean_g: 1.0,
             mean_b: 1.0,
+            content_hash_0: 0,
+            content_hash_1: 0,
+            content_hash_2: 0,
+            content_hash_3: 0,
         },
         bytes.to_vec(),
         None,
@@ -200,6 +204,9 @@ pub fn cook(
         let mean = decode(bytes, &info, codec, color_space)
             .map(|rgba| super::texture::mean_linear_rgb(&rgba, color_space == 0))
             .unwrap_or([1.0, 1.0, 1.0]);
+        let hash = blake3::hash(bytes);
+        let hw =
+            og_bundle::format::geom_hash_words(hash.as_bytes()[..16].try_into().expect("16 bytes"));
         let meta = TextureMeta {
             width: info.width,
             height: info.height,
@@ -212,6 +219,10 @@ pub fn cook(
             mean_r: mean[0],
             mean_g: mean[1],
             mean_b: mean[2],
+            content_hash_0: hw[0],
+            content_hash_1: hw[1],
+            content_hash_2: hw[2],
+            content_hash_3: hw[3],
         };
         let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
         w.table("meta", &[meta], row_hash::<TextureMeta>())

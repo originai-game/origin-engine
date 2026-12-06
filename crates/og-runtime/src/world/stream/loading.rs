@@ -13,6 +13,11 @@ impl Streams {
 /// At every tick boundary: what is wanted, what is admitted, what loads and
 /// unloads.
 pub(crate) fn update(eng: &Engine) {
+    // Mirror any completed background residency decodes into FrameHeader@0x18
+    // on the host thread, and drain cooperative WASM decode budgets.
+    let decoder = super::decode_pool::global();
+    decoder.step_budgeted(2.0);
+    decoder.sync_frame_header();
     if eng.assets.borrow().stream.groups.is_empty() {
         return;
     }

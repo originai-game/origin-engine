@@ -353,6 +353,24 @@ impl Job for LayoutJob<'_> {
             )],
         ))
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        let mut entries: Vec<(u64, [u8; 32])> = Vec::with_capacity(1 + self.packs.len());
+        let mut h0 = og_core::hash::StableHasher::new();
+        h0.write_str("layout");
+        entries.push((h0.finish(), *blake3::hash(&self.source.bytes).as_bytes()));
+        for pack in &self.packs {
+            let mut hp = og_core::hash::StableHasher::new();
+            hp.write_str("pack:");
+            hp.write_str(&pack.rel);
+            entries.push((hp.finish(), *blake3::hash(&pack.bytes).as_bytes()));
+        }
+        entries.sort_unstable();
+        crate::cook::ActionKey::InputSet {
+            entries,
+            is_texture: false,
+        }
+    }
 }
 
 #[cfg(test)]

@@ -23,7 +23,7 @@ mod generate;
 pub use generate::Pcm as PcmInput;
 pub(crate) use generate::{derived, into_pcm};
 
-use super::{Action, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
+use super::{ActionKey, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
 use crate::format::{self, *};
 use crate::qoa;
 use og_blob::BlobWriter;
@@ -796,8 +796,8 @@ impl Job for SoundJob<'_> {
         cook(&e, *chunking, p.stamp).map(|(b, n)| (b, vec![n]))
     }
 
-    fn action(&self) -> Action<'_> {
-        Action::Input(self.0.bytes.as_slice(), false)
+    fn action(&self) -> ActionKey {
+        ActionKey::content(self.0.bytes.as_slice(), false)
     }
 }
 
@@ -811,7 +811,7 @@ impl Job for SoundChunkJob<'_> {
         cook_chunk(&e, *n, p.stamp).map(|b| (b, Vec::new()))
     }
 
-    fn action(&self) -> Action<'_> {
-        Action::Input(self.0.bytes.as_slice(), false)
+    fn action(&self) -> ActionKey {
+        ActionKey::content(self.0.bytes.as_slice(), false)
     }
 }

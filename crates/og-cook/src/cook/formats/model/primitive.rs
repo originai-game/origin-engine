@@ -522,6 +522,9 @@ pub(crate) struct CookedPrimitive {
     /// `ArtLine` the outline hull's normal of every cooked vertex.
     pub(super) conformed: Option<super::conform::mesh::Changes>,
     pub(super) hull: Vec<[i16; 2]>,
+    /// In-memory LOD 0 quantized mesh for zero-roundtrip collider baking
+    /// (eliminating `w.clone().finish()` + `Bundle::decode_model`).
+    pub(super) collider_mesh: Option<og_physics_data::MeshDesc>,
 }
 
 /// LZ4 block compression for cooked BVH sections (`og_blob::lz4`).
@@ -1451,6 +1454,36 @@ pub(crate) fn cook_primitive(
     } else {
         Vec::new()
     };
+    let collider_mesh = opts.collider.then(|| {
+        let positions: Vec<Vec3> = ordered
+            .iter()
+            .map(|v| {
+                Vec3::new(
+                    lo.x + v.p[0] as f32 / 65535.0 * scale.x,
+                    lo.y + v.p[1] as f32 / 65535.0 * scale.y,
+                    lo.z + v.p[2] as f32 / 65535.0 * scale.z,
+                )
+            })
+            .collect();
+        let l0 = &lods[0];
+        let lod0_idx = &all[l0.index_first as usize..(l0.index_first + l0.index_count) as usize];
+        let indices: Vec<[u32; 3]> = lod0_idx.as_chunks::<3>().0.to_vec();
+        og_physics_data::MeshDesc { positions, indices }
+    });
+    let mut gh = blake3::Hasher::new();
+    gh.update(&attributes.to_le_bytes());
+    gh.update(&(stride as u32).to_le_bytes());
+    for f in [
+        lo.x, lo.y, lo.z, scale.x, scale.y, scale.z, uvlo[0], uvlo[1], uvscale[0], uvscale[1],
+    ] {
+        gh.update(&f.to_le_bytes());
+    }
+    gh.update(&packed);
+    gh.update(bytemuck::cast_slice(&all));
+    let gh_digest = gh.finalize();
+    let geom_hash_words = og_bundle::format::geom_hash_words(
+        gh_digest.as_bytes()[..16].try_into().expect("16 bytes"),
+    );
     Ok(Some(CookedPrimitive {
         row: PrimitiveRow {
             material,
@@ -1485,6 +1518,10 @@ pub(crate) fn cook_primitive(
             } else {
                 0.0
             },
+            geom_hash_0: geom_hash_words[0],
+            geom_hash_1: geom_hash_words[1],
+            geom_hash_2: geom_hash_words[2],
+            geom_hash_3: geom_hash_words[3],
             ..Default::default()
         },
         lods,
@@ -1502,5 +1539,6 @@ pub(crate) fn cook_primitive(
         sources: ordered_sources,
         conformed,
         hull,
+        collider_mesh,
     }))
 }

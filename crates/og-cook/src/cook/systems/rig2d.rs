@@ -1263,6 +1263,10 @@ impl Job for Rig2dJob<'_> {
         let Rig2dJob(s) = self;
         cook(s, p.stamp)
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
+    }
 }
 
 /// A 2D rig's parts atlas.
@@ -1273,5 +1277,9 @@ impl Job for Rig2dAtlasJob<'_> {
         let Rig2dAtlasJob(s) = self;
         let Exec { options, .. } = ex;
         cook_atlas(s, &options.texture, p.stamp).map(|b| (b, Vec::new()))
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, true)
     }
 }

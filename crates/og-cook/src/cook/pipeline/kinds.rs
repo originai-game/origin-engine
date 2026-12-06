@@ -57,10 +57,8 @@ pub(crate) struct Exec<'a> {
 pub(crate) trait Job: Send + Sync {
     fn cook(&self, p: &Planned, ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError>;
 
-    /// What the shared action cache keys its result by.
-    fn action(&self) -> Action<'_> {
-        Action::Project
-    }
+    /// Explicit shared action-cache key (no implicit `Action::Project` default).
+    fn action(&self) -> ActionKey;
 
     /// The outputs only its cook can name, each as its plan would have
     /// planned it had it known (a model's LOD surfaces, which its cook
@@ -82,20 +80,63 @@ pub(crate) trait Job: Send + Sync {
     }
 }
 
-/// What the shared action cache keys an output's result by, beside its
-/// type and its stamp (`action_cache`).
-pub(crate) enum Action<'s> {
-    /// The project, the output's id and the cook's options: the output
-    /// reads more of the project than its own input (other assets, by
-    /// path).
-    Project,
-    /// Nothing: the result is never shared.
+/// Explicit shared action-cache key (replaces legacy `Action::Project` default).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ActionKey {
+    /// Pure single-input content-addressed action (textures, audio, fonts, standalone models).
+    Content { blake3: [u8; 32], is_texture: bool },
+    /// Explicit multi-input content-addressed set (`(role_hash, content_blake3)`),
+    /// sorted by role hash so cross-project and unrelated-file edits hit shared cache.
+    InputSet {
+        entries: Vec<(u64, [u8; 32])>,
+        is_texture: bool,
+    },
+    /// Output is never shared in the global action cache.
     Never,
-    /// Its own input alone, by its bytes: with the stamp (the options and
-    /// settings its cook reads), every project that cooks these bytes the
-    /// same way shares the result. Whether it is a texture: a hit is
-    /// reported as the shared texture cache's.
-    Input(&'s [u8], bool),
+}
+
+impl ActionKey {
+    /// Content-addressed key for a single byte payload.
+    pub(crate) fn content(bytes: &[u8], is_texture: bool) -> Self {
+        Self::Content {
+            blake3: *blake3::hash(bytes).as_bytes(),
+            is_texture,
+        }
+    }
+
+    /// Content-addressed key for an explicit set of `(role_name, bytes)` inputs.
+    pub(crate) fn input_set(parts: &[(&str, &[u8])], is_texture: bool) -> Self {
+        let mut entries: Vec<(u64, [u8; 32])> = parts
+            .iter()
+            .map(|(role, data)| {
+                let mut h = og_core::hash::StableHasher::new();
+                h.write_str(role);
+                (h.finish(), *blake3::hash(data).as_bytes())
+            })
+            .collect();
+        entries.sort_unstable();
+        Self::InputSet {
+            entries,
+            is_texture,
+        }
+    }
+
+    /// Convenience key for a source-scoped job whose full semantic inputs are
+    /// covered by its source bytes + output stamp.
+    pub(crate) fn source(s: &Source, is_texture: bool) -> Self {
+        Self::input_set(
+            &[("source", &s.bytes), ("rel", s.rel.as_bytes())],
+            is_texture,
+        )
+    }
+
+    #[inline]
+    pub(crate) fn is_texture(&self) -> bool {
+        match self {
+            Self::Content { is_texture, .. } | Self::InputSet { is_texture, .. } => *is_texture,
+            Self::Never => false,
+        }
+    }
 }
 
 /// Every system's kinds, one line a system.

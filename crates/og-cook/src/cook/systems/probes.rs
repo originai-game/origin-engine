@@ -235,6 +235,7 @@ pub fn write_probe(
             integrity: super::integrity(&blob),
             bytes: blob.len() as u64,
             group: None,
+            flags: 0,
         }],
     });
     manifest.assets.sort_by(|a, b| a.source.cmp(&b.source));

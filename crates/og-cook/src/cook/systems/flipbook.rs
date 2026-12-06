@@ -591,6 +591,10 @@ impl Job for FlipbookJob<'_> {
             p.stamp,
         )
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
+    }
 }
 
 /// A flipbook's frames as a texture array.
@@ -602,6 +606,10 @@ impl Job for FlipbookArrayJob<'_> {
         let Exec { options, .. } = ex;
         cook_array(s, sheet, &options.texture, p.stamp)
     }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::source(self.0, false)
+    }
 }
 
 /// One layer of a flipbook's texture array.
@@ -612,5 +620,10 @@ impl Job for FlipbookLayerJob<'_> {
         let FlipbookLayerJob(s, sheet, n) = self;
         let Exec { options, .. } = ex;
         cook_layer(s, sheet, *n, &options.texture, p.stamp).map(|b| (b, Vec::new()))
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        let idx = (self.2 as u64).to_le_bytes();
+        crate::cook::ActionKey::input_set(&[("source", &self.0.bytes), ("layer", &idx)], true)
     }
 }

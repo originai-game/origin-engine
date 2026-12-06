@@ -189,6 +189,7 @@ fn kinds() -> &'static [(&'static str, u64)] {
     KINDS.get_or_init(|| {
         kinds!(
             Model,
+            GeometryChunk,
             Field,
             TextureArray,
             Video,
@@ -229,6 +230,9 @@ fn kinds() -> &'static [(&'static str, u64)] {
             Hlod,
             Lightmap,
             Terrain,
+            TerrainIndex,
+            TerrainChunk,
+            WorldSemantics,
             InstanceSet,
             EnvironmentMap,
             StreamPack,
@@ -281,13 +285,17 @@ macro_rules! row {
     };
 }
 
+pub mod geometry;
 pub mod manifest;
 mod scene_effects;
 mod world;
+pub mod world_semantics;
 
+pub use geometry::*;
 pub use manifest::*;
 pub use scene_effects::*;
 pub use world::*;
+pub use world_semantics::*;
 
 // ── model ────────────────────────────────────────────────────────────────
 
@@ -414,6 +422,12 @@ row!(
         bvh_node_count: u32,
         bvh_tri_first: u32,
         bvh_tri_count: u32,
+        /// 128-bit cook-time geometry content hash (direct key for runtime
+        /// `GeometryCache` and content-addressed `_geom/<hash>` deduplication).
+        geom_hash_0: u32,
+        geom_hash_1: u32,
+        geom_hash_2: u32,
+        geom_hash_3: u32,
     }
 );
 
@@ -846,6 +860,7 @@ impl BlobKind for Model {
             VariantMappingRow::schema(),
             ClusterRow::schema(),
             ShapeRow::schema(),
+            GeometryRefRow::schema(),
         ]
     }
 }
@@ -894,8 +909,26 @@ row!(
         mean_r: f32,
         mean_g: f32,
         mean_b: f32,
+        /// Cook-time 128-bit content hash (eliminates runtime SipHash over KTX2).
+        content_hash_0: u32,
+        content_hash_1: u32,
+        content_hash_2: u32,
+        content_hash_3: u32,
     }
 );
+
+impl TextureMeta {
+    #[inline]
+    pub const fn content_hash_u64(&self) -> u64 {
+        manifest::join_u64(self.content_hash_0, self.content_hash_1)
+            ^ manifest::join_u64(self.content_hash_2, self.content_hash_3)
+    }
+
+    #[inline]
+    pub const fn has_content_hash(&self) -> bool {
+        (self.content_hash_0 | self.content_hash_1 | self.content_hash_2 | self.content_hash_3) != 0
+    }
+}
 
 row!(
     /// The root of a texture array blob (a `file['texture-array']` declaration):

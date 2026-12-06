@@ -9,6 +9,9 @@ autotests = false
 
 [dependencies]
 og-core = { path = "../og-core" }
+og-bundle = { path = "../og-bundle" }
 og-render-data = { path = "../og-render-data" }
 glam = { workspace = true }
 image = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+blake3 = "1.8.7"

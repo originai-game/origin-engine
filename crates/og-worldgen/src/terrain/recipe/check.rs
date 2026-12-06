@@ -87,7 +87,8 @@ impl Recipe {
             let at = |key: &str| format!("stages[{i}].{key}");
             let moves = match step {
                 Step::Edit(layer) => layer.moves(),
-                _ => !matches!(step, Step::Materials(_)),
+                Step::Materials(_) | Step::Volumes(_) => false,
+                _ => true,
             };
             if let Some(m) = laid.filter(|_| moves) {
                 return Err(format!(
@@ -119,7 +120,7 @@ impl Recipe {
             let phase = match step {
                 Step::Water(_) => Some(1),
                 Step::Roads(_) | Step::Plots { .. } | Step::Streets(_) => Some(2),
-                Step::Cliffs(_) => Some(3),
+                Step::Cliffs(_) | Step::Volumes(_) => Some(3),
                 Step::Materials(_) | Step::Edit(_) => None,
                 _ => Some(0),
             };
@@ -155,6 +156,22 @@ impl Recipe {
                             "{}: expected a layer of 0 to 15, got {l}",
                             at("layer")
                         ));
+                    }
+                }
+                Step::Volumes(v) => {
+                    whole(&at("subdivide"), v.subdivide, 1, 8)?;
+                    if !(v.step.is_finite() && v.step > 0.0) {
+                        return Err(format!(
+                            "{}: expected a finite positive metre step, got {}",
+                            at("step"),
+                            v.step
+                        ));
+                    }
+                    for (j, vol) in v.volumes.iter().enumerate() {
+                        let (lo, hi) = vol.bounds();
+                        if !lo.iter().chain(&hi).all(|x| x.is_finite()) {
+                            return Err(format!("stages[{i}].volumes[{j}]: bounds must be finite"));
+                        }
                     }
                 }
                 Step::Erosion(e) => e.check().map_err(|e| format!("stages[{i}]: {e}"))?,

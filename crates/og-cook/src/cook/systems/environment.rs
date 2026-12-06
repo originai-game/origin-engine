@@ -37,7 +37,8 @@
 //! is baked the same way (`bake::bake` or `bake::bake_cube`).
 
 use super::{
-    Action, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, assets_root, stamp,
+    ActionKey, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, assets_root,
+    stamp,
 };
 use crate::cook::source_schemas::world::source_data::{EnvironmentInput, Sun};
 use crate::format::{self, Area, BlobKind};
@@ -614,7 +615,7 @@ impl Job for EnvironmentJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         cook_environment(&self.doc, &self.images, p.stamp)
     }
-    fn action(&self) -> Action<'_> {
-        Action::Input(&self.source.bytes, false)
+    fn action(&self) -> ActionKey {
+        ActionKey::content(&self.source.bytes, false)
     }
 }

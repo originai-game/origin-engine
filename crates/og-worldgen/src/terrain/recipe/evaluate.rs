@@ -26,6 +26,7 @@ impl Recipe {
         wanted.extend(out.shore);
         wanted.extend(out.scree);
         wanted.extend(&out.aprons);
+        wanted.extend(&out.volumes);
         let region = self.region();
         let eval = g.eval_observed(
             &self.lattice(),
@@ -186,6 +187,37 @@ impl Recipe {
                 None => aprons = Some(f.data),
             }
         }
+        let mut volumes = Vec::with_capacity(out.volumes.len());
+        for _ in &out.volumes {
+            let Some(Layer::Mesh(m)) = layers.next() else {
+                return Err("a volumes stage's mesh is missing".into());
+            };
+            // Convert positions from lattice space back to terrain-centred metres.
+            let positions = m
+                .positions
+                .into_iter()
+                .map(|p| [p[0] - half[0], p[1], p[2] - half[1]])
+                .collect();
+            volumes.push(crate::terrain::VolumeMesh {
+                positions,
+                normals: m.normals,
+                indices: m.indices,
+            });
+        }
+        let mut volume_envelopes = Vec::new();
+        for step in &self.steps {
+            if let Step::Volumes(v) = step {
+                for vol in &v.volumes {
+                    let kind = match vol {
+                        crate::volume::Volume::Tunnel(_) => 0,
+                        crate::volume::Volume::Cave(_) => 1,
+                        crate::volume::Volume::Arch(_) => 2,
+                    };
+                    let (min, max) = vol.bounds();
+                    volume_envelopes.push(crate::terrain::VolumeEnvelope { kind, min, max });
+                }
+            }
+        }
         if control.is_some() {
             stage("materials", &heights);
         }
@@ -202,6 +234,8 @@ impl Recipe {
             shore,
             scree,
             aprons,
+            volumes,
+            volume_envelopes,
         })
     }
 }
