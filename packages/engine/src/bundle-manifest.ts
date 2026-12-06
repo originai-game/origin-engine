@@ -7,6 +7,7 @@ export const MANIFEST_FILE = "bundle.ogb";
 const MAGIC = [0x89, 0x4f, 0x47, 0x42, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const HEADER_SIZE = 56;
 const SECTION_ENTRY_SIZE = 48;
+const MAX_ALIGN = 4096;
 
 const FNV_OFFSET = 0xcbf29ce484222325n;
 const FNV_PRIME = 0x00000100000001b3n;
@@ -139,31 +140,64 @@ export function decodeBundleManifest(bytes: Uint8Array): BundleManifest {
   if (dv.getUint32(24, true) !== 0 || dv.getUint32(52, true) !== 0) {
     throw new Error(`${MANIFEST_FILE}: reserved header fields are not zero`);
   }
-  const fileSize = Number(dv.getBigUint64(40, true));
-  if (fileSize !== bytes.byteLength) {
+  const headerMaxAlign = dv.getUint32(28, true);
+  const totalLen = BigInt(bytes.byteLength);
+  const fileSize = dv.getBigUint64(40, true);
+  if (fileSize !== totalLen) {
     throw new Error(`${MANIFEST_FILE}: header says ${fileSize} bytes, got ${bytes.byteLength}`);
   }
   const namesSize = dv.getUint32(48, true);
-  const tableEnd = HEADER_SIZE + count * SECTION_ENTRY_SIZE;
-  const namesEnd = tableEnd + namesSize;
-  if (namesEnd > bytes.byteLength) {
+  const tableEnd = BigInt(HEADER_SIZE) + BigInt(count) * BigInt(SECTION_ENTRY_SIZE);
+  const namesEnd = tableEnd + BigInt(namesSize);
+  if (namesEnd > totalLen) {
     throw new Error(`${MANIFEST_FILE}: section table overruns file`);
   }
-  const namesBuf = bytes.subarray(tableEnd, namesEnd);
+  const namesBuf = bytes.subarray(Number(tableEnd), Number(namesEnd));
   const sections = new Map<string, Section>();
+  let cursor = namesEnd;
+  let maxAlign = 1;
   for (let i = 0; i < count; i++) {
     const e = HEADER_SIZE + i * SECTION_ENTRY_SIZE;
     const no = dv.getUint32(e, true);
     const nl = dv.getUint32(e + 4, true);
-    if (no + nl > namesBuf.byteLength) throw new Error(`${MANIFEST_FILE}: invalid section name`);
+    if (nl === 0 || no + nl > namesBuf.byteLength) {
+      throw new Error(`${MANIFEST_FILE}: section ${i} has an invalid name`);
+    }
     const name = decoder.decode(namesBuf.subarray(no, no + nl));
-    const offset = Number(dv.getBigUint64(e + 8, true));
-    const size = Number(dv.getBigUint64(e + 16, true));
+    const offset = dv.getBigUint64(e + 8, true);
+    const size = dv.getBigUint64(e + 16, true);
     const sTypeHash = dv.getBigUint64(e + 24, true);
     const stride = dv.getUint32(e + 32, true);
-    if (offset + size > bytes.byteLength) throw new Error(`${MANIFEST_FILE}: section '${name}' out of bounds`);
-    if (stride !== 0 && size % stride !== 0) throw new Error(`${MANIFEST_FILE}: section '${name}' misaligned rows`);
-    sections.set(name, { offset, size, typeHash: sTypeHash, stride });
+    const align = dv.getUint32(e + 36, true);
+    const reserved = dv.getBigUint64(e + 40, true);
+    if (reserved !== 0n) {
+      throw new Error(`${MANIFEST_FILE}: section '${name}': reserved field is not zero`);
+    }
+    if (align === 0 || align > MAX_ALIGN || (align & (align - 1)) !== 0) {
+      throw new Error(`${MANIFEST_FILE}: section '${name}': alignment ${align} is not a power of two up to ${MAX_ALIGN}`);
+    }
+    if (offset % BigInt(align) !== 0n) {
+      throw new Error(`${MANIFEST_FILE}: section '${name}': offset ${offset} is not aligned to ${align}`);
+    }
+    if (offset < cursor) {
+      throw new Error(`${MANIFEST_FILE}: section '${name}' overlaps the previous one`);
+    }
+    const end = offset + size;
+    if (end > totalLen) {
+      throw new Error(`${MANIFEST_FILE}: section '${name}' out of bounds`);
+    }
+    if (stride !== 0 && size % BigInt(stride) !== 0n) {
+      throw new Error(`${MANIFEST_FILE}: section '${name}' misaligned rows`);
+    }
+    if (sections.has(name)) {
+      throw new Error(`${MANIFEST_FILE}: section '${name}' appears twice`);
+    }
+    if (align > maxAlign) maxAlign = align;
+    cursor = end;
+    sections.set(name, { offset: Number(offset), size: Number(size), typeHash: sTypeHash, stride });
+  }
+  if (headerMaxAlign !== maxAlign) {
+    throw new Error(`${MANIFEST_FILE}: header max_align ${headerMaxAlign} != the sections' ${maxAlign}`);
   }
 
   const reqTable = (name: string, expectedHash: bigint, expectedStride: number): Section & { rows: number } => {
