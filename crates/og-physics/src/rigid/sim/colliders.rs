@@ -39,6 +39,14 @@ pub(super) fn shape(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp
         return instanced(c, scale, shared);
     }
     let abs_s = scale.abs();
+    if crate::is_stamps_shape(c.shape) {
+        return field_stamps_shape(c.mesh, abs_s, shared)?.ok_or_else(|| {
+            Error::new(
+                ErrorKind::Invalid,
+                format!("og.Collider.mesh {} has no cliff stamps", c.mesh),
+            )
+        });
+    }
     if let Some(k) = crate::key_chunk(c.shape) {
         return chunk_shape(c.mesh, k, abs_s, shared);
     }
@@ -143,6 +151,16 @@ fn instanced(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp::Share
             continue;
         }
         let part = shape(&one, scale * size, shared)?;
+        if part.as_composite_shape().is_some() {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!(
+                    "og.Collider.instances {} cannot instance composite shape {:?}",
+                    c.instances,
+                    part.shape_type()
+                ),
+            ));
+        }
         parts.push((
             pose(at * scale, turn) * local_pose(&one, scale * size),
             part,
@@ -198,16 +216,65 @@ fn chunk_shape(mesh: u64, k: u32, s: Vec3, shared: &mut Shared) -> Result<rp::Sh
     Ok(built)
 }
 
-/// The chunks a static collider is built as: for a 3D height field of more
-/// than one chunk ([`crate::FIELD_CHUNK`]), the field; `None` for every
-/// other collider (one rapier collider).
-pub(super) fn chunked(c: &Collider, shared: &Shared) -> Option<Arc<crate::HeightfieldDesc>> {
-    if super::DIM == 2 || c.shape != SHAPE_HEIGHTFIELD {
+/// The cliff-stamps triangle mesh of height field `mesh` at scale `s`
+/// (positive), from the shape cache or built into it. `None` when the field
+/// has no stamps (or in 2D).
+fn field_stamps_shape(mesh: u64, s: Vec3, shared: &mut Shared) -> Result<Option<rp::SharedShape>> {
+    if super::DIM == 2 {
+        return Ok(None);
+    }
+    if s.x <= 0.0 || s.z <= 0.0 {
+        return Err(Error::new(
+            ErrorKind::Invalid,
+            format!("heightfield collider requires positive horizontal scale, got {s}"),
+        ));
+    }
+    let field = shared.heightfields.get(&mesh).cloned().ok_or_else(|| {
+        Error::new(
+            ErrorKind::NotFound,
+            format!(
+                "og.Collider.mesh {mesh} is not a height field registered with PhysicsSystem::set_heightfield"
+            ),
+        )
+    })?;
+    if field.stamps.is_empty() {
+        return Ok(None);
+    }
+    let key = crate::stamps_key(ShapeKey {
+        shape: SHAPE_HEIGHTFIELD,
+        mesh,
+        scale: s.to_array().map(f32::to_bits),
+        round_radius: 0,
+    });
+    if let Some(shape) = cache(shared).get(&key) {
+        return Ok(Some(shape.clone()));
+    }
+    let Some(built) = field_stamps(&field, s)? else {
+        return Ok(None);
+    };
+    let cached = cache(shared);
+    if cached.len() >= SHAPE_CACHE_LIMIT {
+        cached.clear();
+    }
+    cached.insert(key, built.clone());
+    Ok(Some(built))
+}
+
+/// Static 3D height-field metadata when the collider needs multiple rapier
+/// colliders (more than one chunk per [`crate::FIELD_CHUNK`] and/or a trailing
+/// cliff-stamps triangle mesh); `None` when one rapier collider suffices.
+pub(super) fn multi_field(
+    c: &Collider,
+    shared: &Shared,
+) -> Option<(Arc<crate::HeightfieldDesc>, usize, bool)> {
+    if super::DIM == 2 || c.shape != SHAPE_HEIGHTFIELD || c.instances != 0 {
         return None;
     }
     let f = shared.heightfields.get(&c.mesh)?;
     let (cx, cz) = crate::field_chunks(f.columns, f.rows);
-    (cx * cz > 1).then(|| f.clone())
+    let chunks = (cx * cz) as usize;
+    let has_stamps = !f.stamps.is_empty();
+    (chunks > 1 || has_stamps).then(|| (f.clone(), chunks, has_stamps))
 }
 
 /// Chunk `k` of a static height-field collider `c` at world pose `at`.
@@ -233,6 +300,32 @@ pub(super) fn chunk_collider(
         .map_err(|e| e.context(format!("entity {entity}")))?;
     let local = at * pose(crate::chunk_offset(f, scale, k), Quat::IDENTITY);
     Ok(builder(c, shape, local, entity, 0.0))
+}
+
+/// Cliff-stamps sibling collider for a static height-field collider `c` at
+/// world pose `at`; `None` when the field has no stamps (or in 2D).
+pub(super) fn stamps_collider(
+    c: &Collider,
+    scale: Vec3,
+    at: rp::Pose,
+    entity: Entity,
+    shared: &mut Shared,
+) -> Result<Option<rp::ColliderBuilder>> {
+    for (what, x) in [
+        ("friction", c.friction),
+        ("restitution", c.restitution),
+        ("density", c.density),
+    ] {
+        if !(x >= 0.0 && x.is_finite()) {
+            return Err(invalid(what, x).context(format!("entity {entity}")));
+        }
+    }
+    let Some(shape) = field_stamps_shape(c.mesh, scale.abs(), shared)
+        .map_err(|e| e.context(format!("entity {entity}")))?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(builder(c, shape, at, entity, 0.0)))
 }
 
 pub(super) fn groups(c: &Collider) -> rp::InteractionGroups {

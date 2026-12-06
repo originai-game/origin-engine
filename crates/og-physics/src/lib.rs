@@ -501,6 +501,7 @@ impl PhysicsSystem {
             let shared = lock(&self.shared);
             shared.heightfields.get(&handle).is_some_and(|f| {
                 (f.columns, f.rows, f.size) == (field.columns, field.rows, field.size)
+                    && f.stamps == field.stamps
             })
         };
         let (cx, cz) = field_chunks(field.columns, field.rows);

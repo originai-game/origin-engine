@@ -4,9 +4,9 @@
 //! (`v`, `pose`, `unpose`, `angvel`, ...) defined beside it.
 
 use super::{
-    DIM, PROFILE_NAME, ShapeCastOptions, angvel, baked, cache, chunk_cache, field_chunk, flat,
-    from_heightfield, from_mesh, from_polyline, gyroscopic_builder, pose, primitive,
-    principal_inertia, rp, set_gyroscopic, unangvel, unpose, unv, v,
+    DIM, PROFILE_NAME, ShapeCastOptions, angvel, baked, cache, chunk_cache, field_chunk,
+    field_stamps, flat, from_heightfield, from_mesh, from_polyline, gyroscopic_builder, pose,
+    primitive, principal_inertia, rp, set_gyroscopic, unangvel, unpose, unv, v,
 };
 use super::{
     VehicleState, ext, platformers, ragdoll_readout, ragdolls, vehicle_readback, vehicles,
@@ -145,9 +145,10 @@ pub(crate) struct SimExt {
     pub(crate) softs: IdMap<u64, crate::softbody::SoftState>,
     /// The garments' points and edges, by entity (og.Garment).
     pub(crate) garments: IdMap<u64, crate::garment::GarmentState>,
-    /// Each static height-field collider built in chunks
-    /// ([`crate::FIELD_CHUNK`]), by entity: its chunks' colliders in chunk
-    /// order (the first is its [`TrackedStatic::handle`]).
+    /// Each static height-field collider built from multiple colliders (chunks
+    /// per [`crate::FIELD_CHUNK`] and/or a trailing cliff-stamps triangle mesh),
+    /// by entity: its height-field collider(s) in chunk order (the first is its
+    /// [`TrackedStatic::handle`]), followed by the stamps collider when present.
     pub(crate) fields: IdMap<u64, Vec<rp::ColliderHandle>>,
     /// The bodies near each og.Water's surface and which side of it they
     /// were on ([`crate::water::Under`]).

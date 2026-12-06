@@ -60,9 +60,26 @@ pub(crate) fn save(sim: &Sim) -> (Vec<Hole>, Vec<u8>) {
         }
         let whole = asset_key(&t.collider, t.scale);
         match sim.ext.fields.get(key) {
-            Some(chunks) => {
-                for (k, &h) in chunks.iter().enumerate() {
-                    keyed.insert(h.into_raw_parts(), crate::chunk_key(whole, k as u32));
+            Some(handles) => {
+                let has_stamps = handles
+                    .last()
+                    .and_then(|&h| w.colliders.get(h))
+                    .is_some_and(|c| c.shape().as_trimesh().is_some());
+                let hf_handles = if has_stamps {
+                    &handles[..handles.len() - 1]
+                } else {
+                    &handles[..]
+                };
+                if hf_handles.len() == 1 {
+                    keyed.insert(hf_handles[0].into_raw_parts(), whole);
+                } else {
+                    for (k, &h) in hf_handles.iter().enumerate() {
+                        keyed.insert(h.into_raw_parts(), crate::chunk_key(whole, k as u32));
+                    }
+                }
+                if has_stamps {
+                    let h = *handles.last().expect("stamps handle");
+                    keyed.insert(h.into_raw_parts(), crate::stamps_key(whole));
                 }
             }
             None => {

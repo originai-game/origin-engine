@@ -160,6 +160,13 @@ pub(crate) fn field_chunk(_f: &crate::HeightfieldDesc, _s: Vec3, _k: u32) -> rp:
     unreachable!("2D height fields are not chunked")
 }
 
+pub(crate) fn field_stamps(
+    _f: &crate::HeightfieldDesc,
+    _s: Vec3,
+) -> Result<Option<rp::SharedShape>> {
+    Ok(None)
+}
+
 pub(crate) fn chunk_cache(shared: &mut Shared) -> &mut BTreeMap<ShapeKey, rp::SharedShape> {
     &mut shared.chunks2
 }
@@ -271,12 +278,16 @@ pub(crate) const DIM: usize = 2;
 
 /// A 2D triangle is solid (a point inside it projects onto an edge as
 /// inside), so every 2D projection is a whole one (see dim3's).
-pub(crate) fn surface_only(_c: &rp::Collider) -> bool {
+pub(crate) fn surface_only(_shape: &dyn rp::Shape, _pose: &rp::Pose) -> bool {
     false
 }
 
 /// Height fields are 3D only.
-pub(crate) fn heightfield_surface(_c: &rp::Collider, _p: Vec3) -> Option<(Vec3, Vec3)> {
+pub(crate) fn heightfield_surface(
+    _shape: &dyn rp::Shape,
+    _pose: &rp::Pose,
+    _p: Vec3,
+) -> Option<(Vec3, Vec3)> {
     None
 }
 

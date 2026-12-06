@@ -567,19 +567,20 @@ pub(super) fn sync<'s>(
         }
         let key = s.entity.to_bits();
         let at = pose(s.position, s.quaternion) * local_pose(&s.collider, s.scale);
-        let field = chunked(&s.collider, shared);
+        let field = multi_field(&s.collider, shared);
         let fields = &mut ext.fields;
         let same_topo = |t: &TrackedStatic| {
             same_collider_topology(&t.collider, &s.collider) && t.scale == s.scale
         };
         // A static field whose every change was a region edit rebuilds
         // only the chunks the edits reached, in chunk order.
-        let partial = field.as_ref().and_then(|f| {
-            let chunks = fields.get(&key)?;
-            let (cx, cz) = crate::field_chunks(f.columns, f.rows);
+        let partial = field.as_ref().and_then(|(_, chunk_count, has_stamps)| {
+            let handles = fields.get(&key)?;
+            let expected = chunk_count + usize::from(*has_stamps);
             let edited = edits.get(&s.collider.mesh);
-            (chunks.len() == (cx * cz) as usize && (!stale_mesh(&s.collider) || edited.is_some()))
-                .then(|| edited.cloned().unwrap_or_default())
+            (handles.len() == expected
+                && (!stale_mesh(&s.collider) || (*chunk_count > 1 && edited.is_some())))
+            .then(|| edited.cloned().unwrap_or_default())
         });
         match tracked_statics.get_mut(&key) {
             Some(t)
@@ -589,27 +590,33 @@ pub(super) fn sync<'s>(
                 let moved = t.position != s.position || t.quaternion != s.quaternion;
                 let params_changed = t.collider != s.collider;
                 match (&field, fields.get_mut(&key)) {
-                    (Some(f), Some(chunks)) => {
+                    (Some((f, chunk_count, has_stamps)), Some(handles)) => {
                         for k in partial.unwrap_or_default() {
-                            let h = &mut chunks[k as usize];
+                            let h = &mut handles[k as usize];
                             w.remove_collider(*h);
                             let c =
                                 chunk_collider(&s.collider, f, k, s.scale, at, s.entity, shared)?;
                             *h = w.colliders.insert(c);
                         }
-                        t.handle = chunks[0];
+                        t.handle = handles[0];
                         if moved {
-                            for (k, &h) in chunks.iter().enumerate() {
-                                let local = at
-                                    * pose(
+                            for (k, &h) in handles[..*chunk_count].iter().enumerate() {
+                                let local = if *chunk_count > 1 {
+                                    at * pose(
                                         crate::chunk_offset(f, s.scale, k as u32),
                                         Quat::IDENTITY,
-                                    );
+                                    )
+                                } else {
+                                    at
+                                };
                                 w.colliders[h].set_position(local);
+                            }
+                            if *has_stamps {
+                                w.colliders[handles[*chunk_count]].set_position(at);
                             }
                         }
                         if params_changed {
-                            for &h in chunks.iter() {
+                            for &h in handles.iter() {
                                 patch_collider_in_place(
                                     &mut w.colliders[h],
                                     &s.collider,
@@ -645,16 +652,36 @@ pub(super) fn sync<'s>(
                     }
                 }
                 let handle = match &field {
-                    Some(f) => {
-                        let (cx, cz) = crate::field_chunks(f.columns, f.rows);
-                        let mut chunks = Vec::with_capacity((cx * cz) as usize);
-                        for k in 0..cx * cz {
-                            let c =
-                                chunk_collider(&s.collider, f, k, s.scale, at, s.entity, shared)?;
-                            chunks.push(w.colliders.insert(c));
+                    Some((f, chunk_count, has_stamps)) => {
+                        let mut handles =
+                            Vec::with_capacity(chunk_count + usize::from(*has_stamps));
+                        if *chunk_count > 1 {
+                            for k in 0..*chunk_count as u32 {
+                                let c = chunk_collider(
+                                    &s.collider,
+                                    f,
+                                    k,
+                                    s.scale,
+                                    at,
+                                    s.entity,
+                                    shared,
+                                )?;
+                                handles.push(w.colliders.insert(c));
+                            }
+                        } else {
+                            let c = collider(&s.collider, s.scale, at, s.entity, 0.0, shared)?;
+                            handles.push(w.colliders.insert(c));
                         }
-                        let first = chunks[0];
-                        fields.insert(key, chunks);
+                        if *has_stamps
+                            && let Some(c) =
+                                stamps_collider(&s.collider, s.scale, at, s.entity, shared)?
+                        {
+                            handles.push(w.colliders.insert(c));
+                        }
+                        let first = handles[0];
+                        if handles.len() > 1 {
+                            fields.insert(key, handles);
+                        }
                         first
                     }
                     None => {

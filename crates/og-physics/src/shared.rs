@@ -11,6 +11,8 @@ pub(crate) struct ShapeKey {
     pub round_radius: u32,
 }
 
+const STAMPS_SHAPE: u32 = SHAPE_HEIGHTFIELD | !0xff;
+
 /// The key of chunk `chunk` of the height field `key` names
 /// ([`FIELD_CHUNK`]): the chunk plus 1 in the shape code's bits from 8
 /// (a save's [`Hole`] names a chunk so); a code with none there is the
@@ -24,7 +26,22 @@ pub(crate) fn chunk_key(key: ShapeKey, chunk: u32) -> ShapeKey {
 
 /// The chunk a shape code names ([`chunk_key`]), if it is a chunk's.
 pub(crate) fn key_chunk(shape: u32) -> Option<u32> {
-    (shape & 0xff == SHAPE_HEIGHTFIELD && shape >> 8 != 0).then(|| (shape >> 8) - 1)
+    (shape & 0xff == SHAPE_HEIGHTFIELD && shape >> 8 != 0 && shape != STAMPS_SHAPE)
+        .then(|| (shape >> 8) - 1)
+}
+
+/// The key of the cliff-stamps triangle mesh of the height field `key` names
+/// (a save's [`Hole`] and the shape cache name it so).
+pub(crate) fn stamps_key(key: ShapeKey) -> ShapeKey {
+    ShapeKey {
+        shape: STAMPS_SHAPE,
+        ..key
+    }
+}
+
+/// Whether a shape code names a height field's cliff stamps ([`stamps_key`]).
+pub(crate) fn is_stamps_shape(shape: u32) -> bool {
+    shape == STAMPS_SHAPE
 }
 
 /// Where a saved simulation's bytes lack an asset shape: at byte `at` of

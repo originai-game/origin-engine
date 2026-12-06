@@ -535,3 +535,163 @@ fn an_instanced_collider_stands_its_shape_at_each_instance_of_its_kind() {
     w.step().unwrap();
     assert!((top(&w, 10.8).unwrap() - 4.0).abs() < 1e-3);
 }
+
+#[test]
+fn heightfield_with_cliff_stamps_steps_rigid_and_soft_bodies_and_roundtrips() {
+    use og_core::glam::Vec2;
+    let build = || {
+        let (mut w, p) = world(Physics::default(), 7);
+        support::enable_lazy(&mut w);
+        let stamps: Arc<[[Vec3; 3]]> = Arc::from([
+            [
+                Vec3::new(-2.0, 2.0, -2.0),
+                Vec3::new(-2.0, 2.0, 2.0),
+                Vec3::new(2.0, 2.0, 2.0),
+            ],
+            [
+                Vec3::new(-2.0, 2.0, -2.0),
+                Vec3::new(2.0, 2.0, 2.0),
+                Vec3::new(2.0, 2.0, -2.0),
+            ],
+        ]);
+        p.set_heightfield(
+            55,
+            HeightfieldDesc {
+                columns: 5,
+                rows: 5,
+                size: Vec2::new(20.0, 20.0),
+                heights: vec![0.0; 25].into(),
+                holes: None,
+                stamps,
+            },
+        )
+        .unwrap();
+        spawn_static(
+            &mut w,
+            at(0.0, 0.0, 0.0),
+            Collider {
+                shape: SHAPE_HEIGHTFIELD,
+                mesh: 55,
+                ..Collider::default()
+            },
+        );
+        let on_ledge = spawn_body(
+            &mut w,
+            at(0.0, 3.0, 0.0),
+            RigidBody::dynamic(),
+            Collider::sphere(0.4),
+        );
+        let off_ledge = spawn_body(
+            &mut w,
+            at(6.0, 3.0, 0.0),
+            RigidBody::dynamic(),
+            Collider::sphere(0.4),
+        );
+        let soft_top = w
+            .spawn((
+                at(0.5, 2.6, 0.5),
+                SoftBody {
+                    radius: 0.35,
+                    ..SoftBody::default()
+                },
+            ))
+            .unwrap();
+        let soft_under = w
+            .spawn((
+                at(0.0, 1.0, 0.0),
+                SoftBody {
+                    radius: 0.35,
+                    ..SoftBody::default()
+                },
+            ))
+            .unwrap();
+        (w, p, on_ledge, off_ledge, soft_top, soft_under)
+    };
+
+    let (mut w, p, on_ledge, off_ledge, soft_top, soft_under) = build();
+    run(&mut w, 60);
+    let y_ledge = transform(&w, on_ledge).position.y;
+    let y_ground = transform(&w, off_ledge).position.y;
+    assert!(
+        y_ledge > 2.2 && y_ledge < 2.6,
+        "ball must land on cliff stamp ledge at y=2, got {y_ledge}"
+    );
+    assert!(
+        y_ground > 0.2 && y_ground < 0.6,
+        "ball off ledge must land on heightfield at y=0, got {y_ground}"
+    );
+    let top_pts = p.soft_body_points(soft_top).unwrap();
+    let under_pts = p.soft_body_points(soft_under).unwrap();
+    assert!(top_pts.points.iter().all(|q| q.is_finite() && q.y > 1.8));
+    assert!(
+        under_pts
+            .points
+            .iter()
+            .all(|q| q.is_finite() && q.y > -0.2 && q.y < 2.1)
+    );
+
+    // Snapshot and restore with cliff stamps present.
+    let mid = w.snapshot();
+    run(&mut w, 30);
+    let (mut w2, ..) = build();
+    w2.restore(&mid).unwrap();
+    run(&mut w2, 30);
+    assert_eq!(w2.world_hash(), w.world_hash());
+    assert_eq!(w2.snapshot(), w.snapshot());
+}
+
+#[test]
+fn instanced_collider_rejects_composite_subshapes_without_panicking() {
+    use og_core::glam::Quat;
+    let (mut w, p) = world(Physics::default(), 9);
+    p.set_instances(901, vec![(0u16, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE)])
+        .unwrap();
+    p.set_mesh(
+        902,
+        MeshDesc {
+            positions: vec![
+                Vec3::new(0.0, 0.0, 0.0),
+                Vec3::new(1.0, 0.0, 0.0),
+                Vec3::new(0.0, 1.0, 0.0),
+            ],
+            indices: vec![[0, 1, 2]],
+        },
+    )
+    .unwrap();
+    let e = spawn_static(
+        &mut w,
+        at(0.0, 0.0, 0.0),
+        Collider {
+            shape: SHAPE_TRIMESH,
+            mesh: 902,
+            instances: 901,
+            instance_kind: 0,
+            ..Collider::default()
+        },
+    );
+    let err = w.step().unwrap_err();
+    assert_eq!(err.kind(), og_core::ErrorKind::Invalid);
+    w.despawn(e).unwrap();
+
+    p.set_polyline(
+        903,
+        PolylineDesc {
+            positions: vec![Vec3::ZERO, Vec3::X],
+            segments: vec![[0, 1]],
+        },
+    )
+    .unwrap();
+    spawn_static(
+        &mut w,
+        at(0.0, 0.0, 0.0),
+        Collider {
+            shape: SHAPE_POLYLINE,
+            mesh: 903,
+            instances: 901,
+            instance_kind: 0,
+            ..Collider::default()
+        },
+    );
+    let err = w.step().unwrap_err();
+    assert_eq!(err.kind(), og_core::ErrorKind::Invalid);
+}

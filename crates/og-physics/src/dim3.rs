@@ -180,33 +180,25 @@ fn field_rect(
             field.set_cell_status(r - r0, c - c0, status);
         }
     }
-    let field = rp::SharedShape::new(field);
-    // The stamps whose centres lie over these cells, about the rect's
-    // centre: a stamp on the field's last row or column belongs to it.
-    let cell = crate::field_cell(f);
-    let half = f.size * 0.5;
-    let lo = cell * og_core::glam::Vec2::new(c0 as f32, r0 as f32) - half;
-    let hi = cell * og_core::glam::Vec2::new(c1 as f32, r1 as f32) - half;
-    let centre = (lo + hi) * 0.5;
-    let last = (c1 + 1 == cols, r1 + 1 == f.rows as usize);
-    let inside = |v: f32, a: f32, b: f32, last: bool| v >= a && (v < b || last && v <= b);
-    let mut mesh = crate::MeshDesc::default();
+    rp::SharedShape::new(field)
+}
+
+/// The terrain's cliff stamps (triangles in the field's local space), scaled,
+/// as a pure triangle mesh; `None` when the field carries no stamps.
+pub(crate) fn field_stamps(f: &crate::HeightfieldDesc, s: Vec3) -> Result<Option<rp::SharedShape>> {
+    if f.stamps.is_empty() {
+        return Ok(None);
+    }
+    let mut mesh = crate::MeshDesc {
+        positions: Vec::with_capacity(f.stamps.len() * 3),
+        indices: Vec::with_capacity(f.stamps.len()),
+    };
     for t in f.stamps.iter() {
-        let m = (t[0] + t[1] + t[2]) / 3.0;
-        if inside(m.x, lo.x, hi.x, last.0) && inside(m.z, lo.y, hi.y, last.1) {
-            let first = mesh.positions.len() as u32;
-            mesh.positions
-                .extend(t.iter().map(|p| *p - Vec3::new(centre.x, 0.0, centre.y)));
-            mesh.indices.push([first, first + 1, first + 2]);
-        }
+        let first = mesh.positions.len() as u32;
+        mesh.positions.extend_from_slice(t);
+        mesh.indices.push([first, first + 1, first + 2]);
     }
-    match trimesh(&mesh, s) {
-        Ok(stamps) if !mesh.indices.is_empty() => {
-            let at = pose(Vec3::ZERO, Quat::IDENTITY);
-            rp::SharedShape::compound(vec![(at, field), (at, stamps)])
-        }
-        _ => field,
-    }
+    trimesh(&mesh, s).map(Some)
 }
 
 /// Segments extracted from a `MeshDesc` for [`SHAPE_POLYLINE`]: empty `indices`
@@ -363,21 +355,24 @@ pub(crate) const DIM: usize = 3;
 /// triangle reports inside only for a point it projects onto itself). A
 /// point farther than `radius` from such a shape is never pushed, so its
 /// projection may stop at `radius` ([`crate::ext`]'s `Near`).
-pub(crate) fn surface_only(c: &rp::Collider) -> bool {
-    c.shape()
+pub(crate) fn surface_only(shape: &dyn rp::Shape, _pose: &rp::Pose) -> bool {
+    shape
         .as_trimesh()
         .is_some_and(|m| m.pseudo_normals_if_oriented().is_none())
 }
 
-/// For a height-field collider with `p` over it: the point of its surface
-/// straight above or below `p` (along the field's up) and the surface's
+/// For a height-field shape at `pose` with `p` over it: the point of its
+/// surface straight above or below `p` (along the field's up) and the surface's
 /// unit normal there, pointing out of the ground. `None` for other shapes
 /// and off the field's edges. Parry projects a point onto the nearest
 /// triangle and never says it is inside, so a point that fell below the
 /// surface would be pushed further down; this tells which side it is on.
-pub(crate) fn heightfield_surface(c: &rp::Collider, p: Vec3) -> Option<(Vec3, Vec3)> {
-    let field = c.shape().as_heightfield()?;
-    let pose = c.position();
+pub(crate) fn heightfield_surface(
+    shape: &dyn rp::Shape,
+    pose: &rp::Pose,
+    p: Vec3,
+) -> Option<(Vec3, Vec3)> {
+    let field = shape.as_heightfield()?;
     let local = pose.inverse_transform_point(v(p));
     let (i, j) = field.cell_at_point(local)?;
     let (first, second) = field.triangles_at(i, j);
@@ -578,3 +573,178 @@ mod ragdoll;
 pub(crate) use ragdoll::{
     RagdollState, impulse as ragdoll_impulse, pose_of as ragdoll_pose, readout as ragdoll_readout,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_core::glam::Vec2;
+    use std::sync::{Arc, Mutex};
+
+    fn point_world<'a>(
+        world: &'a rp::PhysicsWorld,
+        forces: &'a og_env::force::Forces,
+        air: &'a og_env::air::Air,
+        reactions: &'a ext::Reactions,
+    ) -> ext::PointWorld<'a> {
+        ext::PointWorld {
+            world,
+            forces,
+            air,
+            surfaces: &[],
+            lines: &[],
+            waters: &[],
+            seconds: 0.0,
+            reactions,
+        }
+    }
+
+    #[test]
+    fn near_manifold_projects_compound_subshapes_with_deterministic_normals() {
+        let mut w = rp::PhysicsWorld::new();
+        let tilt = Quat::from_rotation_z(0.5);
+        let compound = rp::SharedShape::compound(vec![
+            (
+                pose(Vec3::ZERO, tilt),
+                rp::SharedShape::cuboid(2.0, 0.5, 2.0),
+            ),
+            (
+                pose(Vec3::new(0.0, -1.0, 0.0), Quat::IDENTITY),
+                rp::SharedShape::cuboid(2.0, 0.5, 2.0),
+            ),
+        ]);
+        w.colliders
+            .insert(rp::ColliderBuilder::new(compound).user_data(42).build());
+        w.detect_collisions(&(), &());
+
+        let forces = og_env::force::Forces::default();
+        let air = og_env::air::Air::default();
+        let reactions = Mutex::new(Vec::new());
+        let pw = point_world(&w, &forces, &air, &reactions);
+        let near = ext::Near::new(&pw);
+
+        // Resting right on top of the tilted subshape (len == 0): must return
+        // the tilted face normal, not the fallback Vec3::Y.
+        let want_normal = (tilt * Vec3::Y).normalize();
+        let resting = want_normal * 0.5;
+        let contacts = near.manifold(resting, 0.2);
+        assert_eq!(contacts.len(), 1);
+        assert!(
+            (contacts[0].normal - want_normal).length() < 1e-4,
+            "expected tilted normal {want_normal}, got {}",
+            contacts[0].normal
+        );
+        assert!((contacts[0].depth - 0.2).abs() < 1e-4);
+
+        // Querying between both subshapes yields contacts in deterministic subshape index order.
+        let mid = Vec3::new(0.0, -0.5, 0.0);
+        let both = near.manifold(mid, 0.2);
+        assert_eq!(both.len(), 2);
+        assert!(
+            (both[0].normal - (-want_normal)).length() < 1e-2,
+            "first subshape contact should come first, got {}",
+            both[0].normal
+        );
+        assert!(
+            (both[1].normal - Vec3::Y).length() < 1e-4,
+            "second subshape contact should come second, got {}",
+            both[1].normal
+        );
+    }
+
+    #[test]
+    fn near_manifold_sloped_heightfield_and_cliff_stamp_normals() {
+        // Sloped terrain y = 0.5 * x across x in [-5, 5], z in [-5, 5], with
+        // a horizontal cliff overhang stamp at y = 2.0 over x in [-1, 1], z in [-1, 1].
+        let cols = 3u32;
+        let rows = 3u32;
+        let mut heights = Vec::with_capacity((cols * rows) as usize);
+        for _r in 0..rows {
+            for c in 0..cols {
+                let x = -5.0 + c as f32 * 5.0;
+                heights.push(0.5 * x);
+            }
+        }
+        let stamps: Arc<[[Vec3; 3]]> = Arc::from([
+            // Top face of cliff overhang at y = 2.0 (normal +Y).
+            [
+                Vec3::new(-1.0, 2.0, -1.0),
+                Vec3::new(-1.0, 2.0, 1.0),
+                Vec3::new(1.0, 2.0, 1.0),
+            ],
+            [
+                Vec3::new(-1.0, 2.0, -1.0),
+                Vec3::new(1.0, 2.0, 1.0),
+                Vec3::new(1.0, 2.0, -1.0),
+            ],
+            // Underside ceiling of cliff overhang at y = 1.4 (normal -Y).
+            [
+                Vec3::new(-1.0, 1.4, -1.0),
+                Vec3::new(1.0, 1.4, 1.0),
+                Vec3::new(-1.0, 1.4, 1.0),
+            ],
+            [
+                Vec3::new(-1.0, 1.4, -1.0),
+                Vec3::new(1.0, 1.4, -1.0),
+                Vec3::new(1.0, 1.4, 1.0),
+            ],
+        ]);
+        let desc = crate::HeightfieldDesc {
+            columns: cols,
+            rows,
+            size: Vec2::new(10.0, 10.0),
+            heights: heights.into(),
+            holes: None,
+            stamps,
+        };
+        let hf_shape = from_heightfield(&desc, Vec3::ONE).unwrap();
+        let stamp_shape = field_stamps(&desc, Vec3::ONE).unwrap().unwrap();
+        assert!(hf_shape.as_heightfield().is_some());
+        assert!(stamp_shape.as_trimesh().is_some());
+
+        let mut w = rp::PhysicsWorld::new();
+        w.colliders
+            .insert(rp::ColliderBuilder::new(hf_shape).user_data(7).build());
+        w.colliders
+            .insert(rp::ColliderBuilder::new(stamp_shape).user_data(7).build());
+        w.detect_collisions(&(), &());
+
+        let forces = og_env::force::Forces::default();
+        let air = og_env::air::Air::default();
+        let reactions = Mutex::new(Vec::new());
+        let pw = point_world(&w, &forces, &air, &reactions);
+        let near = ext::Near::new(&pw);
+
+        // Resting directly on the sloped heightfield at (2.0, 1.0, 0.0): len == 0
+        // must prefer heightfield_surface normal (-0.5, 1, 0).normalize().
+        let want_slope = Vec3::new(-0.5, 1.0, 0.0).normalize();
+        let on_slope = near.manifold(Vec3::new(2.0, 1.0, 0.0), 0.15);
+        assert_eq!(on_slope.len(), 1);
+        assert!(
+            (on_slope[0].normal - want_slope).length() < 1e-4,
+            "expected slope normal {want_slope}, got {}",
+            on_slope[0].normal
+        );
+
+        // Resting on top of the cliff stamp overhang: pushed upward.
+        let on_top = near.manifold(Vec3::new(0.0, 2.0, 0.0), 0.2);
+        assert_eq!(on_top.len(), 1);
+        assert!(on_top[0].normal.y > 0.99, "got {}", on_top[0].normal);
+        assert!((on_top[0].depth - 0.2).abs() < 1e-4);
+
+        // Penetrated slightly inside the oriented +Y top face: pushed back out upward.
+        let inside_top = near.manifold(Vec3::new(0.0, 1.95, 0.0), 0.2);
+        assert_eq!(inside_top.len(), 1);
+        assert!(
+            inside_top[0].normal.y > 0.99,
+            "got {}",
+            inside_top[0].normal
+        );
+        assert!((inside_top[0].depth - 0.25).abs() < 1e-4);
+
+        // Below the cliff stamp underside ceiling: pushed downward away from it.
+        let below = near.manifold(Vec3::new(0.0, 1.35, 0.0), 0.2);
+        assert_eq!(below.len(), 1);
+        assert!(below[0].normal.y < -0.99, "got {}", below[0].normal);
+        assert!((below[0].depth - 0.15).abs() < 1e-4);
+    }
+}

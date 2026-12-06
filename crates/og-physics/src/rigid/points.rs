@@ -1,5 +1,6 @@
 //! Deterministic point/solid manifolds and deferred two-way impulses.
 use super::*;
+use rp::BoundingVolume as _;
 use std::sync::Mutex;
 
 pub(crate) struct Reaction {
@@ -97,56 +98,111 @@ impl<'a> Near<'a> {
                 .parent()
                 .and_then(|b| w.bodies[b].colliders().iter().position(|&x| x == h))
                 .unwrap_or(0);
-            (c.user_data as u64, index)
+            let pos = unv(c.position().translation).to_array().map(f32::to_bits);
+            (
+                c.user_data as u64,
+                index,
+                c.shape().shape_type() as u32,
+                pos,
+            )
         });
         let mut contacts = Vec::new();
         for h in near {
             let c = &w.colliders[h];
-            let projection = c.shape().project_point(c.position(), v(p), false);
-            let q = unv(projection.point);
-            let delta = flat(p) - q;
-            let len = delta.length();
-            let inside = (projection.is_inside && !surface_only(c))
-                || heightfield_surface(c, p).is_some_and(|(q, n)| (p - q).dot(n) < 0.0)
-                || (DIM == 2 && polyline_inside(c, p));
-            let normal = if len > 1e-9 {
-                delta * (if inside { -1.0 / len } else { 1.0 / len })
-            } else {
-                // At the surface, ask the shape's feature normal instead of
-                // skipping contact (a resting particle has zero separation).
-                let local = c.position().inverse_transform_point(v(p));
-                let (projection, feature) = c.shape().project_local_point_and_get_feature(local);
-                c.shape()
-                    .feature_normal_at_point(projection.subshape, feature, local)
-                    .map(|n| unv(c.position().rotation * n))
-                    .unwrap_or(Vec3::Y)
-            };
-            let depth = if inside { radius + len } else { radius - len };
-            if depth < -1e-6 {
-                continue;
-            }
-            let body = c.parent();
-            let velocity = body.map_or(Vec3::ZERO, |h| unv(w.bodies[h].velocity_at_point(v(q))));
-            contacts.push(PointContact {
-                normal,
-                depth,
-                point: q,
-                velocity,
-                body,
-                entity: c.user_data as u64,
-            });
+            self.project_shape(
+                c.shape(),
+                c.position(),
+                p,
+                radius,
+                &bounds,
+                c.parent(),
+                c.user_data as u64,
+                &mut contacts,
+            );
         }
         contacts
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn project_shape(
+        &self,
+        shape: &dyn rp::Shape,
+        pose: &rp::Pose,
+        p: Vec3,
+        radius: f32,
+        bounds: &rp::Aabb,
+        body: Option<rp::RigidBodyHandle>,
+        entity: u64,
+        contacts: &mut Vec<PointContact>,
+    ) {
+        if let Some(compound) = shape.as_compound() {
+            for (sub_pose, sub_shape) in compound.shapes() {
+                let world_pose = *pose * *sub_pose;
+                if sub_shape.as_heightfield().is_none()
+                    && !sub_shape.compute_aabb(&world_pose).intersects(bounds)
+                {
+                    continue;
+                }
+                self.project_shape(
+                    sub_shape.as_ref(),
+                    &world_pose,
+                    p,
+                    radius,
+                    bounds,
+                    body,
+                    entity,
+                    contacts,
+                );
+            }
+            return;
+        }
+        let projection = shape.project_point(pose, v(p), false);
+        let q = unv(projection.point);
+        let delta = flat(p) - q;
+        let len = delta.length();
+        let hf = heightfield_surface(shape, pose, p);
+        let inside = (projection.is_inside && !surface_only(shape, pose))
+            || hf.is_some_and(|(hq, n)| (p - hq).dot(n) < 0.0)
+            || (DIM == 2 && polyline_inside(shape, pose, p));
+        let normal = if len > 1e-6 {
+            delta * (if inside { -1.0 / len } else { 1.0 / len })
+        } else if let Some((_, n)) = hf {
+            n
+        } else {
+            // At the surface, ask the shape's feature normal instead of
+            // skipping contact (a resting particle has zero separation).
+            let local = pose.inverse_transform_point(v(p));
+            let (projection, feature) = shape.project_local_point_and_get_feature(local);
+            shape
+                .feature_normal_at_point(projection.subshape, feature, local)
+                .map(|n| unv(pose.rotation * n))
+                .unwrap_or(Vec3::Y)
+        };
+        let depth = if inside { radius + len } else { radius - len };
+        if depth < -1e-6 {
+            return;
+        }
+        let velocity = body.map_or(Vec3::ZERO, |h| {
+            unv(self.world.world.bodies[h].velocity_at_point(v(q)))
+        });
+        contacts.push(PointContact {
+            normal,
+            depth,
+            point: q,
+            velocity,
+            body,
+            entity,
+        });
     }
 }
 
 /// Winding of a closed 2D polyline in its own plane, independent of edge
 /// insertion order; open polylines remain two-sided surfaces.
-fn polyline_inside(c: &rp::Collider, p: Vec3) -> bool {
-    let Some(line) = c.shape().as_polyline() else {
+fn polyline_inside(shape: &dyn rp::Shape, pose: &rp::Pose, p: Vec3) -> bool {
+    let Some(line) = shape.as_polyline() else {
         return false;
     };
-    let p = c.position().inverse_transform_point(v(p));
+    let p = pose.inverse_transform_point(v(p));
     let mut degree = vec![0usize; line.vertices().len()];
     let mut winding = 0i32;
     for &[a, b] in line.indices() {
