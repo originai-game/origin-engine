@@ -9,10 +9,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod outline_grid;
 mod outlines;
+pub use outline_grid::polygon_outline;
 pub use outlines::{
     MapOutline, cell_blocked, cell_polygons, chunk_cell_polygons, chunk_outline, chunk_polygons,
-    polygon_outline,
 };
 
 /// Chunks are this many cells square.
@@ -624,7 +625,8 @@ pub fn chunk_quads(
 }
 
 /// The chunks of `layer` a map-local world rectangle (y up) touches, row by
-/// row from the top.
+/// row from the top. Supports all five map orientations (orthogonal,
+/// isometric, staggered, pointy-top hex and flat-top hex) and tall tilesets.
 pub fn chunks_in(
     state: &MapState,
     layer: usize,
@@ -632,23 +634,79 @@ pub fn chunks_in(
     view_max: Vec2,
 ) -> impl Iterator<Item = (u32, u32)> + use<> {
     let mut out = Vec::new();
-    if layer < state.layers.len() {
-        let size = state.asset.tile_size();
-        let off = state.asset.layers[layer].offset;
-        let (lo, hi) = (view_min - off, view_max - off);
-        let x0 = (lo.x / size.x).floor().max(0.0);
-        let x1 = (hi.x / size.x).floor().min(state.asset.width as f32 - 1.0);
-        let y0 = (-hi.y / size.y).floor().max(0.0);
-        let y1 = (-lo.y / size.y)
-            .floor()
-            .min(state.asset.height as f32 - 1.0);
-        if x0 <= x1 && y0 <= y1 {
-            let (cx0, cx1) = (x0 as u32 / CHUNK, x1 as u32 / CHUNK);
-            let (cy0, cy1) = (y0 as u32 / CHUNK, y1 as u32 / CHUNK);
-            for cy in cy0..=cy1 {
-                for cx in cx0..=cx1 {
-                    out.push((cx, cy));
-                }
+    if layer >= state.layers.len()
+        || !view_min.is_finite()
+        || !view_max.is_finite()
+        || view_min.x > view_max.x
+        || view_min.y > view_max.y
+    {
+        return out.into_iter();
+    }
+    let ts = state.asset.tile_size();
+    let off = state.asset.layers[layer].offset;
+    let mut lo = view_min - off;
+    let mut hi = view_max - off;
+
+    // Off the orthogonal grid, tiles draw at their tileset image size resting on
+    // their cell bottom; expand the search rectangle so tall/wide tiles whose
+    // cell lies just outside the viewport still include their chunk.
+    if state.asset.orientation != Orientation::Orthogonal
+        && let Some(tileset) = state.tileset(layer)
+    {
+        let px = state.asset.unit / state.asset.tile_width_px.max(1) as f32;
+        let extra_x = ((tileset.tile_width as f32 * px - ts.x) * 0.5).max(0.0);
+        let extra_y = (tileset.tile_height as f32 * px - ts.y).max(0.0);
+        lo.x -= extra_x;
+        hi.x += extra_x;
+        lo.y -= extra_y;
+    }
+
+    let (w, h) = (state.asset.width as i64, state.asset.height as i64);
+    let to_cell = |p: Vec2| -> (f32, f32) {
+        match state.asset.orientation {
+            Orientation::Orthogonal => (p.x / ts.x, -p.y / ts.y),
+            Orientation::Isometric => {
+                let u = (p.x - h as f32 * ts.x * 0.5) / ts.x;
+                let v = -p.y / ts.y;
+                (u + v, v - u)
+            }
+            Orientation::Staggered => (p.x / ts.x, -p.y / (0.5 * ts.y)),
+            Orientation::Hexagonal { flat: false } => (p.x / ts.x, -p.y / (0.75 * ts.y)),
+            Orientation::Hexagonal { flat: true } => (p.x / (0.75 * ts.x), -p.y / ts.y),
+        }
+    };
+
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for corner in [
+        Vec2::new(lo.x, lo.y),
+        Vec2::new(hi.x, lo.y),
+        Vec2::new(lo.x, hi.y),
+        Vec2::new(hi.x, hi.y),
+    ] {
+        let (gx, gy) = to_cell(corner);
+        min_x = min_x.min(gx);
+        max_x = max_x.max(gx);
+        min_y = min_y.min(gy);
+        max_y = max_y.max(gy);
+    }
+
+    let margin: i64 = match state.asset.orientation {
+        Orientation::Orthogonal => 0,
+        _ => 2,
+    };
+    let x0 = (min_x.floor() as i64 - margin).max(0);
+    let x1 = (max_x.floor() as i64 + margin).min(w - 1);
+    let y0 = (min_y.floor() as i64 - margin).max(0);
+    let y1 = (max_y.floor() as i64 + margin).min(h - 1);
+    if x0 <= x1 && y0 <= y1 {
+        let (cx0, cx1) = (x0 as u32 / CHUNK, x1 as u32 / CHUNK);
+        let (cy0, cy1) = (y0 as u32 / CHUNK, y1 as u32 / CHUNK);
+        for cy in cy0..=cy1 {
+            for cx in cx0..=cx1 {
+                out.push((cx, cy));
             }
         }
     }

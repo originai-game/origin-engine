@@ -13,6 +13,9 @@ struct TileCache {
     size: (u32, u32),
     chunks: Vec<(Option<u64>, Option<Arc<og_render::TileChunk>>)>,
     drawn: Arc<Vec<Arc<og_render::TileChunk>>>,
+    /// Last chunk rectangle drawn (`None` = whole map); avoids rebuilding
+    /// `drawn` when neither visible chunks nor chunk versions changed.
+    drawn_rect: Option<(u32, u32, u32, u32)>,
 }
 
 /// What extraction keeps between frames for the feel modules.
@@ -23,6 +26,8 @@ pub(crate) struct FeelRender {
     blob: Option<og_render::TextureHandle>,
     /// Per (entity, layer): its chunks as drawn.
     tiles: BTreeMap<(u64, usize), TileCache>,
+    /// Last render target aspect ratio reported to `camera_frame`.
+    last_aspect: f32,
     /// The wind parts of the textures cooked with them (`<id>#sway`), by
     /// the texture's render handle: what og.Sprite.sway draws (`sway.rs`).
     pub sway: BTreeMap<og_render::TextureHandle, SwayTexture>,
@@ -688,6 +693,7 @@ fn tile_layers(
                 size: (tw, th),
                 chunks: Vec::new(),
                 drawn: Arc::default(),
+                drawn_rect: None,
             });
             // Another map or tileset size: every chunk is built again.
             if !Arc::ptr_eq(&cache.map, asset) || cache.size != (tw, th) || cache.chunks.len() != n
@@ -695,32 +701,119 @@ fn tile_layers(
                 cache.map = asset.clone();
                 cache.size = (tw, th);
                 cache.chunks = vec![(None, None); n];
+                cache.drawn_rect = None;
             }
-            // Only the chunks whose generation moved are built again.
-            let mut changed = false;
-            for cy in 0..ch {
-                for cx in 0..cw {
-                    let at = (cy * cw + cx) as usize;
-                    let version = live.state.chunk_version(li, cx, cy);
-                    if cache.chunks[at].0 == Some(version) {
-                        continue;
-                    }
-                    cache.chunks[at] = (
-                        Some(version),
-                        tile_chunk(&live.state, li, cx, cy, tw, th).map(Arc::new),
-                    );
-                    changed = true;
-                }
-            }
-            if changed {
-                cache.drawn = Arc::new(cache.chunks.iter().filter_map(|c| c.1.clone()).collect());
-            }
-            let chunks = cache.drawn.clone();
             let p = layer.parallax;
             let at = origin
                 + axes[0] * layer.offset.x
                 + axes[1] * layer.offset.y
                 + Vec3::new(cam.x * (1.0 - p.x), cam.y * (1.0 - p.y), 0.0);
+            // Viewport chunk culling for planar 2D orthographic non-repeating layers.
+            let cull_rect = if !layer.repeat_x
+                && !layer.repeat_y
+                && axes[0].z.abs() < 1e-4
+                && axes[1].z.abs() < 1e-4
+                && let og_render::Projection::Orthographic { height } = scene.frame.camera.projection
+            {
+                let ax0 = axes[0].truncate();
+                let ax1 = axes[1].truncate();
+                let det = ax0.x * ax1.y - ax0.y * ax1.x;
+                if det.abs() > 1e-6 && height.is_finite() && height > 0.0 {
+                    let aspect = if fr.last_aspect > 0.0 && fr.last_aspect.is_finite() {
+                        fr.last_aspect
+                    } else {
+                        16.0 / 9.0
+                    };
+                    let half_h = height * 0.5;
+                    let half_w = half_h * aspect;
+                    let layer_base = origin.truncate()
+                        + Vec2::new(cam.x * (1.0 - p.x), cam.y * (1.0 - p.y));
+                    let inv_det = 1.0 / det;
+                    let mut v_min = Vec2::splat(f32::INFINITY);
+                    let mut v_max = Vec2::splat(f32::NEG_INFINITY);
+                    for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                        let d = cam.truncate() + Vec2::new(sx * half_w, sy * half_h) - layer_base;
+                        let local = Vec2::new(
+                            (d.x * ax1.y - d.y * ax1.x) * inv_det,
+                            (ax0.x * d.y - ax0.y * d.x) * inv_det,
+                        );
+                        v_min = v_min.min(local);
+                        v_max = v_max.max(local);
+                    }
+                    let mut rect: Option<(u32, u32, u32, u32)> = None;
+                    for (cx, cy) in og_tilemap::chunks_in(&live.state, li, v_min, v_max) {
+                        rect = Some(match rect {
+                            None => (cx, cy, cx, cy),
+                            Some((x0, y0, x1, y1)) => (x0.min(cx), y0.min(cy), x1.max(cx), y1.max(cy)),
+                        });
+                    }
+                    Some(rect)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            // Only the visible chunks whose generation moved are built again.
+            let mut changed = false;
+            match cull_rect {
+                Some(None) => {
+                    if !cache.drawn.is_empty() || cache.drawn_rect.is_some() {
+                        cache.drawn = Arc::default();
+                        cache.drawn_rect = None;
+                    }
+                }
+                Some(Some(rect @ (cx0, cy0, cx1, cy1))) => {
+                    for cy in cy0..=cy1 {
+                        for cx in cx0..=cx1 {
+                            let at_idx = (cy * cw + cx) as usize;
+                            let version = live.state.chunk_version(li, cx, cy);
+                            if cache.chunks[at_idx].0 == Some(version) {
+                                continue;
+                            }
+                            cache.chunks[at_idx] = (
+                                Some(version),
+                                tile_chunk(&live.state, li, cx, cy, tw, th).map(Arc::new),
+                            );
+                            changed = true;
+                        }
+                    }
+                    if changed || cache.drawn_rect != Some(rect) {
+                        let mut visible = Vec::new();
+                        for cy in cy0..=cy1 {
+                            for cx in cx0..=cx1 {
+                                if let Some(c) = &cache.chunks[(cy * cw + cx) as usize].1 {
+                                    visible.push(c.clone());
+                                }
+                            }
+                        }
+                        cache.drawn = Arc::new(visible);
+                        cache.drawn_rect = Some(rect);
+                    }
+                }
+                None => {
+                    for cy in 0..ch {
+                        for cx in 0..cw {
+                            let at_idx = (cy * cw + cx) as usize;
+                            let version = live.state.chunk_version(li, cx, cy);
+                            if cache.chunks[at_idx].0 == Some(version) {
+                                continue;
+                            }
+                            cache.chunks[at_idx] = (
+                                Some(version),
+                                tile_chunk(&live.state, li, cx, cy, tw, th).map(Arc::new),
+                            );
+                            changed = true;
+                        }
+                    }
+                    if changed || cache.drawn_rect.is_some() {
+                        cache.drawn =
+                            Arc::new(cache.chunks.iter().filter_map(|c| c.1.clone()).collect());
+                        cache.drawn_rect = None;
+                    }
+                }
+            }
+            let chunks = cache.drawn.clone();
             let texture = match palette {
                 Some(p) => super::art::paletted(scene, (&mut *art, &mut *notes), texture, p, row),
                 None => texture,
@@ -794,6 +887,9 @@ fn tile_chunk(
 // Rendering only: the drawn camera's field of view.
 #[allow(clippy::disallowed_methods)]
 pub(crate) fn camera_frame(world: &World, rs: &mut RenderState, aspect: f32) {
+    if aspect.is_finite() && aspect > 0.0 {
+        rs.feel.last_aspect = aspect;
+    }
     let Some((_, r)) = rs.feel.feel.clone() else {
         return;
     };

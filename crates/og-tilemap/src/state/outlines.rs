@@ -14,7 +14,7 @@ pub struct MapOutline {
     pub mask: u32,
 }
 
-fn inside(p: Vec2, polygon: &[Vec2]) -> bool {
+pub(super) fn inside(p: Vec2, polygon: &[Vec2]) -> bool {
     let mut odd = false;
     for (&a, &b) in polygon.iter().zip(polygon.iter().cycle().skip(1)) {
         if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) {
@@ -222,86 +222,7 @@ pub fn chunk_polygons(state: &MapState, layer: usize, cx: u32, cy: u32) -> Vec<(
     polys
 }
 
-/// Planar union boundary of `polys`. Polygons with `owned == false`
-/// participate in interior-edge cancellation without emitting edges of
-/// their own.
-pub fn polygon_outline(
-    polys: &[(bool, Vec<Vec2>)],
-    eps: f32,
-    layers: u32,
-    mask: u32,
-) -> MapOutline {
-    let mut out = MapOutline {
-        positions: Vec::new(),
-        segments: Vec::new(),
-        layers,
-        mask,
-    };
-    let mut emitted = std::collections::BTreeSet::new();
-    for (owned, poly) in polys {
-        for (&a, &b) in poly.iter().zip(poly.iter().cycle().skip(1)) {
-            let d = b - a;
-            let len = d.length();
-            if len <= eps {
-                continue;
-            }
-            let mut cuts = vec![0.0, 1.0];
-            for (_, q) in polys {
-                for (&c, &e) in q.iter().zip(q.iter().cycle().skip(1)) {
-                    let v = e - c;
-                    let den = d.perp_dot(v);
-                    if den.abs() > eps * eps {
-                        let t = (c - a).perp_dot(v) / den;
-                        let u = (c - a).perp_dot(d) / den;
-                        if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
-                            cuts.push(t);
-                        }
-                    } else if (c - a).perp_dot(d).abs() <= eps * len {
-                        for p in [c, e] {
-                            let t = (p - a).dot(d) / d.length_squared();
-                            if (0.0..=1.0).contains(&t) {
-                                cuts.push(t);
-                            }
-                        }
-                    }
-                }
-            }
-            cuts.sort_by(f32::total_cmp);
-            cuts.dedup();
-            let normal = Vec2::new(-d.y, d.x) * (eps / len);
-            for t in cuts.windows(2) {
-                let mid = a + d * ((t[0] + t[1]) * 0.5);
-                let left = polys.iter().any(|(_, p)| inside(mid + normal, p));
-                let right = polys.iter().any(|(_, p)| inside(mid - normal, p));
-                if left == right {
-                    continue;
-                }
-                let (p, q) = if right {
-                    (a + d * t[0], a + d * t[1])
-                } else {
-                    (a + d * t[1], a + d * t[0])
-                };
-                if p.distance_squared(q) <= eps * eps {
-                    continue;
-                }
-                let key = (
-                    p.to_array().map(f32::to_bits),
-                    q.to_array().map(f32::to_bits),
-                );
-                if !emitted.insert(key) {
-                    continue;
-                }
-                if !owned {
-                    continue;
-                }
-                let n = out.positions.len() as u32;
-                out.positions.extend([p, q]);
-                out.segments.push([n, n + 1]);
-            }
-        }
-    }
-    out
-}
+pub use super::outline_grid::polygon_outline;
 
 /// Map collision owned by this chunk. Other chunks' polygons participate
 /// in the union but never add edges here. No triangulation round trip.
