@@ -300,11 +300,10 @@ fn matches_input(path: &str, input: &str) -> bool {
     if path == input {
         return true;
     }
-    if path.starts_with(input) {
-        let rest = &path[input.len()..];
-        if rest.starts_with('/') || rest == ".rs" {
-            return true;
-        }
+    if let Some(rest) = path.strip_prefix(input)
+        && (rest.starts_with('/') || rest == ".rs")
+    {
+        return true;
     }
     false
 }
@@ -487,8 +486,8 @@ impl Sha256 {
 
     fn compress(&mut self, block: &[u8; 64]) {
         let mut w = [0u32; 64];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes(block[i * 4..i * 4 + 4].try_into().unwrap());
+        for (wi, chunk) in w[..16].iter_mut().zip(block.as_chunks::<4>().0) {
+            *wi = u32::from_be_bytes(*chunk);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -499,14 +498,14 @@ impl Sha256 {
                 .wrapping_add(s1);
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
-        for i in 0..64 {
+        for (&k, &wi) in Self::K.iter().zip(&w) {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
             let t1 = h
                 .wrapping_add(s1)
                 .wrapping_add(ch)
-                .wrapping_add(Self::K[i])
-                .wrapping_add(w[i]);
+                .wrapping_add(k)
+                .wrapping_add(wi);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let t2 = s0.wrapping_add(maj);

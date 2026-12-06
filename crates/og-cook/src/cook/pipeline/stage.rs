@@ -706,7 +706,8 @@ fn import_source(
             }
         }
     }
-    let mut imported: Option<(Vec<(String, Vec<u8>)>, Vec<String>)> = None;
+    type Imported = (Vec<(String, Vec<u8>)>, Vec<String>);
+    let mut imported: Option<Imported> = None;
     // Checked declarations write native geometry directly to glTF.
     if let Some(model) = &authored {
         match model.glb(0, og_shape::generators::Canopy::Leaves) {
