@@ -9,7 +9,7 @@ export interface Element {
   tag: string;
   /** What it is made of and its colours, as a prompt says it. */
   matter: string;
-  /** Its light, linear RGB: the glow and the flash the engine adds. */
+  /** The colour of the light it throws on the scene, linear RGB. */
   light: [number, number, number];
   /** The flat background a chroma-keyed style draws it on: of CHROMA, the colour its own are farthest from. */
   chroma: keyof typeof CHROMA;
@@ -40,8 +40,8 @@ export interface Form {
   size: number;
   /** Camera shake at the impact (og.Camera trauma), 0 none. */
   shake: number;
-  /** The glow the engine adds at the impact, as a share of `size`; 0 none. */
-  glow: number;
+  /** The light it throws on the scene at the impact (og.PointLight's intensity, falling to 0 in a quarter second); 0 none. */
+  light: number;
 }
 
 export const ELEMENTS: readonly Element[] = [
@@ -62,41 +62,41 @@ export const FORMS: readonly Form[] = [
   {
     id: "cast", category: "magic-impact", title: "Cast",
     action: "It starts from nothing: wisps of {matter} are drawn inward from all around and gather into a small bright ball at the centre, which swells, then releases in one sharp flare and vanishes, ending on the empty background.",
-    loop: false, seconds: 0.9, impact: 0.72, size: 1.6, shake: 0, glow: 0.8,
+    loop: false, seconds: 0.9, impact: 0.72, size: 1.6, shake: 0, light: 3,
   },
   {
     id: "bolt", category: "magic-projectile", title: "Bolt",
     action: "A compact ball of {matter} hangs in the centre as if flying to the right at speed: its head stays in place while a tapering tail streams away to the left, flickering steadily the whole time without growing or fading.",
-    loop: true, seconds: 0.6, impact: -1, size: 1.0, shake: 0, glow: 0,
+    loop: true, seconds: 0.6, impact: -1, size: 1.0, shake: 0, light: 0,
   },
   {
     id: "impact", category: "hit-spark", title: "Impact",
     action: "It starts from nothing: a sudden burst of {matter} hits at the centre with a bright flash, throws short streaks and small pieces outward in a star shape, then everything thins and vanishes, ending on the empty background.",
-    loop: false, seconds: 0.6, impact: 0.1, size: 1.8, shake: 0.25, glow: 1.0,
+    loop: false, seconds: 0.6, impact: 0.1, size: 1.8, shake: 0.25, light: 4,
   },
   {
     id: "burst", category: "explosion", title: "Burst",
     action: "It starts from nothing: a large explosion of {matter} blooms from the centre, a bright core swelling into a round billowing mass, which then breaks apart, curls and thins away until nothing is left, ending on the empty background.",
-    loop: false, seconds: 1.0, impact: 0.08, size: 3.2, shake: 0.5, glow: 1.2,
+    loop: false, seconds: 1.0, impact: 0.08, size: 3.2, shake: 0.5, light: 6,
   },
   {
     id: "slash", category: "slash", title: "Slash",
     action: "It starts from nothing: one fast crescent-shaped cut of {matter} sweeps through the centre from upper left to lower right, hangs for an instant as a bright arc, then breaks into small pieces that vanish, ending on the empty background.",
-    loop: false, seconds: 0.45, impact: 0.2, size: 2.0, shake: 0.15, glow: 0,
+    loop: false, seconds: 0.45, impact: 0.2, size: 2.0, shake: 0.15, light: 0,
   },
   {
     id: "pillar", category: "magic-impact", title: "Pillar",
     action: "It starts from nothing: a vertical column of {matter} strikes down the middle of the frame from the top to the centre, flares widest where it lands, holds a moment, then narrows and vanishes, ending on the empty background.",
-    loop: false, seconds: 0.9, impact: 0.18, size: 3.6, shake: 0.4, glow: 1.0,
+    loop: false, seconds: 0.9, impact: 0.18, size: 3.6, shake: 0.4, light: 4,
   },
   {
     id: "aura", category: "status", title: "Aura",
     action: "A steady upright oval aura of {matter} burns in the centre, its strands rising and curling without pause, neither growing nor fading, around an empty middle.",
-    loop: true, seconds: 1.2, impact: -1, size: 2.2, shake: 0, glow: 0,
+    loop: true, seconds: 1.2, impact: -1, size: 2.2, shake: 0, light: 0,
   },
   {
     id: "ring", category: "marker", title: "Ring",
     action: "It starts from nothing: seen from directly above, a thin circle of {matter} draws itself around the centre, fills with turning patterns, pulses once brightly, then fades away, ending on the empty background.",
-    loop: false, seconds: 1.4, impact: 0.55, size: 3.0, shake: 0, glow: 0.6,
+    loop: false, seconds: 1.4, impact: 0.55, size: 3.0, shake: 0, light: 2,
   },
 ];

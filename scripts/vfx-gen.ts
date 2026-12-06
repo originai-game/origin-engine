@@ -1,7 +1,7 @@
 // Generated effect packs: every style (scripts/vfx-gen/styles.ts) gets every
 // effect (scripts/vfx-gen/effects.ts: each element in each form) as a drawn
 // flipbook cut from a generated video, inside a composed effect that adds the
-// engine's glow, shake and impact round it.
+// engine's light, shake and impact round it.
 //
 //   bun scripts/vfx-gen.ts list
 //   bun scripts/vfx-gen.ts plan <style|all> [--only <effect,...>] [--takes N] [--work <dir>]
@@ -324,10 +324,12 @@ function declarations(style: Style, e: Effect, pack: string, facts: Facts, side:
   const elements: string[] = [
     `{ "at": 0, "life": ${f.seconds}, ${json(still).slice(1, -1).replace(/\s+/g, " ").trim()}, "node": { "kind": "flipbook", "asset": ref("${id}/sheets/${e.name}"), "size": ${f.size}, "blend": "${style.blend}" } }`,
   ];
-  if (f.glow > 0) elements.push(`{ "at": ${at}, "life": 0.18, ${json(still).slice(1, -1).replace(/\s+/g, " ").trim()}, "node": { "kind": "glow", "color": ${JSON.stringify([...e.element.light, 0.5])}, "size": { "kind": "curve", "keys": [[0, ${Math.round(f.size * f.glow * 100) / 100}], [1, ${Math.round(f.size * f.glow * 30) / 100}]] } } }`);
+  // The light it throws on what stands round it, falling to nothing: the drawing itself keeps its own colours.
+  const peak = Math.max(...e.element.light);
+  if (f.light > 0) elements.push(`{ "at": ${at}, "life": 0.25, ${json(still).slice(1, -1).replace(/\s+/g, " ").trim()}, "node": { "kind": "light", "color": ${JSON.stringify(e.element.light.map((c) => Math.round((c / peak) * 100) / 100))}, "intensity": { "kind": "curve", "keys": [[0, ${f.light}], [1, 0]] }, "distance": ${Math.round(f.size * 250) / 100} } }`);
   if (f.shake > 0) elements.push(`{ "at": ${at}, "life": 0.05, ${json(still).slice(1, -1).replace(/\s+/g, " ").trim()}, "node": { "kind": "shake", "trauma": ${f.shake} } }`);
   write(join(pack, "content", `${e.name}.ts`),
-    `import { file, ref } from '@origingame/engine/author';\n\n// ${title(e)}: the drawn ${f.id} of ${e.element.id}${f.glow > 0 || f.shake > 0 ? `, with the engine's ${[f.glow > 0 && "glow", f.shake > 0 && "shake"].filter(Boolean).join(" and ")} where it lands` : ""}.\nexport default file.vfx({\n  "duration": ${f.seconds},\n  "looping": ${f.loop},\n  "events": ${f.impact < 0 ? "[]" : JSON.stringify([{ name: "impact", time: at }])},\n  "params": [],\n  "elements": [\n    ${elements.join(",\n    ")}\n  ]\n});\n`);
+    `import { file, ref } from '@origingame/engine/author';\n\n// ${title(e)}: the drawn ${f.id} of ${e.element.id}${f.light > 0 || f.shake > 0 ? `, with the engine's ${[f.light > 0 && "light", f.shake > 0 && "shake"].filter(Boolean).join(" and ")} where it lands` : ""}.\nexport default file.vfx({\n  "duration": ${f.seconds},\n  "looping": ${f.loop},\n  "events": ${f.impact < 0 ? "[]" : JSON.stringify([{ name: "impact", time: at }])},\n  "params": [],\n  "elements": [\n    ${elements.join(",\n    ")}\n  ]\n});\n`);
 }
 
 // ── commands ─────────────────────────────────────────────────────────────────
