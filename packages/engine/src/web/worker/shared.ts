@@ -70,6 +70,8 @@ type Granted = Extract<SessionGrant, { ok: true }>;
 
 /** og-shared's C_PROPOSE: the one client message that crosses WebTransport as a datagram. */
 const PROPOSE = 2;
+/** Largest WebTransport stream frame, matching og-shared's MAX_MESSAGE (64 KiB). */
+export const MAX_FRAME = 4 * 16 * 1024;
 
 /** The open connection: `send` once it is open, `close` drops it without a `closed`. */
 interface Link {
@@ -212,7 +214,16 @@ function openTransport(engine: Engine, grant: Granted, Ctor: TransportCtor): voi
     l.open = true;
     watch(engine, l);
     deliver(engine, { type: "open", transport: "wt", token: grant.token ?? "" });
-    void readFrames(stream.readable.getReader(), message).catch(() => {});
+    void readFrames(stream.readable.getReader(), message).then(
+      () => {
+        t.close();
+        lost("the WebTransport stream ended");
+      },
+      (e: unknown) => {
+        t.close();
+        lost(`the WebTransport stream failed: ${e instanceof Error ? e.message : String(e)}`);
+      },
+    );
     const dg = t.datagrams.readable.getReader();
     for (;;) {
       const { done, value } = await dg.read();
@@ -231,21 +242,60 @@ function frame(bytes: Uint8Array): Uint8Array {
 }
 
 /** Each frame of a stream to `each`, until it ends. */
-async function readFrames(reader: StreamReader, each: (bytes: Uint8Array) => void): Promise<void> {
+export async function readFrames(reader: StreamReader, each: (bytes: Uint8Array) => void): Promise<void> {
   let buf = new Uint8Array(0);
+  let head = 0;
+  let tail = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) return;
-    if (!value) continue;
-    const joined = new Uint8Array(buf.length + value.length);
-    joined.set(buf);
-    joined.set(value, buf.length);
-    buf = joined;
-    while (buf.length >= 4) {
-      const len = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0, true);
-      if (buf.length < 4 + len) break;
-      each(buf.slice(4, 4 + len));
-      buf = buf.subarray(4 + len);
+    if (!value || value.length === 0) continue;
+    const unread = tail - head;
+    if (unread < 4 && unread + value.length >= 4) {
+      let len: number;
+      if (unread === 0) {
+        len = new DataView(value.buffer, value.byteOffset, 4).getUint32(0, true);
+      } else {
+        const hdr = new Uint8Array(4);
+        hdr.set(buf.subarray(head, tail), 0);
+        hdr.set(value.subarray(0, 4 - unread), unread);
+        len = new DataView(hdr.buffer).getUint32(0, true);
+      }
+      if (len > MAX_FRAME) {
+        throw new Error(`WebTransport frame is ${len} bytes; at most ${MAX_FRAME}`);
+      }
+    }
+    const needed = unread + value.length;
+    if (needed > buf.length - head) {
+      if (needed <= buf.length && head >= unread) {
+        buf.copyWithin(0, head, tail);
+        tail = unread;
+        head = 0;
+      } else {
+        let cap = Math.max(1024, buf.length);
+        while (cap < needed) cap *= 2;
+        const next = new Uint8Array(cap);
+        if (unread > 0) next.set(buf.subarray(head, tail), 0);
+        buf = next;
+        tail = unread;
+        head = 0;
+      }
+    }
+    buf.set(value, tail);
+    tail += value.length;
+    while (tail - head >= 4) {
+      const len = new DataView(buf.buffer, buf.byteOffset + head, 4).getUint32(0, true);
+      if (len > MAX_FRAME) {
+        throw new Error(`WebTransport frame is ${len} bytes; at most ${MAX_FRAME}`);
+      }
+      if (tail - head < 4 + len) break;
+      each(buf.slice(head + 4, head + 4 + len));
+      head += 4 + len;
+    }
+    if (head === tail) {
+      head = 0;
+      tail = 0;
+      if (buf.length > 2 * MAX_FRAME) buf = new Uint8Array(0);
     }
   }
 }
