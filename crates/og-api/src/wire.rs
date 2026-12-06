@@ -8,6 +8,9 @@ use std::collections::BTreeMap;
 mod codec;
 pub use codec::*;
 
+/// Positional Binary Wire v2 (`OGW2`): schema-hash validated zero-key binary codec.
+pub mod v2;
+
 #[rustfmt::skip]
 #[path = "generated/wire.rs"]
 mod types;

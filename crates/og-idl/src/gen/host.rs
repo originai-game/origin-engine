@@ -112,10 +112,46 @@ const ABI_CONSTS: &[AbiConst] = &[
         "A named UI registration pass (`Dispatch.kind`): the world is read only, and a changed world hash refuses it.",
     ),
     (
+        "DISPATCH_UI_CHECKPOINT_CAPTURE",
+        "u32",
+        7,
+        "On-demand UI store checkpoint capture pass (`Dispatch.kind`).",
+    ),
+    (
         "SHARED_BYTES",
         "usize",
-        65536,
-        "The shared buffer's size in bytes: what a host installs, and what both sides view.",
+        262144,
+        "The shared buffer's size in bytes (256 KiB): FrameHeader + EntityPreAllocPool + Scratch + TickCommandBuffer.",
+    ),
+    (
+        "FRAME_HEADER_BYTES",
+        "usize",
+        256,
+        "Size of the 64B-aligned FrameHeader at SHARED_BYTES[0x0000..0x0100).",
+    ),
+    (
+        "ENTITY_POOL_OFFSET",
+        "usize",
+        256,
+        "Byte offset of the 512-slot deterministic EntityPreAllocPool in SHARED_BYTES.",
+    ),
+    (
+        "SCRATCH_OFFSET",
+        "usize",
+        4352,
+        "Byte offset (0x1100) of the 16 KiB scratch, binary MQP2 query page, and OgError buffer in SHARED_BYTES.",
+    ),
+    (
+        "CMD_BUF_OFFSET",
+        "usize",
+        20736,
+        "Byte offset (0x5100) of the 8B-aligned 12-opcode TickCommandBuffer in SHARED_BYTES.",
+    ),
+    (
+        "FRAME_HEADER_MAGIC_VERSION",
+        "u32",
+        0x4F47_0200,
+        "Fixed magic + version stamped into FrameHeader at 0xAC (\"OG\\x02\\x00\").",
     ),
 ];
 
@@ -428,7 +464,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
             ("component", "u32", "number"),
         ],
         "u32",
-        "world.get without text: write the packed bytes of a component (og_engine_component_id's number) of an entity to the start of the shared buffer, and answer the layout epoch they were read under. 0 when refused (no such entity or component, undeclared in the running system, a column a view holds): the runtime then asks og_world_get for the reason.",
+        "world.get without text: write the packed bytes of a component (og_engine_component_id's number) of an entity to SHARED_BYTES[SCRATCH_OFFSET..], and answer the layout epoch they were read under. 0 when refused: the runtime then asks og_world_get for the reason.",
     ),
     (
         "og_engine_write_component",
@@ -439,13 +475,25 @@ const LIFECYCLE: &[LifecycleMember] = &[
             ("epoch", "u32", "number"),
         ],
         "u32",
-        "Overwrite named fields of a component from shared native memory. The packed record is at the buffer's start; an OGWire List<MemoryRange> follows at the next word boundary. Other fields keep their value. `epoch` must equal the current layout epoch. Answers that epoch when applied or stale, 0 when refused; og_world_set reports the reason.",
+        "In-place masked overwrite of a component from SHARED_BYTES[SCRATCH_OFFSET..] using the 64-bit dirty_field_mask in FrameHeader (0x70..0x78). Runs unified range validation and never detaches views. Answers `epoch` when applied or stale, 0 when refused.",
     ),
     (
         "og_engine_query_archetypes",
         &[("query", "u32", "number"), ("from", "u32", "number")],
         "u32",
-        "Write an OGWire MemoryQueryPage at the start of shared memory and answer the number of archetypes written. Ask for a later `from` when more remain. `from` 0 makes a world query's views; later pages describe those same views.",
+        "Write a fixed binary MQP2 query page at SHARED_BYTES[SCRATCH_OFFSET..] and answer the number of archetypes written.",
+    ),
+    (
+        "og_engine_flush_commands",
+        &[("world", "u32", "number")],
+        "i32",
+        "Execute all queued 8B-aligned commands in SHARED_BYTES[CMD_BUF_OFFSET..]. Answers 0 on success or -(ErrorCode as i32) with structured OGW2 error at SCRATCH_OFFSET.",
+    ),
+    (
+        "og_engine_wire_handshake",
+        &[("hash_lo", "u32", "number"), ("hash_hi", "u32", "number")],
+        "u32",
+        "Validate the OGW2 positional wire schema hash handshake. Answers 0 on match or ErrorCode::SchemaMismatch.",
     ),
     (
         "og_engine_view_column",

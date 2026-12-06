@@ -14,14 +14,14 @@
 
 use std::cell::Cell;
 
-// The buffer's size in bytes is the host ABI's (`og_api::host::SHARED_BYTES`).
-pub use og_api::host::SHARED_BYTES;
+// The buffer's size in bytes is the canonical 256 KiB data-plane layout (`og_api::shared_layout::SHARED_BYTES`).
+pub use og_api::shared_layout::SHARED_BYTES;
 
 thread_local! {
     static SHARED: Cell<*mut u8> = const { Cell::new(std::ptr::null_mut()) };
 }
 
-/// Installs the buffer both sides use from now on.
+/// Installs the buffer both sides use from now on and stamps `FrameHeader::initialized()`.
 ///
 /// # Safety
 /// `ptr` is valid for reads and writes of [`SHARED_BYTES`] bytes for as
@@ -29,6 +29,13 @@ thread_local! {
 /// by the JavaScript the engine runs on this thread.
 pub unsafe fn install(ptr: *mut u8) {
     SHARED.with(|s| s.set(ptr));
+    if !ptr.is_null() {
+        let header = og_api::shared_layout::FrameHeader::initialized();
+        // SAFETY: `ptr` is valid for `SHARED_BYTES >= 256` bytes.
+        unsafe {
+            std::ptr::write_unaligned(ptr.cast::<og_api::shared_layout::FrameHeader>(), header)
+        };
+    }
 }
 
 /// The buffer's address, made as the runtime's own when no host installed
@@ -37,7 +44,13 @@ pub fn address() -> *mut u8 {
     SHARED.with(|s| {
         if s.get().is_null() {
             let own = vec![0u64; SHARED_BYTES / 8].into_boxed_slice();
-            s.set(Box::leak(own).as_mut_ptr().cast());
+            let ptr: *mut u8 = Box::leak(own).as_mut_ptr().cast();
+            let header = og_api::shared_layout::FrameHeader::initialized();
+            // SAFETY: freshly allocated `SHARED_BYTES` buffer.
+            unsafe {
+                std::ptr::write_unaligned(ptr.cast::<og_api::shared_layout::FrameHeader>(), header)
+            };
+            s.set(ptr);
         }
         s.get()
     })

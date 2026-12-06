@@ -53,6 +53,7 @@ pub use ui_frame::ui_frame;
 
 mod author;
 mod bind;
+pub mod data_plane;
 mod engine;
 mod host;
 mod present;
@@ -60,6 +61,8 @@ mod registry;
 mod world;
 
 // The hosts' paths into the boundary.
+pub use data_plane::command_buffer::og_engine_flush_commands;
+pub use data_plane::wire_v2::handshake as og_engine_wire_handshake;
 pub use host::{host_impl, shared, ui_cursor, wire};
 
 pub use author::lanes::{panic_report, record_panic, report as lanes_report};

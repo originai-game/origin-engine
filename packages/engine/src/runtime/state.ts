@@ -23,6 +23,9 @@ export const rt = {
   sharedWords: new Uint32Array(0) as Uint32Array,
   sharedBytes: new Uint8Array(0) as Uint8Array,
   sharedView: new DataView(new ArrayBuffer(0)) as DataView,
+  /** Subviews anchored at SCRATCH_OFFSET (`0x1100`, 16 KiB) for zero-offset component/resource scratch I/O. */
+  scratchBytes: new Uint8Array(0) as Uint8Array,
+  scratchView: new DataView(new ArrayBuffer(0)) as DataView,
   /**
    * Moves on whenever the engine may have written the buffer again (a call
    * into game code, a query's archetypes asked for), and when a system call

@@ -79,34 +79,22 @@ pub(crate) fn describe_query(query: u32, from: u32) -> u32 {
     };
     HANDLES.with(|t| {
         let t = t.borrow();
-        crate::host::shared::with(|b| {
-            // Retired views (a stale handle) describe as none.
-            let live = t.views.get(first).map(|(_, r)| r.tick);
-            let mut page = wire::MemoryQueryPage {
-                total: if live.is_some() { len } else { 0 },
-                tick: live.unwrap_or(0),
-                epoch: crate::engine::layout_epoch(),
-                archetypes: Vec::new(),
-            };
-            let mut size = wire::encode_value(&page).len();
-            for h in (from..len).map(|k| first.wrapping_add(k)) {
-                let Some((_, r)) = t.views.get(h) else { break };
-                let (start, n) = r.types;
-                let entry = wire::MemoryArchetype {
-                    view: h,
-                    count: r.count,
-                    types: t.view_types[start as usize..(start + n) as usize].to_vec(),
-                };
-                size += wire::encode_value(&entry).len();
-                if size > b.len() {
-                    break;
-                }
-                page.archetypes.push(entry);
-            }
-            let bytes = wire::encode_value(&page);
-            b[..bytes.len()].copy_from_slice(&bytes);
-            page.archetypes.len() as u32
-        })
+        // Retired views (a stale handle) describe as none.
+        let live = t.views.get(first).map(|(_, r)| r.tick);
+        let total = if live.is_some() { len } else { 0 };
+        let tick = live.unwrap_or(0);
+        let epoch = crate::engine::layout_epoch();
+        let iter = (from..len).map_while(|k| {
+            let h = first.wrapping_add(k);
+            let (_, r) = t.views.get(h)?;
+            let (start, n) = r.types;
+            Some(crate::data_plane::wire_v2::Mqp2Archetype {
+                view_handle: h,
+                count: r.count,
+                types: &t.view_types[start as usize..(start + n) as usize],
+            })
+        });
+        crate::data_plane::wire_v2::write_mqp2_slice_iter(total, tick, epoch, iter)
     })
 }
 

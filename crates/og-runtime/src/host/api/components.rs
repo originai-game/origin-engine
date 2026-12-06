@@ -202,6 +202,8 @@ pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: &[u8]) -> R
             let held = |err| held_by_view(err, &comp, "world.set", &entity, &system);
             let current = ctx.get_bytes(e, id).map_err(held)?;
             let bytes = layout.encode(Some(&current), Some(&value))?;
+            crate::data_plane::command_buffer::validate_packed_ranges(&layout, &bytes, u64::MAX)
+                .map_err(err)?;
             ctx.set_bytes(e, id, &bytes).map_err(held)
         })();
     }
@@ -215,19 +217,24 @@ pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: &[u8]) -> R
         let w = eng.world()?;
         let current = w.get_bytes(e, id).map_err(err)?;
         let bytes = layout.encode(Some(&current), Some(&value))?;
+        crate::data_plane::command_buffer::validate_packed_ranges(&layout, &bytes, u64::MAX)
+            .map_err(err)?;
         crate::bind::anim::validate_attachment_edit(&eng, w, e, &comp, &bytes)?;
-        // Overwriting a present component moves nothing, but the runtime
-        // treats every insert as structural so views never see a half-write.
-        before_structural(&eng);
-        eng.world()?.insert_bytes(e, id, &bytes).map_err(err)
+        // In-place overwrite moves no archetype memory: use `set_bytes` without detaching views.
+        let res = eng.world()?.set_bytes(e, id, &bytes).map_err(err);
+        if res.is_ok()
+            && let Ok(w) = eng.world()
+        {
+            crate::data_plane::frame_header::bump_world_change_rev(w.change_tick_typed().0 as u32);
+        }
+        res
     })()
 }
 
 /// `og_engine_read_component`: the packed bytes of component `component`
-/// (its number, `og_engine_component_id`) of an entity, written to the
-/// start of the shared buffer. Answers the layout epoch they were read
-/// under, or 0 when refused: `og_world_get` then says why, so nothing is
-/// logged or registered here.
+/// (its number, `og_engine_component_id`) of an entity, written to
+/// `SHARED_BYTES[SCRATCH_OFFSET..]`. Answers the layout epoch they were read
+/// under, or 0 when refused: `og_world_get` then says why.
 pub fn og_engine_read_component(world: u32, entity_id: f64, component: u32) -> u32 {
     let read = || -> Option<u32> {
         let eng = engine(world).ok()?;
@@ -238,8 +245,12 @@ pub fn og_engine_read_component(world: u32, entity_id: f64, component: u32) -> u
             Some(f) => unsafe { f.ctx() }.get_bytes(e, id).ok()?,
             None => eng.world().ok()?.get_bytes(e, id).ok()?,
         };
+        let off = og_api::shared_layout::SCRATCH_OFFSET;
+        if bytes.len() > og_api::shared_layout::SCRATCH_LEN {
+            return None;
+        }
         crate::host::shared::with(|s| {
-            s.get_mut(..bytes.len())?.copy_from_slice(&bytes);
+            s.get_mut(off..off + bytes.len())?.copy_from_slice(&bytes);
             Some(())
         })?;
         Some(crate::engine::layout_epoch())
@@ -247,51 +258,54 @@ pub fn og_engine_read_component(world: u32, entity_id: f64, component: u32) -> u
     read().unwrap_or(0)
 }
 
-/// `og_engine_write_component`: overwrites the byte ranges the shared
-/// buffer names in a component the entity has. The record is at the
-/// buffer's start; from the next word boundary comes OGWire List<MemoryRange>. The
-/// other bytes keep their value, as `og_world_set` keeps the fields a value
-/// does not name. Answers the layout epoch: the write happened only when
-/// that is `epoch`, the one the bytes were made with. 0 when refused:
-/// `og_world_set` then says why.
+/// `og_engine_write_component`: in-place masked overwrite of component fields
+/// from `SHARED_BYTES[SCRATCH_OFFSET..]` using the 64-bit `dirty_field_mask` in
+/// `FrameHeader` (`0x70..0x78`). Runs unified `validate_packed_ranges` and never
+/// triggers `before_structural` (preserving external N-API column buffers).
 pub fn og_engine_write_component(world: u32, entity_id: f64, component: u32, epoch: u32) -> u32 {
     let current = crate::engine::layout_epoch();
     if epoch != current {
         return current;
     }
-    // The record with the named ranges taken from the shared buffer.
-    let patched = |mut bytes: Vec<u8>| -> Option<Vec<u8>> {
-        crate::host::shared::with(|s| {
-            use wire::FromWire;
-            let at = bytes.len().next_multiple_of(4);
-            let ranges =
-                Vec::<wire::MemoryRange>::from_wire(&mut wire::WireReader::new(s.get(at..)?))
-                    .ok()?;
-            for range in ranges {
-                let from = range.offset as usize;
-                let to = from.checked_add(range.size as usize)?;
-                bytes.get_mut(from..to)?.copy_from_slice(s.get(from..to)?);
-            }
-            Some(bytes)
-        })
-    };
+    let mask = crate::data_plane::frame_header::dirty_field_mask();
     let write = || -> Option<()> {
         let eng = engine(world).ok()?;
         let e = entity(entity_id).ok()?;
         let id = og_ecs::SchemaId::from_index(component);
+        let layout = {
+            let st = eng.state.borrow();
+            let name = st.names_by_id.get(component as usize)?;
+            st.layouts.get(name)?.clone()
+        };
+        let off = og_api::shared_layout::SCRATCH_OFFSET;
+        let patch_bytes = |mut bytes: Vec<u8>| -> Option<Vec<u8>> {
+            if bytes.len() > og_api::shared_layout::SCRATCH_LEN {
+                return None;
+            }
+            crate::host::shared::with(|s| {
+                let src = s.get(off..off + bytes.len())?;
+                crate::data_plane::command_buffer::apply_masked_fields(
+                    &layout, &mut bytes, src, mask,
+                )
+                .ok()?;
+                crate::data_plane::command_buffer::validate_packed_ranges(&layout, &bytes, mask)
+                    .ok()?;
+                Some(bytes)
+            })
+        };
         if let Some(f) = running(world) {
             // SAFETY: the frame is published while its system runs.
             let ctx = unsafe { f.ctx() };
-            let bytes = patched(ctx.get_bytes(e, id).ok()?)?;
+            let bytes = patch_bytes(ctx.get_bytes(e, id).ok()?)?;
             return ctx.set_bytes(e, id, &bytes).ok();
         }
-        // The entity has the component, so this overwrites and adds nothing.
-        let bytes = patched(eng.world().ok()?.get_bytes(e, id).ok()?)?;
+        // In-place overwrite: moves no archetype rows, so NEVER calls `before_structural`!
+        let bytes = patch_bytes(eng.world().ok()?.get_bytes(e, id).ok()?)?;
         let w = eng.world().ok()?;
-        crate::bind::anim::validate_attachment_edit(&eng, w, e, &w.schema(id).ok()?.name, &bytes)
-            .ok()?;
-        before_structural(&eng);
-        eng.world().ok()?.insert_bytes(e, id, &bytes).ok()
+        crate::bind::anim::validate_attachment_edit(&eng, w, e, &layout.schema, &bytes).ok()?;
+        w.set_bytes(e, id, &bytes).ok()?;
+        crate::data_plane::frame_header::bump_world_change_rev(w.change_tick_typed().0 as u32);
+        Some(())
     };
     write().map_or(0, |()| current)
 }

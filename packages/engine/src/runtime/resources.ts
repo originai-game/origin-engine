@@ -1,5 +1,6 @@
 import type { Token } from "./declare.ts";
 import { abi } from "./host.ts";
+import { localRngNextF64 } from "./frame-header.ts";
 import { decodeField, encodeField } from "./record-bytes.ts";
 import { type Result } from "./result.ts";
 import { rt } from "./state.ts";
@@ -209,12 +210,28 @@ function methods(id: number, name: string, out: Record<string, unknown>): void {
   if (made) Object.assign(out, made(id));
 }
 
-/** og.Rng's draws (IDL `custom`): a draw moves the stream, so it needs og.Rng among the system's writes; a fork reads the seed only. */
+/** og.Rng's draws (IDL `custom`): hot scalar draws step the 32B local Mulberry32 RngSlot in SHARED_BYTES with 0 FFI inside systems. */
 export const rngCustom: Custom["Rng"] = {
-  next: (world) => (checkAccess("write", "og.Rng"), abi().og_rng_next(world)),
-  range: (world, low, high) => (checkAccess("write", "og.Rng"), abi().og_rng_range(world, low, high)),
-  integer: (world, low, high) => (checkAccess("write", "og.Rng"), abi().og_rng_integer(world, low, high)),
-  chance: (world, p) => (checkAccess("write", "og.Rng"), abi().og_rng_chance(world, p)),
+  next: (world) => {
+    checkAccess("write", "og.Rng");
+    const local = localRngNextF64();
+    return local !== null ? local : abi().og_rng_next(world);
+  },
+  range: (world, low, high) => {
+    checkAccess("write", "og.Rng");
+    const local = localRngNextF64();
+    return local !== null ? low + local * (high - low) : abi().og_rng_range(world, low, high);
+  },
+  integer: (world, low, high) => {
+    checkAccess("write", "og.Rng");
+    const local = localRngNextF64();
+    return local !== null ? low + Math.floor(local * (high - low + 1)) : abi().og_rng_integer(world, low, high);
+  },
+  chance: (world, p) => {
+    checkAccess("write", "og.Rng");
+    const local = localRngNextF64();
+    return local !== null ? local < p : abi().og_rng_chance(world, p);
+  },
   weighted: (world, weights) => (checkAccess("write", "og.Rng"), abi().og_rng_weighted(world, encodeWire(weights))),
   permutation: (world, n) => (checkAccess("write", "og.Rng"), decodeWire<number[]>(abi().og_rng_permutation(world, n))),
   fork: (world, label) => (checkAccess("read", "og.Rng"), new RngStream(abi().og_rng_fork(world, label))),

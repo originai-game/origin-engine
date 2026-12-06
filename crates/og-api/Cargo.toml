@@ -14,6 +14,7 @@ description = "Origin Engine API: the host traits generated from api/<module>.rs
 publish = ["og-records/publish"]
 
 [dependencies]
+og-core = { path = "../og-core" }
 og-records = { path = "../og-records" }
 glam = { workspace = true }
 serde = "1"

@@ -1,11 +1,10 @@
 import { componentId, forgetComponents } from "./components.ts";
 import { iteratedSystems, type SystemEntry, type Token } from "./declare.ts";
-import { COLUMNS, type ColumnArray, type ColumnSpec, abi, words } from "./host.ts";
-import { readWire } from "../generated/wire-value.ts";
-import type { MemoryQueryPage } from "../../types/index.d.ts";
+import { COLUMNS, type ColumnArray, type ColumnSpec, abi } from "./host.ts";
 import { type Result, refused } from "./result.ts";
 import { rt } from "./state.ts";
-import { decodeWire, WireReader } from "./wire.ts";
+import { decodeWire } from "./wire.ts";
+import { readMqp2Page } from "./wire-v2.ts";
 
 // ── views ─────────────────────────────────────────────────────────────────
 
@@ -249,9 +248,8 @@ export class QueryImpl {
       abi().og_engine_query_archetypes(this.#handle, 0);
     }
     for (;;) {
-      words();
-      // Shared memory holds a generated OGWire page followed by unused capacity.
-      const page = readWire(new WireReader(rt.sharedBytes)) as MemoryQueryPage;
+      // Shared memory holds a fixed binary MQP2 page at SCRATCH_OFFSET (zero TextDecoder).
+      const page = readMqp2Page();
       const { total, tick, epoch, archetypes } = page;
       if (epoch !== rt.componentIdsEpoch) {
         // Layouts were declared again (a new engine, a reload): the numbers may have moved.

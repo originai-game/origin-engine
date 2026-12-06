@@ -381,6 +381,12 @@ impl World {
 
     /// Overwrites a component the entity already has, without a structural
     /// change (usable while columns of other components are borrowed).
+    pub fn set_bytes(&self, e: Entity, id: SchemaId, bytes: &[u8]) -> Result<()> {
+        self.set_in_place(e, id, bytes)
+    }
+
+    /// Overwrites a component the entity already has, without a structural
+    /// change (usable while columns of other components are borrowed).
     pub(crate) fn set_in_place(&self, e: Entity, id: SchemaId, bytes: &[u8]) -> Result<()> {
         self.registry.check(id)?;
         self.registry.check_value(id, bytes)?;

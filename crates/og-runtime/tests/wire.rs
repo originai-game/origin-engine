@@ -233,7 +233,6 @@ fn a_system_desc_the_idl_refuses_refuses_the_engine() {
 fn memory_view_metadata_and_resource_epochs_use_the_declared_wire_records() {
     use og_runtime::{wire, *};
     use serde_json::json;
-    use wire::FromWire;
 
     og_host_begin_bundle();
     let fields = encode(json!([
@@ -256,35 +255,46 @@ fn memory_view_metadata_and_resource_epochs_use_the_declared_wire_records() {
     )
     .unwrap();
     assert_eq!(og_engine_query_archetypes(query, 0), 1);
-    // SAFETY: no host call runs while this thread reads its shared buffer.
-    let page = unsafe {
-        let bytes = std::slice::from_raw_parts(shared::address(), og_api::host::SHARED_BYTES);
-        wire::MemoryQueryPage::from_wire(&mut wire::WireReader::new(bytes)).unwrap()
+    // SAFETY: no host call runs while this thread reads its shared buffer (binary MQP2 at SCRATCH_OFFSET).
+    let (total, page_epoch, count, types) = unsafe {
+        let bytes =
+            std::slice::from_raw_parts(shared::address(), og_api::shared_layout::SHARED_BYTES);
+        let s = &bytes[og_api::shared_layout::SCRATCH_OFFSET..];
+        let w = |i: usize| u32::from_le_bytes(s[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(w(0), og_api::shared_layout::MQP2_MAGIC);
+        let total = w(1);
+        let epoch = w(3);
+        assert_eq!(w(4), 1);
+        let count = w(6);
+        let n_types = w(7) as usize;
+        let types: Vec<u32> = (0..n_types).map(|k| w(8 + k)).collect();
+        (total, epoch, count, types)
     };
-    assert_eq!(page.total, 1);
-    assert_eq!(page.archetypes[0].count, 1);
+    assert_eq!(total, 1);
+    assert_eq!(count, 1);
     let layout = og_engine_component_layout(engine, "WirePair".into()).unwrap();
-    assert!(page.archetypes[0].types.contains(&layout.id));
+    assert!(types.contains(&layout.id));
     assert_eq!(
         og_engine_read_component(engine, entity, layout.id),
-        page.epoch
+        page_epoch
     );
-    let field = layout.fields.iter().find(|f| f.name == "right").unwrap();
-    let ranges = wire::encode_value(&vec![wire::MemoryRange {
-        offset: field.offset,
-        size: field.size,
-    }]);
-    let at = (layout.size as usize).next_multiple_of(4);
-    // SAFETY: no host call runs while this thread updates its shared buffer.
+    let (field_idx, field) = layout
+        .fields
+        .iter()
+        .enumerate()
+        .find(|(_, f)| f.name == "right")
+        .unwrap();
+    // SAFETY: no host call runs while this thread updates its shared buffer scratch + 64-bit dirty mask.
     unsafe {
-        let bytes = std::slice::from_raw_parts_mut(shared::address(), og_api::host::SHARED_BYTES);
-        bytes[field.offset as usize..field.offset as usize + 8]
-            .copy_from_slice(&29f64.to_le_bytes());
-        bytes[at..at + ranges.len()].copy_from_slice(&ranges);
+        let bytes =
+            std::slice::from_raw_parts_mut(shared::address(), og_api::shared_layout::SHARED_BYTES);
+        let off = og_api::shared_layout::SCRATCH_OFFSET + field.offset as usize;
+        bytes[off..off + 8].copy_from_slice(&29f64.to_le_bytes());
     }
+    og_runtime::data_plane::frame_header::set_dirty_field_mask(1u64 << field_idx);
     assert_eq!(
-        og_engine_write_component(engine, entity, layout.id, page.epoch),
-        page.epoch
+        og_engine_write_component(engine, entity, layout.id, page_epoch),
+        page_epoch
     );
     let pair = og_world_get(engine, entity, "WirePair".into()).unwrap();
     assert_eq!(

@@ -1,10 +1,10 @@
 import { abi, words } from "./host.ts";
-import { SHARED_BYTES } from "../generated/abi.ts";
+import { SCRATCH_LEN, setDirtyFieldMask } from "./frame-header.ts";
 import { decodeComponentField, encodeComponentField } from "./record-bytes.ts";
 import { type Result } from "./result.ts";
 import { rt } from "./state.ts";
-import { decodeWire, encodeWire } from "./wire.ts";
-import type { ComponentLayout, MemoryRange, PackedLayoutField } from "../../types/index.d.ts";
+import { decodeWire } from "./wire.ts";
+import type { ComponentLayout, PackedLayoutField } from "../../types/index.d.ts";
 
 /** What `og_engine_component_id` answers for a name the world has not registered as a component. */
 const NO_COMPONENT = 4294967295;
@@ -38,11 +38,9 @@ export function componentId(engine: number, name: string): number {
 interface ComponentRecord {
   readonly id: number;
   readonly epoch: number;
-  /** In the order world.get answers them: by name. */
+  /** In the order world.get answers them: by name (matching Layout field indices for 64-bit mask). */
   readonly fields: readonly PackedLayoutField[];
-  readonly byName: ReadonlyMap<string, PackedLayoutField>;
-  /** The word after the record in the shared buffer: where a write's ranges start. */
-  readonly rangesAt: number;
+  readonly byName: ReadonlyMap<string, { readonly index: number; readonly field: PackedLayoutField }>;
 }
 
 /** Per engine, per component: its record, or null for one only the wire codec reads (an ease field). */
@@ -63,42 +61,45 @@ export function componentRecord(engine: number, name: string): ComponentRecord |
   // An unregistered name is asked for again: a later use may register it.
   if (!answer.ok) return null;
   const { epoch, id, size, fields } = answer.value;
-  const rangesAt = Math.ceil(size / 4);
-  const read = fields.every((f) => f.kind !== "ease" && f.name !== "__proto__") && rangesAt * 4 < SHARED_BYTES;
-  const record = read ? { id, epoch, fields, byName: new Map(fields.map((f) => [f.name, f])), rangesAt } : null;
+  const read =
+    fields.length <= 64 &&
+    fields.every((f) => f.kind !== "ease" && f.name !== "__proto__") &&
+    size <= SCRATCH_LEN;
+  const record = read
+    ? { id, epoch, fields, byName: new Map(fields.map((field, index) => [field.name, { index, field }])) }
+    : null;
   byName.set(name, record);
   return record;
 }
 
-/** The component the engine wrote to the shared buffer, as og_world_get's value; undefined when only the reflected wire path reads it. */
+/** The component the engine wrote to SCRATCH_OFFSET, as og_world_get's value; undefined when only the wire path reads it. */
 export function decodeComponent(c: ComponentRecord): Record<string, unknown> | undefined {
   words();
   const out: Record<string, unknown> = {};
   const fields = c.fields;
   for (let i = 0; i < fields.length; i++) {
     const f = fields[i]!;
-    const value = decodeComponentField(rt.sharedView, rt.sharedBytes, f);
+    const value = decodeComponentField(rt.scratchView, rt.scratchBytes, f);
     if (value === undefined) return undefined;
     out[f.name] = value;
   }
   return out;
 }
 
-/** Writes the fields `value` names to the shared buffer, and their ranges after the record; false when og_world_set must take the value. */
+/** Writes the fields `value` names to SCRATCH_OFFSET and sets the 64-bit dirty_field_mask in FrameHeader (zero OGWire). */
 export function encodeComponent(c: ComponentRecord, value: Record<string, unknown>): boolean {
   words();
-  const ranges: MemoryRange[] = [];
+  let maskLo = 0;
+  let maskHi = 0;
   for (const key in value) {
     const x = value[key];
     // An omitted field keeps its current value.
     if (x === undefined) continue;
-    const f = c.byName.get(key);
-    if (!f || !encodeComponentField(rt.sharedView, rt.sharedBytes, f, x)) return false;
-    ranges.push({ offset: f.offset, size: f.size });
+    const entry = c.byName.get(key);
+    if (!entry || !encodeComponentField(rt.scratchView, rt.scratchBytes, entry.field, x)) return false;
+    if (entry.index < 32) maskLo = (maskLo | (1 << entry.index)) >>> 0;
+    else maskHi = (maskHi | (1 << (entry.index - 32))) >>> 0;
   }
-  const bytes = encodeWire(ranges);
-  const at = c.rangesAt * 4;
-  if (at + bytes.length > SHARED_BYTES) return false;
-  rt.sharedBytes.set(bytes, at);
+  setDirtyFieldMask(maskLo, maskHi);
   return true;
 }

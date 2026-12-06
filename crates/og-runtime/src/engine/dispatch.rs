@@ -441,6 +441,34 @@ pub(super) fn run_system(
         scaled_elapsed,
     };
     api::describe_query(query, 0);
+    // Publish Seam 2/3 FrameHeader scalars + 32B local Mulberry32 RngSlot before TS dispatch.
+    let rng_writable = {
+        let st = eng.state.borrow();
+        st.systems[index]
+            .writes
+            .iter()
+            .any(|w| w == og_core::Rng::NAME)
+    };
+    crate::data_plane::frame_header::publish_tick_state(
+        time.tick,
+        time.elapsed(),
+        time.seconds(1),
+        scale,
+        crate::engine::layout_epoch(),
+        time.tick as u32,
+    );
+    crate::data_plane::frame_header::update(|h| {
+        h.dispatch_kind = og_api::shared_layout::FRAME_DISPATCH_SYSTEM;
+        h.system_id = index as u32;
+        h.reply_status = 0;
+        h.error_code = 0;
+        h.error_len = 0;
+        h.flags |= og_api::shared_layout::FRAME_FLAG_IN_SYSTEM
+            | og_api::shared_layout::FRAME_FLAG_COMMANDS_ENABLED;
+    });
+    if rng_writable && let Ok(rng) = ctx.resource::<og_core::Rng>() {
+        crate::data_plane::rng_slot::publish(&rng, true, false);
+    }
     let frame = Frame {
         engine: engine_id,
         system: index,
@@ -471,9 +499,21 @@ pub(super) fn run_system(
         }),
         None => Err("no dispatcher is installed (og_host_set_dispatcher)".into()),
     };
+    // Commit any JS-side local RngSlot draws and queued TickCommandBuffer ops before leaving frame.
+    let flush_res = crate::data_plane::command_buffer::flush_commands_inner(engine_id);
     FRAME.with(|f| f.set(prev));
     eng.stepping.set(was_stepping);
+    if rng_writable && let Ok(mut rng) = ctx.resource_mut::<og_core::Rng>() {
+        let _ = crate::data_plane::rng_slot::commit(&mut rng);
+    }
+    crate::data_plane::frame_header::update(|h| {
+        h.flags &= !(og_api::shared_layout::FRAME_FLAG_IN_SYSTEM
+            | og_api::shared_layout::FRAME_FLAG_RNG_WRITABLE);
+    });
     invalidate(QUEUED.with(|q| q.replace(false)));
+    if let Err(e) = flush_res {
+        return Err(e);
+    }
     {
         let mut st = eng.state.borrow_mut();
         let ms = hooks.as_ref().map_or(0.0, |h| h.now_ms()) - t0;

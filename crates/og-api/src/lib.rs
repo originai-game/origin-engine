@@ -15,7 +15,10 @@
 /// Pure input protocol vocabulary shared across domains without sideways deps.
 pub mod input;
 
-/// Typed wire arguments and `OGWire` binary codec generated from the IDL.
+/// Canonical 256 KiB shared-memory data plane layout (`FrameHeader`, `TickCommandBuffer`).
+pub mod shared_layout;
+
+/// Typed wire arguments and `OGWire` / `OGW2` binary codecs.
 pub mod wire;
 
 /// The host contract generated from the IDL: the traits `og-host-web` and
