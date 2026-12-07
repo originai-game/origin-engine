@@ -131,6 +131,7 @@ type EncodedSlot = Arc<OnceLock<Result<Arc<Encoded>, String>>>;
 /// Each stream encoded once per process (its meta, units and poster are
 /// cooked on several threads), by its path, hash and plan.
 pub(super) fn encoded(path: &Path, hash: u64, plan: &VideoPlan) -> Result<Arc<Encoded>, CookError> {
+    const MAX_CACHED_VIDEOS: usize = 8;
     static CACHE: OnceLock<Mutex<BTreeMap<String, EncodedSlot>>> = OnceLock::new();
     let key = format!("{}|{hash:016x}|{}", path.display(), plan.describe());
     let slot = {
@@ -138,6 +139,9 @@ pub(super) fn encoded(path: &Path, hash: u64, plan: &VideoPlan) -> Result<Arc<En
             .get_or_init(Default::default)
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        if !map.contains_key(&key) && map.len() >= MAX_CACHED_VIDEOS {
+            map.clear();
+        }
         map.entry(key).or_default().clone()
     };
     slot.get_or_init(|| encode(path, plan).map(Arc::new))

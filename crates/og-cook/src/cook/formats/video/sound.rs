@@ -134,6 +134,7 @@ pub(super) fn stream_audio_encoded(
     plan: &VideoPlan,
     chunking: Option<(u32, u32)>,
 ) -> Result<Arc<audio::Encoded>, CookError> {
+    const MAX_CACHED_VIDEOS: usize = 8;
     static CACHE: OnceLock<Mutex<BTreeMap<String, AudioSlot>>> = OnceLock::new();
     let key = format!(
         "{}|{hash:016x}|{}|{:?}|{:?}",
@@ -147,6 +148,9 @@ pub(super) fn stream_audio_encoded(
             .get_or_init(Default::default)
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        if !map.contains_key(&key) && map.len() >= MAX_CACHED_VIDEOS {
+            map.clear();
+        }
         map.entry(key).or_default().clone()
     };
     slot.get_or_init(|| encode_stream_audio_pipe(path, plan, chunking).map(Arc::new))

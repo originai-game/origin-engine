@@ -143,6 +143,19 @@ export class WireReader {
   string(): string {
     const n = this.u32();
     const at = this.take(n);
+    if (n === 0) return "";
+    if (n <= 64) {
+      const p = this.packet;
+      let ascii = true;
+      for (let i = at, end = at + n; i < end; i++) {
+        if (p[i]! >= 0x80) { ascii = false; break; }
+      }
+      if (ascii) {
+        let s = "";
+        for (let i = at, end = at + n; i < end; i++) s += String.fromCharCode(p[i]!);
+        return s;
+      }
+    }
     return decoder.decode(this.packet.subarray(at, at + n));
   }
   count(minBytes: number): number {

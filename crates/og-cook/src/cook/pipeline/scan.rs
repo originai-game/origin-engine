@@ -79,21 +79,21 @@ pub(crate) fn scan_with(
     // The engine's built-in assets the looks name join the bundle under
     // their reserved ids (`@canvas/paper.png`, every file of
     // `@styles/pixel/`), once each, read from the cook itself.
-    let mut builtins: BTreeMap<String, &'static [u8]> = BTreeMap::new();
+    let mut builtins: BTreeMap<String, std::borrow::Cow<'static, [u8]>> = BTreeMap::new();
     for look in looks.values() {
         for (id, bytes) in look::builtin_files(look) {
-            builtins.insert(id.to_string(), bytes);
+            builtins.insert(id.to_string(), std::borrow::Cow::Borrowed(bytes));
         }
     }
     let mut early_errors: Vec<(String, &'static str, String)> = Vec::new();
     for source in packs.iter().filter(|s| s.kind == &ui_packs::PACK) {
         let layer = ui_packs::pack_layer(source)?;
         for (id, bytes) in look::resource_files(layer.assets()) {
-            builtins.insert(id.to_string(), bytes);
+            builtins.insert(id.to_string(), std::borrow::Cow::Borrowed(bytes));
         }
     }
     for (id, bytes) in look::resource_files(code.ids.iter().map(String::as_str)) {
-        builtins.insert(id.to_owned(), bytes);
+        builtins.insert(id.to_owned(), std::borrow::Cow::Borrowed(bytes));
     }
     let mut warnings: Vec<String> = Vec::new();
     // The engine string tables and emitters the bundle holds (its
@@ -102,7 +102,7 @@ pub(crate) fn scan_with(
     for (id, path) in &code.tables {
         match std::fs::read(path) {
             Ok(bytes) => {
-                builtins.insert(id.clone(), intern(bytes));
+                builtins.insert(id.clone(), std::borrow::Cow::Owned(bytes));
                 table_inputs.push(path.clone());
             }
             Err(e) => {
@@ -119,7 +119,7 @@ pub(crate) fn scan_with(
                 .strip_suffix(".ts")
                 .is_some_and(|id| og_ui::pack::DEFAULT_FONT_ASSETS.contains(&id))
         }) {
-            builtins.insert(f.id().to_string(), f.bytes());
+            builtins.insert(f.id().to_string(), std::borrow::Cow::Borrowed(f.bytes()));
         }
     }
     // The default pack's fonts, icons and sounds join a project with a TSX
@@ -136,7 +136,7 @@ pub(crate) fn scan_with(
             .flat_map(|resources| resources.values().map(String::as_str))
             .collect();
         for f in look::styles().iter().filter(|f| drawn.contains(f.id())) {
-            builtins.insert(f.id().to_owned(), f.bytes());
+            builtins.insert(f.id().to_owned(), std::borrow::Cow::Borrowed(f.bytes()));
         }
         let mut nine = code.nine.clone();
         // The packs the bundle holds (the game's own, a look's built-in
@@ -192,7 +192,7 @@ pub(crate) fn scan_with(
             .flat_map(|src| [src.to_string(), format!("{src}.ts")])
             .collect();
         for f in look::styles().iter().filter(|f| srcs.contains(f.id())) {
-            builtins.insert(f.id().to_string(), f.bytes());
+            builtins.insert(f.id().to_string(), std::borrow::Cow::Borrowed(f.bytes()));
         }
         // An engine whose styles predate a default resource must not cook
         // without it and leave its pack slots empty at run time.
@@ -230,7 +230,7 @@ pub(crate) fn scan_with(
             let id = format!("@fonts/{DEFAULT_CJK_PACK}/{name}");
             builtins.insert(
                 id.clone(),
-                intern(
+                std::borrow::Cow::Owned(
                     std::fs::read(&path)
                         .map_err(|e| CookError(format!("{}: {e}", path.display())))?,
                 ),
@@ -509,7 +509,7 @@ pub(crate) fn scan_with(
             let path = look::style_path(id)
                 .expect("built-in style path")
                 .to_path_buf();
-            builtins.insert(id.to_owned(), bytes);
+            builtins.insert(id.to_owned(), std::borrow::Cow::Borrowed(bytes));
             external.push(path.clone());
             files.push((id.to_owned(), path));
         }
@@ -534,29 +534,6 @@ pub(crate) fn scan_with(
         external,
         warnings,
     })
-}
-
-/// `bytes` for the process, each distinct content kept once (the cook
-/// lends its built-in files as `&'static`): a long-running cook keeps what
-/// it read, and only an edit adds a copy.
-fn intern(bytes: Vec<u8>) -> &'static [u8] {
-    use std::collections::HashMap;
-    type Kept = HashMap<u64, Vec<&'static [u8]>>;
-    static KEPT: std::sync::Mutex<Option<Kept>> = std::sync::Mutex::new(None);
-    let key = og_core::hash::hash_bytes(&bytes);
-    let mut kept = KEPT
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let same = kept
-        .get_or_insert_with(HashMap::new)
-        .entry(key)
-        .or_default();
-    if let Some(k) = same.iter().find(|k| ***k == *bytes) {
-        return k;
-    }
-    let k: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-    same.push(k);
-    k
 }
 
 /// The group of a planned output: its asset's, except a glTF's `#proxy`,

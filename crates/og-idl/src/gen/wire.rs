@@ -1256,7 +1256,7 @@ pub fn primitive_ts(ix: &Index<'_>) -> String {
             Some("i32" | "u32" | "f32" | "f64") => out.push_str("    case IO.TAG_I32: return r.i32();\n    case IO.TAG_U32: return r.u32();\n    case IO.TAG_F32: return r.f32();\n    case IO.TAG_F64: return r.f64();\n"),
             Some("String") => out.push_str("    case IO.TAG_STR: return r.string();\n"),
             Some("List") => out.push_str("    case IO.TAG_ARRAY: {\n      const n = r.count(1); const out: unknown[] = [];\n      for (let i = 0; i < n; i++) out.push(readWire(r, depth + 1));\n      return out;\n    }\n"),
-            Some("Map") => out.push_str("    case IO.TAG_MAP: {\n      const n = r.count(5); const out: Record<string, unknown> = {};\n      for (let i = 0; i < n; i++) { const key = r.string(); Object.defineProperty(out, key, { value: readWire(r, depth + 1), enumerable: true, writable: true, configurable: true }); }\n      return out;\n    }\n"),
+            Some("Map") => out.push_str("    case IO.TAG_MAP: {\n      const n = r.count(5); const out: Record<string, unknown> = {};\n      for (let i = 0; i < n; i++) { const key = r.string(); const value = readWire(r, depth + 1); if (key === \"__proto__\") Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true }); else out[key] = value; }\n      return out;\n    }\n"),
             Some(ty @ ("Vector2" | "Vector3" | "Quaternion")) => {
                 let (tag, _) = primitive_tags(c.payload.as_ref());
                 let fields: &[&str] = match ty {

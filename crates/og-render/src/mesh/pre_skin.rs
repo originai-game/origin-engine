@@ -52,6 +52,8 @@ pub(crate) struct PreSkinPipelines {
     params: wgpu::Buffer,
     /// Per-dispatch bind group cache keyed by `(mesh_verts, pooled_range, skin_buf, morphs, palette_out)`.
     groups: std::cell::RefCell<std::collections::HashMap<PreSkinGroupKey, wgpu::BindGroup>>,
+    /// Reusable CPU staging buffer for per-job uniform parameters.
+    param_buf: Vec<u8>,
 }
 
 impl PreSkinPipelines {
@@ -160,6 +162,7 @@ impl PreSkinPipelines {
             joints,
             params,
             groups: Default::default(),
+            param_buf: Vec::new(),
         }
     }
 
@@ -221,7 +224,8 @@ impl PreSkinPipelines {
             );
             self.groups.borrow_mut().clear();
         }
-        let mut param_buf = vec![0u8; params_bytes_len as usize];
+        self.param_buf.clear();
+        self.param_buf.resize(params_bytes_len as usize, 0);
         let sec = out_section.unwrap_or(0);
         let prev_read_sec = if prev_bytes.is_empty() {
             0
@@ -241,10 +245,10 @@ impl PreSkinPipelines {
                 model: job.transform.to_cols_array_2d(),
             };
             let off = idx * PARAM_STRIDE as usize;
-            param_buf[off..off + std::mem::size_of::<PreSkinParams>()]
+            self.param_buf[off..off + std::mem::size_of::<PreSkinParams>()]
                 .copy_from_slice(bytemuck::bytes_of(&p));
         }
-        crate::traffic::write_buffer(queue, &self.params, 0, &param_buf);
+        crate::traffic::write_buffer(queue, &self.params, 0, &self.param_buf);
 
         // Keep cache bounded if dynamic meshes churn.
         let mut cache = self.groups.borrow_mut();

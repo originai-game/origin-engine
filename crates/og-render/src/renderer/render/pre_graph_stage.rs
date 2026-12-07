@@ -151,6 +151,12 @@ impl Renderer {
             }
             FramePass::Surfaces => {
                 if let Some(pipelines) = &self.world.surfaces {
+                    let mut drawn = vec![false; self.cache.meshes.len()];
+                    for b in batches {
+                        if let Some(slot) = drawn.get_mut(b.mesh) {
+                            *slot = true;
+                        }
+                    }
                     for (i, mesh) in self.cache.meshes.iter().enumerate() {
                         if let Some(surface) = &mesh.surface {
                             pipelines.encode(
@@ -158,7 +164,7 @@ impl Renderer {
                                 surface,
                                 &mesh.vertices,
                                 scene.frame.camera_cut,
-                                batches.iter().any(|b| b.mesh == i),
+                                drawn[i],
                             );
                         }
                     }

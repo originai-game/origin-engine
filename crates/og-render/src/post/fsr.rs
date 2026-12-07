@@ -662,14 +662,28 @@ impl FsrPasses {
         // rows 2 and 3 (fsr_common.wgsl `view_depth`).
         let ip = f.proj.inverse().transpose();
         let device_to_view = [ip.z_axis.z, ip.z_axis.w, ip.w_axis.z, ip.w_axis.w];
-        let i = |(x, y): (u32, u32)| [x as i32, y as i32];
         let u = FsrUniform {
             inv_view_proj: f.inv_view_proj.to_cols_array_2d(),
             cur_view_proj: f.view_proj.to_cols_array_2d(),
             prev_view_proj: f.prev_view_proj.to_cols_array_2d(),
-            render: [i(f.render), i(prev_render)].concat().try_into().unwrap(),
-            upscale: [i(f.upscale), i(prev_upscale)].concat().try_into().unwrap(),
-            max_size: [i(f.upscale), i(f.upscale)].concat().try_into().unwrap(),
+            render: [
+                f.render.0 as i32,
+                f.render.1 as i32,
+                prev_render.0 as i32,
+                prev_render.1 as i32,
+            ],
+            upscale: [
+                f.upscale.0 as i32,
+                f.upscale.1 as i32,
+                prev_upscale.0 as i32,
+                prev_upscale.1 as i32,
+            ],
+            max_size: [
+                f.upscale.0 as i32,
+                f.upscale.1 as i32,
+                f.upscale.0 as i32,
+                f.upscale.1 as i32,
+            ],
             device_to_view,
             jitter: [f.jitter.x, f.jitter.y, prev_jitter.x, prev_jitter.y],
             frame: [0.0, 0.0, self.frame_index as f32, f.phases as f32],

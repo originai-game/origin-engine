@@ -70,13 +70,14 @@ struct Keep {
 
 fn keep(rounds: u32, spread: f32) -> Result<std::sync::Arc<Keep>, String> {
     use std::sync::{Arc, Mutex, OnceLock};
+    const MAX_CACHED_KEEPS: usize = 64;
     type Cache = Mutex<std::collections::HashMap<(u32, u32), Arc<Keep>>>;
     static KEEPS: OnceLock<Cache> = OnceLock::new();
     let key = (rounds, spread.to_bits());
     if let Some(k) = KEEPS
         .get_or_init(Default::default)
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .get(&key)
     {
         return Ok(k.clone());
@@ -112,7 +113,16 @@ fn keep(rounds: u32, spread: f32) -> Result<std::sync::Arc<Keep>, String> {
         })
         .collect::<Result<Vec<_>, String>>()?;
     let k = Arc::new(Keep { chance, radius });
-    KEEPS.get().unwrap().lock().unwrap().insert(key, k.clone());
+    {
+        let mut guard = KEEPS
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if !guard.contains_key(&key) && guard.len() >= MAX_CACHED_KEEPS {
+            guard.clear();
+        }
+        guard.insert(key, k.clone());
+    }
     Ok(k)
 }
 
