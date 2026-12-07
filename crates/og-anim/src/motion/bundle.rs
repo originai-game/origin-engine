@@ -37,6 +37,8 @@ pub struct DecoderConfig {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    #[serde(default)]
+    pub format: Option<String>,
     pub student: StudentConfig,
     pub decoder: DecoderConfig,
 }

@@ -351,7 +351,9 @@ impl TransientLayoutKey {
         let transient_passes = passes
             .iter()
             .enumerate()
-            .filter_map(|(idx, &p)| plan.touches_transients(idx).then_some(p))
+            .filter_map(|(idx, &p)| {
+                (plan.touches_transients(idx) || matches!(p, FramePass::BloomUp(_))).then_some(p)
+            })
             .collect();
         Self {
             transient_passes,

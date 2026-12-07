@@ -143,10 +143,10 @@ impl Swings {
         // Update `auto_swing` false->true edges for all present volumes first.
         let mut eff_swings: Vec<(u64, u32)> = Vec::with_capacity(volumes.len());
         for v in volumes {
-            let entry = self.auto_state.entry(v.entity).or_insert((false, 0));
+            let entry = self.auto_state.entry(v.entity).or_insert((false, u32::MAX));
             let use_auto = v.auto_swing && v.swing == 0;
             if use_auto && v.active && !entry.0 {
-                entry.1 = entry.1.wrapping_add(1).max(1);
+                entry.1 = entry.1.wrapping_add(1);
             }
             entry.0 = v.active;
             let eff = if use_auto { entry.1 } else { v.swing };

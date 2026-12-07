@@ -145,7 +145,7 @@ pub fn content(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
             for (file, message) in x.errors {
                 error_at(&p.root, report, 9117, Some(file), None, message);
             }
-            if !x.keys.is_empty() && x.tables.is_empty() {
+            if x.keys.values().any(|k| k.text.is_none()) && x.tables.is_empty() {
                 error_at(
                     &p.root,
                     report,

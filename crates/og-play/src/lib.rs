@@ -127,6 +127,44 @@ mod tests {
     }
 
     #[test]
+    fn explicit_zero_then_one_swing_does_not_collide_with_auto_swing() {
+        let mut swings = Swings::default();
+        let hurts = vec![Hurt {
+            entity: 100,
+            owner: 10,
+            team: 2,
+            solid: Shape::Sphere { radius: 0.5 }
+                .place(&Pose::new(Vec3::new(0.0, 0.0, 0.0), Quat::IDENTITY)),
+        }];
+        let mut vol = Volume {
+            entity: 1,
+            owner: 7,
+            team: 1,
+            swing: 0,
+            active: true,
+            auto_swing: true,
+            shape: Shape::Sphere { radius: 0.5 },
+            from: None,
+            to: Pose::new(Vec3::new(0.0, 0.0, 0.0), Quat::IDENTITY),
+            colliders: 0,
+        };
+        let hits0 = swings.step(&[vol], &hurts, &NoColliders);
+        assert_eq!(hits0.len(), 1);
+        assert_eq!(hits0[0].swing, 0);
+
+        // Advancing explicit swing from 0 to 1 while continuously active must not collide.
+        vol.swing = 1;
+        let hits1 = swings.step(&[vol], &hurts, &NoColliders);
+        assert_eq!(hits1.len(), 1);
+        assert_eq!(hits1[0].swing, 1);
+
+        vol.swing = 2;
+        let hits2 = swings.step(&[vol], &hurts, &NoColliders);
+        assert_eq!(hits2.len(), 1);
+        assert_eq!(hits2[0].swing, 2);
+    }
+
+    #[test]
     fn projectile_sweep_and_aoe_query_and_candidates_limit() {
         let hurts = vec![
             Hurt {
