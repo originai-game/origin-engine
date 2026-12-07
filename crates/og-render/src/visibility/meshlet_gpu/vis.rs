@@ -280,6 +280,11 @@ impl VisBuffer {
             || (self.compute.asked() && self.compute.poll().is_none())
     }
 
+    pub(crate) fn warm_full(&self, features: Features) -> bool {
+        use crate::deferred::Warm;
+        self.lit.values().any(|v| v.full_for(features).warm())
+    }
+
     pub fn refused(&self) -> Option<&str> {
         self.refused.as_deref()
     }
@@ -511,8 +516,7 @@ impl VisBuffer {
         let mut layout: Option<wgpu::PipelineLayout> = None;
         let declared = module.declared & !Features::EFFECTS;
         for e in effects {
-            if let Some(v) = self.lit.get(&e) {
-                v.start(features);
+            if self.lit.contains_key(&e) {
                 continue;
             }
             let pl = layout

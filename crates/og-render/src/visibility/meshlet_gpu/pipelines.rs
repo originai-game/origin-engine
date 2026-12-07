@@ -30,6 +30,12 @@ impl MeshletGpu {
                 .any(|p| p.asked() && p.poll().is_none())
     }
 
+    pub(crate) fn warm_full(&self, features: Features) -> bool {
+        use crate::deferred::Warm;
+        self.lit.values().any(|v| v.full_for(features).warm())
+            || self.vis_buffer.warm_full(features)
+    }
+
     /// Schedules the lit and prepass pipelines for the frame's clustered
     /// batches asynchronously through [`Variants`] / [`Deferred`]; `off`: the
     /// lit features the renderer is made without (pipeline_features.rs), out
@@ -71,9 +77,7 @@ impl MeshletGpu {
         for d in self.frame.iter().filter(|d| d.lit) {
             let b = &batches[d.batch as usize];
             let lit_key = (b.faces, b.effects, b.dissolve);
-            if let Some(v) = self.lit.get(&lit_key) {
-                v.start(features);
-            } else {
+            if !self.lit.contains_key(&lit_key) {
                 let pl = layout
                     .get_or_insert_with(|| {
                         device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

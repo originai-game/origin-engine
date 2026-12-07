@@ -359,6 +359,11 @@ impl Lightmaps {
         self.pipelines.values().any(|v| v.compiling(features))
     }
 
+    pub fn warm_full(&self, features: crate::pipeline_features::Features) -> bool {
+        use crate::deferred::Warm;
+        self.pipelines.values().any(|v| v.full_for(features).warm())
+    }
+
     /// Schedules the lightmapped pipeline of `family` for `key` from `module`
     /// (the family's lit module) asynchronously via [`Variants`] / [`Deferred`],
     /// its groups 1 and 2 laid out as `material` and `fx`.
@@ -374,8 +379,7 @@ impl Lightmaps {
         samples: u32,
         features: crate::pipeline_features::Features,
     ) {
-        if let Some(v) = self.pipelines.get(&(family, key)) {
-            v.start(features);
+        if self.pipelines.contains_key(&(family, key)) {
             return;
         }
         let layout = self

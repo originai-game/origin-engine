@@ -276,6 +276,9 @@ impl<C: Cell> Variants<C> {
             self.full_for(wanted).start_at(Priority::Frame);
         } else if let Some(lean) = self.exact(wanted) {
             lean.cell.start_at(Priority::Frame);
+        } else if self.cover(wanted).is_some() {
+            // Already covered by a ready variant (e.g. warmed full variant from
+            // `og.render.compile`); `get()` draws with it without hitching.
         } else if self.insert_lean(wanted, Priority::Frame).is_none() {
             self.full_for(wanted).start_at(Priority::Frame);
         }

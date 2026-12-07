@@ -231,6 +231,16 @@ impl Renderer {
             .chain(self.prepass.lean_prepass_pipelines.values())
             .chain(self.oit.pipelines.values())
             .any(|v| v.full_for(self.frame_features).warm())
+            || lit
+                .bindless
+                .as_ref()
+                .is_some_and(|b| b.warm_full(self.frame_features))
+            || self.lights.lightmaps.warm_full(self.frame_features)
+            || self
+                .visibility
+                .meshlet
+                .as_ref()
+                .is_some_and(|m| m.warm_full(self.frame_features))
     }
 
     /// The plain material's lit and shadow pipelines (front faces, opaque),

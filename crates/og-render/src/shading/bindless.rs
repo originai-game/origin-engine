@@ -216,6 +216,11 @@ impl BindlessTable {
         self.pipelines.values().any(|v| v.compiling(features))
     }
 
+    pub fn warm_full(&self, features: Features) -> bool {
+        use crate::deferred::Warm;
+        self.pipelines.values().any(|v| v.full_for(features).warm())
+    }
+
     pub fn mark_dirty(&mut self) {
         self.dirty_group = true;
     }
@@ -376,8 +381,7 @@ impl BindlessTable {
                 continue;
             }
             let key = (b.faces, b.effects);
-            if let Some(v) = self.pipelines.get(&key) {
-                v.start(features);
+            if self.pipelines.contains_key(&key) {
                 continue;
             }
             let (faces, effects) = key;
