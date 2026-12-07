@@ -51,7 +51,7 @@ export function reviewUi(world: World) {
           </ScreenStage>
         ) : (
           <>
-            <View class="absolute top-xl start-xl rounded-panel bg-glass border border-rim px-5 py-3 gap-1">
+            <View class="absolute top-xl start-xl rounded-panel bg-layer-1 border border-rim px-5 py-3 gap-1">
               <Text class="font-display text-xl font-bold text-fg">Lantern Valley</Text>
               <Text class="text-sm text-fg-muted">Find the path through the valley</Text>
             </View>

@@ -6,7 +6,7 @@
     "Surface.strip": "border-b border-border",
     "Surface.plate": "rounded-card bg-layer-2 surface-grain text-fg shadow-plate border-hairline border-border",
     "Surface.face": "rounded-button bg-layer-3 text-fg shadow-raise hover:bg-layer-4",
-    "Surface.face.accent": "bg-accent text-accent-fill-fg hover:bg-accent-hover",
+    "Surface.face.accent": "bg-accent text-accent-fg hover:bg-accent-hover",
     "Surface.face.danger": "bg-danger text-danger-fill-fg",
     "Surface.key": "rounded-control bg-layer-4 text-fg shadow-key font-display font-bold",
     "Surface.mark": "rounded-full bg-accent",

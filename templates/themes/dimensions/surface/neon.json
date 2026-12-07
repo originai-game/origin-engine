@@ -1,7 +1,7 @@
 {
   "about": "Luminous cyber glass with scanlines, accent linework and glowing bars (scifi, neon, cyberpunk).",
   "variants": {
-    "Surface.window": "rounded-panel bg-glass backdrop-blur-regular surface-scanlines text-fg shadow-panel border-hairline border-accent/55",
+    "Surface.window": "rounded-panel bg-layer-1 backdrop-blur-regular surface-scanlines text-fg shadow-panel border-hairline border-accent/55",
     "Surface.band": "bg-linear-to-r from-accent/25 to-transparent border-b border-accent/40",
     "Surface.strip": "bg-accent/5 border-b border-accent/20",
     "Surface.plate": "rounded-card bg-layer-1/85 surface-brackets text-fg shadow-plate inset-ring-hairline inset-ring-accent/40",
@@ -10,7 +10,7 @@
     "Surface.slot": "rounded-card bg-bg text-fg border-regular @Surface.rim",
     "Surface.slot.selected": "border-gradient-[linear-gradient(180deg,var(--color-accent),var(--color-accent))] shadow-glow",
     "Surface.face": "rounded-button bg-layer-2/90 text-accent-ink shadow-raise inset-ring-hairline inset-ring-accent/55 hover:bg-layer-3",
-    "Surface.face.accent": "bg-accent text-accent-fill-fg hover:bg-accent-hover",
+    "Surface.face.accent": "bg-accent text-accent-fg hover:bg-accent-hover",
     "Surface.face.danger": "bg-danger/15 text-danger hover:bg-danger/25",
     "Surface.key": "rounded-control bg-layer-2/90 text-accent-ink shadow-key inset-ring-hairline inset-ring-accent/55 font-display font-bold",
     "Surface.track": "bg-accent/15",

@@ -1,15 +1,15 @@
 {
   "about": "Tactile 3D lipped toy/cartoon surfaces with bold outlines, bottom lip and crisp hard drops (casual, candy, cartoon).",
   "variants": {
-    "Surface.window": "rounded-panel bg-linear-to-b from-glass-hi to-glass-lo text-fg shadow-panel border-thick border-border-strong",
-    "Surface.band": "bg-linear-to-b from-accent-hi to-accent-lo border-b-2 border-outline inset-shadow-lit",
-    "Surface.plate": "rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-lip text-fg shadow-plate border-regular border-border-strong",
-    "Surface.face": "rounded-button bg-linear-to-b from-raised-hi to-raised-lo surface-lip text-fg shadow-raise",
+    "Surface.window": "rounded-panel bg-linear-to-b from-layer-3 to-layer-1 text-fg shadow-panel border-thick border-border-strong",
+    "Surface.band": "bg-linear-to-b from-accent-hi to-accent-lo border-b-2 border-border-strong inset-shadow-lit",
+    "Surface.plate": "rounded-card bg-linear-to-b from-layer-3 to-layer-2 surface-lip text-fg shadow-plate border-regular border-border-strong",
+    "Surface.face": "rounded-button bg-linear-to-b from-layer-4 to-layer-2 surface-lip text-fg shadow-raise",
     "Surface.slot": "rounded-card bg-tile text-fg shadow-edge border-thick @Surface.rim",
-    "Type.title": "font-display text-title font-black tracking-xs leading-none text-stage-fg text-stroke-3 text-stroke-outline text-shadow-lift",
+    "Type.title": "font-display text-title font-black tracking-xs leading-none text-stage-fg text-stroke-3 text-stroke-shadow text-shadow-lift",
     "Type.label": "font-display font-black tracking-xs leading-none",
     "Type.kicker": "font-display text-xs font-black uppercase tracking-wide leading-none text-accent-ink",
-    "Panel.subtitle": "@Type.kicker text-accent-fill-fg"
+    "Panel.subtitle": "@Type.kicker text-accent-fg"
   },
   "theme": {
     "shadow": {
