@@ -227,7 +227,10 @@ impl CodeGraph {
             {
                 continue;
             }
-            graph.tsx |= matches!(file.extension().and_then(|e| e.to_str()), Some("tsx" | "jsx"));
+            graph.tsx |= matches!(
+                file.extension().and_then(|e| e.to_str()),
+                Some("tsx" | "jsx")
+            );
             let text =
                 std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
             // Code that does not parse does not bundle either.
@@ -500,10 +503,8 @@ mod tests {
     #[test]
     fn scan_stops_at_non_tsx_engine_modules() {
         let engine = engine_dir();
-        let tmp = std::env::temp_dir().join(format!(
-            "og-cook-graph-scan-test-{}",
-            std::process::id()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("og-cook-graph-scan-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         std::fs::write(tmp.join("og-project.json"), "{\"engine\":\"0.9.0\"}\n").unwrap();
@@ -535,10 +536,7 @@ mod tests {
         )
         .unwrap();
         let g_ui = CodeGraph::scan(&ui_ts, &tmp, &engine).unwrap();
-        assert!(
-            g_ui.tsx,
-            "importing @origingame/engine/ui must mark tsx"
-        );
+        assert!(g_ui.tsx, "importing @origingame/engine/ui must mark tsx");
 
         let game_tsx = tmp.join("hud.tsx");
         std::fs::write(

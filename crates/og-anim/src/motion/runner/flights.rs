@@ -441,8 +441,7 @@ pub(crate) fn gpu_awaits_character(
     queued: &[(Batch, u64)],
     character: usize,
 ) -> bool {
-    let has_slot =
-        ring.live_count() + landings.len() < MAX_GPU_IN_FLIGHT && ring.has_free_slot();
+    let has_slot = ring.live_count() + landings.len() < MAX_GPU_IN_FLIGHT && ring.has_free_slot();
     ring.any_live_matching(|b, _| batch_covers_current(motion, b, character))
         || landings
             .iter()
@@ -466,7 +465,8 @@ pub(crate) fn slot_eviction_target(
     if ring.live_count() + landings.len() < MAX_GPU_IN_FLIGHT {
         return None;
     }
-    let any_current = |batch: &Batch| (0..batch.characters.len()).any(|i| motion.is_current(batch, i));
+    let any_current =
+        |batch: &Batch| (0..batch.characters.len()).any(|i| motion.is_current(batch, i));
     ring.slots
         .iter()
         .flatten()
@@ -781,10 +781,7 @@ mod tests {
             started: 0.0,
             due: 215,
         }];
-        assert_eq!(
-            ring_fast.live_count() + landed.len(),
-            ring2.live_count()
-        );
+        assert_eq!(ring_fast.live_count() + landed.len(), ring2.live_count());
         assert_eq!(
             gpu_awaits_character(&motion2, &ring_fast, &landed, &[], a2),
             gpu_awaits_character(&motion2, &ring2, &[], &[], a2)
