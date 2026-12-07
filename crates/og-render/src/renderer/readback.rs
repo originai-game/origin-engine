@@ -122,17 +122,21 @@ impl Renderer {
     pub fn warm(&mut self) -> bool {
         let r = self.reach;
         let world = r.world;
-        (r.sprites
-            && deferred::warm_one(&[
-                &self.sprite.sprite_pipeline,
-                &self.sprite.msdf_pipeline,
-                &self.sprite.sprite_cover_pipeline,
-                &self.sprite.plate_pipeline,
-                &self.sprite.plate_over_pipeline,
-                &self.sprite.sprite_untonemapped_pipeline,
-                &self.sprite.sprite_additive_pipeline,
-                &self.sprite.sprite_glow_pipeline,
-            ]))
+        (world && self.warm_plain_lit())
+            || self.warm_loaded_materials()
+            || self.warm_loaded_oit()
+            || self.warm_full_lit()
+            || (r.sprites
+                && deferred::warm_one(&[
+                    &self.sprite.sprite_pipeline,
+                    &self.sprite.msdf_pipeline,
+                    &self.sprite.sprite_cover_pipeline,
+                    &self.sprite.plate_pipeline,
+                    &self.sprite.plate_over_pipeline,
+                    &self.sprite.sprite_untonemapped_pipeline,
+                    &self.sprite.sprite_additive_pipeline,
+                    &self.sprite.sprite_glow_pipeline,
+                ]))
             || (r.overlay && self.overlay.warm())
             || (r.old_ui && self.ui.warm())
             || self.glass.warm()
@@ -148,8 +152,6 @@ impl Renderer {
                     &self.sky.clouds_low.resolve,
                 ]))
             || (world && self.lights.ibl.warm())
-            || (world && self.warm_plain_lit())
-            || self.warm_full_lit()
             || (r.ribbons
                 && deferred::warm_one(&self.strips.ribbon_pipelines.each_ref().map(|p| p as _)))
             || (r.ribbons
@@ -159,8 +161,6 @@ impl Renderer {
                 }))
             || (r.particles && self.particles.gpu.warm())
             || self.warm_loaded_effects()
-            || self.warm_loaded_oit()
-            || self.warm_loaded_materials()
             || (r.lights_2d
                 && self
                     .lights_2d
