@@ -417,6 +417,27 @@ impl OutputEncode {
     }
 }
 
+/// Owned descriptor for a fullscreen pass writing `encode`'s output
+/// (fullscreen.wgsl `to_output`).
+pub(crate) fn output_pipeline_desc(
+    label: &str,
+    module: &wgpu::ShaderModule,
+    entry: &str,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    encode: OutputEncode,
+) -> crate::deferred::OwnedRenderPipelineDesc {
+    fullscreen_pipeline_desc(
+        label,
+        module,
+        entry,
+        layout,
+        format,
+        None,
+        &encode.constants(),
+    )
+}
+
 /// [`fullscreen_pipeline`] writing `encode`'s output (fullscreen.wgsl
 /// `to_output`).
 #[allow(clippy::too_many_arguments)]
@@ -429,16 +450,54 @@ pub(crate) fn output_pipeline(
     format: wgpu::TextureFormat,
     encode: OutputEncode,
 ) -> wgpu::RenderPipeline {
-    fullscreen_pipeline_with(
-        device,
-        label,
-        module,
-        entry,
-        layout,
-        format,
-        None,
-        &encode.constants(),
-    )
+    output_pipeline_desc(label, module, entry, layout, format, encode).compile_sync(device)
+}
+
+/// Owned descriptor for one fullscreen triangle pass into `format`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fullscreen_pipeline_desc(
+    label: &str,
+    module: &wgpu::ShaderModule,
+    entry: &str,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+    constants: &[(&str, f64)],
+) -> crate::deferred::OwnedRenderPipelineDesc {
+    use std::borrow::Cow;
+    crate::deferred::note(|| {
+        if constants.is_empty() {
+            format!("{label} vs/{entry}")
+        } else {
+            format!("{label} vs/{entry} {constants:?}")
+        }
+    });
+    let overrides: Vec<(Cow<'static, str>, f64)> = constants
+        .iter()
+        .map(|&(k, v)| (Cow::Owned(k.to_string()), v))
+        .collect();
+    crate::deferred::OwnedRenderPipelineDesc {
+        label: Cow::Owned(label.to_string()),
+        layout: Some(layout.clone()),
+        vertex_module: module.clone(),
+        vertex_entry: Cow::Borrowed("vs"),
+        vertex_buffers: Vec::new(),
+        vertex_overrides: Vec::new(),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(crate::deferred::OwnedFragmentState {
+            module: module.clone(),
+            entry_point: Cow::Owned(entry.to_string()),
+            overrides,
+            targets: vec![Some(wgpu::ColorTargetState {
+                format,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -452,44 +511,8 @@ fn fullscreen_pipeline_with(
     blend: Option<wgpu::BlendState>,
     constants: &[(&str, f64)],
 ) -> wgpu::RenderPipeline {
-    crate::deferred::note(|| {
-        if constants.is_empty() {
-            format!("{label} vs/{entry}")
-        } else {
-            format!("{label} vs/{entry} {constants:?}")
-        }
-    });
-    crate::traffic::create_render_pipeline(
-        device,
-        &wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module,
-                entry_point: Some(entry),
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    constants,
-                    ..Default::default()
-                },
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: crate::pipeline_cache::of(device).as_ref(),
-        },
-    )
+    fullscreen_pipeline_desc(label, module, entry, layout, format, blend, constants)
+        .compile_sync(device)
 }
 
 /// [`fullscreen_pipeline`] made when a pass first sets it (deferred.rs).
@@ -502,17 +525,9 @@ pub(crate) fn deferred_fullscreen(
     format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
 ) -> Deferred<wgpu::RenderPipeline> {
-    let (device, module, layout) = (device.clone(), module.clone(), layout.clone());
-    Deferred::anywhere(move || {
-        fullscreen_pipeline(
-            &device,
-            label,
-            module.module(),
-            entry,
-            &layout,
-            format,
-            blend,
-        )
+    let (module, layout) = (module.clone(), layout.clone());
+    Deferred::from_render_desc_lazy(device, move || {
+        fullscreen_pipeline_desc(label, module.module(), entry, &layout, format, blend, &[])
     })
 }
 

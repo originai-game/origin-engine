@@ -237,7 +237,7 @@ impl Renderer {
             let job = match work {
                 Work::Once(job) => job,
                 Work::Variants(job) => {
-                    let v = variants(declared, features, job);
+                    let v = variants(&self.device, declared, features, job);
                     match slot {
                         Slot::Lean(k) => self.lit.lean_pipelines.insert(k, v),
                         Slot::LeanPrepass(k) => self.prepass.lean_prepass_pipelines.insert(k, v),
@@ -250,8 +250,8 @@ impl Renderer {
             };
             // Each is asked for here, ahead of the pass that first sets it
             // (gpu/deferred.rs).
-            let p = deferred(move || match job() {
-                Made::Pipeline(p) => p,
+            let p = deferred(&self.device, move || match job() {
+                Made::Desc(desc) => desc,
             });
             match slot {
                 Slot::ArrayShadow(k) => {

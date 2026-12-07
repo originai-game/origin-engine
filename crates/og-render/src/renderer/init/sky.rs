@@ -151,40 +151,34 @@ impl Renderer {
                 let pipeline = |fs: &'static str,
                                 targets: Vec<Option<wgpu::ColorTargetState>>,
                                 part: Option<f64>| {
-                    let (device, layout, module) =
-                        (device.clone(), layout.clone(), sky_shader.clone());
-                    deferred::Deferred::anywhere(move || {
+                    let (layout, module) = (layout.clone(), sky_shader.clone());
+                    deferred::Deferred::from_render_desc_lazy(device, move || {
+                        use std::borrow::Cow;
                         let vs = "vs_sky";
-                        let constants: Vec<(&str, f64)> =
-                            part.map(|p| ("CLOUDS_PART", p)).into_iter().collect();
-                        deferred::note(|| format!("clouds low {vs}/{fs} {constants:?}"));
-                        crate::traffic::create_render_pipeline(
-                            &device,
-                            &wgpu::RenderPipelineDescriptor {
-                                label: Some("clouds low"),
-                                layout: Some(&layout),
-                                vertex: wgpu::VertexState {
-                                    module: module.get(),
-                                    entry_point: Some(vs),
-                                    compilation_options: Default::default(),
-                                    buffers: &[],
-                                },
-                                primitive: wgpu::PrimitiveState::default(),
-                                depth_stencil: None,
-                                multisample: Default::default(),
-                                fragment: Some(wgpu::FragmentState {
-                                    module: module.get(),
-                                    entry_point: Some(fs),
-                                    compilation_options: wgpu::PipelineCompilationOptions {
-                                        constants: &constants,
-                                        ..Default::default()
-                                    },
-                                    targets: &targets,
-                                }),
-                                multiview_mask: None,
-                                cache: crate::pipeline_cache::of(&device).as_ref(),
-                            },
-                        )
+                        let overrides: Vec<(Cow<'static, str>, f64)> = part
+                            .map(|p| (Cow::Borrowed("CLOUDS_PART"), p))
+                            .into_iter()
+                            .collect();
+                        deferred::note(|| format!("clouds low {vs}/{fs} {overrides:?}"));
+                        let shader = module.get().clone();
+                        deferred::OwnedRenderPipelineDesc {
+                            label: Cow::Borrowed("clouds low"),
+                            layout: Some(layout),
+                            vertex_module: shader.clone(),
+                            vertex_entry: Cow::Borrowed(vs),
+                            vertex_buffers: Vec::new(),
+                            vertex_overrides: Vec::new(),
+                            primitive: wgpu::PrimitiveState::default(),
+                            depth_stencil: None,
+                            multisample: Default::default(),
+                            fragment: Some(deferred::OwnedFragmentState {
+                                module: shader,
+                                entry_point: Cow::Borrowed(fs),
+                                overrides,
+                                targets,
+                            }),
+                            multiview_mask: None,
+                        }
                     })
                 };
                 clouds::CloudsDraw(if mrt {

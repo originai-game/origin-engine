@@ -180,24 +180,21 @@ impl BloomSpdPass {
         let module = crate::deferred::module(device, "bloom spd", WGSL.to_string());
         let make_pipe =
             |label: &'static str, layout: &wgpu::BindGroupLayout, entry: &'static str| {
-                let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-                Deferred::new(move || {
-                    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                let (d, layout, module) = (device.clone(), layout.clone(), module.clone());
+                Deferred::from_compute_desc_lazy(device, move || {
+                    use std::borrow::Cow;
+                    let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                         label: Some(label),
                         bind_group_layouts: &[Some(&layout)],
                         immediate_size: 0,
                     });
-                    crate::traffic::create_compute_pipeline(
-                        &device,
-                        &wgpu::ComputePipelineDescriptor {
-                            label: Some(label),
-                            layout: Some(&pl),
-                            module: module.get(),
-                            entry_point: Some(entry),
-                            compilation_options: Default::default(),
-                            cache: crate::pipeline_cache::of(&device).as_ref(),
-                        },
-                    )
+                    crate::deferred::OwnedComputePipelineDesc {
+                        label: Cow::Borrowed(label),
+                        layout: Some(pl),
+                        module: module.get().clone(),
+                        entry_point: Cow::Borrowed(entry),
+                        overrides: Vec::new(),
+                    }
                 })
             };
         let prefilter = make_pipe(

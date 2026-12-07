@@ -57,6 +57,12 @@ type MakeHere<T> = Box<dyn FnOnce() -> T>;
 #[cfg(target_arch = "wasm32")]
 type MakeEntry<T> = Box<dyn FnOnce() -> T>;
 
+#[cfg(target_arch = "wasm32")]
+enum WebSubmitResult<T> {
+    Ticket(PipelineTicket<T>),
+    Ready(T),
+}
+
 enum Make<T> {
     Here(MakeHere<T>),
     Anywhere(MakeEntry<T>),
@@ -64,7 +70,7 @@ enum Make<T> {
     #[cfg(not(target_arch = "wasm32"))]
     Once(OnceTicket<T>),
     #[cfg(target_arch = "wasm32")]
-    Submit(Box<dyn FnOnce(Priority) -> PipelineTicket<T>>),
+    Submit(Box<dyn FnOnce(Option<Priority>) -> WebSubmitResult<T>>),
 }
 
 struct Frame {
@@ -297,46 +303,87 @@ impl<T> Deferred<T> {
 }
 
 impl Deferred<wgpu::RenderPipeline> {
+    /// Creates a deferred render pipeline whose [`OwnedRenderPipelineDesc`] is
+    /// constructed lazily on first `start_at`/`wait` (preserving lazy WGSL
+    /// parsing) and compiled directly via [`PipelinePool`] (native worker pool
+    /// / Web direct async).
+    pub fn from_render_desc_lazy<
+        F: FnOnce() -> OwnedRenderPipelineDesc + AnywhereOnce + 'static,
+    >(
+        device: &wgpu::Device,
+        make: F,
+    ) -> Deferred<wgpu::RenderPipeline> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let device = device.clone();
+            Deferred::anywhere(move || make().compile_sync(&device))
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let device = device.clone();
+            Deferred::with(Make::Submit(Box::new(move |priority| {
+                let desc = make();
+                match priority {
+                    Some(p) => WebSubmitResult::Ticket(
+                        crate::pipeline_pool::global_pool().submit_render(&device, desc, p),
+                    ),
+                    None => WebSubmitResult::Ready(crate::pipeline_pool::web::compile_render_sync(
+                        &device, desc,
+                    )),
+                }
+            })))
+        }
+    }
+
     /// Creates a deferred render pipeline compiled directly via
     /// [`OwnedRenderPipelineDesc`] (native worker pool / Web direct async).
     pub fn from_render_desc(
         device: &wgpu::Device,
         desc: OwnedRenderPipelineDesc,
     ) -> Deferred<wgpu::RenderPipeline> {
+        Deferred::from_render_desc_lazy(device, move || desc)
+    }
+}
+
+impl Deferred<wgpu::ComputePipeline> {
+    /// Creates a deferred compute pipeline whose [`OwnedComputePipelineDesc`] is
+    /// constructed lazily on first `start_at`/`wait` and compiled directly via
+    /// [`PipelinePool`] (native worker pool / Web direct async).
+    pub fn from_compute_desc_lazy<
+        F: FnOnce() -> OwnedComputePipelineDesc + AnywhereOnce + 'static,
+    >(
+        device: &wgpu::Device,
+        make: F,
+    ) -> Deferred<wgpu::ComputePipeline> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let device = device.clone();
-            Deferred::anywhere(move || desc.compile_sync(&device))
+            Deferred::anywhere(move || make().compile_sync(&device))
         }
         #[cfg(target_arch = "wasm32")]
         {
             let device = device.clone();
             Deferred::with(Make::Submit(Box::new(move |priority| {
-                crate::pipeline_pool::global_pool().submit_render(&device, desc, priority)
+                let desc = make();
+                match priority {
+                    Some(p) => WebSubmitResult::Ticket(
+                        crate::pipeline_pool::global_pool().submit_compute(&device, desc, p),
+                    ),
+                    None => WebSubmitResult::Ready(
+                        crate::pipeline_pool::web::compile_compute_sync(&device, desc),
+                    ),
+                }
             })))
         }
     }
-}
 
-impl Deferred<wgpu::ComputePipeline> {
     /// Creates a deferred compute pipeline compiled directly via
     /// [`OwnedComputePipelineDesc`] (native worker pool / Web direct async).
     pub fn from_compute_desc(
         device: &wgpu::Device,
         desc: OwnedComputePipelineDesc,
     ) -> Deferred<wgpu::ComputePipeline> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let device = device.clone();
-            Deferred::anywhere(move || desc.compile_sync(&device))
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let device = device.clone();
-            Deferred::with(Make::Submit(Box::new(move |priority| {
-                crate::pipeline_pool::global_pool().submit_compute(&device, desc, priority)
-            })))
-        }
+        Deferred::from_compute_desc_lazy(device, move || desc)
     }
 }
 
@@ -378,10 +425,14 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
                 let _ = self.value.set(made_here(make));
             }
             #[cfg(target_arch = "wasm32")]
-            Some(Make::Submit(submit)) => {
-                let ticket = submit(priority);
-                let _ = self.ticket.set(ticket);
-            }
+            Some(Make::Submit(submit)) => match submit(Some(priority)) {
+                WebSubmitResult::Ticket(ticket) => {
+                    let _ = self.ticket.set(ticket);
+                }
+                WebSubmitResult::Ready(value) => {
+                    let _ = self.value.set(value);
+                }
+            },
             None => {}
         }
     }
@@ -428,11 +479,13 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
             Some(Make::Here(make)) => self.value.get_or_init(|| made_here(make)),
             Some(Make::Anywhere(make)) => self.value.get_or_init(|| made_here(make)),
             #[cfg(target_arch = "wasm32")]
-            Some(Make::Submit(submit)) => {
-                let ticket = submit(Priority::Frame);
-                let _ = self.ticket.set(ticket);
-                self.ticket.get().expect("ticket set").wait()
-            }
+            Some(Make::Submit(submit)) => match submit(None) {
+                WebSubmitResult::Ready(value) => self.value.get_or_init(|| value),
+                WebSubmitResult::Ticket(ticket) => {
+                    let _ = self.ticket.set(ticket);
+                    self.ticket.get().expect("ticket set").wait()
+                }
+            },
             None => self
                 .value
                 .get()
@@ -497,6 +550,10 @@ enum SampledMake<T> {
     Here(std::rc::Rc<dyn Fn(u32, usize) -> T>, &'static str),
     #[cfg(not(target_arch = "wasm32"))]
     Anywhere(Arc<dyn Fn(u32, usize) -> T + Send + Sync>, &'static str),
+    #[cfg(not(target_arch = "wasm32"))]
+    Deferred(Arc<dyn Fn(u32, usize) -> Deferred<T> + Send + Sync>),
+    #[cfg(target_arch = "wasm32")]
+    Deferred(std::rc::Rc<dyn Fn(u32, usize) -> Deferred<T>>),
 }
 
 impl<T: AnywhereOnce + 'static> Sampled<T> {
@@ -575,6 +632,7 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
                     logged(asker, || make(samples, variant))
                 })))
             }
+            SampledMake::Deferred(make) => make(samples, variant),
         })
     }
 
@@ -596,6 +654,37 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
 
     pub fn samples(&self) -> u32 {
         self.samples.get()
+    }
+}
+
+impl Sampled<wgpu::RenderPipeline> {
+    /// Creates a sampled render pipeline whose [`OwnedRenderPipelineDesc`] is
+    /// constructed lazily per `(samples, variant)` cell and compiled directly
+    /// via [`PipelinePool`] (native worker pool / Web direct async).
+    pub fn from_render_desc<F: Fn(u32, usize) -> OwnedRenderPipelineDesc + Anywhere + 'static>(
+        device: &wgpu::Device,
+        samples: u32,
+        variants: usize,
+        make: F,
+    ) -> Sampled<wgpu::RenderPipeline> {
+        let device = device.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        let make = {
+            let make = Arc::new(make);
+            SampledMake::Deferred(Arc::new(move |samples, variant| {
+                let make = Arc::clone(&make);
+                Deferred::from_render_desc_lazy(&device, move || make(samples, variant))
+            }))
+        };
+        #[cfg(target_arch = "wasm32")]
+        let make = {
+            let make = std::rc::Rc::new(make);
+            SampledMake::Deferred(std::rc::Rc::new(move |samples, variant| {
+                let make = std::rc::Rc::clone(&make);
+                Deferred::from_render_desc_lazy(&device, move || make(samples, variant))
+            }))
+        };
+        Sampled::with(samples, variants, make)
     }
 }
 

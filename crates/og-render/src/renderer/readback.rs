@@ -250,6 +250,7 @@ impl Renderer {
         let key = (Side::Front.into(), false, false, false);
         if !self.lit.pbr_pipelines.contains_key(&key) {
             let variants = batches::variants(
+                &self.device,
                 self.lit.pbr_shader.declared,
                 self.frame_features,
                 self.standard_job(key),
@@ -259,18 +260,16 @@ impl Renderer {
         }
         let key = (Side::Front.into(), false, false);
         if !self.shadows.shadow_pipelines.contains_key(&key) {
-            let p = shadow_pipeline(
-                &self.device,
-                &self.shadows.shadow_layouts,
-                &self.shadows.shadow_shader,
-                key,
-                false,
-                false,
+            let (d, layouts, module) = (
+                self.device.clone(),
+                self.shadows.shadow_layouts.clone(),
+                self.shadows.shadow_shader.clone(),
             );
-            self.shadows.shadow_pipelines.insert(key, {
-                let p = p.clone();
-                Deferred::new(move || p.clone())
+            let p = Deferred::from_render_desc_lazy(&self.device, move || {
+                shadow_pipeline_desc(&d, &layouts, &module, key, false, false)
             });
+            crate::deferred::Start::start(&p);
+            self.shadows.shadow_pipelines.insert(key, p);
             return true;
         }
         false

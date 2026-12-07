@@ -178,8 +178,9 @@ pub(crate) fn deferred_hdr_with(
     + crate::deferred::Anywhere
     + 'static,
 ) -> Sampled<wgpu::RenderPipeline> {
-    let (device, layout) = (device.clone(), layout.clone());
-    Sampled::variants(
+    let layout = layout.clone();
+    Sampled::from_render_desc(
+        device,
         samples,
         if filtered { 3 } else { 1 },
         move |samples, index| {
@@ -188,9 +189,9 @@ pub(crate) fn deferred_hdr_with(
                 constants.push(("OG_SHADOW_FILTER", index as f64));
             }
             constants.extend_from_slice(extra);
-            hdr_pipeline_with(
-                &device,
+            hdr_pipeline_desc(
                 &constants,
+                wgpu::FrontFace::Ccw,
                 HdrPipeline {
                     samples,
                     ..state(&layout, module.module())
@@ -216,6 +217,71 @@ pub(crate) fn hdr_pipeline_with(
     hdr_pipeline_facing(device, constants, wgpu::FrontFace::Ccw, p)
 }
 
+/// Owned descriptor counterpart to [`hdr_pipeline_facing`].
+pub(crate) fn hdr_pipeline_desc(
+    constants: &[(&str, f64)],
+    front: wgpu::FrontFace,
+    p: HdrPipeline,
+) -> crate::deferred::OwnedRenderPipelineDesc {
+    use std::borrow::Cow;
+    crate::deferred::note(|| format!("{} {}/{} {constants:?}", p.label, p.vs, p.fs));
+    // Made for the main pass under TAA with the reactive target beside
+    // the HDR one (post/reactive.rs).
+    let (samples, reactive) = crate::post::reactive::split(p.samples, p.blend);
+    let mut targets = Vec::with_capacity(1 + usize::from(reactive.is_some()));
+    targets.push(Some(wgpu::ColorTargetState {
+        format: HDR_FORMAT,
+        blend: p.blend,
+        write_mask: wgpu::ColorWrites::ALL,
+    }));
+    if let Some(reactive) = reactive {
+        targets.push(Some(reactive));
+    }
+    let overrides: Vec<(Cow<'static, str>, f64)> = constants
+        .iter()
+        .map(|&(k, v)| (Cow::Owned(k.to_string()), v))
+        .collect();
+    crate::deferred::OwnedRenderPipelineDesc {
+        label: Cow::Owned(p.label.to_string()),
+        layout: Some(p.layout.clone()),
+        vertex_module: p.module.clone(),
+        vertex_entry: Cow::Owned(p.vs.to_string()),
+        vertex_buffers: p
+            .buffers
+            .iter()
+            .map(|b| {
+                b.clone()
+                    .map(crate::deferred::OwnedVertexBufferLayout::from)
+            })
+            .collect(),
+        vertex_overrides: overrides.clone(),
+        primitive: wgpu::PrimitiveState {
+            front_face: front,
+            cull_mode: p.cull,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(p.depth_write),
+            depth_compare: Some(p.depth_compare),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            alpha_to_coverage_enabled: p.alpha_to_coverage && samples > 1,
+            ..Default::default()
+        },
+        fragment: Some(crate::deferred::OwnedFragmentState {
+            module: p.module.clone(),
+            entry_point: Cow::Owned(p.fs.to_string()),
+            overrides,
+            targets,
+        }),
+        multiview_mask: None,
+    }
+}
+
 /// [`hdr_pipeline_with`] taking `front` as the front winding: a batch's
 /// ([`Faces::front`]).
 pub(crate) fn hdr_pipeline_facing(
@@ -224,61 +290,7 @@ pub(crate) fn hdr_pipeline_facing(
     front: wgpu::FrontFace,
     p: HdrPipeline,
 ) -> wgpu::RenderPipeline {
-    let options = wgpu::PipelineCompilationOptions {
-        constants,
-        ..Default::default()
-    };
-    crate::deferred::note(|| format!("{} {}/{} {constants:?}", p.label, p.vs, p.fs));
-    // Made for the main pass under TAA with the reactive target beside
-    // the HDR one (post/reactive.rs).
-    let (samples, reactive) = crate::post::reactive::split(p.samples, p.blend);
-    let targets = [
-        Some(wgpu::ColorTargetState {
-            format: HDR_FORMAT,
-            blend: p.blend,
-            write_mask: wgpu::ColorWrites::ALL,
-        }),
-        reactive.clone(),
-    ];
-    let targets = &targets[..1 + usize::from(reactive.is_some())];
-    crate::traffic::create_render_pipeline(
-        device,
-        &wgpu::RenderPipelineDescriptor {
-            label: Some(p.label),
-            layout: Some(p.layout),
-            vertex: wgpu::VertexState {
-                module: p.module,
-                entry_point: Some(p.vs),
-                compilation_options: options.clone(),
-                buffers: p.buffers,
-            },
-            primitive: wgpu::PrimitiveState {
-                front_face: front,
-                cull_mode: p.cull,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(p.depth_write),
-                depth_compare: Some(p.depth_compare),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                alpha_to_coverage_enabled: p.alpha_to_coverage && samples > 1,
-                ..Default::default()
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: p.module,
-                entry_point: Some(p.fs),
-                compilation_options: options.clone(),
-                targets,
-            }),
-            multiview_mask: None,
-            cache: crate::pipeline_cache::of(device).as_ref(),
-        },
-    )
+    hdr_pipeline_desc(constants, front, p).compile_sync(device)
 }
 
 /// Whether `adapter` can render the HDR target and depth with 4x MSAA and resolve it.
@@ -359,10 +371,9 @@ impl Faces {
     }
 }
 
-/// The pipeline for the standard or the physical lit shader (whose
+/// Owned descriptor for the standard or the physical lit shader (whose
 /// vertex stages also hand on the model's scale).
-pub(crate) fn lit_pipeline(
-    device: &wgpu::Device,
+pub(crate) fn lit_pipeline_desc(
     layouts: (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
     module: &wgpu::ShaderModule,
     (faces, transparent, skinned, discard): PbrKey,
@@ -371,7 +382,7 @@ pub(crate) fn lit_pipeline(
     // The features left out (pipeline_features.rs), the effect shader's
     // among them.
     off: &[(&'static str, f64)],
-) -> wgpu::RenderPipeline {
+) -> crate::deferred::OwnedRenderPipelineDesc {
     let plain = [Some(VERTEX_LAYOUT), Some(INSTANCE_LAYOUT)];
     let mut constants = off.to_vec();
     if !discard {
@@ -382,8 +393,7 @@ pub(crate) fn lit_pipeline(
         Some(skin::SKINNED_INSTANCE_LAYOUT),
         Some(skin::SKIN_VERTEX_LAYOUT),
     ];
-    hdr_pipeline_facing(
-        device,
+    hdr_pipeline_desc(
         &constants,
         faces.front(),
         HdrPipeline {
@@ -420,12 +430,8 @@ pub(crate) fn lit_pipeline(
     )
 }
 
-/// The lean lit pipeline of a plain material ([`GpuMaterial::lean`]) for
-/// (side, dissolve, compact): opaque and unskinned by construction,
-/// `pbr_lean.wgsl`'s entry points without the discard unless the run is
-/// fading in (`dissolve`), reading [`Vertex`] or the compact vertices.
-pub(crate) fn lean_pipeline(
-    device: &wgpu::Device,
+/// Owned descriptor for the lean lit pipeline of a plain material ([`GpuMaterial::lean`]).
+pub(crate) fn lean_pipeline_desc(
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
     (faces, dissolve, compact): LeanKey,
@@ -433,13 +439,12 @@ pub(crate) fn lean_pipeline(
     // The features left out (pipeline_features.rs), the effect shader's
     // among them.
     off: &[(&'static str, f64)],
-) -> wgpu::RenderPipeline {
+) -> crate::deferred::OwnedRenderPipelineDesc {
     let mut constants = off.to_vec();
     if !dissolve {
         constants.push(("DISCARD", 0.0));
     }
-    hdr_pipeline_facing(
-        device,
+    hdr_pipeline_desc(
         &constants,
         faces.front(),
         HdrPipeline {
@@ -501,20 +506,37 @@ pub(crate) fn prepass_pipeline(
     // The features left out (pipeline_features.rs).
     off: &[(&'static str, f64)],
 ) -> wgpu::RenderPipeline {
-    prepass_variant(
-        device, layouts, module, faces, skinned, discard, lean, meshlet, None, off,
+    prepass_variant_desc(
+        layouts, module, faces, skinned, discard, lean, meshlet, None, off,
+    )
+    .compile_sync(device)
+}
+
+/// Owned descriptor counterpart to [`prepass_pipeline`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prepass_pipeline_desc(
+    layouts: (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
+    module: &wgpu::ShaderModule,
+    faces: Faces,
+    skinned: bool,
+    discard: bool,
+    lean: Option<bool>,
+    meshlet: Option<(&str, &str, bool)>,
+    off: &[(&'static str, f64)],
+) -> crate::deferred::OwnedRenderPipelineDesc {
+    prepass_variant_desc(
+        layouts, module, faces, skinned, discard, lean, meshlet, None, off,
     )
 }
 
-pub(crate) fn surface_prepass_pipeline(
-    device: &wgpu::Device,
+/// Owned descriptor for the surface prepass pipeline.
+pub(crate) fn surface_prepass_pipeline_desc(
     layouts: (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
     module: &wgpu::ShaderModule,
     faces: Faces,
     array: bool,
-) -> wgpu::RenderPipeline {
-    prepass_variant(
-        device,
+) -> crate::deferred::OwnedRenderPipelineDesc {
+    prepass_variant_desc(
         layouts,
         module,
         faces,
@@ -532,8 +554,7 @@ pub(crate) fn surface_prepass_pipeline(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn prepass_variant(
-    device: &wgpu::Device,
+fn prepass_variant_desc(
     layouts: (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
     module: &wgpu::ShaderModule,
     faces: Faces,
@@ -543,7 +564,8 @@ fn prepass_variant(
     meshlet: Option<(&str, &str, bool)>,
     surface: Option<&str>,
     off: &[(&'static str, f64)],
-) -> wgpu::RenderPipeline {
+) -> crate::deferred::OwnedRenderPipelineDesc {
+    use std::borrow::Cow;
     let compact = lean.unwrap_or(false);
     let lean = lean.is_some();
     let plain = [
@@ -572,10 +594,10 @@ fn prepass_variant(
     if meshlet.is_some_and(|m| m.2) {
         constants.push(("ANALYTIC", 1.0));
     }
-    let options = wgpu::PipelineCompilationOptions {
-        constants: &constants,
-        ..Default::default()
-    };
+    let overrides: Vec<(Cow<'static, str>, f64)> = constants
+        .iter()
+        .map(|&(k, v)| (Cow::Borrowed(k), v))
+        .collect();
     let skin = [
         Some(VERTEX_LAYOUT),
         Some(skin::SKINNED_INSTANCE_LAYOUT),
@@ -593,74 +615,77 @@ fn prepass_variant(
         let lean = if lean { " lean" } else { "" };
         format!("prepass{lean}{skin} {constants:?}")
     });
-    crate::traffic::create_render_pipeline(
-        device,
-        &wgpu::RenderPipelineDescriptor {
-            label: Some(if lean { "prepass lean" } else { "prepass" }),
-            layout: Some(if skinned { layouts.1 } else { layouts.0 }),
-            vertex: wgpu::VertexState {
-                module,
-                entry_point: Some(match (skinned, lean) {
-                    _ if let Some(vs) = surface => vs,
-                    _ if let Some((vs, _, _)) = meshlet => vs,
-                    (true, _) => "vs_prepass_skinned",
-                    (false, true) if compact => "vs_prepass_lean_compact",
-                    (false, true) => "vs_prepass_lean",
-                    (false, false) => "vs_prepass",
-                }),
-                compilation_options: options.clone(),
-                // The meshlet entry pulls its vertices (meshlet.wgsl).
-                buffers: match (meshlet.is_some(), skinned) {
-                    _ if surface.is_some() => &surface_vertices,
-                    (true, _) => &[],
-                    (false, true) => &skin,
-                    (false, false) => &plain,
-                },
-            },
-            primitive: faces.primitive(faces.cull()),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module,
-                entry_point: Some(match meshlet {
-                    Some((_, fs, _)) => fs,
-                    None if lean && !skinned => "fs_prepass_lean",
-                    None => "fs_prepass",
-                }),
-                compilation_options: options,
-                targets: &[
-                    target(post::GBUFFER_FORMAT),
-                    target(post::LINDEPTH_FORMAT),
-                    target(post::OUTLINE_FORMAT),
-                    target(post::MOTION_DEPTH_FORMAT),
-                ],
-            }),
-            multiview_mask: None,
-            cache: crate::pipeline_cache::of(device).as_ref(),
-        },
-    )
+    let buffers: &[Option<wgpu::VertexBufferLayout<'_>>] = match (meshlet.is_some(), skinned) {
+        _ if surface.is_some() => &surface_vertices,
+        (true, _) => &[],
+        (false, true) => &skin,
+        (false, false) => &plain,
+    };
+    let vs_entry: Cow<'static, str> = match (skinned, lean) {
+        _ if let Some(vs) = surface => Cow::Owned(vs.to_string()),
+        _ if let Some((vs, _, _)) = meshlet => Cow::Owned(vs.to_string()),
+        (true, _) => Cow::Borrowed("vs_prepass_skinned"),
+        (false, true) if compact => Cow::Borrowed("vs_prepass_lean_compact"),
+        (false, true) => Cow::Borrowed("vs_prepass_lean"),
+        (false, false) => Cow::Borrowed("vs_prepass"),
+    };
+    let fs_entry: Cow<'static, str> = match meshlet {
+        Some((_, fs, _)) => Cow::Owned(fs.to_string()),
+        None if lean && !skinned => Cow::Borrowed("fs_prepass_lean"),
+        None => Cow::Borrowed("fs_prepass"),
+    };
+    crate::deferred::OwnedRenderPipelineDesc {
+        label: Cow::Borrowed(if lean { "prepass lean" } else { "prepass" }),
+        layout: Some(if skinned {
+            layouts.1.clone()
+        } else {
+            layouts.0.clone()
+        }),
+        vertex_module: module.clone(),
+        vertex_entry: vs_entry,
+        vertex_buffers: buffers
+            .iter()
+            .map(|b| {
+                b.clone()
+                    .map(crate::deferred::OwnedVertexBufferLayout::from)
+            })
+            .collect(),
+        vertex_overrides: overrides.clone(),
+        primitive: faces.primitive(faces.cull()),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Greater),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        fragment: Some(crate::deferred::OwnedFragmentState {
+            module: module.clone(),
+            entry_point: fs_entry,
+            overrides,
+            targets: vec![
+                target(post::GBUFFER_FORMAT),
+                target(post::LINDEPTH_FORMAT),
+                target(post::OUTLINE_FORMAT),
+                target(post::MOTION_DEPTH_FORMAT),
+            ],
+        }),
+        multiview_mask: None,
+    }
 }
 
-/// The shadow pipeline for casters drawn with (side, skinned, dissolve);
-/// `hooked`: with the module's material shader (its vertex offset and
-/// surface colour, the material bound). Casters that are neither skinned,
-/// dissolving nor hooked need only their positions: `shadow.wgsl`'s lean
-/// entry points (the same depths), from the compact vertices when
-/// `compact`.
-pub(crate) fn shadow_pipeline(
+/// Owned descriptor for the shadow pipeline for casters drawn with (side,
+/// skinned, dissolve); `hooked`: with the module's material shader.
+pub(crate) fn shadow_pipeline_desc(
     device: &wgpu::Device,
     layouts: &[wgpu::PipelineLayout; 3],
     module: &wgpu::ShaderModule,
     (faces, skinned, dissolve): ShadowKey,
     hooked: bool,
     compact: bool,
-) -> wgpu::RenderPipeline {
+) -> crate::deferred::OwnedRenderPipelineDesc {
+    use std::borrow::Cow;
     let lean = !skinned && !dissolve && !hooked;
     let compact = lean && compact;
     let plain = [
@@ -681,45 +706,48 @@ pub(crate) fn shadow_pipeline(
         (false, true) => &layouts[1],
         (false, false) => &layouts[0],
     };
-    crate::traffic::create_render_pipeline(
-        device,
-        &wgpu::RenderPipelineDescriptor {
-            label: Some("shadow"),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module,
-                entry_point: Some(match (skinned, hooked) {
-                    (true, true) => "vs_skinned_hooked",
-                    (true, false) => "vs_skinned",
-                    (false, true) => "vs_hooked",
-                    (false, false) if compact => "vs_lean_compact",
-                    (false, false) if lean => "vs_lean",
-                    (false, false) => "vs",
-                }),
-                compilation_options: Default::default(),
-                buffers: if skinned { &skin } else { &plain },
-            },
-            primitive: wgpu::PrimitiveState {
-                unclipped_depth: device
-                    .features()
-                    .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
-                ..faces.primitive(crate::caster_cull(faces.side))
-            },
-            depth_stencil: Some(crate::caster_depth()),
-            multisample: Default::default(),
-            // Only a caster that cuts texels has a fragment stage.
-            fragment: crate::caster_fragment(
-                module,
-                match (hooked, dissolve) {
-                    (true, _) => Some("fs_hooked"),
-                    (false, true) => Some("fs_dissolve"),
-                    (false, false) => None,
-                },
-            ),
-            multiview_mask: None,
-            cache: crate::pipeline_cache::of(device).as_ref(),
+    let buffers: &[Option<wgpu::VertexBufferLayout<'_>>] = if skinned { &skin } else { &plain };
+    let fs_entry = match (hooked, dissolve) {
+        (true, _) => Some("fs_hooked"),
+        (false, true) => Some("fs_dissolve"),
+        (false, false) => None,
+    };
+    crate::deferred::OwnedRenderPipelineDesc {
+        label: Cow::Borrowed("shadow"),
+        layout: Some(layout.clone()),
+        vertex_module: module.clone(),
+        vertex_entry: Cow::Borrowed(match (skinned, hooked) {
+            (true, true) => "vs_skinned_hooked",
+            (true, false) => "vs_skinned",
+            (false, true) => "vs_hooked",
+            (false, false) if compact => "vs_lean_compact",
+            (false, false) if lean => "vs_lean",
+            (false, false) => "vs",
+        }),
+        vertex_buffers: buffers
+            .iter()
+            .map(|b| {
+                b.clone()
+                    .map(crate::deferred::OwnedVertexBufferLayout::from)
+            })
+            .collect(),
+        vertex_overrides: Vec::new(),
+        primitive: wgpu::PrimitiveState {
+            unclipped_depth: device
+                .features()
+                .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
+            ..faces.primitive(crate::caster_cull(faces.side))
         },
-    )
+        depth_stencil: Some(crate::caster_depth()),
+        multisample: Default::default(),
+        fragment: fs_entry.map(|entry| crate::deferred::OwnedFragmentState {
+            module: module.clone(),
+            entry_point: Cow::Borrowed(entry),
+            overrides: Vec::new(),
+            targets: Vec::new(),
+        }),
+        multiview_mask: None,
+    }
 }
 
 /// [`shadow_pipeline`]'s state for the meshlet path's casters

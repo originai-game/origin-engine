@@ -452,11 +452,10 @@ impl StripState {
             };
             let module = self.hook_module(device, hook, shaders);
             let blend_state = crate::particles::blend::blend_state(look.blend());
-            let device = device.clone();
-            let p = Deferred::anywhere(move || {
-                hdr_pipeline_with(
-                    &device,
+            let p = Deferred::from_render_desc_lazy(device, move || {
+                hdr_pipeline_desc(
                     &[filter],
+                    wgpu::FrontFace::Ccw,
                     HdrPipeline {
                         alpha_to_coverage: false,
                         label: if points {

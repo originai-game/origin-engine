@@ -187,68 +187,70 @@ pub(crate) fn targets() -> [Option<wgpu::ColorTargetState>; 4] {
     ]
 }
 
-/// The OIT variant of a blended HDR pipeline `p` (its module, vertex
-/// state, culling and depth test): the fragment entry of `mode`, the OIT
-/// targets, no depth write and no alpha to coverage. `p.layout` must be
-/// the arena's ([`OitState::layout`]) for the modes that bind it
-/// ([`Oit::arena`]); [`Oit::Mark`] draws no colour. `front` is the front
-/// winding ([`crate::Faces::front`]).
-pub(crate) fn pipeline(
-    device: &wgpu::Device,
+/// Owned descriptor for the OIT variant of a blended HDR pipeline `p` (its
+/// module, vertex state, culling and depth test): the fragment entry of
+/// `mode`, the OIT targets, no depth write and no alpha to coverage.
+pub(crate) fn pipeline_desc(
     constants: &[(&str, f64)],
     front: wgpu::FrontFace,
     p: HdrPipeline,
     mode: Oit,
-) -> wgpu::RenderPipeline {
+) -> crate::deferred::OwnedRenderPipelineDesc {
+    use std::borrow::Cow;
     // Only the linked lists read the vertex stages' OIT key (oit.wgsl).
     let mut constants = constants.to_vec();
     if mode == Oit::List {
         constants.push(("OIT_KEY", 1.0));
     }
-    let options = wgpu::PipelineCompilationOptions {
-        constants: &constants,
-        ..Default::default()
-    };
+    let overrides: Vec<(Cow<'static, str>, f64)> = constants
+        .iter()
+        .map(|&(k, v)| (Cow::Owned(k.to_string()), v))
+        .collect();
     let fs = fragment_entry(p.fs, mode);
     crate::deferred::note(|| format!("{} (oit) {}/{fs} {constants:?}", p.label, p.vs));
-    let targets = targets();
-    crate::traffic::create_render_pipeline(
-        device,
-        &wgpu::RenderPipelineDescriptor {
-            label: Some(&format!("{} (oit)", p.label)),
-            layout: Some(p.layout),
-            vertex: wgpu::VertexState {
-                module: p.module,
-                entry_point: Some(p.vs),
-                compilation_options: options.clone(),
-                buffers: p.buffers,
-            },
-            primitive: wgpu::PrimitiveState {
-                front_face: front,
-                cull_mode: p.cull,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: crate::DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(p.depth_compare),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: p.samples,
-                ..Default::default()
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: p.module,
-                entry_point: Some(&fs),
-                compilation_options: options,
-                targets: if mode == Oit::Mark { &[] } else { &targets },
-            }),
-            multiview_mask: None,
-            cache: crate::pipeline_cache::of(device).as_ref(),
+    let targets = if mode == Oit::Mark {
+        Vec::new()
+    } else {
+        targets().to_vec()
+    };
+    crate::deferred::OwnedRenderPipelineDesc {
+        label: Cow::Owned(format!("{} (oit)", p.label)),
+        layout: Some(p.layout.clone()),
+        vertex_module: p.module.clone(),
+        vertex_entry: Cow::Owned(p.vs.to_string()),
+        vertex_buffers: p
+            .buffers
+            .iter()
+            .map(|b| {
+                b.clone()
+                    .map(crate::deferred::OwnedVertexBufferLayout::from)
+            })
+            .collect(),
+        vertex_overrides: overrides.clone(),
+        primitive: wgpu::PrimitiveState {
+            front_face: front,
+            cull_mode: p.cull,
+            ..Default::default()
         },
-    )
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: crate::DEPTH_FORMAT,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(p.depth_compare),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: p.samples,
+            ..Default::default()
+        },
+        fragment: Some(crate::deferred::OwnedFragmentState {
+            module: p.module.clone(),
+            entry_point: Cow::Owned(fs),
+            overrides,
+            targets,
+        }),
+        multiview_mask: None,
+    }
 }
 
 /// The arena's binding in the linked-list frame group (oit_arena.wgsl):

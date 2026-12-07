@@ -111,35 +111,30 @@ pub(super) fn pipeline(
     format: wgpu::TextureFormat,
     blend: wgpu::BlendState,
 ) -> Deferred<wgpu::RenderPipeline> {
-    let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-    Deferred::new(move || {
-        crate::traffic::create_render_pipeline(
-            &device,
-            &wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some(vs),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: crate::pipeline_cache::of(&device).as_ref(),
-            },
-        )
+    let (layout, module) = (layout.clone(), module.clone());
+    Deferred::from_render_desc_lazy(device, move || {
+        use std::borrow::Cow;
+        crate::deferred::OwnedRenderPipelineDesc {
+            label: Cow::Borrowed(label),
+            layout: Some(layout),
+            vertex_module: module.clone(),
+            vertex_entry: Cow::Borrowed(vs),
+            vertex_buffers: Vec::new(),
+            vertex_overrides: Vec::new(),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(crate::deferred::OwnedFragmentState {
+                module,
+                entry_point: Cow::Borrowed(fs),
+                overrides: Vec::new(),
+                targets: vec![Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(blend),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+        }
     })
 }

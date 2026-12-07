@@ -14,47 +14,43 @@ pub(super) fn raster_pipeline(
     module: &(impl super::AsModule + Clone + crate::deferred::Anywhere + 'static),
     layout: &wgpu::PipelineLayout,
 ) -> Deferred<wgpu::RenderPipeline> {
-    let (device, module, layout) = (device.clone(), module.clone(), layout.clone());
-    Deferred::anywhere(move || {
+    let (module, layout) = (module.clone(), layout.clone());
+    Deferred::from_render_desc_lazy(device, move || {
+        use std::borrow::Cow;
         let add = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        crate::traffic::create_render_pipeline(
-            &device,
-            &wgpu::RenderPipelineDescriptor {
-                label: Some("meter votes"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: module.module(),
-                    entry_point: Some("vs_vote"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::PointList,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                fragment: Some(wgpu::FragmentState {
-                    module: module.module(),
-                    entry_point: Some("fs_vote"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: super::HDR_FORMAT,
-                        blend: Some(wgpu::BlendState {
-                            color: add,
-                            alpha: add,
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                cache: crate::pipeline_cache::of(&device).as_ref(),
+        let shader = module.module().clone();
+        crate::deferred::OwnedRenderPipelineDesc {
+            label: Cow::Borrowed("meter votes"),
+            layout: Some(layout),
+            vertex_module: shader.clone(),
+            vertex_entry: Cow::Borrowed("vs_vote"),
+            vertex_buffers: Vec::new(),
+            vertex_overrides: Vec::new(),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::PointList,
+                ..Default::default()
             },
-        )
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(crate::deferred::OwnedFragmentState {
+                module: shader,
+                entry_point: Cow::Borrowed("fs_vote"),
+                overrides: Vec::new(),
+                targets: vec![Some(wgpu::ColorTargetState {
+                    format: super::HDR_FORMAT,
+                    blend: Some(wgpu::BlendState {
+                        color: add,
+                        alpha: add,
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+        }
     })
 }
 
@@ -252,24 +248,21 @@ impl ExposureHistPass {
         let wgsl = if subgroup { source_sg() } else { source() };
         let module = crate::deferred::module(device, "exposure histogram", wgsl);
         let make = |label: &'static str, entry: &'static str| {
-            let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-            Deferred::new(move || {
-                let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            let (d, layout, module) = (device.clone(), layout.clone(), module.clone());
+            Deferred::from_compute_desc_lazy(device, move || {
+                use std::borrow::Cow;
+                let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some(label),
                     bind_group_layouts: &[Some(&layout)],
                     immediate_size: 0,
                 });
-                crate::traffic::create_compute_pipeline(
-                    &device,
-                    &wgpu::ComputePipelineDescriptor {
-                        label: Some(label),
-                        layout: Some(&pl),
-                        module: module.get(),
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        cache: crate::pipeline_cache::of(&device).as_ref(),
-                    },
-                )
+                crate::deferred::OwnedComputePipelineDesc {
+                    label: Cow::Borrowed(label),
+                    layout: Some(pl),
+                    module: module.get().clone(),
+                    entry_point: Cow::Borrowed(entry),
+                    overrides: Vec::new(),
+                }
             })
         };
         let params = crate::traffic::create_buffer(

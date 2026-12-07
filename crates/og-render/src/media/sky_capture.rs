@@ -130,11 +130,12 @@ impl SkyCapture {
             immediate_size: 0,
         });
         let pipeline = {
-            let device = device.clone();
-            crate::deferred::Deferred::anywhere(move || {
+            let d = device.clone();
+            crate::deferred::Deferred::from_render_desc_lazy(device, move || {
+                use std::borrow::Cow;
                 crate::deferred::note(|| "live sky vs_sky/fs_sky_look".into());
                 let module = crate::gpu::shader_module(
-                    &device,
+                    &d,
                     wgpu::ShaderModuleDescriptor {
                         label: Some("live sky"),
                         source: wgpu::ShaderSource::Wgsl(
@@ -142,37 +143,28 @@ impl SkyCapture {
                         ),
                     },
                 );
-                crate::traffic::create_render_pipeline(
-                    &device,
-                    &wgpu::RenderPipelineDescriptor {
-                        label: Some("live sky"),
-                        layout: Some(&layout),
-                        vertex: wgpu::VertexState {
-                            module: &module,
-                            entry_point: Some("vs_sky"),
-                            compilation_options: Default::default(),
-                            buffers: &[],
-                        },
-                        primitive: wgpu::PrimitiveState::default(),
-                        depth_stencil: None,
-                        multisample: Default::default(),
-                        fragment: Some(wgpu::FragmentState {
-                            module: &module,
-                            entry_point: Some("fs_sky_look"),
-                            compilation_options: wgpu::PipelineCompilationOptions {
-                                constants: &[("LIVE_SKY_CAPTURE", 1.0)],
-                                ..Default::default()
-                            },
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format: HDR_FORMAT,
-                                blend: None,
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
-                        }),
-                        multiview_mask: None,
-                        cache: crate::pipeline_cache::of(&device).as_ref(),
-                    },
-                )
+                crate::deferred::OwnedRenderPipelineDesc {
+                    label: Cow::Borrowed("live sky"),
+                    layout: Some(layout),
+                    vertex_module: module.clone(),
+                    vertex_entry: Cow::Borrowed("vs_sky"),
+                    vertex_buffers: Vec::new(),
+                    vertex_overrides: Vec::new(),
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(crate::deferred::OwnedFragmentState {
+                        module,
+                        entry_point: Cow::Borrowed("fs_sky_look"),
+                        overrides: vec![(Cow::Borrowed("LIVE_SKY_CAPTURE"), 1.0)],
+                        targets: vec![Some(wgpu::ColorTargetState {
+                            format: HDR_FORMAT,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                }
             })
         };
         crate::deferred::Start::start(&pipeline);

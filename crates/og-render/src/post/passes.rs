@@ -384,11 +384,10 @@ impl PostPasses {
         // the shader where the hardware does not encode it), a float one
         // (HDR_FORMAT, the display pass after it) as it is.
         let tonemap = {
-            let (device, module, layout) = (device.clone(), post_shader.clone(), post_pl.clone());
+            let (module, layout) = (post_shader.clone(), post_pl.clone());
             let encode = OutputEncode::of(output_format);
-            Deferred::anywhere(move || {
-                output_pipeline(
-                    &device,
+            Deferred::from_render_desc_lazy(device, move || {
+                output_pipeline_desc(
                     "tonemap",
                     module.module(),
                     "fs",

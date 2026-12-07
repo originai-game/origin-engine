@@ -64,10 +64,9 @@ impl Renderer {
                                 }),
                             )
                         };
-                        let (device, faces, array) = (device.clone(), b.faces, b.array);
+                        let (faces, array) = (b.faces, b.array);
                         Work::Once(Box::new(move || {
-                            Made::Pipeline(surface_prepass_pipeline(
-                                &device,
+                            Made::Desc(surface_prepass_pipeline_desc(
                                 (&layouts.0, &layouts.1),
                                 &module,
                                 faces,
@@ -92,12 +91,10 @@ impl Renderer {
                     Slot::ArrayLit(map_key),
                     a.lit.contains_key(&map_key),
                     {
-                        let (d, layouts, module) =
-                            (device.clone(), a.layouts.clone(), a.module.clone());
+                        let (layouts, module) = (a.layouts.clone(), a.module.clone());
                         let filter = self.frame_features.constants(Features::FILTERS);
                         Work::Once(Box::new(move || {
-                            Made::Pipeline(lit_pipeline(
-                                &d,
+                            Made::Desc(lit_pipeline_desc(
                                 (&layouts.0, &layouts.1),
                                 &module,
                                 key,
@@ -115,16 +112,10 @@ impl Renderer {
                         Slot::ArrayPrepass(key),
                         a.prepass.contains_key(&key),
                         {
-                            let (d, layouts, module, side, discard) = (
-                                device.clone(),
-                                a.layouts.clone(),
-                                a.module.clone(),
-                                b.faces,
-                                b.dissolve,
-                            );
+                            let (layouts, module, side, discard) =
+                                (a.layouts.clone(), a.module.clone(), b.faces, b.dissolve);
                             Work::Once(Box::new(move || {
-                                Made::Pipeline(prepass_pipeline(
-                                    &d,
+                                Made::Desc(prepass_pipeline_desc(
                                     (&layouts.0, &layouts.1),
                                     &module,
                                     side,
@@ -148,7 +139,7 @@ impl Renderer {
                         );
                         let (side, dissolve) = key;
                         Work::Once(Box::new(move || {
-                            Made::Pipeline(shadow_pipeline(
+                            Made::Desc(shadow_pipeline_desc(
                                 &d,
                                 &layouts,
                                 &module,
@@ -174,12 +165,10 @@ impl Renderer {
                             physical.pipelines.contains_key(&map_key),
                             {
                                 let layouts = physical.layouts.clone();
-                                let d = device.clone();
                                 let module = physical.module.clone();
                                 let filter = self.frame_features.constants(Features::FILTERS);
                                 Work::Once(Box::new(move || {
-                                    Made::Pipeline(lit_pipeline(
-                                        &d,
+                                    Made::Desc(lit_pipeline_desc(
                                         (&layouts.0, &layouts.1),
                                         &module,
                                         key,
@@ -200,12 +189,10 @@ impl Renderer {
                             self.cache.physical_hook_pipelines.contains_key(&map_key),
                             {
                                 let layouts = physical.layouts.clone();
-                                let d = device.clone();
                                 let module = self.cache.physical_shaders[&sh].clone();
                                 let filter = self.frame_features.constants(Features::FILTERS);
                                 Work::Once(Box::new(move || {
-                                    Made::Pipeline(lit_pipeline(
-                                        &d,
+                                    Made::Desc(lit_pipeline_desc(
                                         (&layouts.0, &layouts.1),
                                         &module,
                                         hook_key,
@@ -227,12 +214,10 @@ impl Renderer {
                     Slot::Hook(key),
                     self.cache.hook_pipelines.contains_key(&key),
                     {
-                        let (d, layouts, module) =
-                            (device.clone(), pbr.clone(), self.cache.shaders[sh].clone());
+                        let (layouts, module) = (pbr.clone(), self.cache.shaders[sh].clone());
                         let filter = self.frame_features.constants(Features::FILTERS);
                         Work::Once(Box::new(move || {
-                            Made::Pipeline(lit_pipeline(
-                                &d,
+                            Made::Desc(lit_pipeline_desc(
                                 (&layouts.0, &layouts.1),
                                 &module,
                                 lit,
@@ -257,7 +242,7 @@ impl Renderer {
                             self.cache.shadow_shaders[sh].clone(),
                         );
                         Work::Once(Box::new(move || {
-                            Made::Pipeline(shadow_pipeline(
+                            Made::Desc(shadow_pipeline_desc(
                                 &d, &layouts, &module, shadow, true, false,
                             ))
                         }))
@@ -269,15 +254,10 @@ impl Renderer {
                         Slot::HookPrepass(key),
                         self.cache.hook_prepass_pipelines.contains_key(&key),
                         {
-                            let (d, layouts, module, side) = (
-                                device.clone(),
-                                pbr.clone(),
-                                self.cache.shaders[sh].clone(),
-                                b.faces,
-                            );
+                            let (layouts, module, side) =
+                                (pbr.clone(), self.cache.shaders[sh].clone(), b.faces);
                             Work::Once(Box::new(move || {
-                                Made::Pipeline(prepass_pipeline(
-                                    &d,
+                                Made::Desc(prepass_pipeline_desc(
                                     (&layouts.0, &layouts.1),
                                     &module,
                                     side,
@@ -301,13 +281,9 @@ impl Renderer {
                     Slot::Lean(key),
                     self.lit.lean_pipelines.contains_key(&key),
                     {
-                        let (d, layout, module) = (
-                            device.clone(),
-                            self.lit.pbr_layout.clone(),
-                            pbr_shader.clone(),
-                        );
+                        let (layout, module) = (self.lit.pbr_layout.clone(), pbr_shader.clone());
                         Work::Variants(variant_job(move |off: &[(&'static str, f64)]| {
-                            Made::Pipeline(lean_pipeline(&d, &layout, &module, key, samples, off))
+                            Made::Desc(lean_pipeline_desc(&layout, &module, key, samples, off))
                         }))
                     }
                 );
@@ -318,12 +294,10 @@ impl Renderer {
                         Slot::LeanPrepass(key),
                         self.prepass.lean_prepass_pipelines.contains_key(&key),
                         {
-                            let (d, layouts, module) =
-                                (device.clone(), pbr.clone(), pbr_shader.clone());
+                            let (layouts, module) = (pbr.clone(), pbr_shader.clone());
                             let (side, discard, compact) = (b.faces, b.dissolve, b.compact);
                             Work::Variants(variant_job(move |off: &[(&'static str, f64)]| {
-                                Made::Pipeline(prepass_pipeline(
-                                    &d,
+                                Made::Desc(prepass_pipeline_desc(
                                     (&layouts.0, &layouts.1),
                                     &module,
                                     side,
@@ -350,7 +324,7 @@ impl Renderer {
                                 b.faces,
                             );
                             Work::Once(Box::new(move || {
-                                Made::Pipeline(shadow_pipeline(
+                                Made::Desc(shadow_pipeline_desc(
                                     &d,
                                     &layouts,
                                     &module,
@@ -393,7 +367,7 @@ impl Renderer {
                             shadow_shader.clone(),
                         );
                         Work::Once(Box::new(move || {
-                            Made::Pipeline(shadow_pipeline(
+                            Made::Desc(shadow_pipeline_desc(
                                 &d, &layouts, &module, key, false, false,
                             ))
                         }))
@@ -413,11 +387,9 @@ impl Renderer {
                     Slot::Prepass(key),
                     self.prepass.prepass_pipelines.contains_key(&key),
                     {
-                        let (d, layouts, module) =
-                            (device.clone(), pbr.clone(), pbr_shader.clone());
+                        let (layouts, module) = (pbr.clone(), pbr_shader.clone());
                         Work::Variants(variant_job(move |off: &[(&'static str, f64)]| {
-                            Made::Pipeline(prepass_pipeline(
-                                &d,
+                            Made::Desc(prepass_pipeline_desc(
                                 (&layouts.0, &layouts.1),
                                 &module,
                                 key.0,
@@ -459,7 +431,7 @@ pub(super) enum Slot {
 
 /// What a batch pipeline's job makes.
 pub(crate) enum Made {
-    Pipeline(wgpu::RenderPipeline),
+    Desc(crate::deferred::OwnedRenderPipelineDesc),
 }
 
 /// A batch pipeline's making, which owns what it reads: run on the
@@ -515,14 +487,16 @@ impl std::ops::Deref for Shader {
 /// A built-in lit or prepass pipeline in its variants (pipeline_features.rs):
 /// asked for `features` (pipeline_features.rs `Variants::start`).
 pub(crate) fn variants(
+    device: &wgpu::Device,
     declared: Features,
     features: Features,
     job: VariantJob,
 ) -> Variants<Deferred<wgpu::RenderPipeline>> {
+    let device = device.clone();
     let v = Variants::new(declared, move |f: Features| {
         let job = job.clone();
-        Deferred::anywhere(move || match job(&f.constants(declared)) {
-            Made::Pipeline(p) => p,
+        Deferred::from_render_desc_lazy(&device, move || match job(&f.constants(declared)) {
+            Made::Desc(desc) => desc,
         })
     });
     v.start(features);
@@ -531,7 +505,6 @@ pub(crate) fn variants(
 
 impl Renderer {
     pub(in crate::renderer) fn standard_job(&self, key: PbrKey) -> VariantJob {
-        let d = self.device.clone();
         let layouts = (
             self.lit.pbr_layout.clone(),
             self.lit.pbr_skinned_layout.clone(),
@@ -539,8 +512,7 @@ impl Renderer {
         let module = self.lit.pbr_shader.clone();
         let samples = self.samples;
         variant_job(move |constants| {
-            Made::Pipeline(lit_pipeline(
-                &d,
+            Made::Desc(lit_pipeline_desc(
                 (&layouts.0, &layouts.1),
                 &module,
                 key,
@@ -554,10 +526,13 @@ impl Renderer {
 
 /// A batch pipeline made by `make`: an entry of the pipeline cache, asked
 /// for by the host's compiler (gpu/deferred.rs).
-pub(super) fn deferred<T: crate::deferred::AnywhereOnce + 'static>(
-    make: impl Fn() -> T + crate::deferred::AnywhereOnce + 'static,
-) -> Deferred<T> {
-    let d = Deferred::anywhere(make);
+pub(super) fn deferred(
+    device: &wgpu::Device,
+    make: impl Fn() -> crate::deferred::OwnedRenderPipelineDesc
+    + crate::deferred::AnywhereOnce
+    + 'static,
+) -> Deferred<wgpu::RenderPipeline> {
+    let d = Deferred::from_render_desc_lazy(device, make);
     crate::deferred::Start::start(&d);
     d
 }

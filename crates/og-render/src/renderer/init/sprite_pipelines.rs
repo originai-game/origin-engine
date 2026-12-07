@@ -198,44 +198,45 @@ impl Renderer {
         );
         // The glow buffer: no depth, one sample, added.
         let sprite_glow_pipeline = {
-            let (device, sprite_pl, sprite_shader) =
-                (device.clone(), sprite_pl.clone(), sprite_shader.clone());
-            Deferred::new(move || {
-                crate::traffic::create_render_pipeline(
-                    &device,
-                    &wgpu::RenderPipelineDescriptor {
-                        label: Some("sprite glow"),
-                        layout: Some(&sprite_pl),
-                        vertex: wgpu::VertexState {
-                            module: &sprite_shader,
-                            entry_point: Some("vs"),
-                            compilation_options: Default::default(),
-                            buffers: SPRITE_BUFFERS,
-                        },
-                        primitive: Default::default(),
-                        depth_stencil: None,
-                        multisample: Default::default(),
-                        fragment: Some(wgpu::FragmentState {
-                            module: &sprite_shader,
-                            entry_point: Some("fs_glow"),
-                            compilation_options: Default::default(),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format: HDR_FORMAT,
-                                blend: Some(wgpu::BlendState {
-                                    color: wgpu::BlendComponent {
-                                        src_factor: wgpu::BlendFactor::One,
-                                        dst_factor: wgpu::BlendFactor::One,
-                                        operation: wgpu::BlendOperation::Add,
-                                    },
-                                    alpha: wgpu::BlendComponent::REPLACE,
-                                }),
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
-                        }),
-                        multiview_mask: None,
-                        cache: crate::pipeline_cache::of(&device).as_ref(),
-                    },
-                )
+            let (sprite_pl, sprite_shader) = (sprite_pl.clone(), sprite_shader.clone());
+            Deferred::from_render_desc_lazy(device, move || {
+                use std::borrow::Cow;
+                let shader = sprite_shader.get().clone();
+                crate::deferred::OwnedRenderPipelineDesc {
+                    label: Cow::Borrowed("sprite glow"),
+                    layout: Some(sprite_pl),
+                    vertex_module: shader.clone(),
+                    vertex_entry: Cow::Borrowed("vs"),
+                    vertex_buffers: SPRITE_BUFFERS
+                        .iter()
+                        .map(|b| {
+                            b.clone()
+                                .map(crate::deferred::OwnedVertexBufferLayout::from)
+                        })
+                        .collect(),
+                    vertex_overrides: Vec::new(),
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(crate::deferred::OwnedFragmentState {
+                        module: shader,
+                        entry_point: Cow::Borrowed("fs_glow"),
+                        overrides: Vec::new(),
+                        targets: vec![Some(wgpu::ColorTargetState {
+                            format: HDR_FORMAT,
+                            blend: Some(wgpu::BlendState {
+                                color: wgpu::BlendComponent {
+                                    src_factor: wgpu::BlendFactor::One,
+                                    dst_factor: wgpu::BlendFactor::One,
+                                    operation: wgpu::BlendOperation::Add,
+                                },
+                                alpha: wgpu::BlendComponent::REPLACE,
+                            }),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                }
             })
         };
         SpritePipelinesOutputs {

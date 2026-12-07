@@ -88,6 +88,22 @@ pub(crate) fn asks_async() -> bool {
     }
 }
 
+pub(crate) fn compile_render_sync(
+    device: &wgpu::Device,
+    desc: OwnedRenderPipelineDesc,
+) -> wgpu::RenderPipeline {
+    stat(|s| s.sync += 1);
+    desc.compile_sync(device)
+}
+
+pub(crate) fn compile_compute_sync(
+    device: &wgpu::Device,
+    desc: OwnedComputePipelineDesc,
+) -> wgpu::ComputePipeline {
+    stat(|s| s.sync += 1);
+    desc.compile_sync(device)
+}
+
 pub(crate) fn submit_render(
     device: &wgpu::Device,
     desc: OwnedRenderPipelineDesc,

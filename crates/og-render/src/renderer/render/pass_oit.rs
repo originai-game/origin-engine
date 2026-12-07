@@ -202,8 +202,7 @@ impl Renderer {
                         Some(skin::SKIN_VERTEX_LAYOUT),
                     ];
                     let job = variant_job(move |off| {
-                        Made::Pipeline(oit::pipeline(
-                            &device,
+                        Made::Desc(oit::pipeline_desc(
                             off,
                             faces.front(),
                             HdrPipeline {
@@ -281,8 +280,8 @@ impl Renderer {
                         .clone();
                     let shader = shader.clone();
                     let job = variant_job(move |off| {
-                        Made::Pipeline(lightmap::Lightmaps::oit_pipeline(
-                            &device, family, &layout, &shader, faces, samples, mode, off,
+                        Made::Desc(lightmap::Lightmaps::oit_pipeline_desc(
+                            family, &layout, &shader, faces, samples, mode, off,
                         ))
                     });
                     (declared, job)
@@ -300,8 +299,7 @@ impl Renderer {
                         .clone();
                     let shader = self.sprite.sprite_shader.get().clone();
                     let job = variant_job(move |off| {
-                        Made::Pipeline(oit::pipeline(
-                            &device,
+                        Made::Desc(oit::pipeline_desc(
                             off,
                             wgpu::FrontFace::Ccw,
                             HdrPipeline {
@@ -359,8 +357,7 @@ impl Renderer {
                         Some(h) => self.strips.hook_module(&device, h, shaders),
                     };
                     let job = variant_job(move |off| {
-                        Made::Pipeline(oit::pipeline(
-                            &device,
+                        Made::Desc(oit::pipeline_desc(
                             off,
                             wgpu::FrontFace::Ccw,
                             HdrPipeline {
@@ -422,8 +419,7 @@ impl Renderer {
                         ),
                     };
                     let job = variant_job(move |off| {
-                        Made::Pipeline(oit::pipeline(
-                            &device,
+                        Made::Desc(oit::pipeline_desc(
                             off,
                             wgpu::FrontFace::Ccw,
                             HdrPipeline {
@@ -466,8 +462,7 @@ impl Renderer {
                         .effect_meshes
                         .shader_module(&device, hook, shaders);
                     let job = variant_job(move |off| {
-                        Made::Pipeline(oit::pipeline(
-                            &device,
+                        Made::Desc(oit::pipeline_desc(
                             off,
                             wgpu::FrontFace::Ccw,
                             HdrPipeline {
@@ -490,7 +485,7 @@ impl Renderer {
                     (filter, job)
                 }
             };
-            let pipeline = variants(declared, self.frame_features, job);
+            let pipeline = variants(&self.device, declared, self.frame_features, job);
             self.oit.pipelines.insert((source, mode, samples), pipeline);
         }
     }
