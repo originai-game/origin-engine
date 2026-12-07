@@ -319,7 +319,7 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
     b.create(1, UiHostTag::View);
     b.class(1, "flex-col items-start size-full gap-8 p-8");
     b.create(2, UiHostTag::View);
-    b.class(2, "w-32 h-12 bg-layer-1");
+    b.class(2, "w-32 h-12 bg-layer-1 focus-visible:outline-2 focus-visible:outline-accent");
     b.listen(2, UiEventKind::Press);
     b.insert(1, 2);
     b.create(3, UiHostTag::View);
@@ -332,6 +332,11 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
         b.listen(id, UiEventKind::Press);
         b.insert(3, id);
     }
+    // Plain focusable box with no `focus-visible:` classes must NOT receive a silent forced focus ring.
+    b.create(6, UiHostTag::View);
+    b.class(6, "w-40 h-12 bg-layer-1");
+    b.listen(6, UiEventKind::Press);
+    b.insert(1, 6);
     b.insert(0, 1);
     tree.apply(b.ops()).unwrap();
     tree.set_time(0.1, false);
@@ -344,9 +349,14 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
         };
         tree.drawn.quads.iter().filter(ring).count()
     };
-    for (at, (id, w, ring)) in [(2, 128.0, 1), (4, 192.0, 0), (5, 192.0, 0)]
-        .into_iter()
-        .enumerate()
+    for (at, (id, w, ring)) in [
+        (2, 128.0, 1),
+        (4, 192.0, 0),
+        (5, 192.0, 0),
+        (6, 160.0, 0),
+    ]
+    .into_iter()
+    .enumerate()
     {
         assert!(tree.key("Tab", false, false, false, false));
         assert_eq!(tree.focused_id(), Some(id));

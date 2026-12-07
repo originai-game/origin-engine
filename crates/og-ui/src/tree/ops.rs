@@ -862,6 +862,7 @@ impl Tree {
                         // The box image's own props over its classes':
                         // `src` a texture handle, the wipe a number per tick.
                         "src" => self.set_src(e, value),
+                        "frame" => self.set_frame(e, value),
                         "wipe" | "wipeStart" | "wipeCcw" => {
                             let props = self.els[e as usize].image.get_or_insert_with(|| {
                                 Box::new(super::ImageProps {

@@ -124,11 +124,10 @@ impl Stacking {
         self.moved.resize(quads.len(), u32::MAX);
         self.pending_over.clear();
         for &e in &self.order {
-            while self
-                .pending_over
-                .last()
-                .is_some_and(|&anc| !super::paint::descends(els, e, anc))
-            {
+            while self.pending_over.last().is_some_and(|&anc| {
+                !super::paint::descends(els, e, anc)
+                    || super::paint::escapes_over_frame(els, e, anc)
+            }) {
                 let anc = self.pending_over.pop().expect("pending_over");
                 let range = self.over_ranges[anc as usize].clone();
                 for (k, old) in range.clone().enumerate() {

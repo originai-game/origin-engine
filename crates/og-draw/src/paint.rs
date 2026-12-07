@@ -496,11 +496,11 @@ impl PaintMaterial {
 /// backdrop filter) takes them first; a subtree faded as one (opacity
 /// under 1 over more than one child) takes what those leave. A group past
 /// it draws without its layer, and the paint warns of it.
-pub const GROUP_LAYERS: usize = 16;
+pub const GROUP_LAYERS: usize = 32;
 /// The most screens of layer the asked-for groups cover together; past
 /// it, the rest draw without their layers. A faded subtree's layer is
 /// never more than the screen and is not counted.
-pub const GROUP_SCREENS: f32 = 1.5;
+pub const GROUP_SCREENS: f32 = 4.0;
 
 /// A colour filter as one matrix (CSS Filter Effects' colour functions
 /// composed, applied to the sRGB-encoded, unpremultiplied colour): rows r,

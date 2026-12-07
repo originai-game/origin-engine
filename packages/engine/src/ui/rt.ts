@@ -407,6 +407,10 @@ export function prop(node: UiNode, name: string, value: unknown): void {
     return;
   }
   if (name === "style") { ui.setStyle(node, styleText(value)); return; }
+  if (name === "frame") {
+    ui.setProp(node, "frame", value && typeof value === "object" ? JSON.stringify(value) : "");
+    return;
+  }
   if (name === "material") { ui.setMaterial(node, value as UiMaterialBinding | undefined); return; }
   if (name === "points") { ui.setPoints(node, (value ?? []) as readonly number[]); return; }
   if (name === "viewBox") { ui.setViewBox(node, value as readonly number[] | undefined); return; }
@@ -426,6 +430,9 @@ const UNSET = Symbol("unset");
 
 function propEqual(name: string, a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
+  if (name === "frame" && a !== null && b !== null && typeof a === "object" && typeof b === "object") {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
   if (
     (name === "classList" || name === "style") &&
     a !== null &&

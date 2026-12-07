@@ -47,7 +47,8 @@ fn material(m: MaterialInput, p: Params) -> vec4<f32> {
       let ext = abs(dir.x) + abs(dir.y);
       let along = dot(m.uv - 0.5, dir) / ext + 0.5;
       let band = smoothstep(max(p.a.y, 1e-3), 0.0, abs(along - pos));
-      return vec4<f32>(c.rgb + p.b.rgb * p.b.a * band * p.a.w, c.a);
+      let rgb = clamp(c.rgb + p.b.rgb * p.b.a * band * min(p.a.w, 0.35), vec3<f32>(0.0), vec3<f32>(1.0));
+      return vec4<f32>(rgb, c.a);
     }
     case 3u: {
       // Hologram: a chromatic split, scanlines and a flicker, tinted.

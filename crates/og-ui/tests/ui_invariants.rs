@@ -1682,3 +1682,264 @@ fn inv7_scroll_flex_row_text_wraps_inside_viewport() {
         "Case B: long prose inside w-fit flex-row did not wrap: card={fit_card:?}, text={fit_text:?}"
     );
 }
+
+/// A positive `z-index` descendant (e.g. a `z-10` nameplate or corner badge)
+/// inside a framed element with `FrameLayer::Over` must escape above its
+/// ancestor's bezel while normal `z-auto` children stay underneath the bezel:
+/// `normal_child < over_frame < positive_z_child`.
+#[test]
+fn inv8_over_frame_allows_positive_z_child_escape() {
+    let run_case = |with_z_reorder: bool| -> Result<(), String> {
+        let pack = Pack::new(&[Layer::default_pack()]);
+        let mut classes = Classes::from_compiled(&pack.compiled_theme(false));
+        let mut imgs = BTreeMap::new();
+        imgs.insert(
+            "bezel".into(),
+            nine_slice(
+                &NineSlice {
+                    src: "bezel.png".into(),
+                    slice: [16.0; 4],
+                    width: Some([10.0; 4]),
+                    fill: false,
+                    tile: false,
+                    tint: false,
+                    size: Some([256, 128]),
+                    mode: FrameMode::Nine,
+                    layer: FrameLayer::Over,
+                    content_inset: [0.0; 4],
+                    fill_inset: [0.0; 4],
+                    center_width: None,
+                },
+                1,
+            ),
+        );
+        classes.set_images(imgs);
+
+        let mut tree = Tree::new();
+        tree.resize(400.0, 200.0);
+        tree.set_resolver(Box::new(ClassesResolver::new(
+            classes,
+            Env {
+                window: [400.0, 200.0],
+                ..Env::default()
+            },
+        )));
+        let mut ops = vec![
+            UiOp::Create(UiCreateOp {
+                id: 1,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 1,
+                text: "relative w-[240px] h-[80px] bg-layer-1 nine-bezel".into(),
+            }),
+        ];
+        if with_z_reorder {
+            // Put z-10 badge BEFORE normal child so Stacking::reorder must sort [1, normal, <over>, badge].
+            ops.extend([
+                UiOp::Create(UiCreateOp {
+                    id: 2,
+                    tag: UiHostTag::View,
+                }),
+                UiOp::SetClass(UiTextOp {
+                    id: 2,
+                    text: "relative z-10 w-[40px] h-[16px] bg-warn".into(),
+                }),
+                UiOp::Create(UiCreateOp {
+                    id: 3,
+                    tag: UiHostTag::View,
+                }),
+                UiOp::SetClass(UiTextOp {
+                    id: 3,
+                    text: "w-[120px] h-[20px] bg-accent".into(),
+                }),
+                UiOp::Insert(UiInsertOp { parent: 1, child: 2, before: u32::MAX }),
+                UiOp::Insert(UiInsertOp { parent: 1, child: 3, before: u32::MAX }),
+            ]);
+        } else {
+            // Put normal child BEFORE z-10 badge so structural order already matches paint order (self.changed == false).
+            ops.extend([
+                UiOp::Create(UiCreateOp {
+                    id: 3,
+                    tag: UiHostTag::View,
+                }),
+                UiOp::SetClass(UiTextOp {
+                    id: 3,
+                    text: "w-[120px] h-[20px] bg-accent".into(),
+                }),
+                UiOp::Create(UiCreateOp {
+                    id: 2,
+                    tag: UiHostTag::View,
+                }),
+                UiOp::SetClass(UiTextOp {
+                    id: 2,
+                    text: "relative z-10 w-[40px] h-[16px] bg-warn".into(),
+                }),
+                UiOp::Insert(UiInsertOp { parent: 1, child: 3, before: u32::MAX }),
+                UiOp::Insert(UiInsertOp { parent: 1, child: 2, before: u32::MAX }),
+            ]);
+        }
+        ops.push(UiOp::Insert(UiInsertOp {
+            parent: 0,
+            child: 1,
+            before: u32::MAX,
+        }));
+        tree.apply(&ops).unwrap();
+
+        let mut fonts = Collection::new();
+        let mut atlas = Atlas::default();
+        let icons = IconAtlas::default();
+        tree.present(&mut fonts, &mut atlas, &icons);
+
+        let normal_idx = tree
+            .drawn
+            .quads
+            .iter()
+            .position(|q| q.kind == PaintKind::Solid as u32 && (q.rect[2] - 120.0).abs() < 1.0)
+            .ok_or_else(|| "missing normal child quad".to_owned())?;
+        let first_frame_idx = tree
+            .drawn
+            .quads
+            .iter()
+            .position(|q| q.kind == PaintKind::Image as u32)
+            .ok_or_else(|| "missing over frame quad".to_owned())?;
+        let last_frame_idx = tree
+            .drawn
+            .quads
+            .iter()
+            .rposition(|q| q.kind == PaintKind::Image as u32)
+            .ok_or_else(|| "missing over frame quad".to_owned())?;
+        let badge_idx = tree
+            .drawn
+            .quads
+            .iter()
+            .position(|q| q.kind == PaintKind::Solid as u32 && (q.rect[2] - 40.0).abs() < 1.0)
+            .ok_or_else(|| "missing z-10 badge quad".to_owned())?;
+
+        if !(normal_idx < first_frame_idx && last_frame_idx < badge_idx) {
+            return Err(format!(
+                "z_reorder={with_z_reorder}: expected normal({normal_idx}) < over_frame({first_frame_idx}..={last_frame_idx}) < z10_badge({badge_idx})"
+            ));
+        }
+        Ok(())
+    };
+
+    let mut failures = Vec::new();
+    for reorder in [false, true] {
+        if let Err(e) = run_case(reorder) {
+            failures.push(e);
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "INV-8 failures:\n  - {}",
+        failures.join("\n  - ")
+    );
+}
+
+/// Direct `<View frame={{ ... }} />` prop must emit 9-slice Image quads,
+/// enforce `contentInset` on children, enforce `fillInset` on background Solid,
+/// and respect `layer: "over"` vs `"under"` without any pack `nine-*` class.
+#[test]
+fn inv9_direct_view_frame_prop_emits_nine_slice_and_insets() {
+    let pack = Pack::new(&[Layer::default_pack()]);
+    let classes = Classes::from_compiled(&pack.compiled_theme(false));
+    let mut tree = Tree::new();
+    tree.resize(400.0, 200.0);
+    tree.set_resolver(Box::new(ClassesResolver::new(
+        classes,
+        Env {
+            window: [400.0, 200.0],
+            ..Env::default()
+        },
+    )));
+    tree.set_textures(Box::new(|h| {
+        if (h - 7.0).abs() < 0.1 {
+            (7, [256.0, 128.0])
+        } else {
+            (0, [0.0, 0.0])
+        }
+    }));
+    tree.apply(&[
+        UiOp::Create(UiCreateOp {
+            id: 1,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 1,
+            text: "w-[200px] h-[80px] p-0 bg-layer-2".into(),
+        }),
+        UiOp::SetProp(og_api::wire::UiPropOp {
+            id: 1,
+            name: "frame".into(),
+            value: r#"{"src":7,"slice":[24,32,24,32],"width":[12,20,12,20],"fill":false,"contentInset":[12,20,12,20],"fillInset":[6,10,6,10]}"#.into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 2,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 2,
+            text: "size-full bg-accent".into(),
+        }),
+        UiOp::Insert(UiInsertOp { parent: 1, child: 2, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 0, child: 1, before: u32::MAX }),
+    ])
+    .unwrap();
+
+    let mut fonts = Collection::new();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    tree.present(&mut fonts, &mut atlas, &icons);
+
+    let frame_quads: Vec<_> = tree
+        .drawn
+        .quads
+        .iter()
+        .enumerate()
+        .filter(|(_, q)| q.kind == PaintKind::Image as u32)
+        .collect();
+    assert_eq!(
+        frame_quads.len(),
+        1,
+        "hollow 9-slice direct frame must emit 1 GPU nine-slice Image quad, got {}",
+        frame_quads.len()
+    );
+    assert_eq!(
+        frame_quads[0].1.b & og_draw::paint::IMAGE_FILL,
+        0,
+        "hollow direct frame (fill:false) must not set IMAGE_FILL flag"
+    );
+
+    let bg_solid = tree
+        .drawn
+        .quads
+        .iter()
+        .enumerate()
+        .find(|(_, q)| q.kind == PaintKind::Solid as u32 && (q.rect[2] - 180.0).abs() < 1.0)
+        .expect("fillInset background solid quad [10, 6, 180, 68]");
+    assert!(
+        (bg_solid.1.rect[0] - 10.0).abs() < 0.5 && (bg_solid.1.rect[1] - 6.0).abs() < 0.5,
+        "fillInset failed: {:?}",
+        bg_solid.1.rect
+    );
+
+    let child_solid = tree
+        .drawn
+        .quads
+        .iter()
+        .enumerate()
+        .find(|(_, q)| q.kind == PaintKind::Solid as u32 && (q.rect[2] - 160.0).abs() < 1.0)
+        .expect("contentInset child solid quad [20, 12, 160, 56]");
+    assert!(
+        (child_solid.1.rect[0] - 20.0).abs() < 0.5 && (child_solid.1.rect[1] - 12.0).abs() < 0.5,
+        "contentInset failed: {:?}",
+        child_solid.1.rect
+    );
+    assert!(
+        frame_quads[0].0 > child_solid.0,
+        "hollow direct frame (fill:false) must default to Over layer and emit after child ({} <= {})",
+        frame_quads[0].0,
+        child_solid.0
+    );
+}

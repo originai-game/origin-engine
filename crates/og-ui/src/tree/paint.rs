@@ -81,6 +81,8 @@ pub(crate) struct ImageProps {
     pub(crate) wipe: Option<f32>,
     pub(crate) wipe_start: Option<f32>,
     pub(crate) wipe_ccw: Option<bool>,
+    /// Direct `<View frame={{ ... }} />` nine-slice / three-slice override.
+    pub(crate) frame: Option<crate::record::Slice>,
 }
 
 impl ImageProps {
@@ -94,7 +96,11 @@ impl ImageProps {
     ) -> crate::record::Slice {
         let mut im = *base;
         if !self.handle.is_nan() {
-            (im.texture, im.size) = textures.map_or((0, [0.0; 2]), |f| f(self.handle));
+            let (slot, sz) = textures.map_or((0, [0.0; 2]), |f| f(self.handle));
+            im.texture = slot;
+            if sz[0] > 0.0 && sz[1] > 0.0 {
+                im.size = sz;
+            }
         }
         im.wipe_start = self.wipe_start.unwrap_or(im.wipe_start);
         im.wipe_ccw = self.wipe_ccw.unwrap_or(im.wipe_ccw);
@@ -521,9 +527,10 @@ impl Tree {
             // close enclosing groups in strict inner-to-outer LIFO order so an
             // element's Over bezel always stays inside its own PaintGroup.
             loop {
-                let flush_over = over_frames
-                    .last()
-                    .is_some_and(|f| !descends(&self.els, e as u32, f.e));
+                let flush_over = over_frames.last().is_some_and(|f| {
+                    !descends(&self.els, e as u32, f.e)
+                        || escapes_over_frame(&self.els, e as u32, f.e)
+                });
                 let close_open = open
                     .last()
                     .is_some_and(|o| !descends(&self.els, e as u32, o.e));
@@ -3070,6 +3077,6 @@ mod geom;
 mod retable;
 mod shared;
 use geom::*;
-pub(super) use geom::{affine, descends, radii};
+pub(super) use geom::{affine, descends, escapes_over_frame, radii};
 pub(super) use retable::Placed;
 pub use shared::{PaintGeometry, PaintTables, SharedPaint};

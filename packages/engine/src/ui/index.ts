@@ -16,8 +16,8 @@ export { batch, createContext, createEffect, createMemo, createRenderEffect, cre
 export { merge } from "./rt.ts";
 export { useClock, useRead, useRecord, useResource, useWorld, type RecordTarget } from "./reactive.ts";
 export type { Accessor, Context, Signal } from "./signals.ts";
-import type { HostProps, PackComponent, PackSlot, PackVariant, UiChild, UiNode } from "./types.ts";
-export type { HostProps, PackComponent, PackSlot, PackVariant, UiChild, UiEvent, UiMaterialBinding, UiNode } from "./types.ts";
+import type { HostProps, PackComponent, PackSlot, PackVariant, UiChild, UiFrame, UiNode } from "./types.ts";
+export type { HostProps, PackComponent, PackSlot, PackVariant, UiChild, UiEvent, UiFrame, UiMaterialBinding, UiNode } from "./types.ts";
 export {
   createUiTimeline,
   type UiEaseFn,

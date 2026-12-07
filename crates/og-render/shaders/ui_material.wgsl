@@ -251,5 +251,5 @@ fn fs_paint_material(in: MaterialVertex) -> @location(0) vec4<f32> {
   m.time = layer_params.info.z;
   let c = material(m, material_params());
   let alpha = clamp(c.a, 0.0, 1.0);
-  return vec4<f32>(srgb_encode(c.rgb) * alpha, alpha);
+  return vec4<f32>(srgb_encode(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0))) * alpha, alpha);
 }

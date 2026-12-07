@@ -69,10 +69,38 @@ export interface UiEvent {
 
 type Handler = ((e: UiEvent) => void) | undefined;
 
+/** Direct nine-slice / three-slice frame applied to a `<View>` without a theme pack slot. */
+export interface UiFrame {
+  /** Texture handle (or asset id string, resolved on mount). */
+  src: number | string;
+  /** Slice insets in texture pixels: uniform, `[vertical, horizontal]`, or `[top, right, bottom, left]`. */
+  slice: number | readonly [number, number] | readonly [number, number, number, number];
+  /** Rendered border widths in CSS px (defaults to `slice`). */
+  width?: number | readonly [number, number] | readonly [number, number, number, number] | undefined;
+  /** Whether to draw the center slice (default `false` for hollow bezels). */
+  fill?: boolean | undefined;
+  /** Tile edges and center instead of stretching (default `false`). */
+  tile?: boolean | undefined;
+  /** Tint the frame with the element's ink color (default `false`). */
+  tint?: boolean | undefined;
+  /** Mapping mode: `"nine"` (default), `"three-center"`, or `"stretch"`. */
+  mode?: "nine" | "three-center" | "stretch" | undefined;
+  /** Paint layer relative to children: `"over"` (default for hollow `nine`) or `"under"`. */
+  layer?: "under" | "over" | undefined;
+  /** Minimum safe content inset enforced on layout padding (CSS px; defaults to `width`). */
+  contentInset?: number | readonly [number, number] | readonly [number, number, number, number] | undefined;
+  /** Visual background/clip inset inside carved outer corners (CSS px). */
+  fillInset?: number | readonly [number, number] | readonly [number, number, number, number] | undefined;
+  /** Center medallion width in texture pixels for `"three-center"` mode. */
+  centerWidth?: number | undefined;
+}
+
 /** What every host element takes. Every optional prop also takes `undefined`. */
 export interface HostProps {
   /** Its classes: utilities (`flex gap-2 text-ink`) and pack slots (`packClass`). `og check` reports one the engine does not know. */
   class?: string | undefined;
+  /** Direct nine-slice / three-slice frame box model on this element. */
+  frame?: UiFrame | null | undefined;
   /** A custom UI material (`og.load.uiMaterial`) drawn as its box's fill, with its parameters. */
   material?: UiMaterialBinding | undefined;
   /** Classes by name, each on while its value is true. */

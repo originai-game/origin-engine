@@ -24,16 +24,10 @@ pub(in crate::tree) const INTERACTION: [u16; 13] = [
     INVALID,
 ];
 
-/// The states an element's classes read. The control the keys or a pad
-/// hold is lit as the pointer lights one: `hover:` (and its group's
-/// `group-hover:`) reads on it, so a pad's selection lifts and glows as a
-/// mouse's does. A disabled control is not lit.
+/// The states an element's classes read directly (without silently
+/// conflating keyboard `FOCUS_VISIBLE` with pointer `HOVERED`).
 pub(in crate::tree) fn lit(states: u16) -> u16 {
-    if states & FOCUS_VISIBLE != 0 && states & DISABLED == 0 {
-        states | HOVERED
-    } else {
-        states
-    }
+    states
 }
 
 /// The states a group's descendants read (`group-hover:`,
@@ -536,75 +530,27 @@ impl Tree {
         }
     }
 
-    /// `e` is a `focusCursor` row or inside one.
-    fn in_cursor(&self, mut e: u32) -> bool {
-        while e != NONE {
-            if self.input.per(e).is_some_and(|p| p.cursor) {
-                return true;
-            }
-            e = self.els[e as usize].parent;
-        }
-        false
-    }
-
     pub(in crate::tree) fn restyle(&mut self, e: u32) {
         let class = self.els[e as usize].class;
         let states = lit(self.input.per(e).map_or(0, |p| p.states));
         let data = self.els[e as usize].data;
         let mut record = self.classes.record(class, states, data).clone();
-        // The focus ring every control shows while the keyboard or a pad
-        // has it, as a browser's `:focus-visible { outline: auto }` does:
-        // the pack's `Focus.ring`, unless the element's own classes style
-        // its focus (they read `focus-visible:`) or draw an outline.
-        // (An entry that reads a combination of states tracks them all, so
-        // whether focus-visible changes its record is asked directly.)
-        if states & FOCUS_VISIBLE != 0
-            && record.skin.outline.width == 0.0
-            && *self.classes.record(class, states & !FOCUS_VISIBLE, data) == record
-        {
-            let ring = self.classes.get("@Focus.ring", "");
-            record.skin.outline = self.classes.record(ring, 0, 0).skin.outline;
+        if let Some(im) = self.els[e as usize].image.as_ref() {
+            if let Some(frame) = im.frame {
+                record.skin.image = frame;
+            }
+            if let Some(w) = im.wipe {
+                record.skin.image.wipe = w;
+            }
         }
-        // Inside a `focusCursor` row the cursor behind the row is the one
-        // mark of the focus: the control draws no ring of its own.
-        if states & FOCUS_VISIBLE != 0 && self.in_cursor(e) {
-            record.skin.outline = Default::default();
-        }
-        if let Some(w) = self.els[e as usize].image.as_ref().and_then(|im| im.wipe) {
-            record.skin.image.wipe = w;
-        }
-        // The press every control that answers one shows, as a game's
-        // buttons squash under a finger: the pack's `Press.feedback`, its
-        // pose under `active:` laid over the element's own transform and
-        // its transform's curve kept up and down (in on its `active:`
-        // curve, back on its spring), unless the element's own classes
-        // move it under a press. A disabled control and a press catcher
-        // (a screen's "tap to start") stay still.
+        // Only treat the element as squashing under a press when its own
+        // `active:` classes explicitly transform it (no silent @Press.feedback
+        // or @Focus.ring auto-injection).
         let mut squash = false;
         if self.presses(e) {
             let own_press = |c: &mut Classes, s: u16| c.record(class, s, data).skin.transform;
-            let own = own_press(&mut self.classes, states | PRESSED)
+            squash = own_press(&mut self.classes, states | PRESSED)
                 != own_press(&mut self.classes, states & !PRESSED);
-            let press = self.classes.get("@Press.feedback", "");
-            let p = self
-                .classes
-                .record(press, states | PRESSED, 0)
-                .skin
-                .transform;
-            squash = own || !p.is_identity();
-            if !own && states & DISABLED == 0 && !self.catcher(e) {
-                let p = self.classes.record(press, states & PRESSED, 0).clone();
-                if p.motion.props & crate::motion::TRANSFORM != 0 {
-                    record.motion.transform = Some((p.motion.ease, p.motion.duration));
-                }
-                let t = &mut record.skin.transform;
-                let s = p.skin.transform.scale;
-                t.scale = [t.scale[0] * s[0], t.scale[1] * s[1]];
-                t.translate = [
-                    t.translate[0] + p.skin.transform.translate[0],
-                    t.translate[1] + p.skin.transform.translate[1],
-                ];
-            }
         }
         self.els[e as usize].squash = squash;
         let record = &record;

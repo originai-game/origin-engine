@@ -688,6 +688,118 @@ impl Tree {
         self.paint = true;
     }
 
+    /// Direct `<View frame={{ ... }} />` prop: parses JSON nine-slice / three-slice
+    /// parameters directly onto the element without requiring a pack `nine-*` slot.
+    fn set_frame(&mut self, e: u32, value: &str) {
+        fn parse_insets(v: &serde_json::Value) -> Option<[f32; 4]> {
+            if let Some(n) = v.as_f64() {
+                let f = n as f32;
+                return Some([f, f, f, f]);
+            }
+            let arr = v.as_array()?;
+            match arr.len() {
+                1 => {
+                    let f = arr[0].as_f64()? as f32;
+                    Some([f, f, f, f])
+                }
+                2 => {
+                    let v = arr[0].as_f64()? as f32;
+                    let h = arr[1].as_f64()? as f32;
+                    Some([v, h, v, h])
+                }
+                4 => Some([
+                    arr[0].as_f64()? as f32,
+                    arr[1].as_f64()? as f32,
+                    arr[2].as_f64()? as f32,
+                    arr[3].as_f64()? as f32,
+                ]),
+                _ => None,
+            }
+        }
+
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            if let Some(props) = self.els[e as usize].image.as_deref_mut() {
+                props.frame = None;
+                props.handle = f64::NAN;
+            }
+            self.restyle(e);
+            return;
+        }
+        let Ok(obj) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            return;
+        };
+        let handle = obj
+            .get("src")
+            .and_then(|v| {
+                v.as_f64()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+            })
+            .unwrap_or(f64::NAN);
+        let slice_insets = obj.get("slice").and_then(parse_insets).unwrap_or([0.0; 4]);
+        let width_insets = obj.get("width").and_then(parse_insets).unwrap_or([0.0; 4]);
+        let fill = obj.get("fill").and_then(|v| v.as_bool()).unwrap_or(false);
+        let tile = obj.get("tile").and_then(|v| v.as_bool()).unwrap_or(false);
+        let tint = if obj.get("tint").and_then(|v| v.as_bool()).unwrap_or(false) {
+            crate::record::Tint::Ink
+        } else {
+            crate::record::Tint::Own
+        };
+        let mode = match obj.get("mode").and_then(|v| v.as_str()) {
+            Some("three-center") => crate::pack::FrameMode::ThreeCenter,
+            Some("stretch") => crate::pack::FrameMode::Stretch,
+            _ => crate::pack::FrameMode::Nine,
+        };
+        let layer = match obj.get("layer").and_then(|v| v.as_str()) {
+            Some("under") => crate::pack::FrameLayer::Under,
+            Some("over") => crate::pack::FrameLayer::Over,
+            _ if !fill && mode == crate::pack::FrameMode::Nine => crate::pack::FrameLayer::Over,
+            _ => crate::pack::FrameLayer::Under,
+        };
+        let content_inset = obj
+            .get("contentInset")
+            .and_then(parse_insets)
+            .unwrap_or(width_insets);
+        let fill_inset = obj
+            .get("fillInset")
+            .and_then(parse_insets)
+            .unwrap_or([0.0; 4]);
+        let center_width = obj
+            .get("centerWidth")
+            .and_then(|v| v.as_f64())
+            .map(|n| n as f32)
+            .unwrap_or(0.0);
+
+        let frame = crate::record::Slice {
+            texture: 0,
+            uv: [0.0, 0.0, 1.0, 1.0],
+            slice: slice_insets,
+            width: width_insets,
+            fill,
+            tile,
+            tint,
+            wipe: 1.0,
+            wipe_start: 0.0,
+            wipe_ccw: false,
+            size: [0.0; 2],
+            mode,
+            layer,
+            content_inset,
+            fill_inset,
+            center_width,
+        };
+
+        let props = self.els[e as usize].image.get_or_insert_with(|| {
+            Box::new(ImageProps {
+                handle: f64::NAN,
+                ..Default::default()
+            })
+        });
+        props.handle = handle;
+        props.frame = Some(frame);
+        self.restyle(e);
+    }
+
     /// The surface's size changed: the next frame lays out and paints
     /// again. A record that depends on the size class is the resolver's,
     /// which the host replaces when the class moves.

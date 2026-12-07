@@ -145,6 +145,19 @@ pub(in crate::tree) fn descends(els: &[El], e: u32, a: u32) -> bool {
     false
 }
 
+/// Whether arena descendant `e` of `a` sits in a positive `z-index` layer
+/// strictly below `a`, so it escapes above `a`'s deferred `FrameLayer::Over` bezel.
+pub(in crate::tree) fn escapes_over_frame(els: &[El], e: u32, a: u32) -> bool {
+    let mut c = e;
+    while c != NONE && c != a {
+        if els[c as usize].record.z_index.is_some_and(|z| z > 0) {
+            return true;
+        }
+        c = els[c as usize].arena_parent;
+    }
+    false
+}
+
 /// Ends group `o` once everything it holds has painted: its composite
 /// covers the screen box of what it holds (each quad's reach, through its
 /// transform, inside its clip) grown by its effects' reach (through its
