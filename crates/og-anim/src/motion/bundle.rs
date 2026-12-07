@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 
+use safetensors::{Dtype, SafeTensorError, SafeTensors};
 use serde::Deserialize;
 
 /// Architecture of the student pose model.
@@ -95,13 +96,6 @@ impl std::fmt::Display for BundleError {
 
 impl std::error::Error for BundleError {}
 
-#[derive(Deserialize)]
-struct Entry {
-    dtype: String,
-    shape: Vec<u64>,
-    data_offsets: [u64; 2],
-}
-
 pub use og_core::half::f16_to_f32;
 
 impl Bundle {
@@ -170,6 +164,29 @@ impl Bundle {
     }
 }
 
+fn map_safetensor_error(err: SafeTensorError) -> BundleError {
+    match err {
+        SafeTensorError::HeaderTooSmall
+        | SafeTensorError::HeaderTooLarge
+        | SafeTensorError::InvalidHeaderLength
+        | SafeTensorError::InvalidOffset(_)
+        | SafeTensorError::TensorInvalidInfo
+        | SafeTensorError::MetadataIncompleteBuffer
+        | SafeTensorError::ValidationOverflow
+        | SafeTensorError::MisalignedSlice => BundleError::Truncated,
+        SafeTensorError::InvalidHeaderDeserialization(e)
+            if e.to_string().contains("expected usize") =>
+        {
+            BundleError::Truncated
+        }
+        SafeTensorError::InvalidHeader(e) => BundleError::Header(e.to_string()),
+        SafeTensorError::InvalidHeaderDeserialization(e) | SafeTensorError::JsonError(e) => {
+            BundleError::Header(e.to_string())
+        }
+        other => BundleError::Header(other.to_string()),
+    }
+}
+
 /// Every tensor of a safetensors file as f32 (F32, F16 or I32 on disk) and
 /// its metadata: what [`Bundle::from_safetensors`] reads, and what tools read
 /// case files with.
@@ -177,85 +194,51 @@ impl Bundle {
 pub fn read_safetensors(
     bytes: &[u8],
 ) -> Result<(HashMap<String, Tensor>, HashMap<String, String>), BundleError> {
-    let header_len_u64 = u64::from_le_bytes(
-        bytes
-            .get(..8)
-            .ok_or(BundleError::Truncated)?
-            .try_into()
-            .unwrap(),
-    );
-    let header_len = usize::try_from(header_len_u64).map_err(|_| BundleError::Truncated)?;
-    let header_end = 8usize
+    let (header_len, meta) = SafeTensors::read_metadata(bytes).map_err(map_safetensor_error)?;
+    let data_start = 8usize
         .checked_add(header_len)
         .ok_or(BundleError::Truncated)?;
-    let header = bytes.get(8..header_end).ok_or(BundleError::Truncated)?;
-    let data = bytes.get(header_end..).ok_or(BundleError::Truncated)?;
-    let mut header: HashMap<String, serde_json::Value> =
-        serde_json::from_slice(header).map_err(|e| BundleError::Header(e.to_string()))?;
-    let metadata: HashMap<String, String> = match header.remove("__metadata__") {
-        Some(m) => serde_json::from_value(m).map_err(|e| BundleError::Header(e.to_string()))?,
-        None => HashMap::new(),
-    };
-    let mut tensors = HashMap::with_capacity(header.len());
-    for (name, value) in header {
-        let entry: Entry = serde_json::from_value(value)
-            .map_err(|e| BundleError::Header(format!("{name}: {e}")))?;
-        let start = usize::try_from(entry.data_offsets[0]).map_err(|_| BundleError::Truncated)?;
-        let end = usize::try_from(entry.data_offsets[1]).map_err(|_| BundleError::Truncated)?;
-        if start > end || end > data.len() {
-            return Err(BundleError::Truncated);
-        }
-        let shape: Vec<usize> = entry
-            .shape
-            .iter()
-            .map(|&d| usize::try_from(d).map_err(|_| BundleError::Truncated))
-            .collect::<Result<_, _>>()?;
-        let elem_count = shape
-            .iter()
-            .try_fold(1usize, |acc, &d| acc.checked_mul(d))
-            .ok_or(BundleError::Truncated)?;
-        let elem_bytes = match entry.dtype.as_str() {
-            "F32" | "I32" => 4usize,
-            "F16" => 2usize,
-            other => {
-                return Err(BundleError::Dtype {
-                    name,
-                    dtype: other.into(),
-                });
-            }
-        };
-        let expected_bytes = elem_count
-            .checked_mul(elem_bytes)
-            .ok_or(BundleError::Truncated)?;
+    let data = bytes.get(data_start..).ok_or(BundleError::Truncated)?;
+    let metadata: HashMap<String, String> = meta
+        .metadata()
+        .as_ref()
+        .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default();
+    let infos = meta.tensors();
+    let mut tensors = HashMap::with_capacity(infos.len());
+    for (name, info) in infos {
+        let (start, end) = info.data_offsets;
         let raw = data.get(start..end).ok_or(BundleError::Truncated)?;
-        if raw.len() != expected_bytes {
-            return Err(BundleError::Truncated);
-        }
-        let values: Vec<f32> = match entry.dtype.as_str() {
-            "F32" => raw
+        let values: Vec<f32> = match info.dtype {
+            Dtype::F32 => raw
                 .as_chunks::<4>()
                 .0
                 .iter()
                 .map(|c| f32::from_le_bytes(*c))
                 .collect(),
-            "F16" => raw
+            Dtype::F16 => raw
                 .as_chunks::<2>()
                 .0
                 .iter()
                 .map(|c| f16_to_f32(u16::from_le_bytes(*c)))
                 .collect(),
-            "I32" => raw
+            Dtype::I32 => raw
                 .as_chunks::<4>()
                 .0
                 .iter()
                 .map(|c| i32::from_le_bytes(*c) as f32)
                 .collect(),
-            _ => unreachable!("checked above"),
+            other => {
+                return Err(BundleError::Dtype {
+                    name,
+                    dtype: format!("{other:?}"),
+                });
+            }
         };
         tensors.insert(
             name,
             Tensor {
-                shape,
+                shape: info.shape.clone(),
                 data: values,
             },
         );

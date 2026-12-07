@@ -7,7 +7,7 @@ use crate::command::{
     Command, FLAG_LOOP, FLAG_PRESENTATION, FLAG_SPATIAL, Op, TickPacket, encode, fx,
 };
 use crate::play_at::PlayAtDesc;
-use crate::rt::{AtomicMixStats, AudioRtBus, BusMeterSnapshot};
+use crate::rt::{AtomicMixStats, AudioSimTx, BusMeterSnapshot};
 use crate::schema::{
     Audio, AudioBusFx, AudioBusNode, AudioEvent, AudioEventVoice, AudioListener, AudioMix,
     AudioPlayback, AudioSnapshot, AudioSource, AudioStream, BUS_COUNT, CameraPose, GRAPH_LEN,
@@ -86,10 +86,10 @@ struct LinkState {
     /// multiplied by AudioSnapshot gains). Presentation-only: never enters AudioStream
     /// or world_hash.
     local_bus_sent: [f32; BUS_COUNT],
-    /// Optional lock-free RT bus for native `DeviceSink`: when set, `publish`
-    /// pushes packets directly into `rt_bus.sim_to_rt` so the audio callback
+    /// Optional lock-free RT sender for native `DeviceSink`: when set, `publish`
+    /// pushes packets directly into `sim_to_rt` so the audio callback
     /// never locks `LinkState`.
-    rt_bus: Option<Arc<AudioRtBus>>,
+    rt_tx: Option<AudioSimTx>,
     /// Deterministic fire-and-forget spatial one-shots queued via `og.audio.playAt`
     /// during the current tick and consumed by `og.audio` into the hashed command stream.
     play_at_queue: Vec<PlayAtDesc>,
@@ -253,15 +253,15 @@ impl AudioLink {
         self.atomic_stats.clone()
     }
 
-    /// Attaches a lock-free [`AudioRtBus`] for real-time audio hardware callbacks.
-    pub fn attach_rt(&self, rt_bus: Arc<AudioRtBus>) {
+    /// Attaches a lock-free [`AudioSimTx`] for real-time audio hardware callbacks.
+    pub fn attach_rt(&self, rt_tx: AudioSimTx) {
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.attached = true;
         s.capture = false;
         s.resync = true;
         s.local_bus_sent = [-1.0; BUS_COUNT];
         s.packets.clear();
-        s.rt_bus = Some(rt_bus);
+        s.rt_tx = Some(rt_tx);
     }
 
     /// Starts queueing packets for a sink. The next tick sends a resync
@@ -289,7 +289,7 @@ impl AudioLink {
         s.attached = false;
         s.packets.clear();
         s.feedback.clear();
-        s.rt_bus = None;
+        s.rt_tx = None;
     }
 
     pub fn attached(&self) -> bool {
@@ -462,9 +462,8 @@ impl AudioLink {
         if packet.commands.is_empty() && packet.live.is_none() {
             return;
         }
-        if let Some(rt_bus) = &s.rt_bus {
-            if rt_bus.sim_to_rt.try_push(packet).is_err() {
-                rt_bus.dropped_rt.fetch_add(1, Ordering::Relaxed);
+        if let Some(rt_tx) = &mut s.rt_tx {
+            if rt_tx.try_push(packet).is_err() {
                 s.dropped += 1;
                 s.resync = true;
             }

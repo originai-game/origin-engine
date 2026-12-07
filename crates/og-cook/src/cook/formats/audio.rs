@@ -519,33 +519,7 @@ pub fn encode_opus_blocks(
     })
 }
 
-/// sin(πt), from a Taylor series after reducing t to [-½, ½] (no libm, so
-/// the resampler's kernel is the same on every host).
-fn sin_pi(t: f64) -> f64 {
-    let n = t.round();
-    let x = std::f64::consts::PI * (t - n);
-    let x2 = x * x;
-    let (mut term, mut sum) = (x, x);
-    for k in 1..14 {
-        term *= -x2 / ((2 * k) as f64 * (2 * k + 1) as f64);
-        sum += term;
-    }
-    if (n as i64) % 2 == 0 { sum } else { -sum }
-}
-
-/// The modified Bessel function I0, by its power series.
-fn bessel_i0(x: f64) -> f64 {
-    let (mut term, mut sum) = (1.0f64, 1.0f64);
-    let q = x * x / 4.0;
-    for k in 1..80 {
-        term *= q / (k * k) as f64;
-        sum += term;
-        if term < sum * 1e-17 {
-            break;
-        }
-    }
-    sum
-}
+use og_audio::resample::{bessel_i0, sin_pi};
 
 /// Resamples interleaved PCM from `from` Hz to `to` Hz: a polyphase
 /// Kaiser-windowed sinc (β 8.6, 16 zero crossings each side of the lower

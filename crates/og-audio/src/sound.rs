@@ -1226,16 +1226,22 @@ pub(crate) struct Reader {
     /// frames (0: none) and its slot, so the next frame in it is read
     /// without finding its block again.
     hot: (u64, u64, usize),
-    /// When `Some`, the reader operates in strict RT-safe mode: cache misses
+    /// When `true`, the reader operates in strict RT-safe mode: cache misses
     /// never perform synchronous decode or `ChunkLoader` I/O and instead push
-    /// a non-blocking request onto `rt_to_decode`.
-    rt_bus: Option<Arc<crate::rt::AudioRtBus>>,
+    /// a non-blocking request onto the RT decode producer.
+    rt_mode: bool,
+}
+
+/// Borrowed non-blocking decode producer passed into [`Reader`] during RT renders.
+pub(crate) struct RtDecodeTx<'a> {
+    pub tx: &'a mut rtrb::Producer<crate::rt::DecodeRequest>,
+    pub dropped: &'a std::sync::atomic::AtomicU64,
 }
 
 const SCALE: f32 = 1.0 / 32768.0;
 
 impl Reader {
-    pub fn with_rt(data: Arc<SoundData>, rt_bus: Option<Arc<crate::rt::AudioRtBus>>) -> Reader {
+    pub fn with_rt(data: Arc<SoundData>, rt_mode: bool) -> Reader {
         Reader {
             block: data.block_len(),
             data,
@@ -1243,13 +1249,13 @@ impl Reader {
             evict: 0,
             held: [None, None],
             hot: (0, 0, 0),
-            rt_bus,
+            rt_mode,
         }
     }
 
     /// Frame `i` as (left, right); past the end is silence.
     #[inline]
-    pub fn frame(&mut self, i: u64) -> (f32, f32) {
+    pub(crate) fn frame(&mut self, i: u64, rt_decode: Option<&mut RtDecodeTx<'_>>) -> (f32, f32) {
         let ch = self.data.channels;
         if i >= self.data.frames {
             return (0.0, 0.0);
@@ -1268,7 +1274,7 @@ impl Reader {
                     self.data = real.clone();
                     self.slots = [None, None];
                     self.hot = (0, 0, 0);
-                    return self.frame(i);
+                    return self.frame(i, rt_decode);
                 }
                 None => return (0.0, 0.0),
             },
@@ -1280,7 +1286,7 @@ impl Reader {
                 } else if self.slots[1].as_ref().is_some_and(|s| s.0 == k) {
                     1
                 } else {
-                    let Some(decoded) = self.load(k) else {
+                    let Some(decoded) = self.load(k, rt_decode) else {
                         // A chunk not resident yet plays silence, and is
                         // looked for again on the next frame.
                         return (0.0, 0.0);
@@ -1303,8 +1309,14 @@ impl Reader {
     /// in the same block (decoded or resident), up to `max` in all, each
     /// into `push`; the frames read (at least 1).
     #[inline]
-    pub fn frames(&mut self, i: u64, max: u64, mut push: impl FnMut((f32, f32))) -> u64 {
-        push(self.frame(i));
+    pub(crate) fn frames(
+        &mut self,
+        i: u64,
+        max: u64,
+        rt_decode: Option<&mut RtDecodeTx<'_>>,
+        mut push: impl FnMut((f32, f32)),
+    ) -> u64 {
+        push(self.frame(i, rt_decode));
         let ch = self.data.channels;
         let (buf, lo, len): (&[i16], u64, u64) = match &self.data.storage {
             Storage::Resident(s) => (s, 0, self.data.frames),
@@ -1339,25 +1351,26 @@ impl Reader {
     }
 
     /// QOA/Opus block `k`: decoded beside the tick, or (a miss) decoded here
-    /// in driven mode; in RT mode (`rt_bus.is_some()`), never blocks or decodes
+    /// in driven mode; in RT mode (`rt_mode`), never blocks or decodes
     /// synchronously — posts a lock-free `DecodeRequest` to the background
     /// worker and returns `None` (silence) until resident.
-    fn load(&mut self, k: usize) -> Option<Arc<[i16]>> {
+    fn load(&mut self, k: usize, rt_decode: Option<&mut RtDecodeTx<'_>>) -> Option<Arc<[i16]>> {
         let cache = self.data.cache.as_ref();
-        if let Some(bus) = &self.rt_bus {
+        if self.rt_mode {
             if let Some(hit) = cache.and_then(|c| c.try_get(k)) {
                 let _ = self.hold_chunk_rt(k);
                 return Some(hit);
             }
-            if bus
-                .rt_to_decode
-                .try_push(crate::rt::DecodeRequest {
-                    sound: self.data.clone(),
-                    block: k,
-                })
-                .is_err()
+            if let Some(rt) = rt_decode
+                && rt
+                    .tx
+                    .push(crate::rt::DecodeRequest {
+                        sound: self.data.clone(),
+                        block: k,
+                    })
+                    .is_err()
             {
-                bus.dropped_decode
+                rt.dropped
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
             return None;

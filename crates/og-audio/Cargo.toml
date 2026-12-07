@@ -19,6 +19,8 @@ og-ecs = { path = "../og-ecs" }
 # Opus sounds' blocks decode with og-bundle's `src/opus.rs`, compiled here
 # by path (`og_audio::opus`), over this codec (pure Rust, no dependencies).
 opus-pure = { workspace = true }
+# Lock-free wait-free SPSC ring buffers for RT-safe audio callbacks (zero unsafe here).
+rtrb = "0.4.1"
 
 # The default output device through cpal (src/device.rs), for native hosts.
 cpal = { version = "0.17.1", optional = true }

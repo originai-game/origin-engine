@@ -111,7 +111,7 @@ impl<'a> Tree<'a> {
         // The boxes only prune; they are widened so that rounding in the
         // slab test never drops a crossing the exact test would find.
         let pad = |n: &Node| (n.max - n.min).max_element() * 1e-9 + 1e-12;
-        let mut stack = vec![0u32];
+        let mut stack = SmallStack::with_root();
         while let Some(k) = stack.pop() {
             let n = &self.nodes[k as usize];
             let e = pad(n);
@@ -137,7 +137,7 @@ impl<'a> Tree<'a> {
     pub fn nearest(&self, p: DVec3, limit: f64) -> Option<(u32, DVec3, f64)> {
         let mut best: Option<(u32, DVec3, f64)> = None;
         let mut bound = limit * limit;
-        let mut stack = vec![0u32];
+        let mut stack = SmallStack::with_root();
         while let Some(k) = stack.pop() {
             let n = &self.nodes[k as usize];
             if box_dist2(p, n.min, n.max) > bound {
@@ -171,6 +171,48 @@ impl<'a> Tree<'a> {
             }
         }
         best
+    }
+}
+
+/// Inline stack for BVH traversal (avoids per-query heap allocation up to depth 64).
+struct SmallStack {
+    inline: [u32; 64],
+    len: usize,
+    overflow: Vec<u32>,
+}
+
+impl SmallStack {
+    #[inline]
+    fn with_root() -> Self {
+        let mut inline = [0u32; 64];
+        inline[0] = 0;
+        Self {
+            inline,
+            len: 1,
+            overflow: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, v: u32) {
+        if self.len < self.inline.len() {
+            self.inline[self.len] = v;
+            self.len += 1;
+        } else {
+            self.overflow.push(v);
+        }
+    }
+
+    #[inline]
+    fn pop(&mut self) -> Option<u32> {
+        if let Some(v) = self.overflow.pop() {
+            Some(v)
+        } else if self.len > 0 {
+            self.len -= 1;
+            Some(self.inline[self.len])
+        } else {
+            None
+        }
     }
 }
 

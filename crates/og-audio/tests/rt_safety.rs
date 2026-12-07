@@ -119,16 +119,16 @@ fn rt_callback_1000_iterations_zero_alloc_zero_lock() {
         },))
         .unwrap();
 
-    let rt_bus = Arc::new(AudioRtBus::with_stats(link.atomic_stats()));
+    let (sim_tx, rt_ep, _decode_ep, _telemetry) = AudioRtBus::split(link.atomic_stats());
     let mut mixer = Mixer::for_rt(
         &link,
         48_000,
         Clock::Free {
             latency_frames: 512,
         },
-        rt_bus.clone(),
+        rt_ep,
     );
-    link.attach_rt(rt_bus.clone());
+    link.attach_rt(sim_tx);
 
     // Step initial ticks so voices start and enter steady-state RT rendering.
     world.step().unwrap();

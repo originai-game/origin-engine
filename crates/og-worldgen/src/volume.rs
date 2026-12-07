@@ -95,15 +95,7 @@ enum Op {
     Add,
 }
 
-/// The polynomial smooth minimum over `k` metres (Quilez 2013). It is
-/// exactly `min(a, b)` where the two differ by `k` or more.
-fn smin(a: f64, b: f64, k: f64) -> f64 {
-    if k <= 0.0 {
-        return a.min(b);
-    }
-    let h = (k - (a - b).abs()).max(0.0) / k;
-    a.min(b) - h * h * k * 0.25
-}
+use og_core::marching_tets::{KUHN_TETS, partition_tet, smin};
 
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -539,17 +531,6 @@ pub struct Surface {
     pub holes: Field<u8>,
 }
 
-/// The six tetrahedra of the Kuhn split of a voxel, by corner (bit 0: +x,
-/// bit 1: +y, bit 2: +z), each running from corner 0 to corner 7.
-const KUHN: [[usize; 4]; 6] = [
-    [0, 1, 3, 7],
-    [0, 1, 5, 7],
-    [0, 2, 3, 7],
-    [0, 2, 6, 7],
-    [0, 4, 5, 7],
-    [0, 4, 6, 7],
-];
-
 /// The edge directions of the Kuhn split, by the corner bits they add.
 fn direction(bits: usize) -> u64 {
     match bits {
@@ -657,9 +638,10 @@ pub fn extract(d: &Density, emit: Region) -> Surface {
                 if !cut && !at.iter().any(|&a| modified(a)) {
                     continue;
                 }
-                for tet in KUHN {
-                    let (rock, air): (Vec<usize>, Vec<usize>) =
-                        tet.iter().partition(|&&c| inside[c]);
+                for tet in KUHN_TETS {
+                    let part = partition_tet(tet, |c| inside[c]);
+                    let rock = part.inside();
+                    let air = part.outside();
                     if rock.is_empty() || air.is_empty() {
                         continue;
                     }
@@ -684,10 +666,11 @@ pub fn extract(d: &Density, emit: Region) -> Surface {
                             (positions.len() - 1) as u32
                         })
                     };
-                    let triangles: Vec<[u32; 3]> = match (rock.as_slice(), air.as_slice()) {
-                        ([a], [b, c, e]) | ([b, c, e], [a]) => {
-                            vec![[vertex(*a, *b), vertex(*a, *c), vertex(*a, *e)]]
-                        }
+                    let (tri_buf, tri_len): ([[u32; 3]; 2], usize) = match (rock, air) {
+                        ([a], [b, c, e]) | ([b, c, e], [a]) => (
+                            [[vertex(*a, *b), vertex(*a, *c), vertex(*a, *e)], [0; 3]],
+                            1,
+                        ),
                         ([a, b], [c, e]) => {
                             let (ac, ae, be, bc) = (
                                 vertex(*a, *c),
@@ -695,7 +678,7 @@ pub fn extract(d: &Density, emit: Region) -> Surface {
                                 vertex(*b, *e),
                                 vertex(*b, *c),
                             );
-                            vec![[ac, ae, be], [ac, be, bc]]
+                            ([[ac, ae, be], [ac, be, bc]], 2)
                         }
                         _ => unreachable!("a tetrahedron has four corners"),
                     };
@@ -711,8 +694,8 @@ pub fn extract(d: &Density, emit: Region) -> Surface {
                         }
                         m
                     };
-                    let out = sub(centre(&air), centre(&rock));
-                    for [a, b, c] in triangles {
+                    let out = sub(centre(air), centre(rock));
+                    for &[a, b, c] in &tri_buf[..tri_len] {
                         if a == b || b == c || a == c {
                             continue;
                         }

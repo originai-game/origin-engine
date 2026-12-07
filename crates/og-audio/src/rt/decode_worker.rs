@@ -1,11 +1,11 @@
 //! Dedicated background decode worker for RT-safe audio.
 //!
-//! Drains `AudioRtBus::rt_to_decode` off the real-time audio callback thread so
+//! Drains [`AudioDecodeEndpoints`] off the real-time audio callback thread so
 //! `ChunkLoader` file I/O and QOA/Opus decoding never block the hardware audio
 //! thread.
 #![allow(clippy::disallowed_methods)]
 
-use crate::rt::ring::{AudioRtBus, DecodeResponse};
+use crate::rt::ring::{AudioDecodeEndpoints, DecodeResponse};
 use og_core::hash::StableHasher;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,10 +23,10 @@ pub struct AudioDecodeWorker {
 }
 
 impl AudioDecodeWorker {
-    /// Spawns a background worker servicing `bus.rt_to_decode`.
-    pub fn spawn(bus: Arc<AudioRtBus>) -> Self {
+    /// Spawns a background worker servicing `endpoints.rt_to_decode`.
+    pub fn spawn(mut endpoints: AudioDecodeEndpoints) -> Self {
         #[cfg(target_arch = "wasm32")]
-        let _ = bus;
+        let _ = &mut endpoints;
         let stop = Arc::new(AtomicBool::new(false));
         #[cfg(not(target_arch = "wasm32"))]
         let handle = {
@@ -35,19 +35,7 @@ impl AudioDecodeWorker {
                 .name("og-audio-decode".into())
                 .spawn(move || {
                     while !stop_flag.load(Ordering::Acquire) {
-                        let mut worked = false;
-                        while let Some(req) = bus.rt_to_decode.try_pop() {
-                            worked = true;
-                            if let Some(samples) = req.sound.decode_block_off_rt(req.block) {
-                                let mut h = StableHasher::new();
-                                h.write(req.sound.id.as_bytes());
-                                let _ = bus.decode_to_rt.try_push(DecodeResponse {
-                                    sound_id_hash: h.finish(),
-                                    block: req.block,
-                                    samples,
-                                });
-                            }
-                        }
+                        let worked = Self::drain_once(&mut endpoints) > 0;
                         if !worked {
                             thread::sleep(Duration::from_millis(2));
                         }
@@ -64,13 +52,13 @@ impl AudioDecodeWorker {
 
     /// Processes all currently queued decode requests synchronously (useful on
     /// WASM and in deterministic unit tests).
-    pub fn drain_once(bus: &AudioRtBus) -> usize {
+    pub fn drain_once(endpoints: &mut AudioDecodeEndpoints) -> usize {
         let mut count = 0;
-        while let Some(req) = bus.rt_to_decode.try_pop() {
+        while let Ok(req) = endpoints.rt_to_decode.pop() {
             if let Some(samples) = req.sound.decode_block_off_rt(req.block) {
                 let mut h = StableHasher::new();
                 h.write(req.sound.id.as_bytes());
-                let _ = bus.decode_to_rt.try_push(DecodeResponse {
+                let _ = endpoints.decode_to_rt.push(DecodeResponse {
                     sound_id_hash: h.finish(),
                     block: req.block,
                     samples,

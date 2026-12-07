@@ -43,9 +43,9 @@ use crate::command::{Command, FLAG_PRESENTATION, Op, TickPacket, fx};
 use crate::dsp::{Band, Biquad, Compressor, Delay, Drive, Ducker, Hrtf, OnePole, Reverb};
 use crate::listen::Listen;
 use crate::resample::{History, Region};
-use crate::rt::{AtomicMixStats, AudioRtBus};
+use crate::rt::{AtomicMixStats, AudioRtEndpoints};
 use crate::schema::{BUS_COUNT, MAX_BUSES};
-use crate::sound::{Reader, SoundBank};
+use crate::sound::{Reader, RtDecodeTx, SoundBank};
 use crate::system::AudioLink;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -274,7 +274,12 @@ impl Voice {
 
     /// Adds this voice into `out` (interleaved stereo), resampling by the
     /// windowed sinc (`sinc`) or linearly; false once it is done.
-    fn render_add(&mut self, out: &mut [f32], sinc: bool) -> bool {
+    fn render_add(
+        &mut self,
+        out: &mut [f32],
+        sinc: bool,
+        mut rt_decode: Option<&mut RtDecodeTx<'_>>,
+    ) -> bool {
         let step = self.base_step * f64::from(self.pitch);
         let frames = out.len() / 2;
         let mut f = 0;
@@ -303,7 +308,8 @@ impl Voice {
                     continue;
                 }
             }
-            let (played, sounding) = self.play_add(&mut out[f * 2..], step, sinc);
+            let (played, sounding) =
+                self.play_add(&mut out[f * 2..], step, sinc, rt_decode.as_deref_mut());
             if !sounding {
                 return false;
             }
@@ -316,7 +322,13 @@ impl Voice {
     /// source positions, their source frames, then the low-pass, the
     /// panner and the gain ramp on each. The frames played, and false
     /// once the voice is done.
-    fn play_add(&mut self, out: &mut [f32], step: f64, sinc: bool) -> (usize, bool) {
+    fn play_add(
+        &mut self,
+        out: &mut [f32],
+        step: f64,
+        sinc: bool,
+        mut rt_decode: Option<&mut RtDecodeTx<'_>>,
+    ) -> (usize, bool) {
         let mut limit = (out.len() / 2).min(RUN);
         if self.done {
             // Ended by a cue: this frame, then gone.
@@ -355,6 +367,7 @@ impl Voice {
             };
             self.hist.get_or_insert_with(History::new).render(
                 &mut self.reader,
+                rt_decode,
                 region,
                 at,
                 step,
@@ -362,8 +375,8 @@ impl Voice {
             );
         } else {
             for (x, &(i, frac)) in input.iter_mut().zip(at) {
-                let (al, ar) = self.reader.frame(i);
-                let (bl, br) = self.reader.frame(self.next_index(i));
+                let (al, ar) = self.reader.frame(i, rt_decode.as_deref_mut());
+                let (bl, br) = self.reader.frame(self.next_index(i), rt_decode.as_deref_mut());
                 *x = (al + (bl - al) * frac, ar + (br - ar) * frac);
             }
         }
@@ -482,7 +495,7 @@ pub struct Mixer {
     keys: [Vec<f32>; MAX_BUSES],
     listen: Option<Listen>,
     atomic_stats: Option<Arc<AtomicMixStats>>,
-    rt_bus: Option<Arc<AudioRtBus>>,
+    rt: Option<AudioRtEndpoints>,
     /// Recycled `History` and `Hrtf` allocations for 0-alloc voice starts on the RT thread.
     hist_pool: Vec<History>,
     #[allow(clippy::vec_box)]
@@ -663,7 +676,7 @@ impl Mixer {
             keys: std::array::from_fn(|_| Vec::with_capacity(RT_MAX_BLOCK)),
             listen: None,
             atomic_stats: None,
-            rt_bus: None,
+            rt: None,
             hist_pool: (0..PREALLOC_DSP_POOL).map(|_| History::new()).collect(),
             hrtf_pool: (0..PREALLOC_DSP_POOL)
                 .map(|_| Box::new(Hrtf::new(desc.sample_rate as f32)))
@@ -716,17 +729,17 @@ impl Mixer {
         m
     }
 
-    /// A strict RT-safe mixer bound to a lock-free [`AudioRtBus`]:
+    /// A strict RT-safe mixer bound to lock-free [`AudioRtEndpoints`]:
     /// `pump_rt` + `render` perform **0 blocking locks** and **0 heap allocations**.
     pub fn for_rt(
         link: &AudioLink,
         sample_rate: u32,
         clock: Clock,
-        rt_bus: Arc<AudioRtBus>,
+        rt: AudioRtEndpoints,
     ) -> Mixer {
         let mut m = Self::for_link(link, sample_rate, clock);
-        m.atomic_stats = Some(rt_bus.stats.clone());
-        m.rt_bus = Some(rt_bus);
+        m.atomic_stats = Some(rt.telemetry.stats.clone());
+        m.rt = Some(rt);
         m
     }
 
@@ -805,7 +818,7 @@ impl Mixer {
 
     /// Moves every packet the link queued into the mixer.
     pub fn pump(&mut self, link: &AudioLink) {
-        if self.rt_bus.is_some() {
+        if self.rt.is_some() {
             self.pump_rt();
             return;
         }
@@ -815,15 +828,16 @@ impl Mixer {
     }
 
     /// Lock-free, allocation-free pump for RT callbacks: drains packets from
-    /// `AudioRtBus::sim_to_rt` and retires completed decode responses.
+    /// `sim_to_rt` and retires completed decode responses.
     pub fn pump_rt(&mut self) {
-        let Some(bus) = self.rt_bus.clone() else {
+        let Some(mut rt) = self.rt.take() else {
             return;
         };
-        while let Some(p) = bus.sim_to_rt.try_pop() {
+        while let Ok(p) = rt.sim_to_rt.pop() {
             self.push(p);
         }
-        while bus.decode_to_rt.try_pop().is_some() {}
+        while rt.decode_to_rt.pop().is_ok() {}
+        self.rt = Some(rt);
     }
 
     fn apply(&mut self, event: Event) {
@@ -980,7 +994,7 @@ impl Mixer {
     }
 
     fn play(&mut self, c: &Command) {
-        let data = if self.rt_bus.is_some() {
+        let data = if self.rt.is_some() {
             self.bank.try_get(c.sound)
         } else {
             self.bank.get(c.sound)
@@ -1018,7 +1032,7 @@ impl Mixer {
             pos: c.position,
             cue: 0.0,
             base_step: f64::from(data.sample_rate) / f64::from(self.desc.sample_rate),
-            reader: Reader::with_rt(data, self.rt_bus.clone()),
+            reader: Reader::with_rt(data, self.rt.is_some()),
             pitch: 1.0,
             looping: false,
             loop_start: 0,
@@ -1045,7 +1059,7 @@ impl Mixer {
         // A voice resumed mid-sound (a resync) fades in; a fresh one starts
         // at full gain so its attack is kept.
         v.retarget(&buses, if c.position > 0.0 { RAMP_FRAMES } else { 0 });
-        if self.rt_bus.is_some() && self.voices.len() >= self.voices.capacity() {
+        if self.rt.is_some() && self.voices.len() >= self.voices.capacity() {
             // Never grow `voices` on the RT thread; recycle the oldest voice slot.
             return;
         }
@@ -1079,8 +1093,12 @@ impl Mixer {
             let sinc = self.sinc;
             let hist_pool = &mut self.hist_pool;
             let hrtf_pool = &mut self.hrtf_pool;
+            let mut rt_decode = self.rt.as_mut().map(|rt| RtDecodeTx {
+                tx: &mut rt.rt_to_decode,
+                dropped: &rt.telemetry.dropped_decode,
+            });
             self.voices.retain_mut(|v| {
-                let keep = v.render_add(out, sinc);
+                let keep = v.render_add(out, sinc, rt_decode.as_mut());
                 if !keep {
                     Self::recycle_voice_dsp(v, hist_pool, hrtf_pool);
                 }
@@ -1114,8 +1132,12 @@ impl Mixer {
         let sinc = self.sinc;
         let hist_pool = &mut self.hist_pool;
         let hrtf_pool = &mut self.hrtf_pool;
+        let mut rt_decode = self.rt.as_mut().map(|rt| RtDecodeTx {
+            tx: &mut rt.rt_to_decode,
+            dropped: &rt.telemetry.dropped_decode,
+        });
         self.voices.retain_mut(|v| {
-            let keep = v.render_add(&mut buf[v.bus], sinc);
+            let keep = v.render_add(&mut buf[v.bus], sinc, rt_decode.as_mut());
             if !keep {
                 Self::recycle_voice_dsp(v, hist_pool, hrtf_pool);
             }

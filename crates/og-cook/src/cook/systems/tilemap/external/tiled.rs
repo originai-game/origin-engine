@@ -79,30 +79,6 @@ fn tiled_list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
         .unwrap_or(&[])
 }
 
-fn base64(text: &str) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    let mut buf = 0u32;
-    let mut bits = 0;
-    for c in text.bytes() {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            b'=' | b' ' | b'\n' | b'\r' | b'\t' => continue,
-            _ => return Err("the layer's base64 data has a character outside base64".into()),
-        };
-        buf = buf << 6 | u32::from(v);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((buf >> bits) as u8);
-        }
-    }
-    Ok(out)
-}
-
 // ── Tiled ────────────────────────────────────────────────────────────────
 
 struct TiledTileset {
@@ -645,7 +621,8 @@ fn tiled_data(l: &Value, name: &str) -> Result<Vec<u32>, String> {
             })
             .collect(),
         Some(Value::String(s)) if st(l, "encoding") == "base64" => {
-            let b = base64(s)?;
+            let b = og_core::base64::decode(s)
+                .ok_or_else(|| "the layer's base64 data has a character outside base64".to_string())?;
             if b.len() % 4 != 0 {
                 return Err(format!(
                     "layer '{name}': base64 data is not whole u32 cells"

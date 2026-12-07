@@ -38,7 +38,7 @@
 //! tables are built once per process from `+ − × ÷` and `sqrt` only (a
 //! series for sin and I0), so they are the same on every host.
 
-use crate::sound::Reader;
+use crate::sound::{Reader, RtDecodeTx};
 use std::sync::OnceLock;
 
 /// Zero crossings of the kernel on each side of the playhead.
@@ -62,8 +62,9 @@ const MASK: u64 = HISTORY as u64 - 1;
 /// kernel's reach.
 const BACK: u64 = 32;
 
-/// sin(πt), from a Taylor series after reducing t to [-½, ½].
-fn sin_pi(t: f64) -> f64 {
+/// sin(πt), from a Taylor series after reducing t to [-½, ½] (no libm, so
+/// Kaiser-sinc kernels are bit-identical across hosts).
+pub fn sin_pi(t: f64) -> f64 {
     let n = t.round();
     let x = std::f64::consts::PI * (t - n);
     let x2 = x * x;
@@ -83,11 +84,11 @@ fn sinc(t: f64) -> f64 {
     }
 }
 
-/// The modified Bessel function I0, by its power series.
-fn bessel_i0(x: f64) -> f64 {
+/// The modified Bessel function I0, by its power series (deterministic across hosts).
+pub fn bessel_i0(x: f64) -> f64 {
     let (mut term, mut sum) = (1.0f64, 1.0f64);
     let q = x * x / 4.0;
-    for k in 1..64 {
+    for k in 1..80 {
         term *= q / (k * k) as f64;
         sum += term;
         if term < sum * 1e-17 {
@@ -239,7 +240,14 @@ impl History {
     /// Pushes source frames until `end` reaches at least `need`, and on
     /// up to `most` while they are in the block at hand.
     #[inline]
-    fn fill(&mut self, reader: &mut Reader, region: Region, need: u64, most: u64) {
+    fn fill(
+        &mut self,
+        reader: &mut Reader,
+        mut rt_decode: Option<&mut RtDecodeTx<'_>>,
+        region: Region,
+        need: u64,
+        most: u64,
+    ) {
         while self.end < need {
             // The frames before the loop seam.
             let straight = if region.looping && region.end > region.start && self.src < region.end {
@@ -248,12 +256,17 @@ impl History {
                 u64::MAX
             };
             let (ring, end) = (&mut self.ring, &mut self.end);
-            let n = reader.frames(self.src, straight.min(most - *end), |f| {
-                let at = (*end & MASK) as usize;
-                ring[at] = [f.0, f.1];
-                ring[at + HISTORY] = [f.0, f.1];
-                *end += 1;
-            });
+            let n = reader.frames(
+                self.src,
+                straight.min(most - *end),
+                rt_decode.as_deref_mut(),
+                |f| {
+                    let at = (*end & MASK) as usize;
+                    ring[at] = [f.0, f.1];
+                    ring[at + HISTORY] = [f.0, f.1];
+                    *end += 1;
+                },
+            );
             self.src = region.after(self.src, n);
         }
     }
@@ -277,13 +290,18 @@ impl History {
 
     /// Restarts at source frame `i`: BACK frames behind (silence before
     /// the sound), then on.
-    fn restart(&mut self, reader: &mut Reader, i: u64) {
+    fn restart(
+        &mut self,
+        reader: &mut Reader,
+        mut rt_decode: Option<&mut RtDecodeTx<'_>>,
+        i: u64,
+    ) {
         self.vi = BACK + HISTORY as u64;
         self.i = i;
         self.end = self.vi - BACK;
         for k in (1..=BACK).rev() {
             let f = if i >= k {
-                reader.frame(i - k)
+                reader.frame(i - k, rt_decode.as_deref_mut())
             } else {
                 (0.0, 0.0)
             };
@@ -302,6 +320,7 @@ impl History {
     pub fn render(
         &mut self,
         reader: &mut Reader,
+        rt_decode: Option<&mut RtDecodeTx<'_>>,
         region: Region,
         at: &[(u64, f32)],
         step: f64,
@@ -324,12 +343,14 @@ impl History {
         } else {
             None
         };
-        self.render_with(reader, region, at, step, out, w);
+        self.render_with(reader, rt_decode, region, at, step, out, w);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_with(
         &mut self,
         reader: &mut Reader,
+        mut rt_decode: Option<&mut RtDecodeTx<'_>>,
         region: Region,
         at: &[(u64, f32)],
         step: f64,
@@ -352,7 +373,7 @@ impl History {
             let i0 = at[j].0;
             match self.follow(region, i0, step) {
                 Some(vi) => self.vi = vi,
-                None => self.restart(reader, i0),
+                None => self.restart(reader, rt_decode.as_deref_mut(), i0),
             }
             // The segment: the frames played on from `i0` (no wrap) whose
             // windows the ring holds together.
@@ -377,7 +398,13 @@ impl History {
                 // ring keeps every frame a window may still read: the
                 // segment's and the widest kernel's around the playhead (a
                 // later render may be pitched further up).
-                self.fill(reader, region, need, vi + 1 - BACK + HISTORY as u64);
+                self.fill(
+                    reader,
+                    rt_decode.as_deref_mut(),
+                    region,
+                    need,
+                    vi + 1 - BACK + HISTORY as u64,
+                );
             }
             // Ring slot of source frame `i`'s window, and of `i` itself.
             let window = (vi + 1 - reach).wrapping_sub(i0);

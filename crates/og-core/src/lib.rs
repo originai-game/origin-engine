@@ -12,6 +12,7 @@
 //! | [`rng`] | [`Rng`], the deterministic generator shared with the platform scaffolds |
 //! | [`facing`] | which way things face: the axes of an object, a camera and the 2D plane, headings, look rotations and [`facing::move_relative`], the one statement |
 //! | [`math`] | glam re-exported, plus deterministic `sin`/`cos`/`atan2`/`exp`/`ln`/`pow`, and [`math::world_pose`] down a parent chain |
+//! | [`marching_tets`] | Kuhn 6-tetrahedra cube decomposition and smooth `smin`/`smax`, the one copy |
 //! | [`noise`] | gradient noise on a seed: Perlin, simplex and [`noise::Fbm`], the one CPU copy |
 //! | [`procgen`] | weighted picks, permutations, Poisson-disk points, BSP rooms, wave function collapse |
 //! | [`time`] | [`Time`], the fixed-tick clock |
@@ -47,6 +48,7 @@ pub mod handle;
 pub mod hash;
 pub mod hash_writer;
 pub mod idmap;
+pub mod marching_tets;
 pub mod math;
 pub mod noise;
 pub mod pod;

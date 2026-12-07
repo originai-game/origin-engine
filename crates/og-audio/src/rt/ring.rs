@@ -1,134 +1,21 @@
-//! Lock-free SPSC ring buffer and atomic telemetry for RT-safe audio callbacks.
+//! Lock-free SPSC channels (backed by `rtrb`) and atomic telemetry for RT-safe
+//! audio callbacks.
 //!
 //! Designed so the audio hardware callback (`cpal` / `AudioWorklet`) performs
-//! **0 blocking locks** and **0 heap allocations**.
+//! **0 blocking locks**, **0 heap allocations**, and **0 custom `unsafe`**.
 #![allow(clippy::disallowed_methods)]
 
 use crate::command::TickPacket;
 use crate::mixer::MixStats;
 use crate::schema::MAX_BUSES;
 use crate::sound::SoundData;
-use std::cell::UnsafeCell;
-use std::mem::MaybeUninit;
+use rtrb::{Consumer, Producer, PushError, RingBuffer};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-/// Cache-line padded atomic index to prevent false sharing between producer
-/// and consumer threads.
-#[repr(align(64))]
-struct CachePadded<T>(T);
-
-/// Fixed-capacity wait-free / lock-free Single-Producer Single-Consumer ring.
-/// `N` must be a non-zero power of two.
-pub struct SpscRing<T, const N: usize> {
-    head: CachePadded<AtomicUsize>,
-    tail: CachePadded<AtomicUsize>,
-    slots: Box<[UnsafeCell<MaybeUninit<T>>; N]>,
-}
-
-// SAFETY: Single producer exclusively writes through `tail` and publishes with
-// `Ordering::Release`; single consumer exclusively reads through `head` after
-// observing with `Ordering::Acquire`. Ownership of each `T` transfers cleanly.
-unsafe impl<T: Send, const N: usize> Send for SpscRing<T, N> {}
-// SAFETY: Producer and consumer hold disjoint `&SpscRing` handles separated by atomic head/tail indices.
-unsafe impl<T: Send, const N: usize> Sync for SpscRing<T, N> {}
-
-impl<T, const N: usize> SpscRing<T, N> {
-    /// Creates an empty ring with power-of-two capacity `N`.
-    pub fn new() -> Self {
-        assert!(
-            N > 0 && N.is_power_of_two(),
-            "SpscRing capacity must be power of 2"
-        );
-        let mut vec = Vec::with_capacity(N);
-        for _ in 0..N {
-            vec.push(UnsafeCell::new(MaybeUninit::uninit()));
-        }
-        let slots: Box<[UnsafeCell<MaybeUninit<T>>; N]> = vec
-            .into_boxed_slice()
-            .try_into()
-            .unwrap_or_else(|_| unreachable!("SpscRing exact capacity"));
-        Self {
-            head: CachePadded(AtomicUsize::new(0)),
-            tail: CachePadded(AtomicUsize::new(0)),
-            slots,
-        }
-    }
-
-    /// Attempts to push `value` without blocking or allocating. Returns
-    /// `Err(value)` if the ring is full.
-    #[inline]
-    pub fn try_push(&self, value: T) -> Result<(), T> {
-        let tail = self.tail.0.load(Ordering::Relaxed);
-        let head = self.head.0.load(Ordering::Acquire);
-        if tail.wrapping_sub(head) >= N {
-            return Err(value);
-        }
-        let idx = tail & (N - 1);
-        // SAFETY: `tail - head < N` guarantees consumer will not read `idx`
-        // until `tail` is incremented with `Release`.
-        unsafe {
-            (*self.slots[idx].get()).write(value);
-        }
-        self.tail.0.store(tail.wrapping_add(1), Ordering::Release);
-        Ok(())
-    }
-
-    /// Attempts to pop the oldest element without blocking or allocating.
-    #[inline]
-    pub fn try_pop(&self) -> Option<T> {
-        let head = self.head.0.load(Ordering::Relaxed);
-        let tail = self.tail.0.load(Ordering::Acquire);
-        if head == tail {
-            return None;
-        }
-        let idx = head & (N - 1);
-        // SAFETY: `head != tail` with `Acquire` guarantees `idx` was written
-        // and published by the producer.
-        let value = unsafe { (*self.slots[idx].get()).assume_init_read() };
-        self.head.0.store(head.wrapping_add(1), Ordering::Release);
-        Some(value)
-    }
-
-    /// Approximate number of queued elements.
-    #[inline]
-    pub fn len(&self) -> usize {
-        let tail = self.tail.0.load(Ordering::Acquire);
-        let head = self.head.0.load(Ordering::Acquire);
-        tail.wrapping_sub(head)
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// Drains all remaining elements (producer/consumer side cleanup).
-    pub fn clear(&self) {
-        while self.try_pop().is_some() {}
-    }
-}
-
-impl<T, const N: usize> Default for SpscRing<T, N> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<T, const N: usize> Drop for SpscRing<T, N> {
-    fn drop(&mut self) {
-        let mut head = *self.head.0.get_mut();
-        let tail = *self.tail.0.get_mut();
-        while head != tail {
-            let idx = head & (N - 1);
-            // SAFETY: Every slot in `[head, tail)` is initialized.
-            unsafe {
-                (*self.slots[idx].get()).assume_init_drop();
-            }
-            head = head.wrapping_add(1);
-        }
-    }
-}
+/// Default capacity of each lock-free SPSC channel between simulation, RT audio,
+/// and the background decode worker.
+pub const RT_RING_CAPACITY: usize = 256;
 
 /// Seam 5 read-only per-bus audio level fact derived from lock-free RT atomics.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -280,15 +167,8 @@ pub struct DecodeResponse {
     pub samples: Arc<[i16]>,
 }
 
-/// Lock-free real-time communication bus isolating simulation, RT audio, and
-/// background chunk/codec decoding threads.
-pub struct AudioRtBus {
-    /// Simulation thread -> RT audio thread (tick command packets).
-    pub sim_to_rt: SpscRing<TickPacket, 256>,
-    /// RT audio thread -> background decode worker (non-blocking cache miss jobs).
-    pub rt_to_decode: SpscRing<DecodeRequest, 256>,
-    /// Background decode worker -> RT audio thread (completed block notices).
-    pub decode_to_rt: SpscRing<DecodeResponse, 256>,
+/// Shared lock-free telemetry across simulation, RT audio, and host threads.
+pub struct AudioRtTelemetry {
     /// RT audio thread -> main/probe thread (lock-free stats & 16-bus meters).
     pub stats: Arc<AtomicMixStats>,
     /// Packets dropped when `sim_to_rt` was full.
@@ -297,25 +177,89 @@ pub struct AudioRtBus {
     pub dropped_decode: AtomicU64,
 }
 
-impl Default for AudioRtBus {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl AudioRtBus {
-    pub fn new() -> Self {
-        Self::with_stats(Arc::new(AtomicMixStats::new()))
-    }
-
-    pub fn with_stats(stats: Arc<AtomicMixStats>) -> Self {
+impl AudioRtTelemetry {
+    pub fn new(stats: Arc<AtomicMixStats>) -> Self {
         Self {
-            sim_to_rt: SpscRing::new(),
-            rt_to_decode: SpscRing::new(),
-            decode_to_rt: SpscRing::new(),
             stats,
             dropped_rt: AtomicU64::new(0),
             dropped_decode: AtomicU64::new(0),
         }
+    }
+}
+
+/// Simulation-thread endpoint for pushing [`TickPacket`]s to the RT audio thread.
+pub struct AudioSimTx {
+    sim_to_rt: Producer<TickPacket>,
+    telemetry: Arc<AudioRtTelemetry>,
+}
+
+impl AudioSimTx {
+    /// Attempts to enqueue `packet` without blocking or allocating.
+    #[inline]
+    pub fn try_push(&mut self, packet: TickPacket) -> Result<(), TickPacket> {
+        match self.sim_to_rt.push(packet) {
+            Ok(()) => Ok(()),
+            Err(PushError::Full(packet)) => {
+                self.telemetry.dropped_rt.fetch_add(1, Ordering::Relaxed);
+                Err(packet)
+            }
+        }
+    }
+
+    pub fn telemetry(&self) -> &Arc<AudioRtTelemetry> {
+        &self.telemetry
+    }
+}
+
+/// RT-audio-thread endpoints owned directly by [`crate::Mixer`].
+pub struct AudioRtEndpoints {
+    pub(crate) sim_to_rt: Consumer<TickPacket>,
+    pub(crate) rt_to_decode: Producer<DecodeRequest>,
+    pub(crate) decode_to_rt: Consumer<DecodeResponse>,
+    pub telemetry: Arc<AudioRtTelemetry>,
+}
+
+/// Background-decode-worker endpoints owned directly by [`crate::AudioDecodeWorker`].
+pub struct AudioDecodeEndpoints {
+    pub(crate) rt_to_decode: Consumer<DecodeRequest>,
+    pub(crate) decode_to_rt: Producer<DecodeResponse>,
+}
+
+/// Factory for the split lock-free SPSC channels isolating simulation, RT audio,
+/// and background chunk/codec decoding threads.
+pub struct AudioRtBus;
+
+impl AudioRtBus {
+    /// Creates the three lock-free SPSC channels and shared atomic telemetry,
+    /// returning single-owner endpoints for each thread.
+    pub fn split(
+        stats: Arc<AtomicMixStats>,
+    ) -> (
+        AudioSimTx,
+        AudioRtEndpoints,
+        AudioDecodeEndpoints,
+        Arc<AudioRtTelemetry>,
+    ) {
+        let (sim_tx, sim_rx) = RingBuffer::new(RT_RING_CAPACITY);
+        let (dec_req_tx, dec_req_rx) = RingBuffer::new(RT_RING_CAPACITY);
+        let (dec_res_tx, dec_res_rx) = RingBuffer::new(RT_RING_CAPACITY);
+        let telemetry = Arc::new(AudioRtTelemetry::new(stats));
+        (
+            AudioSimTx {
+                sim_to_rt: sim_tx,
+                telemetry: telemetry.clone(),
+            },
+            AudioRtEndpoints {
+                sim_to_rt: sim_rx,
+                rt_to_decode: dec_req_tx,
+                decode_to_rt: dec_res_rx,
+                telemetry: telemetry.clone(),
+            },
+            AudioDecodeEndpoints {
+                rt_to_decode: dec_req_rx,
+                decode_to_rt: dec_res_tx,
+            },
+            telemetry,
+        )
     }
 }

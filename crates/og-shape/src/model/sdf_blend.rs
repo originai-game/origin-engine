@@ -7,23 +7,9 @@
 use crate::mesh::Solid;
 use crate::model::part_id::PartBounds3;
 use glam::DVec3;
+use og_core::marching_tets::{KUHN_TETS, partition_tet};
+pub use og_core::marching_tets::{smax, smin};
 use std::collections::BTreeMap;
-
-/// Polynomial smooth minimum (`k <= 0.0` falls back to exact `min(a, b)`).
-#[inline]
-pub fn smin(a: f64, b: f64, k: f64) -> f64 {
-    if k <= 0.0 {
-        return a.min(b);
-    }
-    let h = (k - (a - b).abs()).max(0.0) / k;
-    a.min(b) - h * h * k * 0.25
-}
-
-/// Polynomial smooth maximum (`k <= 0.0` falls back to exact `max(a, b)`).
-#[inline]
-pub fn smax(a: f64, b: f64, k: f64) -> f64 {
-    -smin(-a, -b, k)
-}
 
 /// Smooth CSG blend operator between two signed distance fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,18 +179,6 @@ impl SdfNode {
     }
 }
 
-/// Six canonical Kuhn tetrahedra decomposing a cube `(0..8)` along the main
-/// diagonal `(0,0,0) -> (1,1,1)`. Guaranteed face-compatible across adjacent cubes.
-/// Cube corner index encoding: bit 0 = +X, bit 1 = +Y, bit 2 = +Z.
-const KUHN_TETS: [[usize; 4]; 6] = [
-    [0, 1, 3, 7],
-    [0, 1, 5, 7],
-    [0, 2, 3, 7],
-    [0, 2, 6, 7],
-    [0, 4, 5, 7],
-    [0, 4, 6, 7],
-];
-
 /// Extracts a deterministic, watertight manifold [`Solid`] from an [`SdfNode`]
 /// inside `bounds` at resolution `voxel_size` (metres) using Kuhn 6-tetrahedra
 /// marching tetrahedra.
@@ -332,22 +306,12 @@ pub fn extract_sdf_blend(
                     continue;
                 }
 
-                for tet in &KUHN_TETS {
-                    let mut inside = [0usize; 4];
-                    let mut outside = [0usize; 4];
-                    let mut n_in = 0usize;
-                    let mut n_out = 0usize;
-                    for &corner in tet {
-                        if c_val[corner] < 0.0 {
-                            inside[n_in] = corner;
-                            n_in += 1;
-                        } else {
-                            outside[n_out] = corner;
-                            n_out += 1;
-                        }
-                    }
+                for &tet in &KUHN_TETS {
+                    let part = partition_tet(tet, |corner| c_val[corner] < 0.0);
+                    let inside = part.inside();
+                    let outside = part.outside();
 
-                    match n_in {
+                    match inside.len() {
                         0 | 4 => {}
                         1 => {
                             let a = inside[0];

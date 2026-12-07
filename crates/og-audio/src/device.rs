@@ -8,7 +8,7 @@
 //! [`AudioDecodeWorker`] (0 blocking I/O).
 
 use crate::mixer::RT_MAX_BLOCK;
-use crate::rt::{AudioDecodeWorker, AudioRtBus};
+use crate::rt::{AudioDecodeWorker, AudioRtBus, AudioRtTelemetry};
 use crate::{AudioLink, Clock, MixStats, Mixer};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub struct DeviceSink {
     _stream: cpal::Stream,
     _decode_worker: AudioDecodeWorker,
-    rt_bus: Arc<AudioRtBus>,
+    telemetry: Arc<AudioRtTelemetry>,
     link: AudioLink,
     sample_rate: u32,
     name: String,
@@ -83,18 +83,18 @@ impl DeviceSink {
         let sample_rate = config.sample_rate;
         // 40 ms of latency absorbs the engine thread's frame jitter.
         let buffer_frames = sample_rate / 25;
-        let rt_bus = Arc::new(AudioRtBus::with_stats(link.atomic_stats()));
-        let decode_worker = AudioDecodeWorker::spawn(rt_bus.clone());
+        let (sim_tx, rt_ep, decode_ep, telemetry) = AudioRtBus::split(link.atomic_stats());
+        let decode_worker = AudioDecodeWorker::spawn(decode_ep);
         let mut mixer = Mixer::for_rt(
             link,
             sample_rate,
             Clock::Free {
                 latency_frames: buffer_frames,
             },
-            rt_bus.clone(),
+            rt_ep,
         );
         let device_latency = Arc::new(AtomicU64::new(0f64.to_bits()));
-        link.attach_rt(rt_bus.clone());
+        link.attach_rt(sim_tx);
         let err = |e: cpal::StreamError| eprintln!("og-audio: output stream error: {e}");
         let (lat_f, lat_i) = (device_latency.clone(), device_latency.clone());
         let mut scratch = vec![0.0f32; RT_MAX_BLOCK * 2].into_boxed_slice();
@@ -124,7 +124,7 @@ impl DeviceSink {
         Ok(DeviceSink {
             _stream: stream,
             _decode_worker: decode_worker,
-            rt_bus,
+            telemetry,
             link: link.clone(),
             sample_rate,
             name,
@@ -141,7 +141,7 @@ impl DeviceSink {
 
     /// The mixer's counters (lock-free atomic read).
     pub fn stats(&self) -> MixStats {
-        self.rt_bus.stats.load().unwrap_or_default()
+        self.telemetry.stats.load().unwrap_or_default()
     }
 
     /// The device's name.
