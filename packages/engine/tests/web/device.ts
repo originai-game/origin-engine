@@ -58,7 +58,7 @@ function check(ok: boolean, what: string, detail?: unknown) {
 }
 
 const run = (extra: string[]) => {
-  const r = Bun.spawnSync([og, "run", "--device", target, project, ...(safari ? [] : ["--chrome", chrome]), "--seconds", seconds, ...extra], {
+  const r = Bun.spawnSync([og, "run", "--device", target, project, ...(safari || extra.includes("--chrome") ? [] : ["--chrome", chrome]), "--seconds", seconds, ...extra], {
     cwd: repo,
     env: { ...process.env, OG_ENGINE_PACKAGE: pkg },
     stdout: "pipe",

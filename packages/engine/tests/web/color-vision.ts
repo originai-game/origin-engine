@@ -67,7 +67,7 @@ try {
     const result = await tab.eval<{ adapter: string; rows: Row[]; restored: boolean }>(`(async () => {
       const gfx = globalThis.__gfx;
       const o = JSON.parse(await gfx.og_gfx_open(${JSON.stringify(scene)}));
-      const frame = async () => { gfx.og_gfx_render(1); return await gfx.og_gfx_capture(); };
+      const frame = async () => { gfx.og_gfx_render_reference(); return await gfx.og_gfx_capture(); };
       const plain = await frame();
       const rows = [];
       for (const vision of ["protanopia", "deuteranopia", "tritanopia"]) {

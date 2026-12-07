@@ -121,7 +121,7 @@ try {
       // it trips may still be tick 30's (the probe counts the tick in
       // progress), so the crash carries 30 or later.
       check(typeof error?.tick === "number" && error.tick >= 30, `${label}: and the tick it happened at`, error?.tick);
-      check(/og-lanes\/src\/lib\.rs:\d+:\d+/.test(error?.location ?? ""), `${label}: and where`, error?.location);
+      check(/og-lanes\/src\/context\.rs:\d+:\d+/.test(error?.location ?? ""), `${label}: and where`, error?.location);
       check(isolate ? error?.lane === "anim" : error?.lane === null, `${label}: ${isolate ? "inside a lane (anim)" : "on the engine thread (lane null)"}`, error?.lane);
       const card = await page
         .until<{ title: string; text: string }>("(() => { const c = document.getElementById('og-error'); return c && !c.hidden && { title: c.querySelector('h1').textContent, text: c.querySelector('p').textContent }; })()", 5_000)

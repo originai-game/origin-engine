@@ -47,6 +47,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { settingsOf, webBuild } from "../../src/node/web-build.ts";
+import { ENGINE_BUILD } from "../../src/build-identity.ts";
 import { Browser, chromePath, waitFor } from "./cdp.ts";
 import { Safari, safariDriverPath } from "./webdriver.ts";
 import { readHeaders, serve, TYPES } from "./serve.ts";
@@ -312,11 +313,11 @@ const overlayScript = `(() => {
   addEventListener("message", (e) => {
     if (e.source !== window || e.origin !== location.origin) return;
     const m = e.data;
-    if (!m || m.og !== "probe" || m.v !== 1 || m.kind === "call" || m.kind === "hello") return;
+    if (!m || m.og !== "probe" || m.engineBuild !== ${JSON.stringify(ENGINE_BUILD)} || m.kind === "call" || m.kind === "hello") return;
     const p = pending.get(m.id); if (p) { pending.delete(m.id); p(m); }
   });
   window.wire = (method, params = {}) => new Promise((resolve) => { const id = "st" + (++n); pending.set(id, resolve);
-    window.postMessage({ og: "probe", v: 1, kind: "call", id, method, params }, location.origin);
+    window.postMessage({ og: "probe", engineBuild: ${JSON.stringify(ENGINE_BUILD)}, kind: "call", id, method, params }, location.origin);
     setTimeout(() => { if (pending.delete(id)) resolve({ silent: true }); }, 8000); });
 })();`;
 const stage = Bun.serve({

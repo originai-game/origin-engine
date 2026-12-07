@@ -38,6 +38,7 @@ import { androidOf, Browser, chromePath, type Page as CdpPage } from "./cdp.ts";
 import { Safari, safariDriverPath, type SafariPage } from "./webdriver.ts";
 import { serve } from "./serve.ts";
 import { SETTLE_MS, SETTLE_TICKS } from "../../src/web/settle.ts";
+import { ENGINE_BUILD } from "../../src/build-identity.ts";
 import { cookProject } from "../support/og-bin.ts";
 
 const args = process.argv.slice(2);
@@ -97,16 +98,16 @@ let foreign = 0;
 addEventListener("message", (e) => {
   if (e.source !== g.contentWindow || e.origin !== origin) { foreign++; return; }
   const m = e.data;
-  if (!m || m.og !== "probe" || m.v !== 1) return;
+  if (!m || m.og !== "probe" || m.engineBuild !== ${JSON.stringify(ENGINE_BUILD)}) return;
   if (m.kind === "hello") { hellos.push(m); return; }
   const p = pending.get(m.id);
   if (p) { pending.delete(m.id); p(m); }
 });
-window.wire = (method, params = {}, v = 1, wait = 8000) => new Promise((resolve) => {
+window.wire = (method, params = {}, build = ${JSON.stringify(ENGINE_BUILD)}, wait = 8000) => new Promise((resolve) => {
   const id = "c" + (++n);
   const t0 = performance.now();
   pending.set(id, (m) => resolve({ ...m, ms: +(performance.now() - t0).toFixed(1) }));
-  g.contentWindow.postMessage({ og: "probe", v, kind: "call", id, method, params }, origin);
+  g.contentWindow.postMessage({ og: "probe", engineBuild: build, kind: "call", id, method, params }, origin);
   setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve({ silent: true }); } }, wait);
 });
 window.hellos = hellos;
@@ -124,8 +125,8 @@ async function run(kind: Kind, isolate: boolean, pipelines: Pipelines, browser: 
   browser.reverse(live.port);
   const log: string[] = [];
   const page: Page = await browser.open(`http://127.0.0.1:${live.port}/parent.html`, log);
-  const call = (method: string, params: Record<string, unknown> = {}, v = 1, wait?: number) =>
-    page.eval<Answer & { ms?: number }>(`wire(${JSON.stringify(method)}, ${JSON.stringify(params)}, ${v}${wait ? `, ${wait}` : ""})`);
+  const call = (method: string, params: Record<string, unknown> = {}, build = ENGINE_BUILD, wait?: number) =>
+    page.eval<Answer & { ms?: number }>(`wire(${JSON.stringify(method)}, ${JSON.stringify(params)}, ${JSON.stringify(build)}${wait ? `, ${wait}` : ""})`);
   const record = (method: string, params: unknown, a: Answer) => {
     const r = JSON.parse(JSON.stringify(a)) as Record<string, unknown>;
     const res = r["result"] as Record<string, unknown> | undefined;
@@ -140,17 +141,17 @@ async function run(kind: Kind, isolate: boolean, pipelines: Pipelines, browser: 
   };
   try {
     // The page says hello on its own once the engine is ready.
-    const hello = await page.until<{ protocol: number; substrate: string }>("hellos.find((h) => h.protocol === 5)", 60_000);
+    const hello = await page.until<{ engineBuild: string; substrate: string }>(`hellos.find((h) => h.engineBuild === ${JSON.stringify(ENGINE_BUILD)})`, 60_000);
     // The engine's first tick ran before the hello: settling may take ticks until SETTLE_MS after it.
     const helloAt = performance.now();
-    check(hello.protocol === 5 && hello.substrate === "origin-engine", `${label}: unsolicited hello`, hello);
+    check(hello.engineBuild === ENGINE_BUILD && hello.substrate === "origin-engine", `${label}: unsolicited hello`, hello);
     const iso = await page.evalChild<boolean>("localhost", "crossOriginIsolated");
     check(iso === isolate, `${label}: crossOriginIsolated is ${isolate}`, iso);
     const transport = await page.evalChild<string>("localhost", "document.querySelector('canvas') && 'ok'");
     check(transport === "ok", `${label}: the game page has its canvas`);
 
     const h = await c("hello");
-    check(h.kind === "result" && keys(h.result) === "protocol,substrate" && (h.result as { protocol: number }).protocol === 5, `${label}: hello answers {protocol: 5, substrate}`, h);
+    check(h.kind === "result" && keys(h.result) === "engineBuild,substrate" && (h.result as { engineBuild: string }).engineBuild === ENGINE_BUILD, `${label}: hello answers {engineBuild, substrate}`, h);
     const t1 = await c("tick");
     check(h.kind === "result" && typeof t1.result === "number", `${label}: tick answers a number`, t1);
     const st = await c("state");
@@ -263,8 +264,8 @@ async function run(kind: Kind, isolate: boolean, pipelines: Pipelines, browser: 
     check(bad.kind === "error" && bad.code === "refused", `${label}: advance {steps: -1} is refused`, bad);
     const unknown = await c("frobnicate");
     check(unknown.kind === "error" && unknown.code === "unsupported", `${label}: an unknown method is unsupported`, unknown);
-    const v2 = await call("tick", {}, 2, 1500);
-    check(v2.silent === true, `${label}: another wire version gets no answer`, v2);
+    const wrongBuild = await call("tick", {}, "0".repeat(64), 1500);
+    check(wrongBuild.kind === "error" && wrongBuild.code === "refused", `${label}: another engine build is refused`, wrongBuild);
     const rec = await c("record", { seconds: 1 });
     const rr = rec.result as { mime: string; base64: string; durationMs: number } | undefined;
     check(
@@ -284,14 +285,14 @@ async function run(kind: Kind, isolate: boolean, pipelines: Pipelines, browser: 
     await page.until("document.getElementById('g') && window.wire", 20_000);
     await page.until<boolean>("(async () => true)()", 5_000);
     await new Promise((r) => setTimeout(r, 4000));
-    const silentHello = await call("hello", {}, 1, 2000);
+    const silentHello = await call("hello", {}, ENGINE_BUILD, 2000);
     check(silentHello.silent === true, `${label}: a page told another origin answers nothing`, silentHello);
     check((await page.eval<number>("hellos.length")) === 0, `${label}: and posts no hello`, { before: helloCount });
     told = null;
     await page.send("Page.reload");
     await page.until("window.wire", 20_000);
     await new Promise((r) => setTimeout(r, 4000));
-    const none = await call("tick", {}, 1, 2000);
+    const none = await call("tick", {}, ENGINE_BUILD, 2000);
     check(none.silent === true && (await page.eval<number>("hellos.length")) === 0, `${label}: a page told no origin is silent`, none);
   } catch (e) {
     check(false, `${label}: ran to the end`, String(e instanceof Error ? e.stack : e));
@@ -317,16 +318,16 @@ async function inPage(browser: Browser | Safari): Promise<void> {
   const page: Page = await browser.open(`http://127.0.0.1:${live.port}/game/index.html`, log);
   const host = `(() => { if (window.wire) return; const pending = new Map(); let n = 0; window.hellos = [];
     addEventListener("message", (e) => { if (e.source !== window || e.origin !== location.origin) return; const m = e.data;
-      if (!m || m.og !== "probe" || m.v !== 1 || m.kind === "call") return; if (m.kind === "hello") { hellos.push(m); return; }
+      if (!m || m.og !== "probe" || m.engineBuild !== ${JSON.stringify(ENGINE_BUILD)} || m.kind === "call") return; if (m.kind === "hello") { hellos.push(m); return; }
       const p = pending.get(m.id); if (p) { pending.delete(m.id); p(m); } });
     window.wire = (method, params = {}, wait = 8000) => new Promise((resolve) => { const id = "s" + (++n); pending.set(id, resolve);
-      window.postMessage({ og: "probe", v: 1, kind: "call", id, method, params }, location.origin);
+      window.postMessage({ og: "probe", engineBuild: ${JSON.stringify(ENGINE_BUILD)}, kind: "call", id, method, params }, location.origin);
       setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve({ silent: true }); } }, wait); }); })()`;
   try {
     await page.until("typeof __runtime_probe__ === 'object'", 60_000);
     await page.eval(host);
     const h = await page.eval<Answer>("wire('hello')");
-    check(h.kind === "result" && (h.result as { protocol: number }).protocol === 5, `${label}: the page answers its own window's hello`, h);
+    check(h.kind === "result" && (h.result as { engineBuild: string }).engineBuild === ENGINE_BUILD, `${label}: the page answers its own window's hello`, h);
     check((await page.eval<number>("hellos.length")) >= 1, `${label}: and says hello to it`);
     const st = await page.eval<Answer>("wire('state')");
     check(st.kind === "result" && typeof (st.result as { tick: number }).tick === "number", `${label}: state answers {tick, paused, timings}`, st);

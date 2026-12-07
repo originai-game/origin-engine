@@ -35,6 +35,7 @@ for (const pack of ["latin", "arabic"]) {
 writeFileSync(join(project, "og-project.json"), '{"engine":"0.9.0"}\n');
 writeFileSync(join(project, "project.ts"), 'import {defineProject} from "@origingame/engine/author"; export default defineProject({name:"font-start",id:"font-start",entry:"main.ts",publish:{keep:["base/fonts/arabic/index"]}});\n');
 writeFileSync(join(project, "main.ts"), `import { og, defineSystem } from "@origingame/engine";
+import { calls as hiddenCalls } from ${JSON.stringify(join(pkg, "src/runtime.ts"))};
 let font = 0, startTick = -1, same = false, draws = 0;
 let hiddenResult = null;
 const must = (r) => { if (!r.ok) throw new Error(r.reason); return r.value; };
@@ -49,7 +50,7 @@ export default og.game({
     same = font === must(og.load.font(world, "base/fonts/latin/NotoSans-Latin"));
     startTick = world.tick;
   },
-  commands: { arabic: (world) => { og.i18n.setLocale(world, "ar"); }, hidden: (world, [code, path]) => { hiddenResult = new Function("og", "world", "path", code)(og, world, path); } },
+  commands: { arabic: (world) => { og.i18n.setLocale(world, "ar"); }, hidden: (world, [code, path]) => { hiddenResult = new Function("load", "world", "path", code)(hiddenCalls.load, world, path); } },
   facts(world) { return { startTick, same, draws, tick: world.tick, hiddenResult, family: must(og.load.fontInfo(world, font)).family, fonts: og.i18n.locale(world).fonts, completions: og.load.completions(world) }; }
 });
 `);
@@ -129,7 +130,7 @@ try {
   check(ink > 500, "the rendered frame contains the start font's text ink");
   writeFileSync(join(out, "ready.png"), png);
   // Both loader code and path arrive as input, outside the bundler's graph.
-  await tab.eval("__shell.call('command', 'hidden', ['return og.load.font(world, path)', 'base/fonts/arabic/NotoSansArabic-Regular']).then(r => { if (!r.ok) throw new Error(r.reason); })");
+  await tab.eval("__shell.call('command', 'hidden', ['return load.font(world, path)', 'base/fonts/arabic/NotoSansArabic-Regular']).then(r => { if (!r.ok) throw new Error(r.reason); })");
   const refused = await tab.eval<{ ok: boolean; reason: string }>("__shell.probe('state').then(s => s.facts.hiddenResult)");
   check(!refused.ok && refused.reason.includes("the web cannot prefetch") && refused.reason.includes("publish.keep"), "a runtime-provided loader refuses an undeclared font with a declaration remedy");
   await tab.eval("__shell.call('command', 'arabic', [])");

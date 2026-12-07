@@ -32,9 +32,11 @@ self.requestAnimationFrame = (f) => mode === "hidden" ? 0 : raf(f);
 const map = GPUBuffer.prototype.mapAsync;
 GPUBuffer.prototype.mapAsync = function (...args) {
   const p = map.apply(this, args);
-  // Delay only explicit 160 × 90 probe captures, not the fallback
-  // canvas's 256 × 144 presentation readbacks on the same device.
-  if (this.label !== "capture" || this.size !== Math.ceil(160 * 4 / 256) * 256 * 90 || mode === "normal") return p;
+  // Delay only explicit 160 × 90 probe captures (both 8-bit SDR and 16-bit float wide/HDR),
+  // not the fallback canvas's 256 × 144 presentation readbacks on the same device.
+  const sdrSize = Math.ceil((160 * 4) / 256) * 256 * 90;
+  const hdrSize = Math.ceil((160 * 8) / 256) * 256 * 90;
+  if (this.label !== "capture" || (this.size !== sdrSize && this.size !== hdrSize) || mode === "normal") return p;
   const policy = mode;
   return p.then(async (v) => {
     if (policy === "fail") throw new Error("injected capture mapping failure");
