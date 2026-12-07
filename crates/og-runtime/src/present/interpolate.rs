@@ -682,12 +682,18 @@ pub(crate) fn ui_anchors(
     };
     let glyphs = scene.ui.glyphs.clone();
     let mut atlas = glyphs.lock().unwrap_or_else(|e| e.into_inner());
-    next.follow_anchors((ui_faces, &mut atlas, ui_icons), |target, lift, _| {
-        let p = match target {
-            og_ui::tree::AnchorTarget::Entity(bits) => h.world_of(bits).w_axis.truncate(),
-            og_ui::tree::AnchorTarget::Point(p) => p.into(),
-            og_ui::tree::AnchorTarget::Node(_) => return None,
-        };
-        Some(super::ui::sighting(&view, p + Vec3::from(lift), w, ht))
-    });
+    next.follow_anchors(
+        Some(view),
+        (ui_faces, &mut atlas, ui_icons),
+        |target, lift, _| {
+            let p = match target {
+                og_ui::tree::AnchorTarget::Entity(bits) => h.world_of(bits).w_axis.truncate(),
+                og_ui::tree::AnchorTarget::Point(p) => p.into(),
+                og_ui::tree::AnchorTarget::Node(_) => return None,
+            };
+            let mut s = super::ui::sighting(&view, p + Vec3::from(lift), w, ht);
+            s.world = p.to_array();
+            Some(s)
+        },
+    );
 }

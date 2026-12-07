@@ -241,7 +241,7 @@ impl Pass for OverlayPass {
                 || !copies.is_empty()
                 || !captures.is_empty()
                 || color_filter.is_some()
-                || r.paint.splits();
+                || r.paint.reads_target_uploaded();
             // The overlay draws into the source through the view it blends in.
             layered = match (over_content, overlay_view) {
                 (false, _) => None,
@@ -327,6 +327,7 @@ impl Pass for OverlayPass {
                 true => None,
                 false => r.cache.texture_revisions.get(t.index()).copied(),
             },
+            texture_view: &|t| r.cache.textures.get(t.index()).map(|g| g.view.clone()),
         };
         // The groups' layers and their filters, before anything reads them.
         if paint {

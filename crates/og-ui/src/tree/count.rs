@@ -305,7 +305,11 @@ impl Tree {
             let e = c.e;
             if moved && !done && self.time - c.ticked >= TICK_GAP {
                 self.counts[i].ticked = self.time;
-                self.sound(if parent == NONE { e } else { parent }, "tick");
+                self.sound_with(
+                    if parent == NONE { e } else { parent },
+                    "tick",
+                    Some(p.clamp(0.0, 1.0)),
+                );
             }
             self.para_touch(e);
             if done {

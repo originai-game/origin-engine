@@ -193,6 +193,8 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
             |src| materials.get(src).copied(),
             |src| effects.get(src).copied(),
         );
+        let (kf_indices, _) = pack.keyframe_tables();
+        classes.set_keyframes(kf_indices);
         classes
     });
     // The active locale's direction, coarse pointer, and reduced motion.

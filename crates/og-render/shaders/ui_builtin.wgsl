@@ -20,7 +20,7 @@ fn material_params() -> Params {
 }
 
 fn material(m: MaterialInput, p: Params) -> vec4<f32> {
-  let kind = u32(layer_params.info.x);
+  let kind = u32(abs(layer_params.info.x));
   let texel = layer_texel();
   switch kind {
     case 1u: {
@@ -144,7 +144,11 @@ fn material(m: MaterialInput, p: Params) -> vec4<f32> {
         }
       }
       let c = sum / wsum;
-      return vec4<f32>(c.rgb / max(c.a, 1e-5), c.a);
+      var rgb = c.rgb / max(c.a, 1e-5);
+      if (layer_params.info.x < 0.0) {
+        rgb = srgb_decode(rgb);
+      }
+      return vec4<f32>(rgb, c.a);
     }
     case 10u: {
       // Colour matrix (CSS's filter functions): rows a, b, c over the

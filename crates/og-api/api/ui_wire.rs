@@ -19,6 +19,8 @@ pub enum UiHostTag {
     line,
     /// An effect: an emitter or a composed effect played where the node is.
     effect,
+    /// A GPU vector path (SVG `d` quadratic/cubic Béziers rendered via Slug SDF).
+    path,
 }
 
 /// Events dispatched by the retained UI to TSX handlers.

@@ -139,6 +139,9 @@ impl State {
 
 /// The stick's dead zone, of its travel.
 const DEAD: f32 = 0.2;
+/// Outer magnetic gravity halo around interactive controls (CSS px) when the
+/// stick is at rest near a control.
+const HALO_PX: f32 = 28.0;
 
 /// A stick past its dead zone: its direction and how far past, 0 to 1.
 fn tilt([x, y]: [f32; 2]) -> Option<([f32; 2], f32)> {
@@ -209,12 +212,20 @@ impl Tree {
             None => {
                 v.held = 0;
                 // At rest over a control it settles towards its centre,
-                // normalized to the same half-life regardless of TPS.
-                if let (true, Some([x, y, bw, bh])) = (v.shown, over) {
-                    let base = (1.0 - 0.25 * magnet).clamp(0.0, 1.0);
-                    let k = 1.0 - og_core::math::pow(base, 60.0 / tps);
-                    v.pos[0] += (x + bw / 2.0 - v.pos[0]) * k;
-                    v.pos[1] += (y + bh / 2.0 - v.pos[1]) * k;
+                // normalized to the same half-life regardless of TPS; near a
+                // control within HALO_PX it gently glides onto it.
+                if v.shown && magnet > 0.0 {
+                    if let Some([x, y, bw, bh]) = over {
+                        let base = (1.0 - 0.25 * magnet).clamp(0.0, 1.0);
+                        let k = 1.0 - og_core::math::pow(base, 60.0 / tps);
+                        v.pos[0] += (x + bw / 2.0 - v.pos[0]) * k;
+                        v.pos[1] += (y + bh / 2.0 - v.pos[1]) * k;
+                    } else if let Some([x, y, bw, bh]) = self.nearest_control_box(v.pos, HALO_PX) {
+                        let base = (1.0 - 0.15 * magnet).clamp(0.0, 1.0);
+                        let k = 1.0 - og_core::math::pow(base, 60.0 / tps);
+                        v.pos[0] += (x + bw / 2.0 - v.pos[0]) * k;
+                        v.pos[1] += (y + bh / 2.0 - v.pos[1]) * k;
+                    }
                 }
             }
         }
@@ -253,6 +264,50 @@ impl Tree {
     pub fn virtual_cursor_at(&self) -> Option<([f32; 2], bool)> {
         let v = &self.vcursor;
         v.desc.map(|_| (v.pos, v.shown))
+    }
+
+    /// Snaps an active virtual cursor onto the currently focused element when
+    /// the player navigates with the D-pad or arrow keys.
+    pub(super) fn snap_vcursor_to_focus(&mut self) {
+        if self.vcursor.shown && self.input.focus != super::NONE {
+            let (cx, cy) = self.centre(self.input.focus);
+            let (w, h) = self.size;
+            let next = [cx.clamp(0.0, w.max(0.0)), cy.clamp(0.0, h.max(0.0))];
+            if self.vcursor.pos != next {
+                self.vcursor.pos = next;
+                self.vcursor.over = self.control_box(next).is_some();
+                self.paint = true;
+            }
+        }
+    }
+
+    /// The nearest interactive control box within `max_dist` CSS px of `p`
+    /// (for the virtual cursor's outer magnetic gravity halo).
+    fn nearest_control_box(&self, [px, py]: [f32; 2], max_dist: f32) -> Option<[f32; 4]> {
+        let max_d2 = max_dist * max_dist;
+        let mut best: Option<(f32, [f32; 4])> = None;
+        for &e in &self.order {
+            if !self.focusable(e) {
+                continue;
+            }
+            let Some(&(bx, by, shown, _)) = self.abs.get(e as usize) else {
+                continue;
+            };
+            if !shown {
+                continue;
+            }
+            let b = self.arena.box_of(self.els[e as usize].node);
+            if b.w <= 0.0 || b.h <= 0.0 {
+                continue;
+            }
+            let cx = px.clamp(bx, bx + b.w);
+            let cy = py.clamp(by, by + b.h);
+            let d2 = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+            if d2 <= max_d2 && best.is_none_or(|(bd, _)| d2 < bd) {
+                best = Some((d2, [bx, by, b.w, b.h]));
+            }
+        }
+        best.map(|(_, r)| r)
     }
 
     /// The box of the control under `p` (what a press there takes).

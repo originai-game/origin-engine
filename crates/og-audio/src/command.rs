@@ -98,8 +98,11 @@ pub mod fx {
     /// The waveshaper: its drive (0 off .. 1) and mix.
     pub const DISTORTION: u32 = 41;
     pub const DISTORTION_MIX: u32 = 42;
+    /// Presentation-only UI modal ducking multiplier (`0..=1`, multiplied in
+    /// `Mixer::chain` without clobbering user `Op::Bus` volumes).
+    pub const UI_DUCK: u32 = 43;
     /// Parameters a bus's chain keeps (ids below this).
-    pub const COUNT: usize = 43;
+    pub const COUNT: usize = 44;
 }
 
 impl Op {

@@ -165,6 +165,52 @@ impl UiPath {
         out.retain(|q| q.p.iter().all(|p| p.is_finite()));
         out
     }
+
+    /// Returns a copy of this path mapped into local coordinates centered at
+    /// `(0, 0)` (`[-0.5*box_w, -0.5*box_h]..[+0.5*box_w, +0.5*box_h]`):
+    /// from `view` (`[vx, vy, vw, vh]`, preserving aspect ratio when `contain`
+    /// else stretching to fill), or shifted from box top-left CSS pixels when
+    /// `view` is `None`.
+    pub fn map_centered(
+        &self,
+        view: Option<[f32; 4]>,
+        contain: bool,
+        box_w: f32,
+        box_h: f32,
+    ) -> UiPath {
+        let (sx, sy, ox, oy) = match view {
+            Some([vx, vy, vw, vh]) if vw > 0.0 && vh > 0.0 => {
+                let (rx, ry) = (box_w / vw, box_h / vh);
+                let (sx, sy, px, py) = if contain {
+                    let k = rx.min(ry);
+                    (k, k, (box_w - vw * k) * 0.5, (box_h - vh * k) * 0.5)
+                } else {
+                    (rx, ry, 0.0, 0.0)
+                };
+                (
+                    sx,
+                    sy,
+                    px - vx * sx - 0.5 * box_w,
+                    py - vy * sy - 0.5 * box_h,
+                )
+            }
+            _ => (1.0, 1.0, -0.5 * box_w, -0.5 * box_h),
+        };
+        let xf = kurbo::Affine::new([
+            f64::from(sx),
+            0.0,
+            0.0,
+            f64::from(sy),
+            f64::from(ox),
+            f64::from(oy),
+        ]);
+        let mut path = self.path.clone();
+        path.apply_affine(xf);
+        UiPath {
+            path,
+            fill_rule: self.fill_rule,
+        }
+    }
 }
 
 /// SVG path data (`d`) as kurbo parses it (`BezPath::from_svg`, arcs as

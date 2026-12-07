@@ -14,6 +14,7 @@ use wasm_bindgen::prelude::*;
 /// Uploaded GPU texture bound to a 1-based preview texture slot.
 struct UploadedTexture {
     _texture: wgpu::Texture,
+    view: wgpu::TextureView,
     bind_group: wgpu::BindGroup,
     revision: u64,
 }
@@ -97,6 +98,7 @@ fn upload_gpu_texture(c: &mut Canvas, slot: u32, width: u32, height: u32, rgba: 
         slot,
         UploadedTexture {
             _texture: tex,
+            view,
             bind_group,
             revision: c.texture_rev_counter,
         },
@@ -468,6 +470,11 @@ fn draw(c: &mut Canvas, preview: &Preview) -> Result<(), String> {
     };
     let texture_revision =
         |h: og_draw::TextureHandle| textures.get(&(h.index() as u32 + 1)).map(|t| t.revision);
+    let texture_view = |h: og_draw::TextureHandle| {
+        textures
+            .get(&(h.index() as u32 + 1))
+            .map(|t| t.view.clone())
+    };
     let cx = GroupCx {
         device: &c.device,
         queue: &c.queue,
@@ -477,6 +484,7 @@ fn draw(c: &mut Canvas, preview: &Preview) -> Result<(), String> {
         materials: preview.material_shaders(),
         time: paint.time,
         texture_revision: &texture_revision,
+        texture_view: &texture_view,
     };
     let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
     if c.paint.drawn() && !paint.is_empty() {

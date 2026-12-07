@@ -82,7 +82,7 @@ input! {
         /// The OKLCH chroma the neutral surfaces may carry, so they take the
         /// neutral seed's tint (warm wood, parchment, violet dusk). Unset is
         /// the `variant`'s own.
-        #[schemars(range(min = 0, max = 0.14))]
+        #[schemars(range(min = 0, max = 0.35))]
         neutral_chroma: Option<f32>,
     }
 }

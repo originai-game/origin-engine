@@ -1,15 +1,23 @@
-//! Custom materials over retained subtrees, using the overlay material's
-//! source and uniform ABI. Targets and pipelines survive unchanged frames.
+//! Custom and built-in GPU UI materials over retained subtrees, using the
+//! overlay material's source and uniform ABI. Targets and pipelines survive
+//! unchanged frames.
 
 use super::*;
 use og_draw::paint::PaintMaterial;
+use og_draw::ui::UiBuiltin;
 use og_gpu::deferred::{Deferred, Priority};
-use og_render_data::ui::{LayerParams, UiMaterialShader, ui_material_module_source};
+use og_render_data::ui::{
+    LayerParams, UiMaterialShader, ui_builtin_module_source, ui_material_module_source,
+};
 use std::collections::HashMap;
+
+/// Disjoint cache key for the shared built-in material pipeline.
+const BUILTIN_KEY: usize = usize::MAX;
 
 #[derive(Default)]
 pub(super) struct Materials {
     pipelines: HashMap<usize, (UiMaterialShader, Deferred<wgpu::RenderPipeline>)>,
+    builtin_pipeline: Option<Deferred<wgpu::RenderPipeline>>,
     targets: Vec<Option<Target>>,
 }
 
@@ -22,7 +30,38 @@ struct Target {
     bind: Option<(usize, wgpu::TextureView, wgpu::BindGroup)>,
 }
 
+/// Discriminant matching `ui_builtin.wgsl`'s `switch kind`.
+fn builtin_code(b: UiBuiltin) -> f32 {
+    match b {
+        UiBuiltin::None => 0.0,
+        UiBuiltin::Dissolve => 1.0,
+        UiBuiltin::Shine => 2.0,
+        UiBuiltin::Hologram => 3.0,
+        UiBuiltin::Glitch => 4.0,
+        UiBuiltin::Ripple => 5.0,
+        UiBuiltin::Pixelate => 6.0,
+        UiBuiltin::ColorAdjust => 7.0,
+        UiBuiltin::Outline => 8.0,
+        UiBuiltin::Blur => 9.0,
+        UiBuiltin::ColorMatrix => 10.0,
+        UiBuiltin::DropShadow => 11.0,
+    }
+}
+
+/// Whether `builtin` reads `m.time` with `params` (so its output animates each frame).
+pub(super) fn is_time_animated_builtin(builtin: UiBuiltin, params: &[[f32; 4]; 4]) -> bool {
+    match builtin {
+        UiBuiltin::Hologram | UiBuiltin::Glitch | UiBuiltin::Ripple => true,
+        UiBuiltin::Shine => params[0][0] < 0.0,
+        _ => false,
+    }
+}
+
 impl Materials {
+    pub(super) fn prune(&mut self, len: usize) {
+        self.targets.truncate(len);
+    }
+
     pub(super) fn holds(&self, view: &wgpu::TextureView) -> bool {
         self.targets.iter().flatten().any(|t| t.view == *view)
     }
@@ -33,6 +72,26 @@ impl Materials {
         self.pipelines
             .get(&binding.shader.index())
             .is_some_and(|(made, _)| made == shader)
+    }
+
+    /// Whether the shared built-in material pipeline has finished compiling.
+    pub(super) fn builtin_ready(&self) -> bool {
+        self.builtin_pipeline
+            .as_ref()
+            .is_some_and(|p| p.ready().is_some())
+    }
+
+    /// Starts compiling the built-in material pipeline in the background once.
+    pub(super) fn warm_builtin(&mut self, device: &wgpu::Device) {
+        if self.builtin_pipeline.is_none() {
+            let pipeline = make_pipeline(
+                device,
+                "retained UI builtin material",
+                ui_builtin_module_source(),
+            );
+            pipeline.start_at(Priority::Background);
+            self.builtin_pipeline = Some(pipeline);
+        }
     }
 
     /// Asks for the pipeline of each of the scene's materials that has
@@ -48,7 +107,11 @@ impl Materials {
             {
                 continue;
             }
-            let pipeline = made(device, shader);
+            let pipeline = make_pipeline(
+                device,
+                "retained UI material",
+                ui_material_module_source(shader),
+            );
             pipeline.start_at(Priority::Background);
             self.pipelines.insert(key, (shader.clone(), pipeline));
             for t in self.targets.iter_mut().flatten() {
@@ -70,13 +133,19 @@ impl Materials {
         size: (u32, u32),
         css_size: [f32; 2],
     ) -> Option<wgpu::TextureView> {
-        let shader = cx.materials.get(binding.shader.index())?;
-        let key = binding.shader.index();
-        let (made, pipeline) = self.pipelines.get(&key)?;
-        if made != shader {
-            return None;
-        }
-        let pipeline = pipeline.ready()?.clone();
+        let (key, pipeline, info_x) = if binding.builtin != UiBuiltin::None {
+            self.warm_builtin(cx.device);
+            let pipeline = self.builtin_pipeline.as_ref()?.ready()?.clone();
+            (BUILTIN_KEY, pipeline, -builtin_code(binding.builtin))
+        } else {
+            let shader = cx.materials.get(binding.shader.index())?;
+            let key = binding.shader.index();
+            let (made, pipeline) = self.pipelines.get(&key)?;
+            if made != shader {
+                return None;
+            }
+            (key, pipeline.ready()?.clone(), -100.0)
+        };
         if self.targets.len() <= index {
             self.targets.resize_with(index + 1, || None);
         }
@@ -116,7 +185,7 @@ impl Materials {
         let params = LayerParams {
             rect: [0.0, 0.0, css_size[0], css_size[1]],
             params: binding.params,
-            info: [-1.0, 0.0, cx.time, 0.0],
+            info: [info_x, 0.0, cx.time, 0.0],
             sample_uv: [1.0, 1.0, 0.5 / size.0 as f32, 0.5 / size.1 as f32],
             ..Default::default()
         };
@@ -170,15 +239,19 @@ impl Materials {
     }
 }
 
-/// `shader`'s pipeline, an entry of the pipeline cache (gpu/deferred.rs)
-/// the host's compiler makes when asked for, its module with it.
-fn made(device: &wgpu::Device, shader: &UiMaterialShader) -> Deferred<wgpu::RenderPipeline> {
-    let (device, source) = (device.clone(), ui_material_module_source(shader));
+/// Compiles `source` into a retained material render pipeline on a background
+/// worker, sharing the host's pipeline cache.
+fn make_pipeline(
+    device: &wgpu::Device,
+    label: &'static str,
+    source: String,
+) -> Deferred<wgpu::RenderPipeline> {
+    let device = device.clone();
     Deferred::anywhere(move || {
         let module = og_gpu::shader_module(
             &device,
             wgpu::ShaderModuleDescriptor {
-                label: Some("retained UI material"),
+                label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
             },
         );
@@ -189,7 +262,7 @@ fn made(device: &wgpu::Device, shader: &UiMaterialShader) -> Deferred<wgpu::Rend
             count: None,
         };
         let group1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("retained UI material"),
+            label: Some(label),
             entries: &[
                 entry(
                     0,
@@ -214,14 +287,14 @@ fn made(device: &wgpu::Device, shader: &UiMaterialShader) -> Deferred<wgpu::Rend
             ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("retained UI material"),
+            label: Some(label),
             bind_group_layouts: &[None, Some(&group1)],
             immediate_size: 0,
         });
         og_gpu::traffic::create_render_pipeline(
             &device,
             &wgpu::RenderPipelineDescriptor {
-                label: Some("retained UI material"),
+                label: Some(label),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &module,

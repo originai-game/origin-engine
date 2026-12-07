@@ -227,6 +227,17 @@ pub(super) struct Per {
     /// stands behind), so the control that has the focus inside it, or
     /// it, draws no focus ring.
     pub cursor: bool,
+    /// Explicit directional focus-link overrides (`focusNextUp|Down|Left|Right`),
+    /// matching another node's `name` or `agentId`.
+    pub focus_next: [Box<str>; 4],
+    /// Target normalized pointer offset `[-1..1, -1..1]` from element center while hovered (`tilt*` / `magnet*`).
+    pub hover_offset: [f32; 2],
+    /// Exponentially smoothed pointer offset used at paint time (`tilt*` / `magnet*`).
+    pub feel_offset: [f32; 2],
+    /// Native per-character typewriter reveal count (`revealChars` prop; `None` = show all).
+    pub reveal_chars: Option<f32>,
+    /// Kinetic per-character text effect (`charFx`: 0 none, 1 wave, 2 shake, 3 jitter, 4 pop, 5 rainbow).
+    pub char_fx: u8,
 }
 
 /// An `Input`'s text and selection, as undo and redo restore them.
@@ -269,6 +280,18 @@ impl Cue {
     /// ranges (a pitch at `rise`, 0 to 1, of its range when given), drawn
     /// from `rng` (xorshift64*, as og-ui's feedback). None without a clip.
     pub fn pick(&self, rng: &mut u64, rise: Option<f32>) -> Option<Play> {
+        self.pick_avoid(rng, rise, None)
+    }
+
+    /// Like [`Cue::pick`], avoiding `last_sound` when multiple clips exist
+    /// and adding subtle ±2.5% micro-pitch jitter to fixed-pitch cues so
+    /// repeated clicks never sound robotic.
+    pub fn pick_avoid(
+        &self,
+        rng: &mut u64,
+        rise: Option<f32>,
+        last_sound: Option<u64>,
+    ) -> Option<Play> {
         if self.clips.is_empty() {
             return None;
         }
@@ -284,17 +307,26 @@ impl Cue {
             (x.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 40) as f32 / (1u64 << 24) as f32
         };
         let n = self.clips.len();
-        let sound = self.clips[((next() * n as f32) as usize).min(n - 1)];
+        let mut idx = ((next() * n as f32) as usize).min(n - 1);
+        if n > 1 && last_sound == Some(self.clips[idx]) {
+            idx = (idx + 1) % n;
+        }
+        let sound = self.clips[idx];
         let range = |r: [f32; 2], t: f32| r[0] + (r[1] - r[0]) * t;
         let volume = range(self.volume, next());
-        let pitch = range(
+        let mut pitch = range(
             self.pitch,
             rise.map_or_else(&mut next, |r| r.clamp(0.0, 1.0)),
         );
+        if rise.is_none() && (self.pitch[1] - self.pitch[0]).abs() < 1e-4 {
+            pitch *= 1.0 + (next() * 2.0 - 1.0) * 0.025;
+        }
         (sound != 0).then_some(Play {
             sound,
             volume,
             pitch,
+            pan: 0.0,
+            lowpass: 0.0,
         })
     }
 }
@@ -314,6 +346,10 @@ pub struct Play {
     pub sound: u64,
     pub volume: f32,
     pub pitch: f32,
+    /// Stereo pan (`-1.0` left .. `1.0` right; auto-computed from element screen X).
+    pub pan: f32,
+    /// Optional lowpass filter cutoff in Hz (`0.0` = open / off).
+    pub lowpass: f32,
 }
 
 /// What a finger on a touch screen is doing.
@@ -459,6 +495,13 @@ pub struct Input {
     sounds: std::rc::Rc<SoundTable>,
     pub(super) plays: Vec<Play>,
     pub(super) sound_rng: u64,
+    /// Per-event `(last_time, last_clip_handle)` for cooldown rate-limiting & anti-repeat.
+    pub(super) last_sound_by_event: std::collections::BTreeMap<Box<str>, (f64, u64)>,
+    /// Rapid hover/focus streak tracking (ascending pitch `rise` within 220 ms).
+    pub(super) streak_time: f64,
+    pub(super) streak_count: u8,
+    /// Accumulated scroll pixels toward the next 72 px detent tick.
+    pub(super) scroll_detent: f32,
     /// The pack's haptics and what this frame's UI interactions played.
     haptics_table: std::rc::Rc<HapticTable>,
     haptics: Vec<og_ui_model::Haptic>,
@@ -475,6 +518,9 @@ pub struct Input {
     pub(super) scrolled: Vec<u32>,
     /// The arena nodes of `pinned` elements (few: scroll bars).
     pub(super) pinned: Vec<Id>,
+    /// Last center & `focusGroup` of a focused element unmounted under keyboard/gamepad
+    /// navigation, so `sync_modals` can recover focus to the nearest surviving stop.
+    pub(super) focus_lost: Option<([f32; 2], u32)>,
 }
 
 impl Input {
@@ -497,6 +543,7 @@ impl Input {
         self.keyed = false;
         self.hover.clear();
         self.capture = NONE;
+        self.focus_lost = None;
     }
 }
 
@@ -674,9 +721,20 @@ impl Tree {
         if inp.caret_scrolled == Some(e) {
             inp.caret_scrolled = None;
         }
-        if inp.focus == e {
-            inp.focus = NONE;
+        if self.input.focus == e {
+            if self.input.modality == Modality::Keyboard || self.input.pad {
+                let (lx, ly) = self.rect(e).center();
+                let group = self.group_of(e);
+                self.input.focus_lost = Some(([lx, ly], group));
+            }
+            self.input.focus = NONE;
         }
+        if let Some((_, g)) = &mut self.input.focus_lost
+            && *g == e
+        {
+            *g = NONE;
+        }
+        let inp = &mut self.input;
         inp.modals.retain(|&(m, _)| m != e);
         if inp.modal_wait == e {
             inp.modal_wait = NONE;
@@ -755,15 +813,59 @@ impl Tree {
         std::mem::take(&mut self.input.haptics)
     }
 
+    /// Advances rapid hover/focus streak state (within 220 ms) and returns an
+    /// ascending normalized `rise` (`0..=1`) once the player is rapidly scrubbing.
+    pub(super) fn advance_streak(&mut self) -> Option<f32> {
+        let dt = self.time - self.input.streak_time;
+        if self.input.streak_time > 0.0 && (0.0..=0.22).contains(&dt) {
+            self.input.streak_count = self.input.streak_count.saturating_add(1).min(8);
+        } else {
+            self.input.streak_count = 0;
+        }
+        self.input.streak_time = self.time;
+        (self.input.streak_count > 0)
+            .then(|| (f32::from(self.input.streak_count) / 8.0).clamp(0.0, 1.0))
+    }
+
     /// `e` plays `event`: its slot's sound (with its variant, then
     /// without), else the pack's generic one; an event no scope has falls
     /// back along [`crate::pack::sound_fallback`] (`purchase` to
     /// `confirm`, then `press`). Also emits its haptic pattern (explicit
     /// `haptic` prop, else pack `haptics` by scope, else
     /// [`og_ui_model::event_haptic`], skipping `hover`, `focus` and `tick`
-    /// defaults: coming over a control or moving the focus to one is felt
-    /// only where the pack says so).
+    /// defaults except subtle gamepad `focus` ticks).
     pub(super) fn sound(&mut self, e: u32, event: &str) {
+        self.sound_with(e, event, None);
+    }
+
+    /// Like [`Tree::sound`], with an optional normalized `rise` (`0..=1`) for
+    /// ascending pitch escalation, per-event cooldown rate-limiting, anti-repeat
+    /// clip selection, and automatic ±35% stereo panning from the element's screen X.
+    pub(super) fn sound_with(&mut self, e: u32, event: &str, rise: Option<f32>) {
+        let cooldown = match event {
+            "hover" => 0.035,
+            "focus" => 0.025,
+            "step" => 0.030,
+            "tick" => 0.040,
+            _ => 0.0,
+        };
+        let last_entry = self.input.last_sound_by_event.get(event).copied();
+        if cooldown > 0.0
+            && let Some((last_t, _)) = last_entry
+            && self.time >= last_t
+            && (self.time - last_t) < cooldown
+        {
+            return;
+        }
+        let pan = if self.size.0 > 1.0
+            && let Some(&(bx, _, true, _)) = self.abs.get(e as usize)
+        {
+            let bw = self.arena.box_of(self.els[e as usize].node).w;
+            let cx = bx + 0.5 * bw;
+            ((cx / self.size.0) * 2.0 - 1.0).clamp(-1.0, 1.0) * 0.35
+        } else {
+            0.0
+        };
         let per = self.input.per.get(e as usize);
         let slot = per.map_or("", |p| &*p.slot);
         let bare = slot
@@ -775,10 +877,18 @@ impl Tree {
             let table = &self.input.sounds;
             let cue = std::iter::successors(Some(event), |ev| crate::pack::sound_fallback(ev))
                 .find_map(|ev| scopes.iter().flatten().find_map(|s| table.get(*s)?.get(ev)));
-            if let Some(play) = cue.and_then(|c| c.pick(&mut self.input.sound_rng, None)) {
+            let last_sound = last_entry.map(|x| x.1);
+            if let Some(mut play) =
+                cue.and_then(|c| c.pick_avoid(&mut self.input.sound_rng, rise, last_sound))
+            {
+                play.pan = pan;
+                self.input
+                    .last_sound_by_event
+                    .insert(event.into(), (self.time, play.sound));
                 self.input.plays.push(play);
             }
         }
+        let per = self.input.per.get(e as usize);
         let override_haptic = if !matches!(event, "hover" | "focus") {
             per.map(|p| &*p.haptic)
                 .filter(|h| !h.is_empty())
@@ -804,7 +914,9 @@ impl Tree {
                 })
             };
             from_pack.unwrap_or_else(|| {
-                if matches!(event, "hover" | "focus" | "tick") {
+                if event == "focus" && self.input.pad {
+                    crate::pack::parse_haptic("tick").unwrap_or(og_ui_model::Haptic::NONE)
+                } else if matches!(event, "hover" | "focus" | "tick") {
                     og_ui_model::Haptic::NONE
                 } else {
                     std::iter::successors(Some(event), |ev| crate::pack::sound_fallback(ev))

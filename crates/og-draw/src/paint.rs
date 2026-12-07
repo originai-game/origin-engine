@@ -74,7 +74,24 @@ pub enum PaintKind {
     Iris = 11,
     /// Screen-cover dissolve; `p.x` is its eased coverage, `p.y` the cell size.
     Dissolve = 12,
+    /// Slug GPU quadratic Bézier vector path (`<Path>`): `p` holds
+    /// `[first_curve_row, header_row, bands_count, band_height]` into
+    /// [`Paint::path_data`]; `a` packs [`PATH_EVEN_ODD`], [`PATH_FILL`],
+    /// [`PATH_STROKE`], [`PATH_GRADIENT`]; `b` is gradient index when
+    /// `PATH_GRADIENT` is set; `color` is fill color, `uv` is stroke color,
+    /// `radius[0]` is stroke width in CSS px.
+    Path = 13,
 }
+
+/// [`PaintKind::Path`]'s flags in `a`.
+pub const PATH_EVEN_ODD: u32 = 1;
+pub const PATH_FILL: u32 = 2;
+pub const PATH_STROKE: u32 = 4;
+pub const PATH_GRADIENT: u32 = 8;
+
+/// [`PaintRound::invert`] value marking a per-pixel scene-depth occluder record
+/// (`rect = [inv_z_x, inv_z_y, inv_z_0, bias]`, `radius = [occluded_alpha, soft, 0, 0]`).
+pub const ROUND_DEPTH: u32 = 2;
 
 /// [`PaintKind::Group`]'s flags: cut to the quad's rounded box.
 pub const GROUP_SHAPED: u32 = 1;
@@ -149,12 +166,32 @@ pub const SURFACE_TICKS: u16 = 1 << 11;
 pub const SURFACE_MARKS: u16 = SURFACE_BRACKETS | SURFACE_FILIGREE | SURFACE_TICKS;
 
 /// Bitmask for the [`PaintBlend`] value in [`PaintQuad::blend`].
-pub const BLEND_MASK: u32 = 0x0f;
+pub const BLEND_MASK: u32 = 0x1f;
 
-/// Packs blend mode (bits 0..=3), packed corner shape/mask (bits 4..=11), and
-/// surface flags (bits 12..=23) into [`PaintQuad::blend`].
+/// Maximum HDR emissive UI glow multiplier encoded in [`PaintQuad::blend`] bits 25..=31.
+pub const GLOW_MAX: f32 = 4.0;
+
+/// Encodes an emissive glow gain (`0.0..=GLOW_MAX`) into 7 bits (`0..=127`).
+pub fn pack_glow(glow: f32) -> u8 {
+    if !glow.is_finite() || glow <= 0.0 {
+        return 0;
+    }
+    ((glow.clamp(0.0, GLOW_MAX) / GLOW_MAX) * 127.0).round() as u8
+}
+
+/// Packs blend mode (bits 0..=4), packed corner shape/mask (bits 5..=12),
+/// surface flags (bits 13..=24), and 7-bit emissive glow (bits 25..=31).
+pub const fn pack_quad_flags_glow(blend: u8, corner: u8, surface: u16, glow: u8) -> u32 {
+    (blend as u32 & BLEND_MASK)
+        | ((corner as u32) << 5)
+        | (((surface as u32) & 0x0fff) << 13)
+        | (((glow as u32) & 0x7f) << 25)
+}
+
+/// Packs blend mode (bits 0..=4), packed corner shape/mask (bits 5..=12), and
+/// surface flags (bits 13..=24) into [`PaintQuad::blend`].
 pub const fn pack_quad_flags(blend: u8, corner: u8, surface: u16) -> u32 {
-    (blend as u32 & BLEND_MASK) | ((corner as u32) << 4) | (((surface as u32) & 0x0fff) << 12)
+    pack_quad_flags_glow(blend, corner, surface, 0)
 }
 
 /// Extracts the [`PaintBlend`] mode from [`PaintQuad::blend`].
@@ -162,9 +199,14 @@ pub const fn unpack_blend(packed: u32) -> u8 {
     (packed & BLEND_MASK) as u8
 }
 
-/// Extracts the corner + surface flags (`PaintGpu::f[3]`) from [`PaintQuad::blend`].
+/// Extracts the corner + surface + glow flags (`PaintGpu::f[3]`) from [`PaintQuad::blend`].
 pub const fn unpack_fx(packed: u32) -> u32 {
-    packed >> 4
+    packed >> 5
+}
+
+/// Extracts the 7-bit emissive glow code (`0..=127`) from [`PaintQuad::blend`].
+pub const fn unpack_glow(packed: u32) -> u8 {
+    ((packed >> 25) & 0x7f) as u8
 }
 
 /// How a [`PaintQuad`] blends into what is behind it (in the pass's encoded
@@ -178,7 +220,7 @@ pub enum PaintBlend {
     Add = 1,
     /// Screen (`mix-blend-screen`): `src * a + dst * (1 - src * a)`.
     Screen = 2,
-    /// Multiply (`mix-blend-multiply`, multiply particles): `dst * mix(1, src, a)`.
+    /// Multiply (`mix-blend-multiply`, multiply particles): exact W3C multiply for UI groups.
     Multiply = 3,
     /// Overlay (`mix-blend-overlay`): programmable composite over captured backdrop.
     Overlay = 4,
@@ -186,13 +228,33 @@ pub enum PaintBlend {
     SoftLight = 5,
     /// Color dodge (`mix-blend-color-dodge`): programmable composite over captured backdrop.
     ColorDodge = 6,
+    /// Darken (`mix-blend-darken`): programmable composite over captured backdrop.
+    Darken = 7,
+    /// Lighten (`mix-blend-lighten`): programmable composite over captured backdrop.
+    Lighten = 8,
+    /// Color burn (`mix-blend-color-burn`): programmable composite over captured backdrop.
+    ColorBurn = 9,
+    /// Hard light (`mix-blend-hard-light`): programmable composite over captured backdrop.
+    HardLight = 10,
+    /// Difference (`mix-blend-difference`): programmable composite over captured backdrop.
+    Difference = 11,
+    /// Exclusion (`mix-blend-exclusion`): programmable composite over captured backdrop.
+    Exclusion = 12,
+    /// Hue (`mix-blend-hue`): non-separable programmable composite over captured backdrop.
+    Hue = 13,
+    /// Saturation (`mix-blend-saturation`): non-separable programmable composite over captured backdrop.
+    Saturation = 14,
+    /// Color (`mix-blend-color`): non-separable programmable composite over captured backdrop.
+    Color = 15,
+    /// Luminosity (`mix-blend-luminosity`): non-separable programmable composite over captured backdrop.
+    Luminosity = 16,
 }
 
 impl PaintBlend {
     /// Whether this blend mode requires reading destination pixels via a
-    /// programmable blend pass (`Overlay`, `SoftLight`, `ColorDodge`).
+    /// programmable blend pass (`Overlay` through `Luminosity`).
     pub const fn is_programmable(mode: u8) -> bool {
-        mode >= 4 && mode <= 6
+        mode >= 4 && mode <= 16
     }
 }
 
@@ -365,6 +427,13 @@ pub enum PaintEffect {
     /// A colour matrix, `k` of [`Paint::filters`] (a backdrop's colour
     /// functions).
     Matrix(u32),
+    /// Clips the group's output by the alpha channel of `texture` (region `uv`
+    /// stretched over element-space `rect`), via `UiFilterOp::Image` + `Composite::In`.
+    TextureMask {
+        texture: crate::TextureHandle,
+        uv: [f32; 4],
+        rect: [f32; 4],
+    },
 }
 
 /// An element drawn through an offscreen layer (CSS's `filter` with a
@@ -387,11 +456,39 @@ pub struct PaintGroup {
     pub material: Option<PaintMaterial>,
 }
 
-/// A resolved custom UI material and its per-subtree parameter values.
+/// A resolved UI material (custom WGSL shader or built-in [`crate::ui::UiBuiltin`])
+/// and its per-subtree parameter values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaintMaterial {
+    pub builtin: crate::ui::UiBuiltin,
     pub shader: crate::ui::UiMaterialHandle,
     pub params: [[f32; 4]; crate::ui::UI_MATERIAL_PARAMS],
+}
+
+impl PaintMaterial {
+    /// A custom WGSL UI material bound to `shader`.
+    pub const fn custom(
+        shader: crate::ui::UiMaterialHandle,
+        params: [[f32; 4]; crate::ui::UI_MATERIAL_PARAMS],
+    ) -> Self {
+        Self {
+            builtin: crate::ui::UiBuiltin::None,
+            shader,
+            params,
+        }
+    }
+
+    /// A built-in GPU UI material (`ui_builtin.wgsl`).
+    pub const fn builtin(
+        builtin: crate::ui::UiBuiltin,
+        params: [[f32; 4]; crate::ui::UI_MATERIAL_PARAMS],
+    ) -> Self {
+        Self {
+            builtin,
+            shader: crate::ui::UiMaterialHandle(0),
+            params,
+        }
+    }
 }
 
 /// The most groups a paint draws through layers. What an author asked
@@ -481,8 +578,140 @@ pub struct PaintStop {
     pub _pad: [f32; 3],
 }
 
-/// The identity of [`Paint::transforms`].
+/// The identity of [`Paint::transforms`] (`[a, b, c, d, e, f, g, h]`,
+/// representing the 3×3 planar homography `[[a, c, e], [b, d, f], [g, h, 1]]`).
 pub const IDENTITY: [f32; 8] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+
+/// Whether paint transform `m` has non-zero projective terms (`g` or `h`).
+#[inline]
+pub fn is_projective(m: &[f32; 8]) -> bool {
+    m[6].abs() > 1e-7 || m[7].abs() > 1e-7
+}
+
+/// Maps point `(x, y)` through planar homography `m = [a, b, c, d, e, f, g, h]`.
+/// Returns `None` when the point lies on or behind the eye plane (`w <= 1e-4`).
+#[inline]
+pub fn transform_point(m: &[f32; 8], x: f32, y: f32) -> Option<[f32; 2]> {
+    let w = m[6] * x + m[7] * y + 1.0;
+    if w <= 1e-4 {
+        return None;
+    }
+    Some([
+        (m[0] * x + m[2] * y + m[4]) / w,
+        (m[1] * x + m[3] * y + m[5]) / w,
+    ])
+}
+
+/// Projects axis-aligned rectangle `area = [x0, y0, x1, y1]` through planar
+/// homography `m`, clipping edges against `w = 1e-4` when a corner falls
+/// behind the viewer. Returns `None` only when all four corners are behind.
+pub fn transform_bounds(m: &[f32; 8], area: [f32; 4]) -> Option<[f32; 4]> {
+    let [x0, y0, x1, y1] = area;
+    let corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    let mut out = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    let mut any = false;
+    let mut include = |sx: f32, sy: f32| {
+        any = true;
+        out[0] = out[0].min(sx);
+        out[1] = out[1].min(sy);
+        out[2] = out[2].max(sx);
+        out[3] = out[3].max(sy);
+    };
+    if !is_projective(m) {
+        for [cx, cy] in corners {
+            include(m[0] * cx + m[2] * cy + m[4], m[1] * cx + m[3] * cy + m[5]);
+        }
+        return Some(out);
+    }
+    const W_MIN: f32 = 1e-4;
+    let ws = corners.map(|[cx, cy]| m[6] * cx + m[7] * cy + 1.0);
+    for i in 0..4 {
+        let [ax, ay] = corners[i];
+        let wa = ws[i];
+        if wa > W_MIN {
+            include(
+                (m[0] * ax + m[2] * ay + m[4]) / wa,
+                (m[1] * ax + m[3] * ay + m[5]) / wa,
+            );
+        }
+        let j = (i + 1) & 3;
+        let wb = ws[j];
+        if (wa > W_MIN) != (wb > W_MIN) {
+            let [bx, by] = corners[j];
+            let t = ((W_MIN - wa) / (wb - wa)).clamp(0.0, 1.0);
+            let cx = ax + (bx - ax) * t;
+            let cy = ay + (by - ay) * t;
+            include(
+                (m[0] * cx + m[2] * cy + m[4]) / W_MIN,
+                (m[1] * cx + m[3] * cy + m[5]) / W_MIN,
+            );
+        }
+    }
+    any.then_some(out)
+}
+
+/// Composes two planar homographies `p * c` (each normalized with `m[2,2] = 1`).
+pub fn transform_mul(p: &[f32; 8], c: &[f32; 8]) -> [f32; 8] {
+    let [p0, p1, p2, p3, p4, p5, p6, p7] = *p;
+    let [c0, c1, c2, c3, c4, c5, c6, c7] = *c;
+    let r00 = p0 * c0 + p2 * c1 + p4 * c6;
+    let r10 = p1 * c0 + p3 * c1 + p5 * c6;
+    let r01 = p0 * c2 + p2 * c3 + p4 * c7;
+    let r11 = p1 * c2 + p3 * c3 + p5 * c7;
+    let r02 = p0 * c4 + p2 * c5 + p4;
+    let r12 = p1 * c4 + p3 * c5 + p5;
+    let r20 = p6 * c0 + p7 * c1 + c6;
+    let r21 = p6 * c2 + p7 * c3 + c7;
+    let r22 = p6 * c4 + p7 * c5 + 1.0;
+    if r22.abs() > 1e-8 && (r22 - 1.0).abs() > 1e-7 {
+        let inv = 1.0 / r22;
+        [
+            r00 * inv,
+            r10 * inv,
+            r01 * inv,
+            r11 * inv,
+            r02 * inv,
+            r12 * inv,
+            r20 * inv,
+            r21 * inv,
+        ]
+    } else {
+        [r00, r10, r01, r11, r02, r12, r20, r21]
+    }
+}
+
+/// Exact 3×3 inverse of planar homography `m = [a, b, c, d, e, f, g, h]`,
+/// normalized so its bottom-right entry is `1`. Also returns the determinant
+/// of the normalized inverse (`det(H^-1)`), used for projective Jacobian AA.
+pub fn transform_inverse(m: &[f32; 8]) -> Option<([f32; 8], f32)> {
+    let [a, b, c, d, e, f, g, h] = *m;
+    let c00 = d - f * h;
+    let c01 = -(b - f * g);
+    let c02 = b * h - d * g;
+    let det = a * c00 + c * c01 + e * c02;
+    let c22 = a * d - c * b;
+    if det.abs() < 1e-10 || c22.abs() < 1e-10 {
+        return None;
+    }
+    let c10 = -(c - e * h);
+    let c11 = a - e * g;
+    let c12 = -(a * h - c * g);
+    let c20 = c * f - e * d;
+    let c21 = -(a * f - e * b);
+    let inv_c22 = 1.0 / c22;
+    let inv = [
+        c00 * inv_c22,
+        c01 * inv_c22,
+        c10 * inv_c22,
+        c11 * inv_c22,
+        c20 * inv_c22,
+        c21 * inv_c22,
+        c02 * inv_c22,
+        c12 * inv_c22,
+    ];
+    let det_inv = (det * det) / (c22 * c22 * c22);
+    Some((inv, det_inv))
+}
 
 /// The UI's paint: the quads in painter's order and their gradients.
 #[derive(Debug, Default, PartialEq)]
@@ -511,6 +740,9 @@ pub struct Paint {
     pub transforms: Vec<[f32; 8]>,
     /// The points of the [`PaintKind::Line`] quads.
     pub points: Vec<[f32; 2]>,
+    /// Banded Slug quadratic Bézier records (`og_draw::ui::path::write`) for
+    /// [`PaintKind::Path`] quads, uploaded after `rounds` in the gradients table.
+    pub path_data: Vec<[f32; 4]>,
     /// The opacities [`PaintQuad::alpha`] names; entry 0 is 1.
     pub alphas: Vec<f32>,
     /// Bumped each time anything above changes.
@@ -547,6 +779,7 @@ impl Clone for Paint {
         self.effects.clone_from(&source.effects);
         self.transforms.clone_from(&source.transforms);
         self.points.clone_from(&source.points);
+        self.path_data.clone_from(&source.path_data);
         self.alphas.clone_from(&source.alphas);
         self.generation = source.generation;
         self.serial = source.serial;
@@ -567,6 +800,7 @@ impl Paint {
         self.groups.clear();
         self.effects.clear();
         self.points.clear();
+        self.path_data.clear();
         self.transforms.clear();
         self.transforms.push(IDENTITY);
     }
@@ -611,5 +845,90 @@ impl Paint {
 
     pub fn is_empty(&self) -> bool {
         self.quads.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pack_quad_flags_round_trips_all_17_blend_modes() {
+        for blend in 0u8..=16 {
+            for corner in [0u8, 0x05, 0x59, 0xff] {
+                for surface in [0u16, SURFACE_RIM, SURFACE_PIXELATED, 0x0fff] {
+                    let packed = pack_quad_flags(blend, corner, surface);
+                    assert_eq!(unpack_blend(packed), blend);
+                    let fx = unpack_fx(packed);
+                    assert_eq!((fx & 0xff) as u8, corner);
+                    assert_eq!(((fx >> 8) & 0x0fff) as u16, surface);
+                }
+            }
+        }
+        assert!(!PaintBlend::is_programmable(0));
+        assert!(!PaintBlend::is_programmable(3));
+        for mode in 4u8..=16 {
+            assert!(PaintBlend::is_programmable(mode));
+        }
+        assert!(!PaintBlend::is_programmable(17));
+    }
+
+    #[test]
+    fn projective_homography_mul_inverse_and_bounds_round_trip() {
+        // 2D affine round-trip
+        let aff = [1.5, 0.25, -0.4, 0.8, 30.0, -12.0, 0.0, 0.0];
+        let (inv_a, det_a) = transform_inverse(&aff).expect("affine invertible");
+        assert!((det_a - 1.0 / (1.5 * 0.8 - 0.25 * -0.4)).abs() < 1e-5);
+        let prod_a = transform_mul(&aff, &inv_a);
+        for (a, b) in prod_a.iter().zip(IDENTITY.iter()) {
+            assert!((a - b).abs() < 1e-4, "affine H*H^-1 mismatch: {prod_a:?}");
+        }
+
+        // 3D projective homography (simulating rotateY + perspective)
+        let proj = [0.92, 0.04, -0.08, 0.96, 120.0, 45.0, -0.0006, 0.0003];
+        assert!(is_projective(&proj));
+        let (inv_p, _) = transform_inverse(&proj).expect("projective invertible");
+        let prod_p = transform_mul(&proj, &inv_p);
+        for (a, b) in prod_p.iter().zip(IDENTITY.iter()) {
+            assert!(
+                (a - b).abs() < 1e-4,
+                "projective H*H^-1 mismatch: {prod_p:?}"
+            );
+        }
+        for [x, y] in [[10.0, 20.0], [200.0, 150.0], [-40.0, 80.0]] {
+            let [sx, sy] = transform_point(&proj, x, y).unwrap();
+            let [ux, uy] = transform_point(&inv_p, sx, sy).unwrap();
+            assert!((ux - x).abs() < 1e-3 && (uy - y).abs() < 1e-3);
+        }
+
+        // Edge clipping when two corners cross behind the viewer (w <= 1e-4).
+        let steep = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, -0.02, 0.0];
+        let b = transform_bounds(&steep, [0.0, 0.0, 100.0, 50.0]).expect("partially in front");
+        assert!(b[0].is_finite() && b[2] > 0.0);
+        // Entirely behind viewer returns None.
+        assert!(transform_bounds(&steep, [60.0, 0.0, 100.0, 50.0]).is_none());
+    }
+
+    #[test]
+    fn pack_glow_and_flags_round_trip() {
+        assert_eq!(pack_glow(0.0), 0);
+        assert_eq!(pack_glow(-1.0), 0);
+        assert_eq!(pack_glow(GLOW_MAX), 127);
+        assert_eq!(pack_glow(10.0), 127);
+        for blend in [0u8, 4, 16] {
+            for corner in [0u8, 0x59, 0xff] {
+                for surface in [0u16, SURFACE_RIM, 0x0fff] {
+                    for glow in [0.0f32, 0.35, 1.4, 4.0] {
+                        let g = pack_glow(glow);
+                        let packed = pack_quad_flags_glow(blend, corner, surface, g);
+                        assert_eq!(unpack_blend(packed), blend);
+                        let fx = unpack_fx(packed);
+                        assert_eq!((fx & 0xff) as u8, corner);
+                        assert_eq!(((fx >> 8) & 0x0fff) as u16, surface);
+                        assert_eq!(unpack_glow(packed), g);
+                    }
+                }
+            }
+        }
     }
 }

@@ -65,12 +65,17 @@ impl Room {
     }
 }
 
-/// Whether transform `m` only moves (its linear part the identity, to
-/// within float noise).
+/// Whether transform `m` only moves (its linear part the identity and no
+/// projective terms, to within float noise).
 pub(super) fn moves(m: &[f32; 8]) -> bool {
     const NOISE: f32 = 1e-5;
-    let [a, b, c, d, ..] = *m;
-    (a - 1.0).abs() < NOISE && b.abs() < NOISE && c.abs() < NOISE && (d - 1.0).abs() < NOISE
+    let [a, b, c, d, _, _, g, h] = *m;
+    (a - 1.0).abs() < NOISE
+        && b.abs() < NOISE
+        && c.abs() < NOISE
+        && (d - 1.0).abs() < NOISE
+        && g.abs() < NOISE
+        && h.abs() < NOISE
 }
 
 /// The move of transform `xf` of `p` when that is all it does: what a
@@ -95,7 +100,7 @@ pub(super) fn reach_of(effects: &[PaintEffect]) -> f32 {
             PaintEffect::DropShadow { offset, sigma, .. } => {
                 3.0 * sigma + (offset[0] * offset[0] + offset[1] * offset[1]).sqrt()
             }
-            PaintEffect::Matrix(_) => 0.0,
+            PaintEffect::Matrix(_) | PaintEffect::TextureMask { .. } => 0.0,
         })
         .sum()
 }
@@ -118,21 +123,18 @@ pub(super) fn outside(area: [f32; 4], transforms: &[[f32; 8]], xf: u32, clip: [f
     if clip[0] >= clip[2] || clip[1] >= clip[3] {
         return true;
     }
-    let [a, b, c, d, e, f, _, _] = match xf {
+    let m = match xf {
         0 => og_draw::paint::IDENTITY,
         k => transforms[k as usize],
     };
-    let [x0, y0, x1, y1] = area;
-    let mut s = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-    for [x, y] in [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] {
-        let (sx, sy) = (a * x + c * y + e, b * x + d * y + f);
-        s = [s[0].min(sx), s[1].min(sy), s[2].max(sx), s[3].max(sy)];
-    }
+    let Some(s) = og_draw::paint::transform_bounds(&m, area) else {
+        return true;
+    };
     s[2] <= clip[0] || s[0] >= clip[2] || s[3] <= clip[1] || s[1] >= clip[3]
 }
 
 /// Whether element `e` is drawn under element `a` (its arena descendant).
-pub(super) fn descends(els: &[El], e: u32, a: u32) -> bool {
+pub(in crate::tree) fn descends(els: &[El], e: u32, a: u32) -> bool {
     let mut c = els[e as usize].arena_parent;
     while c != NONE {
         if c == a {
@@ -174,20 +176,15 @@ pub(super) fn close_group(
             k if k == PaintKind::Group as u32 || k == PaintKind::Image as u32 => 0.0,
             _ => 1.0,
         };
-        let [ma, mb, mc, md, me, mf, _, _] = match q.xf {
+        let m = match q.xf {
             0 => og_draw::paint::IDENTITY,
             xf => p.transforms[xf as usize],
         };
-        let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-        for [cx, cy] in [
-            [x - g, y - g],
-            [x + w + g, y - g],
-            [x - g, y + h + g],
-            [x + w + g, y + h + g],
-        ] {
-            let (sx, sy) = (ma * cx + mc * cy + me, mb * cx + md * cy + mf);
-            b = [b[0].min(sx), b[1].min(sy), b[2].max(sx), b[3].max(sy)];
-        }
+        let Some(mut b) =
+            og_draw::paint::transform_bounds(&m, [x - g, y - g, x + w + g, y + h + g])
+        else {
+            continue;
+        };
         let c = q.clip;
         b = [
             b[0].max(c[0]),
@@ -204,12 +201,23 @@ pub(super) fn close_group(
             ];
         }
     }
-    let [ma, mb, mc, md, ..] = match o.xf {
+    let om = match o.xf {
         0 => og_draw::paint::IDENTITY,
         xf => p.transforms[xf as usize],
     };
-    // The reach in screen px: the longer of the space's axes.
-    let scale = (ma * ma + mb * mb).max(mc * mc + md * md).sqrt();
+    // The reach in screen px: the longer of the space's axes (scaled by 1/w at box center if projective).
+    let scale = {
+        let [ma, mb, mc, md, _, _, mg, mh] = om;
+        let lin = (ma * ma + mb * mb).max(mc * mc + md * md).sqrt();
+        if og_draw::paint::is_projective(&om) && bounds[0] < bounds[2] && bounds[1] < bounds[3] {
+            let cx = 0.5 * (bounds[0] + bounds[2]);
+            let cy = 0.5 * (bounds[1] + bounds[3]);
+            let w = (mg * cx + mh * cy + 1.0).abs().max(0.25);
+            lin / w
+        } else {
+            lin
+        }
+    };
     let effects = &p.effects[o.first as usize..(o.first + o.count) as usize];
     let r = reach_of(effects) * scale;
     let c = o.composite.clip;
@@ -454,6 +462,7 @@ pub(super) fn transformed(
     rect: [f32; 4],
     scale: f32,
     force_slot: bool,
+    parent_persp: Option<(f32, [f32; 2])>,
 ) -> u32 {
     if t.is_identity() && !force_slot {
         return parent;
@@ -461,39 +470,126 @@ pub(super) fn transformed(
     if p.transforms.is_empty() {
         p.transforms.push(og_draw::paint::IDENTITY);
     }
-    let m = compose(&p.transforms[parent as usize], t, rect, scale);
+    let m = compose(&p.transforms[parent as usize], t, rect, scale, parent_persp);
     p.transforms.push(m);
     p.transforms.len() as u32 - 1
 }
 
 /// Transform `t` of a box `rect` (x, y, w, h) composed onto `parent`, in
-/// CSS's order: move to the origin, translate (its percentages of the
-/// box's own size), rotate, scale, move back. One that only moves moves
-/// by whole device pixels (`scale` a CSS px), so what it carries lies
-/// on them where its own space puts it there.
+/// CSS's order (including 3D `rotateX`/`rotateY`/`translateZ`/`perspective`).
+/// One that only moves moves by whole device pixels (`scale` a CSS px), so
+/// what it carries lies on them where its own space puts it there.
 pub(super) fn compose(
     parent: &[f32; 8],
     t: &crate::record::Transform,
     rect: [f32; 4],
     scale: f32,
+    parent_persp: Option<(f32, [f32; 2])>,
 ) -> [f32; 8] {
-    let [a, b, c, d, e, f] = affine(t, rect);
-    let [pa, pb, pc, pd, pe, pf, _, _] = *parent;
-    let mut m = [
-        pa * a + pc * b,
-        pb * a + pd * b,
-        pa * c + pc * d,
-        pb * c + pd * d,
-        pa * e + pc * f + pe,
-        pb * e + pd * f + pf,
-        0.0,
-        0.0,
-    ];
+    let local = homography(t, rect, parent_persp);
+    let mut m = og_draw::paint::transform_mul(parent, &local);
     if moves(&m) {
         m[4] = (m[4] * scale).round() / scale;
         m[5] = (m[5] * scale).round() / scale;
     }
     m
+}
+
+/// `t` on a box at `rect` as a normalized 3×3 planar homography
+/// `[a, b, c, d, e, f, g, h]`. Reduces bit-exactly to 2D [`affine`] when
+/// `rotate_x == 0`, `rotate_y == 0`, and `translate_z == 0`.
+pub(in crate::tree) fn homography(
+    t: &crate::record::Transform,
+    rect: [f32; 4],
+    parent_persp: Option<(f32, [f32; 2])>,
+) -> [f32; 8] {
+    if t.rotate_x == 0.0 && t.rotate_y == 0.0 && t.translate_z == 0.0 {
+        let [a, b, c, d, e, f] = affine(t, rect);
+        return [a, b, c, d, e, f, 0.0, 0.0];
+    }
+    let [sx, sy] = t.scale;
+    let tan = |r: f32| {
+        if r == 0.0 {
+            0.0
+        } else {
+            let (s, c) = og_core::math::sin_cos(r);
+            if c.abs() < 1e-6 { 0.0 } else { s / c }
+        }
+    };
+    let (skx, sky) = (tan(t.skew[0]), tan(t.skew[1]));
+    let (k00, k01, k10, k11) = ((1.0 + skx * sky) * sx, skx * sy, sky * sx, sy);
+
+    let (sin_x, cos_x) = og_core::math::sin_cos(t.rotate_x);
+    let (sin_y, cos_y) = og_core::math::sin_cos(t.rotate_y);
+    let (sin_z, cos_z) = og_core::math::sin_cos(t.rotate);
+
+    // Apply RotateX -> RotateY -> RotateZ to local columns (lx, ly) after skew*scale.
+    let col = |x1: f32, y1: f32| -> [f32; 3] {
+        let (x2, y2, z2) = (x1, cos_x * y1, sin_x * y1);
+        let (x3, y3, z3) = (cos_y * x2 + sin_y * z2, y2, -sin_y * x2 + cos_y * z2);
+        let (x4, y4, z4) = (cos_z * x3 - sin_z * y3, sin_z * x3 + cos_z * y3, z3);
+        [x4, y4, z4]
+    };
+    let c0 = col(k00, k10);
+    let c1 = col(k01, k11);
+
+    let ox = rect[0] + t.origin[0] * rect[2];
+    let oy = rect[1] + t.origin[1] * rect[3];
+    let tx = t.translate[0] + t.percent[0] * rect[2];
+    let ty = t.translate[1] + t.percent[1] * rect[3];
+    let tz = t.translate_z;
+
+    // World point before perspective:
+    // px(x,y) = c0[0]*x + c1[0]*y + (ox + tx - c0[0]*ox - c1[0]*oy)
+    // py(x,y) = c0[1]*x + c1[1]*y + (oy + ty - c0[1]*ox - c1[1]*oy)
+    // pz(x,y) = c0[2]*x + c1[2]*y + (tz      - c0[2]*ox - c1[2]*oy)
+    let p_ax = c0[0];
+    let p_cx = c1[0];
+    let p_ex = ox + tx - p_ax * ox - p_cx * oy;
+
+    let p_by = c0[1];
+    let p_dy = c1[1];
+    let p_fy = oy + ty - p_by * ox - p_dy * oy;
+
+    let p_gz = c0[2];
+    let p_hz = c1[2];
+    let p_iz = tz - p_gz * ox - p_hz * oy;
+
+    let persp = if t.perspective > 0.0 {
+        Some((t.perspective, ox, oy))
+    } else {
+        parent_persp
+            .filter(|(d, _)| *d > 0.0)
+            .map(|(d, c)| (d, c[0], c[1]))
+    };
+
+    let Some((d, pcx, pcy)) = persp else {
+        return [p_ax, p_by, p_cx, p_dy, p_ex, p_fy, 0.0, 0.0];
+    };
+
+    // Perspective around vanishing point (pcx, pcy) at distance d:
+    // W(x, y) = 1 - pz(x, y) / d
+    // X(x, y) = px(x, y) - pcx * pz(x, y) / d = px(x, y) + pcx * (W - 1)
+    // Y(x, y) = py(x, y) - pcy * pz(x, y) / d = py(x, y) + pcy * (W - 1)
+    let inv_d = 1.0 / d;
+    let w_g = -p_gz * inv_d;
+    let w_h = -p_hz * inv_d;
+    let w_1 = 1.0 - p_iz * inv_d;
+
+    let a = p_ax + pcx * w_g;
+    let c = p_cx + pcx * w_h;
+    let e = p_ex + pcx * (w_1 - 1.0);
+
+    let b = p_by + pcy * w_g;
+    let d_m = p_dy + pcy * w_h;
+    let f = p_fy + pcy * (w_1 - 1.0);
+
+    if w_1.abs() > 1e-6 {
+        let s = 1.0 / w_1;
+        [a * s, b * s, c * s, d_m * s, e * s, f * s, w_g * s, w_h * s]
+    } else {
+        [a, b, c, d_m, e, f, w_g, w_h]
+    }
 }
 
 /// `t` on a box at `rect` as a 2D affine map (a, b, c, d, e, f): a point

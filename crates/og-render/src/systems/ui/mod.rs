@@ -53,6 +53,7 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("ui", crate::ui::pass::ui_source());
     add("ui builtin materials", crate::ui::pass::builtin_source());
     add("ui paint", crate::ui::paint::source());
+    add("ui bloom", crate::ui::paint::bloom_source());
     add("ui filter", crate::ui::filter::source());
     add(
         "ui material (duotone)",

@@ -92,10 +92,7 @@ pub(super) fn resolve_material(
                 .ok_or_else(|| format!("UI material '{name}' takes finite numbers"))?;
         }
     }
-    Ok(og_render::paint::PaintMaterial {
-        shader: *handle,
-        params,
-    })
+    Ok(og_render::paint::PaintMaterial::custom(*handle, params))
 }
 
 /// Engine `engine`'s UI as the probe reads it: the core's tree, the

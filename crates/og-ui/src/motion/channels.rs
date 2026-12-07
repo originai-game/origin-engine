@@ -20,7 +20,7 @@ impl Animatable for L {
 }
 
 /// A skin's animated values, one track each.
-pub(super) const CHANNELS: usize = 18 + TEXT_SHADOWS - 1;
+pub(super) const CHANNELS: usize = 19 + TEXT_SHADOWS - 1;
 pub(super) const OPACITY_CH: usize = 0;
 pub(super) const RADIUS_CH: usize = 5;
 pub(super) const TRANSFORM_CH: usize = 6;
@@ -34,10 +34,11 @@ pub(super) const WIPE_CH: usize = SKEW_CH + 1;
 pub(super) const BORDER_SIDE_CH: usize = WIPE_CH + 1;
 pub(super) const BORDER_WIDTH_CH: usize = BORDER_SIDE_CH + 1;
 pub(super) const OUTLINE_GEOM_CH: usize = BORDER_WIDTH_CH + 1;
-const _: () = assert!(OUTLINE_GEOM_CH + 1 == CHANNELS);
+pub(super) const GLOW_CH: usize = OUTLINE_GEOM_CH + 1;
+const _: () = assert!(GLOW_CH + 1 == CHANNELS);
 const _: () = assert!(
-    CHANNELS < 32,
-    "tracks is a u32 with FRAME_BIT above the channels"
+    CHANNELS + 2 <= 32,
+    "tracks is a u32 with FRAME_BIT and FLIP_BIT above the channels"
 );
 
 /// Each channel's transition group and settle class.
@@ -67,6 +68,7 @@ pub(super) const GROUPS: [(u8, PropClass); CHANNELS] = [
     (COLORS, PropClass::Color),                  // directional border side colour
     (SHAPE, PropClass::Shape),                   // border widths (t, r, b, l)
     (COLORS | SHADOW | SHAPE, PropClass::Shape), // outline width & offset
+    (COLORS | SHADOW | OPACITY, PropClass::Opacity), // HDR emissive UI glow
 ];
 
 pub(super) const PROPS: [Prop<L>; CHANNELS] = {
@@ -141,6 +143,10 @@ pub(super) fn read(ch: usize, s: &Skin) -> L {
         SKEW_CH => {
             v[0] = s.transform.skew[0];
             v[1] = s.transform.skew[1];
+            v[2] = s.transform.rotate_x;
+            v[3] = s.transform.rotate_y;
+            v[4] = s.transform.translate_z;
+            v[5] = s.transform.perspective;
         }
         WIPE_CH => v[0] = s.image.wipe,
         BORDER_SIDE_CH => v[..4].copy_from_slice(&lab(s.border_side)),
@@ -149,6 +155,7 @@ pub(super) fn read(ch: usize, s: &Skin) -> L {
             v[0] = s.outline.width;
             v[1] = s.outline.offset;
         }
+        GLOW_CH => v[0] = s.glow,
         TEXT_SHADOW_CH.. => v = shadow_lanes(&s.text_shadows.layers[ch - TEXT_SHADOW_CH]),
         _ => v = shadow_lanes(&s.shadows[ch - SHADOW_CH]),
     }
@@ -169,7 +176,13 @@ pub(super) fn write(ch: usize, s: &mut Skin, L(v): &L) {
             t.percent = [v[5], v[6]];
         }
         BLUR_CH => s.backdrop_blur = v[0].max(0.0),
-        SKEW_CH => s.transform.skew = [v[0], v[1]],
+        SKEW_CH => {
+            s.transform.skew = [v[0], v[1]];
+            s.transform.rotate_x = v[2];
+            s.transform.rotate_y = v[3];
+            s.transform.translate_z = v[4];
+            s.transform.perspective = v[5].max(0.0);
+        }
         WIPE_CH => s.image.wipe = v[0].clamp(0.0, 1.0),
         BORDER_SIDE_CH => s.border_side = unlab(v),
         BORDER_WIDTH_CH => s.border = [v[0], v[1], v[2], v[3]].map(|w| w.max(0.0)),
@@ -177,6 +190,7 @@ pub(super) fn write(ch: usize, s: &mut Skin, L(v): &L) {
             s.outline.width = v[0].max(0.0);
             s.outline.offset = v[1];
         }
+        GLOW_CH => s.glow = v[0].clamp(0.0, og_draw::paint::GLOW_MAX),
         TEXT_SHADOW_CH.. => {
             let (k, t) = (ch - TEXT_SHADOW_CH, &mut s.text_shadows);
             put_shadow(&mut t.layers[k], v);
@@ -194,13 +208,13 @@ pub(super) fn write(ch: usize, s: &mut Skin, L(v): &L) {
     }
 }
 
-pub(super) fn rect(b: &BoxLayout) -> Rect {
-    Rect::from_edges(b.x, b.y, b.x + b.w, b.y + b.h)
-}
-
 pub(super) fn node(id: Id) -> NodeId {
     NodeId(id as u64)
 }
 
 pub(super) const NONE: u32 = u32::MAX;
 pub(super) const FRAME_BIT: u32 = 1 << CHANNELS;
+pub(super) const FLIP_BIT: u32 = 1 << (CHANNELS + 1);
+/// 4-lane GPU inverse FLIP track `[dx, dy, sx, sy]` animating toward `[0, 0, 1, 1]`.
+pub(super) const FLIP_PROP: Prop<L> = Prop::custom(96, PropClass::Scale);
+pub(super) const FLIP_IDENTITY: L = L([0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]);

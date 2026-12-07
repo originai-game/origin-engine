@@ -18,6 +18,8 @@ pub(super) struct Stacking {
     context: Vec<u32>,
     walk: Vec<u32>,
     ranges: Vec<Range<usize>>,
+    over_ranges: Vec<Range<usize>>,
+    pending_over: Vec<u32>,
     scratch: Vec<PaintQuad>,
     // Each quad's place after the reorder, for the groups.
     moved: Vec<u32>,
@@ -80,6 +82,8 @@ impl Stacking {
         if self.changed {
             self.ranges.clear();
             self.ranges.resize(els.len(), 0..0);
+            self.over_ranges.clear();
+            self.over_ranges.resize(els.len(), 0..0);
         }
     }
 
@@ -101,17 +105,48 @@ impl Stacking {
         }
     }
 
+    pub fn painted_over(&mut self, e: usize, range: Range<usize>) {
+        if self.changed {
+            self.over_ranges[e] = range;
+        }
+    }
+
     /// Puts the quads in paint order, and each group's quads where they
     /// moved (a group's subtree is a context, so they stay one run).
-    pub fn reorder(&mut self, quads: &mut Vec<PaintQuad>, groups: &mut [PaintGroup]) {
+    /// Post-children `Over` frame quads are flushed in LIFO ancestor order
+    /// as soon as traversal leaves an ancestor's subtree.
+    pub fn reorder(&mut self, els: &[El], quads: &mut Vec<PaintQuad>, groups: &mut [PaintGroup]) {
         if !self.changed {
             return;
         }
         self.scratch.clear();
         self.moved.clear();
         self.moved.resize(quads.len(), u32::MAX);
+        self.pending_over.clear();
         for &e in &self.order {
+            while self
+                .pending_over
+                .last()
+                .is_some_and(|&anc| !super::paint::descends(els, e, anc))
+            {
+                let anc = self.pending_over.pop().expect("pending_over");
+                let range = self.over_ranges[anc as usize].clone();
+                for (k, old) in range.clone().enumerate() {
+                    self.moved[old] = (self.scratch.len() + k) as u32;
+                }
+                self.scratch.extend_from_slice(&quads[range]);
+            }
             let range = self.ranges[e as usize].clone();
+            for (k, old) in range.clone().enumerate() {
+                self.moved[old] = (self.scratch.len() + k) as u32;
+            }
+            self.scratch.extend_from_slice(&quads[range]);
+            if !self.over_ranges[e as usize].is_empty() {
+                self.pending_over.push(e);
+            }
+        }
+        while let Some(anc) = self.pending_over.pop() {
+            let range = self.over_ranges[anc as usize].clone();
             for (k, old) in range.clone().enumerate() {
                 self.moved[old] = (self.scratch.len() + k) as u32;
             }

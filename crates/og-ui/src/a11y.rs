@@ -42,6 +42,8 @@ pub enum Kind {
     Line,
     /// An `<Effect>` (tag 7): decoration, an image when labelled.
     Effect,
+    /// A `<Path>` (tag 8): vector path, an image when labelled.
+    Path,
     /// A `Show`/`For` anchor: never a node.
     Placeholder,
 }
@@ -58,6 +60,7 @@ impl Kind {
             UiHostTag::Icon => Kind::Icon,
             UiHostTag::Line => Kind::Line,
             UiHostTag::Effect => Kind::Effect,
+            UiHostTag::Path => Kind::Path,
             UiHostTag::View => Kind::View,
         }
     }
@@ -458,7 +461,7 @@ fn role(s: &Sem, run: bool) -> Option<Role> {
         Kind::Input => Some(Role::TextInput),
         Kind::Text => Some(Role::Label),
         Kind::Scroll => Some(Role::ScrollView),
-        Kind::Image | Kind::Icon | Kind::Line | Kind::Effect => {
+        Kind::Image | Kind::Icon | Kind::Line | Kind::Effect | Kind::Path => {
             s.label.is_some().then_some(Role::Image)
         }
         Kind::Placeholder => None,

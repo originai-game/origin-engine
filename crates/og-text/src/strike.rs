@@ -52,6 +52,8 @@ pub struct Strike {
     skew: f32,
     /// A synthetic bold's stroke, device pixels.
     embolden: f32,
+    /// Pixel-art grid cells per em (`0` = smooth antialiased raster).
+    pixel_grid: u8,
 }
 
 impl Strike {
@@ -63,6 +65,11 @@ impl Strike {
     /// A synthetic bold's stroke width, device pixels; 0 none.
     pub fn embolden(&self) -> f32 {
         self.embolden
+    }
+
+    /// Pixel-art grid cells per em (`0` = smooth AA).
+    pub fn pixel_grid(&self) -> u8 {
+        self.pixel_grid
     }
 }
 
@@ -184,6 +191,20 @@ impl Strikes {
         scale: f32,
         hinted: bool,
     ) -> Strike {
+        self.strike_pixel(atlas, run, scale, hinted, 0)
+    }
+
+    /// `run`'s strike at `scale` device pixels a CSS px, with an optional
+    /// integer pixel-art grid (`pixel_grid > 0` rasters solid integer cells
+    /// via [`crate::glyphs::pixel_cells`]).
+    pub fn strike_pixel(
+        &mut self,
+        atlas: &mut Atlas,
+        run: &GlyphRun,
+        scale: f32,
+        hinted: bool,
+        pixel_grid: u8,
+    ) -> Strike {
         // A size is whole 1/64 px, so a scale animating by less never
         // makes a raster of its own.
         let size = ((run.size * scale * 64.0).round().max(1.0)) as u32;
@@ -201,7 +222,8 @@ impl Strikes {
         });
         let mut key = GlyphKey::new(GlyphTier::Coverage, run.face.0, run.index, 0, size);
         key.location = atlas.location(run.coords);
-        key.hinted = hinted;
+        key.hinted = hinted && pixel_grid == 0;
+        key.pixel_grid = pixel_grid;
         key.embolden = (embolden * 64.0).round().min(f32::from(u16::MAX)) as u16;
         key.skew = skew;
         Strike {
@@ -210,6 +232,7 @@ impl Strikes {
             size: px,
             skew: f32::from(skew) / 256.0,
             embolden: f32::from(key.embolden) / 64.0,
+            pixel_grid,
         }
     }
 
@@ -237,15 +260,59 @@ impl Strikes {
         let q = |px: f32| (px * 64.0).round().clamp(1.0, f32::from(u16::MAX)) as u16;
         let mut key = GlyphKey {
             glyph: id,
-            bin,
+            bin: if strike.pixel_grid > 0 { 0 } else { bin },
             ..strike.key
         };
         match form {
             Form::Fill => {}
-            Form::Stroke(w) => key.stroke = q(w),
-            Form::Shadow(r) => key.blur = q(r),
+            Form::Stroke(w) => {
+                key.stroke = q(w);
+                key.pixel_grid = 0;
+            }
+            Form::Shadow(r) => {
+                key.blur = q(r);
+                key.pixel_grid = 0;
+            }
         }
         if let Some(slot) = atlas.get(&key) {
+            return Some((GlyphTier::Coverage, slot));
+        }
+        // Crisp integer pixel-art glyph rasterization: bypass smooth AA outline
+        // rasterizer and emit exact `cell_px × cell_px` solid-255 blocks.
+        if strike.pixel_grid > 0 && matches!(form, Form::Fill) {
+            let font = FontRef::from_index(fonts.file(strike.face), strike.key.index).ok()?;
+            let cells =
+                crate::glyphs::pixel_cells(&font, GlyphId::new(id), u32::from(strike.pixel_grid));
+            let cell_px = (strike.size / f32::from(strike.pixel_grid))
+                .round()
+                .max(1.0) as u32;
+            let Some([bx0, by0, bx1, by1]) = cells.bounds() else {
+                let slot = atlas.insert(key, (0, 0), (0, 0), &[])?;
+                return Some((GlyphTier::Coverage, slot));
+            };
+            let bw = (bx1 - bx0) as u32;
+            let bh = (by1 - by0) as u32;
+            let w = bw * cell_px;
+            let h = bh * cell_px;
+            self.mask.clear();
+            self.mask.resize((w * h) as usize, 0);
+            for cj in by0..by1 {
+                let src_j = (cj - cells.y0) as u32;
+                let dst_y0 = (by1 - 1 - cj) as u32 * cell_px;
+                for ci in bx0..bx1 {
+                    let src_i = (ci - cells.x0) as u32;
+                    if cells.filled[(src_j * cells.width + src_i) as usize] {
+                        let dst_x0 = (ci - bx0) as u32 * cell_px;
+                        for dy in 0..cell_px {
+                            let row = ((dst_y0 + dy) * w + dst_x0) as usize;
+                            self.mask[row..row + cell_px as usize].fill(255);
+                        }
+                    }
+                }
+            }
+            let left = bx0 * cell_px as i32;
+            let top = by1 * cell_px as i32;
+            let slot = atlas.insert(key, (left, top), (w, h), &self.mask)?;
             return Some((GlyphTier::Coverage, slot));
         }
         // A colour glyph's fill is its own colours, keyed by the ink only
@@ -794,5 +861,76 @@ mod tests {
         assert!(lru.entries.contains_key(&(0, 0, 0, 0)));
         assert!(!lru.entries.contains_key(&(0, 0, 1, 0)));
         assert!(lru.entries.contains_key(&(0, 0, HINTERS as u32, 0)));
+    }
+
+    #[test]
+    fn pixel_grid_strike_rasters_solid_cells_and_runs_emit_glyph_bytes() {
+        let mut fonts = Collection::new();
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../templates/fonts/latin/assets/fonts/latin/NotoSans-Latin.ttf"
+        ))
+        .expect("bundled NotoSans-Latin.ttf");
+        fonts.add(Arc::new(bytes)).expect("register font");
+
+        let mut layout = Text::new();
+        let style = Style {
+            family: "Noto Sans",
+            size: 24.0,
+            ..Default::default()
+        };
+        let sample = "Hello, world!";
+        layout.shape(&mut fonts, sample, &style);
+        layout.break_at(&mut fonts, sample, &style, Some(400.0));
+
+        let mut atlas = Atlas::default();
+        let mut strikes = Strikes::new();
+        let mut total_glyphs = 0usize;
+        let mut pixel_rasters = 0usize;
+
+        layout.runs(&fonts, |run| {
+            assert_eq!(
+                run.glyphs.len(),
+                run.glyph_bytes.len(),
+                "glyph_bytes must align 1:1 with glyphs"
+            );
+            for &b in run.glyph_bytes {
+                assert!((b as usize) < sample.len());
+            }
+            total_glyphs += run.glyphs.len();
+
+            let strike = strikes.strike_pixel(&mut atlas, &run, 1.0, false, 12);
+            assert_eq!(strike.pixel_grid(), 12);
+            for g in run.glyphs {
+                if let Some((tier, slot)) = strikes.glyph(
+                    &fonts,
+                    &mut atlas,
+                    &strike,
+                    run.coords,
+                    g.id,
+                    0,
+                    Form::Fill,
+                    [1.0; 3],
+                ) {
+                    assert_eq!(tier, GlyphTier::Coverage);
+                    if slot.width > 0 && slot.height > 0 {
+                        pixel_rasters += 1;
+                    }
+                }
+            }
+        });
+
+        assert!(total_glyphs >= 10);
+        assert!(pixel_rasters >= 8);
+        // Every pixel in the coverage atlas must be strictly 0 or 255 (no grey AA edges).
+        let (pages, _) = atlas.pages(GlyphTier::Coverage);
+        assert!(!pages.is_empty());
+        assert!(
+            pages
+                .iter()
+                .all(|p| p.pixels.iter().all(|&v| v == 0 || v == 255)),
+            "pixel_grid raster should emit crisp 0/255 integer cells only"
+        );
+        assert!(pages.iter().any(|p| p.pixels.contains(&255)));
     }
 }

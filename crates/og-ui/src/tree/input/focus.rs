@@ -6,7 +6,7 @@ use super::*;
 impl Tree {
     /// Whether op element `e` takes focus: shown, enabled, reachable, and
     /// a press listener, an input or a `tabIndex`.
-    pub(super) fn focusable(&self, e: u32) -> bool {
+    pub(in crate::tree) fn focusable(&self, e: u32) -> bool {
         let el = &self.els[e as usize];
         let Some(p) = self.input.per(e) else {
             return false;
@@ -103,6 +103,9 @@ impl Tree {
             }
         }
         self.input.focus = e;
+        if e != NONE {
+            self.input.focus_lost = None;
+        }
         // An `Input`'s caret shows while it has the focus.
         self.paint = true;
         if e != NONE && visible {
@@ -151,7 +154,8 @@ impl Tree {
         let old = self.input.focus;
         self.focus(e);
         if e != NONE && e != old {
-            self.sound(e, "focus");
+            let rise = self.advance_streak();
+            self.sound_with(e, "focus", rise);
         }
         // What the pointer rests on is lit no longer: the focus is.
         if !self.input.asleep {
@@ -175,6 +179,9 @@ impl Tree {
             }
         }
         self.input.focus = e;
+        if e != NONE {
+            self.input.focus_lost = None;
+        }
         if e != NONE {
             self.set_state(e, FOCUSED, true);
             self.set_state(e, FOCUS_VISIBLE, visible);
@@ -299,29 +306,41 @@ impl Tree {
                 .is_none_or(|p| p.keys.is_empty() || p.keys.split(' ').any(|k| k == code))
     }
 
-    /// Whether element `e` is a horizontal range control (`slider` / `spinbutton`)
-    /// that consumes Left/Right for value adjustment while allowing Up/Down
-    /// focus navigation.
-    fn is_range_control(&self, e: u32) -> bool {
-        e != NONE
-            && self.takes_key(e, "ArrowLeft")
-            && !self.disabled(e)
-            && matches!(
-                self.sem.get(self.els[e as usize].node).role,
-                Some(Some(accesskit::Role::Slider | accesskit::Role::SpinButton))
-            )
+    /// Whether element `e` is a range control (`slider` / `spinbutton`), and
+    /// if so whether its orientation is vertical (`Some(true)`) or horizontal
+    /// (`Some(false)`).
+    fn range_control_vertical(&self, e: u32) -> Option<bool> {
+        if e == NONE || self.disabled(e) {
+            return None;
+        }
+        if !matches!(
+            self.sem.get(self.els[e as usize].node).role,
+            Some(Some(accesskit::Role::Slider | accesskit::Role::SpinButton))
+        ) {
+            return None;
+        }
+        let vertical = self.els[e as usize]
+            .attrs
+            .iter()
+            .any(|a| &**a == "[orientation=vertical]");
+        let key = if vertical { "ArrowUp" } else { "ArrowLeft" };
+        self.takes_key(e, key).then_some(vertical)
     }
 
     /// A d-pad, stick or arrow move (`Up`, `Down`, `Left`, `Right`): the
     /// focus goes to the nearest Tab stop that way, wrapping to the far
     /// end of its row or column (og-ui's FocusFinder rule), and shows.
-    /// When a `slider` or `spinbutton` is focused, Left/Right adjusts its
-    /// value via `key` so gamepad players can operate sliders and steppers.
-    /// With nothing focused it lands on the first stop. Whether a stop
-    /// took it.
+    /// When a `slider` or `spinbutton` is focused, its primary axis adjusts
+    /// its value via `key` so gamepad players can operate horizontal and
+    /// vertical sliders and steppers. With nothing focused it lands on the
+    /// first stop. Whether a stop took it.
     pub fn nav(&mut self, dir: og_ui_model::UiNav) -> bool {
         self.set_gamepad(true);
-        self.nav_step(dir)
+        let moved = self.nav_step(dir);
+        if moved {
+            self.snap_vcursor_to_focus();
+        }
+        moved
     }
 
     fn nav_step(&mut self, dir: og_ui_model::UiNav) -> bool {
@@ -337,19 +356,21 @@ impl Tree {
             self.move_focus(first);
             return true;
         }
-        if matches!(dir, og_ui_model::UiNav::Left | og_ui_model::UiNav::Right)
-            && self.is_range_control(f)
-        {
-            self.set_state(f, FOCUS_VISIBLE, true);
-            let code = if dir == og_ui_model::UiNav::Left {
-                "ArrowLeft"
-            } else {
-                "ArrowRight"
+        if let Some(vertical) = self.range_control_vertical(f) {
+            let code = match (vertical, dir) {
+                (false, og_ui_model::UiNav::Left) => Some("ArrowLeft"),
+                (false, og_ui_model::UiNav::Right) => Some("ArrowRight"),
+                (true, og_ui_model::UiNav::Up) => Some("ArrowUp"),
+                (true, og_ui_model::UiNav::Down) => Some("ArrowDown"),
+                _ => None,
             };
-            let mut ev = Fired::at(self.els[f as usize].js, OpEvent::Key, 0.0, 0.0);
-            ev.key = code.into();
-            self.events.push(ev);
-            return true;
+            if let Some(code) = code {
+                self.set_state(f, FOCUS_VISIBLE, true);
+                let mut ev = Fired::at(self.els[f as usize].js, OpEvent::Key, 0.0, 0.0);
+                ev.key = code.into();
+                self.events.push(ev);
+                return true;
+            }
         }
         let to = self.step(f, dir);
         match to {
@@ -361,7 +382,7 @@ impl Tree {
 
     /// The focus group `e` is in (its nearest `focusGroup` ancestor; NONE
     /// none).
-    fn group_of(&self, e: u32) -> u32 {
+    pub(super) fn group_of(&self, e: u32) -> u32 {
         let mut g = self.els[e as usize].parent;
         while g != NONE {
             if self.input.per(g).is_some_and(|p| p.group.is_some()) {
@@ -379,6 +400,27 @@ impl Tree {
     /// move wraps to the far end of its row or column. Coming into a group
     /// that remembers lands on its last member.
     fn step(&mut self, f: u32, dir: og_ui_model::UiNav) -> Option<u32> {
+        let dir_idx = match dir {
+            og_ui_model::UiNav::Up => Some(0),
+            og_ui_model::UiNav::Down => Some(1),
+            og_ui_model::UiNav::Left => Some(2),
+            og_ui_model::UiNav::Right => Some(3),
+            _ => None,
+        };
+        if let (Some(idx), Some(p)) = (dir_idx, self.input.per(f)) {
+            let link = &*p.focus_next[idx];
+            if !link.is_empty()
+                && let Some(&target) = self.input.stops.iter().find(|&&e| {
+                    e != f
+                        && self
+                            .input
+                            .per(e)
+                            .is_some_and(|tp| &*tp.name == link || &*tp.agent_id == link)
+                })
+            {
+                return Some(self.enter_groups(target, f));
+            }
+        }
         let from = self.rect(f);
         let (fx, fy) = from.center();
         // A move that went back the other way is a wrap.
@@ -526,12 +568,21 @@ impl Tree {
         };
         // An arrow moves the focus, unless the focused node takes keys
         // itself (a slider, a list): then it hears the arrow instead. For
-        // horizontal range controls (`slider` / `spinbutton`), Up/Down still
-        // move focus between rows while Left/Right adjust the value.
-        let own = self.input.focus != NONE
-            && self.takes_key(self.input.focus, code)
-            && !(matches!(dir, Some(og_ui_model::UiNav::Up | og_ui_model::UiNav::Down))
-                && self.is_range_control(self.input.focus));
+        // range controls (`slider` / `spinbutton`), the cross axis still
+        // moves focus between controls while the primary axis adjusts value.
+        let cross_axis = self
+            .range_control_vertical(self.input.focus)
+            .is_some_and(|vert| {
+                if vert {
+                    matches!(
+                        dir,
+                        Some(og_ui_model::UiNav::Left | og_ui_model::UiNav::Right)
+                    )
+                } else {
+                    matches!(dir, Some(og_ui_model::UiNav::Up | og_ui_model::UiNav::Down))
+                }
+            });
+        let own = self.input.focus != NONE && self.takes_key(self.input.focus, code) && !cross_axis;
         if let Some(dir) = dir
             && !own
             && !(shift || ctrl || alt || meta)
@@ -556,6 +607,14 @@ impl Tree {
         }
         if plain && code == "Escape" && self.input.drag.is_some_and(|d| d.live) {
             self.put_down(NONE, 0.0, 0.0);
+            return true;
+        }
+        if shift
+            && !(ctrl || alt || meta)
+            && matches!(code, "Enter" | "NumpadEnter" | "Space")
+            && self.carry_or_grab(f, true)
+        {
+            self.input.keyed = true;
             return true;
         }
         if plain && matches!(code, "Enter" | "NumpadEnter" | "Space") && self.carry(f) {
@@ -604,15 +663,30 @@ impl Tree {
     /// no one around lists presses it, unless its key did this frame.
     /// Whether an op node took it.
     pub fn action(&mut self, name: &str) -> bool {
-        if !self.input.keyed {
+        self.action_from(name, !self.input.keyed)
+    }
+
+    /// Like [`Tree::action`], with an explicit `from_gamepad` flag so keyboard
+    /// UI actions (`Escape`, `Q`/`E`, `X`) never spuriously switch the tree
+    /// into gamepad mode.
+    pub fn action_from(&mut self, name: &str, from_gamepad: bool) -> bool {
+        if from_gamepad {
             self.set_gamepad(true);
         }
         self.sync_modals();
         self.settle_autofocus();
-        // `confirm` picks the focused draggable up or puts a carried node
-        // down; `back` puts it back.
+        // `confirm` picks a non-clickable focused draggable up or puts a
+        // carried node down; `grab`/`pickUp` explicitly picks up a draggable
+        // ancestor even when the focused child is clickable; `back` puts it back.
         let f = self.input.focus;
         if name == "back" && f != NONE && self.a11y_release(self.els[f as usize].node) {
+            return true;
+        }
+        if matches!(name, "grab" | "pickUp")
+            && f != NONE
+            && !self.input.keyed
+            && self.carry_or_grab(f, true)
+        {
             return true;
         }
         if name == "confirm" && f != NONE && !self.input.keyed && self.carry(f) {
@@ -854,9 +928,52 @@ impl Tree {
                 self.focus(back);
             }
         }
-        // A focus that went (released, hidden, behind a modal) is gone.
-        if self.input.focus != NONE && !self.focusable(self.input.focus) {
-            self.focus(NONE);
+        // A focus that went (released, hidden, disabled, behind a modal)
+        // recovers to the nearest surviving stop (preferring its focusGroup)
+        // when navigating by keyboard or gamepad, rather than dropping to NONE.
+        let lost_info = if self.input.focus != NONE && !self.focusable(self.input.focus) {
+            let lost = self.input.focus;
+            let (lx, ly) = self.rect(lost).center();
+            let lost_group = self.group_of(lost);
+            Some((lost, lx, ly, lost_group))
+        } else if self.input.focus == NONE
+            && let Some(([lx, ly], lost_group)) = self.input.focus_lost.take()
+        {
+            Some((NONE, lx, ly, lost_group))
+        } else {
+            None
+        };
+        if let Some((lost, lx, ly, lost_group)) = lost_info {
+            let recover = if self.input.modality == Modality::Keyboard || self.input.pad {
+                self.tab_stops();
+                let nearest_in = |only_group: u32| -> Option<u32> {
+                    let mut best: Option<(f32, u32)> = None;
+                    for &e in &self.input.stops {
+                        if e == lost {
+                            continue;
+                        }
+                        if only_group != NONE && !self.within(e, only_group) {
+                            continue;
+                        }
+                        let (cx, cy) = self.rect(e).center();
+                        let d2 = (cx - lx) * (cx - lx) + (cy - ly) * (cy - ly);
+                        if best.is_none_or(|(bd, _)| d2 < bd) {
+                            best = Some((d2, e));
+                        }
+                    }
+                    best.map(|(_, e)| e)
+                };
+                (if lost_group != NONE && !self.els[lost_group as usize].dead {
+                    nearest_in(lost_group)
+                } else {
+                    None
+                })
+                .or_else(|| nearest_in(NONE))
+                .unwrap_or(NONE)
+            } else {
+                NONE
+            };
+            self.focus(recover);
         }
         // Inner modals left under the top one's close are dropped too; pass
         // their return-focus target upward so closing the top modal still

@@ -550,7 +550,7 @@ impl Ui {
     pub(crate) fn probe(&self) -> Value {
         let s = &self.spans;
         let p = &self.paint;
-        let (mut solid, mut gradient, mut glyph) = (0usize, 0usize, 0usize);
+        let (mut solid, mut gradient, mut glyph, mut path) = (0usize, 0usize, 0usize, 0usize);
         let (mut border, mut shadow, mut image, mut line, mut group) =
             (0usize, 0usize, 0usize, 0usize, 0usize);
         for q in &p.quads {
@@ -566,6 +566,7 @@ impl Ui {
                 }
                 k if k == og_render::paint::PaintKind::Image as u32 => image += 1,
                 k if k == og_render::paint::PaintKind::Line as u32 => line += 1,
+                k if k == og_render::paint::PaintKind::Path as u32 => path += 1,
                 k if k == og_render::paint::PaintKind::Group as u32 => group += 1,
                 _ => {}
             }
@@ -591,6 +592,7 @@ impl Ui {
             "shadow": shadow,
             "image": image,
             "line": line,
+            "path": path,
             "group": group,
         });
         json!({

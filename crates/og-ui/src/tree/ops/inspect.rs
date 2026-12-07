@@ -126,25 +126,20 @@ impl Tree {
                     }
                     None => (x, y),
                 };
-                let transform = self
+                let transform_mat = self
                     .xfs
                     .get(e)
                     .copied()
                     .filter(|&xf| xf != 0)
-                    .and_then(|xf| self.painted_transforms.get(xf as usize))
-                    .map(|&[a, b, c, d, tx, ty, _, _]| [a, b, c, d, tx, ty]);
+                    .and_then(|xf| self.painted_transforms.get(xf as usize).copied());
+                let transform =
+                    transform_mat.map(|[a, b, c, d, tx, ty, _, _]| [a, b, c, d, tx, ty]);
                 // Its box on screen: through its transform, the box that
                 // bounds it there, where the cuts (screen space) apply.
-                let own = match transform {
+                let own = match transform_mat {
                     None => [x, y, x + b.w, y + b.h],
-                    Some([ma, mb, mc, md, me, mf]) => {
-                        let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-                        for [cx, cy] in [[x, y], [x + b.w, y], [x, y + b.h], [x + b.w, y + b.h]] {
-                            let (sx, sy) = (ma * cx + mc * cy + me, mb * cx + md * cy + mf);
-                            o = [o[0].min(sx), o[1].min(sy), o[2].max(sx), o[3].max(sy)];
-                        }
-                        o
-                    }
+                    Some(m) => og_draw::paint::transform_bounds(&m, [x, y, x + b.w, y + b.h])
+                        .unwrap_or([x, y, x, y]),
                 };
                 // An anchored node escapes its ancestors' clips.
                 let clip = match el.arena_parent {
@@ -209,6 +204,7 @@ impl Tree {
                         a11y::Kind::Input => "input",
                         a11y::Kind::Line => "line",
                         a11y::Kind::Effect => "effect",
+                        a11y::Kind::Path => "path",
                         a11y::Kind::Placeholder => "placeholder",
                     },
                     class,

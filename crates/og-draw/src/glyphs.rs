@@ -86,6 +86,9 @@ pub struct GlyphKey {
     pub bin: u8,
     /// Hinted vertically (axis-aligned text) or not.
     pub hinted: bool,
+    /// Pixel-art grid cells per em (`0` = smooth antialiased raster, `> 0` =
+    /// exact integer-block pixel-font raster on a `pixel_grid`-cell em).
+    pub pixel_grid: u8,
     /// Bold the face lacks, as an outline grown this much, 1/64 px.
     pub embolden: u16,
     /// A slant the face lacks: the angle's tangent in 1/256 (0 upright).
@@ -114,6 +117,7 @@ impl GlyphKey {
             size,
             bin: 0,
             hinted: false,
+            pixel_grid: 0,
             embolden: 0,
             skew: 0,
             stroke: 0,

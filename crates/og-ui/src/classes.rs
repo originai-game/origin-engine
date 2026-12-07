@@ -87,6 +87,8 @@ struct ClassesCore {
     images: std::collections::BTreeMap<String, Slice>,
     materials: std::collections::BTreeMap<String, Option<og_draw::paint::PaintMaterial>>,
     effects: std::collections::BTreeMap<String, Option<u64>>,
+    /// Pack-authored custom `@keyframes` names mapped to their table indices.
+    keyframes: std::collections::BTreeMap<String, u32>,
     /// A class string it parsed reads the window's exact size.
     sized: bool,
     /// Sorted deduplicated viewport width thresholds parsed from classes.
@@ -164,15 +166,25 @@ struct Parsed {
     list: ClassList,
     /// Resource utilities projected to independent z-index lists so NSH
     /// applies its own variant and order rules to each resource kind.
-    resources: [(Vec<Box<str>>, Option<ClassList>); 5],
+    resources: [(Vec<Box<str>>, Option<ClassList>); 8],
+    /// Pack-authored custom `animate-<name>` tracks (supports variants via z-index projection).
+    custom_anim: (Vec<Box<str>>, Option<ClassList>),
     /// Pre-scanned `group` / `group/<name>` declarations.
     groups: Vec<String>,
     /// Pre-scanned `@container` / `@container/<name>` declarations.
     containers: Vec<String>,
     /// Pre-computed tracked interaction/presence state bits and deps.
     meta: ClassMeta,
-    /// Its last `stagger-<step>[/<cap>]`, in seconds.
-    stagger: Option<[f32; 2]>,
+    /// Cascade stagger timing (`stagger-*`).
+    stagger: Option<crate::record::Stagger>,
+    /// `flip-correct`: counter-scale child against parent FLIP morph.
+    flip_correct: bool,
+    /// Interactive pointer 3D tilt max degrees (`tilt*`).
+    tilt: f32,
+    /// Interactive pointer magnetic pull max CSS px (`magnet*`).
+    magnet: f32,
+    /// `animate-alternate`: ping-pong keyframe direction on odd iterations.
+    animate_alternate: bool,
     /// It has `transition-count`.
     count: bool,
     /// Its last `glide-<name>`.
@@ -181,6 +193,12 @@ struct Parsed {
     text_fit: Option<f32>,
     /// `rotate-edge`: rotate toward the enclosing edge-clamped anchor's bearing.
     edge_rotate: bool,
+    /// `decoration-skip-ink-auto` (`Some(true)`) / `decoration-skip-ink-none` (`Some(false)`).
+    skip_ink: Option<bool>,
+    /// Secondary outer text stroke width (`text-stroke-outer-<width>`), variant-aware.
+    outer_stroke_w: (Vec<f32>, Option<ClassList>),
+    /// Secondary outer text stroke colour (`text-stroke-outer-<color>`), variant-aware.
+    outer_stroke_c: (Vec<(Rgba, bool)>, Option<ClassList>),
     /// Monotonic LRU access stamp.
     last_used: u64,
 }
@@ -260,9 +278,288 @@ fn stagger(class: &str) -> Option<[f32; 2]> {
     Some([step / 1000.0, cap / 1000.0])
 }
 
+/// Parses `stagger-from-{start,end,center,edges,random}`.
+fn stagger_from(class: &str) -> Option<crate::record::StaggerFrom> {
+    use crate::record::StaggerFrom;
+    Some(match class.strip_prefix("stagger-from-")? {
+        "start" => StaggerFrom::Start,
+        "end" => StaggerFrom::End,
+        "center" => StaggerFrom::Center,
+        "edges" => StaggerFrom::Edges,
+        "random" => StaggerFrom::Random,
+        _ => return None,
+    })
+}
+
+/// Parses `stagger-grid-<1..=64>` column count.
+fn stagger_grid(class: &str) -> Option<u16> {
+    let n = class.strip_prefix("stagger-grid-")?.parse::<u16>().ok()?;
+    (1..=64).contains(&n).then_some(n)
+}
+
+/// Parses `stagger-ease-{linear,in,out,in-out}`.
+fn stagger_ease(class: &str) -> Option<og_core::ease::Ease> {
+    use og_core::ease::Ease;
+    Some(match class.strip_prefix("stagger-ease-")? {
+        "linear" => Ease::Linear,
+        "in" => Ease::QuadIn,
+        "out" => Ease::QuadOut,
+        "in-out" => Ease::QuadInOut,
+        _ => return None,
+    })
+}
+
+/// Parses `tilt`, `tilt-sm|md|lg|none`, or `tilt-[<deg>]` (clamped `0..=45`).
+fn parse_tilt(class: &str) -> Option<f32> {
+    match class {
+        "tilt" | "tilt-md" => return Some(12.0),
+        "tilt-sm" => return Some(6.0),
+        "tilt-lg" => return Some(18.0),
+        "tilt-none" => return Some(0.0),
+        _ => {}
+    }
+    let rest = class.strip_prefix("tilt-[")?.strip_suffix(']')?;
+    let num = rest.strip_suffix("deg").unwrap_or(rest);
+    let deg = num
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)?;
+    Some(deg.min(45.0))
+}
+
+/// Parses `magnet`, `magnet-sm|md|lg|none`, or `magnet-[<px>]` (clamped `0..=48`).
+fn parse_magnet(class: &str) -> Option<f32> {
+    match class {
+        "magnet" | "magnet-md" => return Some(8.0),
+        "magnet-sm" => return Some(4.0),
+        "magnet-lg" => return Some(14.0),
+        "magnet-none" => return Some(0.0),
+        _ => {}
+    }
+    let rest = class.strip_prefix("magnet-[")?.strip_suffix(']')?;
+    let num = rest.strip_suffix("px").unwrap_or(rest);
+    let px = num
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)?;
+    Some(px.min(48.0))
+}
+
+/// Parses `text-stroke-outer-<width>` (e.g. `0`, `0.5`, `1`, `2`, `3`, `4`, `6`, `8`, `[3px]`).
+fn parse_outer_stroke_width(val: &str) -> Option<f32> {
+    if let Some(inner) = val.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        let num = inner.strip_suffix("px").unwrap_or(inner);
+        return num
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite() && *v >= 0.0);
+    }
+    val.parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+}
+
+/// Parses a `#rgb`, `#rgba`, `#rrggbb`, or `#rrggbbaa` hex string into sRGB `Color`.
+fn parse_hex_color(hex: &str) -> Option<Color> {
+    let h = hex.strip_prefix('#')?;
+    let nib = |b: u8| -> Option<u8> {
+        match b {
+            b'0'..=b'9' => Some(b - b'0'),
+            b'a'..=b'f' => Some(b - b'a' + 10),
+            b'A'..=b'F' => Some(b - b'A' + 10),
+            _ => None,
+        }
+    };
+    let byte = |a: u8, b: u8| Some((nib(a)? << 4) | nib(b)?);
+    let b = h.as_bytes();
+    let (r, g, bl, a) = match b.len() {
+        3 => (nib(b[0])? * 17, nib(b[1])? * 17, nib(b[2])? * 17, 255u8),
+        4 => (
+            nib(b[0])? * 17,
+            nib(b[1])? * 17,
+            nib(b[2])? * 17,
+            nib(b[3])? * 17,
+        ),
+        6 => (
+            byte(b[0], b[1])?,
+            byte(b[2], b[3])?,
+            byte(b[4], b[5])?,
+            255u8,
+        ),
+        8 => (
+            byte(b[0], b[1])?,
+            byte(b[2], b[3])?,
+            byte(b[4], b[5])?,
+            byte(b[6], b[7])?,
+        ),
+        _ => return None,
+    };
+    Some(Color(
+        (u32::from(r) << 24) | (u32::from(g) << 16) | (u32::from(bl) << 8) | u32::from(a),
+    ))
+}
+
+/// Parses `text-stroke-outer-<color>[/<alpha>]` into `(linear_rgba, is_current)`.
+fn parse_outer_stroke_color(theme: &Theme, val: &str) -> Option<(Rgba, bool)> {
+    let (base, alpha) = match val.split_once('/') {
+        Some((b, pct)) => {
+            let p = pct
+                .parse::<f32>()
+                .ok()
+                .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))?;
+            (b, p / 100.0)
+        }
+        None => (val, 1.0),
+    };
+    if base == "transparent" {
+        return Some(([0.0; 4], false));
+    }
+    if base == "current" {
+        return Some(([1.0, 1.0, 1.0, alpha], true));
+    }
+    let col = if let Some(inner) = base.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        parse_hex_color(inner)?
+    } else {
+        theme.color(base)?
+    };
+    let mut lin = record::linear(col);
+    lin[3] *= alpha;
+    Some((lin, false))
+}
+
 /// The utilities resolved by name after NSH picks one under its variants:
-/// a pack image, material or effect, an orbit, or a polygonal clip shape.
-const RESOURCES: [&str; 5] = ["nine-", "material-", "effect-", "orbit-", "clip-"];
+/// a pack image, material or effect, an orbit, a polygonal clip shape, a
+/// pack texture alpha mask, HDR emissive bloom gain (`glow-*`), or a layered
+/// surface texture (`bg-tex-*`).
+const RESOURCES: [&str; 8] = [
+    "nine-",
+    "material-",
+    "effect-",
+    "orbit-",
+    "clip-",
+    "mask-nine-",
+    "glow-",
+    "bg-tex-",
+];
+
+/// Parses `bg-tex-<name>` or `bg-tex-<name>/<0..100>` into `(image_name, opacity)`.
+fn parse_bg_tex(raw: &str) -> Option<(&str, f32)> {
+    let (name, opacity) = match raw.split_once('/') {
+        Some((n, pct)) => {
+            let v = pct.parse::<f32>().ok()?;
+            if !v.is_finite() || !(0.0..=100.0).contains(&v) {
+                return None;
+            }
+            (n, v / 100.0)
+        }
+        None => (raw, 1.0),
+    };
+    (!name.is_empty()).then_some((name, opacity))
+}
+
+/// Parses `glow-sm`, `glow-md` (and bare `glow`), `glow-lg`, `glow-xl`, or
+/// `glow-[<N>]` into an HDR emissive bloom multiplier (`0.0..=GLOW_MAX`).
+fn glow_value(name: &str) -> Option<f32> {
+    Some(match name {
+        "sm" => 0.45,
+        "md" => 0.85,
+        "lg" => 1.35,
+        "xl" => 2.0,
+        "2xl" => 2.8,
+        _ => {
+            let inner = name.strip_prefix('[')?.strip_suffix(']')?;
+            let v = inner.trim().parse::<f32>().ok()?;
+            if !v.is_finite() || v < 0.0 {
+                return None;
+            }
+            v.clamp(0.0, og_draw::paint::GLOW_MAX)
+        }
+    })
+}
+
+/// Built-in GPU UI material utility (`material-shine`, `material-hologram`,
+/// `material-dissolve-[0.35,0.1,16]`, etc.) matching `ui_builtin.wgsl`.
+fn builtin_material(name: &str) -> Option<og_draw::paint::PaintMaterial> {
+    use og_draw::paint::PaintMaterial;
+    use og_draw::ui::UiBuiltin as B;
+    let (kind, bracket) = match name.split_once("-[") {
+        Some((k, rest)) => (k, Some(rest.strip_suffix(']')?)),
+        None => (name, None),
+    };
+    let (builtin, mut params) = match kind {
+        "dissolve" => (
+            B::Dissolve,
+            [
+                [0.5, 0.08, 12.0, 0.0],
+                [1.0, 0.45, 0.08, 1.0],
+                [0.0; 4],
+                [0.0; 4],
+            ],
+        ),
+        "shine" => (
+            B::Shine,
+            [
+                [-0.45, 0.16, 0.55, 0.75],
+                [1.0, 0.96, 0.88, 1.0],
+                [0.0; 4],
+                [0.0; 4],
+            ],
+        ),
+        "hologram" => (
+            B::Hologram,
+            [
+                [4.0, 0.08, 1.5, 0.22],
+                [0.25, 0.9, 1.0, 0.55],
+                [0.0; 4],
+                [0.0; 4],
+            ],
+        ),
+        "glitch" => (
+            B::Glitch,
+            [[0.18, 6.0, 5.0, 8.0], [0.0; 4], [0.0; 4], [0.0; 4]],
+        ),
+        "ripple" => (
+            B::Ripple,
+            [
+                [2.5, 28.0, 90.0, 0.0],
+                [0.5, 0.5, 0.0, 0.0],
+                [0.0; 4],
+                [0.0; 4],
+            ],
+        ),
+        "pixelate" => (
+            B::Pixelate,
+            [[4.0, 0.0, 0.0, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]],
+        ),
+        "color-adjust" => (
+            B::ColorAdjust,
+            [[0.0, 1.0, 1.0, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]],
+        ),
+        "outline" => (
+            B::Outline,
+            [
+                [2.0, 0.0, 0.0, 0.0],
+                [1.0, 1.0, 1.0, 1.0],
+                [0.0; 4],
+                [0.0; 4],
+            ],
+        ),
+        _ => return None,
+    };
+    if let Some(args) = bracket {
+        if args.is_empty() {
+            return None;
+        }
+        for (count, part) in args.split(',').enumerate() {
+            let v = part.trim().parse::<f32>().ok().filter(|v| v.is_finite())?;
+            if count >= 8 {
+                return None;
+            }
+            params[count / 4][count % 4] = v;
+        }
+    }
+    Some(PaintMaterial::builtin(builtin, params))
+}
 
 /// Analytic polygonal clip/shape utility (`clip-hex`, `clip-hex-flat`,
 /// `clip-octagon`, `clip-diamond`, `clip-slant`, `clip-slant-left`) packed as
@@ -305,6 +602,12 @@ pub fn nine_slice(image: &NineSlice, texture: u32) -> Slice {
         fill: image.fill,
         tile: image.tile,
         tint: if image.tint { Tint::Fill } else { Tint::Own },
+        size: image.size.map_or([0.0; 2], |[w, h]| [w as f32, h as f32]),
+        mode: image.mode,
+        layer: image.layer,
+        content_inset: image.content_inset,
+        fill_inset: image.fill_inset,
+        center_width: image.center_width.unwrap_or(0.0),
         ..Slice::default()
     }
 }
@@ -356,6 +659,7 @@ impl Classes {
                 images: Default::default(),
                 materials: Default::default(),
                 effects: Default::default(),
+                keyframes: Default::default(),
                 sized: false,
                 widths: Vec::new(),
                 container_widths: Vec::new(),
@@ -400,6 +704,13 @@ impl Classes {
             .iter()
             .map(|(name, src)| (name.clone(), effect(src)))
             .collect();
+    }
+
+    /// Registers pack-authored custom `@keyframes` names (mapping name -> table index)
+    /// so `animate-<name>` resolves to `Keyframes::Custom(index)`.
+    pub fn set_keyframes(&mut self, keyframes: std::collections::BTreeMap<String, u32>) {
+        self.core.keyframes = keyframes;
+        self.lists.entries.clear();
     }
 
     /// Resolves a theme color role (`"fg"`, `"accent"`, etc.) directly from the
@@ -489,10 +800,22 @@ impl ClassesCore {
     fn parse_entry(&mut self, classes: &str, stamp: u64) -> Parsed {
         let expanded = self.expand(classes);
         let mut rest = String::new();
-        let mut resources: [(Vec<Box<str>>, String); 5] = Default::default();
+        let mut resources: [(Vec<Box<str>>, String); 8] = Default::default();
+        let mut custom_anim_names: Vec<Box<str>> = Vec::new();
+        let mut custom_anim_stand = String::new();
+        let mut outer_stroke_w_vals: Vec<f32> = Vec::new();
+        let mut outer_stroke_w_stand = String::new();
+        let mut outer_stroke_c_vals: Vec<(Rgba, bool)> = Vec::new();
+        let mut outer_stroke_c_stand = String::new();
+        let mut skip_ink: Option<bool> = None;
         let mut groups = Vec::new();
         let mut containers = Vec::new();
-        let (mut stag, mut count) = (None, false);
+        let mut stag: Option<crate::record::Stagger> = None;
+        let mut count = false;
+        let mut flip_correct = false;
+        let mut tilt = 0.0f32;
+        let mut magnet = 0.0f32;
+        let mut animate_alternate = false;
         let mut glide = None;
         let mut fit = None;
         let mut edge_rotate = false;
@@ -530,7 +853,41 @@ impl ClassesCore {
                     continue;
                 }
                 c if stagger(c).is_some() => {
-                    stag = stagger(c);
+                    let [step, cap] = stagger(c).unwrap();
+                    let s = stag.get_or_insert_with(crate::record::Stagger::default);
+                    s.step = step;
+                    s.cap = cap;
+                    continue;
+                }
+                c if stagger_from(c).is_some() => {
+                    let s = stag.get_or_insert_with(crate::record::Stagger::default);
+                    s.from = stagger_from(c).unwrap();
+                    continue;
+                }
+                c if stagger_grid(c).is_some() => {
+                    let s = stag.get_or_insert_with(crate::record::Stagger::default);
+                    s.cols = stagger_grid(c).unwrap();
+                    continue;
+                }
+                c if stagger_ease(c).is_some() => {
+                    let s = stag.get_or_insert_with(crate::record::Stagger::default);
+                    s.ease = stagger_ease(c).unwrap();
+                    continue;
+                }
+                "flip-correct" => {
+                    flip_correct = true;
+                    continue;
+                }
+                c if parse_tilt(c).is_some() => {
+                    tilt = parse_tilt(c).unwrap();
+                    continue;
+                }
+                c if parse_magnet(c).is_some() => {
+                    magnet = parse_magnet(c).unwrap();
+                    continue;
+                }
+                "animate-alternate" => {
+                    animate_alternate = true;
                     continue;
                 }
                 c if text_fit(c).is_some() => {
@@ -541,8 +898,51 @@ impl ClassesCore {
                     edge_rotate = true;
                     continue;
                 }
+                "decoration-skip-ink-auto" => {
+                    skip_ink = Some(true);
+                    continue;
+                }
+                "decoration-skip-ink-none" => {
+                    skip_ink = Some(false);
+                    continue;
+                }
                 _ => {}
             }
+            if let Some(val) = utility.strip_prefix("text-stroke-outer-") {
+                if let Some(w) = parse_outer_stroke_width(val) {
+                    outer_stroke_w_vals.push(w);
+                    if !variants.is_empty() {
+                        outer_stroke_w_stand.push_str(variants);
+                        outer_stroke_w_stand.push(':');
+                    }
+                    outer_stroke_w_stand.push_str(&format!("z-[{}] ", outer_stroke_w_vals.len()));
+                    continue;
+                } else if let Some(col) = parse_outer_stroke_color(&self.theme, val) {
+                    outer_stroke_c_vals.push(col);
+                    if !variants.is_empty() {
+                        outer_stroke_c_stand.push_str(variants);
+                        outer_stroke_c_stand.push(':');
+                    }
+                    outer_stroke_c_stand.push_str(&format!("z-[{}] ", outer_stroke_c_vals.len()));
+                    continue;
+                }
+            }
+            if let Some(kf_name) = utility.strip_prefix("animate-")
+                && self.keyframes.contains_key(kf_name)
+            {
+                custom_anim_names.push(Box::from(kf_name));
+                if !variants.is_empty() {
+                    custom_anim_stand.push_str(variants);
+                    custom_anim_stand.push(':');
+                }
+                custom_anim_stand.push_str(&format!("z-[{}] ", custom_anim_names.len()));
+                continue;
+            }
+            let utility = if utility == "glow" {
+                "glow-md"
+            } else {
+                utility
+            };
             let Some((kind, name)) = RESOURCES
                 .iter()
                 .enumerate()
@@ -580,6 +980,28 @@ impl ClassesCore {
             }
             (names, list)
         });
+        let custom_anim_list = (!custom_anim_names.is_empty())
+            .then(|| tailwind::parse(&self.theme, &custom_anim_stand));
+        let outer_stroke_w_list = (!outer_stroke_w_vals.is_empty())
+            .then(|| tailwind::parse(&self.theme, &outer_stroke_w_stand));
+        let outer_stroke_c_list = (!outer_stroke_c_vals.is_empty())
+            .then(|| tailwind::parse(&self.theme, &outer_stroke_c_stand));
+        for l in [
+            &custom_anim_list,
+            &outer_stroke_w_list,
+            &outer_stroke_c_list,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let ld = l.deps();
+            deps |= ld;
+            raw_tracked |= l.tracked_states();
+            self.sized |= ld & tailwind::deps::SIZE != 0;
+            merge_thresholds(&mut self.widths, l.width_breakpoints());
+            merge_thresholds(&mut self.container_widths, l.container_breakpoints());
+            self.ultrawide |= l.uses_ultrawide();
+        }
         const INTERACTIVE_MASK: u16 = state::PRESSED
             | state::HOVERED
             | state::FOCUSED
@@ -600,14 +1022,22 @@ impl ClassesCore {
         Parsed {
             list,
             resources,
+            custom_anim: (custom_anim_names, custom_anim_list),
             groups,
             containers,
             meta,
             stagger: stag,
+            flip_correct,
+            tilt,
+            magnet,
+            animate_alternate,
             count,
             glide,
             text_fit: fit,
             edge_rotate,
+            skip_ink,
+            outer_stroke_w: (outer_stroke_w_vals, outer_stroke_w_list),
+            outer_stroke_c: (outer_stroke_c_vals, outer_stroke_c_list),
             last_used: stamp,
         }
     }
@@ -667,10 +1097,17 @@ impl Classes {
             for name in &p.resources[i].0 {
                 let known = match i {
                     0 => self.core.images.contains_key(&**name),
-                    1 => self.core.materials.contains_key(&**name),
+                    1 => {
+                        self.core.materials.contains_key(&**name)
+                            || builtin_material(name).is_some()
+                    }
                     2 => self.core.effects.contains_key(&**name),
                     3 => orbit(name).is_some(),
-                    _ => clip_shape(name).is_some(),
+                    4 => clip_shape(name).is_some(),
+                    5 => self.core.images.contains_key(&**name),
+                    6 => glow_value(name).is_some(),
+                    _ => parse_bg_tex(name)
+                        .is_some_and(|(img, _)| self.core.images.contains_key(img)),
                 };
                 if &**name != "none" && !known {
                     out.push(format!("{prefix}{name}"));
@@ -802,9 +1239,113 @@ impl Classes {
             record.space.y = margin(K::MarginBottom, &space.y).map(|m| (m.bottom, space.reverse_y));
         }
         record.stagger = parsed.stagger;
+        record.flip_correct = parsed.flip_correct;
+        record.tilt = parsed.tilt;
+        record.magnet = parsed.magnet;
+        if parsed.animate_alternate
+            && let Some(lp) = &mut record.motion.animate
+        {
+            lp.alternate = true;
+        }
+        if let (names, Some(list)) = &parsed.custom_anim {
+            let mut stand = Style::default();
+            list.apply_data_responsive(
+                &cx,
+                &has,
+                &container,
+                &core.theme,
+                None,
+                &mut stand,
+                &mut ClassProps::default(),
+                |_| {},
+            );
+            if let Some(name) = stand
+                .z_index
+                .and_then(|z| usize::try_from(z - 1).ok())
+                .and_then(|i| names.get(i))
+                && let Some(&idx) = core.keyframes.get(&**name)
+            {
+                let duration = if record.motion.duration > 0.0 {
+                    record.motion.duration
+                } else {
+                    0.6
+                };
+                let ease = match record.motion.ease {
+                    crate::motion::Ease::Bezier(e) => e,
+                    crate::motion::Ease::Spring { .. } => [0.22, 1.0, 0.36, 1.0],
+                };
+                record.motion.animate = Some(crate::motion::Loop {
+                    keyframes: crate::motion::Keyframes::Custom(idx),
+                    duration,
+                    delay: record.motion.delay,
+                    ease,
+                    iterations: None,
+                    peak: 0.0,
+                    alternate: parsed.animate_alternate,
+                });
+            }
+        }
         record.count = parsed.count;
         record.glide = parsed.glide.clone();
         record.edge_rotate = parsed.edge_rotate;
+        if let Some(skip) = parsed.skip_ink {
+            record.skin.decoration.skip_ink = skip;
+        }
+        if let (vals, Some(list)) = &parsed.outer_stroke_w {
+            let mut stand = Style::default();
+            list.apply_data_responsive(
+                &cx,
+                &has,
+                &container,
+                &core.theme,
+                None,
+                &mut stand,
+                &mut ClassProps::default(),
+                |_| {},
+            );
+            if let Some(&w) = stand
+                .z_index
+                .and_then(|z| usize::try_from(z - 1).ok())
+                .and_then(|i| vals.get(i))
+            {
+                record.skin.text_outer_stroke.width = w;
+                record.outer_stroked = true;
+            }
+        }
+        if let (vals, Some(list)) = &parsed.outer_stroke_c {
+            let mut stand = Style::default();
+            list.apply_data_responsive(
+                &cx,
+                &has,
+                &container,
+                &core.theme,
+                None,
+                &mut stand,
+                &mut ClassProps::default(),
+                |_| {},
+            );
+            if let Some(&(col, is_cur)) = stand
+                .z_index
+                .and_then(|z| usize::try_from(z - 1).ok())
+                .and_then(|i| vals.get(i))
+            {
+                record.skin.text_outer_stroke.color = col;
+                if is_cur {
+                    record.skin.current |= crate::record::Skin::CURRENT_OUTER_STROKE;
+                } else {
+                    record.skin.current &= !crate::record::Skin::CURRENT_OUTER_STROKE;
+                }
+                record.outer_stroked_color = true;
+            }
+        }
+        if record.outer_stroked && !record.outer_stroked_color {
+            if record.inked {
+                record.skin.text_outer_stroke.color = record.skin.ink;
+            } else {
+                record.skin.current |= crate::record::Skin::CURRENT_OUTER_STROKE;
+                record.skin.text_outer_stroke.color = [1.0, 1.0, 1.0, 1.0];
+            }
+        }
         if let Some(min_px) = parsed.text_fit {
             record.text.fit_min = min_px;
             record.text.set |= Text::FIT;
@@ -835,12 +1376,47 @@ impl Classes {
                             record.skin.image = *image;
                         }
                     }
-                    1 => record.material = core.materials.get(&**name).copied().flatten(),
+                    1 => {
+                        record.material = core
+                            .materials
+                            .get(&**name)
+                            .copied()
+                            .flatten()
+                            .or_else(|| builtin_material(name));
+                    }
                     2 => record.effect = core.effects.get(&**name).copied().flatten(),
                     3 => record.orbit = orbit(name),
-                    _ => {
+                    4 => {
                         if let Some(packed) = clip_shape(name) {
                             record.skin.corner_shape = packed;
+                        }
+                    }
+                    5 => {
+                        record.texture_mask = core
+                            .images
+                            .get(&**name)
+                            .filter(|s| s.texture != 0)
+                            .map(|s| (s.texture, s.uv));
+                    }
+                    6 => {
+                        if let Some(g) = glow_value(name) {
+                            record.skin.glow = g;
+                        }
+                    }
+                    _ => {
+                        if let Some((img, opacity)) = parse_bg_tex(name)
+                            && opacity > 0.0
+                            && let Some(s) = core.images.get(img)
+                            && s.texture != 0
+                        {
+                            record.bg_tex = Some(crate::record::BgTex {
+                                texture: s.texture,
+                                uv: s.uv,
+                                size: s.size,
+                                opacity,
+                                tile: s.tile,
+                                tint: s.tint,
+                            });
                         }
                     }
                 }
@@ -1083,5 +1659,201 @@ mod tests {
         );
         assert_eq!(c.record("clip-hex clip-none", &env).skin.corner_shape, 0);
         assert_eq!(c.unknown("clip-bogus"), vec!["clip-bogus"]);
+    }
+
+    #[test]
+    fn w3c_blends_3d_perspective_builtin_materials_and_texture_masks_parse() {
+        let (mut c, _) = Classes::new(None).unwrap();
+        let env = Env::default();
+
+        // All 17 W3C blend modes parse with zero unknowns and map to PaintBlend 0..=16.
+        let blends = [
+            ("mix-blend-normal", 0u8),
+            ("mix-blend-plus-lighter", 1),
+            ("mix-blend-screen", 2),
+            ("mix-blend-multiply", 3),
+            ("mix-blend-overlay", 4),
+            ("mix-blend-soft-light", 5),
+            ("mix-blend-color-dodge", 6),
+            ("mix-blend-darken", 7),
+            ("mix-blend-lighten", 8),
+            ("mix-blend-color-burn", 9),
+            ("mix-blend-hard-light", 10),
+            ("mix-blend-difference", 11),
+            ("mix-blend-exclusion", 12),
+            ("mix-blend-hue", 13),
+            ("mix-blend-saturation", 14),
+            ("mix-blend-color", 15),
+            ("mix-blend-luminosity", 16),
+        ];
+        for (cls, expected) in blends {
+            assert!(c.unknown(cls).is_empty(), "unknown blend: {cls}");
+            assert_eq!(c.record(cls, &env).skin.blend, expected, "blend {cls}");
+        }
+
+        // 3D perspective & rotations.
+        let p3d = "perspective-midrange rotate-x-20 rotate-y-15";
+        assert!(c.unknown(p3d).is_empty(), "unknown: {:?}", c.unknown(p3d));
+        let r3d = c.record(p3d, &env);
+        assert!(r3d.perspective > 0.0);
+        assert!((r3d.skin.transform.rotate_x - 20f32.to_radians()).abs() < 1e-4);
+        assert!((r3d.skin.transform.rotate_y - 15f32.to_radians()).abs() < 1e-4);
+
+        // Built-in GPU materials (defaults, bracket overrides, material-none, unknown).
+        let builtins = [
+            ("material-dissolve", og_draw::ui::UiBuiltin::Dissolve),
+            ("material-shine", og_draw::ui::UiBuiltin::Shine),
+            ("material-hologram", og_draw::ui::UiBuiltin::Hologram),
+            ("material-glitch", og_draw::ui::UiBuiltin::Glitch),
+            ("material-ripple", og_draw::ui::UiBuiltin::Ripple),
+            ("material-pixelate", og_draw::ui::UiBuiltin::Pixelate),
+            ("material-color-adjust", og_draw::ui::UiBuiltin::ColorAdjust),
+            ("material-outline", og_draw::ui::UiBuiltin::Outline),
+        ];
+        for (cls, kind) in builtins {
+            assert!(c.unknown(cls).is_empty(), "unknown material: {cls}");
+            let m = c.record(cls, &env).material.expect(cls);
+            assert_eq!(m.builtin, kind);
+        }
+        let param_cls = "material-dissolve-[0.35,0.1,16]";
+        assert!(c.unknown(param_cls).is_empty());
+        let pm = c.record(param_cls, &env).material.unwrap();
+        assert_eq!(pm.builtin, og_draw::ui::UiBuiltin::Dissolve);
+        assert_eq!(pm.params[0], [0.35, 0.1, 16.0, 0.0]);
+        assert!(
+            c.record("material-shine material-none", &env)
+                .material
+                .is_none()
+        );
+        assert_eq!(c.unknown("material-bogus"), vec!["material-bogus"]);
+
+        // Texture alpha mask (`mask-nine-<name>`).
+        let mut imgs = std::collections::BTreeMap::new();
+        imgs.insert(
+            "badge".into(),
+            crate::record::Slice {
+                texture: 7,
+                uv: [0.0, 0.0, 1.0, 1.0],
+                ..Default::default()
+            },
+        );
+        c.set_images(imgs);
+        assert!(c.unknown("mask-nine-badge").is_empty());
+        assert_eq!(
+            c.record("mask-nine-badge", &env).texture_mask,
+            Some((7, [0.0, 0.0, 1.0, 1.0]))
+        );
+        assert!(
+            c.record("mask-nine-badge mask-nine-none", &env)
+                .texture_mask
+                .is_none()
+        );
+        assert_eq!(c.unknown("mask-nine-missing"), vec!["mask-nine-missing"]);
+    }
+
+    #[test]
+    fn glow_utilities_parse_cleanly() {
+        let (mut c, _) = Classes::new(None).unwrap();
+        let env = Env::default();
+        for cls in [
+            "glow",
+            "glow-sm",
+            "glow-md",
+            "glow-lg",
+            "glow-xl",
+            "glow-2xl",
+            "glow-none",
+            "glow-[2.5]",
+        ] {
+            assert!(c.unknown(cls).is_empty(), "unknown glow class: {cls}");
+        }
+        assert!(c.record("glow", &env).skin.glow > 0.5);
+        assert!(c.record("glow-sm", &env).skin.glow < c.record("glow-lg", &env).skin.glow);
+        assert!(c.record("glow-lg", &env).skin.glow < c.record("glow-2xl", &env).skin.glow);
+        assert_eq!(c.record("glow-lg glow-none", &env).skin.glow, 0.0);
+        assert!((c.record("glow-[2.5]", &env).skin.glow - 2.5).abs() < 1e-4);
+        assert_eq!(c.unknown("glow-bogus"), vec!["glow-bogus"]);
+    }
+
+    #[test]
+    fn bg_tex_utilities_parse_with_optional_opacity() {
+        let (mut c, _) = Classes::new(None).unwrap();
+        let env = Env::default();
+        let mut imgs = std::collections::BTreeMap::new();
+        imgs.insert(
+            "surface-tex".into(),
+            crate::record::Slice {
+                texture: 11,
+                uv: [0.0, 0.0, 1.0, 1.0],
+                tile: true,
+                tint: crate::record::Tint::Fill,
+                ..Default::default()
+            },
+        );
+        c.set_images(imgs);
+
+        assert!(c.unknown("bg-tex-surface-tex").is_empty());
+        assert!(c.unknown("bg-tex-surface-tex/35").is_empty());
+        assert!(c.unknown("bg-tex-none").is_empty());
+        assert_eq!(c.unknown("bg-tex-missing"), vec!["bg-tex-missing"]);
+        assert_eq!(
+            c.unknown("bg-tex-surface-tex/150"),
+            vec!["bg-tex-surface-tex/150"]
+        );
+
+        let full = c.record("bg-tex-surface-tex", &env).bg_tex.expect("bg_tex");
+        assert_eq!(full.texture, 11);
+        assert!((full.opacity - 1.0).abs() < 1e-4);
+        assert!(full.tile);
+        assert_eq!(full.tint, crate::record::Tint::Fill);
+
+        let faded = c
+            .record("bg-tex-surface-tex/35", &env)
+            .bg_tex
+            .expect("faded bg_tex");
+        assert!((faded.opacity - 0.35).abs() < 1e-4);
+
+        assert!(
+            c.record("bg-tex-surface-tex/35 bg-tex-none", &env)
+                .bg_tex
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn phase3_motion_feel_keyframes_skip_ink_and_outer_stroke_parse() {
+        let (mut c, _) = Classes::new(None).unwrap();
+        let env = Env::default();
+        let mut kf = std::collections::BTreeMap::new();
+        kf.insert("shimmer".into(), 0u32);
+        c.set_keyframes(kf);
+
+        let cls = "stagger-40/320 stagger-from-center stagger-grid-4 stagger-ease-out flip-correct tilt-lg magnet-[12px] animate-shimmer animate-alternate decoration-skip-ink-none text-stroke-outer-3 text-stroke-outer-[#112233]/80";
+        assert!(c.unknown(cls).is_empty(), "unknown: {:?}", c.unknown(cls));
+        let r = c.record(cls, &env);
+        let st = r.stagger.expect("stagger");
+        assert!((st.step - 0.04).abs() < 1e-4);
+        assert!((st.cap - 0.32).abs() < 1e-4);
+        assert_eq!(st.from, crate::record::StaggerFrom::Center);
+        assert_eq!(st.cols, 4);
+        assert_eq!(st.ease, og_core::ease::Ease::QuadOut);
+        assert!(r.flip_correct);
+        assert!((r.tilt - 18.0).abs() < 1e-4);
+        assert!((r.magnet - 12.0).abs() < 1e-4);
+        let lp = r.motion.animate.expect("custom animate");
+        assert_eq!(lp.keyframes, crate::motion::Keyframes::Custom(0));
+        assert!(lp.alternate);
+        assert!(!r.skin.decoration.skip_ink);
+        assert!(r.outer_stroked);
+        assert!(r.outer_stroked_color);
+        assert!((r.skin.text_outer_stroke.width - 3.0).abs() < 1e-4);
+        assert!((r.skin.text_outer_stroke.color[3] - 0.8).abs() < 1e-3);
+
+        // Default skip_ink is true; unknown outer stroke is rejected.
+        assert!(c.record("underline", &env).skin.decoration.skip_ink);
+        assert_eq!(
+            c.unknown("text-stroke-outer-notacolor"),
+            vec!["text-stroke-outer-notacolor"]
+        );
     }
 }

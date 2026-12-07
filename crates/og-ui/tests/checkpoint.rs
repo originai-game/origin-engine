@@ -909,10 +909,10 @@ fn subtree_materials_keep_nested_parameters_filters_and_can_be_removed() {
         else {
             return Err("missing scalar strength".into());
         };
-        Ok(PaintMaterial {
-            shader: og_draw::ui::UiMaterialHandle(0),
-            params: [[*strength as f32, 0.0, 0.0, 0.0]; 4],
-        })
+        Ok(PaintMaterial::custom(
+            og_draw::ui::UiMaterialHandle(0),
+            [[*strength as f32, 0.0, 0.0, 0.0]; 4],
+        ))
     }));
     let material = |id, strength| {
         UiOp::SetMaterial(UiMaterialOp {
@@ -1001,10 +1001,10 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
             classes.set_effects(
                 &pack,
                 |src| {
-                    Some(PaintMaterial {
-                        shader: og_draw::ui::UiMaterialHandle(0),
-                        params: [[if src == "base/holo" { 0.8 } else { 0.3 }, 0.0, 0.0, 0.0]; 4],
-                    })
+                    Some(PaintMaterial::custom(
+                        og_draw::ui::UiMaterialHandle(0),
+                        [[if src == "base/holo" { 0.8 } else { 0.3 }, 0.0, 0.0, 0.0]; 4],
+                    ))
                 },
                 |src| Some(if src == "base/sparks" { 202 } else { 101 }),
             );
@@ -1059,10 +1059,10 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     assert_eq!(particles(&tree), 2, "the pack selects snow");
 
     tree.set_materials(Box::new(|_| {
-        Ok(PaintMaterial {
-            shader: og_draw::ui::UiMaterialHandle(0),
-            params: [[0.6, 0.0, 0.0, 0.0]; 4],
-        })
+        Ok(PaintMaterial::custom(
+            og_draw::ui::UiMaterialHandle(0),
+            [[0.6, 0.0, 0.0, 0.0]; 4],
+        ))
     }));
     let mut explicit = Batch::default();
     explicit.0.push(og_api::wire::UiOp::SetMaterial(
@@ -1262,4 +1262,661 @@ fn safe_hud_insets_and_container_queries_settle_before_first_paint() {
         "narrow @container stacks children in a column"
     );
     assert!(r6[1] > r5[1], "second child sits below first");
+}
+
+#[test]
+fn perspective_hit_test_pixelated_inheritance_and_texture_mask_emit_correctly() {
+    use og_draw::paint::{IMAGE_PIXELATED, PaintEffect, PaintKind, is_projective, transform_point};
+    use og_ui::classes::{Classes, ClassesResolver, Env};
+
+    let mut classes = Classes::new(None).unwrap().0;
+    let mut imgs = std::collections::BTreeMap::new();
+    imgs.insert(
+        "crest".into(),
+        og_ui::record::Slice {
+            texture: 4,
+            uv: [0.0, 0.0, 1.0, 1.0],
+            ..Default::default()
+        },
+    );
+    classes.set_images(imgs);
+
+    let mut tree = pack_tree();
+    tree.set_resolver(Box::new(ClassesResolver::new(
+        classes,
+        Env {
+            window: [800.0, 600.0],
+            ..Default::default()
+        },
+    )));
+    tree.set_textures(Box::new(|h| (h as u32, [64.0, 64.0])));
+
+    let mut b = Batch::default();
+    // 1: 3D tilted clickable card under perspective at (0, 0, 200, 100)
+    b.create(1, UiHostTag::View);
+    b.class(
+        1,
+        "absolute left-0 top-0 w-[200px] h-[100px] bg-white perspective-midrange rotate-y-30",
+    );
+    b.listen(1, UiEventKind::Press);
+    // 2: pixelated parent -> 3: descendant image inherits IMAGE_PIXELATED
+    b.create(2, UiHostTag::View);
+    b.class(2, "absolute left-[300px] top-0 pixelated w-24 h-24");
+    b.create(3, UiHostTag::Image);
+    b.class(3, "w-16 h-16");
+    b.prop(3, "src", "9");
+    // 4: texture-masked panel (`mask-nine-crest`)
+    b.create(4, UiHostTag::View);
+    b.class(
+        4,
+        "absolute left-[500px] top-0 w-32 h-32 bg-white mask-nine-crest",
+    );
+    b.insert(2, 3);
+    b.insert(0, 1);
+    b.insert(0, 2);
+    b.insert(0, 4);
+    tree.apply(b.ops()).unwrap();
+
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    let _ = tree.take_events();
+
+    // 1) Verify projective transform was emitted and exact 3D hit-testing works on a projected corner.
+    let card_xf = tree
+        .drawn
+        .transforms
+        .iter()
+        .copied()
+        .find(is_projective)
+        .expect("3D perspective transform must be projective");
+    let [hit_x, hit_y] = transform_point(&card_xf, 10.0, 10.0).unwrap();
+    tree.pointer(hit_x, hit_y, true, false);
+    tree.pointer(hit_x, hit_y, false, true);
+    let events = tree.take_events();
+    assert!(
+        events
+            .iter()
+            .any(|ev| ev.id == 1 && ev.event == UiEventKind::Press),
+        "clicking projected 3D point hits card 1 (events: {events:?})"
+    );
+    // A point well outside the projected trapezoid misses card 1.
+    let [miss_x, miss_y] = transform_point(&card_xf, 210.0, 50.0).unwrap();
+    tree.pointer(miss_x, miss_y, true, false);
+    tree.pointer(miss_x, miss_y, false, true);
+    let miss_events = tree.take_events();
+    assert!(
+        miss_events.iter().all(|ev| ev.id != 1),
+        "clicking outside projected 3D trapezoid misses card 1 (events: {miss_events:?})"
+    );
+
+    // 2) Verify descendant Image inherited IMAGE_PIXELATED from parent `pixelated`.
+    let img_quad = tree
+        .drawn
+        .quads
+        .iter()
+        .find(|q| q.kind == PaintKind::Image as u32)
+        .expect("image quad");
+    assert_ne!(img_quad.b & IMAGE_PIXELATED, 0);
+
+    // 3) Verify `mask-nine-crest` emitted PaintEffect::TextureMask.
+    assert!(
+        tree.drawn
+            .effects
+            .iter()
+            .any(|e| matches!(e, PaintEffect::TextureMask { .. })),
+        "mask-nine-crest should emit PaintEffect::TextureMask"
+    );
+}
+
+#[test]
+fn hdr_glow_slug_path_and_diegetic_3d_world_panel() {
+    use og_api::wire::{UiEventKind, UiOp, UiRect, UiViewBoxOp};
+    use og_core::glam::Vec3;
+    use og_draw::paint::{
+        PATH_FILL, PATH_STROKE, PaintKind, ROUND_DEPTH, is_projective, transform_point, unpack_glow,
+    };
+    use og_ui::tree::Sighting;
+    use og_ui::view::WorldView;
+
+    let mut tree = pack_tree();
+    let view = WorldView::look_at(
+        Vec3::new(0.0, 0.0, 5.0),
+        Vec3::ZERO,
+        Vec3::Y,
+        60.0,
+        800.0 / 600.0,
+        0.1,
+        100.0,
+    );
+    tree.set_world_view(Some(view));
+
+    let mut b = Batch::default();
+    // 1: HDR glowing solid box with a shadow (glow should stamp on solid, NOT shadow).
+    b.create(1, UiHostTag::View);
+    b.class(
+        1,
+        "absolute left-0 top-0 w-20 h-10 bg-white shadow-md glow-lg",
+    );
+    // 2: Slug GPU <Path> with fill + stroke + viewBox.
+    b.create(2, UiHostTag::Path);
+    b.class(
+        2,
+        "absolute left-[120px] top-0 w-10 h-10 fill-white stroke-[#ff0000] stroke-2",
+    );
+    b.prop(2, "d", "M 0 0 L 40 0 L 20 40 Z");
+    b.0.push(UiOp::SetViewBox(UiViewBoxOp {
+        id: 2,
+        bounds: Some(UiRect {
+            x: 0.0,
+            y: 0.0,
+            width: 40.0,
+            height: 40.0,
+        }),
+    }));
+    // 3: Diegetic 3D world panel with per-pixel depth-fade occlusion and clickable child 4.
+    b.create(3, UiHostTag::View);
+    b.class(
+        3,
+        "w-[200px] h-[100px] bg-white flex items-center justify-center",
+    );
+    b.prop(3, "anchor", "0,0,0");
+    b.prop(3, "worldSize", "2,1");
+    b.prop(3, "worldNormal", "0.5,0,0.8660254");
+    b.prop(3, "occlusion", "depth-fade");
+    b.create(4, UiHostTag::View);
+    b.class(4, "w-[100px] h-[50px] bg-white");
+    b.listen(4, UiEventKind::Press);
+    b.insert(3, 4);
+    b.insert(0, 1);
+    b.insert(0, 2);
+    b.insert(0, 3);
+    tree.apply(b.ops()).unwrap();
+
+    tree.place_anchors(|_, _, _| {
+        let (x, y, depth) = view.project(Vec3::ZERO, 800.0, 600.0).unwrap();
+        Some(Sighting {
+            at: [x, y],
+            depth,
+            world: [0.0, 0.0, 0.0],
+            ..Default::default()
+        })
+    });
+
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    let _ = tree.take_events();
+
+    // 1) HDR glow stamped on solid quad of node 1, never on its shadow quad.
+    assert!(
+        tree.drawn
+            .quads
+            .iter()
+            .any(|q| q.kind == PaintKind::Solid as u32 && unpack_glow(q.blend) > 0),
+        "glow-lg should stamp non-zero glow on solid quad"
+    );
+    assert!(
+        tree.drawn
+            .quads
+            .iter()
+            .filter(|q| q.kind == PaintKind::Shadow as u32)
+            .all(|q| unpack_glow(q.blend) == 0),
+        "shadow quads must never carry emissive glow"
+    );
+
+    // 2) Slug GPU <Path> emitted PaintKind::Path with banded path_data, fill and stroke.
+    let path_q = tree
+        .drawn
+        .quads
+        .iter()
+        .find(|q| q.kind == PaintKind::Path as u32)
+        .expect("Path quad emitted");
+    assert!(!tree.drawn.path_data.is_empty());
+    assert_ne!(path_q.a & PATH_FILL, 0);
+    assert_ne!(path_q.a & PATH_STROKE, 0);
+    assert!(path_q.radius[0] >= 2.0);
+
+    // 3) Diegetic 3D panel emitted projective homography + ROUND_DEPTH clip + accurate 3D click hit!
+    let panel_xf = tree
+        .drawn
+        .transforms
+        .iter()
+        .copied()
+        .find(is_projective)
+        .expect("diegetic 3D panel emits projective homography");
+    let depth_round = tree
+        .drawn
+        .rounds
+        .iter()
+        .find(|r| r.invert == ROUND_DEPTH)
+        .expect("depth-fade emits ROUND_DEPTH clip");
+    assert!((depth_round.radius[0] - 0.35).abs() < 1e-3);
+
+    // Click the projected 3D center (local 0, 0) where child button 4 sits!
+    let [cx, cy] = transform_point(&panel_xf, 0.0, 0.0).unwrap();
+    tree.pointer(cx, cy, true, false);
+    tree.pointer(cx, cy, false, true);
+    let events = tree.take_events();
+    assert!(
+        events
+            .iter()
+            .any(|ev| ev.id == 4 && ev.event == UiEventKind::Press),
+        "clicking projected 3D diegetic child button hits node 4 (events: {events:?})"
+    );
+}
+
+#[test]
+fn five_layer_surface_stack_and_pixelated_icon_propagation() {
+    use og_draw::paint::{IMAGE_PIXELATED, IMAGE_TILE, PaintKind};
+    use og_ui::classes::{Classes, Env};
+    use og_ui::tree::ClassesResolver;
+
+    let mut classes = Classes::new(None).unwrap().0;
+    let mut imgs = std::collections::BTreeMap::new();
+    imgs.insert(
+        "surface-tex".to_owned(),
+        og_ui::record::Slice {
+            texture: 21,
+            uv: [0.0, 0.0, 1.0, 1.0],
+            tile: true,
+            ..Default::default()
+        },
+    );
+    imgs.insert(
+        "panel-frame".to_owned(),
+        og_ui::record::Slice {
+            texture: 22,
+            slice: [16.0; 4],
+            width: [16.0; 4],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            fill: false,
+            ..Default::default()
+        },
+    );
+    classes.set_images(imgs);
+
+    let mut tree = pack_tree();
+    tree.set_resolver(Box::new(ClassesResolver::new(
+        classes,
+        Env {
+            window: [640.0, 480.0],
+            ..Default::default()
+        },
+    )));
+
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(
+        1,
+        "w-[200px] h-[120px] rounded-[12px] bg-[#223344] bg-tex-surface-tex/40 nine-panel-frame pixelated flex items-center justify-center",
+    );
+    b.create(2, UiHostTag::Icon);
+    b.class(2, "w-6 h-6 text-white");
+    b.prop(2, "name", "heart");
+    b.insert(1, 2);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas {
+        texture: og_draw::TextureHandle::from_slot(33),
+        columns: 8,
+        rows: 4,
+        names: vec!["heart".into()],
+        pictures: false,
+        ..IconAtlas::default()
+    };
+    tree.present(&mut fonts, &mut atlas, &icons);
+
+    let quads = &tree.drawn.quads;
+    let bg_bits = og_draw::TextureHandle::from_slot(21).unwrap().to_bits();
+    let frame_bits = og_draw::TextureHandle::from_slot(22).unwrap().to_bits();
+    let icon_bits = og_draw::TextureHandle::from_slot(33).unwrap().to_bits();
+    let solid_pos = quads
+        .iter()
+        .position(|q| q.kind == PaintKind::Solid as u32)
+        .expect("Layer 1 solid fill");
+    let bg_tex_pos = quads
+        .iter()
+        .position(|q| q.kind == PaintKind::Image as u32 && q.a == bg_bits)
+        .expect("Layer 2 bg-tex surface texture");
+    let frame_pos = quads
+        .iter()
+        .position(|q| q.kind == PaintKind::Image as u32 && q.a == frame_bits)
+        .expect("Layer 3 nine-slice frame");
+    let icon_pos = quads
+        .iter()
+        .position(|q| q.kind == PaintKind::Image as u32 && q.a == icon_bits)
+        .expect("Child raster icon");
+
+    assert!(
+        solid_pos < bg_tex_pos && bg_tex_pos < frame_pos && frame_pos < icon_pos,
+        "expected paint order Solid({solid_pos}) < bg-tex({bg_tex_pos}) < nine-frame({frame_pos}) < icon({icon_pos})"
+    );
+    let bg_q = &quads[bg_tex_pos];
+    assert_ne!(bg_q.b & IMAGE_TILE, 0, "bg-tex should tile");
+    assert_ne!(
+        bg_q.b & IMAGE_PIXELATED,
+        0,
+        "pixelated sets nearest sampling on bg-tex"
+    );
+    assert!((bg_q.color[3] - 0.40).abs() < 1e-3);
+    assert!(bg_q.round > 0, "bg-tex clipped to parent rounded corners");
+    assert_ne!(
+        quads[icon_pos].b & IMAGE_PIXELATED,
+        0,
+        "pixelated parent must propagate IMAGE_PIXELATED to IconCell::Image"
+    );
+}
+
+#[test]
+fn phase3_keyframes_v4_typewriter_char_fx_trauma_and_audio_feel() {
+    use og_draw::paint::PaintKind;
+    use og_ui::motion::KeyframeStop;
+    use og_ui::pack::PackBlob;
+
+    // 1. PackBlob v4 custom keyframes round-trip.
+    let mut blob = PackBlob::default_cached().clone();
+    blob.keyframes.insert(
+        "hover-bob".into(),
+        vec![
+            KeyframeStop {
+                at: 0.0,
+                ty: 0.0,
+                ..KeyframeStop::default()
+            },
+            KeyframeStop {
+                at: 0.5,
+                ty: -6.0,
+                glow: 0.6,
+                ..KeyframeStop::default()
+            },
+            KeyframeStop {
+                at: 1.0,
+                ty: 0.0,
+                ..KeyframeStop::default()
+            },
+        ],
+    );
+    let bytes = blob.to_bytes();
+    let decoded = PackBlob::from_bytes(&bytes).expect("v4 decode");
+    assert_eq!(decoded.keyframes.get("hover-bob").map(Vec::len), Some(3));
+    assert!((decoded.keyframes["hover-bob"][1].ty - (-6.0)).abs() < 1e-4);
+
+    // 2. Native per-character `revealChars`, `charFx="wave"`, and `ui_trauma`.
+    let mut tree = pack_tree();
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "w-[320px] h-[120px] p-4");
+    b.create(2, UiHostTag::Text);
+    b.class(2, "text-base text-white text-stroke-1 text-stroke-[#000] text-stroke-outer-2 text-stroke-outer-[#ff0000]");
+    b.prop(2, "revealChars", "3");
+    b.prop(2, "charFx", "wave");
+    b.text(3, "HelloWorld");
+    b.insert(2, 3);
+    b.insert(1, 2);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    tree.set_time(0.5, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    let partial_rasters = tree
+        .drawn
+        .quads
+        .iter()
+        .filter(|q| q.kind == PaintKind::Raster as u32)
+        .count();
+    // 3 revealed chars × 3 layers (outer_stroke + stroke + fill) = 9 raster quads (not 30!).
+    assert_eq!(partial_rasters, 9, "expected 3 revealed chars × 3 layers");
+
+    // Reveal all 10 chars and verify all 30 raster quads appear.
+    let mut b2 = Batch::default();
+    b2.prop(2, "revealChars", "10");
+    tree.apply(b2.ops()).unwrap();
+    tree.set_time(0.7, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    let full_rasters = tree
+        .drawn
+        .quads
+        .iter()
+        .filter(|q| q.kind == PaintKind::Raster as u32)
+        .count();
+    assert_eq!(full_rasters, 30, "expected 10 revealed chars × 3 layers");
+
+    // Trauma shake activates top-level transform and decays over time.
+    tree.add_ui_trauma(0.8);
+    assert!(tree.settling());
+    tree.set_time(0.75, false);
+    let (_, painted) = tree.present(&mut fonts, &mut atlas, &icons);
+    assert!(painted);
+    assert!(
+        tree.drawn.transforms.len() > 1,
+        "trauma should emit a non-identity top-level transform"
+    );
+
+    // 3. UI audio stereo pan, cooldown rate-limiting, and Cue::pick_avoid anti-repeat.
+    let mut sounds = SoundTable::new();
+    let mut generic = BTreeMap::new();
+    generic.insert(
+        "hover".into(),
+        Cue {
+            clips: vec![101, 102],
+            volume: [0.8, 0.8],
+            pitch: [1.0, 1.0],
+        },
+    );
+    sounds.insert(String::new(), generic);
+    tree.set_sounds(Rc::new(sounds));
+
+    let mut rng = 42u64;
+    let first = Cue {
+        clips: vec![101, 102],
+        volume: [1.0, 1.0],
+        pitch: [1.0, 1.0],
+    };
+    let p1 = first.pick_avoid(&mut rng, None, Some(101)).unwrap();
+    let p2 = first.pick_avoid(&mut rng, None, Some(p1.sound)).unwrap();
+    assert_ne!(
+        p1.sound, p2.sound,
+        "anti-repeat must avoid consecutive duplicate clips"
+    );
+    assert!(
+        (p1.pitch - 1.0).abs() <= 0.026 && (p1.pitch - 1.0).abs() > 0.0,
+        "fixed-pitch cues receive subtle ±2.5% micro-jitter: {}",
+        p1.pitch
+    );
+}
+
+#[test]
+fn phase4_focus_links_vertical_slider_recovery_drag_and_scroll() {
+    let mut tree = pack_tree();
+    tree.resize(800.0, 600.0);
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+
+    // Build layout:
+    // - Row of buttons: btn_a (2), btn_b (3), btn_c (4), where btn_a has focusNextRight="btn_c"
+    // - Vertical slider (5) with role="slider", data-orientation="vertical", keys="ArrowUp ArrowDown"
+    // - Draggable gridcell (6) wrapping clickable child tile (7), plus dropTarget slot (8)
+    // - Scroll container (9) with tall content (10)
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "flex-col size-full gap-4 p-4");
+
+    b.create(11, UiHostTag::View);
+    b.class(11, "flex-row gap-4");
+    for (id, name) in [(2, "btn_a"), (3, "btn_b"), (4, "btn_c")] {
+        b.create(id, UiHostTag::View);
+        b.class(id, "w-24 h-10 bg-layer-1");
+        b.prop(id, "name", name);
+        b.listen(id, UiEventKind::Press);
+        b.insert(11, id);
+    }
+    b.prop(2, "focusNextRight", "btn_c");
+
+    b.create(5, UiHostTag::View);
+    b.class(5, "w-10 h-32 bg-layer-1");
+    b.prop(5, "role", "slider");
+    b.prop(5, "tabIndex", "0");
+    b.prop(5, "data-orientation", "vertical");
+    b.prop(5, "keys", "ArrowUp ArrowDown");
+    b.listen(5, UiEventKind::Key);
+    b.insert(11, 5);
+
+    // Draggable wrapper (6) around clickable child tile (7) + dropTarget (8)
+    b.create(12, UiHostTag::View);
+    b.class(12, "flex-row gap-4");
+    b.create(6, UiHostTag::View);
+    b.class(6, "w-16 h-16 bg-layer-1 data-dragging:opacity-50");
+    b.prop(6, "draggable", "sword");
+    b.listen(6, UiEventKind::DragStart);
+    b.listen(6, UiEventKind::DragEnd);
+    b.create(7, UiHostTag::View);
+    b.class(7, "size-full");
+    b.listen(7, UiEventKind::Press);
+    b.insert(6, 7);
+    b.insert(12, 6);
+
+    b.create(8, UiHostTag::View);
+    b.class(8, "w-16 h-16 bg-layer-1 data-drop-over:bg-accent");
+    b.prop(8, "dropTarget", "slot_weapon");
+    b.prop(8, "name", "slot_weapon");
+    b.listen(8, UiEventKind::Drop);
+    b.insert(12, 8);
+
+    // Scroll container (9) with tall child (10)
+    b.create(9, UiHostTag::Scroll);
+    b.class(9, "flex-col w-64 h-32 overflow-y-auto");
+    b.create(10, UiHostTag::View);
+    b.class(10, "shrink-0 w-64 h-96 bg-layer-1");
+    b.insert(9, 10);
+
+    b.insert(1, 11);
+    b.insert(1, 12);
+    b.insert(1, 9);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    tree.set_time(0.1, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+
+    // 1. Explicit focusNextRight skips btn_b (3) and lands directly on btn_c (4).
+    assert!(tree.key("Tab", false, false, false, false));
+    assert_eq!(tree.focused_id(), Some(2));
+    assert!(tree.nav(og_ui_model::UiNav::Right));
+    assert_eq!(
+        tree.focused_id(),
+        Some(4),
+        "focusNextRight must jump straight to btn_c"
+    );
+
+    // 2. Vertical slider consumes Up/Down as Key events, while Left moves focus away.
+    assert!(tree.nav(og_ui_model::UiNav::Right));
+    assert_eq!(tree.focused_id(), Some(5));
+    tree.events.clear();
+    assert!(tree.nav(og_ui_model::UiNav::Up));
+    assert_eq!(
+        tree.focused_id(),
+        Some(5),
+        "vertical slider keeps focus on Up"
+    );
+    assert!(
+        tree.events
+            .iter()
+            .any(|e| e.id == 5 && e.event == UiEventKind::Key && &*e.key == "ArrowUp"),
+        "vertical slider must receive ArrowUp key event"
+    );
+    tree.events.clear();
+    assert!(tree.nav(og_ui_model::UiNav::Left));
+    assert_eq!(
+        tree.focused_id(),
+        Some(4),
+        "cross-axis Left moves focus off vertical slider"
+    );
+
+    // 3. Unmounting focused element under keyboard modality recovers to nearest surviving stop.
+    let mut rm = Batch::default();
+    rm.remove(11, 4);
+    rm.release(4);
+    tree.apply(rm.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert!(
+        tree.focused_id().is_some(),
+        "removing focused node under keyboard/pad must recover to a surviving stop"
+    );
+    assert_ne!(tree.focused_id(), Some(4));
+
+    // 4. Clickable child (7) inside draggable parent (6):
+    //    - Plain Enter presses tile (7) without starting drag.
+    //    - Shift+Enter picks up parent (6) and emits DragStart.
+    //    - Focusing dropTarget (8) and confirming emits Drop + DragEnd.
+    while tree.focused_id() != Some(7) {
+        assert!(tree.key("Tab", false, false, false, false));
+    }
+    tree.events.clear();
+    assert!(tree.key("Enter", false, false, false, false));
+    assert!(
+        tree.events
+            .iter()
+            .any(|e| e.id == 7 && e.event == UiEventKind::Press),
+        "plain Enter on clickable child of draggable must fire Press"
+    );
+    assert!(
+        !tree
+            .events
+            .iter()
+            .any(|e| e.event == UiEventKind::DragStart),
+        "plain Enter on clickable child must not hijack Press into DragStart"
+    );
+    tree.input_done(false);
+    tree.events.clear();
+
+    assert!(tree.key("Enter", true, false, false, false));
+    assert!(
+        tree.events
+            .iter()
+            .any(|e| e.id == 6 && e.event == UiEventKind::DragStart && &*e.key == "sword"),
+        "Shift+Enter must pick up enclosing draggable ancestor"
+    );
+    tree.input_done(false);
+    tree.events.clear();
+
+    // While carrying by keys, dropTarget (8) becomes focusable; nav Right onto it and drop.
+    assert!(tree.nav(og_ui_model::UiNav::Right));
+    assert_eq!(tree.focused_id(), Some(8));
+    assert!(tree.action_from("confirm", true));
+    assert!(
+        tree.events
+            .iter()
+            .any(|e| e.id == 8 && e.event == UiEventKind::Drop && &*e.key == "sword"),
+        "confirm over dropTarget must drop carried payload"
+    );
+    assert!(
+        tree.events
+            .iter()
+            .any(|e| e.id == 6 && e.event == UiEventKind::DragEnd && &*e.value == "slot_weapon"),
+        "dragEnd must report target drop id"
+    );
+    tree.input_done(false);
+
+    // 5. action_from(_, false) does not flip gamepad mode on, and scroll_focused_or_top scrolls scroller (9).
+    assert!(tree.key("Tab", false, false, false, false)); // sets gamepad=false
+    let _ = tree.action_from("back", false);
+    assert!(
+        tree.scroll_focused_or_top(0.0, 48.0),
+        "scroll_focused_or_top should scroll top visible scroller"
+    );
+    let cp = tree.checkpoint();
+    assert!(
+        cp.scrolls.iter().any(|&(id, [_, y])| id == 9 && y >= 47.0),
+        "scroller (9) should have scrolled down: {:?}",
+        cp.scrolls
+    );
 }

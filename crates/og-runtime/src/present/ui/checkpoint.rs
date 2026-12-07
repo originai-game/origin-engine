@@ -74,6 +74,8 @@ impl Ui {
         feedback_rng: Option<u64>,
     ) {
         self.stick = None;
+        self.dpad = None;
+        self.key_nav = None;
         self.fired.clear();
         self.plays.clear();
         self.haptics.clear();
@@ -98,6 +100,7 @@ impl Ui {
     /// (docs/ui.md §2.2). The next tick's end places them again.
     pub(crate) fn follow_anchors(
         &mut self,
+        view: Option<og_ui::view::WorldView>,
         (faces, atlas, icons): (
             &mut crate::present::faces::Faces,
             &mut og_render::glyphs::Atlas,
@@ -111,6 +114,7 @@ impl Ui {
         if tree.anchor_targets().next().is_none() {
             return;
         }
+        tree.set_world_view(view);
         tree.follow_anchors(project);
         let (_, painted) = tree.present(&mut faces.collection, atlas, icons);
         if painted {

@@ -50,6 +50,9 @@ og-render-data = { path = "../og-render-data" }
 og-bundle = { path = "../og-bundle" }
 og-env = { path = "../og-env" }
 
+[dev-dependencies]
+image = { workspace = true }
+
 [[example]]
 name = "gen-pack"
 path = "scripts/gen_pack.rs"

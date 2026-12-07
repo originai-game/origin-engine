@@ -54,11 +54,10 @@ macro_rules! wgsl_library {
     };
 }
 
+mod bloom;
 pub mod filter;
-pub mod geometry;
 mod material;
-
-pub use geometry::{PaintGeometry, PaintTables, SharedPaint};
+pub use bloom::source as bloom_source;
 
 use bytemuck::{Pod, Zeroable};
 use filter::{
@@ -189,6 +188,7 @@ struct LayerTarget {
 struct Fx {
     filters: FilterRunner,
     materials: material::Materials,
+    bloom: bloom::Bloom,
     results: Vec<Option<wgpu::BindGroup>>,
     views: Vec<Option<wgpu::TextureView>>,
     binds: Vec<(wgpu::TextureView, wgpu::BindGroup)>,
@@ -198,6 +198,11 @@ struct Fx {
     /// each was drawn from ([`PaintRenderer::print`]).
     kept: Vec<bool>,
     prints: Vec<u64>,
+    /// Pre-material subtree/filter cache per filter group so time-animated
+    /// custom materials re-run only `materials.record(...)` instead of
+    /// re-rasterizing the subtree and filter chain every frame.
+    pre_material_kept: Vec<bool>,
+    pre_material_views: Vec<Option<wgpu::TextureView>>,
     /// Each main-list backdrop lead's capture as last made, and whether it
     /// still shows what is under it this frame ([`Fx::kept`]'s rule for a
     /// backdrop: [`PaintRenderer::capture_keys`]).
@@ -271,6 +276,9 @@ pub struct GroupCx<'a> {
     /// How many times a texture was replaced; `None` for one drawn on the
     /// GPU (a render target, a video), which changes every frame.
     pub texture_revision: &'a dyn Fn(TextureHandle) -> Option<u64>,
+    /// Resolves a [`TextureHandle`] to its GPU [`wgpu::TextureView`] for
+    /// filter-graph image inputs (e.g. [`PaintEffect::TextureMask`]).
+    pub texture_view: &'a dyn Fn(TextureHandle) -> Option<wgpu::TextureView>,
 }
 
 /// A page of the glyph atlas on the GPU.
@@ -329,9 +337,36 @@ pub fn encoded_format(output: wgpu::TextureFormat) -> wgpu::TextureFormat {
     }
 }
 
+/// Programmable blend mode for a non-backdrop UI [`PaintGroup`]: `Multiply`
+/// (exact W3C premultiplied multiply over transparent layers and the 3D scene)
+/// and all W3C separable & non-separable modes (`Overlay` through `Luminosity`).
+fn group_prog_blend(blend_raw: u8) -> Option<og_draw::ui::UiBlend> {
+    use og_draw::ui::UiBlend as B;
+    match blend_raw {
+        3 => Some(B::Multiply),
+        4 => Some(B::Overlay),
+        5 => Some(B::SoftLight),
+        6 => Some(B::ColorDodge),
+        7 => Some(B::Darken),
+        8 => Some(B::Lighten),
+        9 => Some(B::ColorBurn),
+        10 => Some(B::HardLight),
+        11 => Some(B::Difference),
+        12 => Some(B::Exclusion),
+        13 => Some(B::Hue),
+        14 => Some(B::Saturation),
+        15 => Some(B::Color),
+        16 => Some(B::Luminosity),
+        _ => None,
+    }
+}
+
 /// The hardware blend state for [`og_draw::paint::PaintBlend`] (`0` normal,
-/// `1` add, `2` screen, `3` multiply). Screen and multiply pair with
-/// `fs_paint`'s alpha-weighted output so `a = 0` is a no-op.
+/// `1` add, `2` screen, `3` source-atop hardware multiply for ungrouped
+/// particles; UI `mix-blend-multiply` groups use exact programmable
+/// [`UiBlend::Multiply`] via [`group_prog_blend`] and `blend_over`). Screen
+/// and multiply pair with `fs_paint`'s alpha-weighted output so `a = 0` is a
+/// no-op.
 fn blend_state(mode: u8) -> wgpu::BlendState {
     let alpha = wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::One,
@@ -442,6 +477,17 @@ pub struct PaintRenderer {
     layer_groups: Vec<Option<wgpu::BindGroup>>,
     /// What a filter pass binds that it does not read.
     blank: wgpu::TextureView,
+    /// 1x1 `R32Float` fallback scene depth (`1e9` = far, never occludes).
+    far_depth: wgpu::TextureView,
+    far_depth_init: bool,
+    /// Active scene linear depth view (`GraphTarget::LinDepth`) when provided.
+    scene_depth: Option<wgpu::TextureView>,
+    /// Full output target size in device pixels, as last uploaded.
+    screen_size: (u32, u32),
+    /// Whether the uploaded main list contains any glowing quads (`glow-*`).
+    has_glow: bool,
+    /// Subset of main-list runs containing only glowing instances.
+    glow_runs: Vec<PaintRun>,
     /// Device px a CSS px, as last uploaded.
     scale: f32,
     /// Each main-list backdrop's batch lead, and for a lead whose capture
@@ -452,8 +498,8 @@ pub struct PaintRenderer {
     fx: RefCell<Fx>,
 }
 
-/// The frame's eight floats, then the preblend table.
-const UNIFORM_SIZE: u64 = 32 + PREBLEND_TABLE as u64;
+/// The frame's twelve floats (`output`, `extra`, `screen`), then the preblend table.
+const UNIFORM_SIZE: u64 = 48 + PREBLEND_TABLE as u64;
 
 /// Skia's mask gamma tables (third_party/skia-mask-gamma), one row of 256
 /// per luminance class.
@@ -583,17 +629,8 @@ fn group_rect(
                 .copied()
                 .unwrap_or(og_draw::paint::IDENTITY)
         };
-        let [a, b, c, d, e, f, _, _] = at(q.xf);
-        let mut bound = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-        for [cx, cy] in [[x, y], [x + w, y], [x, y + h], [x + w, y + h]] {
-            let (sx, sy) = (a * cx + c * cy + e, b * cx + d * cy + f);
-            bound = [
-                bound[0].min(sx),
-                bound[1].min(sy),
-                bound[2].max(sx),
-                bound[3].max(sy),
-            ];
-        }
+        let m = at(q.xf);
+        let bound = og_draw::paint::transform_bounds(&m, [x, y, x + w, y + h])?;
         let clip = q.clip;
         let [ga, gb, gc, gd, ..] = at(g.xf);
         let axis = ga.hypot(gb).max(gc.hypot(gd));
@@ -692,6 +729,21 @@ fn filter_of(
                     [input, source],
                 )
             }
+            PaintEffect::TextureMask { texture, uv, rect } => {
+                let img = push(
+                    &mut primitives,
+                    UiFilterOp::Image { texture, uv, rect },
+                    [source, source],
+                );
+                push(
+                    &mut primitives,
+                    UiFilterOp::Composite {
+                        op: UiFilterComposite::In,
+                        k: [0.0; 4],
+                    },
+                    [input, img],
+                )
+            }
         };
     }
     let [a, b, c, d, e, f, _, _] = space;
@@ -705,7 +757,7 @@ fn filter_of(
 /// [`Paint::alphas`]: its colour's alpha, and a border's side colour's.
 fn faded(g: &mut PaintGpu, q: &og_draw::paint::PaintQuad, fade: f32) {
     g.color[3] = q.color[3] * fade;
-    if q.kind == PaintKind::Border as u32 {
+    if q.kind == PaintKind::Border as u32 || q.kind == PaintKind::Path as u32 {
         g.uv[3] = q.uv[3] * fade;
     }
 }
@@ -761,6 +813,16 @@ impl PaintRenderer {
                 entry(3, wgpu::ShaderStages::FRAGMENT, storage),
                 data_entry(4, wgpu::ShaderStages::VERTEX, false),
                 entry(5, wgpu::ShaderStages::FRAGMENT, storage),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -871,6 +933,16 @@ impl PaintRenderer {
             wgpu::TextureUsages::TEXTURE_BINDING,
         )
         .create_view(&Default::default());
+        let far_depth = og_gpu::target_texture(
+            device,
+            "ui paint far depth",
+            1,
+            1,
+            wgpu::TextureFormat::R32Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        )
+        .create_view(&Default::default());
+        let bloom = bloom::Bloom::new(device, &module, &pl, format);
         PaintRenderer {
             format,
             output_format,
@@ -946,15 +1018,24 @@ impl PaintRenderer {
             frames: Vec::new(),
             layer_groups: Vec::new(),
             blank,
+            far_depth,
+            far_depth_init: false,
+            scene_depth: None,
+            screen_size: (0, 0),
+            has_glow: false,
+            glow_runs: Vec::new(),
             scale: 1.0,
             fx: RefCell::new(Fx {
                 filters,
                 materials: material::Materials::default(),
+                bloom,
                 results: Vec::new(),
                 views: Vec::new(),
                 binds: Vec::new(),
                 kept: Vec::new(),
                 prints: Vec::new(),
+                pre_material_kept: Vec::new(),
+                pre_material_views: Vec::new(),
                 captures: Vec::new(),
                 capture_kept: Vec::new(),
             }),
@@ -970,6 +1051,28 @@ impl PaintRenderer {
         materials: &[og_render_data::ui::UiMaterialShader],
     ) {
         self.fx.borrow_mut().materials.warm(device, materials);
+    }
+
+    /// Sets the scene linear depth view (`R32Float`, view-space distance in
+    /// world units) sampled by `ROUND_DEPTH` clips for per-pixel diegetic UI
+    /// occlusion. Rebuilds group 0 only when the view changes.
+    pub fn set_scene_depth(&mut self, device: &wgpu::Device, view: Option<&wgpu::TextureView>) {
+        if self.scene_depth.as_ref() == view {
+            return;
+        }
+        self.scene_depth = view.cloned();
+        self.fx.get_mut().bloom.invalidate_group0();
+        if self.group.is_some() {
+            self.group = Some(self.group0(device, &self.uniform));
+            for k in 0..self.layer_groups.len() {
+                if self.layer_groups[k].is_some()
+                    && let Some(buf) = self.frames.get(k)
+                {
+                    let g = self.group0(device, buf);
+                    self.layer_groups[k] = Some(g);
+                }
+            }
+        }
     }
 
     /// Uploads `paint` for an output of `width`×`height` device pixels
@@ -988,12 +1091,31 @@ impl PaintRenderer {
         revisions: u64,
         (width, height): (u32, u32),
     ) {
+        if !self.far_depth_init {
+            self.far_depth_init = true;
+            let far: [f32; 1] = [1.0e9];
+            og_gpu::traffic::write_texture(
+                queue,
+                self.far_depth.texture().as_image_copy(),
+                bytemuck::cast_slice(&far),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4),
+                    rows_per_image: Some(1),
+                },
+                wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         let scale = if paint.height > 0.0 {
             height as f32 / paint.height
         } else {
             1.0
         };
-        let u: [f32; 8] = [
+        let u: [f32; 12] = [
             width as f32,
             height as f32,
             scale,
@@ -1002,12 +1124,17 @@ impl PaintRenderer {
             0.0,
             0.0,
             0.0,
+            width as f32,
+            height as f32,
+            0.0,
+            0.0,
         ];
         og_gpu::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::cast_slice(&u));
         self.scale = scale;
+        self.screen_size = (width, height);
         if !self.preblend {
             self.preblend = true;
-            og_gpu::traffic::write_buffer(queue, &self.uniform, 32, &preblend_table());
+            og_gpu::traffic::write_buffer(queue, &self.uniform, 48, &preblend_table());
         }
         self.upload_glyphs(device, queue, glyphs);
         let now = Uploaded {
@@ -1058,78 +1185,66 @@ impl PaintRenderer {
         grew |= self.write_tables(device, queue, paint);
         if grew {
             self.group = Some(self.group0(device, &self.uniform));
+            self.fx.get_mut().bloom.invalidate_group0();
         }
         self.upload_layers(device, queue, scale);
+        self.targets.truncate(self.layers.len());
         // A filter group keeps its drawn result when it is drawn from what
         // the last one was: the same layer and filter, the same instances
         // and the same tables they read. Every other is drawn again.
-        let prints: Vec<u64> = (0..self.layers.len()).map(|k| self.print(k)).collect();
+        let prints: Vec<u64> = (0..self.layers.len())
+            .map(|k| self.print(k, revisions))
+            .collect();
         let fx = self.fx.get_mut();
-        let kept = (0..prints.len())
+        fx.materials.prune(self.layers.len());
+        if self.layers.iter().any(|l| {
+            l.material
+                .is_some_and(|m| m.builtin != og_draw::ui::UiBuiltin::None)
+        }) {
+            fx.materials.warm_builtin(device);
+        }
+        let kept: Vec<bool> = (0..prints.len())
             .map(|k| fx.kept.get(k) == Some(&true) && fx.prints.get(k) == Some(&prints[k]))
             .collect();
+        let pre_kept: Vec<bool> = (0..prints.len())
+            .map(|k| {
+                fx.pre_material_kept.get(k) == Some(&true) && fx.prints.get(k) == Some(&prints[k])
+            })
+            .collect();
+        fx.pre_material_views.resize(prints.len(), None);
+        for (k, &keep) in pre_kept.iter().enumerate() {
+            if !keep {
+                fx.pre_material_views[k] = None;
+            }
+        }
         fx.kept = kept;
+        fx.pre_material_kept = pre_kept;
         fx.prints = prints;
         (self.lead_of, self.capture_keys) = self.capture_keys(paint);
     }
 
-    /// Uploads a [`SharedPaint`] frame: skips completely when generation/target/atlas
-    /// are unchanged, and shares [`Arc<PaintGeometry>`] across retable frames.
-    #[allow(clippy::too_many_arguments)]
-    pub fn upload_shared(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        paint: &SharedPaint,
-        glyphs: &Atlas,
-        texture: impl Fn(TextureHandle) -> bool,
-        revisions: u64,
-        (width, height): (u32, u32),
-    ) {
-        self.upload_glyphs(device, queue, glyphs);
-        let now = Uploaded {
-            generation: paint.tables.generation,
-            revisions,
-            width,
-            height,
-            glyph_pages: [0, 1, 2].map(|t: usize| self.glyph_pages[t].len() as u32),
-        };
-        if self.uploaded == Some(now) {
-            return;
-        }
-        let flat = paint.to_paint();
-        self.upload(
-            device,
-            queue,
-            &flat,
-            glyphs,
-            texture,
-            revisions,
-            (width, height),
-        );
-    }
-
-    /// What filter group `k`'s drawn result is made from, hashed: its
-    /// layer, filter and material, its instances and what they bind, and
-    /// the tables they read.
-    fn print(&self, k: usize) -> u64 {
-        use std::hash::{Hash, Hasher};
+    /// What filter group `k`'s drawn result is made from, hashed without
+    /// allocating: its layer, filter and material, its instances and what they
+    /// bind, and only the table entries they reference.
+    fn print(&self, k: usize, revisions: u64) -> u64 {
         let l = &self.layers[k];
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        if l.backdrop {
-            return 0;
-        }
-        l.rect.hash(&mut h);
-        (l.level, l.unit, self.scale.to_bits()).hash(&mut h);
-        format!("{:?}{:?}", l.filter, l.material).hash(&mut h);
-        let span = l.quad_inst as usize + 1..l.end_inst as usize;
-        bytemuck::cast_slice::<PaintGpu, u8>(&self.gpu[span.clone()]).hash(&mut h);
-        format!("{:?}", &self.binds[span.clone()]).hash(&mut h);
-        self.blends[span].hash(&mut h);
-        bytemuck::cast_slice::<[f32; 4], u8>(&self.gradient_rows).hash(&mut h);
-        bytemuck::cast_slice::<[f32; 4], u8>(&self.stop_rows).hash(&mut h);
-        bytemuck::cast_slice::<[f32; 8], u8>(&self.transform_rows).hash(&mut h);
-        h.finish()
+        let mask_rev = l
+            .filter
+            .primitives
+            .iter()
+            .any(|p| matches!(p.op, UiFilterOp::Image { .. }))
+            .then_some(revisions);
+        print_layer(
+            l,
+            self.scale,
+            &self.gpu,
+            &self.binds,
+            &self.blends,
+            &self.gradient_rows,
+            &self.stop_rows,
+            &self.transform_rows,
+            mask_rev,
+        )
     }
 
     /// Each main-list backdrop's batch lead ([`Step::Backdrops`]), and
@@ -1210,8 +1325,19 @@ impl PaintRenderer {
             l.rect.hash(&mut h);
             (l.level, l.unit, self.scale.to_bits()).hash(&mut h);
             (paint.width.to_bits(), paint.height.to_bits()).hash(&mut h);
-            format!("{:?}{:?}", l.filter, l.filter_over).hash(&mut h);
+            hash_filter(&l.filter, &mut h);
+            l.filter_over.is_some().hash(&mut h);
+            if let Some(over) = &l.filter_over {
+                hash_filter(over, &mut h);
+            }
             let (mut groups, mut images) = (Vec::new(), Vec::new());
+            for p in &l.filter.primitives {
+                if let UiFilterOp::Image { texture, .. } = p.op
+                    && !images.contains(&texture)
+                {
+                    images.push(texture);
+                }
+            }
             let mut known = true;
             for &qi in &order[from..end] {
                 let q = &paint.quads[qi];
@@ -1233,15 +1359,23 @@ impl PaintRenderer {
                     }
                 }
                 bytemuck::cast_slice::<PaintGpu, u8>(&self.gpu[span.clone()]).hash(&mut h);
-                format!("{:?}", &self.binds[span.clone()]).hash(&mut h);
-                self.blends[span].hash(&mut h);
+                for b in &self.binds[span.clone()] {
+                    hash_bind(*b, &mut h);
+                }
+                self.blends[span.clone()].hash(&mut h);
+                for gq in &self.gpu[span] {
+                    hash_quad_tables(
+                        gq,
+                        &self.gradient_rows,
+                        &self.stop_rows,
+                        &self.transform_rows,
+                        &mut h,
+                    );
+                }
             }
             if !known {
                 continue;
             }
-            bytemuck::cast_slice::<[f32; 4], u8>(&self.gradient_rows).hash(&mut h);
-            bytemuck::cast_slice::<[f32; 4], u8>(&self.stop_rows).hash(&mut h);
-            bytemuck::cast_slice::<[f32; 8], u8>(&self.transform_rows).hash(&mut h);
             keys[k] = Some(CaptureKey {
                 key: h.finish(),
                 groups,
@@ -1258,58 +1392,81 @@ impl PaintRenderer {
     fn write_tables(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, paint: &Paint) -> bool {
         let mut grew = false;
         self.gradient_rows.clear();
-        let inverse = |xf: u32| {
-            let [a, b, c, d, e, f, _, _] = paint
+        let inverse = |xf: u32| -> ([f32; 8], f32) {
+            let m = paint
                 .transforms
                 .get(xf as usize)
                 .copied()
                 .unwrap_or(og_draw::paint::IDENTITY);
-            let det = a * d - b * c;
-            if det.abs() > 1e-12 {
-                let (ia, ib, ic, id) = (d / det, -b / det, -c / det, a / det);
-                [ia, ib, ic, id, -(ia * e + ic * f), -(ib * e + id * f)]
-            } else {
-                [0.0, 0.0, 0.0, 0.0, f32::MAX, f32::MAX]
-            }
+            og_draw::paint::transform_inverse(&m)
+                .unwrap_or(([0.0, 0.0, 0.0, 0.0, f32::MAX, f32::MAX, 0.0, 0.0], 0.0))
         };
-        // Five rows a gradient: shape, centre, box and the mask owner's inverse transform.
+        // Five rows a gradient: shape, centre, box and the mask owner's inverse homography.
         for g in &paint.gradients {
-            let [ia, ib, ic, id, ie, iff] = inverse(g.xf);
+            let ([ia, ib, ic, id, ie, iff, ig, ih], _) = inverse(g.xf);
             self.gradient_rows.extend([
                 [g.angle, g.first as f32, g.count as f32, g.shape as f32],
                 [g.center[0], g.center[1], g.radii[0], g.radii[1]],
                 g.area,
                 [ia, ib, ic, id],
-                [ie, iff, 0.0, 0.0],
+                [ie, iff, ig, ih],
             ]);
         }
-        // Then five rows a colour matrix (`PaintGpu::f`), then four a
+        // Then five rows a colour matrix (`PaintGpu::f`), then five rows a
         // rounded clip: its box, its radii, and the inverse of its
-        // transform (linear part, then translation and whether it is
-        // inverted), which takes a fragment's place on screen into it.
+        // homography (linear part, translation + flags/parent, projective
+        // terms + det_inv), which takes a fragment's place on screen into it.
         for m in &paint.filters {
             self.gradient_rows.extend(m);
         }
         let round_base = self.gradient_rows.len() as u32;
         for r in &paint.rounds {
-            // A transform with no inverse leaves nothing of what it clips.
-            let [ia, ib, ic, id, ie, iff] = inverse(r.xf);
-            let flags = (r.invert & 1) | ((r.corner & 0xff) << 1);
-            self.gradient_rows.extend([
-                r.rect,
-                r.radius,
-                [ia, ib, ic, id],
-                [
-                    ie,
-                    iff,
-                    flags as f32,
-                    if r.parent == 0 {
-                        0.0
-                    } else {
-                        (round_base + (r.parent - 1) * 4 + 1) as f32
-                    },
-                ],
-            ]);
+            let parent = if r.parent == 0 {
+                0.0
+            } else {
+                (round_base + (r.parent - 1) * 5 + 1) as f32
+            };
+            if r.invert == og_draw::paint::ROUND_DEPTH {
+                self.gradient_rows.extend([
+                    r.rect,
+                    r.radius,
+                    [0.0; 4],
+                    [0.0, 0.0, 512.0, parent],
+                    [0.0; 4],
+                ]);
+            } else {
+                // A transform with no inverse leaves nothing of what it clips.
+                let ([ia, ib, ic, id, ie, iff, ig, ih], det_inv) = inverse(r.xf);
+                let flags = (r.invert & 1) | ((r.corner & 0xff) << 1);
+                self.gradient_rows.extend([
+                    r.rect,
+                    r.radius,
+                    [ia, ib, ic, id],
+                    [ie, iff, flags as f32, parent],
+                    [ig, ih, det_inv, 0.0],
+                ]);
+            }
+        }
+        if !paint.path_data.is_empty() {
+            let path_base = self.gradient_rows.len();
+            self.gradient_rows.extend_from_slice(&paint.path_data);
+            // Relocate each path's band-head list indices from path_data-relative
+            // to absolute `gradients[]` storage indices.
+            let mut headers: Vec<(usize, usize)> = paint
+                .quads
+                .iter()
+                .filter(|q| q.kind == PaintKind::Path as u32 && q.p[2] >= 1.0)
+                .map(|q| (q.p[1].max(0.0) as usize, q.p[2].max(0.0) as usize))
+                .collect();
+            headers.sort_unstable();
+            headers.dedup();
+            for (header, nb) in headers {
+                for b in 0..nb {
+                    if let Some(row) = self.gradient_rows.get_mut(path_base + header + 2 + b) {
+                        row[0] += path_base as f32;
+                    }
+                }
+            }
         }
         grew |= write(
             device,
@@ -1374,16 +1531,7 @@ impl PaintRenderer {
             .zip(&self.transform_rows)
             .map(|(a, b)| a != b)
             .collect();
-        let moved_at = |xf: u32| moved.get(xf as usize).copied().unwrap_or(false);
-        if moved.iter().any(|&m| m)
-            && paint.groups.iter().any(|g| {
-                g.backdrop
-                    || moved_at(g.xf)
-                    || paint.quads[g.quad as usize + 1..g.end as usize]
-                        .iter()
-                        .any(|q| moved_at(q.xf))
-            })
-        {
+        if retable_bails(paint, &moved, &self.main) {
             return false;
         }
         // The quads whose opacity moved, as runs of instances.
@@ -1431,9 +1579,16 @@ impl PaintRenderer {
                 if dirty
                     .iter()
                     .any(|r| r.start < end && l.quad_inst + 1 < r.end)
-                    && let Some(kept) = fx.kept.get_mut(k)
                 {
-                    *kept = false;
+                    if let Some(kept) = fx.kept.get_mut(k) {
+                        *kept = false;
+                    }
+                    if let Some(pre) = fx.pre_material_kept.get_mut(k) {
+                        *pre = false;
+                    }
+                    if let Some(view) = fx.pre_material_views.get_mut(k) {
+                        *view = None;
+                    }
                 }
             }
         }
@@ -1452,6 +1607,7 @@ impl PaintRenderer {
         }
         if self.write_tables(device, queue, paint) {
             self.group = Some(self.group0(device, &self.uniform));
+            self.fx.get_mut().bloom.invalidate_group0();
             self.upload_layers(device, queue, self.scale);
         }
         true
@@ -1459,6 +1615,7 @@ impl PaintRenderer {
 
     /// Group 0 of a pass whose frame uniform is `uniform`.
     fn group0(&self, device: &wgpu::Device, uniform: &wgpu::Buffer) -> wgpu::BindGroup {
+        let depth_view = self.scene_depth.as_ref().unwrap_or(&self.far_depth);
         og_gpu::bind_group(
             device,
             "ui paint",
@@ -1470,6 +1627,7 @@ impl PaintRenderer {
                 self.stops.as_entire_binding(),
                 wgpu::BindingResource::TextureView(&self.transforms.view),
                 self.quads_fs.as_entire_binding(),
+                wgpu::BindingResource::TextureView(depth_view),
             ],
         )
     }
@@ -1523,10 +1681,10 @@ impl PaintRenderer {
                         mapped_at_creation: false,
                     },
                 );
-                og_gpu::traffic::write_buffer(queue, &b, 32, &preblend_table());
+                og_gpu::traffic::write_buffer(queue, &b, 48, &preblend_table());
                 self.frames.push(b);
             }
-            let u: [f32; 8] = [
+            let u: [f32; 12] = [
                 size.0 as f32,
                 size.1 as f32,
                 scale / half,
@@ -1535,6 +1693,10 @@ impl PaintRenderer {
                 0.0,
                 x as f32 / half,
                 y as f32 / half,
+                self.screen_size.0 as f32 / half,
+                self.screen_size.1 as f32 / half,
+                0.0,
+                0.0,
             ];
             og_gpu::traffic::write_buffer(queue, &self.frames[k], 0, bytemuck::cast_slice(&u));
             self.layer_groups
@@ -1676,6 +1838,8 @@ impl PaintRenderer {
         self.order.clear();
         self.stop_fades.clear();
         self.missing = 0;
+        let path_base =
+            (5 * paint.gradients.len() + 5 * paint.filters.len() + 5 * paint.rounds.len()) as f32;
         for (i, q) in paint.quads.iter().enumerate() {
             self.at.push(self.gpu.len() as u32);
             let fade = paint.alphas.get(q.alpha as usize).copied().unwrap_or(1.0);
@@ -1684,7 +1848,12 @@ impl PaintRenderer {
             }
             let blend_raw = og_draw::paint::unpack_blend(q.blend);
             let fx_flags = og_draw::paint::unpack_fx(q.blend);
-            let blend = if og_draw::paint::PaintBlend::is_programmable(blend_raw) {
+            let group_is_prog = q.kind == PaintKind::Group as u32
+                && paint
+                    .groups
+                    .get(q.a as usize)
+                    .is_some_and(|grp| !grp.backdrop && group_prog_blend(blend_raw).is_some());
+            let blend = if group_is_prog || og_draw::paint::PaintBlend::is_programmable(blend_raw) {
                 0
             } else {
                 blend_raw.min(3)
@@ -1692,7 +1861,8 @@ impl PaintRenderer {
             self.used_blends[blend as usize] = true;
             let has_wipe = q.kind == PaintKind::Solid as u32
                 || q.kind == PaintKind::Gradient as u32
-                || q.kind == PaintKind::Border as u32;
+                || q.kind == PaintKind::Border as u32
+                || q.kind == PaintKind::Path as u32;
             let mut g = PaintGpu {
                 // Border secondary side colour, or solid/gradient surface-mark tint hint
                 // (images and rasters overwrite `uv` below).
@@ -1722,7 +1892,7 @@ impl PaintRenderer {
                         k => {
                             5 * paint.gradients.len() as u32
                                 + 5 * paint.filters.len() as u32
-                                + 4 * (k - 1)
+                                + 5 * (k - 1)
                                 + 1
                         }
                     },
@@ -1731,6 +1901,10 @@ impl PaintRenderer {
                 ],
             };
             faded(&mut g, q, fade);
+            if q.kind == PaintKind::Path as u32 {
+                g.p[0] += path_base;
+                g.p[1] += path_base;
+            }
             if q.kind == PaintKind::Line as u32 {
                 let from = self.gpu.len();
                 self.segments_of(q, &paint.points, g);
@@ -1829,12 +2003,7 @@ impl PaintRenderer {
                 let prog_blend = if group.backdrop {
                     None
                 } else {
-                    match blend_raw {
-                        4 => Some(og_draw::ui::UiBlend::Overlay),
-                        5 => Some(og_draw::ui::UiBlend::SoftLight),
-                        6 => Some(og_draw::ui::UiBlend::ColorDodge),
-                        _ => None,
-                    }
+                    group_prog_blend(blend_raw)
                 };
                 let nested = paint.quads[i + 1..(group.end as usize).min(paint.quads.len())]
                     .iter()
@@ -1883,6 +2052,39 @@ impl PaintRenderer {
             }
         }
         self.main = self.steps(paint, 0..paint.quads.len());
+        self.glow_runs.clear();
+        for step in &self.main {
+            if let Step::Runs(range) = step {
+                for r in &self.runs[range.clone()] {
+                    let mut start: Option<u32> = None;
+                    for inst in r.first..r.first + r.count {
+                        let glows = (self.gpu[inst as usize].f[3] >> 20) != 0;
+                        match (start, glows) {
+                            (None, true) => start = Some(inst),
+                            (Some(s), false) => {
+                                self.glow_runs.push(PaintRun {
+                                    bind: r.bind,
+                                    blend: 0,
+                                    first: s,
+                                    count: inst - s,
+                                });
+                                start = None;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(s) = start {
+                        self.glow_runs.push(PaintRun {
+                            bind: r.bind,
+                            blend: 0,
+                            first: s,
+                            count: r.first + r.count - s,
+                        });
+                    }
+                }
+            }
+        }
+        self.has_glow = !self.glow_runs.is_empty();
     }
 
     /// The draw list of quads `span`: each run of instances that one
@@ -1901,26 +2103,17 @@ impl PaintRenderer {
             } else {
                 1.0
             };
-            let [a, b, c, d, e, f, _, _] = paint
+            let m = paint
                 .transforms
                 .get(q.xf as usize)
                 .copied()
                 .unwrap_or(og_draw::paint::IDENTITY);
-            let mut bound = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-            for [cx, cy] in [
-                [x - reach, y - reach],
-                [x + w + reach, y - reach],
-                [x - reach, y + h + reach],
-                [x + w + reach, y + h + reach],
-            ] {
-                let (sx, sy) = (a * cx + c * cy + e, b * cx + d * cy + f);
-                bound = [
-                    bound[0].min(sx),
-                    bound[1].min(sy),
-                    bound[2].max(sx),
-                    bound[3].max(sy),
-                ];
-            }
+            let Some(bound) = og_draw::paint::transform_bounds(
+                &m,
+                [x - reach, y - reach, x + w + reach, y + h + reach],
+            ) else {
+                return [0; 4];
+            };
             let x0 = (bound[0].max(q.clip[0]) * scale).floor() as i32;
             let y0 = (bound[1].max(q.clip[1]) * scale).floor() as i32;
             let x1 = (bound[2].min(q.clip[2]) * scale).ceil() as i32;
@@ -1957,7 +2150,9 @@ impl PaintRenderer {
                 if let Some(k) = self.layer_of.get(gi).copied().flatten() {
                     close(&mut list, &mut run);
                     let blend_raw = og_draw::paint::unpack_blend(q.blend);
-                    let hw_blend = if og_draw::paint::PaintBlend::is_programmable(blend_raw) {
+                    let hw_blend = if self.layers[k].prog_blend.is_some()
+                        || og_draw::paint::PaintBlend::is_programmable(blend_raw)
+                    {
                         0
                     } else {
                         blend_raw.min(3)
@@ -2191,12 +2386,18 @@ impl PaintRenderer {
         self.layer.as_ref().map(|l| &l.view)
     }
 
-    /// Whether the main draw ends its pass at a backdrop or programmable blend:
-    /// it is drawn by [`Self::record_main`], in passes of its own.
-    pub fn splits(&self) -> bool {
+    /// Whether the uploaded main list has a backdrop or programmable blend that
+    /// reads the target behind it.
+    pub fn reads_target_uploaded(&self) -> bool {
         self.main
             .iter()
             .any(|s| matches!(s, Step::Backdrops(_) | Step::Blend(_)))
+    }
+
+    /// Whether the main draw ends its pass at a backdrop, programmable blend, or
+    /// HDR emissive bloom: it is drawn by [`Self::record_main`], in passes of its own.
+    pub fn splits(&self) -> bool {
+        self.reads_target_uploaded() || self.has_glow
     }
 
     /// Whether `paint` has a backdrop or programmable blend outside every filter
@@ -2207,9 +2408,7 @@ impl PaintRenderer {
         g.iter().any(|b| {
             let needs_read = b.backdrop
                 || paint.quads.get(b.quad as usize).is_some_and(|q| {
-                    og_draw::paint::PaintBlend::is_programmable(og_draw::paint::unpack_blend(
-                        q.blend,
-                    ))
+                    group_prog_blend(og_draw::paint::unpack_blend(q.blend)).is_some()
                 });
             needs_read
                 && !g
@@ -2297,15 +2496,22 @@ impl PaintRenderer {
         fx.filters.begin();
         let n = self.layers.len();
         fx.kept.resize(n, false);
+        fx.pre_material_kept.resize(n, false);
+        fx.pre_material_views.resize(n, None);
         fx.results.resize(n, None);
         fx.views.resize(n, None);
         // Innermost first, so a group sees whether the ones in it keep.
         for &k in &self.order {
             let l = &self.layers[k];
             let still = l.material.is_none_or(|m| {
-                cx.materials
-                    .get(m.shader.index())
-                    .is_some_and(|s| !s.code.contains("time") && fx.materials.drawn_with(s, m))
+                if m.builtin != og_draw::ui::UiBuiltin::None {
+                    !material::is_time_animated_builtin(m.builtin, &m.params)
+                        && fx.materials.builtin_ready()
+                } else {
+                    cx.materials
+                        .get(m.shader.index())
+                        .is_some_and(|s| !s.code.contains("time") && fx.materials.drawn_with(s, m))
+                }
             });
             let inner_kept = self.layers.iter().enumerate().all(|(j, inner)| {
                 inner.backdrop
@@ -2313,7 +2519,17 @@ impl PaintRenderer {
                     || !(l.quad_inst < inner.quad_inst && inner.quad_inst < l.end_inst)
                     || fx.kept[j]
             });
-            let keep = fx.kept[k] && still && inner_kept && fx.results[k].is_some();
+            let filter_images_still = l.filter.primitives.iter().all(|p| match p.op {
+                UiFilterOp::Image { texture, .. } => (cx.texture_revision)(texture).is_some(),
+                _ => true,
+            });
+            let pre_keep = fx.pre_material_kept[k]
+                && filter_images_still
+                && inner_kept
+                && fx.pre_material_views[k].is_some();
+            fx.pre_material_kept[k] = pre_keep;
+            let keep =
+                fx.kept[k] && still && filter_images_still && inner_kept && fx.results[k].is_some();
             fx.kept[k] = keep;
         }
         // A backdrop lead's capture keeps while it is made from what the
@@ -2351,17 +2567,32 @@ impl PaintRenderer {
                 let (view, bind) = (c.view.clone(), c.bind.clone());
                 fx.filters.hold(&view);
                 fx.kept[k] = false;
+                fx.pre_material_kept[k] = false;
+                fx.pre_material_views[k] = None;
                 fx.views[k] = Some(view);
                 fx.results[k] = Some(bind);
-            } else if !fx.kept[k] || self.layers[k].backdrop {
+            } else if self.layers[k].backdrop {
                 fx.kept[k] = false;
+                fx.pre_material_kept[k] = false;
+                fx.pre_material_views[k] = None;
                 fx.results[k] = None;
                 fx.views[k] = None;
-                if self.layers[k].backdrop {
-                    fx.captures[k] = None;
+                fx.captures[k] = None;
+            } else {
+                if fx.pre_material_kept[k]
+                    && let Some(view) = fx.pre_material_views[k].clone()
+                {
+                    fx.filters.hold(&view);
+                } else {
+                    fx.pre_material_kept[k] = false;
+                    fx.pre_material_views[k] = None;
                 }
-            } else if let Some(view) = fx.views[k].clone() {
-                fx.filters.hold(&view);
+                if !fx.kept[k] {
+                    fx.results[k] = None;
+                    fx.views[k] = None;
+                } else if let Some(view) = fx.views[k].clone() {
+                    fx.filters.hold(&view);
+                }
             }
         }
         // A result's binding lives as long as its target.
@@ -2390,11 +2621,45 @@ impl PaintRenderer {
             if fx.kept[k] {
                 continue;
             }
+            let l = &self.layers[k];
+            // Fast path for time-animated custom materials: reuse the cached
+            // pre-material subtree/filter output and run only the material pass.
+            if fx.pre_material_kept[k]
+                && let Some(binding) = l.material
+                && let Some(pre_view) = fx.pre_material_views[k].clone()
+            {
+                let scale = self.scale;
+                let size = (l.rect[2] as u32, l.rect[3] as u32);
+                if let Some(result) = fx.materials.record(
+                    encoder,
+                    cx,
+                    k,
+                    binding,
+                    &pre_view,
+                    size,
+                    [size.0 as f32 / scale, size.1 as f32 / scale],
+                ) {
+                    draws += 1;
+                    let bind = match fx.binds.iter().find(|(v, _)| *v == result) {
+                        Some((_, b)) => b.clone(),
+                        None => {
+                            let b = og_gpu::sprite_bind_group(
+                                cx.device, cx.queue, cx.layout, &result, cx.sampler, [0.0; 4],
+                            );
+                            fx.binds.push((result.clone(), b.clone()));
+                            b
+                        }
+                    };
+                    fx.views[k] = Some(result);
+                    fx.results[k] = Some(bind);
+                    fx.kept[k] = true;
+                }
+                continue;
+            }
             let (Some(target), Some(Some(group0))) = (&self.targets[k], self.layer_groups.get(k))
             else {
                 continue;
             };
-            let l = &self.layers[k];
             let origin = [l.rect[0] as f32, l.rect[1] as f32];
             let scale = self.scale;
             let under = Under::Target(&target.view, target.size);
@@ -2443,7 +2708,7 @@ impl PaintRenderer {
             self.pipelines[3].get().unwrap_or(normal),
         ];
         let mut fx = self.fx.borrow_mut();
-        self.record_list(
+        let mut draws = self.record_list(
             &mut fx,
             encoder,
             cx,
@@ -2451,7 +2716,20 @@ impl PaintRenderer {
             (&pipelines, group),
             &self.main,
             (&under, [0.0; 2]),
-        )
+        );
+        if self.has_glow {
+            let Fx { bloom, results, .. } = &mut *fx;
+            draws += bloom.record(
+                self,
+                encoder,
+                cx,
+                view,
+                self.screen_size,
+                self.scale,
+                results,
+            );
+        }
+        draws
     }
 
     /// Draws `steps` into `target` with `pass` (the blend pipelines and group 0),
@@ -2646,7 +2924,7 @@ impl PaintRenderer {
         };
         let inputs = Inputs {
             white: &self.blank,
-            texture_view: &|_| None,
+            texture_view: cx.texture_view,
             layer: &layer_input,
         };
         let Some(prepared) = fx.filters.prepare(
@@ -2762,7 +3040,7 @@ impl PaintRenderer {
         };
         let inputs = Inputs {
             white: &self.blank,
-            texture_view: &|_| None,
+            texture_view: cx.texture_view,
             layer: &layer_input,
         };
         // A material alone reads its subtree directly. The filter runner
@@ -2792,6 +3070,10 @@ impl PaintRenderer {
             }
             (prepared.result, draws)
         };
+        if !l.backdrop && l.material.is_some() {
+            fx.pre_material_views[k] = Some(result.clone());
+            fx.pre_material_kept[k] = true;
+        }
         let result = if let Some(binding) = l.material {
             let Some(result) = fx.materials.record(
                 encoder,
@@ -2865,5 +3147,766 @@ impl PaintRenderer {
         }
         pass.draw(0..3, 0..1);
         1
+    }
+}
+
+fn hash_f32(v: f32, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    v.to_bits().hash(h);
+}
+
+fn hash_f32_slice(slice: &[f32], h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    slice.len().hash(h);
+    for &v in slice {
+        v.to_bits().hash(h);
+    }
+}
+
+fn hash_transfer(t: &filter::UiTransfer, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    match t {
+        filter::UiTransfer::Identity => 0u8.hash(h),
+        filter::UiTransfer::Table(vals) => {
+            1u8.hash(h);
+            hash_f32_slice(vals, h);
+        }
+        filter::UiTransfer::Discrete(vals) => {
+            2u8.hash(h);
+            hash_f32_slice(vals, h);
+        }
+        filter::UiTransfer::Linear { slope, intercept } => {
+            3u8.hash(h);
+            hash_f32(*slope, h);
+            hash_f32(*intercept, h);
+        }
+        filter::UiTransfer::Gamma {
+            amplitude,
+            exponent,
+            offset,
+        } => {
+            4u8.hash(h);
+            hash_f32(*amplitude, h);
+            hash_f32(*exponent, h);
+            hash_f32(*offset, h);
+        }
+    }
+}
+
+fn hash_light(l: &filter::UiLight, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    match *l {
+        filter::UiLight::Distant { azimuth, elevation } => {
+            0u8.hash(h);
+            hash_f32(azimuth, h);
+            hash_f32(elevation, h);
+        }
+        filter::UiLight::Point { at } => {
+            1u8.hash(h);
+            hash_f32_slice(&at.to_array(), h);
+        }
+        filter::UiLight::Spot {
+            at,
+            points_at,
+            exponent,
+            cone,
+        } => {
+            2u8.hash(h);
+            hash_f32_slice(&at.to_array(), h);
+            hash_f32_slice(&points_at.to_array(), h);
+            hash_f32(exponent, h);
+            cone.is_some().hash(h);
+            if let Some(c) = cone {
+                hash_f32(c, h);
+            }
+        }
+    }
+}
+
+fn hash_filter_input(i: UiFilterInput, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    match i {
+        UiFilterInput::Source => 0u8.hash(h),
+        UiFilterInput::SourceAlpha => 1u8.hash(h),
+        UiFilterInput::Result(n) => {
+            2u8.hash(h);
+            n.hash(h);
+        }
+    }
+}
+
+fn hash_filter(f: &UiFilter, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    hash_f32_slice(&f.space, h);
+    f.primitives.len().hash(h);
+    for p in &f.primitives {
+        hash_filter_input(p.inputs[0], h);
+        hash_filter_input(p.inputs[1], h);
+        hash_f32_slice(&p.subregion, h);
+        p.srgb.hash(h);
+        match &p.op {
+            UiFilterOp::Blur { std_dev } => {
+                0u8.hash(h);
+                hash_f32_slice(std_dev, h);
+            }
+            UiFilterOp::Offset { d } => {
+                1u8.hash(h);
+                hash_f32_slice(d, h);
+            }
+            UiFilterOp::DropShadow { std_dev, d, color } => {
+                2u8.hash(h);
+                hash_f32_slice(std_dev, h);
+                hash_f32_slice(d, h);
+                hash_f32_slice(color, h);
+            }
+            UiFilterOp::Flood { color } => {
+                3u8.hash(h);
+                hash_f32_slice(color, h);
+            }
+            UiFilterOp::Composite { op, k } => {
+                4u8.hash(h);
+                (*op as u8).hash(h);
+                hash_f32_slice(k, h);
+            }
+            UiFilterOp::Blend(b) => {
+                5u8.hash(h);
+                (*b as u32).hash(h);
+            }
+            UiFilterOp::ColorMatrix(m) => {
+                6u8.hash(h);
+                hash_f32_slice(m, h);
+            }
+            UiFilterOp::ComponentTransfer(ts) => {
+                7u8.hash(h);
+                for t in ts.iter() {
+                    hash_transfer(t, h);
+                }
+            }
+            UiFilterOp::Morphology { radius, dilate } => {
+                8u8.hash(h);
+                hash_f32_slice(radius, h);
+                dilate.hash(h);
+            }
+            UiFilterOp::Displacement { scale, channels } => {
+                9u8.hash(h);
+                hash_f32(*scale, h);
+                channels.hash(h);
+            }
+            UiFilterOp::Turbulence {
+                base_frequency,
+                octaves,
+                seed,
+                stitch,
+                fractal,
+                user,
+                tile,
+            } => {
+                10u8.hash(h);
+                hash_f32_slice(base_frequency, h);
+                octaves.hash(h);
+                hash_f32(*seed, h);
+                stitch.hash(h);
+                fractal.hash(h);
+                hash_f32_slice(user, h);
+                hash_f32_slice(tile, h);
+            }
+            UiFilterOp::Image { texture, uv, rect } => {
+                11u8.hash(h);
+                texture.to_bits().hash(h);
+                hash_f32_slice(uv, h);
+                hash_f32_slice(rect, h);
+            }
+            UiFilterOp::Layer { layer } => {
+                12u8.hash(h);
+                layer.hash(h);
+            }
+            UiFilterOp::Tile { tile } => {
+                13u8.hash(h);
+                hash_f32_slice(tile, h);
+            }
+            UiFilterOp::Lighting {
+                specular,
+                surface_scale,
+                constant,
+                exponent,
+                color,
+                light,
+                kernel_unit,
+            } => {
+                14u8.hash(h);
+                specular.hash(h);
+                hash_f32(*surface_scale, h);
+                hash_f32(*constant, h);
+                hash_f32(*exponent, h);
+                hash_f32_slice(color, h);
+                hash_light(light, h);
+                kernel_unit.is_some().hash(h);
+                if let Some(ku) = kernel_unit {
+                    hash_f32_slice(ku, h);
+                }
+            }
+            UiFilterOp::Merge => 15u8.hash(h),
+            UiFilterOp::Convolve {
+                order,
+                kernel,
+                divisor,
+                bias,
+                target,
+                edge,
+                preserve_alpha,
+                kernel_unit,
+            } => {
+                16u8.hash(h);
+                order.hash(h);
+                hash_f32_slice(kernel, h);
+                hash_f32(*divisor, h);
+                hash_f32(*bias, h);
+                target.hash(h);
+                edge.hash(h);
+                preserve_alpha.hash(h);
+                kernel_unit.is_some().hash(h);
+                if let Some(ku) = kernel_unit {
+                    hash_f32_slice(ku, h);
+                }
+            }
+        }
+    }
+}
+
+fn hash_material(m: Option<og_draw::paint::PaintMaterial>, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    match m {
+        None => 0u8.hash(h),
+        Some(m) => {
+            1u8.hash(h);
+            m.builtin.hash(h);
+            m.shader.index().hash(h);
+            for row in &m.params {
+                hash_f32_slice(row, h);
+            }
+        }
+    }
+}
+
+fn hash_bind(b: Option<PaintBind>, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    match b {
+        None => 0u8.hash(h),
+        Some(PaintBind::White) => 1u8.hash(h),
+        Some(PaintBind::Texture(t)) => {
+            2u8.hash(h);
+            t.to_bits().hash(h);
+        }
+        Some(PaintBind::Glyphs(tier, page)) => {
+            3u8.hash(h);
+            tier.hash(h);
+            page.hash(h);
+        }
+        Some(PaintBind::Group(g)) => {
+            4u8.hash(h);
+            g.hash(h);
+        }
+    }
+}
+
+fn hash_gradient_entry(
+    gi: usize,
+    gradient_rows: &[[f32; 4]],
+    stop_rows: &[[f32; 4]],
+    h: &mut impl std::hash::Hasher,
+) {
+    use std::hash::Hash;
+    let base = 5 * gi;
+    if let Some(rows) = gradient_rows.get(base..base + 5) {
+        bytemuck::cast_slice::<[f32; 4], u8>(rows).hash(h);
+        let first = rows[0][1].max(0.0) as usize;
+        let count = rows[0][2].max(0.0) as usize;
+        if let Some(stops) = stop_rows.get(2 * first..2 * (first + count)) {
+            bytemuck::cast_slice::<[f32; 4], u8>(stops).hash(h);
+        }
+    }
+}
+
+fn hash_quad_tables(
+    q: &PaintGpu,
+    gradient_rows: &[[f32; 4]],
+    stop_rows: &[[f32; 4]],
+    transform_rows: &[[f32; 8]],
+    h: &mut impl std::hash::Hasher,
+) {
+    use std::hash::Hash;
+    if let Some(xf) = transform_rows.get(q.k[3] as usize) {
+        bytemuck::bytes_of(xf).hash(h);
+    }
+    let kind = q.k[0];
+    if kind == PaintKind::Gradient as u32
+        || (kind == PaintKind::Border as u32 && (q.k[2] & og_draw::paint::BORDER_GRADIENT) != 0)
+    {
+        hash_gradient_entry(q.k[1] as usize, gradient_rows, stop_rows, h);
+    } else if kind == PaintKind::Border as u32 && (q.k[2] & og_draw::paint::BORDER_FOUR_COLORS) != 0
+    {
+        let first = q.k[1] as usize;
+        if let Some(stops) = stop_rows.get(2 * first..2 * (first + 4)) {
+            bytemuck::cast_slice::<[f32; 4], u8>(stops).hash(h);
+        }
+    } else if kind == PaintKind::Raster as u32 && q.k[1] != GlyphTier::Color as u32 && q.w[0] > 0.5
+    {
+        hash_gradient_entry(q.w[0] as usize - 1, gradient_rows, stop_rows, h);
+    } else if kind == PaintKind::Path as u32 {
+        if (q.k[1] & og_draw::paint::PATH_GRADIENT) != 0 {
+            hash_gradient_entry(q.k[2] as usize, gradient_rows, stop_rows, h);
+        }
+        let first = q.p[0].max(0.0) as usize;
+        let header = q.p[1].max(0.0) as usize;
+        let nb = q.p[2].max(0.0) as usize;
+        if nb > 0 {
+            if let Some(curves) = gradient_rows.get(first..header) {
+                bytemuck::cast_slice::<[f32; 4], u8>(curves).hash(h);
+            }
+            if let Some(hdr) = gradient_rows.get(header..header + 2 + nb) {
+                bytemuck::cast_slice::<[f32; 4], u8>(hdr).hash(h);
+                for head in &hdr[2..] {
+                    let start = head[0].max(0.0) as usize;
+                    let count = head[1].max(0.0) as usize;
+                    let rows = count.div_ceil(4);
+                    if let Some(list) = gradient_rows.get(start..start + rows) {
+                        bytemuck::cast_slice::<[f32; 4], u8>(list).hash(h);
+                    }
+                }
+            }
+        }
+    }
+    if q.w[3] > 0.5 {
+        hash_gradient_entry(q.w[3] as usize - 1, gradient_rows, stop_rows, h);
+    }
+    if q.f[0] != 0 {
+        let fi = (q.f[0] - 1) as usize;
+        if let Some(mat) = gradient_rows.get(fi..fi + 5) {
+            bytemuck::cast_slice::<[f32; 4], u8>(mat).hash(h);
+        }
+    }
+    let mut next_round = q.f[1];
+    let mut steps = 0u32;
+    while next_round != 0 && steps < 64 {
+        steps += 1;
+        let ri = (next_round - 1) as usize;
+        let Some(rows) = gradient_rows.get(ri..ri + 5) else {
+            break;
+        };
+        bytemuck::cast_slice::<[f32; 4], u8>(rows).hash(h);
+        next_round = rows[3][3].max(0.0) as u32;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn print_layer(
+    l: &GroupLayer,
+    scale: f32,
+    gpu: &[PaintGpu],
+    binds: &[Option<PaintBind>],
+    blends: &[u8],
+    gradient_rows: &[[f32; 4]],
+    stop_rows: &[[f32; 4]],
+    transform_rows: &[[f32; 8]],
+    mask_rev: Option<u64>,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    if l.backdrop {
+        return 0;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    l.rect.hash(&mut h);
+    (l.level, l.unit, scale.to_bits()).hash(&mut h);
+    mask_rev.hash(&mut h);
+    hash_filter(&l.filter, &mut h);
+    hash_material(l.material, &mut h);
+    let span = l.quad_inst as usize + 1..l.end_inst as usize;
+    bytemuck::cast_slice::<PaintGpu, u8>(&gpu[span.clone()]).hash(&mut h);
+    for b in &binds[span.clone()] {
+        hash_bind(*b, &mut h);
+    }
+    blends[span.clone()].hash(&mut h);
+    for gq in &gpu[span] {
+        hash_quad_tables(gq, gradient_rows, stop_rows, transform_rows, &mut h);
+    }
+    h.finish()
+}
+
+fn round_chain_moved(paint: &Paint, mut round_idx: u32, moved: &[bool]) -> bool {
+    let mut steps = 0u32;
+    while round_idx != 0 && steps < 64 {
+        steps += 1;
+        let Some(r) = paint.rounds.get((round_idx - 1) as usize) else {
+            break;
+        };
+        if moved.get(r.xf as usize).copied().unwrap_or(false) {
+            return true;
+        }
+        round_idx = r.parent;
+    }
+    false
+}
+
+/// Whether `retable()` must bail out to a full `resolve()` given which
+/// transforms moved. Unrelated animated transforms while a non-hoisted
+/// backdrop sits on screen do NOT bail; moving a backdrop's own transform/clip,
+/// any transform inside a filter group, or any transform when backdrops were
+/// hoisted across quads does bail.
+fn retable_bails(paint: &Paint, moved: &[bool], main: &[Step]) -> bool {
+    if !moved.iter().any(|&m| m) {
+        return false;
+    }
+    let moved_at = |xf: u32| moved.get(xf as usize).copied().unwrap_or(false);
+    // If any Step::Backdrops hoisted/merged multiple backdrops together, a
+    // moving quad between them could change overlap and invalidate hoisting.
+    if main.iter().any(|s| {
+        matches!(
+            s,
+            Step::Backdrops(batches) if batches.len() > 1 || batches.iter().any(|b| b.len() > 1)
+        )
+    }) {
+        return true;
+    }
+    paint.groups.iter().any(|g| {
+        if moved_at(g.xf) {
+            return true;
+        }
+        if g.backdrop {
+            paint
+                .quads
+                .get(g.quad as usize)
+                .is_some_and(|q| moved_at(q.xf) || round_chain_moved(paint, q.round, moved))
+        } else {
+            let start = (g.quad as usize + 1).min(paint.quads.len());
+            let end = (g.end as usize).min(paint.quads.len());
+            paint.quads[start..end]
+                .iter()
+                .any(|q| moved_at(q.xf) || round_chain_moved(paint, q.round, moved))
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_draw::paint::{PaintGroup, PaintQuad};
+    use og_draw::ui::UiBlend;
+
+    fn make_layer(quad_inst: u32, end_inst: u32) -> GroupLayer {
+        GroupLayer {
+            backdrop: false,
+            material: None,
+            prog_blend: None,
+            quad_inst,
+            end_inst,
+            rect: [0, 0, 100, 100],
+            unit: 1,
+            level: 0,
+            steps: Vec::new(),
+            filter: UiFilter::default(),
+            filter_over: None,
+        }
+    }
+
+    #[test]
+    fn group_prog_blend_routes_multiply_and_all_14_programmable_modes() {
+        assert_eq!(group_prog_blend(0), None);
+        assert_eq!(group_prog_blend(1), None);
+        assert_eq!(group_prog_blend(2), None);
+        let expected = [
+            (3, UiBlend::Multiply),
+            (4, UiBlend::Overlay),
+            (5, UiBlend::SoftLight),
+            (6, UiBlend::ColorDodge),
+            (7, UiBlend::Darken),
+            (8, UiBlend::Lighten),
+            (9, UiBlend::ColorBurn),
+            (10, UiBlend::HardLight),
+            (11, UiBlend::Difference),
+            (12, UiBlend::Exclusion),
+            (13, UiBlend::Hue),
+            (14, UiBlend::Saturation),
+            (15, UiBlend::Color),
+            (16, UiBlend::Luminosity),
+        ];
+        for (code, mode) in expected {
+            assert_eq!(group_prog_blend(code), Some(mode));
+        }
+        assert_eq!(group_prog_blend(17), None);
+    }
+
+    #[test]
+    fn hash_material_distinguishes_builtin_variants_and_texture_mask_emits_in_composite() {
+        use std::hash::Hasher;
+        let hash_of = |m| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            hash_material(m, &mut h);
+            h.finish()
+        };
+        let a =
+            og_draw::paint::PaintMaterial::builtin(og_draw::ui::UiBuiltin::Shine, [[0.0; 4]; 4]);
+        let b =
+            og_draw::paint::PaintMaterial::builtin(og_draw::ui::UiBuiltin::Hologram, [[0.0; 4]; 4]);
+        assert_ne!(hash_of(Some(a)), hash_of(Some(b)));
+
+        let tex = TextureHandle::from_slot(3).unwrap();
+        let f = filter_of(
+            &[PaintEffect::TextureMask {
+                texture: tex,
+                uv: [0.0, 0.0, 1.0, 1.0],
+                rect: [10.0, 20.0, 100.0, 50.0],
+            }],
+            &[],
+            og_draw::paint::IDENTITY,
+            Vec::new(),
+            UiFilterInput::Source,
+        );
+        assert_eq!(f.primitives.len(), 2);
+        assert!(matches!(
+            f.primitives[0].op,
+            UiFilterOp::Image { texture, .. } if texture == tex
+        ));
+        assert!(matches!(
+            f.primitives[1].op,
+            UiFilterOp::Composite {
+                op: UiFilterComposite::In,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn print_layer_hashes_only_referenced_table_entries() {
+        let layer = make_layer(0, 2);
+        let group_quad = PaintGpu::default();
+        // Child quad inside the group: uses transform 1, gradient 0 (stops 0..2),
+        // colour matrix at gradient_rows[10..15] (f[0] = 11), 5-row round clip at
+        // gradient_rows[15..20] (f[1] = 16).
+        let child = PaintGpu {
+            k: [PaintKind::Gradient as u32, 0, 0, 1],
+            f: [11, 16, 0, 0],
+            ..Default::default()
+        };
+        let gpu = [group_quad, child];
+        let binds = [Some(PaintBind::Group(0)), None];
+        let blends = [0u8, 0u8];
+
+        let mut transforms = vec![
+            og_draw::paint::IDENTITY,
+            [1.0, 0.0, 0.0, 1.0, 10.0, 20.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 1.0, 99.0, 99.0, 0.0, 0.0], // unrelated transform 2
+        ];
+        // Gradient 0 (rows 0..5, stops 0..2), Gradient 1 (rows 5..10, unrelated),
+        // ColorMatrix (rows 10..15), 5-row Round clip (rows 15..20).
+        let mut gradients = vec![[0.0; 4]; 20];
+        gradients[0] = [0.0, 0.0, 2.0, 0.0]; // first=0, count=2
+        gradients[5] = [0.0, 2.0, 2.0, 0.0]; // unrelated gradient 1
+        gradients[10] = [1.0, 0.0, 0.0, 0.0];
+        gradients[15] = [0.0, 0.0, 50.0, 50.0];
+        gradients[18] = [0.0, 0.0, 0.0, 0.0]; // parent = 0
+        gradients[19] = [0.0, 0.0, 1.0, 0.0]; // projective inverse row
+        let mut stops = vec![
+            [1.0, 0.0, 0.0, 1.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            // unrelated stops 2..4
+            [0.0, 0.0, 1.0, 1.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+        ];
+
+        let base = print_layer(
+            &layer,
+            1.0,
+            &gpu,
+            &binds,
+            &blends,
+            &gradients,
+            &stops,
+            &transforms,
+            None,
+        );
+
+        // Mutating unrelated transform, gradient, and stops must NOT change print.
+        transforms[2][4] = 500.0;
+        gradients[6][0] = 42.0;
+        stops[4][2] = 0.25;
+        let after_unrelated = print_layer(
+            &layer,
+            1.0,
+            &gpu,
+            &binds,
+            &blends,
+            &gradients,
+            &stops,
+            &transforms,
+            None,
+        );
+        assert_eq!(base, after_unrelated);
+
+        // Mutating the child's own transform MUST change print.
+        transforms[1][4] = 11.0;
+        assert_ne!(
+            base,
+            print_layer(
+                &layer,
+                1.0,
+                &gpu,
+                &binds,
+                &blends,
+                &gradients,
+                &stops,
+                &transforms,
+                None,
+            )
+        );
+        transforms[1][4] = 10.0;
+
+        // Mutating the child's own stop MUST change print.
+        stops[0][0] = 0.5;
+        assert_ne!(
+            base,
+            print_layer(
+                &layer,
+                1.0,
+                &gpu,
+                &binds,
+                &blends,
+                &gradients,
+                &stops,
+                &transforms,
+                None,
+            )
+        );
+        stops[0][0] = 1.0;
+
+        // Mutating the child's colour matrix MUST change print.
+        gradients[10][0] = 0.5;
+        assert_ne!(
+            base,
+            print_layer(
+                &layer,
+                1.0,
+                &gpu,
+                &binds,
+                &blends,
+                &gradients,
+                &stops,
+                &transforms,
+                None,
+            )
+        );
+        gradients[10][0] = 1.0;
+
+        // Mutating the child's 5-row round clip (including projective row 4) MUST change print.
+        gradients[19][0] = 0.001;
+        assert_ne!(
+            base,
+            print_layer(
+                &layer,
+                1.0,
+                &gpu,
+                &binds,
+                &blends,
+                &gradients,
+                &stops,
+                &transforms,
+                None,
+            )
+        );
+    }
+
+    #[test]
+    fn retable_does_not_bail_for_unrelated_motion_with_backdrop() {
+        let mut paint = Paint::default();
+        paint.transforms = vec![
+            og_draw::paint::IDENTITY,
+            og_draw::paint::IDENTITY, // backdrop xf
+            og_draw::paint::IDENTITY, // unrelated HUD element xf
+        ];
+        let backdrop_q = PaintQuad {
+            rect: [0.0, 0.0, 200.0, 100.0],
+            clip: [0.0, 0.0, 800.0, 600.0],
+            color: [1.0; 4],
+            radius: [0.0; 4],
+            p: [0.0; 4],
+            kind: PaintKind::Group as u32,
+            a: 0,
+            b: 0,
+            xf: 1,
+            alpha: 0,
+            uv: [0.0; 4],
+            wipe: [0.0; 4],
+            mask: 0,
+            filter: 0,
+            round: 0,
+            blend: 0,
+        };
+        let mut hud_q = backdrop_q;
+        hud_q.kind = PaintKind::Solid as u32;
+        hud_q.xf = 2;
+        paint.quads = vec![backdrop_q, hud_q];
+        paint.groups = vec![PaintGroup {
+            quad: 0,
+            end: 1,
+            first: 0,
+            count: 0,
+            backdrop: true,
+            xf: 1,
+            material: None,
+        }];
+        let single_bd = vec![Step::Backdrops(vec![vec![0]])];
+
+        // Moving unrelated transform 2 does NOT bail.
+        assert!(!retable_bails(&paint, &[false, false, true], &single_bd));
+        // Moving the backdrop's own transform 1 DOES bail.
+        assert!(retable_bails(&paint, &[false, true, false], &single_bd));
+        // Moving any transform when backdrops were hoisted/merged DOES bail.
+        let hoisted_bd = vec![Step::Backdrops(vec![vec![0, 1]])];
+        assert!(retable_bails(&paint, &[false, false, true], &hoisted_bd));
+    }
+
+    #[test]
+    fn path_quad_and_round_depth_table_hashing() {
+        use std::hash::Hasher;
+        let path = og_draw::ui::path::UiPath {
+            path: og_draw::ui::path::parse_svg_path("M -10 -10 L 10 -10 L 0 10 Z").unwrap(),
+            fill_rule: og_draw::ui::path::UiFillRule::NonZero,
+        };
+        let mut gradients = vec![[0.0; 4]; 5]; // 1 ROUND_DEPTH clip at rows 0..5
+        gradients[0] = [0.0, 0.0, 0.2, 0.03]; // inv_z
+        gradients[1] = [0.35, 0.06, 0.0, 0.0];
+        gradients[3] = [0.0, 0.0, 512.0, 0.0]; // ROUND_DEPTH flag
+        let path_base = gradients.len();
+        let pg = og_draw::ui::path::write(&path, 2.0, 0.1, &mut gradients).unwrap();
+        let first = pg.geo[0] as usize;
+        let header = pg.geo[1] as usize;
+        let nb = pg.geo[2] as usize;
+        for b in 0..nb {
+            gradients[header + 2 + b][0] += 0.0; // already absolute since written directly into gradients
+        }
+        assert_eq!(first, path_base);
+        let q = PaintGpu {
+            k: [PaintKind::Path as u32, og_draw::paint::PATH_FILL, 0, 0],
+            p: pg.geo,
+            f: [0, 1, 0, 0], // references ROUND_DEPTH at row 0 (1-based)
+            ..Default::default()
+        };
+        let transforms = vec![og_draw::paint::IDENTITY];
+        let hash_of = |rows: &[[f32; 4]]| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            hash_quad_tables(&q, rows, &[], &transforms, &mut h);
+            h.finish()
+        };
+        let base = hash_of(&gradients);
+        // Mutating a curve coordinate changes the hash.
+        gradients[first][0] += 1.0;
+        assert_ne!(base, hash_of(&gradients));
+        gradients[first][0] -= 1.0;
+        // Mutating ROUND_DEPTH inv_z changes the hash.
+        gradients[0][2] += 0.05;
+        assert_ne!(base, hash_of(&gradients));
     }
 }

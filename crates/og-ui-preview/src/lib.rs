@@ -377,10 +377,7 @@ impl Preview {
                 ]);
             }
         }
-        let pm = PaintMaterial {
-            shader: UiMaterialHandle(idx),
-            params,
-        };
+        let pm = PaintMaterial::custom(UiMaterialHandle(idx), params);
         self.materials_by_id.borrow_mut().push(pm);
         self.materials_by_name.insert(name, pm);
         self.assets_rev += 1;

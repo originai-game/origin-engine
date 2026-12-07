@@ -73,6 +73,8 @@ pub(crate) struct Ui {
     sounds: Rc<og_ui::tree::SoundTable>,
     /// The pack's haptics by scope and event, loaded with its images.
     haptics_table: Rc<og_ui::tree::HapticTable>,
+    /// Pack-authored custom `@keyframes` tracks loaded from the active style pack.
+    keyframes: Vec<Vec<og_ui::motion::KeyframeStop>>,
     /// Warnings of a build an op batch made, for the tick's end.
     held: Vec<String>,
     /// Opaque OGWire presentation checkpoint; values and graph live in TS.
@@ -123,6 +125,10 @@ pub(crate) struct Ui {
     pub(crate) fired: Vec<String>,
     /// The left stick's held direction and when it moves the focus again.
     stick: Option<(og_ui_model::UiNav, f64)>,
+    /// The d-pad's held direction and when it repeats focus navigation.
+    dpad: Option<(og_ui_model::UiNav, f64)>,
+    /// Held arrow key (outside text inputs) and when it repeats menu navigation.
+    key_nav: Option<(&'static str, f64)>,
     /// og.ui.feedback's plays and haptic patterns since they were taken,
     /// its picks' generator, and the player's haptic strength
     /// (og.ui.setHaptics, 0 to 1).
@@ -229,6 +235,7 @@ impl Ui {
             vcursor: None,
             sounds: Rc::default(),
             haptics_table: Rc::default(),
+            keyframes: Vec::new(),
             held: Vec::new(),
             store: Vec::new(),
             store_restored: false,
@@ -237,6 +244,8 @@ impl Ui {
             font: false,
             device: None,
             stick: None,
+            dpad: None,
+            key_nav: None,
             fired: Vec::new(),
             plays: Vec::new(),
             haptics: Vec::new(),
@@ -270,6 +279,7 @@ impl Ui {
         let mut tree = Tree::new();
         tree.set_sounds(self.sounds.clone());
         tree.set_haptics(self.haptics_table.clone());
+        tree.set_keyframes(self.keyframes.clone());
         tree.set_container_thresholds(self.container_widths.clone());
         // An image's source is a Texture handle (`og.load.texture`, a
         // video player's texture).
@@ -372,6 +382,11 @@ impl Ui {
             .unwrap_or_default()
     }
 
+    /// Whether any UI modal is currently active (drives non-clobbering audio ducking).
+    pub(crate) fn has_modal(&self) -> bool {
+        self.tree.as_ref().is_some_and(|t| t.has_modal())
+    }
+
     /// The sounds the tree's controls, effects and og.ui.feedback played
     /// this frame (the pack's and the effects').
     pub(crate) fn take_sounds(&mut self) -> Vec<og_ui::tree::Play> {
@@ -386,6 +401,12 @@ impl Ui {
     /// [`og_ui::pack::sound_fallback`]), its pitch at `rise` of its
     /// range when given, and its haptic pattern at the player's strength.
     pub(crate) fn feedback(&mut self, event: &str, rise: Option<f32>) {
+        if event == "trauma" {
+            if let Some(t) = self.tree.as_mut() {
+                t.add_ui_trauma(rise.unwrap_or(0.5));
+            }
+            return;
+        }
         let table = self.sounds.get("");
         let cue = std::iter::successors(Some(event), |ev| og_ui::pack::sound_fallback(ev))
             .find_map(|ev| table?.get(ev));
@@ -548,6 +569,7 @@ impl Ui {
         // (docs/ui.md §2.2), and whether drawn geometry stands in
         // front of the ones that ask; none without a camera or a world.
         let (w, h) = (v.width, v.height);
+        tree.set_world_view(view);
         tree.place_anchors(|target, lift, ask| {
             let (view, world) = (view.as_ref()?, world?);
             let (p, skip) = match target {
@@ -688,23 +710,74 @@ impl Ui {
             }
             for name in &fired {
                 if !(a_taken && name == "confirm") {
-                    tree.action(name);
+                    tree.action_from(name, device.is_pad());
                 }
             }
-            // The d-pad moves the focus on each press; the left stick past
-            // half-way on its dominant axis once, then after og-ui's slow
-            // duration every fast one while held, as og-ui's navigation.
+            let d = durations();
+            let ms = |name: &str, or: f32| d.get(name).copied().unwrap_or(or);
+            let (fast, slow) = (ms("fast", 180.0), ms("slow", 400.0));
+            let (fast_s, slow_s) = (f64::from(fast) / 1000.0, f64::from(slow) / 1000.0);
+            // Menu arrow key hold-repeat (outside `<Input>` text editing).
+            if tree.text_target().is_some() {
+                self.key_nav = None;
+            } else {
+                const NAV_KEYS: [&str; 4] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+                let pressed_nav = NAV_KEYS
+                    .iter()
+                    .copied()
+                    .find(|&code| !claimed(code) && input.keys_pressed.contains(&code));
+                if let Some(code) = pressed_nav {
+                    self.key_nav = Some((code, time + slow_s));
+                } else if let Some((code, next)) = self.key_nav {
+                    if !claimed(code) && input.keys_held.contains(&code) {
+                        if time >= next {
+                            tree.key(code, input.shift, input.ctrl, input.alt, input.meta);
+                            self.key_nav = Some((code, next + fast_s));
+                        }
+                    } else {
+                        self.key_nav = None;
+                    }
+                }
+            }
+            // The d-pad moves the focus on each press and repeats while held
+            // after `slow` every `fast`; the left stick past half-way on its
+            // dominant axis follows the same cadence.
             let g = &input.gamepad;
             use og_input::frame::GamepadFrame as Pad;
             use og_ui_model::UiNav as Nav;
-            for (bit, nav, control) in [
+            let dpad_dirs = [
                 (Pad::UP, Nav::Up, "pad.up"),
                 (Pad::DOWN, Nav::Down, "pad.down"),
                 (Pad::LEFT, Nav::Left, "pad.left"),
                 (Pad::RIGHT, Nav::Right, "pad.right"),
-            ] {
+            ];
+            let mut dpad_pressed: Option<Nav> = None;
+            for (bit, nav, control) in dpad_dirs {
                 if g.pressed & bit != 0 && !claimed(control) {
                     tree.nav(nav);
+                    dpad_pressed = Some(nav);
+                }
+            }
+            if let Some(nav) = dpad_pressed {
+                self.dpad = Some((nav, time + slow_s));
+            } else if let Some((held_nav, next)) = self.dpad {
+                let still_held = dpad_dirs.iter().any(|&(bit, nav, control)| {
+                    nav == held_nav && g.held & bit != 0 && !claimed(control)
+                });
+                if still_held {
+                    if time >= next {
+                        tree.nav(held_nav);
+                        self.dpad = Some((held_nav, next + fast_s));
+                    }
+                } else {
+                    self.dpad = None;
+                }
+            } else {
+                let held_nav = dpad_dirs.iter().find_map(|&(bit, nav, control)| {
+                    (g.held & bit != 0 && !claimed(control)).then_some(nav)
+                });
+                if let Some(nav) = held_nav {
+                    self.dpad = Some((nav, time + slow_s));
                 }
             }
             let [sx, sy] = pad.stick;
@@ -715,9 +788,6 @@ impl Ui {
             } else {
                 Some(if sy > 0.0 { Nav::Down } else { Nav::Up })
             };
-            let d = durations();
-            let ms = |name: &str, or: f32| d.get(name).copied().unwrap_or(or);
-            let (fast, slow) = (ms("fast", 180.0), ms("slow", 400.0));
             tree.repeat_text_keys(
                 &input.keys_held,
                 &input.keys_pressed,
@@ -725,24 +795,36 @@ impl Ui {
                 input.ctrl,
                 input.alt,
                 input.meta,
-                f64::from(slow) / 1000.0,
-                f64::from(fast) / 1000.0,
+                slow_s,
+                fast_s,
             );
             self.stick = match (dir, self.stick) {
                 (None, _) => None,
                 (Some(dir), Some((held, next))) if held == dir => {
                     if time >= next {
                         tree.nav(dir);
-                        Some((dir, next + f64::from(fast) / 1000.0))
+                        Some((dir, next + fast_s))
                     } else {
                         Some((dir, next))
                     }
                 }
                 (Some(dir), _) => {
                     tree.nav(dir);
-                    Some((dir, time + f64::from(slow) / 1000.0))
+                    Some((dir, time + slow_s))
                 }
             };
+            // Right-stick scrolling when no virtual cursor is active: scrolls
+            // the focused element's enclosing scroller or the top modal's main scroller.
+            if !tree.virtual_cursor_at().is_some_and(|(_, shown)| shown) && !claimed("pad.rightXY")
+            {
+                let [rx, ry] = pad.stick_r;
+                let mag = (rx * rx + ry * ry).sqrt();
+                if mag > 0.25 {
+                    let amount = ((mag - 0.25) / 0.75).min(1.0);
+                    let speed = 720.0 * amount * amount / (tps.max(1) as f32);
+                    tree.scroll_focused_or_top((rx / mag) * speed, (ry / mag) * speed);
+                }
+            }
             tree.input_done(state("confirm").down && !a_taken);
             // A rebind shows on the next frame, as a device change does:
             // og-input's bindings revision moves with every rebind.

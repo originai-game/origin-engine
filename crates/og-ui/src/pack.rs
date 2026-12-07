@@ -92,9 +92,47 @@ pub struct Sound {
     pub pitch: [f32; 2],
 }
 
-/// Nine-slice art: an image cut by four insets into corners that keep
-/// their size, edges that stretch or tile along their side, and a centre
-/// drawn or left out. A class `nine-<name>` gives an element it.
+/// A raster icon atlas sheet layered over a pack's `icon_set`: a texture grid
+/// of equal cells (`columns × rows`) with icon names in reading order.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct IconSheet {
+    pub src: String,
+    pub columns: u32,
+    pub rows: u32,
+    pub names: Vec<String>,
+    pub pictures: bool,
+}
+
+/// How a pack frame image maps onto its element's box.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum FrameMode {
+    /// Standard 9-slice: fixed corners, stretched or tiled edges, optional center.
+    #[default]
+    Nine,
+    /// 5-quad symmetric horizontal ornament: left cap, left repeat/stretch, fixed-aspect
+    /// center medallion, right repeat/stretch, right cap (never squashes center emblem).
+    ThreeCenter,
+    /// Whole texture stretched uniformly across the element rect (circular rings, shields).
+    Stretch,
+}
+
+/// When a pack frame image paints relative to the element's children.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum FrameLayer {
+    /// Painted before children (underneath child fills and text).
+    #[default]
+    Under,
+    /// Painted after children (bezel wraps cleanly over child fills, portraits, bars).
+    Over,
+}
+
+/// Nine-slice or decorative frame art: an image mapped onto an element box
+/// with explicit layout safe area (`content_inset`), background containment
+/// (`fill_inset`), render mode, and paint layer. A class `nine-<name>` gives an element it.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NineSlice {
     /// The image, relative to the pack or an asset id (`@styles/…`).
@@ -114,6 +152,21 @@ pub struct NineSlice {
     /// The image's size in pixels the slice is measured in, when the pack
     /// declares it: a replacement image keeps it (`og check`).
     pub size: Option<[u32; 2]>,
+    /// Frame mapping mode (`Nine`, `ThreeCenter`, or `Stretch`).
+    #[serde(default)]
+    pub mode: FrameMode,
+    /// Paint order relative to children (`Under` or `Over`).
+    #[serde(default)]
+    pub layer: FrameLayer,
+    /// Minimum safe content inset enforced on Taffy padding (`top, right, bottom, left`, CSS px).
+    #[serde(default)]
+    pub content_inset: [f32; 4],
+    /// Visual background/clip inset inside carved outer corners (`top, right, bottom, left`, CSS px).
+    #[serde(default)]
+    pub fill_inset: [f32; 4],
+    /// Center medallion width in texture pixels for [`FrameMode::ThreeCenter`].
+    #[serde(default)]
+    pub center_width: Option<f32>,
 }
 
 /// The haptic preset names a pack or element prop accepts.
@@ -162,6 +215,9 @@ pub struct Pack {
     /// The layers' icon sets, the last layer's first: an icon is drawn
     /// from the first that names it.
     pub icon_sets: Vec<String>,
+    /// The layers' raster icon sheets, the last layer's first: layered over
+    /// `icon_sets` so named raster cells draw ahead of the fallback vector/SDF set.
+    pub icon_sheets: Vec<IconSheet>,
     images: BTreeMap<String, NineSlice>,
     pub materials: BTreeMap<String, String>,
     pub effects: BTreeMap<String, String>,
@@ -169,6 +225,7 @@ pub struct Pack {
     pub haptics: BTreeMap<String, Haptics>,
     pub density: Option<crate::layout::LayoutDensity>,
     pub layout: Option<crate::layout::Layout>,
+    pub keyframes: BTreeMap<String, Vec<crate::motion::KeyframeStop>>,
 }
 
 impl Pack {
@@ -187,6 +244,7 @@ impl Pack {
             fonts: Vec::new(),
             icons: BTreeMap::new(),
             icon_sets: Vec::new(),
+            icon_sheets: Vec::new(),
             images: Default::default(),
             materials: Default::default(),
             effects: Default::default(),
@@ -194,6 +252,7 @@ impl Pack {
             haptics: BTreeMap::new(),
             density: None,
             layout: None,
+            keyframes: BTreeMap::new(),
         };
         let dark = pack.tone == Tone::Dark;
         let variant = layers
@@ -263,6 +322,8 @@ impl Pack {
             pack.fonts.extend(layer.fonts.iter().cloned());
             pack.icons.extend(layer.icons.clone());
             pack.icon_sets.splice(0..0, layer.icon_set.iter().cloned());
+            pack.icon_sheets
+                .splice(0..0, layer.icon_sheet.iter().cloned());
             pack.images.extend(layer.images.clone());
             pack.materials.extend(layer.materials.clone());
             pack.effects.extend(layer.effects.clone());
@@ -278,6 +339,7 @@ impl Pack {
                     .or_default()
                     .extend(haptics.clone());
             }
+            pack.keyframes.extend(layer.keyframes.clone());
         }
         pack
     }
@@ -327,6 +389,19 @@ impl Pack {
     /// The class strings each `Component.slot[.variant]` appends.
     pub fn variants(&self) -> &BTreeMap<String, String> {
         &self.variants
+    }
+
+    /// Deterministic `(name -> index, stops table)` for pack-authored custom `@keyframes`.
+    pub fn keyframe_tables(
+        &self,
+    ) -> (BTreeMap<String, u32>, Vec<Vec<crate::motion::KeyframeStop>>) {
+        let mut indices = BTreeMap::new();
+        let mut table = Vec::with_capacity(self.keyframes.len());
+        for (name, stops) in &self.keyframes {
+            indices.insert(name.clone(), table.len() as u32);
+            table.push(stops.clone());
+        }
+        (indices, table)
     }
 }
 

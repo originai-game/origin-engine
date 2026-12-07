@@ -304,8 +304,15 @@ pub struct Transform {
     /// percentages, `-translate-x-1/2`), on top of `translate`.
     pub percent: [f32; 2],
     pub scale: [f32; 2],
-    /// Radians, clockwise.
+    /// Radians, clockwise (Z axis).
     pub rotate: f32,
+    /// 3D rotation around X and Y axes in radians (`rotate-x-*`, `rotate-y-*`).
+    pub rotate_x: f32,
+    pub rotate_y: f32,
+    /// 3D depth translation in CSS px (`translate-z-*`).
+    pub translate_z: f32,
+    /// Own `perspective()` distance in CSS px; `0.0` none.
+    pub perspective: f32,
     /// Skew angles (x, y) in radians (`skew-x-*`, `skew-y-*`).
     pub skew: [f32; 2],
     /// Fractions of the box.
@@ -319,6 +326,10 @@ impl Default for Transform {
             percent: [0.0; 2],
             scale: [1.0; 2],
             rotate: 0.0,
+            rotate_x: 0.0,
+            rotate_y: 0.0,
+            translate_z: 0.0,
+            perspective: 0.0,
             skew: [0.0; 2],
             origin: [0.5; 2],
         }
@@ -331,6 +342,9 @@ impl Transform {
             && self.percent == [0.0; 2]
             && self.scale == [1.0; 2]
             && self.rotate == 0.0
+            && self.rotate_x == 0.0
+            && self.rotate_y == 0.0
+            && self.translate_z == 0.0
             && self.skew == [0.0; 2]
     }
 }
@@ -346,7 +360,7 @@ pub struct TextStroke {
 }
 
 /// A text's decoration lines.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Decoration {
     /// Bits: [`Decoration::UNDERLINE`], `OVERLINE`, `LINE_THROUGH`.
     pub line: u8,
@@ -357,6 +371,22 @@ pub struct Decoration {
     pub style: nsh_tailwind::style::DecorationStyle,
     /// CSS px below the baseline; None uses the font's underline metrics.
     pub offset: Option<f32>,
+    /// CSS `text-decoration-skip-ink`: interrupts underlines around descenders
+    /// on non-CJK runs (`decoration-skip-ink-auto` true, `-none` false).
+    pub skip_ink: bool,
+}
+
+impl Default for Decoration {
+    fn default() -> Self {
+        Self {
+            line: 0,
+            color: [0.0; 4],
+            thickness: 0.0,
+            style: nsh_tailwind::style::DecorationStyle::default(),
+            offset: None,
+            skip_ink: true,
+        }
+    }
 }
 
 impl Decoration {
@@ -379,9 +409,8 @@ pub enum Tint {
 }
 
 /// A box's image (generated panel, button, frame and slot art): a texture
-/// region, nine-sliced, over the fill and under the border. Its texture is
-/// a handle resolved at run time, so the TSX applier writes it; no sheet
-/// does.
+/// region, mapped per [`crate::pack::FrameMode`], painted under or over
+/// children per [`crate::pack::FrameLayer`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slice {
     /// The texture's slot (`og_draw::TextureHandle::slot`); 0 none.
@@ -405,6 +434,16 @@ pub struct Slice {
     pub wipe_ccw: bool,
     /// Its texture's size in texels, as its source resolved; 0 unknown.
     pub size: [f32; 2],
+    /// Mapping mode (`Nine`, `ThreeCenter`, or `Stretch`).
+    pub mode: crate::pack::FrameMode,
+    /// Paint order relative to children (`Under` or `Over`).
+    pub layer: crate::pack::FrameLayer,
+    /// Minimum safe content inset enforced on Taffy padding (`top, right, bottom, left`, CSS px).
+    pub content_inset: [f32; 4],
+    /// Visual background/clip inset inside carved outer corners (`top, right, bottom, left`, CSS px).
+    pub fill_inset: [f32; 4],
+    /// Center medallion width in texture pixels for [`crate::pack::FrameMode::ThreeCenter`].
+    pub center_width: f32,
 }
 
 impl Default for Slice {
@@ -421,6 +460,58 @@ impl Default for Slice {
             wipe_start: 0.0,
             wipe_ccw: false,
             size: [0.0; 2],
+            mode: crate::pack::FrameMode::Nine,
+            layer: crate::pack::FrameLayer::Under,
+            content_inset: [0.0; 4],
+            fill_inset: [0.0; 4],
+            center_width: 0.0,
+        }
+    }
+}
+
+/// A tiled or stretched raster material surface texture (`bg-tex-<name>[/<0..100>]`)
+/// layered over base fills/gradients and under nine-slice frames and borders.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BgTex {
+    pub texture: u32,
+    pub uv: [f32; 4],
+    pub size: [f32; 2],
+    pub opacity: f32,
+    pub tile: bool,
+    pub tint: Tint,
+}
+
+/// Where a 2D/1D stagger wave originates (`stagger-from-*`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StaggerFrom {
+    #[default]
+    Start,
+    End,
+    Center,
+    Edges,
+    Random,
+}
+
+/// Cascade stagger timing (`stagger-<step>[/<cap>]`, `stagger-from-*`,
+/// `stagger-grid-<cols>`, `stagger-ease-*`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stagger {
+    pub step: f32,
+    pub cap: f32,
+    pub from: StaggerFrom,
+    /// Grid column count (`0` = 1D linear cascade).
+    pub cols: u16,
+    pub ease: og_core::ease::Ease,
+}
+
+impl Default for Stagger {
+    fn default() -> Self {
+        Self {
+            step: 0.04,
+            cap: 0.4,
+            from: StaggerFrom::Start,
+            cols: 0,
+            ease: og_core::ease::Ease::Linear,
         }
     }
 }
@@ -506,10 +597,13 @@ pub struct Skin {
     pub placeholder: Option<Rgba>,
     pub selection: Option<Rgba>,
     pub text_stroke: TextStroke,
+    /// Secondary outer outline (`text-stroke-outer-*`) painted behind `text_stroke`.
+    pub text_outer_stroke: TextStroke,
     pub opacity: f32,
-    /// `mix-blend-*`: 0 normal, 1 add (`plus-lighter`), 2 `screen`, 3 `multiply`,
-    /// 4 `overlay`, 5 `soft-light`, 6 `color-dodge`.
+    /// `mix-blend-*`: [`og_draw::paint::PaintBlend`] discriminant (`0..=16`).
     pub blend: u8,
+    /// HDR emissive bloom gain (`glow-sm`/`glow`/`glow-lg`/`glow-xl`/`glow-[N]`); `0.0` none.
+    pub glow: f32,
     /// An SVG shape's fill and stroke paint, and its stroke's width.
     pub paint: Rgba,
     pub stroke: Rgba,
@@ -530,6 +624,8 @@ impl Skin {
     pub const CURRENT_CARET: u16 = 1 << 10;
     /// The first of [`EFFECTS`] bits, one per `drop-shadow-*` step.
     pub const CURRENT_EFFECT0: u16 = 1 << 11;
+    /// Outer text stroke (`text-stroke-outer-current`).
+    pub const CURRENT_OUTER_STROKE: u16 = 1 << 15;
 
     /// Resolves `c` against `ink` when `bit` is set in `self.current`,
     /// preserving any alpha multiplier stored in `c[3]`.
@@ -569,8 +665,10 @@ impl Default for Skin {
             placeholder: None,
             selection: None,
             text_stroke: TextStroke::default(),
+            text_outer_stroke: TextStroke::default(),
             opacity: 1.0,
             blend: 0,
+            glow: 0.0,
             paint: [0.0, 0.0, 0.0, 1.0],
             stroke: [0.0; 4],
             stroke_width: 1.0,
@@ -604,6 +702,8 @@ pub struct Record {
     pub shadowed: bool,
     pub stroked: bool,
     pub stroked_color: bool,
+    pub outer_stroked: bool,
+    pub outer_stroked_color: bool,
     /// `position: fixed`: placed against the viewport.
     pub fixed: bool,
     /// In-flow geometry constrained by the nearest scroll viewport at paint.
@@ -623,6 +723,9 @@ pub struct Record {
     /// Its `mask-[<gradient>]` (CSS's `mask-image`): the gradient's alpha
     /// over its border box scales everything it and its subtree draw.
     pub mask: Option<Gradient>,
+    /// Pack texture alpha mask (`mask-nine-<name>`): `(texture_slot, uv)` clips
+    /// the element's offscreen group by that texture's alpha channel.
+    pub texture_mask: Option<(u32, [f32; 4])>,
     /// Pack-selected subtree shader and effect; explicit props win.
     pub material: Option<og_draw::paint::PaintMaterial>,
     pub effect: Option<u64>,
@@ -631,10 +734,15 @@ pub struct Record {
     /// right, 90 up), its edge its `gap-*` clear of this box's inscribed
     /// circle ([`crate::arena::Arena::set_orbit`]).
     pub orbit: Option<[f32; 2]>,
-    /// Its `stagger-<step>/<cap>` (seconds): the children put on screen
-    /// together enter one after another, `step` apart, spread over `cap`
-    /// at most.
-    pub stagger: Option<[f32; 2]>,
+    /// Cascade stagger timing (`stagger-*`) for children entering together.
+    pub stagger: Option<Stagger>,
+    /// `flip-correct`: counter-scale this element against a parent's active
+    /// non-uniform GPU FLIP scale so text and icons never squash during morphs.
+    pub flip_correct: bool,
+    /// Interactive pointer 3D tilt max degrees (`tilt`, `tilt-sm|md|lg`, `tilt-[deg]`).
+    pub tilt: f32,
+    /// Interactive pointer magnetic pull max CSS px (`magnet`, `magnet-sm|md|lg`, `magnet-[px]`).
+    pub magnet: f32,
     /// Its `transition-count`: a number in its text rolls to a new one on
     /// its transition's curve.
     pub count: bool,
@@ -695,6 +803,10 @@ pub struct Record {
     /// `rotate-edge`: rotate this element smoothly toward the enclosing
     /// edge-clamped anchor's continuous offscreen bearing angle.
     pub edge_rotate: bool,
+    /// CSS `perspective` property (`perspective-*`) in CSS px; `0.0` none.
+    pub perspective: f32,
+    /// Optional layered raster surface texture (`bg-tex-<name>[/<alpha>]`).
+    pub bg_tex: Option<BgTex>,
 }
 
 impl Record {
@@ -796,6 +908,8 @@ impl Default for Record {
             shadowed: false,
             stroked: false,
             stroked_color: false,
+            outer_stroked: false,
+            outer_stroked_color: false,
             fixed: false,
             sticky: false,
             motion: crate::motion::Spec::default(),
@@ -804,6 +918,7 @@ impl Default for Record {
             cursor: nsh_tailwind::effects::Cursor::Auto,
             z_index: None,
             mask: None,
+            texture_mask: None,
             material: None,
             effect: None,
             orbit: None,
@@ -822,7 +937,12 @@ impl Default for Record {
             bg_clip_text: false,
             mask_scroll: 0,
             edge_rotate: false,
+            perspective: 0.0,
+            bg_tex: None,
             stagger: None,
+            flip_correct: false,
+            tilt: 0.0,
+            magnet: 0.0,
             count: false,
             glide: None,
             deps: 0,

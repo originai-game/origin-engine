@@ -1,11 +1,12 @@
-//! Binary style pack blob (`OGPK` v2) and compiled theme tables.
+//! Binary style pack blob (`OGPK` v5) and compiled theme tables.
 //!
 //! Replaces runtime JSON deserialization of `default/pack.json` with a compact,
 //! deterministic little-endian binary blob (`default/pack.ogp`) plus typed
 //! [`CompiledTheme`] tables that can be queried directly without touching
 //! `serde_json` or CSS parsers.
 
-use super::{Haptics, Layer, NineSlice, Sound, Sounds, Tone};
+use super::{FrameLayer, FrameMode, Haptics, IconSheet, Layer, NineSlice, Sound, Sounds, Tone};
+use crate::motion::KeyframeStop;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -14,7 +15,7 @@ use std::sync::OnceLock;
 pub const PACK_BLOB_MAGIC: [u8; 4] = *b"OGPK";
 
 /// Binary format version for [`PackBlob`].
-pub const PACK_BLOB_VERSION: u32 = 2;
+pub const PACK_BLOB_VERSION: u32 = 5;
 
 /// Pre-compiled binary default pack, embedded directly in the binary.
 pub const DEFAULT_PACK_BLOB: &[u8] = include_bytes!("../../default/pack.ogp");
@@ -87,11 +88,13 @@ pub struct PackBlob {
     pub fonts: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub icon_set: Option<String>,
+    pub icon_sheet: Option<IconSheet>,
     pub images: BTreeMap<String, NineSlice>,
     pub materials: BTreeMap<String, String>,
     pub effects: BTreeMap<String, String>,
     pub sounds: BTreeMap<String, Sounds>,
     pub haptics: BTreeMap<String, Haptics>,
+    pub keyframes: BTreeMap<String, Vec<KeyframeStop>>,
 }
 
 /// Parses `#rgb`, `#rgba`, `#rrggbb`, or `#rrggbbaa` without invoking `og_css`.
@@ -799,11 +802,13 @@ impl PackBlob {
             fonts: layer.fonts.clone(),
             icons: layer.icons.clone(),
             icon_set: layer.icon_set.clone(),
+            icon_sheet: layer.icon_sheet.clone(),
             images: layer.images.clone(),
             materials: layer.materials.clone(),
             effects: layer.effects.clone(),
             sounds: layer.sounds.clone(),
             haptics: layer.haptics.clone(),
+            keyframes: layer.keyframes.clone(),
         }
     }
 
@@ -817,16 +822,18 @@ impl PackBlob {
             fonts: self.fonts.clone(),
             icons: self.icons.clone(),
             icon_set: self.icon_set.clone(),
+            icon_sheet: self.icon_sheet.clone(),
             images: self.images.clone(),
             materials: self.materials.clone(),
             effects: self.effects.clone(),
             sounds: self.sounds.clone(),
             haptics: self.haptics.clone(),
+            keyframes: self.keyframes.clone(),
             ..Layer::default()
         }
     }
 
-    /// Serializes to deterministic little-endian `OGPK` v2 bytes.
+    /// Serializes to deterministic little-endian `OGPK` v5 bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut w = Writer(Vec::with_capacity(64 * 1024));
         w.0.extend_from_slice(&PACK_BLOB_MAGIC);
@@ -845,6 +852,20 @@ impl PackBlob {
         }
         w.map_str(&self.icons);
         w.opt_str(self.icon_set.as_deref());
+        match &self.icon_sheet {
+            Some(sheet) => {
+                w.u8(1);
+                w.str(&sheet.src);
+                w.u32(sheet.columns);
+                w.u32(sheet.rows);
+                w.u8(sheet.pictures as u8);
+                w.u32(sheet.names.len() as u32);
+                for n in &sheet.names {
+                    w.str(n);
+                }
+            }
+            None => w.u8(0),
+        }
 
         w.u32(self.images.len() as u32);
         for (name, img) in &self.images {
@@ -872,6 +893,22 @@ impl PackBlob {
                 }
                 None => w.u8(0),
             }
+            w.u8(match img.mode {
+                FrameMode::Nine => 0,
+                FrameMode::ThreeCenter => 1,
+                FrameMode::Stretch => 2,
+            });
+            w.u8(match img.layer {
+                FrameLayer::Under => 0,
+                FrameLayer::Over => 1,
+            });
+            for v in img.content_inset {
+                w.f32(v);
+            }
+            for v in img.fill_inset {
+                w.f32(v);
+            }
+            w.opt_f32(img.center_width);
         }
         w.map_str(&self.materials);
         w.map_str(&self.effects);
@@ -898,10 +935,25 @@ impl PackBlob {
             w.str(scope);
             w.map_str(events);
         }
+        w.u32(self.keyframes.len() as u32);
+        for (name, stops) in &self.keyframes {
+            w.str(name);
+            w.u32(stops.len() as u32);
+            for st in stops {
+                w.f32(st.at);
+                w.f32(st.tx);
+                w.f32(st.ty);
+                w.f32(st.sx);
+                w.f32(st.sy);
+                w.f32(st.rot);
+                w.f32(st.opacity);
+                w.f32(st.glow);
+            }
+        }
         w.0
     }
 
-    /// Decodes a binary `OGPK` v2 pack blob with zero JSON parsing.
+    /// Decodes a binary `OGPK` v5 pack blob with zero JSON parsing.
     pub fn from_bytes(bytes: &[u8]) -> Result<PackBlob, String> {
         let mut r = Reader { buf: bytes, pos: 0 };
         let magic = r.take(4)?;
@@ -930,6 +982,28 @@ impl PackBlob {
         }
         let icons = r.map_str()?;
         let icon_set = r.opt_str()?;
+        let icon_sheet = match r.u8()? {
+            0 => None,
+            1 => {
+                let src = r.str()?;
+                let columns = r.u32()?;
+                let rows = r.u32()?;
+                let pictures = r.u8()? != 0;
+                let n_names = r.u32()? as usize;
+                let mut names = Vec::with_capacity(n_names);
+                for _ in 0..n_names {
+                    names.push(r.str()?);
+                }
+                Some(IconSheet {
+                    src,
+                    columns,
+                    rows,
+                    names,
+                    pictures,
+                })
+            }
+            t => return Err(format!("invalid icon_sheet tag {t}")),
+        };
 
         let n_images = r.u32()? as usize;
         let mut images = BTreeMap::new();
@@ -951,6 +1025,20 @@ impl PackBlob {
                 1 => Some([r.u32()?, r.u32()?]),
                 t => return Err(format!("invalid image size tag {t}")),
             };
+            let mode = match r.u8()? {
+                0 => FrameMode::Nine,
+                1 => FrameMode::ThreeCenter,
+                2 => FrameMode::Stretch,
+                t => return Err(format!("invalid image frame mode tag {t}")),
+            };
+            let layer = match r.u8()? {
+                0 => FrameLayer::Under,
+                1 => FrameLayer::Over,
+                t => return Err(format!("invalid image frame layer tag {t}")),
+            };
+            let content_inset = [r.f32()?, r.f32()?, r.f32()?, r.f32()?];
+            let fill_inset = [r.f32()?, r.f32()?, r.f32()?, r.f32()?];
+            let center_width = r.opt_f32()?;
             images.insert(
                 name,
                 NineSlice {
@@ -961,6 +1049,11 @@ impl PackBlob {
                     tile,
                     tint,
                     size,
+                    mode,
+                    layer,
+                    content_inset,
+                    fill_inset,
+                    center_width,
                 },
             );
         }
@@ -1001,6 +1094,26 @@ impl PackBlob {
             let events: Haptics = r.map_str()?;
             haptics.insert(scope, events);
         }
+        let n_kf = r.u32()? as usize;
+        let mut keyframes = BTreeMap::new();
+        for _ in 0..n_kf {
+            let name = r.str()?;
+            let n_stops = r.u32()? as usize;
+            let mut stops = Vec::with_capacity(n_stops);
+            for _ in 0..n_stops {
+                stops.push(KeyframeStop {
+                    at: r.f32()?,
+                    tx: r.f32()?,
+                    ty: r.f32()?,
+                    sx: r.f32()?,
+                    sy: r.f32()?,
+                    rot: r.f32()?,
+                    opacity: r.f32()?,
+                    glow: r.f32()?,
+                });
+            }
+            keyframes.insert(name, stops);
+        }
         if r.pos != bytes.len() {
             return Err(format!(
                 "trailing {} bytes in pack blob",
@@ -1015,11 +1128,13 @@ impl PackBlob {
             fonts,
             icons,
             icon_set,
+            icon_sheet,
             images,
             materials,
             effects,
             sounds,
             haptics,
+            keyframes,
         })
     }
 }

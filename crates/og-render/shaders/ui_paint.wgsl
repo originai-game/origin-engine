@@ -26,6 +26,8 @@ struct PaintFrame {
   // x: one code value of the target (a gradient's dither); zw: the
   // target's top left on the output, device pixels (a group's layer).
   extra: vec4<f32>,
+  // xy: full screen size in device pixels (for scene_depth UV mapping inside layers).
+  screen: vec4<f32>,
   // The preblend's eight rows of 256 coverages, a byte each.
   preblend: array<vec4<u32>, 128>,
 };
@@ -67,11 +69,11 @@ struct PaintGpu {
 // its first stop, z its stops, w its shape (0 linear, 1 radial, 2 conic);
 // then its centre (xy, CSS px from the box's centre) and a radial one's radii
 // (zw); then a mask's box (x y w h, CSS px before transforms), its inverse
-// linear transform and translation. After the gradients, five rows a colour
-// matrix: its rows r, g, b, a, then offsets; then four a rounded clip: its
-// box (x0 y0 x1 y1), its radii, and the inverse of its transform, the linear
-// part (a b c d) then the translation (xy), z packing invert (bit 0) and
-// corner shape/mask (bits 1..8), w the enclosing clip + 1.
+// linear transform and translation + projective terms (ie, iff, ig, ih). After
+// the gradients, five rows a colour matrix: its rows r, g, b, a, then offsets;
+// then five rows a rounded clip: its box (x0 y0 x1 y1), its radii, the inverse
+// of its homography (linear part a b c d, translation xy + flags/parent zw, and
+// projective terms ig ih + det_inv in row 4).
 @group(0) @binding(2) var<storage, read> gradients: array<vec4<f32>>;
 // Two entries a stop: its colour (linear, straight), then its offset in x.
 @group(0) @binding(3) var<storage, read> stops: array<vec4<f32>>;
@@ -81,6 +83,9 @@ struct PaintGpu {
 // The quads as a fragment-only storage buffer (3 FS storage buffers total,
 // within WebGPU compatibility mode's limit of 4).
 @group(0) @binding(5) var<storage, read> quads_fs: array<PaintGpu>;
+// Scene linear view depth (prepass `lindepth`, or 1x1 FAR_DEPTH fallback) for
+// per-pixel UI depth occlusion (`ROUND_DEPTH`).
+@group(0) @binding(6) var scene_depth: texture_2d<f32>;
 
 @group(1) @binding(0) var page: texture_2d<f32>;
 @group(1) @binding(1) var page_sampler: sampler;
@@ -112,14 +117,17 @@ fn vs_paint(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
   let k = textureLoad(quads, data_at(base + 6u), 0);
   let c = corners[vi];
   var m = vec4<f32>(1.0, 0.0, 0.0, 1.0);
-  var t = vec2<f32>(0.0);
+  var t_row = vec4<f32>(0.0);
   if (k.w != 0u) {
     m = textureLoad(transforms, data_at(2u * k.w), 0);
-    t = textureLoad(transforms, data_at(2u * k.w + 1u), 0).xy;
+    t_row = textureLoad(transforms, data_at(2u * k.w + 1u), 0);
   }
-  let aa = frame.output.z * sqrt(max(abs(m.x * m.w - m.y * m.z), 1e-6));
-  let px = 1.0 / max(aa, 1e-3);
+  let projective = (t_row.z != 0.0) || (t_row.w != 0.0);
   let half = 0.5 * rect.zw;
+  let center = rect.xy + half;
+  let w_center = max(t_row.z * center.x + t_row.w * center.y + 1.0, 1e-4);
+  let aa = frame.output.z * sqrt(max(abs(m.x * m.w - m.y * m.z), 1e-6)) / w_center;
+  let px = 1.0 / max(aa, 1e-3);
   var lo = -half - vec2<f32>(px);
   var hi = half + vec2<f32>(px);
   if (k.x == 7u || (k.x == 9u && k.y != 2u) || (k.x == 10u && (k.z & 1u) == 0u)) {
@@ -137,12 +145,14 @@ fn vs_paint(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     hi = p.xy + reach;
   }
   let local = mix(lo, hi, c);
-  let at = rect.xy + half + local;
-  let css = vec2<f32>(m.x * at.x + m.z * at.y, m.y * at.x + m.w * at.y) + t;
+  let at = center + local;
+  let w = max(t_row.z * at.x + t_row.w * at.y + 1.0, 1e-4);
+  let css = (vec2<f32>(m.x * at.x + m.z * at.y, m.y * at.x + m.w * at.y) + t_row.xy) / w;
   let screen = css * frame.output.z;
   let device = screen - frame.extra.zw;
+  let ndc = vec2<f32>(device.x / frame.output.x * 2.0 - 1.0, 1.0 - device.y / frame.output.y * 2.0);
   var o: PaintOut;
-  o.position = vec4<f32>(device.x / frame.output.x * 2.0 - 1.0, 1.0 - device.y / frame.output.y * 2.0, 0.0, 1.0);
+  o.position = vec4<f32>(ndc * w, 0.0, w);
   o.local = local;
   if (k.x == 9u && k.y == 2u) {
     let t_uv = (local + half) / max(rect.zw, vec2<f32>(1e-4));
@@ -154,7 +164,7 @@ fn vs_paint(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     o.uv = (screen - uv.xy) / uv.zw;
   }
   o.index = ii;
-  o.aa = aa;
+  o.aa = select(aa, -aa, projective);
   o.at = at;
   return o;
 }
@@ -317,6 +327,10 @@ fn sd_shaped_box(p: vec2<f32>, half: vec2<f32>, r: vec4<f32>, corner_byte: u32) 
 // A distance's coverage over a device pixel (`scale` of them a CSS px).
 fn edge(d: f32, scale: f32) -> f32 {
   return clamp(0.5 - d * scale, 0.0, 1.0);
+}
+
+fn edge_px(d: f32, scale: f32, pix: bool) -> f32 {
+  return select(edge(d, scale), select(0.0, 1.0, d <= 0.0), pix);
 }
 
 // Abramowitz & Stegun 7.1.27 erf approximation (paired vec2 for Evan Wallace shadows).
@@ -804,8 +818,171 @@ fn preblend(c: f32, row: u32) -> f32 {
   return f32((word >> ((i % 4u) * 8u)) & 0xffu) / 255.0;
 }
 
-@fragment
-fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
+// ── Slug GPU quadratic Bézier paths (`PaintKind::Path = 13`) ─────────────
+
+fn dist_quad(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> vec2<f32> {
+  let qa = b - a;
+  let qb = a - 2.0 * b + c;
+  let qc = qa * 2.0;
+  let qd = a;
+  let kk = 1.0 / max(dot(qb, qb), 1e-12);
+  let kx = kk * dot(qa, qb);
+  let ky = kk * (2.0 * dot(qa, qa) + dot(qd, qb)) / 3.0;
+  let kz = kk * dot(qd, qa);
+  let pp = ky - kx * kx;
+  let p3 = pp * pp * pp;
+  let q = kx * (2.0 * kx * kx - 3.0 * ky) + kz;
+  var h = q * q + 4.0 * p3;
+  var res: f32;
+  var tt: f32;
+  if (h >= 0.0) {
+    h = sqrt(h);
+    let x = (vec2<f32>(h, -h) - q) * 0.5;
+    let uv = sign(x) * pow(abs(x), vec2<f32>(1.0 / 3.0));
+    tt = clamp(uv.x + uv.y - kx, 0.0, 1.0);
+    let e = qd + (qc + qb * tt) * tt;
+    res = dot(e, e);
+  } else {
+    let z = sqrt(-pp);
+    let v = acos(clamp(q / (pp * z * 2.0), -1.0, 1.0)) / 3.0;
+    let m = cos(v);
+    let n = sin(v) * 1.732050808;
+    let t = clamp(vec2<f32>(m + m, -n - m) * z - kx, vec2<f32>(0.0), vec2<f32>(1.0));
+    let e0 = qd + (qc + qb * t.x) * t.x;
+    let e1 = qd + (qc + qb * t.y) * t.y;
+    res = dot(e0, e0);
+    tt = t.x;
+    if (dot(e1, e1) < res) {
+      res = dot(e1, e1);
+      tt = t.y;
+    }
+  }
+  if (dot(a, a) < res) {
+    res = dot(a, a);
+    tt = 0.0;
+  }
+  if (dot(c, c) < res) {
+    res = dot(c, c);
+    tt = 1.0;
+  }
+  return vec2<f32>(sqrt(res), tt);
+}
+
+fn quad_crossings(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> i32 {
+  let shift = select(0u, 2u, a.y > 0.0) + select(0u, 4u, b.y > 0.0) + select(0u, 8u, c.y > 0.0);
+  let code = (0x2E74u >> shift) & 3u;
+  if (code == 0u) {
+    return 0;
+  }
+  let ay = a.y - 2.0 * b.y + c.y;
+  let by = a.y - b.y;
+  let ax = a.x - 2.0 * b.x + c.x;
+  let bx = a.x - b.x;
+  var t1: f32;
+  var t2: f32;
+  if (abs(ay) < 1.0 / 65536.0) {
+    t1 = a.y * 0.5 / by;
+    t2 = t1;
+  } else {
+    let d = sqrt(max(by * by - ay * a.y, 0.0));
+    t1 = (by - d) / ay;
+    t2 = (by + d) / ay;
+  }
+  var w = 0;
+  if ((code & 1u) != 0u && (ax * t1 - bx * 2.0) * t1 + a.x > 0.0) {
+    w += 1;
+  }
+  if (code > 1u && (ax * t2 - bx * 2.0) * t2 + a.x > 0.0) {
+    w -= 1;
+  }
+  return w;
+}
+
+struct PathCurve {
+  a: vec2<f32>,
+  b: vec2<f32>,
+  c: vec2<f32>,
+  line: bool,
+};
+
+fn path_band(y: f32, geo: vec4<f32>) -> vec2<u32> {
+  let nb = u32(geo.z);
+  let header = u32(geo.y);
+  let top = gradients[header + 1u].x;
+  let band = u32(clamp(floor((y - top) / max(geo.w, 1e-6)), 0.0, f32(nb - 1u)));
+  let head = gradients[header + 2u + band];
+  return vec2<u32>(u32(head.x), u32(head.y));
+}
+
+fn path_curve(geo: vec4<f32>, start: u32, k: u32, p: vec2<f32>) -> PathCurve {
+  let ci = u32(gradients[start + k / 4u][k % 4u]);
+  let r0 = gradients[u32(geo.x) + 2u * ci];
+  let r1 = gradients[u32(geo.x) + 2u * ci + 1u];
+  return PathCurve(r0.xy - p, r0.zw - p, r1.xy - p, r1.z > 0.5);
+}
+
+fn path_winding(p: vec2<f32>, geo: vec4<f32>) -> i32 {
+  let band = path_band(p.y, geo);
+  var w = 0;
+  for (var k = 0u; k < band.y; k++) {
+    let q = path_curve(geo, band.x, k, p);
+    w += quad_crossings(q.a, q.b, q.c);
+  }
+  return w;
+}
+
+fn path_inside(w: i32, rule: f32) -> bool {
+  if (rule > 0.5) {
+    return (w & 1) != 0;
+  }
+  return w != 0;
+}
+
+fn sd_path(p: vec2<f32>, geo: vec4<f32>, rule: f32) -> vec2<f32> {
+  if (geo.z < 0.5) {
+    return vec2<f32>(1e9);
+  }
+  let margin = gradients[u32(geo.y) + 1u].y;
+  let band = path_band(p.y, geo);
+  let here = path_inside(path_winding(p, geo), rule);
+  var fill = 1e9;
+  var line = 1e9;
+  for (var k = 0u; k < band.y; k++) {
+    let q = path_curve(geo, band.x, k, p);
+    var d: f32;
+    var t: f32;
+    if (q.line) {
+      let ab = q.c - q.a;
+      t = clamp(-dot(q.a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+      d = length(q.a + ab * t);
+    } else {
+      let dt = dist_quad(q.a, q.b, q.c);
+      d = dt.x;
+      t = dt.y;
+    }
+    line = min(line, d);
+    if (d >= fill || d > margin) {
+      continue;
+    }
+    let u = 1.0 - t;
+    let at = q.a * (u * u) + q.b * (2.0 * u * t) + q.c * (t * t);
+    let tangent = (q.b - q.a) * u + (q.c - q.b) * t;
+    let cr = tangent.x * -at.y - tangent.y * -at.x;
+    var s = 0;
+    if (abs(cr) > 1e-9) {
+      s = select(-1, 1, cr > 0.0);
+    }
+    let near = at * (1.0 - min(0.01 / max(d, 0.01), 1.0));
+    let w = path_winding(p + near, geo);
+    if (s == 0 || path_inside(w, rule) != path_inside(w + s, rule)) {
+      fill = d;
+    }
+  }
+  let sg = select(1.0, -1.0, here);
+  return vec2<f32>(sg * fill, sg * line);
+}
+
+fn shade_paint(in: PaintOut, emissive: bool) -> vec4<f32> {
   // Derivatives before any branch: WGSL requires uniform control flow.
   let uv_dx = dpdxFine(in.uv);
   let uv_dy = dpdyFine(in.uv);
@@ -813,15 +990,18 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
   let local_dy = dpdy(in.local);
   let q = quads_fs[in.index];
   let css = (in.position.xy + frame.extra.zw) / frame.output.z;
-  var cut = css.x < q.clip.x || css.y < q.clip.y || css.x >= q.clip.z || css.y >= q.clip.w;
+  let glow_u = (q.f.w >> 20u) & 0x7fu;
+  var cut = (emissive && glow_u == 0u) || css.x < q.clip.x || css.y < q.clip.y || css.x >= q.clip.z || css.y >= q.clip.w;
   var rgb = q.color.rgb;
   var a = q.color.a;
   var dither = false;
   var encoded = false;
   let corner_byte = q.f.w & 0xffu;
   let surface_flags = (q.f.w >> 8u) & 0xfffu;
+  let pix_edge = (surface_flags & 256u) != 0u;
   if (!cut) {
-    let scale = in.aa;
+    let det_local = abs(local_dx.x * local_dy.y - local_dx.y * local_dy.x);
+    let scale = select(in.aa, 1.0 / sqrt(max(det_local, 1e-8)), in.aa < 0.0);
     let half = 0.5 * q.rect.zw;
     switch q.k.x {
       case 1u: {
@@ -839,7 +1019,7 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           rgb = mix(rgb, mark_ink(rgb, q.uv), m.x);
           a += (1.0 - a) * m.y * clamp(a * 2.5, 0.0, 1.0);
         }
-        a *= edge(d, scale) * radial_wipe(in.local, q.w, scale);
+        a *= edge_px(d, scale, pix_edge) * radial_wipe(in.local, q.w, scale);
       }
       case 9u: {
         let size = vec2<f32>(textureDimensions(page));
@@ -878,8 +1058,9 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           let gi = u32(q.w.x) - 1u;
           let box = gradients[5u * gi + 2u];
           let inv = gradients[5u * gi + 3u];
-          let origin = gradients[5u * gi + 4u].xy;
-          let at = mat2x2<f32>(inv.xy, inv.zw) * css + origin;
+          let origin = gradients[5u * gi + 4u];
+          let mw = origin.z * css.x + origin.w * css.y + 1.0;
+          let at = (mat2x2<f32>(inv.xy, inv.zw) * css + origin.xy) / select(mw, 1.0, abs(mw) < 1e-6);
           let mh = 0.5 * box.zw;
           let g = gradient_at(gi, at - box.xy - mh, mh);
           rgb = g.rgb;
@@ -908,13 +1089,13 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           cshape >= 3u && cshape <= 5u,
         );
         let d_outer = sd_shaped_box(b_local, b_half, q.r, corner_byte);
-        let outer = edge(d_outer, scale);
+        let outer = edge_px(d_outer, scale, pix_edge);
         var inner = 0.0;
         let uniform_w = (w.x == w.y) && (w.y == w.z) && (w.z == w.w);
         if (cshape >= 6u && uniform_w) {
-          inner = edge(d_outer + w.x, scale);
+          inner = edge_px(d_outer + w.x, scale, pix_edge);
         } else if (ihalf.x > 0.0 && ihalf.y > 0.0) {
-          inner = edge(sd_shaped_box(b_local - ic, ihalf, ir, corner_byte), scale);
+          inner = edge_px(sd_shaped_box(b_local - ic, ihalf, ir, corner_byte), scale, pix_edge);
         }
         let ring = clamp(outer - inner, 0.0, 1.0) * radial_wipe(b_local, q.w, scale);
         if ((q.k.z & 32u) != 0u) {
@@ -1003,7 +1184,14 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         a *= radial_wipe(in.local, q.w, scale);
       }
       case 10u: {
-        let m = textureSampleGrad(page, page_sampler, in.uv, uv_dx, uv_dy);
+        let g_uv = (in.position.xy + frame.extra.zw - q.uv.xy) / q.uv.zw;
+        let m = textureSampleGrad(
+          page,
+          page_sampler,
+          g_uv,
+          vec2<f32>(1.0 / q.uv.z, 0.0),
+          vec2<f32>(0.0, 1.0 / q.uv.w),
+        );
         if (m.a <= 0.0) {
           cut = true;
         } else {
@@ -1045,6 +1233,32 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         let scatter = f32(h & 0xffffu) / 65536.0;
         a *= clamp((q.p.x * 1.25 - scatter) * 6.0, 0.0, 1.0);
       }
+      case 13u: {
+        let pflags = q.k.y;
+        let sd = sd_path(in.local, q.p, f32(pflags & 1u));
+        var fill_a = 0.0;
+        var fill_rgb = rgb;
+        if ((pflags & 2u) != 0u) {
+          let fc = edge_px(sd.x, scale, pix_edge);
+          if ((pflags & 8u) != 0u) {
+            let g = gradient_at(q.k.z, in.local, half);
+            fill_rgb = srgb_decode(g.rgb);
+            fill_a = q.color.a * g.a * fc;
+            dither = true;
+          } else {
+            fill_a = a * fc;
+          }
+        }
+        var stroke_a = 0.0;
+        if ((pflags & 4u) != 0u && q.r.x > 0.0) {
+          stroke_a = q.uv.a * edge_px(abs(sd.y) - 0.5 * q.r.x, scale, pix_edge);
+        }
+        let out_a = stroke_a + fill_a * (1.0 - stroke_a);
+        if (out_a > 1e-5) {
+          rgb = (q.uv.rgb * stroke_a + fill_rgb * fill_a * (1.0 - stroke_a)) / out_a;
+        }
+        a = out_a * radial_wipe(in.local, q.w, scale);
+      }
       default: {
         let d = sd_shaped_box(in.local, half, q.r, corner_byte);
         if ((surface_flags & 0xeffu) != 0u) {
@@ -1061,7 +1275,7 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           encoded = true;
           dither = true;
         }
-        a *= edge(d, scale) * radial_wipe(in.local, q.w, scale);
+        a *= edge_px(d, scale, pix_edge) * radial_wipe(in.local, q.w, scale);
       }
     }
     // Its mask's alpha where it falls in the mask's box (CSS's mask-image).
@@ -1069,8 +1283,9 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
       let mi = u32(q.w.w) - 1u;
       let box = gradients[5u * mi + 2u];
       let inv = gradients[5u * mi + 3u];
-      let origin = gradients[5u * mi + 4u].xy;
-      let at = mat2x2<f32>(inv.xy, inv.zw) * css + origin;
+      let origin = gradients[5u * mi + 4u];
+      let mw = origin.z * css.x + origin.w * css.y + 1.0;
+      let at = (mat2x2<f32>(inv.xy, inv.zw) * css + origin.xy) / select(mw, 1.0, abs(mw) < 1e-6);
       let mh = 0.5 * box.zw;
       a *= gradient_alpha(mi, at - box.xy - mh, mh);
     }
@@ -1080,17 +1295,37 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
       loop {
         let ri = next_round - 1u;
         let box = gradients[ri];
-        let inv = gradients[ri + 2u];
         let t = gradients[ri + 3u];
-        let p = mat2x2<f32>(inv.xy, inv.zw) * css + t.xy;
-        let k = frame.output.z / sqrt(max(abs(inv.x * inv.w - inv.y * inv.z), 1e-12));
         let rflags = u32(t.z + 0.5);
-        let rc = (rflags >> 1u) & 0xffu;
-        var c = edge(sd_shaped_box(p - 0.5 * (box.xy + box.zw), 0.5 * (box.zw - box.xy), gradients[ri + 1u], rc), k);
-        if ((rflags & 1u) != 0u) {
-          c = 1.0 - c;
+        if ((rflags & 512u) != 0u) {
+          let inv_z = box.x * css.x + box.y * css.y + box.z;
+          let panel_d = 1.0 / max(inv_z, 1e-6);
+          let dims = vec2<f32>(textureDimensions(scene_depth));
+          let sc = clamp(
+            (in.position.xy + frame.extra.zw) * dims / max(frame.screen.xy, vec2<f32>(1.0)),
+            vec2<f32>(0.0),
+            dims - vec2<f32>(1.0),
+          );
+          let scene_d = textureLoad(scene_depth, vec2<i32>(sc), 0).r;
+          if (scene_d < 5.0e8) {
+            let depth_cfg = gradients[ri + 1u];
+            let soft = max(depth_cfg.y, 1e-4);
+            let vis = smoothstep(panel_d - box.w - soft, panel_d - box.w + soft, scene_d);
+            a *= mix(depth_cfg.x, 1.0, vis);
+          }
+        } else {
+          let inv = gradients[ri + 2u];
+          let inv_p = gradients[ri + 4u];
+          let pw = inv_p.x * css.x + inv_p.y * css.y + 1.0;
+          let p = (mat2x2<f32>(inv.xy, inv.zw) * css + t.xy) / select(pw, 1.0, abs(pw) < 1e-6);
+          let k = frame.output.z * abs(pw) * sqrt(abs(pw)) / sqrt(max(abs(inv_p.z), 1e-12));
+          let rc = (rflags >> 1u) & 0xffu;
+          var c = edge(sd_shaped_box(p - 0.5 * (box.xy + box.zw), 0.5 * (box.zw - box.xy), gradients[ri + 1u], rc), k);
+          if ((rflags & 1u) != 0u) {
+            c = 1.0 - c;
+          }
+          a *= c;
         }
-        a *= c;
         next_round = u32(t.w);
         if (next_round == 0u || a <= 0.0) { break; }
       }
@@ -1126,6 +1361,10 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
   if (cut) {
     discard;
   }
+  if (emissive) {
+    let gain = (f32(glow_u) / 127.0) * 4.0;
+    return vec4<f32>(srgb_decode(rgb) * (a * gain), 0.0);
+  }
   if (dither) {
     // Triangular-distribution IGN dither (Gjøl, "Banding in Games", 2016).
     let u = ign(in.position.xy) * 2.0 - 1.0;
@@ -1143,6 +1382,16 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
     return vec4<f32>(mix(vec3<f32>(1.0), rgb, a), a);
   }
   return vec4<f32>(rgb, a);
+}
+
+@fragment
+fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
+  return shade_paint(in, false);
+}
+
+@fragment
+fn fs_paint_glow(in: PaintOut) -> @location(0) vec4<f32> {
+  return shade_paint(in, true);
 }
 
 @vertex

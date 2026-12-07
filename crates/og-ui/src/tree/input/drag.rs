@@ -12,10 +12,16 @@ pub(super) struct Drag {
     pub(super) live: bool,
     /// Carried by the keys (or an assistive technology): focus moves it.
     pub(super) keys: bool,
+    /// Drop target currently under the carried node (`NONE` when none).
+    pub(super) over: u32,
 }
 
 /// How far a mouse press moves before it drags (a finger's is the pan's).
 const DRAG_SLOP: f32 = 4.0;
+/// Edge auto-scroll hot zone inside a scroller while dragging (CSS px).
+const DRAG_EDGE_PX: f32 = 48.0;
+/// Maximum per-frame auto-scroll speed near a scroller edge (CSS px).
+const DRAG_EDGE_MAX_STEP: f32 = 10.0;
 
 /// Whether a `dropAccept` pattern list matches `draggable` payload `data`.
 /// Empty `accept` matches everything. Tokens (space or comma separated) match
@@ -88,7 +94,7 @@ impl Tree {
         self.drop_up(self.hit_where(x, y, |el| el.js != NONE))
     }
 
-    pub(super) fn centre(&self, e: u32) -> (f32, f32) {
+    pub(in crate::tree) fn centre(&self, e: u32) -> (f32, f32) {
         let Some(&(x, y, ..)) = self.abs.get(e as usize) else {
             return (0.0, 0.0);
         };
@@ -138,24 +144,84 @@ impl Tree {
     }
 
     /// A carried node is over target `t` (NONE: none): its source hears
-    /// `dragmove` with the target's id.
+    /// `dragmove` with the target's id and `data-drop-over` tracks `t`.
     pub(super) fn drag_over(&mut self, t: u32, x: f32, y: f32) {
         let Some(d) = self.input.drag else { return };
         let src = d.src;
+        if d.over != t {
+            let prev = d.over;
+            if let Some(drag) = &mut self.input.drag {
+                drag.over = t;
+            }
+            if prev != NONE && !self.els[prev as usize].dead {
+                self.mark(prev, "drop-over", false);
+            }
+            if t != NONE && !self.els[t as usize].dead {
+                self.mark(t, "drop-over", true);
+            }
+        }
         let (data, id) = (self.data_of(src), self.target_id(t));
         self.fire_drag(src, OpEvent::DragMove, x, y, &data, id);
     }
 
     fn pick_up(&mut self, src: u32, x: f32, y: f32) {
         self.set_state(src, PRESSED, true);
+        self.mark(src, "dragging", true);
         let data = self.data_of(src);
         self.fire_drag(src, OpEvent::DragStart, x, y, &data, Box::default());
         self.sound(src, "select");
     }
 
+    /// Scrolls the enclosing scroller near `(x, y)` when dragging close to its
+    /// inner edges so players can drag items across long lists and grids.
+    fn drag_auto_scroll(&mut self, x: f32, y: f32) {
+        let mut s = self.hit_where(x, y, |_| true);
+        while s != NONE && !self.scroller(s) {
+            s = self.els[s as usize].parent;
+        }
+        if s == NONE {
+            return;
+        }
+        let Some(&(sx, sy, ..)) = self.abs.get(s as usize) else {
+            return;
+        };
+        let sb = self.arena.box_of(self.els[s as usize].node);
+        let [il, it, ir, ib] = sb.inset;
+        let left = sx + il;
+        let top = sy + it;
+        let right = sx + sb.w - ir;
+        let bottom = sy + sb.h - ib;
+        let edge_delta = |pos: f32, lo: f32, hi: f32| -> f32 {
+            let span = (hi - lo).max(0.0);
+            let zone = DRAG_EDGE_PX.min(span * 0.35);
+            if zone <= 1.0 {
+                return 0.0;
+            }
+            if pos < lo + zone {
+                let t = ((lo + zone - pos) / zone).clamp(0.0, 1.0);
+                -t * DRAG_EDGE_MAX_STEP
+            } else if pos > hi - zone {
+                let t = ((pos - (hi - zone)) / zone).clamp(0.0, 1.0);
+                t * DRAG_EDGE_MAX_STEP
+            } else {
+                0.0
+            }
+        };
+        let dx = edge_delta(x, left, right);
+        let dy = edge_delta(y, top, bottom);
+        if dx != 0.0 {
+            let cur = self.scroll_at(s, true);
+            self.scroll_to(s, true, cur + dx);
+        }
+        if dy != 0.0 {
+            let cur = self.scroll_at(s, false);
+            self.scroll_to(s, false, cur + dy);
+        }
+    }
+
     /// The pointer moved while a press holds a `draggable`: past the slop
     /// it picks it up (the press then clicks nothing); once carried, each
-    /// move reports the target under it.
+    /// move reports the target under it and edge-scrolls enclosing scrollers.
     pub(super) fn drag_moved(&mut self, x: f32, y: f32) {
         let Some(d) = self.input.drag else { return };
         if d.keys {
@@ -177,6 +243,7 @@ impl Tree {
             }
             self.pick_up(d.src, x, y);
         }
+        self.drag_auto_scroll(x, y);
         let t = self.drop_at(x, y);
         self.drag_over(t, x, y);
     }
@@ -189,7 +256,13 @@ impl Tree {
             return;
         };
         let src = d.src;
-        self.set_state(src, PRESSED, false);
+        if !self.els[src as usize].dead {
+            self.set_state(src, PRESSED, false);
+            self.mark(src, "dragging", false);
+        }
+        if d.over != NONE && !self.els[d.over as usize].dead {
+            self.mark(d.over, "drop-over", false);
+        }
         let (data, id) = (self.data_of(src), self.target_id(t));
         if t != NONE {
             self.fire_drag(t, OpEvent::Drop, x, y, &data, Box::default());
@@ -204,11 +277,13 @@ impl Tree {
         }
     }
 
-    /// Confirm (a key, the action or an assistive technology) on `e`:
-    /// with a node carried by the keys, puts it down on the target `e` is
-    /// in (else back); else picks `e` up when it is `draggable`. Whether
-    /// it did either.
-    pub(super) fn carry(&mut self, e: u32) -> bool {
+    /// Confirm or explicit grab on `e`: with a node carried by the keys, puts
+    /// it down on the target `e` is in (else back); else walks up to the
+    /// nearest `draggable` ancestor and picks it up when `explicit_grab` is
+    /// true or `e` itself is not clickable (so clickable cards/tiles keep
+    /// their primary press on Enter/Confirm and pick up via Shift+Enter or
+    /// `grab`/`pickUp`).
+    pub(super) fn carry_or_grab(&mut self, e: u32, explicit_grab: bool) -> bool {
         if e == NONE {
             return false;
         }
@@ -220,25 +295,44 @@ impl Tree {
                 true
             }
             Some(_) => false,
-            None if self.input.per(e).is_some_and(|p| !p.drag.is_empty()) && !self.disabled(e) => {
-                self.input.drag = Some(Drag {
-                    src: e,
-                    from: self.centre(e),
-                    live: true,
-                    keys: true,
-                });
-                let (x, y) = self.centre(e);
-                self.pick_up(e, x, y);
-                true
+            None => {
+                let src = self.drag_up(e);
+                if src != NONE && (explicit_grab || !self.els[e as usize].clickable) {
+                    self.input.drag = Some(Drag {
+                        src,
+                        from: self.centre(src),
+                        live: true,
+                        keys: true,
+                        over: NONE,
+                    });
+                    let (x, y) = self.centre(src);
+                    self.pick_up(src, x, y);
+                    true
+                } else {
+                    false
+                }
             }
-            None => false,
         }
+    }
+
+    /// Confirm (a key, the action or an assistive technology) on `e`.
+    pub(super) fn carry(&mut self, e: u32) -> bool {
+        self.carry_or_grab(e, false)
     }
 
     /// `e` is freed: a drag of it ends without events.
     pub(in crate::tree) fn forget_drag(&mut self, e: u32) {
-        if self.input.drag.is_some_and(|d| d.src == e) {
-            self.input.drag = None;
+        if let Some(d) = self.input.drag {
+            if d.src == e {
+                self.input.drag = None;
+                if d.over != NONE && d.over != e && !self.els[d.over as usize].dead {
+                    self.mark(d.over, "drop-over", false);
+                }
+            } else if d.over == e
+                && let Some(drag) = &mut self.input.drag
+            {
+                drag.over = NONE;
+            }
         }
     }
 }

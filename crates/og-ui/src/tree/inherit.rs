@@ -44,6 +44,20 @@ impl Tree {
                 }
                 st
             },
+            text_outer_stroke: {
+                let mut st = from.text_outer_stroke;
+                if r.outer_stroked {
+                    st.width = r.skin.text_outer_stroke.width;
+                }
+                if r.outer_stroked_color || (r.outer_stroked && st.color[3] == 0.0) {
+                    st.color = r.skin.resolve_current(
+                        crate::record::Skin::CURRENT_OUTER_STROKE,
+                        r.skin.text_outer_stroke.color,
+                        own_ink,
+                    );
+                }
+                st
+            },
             // A decoration is drawn in its decorating box's colour.
             decoration: if r.skin.decoration.line != 0 {
                 let mut d = r.skin.decoration;
@@ -115,6 +129,35 @@ impl Tree {
                 height: em,
             };
             s.flex_shrink = 0.0;
+            layout = rune_taffy::CompactStyle::from(&s);
+        }
+        // Frame box model: enforce a minimum content safe-area floor on Taffy
+        // padding when a framed element declares `content_inset`, so labels and
+        // child controls never collide with decorative borders (deterministic even
+        // before GPU texture handles bind).
+        let ci = r.skin.image.content_inset;
+        if ci.iter().any(|&v| v > 0.0) {
+            let mut s = taffy::Style::from(&layout);
+            let floor_pad = |v: &mut taffy::LengthPercentage, min_px: f32| {
+                if min_px <= 0.0 {
+                    return;
+                }
+                let raw = v.into_raw();
+                if raw.tag() == taffy::CompactLength::LENGTH_TAG {
+                    if raw.value() < min_px {
+                        *v = taffy::LengthPercentage::length(min_px);
+                    }
+                } else if !raw.has_calc()
+                    && raw.tag() == taffy::CompactLength::PERCENT_TAG
+                    && raw.value() == 0.0
+                {
+                    *v = taffy::LengthPercentage::length(min_px);
+                }
+            };
+            floor_pad(&mut s.padding.top, ci[0]);
+            floor_pad(&mut s.padding.right, ci[1]);
+            floor_pad(&mut s.padding.bottom, ci[2]);
+            floor_pad(&mut s.padding.left, ci[3]);
             layout = rune_taffy::CompactStyle::from(&s);
         }
         let in_para = el.inline != NONE || el.para.is_some();
@@ -255,25 +298,18 @@ impl Tree {
             if xf == 0 || el.dead {
                 continue;
             }
-            let Some(&[a, b, c, d, tx, ty, _, _]) = self.painted_transforms.get(xf as usize) else {
+            let Some(m) = self.painted_transforms.get(xf as usize) else {
                 continue;
             };
             let bx = self
                 .motion
                 .box_of(el.node)
                 .unwrap_or_else(|| self.arena.box_of(el.node));
-            let corners = [(x, y), (x + bx.w, y), (x, y + bx.h), (x + bx.w, y + bx.h)]
-                .map(|(px, py)| (a * px + c * py + tx, b * px + d * py + ty));
-            let x0 = corners.iter().map(|p| p.0).fold(f32::INFINITY, f32::min);
-            let y0 = corners.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
-            let x1 = corners
-                .iter()
-                .map(|p| p.0)
-                .fold(f32::NEG_INFINITY, f32::max);
-            let y1 = corners
-                .iter()
-                .map(|p| p.1)
-                .fold(f32::NEG_INFINITY, f32::max);
+            let Some([x0, y0, x1, y1]) =
+                og_draw::paint::transform_bounds(m, [x, y, x + bx.w, y + bx.h])
+            else {
+                continue;
+            };
             out.insert(el.node, [x0, y0, x1 - x0, y1 - y0]);
         }
         // A span is where its glyphs are: its first piece, where a press

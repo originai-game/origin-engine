@@ -46,6 +46,10 @@ pub(crate) enum Occlusion {
     Fade,
     /// Hidden as off the screen is.
     Hide,
+    /// Per-pixel GPU scene-depth occlusion (hard clip behind geometry).
+    Depth,
+    /// Per-pixel GPU scene-depth occlusion (dimmed silhouette at [`OCCLUDED_ALPHA`] behind geometry).
+    DepthFade,
 }
 
 /// What an anchored node does over another (`declutter`).
@@ -217,6 +221,14 @@ pub(crate) struct Anchor {
     pub(crate) last_scale: f32,
     /// Last applied floating layout constraints `(min_w, max_w, max_h)`.
     pub(crate) last_constraints: [Option<f32>; 3],
+    /// Physical 3D diegetic size `[width, height]` in world units (`height == 0` preserves aspect).
+    pub(crate) world_size: Option<[f32; 2]>,
+    /// World-space surface normal `[nx, ny, nz]` for a 3D diegetic panel (`None` billboards).
+    pub(crate) world_normal: Option<[f32; 3]>,
+    /// Resolved 3D diegetic plane projection for this frame.
+    pub(crate) plane: Option<crate::view::WorldPlane>,
+    /// Resolved screen-space affine `1 / z_view` for `Occlusion::Depth | DepthFade`.
+    pub(crate) depth_inv_z: Option<[f32; 3]>,
 }
 
 impl El {
@@ -265,6 +277,10 @@ impl Anchor {
             ticked: false,
             last_scale: 1.0,
             last_constraints: [None; 3],
+            world_size: None,
+            world_normal: None,
+            plane: None,
+            depth_inv_z: None,
         }
     }
 
@@ -357,7 +373,7 @@ impl Tree {
             if matches!(target, AnchorTarget::Node(_)) {
                 continue;
             }
-            let ask = tick && a.occlusion != Occlusion::None;
+            let ask = tick && matches!(a.occlusion, Occlusion::Fade | Occlusion::Hide);
             let seen = match a.pinned.filter(|_| a.pin) {
                 Some(p) => project(AnchorTarget::Point(p), a.lift, ask),
                 None => project(target, a.lift, ask),
@@ -620,6 +636,34 @@ impl Tree {
             let mut at = a.seen.map_or(a.at, |s| s.at);
             let mut resolved_side: Option<u8> = None;
 
+            let mut new_plane: Option<crate::view::WorldPlane> = None;
+            if shown
+                && a.edge.is_none()
+                && !matches!(a.target, Some(AnchorTarget::Node(_)))
+                && let (Some([wm, hm]), Some(view), Some(s)) =
+                    (a.world_size, self.world_view, a.seen)
+            {
+                let node = self.els[e as usize].node;
+                let b = self
+                    .motion
+                    .box_of(node)
+                    .unwrap_or_else(|| self.arena.box_of(node));
+                if b.w > 0.0 && b.h > 0.0 {
+                    let hm_eff = if hm > 0.0 { hm } else { wm * (b.h / b.w) };
+                    let center =
+                        og_core::glam::Vec3::from(s.world) + og_core::glam::Vec3::from(a.lift);
+                    new_plane = view.project_plane(
+                        center,
+                        a.world_normal.map(og_core::glam::Vec3::from),
+                        [wm, hm_eff],
+                        [b.w, b.h],
+                        [w, h],
+                    );
+                }
+                if new_plane.is_none() {
+                    shown = false;
+                }
+            }
             if matches!(a.target, Some(AnchorTarget::Node(_))) {
                 let tbox = trigger_boxes
                     .iter()
@@ -773,7 +817,7 @@ impl Tree {
                 }
             } else if let Some(s) = a.seen.filter(|_| a.edge.is_some()) {
                 at = clamped(s, [ox, oy, bw, bh], eff_margins, w, h);
-            } else if shown && a.declutter != Declutter::None {
+            } else if shown && new_plane.is_none() && a.declutter != Declutter::None {
                 let top_bound = self.safe_insets[0];
                 let bottom_bound = (h - self.safe_insets[2]).max(top_bound);
                 let orig = [at[0] + ox, at[1] + oy, bw, bh];
@@ -826,7 +870,7 @@ impl Tree {
                 }
             }
 
-            if shown && !matches!(a.target, Some(AnchorTarget::Node(_))) {
+            if shown && new_plane.is_none() && !matches!(a.target, Some(AnchorTarget::Node(_))) {
                 let count = if a.declutter == Declutter::None {
                     keepouts
                 } else {
@@ -894,9 +938,27 @@ impl Tree {
                     }
                 }
             }
+            let new_inv_z = if shown
+                && a.edge.is_none()
+                && matches!(a.occlusion, Occlusion::Depth | Occlusion::DepthFade)
+            {
+                new_plane.map(|pl| pl.inv_z).or_else(|| {
+                    a.seen
+                        .filter(|s| s.depth > 1e-4)
+                        .map(|s| [0.0, 0.0, 1.0 / s.depth])
+                })
+            } else {
+                None
+            };
             let ds = a.dist_scale();
-            if shown != a.shown || at != a.at || (ds - a.last_scale).abs() > 1e-4 {
-                (a.shown, a.at, a.last_scale) = (shown, at, ds);
+            if shown != a.shown
+                || at != a.at
+                || (ds - a.last_scale).abs() > 1e-4
+                || a.plane != new_plane
+                || a.depth_inv_z != new_inv_z
+            {
+                (a.shown, a.at, a.last_scale, a.plane, a.depth_inv_z) =
+                    (shown, at, ds, new_plane, new_inv_z);
                 self.sem.place(el.node, shown.then_some(at));
                 self.paint = true;
             }

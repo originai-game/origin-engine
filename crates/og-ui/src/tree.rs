@@ -43,6 +43,7 @@ struct Inherit {
     opacity: f32,
     text_shadows: TextShadows,
     text_stroke: TextStroke,
+    text_outer_stroke: TextStroke,
     decoration: Decoration,
 }
 
@@ -113,6 +114,9 @@ struct El {
     /// A `<Line>`'s points and how they map onto its box; `None` for any
     /// other node.
     line: Option<Box<Line>>,
+    /// A `<Path>`'s parsed SVG path, fill rule and viewBox; `None` for any
+    /// other node.
+    path: Option<Box<PathProps>>,
     /// An `<Effect>`'s props and its running system; `None` for any
     /// other node.
     effect: Option<Box<effect::Effect>>,
@@ -240,6 +244,8 @@ pub struct Tree {
     /// The elements with an anchor, in no order (a dead or unanchored one
     /// leaves at the next [`Tree::place_anchors`]).
     anchored: Vec<u32>,
+    /// Current tick or interpolated camera for 3D diegetic world panels.
+    world_view: Option<crate::view::WorldView>,
     /// [`Tree::settle_anchors`]'s order and the boxes it placed, kept.
     anchor_order: Vec<u32>,
     anchor_placed: Vec<[f32; 4]>,
@@ -339,6 +345,12 @@ pub struct Tree {
     /// as motion shows it ([`Shown`]).
     motion: crate::motion::Motion,
     time: f64,
+    last_tick_time: f64,
+    ui_trauma: f32,
+    ui_shake_phase: f32,
+    feel_moving: bool,
+    /// True when any painted text leaf or span used kinetic `charFx` on the last repaint.
+    has_char_fx: bool,
     shown: Vec<Shown>,
     /// Op nodes kept drawn while their exit runs: removed (false) or
     /// released too (true); `gone` is the settled exits' scratch list.
@@ -380,6 +392,7 @@ struct Shown {
     ink: Rgba,
     text_shadows: TextShadows,
     text_stroke: TextStroke,
+    text_outer_stroke: TextStroke,
     out: bool,
     /// A press, a hover and the cursor reach it (`pointer-events-*`).
     touch: bool,
@@ -389,6 +402,9 @@ struct Shown {
     /// what of its subtree draws at its opacity name; `NONE` when it
     /// draws nothing or `alpha` is no entry's.
     slot: u32,
+    /// Inherited `pixelated` mode: snaps box edges and forces nearest-neighbor
+    /// sampling (`IMAGE_PIXELATED`) on descendant images and nine-slices.
+    pixelated: bool,
 }
 
 mod anchors;
@@ -413,7 +429,7 @@ pub(crate) use hit::TOUCH_TARGET;
 pub use input::{Cue, HapticTable, Play, SoundTable};
 use ops::EventBit;
 pub use ops::{ClassMeta, ClassesResolver, Event as OpEvent, Fired, Resolve, StyleResolver};
-pub(crate) use paint::{ImageProps, Line};
+pub(crate) use paint::{ImageProps, Line, PathProps};
 pub use paint::{PaintGeometry, PaintTables, SharedPaint};
 pub use vcursor::{Pad as CursorPad, Pointer as CursorPointer, VirtualCursorDesc};
 
@@ -433,6 +449,75 @@ impl Default for Tree {
 }
 
 impl Tree {
+    /// Adds UI-layer trauma shake (`0.0..=1.0`), decaying smoothly over time.
+    /// Ignored under `reduced_motion`.
+    pub fn add_ui_trauma(&mut self, amount: f32) {
+        if self.motion.reduced() || !amount.is_finite() || amount <= 0.0 {
+            return;
+        }
+        self.ui_trauma = (self.ui_trauma + amount).clamp(0.0, 1.0);
+        self.paint = true;
+    }
+
+    /// Whether any visible modal dialog/sheet is currently active in the UI tree.
+    pub fn has_modal(&self) -> bool {
+        !self.input.modal_els.is_empty()
+    }
+
+    /// Effective typewriter `revealChars` for element `e` (inherits from parent `<Text>`
+    /// when `e` is a single-run `Kind::Label`).
+    pub(super) fn effective_reveal(&self, e: u32) -> Option<f32> {
+        if let Some(r) = self.input.per(e).and_then(|p| p.reveal_chars) {
+            return Some(r);
+        }
+        let el = &self.els[e as usize];
+        if el.kind == Kind::Label && el.parent != NONE {
+            return self.input.per(el.parent).and_then(|p| p.reveal_chars);
+        }
+        None
+    }
+
+    /// Effective kinetic `charFx` code for element `e` (walks inline `<Text>` ancestors).
+    pub(super) fn effective_char_fx(&self, e: u32) -> u8 {
+        let mut c = e;
+        while c != NONE {
+            let fx = self.input.per(c).map_or(0, |p| p.char_fx);
+            if fx != 0 {
+                return fx;
+            }
+            let el = &self.els[c as usize];
+            if !matches!(el.kind, Kind::Label | Kind::Text) {
+                break;
+            }
+            c = el.parent;
+        }
+        0
+    }
+
+    /// Current deterministic UI trauma shake offset `(dx, dy, rot_rad)`.
+    pub(crate) fn ui_trauma_offset(&self) -> Option<[f32; 3]> {
+        if self.motion.reduced() || self.ui_trauma <= 1e-4 {
+            return None;
+        }
+        let t2 = self.ui_trauma * self.ui_trauma;
+        let ph = self.ui_shake_phase;
+        Some([
+            t2 * 14.0 * og_core::math::sin(ph * 47.0 + 0.7),
+            t2 * 12.0 * og_core::math::cos(ph * 59.0 + 1.3),
+            t2 * 0.018 * og_core::math::sin(ph * 31.0 + 2.1),
+        ])
+    }
+
+    /// Replaces pack-authored custom `@keyframes` tracks used by `Keyframes::Custom(idx)`.
+    pub fn set_keyframes(&mut self, keyframes: Vec<Vec<crate::motion::KeyframeStop>>) {
+        self.motion.set_keyframes(keyframes);
+    }
+
+    /// Sets the camera used to project 3D diegetic world panels (`worldSize`).
+    pub fn set_world_view(&mut self, view: Option<crate::view::WorldView>) {
+        self.world_view = view;
+    }
+
     /// How an image's source resolves to its texture (the host's assets).
     pub fn set_textures(&mut self, textures: Textures) {
         self.textures = Some(textures);
@@ -489,6 +574,7 @@ impl Tree {
                 opacity: 1.0,
                 text_shadows: TextShadows::default(),
                 text_stroke: TextStroke::default(),
+                text_outer_stroke: TextStroke::default(),
                 decoration: Decoration::default(),
             },
             els: Vec::new(),
@@ -516,6 +602,7 @@ impl Tree {
             cuts: Vec::new(),
             rounds: Vec::new(),
             anchored: Vec::new(),
+            world_view: None,
             anchor_order: Vec::new(),
             anchor_placed: Vec::new(),
             names: Vec::new(),
@@ -548,6 +635,11 @@ impl Tree {
             strings: Vec::new(),
             motion: crate::motion::Motion::new(),
             time: 0.0,
+            last_tick_time: 0.0,
+            ui_trauma: 0.0,
+            ui_shake_phase: 0.0,
+            feel_moving: false,
+            has_char_fx: false,
             shown: Vec::new(),
             leaving: Vec::new(),
             entering: Vec::new(),
@@ -729,7 +821,10 @@ impl Tree {
     /// last frame ([`crate::motion::Motion::settling`]): what a capture
     /// waits out before it judges a frame.
     pub fn settling(&self) -> bool {
-        self.motion.settling() || !self.counts.is_empty()
+        self.motion.settling()
+            || !self.counts.is_empty()
+            || self.ui_trauma > 1e-4
+            || self.feel_moving
     }
 
     /// The characters laid-out text drew that no face has, since the last
@@ -950,7 +1045,60 @@ impl Tree {
         }
         // Input since the last batch may have changed a group's states.
         self.refresh_data();
-        let moving = self.motion.tick_at(self.time) | !self.counts.is_empty();
+        let dt = if self.last_tick_time > 0.0 || self.time > 0.0 {
+            (self.time - self.last_tick_time).clamp(0.0, 0.1) as f32
+        } else {
+            0.0
+        };
+        self.last_tick_time = self.time;
+        let reduced = self.motion.reduced();
+        let mut trauma_moving = false;
+        if reduced {
+            if self.ui_trauma > 0.0 {
+                self.ui_trauma = 0.0;
+                trauma_moving = true;
+            }
+        } else if self.ui_trauma > 0.0 {
+            self.ui_shake_phase += dt.max(1.0 / 60.0);
+            self.ui_trauma = (self.ui_trauma - dt * 1.8).max(0.0);
+            trauma_moving = true;
+        }
+        let mut feel_moving = false;
+        let damp = if dt > 0.0 {
+            1.0 - og_core::math::exp(-dt * 14.0)
+        } else {
+            0.25
+        };
+        for (i, per) in self.input.per.iter_mut().enumerate() {
+            let target = if reduced || self.els.get(i).is_none_or(|el| el.dead) {
+                [0.0, 0.0]
+            } else {
+                per.hover_offset
+            };
+            let dx = target[0] - per.feel_offset[0];
+            let dy = target[1] - per.feel_offset[1];
+            if dx.abs() > 1e-3 || dy.abs() > 1e-3 {
+                if reduced {
+                    per.feel_offset = [0.0, 0.0];
+                } else {
+                    per.feel_offset[0] += dx * damp;
+                    per.feel_offset[1] += dy * damp;
+                    if (target[0] - per.feel_offset[0]).abs() <= 1e-3 {
+                        per.feel_offset[0] = target[0];
+                    }
+                    if (target[1] - per.feel_offset[1]).abs() <= 1e-3 {
+                        per.feel_offset[1] = target[1];
+                    }
+                }
+                feel_moving = true;
+            } else if per.feel_offset != target {
+                per.feel_offset = target;
+                feel_moving = true;
+            }
+        }
+        self.feel_moving = feel_moving;
+        let moving =
+            self.motion.tick_at(self.time) | !self.counts.is_empty() | trauma_moving | feel_moving;
         self.roll();
         self.settle_exits();
         let mut laid_out = self.measure(fonts);
@@ -1000,23 +1148,32 @@ impl Tree {
         }
         // Synchronize modal visibility & focus BEFORE repainting so opening/closing
         // a modal triggers at most ONE `repaint()` per frame (never double-repaints).
-        if !self.input.modals.is_empty() || !self.input.modal_els.is_empty() {
+        if !self.input.modals.is_empty()
+            || !self.input.modal_els.is_empty()
+            || self.input.focus_lost.is_some()
+        {
             self.prepare_modal_visibility();
             self.sync_modals();
             if self.has_data_dirty() {
                 self.refresh_data();
             }
         }
-        // An `<Effect>` with anything still to draw paints every frame.
+        // An `<Effect>` or kinetic `charFx` text paints every frame.
         let direct_moving = self.direct_xf_dirty;
         self.direct_xf_dirty = false;
-        let painted = laid_out || self.paint || moving || direct_moving || self.effects.live;
+        let painted = laid_out
+            || self.paint
+            || moving
+            || direct_moving
+            || self.effects.live
+            || self.has_char_fx;
         if painted {
             // What moved is transforms and opacities alone: their tables
             // change, and what was drawn stays.
             let retabled = !laid_out
                 && !self.paint
                 && !self.effects.live
+                && !self.has_char_fx
                 && self.counts.is_empty()
                 && !self.motion.restyled()
                 && self.retable();

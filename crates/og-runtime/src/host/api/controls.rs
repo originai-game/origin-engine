@@ -284,7 +284,14 @@ pub fn og_audio_play_feedback(world: u32, sound: f64, desc: Option<&[u8]>) -> Re
         };
         let desc: wire::AudioFeedbackDesc = wire::decode(desc, "desc")?;
         let link = og_audio::link(world).ok_or("world has no audio sink")?;
-        link.play_feedback(tick, sound as u64, desc.volume, desc.playback_rate)?;
+        link.play_feedback(
+            tick,
+            sound as u64,
+            desc.volume,
+            desc.playback_rate,
+            0.0,
+            0.0,
+        )?;
         Ok(())
     })()
 }

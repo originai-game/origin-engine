@@ -26,6 +26,11 @@ impl Renderer {
             glass_on,
         }: UploadUiInputs<'_>,
     ) {
+        let depth = self
+            .graph
+            .try_view(GraphTarget::LinDepth)
+            .unwrap_or(&self.post.far_depth);
+        self.paint.set_scene_depth(&self.device, Some(depth));
         // The UI's tables and groups: after the graph, whose view depth
         // occluders read.
         if let (Some(of), Some(_), Some(u)) = (overlay_frame, &scene.ui.overlay, ui_uniform) {
@@ -38,10 +43,6 @@ impl Renderer {
                     !self.output_format.has_srgb_suffix() && self.output_format != HDR_FORMAT,
                 )
             });
-            let depth = self
-                .graph
-                .try_view(GraphTarget::LinDepth)
-                .unwrap_or(&self.post.far_depth);
             self.ui.upload(
                 &self.device,
                 &self.queue,

@@ -1,8 +1,58 @@
 //! Built-in keyframe animations (`animate-*`) and cubic-bezier sampling.
 
 use super::*;
+#[cfg(feature = "source")]
+use og_core::reflect::source::schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
-/// A built-in keyframe animation (`animate-*`).
+fn default_one() -> f32 {
+    1.0
+}
+
+/// One stop of an authored multi-stop keyframe animation (`PackInput::keyframes`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "source", derive(JsonSchema))]
+#[cfg_attr(
+    feature = "source",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
+#[serde(deny_unknown_fields)]
+pub struct KeyframeStop {
+    /// Progress along the cycle (`0.0..=1.0`).
+    pub at: f32,
+    #[serde(default)]
+    pub tx: f32,
+    #[serde(default)]
+    pub ty: f32,
+    #[serde(default = "default_one")]
+    pub sx: f32,
+    #[serde(default = "default_one")]
+    pub sy: f32,
+    /// Rotation in radians.
+    #[serde(default)]
+    pub rot: f32,
+    #[serde(default = "default_one")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub glow: f32,
+}
+
+impl Default for KeyframeStop {
+    fn default() -> Self {
+        Self {
+            at: 0.0,
+            tx: 0.0,
+            ty: 0.0,
+            sx: 1.0,
+            sy: 1.0,
+            rot: 0.0,
+            opacity: 1.0,
+            glow: 0.0,
+        }
+    }
+}
+
+/// A built-in or pack-defined keyframe animation (`animate-*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keyframes {
     /// Tailwind's: one turn clockwise.
@@ -50,6 +100,8 @@ pub enum Keyframes {
     /// left at -1, the right at 1) and falls back under gravity, shrinking
     /// and fading as it falls, and stays out (a hit's number).
     Toss(i8),
+    /// Pack-authored multi-stop keyframe track by table index.
+    Custom(u32),
 }
 
 /// `animate-*` and how it is timed (the class resolver's presets, or
@@ -68,6 +120,8 @@ pub struct Loop {
     /// Theme-driven peak amplitude (`scale-*` for Breathe/Float/Beat,
     /// `opacity-flash` for Flash); 0 uses the keyframe's default.
     pub peak: f32,
+    /// Ping-pong direction (`animate-alternate`): odd iterations play in reverse.
+    pub alternate: bool,
 }
 
 impl Loop {
@@ -93,6 +147,7 @@ impl Loop {
             ease,
             iterations: Some(1),
             peak: 0.0,
+            alternate: false,
         })
     }
 }
@@ -114,13 +169,19 @@ pub(super) fn pose(
     s: &mut Skin,
     size: [f32; 2],
     reduced: bool,
+    custom: &[Vec<KeyframeStop>],
 ) -> (bool, bool) {
     use Keyframes as K;
     let e = (elapsed - lp.delay as f64).max(0.0);
     let n = e / lp.duration.max(1e-3) as f64;
-    let (p, playing) = match lp.iterations {
-        Some(k) if n >= k as f64 => (1.0, false),
-        _ => (n.fract() as f32, true),
+    let (raw_p, iter_idx, playing) = match lp.iterations {
+        Some(k) if n >= k as f64 => (1.0, k.saturating_sub(1), false),
+        _ => (n.fract() as f32, n.floor().max(0.0) as u32, true),
+    };
+    let p = if lp.alternate && (iter_idx & 1) == 1 {
+        1.0 - raw_p
+    } else {
+        raw_p
     };
     // Pops, stamps, beats, shakes and recoils end where they rest;
     // floats and flashes stay faded out.
@@ -128,10 +189,13 @@ pub(super) fn pose(
         return (false, false);
     }
     let ez = |x: f32| bezier(lp.ease, x);
-    let mut scale = 1.0;
+    let mut scale_x = 1.0f32;
+    let mut scale_y = 1.0f32;
+    let mut scale = 1.0f32;
     let mut shift = [0.0f32; 2];
-    let mut turn = 0.0;
+    let mut turn = 0.0f32;
     let o = &mut s.opacity;
+    let mut custom_opacity_changes = false;
     match lp.keyframes {
         K::Spin => turn = std::f32::consts::TAU * ez(p),
         K::Ping => {
@@ -269,30 +333,70 @@ pub(super) fn pose(
                 shift[1] = lerp(3.0, 0.0, q);
             }
         }
+        K::Custom(idx) => {
+            if let Some(stops) = custom.get(idx as usize)
+                && !stops.is_empty()
+            {
+                let mut a = stops[0];
+                let mut b = *stops.last().unwrap();
+                for win in stops.windows(2) {
+                    if p >= win[0].at && p <= win[1].at {
+                        a = win[0];
+                        b = win[1];
+                        break;
+                    }
+                }
+                if p <= stops[0].at {
+                    a = stops[0];
+                    b = stops[0];
+                } else if p >= stops.last().unwrap().at {
+                    a = *stops.last().unwrap();
+                    b = a;
+                }
+                let span = (b.at - a.at).max(1e-6);
+                let q = if (b.at - a.at).abs() <= 1e-6 {
+                    0.0
+                } else {
+                    ez(((p - a.at) / span).clamp(0.0, 1.0))
+                };
+                shift[0] = lerp(a.tx, b.tx, q);
+                shift[1] = lerp(a.ty, b.ty, q);
+                scale_x = lerp(a.sx, b.sx, q);
+                scale_y = lerp(a.sy, b.sy, q);
+                turn = lerp(a.rot, b.rot, q);
+                let op = lerp(a.opacity, b.opacity, q).clamp(0.0, 1.0);
+                *o *= op;
+                s.glow = (s.glow + lerp(a.glow, b.glow, q)).clamp(0.0, og_draw::paint::GLOW_MAX);
+                custom_opacity_changes = stops
+                    .iter()
+                    .any(|st| (st.opacity - 1.0).abs() > 1e-3 || st.glow > 0.0);
+            }
+        }
     }
     if !reduced {
         let t = &mut s.transform;
-        t.scale = [t.scale[0] * scale, t.scale[1] * scale];
+        t.scale = [t.scale[0] * scale * scale_x, t.scale[1] * scale * scale_y];
         t.translate = [t.translate[0] + shift[0], t.translate[1] + shift[1]];
         t.rotate += turn;
         (playing, true)
     } else {
         // Under reduced motion, transform-only animations do nothing and
         // must not force continuous every-frame repaints.
-        let opacity_only = matches!(
-            lp.keyframes,
-            K::Ping
-                | K::Pulse
-                | K::Pop
-                | K::Stamp
-                | K::Zoom
-                | K::FadeOut
-                | K::Float
-                | K::Toss(_)
-                | K::Rise
-                | K::Flash
-                | K::CueFlash
-        );
+        let opacity_only = custom_opacity_changes
+            || matches!(
+                lp.keyframes,
+                K::Ping
+                    | K::Pulse
+                    | K::Pop
+                    | K::Stamp
+                    | K::Zoom
+                    | K::FadeOut
+                    | K::Float
+                    | K::Toss(_)
+                    | K::Rise
+                    | K::Flash
+                    | K::CueFlash
+            );
         (playing && opacity_only, opacity_only)
     }
 }

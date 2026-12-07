@@ -144,9 +144,20 @@ impl AudioLink {
         sound: u64,
         volume: f32,
         pitch: f32,
+        pan: f32,
+        lowpass: f32,
     ) -> std::result::Result<(), String> {
-        if !volume.is_finite() || volume < 0.0 || !pitch.is_finite() || pitch <= 0.0 {
-            return Err("feedback requires finite volume >= 0 and pitch > 0".into());
+        if !volume.is_finite()
+            || volume < 0.0
+            || !pitch.is_finite()
+            || pitch <= 0.0
+            || !pan.is_finite()
+            || !lowpass.is_finite()
+            || lowpass < 0.0
+        {
+            return Err(
+                "feedback requires finite volume >= 0, pitch > 0, pan, and lowpass >= 0".into(),
+            );
         }
         if self.bank.get(sound).is_none() {
             return Err("feedback sound is not loaded".into());
@@ -163,8 +174,37 @@ impl AudioLink {
         command.sound = sound;
         command.gain = volume;
         command.pitch = pitch;
+        command.pan = pan.clamp(-1.0, 1.0);
+        command.lowpass = lowpass;
         state.feedback.push(command);
         Ok(())
+    }
+
+    /// Presentation-only UI modal audio ducking: smoothly lowers `Bus::Music`
+    /// (`0.40×`) and `Bus::Sfx` (`0.50×`) via `fx::UI_DUCK` while a UI modal
+    /// is open without mutating user bus volumes or affecting `world_hash`.
+    pub fn set_ui_duck(&self, tick: u64, active: bool) {
+        let mut state = self.state.lock().expect("audio link");
+        if !state.attached || state.replay.is_some() {
+            return;
+        }
+        for (bus, gain) in [
+            (
+                crate::schema::Bus::Music as u8,
+                if active { 0.40 } else { 1.0 },
+            ),
+            (
+                crate::schema::Bus::Sfx as u8,
+                if active { 0.50 } else { 1.0 },
+            ),
+        ] {
+            let mut command = Command::new(Op::Fx, tick);
+            command.flags = FLAG_PRESENTATION;
+            command.bus = bus;
+            command.voice = crate::command::fx::UI_DUCK;
+            command.gain = gain;
+            state.feedback.push(command);
+        }
     }
 
     /// Discard unheard presentation sounds on restore; never replay them.
@@ -631,4 +671,48 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
     }
     world.add_system(desc, move |ctx| run(ctx, &system_link, occluder.as_ref()))?;
     Ok(link)
+}
+
+#[cfg(test)]
+mod feedback_tests {
+    use super::*;
+    use crate::schema::Bus;
+
+    #[test]
+    fn play_feedback_forwards_pan_and_lowpass_and_ui_duck_sets_presentation_flag() {
+        let bank = SoundBank::new();
+        let sound = bank
+            .insert_pcm("click", 48_000, 1, &[1000i16; 128])
+            .unwrap();
+        let link = AudioLink {
+            state: Arc::new(Mutex::new(LinkState {
+                local_bus_sent: [-1.0; BUS_COUNT],
+                ..LinkState::default()
+            })),
+            bank,
+            tick_rate: 60,
+            listen: crate::listen::Listen::default(),
+            atomic_stats: Arc::new(AtomicMixStats::new()),
+            output_latency_bits: Arc::new(AtomicU64::new(0.0f64.to_bits())),
+        };
+        link.attach();
+
+        link.play_feedback(1, sound, 0.8, 1.05, -0.35, 3200.0)
+            .expect("play_feedback");
+        link.set_ui_duck(1, true);
+
+        let fb = link.state.lock().unwrap().feedback.clone();
+        assert_eq!(fb.len(), 3);
+        assert_eq!(fb[0].op, Op::Play);
+        assert!((fb[0].pan - (-0.35)).abs() < 1e-5);
+        assert!((fb[0].lowpass - 3200.0).abs() < 1e-5);
+        assert_ne!(fb[0].flags & FLAG_PRESENTATION, 0);
+        assert_eq!(fb[1].op, Op::Fx);
+        assert_eq!(fb[1].voice, fx::UI_DUCK);
+        assert_eq!(fb[1].bus, Bus::Music as u8);
+        assert!((fb[1].gain - 0.40).abs() < 1e-5);
+        assert_ne!(fb[1].flags & FLAG_PRESENTATION, 0);
+        assert_eq!(fb[2].bus, Bus::Sfx as u8);
+        assert!((fb[2].gain - 0.50).abs() < 1e-5);
+    }
 }

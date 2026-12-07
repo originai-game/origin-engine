@@ -495,6 +495,12 @@ impl Tree {
         let el = &self.els[e as usize];
         let (leaf, ox, oy) = self.para_origin(el.inline)?;
         let g = self.texts.leaf(leaf)?;
+        if let Some(rev) = self.input.per(el.inline).and_then(|p| p.reveal_chars)
+            && let Some(&(_, ci)) = g.box_chars.iter().find(|b| b.0 == e)
+            && (ci as f32) >= rev.ceil()
+        {
+            return None;
+        }
         let &(_, [x, y, ..]) = g.boxes.iter().find(|b| b.0 == e)?;
         let ml = if el.kind == Kind::Box {
             inline_margin_x(&el.record.layout)[0]

@@ -70,6 +70,20 @@ pub(crate) fn bindings(
     let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
     let mut graph = source_content::GraphBuilder::new(project, &index);
     let mut outputs = catalogue(root, sources, &mut graph)?;
+    // Built-in engine UI Style Kits (`@styles/<slug>`) are declared under
+    // templates/styles/<slug>/pack.ts and referenced from project.ts `ui.pack`.
+    for slug in look::style_slugs() {
+        let id = format!("@styles/{slug}");
+        graph.insert_engine_asset(&id, "pack");
+        outputs.insert(
+            id.clone(),
+            source_content::Output {
+                entry: id.clone(),
+                kind: "pack".into(),
+                asset: id,
+            },
+        );
+    }
     // The static content index owns primary TS output identities. Bootstrap
     // resolves these without running content; cooking later checks their data.
     for entry in index.entries.values() {

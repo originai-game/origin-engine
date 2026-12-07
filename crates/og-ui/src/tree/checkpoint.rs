@@ -68,6 +68,12 @@ pub struct TreeCheckpoint {
     /// Deterministic PRNG state for pack sound clip/pitch/volume selection.
     #[serde(default)]
     pub sound_rng: u64,
+    /// Per-event `(last_time, last_clip_handle)` for deterministic anti-repeat & cooldowns.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sound_last: std::collections::BTreeMap<String, (f64, u64)>,
+    /// Rapid hover/focus streak state `(last_time, count)`.
+    #[serde(default)]
+    pub sound_streak: (f64, u8),
     /// Virtual cursor position and ramp state.
     #[serde(default)]
     pub vcursor: VirtualCursorCheckpoint,
@@ -233,6 +239,13 @@ impl Tree {
             scrolls,
             inputs,
             sound_rng: self.input.sound_rng,
+            sound_last: self
+                .input
+                .last_sound_by_event
+                .iter()
+                .map(|(k, &v)| (k.to_string(), v))
+                .collect(),
+            sound_streak: (self.input.streak_time, self.input.streak_count),
             vcursor: self.vcursor.checkpoint(),
             time: self.time,
         }
@@ -243,6 +256,13 @@ impl Tree {
     pub fn restore(&mut self, cp: &TreeCheckpoint) {
         self.time = cp.time;
         self.input.sound_rng = cp.sound_rng;
+        self.input.last_sound_by_event = cp
+            .sound_last
+            .iter()
+            .map(|(k, &v)| (k.as_str().into(), v))
+            .collect();
+        self.input.streak_time = cp.sound_streak.0;
+        self.input.streak_count = cp.sound_streak.1;
         self.input.pad = cp.pad;
         self.input.touch = cp.touch;
         self.input.modality = if cp.focus_keyboard {

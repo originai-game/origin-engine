@@ -88,8 +88,21 @@ pub struct LayerParams {
 }
 
 pub const UI_MATERIAL_WGSL: &str = wgsl!("ui_material.wgsl");
+pub const UI_BUILTIN_WGSL: &str = wgsl!("ui_builtin.wgsl");
 pub const UI_BLEND_WGSL: &str = wgsl!("ui_blend.wgsl");
 pub const UI_BLEND_MODES_WGSL: &str = wgsl!("ui_blend_modes.wgsl");
+
+/// The module the built-in UI materials (`ui_builtin.wgsl`) compile to:
+/// common UI prelude, blend modes, material prelude, and the built-in switch.
+pub fn ui_builtin_module_source() -> String {
+    let mut s = String::from(crate::LIBRARY_WGSL);
+    s.push_str(UI_COMMON_WGSL);
+    s.push_str(UI_BLEND_MODES_WGSL);
+    s.push_str(UI_BLEND_WGSL);
+    s.push_str(UI_MATERIAL_WGSL);
+    s.push_str(UI_BUILTIN_WGSL);
+    s
+}
 
 /// The module a custom UI material compiles to: the UI pass's common code,
 /// the composite's prelude, its `Params` and its code.

@@ -20,8 +20,8 @@
 //! movement (transform, layout) jumps; opacity and colour still fade.
 
 use rune_motion::{
-    Anim, AnimExt, Animatable, AnimationStore, Curve, Easing, NodeId, Prop, PropClass, Rect,
-    Spring, linear_to_oklab, oklab_to_linear, prop,
+    Anim, AnimExt, Animatable, AnimationStore, Curve, Easing, NodeId, Prop, PropClass, Spring,
+    linear_to_oklab, oklab_to_linear, prop,
 };
 use rune_taffy::BoxLayout;
 
@@ -66,7 +66,7 @@ impl Ease {
 mod channels;
 mod keyframes;
 use channels::*;
-pub use keyframes::{Keyframes, Loop};
+pub use keyframes::{KeyframeStop, Keyframes, Loop};
 use keyframes::{bezier, pose};
 
 /// What a class list asks of motion: `Record::motion`.
@@ -156,6 +156,8 @@ struct Live {
     laid: Option<BoxLayout>,
     /// The box paint draws while its layout moves.
     frame: BoxLayout,
+    /// Active GPU inverse FLIP transform `[dx, dy, sx, sy]` (identity `[0, 0, 1, 1]`).
+    flip: [f32; 4],
     /// Its keyframes' start, NaN for none playing, or infinity for the
     /// next sample's time: a loop set between ticks starts at the tick
     /// that first shows it, not at the store's last sample, which may be
@@ -189,6 +191,8 @@ pub struct Motion {
     /// The last tick moved a box or a skin in more than its transform and
     /// opacity ([`Motion::restyled`]).
     restyled: bool,
+    /// Pack-authored multi-stop keyframe tracks referenced by `Keyframes::Custom(idx)`.
+    custom_keyframes: Vec<Vec<KeyframeStop>>,
 }
 
 impl Default for Motion {
@@ -206,7 +210,13 @@ impl Motion {
             exited: Vec::new(),
             reduced: false,
             restyled: false,
+            custom_keyframes: Vec::new(),
         }
+    }
+
+    /// Replaces the pack-authored multi-stop keyframe table indexed by `Keyframes::Custom(idx)`.
+    pub fn set_keyframes(&mut self, keyframes: Vec<Vec<KeyframeStop>>) {
+        self.custom_keyframes = keyframes;
     }
 
     /// The player's reduced-motion setting: movement jumps, fades stay.
@@ -249,7 +259,7 @@ impl Motion {
         let mut i = 0;
         while i < self.live.len() {
             let l = &mut self.live[i];
-            let drawn = |l: &Live| match l.tracks & !FRAME_BIT != 0 || l.posed {
+            let drawn = |l: &Live| match l.tracks & !(FRAME_BIT | FLIP_BIT) != 0 || l.posed {
                 true => l.shown,
                 false => l.base,
             };
@@ -263,7 +273,7 @@ impl Motion {
             // What moved since the last tick moves this one, landing.
             let was = l.tracks != 0 || l.playing;
             let n = node(l.id);
-            let mut bits = l.tracks & !FRAME_BIT;
+            let mut bits = l.tracks & !(FRAME_BIT | FLIP_BIT);
             while bits != 0 {
                 let ch = bits.trailing_zeros() as usize;
                 bits &= bits - 1;
@@ -279,6 +289,16 @@ impl Motion {
                 if !self.store.is_animating(n, prop::FRAME) {
                     self.store.remove(n, prop::FRAME);
                     l.tracks &= !FRAME_BIT;
+                }
+            }
+            if l.tracks & FLIP_BIT != 0 {
+                if let Some(L(v)) = self.store.get(n, FLIP_PROP) {
+                    l.flip = [v[0], v[1], v[2].max(1e-3), v[3].max(1e-3)];
+                }
+                if !self.store.is_animating(n, FLIP_PROP) {
+                    self.store.remove(n, FLIP_PROP);
+                    l.tracks &= !FLIP_BIT;
+                    l.flip = [0.0, 0.0, 1.0, 1.0];
                 }
             }
             let playing = self.present(i);
@@ -373,7 +393,9 @@ impl Motion {
         let replay = spec.animate.is_some();
         self.go(id, &spec, &from.skin, &to.skin, replay);
         match self.find(id) {
-            Some(i) if self.live[i].tracks & !FRAME_BIT != 0 || spec.animate.is_some() => {
+            Some(i)
+                if self.live[i].tracks & !(FRAME_BIT | FLIP_BIT) != 0 || spec.animate.is_some() =>
+            {
                 let end = [spec.anim(), spec.anim_of(TRANSFORM)]
                     .into_iter()
                     .flatten()
@@ -458,8 +480,10 @@ impl Motion {
     }
 
     /// After layout, each frame: `box_of` answers an element's laid-out
-    /// box. A `transition-layout` element whose box moved slides from where
-    /// it was drawn; the first box an element gets it takes as it is.
+    /// box. A `transition-layout` element whose box moved or resized runs a
+    /// GPU inverse FLIP transform (`[dx, dy, sx, sy] -> [0, 0, 1, 1]`) so the
+    /// element keeps its final layout box (zero text re-wrapping) and rides
+    /// the zero-clone `retable()` fast path.
     pub fn relayout(&mut self, box_of: impl Fn(Id) -> BoxLayout) {
         for i in 0..self.live.len() {
             let l = &mut self.live[i];
@@ -468,28 +492,55 @@ impl Motion {
                 l.frame = b;
                 continue;
             };
-            l.frame.inset = b.inset;
+            l.frame = b;
             if (was.x, was.y, was.w, was.h) == (b.x, b.y, b.w, b.h) {
                 continue;
             }
-            let anim = l.spec.anim().filter(|_| l.spec.props & LAYOUT != 0);
+            let anim = (!self.reduced)
+                .then(|| l.spec.anim().filter(|_| l.spec.props & LAYOUT != 0))
+                .flatten();
             let n = node(l.id);
             match anim {
                 Some(anim) => {
-                    if l.tracks & FRAME_BIT == 0 {
-                        self.store.set(n, prop::FRAME, rect(&was));
-                        l.frame = was;
-                        l.frame.inset = b.inset;
+                    let mut dx = (was.x + 0.5 * was.w) - (b.x + 0.5 * b.w);
+                    let mut dy = (was.y + 0.5 * was.h) - (b.y + 0.5 * b.h);
+                    let mut sx = if b.w > 1e-3 && was.w > 1e-3 {
+                        was.w / b.w
+                    } else {
+                        1.0
+                    };
+                    let mut sy = if b.h > 1e-3 && was.h > 1e-3 {
+                        was.h / b.h
+                    } else {
+                        1.0
+                    };
+                    // Fold any in-flight FLIP offset into the new starting delta for continuous retargeting.
+                    if l.tracks & FLIP_BIT != 0 {
+                        dx += l.flip[0];
+                        dy += l.flip[1];
+                        sx *= l.flip[2];
+                        sy *= l.flip[3];
                     }
-                    self.store.animate(n, prop::FRAME, rect(&b), anim);
-                    l.tracks |= FRAME_BIT;
+                    let start = [dx, dy, sx.clamp(0.05, 20.0), sy.clamp(0.05, 20.0)];
+                    l.flip = start;
+                    self.store.set(
+                        n,
+                        FLIP_PROP,
+                        L([start[0], start[1], start[2], start[3], 0.0, 0.0, 0.0, 0.0]),
+                    );
+                    self.store.animate(n, FLIP_PROP, FLIP_IDENTITY, anim);
+                    l.tracks |= FLIP_BIT;
                 }
                 None => {
+                    if l.tracks & FLIP_BIT != 0 {
+                        self.store.remove(n, FLIP_PROP);
+                        l.tracks &= !FLIP_BIT;
+                        l.flip = [0.0, 0.0, 1.0, 1.0];
+                    }
                     if l.tracks & FRAME_BIT != 0 {
                         self.store.remove(n, prop::FRAME);
                         l.tracks &= !FRAME_BIT;
                     }
-                    l.frame = b;
                 }
             }
         }
@@ -498,7 +549,7 @@ impl Motion {
     /// The skin paint draws for `id`: its record's `base`, or what moves it.
     pub fn skin<'a>(&'a self, id: Id, base: &'a Skin) -> &'a Skin {
         match self.find(id).map(|i| &self.live[i]) {
-            Some(l) if l.tracks & !FRAME_BIT != 0 || l.posed => &l.shown,
+            Some(l) if l.tracks & !(FRAME_BIT | FLIP_BIT) != 0 || l.posed => &l.shown,
             _ => base,
         }
     }
@@ -507,6 +558,15 @@ impl Motion {
     pub fn box_of(&self, id: Id) -> Option<BoxLayout> {
         let l = &self.live[self.find(id)?];
         (l.tracks & FRAME_BIT != 0).then_some(l.frame)
+    }
+
+    /// Active GPU inverse FLIP offset `[dx, dy, sx, sy]` for `id`, or `None` when settled.
+    pub fn flip_of(&self, id: Id) -> Option<[f32; 4]> {
+        if self.reduced {
+            return None;
+        }
+        let l = &self.live[self.find(id)?];
+        (l.tracks & FLIP_BIT != 0).then_some(l.flip)
     }
 
     fn find(&self, id: Id) -> Option<usize> {
@@ -532,6 +592,7 @@ impl Motion {
             tracks: 0,
             laid: None,
             frame: BoxLayout::ZERO,
+            flip: [0.0, 0.0, 1.0, 1.0],
             since: f64::NAN,
             posed: false,
             playing: false,
@@ -607,9 +668,16 @@ impl Motion {
         }
         let Some(i) = at else { return };
         let l = &mut self.live[i];
-        if spec.props & LAYOUT == 0 && l.tracks & FRAME_BIT != 0 {
-            self.store.remove(n, prop::FRAME);
-            l.tracks &= !FRAME_BIT;
+        if spec.props & LAYOUT == 0 {
+            if l.tracks & FRAME_BIT != 0 {
+                self.store.remove(n, prop::FRAME);
+                l.tracks &= !FRAME_BIT;
+            }
+            if l.tracks & FLIP_BIT != 0 {
+                self.store.remove(n, FLIP_PROP);
+                l.tracks &= !FLIP_BIT;
+                l.flip = [0.0, 0.0, 1.0, 1.0];
+            }
         }
         if spec.animate.is_none() {
             l.since = f64::NAN;
@@ -660,7 +728,7 @@ impl Motion {
         let l = &mut self.live[i];
         let mut s = l.base;
         let n = node(l.id);
-        let mut bits = l.tracks & !FRAME_BIT;
+        let mut bits = l.tracks & !(FRAME_BIT | FLIP_BIT);
         while bits != 0 {
             let ch = bits.trailing_zeros() as usize;
             bits &= bits - 1;
@@ -672,13 +740,27 @@ impl Motion {
         l.posed = false;
         if let Some(lp) = l.spec.animate.filter(|_| !l.since.is_nan()) {
             let size = l.laid.map_or([0.0; 2], |b| [b.w, b.h]);
-            let (run, posed) = pose(&lp, now - l.since, &mut s, size, self.reduced);
+            let (run, posed) = pose(
+                &lp,
+                now - l.since,
+                &mut s,
+                size,
+                self.reduced,
+                &self.custom_keyframes,
+            );
             playing = run;
             l.posed = posed;
         }
         if let Some((lp, since)) = l.cue {
             let size = l.laid.map_or([0.0; 2], |b| [b.w, b.h]);
-            let (run, posed) = pose(&lp, (now - since).max(0.0), &mut s, size, self.reduced);
+            let (run, posed) = pose(
+                &lp,
+                (now - since).max(0.0),
+                &mut s,
+                size,
+                self.reduced,
+                &self.custom_keyframes,
+            );
             if run {
                 playing = true;
                 l.posed |= posed;

@@ -125,12 +125,13 @@ impl Tree {
     }
 
     /// How long `child`, put on screen now, waits for its turn in its
-    /// parent's cascade (`stagger-<step>/<cap>`): the n-th child entering
-    /// at this time waits n steps, never past the cap. 0 under a parent
-    /// with none.
+    /// parent's cascade (`stagger-<step>[/<cap>]`, `stagger-from-*`,
+    /// `stagger-grid-<cols>`, `stagger-ease-*`): computes 1D or 2D grid
+    /// Euclidean distance from the stagger origin, passed through the
+    /// configured ease curve and capped at `stag.cap`.
     pub(super) fn cascade(&mut self, child: u32) -> f32 {
         let p = self.els[child as usize].parent;
-        let Some([step, cap]) = (p != NONE)
+        let Some(stag) = (p != NONE)
             .then(|| self.els[p as usize].record.stagger)
             .flatten()
         else {
@@ -140,7 +141,7 @@ impl Tree {
             self.cascade = (self.time, Vec::new());
         }
         let ranks = &mut self.cascade.1;
-        let n = match ranks.iter_mut().find(|r| r.0 == p) {
+        let rank = match ranks.iter_mut().find(|r| r.0 == p) {
             Some(r) => {
                 r.1 += 1;
                 r.1 - 1
@@ -150,7 +151,84 @@ impl Tree {
                 0
             }
         };
-        (n as f32 * step).min(cap)
+        use crate::record::StaggerFrom;
+        let total = self.els[p as usize]
+            .children
+            .iter()
+            .filter(|&&c| !self.els[c as usize].dead)
+            .count()
+            .max((rank + 1) as usize);
+        if total <= 1 {
+            return 0.0;
+        }
+        let idx = self.els[p as usize]
+            .children
+            .iter()
+            .filter(|&&c| !self.els[c as usize].dead)
+            .position(|&c| c == child)
+            .unwrap_or(rank as usize);
+        // Fast path: classic linear 1D stagger from Start with Linear ease preserves exact rank*step.
+        if stag.from == StaggerFrom::Start
+            && stag.cols == 0
+            && stag.ease == og_core::ease::Ease::Linear
+        {
+            return (rank as f32 * stag.step).min(stag.cap);
+        }
+        let (d, max_d) = match stag.from {
+            StaggerFrom::Random => {
+                // Deterministic Fisher-Yates permutation seeded by parent id + total.
+                let mut order: Vec<usize> = (0..total).collect();
+                let mut s = ((p as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)) ^ (total as u64);
+                for i in (1..total).rev() {
+                    s = s.wrapping_add(0x9e37_79b9_7f4a_7c15);
+                    let mut z = s;
+                    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                    let j = ((z ^ (z >> 31)) as usize) % (i + 1);
+                    order.swap(i, j);
+                }
+                let r = order.iter().position(|&k| k == idx).unwrap_or(0);
+                (r as f32, (total - 1) as f32)
+            }
+            from => {
+                let cols = if stag.cols > 0 {
+                    stag.cols as usize
+                } else {
+                    total
+                }
+                .max(1);
+                let rows = total.div_ceil(cols).max(1);
+                let cell = |i: usize| ((i % cols) as f32, (i / cols) as f32);
+                let (ox, oy) = match from {
+                    StaggerFrom::Start => (0.0, 0.0),
+                    StaggerFrom::End => ((cols - 1) as f32, (rows - 1) as f32),
+                    StaggerFrom::Center | StaggerFrom::Edges => {
+                        ((cols - 1) as f32 * 0.5, (rows - 1) as f32 * 0.5)
+                    }
+                    StaggerFrom::Random => unreachable!(),
+                };
+                let dist = |i: usize| {
+                    let (cx, cy) = cell(i);
+                    let dx = cx - ox;
+                    let dy = cy - oy;
+                    (dx * dx + dy * dy).sqrt()
+                };
+                let max_d = (0..total).map(dist).fold(0.0f32, f32::max);
+                let raw = dist(idx);
+                let d = if from == StaggerFrom::Edges {
+                    (max_d - raw).max(0.0)
+                } else {
+                    raw
+                };
+                (d, max_d)
+            }
+        };
+        if max_d <= 1e-6 {
+            return 0.0;
+        }
+        let t = (d / max_d).clamp(0.0, 1.0);
+        let eased = stag.ease.apply(t);
+        (eased * stag.step * max_d).min(stag.cap).max(0.0)
     }
 
     /// Longest remaining exit time of `e` and all descendants under it.
@@ -264,6 +342,7 @@ impl Tree {
             dead: false,
             record,
             line: None,
+            path: None,
             effect: None,
             anchor: None,
             attrs: Vec::new(),

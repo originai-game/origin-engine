@@ -31,6 +31,8 @@ pub struct Layer {
     pub fallback_fonts: Vec<FallbackFont>,
     pub icons: BTreeMap<String, String>,
     pub icon_set: Option<String>,
+    #[serde(default)]
+    pub icon_sheet: Option<IconSheet>,
     pub images: BTreeMap<String, NineSlice>,
     pub materials: BTreeMap<String, String>,
     pub effects: BTreeMap<String, String>,
@@ -41,6 +43,9 @@ pub struct Layer {
     pub density: Option<crate::layout::LayoutDensity>,
     /// Optional spatial layout defaults carried by the pack or theme's `layout` dimension.
     pub layout: Option<crate::layout::Layout>,
+    /// Pack-authored multi-stop keyframe animations (`animate-<name>`).
+    #[serde(default)]
+    pub keyframes: BTreeMap<String, Vec<crate::motion::KeyframeStop>>,
 }
 
 impl Layer {
@@ -77,6 +82,7 @@ impl Layer {
         out.extend(self.fallback_fonts.iter().map(|f| f.id.as_str()));
         out.extend(self.icons.values().map(String::as_str));
         out.extend(self.icon_set.as_deref());
+        out.extend(self.icon_sheet.as_ref().map(|s| s.src.as_str()));
         for resources in [&self.materials, &self.effects] {
             out.extend(resources.values().map(String::as_str));
         }
@@ -104,6 +110,9 @@ impl Layer {
         self.fallback_fonts.iter_mut().for_each(|f| at(&mut f.id));
         self.icons.values_mut().for_each(at);
         self.icon_set.iter_mut().for_each(at);
+        if let Some(sheet) = &mut self.icon_sheet {
+            at(&mut sheet.src);
+        }
         for resources in [&mut self.materials, &mut self.effects] {
             resources.values_mut().for_each(at);
         }

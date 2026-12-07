@@ -4186,6 +4186,7 @@ dependencies = [
  "accesskit",
  "bincode",
  "bytemuck",
+ "image",
  "nsh-input",
  "nsh-tailwind",
  "og-api",

@@ -187,7 +187,28 @@ impl Tree {
         let (left, came) = nsh::hover_changes(&hover, &next);
         for &e in left {
             self.set_state(e, HOVERED, false);
+            if let Some(p) = self.input.per.get_mut(e as usize) {
+                p.hover_offset = [0.0, 0.0];
+            }
             self.fire(e, OpEvent::PointerLeave, x, y);
+        }
+        // Update normalized pointer offsets for any hovered element with `tilt*` or `magnet*`.
+        if !self.input.touch {
+            for &e in &next {
+                let rec = &self.els[e as usize].record;
+                if (rec.tilt > 0.0 || rec.magnet > 0.0)
+                    && let Some(&(bx, by, true, _)) = self.abs.get(e as usize)
+                {
+                    let b = self.arena.box_of(self.els[e as usize].node);
+                    let hw = (0.5 * b.w).max(1.0);
+                    let hh = (0.5 * b.h).max(1.0);
+                    let ox = ((x - (bx + hw)) / hw).clamp(-1.0, 1.0);
+                    let oy = ((y - (by + hh)) / hh).clamp(-1.0, 1.0);
+                    if let Some(p) = self.input.per.get_mut(e as usize) {
+                        p.hover_offset = [ox, oy];
+                    }
+                }
+            }
         }
         // The innermost control the pointer came over (they come from the
         // outside in) sounds `hover`; a finger has no hover.
@@ -200,7 +221,8 @@ impl Tree {
             }
         }
         if control != NONE && !self.input.touch {
-            self.sound(control, "hover");
+            let rise = self.advance_streak();
+            self.sound_with(control, "hover", rise);
             // In a modal (a menu, a dialog) the control the pointer comes
             // over takes the focus, without its ring: the keys and a pad go
             // on from where the pointer was, and one control is lit, not
@@ -389,6 +411,7 @@ impl Tree {
                     from: (x, y),
                     live: false,
                     keys: false,
+                    over: NONE,
                 });
             }
             // A finger stops a fling under it, and may pan or long-press.

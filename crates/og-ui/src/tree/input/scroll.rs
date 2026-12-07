@@ -385,6 +385,7 @@ impl Tree {
         };
         self.input.chain = chain;
         if let Some(e) = target {
+            let before = self.scroll_of(e);
             if self.extent(e).iter().all(|&n| n > 0.0) {
                 self.scroll_to(e, true, self.scroll_at(e, true) + dx);
                 self.scroll_to(e, false, self.scroll_at(e, false) + dy);
@@ -392,8 +393,96 @@ impl Tree {
                 let h = scroll_axis(self, e) == Some(true);
                 self.scroll_to(e, h, self.scroll_at(e, h) + delta(h));
             }
+            let after = self.scroll_of(e);
+            let moved = (after[0] - before[0]).abs() + (after[1] - before[1]).abs();
+            if moved > 0.0 {
+                self.input.scroll_detent += moved;
+                if self.input.scroll_detent >= 72.0 {
+                    self.input.scroll_detent = (self.input.scroll_detent - 72.0).min(71.0);
+                    self.sound_with(e, "tick", None);
+                }
+            }
             self.input.fling = None;
             self.input.latch = Some((e, horizontal, now));
+        }
+    }
+
+    /// Scrolls the nearest scroller around the focused element, or else the
+    /// largest visible scroller in the top modal / tree (used by gamepad
+    /// right-stick scrolling when no virtual cursor is active).
+    pub fn scroll_focused_or_top(&mut self, dx: f32, dy: f32) -> bool {
+        if dx == 0.0 && dy == 0.0 {
+            return false;
+        }
+        self.order();
+        let can_scroll = |t: &Tree, e: u32| -> bool {
+            if !t.scroller(e) {
+                return false;
+            }
+            let [w, h] = t.extent(e);
+            (dx != 0.0 && w > 0.5) || (dy != 0.0 && h > 0.5)
+        };
+        let mut target = NONE;
+        let mut cur = self.input.focus;
+        while cur != NONE {
+            if can_scroll(self, cur) {
+                target = cur;
+                break;
+            }
+            cur = self.els[cur as usize].parent;
+        }
+        if target == NONE {
+            let modal = self.input.modals.last().map(|m| m.0);
+            let mut best_area = -1.0f32;
+            for &e in &self.order {
+                if !can_scroll(self, e) {
+                    continue;
+                }
+                let el = &self.els[e as usize];
+                if el.dead
+                    || !self.abs.get(e as usize).is_some_and(|a| a.2)
+                    || self.shown.get(e as usize).is_some_and(|s| s.out)
+                    || !self.reachable(e)
+                {
+                    continue;
+                }
+                if let Some(m) = modal
+                    && !self.within(e, m)
+                {
+                    continue;
+                }
+                let b = self.arena.box_of(el.node);
+                let area = b.w * b.h;
+                if area > best_area {
+                    best_area = area;
+                    target = e;
+                }
+            }
+        }
+        if target == NONE {
+            return false;
+        }
+        let before = self.scroll_of(target);
+        if dx != 0.0 {
+            let cur_x = self.scroll_at(target, true);
+            self.scroll_to(target, true, cur_x + dx);
+        }
+        if dy != 0.0 {
+            let cur_y = self.scroll_at(target, false);
+            self.scroll_to(target, false, cur_y + dy);
+        }
+        let after = self.scroll_of(target);
+        let moved = (after[0] - before[0]).abs() + (after[1] - before[1]).abs();
+        if moved > 0.0 {
+            self.input.scroll_detent += moved;
+            if self.input.scroll_detent >= 72.0 {
+                self.input.scroll_detent = (self.input.scroll_detent - 72.0).min(71.0);
+                self.sound_with(target, "tick", None);
+            }
+            self.input.fling = None;
+            true
+        } else {
+            false
         }
     }
 

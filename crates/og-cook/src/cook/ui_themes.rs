@@ -292,6 +292,26 @@ mod tests {
             if !templates.join(set.trim_start_matches('@')).exists() {
                 bad.push(format!("{at}: no icon set {set}"));
             }
+            if let Some(sheet) = v.get("sheet") {
+                match sheet.get("src").and_then(Value::as_str) {
+                    Some(src) => {
+                        file(&mut bad, &at, src);
+                    }
+                    None => bad.push(format!("{at}: sheet.src missing")),
+                }
+                let cols = sheet.get("columns").and_then(Value::as_u64).unwrap_or(0);
+                let rows = sheet.get("rows").and_then(Value::as_u64).unwrap_or(0);
+                let names = sheet
+                    .get("names")
+                    .and_then(Value::as_array)
+                    .map(Vec::len)
+                    .unwrap_or(0);
+                if cols == 0 || rows == 0 || names == 0 || (names as u64) > cols * rows {
+                    bad.push(format!(
+                        "{at}: sheet grid {cols}x{rows} invalid for {names} names"
+                    ));
+                }
+            }
             unknown(&mut bad, &at, &v["colors"], &pack["theme"]["colors"]);
         }
         let slots: Vec<String> = keys(&values("motion")[0].1["variants"]);

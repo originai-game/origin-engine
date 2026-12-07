@@ -303,17 +303,18 @@ pub(crate) fn mount_back(
         .map_err(err)?;
     // Queue feedback before og.audio publishes this tick's packet. The
     // mixer receives it after hashing the simulation stream, with no ECS voice.
+    let modal_ducked = std::sync::atomic::AtomicBool::new(false);
     world
         .add_system(SystemDesc::new(UI_SOUND), move |ctx| {
             // The TSX UI's controls and og.ui.feedback play the pack's sounds.
-            let (next, shakes) = engine(engine_id)
+            let (next, shakes, modal_now) = engine(engine_id)
                 .ok()
                 .and_then(|eng| {
                     eng.render
                         .borrow_mut()
                         .ui
                         .as_mut()
-                        .map(|n| (n.take_sounds(), n.take_shakes()))
+                        .map(|n| (n.take_sounds(), n.take_shakes(), n.has_modal()))
                 })
                 .unwrap_or_default();
             // An `<Effect>`'s shakes go strictly into CameraPresentation (outside ECS / world_hash).
@@ -331,16 +332,23 @@ pub(crate) fn mount_back(
             let Some(link) = og_audio::link(engine_id) else {
                 return Ok(());
             };
+            if modal_ducked.swap(modal_now, std::sync::atomic::Ordering::Relaxed) != modal_now {
+                link.set_ui_duck(ctx.time().tick, modal_now);
+            }
             for og_ui::tree::Play {
                 sound,
                 volume,
                 pitch,
+                pan,
+                lowpass,
             } in next
             {
                 if sound == 0 {
                     continue;
                 }
-                if let Err(reason) = link.play_feedback(ctx.time().tick, sound, volume, pitch) {
+                if let Err(reason) =
+                    link.play_feedback(ctx.time().tick, sound, volume, pitch, pan, lowpass)
+                {
                     note_warnings(engine_id, ctx.time().tick, vec![reason]);
                 }
             }

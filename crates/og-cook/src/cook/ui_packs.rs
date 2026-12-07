@@ -204,15 +204,38 @@ pub fn builtin(id: &str) -> Result<Style, String> {
     schema
         .check(&value.to_validation_json(schema.array_summary_threshold()))
         .map_err(|e| e.to_string())?;
-    if kind != "pack" {
-        return Err(format!("{id}: expected file.pack"));
+    let mut inputs: Vec<std::path::PathBuf> =
+        program.dependencies.iter().map(|p| dir.join(p)).collect();
+    match kind {
+        "pack" => {
+            let input: source_schemas::world::pack::PackInput = value.deserialize()?;
+            Ok(Style {
+                layer: Layer::from_input(input, |r| r.id.clone())?,
+                theme: None,
+                inputs,
+            })
+        }
+        "theme" => {
+            let mut theme_inputs = Vec::new();
+            let mut read = |src: &theme::Source| ui_themes::read_engine(src, &mut theme_inputs);
+            let t = ui_themes::compile(
+                value
+                    .to_validation_json(None)
+                    .as_object()
+                    .expect("checked theme")
+                    .clone(),
+                id,
+                &mut read,
+            )?;
+            inputs.extend(theme_inputs);
+            Ok(Style {
+                layer: t.layer()?,
+                theme: Some(t),
+                inputs,
+            })
+        }
+        _ => Err(format!("{id}: expected file.pack or file.theme")),
     }
-    let input: source_schemas::world::pack::PackInput = value.deserialize()?;
-    Ok(Style {
-        layer: Layer::from_input(input, |r| r.id.clone())?,
-        theme: None,
-        inputs: program.dependencies.iter().map(|p| dir.join(p)).collect(),
-    })
 }
 
 pub(crate) fn project<'a>(
@@ -286,8 +309,19 @@ pub(crate) fn project<'a>(
         .map_err(|e| CookError(format!("{}: {e}", prepared[id].entry().file)))?;
         styles.insert(id.clone(), style);
     }
-    // An engine pack (`@styles/<slug>`) cooks when the code names it; a
-    // project pack is a content root.
+    // An engine pack (`@styles/<slug>`) cooks when project.ts `ui.pack` or code
+    // names it; a project pack is a content root.
+    if let Some(id) = project
+        .input
+        .ui
+        .as_ref()
+        .and_then(|u| u.pack.as_ref())
+        .map(|r| r.id.as_str())
+        && look::resolve_style(id, &|_| false).is_ok()
+        && !styles.contains_key(id)
+    {
+        styles.insert(id.into(), builtin(id).map_err(CookError)?);
+    }
     for id in named.filter(|id| look::resolve_style(id, &|_| false).is_ok()) {
         if !styles.contains_key(id) {
             styles.insert(id.into(), builtin(id).map_err(CookError)?);
@@ -461,5 +495,94 @@ impl Job for PackJob<'_> {
 
     fn action(&self) -> crate::cook::ActionKey {
         crate::cook::ActionKey::source(self.0, false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_eight_shipped_style_kits_compile_with_valid_classes_and_art() {
+        let expected = [
+            "dark-fantasy",
+            "scifi-holo",
+            "anime-slash",
+            "pixel-crisp",
+            "wuxia-ink",
+            "cozy-wood",
+            "arcade-pop",
+            "tactical-clean",
+        ];
+        for slug in expected {
+            let id = format!("@styles/{slug}");
+            let style = builtin(&id).unwrap_or_else(|e| panic!("{id}: {e}"));
+            assert!(
+                style.theme.is_some(),
+                "{id}: shipped Style Kit should compile from file.theme"
+            );
+            for img in [
+                "panel-frame",
+                "button-frame",
+                "bar-frame",
+                "slot-frame",
+                "ornament-divider",
+                "surface-tex",
+                "fx-primary",
+                "fx-preset-0",
+            ] {
+                assert!(
+                    style.layer.images.contains_key(img),
+                    "{id}: missing image `{img}`"
+                );
+            }
+            if matches!(
+                slug,
+                "dark-fantasy" | "scifi-holo" | "wuxia-ink" | "cozy-wood" | "tactical-clean"
+            ) {
+                let sheet = style
+                    .layer
+                    .icon_sheet
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("{id}: expected raster icon_sheet"));
+                assert_eq!((sheet.columns, sheet.rows), (8, 4));
+                assert_eq!(sheet.names.len(), 32);
+            }
+            assert!(
+                style
+                    .layer
+                    .variants
+                    .get("Surface.window")
+                    .is_some_and(|v| v.contains("bg-tex-surface-tex")),
+                "{id}: Surface.window should layer bg-tex-surface-tex"
+            );
+            let pack =
+                og_ui::pack::Pack::new(&[og_ui::pack::Layer::default_pack(), style.layer.clone()]);
+            assert!(
+                pack.theme()["colors"].get("hud-accent").is_some(),
+                "{id}: missing hud-accent palette token"
+            );
+            let (mut classes, ignored) =
+                og_ui::classes::Classes::new(Some(&pack.theme_json())).expect("theme classes");
+            assert!(
+                ignored.is_empty(),
+                "{id}: ignored theme tokens: {ignored:?}"
+            );
+            classes.set_variants(pack.variants().clone());
+            classes.set_effects(&pack, |_| None, |_| None);
+            classes.set_images(
+                pack.images()
+                    .iter()
+                    .map(|(name, image)| (name.clone(), og_ui::classes::nine_slice(image, 0)))
+                    .collect(),
+            );
+            for (slot, class) in &style.layer.variants {
+                let unknown = classes.unknown(class);
+                assert!(
+                    unknown.is_empty(),
+                    "{id}: variants.{slot} has unknown classes: {unknown:?}"
+                );
+            }
+        }
     }
 }

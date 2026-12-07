@@ -91,6 +91,9 @@ impl Tree {
                     if tag == UiHostTag::Line {
                         self.els[e as usize].line = Some(Box::default());
                     }
+                    if tag == UiHostTag::Path {
+                        self.els[e as usize].path = Some(Box::default());
+                    }
                     if tag == UiHostTag::Effect {
                         self.els[e as usize].effect = Some(Box::default());
                     }
@@ -167,14 +170,22 @@ impl Tree {
                     if name != "value" || !self.input.per[e as usize].input {
                         self.sem.prop(node, name, value);
                     }
-                    // A slider moved to a new value sounds its `step`.
+                    // A slider moved to a new value sounds its `step` with normalized pitch `rise`.
                     let s = self.sem.get(node);
                     if name == "valueNow"
                         && s.role == Some(Some(accesskit::Role::Slider))
                         && was.is_some()
                         && s.range[2] != was
                     {
-                        self.sound(e, "step");
+                        let min = s.range[0].unwrap_or(0.0);
+                        let max = s.range[1].unwrap_or(100.0);
+                        let val = s.range[2].unwrap_or(min);
+                        let rise = if (max - min).abs() > 1e-6 {
+                            Some(((val - min) / (max - min)).clamp(0.0, 1.0) as f32)
+                        } else {
+                            None
+                        };
+                        self.sound_with(e, "step", rise);
                     }
                     match name {
                         "contentClass" if self.els[e as usize].scroll.is_some() => {
@@ -373,6 +384,18 @@ impl Tree {
                             self.input.per[e as usize].cursor =
                                 !matches!(value, "" | "false" | "0" | "null");
                         }
+                        "focusNextUp" => {
+                            self.input.per[e as usize].focus_next[0] = value.trim().into();
+                        }
+                        "focusNextDown" => {
+                            self.input.per[e as usize].focus_next[1] = value.trim().into();
+                        }
+                        "focusNextLeft" => {
+                            self.input.per[e as usize].focus_next[2] = value.trim().into();
+                        }
+                        "focusNextRight" => {
+                            self.input.per[e as usize].focus_next[3] = value.trim().into();
+                        }
                         "draggable" => self.input.per[e as usize].drag = value.trim().into(),
                         "dropTarget" => self.input.per[e as usize].drop = value.trim().into(),
                         "dropAccept" => {
@@ -443,6 +466,41 @@ impl Tree {
                             }
                             self.paint = true;
                         }
+                        "d" | "fillRule" | "fit" if self.els[e as usize].path.is_some() => {
+                            let path = self.els[e as usize].path.as_mut().expect("a path");
+                            match name {
+                                "d" => {
+                                    let v = value.trim();
+                                    let rule = path.path.fill_rule;
+                                    path.path = if v.is_empty() {
+                                        og_draw::ui::path::UiPath {
+                                            fill_rule: rule,
+                                            ..Default::default()
+                                        }
+                                    } else {
+                                        match og_draw::ui::path::parse_svg_path(v) {
+                                            Ok(bez) => og_draw::ui::path::UiPath {
+                                                path: bez,
+                                                fill_rule: rule,
+                                            },
+                                            Err(_) => og_draw::ui::path::UiPath {
+                                                fill_rule: rule,
+                                                ..Default::default()
+                                            },
+                                        }
+                                    };
+                                }
+                                "fillRule" => {
+                                    path.path.fill_rule = if value.trim() == "evenodd" {
+                                        og_draw::ui::path::UiFillRule::EvenOdd
+                                    } else {
+                                        og_draw::ui::path::UiFillRule::NonZero
+                                    };
+                                }
+                                _ => path.contain = value == "contain",
+                            }
+                            self.paint = true;
+                        }
                         // An `<Effect>`'s effect, seed, delay, restart key
                         // and px a unit (`effect`).
                         "effect" | "seed" | "delay" | "restart" | "unit"
@@ -488,6 +546,14 @@ impl Tree {
                                 } else {
                                     cue_candidates.push((e, false, true));
                                 }
+                            }
+                        }
+                        "trauma" => {
+                            if let Ok(v) = value.trim().parse::<f32>()
+                                && v.is_finite()
+                                && v > 0.0
+                            {
+                                self.add_ui_trauma(v);
                             }
                         }
                         // `anchor` an entity's number or a world point
@@ -606,7 +672,9 @@ impl Tree {
                         | "scaleMin"
                         | "scaleMax"
                         | "maxDistance"
-                        | "lod" => {
+                        | "lod"
+                        | "worldSize"
+                        | "worldNormal" => {
                             let v = value.trim();
                             let fly =
                                 (name == "flyTo" && !v.is_empty()).then(|| self.name_index(v));
@@ -633,6 +701,8 @@ impl Tree {
                                     a.occlusion = match v {
                                         "fade" => super::Occlusion::Fade,
                                         "hide" => super::Occlusion::Hide,
+                                        "depth" => super::Occlusion::Depth,
+                                        "depth-fade" => super::Occlusion::DepthFade,
                                         _ => super::Occlusion::None,
                                     }
                                 }
@@ -741,6 +811,37 @@ impl Tree {
                                         .filter(|n| n.is_finite() && *n > 0.0)
                                         .unwrap_or(0.0);
                                 }
+                                "worldSize" => {
+                                    let vals: Vec<f32> = v
+                                        .split([',', ' '])
+                                        .filter(|t| !t.is_empty())
+                                        .filter_map(|t| {
+                                            t.parse::<f32>()
+                                                .ok()
+                                                .filter(|n| n.is_finite() && *n > 0.0)
+                                        })
+                                        .collect();
+                                    a.world_size = match vals.as_slice() {
+                                        [w] => Some([*w, 0.0]),
+                                        [w, h, ..] => Some([*w, *h]),
+                                        _ => None,
+                                    };
+                                }
+                                "worldNormal" => {
+                                    let vals: Vec<f32> = v
+                                        .split([',', ' '])
+                                        .filter(|t| !t.is_empty())
+                                        .filter_map(|t| {
+                                            t.parse::<f32>().ok().filter(|n| n.is_finite())
+                                        })
+                                        .collect();
+                                    a.world_normal = match vals.as_slice() {
+                                        [nx, ny, nz, ..] if nx * nx + ny * ny + nz * nz > 1e-8 => {
+                                            Some([*nx, *ny, *nz])
+                                        }
+                                        _ => None,
+                                    };
+                                }
                                 _ => {
                                     a.lod = [0.0; 2];
                                     for (slot, tok) in a
@@ -803,6 +904,33 @@ impl Tree {
                             if *self.els[e as usize].ruby != *value {
                                 self.els[e as usize].ruby = value.into();
                                 self.para_touch(e);
+                            }
+                        }
+                        // Native per-character typewriter reveal (`revealChars`: number or empty).
+                        "revealChars" => {
+                            let next = value
+                                .trim()
+                                .parse::<f32>()
+                                .ok()
+                                .filter(|v| v.is_finite() && *v >= 0.0);
+                            if self.input.per[e as usize].reveal_chars != next {
+                                self.input.per[e as usize].reveal_chars = next;
+                                self.paint = true;
+                            }
+                        }
+                        // Kinetic per-character text effect (`charFx`: wave|shake|jitter|pop|rainbow).
+                        "charFx" => {
+                            let code = match value.trim() {
+                                "wave" => 1,
+                                "shake" => 2,
+                                "jitter" => 3,
+                                "pop" => 4,
+                                "rainbow" => 5,
+                                _ => 0,
+                            };
+                            if self.input.per[e as usize].char_fx != code {
+                                self.input.per[e as usize].char_fx = code;
+                                self.paint = true;
                             }
                         }
                         // `name`: what `anchor` and `spotlight` find it by.
@@ -1053,19 +1181,19 @@ impl Tree {
                 }
                 UiOp::SetViewBox(op) => {
                     let e = self.op(op.id)?;
-                    let line = self.els[e as usize]
-                        .line
-                        .as_mut()
-                        .ok_or("setViewBox requires a line")?;
                     let view = op.bounds.as_ref().map(|b| [b.x, b.y, b.width, b.height]);
                     if view.is_some_and(|v| {
                         v.iter().any(|n| !n.is_finite()) || v[2] <= 0.0 || v[3] <= 0.0
                     }) {
-                        return Err(
-                            "line viewBox needs finite coordinates and positive extents".into()
-                        );
+                        return Err("viewBox needs finite coordinates and positive extents".into());
                     }
-                    line.view = view;
+                    if let Some(line) = self.els[e as usize].line.as_mut() {
+                        line.view = view;
+                    } else if let Some(path) = self.els[e as usize].path.as_mut() {
+                        path.view = view;
+                    } else {
+                        return Err("setViewBox requires a line or path".into());
+                    }
                     self.paint = true;
                 }
                 UiOp::SetMaterial(op) => {
@@ -1145,9 +1273,13 @@ impl Tree {
             } else {
                 cue_changed
             };
-            if fire && let Some(lp) = crate::motion::Loop::cue(&per.motion_cue) {
-                self.motion.cue(el.node, lp, &el.record.skin);
-                self.paint = true;
+            if fire {
+                if &*per.motion_cue == "trauma" {
+                    self.add_ui_trauma(0.55);
+                } else if let Some(lp) = crate::motion::Loop::cue(&per.motion_cue) {
+                    self.motion.cue(el.node, lp, &el.record.skin);
+                    self.paint = true;
+                }
             }
         }
         Ok(())

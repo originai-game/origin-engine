@@ -83,7 +83,10 @@ fn is_visual_element(
     opaque
         || has_frame
         || !text.trim().is_empty()
-        || matches!(tag, "text" | "image" | "icon" | "input" | "line" | "effect")
+        || matches!(
+            tag,
+            "text" | "image" | "icon" | "input" | "line" | "effect" | "path"
+        )
         || class.split_whitespace().any(|t| {
             t.starts_with("bg-")
                 || t.starts_with("border")

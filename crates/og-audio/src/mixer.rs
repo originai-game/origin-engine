@@ -480,6 +480,8 @@ pub struct Mixer {
     pending: VecDeque<Timed>,
     voices: Vec<Voice>,
     buses: [f32; MAX_BUSES],
+    /// Presentation-only UI modal ducking multiplier per bus (`1.0` = unducked).
+    ui_duck: [f32; MAX_BUSES],
     /// Each bus's parent (master's is itself; a parent is always lower).
     parents: [usize; MAX_BUSES],
     limiter: Limiter,
@@ -664,6 +666,7 @@ impl Mixer {
             pending: VecDeque::with_capacity(PREALLOC_PENDING),
             voices: Vec::with_capacity(PREALLOC_VOICES),
             buses: [1.0; MAX_BUSES],
+            ui_duck: [1.0; MAX_BUSES],
             parents: [0; MAX_BUSES],
             limiter: Limiter::new(desc.sample_rate),
             stats: MixStats::default(),
@@ -698,13 +701,13 @@ impl Mixer {
         (c.comp.reduction, c.duck.current())
     }
 
-    /// Each bus's gain times its parents', down to master: what a voice on
-    /// it is scaled by.
+    /// Each bus's gain times its UI ducking multiplier and its parents', down
+    /// to master: what a voice on it is scaled by.
     fn chain(&self) -> [f32; MAX_BUSES] {
         let mut c = [0.0; MAX_BUSES];
-        c[0] = self.buses[0];
+        c[0] = self.buses[0] * self.ui_duck[0];
         for b in 1..MAX_BUSES {
-            c[b] = self.buses[b] * c[self.parents[b]];
+            c[b] = self.buses[b] * self.ui_duck[b] * c[self.parents[b]];
         }
         c
     }
@@ -910,6 +913,14 @@ impl Mixer {
                                     for v in &mut self.voices {
                                         v.hist = None;
                                     }
+                                }
+                            }
+                            fx::UI_DUCK => {
+                                self.ui_duck[b] = c.gain.clamp(0.0, 1.0);
+                                let ramp = self.ramp_frames(0.12, RAMP_FRAMES);
+                                let chain = self.chain();
+                                for v in &mut self.voices {
+                                    v.retarget(&chain, ramp.max(v.ramp));
                                 }
                             }
                             k => self.chains[b].set(k, c.gain, rate),
@@ -1363,4 +1374,41 @@ fn meter_stereo(stereo: &[f32]) -> (f32, f32) {
         (sum_sq / stereo.len() as f32).sqrt()
     };
     (peak, rms)
+}
+
+#[cfg(test)]
+mod ui_duck_tests {
+    use super::*;
+    use crate::command::{Command, Op, fx};
+    use crate::schema::Bus;
+
+    #[test]
+    fn ui_duck_multiplies_chain_without_clobbering_user_bus_volume() {
+        let bank = SoundBank::new();
+        let mut mixer = Mixer::new(MixerDesc::default(), bank);
+
+        // User sets Music bus volume to 0.6.
+        let mut bus_cmd = Command::new(Op::Bus, 1);
+        bus_cmd.bus = Bus::Music as u8;
+        bus_cmd.gain = 0.6;
+        mixer.apply(Event::Command(bus_cmd));
+        assert!((mixer.chain()[Bus::Music as usize] - 0.6).abs() < 1e-5);
+
+        // Modal opens: UI_DUCK ducks Music to 0.4 -> effective gain = 0.24, user bus stays 0.6.
+        let mut duck_cmd = Command::new(Op::Fx, 2);
+        duck_cmd.bus = Bus::Music as u8;
+        duck_cmd.voice = fx::UI_DUCK;
+        duck_cmd.gain = 0.4;
+        mixer.apply(Event::Command(duck_cmd));
+        assert!((mixer.buses[Bus::Music as usize] - 0.6).abs() < 1e-5);
+        assert!((mixer.chain()[Bus::Music as usize] - 0.24).abs() < 1e-5);
+
+        // Modal closes: UI_DUCK returns to 1.0 -> effective gain cleanly restores user 0.6!
+        let mut unduck_cmd = Command::new(Op::Fx, 3);
+        unduck_cmd.bus = Bus::Music as u8;
+        unduck_cmd.voice = fx::UI_DUCK;
+        unduck_cmd.gain = 1.0;
+        mixer.apply(Event::Command(unduck_cmd));
+        assert!((mixer.chain()[Bus::Music as usize] - 0.6).abs() < 1e-5);
+    }
 }

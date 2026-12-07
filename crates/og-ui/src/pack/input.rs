@@ -40,6 +40,9 @@ pub struct PackInput<R = String> {
     pub icons: BTreeMap<String, R>,
     #[cfg_attr(feature = "source", schemars(extend("x-og-ref-kinds" = ["icons"])))]
     pub icon_set: Option<R>,
+    /// Optional raster icon atlas layered over `icon_set`; icons named in the sheet draw
+    /// from its grid while unlisted names fall through to `icon_set`.
+    pub icon_sheet: Option<IconSheet<R>>,
     /// Named nine-slice art; names are kebab-case.
     #[serde(default)]
     pub images: BTreeMap<String, NineSlice<R>>,
@@ -60,6 +63,9 @@ pub struct PackInput<R = String> {
     pub density: Option<crate::layout::LayoutDensity>,
     /// Optional inline spatial layout patch (screen rules, HUD slots, and layout variant classes).
     pub layout: Option<crate::layout::LayoutPatchInput>,
+    /// Pack-authored multi-stop keyframe animations (`animate-<name>`).
+    #[serde(default)]
+    pub keyframes: BTreeMap<String, Vec<crate::motion::KeyframeStop>>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -219,13 +225,55 @@ pub enum Insets {
     Sides([Nonnegative; 4]),
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "source", derive(JsonSchema))]
 #[cfg_attr(
     feature = "source",
     schemars(crate = "og_core::reflect::source::schemars")
 )]
 #[serde(deny_unknown_fields)]
+pub struct IconSheet<R = String> {
+    #[cfg_attr(feature = "source", schemars(extend("x-og-ref-kinds" = ["texture"])))]
+    pub src: R,
+    pub columns: u32,
+    pub rows: u32,
+    pub names: Vec<String>,
+    #[serde(default)]
+    pub pictures: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "source", derive(JsonSchema))]
+#[cfg_attr(
+    feature = "source",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
+#[serde(rename_all = "camelCase")]
+pub enum FrameMode {
+    Nine,
+    ThreeCenter,
+    Stretch,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "source", derive(JsonSchema))]
+#[cfg_attr(
+    feature = "source",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
+#[serde(rename_all = "lowercase")]
+pub enum FrameLayer {
+    Under,
+    Over,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "source", derive(JsonSchema))]
+#[cfg_attr(
+    feature = "source",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NineSlice<R = String> {
     #[cfg_attr(feature = "source", schemars(extend("x-og-ref-kinds" = ["texture"])))]
     pub src: R,
@@ -248,6 +296,19 @@ pub struct NineSlice<R = String> {
     /// `styleButton`, `ornament`), as the shell's key art and logo name
     /// theirs.
     pub brief: Option<PartBrief>,
+    /// Mapping mode (`nine`, `threeCenter`, `stretch`); defaults to `nine`.
+    pub mode: Option<FrameMode>,
+    /// Paint order relative to children (`under`, `over`); hollow 9-slice frames default to `over`.
+    pub layer: Option<FrameLayer>,
+    /// Minimum safe content inset enforced on Taffy padding (top, right, bottom, left, in points).
+    #[cfg_attr(feature = "source", schemars(extend("x-og-unit" = "pt")))]
+    pub content_inset: Option<Insets>,
+    /// Visual background/clip inset inside carved outer corners (top, right, bottom, left, in points).
+    #[cfg_attr(feature = "source", schemars(extend("x-og-unit" = "pt")))]
+    pub fill_inset: Option<Insets>,
+    /// Center medallion width in texture pixels for `threeCenter` mode.
+    #[cfg_attr(feature = "source", schemars(extend("x-og-unit" = "px")))]
+    pub center_width: Option<Nonnegative>,
 }
 
 /// The art-brief kinds a pack's drawn part is (packages/knowledge's
@@ -402,6 +463,25 @@ impl super::Layer {
                 .map(|(k, r)| (k.clone(), id(r)))
                 .collect(),
             icon_set: input.icon_set.as_ref().map(&id),
+            icon_sheet: input
+                .icon_sheet
+                .as_ref()
+                .map(|sheet| -> Result<super::IconSheet, String> {
+                    if sheet.columns == 0 || sheet.rows == 0 {
+                        return Err("iconSheet: columns and rows must be positive".into());
+                    }
+                    if sheet.names.is_empty() {
+                        return Err("iconSheet: names must not be empty".into());
+                    }
+                    Ok(super::IconSheet {
+                        src: id(&sheet.src),
+                        columns: sheet.columns,
+                        rows: sheet.rows,
+                        names: sheet.names.clone(),
+                        pictures: sheet.pictures,
+                    })
+                })
+                .transpose()?,
             variants: input.variants,
             density: input.density,
             layout: input
@@ -464,16 +544,57 @@ impl super::Layer {
                     }
                     Ok(values)
                 };
+                let mode = match image.mode {
+                    None | Some(FrameMode::Nine) => super::FrameMode::Nine,
+                    Some(FrameMode::ThreeCenter) => super::FrameMode::ThreeCenter,
+                    Some(FrameMode::Stretch) => super::FrameMode::Stretch,
+                };
+                let fill = image.fill.is_none_or(|v| v);
+                let frame_layer = match image.layer {
+                    Some(FrameLayer::Under) => super::FrameLayer::Under,
+                    Some(FrameLayer::Over) => super::FrameLayer::Over,
+                    None => {
+                        if !fill && mode == super::FrameMode::Nine {
+                            super::FrameLayer::Over
+                        } else {
+                            super::FrameLayer::Under
+                        }
+                    }
+                };
+                let content_inset = image
+                    .content_inset
+                    .as_ref()
+                    .map(insets)
+                    .transpose()?
+                    .unwrap_or([0.0; 4]);
+                let fill_inset = image
+                    .fill_inset
+                    .as_ref()
+                    .map(insets)
+                    .transpose()?
+                    .unwrap_or([0.0; 4]);
+                let center_width = match image.center_width {
+                    Some(Nonnegative(w)) if w.is_finite() && w >= 0.0 => Some(w),
+                    Some(_) => {
+                        return Err(format!("images.{name}: negative or nonfinite centerWidth"));
+                    }
+                    None => None,
+                };
                 layer.images.insert(
                     name.clone(),
                     super::NineSlice {
                         src: id(&image.src),
                         slice: insets(&image.slice)?,
                         width: image.width.as_ref().map(insets).transpose()?,
-                        fill: image.fill.is_none_or(|v| v),
+                        fill,
                         tile: matches!(image.repeat, Some(Repeat::Tile)),
                         tint: image.tint.is_some_and(|v| v),
                         size: image.size,
+                        mode,
+                        layer: frame_layer,
+                        content_inset,
+                        fill_inset,
+                        center_width,
                     },
                 );
             }
@@ -563,6 +684,19 @@ impl super::Layer {
                     ));
                 }
             }
+        }
+        for (name, stops) in input.keyframes {
+            if !super::layer::kebab(&name) || name == "none" || name == "alternate" {
+                return Err(format!(
+                    "keyframes.{name}: expected a kebab-case name other than none/alternate"
+                ));
+            }
+            if stops.is_empty() {
+                return Err(format!("keyframes.{name}: expected at least one stop"));
+            }
+            let mut sorted = stops;
+            sorted.sort_by(|a, b| a.at.total_cmp(&b.at));
+            layer.keyframes.insert(name, sorted);
         }
         Ok(layer)
     }

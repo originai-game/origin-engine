@@ -211,6 +211,7 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
         .map(|p| p == nsh_tailwind::props::PointerEvents::Auto);
     r.bg_clip_text = props.bg_clip_text.unwrap_or(false);
     r.mask_scroll = props.mask_scroll.unwrap_or(0);
+    r.perspective = style.perspective.map_or(0.0, |p| p.0.max(0.0));
     r.border_gradient = props
         .border_gradient
         .as_ref()
@@ -231,6 +232,16 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
         nsh_tailwind::effects::BlendMode::Overlay => 4,
         nsh_tailwind::effects::BlendMode::SoftLight => 5,
         nsh_tailwind::effects::BlendMode::ColorDodge => 6,
+        nsh_tailwind::effects::BlendMode::Darken => 7,
+        nsh_tailwind::effects::BlendMode::Lighten => 8,
+        nsh_tailwind::effects::BlendMode::ColorBurn => 9,
+        nsh_tailwind::effects::BlendMode::HardLight => 10,
+        nsh_tailwind::effects::BlendMode::Difference => 11,
+        nsh_tailwind::effects::BlendMode::Exclusion => 12,
+        nsh_tailwind::effects::BlendMode::Hue => 13,
+        nsh_tailwind::effects::BlendMode::Saturation => 14,
+        nsh_tailwind::effects::BlendMode::Color => 15,
+        nsh_tailwind::effects::BlendMode::Luminosity => 16,
         _ => 0,
     };
     skin.corner_shape = props.corner_shape.unwrap_or(0);
@@ -269,7 +280,7 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
     skin.outline.offset = view.outline.offset.0;
     skin.outline.color = take_color(view.outline.color, crate::record::Skin::CURRENT_OUTLINE);
     // Translate (a fraction of the box's own size resolved at paint),
-    // scale, rotate and 2D skew; 3D transforms are left out.
+    // scale, 2D/3D rotate, skew, and perspective.
     for op in view.transform.ops() {
         let (t, v) = (&mut skin.transform, op.value);
         match op.kind {
@@ -281,9 +292,11 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
             TransformKind::ScaleX => t.scale[0] *= v,
             TransformKind::ScaleY => t.scale[1] *= v,
             TransformKind::Rotate => t.rotate += v.to_radians(),
+            TransformKind::RotateX => t.rotate_x += v.to_radians(),
+            TransformKind::RotateY => t.rotate_y += v.to_radians(),
             TransformKind::SkewX => t.skew[0] += v.to_radians(),
             TransformKind::SkewY => t.skew[1] += v.to_radians(),
-            _ => {}
+            TransformKind::Perspective => t.perspective = v.max(0.0),
         }
     }
     skin.transform.origin = [
@@ -623,6 +636,7 @@ pub(super) fn motion_of(style: &Style, theme: &Theme) -> motion::Spec {
             ease: a.easing,
             iterations: a.iterations,
             peak,
+            alternate: false,
         }
     });
     m

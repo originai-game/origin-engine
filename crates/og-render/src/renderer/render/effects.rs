@@ -209,7 +209,13 @@ impl Renderer {
             .ui
             .overlay
             .as_ref()
-            .is_some_and(|o| o.ui.needs_depth());
+            .is_some_and(|o| o.ui.needs_depth())
+            || scene
+                .ui
+                .paint
+                .rounds
+                .iter()
+                .any(|r| r.invert == og_draw::paint::ROUND_DEPTH);
         // Walked once, every instance: a still town's 94,784 compared twice
         // a frame was a tenth of its render call. Open to SSR/SSGI too so
         // moving objects carry valid motion vectors even without TAA.

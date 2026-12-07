@@ -203,6 +203,7 @@ fn tag_to_u8(t: UiHostTag) -> u8 {
         UiHostTag::Icon => 5,
         UiHostTag::Line => 6,
         UiHostTag::Effect => 7,
+        UiHostTag::Path => 8,
     }
 }
 
@@ -216,6 +217,7 @@ fn tag_from_u8(v: u8) -> Result<UiHostTag, String> {
         5 => UiHostTag::Icon,
         6 => UiHostTag::Line,
         7 => UiHostTag::Effect,
+        8 => UiHostTag::Path,
         _ => return Err(format!("invalid PatchOp host tag {v}")),
     })
 }

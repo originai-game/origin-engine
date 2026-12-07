@@ -18,8 +18,9 @@ impl Tree {
             return true;
         }
         let s = self.motion.skin(el.node, &el.record.skin);
-        let has_image =
-            el.image.as_ref().is_some_and(|i| !i.handle.is_nan()) || s.image.texture != 0;
+        let has_image = el.image.as_ref().is_some_and(|i| !i.handle.is_nan())
+            || s.image.texture != 0
+            || el.record.bg_tex.is_some();
         s.fill[3] > 0.0
             || s.gradient.is_some()
             || has_image
@@ -132,6 +133,10 @@ impl Tree {
             let Some(round) = self.painted_rounds.get(next as usize - 1) else {
                 return false;
             };
+            if round.invert == og_draw::paint::ROUND_DEPTH {
+                next = round.parent;
+                continue;
+            }
             let Some((x, y)) = unmap(
                 self.painted_transforms.get(round.xf as usize).copied(),
                 x,
@@ -171,26 +176,16 @@ impl Tree {
     }
 
     /// Axis-aligned screen bounds `[x0, y0, x1, y1]` of element `e`'s box
-    /// `(x, y, w, h)` after its painted 2D affine transform.
+    /// `(x, y, w, h)` after its painted transform (2D affine or 3D homography).
     pub(super) fn screen_bounds(&self, e: u32, x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {
         let xf = self.xfs.get(e as usize).copied().unwrap_or(0);
         if xf == 0 {
             return [x, y, x + w, y + h];
         }
-        let Some(&[a, b, c, d, tx, ty, _, _]) = self.painted_transforms.get(xf as usize) else {
+        let Some(m) = self.painted_transforms.get(xf as usize) else {
             return [x, y, x + w, y + h];
         };
-        let mut out = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-        for [cx, cy] in [[x, y], [x + w, y], [x, y + h], [x + w, y + h]] {
-            let (sx, sy) = (a * cx + c * cy + tx, b * cx + d * cy + ty);
-            out = [
-                out[0].min(sx),
-                out[1].min(sy),
-                out[2].max(sx),
-                out[3].max(sy),
-            ];
-        }
-        out
+        og_draw::paint::transform_bounds(m, [x, y, x + w, y + h]).unwrap_or([0.0; 4])
     }
 
     /// On a touch screen, a press that lands on no control goes to the
@@ -330,16 +325,13 @@ impl Tree {
     }
 }
 
-/// `(x, y)` mapped back through the inverse of transform `xf`; None when it
-/// is singular (zero scale / collapsed).
+/// `(x, y)` mapped back through the inverse of transform `xf` (2D affine or
+/// 3D projective homography); None when it is singular (zero scale / collapsed).
 pub(super) fn unmap(xf: Option<[f32; 8]>, x: f32, y: f32) -> Option<(f32, f32)> {
-    let Some([a, b, c, d, tx, ty, _, _]) = xf else {
+    let Some(m) = xf else {
         return Some((x, y));
     };
-    let det = a * d - b * c;
-    if det.abs() < 1e-6 {
-        return None;
-    }
-    let (dx, dy) = (x - tx, y - ty);
-    Some(((d * dx - c * dy) / det, (a * dy - b * dx) / det))
+    let (inv, _) = og_draw::paint::transform_inverse(&m)?;
+    let [lx, ly] = og_draw::paint::transform_point(&inv, x, y)?;
+    Some((lx, ly))
 }

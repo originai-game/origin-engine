@@ -322,6 +322,93 @@ pub fn solve_on_fill(fill: &str, underlay: &str, hue_hint: Lch, ratio: f32) -> S
     }
 }
 
+/// Choose a foreground ink (`#ffffff`, dark tint, or `#05070c`) and contrast-locked
+/// gradient stop pair `(hi, lo)` so `fg` holds at least `ratio` contrast against
+/// BOTH `hi` and `lo` (composited over `underlay`).
+fn solve_gradient_fg(
+    hi_lch: Lch,
+    lo_lch: Lch,
+    underlay: &str,
+    hue_hint: Lch,
+    ratio: f32,
+) -> (String, String, String) {
+    let delta = (hi_lch.l - lo_lch.l).clamp(0.06, 0.12);
+    let hi_0 = hex(hi_lch);
+    let lo_0 = hex(lo_lch);
+    let white = "#ffffff".to_owned();
+    let dark_tint = hex(Lch {
+        l: 0.14,
+        c: hue_hint.c.min(0.03),
+        h: hue_hint.h,
+    });
+    let black = "#05070c".to_owned();
+    let worst = |fg: &str, hi: &str, lo: &str| {
+        contrast(fg, &composite_over(hi, underlay)).min(contrast(fg, &composite_over(lo, underlay)))
+    };
+    let cw = worst(&white, &hi_0, &lo_0);
+    let cd = worst(&dark_tint, &hi_0, &lo_0);
+    let cb = worst(&black, &hi_0, &lo_0);
+    if cw >= ratio && (luminance(&composite_over(&hi_0, underlay)) < 0.22 || cw >= cb) {
+        return (hi_0, lo_0, white);
+    }
+    if cd >= ratio {
+        return (hi_0, lo_0, dark_tint);
+    }
+    if cb >= ratio {
+        return (hi_0, lo_0, black);
+    }
+    let use_white = cw >= cb;
+    let fg = if use_white { white } else { black };
+    let (hi, lo) = solve_gradient_for_fg(hi_lch, lo_lch, &fg, underlay, ratio, delta);
+    (hi, lo, fg)
+}
+
+/// Nudge a gradient stop pair `(hi_lch, lo_lch)` so an already-chosen `fg`
+/// achieves at least `ratio` contrast against BOTH stops (composited over `underlay`).
+fn solve_gradient_for_fg(
+    mut hi_lch: Lch,
+    mut lo_lch: Lch,
+    fg: &str,
+    underlay: &str,
+    ratio: f32,
+    delta: f32,
+) -> (String, String) {
+    let fg_is_light = luminance(fg) >= 0.25;
+    let delta = delta.clamp(0.05, 0.12);
+    let worst = |hi: &str, lo: &str| {
+        contrast(fg, &composite_over(hi, underlay)).min(contrast(fg, &composite_over(lo, underlay)))
+    };
+    for _ in 0..80 {
+        let hi = hex(hi_lch);
+        let lo = hex(lo_lch);
+        if worst(&hi, &lo) >= ratio {
+            return (hi, lo);
+        }
+        if fg_is_light {
+            hi_lch.l = (hi_lch.l - 0.01).max(0.14);
+            lo_lch.l = (hi_lch.l - delta).max(0.08);
+        } else {
+            lo_lch.l = (lo_lch.l + 0.01).min(0.92);
+            hi_lch.l = (lo_lch.l + delta).min(0.97);
+        }
+    }
+    // Extreme chroma fallback at lightness boundary: gently taper chroma until contrast holds.
+    for scale in [0.85f32, 0.7, 0.55, 0.4, 0.25, 0.1, 0.0] {
+        let hi = hex(Lch {
+            c: hi_lch.c * scale,
+            ..hi_lch
+        });
+        let lo = hex(Lch {
+            c: lo_lch.c * scale,
+            ..lo_lch
+        });
+        if worst(&hi, &lo) >= ratio {
+            return (hi, lo);
+        }
+    }
+    (hex(hi_lch), hex(lo_lch))
+}
+
 /// Generate a complete, contrast-verified perceptual OKLCH palette, dark or
 /// light (`dark`), from `PaletteSpec` (replaces fragile 1,400-char CSS `clamp` formulas and the
 /// hard `<= 0.04` neutral chroma cap).
@@ -376,18 +463,18 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
 
     // Variant controls neutral surface richness & accent chroma boost.
     let (default_ncap, accent_boost) = match spec.variant {
-        ColorVariant::Tonal => (0.045f32, 1.0f32),
-        ColorVariant::Vibrant => (0.072f32, 1.18f32),
-        ColorVariant::Fidelity => (0.095f32, 1.05f32),
+        ColorVariant::Tonal => (0.055f32, 1.0f32),
+        ColorVariant::Vibrant => (0.090f32, 1.18f32),
+        ColorVariant::Fidelity => (0.120f32, 1.05f32),
         ColorVariant::Muted => (0.032f32, 0.85f32),
     };
-    let ncap = spec.neutral_chroma.unwrap_or(default_ncap).clamp(0.0, 0.14);
+    let ncap = spec.neutral_chroma.unwrap_or(default_ncap).clamp(0.0, 0.35);
     let nc = neutral_seed.c.min(ncap);
     let nh = neutral_seed.h;
     let n_at = |l: f32, c_scale: f32| {
         hex(Lch {
             l,
-            c: (nc * c_scale).min(0.14),
+            c: (nc * c_scale).min(0.35),
             h: nh,
         })
     };
@@ -395,7 +482,7 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         hexa(
             Lch {
                 l,
-                c: (nc * c_scale).min(0.14),
+                c: (nc * c_scale).min(0.35),
                 h: nh,
             },
             a,
@@ -627,44 +714,48 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         c: accent_lch.c,
         h: accent_lch.h,
     });
-    // Rich gradient fill ramp (`accent-hi` -> `accent-lo`) for primary buttons & hero CTAs:
-    let (accent_hi, accent_lo) = if dark {
-        // Keep primary fill rich & luminous (never blinding flat white) so buttons pop with depth!
+    // Rich gradient fill ramp (`accent-hi` -> `accent-lo`) for primary buttons & hero CTAs,
+    // contrast-locked to `accent-fg` so BOTH stops and `accent` itself always meet WCAG >= 4.55:1.
+    let (accent_hi_lch, accent_lo_lch) = if dark {
         let fill_c = p_c.max(if primary_seed.c > 0.02 { 0.14 } else { 0.0 });
-        let hi_l = if primary_seed.c > 0.02 {
-            primary_seed.l.clamp(0.56, 0.72)
-        } else {
-            0.78
-        };
-        let lo_l = (hi_l - 0.10).max(0.38);
+        let hi_l = (accent_lch.l + 0.05).clamp(0.64, 0.92);
+        let lo_l = (hi_l - 0.10).max(0.50);
         (
-            hex(Lch {
+            Lch {
                 l: hi_l,
                 c: fill_c,
                 h: primary_seed.h,
-            }),
-            hex(Lch {
+            },
+            Lch {
                 l: lo_l,
                 c: (fill_c * 1.04).min(0.28),
                 h: primary_seed.h,
-            }),
+            },
         )
     } else {
-        let hi_l = primary_seed.l.clamp(0.46, 0.58);
-        let lo_l = (hi_l - 0.08).max(0.32);
+        let hi_l = primary_seed.l.clamp(0.42, 0.56);
+        let lo_l = (hi_l - 0.08).max(0.28);
         (
-            hex(Lch {
+            Lch {
                 l: hi_l,
                 c: p_c,
                 h: primary_seed.h,
-            }),
-            hex(Lch {
+            },
+            Lch {
                 l: lo_l,
                 c: p_c,
                 h: primary_seed.h,
-            }),
+            },
         )
     };
+    let (accent_hi, accent_lo) = solve_gradient_for_fg(
+        accent_hi_lch,
+        accent_lo_lch,
+        &accent_fg,
+        &surface,
+        4.55,
+        0.09,
+    );
 
     let (accent_ink, _) = solve_ink(
         Lch {
@@ -752,54 +843,46 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
                 dark,
             );
             let fg_on = solve_on_fill(&ink, &surface, seed, 4.55);
-            let (hi, lo) = if dark {
+            let (hi_lch, lo_lch) = if dark {
                 (
-                    hex(Lch {
+                    Lch {
                         l: dark_hi_l,
                         c: sc.max(0.18),
                         h: seed.h,
-                    }),
-                    hex(Lch {
+                    },
+                    Lch {
                         l: dark_lo_l,
                         c: sc.max(0.18),
                         h: seed.h,
-                    }),
-                )
-            } else if (45.0..=110.0).contains(&seed.h) {
-                // Keep golden/amber warning fills luminous on light themes (never muddy brown!).
-                (
-                    hex(Lch {
-                        l: 0.78,
-                        c: sc.max(0.17),
-                        h: seed.h,
-                    }),
-                    hex(Lch {
-                        l: 0.68,
-                        c: sc.max(0.17),
-                        h: seed.h,
-                    }),
+                    },
                 )
             } else {
                 (
-                    hex(Lch {
+                    Lch {
                         l: 0.52,
-                        c: sc,
+                        c: sc.max(0.16),
                         h: seed.h,
-                    }),
-                    hex(Lch {
+                    },
+                    Lch {
                         l: 0.44,
-                        c: sc,
+                        c: sc.max(0.16),
                         h: seed.h,
-                    }),
+                    },
                 )
             };
-            let _ = solve_on_fill(&hi, &surface, seed, 4.55);
+            let (hi, lo, danger_fill_fg) = if name == "danger" {
+                let (h, l, dfg) = solve_gradient_fg(hi_lch, lo_lch, &surface, seed, 4.55);
+                (h, l, Some(dfg))
+            } else {
+                let (h, l) = solve_gradient_for_fg(hi_lch, lo_lch, &fg_on, &surface, 4.55, 0.09);
+                (h, l, None)
+            };
             put(name, ink.clone());
             put(&format!("{name}-fg"), fg_on.clone());
             put(&format!("{name}-hi"), hi);
             put(&format!("{name}-lo"), lo);
-            if name == "danger" {
-                put("danger-fill-fg", solve_on_fill(&ink, &surface, seed, 4.55));
+            if let Some(dfg) = danger_fill_fg {
+                put("danger-fill-fg", dfg);
             }
             put(
                 &format!("{name}-surface"),
@@ -849,13 +932,31 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     emit_metal("silver", 0.45, 0.86, 0.018, 252.0);
     emit_metal("bronze", 0.46, 0.76, 0.11, 52.0);
 
-    // Vivid fill roles for bars, badges and boss health (kept luminous in both
-    // dark and light themes so gold/boss fills never turn muddy brown).
-    put("gold-fill", "#f5b82e".to_owned());
+    // Vivid theme-harmonized fill roles for bars, badges and boss health.
+    let gold_fill = hex(Lch {
+        l: 0.80,
+        c: (0.17 * accent_boost).clamp(0.14, 0.22),
+        h: 82.0,
+    });
+    put("gold-fill", gold_fill);
 
-    put("boss-hi", "#e11d38".into());
-    put("boss-lo", "#9f1239".into());
-    put("boss-fill-fg", "#ffffff".into());
+    let boss_c = (danger_seed.c * accent_boost).clamp(0.18, 0.26);
+    let boss_hi = hex(Lch {
+        l: 0.56,
+        c: boss_c,
+        h: danger_seed.h,
+    });
+    let boss_lo = hex(Lch {
+        l: 0.42,
+        c: boss_c,
+        h: danger_seed.h,
+    });
+    put("boss-hi", boss_hi.clone());
+    put("boss-lo", boss_lo);
+    put(
+        "boss-fill-fg",
+        solve_on_fill(&boss_hi, &surface, danger_seed, 4.55),
+    );
 
     // 6. Rarity & game resource roles.
     let xp_lch = Lch {
@@ -897,8 +998,61 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     put("legendary-fg", warn_fg_col);
     put("mythic", danger_col);
     put("mythic-fg", danger_fg_col);
-    put("health", if dark { "#127534" } else { "#116932" }.into());
-    put("mana", if dark { "#1e64c8" } else { "#025482" }.into());
+    let health_c = (success_seed.c * accent_boost).clamp(0.14, 0.24);
+    put(
+        "health",
+        hex(Lch {
+            l: if dark { 0.54 } else { 0.48 },
+            c: health_c,
+            h: success_seed.h,
+        }),
+    );
+    put(
+        "health-hi",
+        hex(Lch {
+            l: 0.64,
+            c: health_c,
+            h: success_seed.h,
+        }),
+    );
+    put(
+        "health-lo",
+        hex(Lch {
+            l: 0.44,
+            c: health_c,
+            h: success_seed.h,
+        }),
+    );
+    let mana_h = if (210.0..=275.0).contains(&info_seed.h) {
+        info_seed.h
+    } else {
+        252.0
+    };
+    let mana_c = (info_seed.c * accent_boost).clamp(0.15, 0.24);
+    put(
+        "mana",
+        hex(Lch {
+            l: if dark { 0.54 } else { 0.46 },
+            c: mana_c,
+            h: mana_h,
+        }),
+    );
+    put(
+        "mana-hi",
+        hex(Lch {
+            l: 0.66,
+            c: mana_c,
+            h: mana_h,
+        }),
+    );
+    put(
+        "mana-lo",
+        hex(Lch {
+            l: 0.44,
+            c: mana_c,
+            h: mana_h,
+        }),
+    );
 
     // 7. Okabe-Ito 8-team colour-vision-safe palette (replaces 1,400-char CSS clamp hacks!).
     const OKABE_HUES: [f32; 6] = [256.0, 28.0, 174.0, 74.0, 304.0, 344.0];
@@ -956,8 +1110,56 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     put("team7", t7);
     put("team8", t8);
 
-    // 8. Combat HUD roles (luminous fills + contrast-verified `-ink` & `-fg` pairs).
-    let _ = hud_seed;
+    // 8. Combat HUD roles (driven by `hud_seed` + luminous fills + contrast-verified `-ink` & `-fg` pairs).
+    let hud_c = (hud_seed.c * accent_boost).clamp(0.06, 0.28);
+    let hud_accent = hex(Lch {
+        l: if dark {
+            hud_seed.l.clamp(0.68, 0.84)
+        } else {
+            hud_seed.l.clamp(0.42, 0.56)
+        },
+        c: hud_c,
+        h: hud_seed.h,
+    });
+    let hud_accent_lch = lch(&hud_accent).unwrap_or(hud_seed);
+    let hud_accent_fg = solve_on_fill(&hud_accent, &surface, hud_accent_lch, 4.55);
+    let (hud_accent_ink, _) = solve_ink(
+        Lch {
+            l: if dark { 0.78 } else { 0.40 },
+            c: hud_c,
+            h: hud_seed.h,
+        },
+        &grounds,
+        4.6,
+        dark,
+    );
+    put("hud-accent", hud_accent.clone());
+    put("hud-accent-fg", hud_accent_fg);
+    put(
+        "hud-accent-hi",
+        hex(Lch {
+            l: (hud_accent_lch.l + 0.08).clamp(0.25, 0.94),
+            c: hud_c,
+            h: hud_seed.h,
+        }),
+    );
+    put(
+        "hud-accent-lo",
+        hex(Lch {
+            l: (hud_accent_lch.l - 0.10).clamp(0.20, 0.84),
+            c: hud_c,
+            h: hud_seed.h,
+        }),
+    );
+    put("hud-accent-ink", hud_accent_ink);
+    put(
+        "hud-accent-surface",
+        with_alpha(&hud_accent, if dark { 0.20 } else { 0.14 }),
+    );
+    put(
+        "hud-accent-border",
+        with_alpha(&hud_accent, if dark { 0.48 } else { 0.38 }),
+    );
 
     let hud_roles = [
         ("foe", "#ff4d5e"),
@@ -978,7 +1180,10 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     put("critical", "#dc2638".into());
     put("critical-fg", "#ffffff".into());
     put("minimap", n_alpha(0.18, 0.8, 0.62));
-    put("minimap-edge", "#ffffff1f".into());
+    put(
+        "minimap-edge",
+        with_alpha(&hud_accent, if dark { 0.24 } else { 0.22 }),
+    );
     put("slot-selected-edge", with_alpha(&accent, 0.82));
 
     // 9. Stage roles (cinematic dark backdrops over live scenes).
@@ -990,31 +1195,139 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     put("stage-muted", n_at(0.81, 0.35));
     put("stage-danger", "#ff858d".into());
 
-    // 10. Emitted FX, toned game icons, and rhythm chart tiers.
+    // 10. Emitted FX (HDR-ready luminous OKLCH), theme-harmonized toned game icons, and rhythm chart tiers.
+    let icon_c = |base: f32| (base * accent_boost).clamp(0.06, 0.24);
+    put(
+        "icon-gold",
+        hex(Lch {
+            l: 0.81,
+            c: icon_c(0.15),
+            h: 82.0,
+        }),
+    );
+    put(
+        "icon-red",
+        hex(Lch {
+            l: 0.56,
+            c: icon_c(0.19),
+            h: danger_seed.h,
+        }),
+    );
+    put(
+        "icon-blue",
+        hex(Lch {
+            l: 0.62,
+            c: icon_c(0.15),
+            h: mana_h,
+        }),
+    );
+    put(
+        "icon-green",
+        hex(Lch {
+            l: 0.68,
+            c: icon_c(0.16),
+            h: success_seed.h,
+        }),
+    );
+    put(
+        "icon-purple",
+        hex(Lch {
+            l: 0.60,
+            c: icon_c(0.17),
+            h: xp_lch.h,
+        }),
+    );
+    put(
+        "icon-orange",
+        hex(Lch {
+            l: 0.70,
+            c: icon_c(0.16),
+            h: warn_seed.h,
+        }),
+    );
+    put("icon-steel", n_at(0.73, 0.35));
+    put(
+        "icon-wood",
+        hex(Lch {
+            l: 0.52,
+            c: icon_c(0.09),
+            h: 52.0,
+        }),
+    );
+    put(
+        "icon-glass",
+        hex(Lch {
+            l: 0.90,
+            c: 0.024,
+            h: info_seed.h,
+        }),
+    );
+    put("icon-outline", n_at(0.10, 0.80));
+    put("icon-shadow", n_alpha(0.06, 0.80, 0.45));
+    put("icon-shade", n_alpha(0.08, 0.60, 0.28));
+    put("icon-gloss", "#ffffff38".into());
+    put("icon-mark", n_at(0.95, 0.30));
+
+    put(
+        "fx-gold",
+        hex(Lch {
+            l: 0.86,
+            c: (0.17 * accent_boost).clamp(0.14, 0.22),
+            h: 84.0,
+        }),
+    );
+    put(
+        "fx-spark",
+        hex(Lch {
+            l: 0.95,
+            c: 0.07,
+            h: 92.0,
+        }),
+    );
+    put("fx-common", n_at(0.90, 0.28));
+    put(
+        "fx-uncommon",
+        hex(Lch {
+            l: 0.84,
+            c: (0.17 * accent_boost).clamp(0.14, 0.22),
+            h: success_seed.h,
+        }),
+    );
+    put(
+        "fx-rare",
+        hex(Lch {
+            l: 0.82,
+            c: (0.16 * accent_boost).clamp(0.13, 0.22),
+            h: info_seed.h,
+        }),
+    );
+    put(
+        "fx-epic",
+        hex(Lch {
+            l: 0.78,
+            c: (0.19 * accent_boost).clamp(0.15, 0.24),
+            h: xp_lch.h,
+        }),
+    );
+    put(
+        "fx-legendary",
+        hex(Lch {
+            l: 0.86,
+            c: (0.17 * accent_boost).clamp(0.14, 0.22),
+            h: warn_seed.h,
+        }),
+    );
+    put(
+        "fx-mythic",
+        hex(Lch {
+            l: 0.74,
+            c: (0.21 * accent_boost).clamp(0.16, 0.26),
+            h: danger_seed.h,
+        }),
+    );
+    put("fx-sheen", "#ffffffcc".into());
+
     for (k, v) in [
-        ("icon-gold", "#f2c24f"),
-        ("icon-red", "#d1343c"),
-        ("icon-blue", "#4a86d8"),
-        ("icon-green", "#5cb85a"),
-        ("icon-purple", "#9a5fd6"),
-        ("icon-orange", "#e0862f"),
-        ("icon-steel", "#a9a9ba"),
-        ("icon-wood", "#8a5a36"),
-        ("icon-glass", "#d9e4ea"),
-        ("icon-outline", "#050507"),
-        ("icon-shadow", "#00000073"),
-        ("icon-shade", "#00000047"),
-        ("icon-gloss", "#ffffff38"),
-        ("icon-mark", "#f4efe3"),
-        ("fx-gold", "#ffcf5a"),
-        ("fx-spark", "#fff2c4"),
-        ("fx-common", "#dce5f5"),
-        ("fx-uncommon", "#55e39a"),
-        ("fx-rare", "#55c8ff"),
-        ("fx-epic", "#de85ff"),
-        ("fx-legendary", "#ffcf5a"),
-        ("fx-mythic", "#ff648d"),
-        ("fx-sheen", "#ffffffcc"),
         ("chart-easy", "#15803d"),
         ("chart-normal", "#0369a1"),
         ("chart-hard", "#b45309"),
@@ -1288,5 +1601,83 @@ pub(super) fn solve_pairs(
             let fixed = solve_on_fill(&eff_fill, underlay, hint, 4.55);
             colors.insert(role, json!(fixed));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hud_seed_uncapped_neutral_chroma_and_harmonized_roles() {
+        let base = generate_palette(
+            &PaletteSpec {
+                primary: Some("#36f1ff".into()),
+                neutral: Some("#1c2cc8".into()),
+                hud: Some("#ff40a0".into()),
+                danger: Some("#ff2e4c".into()),
+                success: Some("#28d984".into()),
+                info: Some("#22aaff".into()),
+                variant: ColorVariant::Vibrant,
+                neutral_chroma: Some(0.24),
+                ..PaletteSpec::default()
+            },
+            true,
+        );
+        let alt_hud = generate_palette(
+            &PaletteSpec {
+                primary: Some("#36f1ff".into()),
+                neutral: Some("#1c2cc8".into()),
+                hud: Some("#38e870".into()),
+                danger: Some("#ff8822".into()),
+                success: Some("#88e022".into()),
+                info: Some("#5566ff".into()),
+                variant: ColorVariant::Vibrant,
+                neutral_chroma: Some(0.02),
+                ..PaletteSpec::default()
+            },
+            true,
+        );
+
+        // `hud` seed drives `hud-accent` and `minimap-edge` independently of `primary`.
+        let hud_a = base["hud-accent"].as_str().unwrap();
+        let hud_b = alt_hud["hud-accent"].as_str().unwrap();
+        assert_ne!(hud_a, hud_b);
+        assert_ne!(
+            base["minimap-edge"].as_str().unwrap(),
+            alt_hud["minimap-edge"].as_str().unwrap()
+        );
+        for key in [
+            "hud-accent",
+            "hud-accent-fg",
+            "hud-accent-hi",
+            "hud-accent-lo",
+            "hud-accent-ink",
+            "hud-accent-surface",
+            "hud-accent-border",
+            "health",
+            "health-hi",
+            "health-lo",
+            "mana",
+            "mana-hi",
+            "mana-lo",
+        ] {
+            assert!(base.contains_key(key), "missing palette key `{key}`");
+        }
+
+        // Uncapped neutralChroma > 0.14 yields visibly richer neutral surface chroma than 0.02.
+        let rich_c = lch(base["layer-2"].as_str().unwrap()).unwrap().c;
+        let low_c = lch(alt_hud["layer-2"].as_str().unwrap()).unwrap().c;
+        assert!(
+            rich_c > 0.14 && rich_c > low_c * 3.0,
+            "expected uncapped neutral surface chroma > 0.14 (got rich={rich_c}, low={low_c})"
+        );
+
+        // Game bar & icon & FX roles follow their theme seeds rather than static hexes.
+        assert_ne!(base["boss-hi"], alt_hud["boss-hi"]);
+        assert_ne!(base["health"], alt_hud["health"]);
+        assert_ne!(base["mana"], alt_hud["mana"]);
+        assert_ne!(base["icon-red"], alt_hud["icon-red"]);
+        assert_ne!(base["fx-mythic"], alt_hud["fx-mythic"]);
     }
 }

@@ -195,6 +195,9 @@ pub struct GlyphRun<'a> {
     /// Glyph ids and pen positions, CSS px from the box's top left (y the
     /// glyph's own baseline).
     pub glyphs: &'a [parley::layout::Glyph],
+    /// Source byte start offset in the laid-out text for each glyph in `glyphs`
+    /// (parallel slice; empty for synthetic discretionary hyphen runs).
+    pub glyph_bytes: &'a [u32],
     /// Its span's ink ([`Span::ink`]); 0 the paragraph's.
     pub ink: u16,
 }
@@ -221,8 +224,9 @@ pub struct Text {
     /// Laid out as columns ([`Style::vertical`]): every place it gives is
     /// its line layout's turned a quarter clockwise.
     vertical: bool,
-    /// Scratch for paint's glyphs and a run's location.
+    /// Scratch for paint's glyphs, source byte offsets, and a run's location.
     glyphs: Vec<parley::layout::Glyph>,
+    glyph_bytes: Vec<u32>,
     coords: Vec<i16>,
 }
 
@@ -533,57 +537,119 @@ impl Text {
         let (vertical, across) = (self.vertical, self.across());
         // `col`: in columns, the middle of the line's column from the box's
         // left.
-        let mut emit =
-            |run: parley::layout::GlyphRun<'_, u16>, x: f32, y: f32, col: f32, ink: Option<u16>| {
-                let r = run.run();
-                let Some(face) = fonts.face_of(r.font()) else {
-                    return;
-                };
-                // An upright glyph in a column: its advance centred across
-                // the column, and its em box (ascent over descent) centred
-                // in the stretch of the column its advance takes.
-                let m = r.font_metrics();
-                let rise = 0.5 * (m.ascent - m.descent);
-                self.glyphs.clear();
-                self.glyphs.extend(run.positioned_glyphs().map(|mut g| {
-                    g.x += x;
-                    if vertical {
-                        let half = 0.5 * g.advance;
-                        (g.x, g.y) = (col - half, g.x + half + rise);
-                    } else {
-                        g.y += y - top;
-                    }
-                    g
-                }));
-                self.coords.clear();
-                self.coords
-                    .extend(r.normalized_coords().iter().map(|c| c.to_bits()));
-                let synthesis = r.synthesis();
-                f(GlyphRun {
-                    face,
-                    index: r.font().index,
-                    size: r.font_size(),
-                    coords: &self.coords,
-                    embolden: synthesis.embolden(),
-                    skew: synthesis.skew(),
-                    baseline: if vertical {
-                        col
-                    } else {
-                        run.baseline() + y - top
-                    },
-                    glyphs: &self.glyphs,
-                    ink: ink.unwrap_or(run.style().brush),
-                });
+        let mut emit = |run: parley::layout::GlyphRun<'_, u16>,
+                        x: f32,
+                        y: f32,
+                        col: f32,
+                        ink: Option<u16>,
+                        map_bytes: bool| {
+            let r = run.run();
+            let Some(face) = fonts.face_of(r.font()) else {
+                return;
             };
+            // An upright glyph in a column: its advance centred across
+            // the column, and its em box (ascent over descent) centred
+            // in the stretch of the column its advance takes.
+            let m = r.font_metrics();
+            let rise = 0.5 * (m.ascent - m.descent);
+            self.glyphs.clear();
+            self.glyph_bytes.clear();
+            self.glyphs.extend(run.positioned_glyphs().map(|mut g| {
+                g.x += x;
+                if vertical {
+                    let half = 0.5 * g.advance;
+                    (g.x, g.y) = (col - half, g.x + half + rise);
+                } else {
+                    g.y += y - top;
+                }
+                g
+            }));
+            if map_bytes {
+                for cluster in r.visual_clusters() {
+                    let byte = cluster.text_range().start as u32;
+                    for _ in cluster.glyphs() {
+                        self.glyph_bytes.push(byte);
+                    }
+                }
+            }
+            self.coords.clear();
+            self.coords
+                .extend(r.normalized_coords().iter().map(|c| c.to_bits()));
+            let synthesis = r.synthesis();
+            f(GlyphRun {
+                face,
+                index: r.font().index,
+                size: r.font_size(),
+                coords: &self.coords,
+                embolden: synthesis.embolden(),
+                skew: synthesis.skew(),
+                baseline: if vertical {
+                    col
+                } else {
+                    run.baseline() + y - top
+                },
+                glyphs: &self.glyphs,
+                glyph_bytes: &self.glyph_bytes,
+                ink: ink.unwrap_or(run.style().brush),
+            });
+        };
+        let central_of = |face: FaceId, index: u32, raw_bits: &[i16]| {
+            let font = FontRef::from_index(fonts.file(face), index).ok()?;
+            let coords: Vec<skrifa::instance::NormalizedCoord> = raw_bits
+                .iter()
+                .map(|&c| skrifa::instance::NormalizedCoord::from_bits(c))
+                .collect();
+            Some(crate::baselines::face_baselines(&font, LocationRef::new(&coords)).central)
+        };
         for line in self.layout.lines() {
             let m = line.metrics();
             let col = across - (0.5 * (m.block_min_coord + m.block_max_coord) - top);
+            // Multi-script baseline harmonization via OpenType `BASE` (`face_baselines`):
+            // lazily align fallback faces' central baseline to the line's primary face.
+            let mut primary_face: Option<(FaceId, u32)> = None;
+            let mut primary_central: Option<f32> = None;
+            let mut primary_coords: Vec<i16> = Vec::new();
             // A hyphen a break adds is drawn in the ink of the text it ends.
             let mut last = 0;
             for item in line.items() {
                 if let PositionedLayoutItem::GlyphRun(run) = item {
                     last = run.style().brush;
-                    emit(run, 0., 0., col, None);
+                    let r = run.run();
+                    let mut base_shift = 0.0f32;
+                    if !vertical && let Some(face) = fonts.face_of(r.font()) {
+                        let key = (face, r.font().index);
+                        match primary_face {
+                            None => {
+                                primary_face = Some(key);
+                                primary_coords.clear();
+                                primary_coords
+                                    .extend(r.normalized_coords().iter().map(|c| c.to_bits()));
+                            }
+                            Some(p_key) if p_key != key => {
+                                let p_central = match primary_central {
+                                    Some(c) => Some(c),
+                                    None => {
+                                        let c = central_of(p_key.0, p_key.1, &primary_coords);
+                                        primary_central = c;
+                                        c
+                                    }
+                                };
+                                let run_bits: Vec<i16> =
+                                    r.normalized_coords().iter().map(|c| c.to_bits()).collect();
+                                if let (Some(pc), Some(rc)) =
+                                    (p_central, central_of(face, r.font().index, &run_bits))
+                                {
+                                    let diff = rc - pc;
+                                    if diff.abs() > 0.02 {
+                                        let sz = r.font_size();
+                                        base_shift = (diff * sz).clamp(-0.25 * sz, 0.25 * sz);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    emit(run, 0., base_shift, col, None, true);
                 }
             }
             if let (Some(x), Some(hyphen)) = (line.discretionary_offset(), &self.hyphen) {
@@ -591,7 +657,7 @@ impl Text {
                     let y = line.metrics().baseline - ending.metrics().baseline;
                     for item in ending.items() {
                         if let PositionedLayoutItem::GlyphRun(run) = item {
-                            emit(run, x, y, col, Some(last));
+                            emit(run, x, y, col, Some(last), false);
                         }
                     }
                 }

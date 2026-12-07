@@ -450,6 +450,8 @@ impl Effect {
                                 sound: *sound,
                                 volume: volume * vfx.amount(element, &params),
                                 pitch: playback_rate,
+                                pan: 0.0,
+                                lowpass: 0.0,
                             });
                         }
                     }

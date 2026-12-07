@@ -413,7 +413,20 @@ fn frame_here(
     // [startMs, ms, low, high] pulses: the web shell rumbles the pad and
     // vibrates the phone; a native host rumbles its pad.
     let haptics = haptics_played(eng);
+    let mut bridged_rumble: Vec<[f64; 4]> = Vec::new();
     if !haptics.is_empty() {
+        if super::api::is_gamepad_active(eng) {
+            for pattern in &haptics {
+                if let Some(&[_, ms, low, high]) = pattern
+                    .iter()
+                    .max_by(|a, b| a[2].max(a[3]).total_cmp(&b[2].max(b[3])))
+                    && ms > 0.0
+                    && (low > 0.0 || high > 0.0)
+                {
+                    bridged_rumble.push([-1.0, f64::from(low), f64::from(high), f64::from(ms)]);
+                }
+            }
+        }
         answer.haptics = Some(
             haptics
                 .into_iter()
@@ -421,9 +434,11 @@ fn frame_here(
                 .collect(),
         );
     }
-    // `rumble`: what og.input.rumble asked for since the last frame, each
-    // [pad, low, high, ms] (pad -1: every connected pad): output only.
-    let rumble = super::api::rumble_played(eng);
+    // `rumble`: what og.input.rumble asked for since the last frame (plus
+    // bridged UI haptics when a gamepad is active), each [pad, low, high, ms]
+    // (pad -1: every connected pad): output only.
+    let mut rumble = super::api::rumble_played(eng);
+    rumble.extend(bridged_rumble);
     if !rumble.is_empty() {
         answer.rumble = Some(rumble.into_iter().map(Vec::from).collect());
     }

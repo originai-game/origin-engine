@@ -41,6 +41,10 @@ pub struct Look {
     pub shadow_count: u8,
     /// The outline's width (`-webkit-text-stroke`), CSS px; 0 none.
     pub stroke: f32,
+    /// Secondary outer outline (`text-stroke-outer-*`) painted behind `stroke`, CSS px; 0 none.
+    pub outer_stroke: f32,
+    /// Integer pixel-art font grid (`0` = smooth AA, `> 0` = pixel-cell grid per em).
+    pub pixel_grid: u8,
     /// The text colour a colour glyph's foreground takes, sRGB.
     pub ink: [f32; 3],
 }
@@ -258,14 +262,28 @@ pub struct Leaf {
     pub fill: Vec<PaintQuad>,
     /// Each fill quad's ink ([`RichSpan::ink`]; 0 the leaf's own).
     pub fill_ink: Vec<u16>,
+    /// Each fill quad's Unicode scalar character index in the laid-out text.
+    pub fill_char: Vec<u32>,
     /// The stretches of each line in one ink (og-text's `Text::inks`): a
     /// span's decoration lines lie along them.
     pub inks: Vec<(u16, [f32; 3])>,
     /// Its inline boxes as painted: id and rectangle from its top left.
     pub boxes: Vec<(u32, [f32; 4])>,
+    /// Inline box id -> Unicode scalar character index in the laid-out text.
+    pub box_chars: Vec<(u32, u32)>,
+    /// Total Unicode scalar characters in the laid-out text.
+    pub total_chars: u32,
     pub stroke: Vec<PaintQuad>,
+    /// `(char_index, span_ink)` parallel to `stroke`.
+    pub stroke_meta: Vec<(u32, u16)>,
+    /// Secondary outer outline quads painted behind `stroke`.
+    pub outer_stroke: Vec<PaintQuad>,
+    /// `(char_index, span_ink)` parallel to `outer_stroke`.
+    pub outer_stroke_meta: Vec<(u32, u16)>,
     /// One list per blur of [`Look::blurs`], in its order.
     pub shadow: Vec<Vec<PaintQuad>>,
+    /// `(char_index, span_ink)` parallel to each `shadow[j]`.
+    pub shadow_meta: Vec<Vec<(u32, u16)>>,
     /// The atlas plots the quads read, and how many times each had been
     /// emptied when they were made ([`Atlas::emptied`]).
     plots: Vec<u32>,
@@ -578,6 +596,8 @@ pub struct Texts {
     empty_cache: Option<(EmptyLineKey, f32)>,
     /// 512-entry LRU cache sharing shaped `Text` across identical short leaves.
     short_shapes: ShortShapeCache,
+    /// Reused scratch map from UTF-8 byte offset -> Unicode scalar char index (non-ASCII only).
+    byte_to_char: Vec<(u32, u32)>,
 }
 
 impl Default for Texts {
@@ -595,6 +615,7 @@ impl Default for Texts {
             empty_scratch: Text::default(),
             empty_cache: None,
             short_shapes: ShortShapeCache::default(),
+            byte_to_char: Vec::new(),
         }
     }
 }
@@ -1243,6 +1264,72 @@ impl Texts {
         })
     }
 
+    /// Leaf `id`'s skip-ink underline x-intervals on the line at baseline `base`
+    /// (CSS px from leaf left), skipping CJK runs per CSS Text Decoration 4 §2.10.4.
+    pub fn underline_gaps(
+        &mut self,
+        fonts: &Collection,
+        id: Id,
+        base: f32,
+        top: f32,
+        bottom: f32,
+        gap: f32,
+    ) -> Vec<(f32, f32)> {
+        let Some(leaf) = self
+            .leaves
+            .get_mut(id as usize)
+            .and_then(Option::as_deref_mut)
+        else {
+            return Vec::new();
+        };
+        let Leaf {
+            layout,
+            text,
+            shaped_text,
+            ..
+        } = leaf;
+        let drawn = if shaped_text.is_empty() {
+            text.as_str()
+        } else {
+            shaped_text.as_str()
+        };
+        let cjk_laid = {
+            let laid = layout.laid(drawn);
+            has_cjk(laid).then(|| laid.to_owned())
+        };
+        let mut out: Vec<(f32, f32)> = Vec::new();
+        layout.runs(fonts, |run| {
+            if (run.baseline - base).abs() > 4.0 {
+                return;
+            }
+            if let Some(laid) = &cjk_laid
+                && !run.glyph_bytes.is_empty()
+            {
+                let min_b = run.glyph_bytes.iter().copied().min().unwrap_or(0) as usize;
+                let max_b = run.glyph_bytes.iter().copied().max().unwrap_or(0) as usize;
+                let end_b = laid
+                    .get(max_b..)
+                    .and_then(|s| s.chars().next())
+                    .map_or(max_b, |c| (max_b + c.len_utf8()).min(laid.len()));
+                if let Some(slice) = laid.get(min_b..end_b)
+                    && has_cjk(slice)
+                {
+                    return;
+                }
+            }
+            out.extend(og_text::ink::ink_gaps(fonts, &run, top, bottom, gap));
+        });
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut merged: Vec<(f32, f32)> = Vec::with_capacity(out.len());
+        for (l, r) in out {
+            match merged.last_mut() {
+                Some(last) if l <= last.1 => last.1 = last.1.max(r),
+                _ => merged.push((l, r)),
+            }
+        }
+        merged
+    }
+
     /// Leaf `id` laid out in a box `width` wide and its glyphs made into
     /// quads as `look` draws them, unless it holds them already. Marks the
     /// atlas plots its quads read used this frame. A character no face
@@ -1289,11 +1376,18 @@ impl Texts {
         painted.look.ink = look.ink;
         leaf.fill.clear();
         leaf.fill_ink.clear();
+        leaf.fill_char.clear();
         leaf.inks.clear();
         leaf.boxes.clear();
+        leaf.box_chars.clear();
         leaf.stroke.clear();
+        leaf.stroke_meta.clear();
+        leaf.outer_stroke.clear();
+        leaf.outer_stroke_meta.clear();
         leaf.shadow.iter_mut().for_each(Vec::clear);
         leaf.shadow.resize_with(look.blurs().len(), Vec::new);
+        leaf.shadow_meta.iter_mut().for_each(Vec::clear);
+        leaf.shadow_meta.resize_with(look.blurs().len(), Vec::new);
         leaf.plots.clear();
         leaf.emptied.clear();
         leaf.lines.clear();
@@ -1306,10 +1400,19 @@ impl Texts {
             layout,
             text: shaped,
             shaped_text,
+            raw_to_shaped,
+            rich,
             fill,
             fill_ink,
+            fill_char,
+            box_chars,
+            total_chars,
             stroke,
+            stroke_meta,
+            outer_stroke,
+            outer_stroke_meta,
             shadow,
+            shadow_meta,
             plots,
             emptied,
             incomplete,
@@ -1324,6 +1427,41 @@ impl Texts {
             shaped_text.as_str()
         };
         let laid = layout.laid(drawn);
+        // Map UTF-8 byte offsets in `laid` -> Unicode scalar character indices
+        // (zero-alloc ASCII fast path; reused scratch buffer for UTF-8).
+        let is_ascii = laid.is_ascii();
+        let byte_to_char = &mut self.byte_to_char;
+        byte_to_char.clear();
+        let char_count = if is_ascii {
+            laid.len() as u32
+        } else {
+            let mut n = 0u32;
+            for (b, _) in laid.char_indices() {
+                byte_to_char.push((b as u32, n));
+                n += 1;
+            }
+            n
+        };
+        *total_chars = char_count;
+        let char_of_byte = |byte: u32| -> u32 {
+            if is_ascii {
+                return byte.min(char_count);
+            }
+            match byte_to_char.binary_search_by_key(&byte, |&(b, _)| b) {
+                Ok(i) => byte_to_char[i].1,
+                Err(0) => 0,
+                Err(i) => byte_to_char[i - 1].1,
+            }
+        };
+        for b in &rich.boxes {
+            let shaped_at = map_raw_to_shaped(raw_to_shaped, b.at as usize) as u32;
+            let ci = if (shaped_at as usize) >= laid.len() {
+                char_count
+            } else {
+                char_of_byte(shaped_at)
+            };
+            box_chars.push((b.id, ci));
+        }
         layout.lines(|at, range| {
             lines.push(at);
             line_text.push_str(laid[range].trim_end_matches(['\n', '\r']));
@@ -1338,17 +1476,31 @@ impl Texts {
         let strikes = &mut self.strikes;
         let fonts = &*fonts;
         layout.runs(fonts, |run| {
-            let strike = strikes.strike(atlas, &run, scale, !look.field);
-            let field = look.field || strike.size() > FIELD_OVER;
+            let strike = strikes.strike_pixel(atlas, &run, scale, !look.field, look.pixel_grid);
+            let field = (look.field || strike.size() > FIELD_OVER) && look.pixel_grid == 0;
             // Field pixels to CSS px, and what a field's edge moves out by
             // for a bold the face lacks.
             let em = run.size / og_text::sdf::EM_PX;
             let bold = 0.5 * strike.embolden() / scale;
-            for g in run.glyphs {
-                // The pen on the device grid: whole pixels at scale 1, a
-                // quarter of one above it; the baseline on a whole pixel.
-                let x = g.x * scale;
-                let (pen, bin) = if (scale - 1.0).abs() < 1e-3 {
+            let mut last_char = 0u32;
+            for (gi, g) in run.glyphs.iter().enumerate() {
+                let char_idx = if let Some(&byte) = run.glyph_bytes.get(gi) {
+                    let ci = char_of_byte(byte);
+                    last_char = ci;
+                    ci
+                } else {
+                    last_char
+                };
+                // The pen on the device grid: snapped to integer pixel-font cells when
+                // `pixel_grid > 0`, whole pixels at scale 1, or quarter-pixel bins above.
+                let gx = if look.pixel_grid > 0 {
+                    let sz = run.size.max(1.0);
+                    og_text::glyphs::snap_to_grid(g.x / sz, u32::from(look.pixel_grid)) * sz
+                } else {
+                    g.x
+                };
+                let x = gx * scale;
+                let (pen, bin) = if look.pixel_grid > 0 || (scale - 1.0).abs() < 1e-3 {
                     (x.round(), 0u8)
                 } else {
                     let q = (x * 4.0 + 0.5).floor();
@@ -1357,21 +1509,22 @@ impl Texts {
                 };
                 let base = (g.y * scale).round();
                 let stroke_form = (look.stroke > 0.0).then_some(Form::Stroke(look.stroke * scale));
+                let outer_stroke_form = (look.outer_stroke > 0.0)
+                    .then_some(Form::Stroke((look.stroke + look.outer_stroke) * scale));
                 let shadow_forms = look
                     .blurs()
                     .iter()
                     .enumerate()
-                    .map(|(j, &r)| (Some(Form::Shadow(r.max(0.0) * scale)), 2 + j));
-                let forms = [(Some(Form::Fill), 0usize), (stroke_form, 1)]
-                    .into_iter()
-                    .chain(shadow_forms);
+                    .map(|(j, &r)| (Some(Form::Shadow(r.max(0.0) * scale)), 3 + j));
+                let forms = [
+                    (Some(Form::Fill), 0usize),
+                    (stroke_form, 1),
+                    (outer_stroke_form, 2),
+                ]
+                .into_iter()
+                .chain(shadow_forms);
                 for (form, list) in forms {
                     let Some(form) = form else { continue };
-                    let quads = match list {
-                        0 => &mut *fill,
-                        1 => &mut *stroke,
-                        j => &mut shadow[j - 2],
-                    };
                     let use_color = field
                         && matches!(form, Form::Fill)
                         && strikes.is_color(fonts, &strike, g.id);
@@ -1416,14 +1569,14 @@ impl Texts {
                             Some(s) => {
                                 slot = s;
                                 let rect = [
-                                    g.x + f32::from(s.left) * em,
+                                    gx + f32::from(s.left) * em,
                                     g.y - f32::from(s.top) * em,
                                     f32::from(s.width) * em,
                                     f32::from(s.height) * em,
                                 ];
                                 let (grow, blur) = match form {
                                     Form::Fill => (bold, 0.0),
-                                    Form::Stroke(_) => (bold + 0.5 * look.stroke, 0.0),
+                                    Form::Stroke(w) => (bold + 0.5 * (w / scale), 0.0),
                                     Form::Shadow(r) => (bold, r / scale),
                                 };
                                 // Expand MSDF/SDF draw quad in `ui_paint.wgsl` by
@@ -1451,7 +1604,7 @@ impl Texts {
                         emptied.push(atlas.emptied(slot.plot));
                     }
                     let (x0, y0) = (f32::from(slot.x), f32::from(slot.y));
-                    quads.push(PaintQuad {
+                    let quad = PaintQuad {
                         rect,
                         clip: [0.0; 4],
                         color: [0.0; 4],
@@ -1473,9 +1626,25 @@ impl Texts {
                         round: 0,
                         blend: 0,
                         alpha: 0,
-                    });
-                    if list == 0 {
-                        fill_ink.push(run.ink);
+                    };
+                    match list {
+                        0 => {
+                            fill.push(quad);
+                            fill_ink.push(run.ink);
+                            fill_char.push(char_idx);
+                        }
+                        1 => {
+                            stroke.push(quad);
+                            stroke_meta.push((char_idx, run.ink));
+                        }
+                        2 => {
+                            outer_stroke.push(quad);
+                            outer_stroke_meta.push((char_idx, run.ink));
+                        }
+                        j => {
+                            shadow[j - 3].push(quad);
+                            shadow_meta[j - 3].push((char_idx, run.ink));
+                        }
                     }
                 }
             }

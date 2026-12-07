@@ -33,6 +33,8 @@ pub(in crate::tree) struct Placed {
     pub(in crate::tree) shift: bool,
     /// The box its transform turns about.
     pub(in crate::tree) rect: [f32; 4],
+    /// Inherited or own CSS `perspective` `(distance, [cx, cy])` active for this transform.
+    pub(in crate::tree) persp: Option<(f32, [f32; 2])>,
     /// Its transform reaches into what it drew: it cuts its children
     /// under it, or it is in a group, whose layer its quads place.
     pub(in crate::tree) fixed: bool,
@@ -153,8 +155,9 @@ impl Tree {
             }
             shown.slot = if placed.group { 0 } else { placed.outer };
             self.shown[e] = shown;
+            let plane = el.anchored().and_then(|a| a.plane);
             let t = self.own_transform(e as u32, s);
-            let has_own = !t.is_identity() || el.has_direct_xf;
+            let has_own = !t.is_identity() || el.has_direct_xf || plane.is_some();
             if has_own != placed.own {
                 return false;
             }
@@ -165,7 +168,8 @@ impl Tree {
                     true => 0,
                     false => self.xfs[el.arena_parent as usize] as usize,
                 };
-                transforms[xf] = compose(&transforms[parent], &t, placed.rect, scale);
+                let base = plane.map_or(transforms[parent], |pl| pl.homography);
+                transforms[xf] = compose(&base, &t, placed.rect, scale, placed.persp);
             }
             // What its transform's move reaches: unless it was a move and
             // still is, and its box stays culled or not, it draws afresh.

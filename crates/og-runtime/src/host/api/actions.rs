@@ -529,6 +529,17 @@ pub fn og_input_rumble(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     })
 }
 
+/// Whether the player's last active input device is a gamepad.
+pub(crate) fn is_gamepad_active(eng: &Engine) -> bool {
+    let Some(shared) = eng.state.borrow().actions.clone() else {
+        return false;
+    };
+    matches!(
+        lock(&shared).device(),
+        Device::Xbox | Device::PlayStation | Device::Switch | Device::Gamepad
+    )
+}
+
 /// The rumbles the game asked for since the last frame answer, as the
 /// answer's `rumble`: `[pad, low, high, ms]` each (pad -1: every pad).
 pub(crate) fn rumble_played(eng: &Engine) -> Vec<[f64; 4]> {

@@ -17,3 +17,5 @@ mod design_tokens_test;
 mod frame_allocations;
 #[path = "../paint_tables.rs"]
 mod paint_tables;
+#[path = "../ui_invariants.rs"]
+mod ui_invariants;
