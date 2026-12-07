@@ -350,7 +350,7 @@ pub(super) fn append_scatters<'a>(
         let Some(layout) = scene.terrain_layout(terrain.terrain) else {
             continue;
         };
-        let cover_ground = crate::systems::cover::ground::ground_of(
+        let cover_ground = crate::fields::cover_ground::ground_of(
             &layout,
             &terrain.layers,
             og_cover::rules::Moisture::default(),
@@ -385,8 +385,8 @@ pub(super) fn append_scatters<'a>(
             continue;
         }
         let own = og_cover::grid::Area {
-            lo: crate::systems::cover::ground::units(lo_local, layout.size),
-            hi: crate::systems::cover::ground::units(hi_local, layout.size),
+            lo: crate::fields::cover_ground::units(lo_local, layout.size),
+            hi: crate::fields::cover_ground::units(hi_local, layout.size),
         };
         let margin = og_cover::grid::reach(&rules);
         let area = own.grown(margin.min(i32::MAX as u32) as i32);

@@ -24,6 +24,7 @@
 
 pub(crate) mod catch_up;
 pub(crate) mod cover_field;
+pub(crate) mod cover_ground;
 pub(crate) mod ground;
 pub(crate) mod scene_colliders;
 pub mod trample;

@@ -23,7 +23,7 @@ pub(crate) mod edits;
 pub(crate) mod field;
 pub(crate) mod field_inputs;
 pub(crate) mod field_mesh;
-pub(crate) mod ground;
+pub(crate) use crate::fields::cover_ground as ground;
 pub(crate) mod limits;
 pub(crate) mod place;
 pub(crate) mod scatter;
