@@ -28,9 +28,9 @@ import {
 import { bindHost, boundHost, type HostBinding } from "../src/runtime/host.ts";
 import { rt } from "../src/runtime/state.ts";
 import { encodeWire } from "../src/runtime/wire.ts";
-import { disposeRenderer, mount, readUiState, rendererFor } from "../src/ui/index.ts";
+import { disposeRenderer, ErrorBoundary, mount, readUiState, rendererFor, renderers, Show } from "../src/ui/index.ts";
 import { UiReactor } from "../src/ui/reactive.ts";
-import { bindProp, element, Renderer } from "../src/ui/rt.ts";
+import { bindProp, element, insert, Renderer } from "../src/ui/rt.ts";
 import { batch, createMemo, createRenderEffect, createRoot, createSignal } from "../src/ui/signals.ts";
 
 const EMPTY_REPLY = encodeUiPatchReply({ events: [], refusal: "", checkpoint: null });
@@ -337,5 +337,59 @@ describe("Track 2D UI & Text v2 contracts", () => {
     trigger.set(2);
     expect(ui.pending).toBe(false);
     stop();
+  });
+
+  it("ErrorBoundary fallback preserves 0-arg reactive children like Show", () => {
+    const worldId = 9106;
+    const { world, restore } = installMockHost(worldId);
+    const patches: ReturnType<typeof decodeUiPatch>[] = [];
+    renderers.set(
+      worldId,
+      new Renderer((bytes) => {
+        patches.push(decodeUiPatch(bytes));
+        return EMPTY_REPLY;
+      }, world),
+    );
+    const fbVisible = createSignal(false);
+    const unmount = mount(
+      world,
+      () =>
+        ErrorBoundary({
+          fallback: Show({
+            get when() {
+              return fbVisible();
+            },
+            children: () => {
+              const t = element("text");
+              insert(t, "FALLBACK READY");
+              return t;
+            },
+          }),
+          children: () => {
+            throw new Error("boom");
+          },
+        }),
+      {},
+    );
+    try {
+      const initialTexts = patches
+        .flatMap((p) => p.ops)
+        .filter((op) => op.op === "createText")
+        .map((op) => op.text);
+      expect(initialTexts).not.toContain("FALLBACK READY");
+
+      patches.length = 0;
+      fbVisible.set(true);
+      rendererFor(world).flush();
+      const toggledTexts = patches
+        .flatMap((p) => p.ops)
+        .filter((op) => op.op === "createText")
+        .map((op) => op.text);
+      expect(toggledTexts).toContain("FALLBACK READY");
+    } finally {
+      unmount();
+      disposeRenderer(worldId);
+      restore();
+    }
   });
 });

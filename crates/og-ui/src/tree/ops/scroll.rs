@@ -187,10 +187,20 @@ impl Tree {
             } else {
                 ""
             };
-            let cls = if p.content_class.is_empty() {
-                format!("@Layout.document{gutter_v}{gutter_h}")
+            let wants_horizontal = (!p.show_v && p.show_h)
+                || p.content_class.split_ascii_whitespace().any(|tok| {
+                    let base = tok.rsplit(':').next().unwrap_or(tok);
+                    matches!(base, "w-fit" | "w-max" | "flex-row" | "inline-flex")
+                });
+            let width_cls = if wants_horizontal {
+                " w-fit min-w-full"
             } else {
-                format!("@Layout.document{gutter_v}{gutter_h} {}", p.content_class)
+                ""
+            };
+            let cls = if p.content_class.is_empty() {
+                format!("@Layout.document{width_cls}{gutter_v}{gutter_h}")
+            } else {
+                format!("@Layout.document{width_cls}{gutter_v}{gutter_h} {}", p.content_class)
             };
             (p.doc, cls)
         }) else {

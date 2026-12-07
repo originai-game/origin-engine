@@ -199,7 +199,7 @@ export function ErrorBoundary(props: { fallback: UiChild | ((error: unknown, res
     const caught = err();
     if (caught !== null) {
       const fb = props.fallback;
-      return untrack(() => (typeof fb === "function" ? (fb as (e: unknown, r: () => void) => UiChild)(caught.caught, reset) : fb));
+      return untrack(() => (typeof fb === "function" && fb.length > 0 ? (fb as (e: unknown, r: () => void) => UiChild)(caught.caught, reset) : fb));
     }
     const content = catchError(() => {
       const content = props.children;

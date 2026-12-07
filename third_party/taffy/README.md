@@ -9,17 +9,22 @@ contains its licence. It is used through the workspace's
 
 Five changes; 3, 4 and 5 are marked `Origin Engine` in place.
 
-1. `src/compute/flexbox.rs`, `determine_container_main_size`.
+1. `src/compute/flexbox.rs`, `determine_container_main_size` and `determine_flex_base_size`.
 A container with no definite main size under definite available space
 (fit-content: a grid item with `justify-self: center`, an absolutely
 placed box) took the sum of its items' flex bases, so a `flex: 1 1 0`
 item counted as 0 and was squeezed to its min-content. A single-line
 container now takes its max-content size, which sums the items'
 max-content contributions whatever their basis (CSS Flexbox §9.9.1),
-capped by the available space and floored by the old sum. The
-max-content computation moved, unchanged, out of the `MinContent |
-MaxContent` arm into `intrinsic_main_size`, which both arms call. Upstream
-main has the same code (checked 2026-11-21).
+capped by the available space. For row containers (inline axis), the
+floor uses each item's minimum main size when `flex_shrink > 0` (so a
+shrinkable `flex-1 min-w-0` item wraps instead of forcing the row to
+its unwrapped max-content width); column containers remain floored by
+the hypothetical-size sum. `determine_flex_base_size` also checks
+`child.is_stretched(dir)` so `fit-content`/`min-content`/`max-content`
+cross sizes are not forced to stretch. The max-content computation
+moved, unchanged, out of the `MinContent | MaxContent` arm into
+`intrinsic_main_size`, which both arms call.
 
 2. CSS's `order` (Flexbox §5.4, Grid §8.5), which taffy 0.15.1 lacks:
 `Style::order` and `CoreStyle::order` (default 0). Flexbox lays its

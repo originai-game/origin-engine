@@ -128,7 +128,7 @@ export function HudDock(props: HudDockProps): UiChild {
   });
   const render = () => provide(HudDockContext, resolved, () => {
     const c = props.children;
-    return typeof c === "function" ? (c as (slot: Accessor<UiHudSlot>) => UiChild)(resolved) : c;
+    return typeof c === "function" && c.length > 0 ? (c as (slot: Accessor<UiHudSlot>) => UiChild)(resolved) : c;
   });
   const stage = useContext(HudStageContext);
   if (!stage) {

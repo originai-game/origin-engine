@@ -224,7 +224,7 @@ pub const SLOTS: &[(&str, &str)] = &[
     ("Layout.viewport", "flex-auto min-w-0 min-h-0"),
     (
         "Layout.document",
-        "flex-col flex-none w-fit min-w-full min-h-full",
+        "flex-col flex-none w-full min-h-full",
     ),
     ("Layout.text", "min-w-0 shrink"),
     ("Layout.overlay", "absolute inset-0"),

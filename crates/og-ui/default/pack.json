@@ -2504,7 +2504,7 @@
     "Layout.action.primary": "grow-[1.4]",
     "Layout.break": "basis-full",
     "Layout.content": "flex-none",
-    "Layout.document": "flex-col flex-none w-fit min-w-full min-h-full",
+    "Layout.document": "flex-col flex-none w-full min-h-full",
     "Layout.fill": "flex-1 min-w-0 min-h-0",
     "Layout.grid": "grid auto-rows-max",
     "Layout.inline": "flex-row flex-wrap items-center flex-none gap-sm",

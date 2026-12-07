@@ -1508,3 +1508,177 @@ fn r1_engine_frame_box_model_contracts() {
         }
     }
 }
+
+/// Regression invariant for `narrative-ui-journal.png` mid-word text clipping:
+/// A `flex-row` card containing a fixed thumbnail and a `flex-1 min-w-0` text column
+/// inside a vertical `<Scroll>` must clamp to the scroll viewport width and wrap long
+/// prose onto multiple lines rather than expanding to unwrapped max-content width.
+#[test]
+fn inv7_scroll_flex_row_text_wraps_inside_viewport() {
+    let pack = Pack::new(&[Layer::default_pack()]);
+    let mut classes = Classes::from_compiled(&pack.compiled_theme(false));
+    classes.set_variants(pack.variants().clone());
+    let mut tree = Tree::new();
+    tree.resize(360.0, 240.0);
+    tree.set_resolver(Box::new(ClassesResolver::new(
+        classes,
+        Env {
+            window: [360.0, 240.0],
+            ..Env::default()
+        },
+    )));
+    tree.apply(&[
+        // Case A: Vertical <Scroll> containing a flex-row card with fixed thumbnail + flex-1 min-w-0 prose.
+        UiOp::Create(UiCreateOp {
+            id: 1,
+            tag: UiHostTag::Scroll,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 1,
+            text: "w-[360px] h-[200px]".into(),
+        }),
+        UiOp::SetProp(og_api::wire::UiPropOp {
+            id: 1,
+            name: "contentClass".into(),
+            value: "flex-col gap-y-2 p-3".into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 2,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 2,
+            text: "flex-row items-start gap-x-3 p-2.5".into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 3,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 3,
+            text: "size-11 shrink-0".into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 4,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 4,
+            text: "flex-1 min-w-0 flex-col".into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 5,
+            tag: UiHostTag::Text,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 5,
+            text: "text-sm".into(),
+        }),
+        UiOp::CreateText(UiTextOp {
+            id: 6,
+            text: "Amber iron-gall ink dried less than an hour ago beside the vaulted cipher index in the study.".into(),
+        }),
+        UiOp::Insert(UiInsertOp { parent: 5, child: 6, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 4, child: 5, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 2, child: 3, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 2, child: 4, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 1, child: 2, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 0, child: 1, before: u32::MAX }),
+        // Case B: Non-scroll w-fit wrapper constrained inside a 360px container (isolates Taffy flexbox fit-content bug).
+        UiOp::Create(UiCreateOp {
+            id: 10,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 10,
+            text: "w-[360px] flex-col".into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 11,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 11,
+            text: "w-fit min-w-full flex-col".into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 12,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 12,
+            text: "flex-row items-start gap-x-3 p-2.5".into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 13,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 13,
+            text: "size-11 shrink-0".into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 14,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 14,
+            text: "flex-1 min-w-0 flex-col".into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 15,
+            tag: UiHostTag::Text,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 15,
+            text: "text-sm".into(),
+        }),
+        UiOp::CreateText(UiTextOp {
+            id: 16,
+            text: "Amber iron-gall ink dried less than an hour ago beside the vaulted cipher index in the study.".into(),
+        }),
+        UiOp::Insert(UiInsertOp { parent: 15, child: 16, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 14, child: 15, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 12, child: 13, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 12, child: 14, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 11, child: 12, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 10, child: 11, before: u32::MAX }),
+        UiOp::Insert(UiInsertOp { parent: 0, child: 10, before: u32::MAX }),
+    ])
+    .unwrap();
+
+    let mut fonts = Collection::new();
+    let font_path = repo_root().join("templates/styles/shared/InstrumentSans-Regular.ttf");
+    let face = fonts
+        .add(std::sync::Arc::new(
+            std::fs::read(&font_path).expect("read test font"),
+        ))
+        .expect("register test font");
+    let family = format!("\"{}\"", fonts.family_name(face).expect("font family"));
+    fonts.set_generic(og_text::fonts::GenericFamily::SansSerif, &family);
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    tree.present(&mut fonts, &mut atlas, &icons);
+
+    let card = tree.op_box(2).expect("card bounds");
+    let text = tree.op_box(5).expect("text bounds");
+    assert!(
+        card[2] <= 360.0 + 0.5,
+        "Case A: card inside 360px vertical Scroll overflowed viewport width: card={card:?}, text={text:?}"
+    );
+    assert!(
+        text[3] > 32.0,
+        "Case A: long prose inside flex-1 min-w-0 column did not wrap to multiple lines: card={card:?}, text={text:?}"
+    );
+
+    let fit_card = tree.op_box(12).expect("fit card bounds");
+    let fit_text = tree.op_box(15).expect("fit text bounds");
+    assert!(
+        fit_card[2] <= 360.0 + 0.5,
+        "Case B: w-fit flex-row card overflowed 360px container: card={fit_card:?}, text={fit_text:?}"
+    );
+    assert!(
+        fit_text[3] > 32.0,
+        "Case B: long prose inside w-fit flex-row did not wrap: card={fit_card:?}, text={fit_text:?}"
+    );
+}

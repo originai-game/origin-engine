@@ -1010,11 +1010,7 @@ fn determine_flex_base_size(
                 dir,
                 ckd.cross(dir).maybe_clamp(transferred_min_size.cross(dir), transferred_max_size.cross(dir)),
             );
-            if child.align_self == AlignSelf::STRETCH
-                && !child.margin_is_auto.cross_start(constants.dir)
-                && !child.margin_is_auto.cross_end(constants.dir)
-                && ckd.cross(dir).is_none()
-            {
+            if child.is_stretched(constants.dir) && ckd.cross(dir).is_none() {
                 ckd.set_cross(dir, cross_axis_available_space.into_option());
                 // The cross size of a stretched item is definite if the container has a definite
                 // cross size (https://www.w3.org/TR/css-flexbox-1/#definite-sizes)
@@ -1504,12 +1500,45 @@ fn determine_container_main_size(
                 } else {
                     // Fit-content: the container's max-content size, which sums its items'
                     // max-content contributions whatever their flex basis, capped by the
-                    // available space (a `flex: 1 1 0` item counts at its content, not at 0),
-                    // and never below the sum of the items' hypothetical sizes.
+                    // available space (a `flex: 1 1 0` item counts at its content, not at 0).
+                    // For row containers (inline axis), shrinkable items (`flex_shrink > 0`)
+                    // can shrink down to their minimum main size rather than flooring the
+                    // container at their unwrapped MaxContent `flex_basis` sum.
+                    // For column containers (block axis), automatic height remains floored by `size`.
                     let max_content_space = available_space.with_main(dir, AvailableSpace::MaxContent);
                     let max_content_size = intrinsic_main_size(tree, max_content_space, lines, constants)
                         + main_content_box_inset;
-                    f32_max(size, f32_min(max_content_size, main_axis_available_space))
+                    let floor_size = if constants.is_row {
+                        let min_line_length: f32 = lines
+                            .iter()
+                            .map(|line| {
+                                let line_main_axis_gap = sum_axis_gaps(main_axis_gap, line.items.len());
+                                let total_min: f32 = line
+                                    .items
+                                    .iter()
+                                    .map(|child| {
+                                        if child.flex_shrink == 0.0 {
+                                            item_main_length(child)
+                                        } else {
+                                            let padding_border_sum =
+                                                (child.padding + child.border).main_axis_sum(constants.dir);
+                                            (child
+                                                .resolved_minimum_main_size
+                                                .maybe_max(child.min_size.main(constants.dir))
+                                                + child.margin.main_axis_sum(constants.dir))
+                                            .max(padding_border_sum)
+                                        }
+                                    })
+                                    .sum();
+                                total_min + line_main_axis_gap
+                            })
+                            .max_by(|a, b| a.total_cmp(b))
+                            .unwrap_or(0.0);
+                        min_line_length + main_content_box_inset
+                    } else {
+                        size
+                    };
+                    f32_max(floor_size, f32_min(max_content_size, main_axis_available_space))
                 }
             }
             AvailableSpace::MinContent if constants.is_wrap => {
