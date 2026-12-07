@@ -165,7 +165,7 @@ export interface BuildManifest {
   readonly lanes: { readonly glue: string; readonly wasm: string } | null;
   /**
    * A publish build's content-hashed names (docs/web-export.md
-   * §Content-hashed names): each file's own name to the name it is served
+   * §Output layout): each file's own name to the name it is served
    * by (`"game.js": "game.3f2a9c1e04b7.js"`); empty for a dev build.
    */
   readonly names: Readonly<Record<string, string>>;

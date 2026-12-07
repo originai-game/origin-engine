@@ -98,17 +98,17 @@ require_wasm() {
 # The crates that compile only for wasm32 type-checked there on one unified
 # wasm-test profile (sharing a single wasm32 target graph with wasm-build).
 step_wasm_check() {
-  skip_unchanged wasm-check "wasm-check" "$(bun scripts/gate/inputs.ts crates og-tests-web og-host-web og-render)" && return $SKIP
+  skip_unchanged wasm-check "wasm-check" "$(bun scripts/gate/inputs.ts crates og-tests-web og-host-web og-render og-jsx-wasm og-ui-preview)" && return $SKIP
   local profile="${OG_WASM_PROFILE:-$WASM_PROFILE_DEFAULT}" build_env
   build_env="$(bun "$OG_ROOT/scripts/build-env.ts" wasm)" || return 1
   eval "$build_env"
   case " ${OG_GATE_STEPS:-} " in
     *' wasm-build '*)
-      og_say "wasm check: og-tests-web ($WASM_TRIPLE, profile $profile; og-render checked by wasm-build)"
-      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-tests-web --lib || return 1 ;;
+      og_say "wasm check: og-tests-web + og-jsx-wasm + og-ui-preview ($WASM_TRIPLE, profile $profile; og-render checked by wasm-build)"
+      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-tests-web -p og-jsx-wasm -p og-ui-preview --lib || return 1 ;;
     *)
-      og_say "wasm check: og-render + og-tests-web ($WASM_TRIPLE, profile $profile)"
-      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-render -p og-tests-web --lib || return 1 ;;
+      og_say "wasm check: og-render + og-tests-web + og-jsx-wasm + og-ui-preview ($WASM_TRIPLE, profile $profile)"
+      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-render -p og-tests-web -p og-jsx-wasm -p og-ui-preview --lib || return 1 ;;
   esac
 }
 

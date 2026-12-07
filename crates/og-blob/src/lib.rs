@@ -11,7 +11,7 @@
 //! - [`Blob::parse`] validates the structure (magic, sizes, bounds,
 //!   alignment, names) and borrows the bytes; [`Blob::open`] also checks the
 //!   type, type hash and cook stamp a loader expects and refuses with the
-//!   path and both values on a mismatch (design §6).
+//!   path and both values on a mismatch (design §2.5).
 //!
 //! All integers are little-endian. The crate has no knowledge of what the
 //! sections mean; `og-cook` defines the asset blobs on top of it.

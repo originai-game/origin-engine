@@ -229,7 +229,7 @@ impl CommandInfo {
     }
 }
 
-/// The actions the engine ships: name, usage, doc (design §3.3, IDL
+/// The actions the engine ships: name, usage, doc (design §3.4, IDL
 /// `commands.CoreAction`, plus `help`).
 pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (

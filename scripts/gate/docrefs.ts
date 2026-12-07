@@ -78,7 +78,7 @@ for (const doc of docs) {
 // `docs/ci.md §Lanes`, `` `docs/ui.md` §3.3 ``, `[UI](ui.md) §3.2` (inside
 // docs/), `design §2.4`, `AGENTS.md §Ownership`, also split across comment lines.
 const DOCS = new Set(tracked.filter(p => /^docs\/[^/]+\.md$/.test(p)).map(p => p.slice(5, -3)));
-const cite = /(?<![\w/.-])((?:\.\.\/)*(?:docs\/)?[\w-]+)(\.md)?`?\)? ?§ ?([^§]*)/g;
+const cite = /(?<![\w/.-])((?:\.\.\/)*(?:docs\/)?[\w-]+)(\.md)?`?\)? ?§ ?(?=([^§]{0,120}))/g;
 const citing = git("grep", "-lI", "§", "--", ".", ":!third_party", ":!packages/engine/changelog.json").split("\n").filter(Boolean);
 for (const file of citing) {
   // Join comment continuation lines; lineAt maps an offset back to its line.

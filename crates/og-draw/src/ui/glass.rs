@@ -1,7 +1,7 @@
 //! Flat glass's presets (`docs/ui.md` §3.3): the three weights, their
 //! elevations, the scrim and the two fallbacks as [`UiMode::Backdrop`]s and
 //! tints, from the design language's material values (seeded from the
-//! platform's `docs/design-language.md` §Materials and its tokens; a style
+//! design language's material tokens; a style
 //! may use any other values through [`UiGlass`] itself).
 //!
 //! The material is clear and takes its colour from what passes under it:

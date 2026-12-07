@@ -102,7 +102,7 @@ export interface ShellConfig {
    * A publish build's content-hashed names: each file's own name to the
    * name it is served by (`"game.js": "game.3f2a9c1e04b7.js"`); a file it
    * does not name is served by its own name (docs/web-export.md
-   * §Content-hashed names).
+   * §Output layout).
    */
   readonly files: Readonly<Record<string, string>>;
   /**

@@ -107,7 +107,14 @@ prefix() {
       echo 'land: this branch fails quick on origin/main; draining the queue without it' >&2
     else
       k=$((hi - 1))
-      printf '%s %s\n' "${tips[$k]}" "$PWD/$(ls -td target/evidence/gate/runs/* | head -n 1)" > "$queue/failed/${theirs[$k]}"
+      local latest_run
+      latest_run="$(ls -td "${CARGO_TARGET_DIR:-target}"/evidence/gate/runs/* 2>/dev/null | head -n 1 || true)"
+      case "$latest_run" in
+        /*) ;;
+        "") latest_run="${CARGO_TARGET_DIR:-target}/evidence/gate/runs" ;;
+        *) latest_run="$PWD/$latest_run" ;;
+      esac
+      printf '%s %s\n' "${tips[$k]}" "$latest_run" > "$queue/failed/${theirs[$k]}"
       rm -f "${files[$k]}"
       settled="$settled ${files[$k]}"
       echo "land: ${theirs[$k]} fails quick on the stack; handed back to its owner"
@@ -163,9 +170,14 @@ TS
 # pushed change, else after rechecking the steps the rebase affected. Stops
 # when that recheck fails (prefix lands any passing part of a stack).
 push() {
-  local old remote
+  local old remote attempts=0 max_attempts="${OG_LAND_MAX_PUSH_RETRIES:-10}"
   remote="$(git rev-parse origin/main)"
   until git push origin "$head:refs/heads/main"; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -gt "$max_attempts" ]; then
+      echo "land: push still contended after $max_attempts retries; re-run scripts/land.sh" >&2
+      finish 1
+    fi
     # The push response may be lost; retry only when another writer moved main.
     git fetch origin main
     if git merge-base --is-ancestor "$head" origin/main; then

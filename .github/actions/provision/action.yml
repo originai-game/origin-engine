@@ -24,7 +24,7 @@ runs:
 
     # Debian trixie's packages: the build tools, Lavapipe (mesa-vulkan-drivers,
     # LLVM 19.1.7, the same Mesa as the og-lavapipe image the vulkan-cpu
-    # references are recorded in, docs/ci.md §CI), ALSA's headers for cpal
+    # references are recorded in, docs/ci.md §Reference frames), ALSA's headers for cpal
     # (alsa-sys), brotli for the size gate, procps for the gate's pgrep.
     - name: System packages
       shell: bash
