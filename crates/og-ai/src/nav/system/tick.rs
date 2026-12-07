@@ -131,21 +131,33 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
     let mut navs = lock(&sys.navs);
     navs.refresh_flows();
     let mut state = lock(&sys.state);
+    let State {
+        ref mut paths,
+        origin,
+        ref mut plan_cursor,
+        ref mut scratch,
+        ref mut mesh_scratch,
+    } = *state;
     // Drop the paths of agents that are gone.
     let alive: std::collections::BTreeSet<u64> =
         og_core::sort::set(rows.iter().map(|r| r.e.to_bits()));
-    state.paths.retain(|k, _| alive.contains(k));
-    // Positions for separation, bucketed by 2 m cells.
-    let cell = 2.0f32;
-    let mut buckets: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
-    for (i, r) in rows.iter().enumerate() {
-        let p = plane.to_plane(r.pos);
-        buckets
-            .entry(((p.x / cell).floor() as i32, (p.y / cell).floor() as i32))
-            .or_default()
-            .push(i);
-    }
+    paths.retain(|k, _| alive.contains(k));
     let positions: Vec<Vec2> = rows.iter().map(|r| plane.to_plane(r.pos)).collect();
+    // Positions for separation, bucketed by 2 m cells only when at least one
+    // agent uses separation steering.
+    let cell = 2.0f32;
+    let needs_separation = rows
+        .iter()
+        .any(|r| r.steer.is_some_and(|s| s.separation > 0.0));
+    let mut buckets: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
+    if needs_separation {
+        for (i, &p) in positions.iter().enumerate() {
+            buckets
+                .entry(((p.x / cell).floor() as i32, (p.y / cell).floor() as i32))
+                .or_default()
+                .push(i);
+        }
+    }
     // For crowd agents: every agent's start-of-tick velocity and an index
     // of their positions (G2-2's spatial hash: neighbours by distance, then
     // entity). Every crowd agent solves from this same state.
@@ -168,17 +180,15 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
     } else {
         None
     };
-    let mut scratch = Scratch::default();
-    let mut mesh_scratch = PathScratch::default();
     let mut budget = if desc.plans_per_tick == 0 {
         u32::MAX
     } else {
         desc.plans_per_tick
     };
-    // Round-robin planning pass starting from `state.plan_cursor` so no agent is
+    // Round-robin planning pass starting from `plan_cursor` so no agent is
     // starved when more than `plans_per_tick` agents request a repath at once.
     let n_rows = rows.len();
-    let start_cursor = (state.plan_cursor as usize) % n_rows;
+    let start_cursor = (*plan_cursor as usize) % n_rows;
     let mut next_cursor = start_cursor;
     let mut planned_this_tick = vec![false; n_rows];
     for step in 0..n_rows {
@@ -193,9 +203,9 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         if matches!(nav, Some(Nav::Flow { .. })) {
             continue;
         }
-        let k = navs.offset(agent.nav, state.origin);
+        let k = navs.offset(agent.nav, origin);
         let p2 = plane.to_plane(row.pos);
-        let ps = state.paths.entry(key).or_default();
+        let ps = paths.entry(key).or_default();
         if ps.traverse.is_some() {
             continue;
         }
@@ -234,8 +244,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                             agent.target - k,
                             &agent,
                             &filter,
-                            &mut scratch,
-                            &mut mesh_scratch,
+                            scratch,
+                            mesh_scratch,
                         );
                         p.corners
                             .iter_mut()
@@ -264,9 +274,10 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             ps.age += 1;
         }
     }
-    state.plan_cursor = next_cursor as u32;
+    *plan_cursor = next_cursor as u32;
     // Links reached this tick, in agent order (og.NavLinkReached).
     let mut reached: Vec<NavLinkReached> = Vec::new();
+    let mut others: Vec<Vec2> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         let Row {
             e,
@@ -285,9 +296,9 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         let mut desired = Vec2::ZERO;
         let mut new_pos = pos;
         // The nav data's frame: a point of it plus `k` is in the world's.
-        let k = navs.offset(agent.nav, state.origin);
+        let k = navs.offset(agent.nav, origin);
         let k2 = plane.to_plane(k);
-        let ps = state.paths.entry(key).or_default();
+        let ps = paths.entry(key).or_default();
         let nav = navs.get(agent.nav);
         // Part way across a link: the crossing goes on whatever the agent is
         // told, and nothing else moves it (the game, for a game crossing).
@@ -548,12 +559,17 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                 desired += steer::evade(p2, tp, tv, agent.speed, s.flee_radius) * s.evade_weight;
             }
             if s.separation > 0.0 {
-                let r = s.separation_radius.max(agent.radius * 2.0);
+                let raw_r = if s.separation_radius.is_finite() {
+                    s.separation_radius
+                } else {
+                    0.0
+                };
+                let r = raw_r.max(agent.radius * 2.0).min(32.0);
                 let (cx, cy) = ((p2.x / cell).floor() as i32, (p2.y / cell).floor() as i32);
-                let reachc = (r / cell).ceil() as i32;
-                let mut others = Vec::new();
-                for by in cy - reachc..=cy + reachc {
-                    for bx in cx - reachc..=cx + reachc {
+                let reachc = ((r / cell).ceil() as i32).clamp(0, 16);
+                others.clear();
+                for by in cy.saturating_sub(reachc)..=cy.saturating_add(reachc) {
+                    for bx in cx.saturating_sub(reachc)..=cx.saturating_add(reachc) {
                         if let Some(list) = buckets.get(&(bx, by)) {
                             for &j in list {
                                 if j != i {
@@ -563,7 +579,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                         }
                     }
                 }
-                desired += steer::separation(p2, others, r, agent.speed) * s.separation;
+                desired +=
+                    steer::separation(p2, others.iter().copied(), r, agent.speed) * s.separation;
             }
             if s.avoidance > 0.0
                 && let Some(ray) = &desc.raycast
@@ -702,4 +719,96 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod nav_perf_tests {
+    use super::*;
+    use crate::nav::grid::Grid;
+    use og_ecs::WorldDesc;
+
+    #[test]
+    fn nav_tick_100_agents_timing() {
+        let mut world = World::new(&WorldDesc::default()).expect("world");
+        world.register::<Transform>().expect("transform");
+        world.register::<NavAgent>().expect("nav agent");
+        let navs: SharedNavs = Arc::new(Mutex::new(Navs::default()));
+        let grid = Grid::new(256, 256, 1.0, Vec2::ZERO);
+        let nav_id = navs.lock().unwrap().insert(Nav::Grid(grid));
+        let _sys = crate::nav::install(
+            &mut world,
+            navs,
+            NavDesc {
+                plane: Plane::Xz,
+                raycast: None,
+                plans_per_tick: PLANS_PER_TICK,
+            },
+        )
+        .expect("install nav");
+        for i in 0..100u32 {
+            let x = (i % 10) as f32 * 2.0 + 1.0;
+            let z = (i / 10) as f32 * 2.0 + 1.0;
+            world
+                .spawn((
+                    Transform {
+                        position: Vec3::new(x, 0.0, z),
+                        ..Transform::default()
+                    },
+                    NavAgent {
+                        nav: nav_id,
+                        target: Vec3::new(200.0 - x, 0.0, 200.0 - z),
+                        seeking: true,
+                        speed: 4.0,
+                        ..NavAgent::default()
+                    },
+                ))
+                .expect("spawn");
+        }
+        let t0 = std::time::Instant::now();
+        for _ in 0..60 {
+            world.step().expect("step");
+        }
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        eprintln!("BENCH nav_100_agents_60ticks: {elapsed_ms:.2} ms");
+    }
+
+    #[test]
+    fn extreme_separation_radius_does_not_hang() {
+        let mut world = World::new(&WorldDesc::default()).expect("world");
+        world.register::<Transform>().expect("transform");
+        world.register::<NavAgent>().expect("nav agent");
+        world.register::<Steering>().expect("steering");
+        let navs: SharedNavs = Arc::new(Mutex::new(Navs::default()));
+        let _sys = crate::nav::install(
+            &mut world,
+            navs,
+            NavDesc {
+                plane: Plane::Xz,
+                raycast: None,
+                plans_per_tick: PLANS_PER_TICK,
+            },
+        )
+        .expect("install nav");
+        for (x, r) in [(0.0f32, f32::INFINITY), (1.0, 1e9), (2.0, f32::NAN)] {
+            world
+                .spawn((
+                    Transform {
+                        position: Vec3::new(x, 0.0, 0.0),
+                        ..Transform::default()
+                    },
+                    NavAgent {
+                        speed: 4.0,
+                        ..NavAgent::default()
+                    },
+                    Steering {
+                        separation: 1.0,
+                        separation_radius: r,
+                        ..Steering::default()
+                    },
+                ))
+                .expect("spawn");
+        }
+        world.step().expect("step with extreme separation radii");
+    }
 }

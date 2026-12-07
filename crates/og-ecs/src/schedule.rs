@@ -358,6 +358,14 @@ impl<'w> SystemContext<'w> {
         self.world.parent_frames()
     }
 
+    /// Borrows the cached posed parent frames without cloning the map.
+    pub fn with_parent_frames<R>(
+        &self,
+        f: impl FnOnce(&og_core::IdMap<u64, og_core::glam::Mat4>) -> R,
+    ) -> Result<R> {
+        self.world.with_parent_frames(f)
+    }
+
     /// A simulation matrix including the module-supplied parent frames.
     pub fn matrix_world(&self, entity: Entity) -> Result<og_core::glam::Mat4> {
         self.world.matrix_world(entity)

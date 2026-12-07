@@ -85,6 +85,9 @@ fn links(w: &rp::PhysicsWorld) -> Vec<(rp::RigidBodyHandle, rp::RigidBodyHandle)
 /// Wakes every sleeping body transitively linked (by contacts or joints) to
 /// an active body, in O(V + E + J) via BFS.
 fn wake_touching(w: &mut rp::PhysicsWorld) {
+    if !w.bodies.iter().any(|(_, rb)| dozing(rb)) {
+        return;
+    }
     let index = |h: rp::RigidBodyHandle| h.into_raw_parts().0 as usize;
     let n = w
         .bodies
@@ -95,12 +98,31 @@ fn wake_touching(w: &mut rp::PhysicsWorld) {
     if n == 0 {
         return;
     }
-    let mut adj: Vec<Vec<rp::RigidBodyHandle>> = vec![Vec::new(); n];
-    for (a, b) in links(w) {
+    let edges = links(w);
+    if edges.is_empty() {
+        return;
+    }
+    // Flat CSR adjacency (2 Vecs instead of N heap Vecs).
+    let mut offsets = vec![0usize; n + 1];
+    for &(a, b) in &edges {
         let (ia, ib) = (index(a), index(b));
         if ia < n && ib < n {
-            adj[ia].push(b);
-            adj[ib].push(a);
+            offsets[ia + 1] += 1;
+            offsets[ib + 1] += 1;
+        }
+    }
+    for i in 0..n {
+        offsets[i + 1] += offsets[i];
+    }
+    let mut cursor = offsets[..n].to_vec();
+    let mut neighbors = vec![rp::RigidBodyHandle::invalid(); offsets[n]];
+    for &(a, b) in &edges {
+        let (ia, ib) = (index(a), index(b));
+        if ia < n && ib < n {
+            neighbors[cursor[ia]] = b;
+            cursor[ia] += 1;
+            neighbors[cursor[ib]] = a;
+            cursor[ib] += 1;
         }
     }
     let mut queued = vec![false; n];
@@ -114,7 +136,8 @@ fn wake_touching(w: &mut rp::PhysicsWorld) {
     }
     let mut to_wake = Vec::new();
     while let Some(u) = queue.pop_front() {
-        for &v in &adj[index(u)] {
+        let iu = index(u);
+        for &v in &neighbors[offsets[iu]..offsets[iu + 1]] {
             let iv = index(v);
             if queued[iv] {
                 continue;

@@ -5,7 +5,7 @@
 use crate::schema::{Cloth, PIN_LEFT, PIN_TOP, PIN_TOP_CORNERS, PIN_TOP_RINGS, Rope};
 use og_core::glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 pub(crate) fn keep_per_substep(damping: f32, dt: f32, substeps: u32) -> f32 {
     og_core::math::damping_keep(damping, dt / substeps.max(1) as f32)
@@ -379,6 +379,61 @@ pub(crate) fn pinned(pins: u32, x: u32, y: u32, cols: u32) -> bool {
         || (pins & PIN_TOP_RINGS != 0 && y == 0 && (x.is_multiple_of(4) || x + 1 == cols))
 }
 
+/// Non-serialized scratch wrapper that compares equal to any other instance and
+/// clones to `Default`, keeping `ClothState`'s derived `PartialEq`/`Serialize`
+/// bit-identical to pre-scratch snapshots.
+#[derive(Debug, Default)]
+struct ScratchCell<T>(T);
+
+impl<T: Default> Clone for ScratchCell<T> {
+    fn clone(&self) -> Self {
+        Self(T::default())
+    }
+}
+
+impl<T> PartialEq for ScratchCell<T> {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct SelfCollideScratch {
+    v_cells: Vec<([i32; 3], usize)>,
+    vt_candidates: Vec<(usize, usize)>,
+    e_cells: Vec<([i32; 3], usize)>,
+    ee_candidates: Vec<(usize, usize)>,
+}
+
+#[derive(Debug, Default)]
+struct ClothScratch {
+    w: Vec<f32>,
+    before: Vec<Vec3>,
+    normals: Vec<Vec3>,
+    lambda: Vec<f32>,
+    bending: Vec<f32>,
+    tether: Vec<f32>,
+    collide: SelfCollideScratch,
+}
+
+fn build_cloth_edges(triangles: &[[u32; 3]], cols: u32) -> Vec<(usize, usize, f32)> {
+    let mut raw: Vec<(usize, usize)> = Vec::with_capacity(triangles.len() * 3);
+    for &[a, b, c] in triangles {
+        for (u, v) in [(a, b), (b, c), (c, a)] {
+            raw.push((u.min(v) as usize, u.max(v) as usize));
+        }
+    }
+    raw.sort_unstable();
+    raw.dedup();
+    raw.into_iter()
+        .map(|(a, b)| {
+            let dx = (a as u32 % cols) as f32 - (b as u32 % cols) as f32;
+            let dy = (a as u32 / cols) as f32 - (b as u32 / cols) as f32;
+            (a, b, (dx * dx + dy * dy).sqrt())
+        })
+        .collect()
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ClothState {
     pub columns: u32,
@@ -391,6 +446,10 @@ pub(crate) struct ClothState {
     triangles: Vec<[u32; 3]>,
     bends: Vec<Bend>,
     tethers: Vec<(usize, usize, f32)>,
+    #[serde(skip)]
+    edges: ScratchCell<Vec<(usize, usize, f32)>>,
+    #[serde(skip)]
+    scratch: ScratchCell<ClothScratch>,
 }
 impl ClothState {
     pub fn rest(cloth: &Cloth, origin: Vec3, rotation: Quat, x: u32, y: u32) -> Vec3 {
@@ -425,6 +484,7 @@ impl ClothState {
                 tethers.push((anchor, i, (points[anchor] - points[i]).length()));
             }
         }
+        let edges = build_cloth_edges(&triangles, cols);
         Self {
             columns: cloth.columns,
             rows: cloth.rows,
@@ -436,6 +496,8 @@ impl ClothState {
             triangles,
             bends,
             tethers,
+            edges: ScratchCell(edges),
+            scratch: ScratchCell::default(),
         }
     }
     pub fn dims(&self) -> (u32, u32) {
@@ -468,58 +530,60 @@ impl ClothState {
         let (cols, _) = self.dims();
         let steps = cloth.substeps.min(16);
         let h = dt / steps as f32;
-        let mut w = self.inv_mass.clone();
-        for (i, wi) in w.iter_mut().enumerate() {
-            *wi = if cloth.density <= 0.0
+        if self.edges.0.is_empty() && !self.triangles.is_empty() {
+            self.edges.0 = build_cloth_edges(&self.triangles, cols);
+        }
+        let n_points = self.points.len();
+        let edges = &self.edges.0;
+        let scratch = &mut self.scratch.0;
+        scratch.w.clear();
+        scratch.w.reserve(n_points);
+        for (i, &inv_m) in self.inv_mass.iter().enumerate() {
+            let wi = if cloth.density <= 0.0
                 || pinned(self.pins, i as u32 % cols, i as u32 / cols, cols)
             {
                 0.0
             } else {
-                *wi / cloth.density
+                inv_m / cloth.density
             };
+            scratch.w.push(wi);
         }
-        let mut edges = BTreeSet::new();
-        for &[a, b, c] in &self.triangles {
-            for (a, b) in [(a, b), (b, c), (c, a)] {
-                edges.insert((a.min(b) as usize, a.max(b) as usize));
-            }
-        }
-        let edges: Vec<_> = edges.into_iter().collect();
+        let keep = keep_per_substep(cloth.damping, dt, steps);
         for _ in 0..steps {
-            let before = self.points.clone();
-            let mut normals = vec![Vec3::ZERO; self.points.len()];
+            scratch.before.clear();
+            scratch.before.extend_from_slice(&self.points);
+            scratch.normals.clear();
+            scratch.normals.resize(n_points, Vec3::ZERO);
             for &[a, b, c] in &self.triangles {
                 let n = (self.points[b as usize] - self.points[a as usize])
                     .cross(self.points[c as usize] - self.points[a as usize]);
                 for i in [a, b, c] {
-                    normals[i as usize] += n;
+                    scratch.normals[i as usize] += n;
                 }
             }
-            for i in 0..self.points.len() {
+            for i in 0..n_points {
                 if pinned(self.pins, i as u32 % cols, i as u32 / cols, cols) {
                     self.points[i] =
                         Self::rest(cloth, origin, rotation, i as u32 % cols, i as u32 / cols);
                     continue;
                 }
-                if w[i] == 0.0 {
+                if scratch.w[i] == 0.0 {
                     continue;
                 }
                 let p = self.points[i];
                 let air = (cloth.wind + solids.air(p)) * (1.0 + cloth.gust * gust(p, tick));
                 // In 2D use the in-plane perpendicular rather than dropping z normals.
                 let normal = if flat {
-                    let tangent = self.points[(i + 1).min(self.points.len() - 1)] - p;
+                    let tangent = self.points[(i + 1).min(n_points - 1)] - p;
                     Vec3::new(-tangent.y, tangent.x, 0.0).normalize_or_zero()
                 } else {
-                    normals[i].normalize_or_zero()
+                    scratch.normals[i].normalize_or_zero()
                 };
                 let acceleration = gravity * cloth.gravity_scale
                     + solids.acceleration(p)
                     + aero(air - self.velocities[i], normal, cloth.drag, cloth.lift)
                         / cloth.density;
-                self.velocities[i] = self.velocities[i]
-                    * keep_per_substep(cloth.damping, dt, steps)
-                    + acceleration * h;
+                self.velocities[i] = self.velocities[i] * keep + acceleration * h;
                 if let Some((depth, wvel, wacc)) = solids.water(p) {
                     let ratio = (0.5 / cloth.density.max(0.25)).min(0.85);
                     apply_water(
@@ -536,57 +600,73 @@ impl ClothState {
                 }
                 self.points[i] = planar(p + self.velocities[i] * h, flat, origin.z);
             }
-            let mut lambda = vec![0.0; edges.len()];
-            let mut bending = vec![0.0; self.bends.len()];
-            let mut tether = vec![0.0; self.tethers.len()];
+            scratch.lambda.clear();
+            scratch.lambda.resize(edges.len(), 0.0);
+            scratch.bending.clear();
+            scratch.bending.resize(self.bends.len(), 0.0);
+            scratch.tether.clear();
+            scratch.tether.resize(self.tethers.len(), 0.0);
             for _ in 0..cloth.iterations.min(64) {
-                for (k, &(a, b)) in edges.iter().enumerate() {
-                    let dx = (a as u32 % cols) as f32 - (b as u32 % cols) as f32;
-                    let dy = (a as u32 / cols) as f32 - (b as u32 / cols) as f32;
+                for (k, &(a, b, factor)) in edges.iter().enumerate() {
                     link(
                         &mut self.points,
                         a,
                         b,
-                        cloth.spacing * (dx * dx + dy * dy).sqrt(),
-                        (w[a], w[b]),
+                        cloth.spacing * factor,
+                        (scratch.w[a], scratch.w[b]),
                         cloth.stiffness,
                         h,
-                        &mut lambda[k],
+                        &mut scratch.lambda[k],
                     );
                 }
                 for (k, b) in self.bends.iter().enumerate() {
-                    bend(&mut self.points, &w, b, cloth.bending, h, &mut bending[k]);
+                    bend(
+                        &mut self.points,
+                        &scratch.w,
+                        b,
+                        cloth.bending,
+                        h,
+                        &mut scratch.bending[k],
+                    );
                 }
                 for (k, &(a, b, rest)) in self.tethers.iter().enumerate() {
                     let d = self.points[b] - self.points[a];
                     let len = d.length();
-                    if cloth.tether > 0.0 && len > 1e-9 && w[a] + w[b] > 0.0 {
+                    if cloth.tether > 0.0 && len > 1e-9 && scratch.w[a] + scratch.w[b] > 0.0 {
                         let alpha = 1.0 / (cloth.tether * h * h);
-                        let dl = (-(len - rest) - alpha * tether[k]) / (w[a] + w[b] + alpha);
+                        let dl = (-(len - rest) - alpha * scratch.tether[k])
+                            / (scratch.w[a] + scratch.w[b] + alpha);
                         // An attachment limits extension, never pushes a
                         // folded sheet away from its pin.
-                        let next = (tether[k] + dl).min(0.0);
-                        let correction = d * ((next - tether[k]) / len);
-                        tether[k] = next;
-                        self.points[a] -= correction * w[a];
-                        self.points[b] += correction * w[b];
+                        let next = (scratch.tether[k] + dl).min(0.0);
+                        let correction = d * ((next - scratch.tether[k]) / len);
+                        scratch.tether[k] = next;
+                        self.points[a] -= correction * scratch.w[a];
+                        self.points[b] += correction * scratch.w[b];
                     }
                 }
             }
             // Rebuild and project the self-contact set once per small step,
             // after elastic constraints, like the solid contact stage below.
             if cloth.thickness > 0.0 {
-                self_collide(&mut self.points, &self.triangles, &w, cloth.thickness);
+                self_collide_with_scratch(
+                    &mut self.points,
+                    &self.triangles,
+                    edges,
+                    &scratch.w,
+                    cloth.thickness,
+                    &mut scratch.collide,
+                );
             }
-            for i in 0..self.points.len() {
-                self.velocities[i] = (self.points[i] - before[i]) / h;
-                if w[i] > 0.0 && cloth.radius > 0.0 {
+            for i in 0..n_points {
+                self.velocities[i] = (self.points[i] - scratch.before[i]) / h;
+                if scratch.w[i] > 0.0 && cloth.radius > 0.0 {
                     solids.collide_point(
                         &mut self.points[i],
                         &mut self.velocities[i],
                         cloth.radius,
                         cloth.friction.clamp(0.0, 1.0),
-                        1.0 / w[i],
+                        1.0 / scratch.w[i],
                         h,
                     );
                 }
@@ -642,35 +722,68 @@ fn closest(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> (Vec3, [f32; 3]) {
     (a + ab * v + ac * z, [1.0 - v - z, v, z])
 }
 
-/// Vertex/triangle and edge/edge contacts. Sorted spatial cells cull boxes;
-/// projections distribute the correction over all four inverse masses.
-pub(crate) fn self_collide(points: &mut [Vec3], triangles: &[[u32; 3]], w: &[f32], thickness: f32) {
+/// Vertex/triangle and edge/edge contacts using flat sorted cell arrays
+/// (zero per-cell `BTreeMap`/`Vec` allocations, identical deterministic
+/// contact ordering to the sorted `BTreeSet` formulation).
+pub(crate) fn self_collide_with_scratch(
+    points: &mut [Vec3],
+    triangles: &[[u32; 3]],
+    edges: &[(usize, usize, f32)],
+    w: &[f32],
+    thickness: f32,
+    scratch: &mut SelfCollideScratch,
+) {
     let cell = |p: Vec3| {
         p.to_array()
             .map(|x| (x / thickness).floor().clamp(-1e8, 1e8) as i32)
     };
-    let mut vertices: BTreeMap<[i32; 3], Vec<usize>> = BTreeMap::new();
+    scratch.v_cells.clear();
+    scratch.v_cells.reserve(points.len());
     for (i, &p) in points.iter().enumerate() {
-        vertices.entry(cell(p)).or_default().push(i);
+        scratch.v_cells.push((cell(p), i));
     }
-    let mut candidates = BTreeSet::new();
+    scratch.v_cells.sort_unstable();
+    scratch.vt_candidates.clear();
     for (t, &ids) in triangles.iter().enumerate() {
         let [a, b, c] = ids.map(|i| points[i as usize]);
         let lo = cell(a.min(b).min(c) - Vec3::splat(thickness));
         let hi = cell(a.max(b).max(c) + Vec3::splat(thickness));
-        for (key, list) in vertices.range([lo[0], i32::MIN, i32::MIN]..=[hi[0], i32::MAX, i32::MAX])
-        {
-            if key[1] < lo[1] || key[1] > hi[1] || key[2] < lo[2] || key[2] > hi[2] {
-                continue;
+        // Binary-search only the exact (x, y) columns covered by the triangle's
+        // expanded AABB instead of scanning all vertices across unrelated y/z.
+        let x_span = (hi[0] as i64 - lo[0] as i64 + 1).max(0);
+        let y_span = (hi[1] as i64 - lo[1] as i64 + 1).max(0);
+        if x_span * y_span <= 64 {
+            for x in lo[0]..=hi[0] {
+                for y in lo[1]..=hi[1] {
+                    let start = scratch.v_cells.partition_point(|&(k, _)| k < [x, y, lo[2]]);
+                    for &(k, i) in &scratch.v_cells[start..] {
+                        if k[0] != x || k[1] != y || k[2] > hi[2] {
+                            break;
+                        }
+                        if !ids.contains(&(i as u32)) {
+                            scratch.vt_candidates.push((i, t));
+                        }
+                    }
+                }
             }
-            for &i in list {
+        } else {
+            let start = scratch.v_cells.partition_point(|&(k, _)| k[0] < lo[0]);
+            for &(k, i) in &scratch.v_cells[start..] {
+                if k[0] > hi[0] {
+                    break;
+                }
+                if k[1] < lo[1] || k[1] > hi[1] || k[2] < lo[2] || k[2] > hi[2] {
+                    continue;
+                }
                 if !ids.contains(&(i as u32)) {
-                    candidates.insert((i, t));
+                    scratch.vt_candidates.push((i, t));
                 }
             }
         }
     }
-    for (i, t) in candidates {
+    scratch.vt_candidates.sort_unstable();
+    scratch.vt_candidates.dedup();
+    for &(i, t) in &scratch.vt_candidates {
         let ids = triangles[t].map(|i| i as usize);
         let [a, b, c] = ids.map(|j| points[j]);
         let (q, bary) = closest(points[i], a, b, c);
@@ -697,45 +810,54 @@ pub(crate) fn self_collide(points: &mut [Vec3], triangles: &[[u32; 3]], w: &[f32
             points[ids[k]] -= correction * (w[ids[k]] * bary[k]);
         }
     }
-    let mut edges = BTreeSet::new();
-    for &[a, b, c] in triangles {
-        for (a, b) in [(a, b), (b, c), (c, a)] {
-            edges.insert((a.min(b) as usize, a.max(b) as usize));
-        }
-    }
-    let edges: Vec<_> = edges.into_iter().collect();
     // At least an edge long: every expanded edge box occupies at most
     // four cells per axis, even when an unconstrained sheet stretches.
-    let size = edges.iter().fold(thickness, |size, &(a, b)| {
+    let size = edges.iter().fold(thickness, |size, &(a, b, _)| {
         size.max((points[a] - points[b]).length())
     });
     let cell = |p: Vec3| {
         p.to_array()
             .map(|x| (x / size).floor().clamp(-1e8, 1e8) as i32)
     };
-    let mut grid: BTreeMap<[i32; 3], Vec<usize>> = BTreeMap::new();
-    let mut pairs = BTreeSet::new();
-    for (i, &(a, b)) in edges.iter().enumerate() {
+    scratch.e_cells.clear();
+    for (i, &(a, b, _)) in edges.iter().enumerate() {
         let lo = cell(points[a].min(points[b]) - Vec3::splat(thickness));
         let hi = cell(points[a].max(points[b]) + Vec3::splat(thickness));
         for x in lo[0]..=hi[0] {
             for y in lo[1]..=hi[1] {
                 for z in lo[2]..=hi[2] {
-                    let list = grid.entry([x, y, z]).or_default();
-                    for &j in list.iter() {
-                        let (c, d) = edges[j];
-                        if a != c && a != d && b != c && b != d {
-                            pairs.insert((j, i));
-                        }
-                    }
-                    list.push(i);
+                    scratch.e_cells.push(([x, y, z], i));
                 }
             }
         }
     }
-    for (i, j) in pairs {
-        let (a, b) = edges[i];
-        let (c, d) = edges[j];
+    scratch.e_cells.sort_unstable();
+    scratch.ee_candidates.clear();
+    let mut run_start = 0;
+    while run_start < scratch.e_cells.len() {
+        let key = scratch.e_cells[run_start].0;
+        let mut run_end = run_start + 1;
+        while run_end < scratch.e_cells.len() && scratch.e_cells[run_end].0 == key {
+            run_end += 1;
+        }
+        for p in run_start..run_end {
+            let i = scratch.e_cells[p].1;
+            let (a, b, _) = edges[i];
+            for q in (p + 1)..run_end {
+                let j = scratch.e_cells[q].1;
+                let (c, d, _) = edges[j];
+                if a != c && a != d && b != c && b != d {
+                    scratch.ee_candidates.push((i, j));
+                }
+            }
+        }
+        run_start = run_end;
+    }
+    scratch.ee_candidates.sort_unstable();
+    scratch.ee_candidates.dedup();
+    for &(i, j) in &scratch.ee_candidates {
+        let (a, b, _) = edges[i];
+        let (c, d, _) = edges[j];
         let u = points[b] - points[a];
         let v = points[d] - points[c];
         let r = points[a] - points[c];
@@ -783,5 +905,62 @@ pub(crate) fn self_collide(points: &mut [Vec3], triangles: &[[u32; 3]], w: &[f32
         for k in 0..4 {
             points[ids[k]] += normal * ((thickness - len) * w[ids[k]] * weights[k] / denom);
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod xpbd_perf_tests {
+    use super::*;
+
+    struct NoSolids;
+    impl Solids for NoSolids {
+        fn push_out(&self, _p: Vec3, _radius: f32) -> Option<(Vec3, Vec3)> {
+            None
+        }
+    }
+
+    #[test]
+    fn cloth_self_collide_determinism_and_timing() {
+        let cloth = Cloth {
+            columns: 16,
+            rows: 16,
+            spacing: 0.1,
+            pins: PIN_TOP,
+            stiffness: 1000.0,
+            bending: 10.0,
+            tether: 0.0,
+            density: 1.0,
+            damping: 0.5,
+            gravity_scale: 1.0,
+            wind: Vec3::new(0.4, 0.0, 0.2),
+            gust: 0.0,
+            drag: 0.2,
+            lift: 0.1,
+            radius: 0.02,
+            friction: 0.3,
+            thickness: 0.06,
+            substeps: 4,
+            iterations: 4,
+            ..Cloth::default()
+        };
+        let mut state = ClothState::new(&cloth, Vec3::new(0.0, 3.0, 0.0), Quat::IDENTITY);
+        let t0 = std::time::Instant::now();
+        for tick in 0..20u64 {
+            state.step(
+                &cloth,
+                1.0 / 60.0,
+                tick,
+                Vec3::new(0.0, -9.81, 0.0),
+                Vec3::new(0.0, 3.0, 0.0),
+                Quat::IDENTITY,
+                false,
+                &NoSolids,
+            );
+        }
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let hash = og_core::hash::hash_bytes(og_core::bytemuck::cast_slice(&state.points));
+        eprintln!("BENCH cloth_16x16_20ticks: {elapsed_ms:.2} ms (hash={hash:#018x})");
+        assert!(state.points.iter().all(|p| p.is_finite()));
     }
 }

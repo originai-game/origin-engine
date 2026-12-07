@@ -256,13 +256,15 @@ impl PhysicsSystem {
                 return Ok(());
             }
             let settings = *ctx.resource::<Physics>()?;
-            let scene = gather::gather(
-                &|i| ctx.query_with(&QUERIES[i].desc(false)),
-                &|e, id| ctx.get_bytes(e, id),
-                &ids,
-                &mut ids.kept(),
-                &ctx.parent_frames()?,
-            )?;
+            let scene = ctx.with_parent_frames(|frames| {
+                gather::gather(
+                    &|i| ctx.query_with(&QUERIES[i].desc(false)),
+                    &|e, id| ctx.get_bytes(e, id),
+                    &ids,
+                    &mut ids.kept(),
+                    frames,
+                )
+            })??;
             initialize_sim(&settings, ctx.time().dt(), &scene, &mut lock(&shared))
         };
         (desc, run)
@@ -697,14 +699,16 @@ impl PhysicsSystem {
             return self.tick_query();
         }
         let settings = *world.resource::<Physics>()?;
-        let scene = gather::gather(
-            &|i| world.query(&QUERIES[i].desc(false)),
-            &|e, id| world.get_bytes(e, id),
-            &self.ids,
-            // Outside a system nothing kept can be relied on (`gather::Kept`).
-            &mut gather::Kept::default(),
-            &world.parent_frames()?,
-        )?;
+        let scene = world.with_parent_frames(|frames| {
+            gather::gather(
+                &|i| world.query(&QUERIES[i].desc(false)),
+                &|e, id| world.get_bytes(e, id),
+                &self.ids,
+                // Outside a system nothing kept can be relied on (`gather::Kept`).
+                &mut gather::Kept::default(),
+                frames,
+            )
+        })??;
         initialize_sim(
             &settings,
             world.time().dt(),

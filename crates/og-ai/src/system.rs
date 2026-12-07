@@ -825,7 +825,11 @@ fn run(
         // Built-in keys as of this think, for game code and dumps.
         for k in crate::asset::BUILTIN_KEYS {
             if let Some(v) = resolve(k, &mem) {
-                mem.keys.insert((*k).to_string(), v);
+                if let Some(slot) = mem.keys.get_mut(*k) {
+                    *slot = v;
+                } else {
+                    mem.keys.insert((*k).to_string(), v);
+                }
             }
         }
         // 3. Acting.

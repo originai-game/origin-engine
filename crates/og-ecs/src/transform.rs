@@ -149,7 +149,7 @@ impl crate::World {
 
     /// Calls `f` with the posed frames: the cached ones while nothing they
     /// derive from changed, else freshly derived (and cached).
-    fn with_parent_frames<R>(
+    pub fn with_parent_frames<R>(
         &self,
         f: impl FnOnce(&og_core::IdMap<u64, Mat4>) -> R,
     ) -> og_core::Result<R> {
@@ -224,20 +224,39 @@ pub fn world_matrix(
     parent_of: impl Fn(crate::Entity) -> Option<crate::Entity>,
     transform_of: impl Fn(crate::Entity) -> Option<Transform>,
 ) -> Mat4 {
-    let mut chain = Vec::new();
+    const STACK_CAP: usize = 32;
+    let mut stack = [crate::Entity::from_bits(0); STACK_CAP];
+    let mut stack_len = 0usize;
+    let mut heap: Option<Vec<crate::Entity>> = None;
     let mut cur = entity;
     for _ in 0..=256 {
-        if chain.contains(&cur) {
+        if let Some(ref mut v) = heap {
+            if v.contains(&cur) {
+                break;
+            }
+            v.push(cur);
+        } else if stack[..stack_len].contains(&cur) {
             break;
+        } else if stack_len < STACK_CAP {
+            stack[stack_len] = cur;
+            stack_len += 1;
+        } else {
+            let mut v = Vec::with_capacity(STACK_CAP * 2);
+            v.extend_from_slice(&stack);
+            v.push(cur);
+            heap = Some(v);
         }
-        chain.push(cur);
         match parent_of(cur) {
             Some(p) => cur = p,
             None => break,
         }
     }
+    let slice: &[crate::Entity] = match heap.as_deref() {
+        Some(v) => v,
+        None => &stack[..stack_len],
+    };
     let mut matrix = Mat4::IDENTITY;
-    for e in chain.into_iter().rev() {
+    for &e in slice.iter().rev() {
         if let Some(frame) = frames.get(&e.to_bits()) {
             matrix *= *frame;
         }

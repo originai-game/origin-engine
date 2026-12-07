@@ -82,14 +82,15 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
     }
     let started = stats::now_ms();
     let mut laps = stats::Laps::start();
-    let frames = ctx.parent_frames()?;
-    let mut scene: Scene = gather::gather(
-        &|i| ctx.query(i),
-        &|e, id| ctx.get_bytes(e, id),
-        ids,
-        &mut ids.kept(),
-        &frames,
-    )?;
+    let mut scene: Scene = ctx.with_parent_frames(|frames| {
+        gather::gather(
+            &|i| ctx.query(i),
+            &|e, id| ctx.get_bytes(e, id),
+            ids,
+            &mut ids.kept(),
+            frames,
+        )
+    })??;
     // The world's clock as the sea's (og.physics.waterHeight's, the renderer's): its tick over its rate.
     scene.seconds = ctx.time().elapsed();
     laps.lap(stats::Phase::Gather);
@@ -158,26 +159,31 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
     for (e, r) in &out.ragdolls {
         ctx.set(*e, *r)?;
     }
-    for &(e, p, q) in &out.ragdoll_transforms {
-        let mut t = ctx.get::<Transform>(e)?;
-        let parent = ctx.get::<Parent>(e).ok().filter(|p| p.entity != 0);
-        let frame = parent.map_or(og_core::glam::Mat4::IDENTITY, |p| {
-            og_ecs::transform::world_matrix(
-                Entity::from_bits(p.entity),
-                &frames,
-                |e| {
-                    ctx.get::<Parent>(e)
-                        .ok()
-                        .filter(|p| p.entity != 0)
-                        .map(|p| Entity::from_bits(p.entity))
-                },
-                |e| ctx.get::<Transform>(e).ok(),
-            )
-        });
-        let (_, rotation, _) = frame.to_scale_rotation_translation();
-        t.position = frame.inverse().transform_point3(p);
-        t.quaternion = (rotation.conjugate() * q).normalize();
-        ctx.set(e, t)?;
+    if !out.ragdoll_transforms.is_empty() {
+        ctx.with_parent_frames(|frames| -> og_core::Result<()> {
+            for &(e, p, q) in &out.ragdoll_transforms {
+                let mut t = ctx.get::<Transform>(e)?;
+                let parent = ctx.get::<Parent>(e).ok().filter(|p| p.entity != 0);
+                let frame = parent.map_or(og_core::glam::Mat4::IDENTITY, |p| {
+                    og_ecs::transform::world_matrix(
+                        Entity::from_bits(p.entity),
+                        frames,
+                        |e| {
+                            ctx.get::<Parent>(e)
+                                .ok()
+                                .filter(|p| p.entity != 0)
+                                .map(|p| Entity::from_bits(p.entity))
+                        },
+                        |e| ctx.get::<Transform>(e).ok(),
+                    )
+                });
+                let (_, rotation, _) = frame.to_scale_rotation_translation();
+                t.position = frame.inverse().transform_point3(p);
+                t.quaternion = (rotation.conjugate() * q).normalize();
+                ctx.set(e, t)?;
+            }
+            Ok(())
+        })??;
     }
     for ev in &out.events {
         ctx.send(*ev)?;

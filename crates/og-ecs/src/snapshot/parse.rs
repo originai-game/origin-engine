@@ -182,6 +182,7 @@ fn parse_selection<'a>(mut r: ByteReader<'a>, types: Vec<SnapType>) -> Result<Pa
     let resources = read_resources(&mut r, &types)?;
     let n = r.count(12)?;
     let mut names: Vec<(Entity, String)> = Vec::with_capacity(n);
+    let mut seen_names: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
     for _ in 0..n {
         let e = Entity(RawHandle::from_bits(r.u64()?));
         let name = r.str()?;
@@ -196,7 +197,7 @@ fn parse_selection<'a>(mut r: ByteReader<'a>, types: Vec<SnapType>) -> Result<Pa
         if names.last().is_some_and(|(last, _)| *last >= e) {
             return Err(bad("names are not in entity order, or an entity has two"));
         }
-        if names.iter().any(|(_, n)| n == name) {
+        if !seen_names.insert(name) {
             return Err(bad(format!("name '{name}' appears twice")));
         }
         names.push((e, name.to_owned()));
@@ -444,6 +445,8 @@ pub(crate) fn parse_any<'a>(_registry: &Registry, bytes: &'a [u8]) -> Result<Par
     let mut names: Vec<(Entity, String)> = Vec::new();
     {
         let n = r.count(12)?;
+        names.reserve(n);
+        let mut seen_names: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
         for _ in 0..n {
             let e = Entity(RawHandle::from_bits(r.u64()?));
             let name = r.str()?;
@@ -458,7 +461,7 @@ pub(crate) fn parse_any<'a>(_registry: &Registry, bytes: &'a [u8]) -> Result<Par
             if names.last().is_some_and(|(last, _)| *last >= e) {
                 return Err(bad("names are not in entity order, or an entity has two"));
             }
-            if names.iter().any(|(_, n)| n == name) {
+            if !seen_names.insert(name) {
                 return Err(bad(format!("name '{name}' appears twice")));
             }
             names.push((e, name.to_owned()));
@@ -538,5 +541,27 @@ pub(super) fn resume_at(
                 ),
             )),
         },
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod parse_perf_tests {
+    use crate::{World, WorldDesc};
+
+    #[test]
+    fn parse_4000_named_entities_and_timing() {
+        let mut world = World::new(&WorldDesc::default()).expect("world");
+        for i in 0..4000u32 {
+            let e = world.spawn(()).expect("spawn");
+            world.set_name(e, &format!("entity_{i:04}")).expect("name");
+        }
+        let snap = world.snapshot();
+        let t0 = std::time::Instant::now();
+        let mut restored = World::new(&WorldDesc::default()).expect("restored");
+        restored.restore(&snap).expect("restore");
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        eprintln!("BENCH ecs_restore_4000_named: {elapsed_ms:.2} ms");
+        assert!(restored.find("entity_3999").is_some());
     }
 }

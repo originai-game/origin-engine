@@ -702,6 +702,11 @@ struct State {
     /// Round-robin planning cursor persisted across ticks & snapshots to prevent
     /// `PLANS_PER_TICK` starvation when more than 32 agents repath concurrently.
     plan_cursor: u32,
+    /// Persistent grid A* scratch (reused across ticks via generation stamps so
+    /// we never allocate/zero ~5 MB every tick).
+    scratch: Box<Scratch>,
+    /// Persistent navmesh A* scratch reused across ticks.
+    mesh_scratch: PathScratch,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

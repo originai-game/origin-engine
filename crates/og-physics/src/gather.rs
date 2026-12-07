@@ -521,7 +521,7 @@ pub(crate) fn gather<'w>(
         let len = scene.statics.len() - first;
         scene.static_runs.push(StaticRun {
             len,
-            written: (len == a.len() && frames.is_empty() && !any_in_arch_parented)
+            written: (len == a.len() && !any_in_arch_parented)
                 .then(|| a.written(ids.transform).zip(a.written(ids.collider)))
                 .flatten(),
         });
