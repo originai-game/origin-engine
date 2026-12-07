@@ -72,7 +72,7 @@ pub(crate) fn unbounded_shader(
     debug_assert!(crate::UNBOUNDED_MODULES.contains(&label), "{label}");
     let desc = wgpu::ShaderModuleDescriptor {
         label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
+        source: wgpu::ShaderSource::Wgsl(og_gpu::maybe_compat_wgsl(device, source.into())),
     };
     // SAFETY: without the bounding an endless loop is undefined behaviour on
     // Metal. These modules hold no game WGSL, and `tests/shader_loops.rs`

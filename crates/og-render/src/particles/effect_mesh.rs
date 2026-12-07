@@ -172,6 +172,10 @@ fn instance_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 }
 
 impl EffectMeshRenderer {
+    pub(crate) fn clear_hook_modules(&mut self) {
+        self.hook_modules.clear();
+    }
+
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = crate::deferred::module(device, "effect meshes", source(None));
         EffectMeshRenderer {

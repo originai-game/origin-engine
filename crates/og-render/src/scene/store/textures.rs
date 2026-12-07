@@ -433,6 +433,23 @@ impl RenderScene {
             }
         }
         self.texture_slots.remove(i);
+        let stale_paletted: Vec<_> = self
+            .paletted
+            .iter()
+            .filter_map(|(&(idx, pal, row), &(_, _, made))| {
+                if idx == handle || pal == handle || made == handle {
+                    Some(((idx, pal, row), made))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for (key, made) in stale_paletted {
+            self.paletted.remove(&key);
+            if made != handle {
+                self.remove_texture(made);
+            }
+        }
         true
     }
 

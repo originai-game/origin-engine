@@ -754,9 +754,18 @@ pub(crate) fn read_back(
         );
         queue.submit(Some(encoder.finish()));
         let slice = buffer.slice(..);
-        crate::traffic::map_async(&slice, wgpu::MapMode::Read, |_| {});
+        let mapped = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let mapped_cb = mapped.clone();
+        crate::traffic::map_async(&slice, wgpu::MapMode::Read, move |res| {
+            *mapped_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some(res);
+        });
         if let Err(e) = crate::traffic::poll(device, wgpu::PollType::wait_indefinitely()) {
             return Some(Err(format!("reading the probe back: {e}")));
+        }
+        match mapped.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            Some(Ok(())) => {}
+            Some(Err(e)) => return Some(Err(format!("reading the probe back: {e}"))),
+            None => return Some(Err("reading the probe back: map callback did not fire".into())),
         }
         let data = match slice.get_mapped_range() {
             Ok(d) => d,

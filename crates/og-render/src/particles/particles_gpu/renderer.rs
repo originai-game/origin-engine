@@ -1059,12 +1059,26 @@ impl ParticleRenderer {
         encoder.copy_buffer_to_buffer(&self.pool.particles, offset, &staging, 0, size);
         queue.submit(Some(encoder.finish()));
         let slice = staging.slice(..);
-        crate::traffic::map_async(&slice, wgpu::MapMode::Read, |_| {});
+        let mapped = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let mapped_cb = mapped.clone();
+        crate::traffic::map_async(&slice, wgpu::MapMode::Read, move |res| {
+            *mapped_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some(res);
+        });
         crate::traffic::poll(device, wgpu::PollType::wait_indefinitely()).ok()?;
+        mapped
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()?
+            .ok()?;
         let data = slice.get_mapped_range().ok()?;
         let slots = bytemuck::cast_slice::<u8, ParticleState>(&data).to_vec();
         drop(data);
         staging.unmap();
         Some(slots)
+    }
+
+    pub(crate) fn clear_hook_modules(&mut self) {
+        self.hook_modules.clear();
+        self.effect_meshes.clear_hook_modules();
     }
 }

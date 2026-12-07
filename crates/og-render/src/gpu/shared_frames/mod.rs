@@ -322,9 +322,12 @@ impl FrameLink {
         let (events_tx, events) = mpsc::channel();
         let device = renderer.device().clone();
         let p = path.clone();
-        let _ = std::thread::Builder::new()
+        if let Err(e) = std::thread::Builder::new()
             .name("og-frames".into())
-            .spawn(move || link_thread(p, device, requests_rx, events_tx));
+            .spawn(move || link_thread(p, device, requests_rx, events_tx))
+        {
+            log::error!("og-render: failed to spawn shared-frames thread: {e}");
+        }
         Self {
             path,
             requests,
@@ -370,8 +373,8 @@ impl FrameLink {
 
     /// Queue without blocking the engine thread on the window's socket.
     pub fn accessibility_update(&self, generation: u32, seq: u64, update: serde_json::Value) {
-        if let Some(connection) = self.accessibility_session() {
-            let _ = self.requests.send(Request::Message {
+        if let Some(connection) = self.accessibility_session()
+            && let Err(e) = self.requests.send(Request::Message {
                 connection,
                 msg: Msg::AccessibilityUpdate {
                     engine_build: og_core::build_identity::engine().into(),
@@ -379,7 +382,9 @@ impl FrameLink {
                     seq,
                     update,
                 },
-            });
+            })
+        {
+            log::warn!("og-render: shared-frames accessibility_update send failed: {e}");
         }
     }
 
@@ -414,14 +419,16 @@ impl FrameLink {
             return;
         }
         host.cursor_sent = true;
-        let _ = self.requests.send(Request::Message {
+        if let Err(e) = self.requests.send(Request::Message {
             connection: host.connection,
             msg: Msg::Cursor {
                 engine_build: og_core::build_identity::engine().into(),
                 keyword: keyword.clone(),
                 image: image.clone(),
             },
-        });
+        }) {
+            log::warn!("og-render: shared-frames cursor send failed: {e}");
+        }
     }
 
     /// Shows the frame `renderer` drew last offscreen in the host's window:
@@ -438,18 +445,29 @@ impl FrameLink {
         };
         let stale = host.current.as_ref().is_none_or(|g| g.size != size);
         if stale && host.pending.is_none_or(|(_, s)| s != size) {
-            // Every Ready of the old generation goes before its Rehello.
-            let _ = crate::traffic::poll(renderer.device(), wgpu::PollType::wait_indefinitely());
+            // Every Ready of the old generation goes before its Rehello; bound
+            // the wait so a wedged device never blocks resize indefinitely.
+            if let Err(e) = crate::traffic::poll(
+                renderer.device(),
+                wgpu::PollType::Wait {
+                    submission_index: None,
+                    timeout: Some(Duration::from_secs(2)),
+                },
+            ) {
+                log::warn!("og-render: shared-frames resize drain poll failed: {e}");
+            }
             host.current = None;
             let generation = host.next_generation;
             host.next_generation += 1;
             host.pending = Some((generation, size));
-            let _ = self.requests.send(Request::Export {
+            if let Err(e) = self.requests.send(Request::Export {
                 connection: host.connection,
                 generation,
                 width: size.0,
                 height: size.1,
-            });
+            }) {
+                log::warn!("og-render: shared-frames export send failed: {e}");
+            }
         }
         let Some(current) = host.current.as_mut().filter(|g| g.size == size) else {
             return Presented::NoHost;
@@ -643,7 +661,7 @@ fn link_thread(
         let writer = Arc::new(Mutex::new(writer));
         let open = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let (tx, o) = (events.clone(), open.clone());
-        let _ = std::thread::Builder::new()
+        if let Err(e) = std::thread::Builder::new()
             .name("og-frames-reader".into())
             .spawn(move || {
                 let mut reader = reader;
@@ -654,7 +672,11 @@ fn link_thread(
                 }
                 o.store(false, std::sync::atomic::Ordering::Relaxed);
                 let _ = tx.send(Event::Closed { connection });
-            });
+            })
+        {
+            log::error!("og-render: failed to spawn shared-frames reader thread: {e}");
+            continue;
+        }
         if events
             .send(Event::Connected {
                 connection,

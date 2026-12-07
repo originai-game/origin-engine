@@ -17,6 +17,15 @@ impl TerrainRenderer {
     ) {
         let mut slots: Vec<StampGpu> = Vec::new();
         let mut placed: Vec<(usize, StampDraw)> = Vec::new();
+        let scene_id = scene.id();
+        self.stamp_meshes.retain(|&idx, m| {
+            m.scene == scene_id
+                && scene
+                    .world
+                    .terrain_stamps
+                    .iter()
+                    .any(|st| st.mesh.index() == idx)
+        });
         for st in &scene.world.terrain_stamps {
             let Some(k) = draws.iter().position(|d| d.terrain == st.terrain) else {
                 continue;

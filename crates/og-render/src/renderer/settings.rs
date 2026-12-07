@@ -237,6 +237,14 @@ impl Renderer {
         self.lit.lean_pipelines.clear();
         self.cache.hook_pipelines.clear();
         self.cache.physical_hook_pipelines.clear();
+        self.cache.hook_shadow_pipelines.clear();
+        self.cache.hook_prepass_pipelines.clear();
+        self.cache.physical_shaders.clear();
+        self.strips.hook_modules.clear();
+        self.particles.gpu.clear_hook_modules();
+        if let Some(s) = self.world.scatter.get_mut() {
+            s.clear_hooked();
+        }
         if let Some(a) = &mut self.lit.array_maps {
             a.lit.clear();
         }

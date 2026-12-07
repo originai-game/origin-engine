@@ -383,7 +383,7 @@ fn texture(
                 wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING
             },
             view_formats: &[],
-            texture_binding_view_dimension: None,
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
         })
         .create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),

@@ -55,10 +55,13 @@ pub async fn request_adapter(
             let mut request = std::pin::pin!(instance.request_adapter(&options));
             loop {
                 let timer = js_sys::Promise::new(&mut |resolve, _| {
-                    let timeout = js_sys::Reflect::get(&js_sys::global(), &"setTimeout".into())
-                        .unwrap()
-                        .unchecked_into::<js_sys::Function>();
-                    let _ = timeout.call2(&JsValue::NULL, &resolve, &100.into());
+                    if let Ok(val) = js_sys::Reflect::get(&js_sys::global(), &"setTimeout".into())
+                        && let Ok(timeout) = val.dyn_into::<js_sys::Function>()
+                    {
+                        let _ = timeout.call2(&JsValue::NULL, &resolve, &100.into());
+                    } else {
+                        let _ = resolve.call0(&JsValue::NULL);
+                    }
                 });
                 let mut timer = std::pin::pin!(wasm_bindgen_futures::JsFuture::from(timer));
                 let answer = std::future::poll_fn(|cx| {

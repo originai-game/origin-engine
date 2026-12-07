@@ -35,20 +35,33 @@ pub fn compat_wgsl(wgsl: &str) -> String {
     shader_composer::lower_compat(wgsl)
 }
 
+/// Rewrites `wgsl` via [`compat_wgsl`] when `device` is a WebGPU
+/// compatibility-mode device (lacking `core-features-and-limits`); returns
+/// `wgsl` unchanged otherwise.
+pub fn maybe_compat_wgsl<'a>(
+    device: &wgpu::Device,
+    wgsl: std::borrow::Cow<'a, str>,
+) -> std::borrow::Cow<'a, str> {
+    if device.adapter_info().backend == wgpu::Backend::BrowserWebGpu
+        && !device
+            .features()
+            .contains(wgpu::Features::CORE_FEATURES_AND_LIMITS)
+    {
+        std::borrow::Cow::Owned(compat_wgsl(&wgsl))
+    } else {
+        wgsl
+    }
+}
+
 /// `device.create_shader_module(desc)`, its WGSL rewritten by
-/// [`compat_wgsl`] on a WebGPU device without `core-features-and-limits`,
+/// [`maybe_compat_wgsl`] on a WebGPU device without `core-features-and-limits`,
 /// a compatibility-mode device, which refuses the module otherwise.
 pub fn shader_module(
     device: &wgpu::Device,
     mut desc: wgpu::ShaderModuleDescriptor,
 ) -> wgpu::ShaderModule {
-    if device.adapter_info().backend == wgpu::Backend::BrowserWebGpu
-        && !device
-            .features()
-            .contains(wgpu::Features::CORE_FEATURES_AND_LIMITS)
-        && let wgpu::ShaderSource::Wgsl(wgsl) = &desc.source
-    {
-        desc.source = wgpu::ShaderSource::Wgsl(compat_wgsl(wgsl).into());
+    if let wgpu::ShaderSource::Wgsl(wgsl) = desc.source {
+        desc.source = wgpu::ShaderSource::Wgsl(maybe_compat_wgsl(device, wgsl));
     }
     let label = desc.label;
     deferred::recorded_module(label, || device.create_shader_module(desc))
@@ -228,5 +241,22 @@ pub fn dither_step(format: wgpu::TextureFormat) -> f32 {
         F::Rgb10a2Unorm => 1.0 / 1023.0,
         F::Rgba16Unorm => 1.0 / 65535.0,
         _ => 1.0 / 255.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compat_wgsl;
+
+    #[test]
+    fn compat_wgsl_lowers_fine_derivatives() {
+        let src = "let a = dpdxFine(uv); let b = dpdyFine(uv); let c = fwidthFine(uv);";
+        let out = compat_wgsl(src);
+        assert!(!out.contains("dpdxFine"));
+        assert!(!out.contains("dpdyFine"));
+        assert!(!out.contains("fwidthFine"));
+        assert!(out.contains("dpdx(uv)"));
+        assert!(out.contains("dpdy(uv)"));
+        assert!(out.contains("fwidth(uv)"));
     }
 }

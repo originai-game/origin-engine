@@ -55,8 +55,13 @@ impl Renderer {
         // that reads them this frame (the outlines and stylise lines; TAA,
         // the upscalers and motion blur): a tiled GPU then never writes
         // them out.
+        // A serial frame draws each class of draw in a render pass of its
+        // own (as the main pass's, pass_main.rs): the record reads the
+        // prepass's cost by what it draws. Subsequent serial sub-passes reopen
+        // with LoadOp::Load, so attachments must be stored while serial is on.
+        let serial = super::settings::gpu_serial(self.frame_index);
         let stored = |name| {
-            if self.graph.used_after(FramePass::Prepass, name) {
+            if serial || self.graph.used_after(FramePass::Prepass, name) {
                 wgpu::StoreOp::Store
             } else {
                 wgpu::StoreOp::Discard
@@ -82,10 +87,6 @@ impl Renderer {
                 },
             })
         };
-        // A serial frame draws each class of draw in a render pass of its
-        // own (as the main pass's, pass_main.rs): the record reads the
-        // prepass's cost by what it draws.
-        let serial = super::settings::gpu_serial(self.frame_index);
         let begin = |encoder: &mut crate::Encoder, first: bool, label: &'static str| {
             let attachment = |view, clear: f64, store| {
                 let mut a = attachment(view, clear, store);

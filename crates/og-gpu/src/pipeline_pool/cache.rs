@@ -196,9 +196,9 @@ mod native {
         }
     }
 
-    static CACHES: Mutex<Vec<(wgpu::Device, wgpu::PipelineCache)>> = Mutex::new(Vec::new());
+    static CACHES: Mutex<Vec<(wgpu::Device, wgpu::PipelineCache, usize)>> = Mutex::new(Vec::new());
 
-    fn caches() -> std::sync::MutexGuard<'static, Vec<(wgpu::Device, wgpu::PipelineCache)>> {
+    fn caches() -> std::sync::MutexGuard<'static, Vec<(wgpu::Device, wgpu::PipelineCache, usize)>> {
         CACHES.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -206,8 +206,32 @@ mod native {
     pub fn of(device: &wgpu::Device) -> Option<wgpu::PipelineCache> {
         caches()
             .iter()
-            .find(|(d, _)| d == device)
-            .map(|(_, cache)| cache.clone())
+            .find(|(d, _, _)| d == device)
+            .map(|(_, cache, _)| cache.clone())
+    }
+
+    fn register_entry<K: PartialEq, V: Clone>(
+        entries: &mut Vec<(K, V, usize)>,
+        key: K,
+        make: impl FnOnce() -> V,
+    ) -> V {
+        if let Some((_, existing, refs)) = entries.iter_mut().find(|(k, _, _)| *k == key) {
+            *refs += 1;
+            return existing.clone();
+        }
+        let val = make();
+        entries.push((key, val.clone(), 1));
+        val
+    }
+
+    fn unregister_entry<K: PartialEq, V>(entries: &mut Vec<(K, V, usize)>, key: &K) {
+        if let Some(pos) = entries.iter().position(|(k, _, _)| k == key) {
+            if entries[pos].2 > 1 {
+                entries[pos].2 -= 1;
+            } else {
+                entries.swap_remove(pos);
+            }
+        }
     }
 
     /// Atomically writes a v2 cache blob at `path` under an advisory lockfile,
@@ -274,16 +298,17 @@ mod native {
                             None
                         }
                     });
-            // SAFETY: payload passed magic, version, ABI hash, length, and Blake3 digest verification.
-            let cache = unsafe {
-                device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
-                    label: Some("og-render pipelines"),
-                    data: valid_payload.map(|(p, _)| p),
-                    fallback: true,
-                })
-            };
             let last_saved = valid_payload.map(|(p, h)| (p.len() as u64, h));
-            caches().push((device.clone(), cache.clone()));
+            let cache = register_entry(&mut caches(), device.clone(), || {
+                // SAFETY: payload passed magic, version, ABI hash, length, and Blake3 digest verification.
+                unsafe {
+                    device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
+                        label: Some("og-render pipelines"),
+                        data: valid_payload.map(|(p, _)| p),
+                        fallback: true,
+                    })
+                }
+            });
             Some(DiskCache {
                 device: device.clone(),
                 cache,
@@ -313,14 +338,31 @@ mod native {
     impl Drop for DiskCache {
         fn drop(&mut self) {
             self.save();
-            let device = self.device.clone();
-            caches().retain(|(d, _)| *d != device);
+            unregister_entry(&mut caches(), &self.device);
         }
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn shared_device_entries_are_refcounted() {
+            let mut entries: Vec<(u32, &'static str, usize)> = Vec::new();
+            let v1 = register_entry(&mut entries, 7, || "cache-a");
+            let v2 = register_entry(&mut entries, 7, || "cache-b");
+            assert_eq!(v1, "cache-a");
+            assert_eq!(v2, "cache-a");
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].2, 2);
+
+            unregister_entry(&mut entries, &7);
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].2, 1);
+
+            unregister_entry(&mut entries, &7);
+            assert!(entries.is_empty());
+        }
 
         #[test]
         fn header_is_exact_32_bytes_and_roundtrips() {

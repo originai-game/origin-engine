@@ -89,7 +89,7 @@ fn field(device: &wgpu::Device, label: &str, size: u32, levels: u32, flat: bool)
         format: if flat { MAP_FORMAT } else { FIELD_FORMAT },
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
         view_formats: &[],
-        texture_binding_view_dimension: None,
+        texture_binding_view_dimension: flat.then_some(wgpu::TextureViewDimension::D2Array),
     })
 }
 

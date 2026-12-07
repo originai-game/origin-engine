@@ -527,8 +527,18 @@ impl Arena {
         encoder.copy_buffer_to_buffer(&self.buffer, 0, &buffer, 0, bytes);
         queue.submit(Some(encoder.finish()));
         let slice = buffer.slice(..);
-        crate::traffic::map_async(&slice, wgpu::MapMode::Read, |_| {});
+        let mapped = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let mapped_cb = mapped.clone();
+        crate::traffic::map_async(&slice, wgpu::MapMode::Read, move |res| {
+            *mapped_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some(res);
+        });
         crate::traffic::poll(device, wgpu::PollType::wait_indefinitely())
+            .map_err(|e| format!("reading the oit counts back: {e}"))?;
+        mapped
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .ok_or_else(|| "reading the oit counts back: map callback did not fire".to_string())?
             .map_err(|e| format!("reading the oit counts back: {e}"))?;
         let words: Vec<u32> = {
             let data = slice

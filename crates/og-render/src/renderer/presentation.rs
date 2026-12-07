@@ -64,7 +64,15 @@ impl LostFlag {
                 if lost.get().is_some() {
                     log::warn!("og-render: on a lost device: {e}");
                 } else {
-                    panic!("wgpu error: {e}\n");
+                    match &e {
+                        wgpu::Error::Validation { .. } if cfg!(debug_assertions) => {
+                            panic!("wgpu error: {e}\n");
+                        }
+                        _ => {
+                            log::error!("og-render: uncaptured wgpu error: {e}");
+                            lost.set(e.to_string());
+                        }
+                    }
                 }
             }));
         }

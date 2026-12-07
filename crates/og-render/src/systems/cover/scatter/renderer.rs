@@ -35,7 +35,12 @@ impl ScatterRenderer {
         if self.samples != samples {
             self.samples = samples;
             self.pipelines.clear();
+            self.hooked.clear();
         }
+    }
+
+    pub(crate) fn clear_hooked(&mut self) {
+        self.hooked.clear();
     }
 
     /// Makes the full variant of one of its lit or prepass pipelines that

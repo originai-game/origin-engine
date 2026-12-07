@@ -344,7 +344,7 @@ impl CustomPosts {
                 )
             },
         );
-        crate::post::fullscreen_pass(
+        crate::post::fullscreen_pass_exact(
             encoder,
             &scene.look.posts[post].name,
             write,

@@ -549,6 +549,19 @@ pub(crate) fn fullscreen_pass(
         }
         other => other,
     };
+    fullscreen_pass_exact(encoder, label, target, load, pipeline, bind_group);
+}
+
+/// Records one fullscreen pass into `target` without downgrading `LoadOp::Clear`
+/// to `DontCare` (for author-written shaders that may `discard`).
+pub(crate) fn fullscreen_pass_exact(
+    encoder: &mut crate::Encoder,
+    label: &str,
+    target: &wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+    pipeline: Option<&wgpu::RenderPipeline>,
+    bind_group: &wgpu::BindGroup,
+) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
