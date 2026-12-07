@@ -35,19 +35,23 @@ function tableHash(tag: string, stride: number): bigint {
   return fnv1aU64(h, BigInt(stride));
 }
 
-const META_HASH = tableHash("og.BundleManifestMeta:v1", 64);
-const ASSET_HASH = tableHash("og.ManifestAssetRow:v1", 56);
-const OUTPUT_HASH = tableHash("og.ManifestOutputRow:v1", 64);
-const STREAM_HASH = tableHash("og.ManifestStreamRow:v1", 112);
-const STREAM_SOUND_HASH = tableHash("og.StreamSoundRow:v1", 24);
-const FILE_HASH = tableHash("og.ManifestFileRow:v1", 32);
-const KV_HASH = tableHash("og.KeyValueRow:v1", 16);
-const STR_REF_HASH = tableHash("og.StrRef:v1", 8);
+const META_HASH = tableHash("og.BundleManifestMeta:v2", 64);
+const ASSET_HASH = tableHash("og.ManifestAssetRow:v2", 56);
+const OUTPUT_HASH = tableHash("og.ManifestOutputRow:v2", 72);
+const REF_HASH = tableHash("og.ManifestRefRow:v2", 16);
+const STAT_HASH = tableHash("og.ManifestStatRow:v2", 40);
+const STREAM_HASH = tableHash("og.ManifestStreamRow:v2", 112);
+const STREAM_SOUND_HASH = tableHash("og.StreamSoundRow:v2", 24);
+const FILE_HASH = tableHash("og.ManifestFileRow:v2", 32);
+const KV_HASH = tableHash("og.KeyValueRow:v2", 16);
+const STR_REF_HASH = tableHash("og.StrRef:v2", 8);
 
 const MANIFEST_TYPE_HASH = [
   META_HASH,
   ASSET_HASH,
   OUTPUT_HASH,
+  REF_HASH,
+  STAT_HASH,
   STREAM_HASH,
   STREAM_SOUND_HASH,
   FILE_HASH,
@@ -216,7 +220,9 @@ export function decodeBundleManifest(bytes: Uint8Array): BundleManifest {
   const metaSec = reqTable("meta", META_HASH, 64);
   if (metaSec.rows !== 1) throw new Error(`${MANIFEST_FILE}: meta section has ${metaSec.rows} rows, expected 1`);
   const assetsSec = reqTable("assets", ASSET_HASH, 56);
-  const outputsSec = reqTable("outputs", OUTPUT_HASH, 64);
+  const outputsSec = reqTable("outputs", OUTPUT_HASH, 72);
+  reqTable("refs", REF_HASH, 16);
+  reqTable("stats", STAT_HASH, 40);
   const streamsSec = reqTable("streams", STREAM_HASH, 112);
   reqTable("stream_sounds", STREAM_SOUND_HASH, 24);
   const filesSec = reqTable("files", FILE_HASH, 32);
@@ -297,7 +303,7 @@ export function decodeBundleManifest(bytes: Uint8Array): BundleManifest {
   const motion = motCnt === 1 ? readFile(motFirst) : null;
 
   const readOutput = (index: number): ManifestOutput => {
-    const o = outputsSec.offset + index * 64;
+    const o = outputsSec.offset + index * 72;
     const group = readOptStr(o + 32);
     return {
       id: readStr(o),
@@ -422,11 +428,11 @@ export function encodeBundleManifest(input: {
   const motion = pushFiles(input.motion ? [input.motion] : []);
 
   const outs = input.outputs ?? [];
-  const outputBuf = new Uint8Array(outs.length * 64);
+  const outputBuf = new Uint8Array(outs.length * 72);
   const odv = new DataView(outputBuf.buffer);
   for (let i = 0; i < outs.length; i++) {
     const o = outs[i]!;
-    const at = i * 64;
+    const at = i * 72;
     const id = pushStr(o.id);
     const ty = pushStr(o.type);
     const file = pushStr(o.file);
@@ -513,7 +519,9 @@ export function encodeBundleManifest(input: {
   const pending = [
     { name: "meta", bytes: metaBuf, typeHash: META_HASH, stride: 64, align: 16 },
     { name: "assets", bytes: assetBuf, typeHash: ASSET_HASH, stride: 56, align: 16 },
-    { name: "outputs", bytes: outputBuf, typeHash: OUTPUT_HASH, stride: 64, align: 16 },
+    { name: "outputs", bytes: outputBuf, typeHash: OUTPUT_HASH, stride: 72, align: 16 },
+    { name: "refs", bytes: new Uint8Array(0), typeHash: REF_HASH, stride: 16, align: 16 },
+    { name: "stats", bytes: new Uint8Array(0), typeHash: STAT_HASH, stride: 40, align: 16 },
     { name: "streams", bytes: streamBuf, typeHash: STREAM_HASH, stride: 112, align: 16 },
     { name: "stream_sounds", bytes: new Uint8Array(0), typeHash: STREAM_SOUND_HASH, stride: 24, align: 16 },
     { name: "files", bytes: fileBuf, typeHash: FILE_HASH, stride: 32, align: 16 },

@@ -350,6 +350,7 @@ impl Layout {
                     bytes: slice,
                     ty: f.ty,
                     variants: &f.variants,
+                    color: f.kind == Kind::Color,
                 },
             )
             .map_err(|e| format!("'{}': {e}", self.schema))?;

@@ -52,6 +52,9 @@ pub struct CodeGraph {
 /// The id a bundled engine string table registers under: its path under
 /// the engine's `src/ui/`, as build.ts names it.
 const TABLE_PREFIX: &str = "@ui/";
+/// The id a bundled genre UI recipe string table registers under: its path
+/// under `templates/ui-recipes/`, as build.ts names it.
+const RECIPE_TABLE_PREFIX: &str = "@ui-recipes/";
 
 impl CodeGraph {
     /// The graph the bundler wrote at `path` for the project at `project`.
@@ -136,6 +139,17 @@ impl CodeGraph {
         };
         let ui = engine.join("src").join("ui");
         let ui_raw = engine_path.join("src").join("ui");
+        let recipes = engine
+            .join("..")
+            .join("..")
+            .join("templates")
+            .join("ui-recipes");
+        let recipes_canon = recipes.canonicalize().ok();
+        let recipes_raw = engine_path
+            .join("..")
+            .join("..")
+            .join("templates")
+            .join("ui-recipes");
         let mut graph = CodeGraph::default();
         for file in files {
             if let Some(rel) = file
@@ -159,6 +173,31 @@ impl CodeGraph {
                     && let Ok(refs) = ts_refs::parse(&file, &text)
                 {
                     // The engine's components write classes too.
+                    graph.hyphens |= hyphens_auto(&refs);
+                    graph.nine.extend(nine_names(strings(&refs)));
+                    graph.text.extend(strings(&refs).map(str::to_owned));
+                }
+                continue;
+            }
+            if let Some(rel) = recipes_canon
+                .as_deref()
+                .and_then(|r| file.strip_prefix(r).ok())
+                .or_else(|| file.strip_prefix(&recipes).ok())
+                .or_else(|| file.strip_prefix(&recipes_raw).ok())
+            {
+                if rel.to_string_lossy().ends_with(".strings.ts") {
+                    let id = format!(
+                        "{RECIPE_TABLE_PREFIX}{}",
+                        rel.to_string_lossy().replace('\\', "/")
+                    );
+                    graph.tables.insert(id, file);
+                    continue;
+                }
+                graph.tsx = true;
+                if rel.extension().is_some_and(|e| e == "tsx" || e == "ts")
+                    && let Ok(text) = std::fs::read_to_string(&file)
+                    && let Ok(refs) = ts_refs::parse(&file, &text)
+                {
                     graph.hyphens |= hyphens_auto(&refs);
                     graph.nine.extend(nine_names(strings(&refs)));
                     graph.text.extend(strings(&refs).map(str::to_owned));
@@ -189,7 +228,11 @@ impl CodeGraph {
                 refs.literals
                     .into_iter()
                     .map(|l| l.value)
-                    .filter(|v| v.starts_with(TABLE_PREFIX) || v.starts_with("@styles/")),
+                    .filter(|v| {
+                        v.starts_with(TABLE_PREFIX)
+                            || v.starts_with(RECIPE_TABLE_PREFIX)
+                            || v.starts_with("@styles/")
+                    }),
             );
             graph.files.push(file);
         }

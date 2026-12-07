@@ -21,6 +21,7 @@ import {
   FH_UI_EVENTS_PENDING,
   FH_VIEWPORT_REV,
   FRAME_FLAG_COMMANDS_ENABLED,
+  FRAME_FLAG_IN_SYSTEM,
   FRAME_HEADER_MAGIC_VERSION,
   SHARED_TOTAL_BYTES,
 } from "../src/runtime/frame-header.ts";
@@ -244,7 +245,7 @@ describe("Track 2D UI & Text v2 contracts", () => {
 
     const ui = rendererFor(env.world);
     env.counters.uiPatch = 0;
-    env.words[FH_FLAGS] = FRAME_FLAG_COMMANDS_ENABLED;
+    env.words[FH_FLAGS] = FRAME_FLAG_COMMANDS_ENABLED | FRAME_FLAG_IN_SYSTEM;
     env.words[FH_CMD_WRITE_POS] = 0;
     env.words[FH_CMD_COUNT] = 0;
 

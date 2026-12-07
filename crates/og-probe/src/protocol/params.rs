@@ -204,9 +204,12 @@ pub struct UiTreeParams {
 #[serde(rename_all = "camelCase")]
 pub struct UiActParams {
     pub target: String,
-    pub action: String,
+    #[serde(default)]
+    pub action: Option<String>,
     #[serde(default)]
     pub value: Option<Value>,
+    #[serde(default)]
+    pub name: Option<String>,
     #[serde(default)]
     pub text: Option<String>,
     #[serde(default)]

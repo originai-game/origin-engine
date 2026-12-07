@@ -209,11 +209,18 @@ export class UiReactor {
     this.pushCheckpoint();
   }
 
+  /** Ensures any pending restored checkpoint is pulled and any dirty stores are pushed before a snapshot. */
+  syncCheckpoint(): void {
+    this.flush();
+    if (this.dirty) this.pushCheckpoint();
+  }
+
   /** Whether no scope exists yet: a flush exchanges nothing then, so the first stores start from what `pull` last took. */
   get empty(): boolean { return this.scopes.size === 0; }
 
   /** The checkpoint the host holds since the last exchange (a restore, a rollback), taken into the stores: a host boundary's, like `flush`. */
   pull(): void {
+    if (isFrameHeaderActive()) this.lastRestoredRev = readStoreRestoredRev();
     const reply = decodeUiPatchReply(this.transport(encodeUiPatch({ ops: [], checkpoint: null, stores: true })));
     if (reply.refusal) throw new Error(reply.refusal);
     if (reply.checkpoint) this.restore(decodeUiStoreCheckpoint(reply.checkpoint));

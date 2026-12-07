@@ -788,6 +788,11 @@ pub fn answer_call(id: u32, call: &og_probe::rpc::Call) -> String {
     if call.method == "state" {
         rprobe::read_counts(&eng);
     }
+    if (call.method == "snapshot" || call.method == "run")
+        && let Err(e) = capture_ui_checkpoint(&eng)
+    {
+        return json!({ "jsonrpc": "2.0", "id": call.id, "error": { "code": og_probe::rpc::INTERNAL_ERROR, "message": e } }).to_string();
+    }
     let answer = rprobe::with_probe(&eng, true, |p, w| rprobe::answer(p, w, call));
     let swapped = answer.as_ref().is_ok_and(|a| a.1);
     let registered = rprobe::after_reload(&eng, swapped);
@@ -796,6 +801,16 @@ pub fn answer_call(id: u32, call: &og_probe::rpc::Call) -> String {
         Ok(a) => a.0,
         Err(e) => json!({ "jsonrpc": "2.0", "id": call.id, "error": { "code": og_probe::rpc::INTERNAL_ERROR, "message": e } }).to_string(),
     }
+}
+
+/// Captures dirty TS reactive UI stores into the host checkpoint before taking
+/// a snapshot from Rust (probe RPC / `run` programs).
+pub(crate) fn capture_ui_checkpoint(eng: &Engine) -> Result<(), String> {
+    let Some(host) = hooks() else {
+        return Ok(());
+    };
+    let time = eng.world()?.time();
+    host.pump_platform(&Dispatch::ui_checkpoint_capture(eng.id, &time))
 }
 
 /// The host's pump at a tick boundary, with the world's time: host answers

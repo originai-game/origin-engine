@@ -309,13 +309,15 @@ pub(crate) fn scan_with(
             (None, "ts")
                 if (rel.starts_with("@styles/")
                     || rel.starts_with("@fonts/")
-                    || rel.starts_with("@ui/")
+                    || (rel.starts_with("@ui/")
                         && (rel.ends_with(".strings.ts") || rel.ends_with(".particles.ts")))
+                    || (rel.starts_with("@ui-recipes/") && rel.ends_with(".strings.ts")))
                     && builtins.contains_key(rel) =>
             {
                 let file = rel
                     .strip_prefix("@styles/")
                     .or_else(|| rel.strip_prefix("@ui/"))
+                    .or_else(|| rel.strip_prefix("@ui-recipes/"))
                     .or_else(|| {
                         rel.strip_prefix("@fonts/")
                             .and_then(|s| s.split_once('/').map(|(_, file)| file))

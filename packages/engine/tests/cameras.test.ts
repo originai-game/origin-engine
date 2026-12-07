@@ -229,36 +229,40 @@ test("Follow2D clamps to active CameraZone without snapping during zone scroll t
       },
     }),
   );
-  // Tick 1 primes Follow2D and activates zoneA; tick 2 applies zoneA clamp to Follow2D.
+  // Tick 1 primes Follow2D and activates zoneA; simulation tracks the hero
+  // deterministically without aspect-ratio coupling (viewport edge clamping
+  // runs read-only in CameraPresentation during frame extraction).
   expect(engine.advance(2).ok).toBeTrue();
-  const view = og.ui.viewport(engine.world);
-  const aspect = view.height > 0 && view.width > 0 ? view.width / view.height : 1;
-  const halfH = 5;
-  const halfW = halfH * aspect;
   const camA = must(engine.world.resource(og.Camera));
   expect(camA.zoneActive).toBeTrue();
-  expect(camA.position.x).toBeCloseTo(40 - halfW, 3);
-  expect(camA.position.y).toBeCloseTo(20 - halfH, 3);
+  expect(camA.zoneMin.x).toBeCloseTo(0, 3);
+  expect(camA.zoneMin.y).toBeCloseTo(0, 3);
+  expect(camA.zoneMax.x).toBeCloseTo(40, 3);
+  expect(camA.zoneMax.y).toBeCloseTo(20, 3);
+  expect(camA.position.x).toBeCloseTo(38, 3);
+  expect(camA.position.y).toBeCloseTo(18, 3);
 
-  // Cross into zoneB (x = 42, y = 10): zoneFromActive starts scrolling; Follow2D must NOT snap to 40 + halfW yet.
+  // Cross into zoneB (x = 42, y = 10): zoneFromActive starts scrolling smoothly in simulation.
   const hero = engine.world.find("hero") as Entity;
   must(engine.world.set(hero, og.Transform, { position: { x: 42, y: 10, z: 0 } }));
   expect(engine.advance(2).ok).toBeTrue();
   const camMid = must(engine.world.resource(og.Camera));
   expect(camMid.zoneFromActive).toBeTrue();
   expect(camMid.zoneScroll).toBeLessThan(1);
+  expect(camMid.zoneMin.x).toBeCloseTo(40, 3);
+  expect(camMid.zoneMax.x).toBeCloseTo(80, 3);
   expect(camMid.position.x).toBeCloseTo(42, 2);
 
-  // Once scroll finishes, Follow2D clamps cleanly inside zoneB (>= 40 + halfW).
+  // Once scroll finishes, zoneFromActive clears and simulation stays deterministic.
   expect(engine.advance(40).ok).toBeTrue();
   const camB = must(engine.world.resource(og.Camera));
   expect(camB.zoneFromActive).toBeFalse();
   expect(camB.zoneScroll).toBeCloseTo(1, 4);
-  expect(camB.position.x).toBeCloseTo(40 + halfW, 3);
+  expect(camB.position.x).toBeCloseTo(42, 3);
   engine.destroy();
 });
 
-test("FramingCamera routes solved pose through vcam into CameraBrain", () => {
+test("FramingCamera advances time deterministically without mutating vcam Transform in simulation", () => {
   const engine = start(
     og.game({
       systems: [...og.systems.cameras],
@@ -279,10 +283,16 @@ test("FramingCamera routes solved pose through vcam into CameraBrain", () => {
     }),
   );
   expect(engine.advance(2).ok).toBeTrue();
+  const subject = engine.world.find("subject") as Entity;
   const vcam = engine.world.find("vcam") as Entity;
+  const framing = must(engine.world.get(subject, og.FramingCamera));
   const vcamPos = must(engine.world.get(vcam, og.Transform)).position;
   const cam = must(engine.world.resource(og.Camera));
-  expect(Math.abs(vcamPos.z)).toBeGreaterThan(1);
+  expect(framing.time).toBeGreaterThan(0);
+  // Aspect-dependent FramingCamera eye solving runs read-only in CameraPresentation.
+  expect(vcamPos.x).toBeCloseTo(0, 3);
+  expect(vcamPos.y).toBeCloseTo(0, 3);
+  expect(vcamPos.z).toBeCloseTo(0, 3);
   expect(cam.position.x).toBeCloseTo(vcamPos.x, 3);
   expect(cam.position.y).toBeCloseTo(vcamPos.y, 3);
   expect(cam.position.z).toBeCloseTo(vcamPos.z, 3);

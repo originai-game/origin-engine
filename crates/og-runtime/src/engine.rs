@@ -101,6 +101,21 @@ impl Dispatch {
         }
     }
 
+    /// On-demand UI store checkpoint capture (`DISPATCH_UI_CHECKPOINT_CAPTURE`)
+    /// invoked before taking a snapshot from the host/probe side.
+    pub fn ui_checkpoint_capture(engine: u32, time: &og_core::Time) -> Self {
+        Self {
+            kind: og_api::host::DISPATCH_UI_CHECKPOINT_CAPTURE,
+            engine,
+            id: 0,
+            query: 0,
+            tick: time.tick as f64,
+            dt: time.seconds(1),
+            elapsed: time.elapsed(),
+            payload: og_api::wire::encode_value(&og_api::wire::WireValue::Null),
+        }
+    }
+
     /// Decode the dispatcher's OGWire result; thrown host errors remain errors.
     pub fn answer(bytes: &[u8]) -> Result<Value, String> {
         let answer: og_api::wire::DispatchReply = og_api::wire::decode(Some(bytes), "dispatcher")?;

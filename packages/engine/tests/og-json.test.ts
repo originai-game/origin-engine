@@ -390,13 +390,19 @@ export default file.import({ kind: "model", source: "assets/models/walker.glb" }
 gpuTest("a playtest over its frame budget fails, naming the timing and its ceiling", () => {
   writeFileSync(join(game, "tests/over.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-test("frames", async () => { expect((await runPlaytest({ commands: "0.5:quit", budget: { frameMs: { p95: 0.001 } } })).quit).toBe(true); });`);
+test("frames", async () => { expect((await runPlaytest({ commands: "0.5:quit", budget: { frameMs: { p95: 0.001 }, gpuPasses: { tonemap: { p95: 0.001 } } } })).quit).toBe(true); });`);
   try {
     const r = Bun.spawnSync([ogBin(), "test", game, "--json"], { cwd: repo, env: { ...env, OG_RENDERER: process.env.OG_RENDERER ?? "hardware" } });
     const over = lines(new TextDecoder().decode(r.stdout)).find((e) => e.playtest === "over") as Record<string, any>;
     expect(over.timings.frameMs.p95).toBeGreaterThan(0.001);
     expect(over).toMatchObject({ ok: false, status: "failed" });
-    expect(over.failures.join("\n")).toMatch(/budget frameMs\.p95: [\d.]+ ms, over its 0\.001 ms ceiling/);
+    expect(over.failures.join("\n")).toMatch(/budget gpuPasses\.tonemap\.p95: [\d.]+ ms, over its 0\.001 ms ceiling/);
+    const uncheckedText = (over.unchecked ?? []).join("\n");
+    if (uncheckedText.includes("budget frameMs.p95")) {
+      expect(uncheckedText).toMatch(/budget frameMs\.p95 <= 0\.001 ms/);
+    } else {
+      expect(over.failures.join("\n")).toMatch(/budget frameMs\.p95: [\d.]+ ms, over its 0\.001 ms ceiling/);
+    }
   } finally {
     rmSync(join(game, "tests/over.og.ts"));
   }

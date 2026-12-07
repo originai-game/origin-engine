@@ -15,6 +15,7 @@ pub struct PackedField<'a> {
     pub bytes: &'a [u8],
     pub ty: FieldType,
     pub variants: &'a [String],
+    pub color: bool,
 }
 
 impl<'a> PackedField<'a> {
@@ -319,6 +320,7 @@ impl<T: FromPackedValue> FromPackedValue for Vec<T> {
                     bytes: elem,
                     ty: elem_ty,
                     variants: f.variants,
+                    color: false,
                 })?);
             }
             return Ok(out);
@@ -337,6 +339,7 @@ pub fn packed_to_wire_value(f: PackedField<'_>) -> Result<WireValue, String> {
                 bytes: elem,
                 ty: elem_ty,
                 variants: f.variants,
+                color: false,
             })?);
         }
         return Ok(WireValue::Array(items));
@@ -374,9 +377,14 @@ pub fn packed_to_wire_value(f: PackedField<'_>) -> Result<WireValue, String> {
         }
         FieldType::Vec3 => {
             let mut m = BTreeMap::new();
-            m.insert("x".into(), WireValue::Number(f64::from(f.f32_at(0)?)));
-            m.insert("y".into(), WireValue::Number(f64::from(f.f32_at(1)?)));
-            m.insert("z".into(), WireValue::Number(f64::from(f.f32_at(2)?)));
+            let [k0, k1, k2] = if f.color {
+                ["r", "g", "b"]
+            } else {
+                ["x", "y", "z"]
+            };
+            m.insert(k0.into(), WireValue::Number(f64::from(f.f32_at(0)?)));
+            m.insert(k1.into(), WireValue::Number(f64::from(f.f32_at(1)?)));
+            m.insert(k2.into(), WireValue::Number(f64::from(f.f32_at(2)?)));
             Ok(WireValue::Object(m))
         }
         FieldType::Vec4 | FieldType::Quat => {

@@ -91,7 +91,7 @@ export const worldCustom: Custom["World"] = {
     return { ok: true, value: r ? recordHandle(world, r) : jsonResource(world, resource as Token, answer.value) };
   },
   snapshot(world, desc) {
-    uiReactors.get(world.id)?.flush();
+    uiReactors.get(world.id)?.syncCheckpoint();
     const d = desc as { with?: readonly Token[]; resources?: readonly Token[] } | undefined;
     const wire = d && { with: d.with ?? [], resources: d.resources ?? [] };
     return decodeWire(abi().og_world_snapshot(world.id, encodeWireOpt(wire)));
@@ -130,7 +130,7 @@ export const worldCustom: Custom["World"] = {
     }
     const restored = structural(decodeWire<Result<void>>(abi().og_world_restore(world.id, save, encodeWireOpt(desc))));
     // The stores' restored values reach their subscribers.
-    if (restored.ok) uiReactors.get(world.id)?.flush();
+    if (restored.ok) uiReactors.get(world.id)?.pull();
     return restored;
   },
   removed(world, component) {

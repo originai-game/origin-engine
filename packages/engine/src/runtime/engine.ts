@@ -41,7 +41,8 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
 function dispatchCall(kind: number, engine: number, id: number, query: number, tick: number, dt: number, elapsed: number, payload: unknown): Result<unknown> {
   if (kind === DISPATCH_UI_CHECKPOINT_CAPTURE) {
     try {
-      uiReactors.get(engine)?.pushCheckpoint();
+      const reactor = uiReactors.get(engine);
+      if (reactor?.isDirty) reactor.pushCheckpoint();
       return { ok: true, value: null };
     } catch (e) {
       return refused(message(e));
@@ -604,7 +605,7 @@ export const runtimeProbeCustom: Custom["RuntimeProbe"] = {
 export const engineProbeCustom: Custom["EngineProbe"] = {
   snapshot(probe) {
     const id = EngineProbe.handleOf(probe);
-    uiReactors.get(id)?.flush();
+    uiReactors.get(id)?.syncCheckpoint();
     return decodeWire(abi().og_engine_probe_snapshot(id));
   },
   restore(probe, sid) {
@@ -612,7 +613,7 @@ export const engineProbeCustom: Custom["EngineProbe"] = {
     const id = EngineProbe.handleOf(probe);
     const restored = abi().og_engine_probe_restore(id, sid);
     // The stores' restored values reach their subscribers.
-    uiReactors.get(id)?.flush();
+    if (restored) uiReactors.get(id)?.pull();
     return restored;
   },
 };
