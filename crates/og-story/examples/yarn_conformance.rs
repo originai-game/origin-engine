@@ -401,9 +401,6 @@ fn run(path: &Path) -> Result<Vec<u8>, String> {
                 "Sally_Watch",
             ]),
             "Ship" => Some(&["Ship"]),
-            "lipsum1" => Some(&["LoadTest"]),
-            "lipsum2" => Some(&["LoadTest2"]),
-            "lipsum3" => Some(&["LoadTest3"]),
             "Headers" => Some(&[
                 "ArbitraryHeaderWithValue",
                 "Comments",

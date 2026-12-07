@@ -1,6 +1,6 @@
 //! A mesh file read by its content: GLB by its magic, glTF JSON by a
-//! leading `{`, otherwise OBJ text. FBX is not read here: the cook's
-//! ufbx import writes it as glTF first.
+//! leading `{`, otherwise OBJ text. FBX is not read here: convert FBX to
+//! glTF before importing.
 
 use std::collections::BTreeMap;
 
@@ -12,7 +12,7 @@ use crate::obj::read::import_obj;
 
 /// Imports a file by its content: GLB by its magic, glTF JSON by a
 /// leading `{`, otherwise OBJ text. An FBX (by its magic or ASCII
-/// header) is refused: the cook's ufbx import writes it as glTF first.
+/// header) is refused: convert FBX to glTF before importing.
 pub fn import(bytes: &[u8], d: &Import, resolve: Resolve) -> Result<Imported, ImportError> {
     let first = bytes
         .iter()
