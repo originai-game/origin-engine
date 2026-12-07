@@ -194,15 +194,17 @@ pub fn resident(parts: Parts, now_ms: fn() -> f64) -> Ready {
 
 impl Ready {
     /// Whether a starved character's frames may come from a batch
-    /// outstanding: on the GPU any in-flight/landed/queued batch, on the CPU
-    /// its own.
+    /// outstanding: a current in-flight/landed/queued batch covering this
+    /// character, or on a full GPU ring a queued goal waiting for a free slot.
     pub fn awaits(&self, character: usize) -> bool {
         match &self.compute {
-            Compute::Gpu { .. } => {
-                self.gpu_ring.in_flight_count() > 0
-                    || !self.landings.is_empty()
-                    || !self.queued.is_empty()
-            }
+            Compute::Gpu { .. } => gpu_awaits_character(
+                &self.motion,
+                &self.gpu_ring,
+                &self.landings,
+                &self.queued,
+                character,
+            ),
             Compute::Cpu(_) => self
                 .flights
                 .iter()
@@ -238,12 +240,16 @@ impl Ready {
         }
     }
 
-    /// Whether a batch can start: the CPU always can, the GPU whenever
-    /// [`GpuFlightRing`] has a free slot (`< MAX_GPU_IN_FLIGHT`).
+    /// Whether a batch can start: the CPU always can, the GPU whenever the
+    /// combined live in-flight + landed batch count is below [`MAX_GPU_IN_FLIGHT`]
+    /// and a physical ring slot is free (wall-clock independent).
     pub fn free(&self) -> bool {
         match &self.compute {
             Compute::Cpu(_) => true,
-            Compute::Gpu { .. } => self.gpu_ring.has_free_slot(),
+            Compute::Gpu { .. } => {
+                self.gpu_ring.live_count() + self.landings.len() < MAX_GPU_IN_FLIGHT
+                    && self.gpu_ring.has_free_slot()
+            }
         }
     }
 }

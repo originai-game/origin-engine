@@ -75,6 +75,11 @@ impl GpuFlightRing {
         self.slots.iter().filter(|s| s.is_some()).count()
     }
 
+    /// Number of non-stale occupied slots (`0..=MAX_GPU_IN_FLIGHT`).
+    pub fn live_count(&self) -> usize {
+        self.slots.iter().flatten().filter(|b| !b.stale).count()
+    }
+
     /// Rolling wall-clock throughput estimate in GFLOP/ms.
     pub fn measured_gflops_per_ms(&self) -> f32 {
         self.measured_gflops_per_ms
@@ -114,6 +119,15 @@ impl GpuFlightRing {
         self.slots.iter().flatten().any(|b| pred(&b.batch, b.due))
     }
 
+    /// Whether any non-stale occupied slot matches `pred`.
+    pub fn any_live_matching(&self, pred: impl Fn(&Batch, u64) -> bool) -> bool {
+        self.slots
+            .iter()
+            .flatten()
+            .filter(|b| !b.stale)
+            .any(|b| pred(&b.batch, b.due))
+    }
+
     /// Non-stale batches currently in flight.
     pub fn outstanding(&self) -> Vec<(Batch, u64)> {
         self.slots
@@ -124,10 +138,18 @@ impl GpuFlightRing {
             .collect()
     }
 
-    /// Characters currently covered by non-stale in-flight GPU batches.
-    pub fn busy_characters(&self, out: &mut BTreeSet<usize>) {
+    /// Characters currently covered by non-stale, revision-current in-flight GPU batches.
+    pub fn busy_current_characters(
+        &self,
+        motion: &crate::motion::intent::Motion,
+        out: &mut BTreeSet<usize>,
+    ) {
         for b in self.slots.iter().flatten().filter(|b| !b.stale) {
-            out.extend(b.batch.characters.iter().copied());
+            for (i, &c) in b.batch.characters.iter().enumerate() {
+                if motion.is_current(&b.batch, i) {
+                    out.insert(c);
+                }
+            }
         }
     }
 }
@@ -396,6 +418,83 @@ pub const TAKEN: usize = 256;
 /// last [`TAKEN`] batches' ticks taken and due (the caller's ticks).
 pub type Stats = (u64, (usize, f64), VecDeque<(u64, u64)>);
 
+/// Whether `batch` holds a revision-current entry for `character`.
+pub(crate) fn batch_covers_current(
+    motion: &crate::motion::intent::Motion,
+    batch: &Batch,
+    character: usize,
+) -> bool {
+    batch
+        .characters
+        .iter()
+        .enumerate()
+        .any(|(i, &c)| c == character && motion.is_current(batch, i))
+}
+
+/// Whether `character` may receive frames from outstanding GPU work: a current
+/// in-flight/landed/queued batch covering it, or on a full GPU ring a queued
+/// goal waiting for a free slot.
+pub(crate) fn gpu_awaits_character(
+    motion: &crate::motion::intent::Motion,
+    ring: &GpuFlightRing,
+    landings: &[Landing],
+    queued: &[(Batch, u64)],
+    character: usize,
+) -> bool {
+    let has_slot =
+        ring.live_count() + landings.len() < MAX_GPU_IN_FLIGHT && ring.has_free_slot();
+    ring.any_live_matching(|b, _| batch_covers_current(motion, b, character))
+        || landings
+            .iter()
+            .any(|l| batch_covers_current(motion, &l.batch, character))
+        || queued
+            .iter()
+            .any(|(b, _)| batch_covers_current(motion, b, character))
+        || (!has_slot && motion.goals(character) > 0)
+}
+
+/// Deterministically selects one GPU batch from `ring (non-stale) ∪ landings`
+/// to settle/evict when all [`MAX_GPU_IN_FLIGHT`] logical slots are full and a
+/// starved character has a queued goal waiting to submit. Prefers completely
+/// stale batches first, then earliest `(due, characters)`, so fast and slow
+/// GPUs pick the exact same batch regardless of readback timing.
+pub(crate) fn slot_eviction_target(
+    motion: &crate::motion::intent::Motion,
+    ring: &GpuFlightRing,
+    landings: &[Landing],
+) -> Option<(u64, Vec<usize>)> {
+    if ring.live_count() + landings.len() < MAX_GPU_IN_FLIGHT {
+        return None;
+    }
+    let any_current = |batch: &Batch| (0..batch.characters.len()).any(|i| motion.is_current(batch, i));
+    ring.slots
+        .iter()
+        .flatten()
+        .filter(|b| !b.stale)
+        .map(|b| (&b.batch, b.due))
+        .chain(landings.iter().map(|l| (&l.batch, l.due)))
+        .min_by(|(ba, da), (bb, db)| {
+            (any_current(ba), *da, ba.characters.as_slice()).cmp(&(
+                any_current(bb),
+                *db,
+                bb.characters.as_slice(),
+            ))
+        })
+        .map(|(b, due)| (due, b.characters.clone()))
+}
+
+/// Whether a landed batch due at `due` should be decoded at `tick` (either due
+/// or covering the starved character with a current revision).
+pub(crate) fn should_decode_landing(
+    motion: &crate::motion::intent::Motion,
+    batch: &Batch,
+    due: u64,
+    tick: u64,
+    starved: Option<usize>,
+) -> bool {
+    due <= tick || starved.is_some_and(|c| batch_covers_current(motion, batch, c))
+}
+
 /// Advances batches due by `tick` (or covering `starved`). On GPU, strictly
 /// non-blocking on both native and web (`PollType::Poll`); returns `false`
 /// while any wanted batch is still in flight so the caller blends/falls back
@@ -408,10 +507,18 @@ pub fn settle_batches(
     errors: &mut Vec<String>,
 ) -> bool {
     let gpu = matches!(r.compute, Compute::Gpu { .. });
-    let wanted = |b: &Batch, due: u64| {
-        due <= tick || starved.is_some_and(|c| gpu || b.characters.contains(&c))
-    };
     loop {
+        let evict = starved
+            .filter(|&c| gpu && !r.free() && r.motion.goals(c) > 0)
+            .and_then(|_| slot_eviction_target(&r.motion, &r.gpu_ring, &r.landings));
+        let starved_rev = starved.map(|c| (c, r.motion.revision(c)));
+        let wanted = |b: &Batch, due: u64| {
+            due <= tick
+                || starved_rev.is_some_and(|(c, rev)| b.revision_of(c) == Some(rev))
+                || evict
+                    .as_ref()
+                    .is_some_and(|(d, ch)| *d == due && *ch == b.characters)
+        };
         let has_wanted_in_flight = match &r.compute {
             Compute::Cpu(_) => r.flights.iter().any(|f| wanted(&f.batch, f.due)),
             Compute::Gpu { .. } => r.gpu_ring.any_matching(wanted),
@@ -429,23 +536,30 @@ pub fn settle_batches(
 }
 
 /// Decodes the landed batches due by `tick` (and with `starved`, the one
-/// with that character; on the GPU, the one landed) into their frames, all
-/// their characters: how many are decoded never depends on the time it
-/// takes. In the order they landed.
+/// containing that character, or the deterministic eviction target if a full
+/// GPU ring blocks `starved` from starting) into their frames, all their
+/// characters: how many are decoded never depends on the time it takes.
 pub fn decode(r: &mut Ready, stats: &mut Stats, tick: u64, starved: Option<usize>) {
     let now_ms = r.clock;
-    let gpu = matches!(r.compute, Compute::Gpu { .. });
+    let evict = starved
+        .filter(|&c| matches!(r.compute, Compute::Gpu { .. }) && !r.free() && r.motion.goals(c) > 0)
+        .and_then(|_| slot_eviction_target(&r.motion, &r.gpu_ring, &r.landings));
     let mut k = 0;
     while k < r.landings.len() {
         let l = &r.landings[k];
-        let forced =
-            starved.is_some() && (gpu || l.batch.characters.contains(&starved.unwrap_or(0)));
-        if l.due > tick && !forced {
+        let is_evict = evict
+            .as_ref()
+            .is_some_and(|(d, ch)| *d == l.due && *ch == l.batch.characters);
+        if !should_decode_landing(&r.motion, &l.batch, l.due, tick, starved) && !is_evict {
             k += 1;
             continue;
         }
         let mut l = r.landings.remove(k);
         let n = l.batch.characters.len();
+        let any_current = (0..n).any(|i| r.motion.is_current(&l.batch, i));
+        if !any_current {
+            continue;
+        }
         while l.next < n {
             let i = l.next;
             finish_character(
@@ -493,9 +607,13 @@ pub fn start_flights(r: &mut Ready, due: u64) {
             match &r.compute {
                 Compute::Gpu { .. } => {
                     let mut busy = BTreeSet::new();
-                    r.gpu_ring.busy_characters(&mut busy);
+                    r.gpu_ring.busy_current_characters(&r.motion, &mut busy);
                     for l in &r.landings {
-                        busy.extend(l.batch.characters.iter().copied());
+                        for (i, &c) in l.batch.characters.iter().enumerate() {
+                            if r.motion.is_current(&l.batch, i) {
+                                busy.insert(c);
+                            }
+                        }
                     }
                     r.motion
                         .batch_where(usize::MAX, |c| !busy.contains(&c))
@@ -563,5 +681,117 @@ pub fn start_flights(r: &mut Ready, due: u64) {
                 debug_assert!(submitted, "free() verified a slot was available");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::motion::contract::{JOINTS, Pose};
+    use crate::motion::intent::{Goal, Motion};
+
+    fn dummy_pose() -> Pose {
+        Pose {
+            positions: [[0.0; 3]; JOINTS],
+            rotations: [[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]; JOINTS],
+        }
+    }
+
+    fn pending_flight(batch: Batch, due: u64) -> InFlightBatch {
+        InFlightBatch {
+            future: Box::pin(std::future::pending()),
+            batch,
+            started: 0.0,
+            due,
+            stale: false,
+            estimated_flops: 1.0,
+        }
+    }
+
+    #[test]
+    fn starved_character_without_goal_does_not_force_unrelated_future_gpu_batch() {
+        let mut motion = Motion::default();
+        let a = motion.add([dummy_pose(); 4]);
+        let b = motion.add([dummy_pose(); 4]);
+
+        // Only character `b` has a goal and an in-flight future GPU batch.
+        motion.push(b, Goal::placed(&[dummy_pose()], [1.0, 0.0], 0.0));
+        let batch_b = motion.batch_where(usize::MAX, |c| c == b).unwrap();
+
+        let mut ring = GpuFlightRing::new();
+        assert!(ring.submit(pending_flight(batch_b.clone(), 215)));
+
+        // Starved character `a` has no goal and no batch: it must NOT await `b`'s batch,
+        // and must NOT force-decode `b`'s future batch (`due = 215 > tick = 186`).
+        assert!(!gpu_awaits_character(&motion, &ring, &[], &[], a));
+        assert!(gpu_awaits_character(&motion, &ring, &[], &[], b));
+        assert!(!should_decode_landing(&motion, &batch_b, 215, 186, Some(a)));
+        assert!(should_decode_landing(&motion, &batch_b, 215, 186, Some(b)));
+        assert!(should_decode_landing(&motion, &batch_b, 215, 215, Some(a)));
+
+        // If `a` had a joint batch `[a, b]` and then cleared its goals (revision bumped),
+        // `a` is now stale in that batch: `a` must NOT be considered busy or covered by it,
+        // and starving `a` must NOT force-decode `b`'s future frames early.
+        let mut motion2 = Motion::default();
+        let a2 = motion2.add([dummy_pose(); 4]);
+        let b2 = motion2.add([dummy_pose(); 4]);
+        motion2.push(a2, Goal::placed(&[dummy_pose()], [1.0, 0.0], 0.0));
+        motion2.push(b2, Goal::placed(&[dummy_pose()], [2.0, 0.0], 0.0));
+        let joint = motion2.batch_where(usize::MAX, |_| true).unwrap();
+        motion2.clear_goals(a2);
+
+        let mut ring2 = GpuFlightRing::new();
+        assert!(ring2.submit(pending_flight(joint.clone(), 215)));
+
+        let mut busy = BTreeSet::new();
+        ring2.busy_current_characters(&motion2, &mut busy);
+        assert!(!busy.contains(&a2));
+        assert!(busy.contains(&b2));
+        assert!(!gpu_awaits_character(&motion2, &ring2, &[], &[], a2));
+        assert!(!should_decode_landing(&motion2, &joint, 215, 186, Some(a2)));
+
+        // When the 3-slot GPU ring is completely full AND `a2` has a new goal queued,
+        // `gpu_awaits_character` returns true so it waits for a slot to free up.
+        assert!(ring2.submit(pending_flight(joint.clone(), 216)));
+        assert!(ring2.submit(pending_flight(joint.clone(), 217)));
+        assert!(!ring2.has_free_slot());
+        assert!(!gpu_awaits_character(&motion2, &ring2, &[], &[], a2));
+        motion2.push(a2, Goal::placed(&[dummy_pose()], [3.0, 0.0], 0.0));
+        assert!(gpu_awaits_character(&motion2, &ring2, &[], &[], a2));
+
+        // Wall-clock invariance: moving one of the 3 batches from `gpu_ring` into
+        // `landings` (as a faster GPU does) must preserve logical fullness,
+        // `gpu_awaits_character`, `busy_current_characters`, and `slot_eviction_target`.
+        let evict_slow = slot_eviction_target(&motion2, &ring2, &[]);
+        assert_eq!(evict_slow, Some((215, joint.characters.clone())));
+
+        let mut ring_fast = GpuFlightRing::new();
+        assert!(ring_fast.submit(pending_flight(joint.clone(), 216)));
+        assert!(ring_fast.submit(pending_flight(joint.clone(), 217)));
+        let landed = vec![Landing {
+            batch: joint.clone(),
+            student: StudentOutput {
+                counts: Vec::new(),
+                root: Vec::new(),
+                tokens: Vec::new(),
+            },
+            local: Vec::new(),
+            next: 0,
+            motion: Vec::new(),
+            started: 0.0,
+            due: 215,
+        }];
+        assert_eq!(
+            ring_fast.live_count() + landed.len(),
+            ring2.live_count()
+        );
+        assert_eq!(
+            gpu_awaits_character(&motion2, &ring_fast, &landed, &[], a2),
+            gpu_awaits_character(&motion2, &ring2, &[], &[], a2)
+        );
+        assert_eq!(
+            slot_eviction_target(&motion2, &ring_fast, &landed),
+            evict_slow
+        );
     }
 }

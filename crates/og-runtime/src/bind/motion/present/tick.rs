@@ -185,9 +185,11 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
             for g in &mut s.issued {
                 g.start += f64::from((1.0 - warp) * elapsed);
             }
-            s.phase += elapsed * RATE * warp;
-            if s.prev.is_none() {
-                s.phase = 0.0;
+            if s.clip.is_none() {
+                s.phase += elapsed * RATE * warp;
+                if s.prev.is_none() {
+                    s.phase = 0.0;
+                }
             }
         }
         while tries < 3 {
@@ -207,7 +209,14 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
                         s.phase -= 1.0;
                     }
                 }
-                let starved = s.prev.is_none() || (s.next.is_none() || s.phase >= 1.0);
+                let starved = match &s.clip {
+                    Some(clip) => {
+                        (clip.drawn.floor() as usize + 1) >= clip.frames.len()
+                            && s.pending.is_empty()
+                            && r.motion.queued(s.character) == 0
+                    }
+                    None => s.prev.is_none() || s.next.is_none() || s.phase >= 1.0,
+                };
                 // The generated motion is drawn, never a gap: an agent that
                 // ran out waits for the batch outstanding. Until its first
                 // frames land it is drawn as og.anim poses it: the fallback
@@ -237,7 +246,7 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
         }
         jump_clip(&mut r.motion, s, goals.agents.get(&a.entity), elapsed);
         s.count_wait();
-        if s.next.is_none() || s.phase >= 1.0 {
+        if s.clip.is_none() && (s.next.is_none() || s.phase >= 1.0) {
             s.phase = s.phase.min(1.0);
         }
         if let Some(sys) = sys.as_ref()

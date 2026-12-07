@@ -105,6 +105,16 @@ pub struct Batch {
     revisions: Vec<u64>,
 }
 
+impl Batch {
+    /// The revision recorded for `character` when this batch was built, if present.
+    pub fn revision_of(&self, character: usize) -> Option<u64> {
+        self.characters
+            .iter()
+            .position(|&c| c == character)
+            .map(|i| self.revisions[i])
+    }
+}
+
 impl Motion {
     /// A character standing in its four most recent frames (30 Hz, oldest
     /// first); answers its index.
@@ -219,6 +229,11 @@ impl Motion {
             let motion = &generation.motion[i * per..(i + 1) * per];
             self.accept_character(batch, i, generation.counts[i], motion);
         }
+    }
+
+    /// The current revision of `character`, incremented on goal reset/restart.
+    pub fn revision(&self, character: usize) -> u64 {
+        self.characters[character].revision
     }
 
     /// Whether the batch's character `i` still asks for what the batch
