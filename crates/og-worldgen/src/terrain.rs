@@ -428,10 +428,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-fn smoothstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
+use og_core::math::smoothstep01 as smoothstep;
 
 /// og-core's Perlin fractal sum (`Fbm::at` at frequency 1, its octaves'
 /// seeds and normalisation) in -1..1, and the ridged sum of the same

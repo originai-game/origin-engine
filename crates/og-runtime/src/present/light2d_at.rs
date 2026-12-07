@@ -92,10 +92,7 @@ fn crosses(p: Vec2, q: Vec2, a: Vec2, b: Vec2) -> bool {
     (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)
 }
 
-fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
-    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
+use og_core::math::smoothstep;
 
 /// The light reaching `point` on the light layers `mask`.
 pub(crate) fn light_at(point: Vec2, mask: u32, lights: &[Light], occluders: &[Occluder]) -> Vec3 {

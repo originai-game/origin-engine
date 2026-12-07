@@ -41,7 +41,7 @@ use og_ecs::{Entity, QueryDesc, SchemaId, StateBlock, SystemContext, SystemDesc,
 use serde_json::{Value, json};
 use std::any::Any;
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 mod api;
 mod mover;
@@ -196,9 +196,7 @@ pub(crate) fn shared(eng: &Engine) -> Arc<Mutex<Goals>> {
     eng.modules.motion.0.clone()
 }
 
-pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+pub(crate) use og_core::lock;
 
 fn invalid(m: impl Into<String>) -> Error {
     Error::new(ErrorKind::Invalid, m.into())

@@ -930,10 +930,7 @@ fn ratio(i: i64, m: u32, f: u32) -> f64 {
     (i as f64 * f64::from(m - 1)) / f64::from(f - 1)
 }
 
-fn smoothstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
+use og_core::math::smoothstep01 as smoothstep;
 
 /// The detail level's source: the macro heights under each fine sample
 /// plus the detail noise, and the macro flow under it.

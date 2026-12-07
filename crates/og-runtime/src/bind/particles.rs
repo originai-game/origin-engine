@@ -26,7 +26,7 @@ use og_render::{
 use serde_json::json;
 use std::any::Any;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 pub(crate) const SYSTEM: &str = "og.particles";
 pub(crate) const EVENT: &str = "og.ParticleEvent";
@@ -72,9 +72,7 @@ pub(crate) fn shared(eng: &crate::engine::Engine) -> Arc<Mutex<Hosted>> {
     eng.modules.particles.0.clone()
 }
 
-pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+pub(crate) use og_core::lock;
 
 fn invalid(m: impl Into<String>) -> Error {
     Error::new(ErrorKind::Invalid, m.into())

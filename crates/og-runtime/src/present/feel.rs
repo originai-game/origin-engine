@@ -30,7 +30,7 @@ use og_tween::{Ease, GroupKind, Leaf, Node, Target, TweenSystem};
 use serde_json::{Value, json};
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 mod draw;
 mod draw_tiles;
@@ -68,9 +68,7 @@ pub(crate) const SPRITE_SYSTEM: &str = "og.sprite";
 pub(crate) const REGISTERED_BY_FEEL: &[&str] =
     &["og.FlipbookEvent", "og.Skeleton2DEvent", "og.TweenEvent"];
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+use og_core::lock;
 
 fn err(e: Error) -> String {
     e.reason().to_string()

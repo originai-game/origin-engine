@@ -231,10 +231,7 @@ pub(crate) fn flare_sources(
     out
 }
 
-fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
-    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
+use og_core::math::smoothstep;
 
 /// The flare passes' uniform: `flare`'s parameters, `sources`, the post
 /// uniform's exposure row (`exposure`) and the frame after TAA's size.

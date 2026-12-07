@@ -39,7 +39,7 @@ use og_ecs::{Entity, QueryDesc, SchemaId, StateBlock, SystemContext, SystemDesc,
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 /// The system's and the state block's name.
 pub const SYSTEM_NAME: &str = "og.ai";
@@ -99,9 +99,7 @@ fn splitmix64(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+use og_core::lock;
 
 /// The behaviours an engine loaded, by handle.
 #[derive(Debug, Default)]

@@ -171,9 +171,7 @@ fn handle(h: f64) -> u64 {
     }
 }
 
-fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+use og_core::lock;
 
 pub fn og_nav_grid(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {

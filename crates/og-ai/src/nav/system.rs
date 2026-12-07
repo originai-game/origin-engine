@@ -29,7 +29,7 @@ use og_core::{Error, ErrorKind, Reflect, Result};
 use og_ecs::{Entity, QueryDesc, StateBlock, SystemContext, SystemDesc, World};
 use std::any::Any;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 mod block;
 mod tick;
 use tick::*;
@@ -709,9 +709,7 @@ struct State {
     mesh_scratch: PathScratch,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+use og_core::lock;
 
 /// og.nav on one world: the registry it reads and the agents' paths.
 #[derive(Clone)]

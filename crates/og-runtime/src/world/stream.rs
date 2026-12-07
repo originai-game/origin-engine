@@ -384,9 +384,7 @@ struct Retained {
     bytes: u64,
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+use og_core::lock;
 
 /// og.stream on one engine: the group transitions made since the last
 /// tick, which its system sends as og.StreamEvent at the next one.

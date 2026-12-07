@@ -3,10 +3,7 @@
 use super::*;
 use og_core::IdMap;
 
-pub(crate) fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
-    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
+pub(crate) use og_core::math::smoothstep;
 
 /// `band` in terrain_layers.wgsl.
 pub(crate) fn band(x: f32, lo: f32, hi: f32, fade: f32) -> f32 {

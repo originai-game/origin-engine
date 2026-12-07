@@ -7,7 +7,6 @@ use og_core::bytes::{ByteReader, ByteWriter};
 
 /// Magic bytes identifying the binary [`ActionsBlock`] wire format.
 pub const OGIA_MAGIC: [u8; 4] = *b"OGIA";
-const OGIA_VERSION: u8 = 1;
 
 fn write_device_mask(w: &mut ByteWriter<'_>, mask: DeviceMask) {
     match mask {
@@ -345,7 +344,6 @@ impl ActionMap {
         let mut out = Vec::with_capacity(512);
         let mut w = ByteWriter::new(&mut out);
         w.bytes(&OGIA_MAGIC);
-        w.u8(OGIA_VERSION);
         w.u8(MAX_ACTION_PLAYERS as u8);
         for &mask in &self.player_devices {
             write_device_mask(&mut w, mask);
@@ -435,10 +433,6 @@ impl ActionMap {
         let mut r = ByteReader::new(bytes, "og.input.actions");
         if r.take(4).map_err(err)? != OGIA_MAGIC {
             return Err("og.input.actions: invalid OGIA magic".into());
-        }
-        let ver = r.u8().map_err(err)?;
-        if ver != OGIA_VERSION {
-            return Err(format!("og.input.actions: unsupported OGIA version {ver}"));
         }
         let mut out = ActionMap {
             rumble: self.rumble.clone(),

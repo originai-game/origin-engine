@@ -41,7 +41,7 @@ use og_physics::destruction::terrain2d::{BEDROCK, Cell, PixelTerrain};
 use serde_json::{Value, json};
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 mod api;
 mod draw;
@@ -82,9 +82,7 @@ pub(crate) struct ModuleState(
     pub(crate) Arc<std::sync::atomic::AtomicBool>,
 );
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+use og_core::lock;
 
 fn invalid(m: impl Into<String>) -> Error {
     Error::new(ErrorKind::Invalid, m.into())

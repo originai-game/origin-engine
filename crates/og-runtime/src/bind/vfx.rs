@@ -104,9 +104,7 @@ pub(crate) type Registry = Arc<Mutex<Vec<Arc<Loaded>>>>;
 #[derive(Clone, Default)]
 pub(crate) struct ModuleState(Registry);
 
-pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+pub(crate) use og_core::lock;
 
 /// What a UI `<Effect>` plays for the effect `handle` names (og.load.vfx's,
 /// or a pack's): the effect itself and, per element, what it draws from

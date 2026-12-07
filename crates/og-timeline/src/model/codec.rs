@@ -11,7 +11,6 @@ use og_core::ease::{EASES, Ease, StepPosition};
 
 const TIMELINE_MAGIC: &[u8; 4] = b"OGTL";
 const PATHS_MAGIC: &[u8; 4] = b"OGPT";
-const CODEC_VERSION: u32 = 1;
 
 fn write_opt_f32(w: &mut ByteWriter<'_>, v: Option<f32>) {
     match v {
@@ -797,7 +796,6 @@ impl Timeline {
         let mut out = Vec::new();
         let mut w = ByteWriter::new(&mut out);
         w.bytes(TIMELINE_MAGIC);
-        w.u32(CODEC_VERSION);
         w.str(&self.name);
         w.f32(self.duration);
         w.length(self.paths.len());
@@ -817,10 +815,6 @@ impl Timeline {
         let magic = r.array::<4>().map_err(|e| e.to_string())?;
         if &magic != TIMELINE_MAGIC {
             return Err("invalid timeline magic".into());
-        }
-        let version = r.u32().map_err(|e| e.to_string())?;
-        if version != CODEC_VERSION {
-            return Err(format!("unsupported timeline codec version {version}"));
         }
         let name = r.str().map_err(|e| e.to_string())?.to_owned();
         let duration = r.f32().map_err(|e| e.to_string())?;
@@ -849,7 +843,6 @@ pub fn paths_to_bytes(paths: &[(String, PathDesc)]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut w = ByteWriter::new(&mut out);
     w.bytes(PATHS_MAGIC);
-    w.u32(CODEC_VERSION);
     w.length(paths.len());
     for (name, desc) in paths {
         write_path(&mut w, name, desc);
@@ -863,10 +856,6 @@ pub fn paths_from_bytes(bytes: &[u8]) -> Result<Vec<(String, PathDesc)>, String>
     let magic = r.array::<4>().map_err(|e| e.to_string())?;
     if &magic != PATHS_MAGIC {
         return Err("invalid scene paths magic".into());
-    }
-    let version = r.u32().map_err(|e| e.to_string())?;
-    if version != CODEC_VERSION {
-        return Err(format!("unsupported scene paths codec version {version}"));
     }
     let count = r.count(14).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(count);

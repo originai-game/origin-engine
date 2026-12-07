@@ -284,10 +284,7 @@ fn spacing(lattice: &Lattice) -> [f32; 2] {
     [lattice.spacing[0] as f32, lattice.spacing[1] as f32]
 }
 
-fn smoothstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
+use og_core::math::smoothstep01 as smoothstep;
 
 // ── fluvial ──────────────────────────────────────────────────────────────
 

@@ -424,6 +424,20 @@ pub fn damping_keep(damping: f32, dt: f32) -> f32 {
     1.0 / (1.0 + damping.max(0.0) * dt.max(0.0))
 }
 
+/// Cubic Hermite smoothstep on `[0, 1]`, clamped outside `[0, 1]`.
+#[inline]
+pub fn smoothstep01(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Cubic Hermite smoothstep from `e0` to `e1`, clamped outside `[e0, e1]`.
+#[inline]
+pub fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// x^y, deterministic on every host. Special cases follow C99 `pow`:
 /// `pow(x, ±0) = 1`, `pow(1, y) = 1`, a negative base needs an integer
 /// exponent (otherwise NaN), and zeros and infinities keep the sign of an
@@ -1144,5 +1158,20 @@ mod glam_scalar_contracts {
         let diag = Vec3::new(1.0, 2.0, -3.0).normalize();
         let q_diag = super::quat_from_rotation_arc(Vec3::Y, diag);
         assert!((q_diag * Vec3::Y - diag).length() < 1e-5);
+    }
+
+    #[test]
+    fn smoothstep_clamps_and_interpolates_hermite() {
+        assert_eq!(super::smoothstep01(-0.5), 0.0);
+        assert_eq!(super::smoothstep01(0.0), 0.0);
+        assert_eq!(super::smoothstep01(0.5), 0.5);
+        assert_eq!(super::smoothstep01(1.0), 1.0);
+        assert_eq!(super::smoothstep01(1.5), 1.0);
+
+        assert_eq!(super::smoothstep(2.0, 6.0, 1.0), 0.0);
+        assert_eq!(super::smoothstep(2.0, 6.0, 2.0), 0.0);
+        assert_eq!(super::smoothstep(2.0, 6.0, 4.0), 0.5);
+        assert_eq!(super::smoothstep(2.0, 6.0, 6.0), 1.0);
+        assert_eq!(super::smoothstep(2.0, 6.0, 8.0), 1.0);
     }
 }

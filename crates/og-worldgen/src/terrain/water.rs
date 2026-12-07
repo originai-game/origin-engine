@@ -1220,10 +1220,7 @@ impl Carve {
     }
 }
 
-fn smoothstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
+use og_core::math::smoothstep01 as smoothstep;
 
 /// The kept lakes of a drainage: each one's [`Lake`], the lake map (kept
 /// lakes plus one, 0 elsewhere) and each drainage lake's kept index.

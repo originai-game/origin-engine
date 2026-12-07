@@ -34,8 +34,7 @@ impl<'a> SceneComponentView<'a> {
         Some((entity, &slice[4..]))
     }
 
-    /// O(log N) binary lookup for `entity` assuming Cook pre-sorted rows by entity index
-    /// (falling back to linear scan only if an older blob wasn't pre-sorted).
+    /// O(log N) binary lookup for `entity`; Cook pre-sorts rows by entity index.
     pub fn get(&self, entity: usize) -> Option<&'a [u8]> {
         let n = self.len();
         let mut lo = 0usize;

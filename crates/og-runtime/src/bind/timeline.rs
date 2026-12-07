@@ -48,7 +48,7 @@ use og_timeline::{CameraMode, Path, PathDesc, PathKind, Timeline, Track, Transit
 use serde_json::{Value, json};
 use std::any::Any;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 pub(crate) const PATH_SYSTEM: &str = "og.path";
 pub(crate) const TIMELINE_SYSTEM: &str = "og.timeline";
@@ -91,9 +91,7 @@ pub struct TimelineEnded {
     pub asset: u64,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+use og_core::lock;
 
 fn invalid(m: impl Into<String>) -> Error {
     Error::new(ErrorKind::Invalid, m.into())

@@ -450,10 +450,7 @@ impl MsTable {
     }
 }
 
-fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
-    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
+use og_core::math::smoothstep;
 
 /// The physical sky's scattering (`sky_scatter.wgsl`), which reads its block
 /// through `scatter_row`.

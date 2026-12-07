@@ -109,7 +109,7 @@ use og_ecs::{Entity, StateBlock, SystemContext, SystemDesc, World};
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 mod desc;
 #[path = "character/resize.rs"]
 mod resize;
@@ -180,11 +180,7 @@ impl std::fmt::Debug for PhysicsSystem {
     }
 }
 
-fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
-    // A step that panics takes its simulation out of `Shared` first (see
-    // `run`), so what a poisoned lock guards is still consistent.
-    shared.lock().unwrap_or_else(|p| p.into_inner())
-}
+use og_core::lock;
 
 /// The simulation as the `og.physics` state block saves it: a profile tag
 /// (none, 2 or 3) and the bincode of the profile's [`dim3::Sim`].
