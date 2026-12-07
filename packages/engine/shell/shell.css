@@ -82,7 +82,7 @@ body { position: fixed; inset: 0; overflow: hidden; height: 100dvh; }
 @keyframes og-gate-call { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 @media (prefers-reduced-motion: reduce) { #og-gate button { animation: none; } }
 #og-gate button:focus-visible { outline: 2px solid var(--og-paper); outline-offset: 3px; }
-#og-error { background: var(--og-ink); overflow: auto; justify-content: flex-start; padding-top: max(48px, env(safe-area-inset-top)); }
+#og-error { z-index: 4; background: var(--og-ink); overflow: auto; justify-content: flex-start; padding-top: max(48px, env(safe-area-inset-top)); }
 .og-card {
   width: min(560px, 100%);
   box-sizing: border-box;
@@ -121,6 +121,7 @@ body { position: fixed; inset: 0; overflow: hidden; height: 100dvh; }
 .og-actions button:first-child { background: var(--og-paper); color: var(--og-ink); border-color: var(--og-paper); }
 #og-install {
   position: absolute;
+  z-index: 3;
   left: 50%;
   bottom: calc(max(16px, env(safe-area-inset-bottom)) + 24px);
   transform: translateX(-50%);
@@ -139,6 +140,7 @@ body { position: fixed; inset: 0; overflow: hidden; height: 100dvh; }
 #og-install button { appearance: none; border: 0; background: var(--color-surface-raised); color: var(--color-fg); font: 500 13px/1 var(--font-sans); padding: 8px 12px; border-radius: var(--radius-button); cursor: pointer; }
 #og-made-with {
   position: absolute;
+  z-index: 3;
   right: max(10px, env(safe-area-inset-right));
   bottom: max(10px, env(safe-area-inset-bottom));
   display: inline-flex;
