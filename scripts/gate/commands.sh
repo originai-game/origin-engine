@@ -7,7 +7,7 @@ step_clippy() {
     echo "SKIPPED clippy: $SKIP_NOTE"
     return $SKIP
   fi
-  cargo clippy --locked --workspace --all-targets -- -D warnings
+  cargo clippy --locked --workspace --all-targets -- -D warnings -D clippy::undocumented_unsafe_blocks
 }
 
 # wasm_build VARIANT FEATURES CRATE...: builds scripts/wasm-crates.txt crates
@@ -15,16 +15,9 @@ step_clippy() {
 # listed in built.txt (cargo keeps one uplifted file per crate, so a second
 # feature variant would overwrite the first). Artifacts come from cargo's
 # JSON messages, so a fresh (not relinked) cdylib still counts and a stale
-# file never does. A VARIANT builds in its own target dir (target/wasm-VARIANT):
-# cargo 1.99 keeps one fingerprint per unit whatever its features, so the two
-# variants sharing target/wasm32-unknown-unknown found each other's features
-# on every run and recompiled and relinked og-host-web, og-runtime and
-# og-probe both times (about 29 s on an unrelated change). The variant's
-# dependencies are compiled on the first build or restored with target/.
-# A VARIANT lanes* builds through scripts/wasm-lanes.sh
-# (wasm atomics, std rebuilt), which keeps its own target dir
-# (target/wasm-mt) for the same reason; the lanes variants share it as the
-# others share the wasm32 one.
+# file never does. Non-lanes variants share the wasm32 target directory so
+# dependencies compile once; lanes* variants build through scripts/wasm-lanes.sh
+# in target/wasm-mt (wasm atomics, std rebuilt).
 # A FEATURES starting with `-` builds without the default features
 # (`-og-host-web/publish`).
 wasm_build() {

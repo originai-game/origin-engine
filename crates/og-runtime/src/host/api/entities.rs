@@ -127,10 +127,11 @@ pub(super) fn spawn_in_system(
     if !name.is_empty() {
         World::validate_name(name).map_err(err)?;
     }
-    // SAFETY: the frame is published while its system runs.
     if !name.is_empty()
-        && (name_taken(eng, name, |e| unsafe { f.ctx() }.is_alive(e))
-            || eng.state.borrow().held_names.contains(name))
+        && (name_taken(eng, name, |e| {
+            // SAFETY: The frame is published while its system runs.
+            unsafe { f.ctx() }.is_alive(e)
+        }) || eng.state.borrow().held_names.contains(name))
     {
         return Err(format!("an entity named '{name}' already exists"));
     }
@@ -207,8 +208,8 @@ pub fn og_world_despawn(world: u32, entity_id: f64) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         if let Some(f) = running(world) {
-            // SAFETY: the frame is published while its system runs.
             let e = live(&eng, "world.despawn", entity_id, |e| {
+                // SAFETY: The frame is published while its system runs.
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
             queued_structural();

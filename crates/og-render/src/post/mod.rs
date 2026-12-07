@@ -545,6 +545,7 @@ pub(crate) fn fullscreen_pass(
     // deferred pipelines still compiling on frame 0.
     let load = match load {
         wgpu::LoadOp::Clear(_) if pipeline.is_some() => {
+            // SAFETY: Pipeline is ready and fullscreen triangle overwrites every pixel of `target`.
             wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() })
         }
         other => other,

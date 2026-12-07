@@ -68,8 +68,8 @@ fn layer_texel() -> vec2<f32> {
 // nested per axis, `pcg(x + pcg(y))`. The float hash this replaces
 // (`fract(p * vec2(123.34, 456.21))`, a dot and `fract(q.x * q.y)`) kept the
 // last bits of products that each GPU's compiler fuses and rounds its own
-// way, so a dissolve's cells differed between DX12 and Metal (ui-layers,
-// studio-win 2026-11-05). Mixing the axes with one XOR before a single PCG
+// way, so a dissolve's cells differed between DX12 and Metal (Windows/DX12).
+// Mixing the axes with one XOR before a single PCG
 // left the dissolve with thin vertical slivers; nesting keeps the blobs.
 // Every caller passes whole numbers (the value noise's lattice, the
 // glitch's slice and tick), so `p` is read as its integer cell.

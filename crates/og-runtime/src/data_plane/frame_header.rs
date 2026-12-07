@@ -51,9 +51,11 @@ pub fn update<R>(f: impl FnOnce(&mut FrameHeader) -> R) -> R {
             h.magic_version = FRAME_HEADER_MAGIC_VERSION;
             f(h)
         } else {
+            // SAFETY: `buf.len() >= FRAME_HEADER_BYTES == size_of::<FrameHeader>()` and `FrameHeader` is `Pod`.
             let mut h = unsafe { core::ptr::read_unaligned(buf.as_ptr().cast::<FrameHeader>()) };
             h.magic_version = FRAME_HEADER_MAGIC_VERSION;
             let r = f(&mut h);
+            // SAFETY: `buf.len() >= FRAME_HEADER_BYTES` and `buf` is exclusively borrowed.
             unsafe { core::ptr::write_unaligned(buf.as_mut_ptr().cast::<FrameHeader>(), h) };
             r
         }

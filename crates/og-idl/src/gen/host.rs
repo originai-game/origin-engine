@@ -1136,8 +1136,11 @@ pub fn glue(ix: &Index<'_>, target: Target) -> String {
             "//! The C ABI of every binding symbol: an `extern \"C\"` entry each,\n\
              //! taking its arguments as `OgValue`s and writing its answer to one,\n\
              //! that calls the host's implementation of its `og_api::host` trait;\n\
-             //! `SYMBOLS` lists them for the shell that registers them.\n\n\
-             #![allow(clippy::too_many_arguments, clippy::let_unit_value, unused_unsafe, unused_variables)]\n\n\
+             //! `SYMBOLS` lists them for the shell that registers them.\n\
+             //!\n\
+             //! SAFETY: Every generated trampoline upholds the OgHost C ABI contract\n\
+             //! (caller supplies valid `args[0..arity]` and a writable `out` pointer).\n\n\
+             #![allow(clippy::too_many_arguments, clippy::let_unit_value, clippy::undocumented_unsafe_blocks, unused_unsafe, unused_variables)]\n\n\
              use crate::CHost as Host;\n\
              use og_api::host::*;\n\n",
         ),

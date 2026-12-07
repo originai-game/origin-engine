@@ -34,10 +34,12 @@ pub struct Hello {
 /// The identity of the physical device and driver behind `device`: an
 /// opaque fd is valid only where both match.
 fn device_ids(device: &wgpu::Device) -> Result<([u8; 16], [u8; 16], String), String> {
+    // SAFETY: `as_hal::<Vulkan>()` borrows the underlying Vulkan device while `device` is alive.
     let hal = unsafe { device.as_hal::<Vulkan>() }.ok_or("not a Vulkan device")?;
     let instance = hal.shared_instance().raw_instance();
     let mut id = vk::PhysicalDeviceIDProperties::default();
     let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut id);
+    // SAFETY: `hal.raw_physical_device()` belongs to `instance` and `props` chains live `id`.
     unsafe { instance.get_physical_device_properties2(hal.raw_physical_device(), &mut props) };
     let name = props
         .properties
@@ -104,6 +106,7 @@ fn device_local_type(
     physical: vk::PhysicalDevice,
     bits: u32,
 ) -> Option<u32> {
+    // SAFETY: `physical` is a valid physical device handle from `instance`.
     let props = unsafe { instance.get_physical_device_memory_properties(physical) };
     (0..props.memory_type_count).find(|&i| {
         bits & (1 << i) != 0
@@ -129,6 +132,7 @@ pub fn export_slots(
     let mut fds = Vec::new();
     let mut allocation = None;
     for _ in 0..slots {
+        // SAFETY: `as_hal::<Vulkan>()` borrows the underlying Vulkan device while `device` is alive.
         let hal = unsafe { device.as_hal::<Vulkan>() }.ok_or("not a Vulkan device")?;
         let raw = hal.raw_device();
         let instance = hal.shared_instance().raw_instance();
@@ -138,12 +142,15 @@ pub fn export_slots(
             .handle_types(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
         let mut formats = vk::ImageFormatListCreateInfo::default().view_formats(&VK_VIEW_FORMATS);
         let info = image_info(width, height, &mut external, &mut formats);
+        // SAFETY: `info` and its chained structs remain alive across `create_image`.
         let image =
             unsafe { raw.create_image(&info, None) }.map_err(|e| format!("vkCreateImage: {e}"))?;
+        // SAFETY: `image` was created on `raw` and has not been destroyed.
         let req = unsafe { raw.get_image_memory_requirements(image) };
         let Some(type_index) =
             device_local_type(instance, hal.raw_physical_device(), req.memory_type_bits)
         else {
+            // SAFETY: `image` is destroyed on error before returning.
             unsafe { raw.destroy_image(image, None) };
             return Err("no device-local memory type".into());
         };
@@ -155,16 +162,20 @@ pub fn export_slots(
             .memory_type_index(type_index)
             .push_next(&mut dedicated)
             .push_next(&mut export);
+        // SAFETY: `alloc` and its chained structs are valid for `allocate_memory`.
         let memory = match unsafe { raw.allocate_memory(&alloc, None) } {
             Ok(m) => m,
             Err(e) => {
+                // SAFETY: `image` is destroyed on allocation failure.
                 unsafe { raw.destroy_image(image, None) };
                 return Err(format!("vkAllocateMemory (export): {e}"));
             }
         };
+        // SAFETY: `image` and `memory` were created on `raw` with compatible requirements.
         let bound = unsafe { raw.bind_image_memory(image, memory, 0) }
             .map_err(|e| format!("vkBindImageMemory: {e}"))
             .and_then(|()| {
+                // SAFETY: `memory` was allocated with `OPAQUE_FD` export support.
                 unsafe {
                     fd_fn.get_memory_fd(
                         &vk::MemoryGetFdInfoKHR::default()
@@ -177,6 +188,7 @@ pub fn export_slots(
         let fd = match bound {
             Ok(fd) => fd,
             Err(e) => {
+                // SAFETY: `image` and `memory` are unbound/owned and cleaned up on failure.
                 unsafe {
                     raw.destroy_image(image, None);
                     raw.free_memory(memory, None);
@@ -184,8 +196,10 @@ pub fn export_slots(
                 return Err(e);
             }
         };
+        // SAFETY: `fd` is a freshly exported, owned OS file descriptor from `vkGetMemoryFdKHR`.
         fds.push(unsafe { OwnedFd::from_raw_fd(fd) });
         allocation = Some((req.size, type_index));
+        // SAFETY: `image` and `memory` are transferred exclusively to wgpu-hal matching `hal_desc`.
         let hal_texture = unsafe {
             hal.texture_from_raw(
                 image,
@@ -195,6 +209,7 @@ pub fn export_slots(
             )
         };
         drop(hal);
+        // SAFETY: `hal_texture` was created on `device`'s Vulkan backend matching `slot_desc`.
         textures.push(unsafe {
             device.create_texture_from_hal::<Vulkan>(
                 hal_texture,
@@ -234,18 +249,22 @@ pub fn import_slot(
         return Err("the frame's memory comes from another GPU or driver".into());
     }
     let (width, height) = (hello.width, hello.height);
+    // SAFETY: `as_hal::<Vulkan>()` borrows the underlying Vulkan device while `device` is alive.
     let hal = unsafe { device.as_hal::<Vulkan>() }.ok_or("not a Vulkan device")?;
     let raw = hal.raw_device();
     let mut external = vk::ExternalMemoryImageCreateInfo::default()
         .handle_types(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
     let mut formats = vk::ImageFormatListCreateInfo::default().view_formats(&VK_VIEW_FORMATS);
     let info = image_info(width, height, &mut external, &mut formats);
+    // SAFETY: `info` and its chained structs remain alive across `create_image`.
     let image =
         unsafe { raw.create_image(&info, None) }.map_err(|e| format!("vkCreateImage: {e}"))?;
+    // SAFETY: `image` was created on `raw` and has not been destroyed.
     let req = unsafe { raw.get_image_memory_requirements(image) };
     if req.size != hello.allocation_size
         || req.memory_type_bits & (1 << hello.memory_type_index) == 0
     {
+        // SAFETY: `image` is destroyed on validation mismatch.
         unsafe { raw.destroy_image(image, None) };
         return Err(format!(
             "import does not match the export: size {} vs {}, type bits {:#x} vs index {}",
@@ -266,21 +285,27 @@ pub fn import_slot(
         .memory_type_index(hello.memory_type_index)
         .push_next(&mut dedicated)
         .push_next(&mut import);
+    // SAFETY: `alloc` transfers ownership of `raw_fd` to Vulkan on success.
     let memory = match unsafe { raw.allocate_memory(&alloc, None) } {
         Ok(m) => m,
         Err(e) => {
+            // SAFETY: Allocation failed, so we retain ownership of `raw_fd` and close it.
             drop(unsafe { OwnedFd::from_raw_fd(raw_fd) });
+            // SAFETY: `image` is destroyed on import allocation failure.
             unsafe { raw.destroy_image(image, None) };
             return Err(format!("vkAllocateMemory (import): {e}"));
         }
     };
+    // SAFETY: `image` and `memory` were created/imported on `raw` with verified requirements.
     if let Err(e) = unsafe { raw.bind_image_memory(image, memory, 0) } {
+        // SAFETY: Clean up `image` and `memory` on bind failure.
         unsafe {
             raw.destroy_image(image, None);
             raw.free_memory(memory, None);
         }
         return Err(format!("vkBindImageMemory: {e}"));
     }
+    // SAFETY: `image` and `memory` are transferred exclusively to wgpu-hal matching `hal_desc`.
     let hal_texture = unsafe {
         hal.texture_from_raw(
             image,
@@ -290,6 +315,7 @@ pub fn import_slot(
         )
     };
     drop(hal);
+    // SAFETY: `hal_texture` was created on `device`'s Vulkan backend matching `slot_desc`.
     Ok(unsafe {
         device.create_texture_from_hal::<Vulkan>(
             hal_texture,
@@ -317,6 +343,7 @@ pub fn send_hello(stream: &UnixStream, hello: &Hello, fds: &[OwnedFd]) -> Result
     let raw: Vec<RawFd> = fds.iter().map(|f| f.as_raw_fd()).collect();
     let fd_bytes = std::mem::size_of_val(raw.as_slice()) as u32;
     let mut control = Control { bytes: [0; 256] };
+    // SAFETY: `CMSG_SPACE` is a pure size calculation over `fd_bytes`.
     let space = unsafe { libc::CMSG_SPACE(fd_bytes) } as usize;
     if space > size_of::<Control>() {
         return Err(format!("{} fds", raw.len()));
@@ -325,11 +352,13 @@ pub fn send_hello(stream: &UnixStream, hello: &Hello, fds: &[OwnedFd]) -> Result
         iov_base: frame.as_mut_ptr().cast(),
         iov_len: frame.len(),
     };
+    // SAFETY: `libc::msghdr` is a C POD struct; all-zero is valid.
     let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
     msg.msg_iov = &mut iov;
     msg.msg_iovlen = 1;
     msg.msg_control = (&raw mut control).cast();
     msg.msg_controllen = space as _;
+    // SAFETY: `control` is aligned to `cmsghdr` with `space <= size_of::<Control>()` bytes.
     unsafe {
         let cmsg = libc::CMSG_FIRSTHDR(&msg);
         (*cmsg).cmsg_level = libc::SOL_SOCKET;
@@ -341,6 +370,7 @@ pub fn send_hello(stream: &UnixStream, hello: &Hello, fds: &[OwnedFd]) -> Result
             fd_bytes as usize,
         );
     }
+    // SAFETY: `msg` points to live `iov` and `control` buffers for the duration of `sendmsg`.
     let sent = unsafe { libc::sendmsg(stream.as_raw_fd(), &msg, libc::MSG_NOSIGNAL) };
     if sent < 0 {
         return Err(format!("sendmsg: {}", std::io::Error::last_os_error()));
@@ -359,17 +389,20 @@ pub fn recv_hello(stream: &UnixStream) -> Result<(Hello, Vec<OwnedFd>), String> 
         iov_base: buf.as_mut_ptr().cast(),
         iov_len: buf.len(),
     };
+    // SAFETY: `libc::msghdr` is a C POD struct; all-zero is valid.
     let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
     msg.msg_iov = &mut iov;
     msg.msg_iovlen = 1;
     msg.msg_control = (&raw mut control).cast();
     msg.msg_controllen = size_of::<Control>() as _;
+    // SAFETY: `msg` points to live writable `buf` and `control` buffers for `recvmsg`.
     let n = unsafe { libc::recvmsg(stream.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC) };
     if n < 0 {
         return Err(format!("recvmsg: {}", std::io::Error::last_os_error()));
     }
     let n = n as usize;
     let mut fds = Vec::new();
+    // SAFETY: Iterates kernel-populated `SCM_RIGHTS` control headers inside `control` and takes ownership of each fd.
     unsafe {
         let mut cmsg = libc::CMSG_FIRSTHDR(&msg);
         while !cmsg.is_null() {

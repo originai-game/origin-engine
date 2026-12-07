@@ -42,7 +42,7 @@
 //!   would cross the down line. A step up that steps back down within
 //!   [`VERIFY_FRAMES`] fails as a trial does below: that rung waits twice
 //!   as long before it is tried again, and is given up after
-//!   [`MAX_FAILURES`] (studio-win, G1-4: a rung predicted at 13.0 to 13.5
+//!   [`MAX_FAILURES`] (Windows/DX12: a rung predicted at 13.0 to 13.5
 //!   ms against an up line of 13.4 measured 14 to 15 ms, and content
 //!   spikes took it back down, one cycle every 30 s).
 //! - Without it (WebGPU without timestamp queries: Safari, every publish

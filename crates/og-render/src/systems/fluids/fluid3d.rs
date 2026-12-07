@@ -888,6 +888,7 @@ impl Fluid3dRenderer {
             pass.draw(0..6, 0..frame.instances);
         }
         let [x_depth, y, x, square_smooth, square_blur] = &frame.blur;
+        // SAFETY: Every smoothing pass draws a fullscreen triangle covering all pixels.
         let dont_care = wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() });
         for (target, group) in [
             (views.blur, x_depth),

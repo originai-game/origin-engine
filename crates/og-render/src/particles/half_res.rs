@@ -268,6 +268,7 @@ impl HalfResFx {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
+                    // SAFETY: Fullscreen triangle overwrites every pixel of the half-res depth target.
                     load: wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() }),
                     store: wgpu::StoreOp::Store,
                 },

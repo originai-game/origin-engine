@@ -25,15 +25,9 @@ opus-pure = "0.2.2"
 lz4_flex = { version = "0.14.2", default-features = false, features = ["alloc", "safe-encode", "safe-decode", "checked-decode"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
-# No debuginfo in dev. On macOS, debuginfo stays in the object files
-# (split-debuginfo unpacked) and rustc never removes an incremental unit's
-# old objects, so target/debug/deps had grown to 252,881 .o files; every
-# process that opens a Metal device reads its executable's directory
-# (CFBundle), which cost each GPU test 1.4 s of its 1.7 s
-# (tests/evidence/build-speed-2026-10.md). Panics still name file and line;
-# for line numbers in a backtrace, CARGO_PROFILE_DEV_DEBUG=line-tables-only
-# (CI sets it: on Linux debuginfo lives in the executable). The gate runs
-# every native step in this profile (AGENTS.md §Building and checking).
+# No debuginfo in dev (avoids macOS unpacked split-debuginfo .o accumulation
+# that slows Metal CFBundle startup). Panics still name file and line; set
+# CARGO_PROFILE_DEV_DEBUG=line-tables-only for backtrace line numbers.
 [profile.dev]
 debug = false
 # Bare Cargo keeps the measured 16-unit development default; build entry
@@ -43,10 +37,8 @@ codegen-units = 16
 # turns it on for the workspace (CI).
 [profile.dev.package."*"]
 debug = false
-# objc2 verifies every Objective-C message's signature against the
-# runtime's under debug assertions: most of a dev frame's CPU on Metal
-# (gltf-reference 3.8 to 1.0 ms a frame in og-gfx without it,
-# tests/evidence/P4/parity/). wgpu-hal's messages are wgpu's to verify.
+# objc2 verifies every Objective-C message's signature against the runtime
+# under debug assertions, dominating dev frame CPU on Metal.
 [profile.dev.package.objc2]
 debug-assertions = false
 # og.motion's model runs on the CPU every tick (crates/og-anim/src/motion/cpu.rs):
@@ -246,10 +238,7 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.wide]
 opt-level = 3
-# Every GPU test records hundreds of commands through wgpu-core at -O0;
-# optimised, og-tests' effects and gfx suites ran 23 % faster (13.4 s to
-# 10.4 s for five tests, tests/evidence/build-speed-2026-10.md). They are
-# dependencies, so the cost is one rebuild, not the loop.
+# Optimise wgpu/naga in dev so GPU tests avoid -O0 command-recording overhead.
 [profile.dev.package.wgpu-core]
 opt-level = 3
 [profile.dev.package.wgpu-hal]
@@ -301,10 +290,7 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.symphonia]
 opt-level = 2
-# The engine API's arguments and answers are JSON text (og-runtime's parse
-# and the json! answers): at -O0 serde_json was more than half of a UI kit
-# frame (3964 of 6911 samples, templates/ui-kit patterns without a
-# renderer). A dependency, so the cost is one rebuild, not the loop.
+# Optimise serde_json and its formatting/scanning deps in dev for fast JSON API tests.
 [profile.dev.package.serde_json]
 opt-level = 3
 [profile.dev.package.itoa]
@@ -314,13 +300,8 @@ opt-level = 3
 [profile.dev.package.memchr]
 opt-level = 3
 
-# og-runtime, og-text and og-cook at opt-level 1, as og-ai: every frame of a
-# game the tests run lays out its UI and answers its API calls, and every
-# test cook runs the cook's glyph outlines, all at -O0 before
-# (tests/evidence/gate-speed/opt-levels.md has the numbers: the UI kit's
-# components playtest 77.6 to 39.4 s of CPU with serde_json's line below,
-# og-cook's thread-count test 108 to 65 s). An edit to one of them builds
-# about 9 s longer.
+# Keep hot runtime/render/UI/AI crates at opt-level 1 (og-gpu at 2) in dev
+# alongside the serde_json overrides above so tests stay fast without slow rebuilds.
 [profile.dev.package.og-runtime]
 opt-level = 1
 [profile.dev.package.og-render]

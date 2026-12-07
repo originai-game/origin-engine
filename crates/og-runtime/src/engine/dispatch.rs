@@ -559,6 +559,7 @@ impl Frame {
     /// the dispatch), and never held across another call into game code.
     #[allow(clippy::mut_from_ref)]
     pub unsafe fn ctx<'a>(&self) -> &'a mut SystemContext<'a> {
+        // SAFETY: Caller guarantees the frame is published and no overlapping `&mut SystemContext` exists.
         unsafe { &mut *(self.ctx as *mut SystemContext<'a>) }
     }
 }

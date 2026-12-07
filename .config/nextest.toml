@@ -15,8 +15,7 @@
 # 500-body pile reports, never asserts, its seconds, so it needs no more
 # than that. The particle determinism runs (og-tests' effects) step their
 # two renderers one after the other on one thread, and take one: two
-# renderers made on two threads of one process crash the Vulkan loader of
-# CI's lavapipe (1.4.309; tests/evidence/debt3/particle-sigsegv/NOTES.md).
+# two renderers made on two threads of one process crash software Vulkan loaders.
 [[profile.default.overrides]]
 filter = '''
 test(the_pile_is_deterministic_and_a_restore_at_tick_1800_ends_in_the_same_world)

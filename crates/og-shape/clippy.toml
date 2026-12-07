@@ -1,5 +1,5 @@
-# The determinism lint (AGENTS.md, "Deterministic on every host").
-# Denied workspace-wide through [workspace.lints.clippy] in Cargo.toml.
+# The determinism lint (AGENTS.md §Architecture).
+# Denied workspace-wide by scripts/gate/commands.sh (-D warnings).
 
 disallowed-methods = [
   # Platform maths: last bits differ between hosts. Use og_core::math::double.
@@ -27,10 +27,18 @@ disallowed-methods = [
   { path = "f64::cbrt", reason = "use og_core::math::double::cbrt" },
   { path = "f64::hypot", reason = "use og_core::math::double::hypot" },
   { path = "f64::mul_add", reason = "fused multiply-add is not used in the kernel" },
+  { path = "std::time::Instant::now", reason = "wall clock: deterministic kernel reads no wall clock" },
+  { path = "std::time::SystemTime::now", reason = "wall clock: deterministic kernel reads no wall clock" },
   { path = "f32::sin", reason = "the kernel computes in f64 with og_core::math::double" },
   { path = "f32::cos", reason = "the kernel computes in f64 with og_core::math::double" },
+  { path = "f32::sin_cos", reason = "the kernel computes in f64 with og_core::math::double" },
   { path = "f32::tan", reason = "the kernel computes in f64 with og_core::math::double" },
+  { path = "f32::asin", reason = "the kernel computes in f64 with og_core::math::double" },
+  { path = "f32::acos", reason = "the kernel computes in f64 with og_core::math::double" },
+  { path = "f32::atan", reason = "the kernel computes in f64 with og_core::math::double" },
   { path = "f32::atan2", reason = "the kernel computes in f64 with og_core::math::double" },
+  { path = "f32::hypot", reason = "the kernel computes in f64 with og_core::math::double" },
+  { path = "f32::ln", reason = "the kernel computes in f64 with og_core::math::double" },
   { path = "f32::exp", reason = "the kernel computes in f64 with og_core::math::double" },
   { path = "f32::powf", reason = "the kernel computes in f64 with og_core::math::double" },
   { path = "f32::powi", reason = "the kernel computes in f64 with og_core::math::double" },

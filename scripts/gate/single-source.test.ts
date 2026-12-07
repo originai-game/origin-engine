@@ -8,6 +8,7 @@ import {
   checkAssetLoadersBijection,
   checkCliSpecAndSessionParity,
   checkPlatformJournalParity,
+  checkPlatformNeutrality,
   checkProtocolConstantsParity,
   checkSingleOwnerMechanisms,
   evalIntExpr,
@@ -30,7 +31,7 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
 }
 
 describe("single-source gate on real repository", () => {
-  test("passes all 6 structural invariants cleanly with zero violations", () => {
+  test("passes all 7 structural invariants cleanly with zero violations", () => {
     const { failures } = checkAll(REPO_ROOT);
     expect(failures).toEqual([]);
   });
@@ -430,6 +431,34 @@ describe("Rule 6: Anti-Shim / Anti-Backward-Compat Guard", () => {
         expect(failures.some((f) => f.includes("lib.rs:5") && f.includes("backwards_compat"))).toBe(true);
         expect(failures.some((f) => f.includes("shim.ts:2") && f.includes("compat_shim"))).toBe(true);
         expect(failures.some((f) => f.includes("shim.ts:3") && f.includes("legacy_fallback"))).toBe(true);
+      },
+    );
+  });
+});
+
+describe("Rule 7: Platform Neutrality Guard", () => {
+  test("catches platform brand names and internal runner hostnames in engine code and shaders", () => {
+    withTempRepo(
+      {
+        "crates/og-foo/src/lib.rs": `
+          // OriginGame specific path
+          pub const CURRENCY: &str = "Origin Point";
+        `,
+        "packages/engine/src/host.ts": `
+          // observed on studio-win
+          export const x = 1;
+        `,
+        "crates/og-render/shaders/test.wgsl": `
+          // macrunner workaround
+        `,
+      },
+      (root) => {
+        const failures = checkPlatformNeutrality(root);
+        expect(failures.length).toBe(4);
+        expect(failures.some((f) => f.includes("lib.rs:2") && f.includes("OriginGame"))).toBe(true);
+        expect(failures.some((f) => f.includes("lib.rs:3") && f.includes("Origin Point"))).toBe(true);
+        expect(failures.some((f) => f.includes("host.ts:2") && f.includes("studio-win"))).toBe(true);
+        expect(failures.some((f) => f.includes("test.wgsl:2") && f.includes("macrunner"))).toBe(true);
       },
     );
   });

@@ -52,9 +52,9 @@ mod local {
             .collect::<BTreeMap<_, _>>()
             .hash(&mut hash);
         let key = format!("{:016x}", hash.finish());
-        // Both calls only read plain OS identity/address data. sockaddr_un
-        // has integer fields and an integer array, so all-zero is valid.
+        // SAFETY: `geteuid()` is a pure POSIX query with no memory preconditions.
         let uid = unsafe { libc::geteuid() };
+        // SAFETY: `sockaddr_un` is a C POD struct of integer fields/arrays, so all-zero is valid.
         let limit = unsafe { std::mem::zeroed::<libc::sockaddr_un>() }
             .sun_path
             .len();
@@ -713,6 +713,7 @@ mod tests {
         let b = local::directory(&project).expect("session dir is deterministic");
         assert_eq!(a, b);
         let sock = a.join("host.sock");
+        // SAFETY: `sockaddr_un` is a C POD struct of integer fields/arrays, so all-zero is valid.
         let limit = unsafe { std::mem::zeroed::<libc::sockaddr_un>() }
             .sun_path
             .len();
@@ -727,11 +728,14 @@ mod tests {
     fn try_run_returns_none_when_sessions_disabled() {
         // When OG_SESSION=0, session::try_run must immediately decline without spawning.
         let prev = std::env::var_os("OG_SESSION");
+        // SAFETY: Test-scoped env toggle restored immediately before returning.
         unsafe { std::env::set_var("OG_SESSION", "0") };
         let cmd = Command::new("bun");
         let res = try_run(&std::env::temp_dir(), &std::env::temp_dir(), &cmd);
         match prev {
+            // SAFETY: Restoring saved test env var.
             Some(v) => unsafe { std::env::set_var("OG_SESSION", v) },
+            // SAFETY: Restoring saved test env var.
             None => unsafe { std::env::remove_var("OG_SESSION") },
         }
         assert!(matches!(res, Ok(None)));
@@ -769,6 +773,7 @@ mod tests {
         std::fs::create_dir_all(script.parent().unwrap()).unwrap();
         std::fs::write(&script, "").unwrap();
         let prev = std::env::var_os("OG_SESSION");
+        // SAFETY: Test-scoped env toggle restored immediately before returning.
         unsafe { std::env::remove_var("OG_SESSION") };
         for flag in REJECTED_SESSION_FLAGS {
             let mut cmd = Command::new("bun");
@@ -780,7 +785,9 @@ mod tests {
             );
         }
         match prev {
+            // SAFETY: Restoring saved test env var.
             Some(v) => unsafe { std::env::set_var("OG_SESSION", v) },
+            // SAFETY: Restoring saved test env var.
             None => unsafe { std::env::remove_var("OG_SESSION") },
         }
         let _ = std::fs::remove_dir_all(&dir);

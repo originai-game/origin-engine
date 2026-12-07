@@ -28,6 +28,7 @@ impl Drop for NodeHooks {
 }
 
 unsafe fn js_string(env: sys::napi_env, value: sys::napi_value) -> String {
+    // SAFETY: Caller passes the active `napi_env` and a valid JS `napi_value` on this thread.
     unsafe {
         let mut s = ptr::null_mut();
         if !ok(sys::napi_coerce_to_string(env, value, &mut s)) {

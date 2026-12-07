@@ -134,8 +134,8 @@ let warmsInFlight = 0;
  * The warm calls whose compile may be in flight at once. One was the bound until Firefox: Gecko sends a
  * pipeline to its GPU process at once (no wire to flush), but answers onSubmittedWorkDone about 100 ms
  * after an empty submit even on an idle device, with outliers of seconds, so a warm-up paced one a
- * time made 6 pipelines in 10 s behind the gate and the tap met the rest (its first frame 1.2 s,
- * studio-win, Firefox 159). Three keep Firefox's warm-up going while a tap or a capture in Chrome
+ * time made 6 pipelines in 10 s behind the gate and the tap met the rest (its first frame 1.2 s on
+ * Windows Firefox 159). Three keep Firefox's warm-up going while a tap or a capture in Chrome
  * still waits for at most three compiles.
  */
 const WARM_AHEAD = 3;

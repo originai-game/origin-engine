@@ -78,8 +78,8 @@ pub fn tsgo_install() -> Option<PathBuf> {
 /// The tsgo install's fault once no other `og` is installing it: `bun x`
 /// writes the tree file by file, so an `og check` beside another one's
 /// first run (the tests, an agent checking while it builds, on a cold
-/// cache) saw a half-written tree and called it broken (studio-win,
-/// 2026-11-05: 5 og-cli tests at once). A tree that is missing or looks
+/// cache) saw a half-written tree and called it broken (Windows:
+/// 5 concurrent og-cli tests). A tree that is missing or looks
 /// broken is looked at again under a lock in the temporary directory, the
 /// install made there by whichever `og` holds it first (`bun x … --version`,
 /// its output dropped, when `install`; `og doctor` only waits); a tree
@@ -93,6 +93,7 @@ pub(crate) fn settled_tsgo_fault(install: bool) -> Option<(PathBuf, String)> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
+            // SAFETY: `geteuid()` is a pure POSIX query with no memory preconditions.
             let uid = unsafe { libc::geteuid() };
             let lock_dir = std::env::temp_dir().join(format!("og-uid-{uid}"));
             let mut b = std::fs::DirBuilder::new();

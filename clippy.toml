@@ -1,19 +1,19 @@
-# Determinism (AGENTS.md "Deterministic by construction", og-core's math.rs):
+# Determinism (AGENTS.md §Architecture, og-core's math.rs):
 # the host's libm rounds transcendental functions differently on Windows,
 # Linux, macOS and wasm, so simulation code calls og_core::math instead.
 # Crates that only render, cook or run tools allow this at their root; code
 # in a simulation crate that never feeds the tick takes a scoped #[allow].
 # wgpu's create_buffer_init maps the buffer at creation, which on the web
-# copies its contents through a JS ArrayBuffer and was most of a large
-# boot's long GPU-process tasks in Chrome (fork s71): a crate that makes
-# GPU buffers writes them with writeBuffer there instead (og-anim's motion
-# buffer_init; og-render's clippy.toml bans it as well).
-# Wall-clock time never reaches the tick (AGENTS.md §Architecture: fixed tick,
-# deterministic): a simulation crate reads its time from the world. Hosts,
-# networking and tools that time real work allow it at their crate root;
-# a timer in a simulation crate that never feeds the tick (stats, GPU
-# compile times) takes a scoped #[allow]. Crates with a clippy.toml of their
-# own (render, cook, tools) do not read this list.
+# copies its contents through a JS ArrayBuffer and caused long GPU-process
+# tasks in Chrome: a crate that makes GPU buffers writes them with
+# writeBuffer there instead (og-anim's motion buffer_init; og-render's
+# clippy.toml bans it as well).
+# Wall-clock time never reaches the tick (AGENTS.md §Architecture):
+# a simulation crate reads its time from the world. Hosts, networking and tools
+# that time real work allow it at their crate root; a timer in a simulation
+# crate that never feeds the tick (stats, GPU compile times) takes a scoped
+# #[allow]. Crates with a clippy.toml of their own (render, cook, tools) do
+# not read this list.
 disallowed-methods = [
   { path = "std::time::Instant::now", reason = "wall clock: simulation reads tick time from the world" },
   { path = "std::time::SystemTime::now", reason = "wall clock: simulation reads tick time from the world" },

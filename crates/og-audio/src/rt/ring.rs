@@ -30,6 +30,7 @@ pub struct SpscRing<T, const N: usize> {
 // `Ordering::Release`; single consumer exclusively reads through `head` after
 // observing with `Ordering::Acquire`. Ownership of each `T` transfers cleanly.
 unsafe impl<T: Send, const N: usize> Send for SpscRing<T, N> {}
+// SAFETY: Producer and consumer hold disjoint `&SpscRing` handles separated by atomic head/tail indices.
 unsafe impl<T: Send, const N: usize> Sync for SpscRing<T, N> {}
 
 impl<T, const N: usize> SpscRing<T, N> {

@@ -1,7 +1,7 @@
-# Provisions the CI container (debian:trixie on ubuntu-latest, ci.yml) for scripts/check.sh (docs/ci.md
-# §Lanes): disk, the Rust toolchain and target/ cache, the system
-# packages, node, and scripts/install-tools.sh's pinned tools. The gate's
-# logic stays in scripts/; this only installs what the scripts expect.
+# Provisions the CI container (debian:trixie on ubuntu-latest, release.yml) for
+# scripts/check.sh (docs/ci.md §Lanes): disk, the Rust toolchain and target/
+# cache, the system packages, node, and scripts/install-tools.sh's pinned tools.
+# The gate's logic stays in scripts/; this only installs what the scripts expect.
 name: provision
 description: The machine scripts/check.sh expects, in a debian:trixie job container.
 inputs:
@@ -13,7 +13,7 @@ runs:
   steps:
     # The runner has about 13 GB free; the dev target, the wasm profiles and
     # the determinism builds need more. The preinstalled SDKs the gate never
-    # uses (about 30 GB) are mounted into the container at /host/ (ci.yml)
+    # uses (about 30 GB) are mounted into the container at /host/ (release.yml)
     # and emptied here.
     - name: Free disk space
       shell: bash
@@ -22,10 +22,9 @@ runs:
         for d in /host/*/; do [ -d "$d" ] && find "$d" -mindepth 1 -delete 2>/dev/null || true; done
         df -h /__w 2>/dev/null | tail -1 || df -h / | tail -1
 
-    # Debian trixie's packages: the build tools, Lavapipe (mesa-vulkan-drivers,
-    # LLVM 19.1.7, the same Mesa as the og-lavapipe image the vulkan-cpu
-    # references are recorded in, docs/ci.md §Reference frames), ALSA's headers for cpal
-    # (alsa-sys), brotli for the size gate, procps for the gate's pgrep.
+    # Debian trixie's build packages: Vulkan loader/headers, ALSA headers for
+    # cpal (alsa-sys), brotli for the size gate, procps for the gate's pgrep.
+    # (Note: the native renderer refuses software rasterizers; see docs/ci.md §The GPU host.)
     - name: System packages
       shell: bash
       run: |

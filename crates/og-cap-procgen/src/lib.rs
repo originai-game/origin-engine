@@ -117,6 +117,7 @@ pub unsafe extern "C" fn cap_free(ptr: *mut u8, len: usize) {
     if len == 0 || ptr.is_null() {
         return;
     }
+    // SAFETY: Caller guarantees `ptr` and `len` came from `cap_alloc(len)` and are freed once.
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
 }
 
@@ -139,6 +140,7 @@ pub unsafe extern "C" fn cap_call(op: u32, ptr: *const u8, len: usize) -> i32 {
     } else if ptr.is_null() {
         return -2;
     } else {
+        // SAFETY: Caller guarantees `ptr` points to `len` readable bytes in linear memory.
         unsafe { std::slice::from_raw_parts(ptr, len) }
     };
     match dispatch(op, payload) {

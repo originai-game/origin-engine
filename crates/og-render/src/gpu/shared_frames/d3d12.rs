@@ -51,7 +51,9 @@ fn luid_u64(luid: LUID) -> u64 {
 }
 
 fn adapter_luid(device: &wgpu::Device) -> Result<u64, String> {
+    // SAFETY: `as_hal::<Dx12>()` borrows the underlying D3D12 device while `device` is alive.
     let hal = unsafe { device.as_hal::<Dx12>() }.ok_or("not a D3D12 device")?;
+    // SAFETY: `raw_device()` is a valid live `ID3D12Device`.
     Ok(luid_u64(unsafe { hal.raw_device().GetAdapterLuid() }))
 }
 
@@ -60,8 +62,11 @@ fn adapter_name(luid: u64) -> Option<String> {
         LowPart: luid as u32,
         HighPart: (luid >> 32) as i32,
     };
+    // SAFETY: Standard Win32 DXGI factory creation.
     let factory: IDXGIFactory4 = unsafe { CreateDXGIFactory1() }.ok()?;
+    // SAFETY: `factory` is a valid COM interface; `luid` is a value parameter.
     let adapter: IDXGIAdapter1 = unsafe { factory.EnumAdapterByLuid(luid) }.ok()?;
+    // SAFETY: `adapter` is a valid COM interface.
     let desc = unsafe { adapter.GetDesc1() }.ok()?;
     Some(
         String::from_utf16_lossy(&desc.Description)
@@ -71,6 +76,7 @@ fn adapter_name(luid: u64) -> Option<String> {
 }
 
 fn hal_texture(resource: ID3D12Resource, width: u32, height: u32) -> wgpu::hal::dx12::Texture {
+    // SAFETY: `resource` is a valid 2D `SLOT_FORMAT` D3D12 resource matching `(width, height)`.
     unsafe {
         wgpu::hal::dx12::Device::texture_from_raw(
             resource,
@@ -102,6 +108,7 @@ pub fn export_slots(
     let mut textures = Vec::new();
     let mut handles = Vec::new();
     for _ in 0..slots {
+        // SAFETY: `as_hal::<Dx12>()` borrows the underlying D3D12 device while `device` is alive.
         let hal = unsafe { device.as_hal::<Dx12>() }.ok_or("not a D3D12 device")?;
         let raw = hal.raw_device();
         // Typeless, so the engine's sRGB view and the host's UNORM
@@ -127,6 +134,7 @@ pub fn export_slots(
             ..Default::default()
         };
         let mut resource: Option<ID3D12Resource> = None;
+        // SAFETY: `heap`, `desc`, and `resource` out-pointer are valid for `CreateCommittedResource`.
         unsafe {
             raw.CreateCommittedResource(
                 &heap,
@@ -139,10 +147,13 @@ pub fn export_slots(
         }
         .map_err(|e| format!("CreateCommittedResource: {e}"))?;
         let resource = resource.ok_or("CreateCommittedResource returned nothing")?;
+        // SAFETY: `resource` was created with `D3D12_HEAP_FLAG_SHARED` on `raw`.
         let handle = unsafe { raw.CreateSharedHandle(&resource, None, GENERIC_ALL.0, None) }
             .map_err(|e| format!("CreateSharedHandle: {e}"))?;
+        // SAFETY: `handle.0` is a freshly created, owned NT handle from `CreateSharedHandle`.
         handles.push(unsafe { OwnedHandle::from_raw_handle(handle.0) });
         drop(hal);
+        // SAFETY: `hal_texture` wraps the D3D12 resource created on `device` matching `slot_desc`.
         textures.push(unsafe {
             device.create_texture_from_hal::<Dx12>(
                 hal_texture(resource, width, height),
@@ -177,14 +188,17 @@ pub fn import_slot(
         return Err("the frame's memory comes from another adapter".into());
     }
     let (width, height) = (hello.width, hello.height);
+    // SAFETY: `as_hal::<Dx12>()` borrows the underlying D3D12 device while `device` is alive.
     let hal = unsafe { device.as_hal::<Dx12>() }.ok_or("not a D3D12 device")?;
     let mut resource: Option<ID3D12Resource> = None;
+    // SAFETY: `handle` is an owned NT shared-resource handle duplicated into this process.
     unsafe {
         hal.raw_device()
             .OpenSharedHandle(HANDLE(handle.as_raw_handle()), &mut resource)
     }
     .map_err(|e| format!("OpenSharedHandle: {e}"))?;
     let resource = resource.ok_or("OpenSharedHandle returned nothing")?;
+    // SAFETY: `resource` is a valid opened `ID3D12Resource`.
     let desc = unsafe { resource.GetDesc() };
     if desc.Width != width as u64 || desc.Height != height {
         return Err(format!(
@@ -193,6 +207,7 @@ pub fn import_slot(
         ));
     }
     drop(hal);
+    // SAFETY: `hal_texture` wraps `resource` on `device` matching `slot_desc`.
     Ok(unsafe {
         device.create_texture_from_hal::<Dx12>(
             hal_texture(resource, width, height),
@@ -212,6 +227,7 @@ fn peer_pid(stream: &UnixStream) -> Result<u32, String> {
     const SIO_AF_UNIX_GETPEERPID: u32 = 0x5800_0100;
     let mut pid = 0u32;
     let mut returned = 0u32;
+    // SAFETY: `pid` and `returned` are valid writable out-parameters for `SIO_AF_UNIX_GETPEERPID`.
     let status = unsafe {
         WSAIoctl(
             SOCKET(stream.as_raw_socket() as usize),
@@ -226,6 +242,7 @@ fn peer_pid(stream: &UnixStream) -> Result<u32, String> {
         )
     };
     if status != 0 {
+        // SAFETY: `WSAGetLastError` reads the thread-local Winsock error code.
         return Err(format!("SIO_AF_UNIX_GETPEERPID: {:?}", unsafe {
             WSAGetLastError()
         }));
@@ -241,14 +258,17 @@ pub fn send_hello(
     handles: &[OwnedHandle],
 ) -> Result<(), String> {
     let pid = peer_pid(stream)?;
+    // SAFETY: `OpenProcess` opens the peer process handle for `PROCESS_DUP_HANDLE`.
     let host = unsafe { OpenProcess(PROCESS_DUP_HANDLE, false, pid) }
         .map_err(|e| format!("OpenProcess({pid}): {e}"))?;
+    // SAFETY: `host.0` is a freshly opened, owned process handle.
     let host = unsafe { OwnedHandle::from_raw_handle(host.0) };
     let mut hello = hello.clone();
     hello.handles = handles
         .iter()
         .map(|handle| {
             let mut duplicate = HANDLE::default();
+            // SAFETY: Source and target process/object handles are live and `duplicate` is writable.
             unsafe {
                 DuplicateHandle(
                     GetCurrentProcess(),
@@ -283,6 +303,7 @@ pub fn recv_hello(stream: &UnixStream) -> Result<(Hello, Vec<OwnedHandle>), Stri
     let handles = hello
         .handles
         .iter()
+        // SAFETY: Peer duplicated each NT handle into this process with `DuplicateHandle`.
         .map(|&h| unsafe { OwnedHandle::from_raw_handle(h as usize as _) })
         .collect();
     Ok((hello, handles))

@@ -207,6 +207,7 @@ impl Hooks for CHooks {
         let d = unsafe { &*self.dispatcher };
         let mut answer = std::ptr::null();
         let mut len = 0usize;
+        // SAFETY: `d.call` and `d.ctx` are supplied by the shell and remain valid while engines run.
         unsafe {
             (d.call)(
                 d.ctx,
@@ -243,7 +244,9 @@ impl Hooks for CHooks {
         if self.dispatcher.is_null() {
             return;
         }
+        // SAFETY: `self.dispatcher` was checked non-null and stays live while installed by the shell.
         let d = unsafe { &*self.dispatcher };
+        // SAFETY: `d.invalidate` and `d.ctx` are supplied together by the C host shell.
         unsafe { (d.invalidate)(d.ctx, moving) };
     }
 
@@ -324,6 +327,7 @@ pub unsafe fn arg<T: FromC>(args: *const OgValue, i: usize) -> T {
     if args.is_null() {
         return T::from_c(&OgValue::UNDEFINED);
     }
+    // SAFETY: Caller guarantees `args` has at least `i + 1` initialized `OgValue` elements.
     T::from_c(unsafe { &*args.add(i) })
 }
 
@@ -373,6 +377,7 @@ fn keep(k: Kept, tag: u32, len: usize, out: *mut OgValue) {
 impl IntoC for () {
     unsafe fn into_c(self, out: *mut OgValue) {
         if !out.is_null() {
+            // SAFETY: Caller guarantees non-null `out` is valid for one write.
             unsafe { *out = OgValue::UNDEFINED };
         }
     }
@@ -380,6 +385,7 @@ impl IntoC for () {
 impl IntoC for bool {
     unsafe fn into_c(self, out: *mut OgValue) {
         if !out.is_null() {
+            // SAFETY: Caller guarantees non-null `out` is valid for one write.
             unsafe {
                 *out = OgValue {
                     tag: OG_BOOL,
@@ -393,6 +399,7 @@ impl IntoC for bool {
 impl IntoC for u32 {
     unsafe fn into_c(self, out: *mut OgValue) {
         if !out.is_null() {
+            // SAFETY: Caller guarantees non-null `out` is valid for one write.
             unsafe { *out = OgValue::number(f64::from(self)) };
         }
     }
@@ -400,6 +407,7 @@ impl IntoC for u32 {
 impl IntoC for i32 {
     unsafe fn into_c(self, out: *mut OgValue) {
         if !out.is_null() {
+            // SAFETY: Caller guarantees non-null `out` is valid for one write.
             unsafe { *out = OgValue::number(f64::from(self)) };
         }
     }
@@ -407,6 +415,7 @@ impl IntoC for i32 {
 impl IntoC for f64 {
     unsafe fn into_c(self, out: *mut OgValue) {
         if !out.is_null() {
+            // SAFETY: Caller guarantees non-null `out` is valid for one write.
             unsafe { *out = OgValue::number(self) };
         }
     }
@@ -427,6 +436,7 @@ impl IntoC for CShared {
     unsafe fn into_c(self, out: *mut OgValue) {
         let ptr = rt::shared::address();
         if !out.is_null() {
+            // SAFETY: Caller guarantees non-null `out` is valid for one write.
             unsafe {
                 *out = OgValue {
                     tag: OG_SHARED,
@@ -445,6 +455,7 @@ struct SyncSymbols(Vec<OgSymbol>);
 // SAFETY: every `OgSymbol` holds only a `'static` NUL-terminated string pointer,
 // a `usize`, and a function pointer; none of them carry interior mutability.
 unsafe impl Send for SyncSymbols {}
+// SAFETY: `OgSymbol` contains only immutable `'static` pointers and values.
 unsafe impl Sync for SyncSymbols {}
 
 /// The symbol table: `*count` entries, valid for the process's life.

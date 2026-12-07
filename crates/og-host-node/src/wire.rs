@@ -40,6 +40,7 @@ impl ValidateNapiValue for NodeBytes {}
 
 impl FromNapiValue for NodeBytes {
     unsafe fn from_napi_value(env: sys::napi_env, value: sys::napi_value) -> napi::Result<Self> {
+        // SAFETY: `napi` passes a live `napi_env` and valid JS `napi_value`; slice length comes from `napi_get_typedarray_info`.
         unsafe {
             let mut ty = 0;
             let mut len = 0;
@@ -70,6 +71,7 @@ impl FromNapiValue for NodeBytes {
 
 impl ToNapiValue for NodeBytes {
     unsafe fn to_napi_value(env: sys::napi_env, val: Self) -> napi::Result<sys::napi_value> {
+        // SAFETY: `napi` passes a live `napi_env`; `napi_create_arraybuffer` allocates `val.0.len()` writable bytes.
         unsafe {
             let mut data = ptr::null_mut();
             let mut buffer = ptr::null_mut();
@@ -145,6 +147,7 @@ impl ValidateNapiValue for NodeFunction {}
 
 impl FromNapiValue for NodeFunction {
     unsafe fn from_napi_value(env: sys::napi_env, value: sys::napi_value) -> napi::Result<Self> {
+        // SAFETY: `napi` passes a live `napi_env` and valid JS function value.
         unsafe {
             let mut r = ptr::null_mut();
             if !ok(sys::napi_create_reference(env, value, 1, &mut r)) {
@@ -168,6 +171,7 @@ thread_local! {
 
 impl ToNapiValue for NodeShared {
     unsafe fn to_napi_value(env: sys::napi_env, _: Self) -> napi::Result<sys::napi_value> {
+        // SAFETY: `napi` passes a live `napi_env`; strong reference keeps the ArrayBuffer alive for the env's lifetime.
         unsafe {
             let mut buffer = ptr::null_mut();
             let (kept_env, kept) = SHARED.with(Cell::get);
@@ -229,6 +233,7 @@ fn copy_mode() -> bool {
 /// new external ArrayBuffer over it (or a copy, where external memory is
 /// refused or `OG_NODE_VIEWS=copy`).
 unsafe fn buffer_for(env: sys::napi_env, col: &ColumnPtr) -> napi::Result<sys::napi_value> {
+    // SAFETY: Caller guarantees `env` is the active `napi_env` and `col.ptr` is valid for `col.len` bytes until view retirement.
     unsafe {
         let key = col.ptr as usize;
         let found = LIVE.with(|l| {
@@ -316,6 +321,7 @@ pub struct NodeViews(pub Vec<ColumnPtr>);
 
 impl ToNapiValue for NodeViews {
     unsafe fn to_napi_value(env: sys::napi_env, val: Self) -> napi::Result<sys::napi_value> {
+        // SAFETY: `napi` passes a live `napi_env` and `val.0` holds valid column pointers until the end of the system call.
         unsafe {
             let mut array = ptr::null_mut();
             sys::napi_create_array_with_length(env, val.0.len(), &mut array);

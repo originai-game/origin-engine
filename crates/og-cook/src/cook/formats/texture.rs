@@ -707,6 +707,7 @@ fn encode_basisu(
     // built across the pool, which nothing here has shown reproducible.
     let threads = if uastc { ENCODE_THREADS.get() } else { 1 };
     let mut c = Compressor::new(threads);
+    // SAFETY: `params` is fully initialized with valid source image buffers for the duration of `init`/`process`.
     unsafe {
         if !c.init(&params) {
             return Err("basisu rejected the parameters".into());

@@ -219,6 +219,7 @@ mod tests {
         },
     ];
 
+    // SAFETY: `SamplePod` is `#[repr(C)]` with `Pod`+`Zeroable` and exact `SAMPLE_FIELDS` offsets.
     unsafe impl PodComponent for SamplePod {
         const SCHEMA_NAME: &'static str = "test.SamplePod";
         const SCOPE: StateScope = StateScope::Sim;

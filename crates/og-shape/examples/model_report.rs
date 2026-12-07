@@ -24,6 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let triangles: usize = m.measure()?.iter().map(|p| p.measures.triangles).sum();
     println!("{} parts, {triangles} triangles", m.measure()?.len());
     for pose in &poses {
+        #[allow(clippy::disallowed_methods)]
         let t = Instant::now();
         let r = m.interference(pose)?;
         let ms = t.elapsed().as_secs_f64() * 1e3;

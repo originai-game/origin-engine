@@ -351,6 +351,7 @@ fn exec_spawn(eng: &Engine, in_sys: Option<&crate::engine::Frame>, payload: &[u8
     }
     if let Some(f) = in_sys {
         queued_structural();
+        // SAFETY: `in_sys` is published only while the active system is on the stack.
         let ctx = unsafe { f.ctx() };
         let e = ctx.spawn_bytes(comps)?;
         if !name.is_empty() {
@@ -382,6 +383,7 @@ fn exec_insert_comp(
     validate_packed_ranges(&layout, data, u64::MAX)?;
     if let Some(f) = in_sys {
         queued_structural();
+        // SAFETY: `in_sys` is published only while the active system is on the stack.
         return unsafe { f.ctx() }.insert_bytes(e, id, data);
     }
     before_structural(eng);
@@ -403,6 +405,7 @@ fn exec_set_comp_mask(
     let src = r.read_bytes()?;
     let (layout, id) = layout_by_schema_id(eng, schema_idx)?;
     if let Some(f) = in_sys {
+        // SAFETY: `in_sys` is published only while the active system is on the stack.
         let ctx = unsafe { f.ctx() };
         let mut current = ctx.get_bytes(e, id)?;
         apply_masked_fields(&layout, &mut current, src, mask)?;
@@ -430,6 +433,7 @@ fn exec_remove_comp(
     let (_, id) = layout_by_schema_id(eng, schema_idx)?;
     if let Some(f) = in_sys {
         queued_structural();
+        // SAFETY: `in_sys` is published only while the active system is on the stack.
         return unsafe { f.ctx() }.remove_id(e, id);
     }
     before_structural(eng);
@@ -446,6 +450,7 @@ fn exec_despawn_batch(
 ) -> Result<()> {
     if let Some(f) = in_sys {
         queued_structural();
+        // SAFETY: `in_sys` is published only while the active system is on the stack.
         let ctx = unsafe { f.ctx() };
         for &(e, recursive) in batch {
             if recursive {
@@ -493,6 +498,7 @@ fn exec_emit_event(
     }
     validate_packed_ranges(&layout, data, u64::MAX)?;
     if let Some(f) = in_sys {
+        // SAFETY: `in_sys` is published only while the active system is on the stack.
         return unsafe { f.ctx() }.send_bytes(id, data);
     }
     let mut w = eng
@@ -513,6 +519,7 @@ fn exec_set_resource_mask(
     let src = r.read_bytes()?;
     let (layout, id) = layout_by_schema_id(eng, schema_idx)?;
     if let Some(f) = in_sys {
+        // SAFETY: `in_sys` is published only while the active system is on the stack.
         let ctx = unsafe { f.ctx() };
         let mut current = ctx.resource_bytes(id)?;
         apply_masked_fields(&layout, &mut current, src, mask)?;
@@ -534,6 +541,7 @@ fn exec_tag_op(eng: &Engine, in_sys: Option<&crate::engine::Frame>, payload: &[u
     let tag_id = SchemaId::from_index(r.read_u32()?);
     let set = r.read_u32()? != 0;
     if let Some(f) = in_sys {
+        // SAFETY: `in_sys` is published only while the active system is on the stack.
         let ctx = unsafe { f.ctx() };
         ctx.defer(move |w| {
             if set {

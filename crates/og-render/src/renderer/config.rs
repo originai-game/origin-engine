@@ -117,8 +117,7 @@ impl Backend {
     /// INDIRECT_BUILTIN_UPDATE`; without them `draw_indexed_indirect`
     /// writes 0). Without the pass, grass's LOD 1 and 2 blades, whose
     /// draws start at `l * GRASS_LOD_STRIDE`, drew as LOD 0, and the
-    /// grass past LOD 0's ring was missing on DX12 (studio-win, 2026-11-05;
-    /// the former test sample
+    /// grass past LOD 0's ring was missing on Windows/DX12.
     pub fn instance(self) -> wgpu::Instance {
         #[cfg(not(target_arch = "wasm32"))]
         {

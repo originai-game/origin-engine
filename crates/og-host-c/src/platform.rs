@@ -41,6 +41,7 @@ unsafe fn text(s: *const c_char) -> Option<String> {
     if s.is_null() {
         return None;
     }
+    // SAFETY: Caller guarantees non-null `s` is a valid NUL-terminated C string.
     Some(unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned())
 }
 

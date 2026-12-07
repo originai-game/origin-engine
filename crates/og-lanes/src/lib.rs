@@ -431,6 +431,7 @@ where
 }
 
 struct Shared<T>(*mut T);
+// SAFETY: Each parallel lane writes exclusively to its own disjoint index range inside `par_map`.
 unsafe impl<T: Send> Sync for Shared<T> {}
 
 impl<T> Shared<T> {

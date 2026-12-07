@@ -968,6 +968,35 @@ export function checkAntiShim(root: string): string[] {
   return failures;
 }
 
+// ── Rule 7: Platform Neutrality Guard (AGENTS.md §Ownership) ─────────────────
+
+export function checkPlatformNeutrality(root: string): string[] {
+  const failures: string[] = [];
+  const forbiddenRe = /\b(OriginGame|Origin Point|HOST_EXTENSIONS|macrunner|studio-win|gcp-l4)\b/;
+
+  const files = collectProductionSources(root);
+  const shadersDir = join(root, "crates/og-render/shaders");
+  if (existsSync(shadersDir)) {
+    files.push(...walkFiles(shadersDir, ".wgsl"));
+  }
+  files.sort();
+
+  for (const file of files) {
+    const relPath = rel(root, file);
+    const lines = readFileSync(file, "utf8").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const m = forbiddenRe.exec(lines[i]!);
+      if (m) {
+        failures.push(
+          `${relPath}:${i + 1}: platform/runner identifier '${m[1]}' is forbidden in engine sources (AGENTS.md §Ownership)`,
+        );
+      }
+    }
+  }
+
+  return failures;
+}
+
 // ── Entrypoint ───────────────────────────────────────────────────────────────
 
 export function checkAll(root = process.cwd()): { failures: string[]; summary: string } {
@@ -978,6 +1007,7 @@ export function checkAll(root = process.cwd()): { failures: string[]; summary: s
     ["asset-loaders", () => checkAssetLoadersBijection(root)],
     ["single-owner", () => checkSingleOwnerMechanisms(root)],
     ["anti-shim", () => checkAntiShim(root)],
+    ["platform-neutrality", () => checkPlatformNeutrality(root)],
   ];
   const failures: string[] = [];
   for (const [name, fn] of checks) {

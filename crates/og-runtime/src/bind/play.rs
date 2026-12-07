@@ -514,8 +514,8 @@ pub fn og_play_candidates(world: u32, desc: Option<&[u8]>) -> Result<Vec<wire::C
         return Err("desc.range and desc.cone must be finite".into());
     }
     let eng = engine(world)?;
-    // SAFETY: the frame is published while its system runs.
     let at = match running(world) {
+        // SAFETY: The frame is published while its system runs.
         Some(f) => At::System(unsafe { f.ctx() }),
         None => At::World(eng.world_ref()?),
     };

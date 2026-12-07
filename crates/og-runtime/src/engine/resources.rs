@@ -265,9 +265,8 @@ pub fn read_resource(
     }
     let id = resource_id(&eng, resource)?;
     let running = running(world);
-    // SAFETY: the frame is published while its system runs. The context
-    // refuses a resource its system did not declare.
     let written = match running {
+        // SAFETY: The frame is published while its system runs; `resource_written` checks declared access.
         Some(f) => unsafe { f.ctx() }.resource_written(id).map_err(err)?,
         None => eng.world()?.resource_written(id),
     }

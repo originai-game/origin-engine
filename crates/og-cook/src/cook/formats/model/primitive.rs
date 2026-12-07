@@ -511,9 +511,9 @@ pub(crate) fn encode_vertices(
     count: usize,
     stride: usize,
 ) -> Result<Vec<u8>, String> {
+    assert_eq!(packed.len(), count * stride);
     // SAFETY: `out` holds the bound meshopt asks for; `packed` holds
     // `count * stride` bytes (asserted).
-    assert_eq!(packed.len(), count * stride);
     unsafe {
         let bound = meshopt::ffi::meshopt_encodeVertexBufferBound(count, stride);
         let mut out = vec![0u8; bound];
@@ -1382,6 +1382,7 @@ pub(crate) fn cook_primitive(
     }
     // Reorder vertices for fetch locality (LOD 0 first decides the order).
     let mut remap = vec![0u32; q.len()];
+    // SAFETY: `remap` has length `q.len()` and `made` holds valid vertex indices in `0..q.len()`.
     let vertex_count = unsafe {
         meshopt::ffi::meshopt_optimizeVertexFetchRemap(
             remap.as_mut_ptr(),

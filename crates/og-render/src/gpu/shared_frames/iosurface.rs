@@ -60,12 +60,14 @@ const TIMEOUT_MS: u32 = 10_000;
 type MetalDevice = ProtocolObject<dyn MTLDevice>;
 
 fn metal_device<R>(device: &wgpu::Device, f: impl FnOnce(&MetalDevice) -> R) -> Result<R, String> {
+    // SAFETY: `as_hal::<Metal>()` borrows the underlying Metal device while `device` is alive.
     let hal = unsafe { device.as_hal::<Metal>() }.ok_or("not a Metal device")?;
     Ok(f(hal.raw_device()))
 }
 
 /// A BGRA surface of `width` × `height`.
 fn new_surface(width: u32, height: u32) -> Result<SharedHandle, String> {
+    // SAFETY: CoreFoundation extern static keys are immutable framework globals.
     let keys: [&CFString; 4] = unsafe {
         [
             kIOSurfaceWidth,
@@ -82,6 +84,7 @@ fn new_surface(width: u32, height: u32) -> Result<SharedHandle, String> {
     ];
     let values: Vec<&CFNumber> = values.iter().map(|v| &**v).collect();
     let properties = CFDictionary::from_slices(&keys, &values);
+    // SAFETY: `properties` is a valid CFDictionary of standard IOSurface creation keys/numbers.
     unsafe { IOSurfaceRef::new(properties.as_opaque()) }.ok_or_else(|| "IOSurfaceCreate".into())
 }
 
@@ -90,6 +93,7 @@ fn surface_texture(
     device: &MetalDevice,
     surface: &IOSurfaceRef,
 ) -> Result<Retained<ProtocolObject<dyn MTLTexture>>, String> {
+    // SAFETY: `surface.width()` and `surface.height()` are valid positive surface dimensions.
     let desc = unsafe {
         MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
             MTLPixelFormat::BGRA8Unorm,
@@ -120,6 +124,7 @@ fn wgpu_texture(
     initial: wgpu::TextureUses,
 ) -> wgpu::Texture {
     let (width, height) = (raw.width() as u32, raw.height() as u32);
+    // SAFETY: `raw` is a valid 2D `SLOT_FORMAT` Metal texture matching `(width, height)`.
     let hal = unsafe {
         wgpu::hal::metal::Device::texture_from_raw(
             raw,
@@ -136,6 +141,7 @@ fn wgpu_texture(
         )
     };
     let cleared = initial != wgpu::TextureUses::UNINITIALIZED;
+    // SAFETY: `hal` was created on `device`'s Metal backend with descriptor matching `slot_desc`.
     unsafe {
         device.create_texture_from_hal::<Metal>(hal, &slot_desc(width, height), initial, cleared)
     }
@@ -204,6 +210,7 @@ struct ReceiveRight(mach_port_t);
 
 impl Drop for ReceiveRight {
     fn drop(&mut self) {
+        // SAFETY: `self.0` is an owned Mach receive right released once on drop.
         unsafe { mach_port_mod_refs(mach_task_self(), self.0, MACH_PORT_RIGHT_RECEIVE, -1) };
     }
 }
@@ -213,6 +220,7 @@ struct SendRight(mach_port_t);
 
 impl Drop for SendRight {
     fn drop(&mut self) {
+        // SAFETY: `self.0` is an owned Mach send right deallocated once on drop.
         unsafe { mach_port_deallocate(mach_task_self(), self.0) };
     }
 }
@@ -246,6 +254,7 @@ fn check(what: &str, kr: i32) -> Result<(), String> {
 fn peer_pid(stream: &UnixStream) -> Result<i32, String> {
     let mut pid: libc::pid_t = 0;
     let mut len = size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: `pid` and `len` are valid writable out-parameters for `LOCAL_PEERPID`.
     let r = unsafe {
         libc::getsockopt(
             stream.as_raw_fd(),
@@ -277,6 +286,7 @@ pub fn send_hello(
     let peer = peer_pid(stream)?;
     let name = CString::new(hello.mach_service.as_str()).map_err(|e| e.to_string())?;
     let mut port = MACH_PORT_NULL;
+    // SAFETY: `name` is a valid NUL-terminated CString and `port` is a valid out-pointer.
     check("bootstrap_check_in", unsafe {
         bootstrap_check_in(bootstrap_port, name.as_ptr(), &mut port)
     })?;
@@ -284,8 +294,9 @@ pub fn send_hello(
     let body = serde_json::to_vec(hello).map_err(|e| e.to_string())?;
     write_frame(&mut &*stream, &body).map_err(|e| e.to_string())?;
 
-    // The request: an empty message with a send-once reply right.
+    // SAFETY: `RequestBuffer` is a `#[repr(C)]` Mach message POD buffer; all-zero is valid.
     let mut request: RequestBuffer = unsafe { std::mem::zeroed() };
+    // SAFETY: `request` is sized to `size_of::<RequestBuffer>()` and `service.0` is an owned receive right.
     check("mach_msg (receive request)", unsafe {
         mach_msg(
             &mut request.header,
@@ -312,6 +323,7 @@ pub fn send_hello(
         ));
     }
 
+    // SAFETY: `Reply` is a `#[repr(C)]` Mach message POD struct; all-zero is valid.
     let mut reply: Reply = unsafe { std::mem::zeroed() };
     reply.header.msgh_bits =
         MACH_MSGH_BITS(MACH_MSG_TYPE_MOVE_SEND_ONCE, 0) | MACH_MSGH_BITS_COMPLEX;
@@ -331,6 +343,7 @@ pub fn send_hello(
     reply.header.msgh_size = size as u32;
     // The send-once right is consumed by the send.
     std::mem::forget(reply_port);
+    // SAFETY: `reply` header and `surfaces.len()` port descriptors fit within `size`.
     check("mach_msg (send surfaces)", unsafe {
         mach_msg(
             &mut reply.header,
@@ -355,22 +368,26 @@ pub fn recv_hello(stream: &UnixStream) -> Result<(Hello, Vec<SharedHandle>), Str
     }
     let name = CString::new(hello.mach_service.as_str()).map_err(|e| e.to_string())?;
     let mut port = MACH_PORT_NULL;
+    // SAFETY: `name` is a valid NUL-terminated CString and `port` is a valid out-pointer.
     check("bootstrap_look_up", unsafe {
         bootstrap_look_up(bootstrap_port, name.as_ptr(), &mut port)
     })?;
     let service = SendRight(port);
     let mut port = MACH_PORT_NULL;
+    // SAFETY: Allocating a new Mach receive right in the current task into `port`.
     check("mach_port_allocate", unsafe {
         mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &mut port)
     })?;
     let reply_port = ReceiveRight(port);
 
+    // SAFETY: `mach_msg_header_t` is a C POD struct; all-zero is valid.
     let mut request: mach_msg_header_t = unsafe { std::mem::zeroed() };
     request.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
     request.msgh_size = size_of::<mach_msg_header_t>() as u32;
     request.msgh_remote_port = service.0;
     request.msgh_local_port = reply_port.0;
     request.msgh_id = REQUEST_ID;
+    // SAFETY: `request` is initialized to `size_of::<mach_msg_header_t>()` with valid ports.
     check("mach_msg (request surfaces)", unsafe {
         mach_msg(
             &mut request,
@@ -383,7 +400,9 @@ pub fn recv_hello(stream: &UnixStream) -> Result<(Hello, Vec<SharedHandle>), Str
         )
     })?;
 
+    // SAFETY: `ReplyBuffer` is a `#[repr(C)]` Mach message POD buffer; all-zero is valid.
     let mut buffer: ReplyBuffer = unsafe { std::mem::zeroed() };
+    // SAFETY: `buffer` is sized to `size_of::<ReplyBuffer>()` and `reply_port.0` is an owned receive right.
     check("mach_msg (receive surfaces)", unsafe {
         mach_msg(
             &mut buffer.reply.header,

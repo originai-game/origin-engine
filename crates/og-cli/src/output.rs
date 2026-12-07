@@ -309,12 +309,13 @@ mod platform {
 
     impl Saved {
         pub fn new(number: i32) -> io::Result<Self> {
-            // Saved originals must not become inherited child descriptors.
+            // SAFETY: `fcntl(F_DUPFD_CLOEXEC)` duplicates the valid stdio descriptor `number`.
             let fd = unsafe { libc::fcntl(number, libc::F_DUPFD_CLOEXEC, 3) };
             if fd < 0 {
                 return Err(io::Error::last_os_error());
             }
             Ok(Self {
+                // SAFETY: `fd` is a freshly duplicated, owned file descriptor (`>= 0`).
                 file: unsafe { File::from_raw_fd(fd) },
                 number,
                 redirected: false,
@@ -322,6 +323,7 @@ mod platform {
         }
 
         pub fn redirect(&mut self, pipe: &PipeWriter) -> io::Result<()> {
+            // SAFETY: `pipe` holds a valid open fd and `self.number` is stdout/stderr.
             if unsafe { libc::dup2(pipe.as_raw_fd(), self.number) } < 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -331,6 +333,7 @@ mod platform {
 
         pub fn restore(&mut self) -> io::Result<()> {
             if self.redirected {
+                // SAFETY: `self.file` holds the saved original fd for `self.number`.
                 if unsafe { libc::dup2(self.file.as_raw_fd(), self.number) } < 0 {
                     return Err(io::Error::last_os_error());
                 }
@@ -380,6 +383,7 @@ mod platform {
         }
 
         pub fn new(number: i32) -> io::Result<Self> {
+            // SAFETY: `GetStdHandle` takes a standard Win32 handle constant (`STD_OUTPUT_HANDLE` / `STD_ERROR_HANDLE`).
             let original = unsafe {
                 GetStdHandle(if number == 1 {
                     -11i32 as u32
@@ -390,9 +394,12 @@ mod platform {
             if original.is_null() || original as isize == -1 {
                 return Err(io::Error::last_os_error());
             }
+            // SAFETY: `original` was verified non-null and not `INVALID_HANDLE_VALUE`.
             let file =
                 File::from(unsafe { BorrowedHandle::borrow_raw(original) }.try_clone_to_owned()?);
+            // SAFETY: `number` is CRT fd 1 (stdout) or 2 (stderr).
             let original_fd_handle = unsafe { _get_osfhandle(number) } as RawHandle;
+            // SAFETY: `_dup` duplicates the valid CRT stdio descriptor `number`.
             let saved_fd = unsafe { _dup(number) };
             if saved_fd < 0 {
                 return Err(io::Error::other("could not save CRT standard descriptor"));
@@ -409,14 +416,16 @@ mod platform {
 
         pub fn redirect(&mut self, pipe: &PipeWriter) -> io::Result<()> {
             let handle = pipe.try_clone()?.into_raw_handle();
-            // Binary, non-inheritable temporary CRT descriptor; dup2 creates
-            // the standard descriptor. Rust/children also need SetStdHandle.
+            // SAFETY: `handle` is an owned Win32 pipe handle transferred to CRT `_open_osfhandle`.
             let temporary = unsafe { _open_osfhandle(handle as isize, 0x8000 | 0x0080) };
             if temporary < 0 {
+                // SAFETY: `_open_osfhandle` failed, so we retain ownership of `handle` and close it.
                 drop(unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(handle) });
                 return Err(io::Error::other("could not open CRT pipe descriptor"));
             }
+            // SAFETY: `temporary` is an open CRT fd and `self.number` is stdout/stderr.
             let result = unsafe { _dup2(temporary, self.number) };
+            // SAFETY: `temporary` is closed once after `_dup2`.
             unsafe {
                 _close(temporary);
             }
@@ -426,6 +435,7 @@ mod platform {
                 ));
             }
             self.redirected = true;
+            // SAFETY: `self.number` is a valid CRT descriptor whose OS handle is passed to `SetStdHandle`.
             if unsafe { SetStdHandle(self.which(), _get_osfhandle(self.number) as RawHandle) } == 0
             {
                 return Err(io::Error::last_os_error());
@@ -435,6 +445,7 @@ mod platform {
 
         pub fn restore(&mut self) -> io::Result<()> {
             if self.redirected {
+                // SAFETY: `self.saved_fd` is the saved original CRT descriptor for `self.number`.
                 if unsafe { _dup2(self.saved_fd, self.number) } != 0 {
                     return Err(io::Error::other(
                         "could not restore CRT standard descriptor",
@@ -444,10 +455,12 @@ mod platform {
                 // it was also the OS standard handle; otherwise preserve the
                 // independently configured original OS handle.
                 let handle = if self.original == self.original_fd_handle {
+                    // SAFETY: `self.number` was just restored by `_dup2`.
                     (unsafe { _get_osfhandle(self.number) }) as RawHandle
                 } else {
                     self.original
                 };
+                // SAFETY: `handle` is the valid restored OS standard handle.
                 if unsafe { SetStdHandle(self.which(), handle) } == 0 {
                     return Err(io::Error::last_os_error());
                 }
@@ -460,6 +473,7 @@ mod platform {
     impl Drop for Saved {
         fn drop(&mut self) {
             let _ = self.restore();
+            // SAFETY: `self.saved_fd` is owned by `Saved` and closed once on drop.
             unsafe {
                 _close(self.saved_fd);
             }

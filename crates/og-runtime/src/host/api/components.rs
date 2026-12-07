@@ -32,8 +32,8 @@ pub fn og_world_insert(
     if let Some(f) = running(world) {
         return (|| {
             let eng = engine(world)?;
-            // SAFETY: the frame is published while its system runs.
             let e = live(&eng, "world.insert", entity_id, |e| {
+                // SAFETY: The frame is published while its system runs.
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
             let (layout, id) = running_record(&eng, &comp, RecordKind::Component)?;
@@ -64,8 +64,8 @@ pub fn og_world_remove(world: u32, entity_id: f64, comp: String) -> Result<(), S
     if let Some(f) = running(world) {
         return (|| {
             let eng = engine(world)?;
-            // SAFETY: the frame is published while its system runs.
             let e = live(&eng, "world.remove", entity_id, |e| {
+                // SAFETY: The frame is published while its system runs.
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
             let (_, id) = running_record(&eng, &comp, RecordKind::Component)?;
@@ -107,8 +107,8 @@ fn component_read<T>(
     if let Some(f) = running(world) {
         return (|| {
             let eng = engine(world)?;
-            // SAFETY: the frame is published while its system runs.
             let e = live(&eng, "world.get", entity_id, |e| {
+                // SAFETY: The frame is published while its system runs.
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
             let (layout, id) = running_record(&eng, comp, RecordKind::Component)?;
@@ -204,8 +204,8 @@ pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: &[u8]) -> R
     if let Some(f) = running(world) {
         return (|| {
             let eng = engine(world)?;
-            // SAFETY: the frame is published while its system runs.
             let e = live(&eng, "world.set", entity_id, |e| {
+                // SAFETY: The frame is published while its system runs.
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
             let (layout, id) = running_record(&eng, &comp, RecordKind::Component)?;

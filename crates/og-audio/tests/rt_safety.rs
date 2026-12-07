@@ -29,10 +29,12 @@ unsafe impl GlobalAlloc for CountingAlloc {
                 ALLOCS.with(|a| a.set(a.get() + 1));
             }
         });
+        // SAFETY: Forwarding directly to `std::alloc::System::alloc` with caller's layout.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: Forwarding directly to `std::alloc::System::dealloc` with caller's pointer/layout.
         unsafe { System.dealloc(ptr, layout) }
     }
 
@@ -42,6 +44,7 @@ unsafe impl GlobalAlloc for CountingAlloc {
                 ALLOCS.with(|a| a.set(a.get() + 1));
             }
         });
+        // SAFETY: Forwarding directly to `std::alloc::System::realloc` with caller's pointer/layout.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 }

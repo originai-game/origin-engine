@@ -338,6 +338,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::DirBuilderExt;
+                // SAFETY: `geteuid()` is a pure POSIX query with no memory preconditions.
                 let uid = unsafe { libc::geteuid() };
                 let base = std::env::temp_dir().join(format!("og-uid-{uid}"));
                 let mut b = std::fs::DirBuilder::new();
