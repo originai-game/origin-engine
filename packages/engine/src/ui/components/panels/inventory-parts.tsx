@@ -187,7 +187,7 @@ export function InventoryGrid(props: InventoryGridProps): UiChild {
             {(i, _index, measure) => (
               <View
                 onLayout={measure}
-                class="relative w-full aspect-square min-w-control"
+                class="relative w-full aspect-square min-w-control rounded-control transition-transform data-dragging:opacity-50 data-drop-over:ring-2 data-drop-over:ring-accent data-drop-over:scale-105"
                 role="gridcell"
                 draggable={i().locked ? undefined : i().id}
                 dropTarget={i().id}
@@ -224,8 +224,12 @@ export function InventoryGrid(props: InventoryGridProps): UiChild {
             )}
           </ListWindow>
           <For each={Array.from({ length: emptyPadCount() }, (_, idx) => idx)} key={(idx) => idx}>
-            {() => (
-              <View class="relative w-full aspect-square min-w-control pointer-events-none">
+            {(idx) => (
+              <View
+                class="relative w-full aspect-square min-w-control rounded-control data-drop-over:ring-2 data-drop-over:ring-accent"
+                dropTarget={`empty-${idx()}`}
+                onDrop={(e) => props.onMove?.(e, { dragged: e.key, target: `empty-${idx()}` })}
+              >
                 <GameTile size="fit" empty />
               </View>
             )}

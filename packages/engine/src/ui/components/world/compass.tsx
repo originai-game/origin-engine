@@ -139,60 +139,69 @@ export function Compass(props: CompassProps) {
       label={t("component.compass.name")}
       valueText={degText()}
     >
-      <View class="flex-col items-center relative z-1 -mb-1">
+      <View class="flex-col items-center relative z-1 mb-0.5">
         <Text class={`px-2.5 ${packClass("Compass", "heading")}`} cue="nudge" cueKey={Math.round(headingDeg() / 15)}>
           {degText()}
         </Text>
       </View>
-      <View class="relative w-full h-4xl overflow-hidden">
-        <View class={`absolute inset-x-0 top-0 h-xxl pointer-events-none ${packClass("Compass", "ground")}`} />
-        <View class={`absolute inset-x-0 top-panel h-line @Surface.rule`} />
-        <For each={visibleTicks()} key={(tk) => tk.deg}>
-          {(tk) => (
-            <>
+      <View class="relative flex-col w-full overflow-hidden">
+        <View class={`absolute inset-x-0 top-0 h-11 pointer-events-none ${packClass("Compass", "ground")}`} />
+        <View class="relative w-full h-7 overflow-hidden">
+          <For each={visibleTicks()} key={(tk) => tk.deg}>
+            {(tk) => (
               <Show when={tk().cardinal}>
                 <Text
-                  class={`absolute top-xxs -translate-x-1/2 whitespace-nowrap ${tk().cardinal?.cardinal ? `${packClass("Compass", "cardinal")} ${tk().deg === 0 ? packClass("Compass", "cardinal", "north") : ""}` : packClass("Compass", "intercardinal")}`}
+                  class={`absolute top-1 -translate-x-1/2 whitespace-nowrap ${tk().cardinal?.cardinal ? `${packClass("Compass", "cardinal")} ${tk().deg === 0 ? packClass("Compass", "cardinal", "north") : ""}` : `top-2 ${packClass("Compass", "intercardinal")}`}`}
                   style={{ left: `${tk().leftPct}%`, opacity: tk().labelOpacity * edgeFade(tk().leftPct) }}
                 >
                   {t(tk().cardinal!.key)}
                 </Text>
               </Show>
+            )}
+          </For>
+          <View class={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-indicator pointer-events-none ${packClass("Compass", "needle")}`} />
+        </View>
+        <View class="relative w-full h-px @Surface.hairline overflow-visible">
+          <View class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-icon-xs @Surface.mark pointer-events-none" />
+        </View>
+        <View class="relative w-full h-3.5 overflow-hidden">
+          <For each={visibleTicks()} key={(tk) => tk.deg}>
+            {(tk) => (
               <View
-                class={tk().major ? `absolute top-xl w-indicator h-md -translate-x-1/2 ${packClass("Compass", "tick-major")}` : `absolute top-xl w-line-thick h-sm -translate-x-1/2 ${packClass("Compass", "tick")}`}
+                class={tk().major ? `absolute top-0 w-indicator h-3 -translate-x-1/2 ${packClass("Compass", "tick-major")}` : `absolute top-0 w-line-thick h-1.5 -translate-x-1/2 ${packClass("Compass", "tick")}`}
                 style={{ left: `${tk().leftPct}%`, opacity: edgeFade(tk().leftPct) }}
               />
-            </>
-          )}
-        </For>
-        <For each={visiblePois()} key={(item) => item.poi.id}>
-          {(item) => (
-            <View
-              class="absolute flex-col items-center gap-y-0.5 top-xxl -translate-x-1/2"
-              label={item().poi.label}
-              style={{ left: `${item().leftPct}%`, opacity: edgeFade(item().leftPct) }}
-            >
-              <Show when={item().poi.elevation === "above"}>
-                <View class={`size-dot-lg ${packClass("Compass", "above")}`} />
-              </Show>
-              <Show when={(item().poi.icon ?? "") !== ""} fallback={
-                <View class={`size-icon-sm m-0.5 ${packClass("Compass", "pip")} ${packClass("Compass", "pip", item().poi.kind)}`} />
-              }>
-                <Icon class={`size-icon-lg ${packClass("Compass", "icon")} ${packClass("Compass", "icon", item().poi.kind)}`} name={item().poi.icon} />
-              </Show>
-              <Show when={item().poi.elevation === "below"}>
-                <View class={`size-dot-lg ${packClass("Compass", "below")}`} />
-              </Show>
-              <Show when={(item().poi.distance ?? -1) >= 0}>
-                <Text class={`whitespace-nowrap ${packClass("Compass", "distance")}`}>
-                  {`${formatNumber(item().poi.distance ?? 0, { decimals: 0 })}${props.units ?? ""}`}
-                </Text>
-              </Show>
-            </View>
-          )}
-        </For>
-        <View class={`absolute top-0 h-xxl left-1/2 -translate-x-1/2 w-indicator ${packClass("Compass", "needle")}`} />
-        <View class={`absolute top-xxl left-1/2 -translate-x-1/2 -translate-y-1/2 size-icon-xs @Surface.mark`} />
+            )}
+          </For>
+        </View>
+        <View class="relative w-full h-14 overflow-hidden">
+          <For each={visiblePois()} key={(item) => item.poi.id}>
+            {(item) => (
+              <View
+                class="absolute top-1 flex-col items-center gap-y-0.5 -translate-x-1/2"
+                label={item().poi.label}
+                style={{ left: `${item().leftPct}%`, opacity: edgeFade(item().leftPct) }}
+              >
+                <Show when={item().poi.elevation === "above"}>
+                  <View class={`size-dot-lg ${packClass("Compass", "above")}`} />
+                </Show>
+                <Show when={(item().poi.icon ?? "") !== ""} fallback={
+                  <View class={`size-icon-sm m-0.5 ${packClass("Compass", "pip")} ${packClass("Compass", "pip", item().poi.kind)}`} />
+                }>
+                  <Icon class={`size-icon-lg ${packClass("Compass", "icon")} ${packClass("Compass", "icon", item().poi.kind)}`} name={item().poi.icon} />
+                </Show>
+                <Show when={item().poi.elevation === "below"}>
+                  <View class={`size-dot-lg ${packClass("Compass", "below")}`} />
+                </Show>
+                <Show when={(item().poi.distance ?? -1) >= 0}>
+                  <Text class={`whitespace-nowrap ${packClass("Compass", "distance")}`}>
+                    {`${formatNumber(item().poi.distance ?? 0, { decimals: 0 })}${props.units ?? ""}`}
+                  </Text>
+                </Show>
+              </View>
+            )}
+          </For>
+        </View>
       </View>
     </View>
   );

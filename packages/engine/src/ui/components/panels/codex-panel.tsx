@@ -104,7 +104,7 @@ function section(title: string) {
   return (
     <View class="flex-row items-center gap-3" role="heading" level={3}>
       <Text class={`whitespace-nowrap @Type.kicker`}>{title}</Text>
-      <View class={`@Layout.fill @Surface.rule`} />
+      <View class={`@Layout.fill @Surface.hairline`} />
     </View>
   );
 }

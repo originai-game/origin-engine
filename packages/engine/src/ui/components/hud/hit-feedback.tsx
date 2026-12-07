@@ -6,34 +6,42 @@ export interface HitFeedbackProps {
   class?: string;
   /** The latest hit's id: each new id flashes the screen's edges once. Empty is none. */
   flash?: string;
-  /** The player is critical, as the game decides: the edges glow red until it clears. Default false. */
+  /** The latest parry/perfect-guard id: each new id flashes a crisp accent edge burst once. Empty is none. */
+  parryFlash?: string;
+  /** The player is critical, as the game decides: the edges pulse red until it clears. Default false. */
   critical?: boolean;
-  /** Recent hits, each drawn as an arc toward where it came from (DamageDirection). The game removes a hit when its mark should go. Default none. */
+  /** Smooth cinematic top/bottom cutscene letterbox bars. Default false. */
+  letterbox?: boolean;
+  /** Recent hits, each drawn as an arc toward where it came from (DamageDirection). Default none. */
   hits?: ReadonlyArray<DamageDirectionHit>;
+  /** Optional auto-expiry seconds for directional hit arcs; omitted keeps them caller-controlled. */
+  life?: number;
 }
 
 /**
- * Tells the player they were hit, from where, and that they are near
- * death, as screen-edge flashes and direction arcs, from the game's hits.
- * What a hit feels like on the HUD, opt in: the screen's edges flash as a
- * hit lands, glow red while the game says the player is critical, and an arc
- * points to where each recent hit came from. Every look and timing is the
- * theme's (Hit.vignette, Hit.vignette.critical, Hit.ring, Hit.arc and the
- * duration-hit and duration-arc tokens). It decides nothing: the game
- * names the hits and when the player is critical. Read only.
+ * Tells the player they were hit, parried, from where, and that they are near
+ * death, as screen-edge flashes, heartbeat low-HP pulse, direction arcs, and
+ * optional cutscene letterbox bars. Read only.
  *
- * Also known as: damage vignette, hurt flash, blood screen, low health vignette, damage indicator, screen flash.
+ * Also known as: damage vignette, hurt flash, blood screen, low health vignette, damage indicator, screen flash, parry flash, letterbox.
  */
 export function HitFeedback(props: HitFeedbackProps) {
   return (
     <View class={`absolute inset-0 pointer-events-none ${props.class ?? ""}`}>
       <Show when={props.critical}>
-        <View class={`absolute inset-0 ${packClass("Hit", "vignette", "critical")}`} />
+        <View class={`absolute inset-0 animate-pulse ${packClass("Hit", "vignette", "critical")}`} />
       </Show>
       <For each={props.flash ? [props.flash] : []} key={(id) => id}>
         {() => <View class={`absolute inset-0 ${packClass("Hit", "vignette")}`} />}
       </For>
-      <DamageDirection hits={props.hits ?? []} />
+      <For each={props.parryFlash ? [props.parryFlash] : []} key={(id) => id}>
+        {() => <View class="absolute inset-0 border-4 border-accent/80 bg-accent/15 starting:opacity-100 opacity-0 transition-opacity duration-200 mix-blend-screen" />}
+      </For>
+      <DamageDirection hits={props.hits ?? []} life={props.life} />
+      <Show when={props.letterbox}>
+        <View class="absolute inset-x-0 top-0 h-[10%] bg-black starting:-translate-y-full exit:-translate-y-full transition-transform duration-300" />
+        <View class="absolute inset-x-0 bottom-0 h-[10%] bg-black starting:translate-y-full exit:translate-y-full transition-transform duration-300" />
+      </Show>
     </View>
   );
 }

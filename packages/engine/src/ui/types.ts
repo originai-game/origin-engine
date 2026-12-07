@@ -127,8 +127,8 @@ export interface HostProps {
   onHold?: Handler;
   /** How long a press must be held for `onHold` to complete, in seconds. */
   hold?: number | undefined;
-  /** Takes focus when it appears (a dialog's first control). */
-  autofocus?: boolean | undefined;
+  /** Takes focus when it appears (a dialog's first control); pass a string key to re-trigger focus when the key changes. */
+  autofocus?: boolean | string | undefined;
   /** Its focusable descendants are one group for the arrows and the d-pad: they move among its members first; at its edge `"stop"` leaves it for the control beyond, `"wrap"` goes round inside it. */
   focusGroup?: "stop" | "wrap" | undefined;
   /** With `focusGroup`: focus coming back into it lands on the member it last had. */
@@ -137,6 +137,14 @@ export interface HostProps {
   focusCursor?: boolean | undefined;
   /** With `focusGroup`: the group is one Tab stop (a tab list, a radio group, a toolbar). Tab enters it at its focused member, else its selected, checked or pressed one, else the one it last had, else its first; the arrows move among them all. */
   focusRoving?: boolean | undefined;
+  /** Explicit directional focus target (`name` or `agentId`) when navigating Up from this control. */
+  focusNextUp?: string | undefined;
+  /** Explicit directional focus target (`name` or `agentId`) when navigating Down from this control. */
+  focusNextDown?: string | undefined;
+  /** Explicit directional focus target (`name` or `agentId`) when navigating Left from this control. */
+  focusNextLeft?: string | undefined;
+  /** Explicit directional focus target (`name` or `agentId`) when navigating Right from this control. */
+  focusNextRight?: string | undefined;
   /** Makes it draggable, carrying this data: a press moved past the slop picks it up, as do Enter, Space or `confirm` on it when focused. */
   draggable?: string | undefined;
   /** Makes it a drop target with this id: a carried node let go over it, or put down while it has the focus, drops here. While a node is carried by the keys, targets are focus stops. */
@@ -236,10 +244,16 @@ export interface HostProps {
   exitSound?: "open" | "close" | "error" | "reward" | "toggle" | "tab" | "levelup" | "purchase" | "countdown" | "tick" | "step" | "swipe" | "notify" | "unlock" | undefined;
   /** Haptic preset played when this node fires a non-hover interaction or sound cue (`"none"` silences the pack/default haptic). */
   haptic?: "tick" | "tap" | "thud" | "double" | "buzz" | "success" | "warning" | "error" | "none" | undefined;
-  /** One-shot motion cue played over the node's resting style (`"shake"`, `"flash"`, `"recoil"`, `"beat"`, `"nudge"`, `"stamp"`, `"pop"`). Fires when `cueKey` changes (or when `cue` is set without `cueKey`). */
-  cue?: "shake" | "flash" | "recoil" | "beat" | "nudge" | "stamp" | "pop" | string | undefined;
+  /** One-shot motion cue played over the node's resting style (`"shake"`, `"flash"`, `"recoil"`, `"beat"`, `"nudge"`, `"stamp"`, `"pop"`, `"trauma"`). Fires when `cueKey` changes (or when `cue` is set without `cueKey`). */
+  cue?: "shake" | "flash" | "recoil" | "beat" | "nudge" | "stamp" | "pop" | "trauma" | string | undefined;
   /** Event key / counter that re-triggers `cue` whenever it changes (`0`, `false`, or empty stays silent so initial zero counters do not fire on mount). */
   cueKey?: number | string | undefined;
+  /** Adds UI-layer trauma shake (`0..1`) when set to a positive value. */
+  trauma?: number | undefined;
+  /** Native post-layout typewriter reveal count on `<Text>`: reveals the first `N` characters with frontier fade/lift and zero line-wrap jumping (`-1` or omitted shows all). */
+  revealChars?: number | undefined;
+  /** Per-character kinetic text effect on `<Text>` or nested rich spans (disabled cleanly under reduced motion). */
+  charFx?: "wave" | "shake" | "jitter" | "pop" | "rainbow" | undefined;
   /** docs/ui.md §2.1. */
   role?: string | undefined;
   /** Its name for screen readers and agents (the probe's UI tree); a control with no text of its own needs one. */
@@ -315,10 +329,22 @@ export interface HostProps {
   /**
    * Behind a drawn mesh, as the tick's camera sees the anchor's point
    * (other than its own entity's): `fade` draws it at 0.35 opacity, `hide`
-   * hides it; it carries `data-occluded` either way. Checked at each
-   * tick's end.
+   * hides it; `depth` and `depth-fade` run per-pixel GPU occlusion against the
+   * scene depth buffer (hard clip or 0.35 dimmed silhouette behind walls).
    */
-  occlusion?: "none" | "fade" | "hide" | undefined;
+  occlusion?: "none" | "fade" | "hide" | "depth" | "depth-fade" | undefined;
+  /**
+   * Projects an anchored panel as a true 3D diegetic plane in world space with
+   * physical size `[width, height]` in world units (or a single `width` preserving
+   * the layout box's aspect ratio). Renders with projective perspective and
+   * accurate inverse-homography pointer hit testing.
+   */
+  worldSize?: number | readonly [number, number] | undefined;
+  /**
+   * World-space surface normal `[nx, ny, nz]` for a 3D diegetic `worldSize`
+   * panel. Omit to billboard toward the camera.
+   */
+  worldNormal?: readonly [number, number, number] | undefined;
   /**
    * Over another anchored element that declutters: `stack` moves it
    * straight up clear of it, `hide` hides it. Higher `priority`, then the
@@ -341,8 +367,20 @@ export interface HostProps {
    * axis to stay `clampMargin` px inside the screen.
    */
   clamp?: "none" | "edge" | undefined;
-  /** How far inside the screen's edge `clamp` keeps it, in px. Default 24. */
-  clampMargin?: number | undefined;
+  /** How far inside the screen's edge `clamp` keeps it, in px (number or 1/2/4-value margin string). Default 24. */
+  clampMargin?: number | string | undefined;
+  /** Floating UI placement relative to a named UI node anchor (`"bottom-start"`, `"top"`, `"right-end"`, etc.). */
+  anchorPlacement?: string | undefined;
+  /** Gap in px between a floating node and its UI anchor (default 4). */
+  anchorOffset?: number | undefined;
+  /** Whether a floating UI node flips to the opposite side when overflowing the viewport (default true). */
+  anchorFlip?: boolean | undefined;
+  /** Whether a floating UI node matches the width of its UI anchor (default false). */
+  anchorMatchWidth?: boolean | undefined;
+  /** Whether a floating UI node constrains its max width/height to available viewport space (default false). */
+  anchorConstrainSize?: boolean | undefined;
+  /** Safe-area boundary used for floating UI node clamping/flipping (`"safe"` | `"hud"` | `"none"`). */
+  anchorSafeArea?: "safe" | "hud" | "none" | undefined;
   /** Rotates this element (or an arrow child inside an edge-clamped anchor) smoothly toward the offscreen target's continuous bearing angle (`0°` = up, clockwise). Pass `true` for an upward-pointing icon, or a degree offset (e.g. `-90` for a right-pointing icon). */
   edgeRotate?: boolean | number | undefined;
   /** World distance (in world units) at which the anchored element draws at 1× scale; 0 disables distance scaling. */

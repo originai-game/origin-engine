@@ -285,6 +285,8 @@ export const RULES: readonly UiRule[] = [
   { id: "text-scale", kind: "measure", title: "each text's drawn size at the cell's text scale (% of 100 %)", status: "checked" },
   { id: "primary-actions", kind: "measure", title: "buttons filled with the active pack's primary/accent swatch per modal layer", status: "checked" },
   { id: "elements", kind: "measure", title: "the frame's element count and paint quads", status: "checked" },
+  { id: "hud-coverage", kind: "measure", title: "share of viewport area covered by visual non-modal HUD elements (%)", status: "checked" },
+  { id: "min-contrast", kind: "measure", title: "lowest measured WCAG text contrast ratio across the frame (:1)", status: "checked" },
 ];
 
 /** Pictures: their `text` is the picture's name, not words. */

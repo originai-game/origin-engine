@@ -1,7 +1,7 @@
 import type { Texture } from "@origingame/engine";
 import { For, Show, Text, View, formatDuration, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import "./ability-slot.en.strings.ts";
-import { Button } from "../../controls/button";
+import { Pressable } from "../../controls/pressable";
 import { SlotFaceContent } from "./slot-base";
 
 export interface AbilitySlotProps {
@@ -75,8 +75,8 @@ export function AbilitySlot(props: AbilitySlotProps) {
   const sizeClass = () => props.fit ? "" : ult() ? "size-ultimate" : isItem() ? "size-lg" : "size-ability";
   return (
     <View class={`max-w-full items-center gap-0.5 data-fit:w-full ${props.class ?? ""}`} data-fit={props.fit} data-ultimate={ult()}>
-      <Button
-        class={`relative p-0 ${sizeClass()} ${packClass("Ability", "box")} ${ult() ? packClass("Ability", "box", "ultimate") : ""} ${ult() ? packClass("Ability", "frame", "ultimate") : packClass("Ability", "frame")} ${props.active && !ult() ? packClass("Ability", "frame", "ready") : ""} ${off() ? packClass("Ability", "frame", "disabled") : ""} data-fit:w-full data-fit:h-auto data-fit:aspect-square`}
+      <Pressable
+        class={`relative p-0 flex-row items-center justify-center ${sizeClass()} ${packClass("Ability", "box")} ${ult() ? packClass("Ability", "box", "ultimate") : ""} ${ult() ? packClass("Ability", "frame", "ultimate") : packClass("Ability", "frame")} ${props.active && !ult() ? packClass("Ability", "frame", "ready") : ""} ${off() ? packClass("Ability", "frame", "disabled") : ""} data-fit:w-full data-fit:h-auto data-fit:aspect-square`}
         onPress={(e) => props.onUse?.(e)}
         label={props.name}
         valueText={props.locked ? t("component.ability-slot.locked") : props.disabled ? t("component.ability-slot.unavailable") : cooling() ? formatNumber(props.cooldown, { decimals: 1 }) : t("component.ability-slot.ready")}
@@ -118,13 +118,13 @@ export function AbilitySlot(props: AbilitySlotProps) {
           />
         </View>
         <Show when={ult() && charged() && !cooling() && !off()}>
-          <View class="absolute inset-x-0 -top-sm flex-row justify-center pointer-events-none">
+          <View class="absolute inset-x-0 -top-2.5 flex-row justify-center pointer-events-none">
             <Show when={!full()} fallback={<Text class={`whitespace-nowrap ${packClass("Ability", "chip", "ready")}`}>{t("component.ability-slot.ready")}</Text>}>
               <Text class={`whitespace-nowrap ${packClass("Ability", "chip", "ult")}`}>{`${formatNumber(charge() * 100, { decimals: 0 })}%`}</Text>
             </Show>
           </View>
         </Show>
-      </Button>
+      </Pressable>
       <Show when={props.hotkey || props.action}>
         <Text class={`relative -mt-3 max-w-full whitespace-nowrap overflow-hidden ${packClass("Ability", "chip", "key")}`} glyph={props.hotkey ? undefined : props.action}>
           {props.hotkey}

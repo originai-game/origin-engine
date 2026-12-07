@@ -298,10 +298,10 @@ export function SettingsPanel(props: SettingsPanelProps) {
                   };
                   return (
                     <View class="flex-col w-full">
-                      <Show when={showSection()} fallback={<Show when={idx() > 0}><View class={`mx-md @Surface.rule`} /></Show>}>
+                      <Show when={showSection()} fallback={<Show when={idx() > 0}><View class={`mx-md @Surface.hairline`} /></Show>}>
                         <View class="flex-row items-center gap-sm px-md pt-md pb-xs">
                           <Text class={`whitespace-nowrap ${packClass("Settings", "section")}`}>{entry().section}</Text>
-                          <View class={`@Layout.fill @Surface.rule`} />
+                          <View class={`@Layout.fill @Surface.hairline`} />
                         </View>
                       </Show>
                       <View

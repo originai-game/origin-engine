@@ -1,6 +1,6 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Show, Text, View, formatDuration, formatNumber, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
-import { Button } from "../../controls/button";
+import { Pressable } from "../../controls/pressable";
 import { SlotFaceContent } from "../hud/slot-base";
 import { Spinner } from "./spinner";
 
@@ -246,8 +246,7 @@ export function GameTile(props: GameTileProps): UiChild {
           </View>
         }
       >
-        <Button
-          variant="ghost"
+        <Pressable
           class={frameClasses()}
           label={props.label ?? props.name}
           valueText={props.valueText}
@@ -262,7 +261,7 @@ export function GameTile(props: GameTileProps): UiChild {
           data-rarity={props.rarity || undefined}
         >
           {innerContent()}
-        </Button>
+        </Pressable>
       </Show>
 
       <Show when={(props.maxPips ?? 0) > 0}>

@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Show, Text, View, createMemo, createSignal, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, createMemo, createSignal, packClass, t, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 import { HintBar } from "../../controls/hint-bar";
 import { Panel } from "../../controls/panel";
@@ -45,6 +45,8 @@ export interface InventoryLoadoutSlot {
   rarity?: string;
   /** Item art drawn in place of the icon; absent or 0 shows the icon. */
   texture?: Texture | 0;
+  /** Space-separated `draggable` item tokens/prefixes accepted when dropping onto this loadout slot. */
+  accept?: string;
 }
 
 export interface InventoryPanelProps {
@@ -92,8 +94,12 @@ export interface InventoryPanelProps {
   onEquip?: (e: UiEvent, key?: string) => void;
   /** The item card's second button (Drop): the event and the selected item's id. */
   onDiscard?: (e: UiEvent, key?: string) => void;
-  /** A backpack tile dropped on another: the dragged item's id and the target's. */
+  /** A backpack tile dropped on another (or onto an empty cell `empty-<index>`): the dragged item's id and the target's. */
   onMove?: (e: UiEvent, move: { dragged: string; target: string }) => void;
+  /** An item dropped onto an equipment loadout slot: the dragged item's id and the target loadout slot id. */
+  onEquipDrop?: (e: UiEvent, drop: { dragged: string; slotId: string }) => void;
+  /** Optional character paperdoll / 3D preview slot rendered beside the loadout row. */
+  paperdoll?: () => UiChild;
 }
 
 /**
@@ -213,30 +219,45 @@ export function InventoryPanel(props: InventoryPanelProps) {
         <View class="@Layout.fill w-full min-h-0 flex-row gap-lg @max-xxl/inventory-body:flex-col @max-xxl/inventory-body:gap-md">
           <View class="@Layout.fill min-w-0 min-h-0 flex-col">
           <View class="@Layout.fill w-full gap-sm">
-            <Show when={(props.loadout ?? []).length > 0}>
-              <View class="flex-row flex-wrap items-center gap-sm px-xs" role="group" label={t("rpg.inventory.loadout")}>
-                <Text class={`whitespace-nowrap @Type.kicker`}>{t("rpg.inventory.loadout")}</Text>
-                <View class="flex-row flex-wrap items-center gap-xs">
-                  <For each={props.loadout ?? []} key={(slot) => slot.id}>
-                    {(slot) => (
-                      <GameTile
-                        size="sm"
-                        empty={!slot().icon && !slot().texture}
-                        icon={slot().icon}
-                        image={slot().texture}
-                        name={slot().name || slot().slotLabel}
-                        rarity={slot().rarity}
-                        selected={Boolean(slot().itemId && slot().itemId === activeSelectedId())}
-                        onPress={(e) => {
-                          if (slot().itemId) {
-                            localSelected.set(slot().itemId!);
-                            props.onChoose?.(e, slot().itemId!);
-                          }
-                        }}
-                      />
-                    )}
-                  </For>
-                </View>
+            <Show when={(props.loadout ?? []).length > 0 || props.paperdoll !== undefined}>
+              <View class="flex-row flex-wrap items-center gap-md px-xs" role="group" label={t("rpg.inventory.loadout")}>
+                <Show when={props.paperdoll !== undefined}>
+                  <View class="@Layout.content">{props.paperdoll?.()}</View>
+                </Show>
+                <Show when={(props.loadout ?? []).length > 0}>
+                  <View class="@Layout.fill flex-row flex-wrap items-center gap-sm">
+                    <Text class={`whitespace-nowrap @Type.kicker`}>{t("rpg.inventory.loadout")}</Text>
+                    <View class="flex-row flex-wrap items-center gap-xs">
+                      <For each={props.loadout ?? []} key={(slot) => slot.id}>
+                        {(slot) => (
+                          <View
+                            class="relative rounded-control transition-transform data-dragging:opacity-50 data-drop-over:ring-2 data-drop-over:ring-accent data-drop-over:scale-105"
+                            draggable={slot().itemId || undefined}
+                            dropTarget={`loadout:${slot().id}`}
+                            dropAccept={slot().accept}
+                            onDrop={(e) => props.onEquipDrop?.(e, { dragged: e.key, slotId: slot().id })}
+                          >
+                            <GameTile
+                              size="sm"
+                              empty={!slot().icon && !slot().texture}
+                              icon={slot().icon}
+                              image={slot().texture}
+                              name={slot().name || slot().slotLabel}
+                              rarity={slot().rarity}
+                              selected={Boolean(slot().itemId && slot().itemId === activeSelectedId())}
+                              onPress={(e) => {
+                                if (slot().itemId) {
+                                  localSelected.set(slot().itemId!);
+                                  props.onChoose?.(e, slot().itemId!);
+                                }
+                              }}
+                            />
+                          </View>
+                        )}
+                      </For>
+                    </View>
+                  </View>
+                </Show>
               </View>
             </Show>
             <InventoryGrid

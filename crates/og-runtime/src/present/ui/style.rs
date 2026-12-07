@@ -85,6 +85,8 @@ pub(crate) fn pack_images(engine: u32) {
     // (`nine-<name>`); the rest are left out on purpose.
     let defaults: std::collections::BTreeSet<&str> =
         layers[0].images.values().map(|n| n.src.as_str()).collect();
+    let default_effects: std::collections::BTreeSet<&str> =
+        layers[0].effects.values().map(String::as_str).collect();
     let mut slots = BTreeMap::new();
     let mut warnings = Vec::new();
     let mut materials = BTreeMap::new();
@@ -104,17 +106,41 @@ pub(crate) fn pack_images(engine: u32) {
         if effects.contains_key(src) {
             continue;
         }
-        // An emitter, or a composed effect (`file.vfx`).
-        match crate::present::fx::load_emitter(&eng, src) {
-            Ok(i) => {
-                effects.insert(src.clone(), crate::world::assets::handle(i));
-            }
-            Err(e) => match crate::bind::vfx::load(&eng, src) {
+        if default_effects.contains(src.as_str()) && eng.assets.borrow().lacks(src) {
+            continue;
+        }
+        // An emitter (`file.particles`), or a composed effect (`file.vfx`).
+        if src.ends_with(".vfx.ts") || src.ends_with(".vfx") {
+            match crate::bind::vfx::load(&eng, src) {
                 Ok(i) => {
                     effects.insert(src.clone(), crate::bind::vfx::handle(i) as u64);
                 }
-                Err(_) => warnings.push(format!("og.ui: the pack's effect {src}: {e}")),
-            },
+                Err(vfx_err) => match crate::present::fx::load_emitter(&eng, src) {
+                    Ok(i) => {
+                        effects.insert(src.clone(), crate::world::assets::handle(i));
+                    }
+                    Err(_) => warnings.push(format!("og.ui: the pack's effect {src}: {vfx_err}")),
+                },
+            }
+        } else {
+            match crate::present::fx::load_emitter(&eng, src) {
+                Ok(i) => {
+                    effects.insert(src.clone(), crate::world::assets::handle(i));
+                }
+                Err(e) => match crate::bind::vfx::load(&eng, src) {
+                    Ok(i) => {
+                        effects.insert(src.clone(), crate::bind::vfx::handle(i) as u64);
+                    }
+                    Err(vfx_err) => {
+                        let msg = if e.contains("is a og.Vfx") {
+                            vfx_err
+                        } else {
+                            e
+                        };
+                        warnings.push(format!("og.ui: the pack's effect {src}: {msg}"));
+                    }
+                },
+            }
         }
     }
     for image in all.images().values() {
@@ -242,6 +268,26 @@ pub(crate) fn pack_images(engine: u32) {
             Err(e) => warnings.push(format!("og.ui: the pack's icon set {src}: {e}")),
         }
     }
+    // Raster icon sheets layer over the icon sets so named raster glyphs win while
+    // unlisted names fall through to the underlying icon set and default vectors.
+    for sheet in all.icon_sheets.iter().rev() {
+        match crate::world::assets::load_texture(&eng, &sheet.src) {
+            Ok(i) => {
+                if let Some(texture) = eng.render.borrow().textures.get(i).copied() {
+                    under = Some(std::sync::Arc::new(og_ui::icons::IconAtlas {
+                        texture: Some(texture),
+                        columns: sheet.columns.max(1),
+                        rows: sheet.rows.max(1),
+                        names: sheet.names.clone(),
+                        pictures: sheet.pictures,
+                        under,
+                        ..Default::default()
+                    }));
+                }
+            }
+            Err(e) => warnings.push(format!("og.ui: the pack's icon sheet {}: {e}", sheet.src)),
+        }
+    }
     eng.render.borrow_mut().ui_icons.under = under;
     let sounds = Rc::new(sounds);
     let mut haptics_table = og_ui::tree::HapticTable::new();
@@ -254,13 +300,16 @@ pub(crate) fn pack_images(engine: u32) {
         }
     }
     let haptics_table = Rc::new(haptics_table);
+    let (_, keyframes) = all.keyframe_tables();
     if let Some(next) = &mut eng.render.borrow_mut().ui {
         if let Some(tree) = &mut next.tree {
             tree.set_sounds(sounds.clone());
             tree.set_haptics(haptics_table.clone());
+            tree.set_keyframes(keyframes.clone());
         }
         next.sounds = sounds;
         next.haptics_table = haptics_table;
+        next.keyframes = keyframes;
         next.images = slots;
         next.pack_materials = materials;
         next.pack_effects = effects;

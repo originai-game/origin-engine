@@ -61,7 +61,7 @@ export function LevelPath(props: LevelPathProps) {
                     </Text>
                   </View>
                 </View>
-                <View class={`relative w-full h-meter-lg overflow-hidden @Surface.track`}>
+                <View class={`relative w-full h-meter-lg overflow-hidden @Surface.meter`}>
                   <View class={`absolute top-0 left-0 h-full @Surface.fill`} style={{ width: `${(100 * (c().total > 0 ? (c().earned >= c().total ? 1 : c().earned / c().total) : 0))}%` }} />
                 </View>
               </View>

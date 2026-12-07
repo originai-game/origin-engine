@@ -70,7 +70,7 @@ export function ConversationBacklog(props: ConversationBacklogProps) {
           {(entry, i) => (
             <View class={`w-full ${packClass("List", "item")}`}>
               <Show when={i() > 0}>
-                <View class={`mx-3 @Surface.rule`} />
+                <View class={`mx-3 @Surface.hairline`} />
               </Show>
               <View
                 class={`group/row flex-row items-center gap-md py-3 ps-4 pe-3 ${packClass("ConversationBacklog", "entry")}`}

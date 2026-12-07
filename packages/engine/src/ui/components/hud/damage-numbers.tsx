@@ -33,12 +33,18 @@ export interface DamageNumbersProps {
   heavy?: number;
   /** The most numbers shown at once; past it the oldest go. Default 64. */
   max?: number;
+  /** Aggregate rapid hits on the same entity and kind within 0.35 s into one growing total. Default false. */
+  aggregate?: boolean;
+  /** World distance (in metres) where numbers draw at 1× scale; 0 disables distance scaling. Default 14. */
+  scaleAt?: number;
 }
 
-/** A hit being shown: when it was first seen, on the component's own clock. */
+/** A hit being shown: when it was first seen, on the component's own clock, plus simultaneous-hit vertical stacking index. */
 interface Shown {
   readonly hit: DamageHit;
   readonly born: number;
+  readonly stack: number;
+  readonly rev: number;
 }
 
 /** The kinds the pack dresses (Damage.number.*). */
@@ -106,13 +112,34 @@ export function DamageNumbers(props: DamageNumbersProps) {
     }
     const life = Math.max(0.05, props.life ?? 1.5);
     const max = Math.max(1, props.max ?? 64);
+    const aggregate = props.aggregate === true;
     const before = untrack(shown);
     let next = before.filter((s) => now - s.born < life);
     const listed = new Set<string>();
+    const targetKey = (h: DamageHit) => (h.entity ? `e:${h.entity}` : `p:${readWorldPoint(h.at).map((n) => Math.round(n * 4)).join(",")}`);
     for (const hit of hits) {
       listed.add(hit.id);
       if (seen.has(hit.id)) continue;
-      next.push({ hit, born: now });
+      if (aggregate && hit.kind !== "miss") {
+        const key = targetKey(hit);
+        const k = hit.kind ?? "";
+        const idx = next.findIndex((s) => targetKey(s.hit) === key && (s.hit.kind ?? "") === k && now - s.born <= 0.35);
+        if (idx >= 0) {
+          const prev = next[idx]!;
+          next = next.slice();
+          const nextColor = hit.color ?? prev.hit.color;
+          next[idx] = {
+            hit: { ...prev.hit, amount: prev.hit.amount + hit.amount, ...(nextColor !== undefined ? { color: nextColor } : {}) },
+            born: now,
+            stack: prev.stack,
+            rev: prev.rev + 1,
+          };
+          continue;
+        }
+      }
+      const key = targetKey(hit);
+      const recentSameTarget = next.filter((s) => targetKey(s.hit) === key && now - s.born <= 0.25).length;
+      next.push({ hit, born: now, stack: Math.min(recentSameTarget, 5), rev: 0 });
     }
     if (next.length > max) next = next.slice(next.length - max);
     for (const s of next) listed.add(s.hit.id);
@@ -122,28 +149,39 @@ export function DamageNumbers(props: DamageNumbersProps) {
   const anchor = (h: DamageHit) => (h.entity ? (h.entity as Entity) : readWorldPoint(h.at));
   const look = (h: DamageHit) => (KINDS.includes(h.kind ?? "") ? h.kind! : "normal");
   const heavy = (h: DamageHit) => props.heavy !== undefined && h.kind !== "miss" && Math.abs(h.amount) >= props.heavy;
+  const scaleAt = () => props.scaleAt ?? 14;
   return (
     <For each={shown()} key={(s) => s.hit.id}>
-      {(s) => (
-        <>
-          <Effect
-            anchor={anchor(s().hit)}
-            anchorPin
-            unit={(look(s().hit) === "crit" ? 1 : 0.6) * (heavy(s().hit) ? 1.3 : 1)}
-            class={`pointer-events-none ${packClass("Damage", "burst")} ${packClass("Damage", "burst", look(s().hit))}`}
-            style={{ color: s().hit.color || undefined }}
-          />
-          <Text
-            anchor={anchor(s().hit)}
-            anchorPin
-            data-heavy={heavy(s().hit)}
-            class={`-translate-x-1/2 -translate-y-1/2 pointer-events-none whitespace-nowrap ${packClass("Damage", "number")} ${packClass("Damage", "number", look(s().hit))} ${s().hit.color ? "" : `${packClass("Damage", "fill")} ${packClass("Damage", "fill", look(s().hit))}`} ${packClass("Damage", "throw", thrown(s().hit))} ${props.class ?? ""}`}
-            style={{ color: s().hit.color || undefined }}
-          >
-            {formatHit(s().hit)}
-          </Text>
-        </>
-      )}
+      {(s) => {
+        const stackLift = () => (s().stack > 0 ? ([0, s().stack * 0.42, 0] as const) : undefined);
+        return (
+          <>
+            <Effect
+              anchor={anchor(s().hit)}
+              lift={stackLift()}
+              anchorPin
+              unit={(look(s().hit) === "crit" ? 1 : 0.6) * (heavy(s().hit) ? 1.3 : 1)}
+              class={`pointer-events-none ${packClass("Damage", "burst")} ${packClass("Damage", "burst", look(s().hit))}`}
+              style={{ color: s().hit.color || undefined }}
+            />
+            <Text
+              anchor={anchor(s().hit)}
+              lift={stackLift()}
+              anchorPin
+              scaleAt={scaleAt()}
+              scaleMin={0.65}
+              scaleMax={1.45}
+              cue={s().rev > 0 ? "pop" : undefined}
+              cueKey={s().rev > 0 ? s().rev : undefined}
+              data-heavy={heavy(s().hit)}
+              class={`-translate-x-1/2 -translate-y-1/2 pointer-events-none whitespace-nowrap ${packClass("Damage", "number")} ${packClass("Damage", "number", look(s().hit))} ${s().hit.color ? "" : `${packClass("Damage", "fill")} ${packClass("Damage", "fill", look(s().hit))}`} ${packClass("Damage", "throw", thrown(s().hit))} ${props.class ?? ""}`}
+              style={{ color: s().hit.color || undefined }}
+            >
+              {formatHit(s().hit)}
+            </Text>
+          </>
+        );
+      }}
     </For>
   );
 }

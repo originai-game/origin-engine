@@ -45,17 +45,17 @@ export function OrbMeter(props: OrbMeterProps) {
       data-mana={(props.kind ?? "") === "mana"}
     >
       <View class={`relative ${packClass("Orb", "box")}`}>
-        <View class={`absolute inset-0 ${packClass("Orb", "rim")}`}>
+        <View class={`absolute inset-1 ${packClass("Orb", "rim")}`}>
           <View class={`absolute inset-0 ${packClass("OrbMeter", "sheen")}`} />
           <View class={`absolute inset-0 ${packClass("OrbMeter", "shade")}`} />
         </View>
-        <View class={`absolute inset-xs ${packClass("OrbMeter", "well")}`} />
         <View class={`absolute ${packClass("Orb", "well")} ${(props.kind ?? "") === "mana" ? packClass("Orb", "well", "mana") : ""}`}>
           <View class={`absolute inset-x-0 bottom-0 ${packClass("Orb", "fill")} ${(props.kind ?? "") === "mana" ? packClass("Orb", "fill", "mana") : ""}`} style={{ height: `${share() * 100}%` }} />
           <View class={`absolute left-13/100 size-73/100 ${packClass("Orb", "glass")}`} style={{ top: `${Math.max(0, Math.min(1, 1.049 - share())) * 100}%` }} />
           <View class={`absolute inset-0 ${packClass("OrbMeter", "depth")}`} />
         </View>
         <View class={`absolute inset-sm ${packClass("OrbMeter", "rim")} pointer-events-none`}/>
+        <View class="absolute inset-0 pointer-events-none @Frame.ring" />
         <Show when={props.showValue}>
           <View class="absolute inset-0 flex-row items-center justify-center">
             <Text class={`whitespace-nowrap ${packClass("Orb", "value")}`}>{formatNumber(props.value)}</Text>

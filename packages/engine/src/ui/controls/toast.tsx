@@ -2,8 +2,6 @@ import type { Texture } from "@origingame/engine";
 import { For, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Notification, NotificationStack } from "../components/base/notification";
 
-export { NotificationPrimitive as ToastPrimitive } from "../components/base/notification";
-
 export type ToastTone = "neutral" | "info" | "success" | "warn" | "danger" | "legendary";
 
 export interface ToastItem {

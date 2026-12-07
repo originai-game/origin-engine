@@ -107,7 +107,7 @@ export function ShopConfirm(props: ShopConfirmProps) {
               </Show>
             </View>
           </View>
-          <View class={`w-full @Surface.rule`} role="separator" />
+          <View class={`w-full @Surface.hairline`} role="separator" />
           <View class="w-full gap-sm" label={t("general.confirm.cost")}>
             <For each={props.prices} key={(p) => p.id}>
               {(p) => (

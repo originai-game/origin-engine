@@ -110,7 +110,7 @@ export function Achievements(props: AchievementsProps) {
                 return (
                   <View class={`w-full ${packClass("List", "item")}`}>
                     <Show when={i() > 0}>
-                      <View class={`mx-3 @Surface.rule`} />
+                      <View class={`mx-3 @Surface.hairline`} />
                     </Show>
                     <View
                       class={`group/row flex-row flex-wrap items-center gap-x-md gap-y-sm px-3 py-3 ${packClass("Achievements", "card")}`}

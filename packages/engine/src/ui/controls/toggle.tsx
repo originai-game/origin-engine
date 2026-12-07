@@ -6,7 +6,7 @@ import { Text, createChange, createSpatialNav, createToggle, definePrimitive, ty
  * first; the arrows move among its items without pressing them
  * (`createSpatialNav`, one stop).
  */
-export const ToggleGroupPrimitive = definePrimitive({
+const ToggleGroupPrimitive = definePrimitive({
   name: "ToggleGroup",
   state: () => ({}),
   api: () => createSpatialNav({ oneStop: true }),
@@ -49,7 +49,7 @@ export interface ToggleOptions {
 }
 
 /** The toggle button's primitive (ui-sdk's `togglePrimitive`): one part, `Root` (role button, `pressed`), built on `createToggle`. */
-export const TogglePrimitive = definePrimitive({
+const TogglePrimitive = definePrimitive({
   name: "Toggle",
   options: { pressed: "boolean", defaultPressed: "boolean", disabled: "boolean", onPressedChange: "callback" },
   state: (o: ToggleOptions) => ({ pressed: o.pressed ?? o.defaultPressed ?? false, disabled: o.disabled === true }),

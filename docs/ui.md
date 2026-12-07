@@ -31,7 +31,11 @@ it reports intents through `og.input.intent` and never decides an outcome.
 
 Spatial topology stays out of component TSX and skins: use safe-area and HUD
 utilities, breakpoints, container queries, density steps and `file.layout`.
-`og check` reports raw numeric lengths (OG9119); use named steps.
+`og check` reports oversized fixed container lengths (`>= 160px` / scale `>= 40`
+/ `>= 10rem` on `w-`, `h-`, `min-w-`, `min-h-`, `size-`, `basis-` and matching
+constant inline styles) as OG9119; use named steps for container dimensions,
+while fine decorative geometry (`h-px`, `w-px`, offsets, spacing, `max-w-*`,
+`max-h-*`, trim and pixel-grid multiples) stays free.
 No built-in screen draws an action button or a Back button: a menu's entries
 are type, rows act on confirm, and every other action is a footer hint.
 
@@ -39,25 +43,37 @@ are type, rows act on confirm, and every other action is a footer hint.
 
 ### 3.1 Tokens and literal values
 
-Built-in components use named theme steps and roles, never raw lengths.
-`og check` rejects unknown utilities, inline styles and impossible variants
-(OG91xx errors). A slot that paints a ground owns its ink; text over the scene
-is stage type (`Type.stage`: stroked, in the stage inks and on a dark scrim
-where it needs one, whatever the palette's tone), never a slab; an art frame
-gets no second border.
+Built-in components use named theme steps and roles for container sizing, while
+fine decorative geometry (`h-px`, `w-px`, small trims, offsets, `max-w-*`,
+`max-h-*` and pixel-grid integer multiples) may be authored directly.
+`og check` rejects unknown utilities, unrendered inline styles, oversized fixed
+container lengths (`>= 160px` / scale `>= 40` / `>= 10rem`, OG9119) and
+impossible variants (OG91xx errors). A slot that paints a ground owns its ink;
+text over the scene is stage type (`Type.stage`: stroked, in the stage inks and
+on a dark scrim where it needs one, whatever the palette's tone), never a slab;
+an art frame gets no second border.
 
 ### 3.2 Packs and palettes
 
-`project.ts`'s `ui` names pack, layout and seeds, independent of the look; a
-look never changes the UI. UI drawn over the scene uses the stage roles.
+`project.ts`'s `ui` names pack, layout and seeds, independent of the look at
+runtime (`og.render.applyLook` never mutates the UI). At project creation, each
+look preset in `packages/knowledge/looks/catalogue.json` declares a default
+`uiStyle` and `uiTone` pairing that `og create` writes into `project.ts`
+(`ui.pack` and `ui.seeds`), and callers may override it with `--ui <slug>` (or
+`--ui default`) or by editing `project.ts`. UI drawn over the scene uses the
+stage roles.
 
-Every game starts in the default pack. Its `ui.pack` is a recipe of its own
-(`file.theme`): the palette's colours (`color`, with its `tone` and
-`neutralChroma`), one value per token dimension
+The engine ships eight art-directed UI Style Kits under `templates/styles/`
+(`@styles/dark-fantasy`, `@styles/scifi-holo`, `@styles/anime-slash`,
+`@styles/pixel-crisp`, `@styles/wuxia-ink`, `@styles/cozy-wood`,
+`@styles/arcade-pop`, `@styles/tactical-clean`) alongside the neutral default
+pack. Each kit combines multi-layer raster surface art (9-slice frames, button
+plates, meter casings, inventory slots, ornamental dividers and tileable
+background textures) with tuned palette seeds, typography, shape and motion
+tokens. Games may also write their own `file.theme` recipe in `content/styles/`
+(`og add style <name> --value <json>`) using token dimensions
 (`templates/themes/dimensions/`, `og api list --kind dimension`) and a pack
-patch, whose `variants` restyle the default pack's slots. The engine ships
-the dimensions and no recipe: the game writes its own in `content/styles/`
-(`og add style <name> --value <json>`).
+patch whose `variants` restyle slots.
 
 The default pack's slots are composed from a surface grammar: `Surface.*`
 (window, band, strip, plate, well, slot, rim, face, key, track, fill, row, tag,
@@ -72,8 +88,12 @@ a band, an optional strip, a body and a foot (`Panel`).
 ### 3.3 Pack assets
 
 `packages/design/tokens/*.css` generates the default pack
-([design package](../packages/design/README.md)). A recipe supplies the
-resources its components' slots name, from the game's own content.
+([design package](../packages/design/README.md)). Shipped Style Kits carry
+their own raster art under `templates/styles/<slug>/art/` (`panel-frame`,
+`button-frame`, `bar-frame`, `slot-frame`, `ornament-divider`, `surface-tex`),
+exposed through `@styles/<slug>` and cooked with the bundle. A game recipe
+supplies any additional resources its components' slots name from the game's
+own content.
 
 ### 3.4 Font packs
 

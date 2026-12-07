@@ -166,11 +166,17 @@ export function tableKeys(root: string, og?: string): Set<string> {
   return new Set(readStringTables(root, true, og).flatMap(t => Object.keys(t.entries)));
 }
 
+const RAW_KEY_NAMESPACE_RE = /^(?:component|screen|hud|panel|rpg|shooter|card|flow|system|ui|nav|common|menu|general|control)\.[a-z0-9_.-]+$/i;
+
 /** The string keys a UI dump's drawn text or names show as written: the table's key, not its words. */
 export function rawKeys(dump: { elements?: Array<{ text?: string; name?: string }> }, keys: Set<string>): string[] {
   const found = new Set<string>();
   for (const e of dump.elements ?? []) {
-    for (const s of [e.text ?? "", e.name ?? ""]) for (const m of s.matchAll(/[a-z][\w-]*(?:\.[\w-]+)+/g)) if (keys.has(m[0])) found.add(m[0]);
+    for (const s of [e.text ?? "", e.name ?? ""]) {
+      for (const m of s.matchAll(/[a-z][\w-]*(?:\.[\w-]+)+/g)) {
+        if (keys.has(m[0]) || RAW_KEY_NAMESPACE_RE.test(m[0])) found.add(m[0]);
+      }
+    }
   }
   return [...found].sort();
 }
@@ -202,8 +208,15 @@ function gameProject(game: string, og: string): string {
   return `import {defineProject} from '@origingame/engine/author';\nexport default defineProject(${JSON.stringify(project)});\n`;
 }
 
-/** Each built-in pack's ID by its name: the generated code names them, which is what makes the cook bundle them. */
-const packIds = (packNames: string[]) => Object.fromEntries(packNames.filter((p) => p !== "default" && !p.includes("/")).map((p) => [p, `@styles/${p}`]));
+/** Static literal style loader cases so \`og cook --ui-only\` statically discovers every pack. */
+const packSwitchCases = (packNames: string[]) =>
+  packNames
+    .filter((p) => p !== "default")
+    .map((p) => {
+      const id = p.includes("/") ? p : `@styles/${p}`;
+      return `    case ${JSON.stringify(p)}: style = og.load.style(world, ${JSON.stringify(id)}); break;`;
+    })
+    .join("\n");
 
 /**
  * The art the gallery lays into a fixture (templates/gallery-art, pinned in the template store), by
@@ -235,8 +248,6 @@ import { Backdrop } from "@origingame/engine/ui/controls/backdrop.tsx";
 ${[...new Set(list.map((p) => p.module))].map((m, i) => `import { ${list.find((p) => p.module === m)!.component} as C${i}, fixtures as F${i} } from "${m.startsWith("sheets/") ? `./${m}` : m.startsWith("game/") ? `../${m.slice(5)}` : `@origingame/engine/${m}`}";`).join("\n")}
 
 type Any = (props: any) => UiChild;
-/** The built-in packs by name; naming their IDs here is what makes the cook bundle them. */
-const PACKS: Record<string, string> = ${JSON.stringify(packIds(packNames))};
 const MODULES: [Any, Record<string, object>][] = [${[...new Set(list.map((p) => p.module))].map((_, i) => `[C${i}, F${i}]`).join(", ")}];
 const PAGES: [number, string, string, "screen" | "panel" | "veil" | "scene", Record<string, string[]>][] = ${JSON.stringify(list.map((p) => [[...new Set(list.map((q) => q.module))].indexOf(p.module), p.name, p.fixture, p.place, ART[`${p.name} · ${p.fixture}`] ?? {}]))};
 
@@ -308,9 +319,12 @@ function page(world: World, n: number): void {
 
 function pack(world: World, name: string): void {
   if (name === "default") return void og.ui.configure(world, { style: null });
-  const id = PACKS[name] ?? name;
-  const style = og.load.style(world, id);
-  if (!style.ok) throw new Error(\`\${id}: \${style.reason}\`);
+  let style;
+  switch (name) {
+${packSwitchCases(packNames)}
+    default: style = og.load.style(world, name); break;
+  }
+  if (!style.ok) throw new Error(\`\${name}: \${style.reason}\`);
   og.ui.configure(world, { style: style.value });
 }
 
@@ -635,7 +649,9 @@ async function main(): Promise<number> {
   /** The hard defects, by fixture: a mount that threw, a character no face draws, a filter-budget warning, a raw string key drawn, a word broken across lines, overlaps/warnings from dump_ui, or text under the contrast bar on its drawn ground. */
   const defects: string[] = [];
   // 2, not 1: a cook failure is a broken run, never a lane finding.
-  if (!(await run(["cook", ".", "--ui-only", "--fast"])).ok) return 2;
+  // Cook without `--ui-only` so engine `@styles/*` packs, built-in string tables, and fonts
+  // referenced by the generated gallery entry are discovered and bundled cleanly.
+  if (!(await run(["cook", ".", "--fast"])).ok) return 2;
   const fixed = arg("--at");
   const ticks = fixed?.split(",").map(Number) ?? [];
   if (fixed !== undefined && !ticks.every((t, i) => Number.isInteger(t) && t > (ticks[i - 1] ?? 0))) {

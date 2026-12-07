@@ -79,7 +79,7 @@ function Column(props: { team: "a" | "b" | "none"; name: string; slots: Readonly
             <Text role="heading" level={3} class={`@Layout.fill truncate ${packClass("Lobby", "team", side())}`}>{props.name}</Text>
             <Text class={`@Layout.content whitespace-nowrap ${packClass("Lobby", "team-count")}`}>{t("arena.lobby.seats", { taken: props.slots.filter((s) => !s.open).length, total: props.slots.length })}</Text>
           </View>
-          <View class={`w-full @Surface.rule`} />
+          <View class={`w-full @Surface.hairline`} />
         </View>
       </Show>
       <View class={`${props.team == "none" ? "grid grid-cols-2 gap-2 @max-xxl/lobby-body:grid-cols-1" : "flex-col gap-y-2"} ${packClass("List", "cascade")}`} role="list" label={props.name}>

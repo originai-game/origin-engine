@@ -30,8 +30,19 @@ const GLYPHS: Record<string, string> = {
 };
 
 const BG = [18, 18, 22];
+const BORDER = [54, 56, 66];
 const INK = [235, 235, 240];
 const BAD = [255, 96, 96];
+
+function strokeRect(img: Image, x: number, y: number, w: number, h: number, color: readonly number[]): void {
+  const put = (px: number, py: number) => {
+    if (px >= 0 && py >= 0 && px < img.width && py < img.height) {
+      img.rgba.set([color[0]!, color[1]!, color[2]!, 255], (py * img.width + px) * 4);
+    }
+  };
+  for (let u = x; u < x + w; u++) { put(u, y); put(u, y + h - 1); }
+  for (let v = y; v < y + h; v++) { put(x, v); put(x + w - 1, v); }
+}
 
 function blank(width: number, height: number): Image {
   const rgba = new Uint8Array(width * height * 4);
@@ -105,8 +116,13 @@ export function sheet(cells: readonly SheetCell[], cols: number, height: number,
   for (const [i, c] of cells.entries()) {
     const x = GAP + (i % cols) * (cw + GAP), y = top + GAP + Math.floor(i / cols) * ch;
     const t = thumbs[i];
-    if (t) for (let v = 0; v < t.height; v++) out.rgba.set(t.rgba.subarray(v * t.width * 4, (v + 1) * t.width * 4), ((y + v) * out.width + x) * 4);
-    else label(out, x + 4, y + height / 2, "NO FRAME", 2, BAD);
+    if (t) {
+      for (let v = 0; v < t.height; v++) out.rgba.set(t.rgba.subarray(v * t.width * 4, (v + 1) * t.width * 4), ((y + v) * out.width + x) * 4);
+      strokeRect(out, x, y, t.width, t.height, c.flagged ? BAD : BORDER);
+    } else {
+      strokeRect(out, x, y, Math.min(cw, out.width - x), height, BAD);
+      label(out, x + 4, y + height / 2, "NO FRAME", 2, BAD);
+    }
     c.lines.forEach((l, k) => label(out, x, y + height + 3 + k * LINE, l, 2, c.flagged && k === 0 ? BAD : INK));
   }
   return out;

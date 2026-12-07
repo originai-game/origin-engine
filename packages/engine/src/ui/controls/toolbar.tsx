@@ -8,7 +8,7 @@ import { Toggle } from "./toggle";
  * and the d-pad move among its items, a `ToggleGroup`'s inside it
  * included, without pressing them, by `createSpatialNav`) and `Separator`.
  */
-export const ToolbarPrimitive = definePrimitive({
+const ToolbarPrimitive = definePrimitive({
   name: "Toolbar",
   state: () => ({}),
   api: () => createSpatialNav({ oneStop: true }),

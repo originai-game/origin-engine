@@ -174,7 +174,7 @@ export function ControlsPanel(props: ControlsPanelProps) {
                 {(b, i) => (
                   <View class="flex-col w-full">
                     <Show when={i() > 0}>
-                      <View class={`mx-md @Surface.rule`} />
+                      <View class={`mx-md @Surface.hairline`} />
                     </Show>
                     <View
                       class={`relative group/row flex-row items-center gap-x-lg min-h-row py-xs px-md ${packClass("Controls", "row")} ${packClass("List", "item")}`}

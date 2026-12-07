@@ -25,7 +25,7 @@ export interface NumberInputOptions {
  * `Field` (a real editable `<Input inputMode="decimal">` supporting direct
  * typing, Enter/blur commit, and Up/Down/PageUp/PageDown/Home/End stepping).
  */
-export const NumberInputPrimitive = definePrimitive({
+const NumberInputPrimitive = definePrimitive({
   name: "NumberInput",
   options: { value: "number", defaultValue: "number", min: "number", max: "number", step: "number", disabled: "boolean", onValueChange: "callback" },
   state: (o: NumberInputOptions) => ({ value: o.value ?? o.defaultValue ?? o.min ?? 0, disabled: o.disabled === true }),

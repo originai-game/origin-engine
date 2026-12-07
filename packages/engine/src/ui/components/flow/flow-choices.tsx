@@ -256,7 +256,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                               </Show>
                             }
                           >
-                            <View class={`relative w-full h-meter overflow-hidden @Surface.track`}>
+                            <View class={`relative w-full h-meter overflow-hidden @Surface.meter`}>
                               <View
                                 class={`absolute inset-y-0 ${packClass("Flow", "timing-zone")}`}
                                 style={{

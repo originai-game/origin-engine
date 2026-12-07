@@ -79,7 +79,7 @@ export function SpeechBubble(props: SpeechBubbleProps) {
         </Show>
         <Text class={`@Layout.text ${packClass("SpeechBubble", "line")}`}>{props.text}</Text>
         <Show when={left() >= 0}>
-          <View class={`absolute start-sm end-sm bottom-xxs h-line-thick overflow-hidden @Surface.track`}>
+          <View class={`absolute start-sm end-sm bottom-xxs h-line-thick overflow-hidden @Surface.meter`}>
             <View class={`h-full @Surface.fill`} style={{ width: `${Math.min(Math.max(left(), 0), 1) * 100}%` }} />
           </View>
         </Show>

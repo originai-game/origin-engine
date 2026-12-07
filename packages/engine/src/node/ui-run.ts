@@ -155,6 +155,10 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   }
   const extras = native();
   if (typeof extras.og_node_ui_frame !== "function") fail("this native addon has no og_node_ui_frame: rebuild it (packages/engine/scripts/build.sh)");
+  if (typeof extras.og_node_resident === "function") {
+    extras.og_node_resident(true);
+    cleanup.push(() => extras.og_node_resident?.(false));
+  }
   // Each cell runs a fresh copy of the bundle: bun keys file:// modules by path and ignores a query, so one import
   // shared by every cell carried the game's module state over (a kit's dialogue handle from the last cell's engine
   // left every later cell of the screen an empty conversation, measured as passing).
@@ -180,7 +184,135 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     return g!;
   };
 
-  /** Run a cell's script, then read its UI frame and captures. */
+  /**
+   * Boots one engine for `(bp, locale, steps)` and runs every `(layout, scale)` variant
+   * against the same live engine instance (reusing GPU device, textures, and world state).
+   */
+  const runSessionVariants = async (
+    bp: string,
+    locale: string,
+    steps: string[],
+    targetAt: number,
+    variants: ReadonlyArray<{ layout: string; scale: number }>,
+  ): Promise<Array<{ frame: UiFrameSnapshot | null; image: Image | null; warnings: string[]; tier: string }>> => {
+    const vp = BREAKPOINTS[bp]!;
+    let engine: Engine | undefined;
+    const out: Array<{ frame: UiFrameSnapshot | null; image: Image | null; warnings: string[]; tier: string }> = [];
+    let tier = "none";
+    const overflow = /^'[^']+' is laid out \d+ px past the \d+x\d+ screen/;
+    try {
+      const game = await freshGame();
+      const created = createEngine(game, { root: resolve(root!), deferStart: true, ...(project === undefined ? {} : { project }), ...(locale ? { locale } : {}) });
+      if (!created.ok) fail(created.reason);
+      engine = created.value;
+      engine.attachPlatform(nativePlatform());
+      const attached = attachRenderer(engine.id, vp.width * vp.dpr, vp.height * vp.dpr);
+      if (!attached.ok) fail(attached.reason);
+      tier = attached.value;
+      const started = engine.advance(0);
+      if (!started.ok) fail(started.reason);
+
+      og.ui.previewViewport(engine.world, { width: vp.width, height: vp.height, dpr: vp.dpr, safeArea: vp.safeArea, coarsePointer: vp.coarsePointer, highContrast, breakpoint: bp } as never);
+      const hasL1Capture =
+        tier !== "none" &&
+        typeof extras.og_node_capture_only === "function" &&
+        typeof extras.og_node_frame_kind === "function" &&
+        typeof extras.og_node_render_frame === "function";
+      if (hasL1Capture) {
+        extras.og_node_frame_kind(engine.id, "recorded");
+        extras.og_node_capture_only(engine.id, true);
+      }
+
+      const loadedLayouts = new Map<string, unknown>();
+      const resolveLayout = (layoutId: string) => {
+        if (!layoutId) return undefined;
+        if (loadedLayouts.has(layoutId)) return loadedLayouts.get(layoutId);
+        const loaded = og.load.layout(engine!.world, layoutId);
+        if (!loaded.ok) fail(`--layouts: '${layoutId}': ${loaded.reason}`);
+        loadedLayouts.set(layoutId, loaded.value);
+        return loaded.value;
+      };
+
+      // Pre-apply the first variant before stepping the scenario script so initial layout matches.
+      const first = variants[0];
+      if (first) {
+        const cfg: Record<string, unknown> = {};
+        if (first.scale !== 100) cfg.textScale = first.scale / 100;
+        if (first.layout) cfg.layout = resolveLayout(first.layout);
+        if (Object.keys(cfg).length > 0) og.ui.configure(engine.world, cfg as never);
+      }
+
+      const orderedSteps = [...steps].sort((a, b) => parseFloat(a) - parseFloat(b));
+      let untilTick = 0;
+      if (orderedSteps.length > 0) {
+        const report = engine.probe.commands(orderedSteps.join(";")) as { untilTick: number } | null;
+        if (!report) fail(`the script is malformed: ${orderedSteps.join(";")}`);
+        untilTick = report.untilTick;
+      }
+      const rate = engine.rate;
+      const finalTick = Math.max(untilTick, Math.max(0, Math.round(targetAt * rate)));
+      let currentTick = 0;
+      const baseWarnings: string[] = [];
+      for (let n = 0; n < 6000; n++) {
+        if (control.signal && n % 16 === 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          cancelled();
+        }
+        if (currentTick >= finalTick && (orderedSteps.length === 0 || currentTick > 0)) break;
+        const a = engine.frame(1000 / engine.rate);
+        if (!a.ok) {
+          baseWarnings.push(a.reason ?? "the frame failed");
+          break;
+        }
+        currentTick = a.tick ?? currentTick + 1;
+        if (a.quit) break;
+        if (currentTick >= finalTick && (a.pending ?? 0) === 0) break;
+      }
+
+      const captureSample = (warnings: string[]): { frame: UiFrameSnapshot | null; image: Image | null } => {
+        let image: Image | null = null;
+        if (hasL1Capture) {
+          const shot = captureRawFrame(engine!, extras, false);
+          if (!shot.ok) warnings.push(shot.reason);
+          else image = shot.image;
+        }
+        const f = readNativeUiFrame(extras.og_node_ui_frame(engine!.id));
+        if (!f.ok) warnings.push(`the UI frame: ${f.reason}`);
+        for (const l of engine!.takeLog()) {
+          if (!l.warning) continue;
+          if (f.ok && l.text.startsWith("og.ui: ") && overflow.test(l.text.slice(7))) continue;
+          warnings.push(`tick ${l.tick}: ${l.text}`);
+        }
+        if (f.ok) for (const warning of f.value.warnings) {
+          if (overflow.test(warning)) warnings.push(`og.ui: ${warning}`);
+        }
+        return { frame: f.ok ? f.value : null, image };
+      };
+
+      for (const [idx, variant] of variants.entries()) {
+        const warnings = idx === 0 ? [...baseWarnings] : [];
+        if (idx > 0) {
+          const cfg: Record<string, unknown> = { textScale: variant.scale / 100 };
+          if (variant.layout) cfg.layout = resolveLayout(variant.layout);
+          og.ui.configure(engine.world, cfg as never);
+          for (let s = 0; s < 2; s++) {
+            const a = engine.frame(1000 / engine.rate);
+            if (!a.ok) {
+              warnings.push(a.reason ?? "the frame failed");
+              break;
+            }
+          }
+        }
+        const sampled = captureSample(warnings);
+        out.push({ frame: sampled.frame, image: sampled.image, warnings, tier });
+      }
+      return out;
+    } finally {
+      engine?.destroy();
+    }
+  };
+
+  /** Run a cell's script, then read its UI frame and captures (used by --film). */
   const runCell = async (bp: string, locale: string, steps: string[], shots: Array<{ at: number; name: string }>, scale = 100, layout = ""): Promise<{ frame: UiFrameSnapshot | null; images: Map<string, Image>; warnings: string[]; tier: string }> => {
     const vp = BREAKPOINTS[bp]!;
     let engine: Engine | undefined;
@@ -343,7 +475,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const r = await runCell(bp, locales[0] ?? "", steps, at.map((t, i) => ({ at: Number((start + t).toFixed(4)), name: `film-${i}` })), 100, layout);
     const rate = 60;
     const cells: SheetCell[] = at.map((t, i) => ({ image: r.images.get(`film-${i}`) ?? null, lines: [`+${t}S`, `TICK ${Math.round((start + t) * rate)}`] }));
-    const img = sheet(cells, at.length, 260, `FILM ${screen.name} ${bp}: ${film}`.slice(0, 120));
+    const img = sheet(cells, at.length, 360, `FILM ${screen.name} ${bp}: ${film}`.slice(0, 120));
     const file = join(outDir, "film.png");
     writeFileSync(file, encodePng(img));
     const software = r.tier === "vulkan-cpu";
@@ -355,47 +487,54 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     return argv.includes("--require-checked") && uncheckedCount > 0 ? 1 : 0;
   }
 
-  // The matrix.
+  // The matrix: boot one live engine per (screen, style, breakpoint, locale) and
+  // reuse it across all (layout × scale) variants on the resident GPU.
   const cells: Cell[] = [];
   const all: UiFinding[] = [];
   const measures: UiMeasure[] = [];
   const images: Image[] = [];
   const t0 = performance.now();
-  for (const screen of screens) for (const style of styles.length ? styles : [""]) for (const layout of layouts.length ? layouts : [""]) for (const bp of bps) {
-    for (const locale of locales) {
-      let unscaled: UiFrameSnapshot | undefined;
-      for (const scale of scales) {
-        if (scale !== 100 && !scalesGiven && locale !== "" && locale !== "pseudo") continue;
-        const steps = [...(style ? timed(styleCmd.replaceAll("{style}", style)) : []), ...timed(screen.commands)];
-        const run = await runCell(bp, locale, steps, [{ at: screen.at ?? settle, name: "cell" }], scale, layout);
-        {
-          const r = { frame: run.frame, image: run.images.get("cell") ?? null };
-          const cell: UiCell = { screen: screen.name, breakpoint: bp, locale, style, layout, scale, highContrast };
-          const index = cells.length;
-          const uiFrame = join("cells", `${index}.uiframe.json`);
-          const img = r.image;
-          let frame: string | null = null;
-          if (img) {
-            frame = join("cells", `${index}.png`);
-            writeFileSync(join(outDir, frame), encodePng(img));
-          }
-          let found: UiFinding[] = [];
-          if (r.frame) {
-            writeFileSync(join(outDir, uiFrame), JSON.stringify(r.frame));
-            found = checkFrame(r.frame, cell);
-            measures.push(...measureFrame(r.frame, cell, { image: img }));
-            if (scale === 100) unscaled = r.frame;
-            else if (unscaled) measures.push(...measureScale(unscaled, r.frame, cell));
-          }
-          // Each finding's place carries the cell's frame, so a reviewer opens the frame the box is on.
-          const size = BREAKPOINTS[bp]!;
-          for (const x of found) x.at = (x.at ?? [{ cell: cellName(cell), viewport: [size.width, size.height], rect: null }]).map((a) => ({ ...a, frame: frame ? join(outDir, frame) : null }));
-          for (const w of run.warnings) process.stderr.write(`${command}: ${cellName(cell)}: ${w}\n`);
-          all.push(...found);
-          cells.push({ ...cell, index, dpr: BREAKPOINTS[bp]!.dpr, tier: run.tier, commands: steps.join(";"), frame, uiFrame: r.frame ? uiFrame : "", findings: found.length });
-          images.push(img as Image);
+  const styleList = styles.length ? styles : [""];
+  const layoutList = layouts.length ? layouts : [""];
+  for (const screen of screens) for (const style of styleList) for (const bp of bps) for (const locale of locales) {
+    const activeScales = scales.filter((scale) => !(scale !== 100 && !scalesGiven && locale !== "" && locale !== "pseudo"));
+    const variants: Array<{ layout: string; scale: number }> = [];
+    for (const layout of layoutList) for (const scale of activeScales) variants.push({ layout, scale });
+    if (variants.length === 0) continue;
+    const steps = [...(style ? timed(styleCmd.replaceAll("{style}", style)) : []), ...timed(screen.commands)];
+    const results = await runSessionVariants(bp, locale, steps, screen.at ?? settle, variants);
+    const unscaledByLayout = new Map<string, UiFrameSnapshot>();
+    for (let vi = 0; vi < variants.length; vi++) {
+      const { layout, scale } = variants[vi]!;
+      const run = results[vi]!;
+      const r = { frame: run.frame, image: run.image };
+      const cell: UiCell = { screen: screen.name, breakpoint: bp, locale, style, layout, scale, highContrast };
+      const index = cells.length;
+      const uiFrame = join("cells", `${index}.uiframe.json`);
+      const img = r.image;
+      let frame: string | null = null;
+      if (img) {
+        frame = join("cells", `${index}.png`);
+        writeFileSync(join(outDir, frame), encodePng(img));
+      }
+      let found: UiFinding[] = [];
+      if (r.frame) {
+        writeFileSync(join(outDir, uiFrame), JSON.stringify(r.frame));
+        found = checkFrame(r.frame, cell);
+        measures.push(...measureFrame(r.frame, cell, { image: img }));
+        if (scale === 100) unscaledByLayout.set(layout, r.frame);
+        else {
+          const base = unscaledByLayout.get(layout);
+          if (base) measures.push(...measureScale(base, r.frame, cell));
         }
       }
+      // Each finding's place carries the cell's frame, so a reviewer opens the frame the box is on.
+      const size = BREAKPOINTS[bp]!;
+      for (const x of found) x.at = (x.at ?? [{ cell: cellName(cell), viewport: [size.width, size.height], rect: null }]).map((a) => ({ ...a, frame: frame ? join(outDir, frame) : null }));
+      for (const w of run.warnings) process.stderr.write(`${command}: ${cellName(cell)}: ${w}\n`);
+      all.push(...found);
+      cells.push({ ...cell, index, dpr: BREAKPOINTS[bp]!.dpr, tier: run.tier, commands: steps.join(";"), frame, uiFrame: r.frame ? uiFrame : "", findings: found.length });
+      images.push(img as Image);
     }
   }
   const uncheckedCount = cells.filter((c) => c.frame === null || c.tier === "vulkan-cpu").length;
@@ -417,7 +556,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     for (const screen of screens) for (const style of styles.length ? styles : [""]) for (const layout of layouts.length ? layouts : [""]) {
       const mine = cells.filter((c) => c.screen === screen.name && c.style === style && c.layout === layout);
       const sc: SheetCell[] = mine.map((c) => ({ image: images[c.index] ?? null, flagged: c.findings > 0, lines: [`#${c.index} ${c.breakpoint} ${c.locale || "GAME"}${c.scale !== 100 ? ` ${c.scale}%` : ""}`, `${c.findings} FINDING${c.findings === 1 ? "" : "S"}`] }));
-      const img = sheet(sc, locales.length * scales.length, 300, `${screen.name}${style ? ` ${style}` : ""}${layout ? ` ${layout}` : ""}`);
+      const img = sheet(sc, locales.length * scales.length, 480, `${screen.name}${style ? ` ${style}` : ""}${layout ? ` ${layout}` : ""}`);
       const file = join(outDir, `sheet-${screen.name}${style ? `-${style}` : ""}${layout ? `-${encodeURIComponent(layout)}` : ""}.png`);
       writeFileSync(file, encodePng(img));
       sheets.push(file);

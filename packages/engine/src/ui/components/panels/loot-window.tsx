@@ -96,7 +96,7 @@ export function LootWindow(props: LootWindowProps) {
                   return (
                     <>
                       <Show when={i() > 0}>
-                        <View class={`mx-sm @Surface.rule`} />
+                        <View class={`mx-sm @Surface.hairline`} />
                       </Show>
                       <View
                         class={`group/row relative flex-row items-center gap-md ps-md pe-sm py-xs ${packClass("LootWindow", "row")}`}

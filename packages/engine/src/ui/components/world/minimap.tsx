@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { packClass } from "@origingame/engine/ui";
+import { packClass, type UiEvent } from "@origingame/engine/ui";
 import { MapRenderer } from "./map-renderer";
 import "./world.en.strings.ts";
 
@@ -19,6 +19,14 @@ export interface MinimapMarker {
 export interface MinimapProps {
   /** The map picture; 0 or omitted draws a grid. */
   texture?: Texture | 0;
+  /** Optional fog-of-war mask texture multiplied over the displayed region. */
+  fogTexture?: Texture | 0;
+  /** Optional dynamic GPS polyline points in normalized displayed-region coordinates (`0..1`). */
+  route?: ReadonlyArray<{ x: number; y: number }>;
+  /** Optional map filter toggle chips rendered beneath the caption. */
+  filters?: ReadonlyArray<{ id: string; label: string; active: boolean }>;
+  /** Fires when a map filter chip is toggled. */
+  onToggleFilter?: ((e: UiEvent, id: string) => void) | undefined;
   /** Texture crop edges, normalized, v down: the left edge, 0 to 1. Markers stay relative to the shown region. Default 0. */
   u0?: number;
   /** The crop's top edge, 0 to 1. Default 0. */
@@ -41,13 +49,15 @@ export interface MinimapProps {
  * Shows the player a fixed map of the area with dots for themselves and
  * others, from a `texture` crop and `markers`, with the zone's name under it.
  * A texture region (or grid) and region-relative markers in a bezelled rim,
- * with an optional zone label.
+ * with an optional zone label, fog-of-war mask, GPS route, and filter chips.
  *
  * Also known as: mini map, radar, area map, map corner, overview map.
  */
 export function Minimap(props: MinimapProps) {
   return <MapRenderer
-    label={props.label ?? ""} texture={props.texture} grid={7} caption={props.label} bezel
+    label={props.label ?? ""} texture={props.texture} fogTexture={props.fogTexture}
+    route={props.route} filters={props.filters} onToggleFilter={props.onToggleFilter}
+    grid={7} caption={props.label} bezel
     region={{ x: props.u0 ?? 0, y: props.v0 ?? 0,
       width: Math.max((props.u1 ?? 1) - (props.u0 ?? 0), 0.0001),
       height: Math.max((props.v1 ?? 1) - (props.v0 ?? 0), 0.0001) }}

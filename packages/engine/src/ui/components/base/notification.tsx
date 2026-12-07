@@ -3,7 +3,7 @@ import {
   type HostProps, type UiChild, type UiEvent,
 } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
-import { Button } from "../../controls/button";
+import { Pressable } from "../../controls/pressable";
 import "./notification.en.strings.ts";
 
 export interface NotificationItem {
@@ -201,7 +201,7 @@ export function Notification(props: NotificationProps): UiChild {
         </Show>
       </View>
       <Show when={props.dismissal === "press"}>
-        <Button variant="ghost" label={props.title} class={packClass("Notification", "press")} onPress={props.onDismiss} />
+        <Pressable label={props.title} class={packClass("Notification", "press")} onPress={props.onDismiss} />
       </Show>
       <Show when={props.dismissal === "close"}>
         <NotificationPrimitive.Close id={props.id} label={props.dismissLabel ?? t("base.notification.dismiss")} onDismiss={props.onDismiss}>

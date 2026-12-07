@@ -191,6 +191,14 @@ pub(crate) fn reachable_sources(
                 .or_default()
                 .extend(fx.references());
         }
+        if let Some(sheet) = &source.flipbook
+            && !sheet.texture.is_empty()
+        {
+            edges
+                .entry(source.rel.clone())
+                .or_default()
+                .insert(sheet.texture.clone());
+        }
         if source.kind == &ui_packs::PACK {
             let layer = ui_packs::pack_layer(source)?;
             edges

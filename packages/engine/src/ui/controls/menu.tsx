@@ -25,7 +25,7 @@ export interface MenuOptions {
  * `position: fixed`), `Content` (role menu, modal while open, mounted in a
  * conditional popover `<Portal>`) and `Item`.
  */
-export const MenuPrimitive = definePrimitive({
+const MenuPrimitive = definePrimitive({
   name: "Menu",
   options: { open: "boolean", defaultOpen: "boolean", placement: "string", context: "boolean", onOpenChange: "callback" },
   state: (o: MenuOptions) => ({ open: o.open ?? o.defaultOpen ?? false, point: null as [number, number] | null }),

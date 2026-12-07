@@ -1,4 +1,4 @@
-import { Icon, Show, Text, View, createSignal, definePrimitive, packClass, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, createSignal, packClass, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 
 /** rune-kit's button variants. */
@@ -55,31 +55,6 @@ export interface ButtonOptions {
   /** The hold's progress, 0 to 1, in `e.value` ("0" when let go early). */
   onHold?: ((e: UiEvent) => void) | undefined;
 }
-
-/**
- * The button's primitive (ui-sdk's `buttonPrimitive`): `Root` (the plate,
- * role button, its size's padding and type) and `Spinner` (shown while
- * `busy`).
- */
-export const ButtonPrimitive = definePrimitive({
-  name: "Button",
-  options: { variant: "string", size: "string", busy: "boolean", leadingIcon: "string", trailingIcon: "string" },
-  state: (o: ButtonOptions) => ({ busy: o.busy === true }),
-  sync: (o) => ({ busy: o.busy === true }),
-  api: () => ({}),
-  slots: (slot) => ({
-    root: slot<ButtonOptions>({
-      pack: "plate",
-      role: "button",
-      focus: "self",
-      class: (_s, p) => `@Layout.content min-w-0 focus-visible:@Focus.ring flex-row items-center justify-center font-semibold ${SIZE[p.props.size ?? "md"]}`,
-      variant: (_s, p) => buttonVariant(p.props.variant),
-      attrs: (s) => ({ busy: s.busy || undefined }),
-      variants: ["primary", "danger", "warning", "outline", "contrast", "ghost", "ghost-muted", "ghost-faint"],
-    }),
-    spinner: slot({ present: (s) => s.busy }),
-  }),
-});
 
 export interface ButtonProps extends ButtonOptions, HostProps {
   /** A toggle that is on: screen readers say so, and `aria-pressed:` styles apply. Default false. */
@@ -170,10 +145,18 @@ export function Button(props: ButtonProps): UiChild {
     return "bg-accent";
   };
   const glyphSize = () => (props.size === "sm" ? "sm" : props.size === "lg" ? "lg" : "md");
+  const plateClass = () => {
+    const v = buttonVariant(props.variant);
+    return v ? `${packClass("Button", "plate")} ${packClass("Button", "plate", v)}` : packClass("Button", "plate");
+  };
   return (
-    <ButtonPrimitive.Root
+    <View
       {...props}
-      class={`${hasHold() ? "relative overflow-hidden" : ""} ${props.class ?? ""}`}
+      agentId={props.id}
+      role={props.role ?? "button"}
+      tabIndex={props.disabled ? undefined : (props.tabIndex ?? 0)}
+      busy={props.busy || undefined}
+      class={`@Layout.content min-w-0 focus-visible:@Focus.ring flex-row items-center justify-center font-semibold ${SIZE[props.size ?? "md"]} ${plateClass()} ${hasHold() ? "relative overflow-hidden" : ""} ${props.class ?? ""}`}
       onPress={props.onPress ? handlePress : undefined}
       onHold={hasHold() || props.onHold ? handleHold : undefined}
       onBlur={handleBlur}
@@ -191,7 +174,9 @@ export function Button(props: ButtonProps): UiChild {
           <View class={`absolute inset-x-0 bottom-0 h-indicator ${holdBarClass()}`} />
         </View>
       </Show>
-      <ButtonPrimitive.Spinner />
+      <Show when={props.busy}>
+        <View class={packClass("Button", "spinner")} />
+      </Show>
       <Show when={props.action && !props.busy}>
         <InputGlyph class={packClass("Button", "glyph")} action={props.action} size={glyphSize()} />
       </Show>
@@ -217,7 +202,7 @@ export function Button(props: ButtonProps): UiChild {
       <Show when={props.trailingIcon}>
         <Icon name={props.trailingIcon!} class={iconClass()} />
       </Show>
-    </ButtonPrimitive.Root>
+    </View>
   );
 }
 

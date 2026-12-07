@@ -70,7 +70,7 @@ export function Friends(props: FriendsProps) {
         <Text class="@Type.kicker">{label}</Text>
         <Text class={packClass("Friends", "section-count")}>{formatNumber(count)}</Text>
       </View>
-      <View class={`w-full @Surface.rule`} />
+      <View class={`w-full @Surface.hairline`} />
     </View>
   );
   const portrait = (avatar: string, level: string) => (

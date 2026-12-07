@@ -687,6 +687,63 @@ export function measureUiFacts(facts: UiFacts, cell: UiCell, opts: MeasureOption
     detail: `${facts.stats.paintQuads} paint quads`,
     prop: "screen structure (virtualise long lists inside <Scroll>)",
   });
+
+  // Viewport area share covered by non-modal visual HUD elements (excluding full-screen backdrops).
+  const vpArea = Math.max(1, v.width * v.height);
+  const hudRects: Rect4[] = [];
+  for (const el of facts.elements) {
+    if (el.modalDepth > 0 || !el.isVisual || el.clipped) continue;
+    const clipped = intersect(el.rect, [0, 0, v.width, v.height]);
+    const a = area(clipped);
+    if (a <= 0 || a / vpArea >= 0.9) continue;
+    hudRects.push(clipped);
+  }
+  if (hudRects.length > 0) {
+    // Exact sweep-line union area over screen-clamped HUD boxes so nested children never double-count.
+    const xs = [...new Set(hudRects.flatMap((r) => [r[0], r[0] + r[2]]))].sort((a, b) => a - b);
+    let covered = 0;
+    for (let i = 0; i + 1 < xs.length; i++) {
+      const x0 = xs[i]!, x1 = xs[i + 1]!;
+      const dx = x1 - x0;
+      if (dx <= 0) continue;
+      const ys = hudRects
+        .filter((r) => r[0] <= x0 && r[0] + r[2] >= x1)
+        .map((r) => [r[1], r[1] + r[3]] as [number, number])
+        .sort((a, b) => a[0] - b[0]);
+      let hi = -Infinity;
+      for (const [y0, y1] of ys) {
+        if (y1 <= hi) continue;
+        covered += dx * (y1 - Math.max(y0, hi));
+        hi = y1;
+      }
+    }
+    add("hud-coverage", {
+      paths: ["(frame)"],
+      rect: null,
+      value: r1((covered / vpArea) * 100),
+      unit: "%",
+      detail: `${hudRects.length} visual HUD element(s) covering ${r1((covered / vpArea) * 100)}% of ${v.width}×${v.height}`,
+      prop: "HUD dock sizing and compact modes",
+    });
+  }
+
+  // Lowest measured WCAG contrast ratio across the frame.
+  let minContrast: UiMeasure | null = null;
+  for (const m of out) {
+    if (m.measure === "contrast" && (minContrast === null || m.value < minContrast.value)) {
+      minContrast = m;
+    }
+  }
+  if (minContrast !== null) {
+    add("min-contrast", {
+      paths: minContrast.paths,
+      rect: minContrast.rect,
+      value: minContrast.value,
+      unit: ":1",
+      detail: `minimum across frame: ${minContrast.detail}`,
+      prop: minContrast.prop,
+    });
+  }
   return out;
 }
 

@@ -71,7 +71,7 @@ export function DailyQuests(props: DailyQuestsProps) {
                 return (
                   <View class={`w-full ${packClass("List", "item")}`}>
                     <Show when={i() > 0}>
-                      <View class={`mx-3 @Surface.rule`} />
+                      <View class={`mx-3 @Surface.hairline`} />
                     </Show>
                     <View
                       class={`group/row flex-row items-center w-full gap-md px-3 py-3 @max-reflow/daily-quests-body:flex-wrap ${packClass("DailyQuests", "row")}`}

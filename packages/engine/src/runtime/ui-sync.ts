@@ -78,6 +78,7 @@ const TAG_CODE: Readonly<Record<UiHostTag, number>> = {
   icon: 5,
   line: 6,
   effect: 7,
+  path: 8,
 };
 
 const EVENT_CODE: Readonly<Record<UiEventKind, number>> = {

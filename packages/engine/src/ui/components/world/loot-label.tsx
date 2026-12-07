@@ -1,6 +1,6 @@
 import { For, Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Entity } from "@origingame/engine";
-import { Button } from "../../controls/button";
+import { Pressable } from "../../controls/pressable";
 import "./world.en.strings.ts";
 
 export interface LootTier {
@@ -111,7 +111,7 @@ export function LootLabel(props: LootLabelProps) {
       data-legendary={rarity() === "legendary"}
       data-mythic={rarity() === "mythic"}
     >
-      <Button variant="ghost" size="sm"
+      <Pressable
         class={`group/chip relative overflow-hidden flex-row items-center gap-x-2 ps-3.5 pe-3 py-1.5 @Layout.content max-w-full whitespace-nowrap ${packClass("LootLabel", "chip")}`}
         data-more={more() > 0}
         data-hovered={props.hovered}
@@ -142,7 +142,7 @@ export function LootLabel(props: LootLabelProps) {
             <Text class={`relative @Layout.content ${packClass("LootLabel", "count")}`}>{t("world.loot.count", { count: props.count ?? 0 })}</Text>
           </Show>
         </Show>
-      </Button>
+      </Pressable>
       {/* Tapered vertical light pillar radiating upward from a glowing ground ring */}
       <Show when={hasPillar()}>
         <View class="relative flex-col items-center pointer-events-none">

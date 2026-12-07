@@ -1,5 +1,6 @@
-import { For, Show, Text, View, t, packClass } from "@origingame/engine/ui";
+import { Show, Text, View, t, packClass } from "@origingame/engine/ui";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { MeterTicks, meterShare, useDamageTrail } from "./meter-base";
 import "./bar.en.strings.ts";
 
 export interface HudBarProps {
@@ -53,27 +54,16 @@ export interface HudBarProps {
 export function HudBar(props: HudBarProps) {
   const slot = useDockedHudSlot();
   const max = () => props.max ?? 1;
-  const share = (value: number) => max() > 0 ? Math.min(Math.max(value / max(), 0), 1) : 0;
+  const share = (value: number) => meterShare(value, max());
   const kind = () => props.kind ?? "health";
   const tone = () => props.low ? "low" : props.tone ?? (kind() !== "health" ? kind() : undefined);
   const text = () => props.valueText ?? t("hud.bar.figure", { now: props.value, max: max() });
   const cells = () => (props.segment ?? 0) > 0 && max() > 0 ? max() / (props.segment ?? 1) : 1;
   const name = () => props.name || (kind() === "mana" ? t("hud.bar.mana") : kind() === "stamina" ? t("hud.bar.stamina") : kind() === "shield" ? t("hud.bar.shield") : kind() === "xp" ? t("hud.bar.xp") : t("hud.bar.health"));
 
-  // Split damage-drain trail vs instant heal: only lag the ghost when value decreases (or explicit ghost > value).
-  let prevValue = props.value;
-  let lastWasLoss = false;
-  const isDraining = () => {
-    const cur = props.value;
-    if (cur < prevValue) lastWasLoss = true;
-    else if (cur > prevValue) lastWasLoss = false;
-    prevValue = cur;
-    return lastWasLoss || (props.ghost !== undefined && props.ghost > cur);
-  };
+  const isDraining = useDamageTrail(() => props.value, () => props.ghost);
   const hpShare = () => share(props.value);
-  const shieldShare = () => (props.shieldMax ?? 0) > 0 && (props.shield ?? 0) > 0
-    ? Math.min(Math.max((props.shield ?? 0) / (props.shieldMax ?? 1), 0), 1)
-    : 0;
+  const shieldShare = () => meterShare(props.shield ?? 0, props.shieldMax ?? 0);
   // Stack shield cleanly after HP fill; if HP + shield exceeds 100%, anchor at the right end so left HP stays readable.
   const shieldStart = () => Math.max(0, Math.min(hpShare(), 1 - shieldShare()));
 
@@ -103,9 +93,7 @@ export function HudBar(props: HudBarProps) {
           style={{ start: `${shieldStart() * 100}%`, width: `${shieldShare() * 100}%` }}
         />
       </Show>
-      <For each={Array.from({ length: Math.max(Math.ceil(cells()) - 1, 0) }, (_, i) => i)}>
-        {(i) => <View class={`absolute top-0 bottom-0 ${packClass("Bar", "tick")}`} style={{ start: `${((i() + 1) / cells()) * 100}%` }} />}
-      </For>
+      <MeterTicks cells={cells()} />
       <Show when={props.showValue}>
         <View class={`absolute inset-0 flex-row items-center px-1 overflow-hidden pointer-events-none ${props.valueAtEnd ? "justify-end" : "justify-center"}`}>
           <Text class={`whitespace-nowrap ${packClass("Bar", "value")}`} cue="pop" cueKey={props.value}>{text()}</Text>

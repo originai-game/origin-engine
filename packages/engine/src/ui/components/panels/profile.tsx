@@ -156,7 +156,7 @@ export function Profile(props: ProfileProps) {
                   <Show when={props.stats.length} fallback={<EmptyState icon="star" title={t("profile.noStats")} />}>
                     <View class="w-full flex-col" role="list" label={t("profile.stats")}>
                       <Text class={`pb-2 @Type.kicker`}>{t("profile.stats")}</Text>
-                      <View class={`w-full @Surface.rule`} />
+                      <View class={`w-full @Surface.hairline`} />
                       <For each={props.stats} key={(s) => s.id}>
                         {(s) => (
                           <View class={`w-full flex-col ${packClass("List", "item")}`} role="listitem" label={`${s().label}: ${s().value}`}>
@@ -170,7 +170,7 @@ export function Profile(props: ProfileProps) {
                               </View>
                               <Text class={`@Layout.content max-w-1/2 text-end ${packClass("Profile", "stat-value")} ${packClass("Count", "roll")}`} cue="pop" cueKey={s().value}>{s().value}</Text>
                             </View>
-                            <View class={`w-full @Surface.rule`} />
+                            <View class={`w-full @Surface.hairline`} />
                           </View>
                         )}
                       </For>
@@ -180,7 +180,7 @@ export function Profile(props: ProfileProps) {
                 <Show when={(props.showcase ?? []).length}>
                   <View class="w-full flex-col gap-y-2" role="list" label={t("profile.showcase")}>
                     <Text class="@Type.kicker">{t("profile.showcase")}</Text>
-                    <View class={`w-full @Surface.rule`} />
+                    <View class={`w-full @Surface.hairline`} />
                     <View class={`flex-row flex-wrap gap-sm pt-xs ${packClass("List", "cascade")}`}>
                       <For each={props.showcase ?? []} key={(b) => b.id}>
                         {(b) => (

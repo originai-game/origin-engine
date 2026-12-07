@@ -205,7 +205,20 @@ export function Inspector(props: InspectorProps) {
           <View class="h-line @Layout.content bg-border" />
         </Show>
         <Show when={v().tab === "ui"}>
-          <Check label="Layout bounds" on={v().bounds} onPress={() => changed("checked", !v().bounds)} />
+          <View class="flex-col gap-xs">
+            <View class="flex-row items-center justify-between gap-xs">
+              <Check label="Layout bounds" on={v().bounds} onPress={() => changed("checked", !v().bounds)} />
+              <Text class="text-xs font-mono text-fg-subtle whitespace-nowrap">{`${v().tree.length} nodes`}</Text>
+            </View>
+            <View class="flex-row flex-wrap items-center gap-xs">
+              {(["bound", "margin", "border", "padding", "content"] as const).map((kind) => (
+                <View class="flex-row items-center gap-1 px-1.5 py-0.5 rounded-sm bg-well">
+                  <View class={`size-2 rounded-xs border-2 ${BOX[kind]}`} />
+                  <Text class="text-xs text-fg-muted whitespace-nowrap">{kind}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
         </Show>
         <Scroll class="pe-md" contentClass="flex-col gap-xs">
           <Show when={v().note !== ""}>

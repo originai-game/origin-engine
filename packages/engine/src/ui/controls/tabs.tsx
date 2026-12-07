@@ -24,7 +24,7 @@ export interface TabsOptions {
  * lit plate or bar behind the selected item, sliding between tabs) and
  * `Panel`.
  */
-export const TabsPrimitive = definePrimitive({
+const TabsPrimitive = definePrimitive({
   name: "Tab",
   options: { value: "string", defaultValue: "string", variant: "string", orientation: "string", onValueChange: "callback" },
   state: (o: TabsOptions) => ({

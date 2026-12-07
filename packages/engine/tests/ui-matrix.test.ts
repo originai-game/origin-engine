@@ -11,11 +11,21 @@ declare const Bun: {
 };
 
 async function exerciseMatrix(): Promise<void> {
-  type World = { layout?: string; viewport?: { width: number; height: number; dpr: number }; textScale?: number; script?: string; destroyed: boolean };
+  type World = { layout?: string | undefined; viewport?: { width: number; height: number; dpr: number } | undefined; textScale?: number | undefined; script?: string | undefined; destroyed: boolean };
+  type Sample = { layout?: string | undefined; viewport?: { width: number; height: number; dpr: number } | undefined; textScale?: number | undefined; script?: string | undefined };
   const worlds: World[] = [];
+  const samples: Sample[] = [];
+  let residentOn = false;
   mock.module("../src/node/index.ts", () => ({
     loadNativeHost() {},
-    native: () => ({ og_node_ui_frame: () => new Uint8Array() }),
+    native: () => ({
+      og_node_resident: (on: boolean) => { residentOn = on; },
+      og_node_ui_frame: (id: number) => {
+        const w = worlds[id - 1];
+        if (w) samples.push({ layout: w.layout, viewport: w.viewport, textScale: w.textScale, script: w.script });
+        return new Uint8Array();
+      },
+    }),
     attachRenderer: () => ({ ok: true, value: "none" }),
   }));
   mock.module("../src/node/platform.ts", () => ({ nativePlatform: () => ({}) }));
@@ -26,7 +36,7 @@ async function exerciseMatrix(): Promise<void> {
   mock.module("../src/runtime.ts", () => ({
     beginBundle() {},
     createEngine() {
-      const world: World = { layout: "project-layout", destroyed: false };
+      const world: World = { layout: "project-layout", textScale: 1, destroyed: false };
       worlds.push(world);
       return { ok: true, value: {
         id: worlds.length, world, rate: 60,
@@ -59,15 +69,18 @@ async function exerciseMatrix(): Promise<void> {
   try {
     for (const mode of ["check", "preview"]) {
       worlds.length = 0;
+      samples.length = 0;
       expect(await run(mode, mode, ["--styles", "light,dark", "--layouts", " @layouts/standard, base/ui/hud ", "--breakpoints", "desktop,ultrawide"])).toBe(0);
-      // 2 styles × 2 layouts × 2 viewports × 2 locales × 2 scales.
-      expect(worlds).toHaveLength(32);
+      // 2 styles × 2 viewports × 2 locales = 8 reused engine sessions covering all 32 (layout × scale) cells.
+      expect(worlds).toHaveLength(8);
+      expect(samples).toHaveLength(32);
+      expect(residentOn).toBe(false);
       expect(worlds.every(w => w.destroyed)).toBe(true);
-      expect(worlds.filter(w => w.layout === "@layouts/standard")).toHaveLength(16);
-      expect(worlds.filter(w => w.layout === "base/ui/hud")).toHaveLength(16);
-      expect(worlds.filter(w => w.viewport?.width === 2560 && w.viewport.height === 1080 && w.viewport.dpr === 1)).toHaveLength(16);
-      expect(worlds.filter(w => w.textScale === 1.5)).toHaveLength(16);
-      expect(worlds.filter(w => w.script?.includes("style:light") && w.script.includes("show:menu"))).toHaveLength(16);
+      expect(samples.filter(w => w.layout === "@layouts/standard")).toHaveLength(16);
+      expect(samples.filter(w => w.layout === "base/ui/hud")).toHaveLength(16);
+      expect(samples.filter(w => w.viewport?.width === 2560 && w.viewport.height === 1080 && w.viewport.dpr === 1)).toHaveLength(16);
+      expect(samples.filter(w => w.textScale === 1.5)).toHaveLength(16);
+      expect(samples.filter(w => w.script?.includes("style:light") && w.script.includes("show:menu"))).toHaveLength(16);
       const report = read(mode, "check.json");
       expect(report.cells).toBe(32);
       expect(report.uncheckedCount).toBe(32);
@@ -79,22 +92,26 @@ async function exerciseMatrix(): Promise<void> {
         expect(index.sheets).toHaveLength(4);
         expect(new Set(index.sheets).size).toBe(4);
         expect(index.sheets.every((s: string) => basename(s) === s && existsSync(join(dir, mode, s)))).toBe(true);
-        expect(index.cells.map((c: { layout: string }) => c.layout)).toEqual(worlds.map(w => w.layout));
+        expect(index.cells.map((c: { layout: string }) => c.layout)).toEqual(samples.map(w => w.layout));
       }
     }
     worlds.length = 0;
+    samples.length = 0;
     expect(await run("check", "defaults", [])).toBe(0);
-    expect(worlds).toHaveLength(20); // five default viewports × two locales × two scales
-    expect(worlds.every(w => w.layout === "project-layout")).toBe(true);
-    expect(worlds.some(w => w.viewport?.width === 2560)).toBe(true);
+    expect(worlds).toHaveLength(10); // five default viewports × two locales, reused across 2 scales
+    expect(samples).toHaveLength(20);
+    expect(samples.every(w => w.layout === "project-layout")).toBe(true);
+    expect(samples.some(w => w.viewport?.width === 2560)).toBe(true);
 
     worlds.length = 0;
+    samples.length = 0;
     expect(await run("preview", "film", ["--layouts", "base/ui/hud,@layouts/standard", "--film", "open", "--at", "0,0.1"])).toBe(0);
     expect(worlds).toHaveLength(1);
     expect(worlds[0]!.layout).toBe("base/ui/hud");
     expect(read("film", "film.json").layout).toBe("base/ui/hud");
 
     worlds.length = 0;
+    samples.length = 0;
     expect(await run("check", "bad", ["--layouts", "missing", "--breakpoints", "ultrawide"])).toBe(2);
     expect(stderr).toContain("--layouts: 'missing': not found");
     expect(worlds).toHaveLength(1);

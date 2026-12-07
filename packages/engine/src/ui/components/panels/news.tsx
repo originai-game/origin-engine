@@ -142,7 +142,7 @@ export function News(props: NewsProps) {
                         <Show when={a().id !== hero().id}>
                           <Text class="@Type.kicker">{kicker(a())}</Text>
                           <Text class={packClass("News", "article-title")}>{a().title}</Text>
-                          <View class={`w-full @Surface.rule`} />
+                          <View class={`w-full @Surface.hairline`} />
                         </Show>
                         <Text class={packClass("News", "body")}>{a().body}</Text>
                       </View>

@@ -3,6 +3,7 @@ import type { Texture } from "@origingame/engine";
 import { Spinner } from "../base/spinner";
 import "./boss-bar.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { MeterTicks, meterShare, useDamageTrail } from "./meter-base";
 
 export interface BossBarPhase {
   /** The phase's key, matched by the bar's `phase`. */
@@ -100,13 +101,10 @@ function weaknessTone(w: BossBarWeakness): string {
 export function BossBar(props: BossBarProps) {
   const slot = useDockedHudSlot();
   const max = () => props.max ?? 1;
-  const share = () => (max() <= 0 || (props.value ?? 0) <= 0 ? 0 : (props.value ?? 0) >= max() ? 1 : (props.value ?? 0) / max());
-  const ghost = () => {
-    if (max() <= 0) return 0;
-    const g = Math.max(props.ghost ?? 0, props.value ?? 0);
-    return g <= 0 ? 0 : g >= max() ? 1 : g / max();
-  };
+  const share = () => meterShare(props.value ?? 0, max());
+  const ghost = () => meterShare(Math.max(props.ghost ?? 0, props.value ?? 0), max());
   const shown = () => Math.min(Math.max(props.value ?? 0, 0), Math.max(max(), 0));
+  const isDraining = useDamageTrail(() => props.value ?? 0, () => props.ghost);
   const critical = () => !(props.loading ?? false) && !(props.defeated ?? false) && max() > 0 && (props.value ?? 0) / max() <= 0.25;
   const invulnerable = () => (props.invulnerable ?? false) && !(props.defeated ?? false);
   const staggerCells = () => Math.max(props.staggerCells ?? 10, 1);
@@ -162,7 +160,7 @@ export function BossBar(props: BossBarProps) {
               valueText={phaseLabel() ? `${t("hud.boss-bar.value", { value: shown(), max: max() > 0 ? max() : 0 })} · ${phaseLabel()}` : t("hud.boss-bar.value", { value: shown(), max: max() > 0 ? max() : 0 })}
             >
               <Show when={!(props.defeated ?? false)}>
-                <View class={`absolute start-0 top-0 h-full ${packClass("Bar", "ghost")} ${packClass("Bar", "trail")}`} data-ghost style={{ width: `${ghost() * 100}%` }} />
+                <View class={`absolute start-0 top-0 h-full ${packClass("Bar", "ghost")} ${isDraining() ? packClass("Bar", "trail") : "transition-none"}`} data-ghost style={{ width: `${ghost() * 100}%` }} />
               </Show>
               <View
                 class={`absolute start-0 top-0 h-full ${packClass("Bar", "fill")} ${packClass("Bar", "tone")} ${invulnerable() ? packClass("Bar", "tone", "invulnerable") : packClass("Bar", "tone", "boss")}`}
@@ -200,9 +198,7 @@ export function BossBar(props: BossBarProps) {
                     class={`absolute start-0 top-0 h-full ${packClass("Bar", "fill")} ${packClass("Bar", "tone")} ${packClass("Bar", "tone", "stamina")}`}
                     style={{ width: `${Math.min(Math.max(props.stagger ?? 0, 0), 1) * 100}%` }}
                   />
-                  <For each={Array.from({ length: Math.max(staggerCells() - 1, 0) }, (_, n) => n)}>
-                    {(n) => <View class={`absolute top-0 bottom-0 -translate-x-full ${packClass("Bar", "tick")}`} style={{ start: `${((n() + 1) / staggerCells()) * 100}%` }} />}
-                  </For>
+                  <MeterTicks cells={staggerCells()} offset="-translate-x-full" />
                 </View>
               </View>
             </Show>

@@ -176,6 +176,10 @@ export interface HudStageProps {
   stageClass?: string | undefined;
   /** Optional on-screen touch controls (`<TouchControls ... />`), over the whole HUD band; bottom zones clear them dynamically by `useLayout().hud.touchClearance`. */
   touch?: (() => UiChild) | undefined;
+  /** Clamp the HUD safe-frame horizontally on super-ultrawide viewports (default `true`). */
+  clampUltrawide?: boolean | undefined;
+  /** Maximum HUD aspect ratio when `clampUltrawide` is enabled (default `21 / 9`). */
+  maxAspect?: number | undefined;
   /** `<HudDock slot="...">` entries plus any full-screen playfield overlays (crosshairs, hit indicators). */
   children?: UiChild;
 }
@@ -277,13 +281,24 @@ export function HudStage(props: HudStageProps) {
     if (Math.abs(h - touchBandHeight()) > 0.5) touchBandHeight.set(h);
   };
 
+  const ultrawidePadX = () => {
+    if (props.clampUltrawide === false) return 0;
+    const vp = viewport();
+    const limit = props.maxAspect && props.maxAspect > 0 ? props.maxAspect : 21 / 9;
+    if (vp.height <= 0 || vp.width / vp.height <= limit) return 0;
+    return Math.max(0, Math.round((vp.width - vp.height * limit) / 2));
+  };
+
   return provide(HudStageContext, registry, () => (
     <View
       class={`absolute inset-0 pointer-events-none overflow-hidden ${packClass("Hud", "frame")} ${props.class ?? ""}`}
       data-touch-clearance={hud().touchClearance}
     >
       <View class="absolute inset-0 pointer-events-none">{props.children}</View>
-      <View class="absolute inset-0 p-hud pointer-events-none">
+      <View
+        class="absolute inset-0 p-hud pointer-events-none"
+        style={ultrawidePadX() > 0 ? { paddingLeft: ultrawidePadX(), paddingRight: ultrawidePadX() } : undefined}
+      >
         <View
           class={`relative size-full flex-col @Layout.pane pointer-events-none ${packClass("Hud", "stage")} ${props.stageClass ?? ""}`}
           style={{ padding: hud().margin, gap: hud().gap }}

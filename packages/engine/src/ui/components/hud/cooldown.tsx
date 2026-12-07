@@ -1,6 +1,6 @@
 import { View, formatDuration, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import "./ability-slot.en.strings.ts";
-import { Button } from "../../controls/button";
+import { Pressable } from "../../controls/pressable";
 import { SlotFaceContent } from "./slot-base";
 
 export interface CooldownProps {
@@ -31,8 +31,8 @@ export interface CooldownProps {
 export function Cooldown(props: CooldownProps) {
   const cooling = () => props.remaining > 0;
   return (
-    <Button
-      class={`relative min-h-0 p-0 ${packClass("Ability", "box")} ${packClass("Ability", "frame")} ${packClass("Cooldown", "button")} ${props.class ?? ""}`}
+    <Pressable
+      class={`relative min-h-0 p-0 flex-row items-center justify-center ${packClass("Ability", "box")} ${packClass("Ability", "frame")} ${packClass("Cooldown", "button")} ${props.class ?? ""}`}
       onPress={(e) => props.onUse?.(e)}
       label={props.label}
       valueText={cooling() ? formatNumber(props.remaining, { decimals: 1 }) : t("component.ability-slot.ready")}
@@ -51,7 +51,7 @@ export function Cooldown(props: CooldownProps) {
           showCost={false}
         />
       </View>
-    </Button>
+    </Pressable>
   );
 }
 

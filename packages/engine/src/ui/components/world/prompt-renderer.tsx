@@ -1,5 +1,5 @@
 import { Icon, Show, Text, View, packClass, t, useHudSlot, type HostProps } from "@origingame/engine/ui";
-import { Button } from "../../controls/button";
+import { Pressable } from "../../controls/pressable";
 import { InputGlyph } from "../../controls/input-glyph";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./world.en.strings.ts";
@@ -89,7 +89,7 @@ export function PromptRenderer(props: PromptRendererProps) {
           </Show>
         </View>
         <Show when={props.root?.onPress}>
-          <Button variant="ghost" class={`absolute z-2 inset-0 size-full ${packClass("Prompt", "hit")}`}
+          <Pressable class={`absolute z-2 inset-0 size-full ${packClass("Prompt", "hit")}`}
             onPress={props.root?.onPress} disabled={props.disabled} label={`${props.text}${props.name ? ` ${props.name}` : ""}`}
             description={props.disabled ? props.reason : undefined} />
         </Show>

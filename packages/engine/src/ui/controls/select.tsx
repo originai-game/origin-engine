@@ -44,7 +44,7 @@ export interface SelectOptions {
  * `List` (role listbox, flipping and matching the trigger's width through
  * `createPopup`) and `Option`.
  */
-export const SelectPrimitive = definePrimitive({
+const SelectPrimitive = definePrimitive({
   name: "Select",
   options: { value: "string", defaultValue: "string", options: "list", placeholder: "string", open: "boolean", disabled: "boolean", invalid: "boolean", error: "string", matchTriggerWidth: "boolean", onValueChange: "callback", onOpenChange: "callback" },
   state: (o: SelectOptions) => ({ value: o.value ?? o.defaultValue ?? (o.placeholder ? "" : (o.options[0]?.value ?? "")), open: o.open === true, disabled: o.disabled === true }),

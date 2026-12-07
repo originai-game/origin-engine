@@ -1,5 +1,5 @@
 import { Show, Text, View, createSignal, packClass, type UiEvent } from "@origingame/engine/ui";
-import { Button } from "../../controls/button";
+import { Pressable } from "../../controls/pressable";
 import { InputGlyph } from "../../controls/input-glyph";
 
 export interface HeroButtonProps {
@@ -45,7 +45,7 @@ export function HeroButton(props: HeroButtonProps) {
   const key = () => (props.key ?? "").trim();
   const action = () => (props.action ?? "").trim();
   return (
-    <Button
+    <Pressable
       class={`group/hero relative flex-row items-center justify-center ${packClass("Hero", "frame")} ${packClass("Hero", "frame", tone() || "primary")} ${ready() ? packClass("Hero", "ready") : ""} ${props.class ?? ""}`}
       label={props.label}
       description={props.detail}
@@ -75,7 +75,7 @@ export function HeroButton(props: HeroButtonProps) {
           <View class={packClass("HeroButton", "charge-fill")} style={{ width: `${Math.min(Math.max(charge(), 0), 1) * 100}%` }} />
         </View>
       </Show>
-    </Button>
+    </Pressable>
   );
 }
 

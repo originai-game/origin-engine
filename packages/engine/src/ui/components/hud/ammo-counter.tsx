@@ -107,7 +107,7 @@ export function AmmoCounter(props: AmmoCounterProps) {
               </View>
             }
           >
-            <View class={`relative w-full max-w-full h-meter @Surface.track overflow-hidden`}>
+            <View class={`relative w-full max-w-full h-meter @Surface.meter overflow-hidden`}>
               <View class={`absolute start-0 top-0 h-full ${packClass("AmmoCounter", "strip-fill")}`} style={{ width: `${Math.min(Math.max(props.magazine / props.capacity, 0), 1) * 100}%` }} />
             </View>
           </Show>
@@ -115,7 +115,7 @@ export function AmmoCounter(props: AmmoCounterProps) {
         <Show when={(props.reloading ?? -1) >= 0}>
           <View class="flex-row items-center gap-x-1.5 w-full">
             <HudLabel class="@Layout.content">{t("shooter.ammo.reloading")}</HudLabel>
-            <View role="progressbar" label={t("shooter.ammo.reloading")} valueMin={0} valueMax={1} valueNow={reload()} class={`@Layout.fill h-meter-thin @Surface.track overflow-hidden`}>
+            <View role="progressbar" label={t("shooter.ammo.reloading")} valueMin={0} valueMax={1} valueNow={reload()} class={`@Layout.fill h-meter-thin @Surface.meter overflow-hidden`}>
               <View class={`h-full ${packClass("AmmoCounter", "reload-fill")}`} style={{ width: `${reload() * 100}%` }} />
             </View>
           </View>

@@ -55,7 +55,9 @@ fn instead(property: &str) -> &'static str {
         "filter" | "backdropfilter" => {
             "`blur-<step>`, `drop-shadow-<name>` or `backdrop-blur-<step>`"
         }
-        "mixblendmode" => "none yet: blend modes are not drawn; leave it out",
+        "mixblendmode" => {
+            "`mix-blend-*` (all W3C modes: `mix-blend-multiply`, `mix-blend-screen`, `mix-blend-overlay`, `mix-blend-darken`, `mix-blend-lighten`, `mix-blend-color-dodge`, `mix-blend-color-burn`, `mix-blend-hard-light`, `mix-blend-soft-light`, `mix-blend-difference`, `mix-blend-exclusion`, `mix-blend-hue`, `mix-blend-saturation`, `mix-blend-color`, `mix-blend-luminosity`, `mix-blend-plus-lighter`)"
+        }
         "accentcolor" => "`bg-<role>` on the part that shows the accent",
         _ => "the theme class for it, or leave it out",
     }

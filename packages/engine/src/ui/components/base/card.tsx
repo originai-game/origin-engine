@@ -1,6 +1,6 @@
 import type { Texture } from "@origingame/engine";
 import { Icon, Image, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
-import { Button } from "../../controls/button";
+import { Pressable } from "../../controls/pressable";
 
 export interface CardProps {
   /** Caller classes, applied last to the root. */
@@ -70,9 +70,9 @@ export function Card(props: CardProps) {
   return (
     <View class={`@container/card w-tile max-w-full overflow-hidden ${packClass("Card", "root")} ${tier() ? packClass("Card", "rarity", tier()) : ""} ${props.class ?? ""}`} data-rarity={tier()}>
       <Show when={props.onOpen !== undefined} fallback={face()}>
-        <Button variant="ghost" class={`w-full p-0 text-start ${packClass("Card", "button")}`} onPress={(e) => props.onOpen?.(e)} label={props.title}>
+        <Pressable class={`w-full p-0 text-start ${packClass("Card", "button")}`} onPress={(e) => props.onOpen?.(e)} label={props.title}>
           {face()}
-        </Button>
+        </Pressable>
       </Show>
       <Show when={props.actions !== undefined}>
         <View class="flex-row flex-wrap items-center justify-end gap-sm px-md pb-md">{props.actions?.()}</View>

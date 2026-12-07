@@ -144,7 +144,7 @@ export function Inbox(props: InboxProps) {
                         <Text class={packClass("Inbox", "detail-sender")}>{`${m().sender} · ${m().date}`}</Text>
                         <Text class={packClass("Inbox", "detail-subject")}>{m().subject}</Text>
                       </View>
-                      <View class={`w-full @Surface.rule`} />
+                      <View class={`w-full @Surface.hairline`} />
                       <Text class={packClass("Inbox", "body")}>{m().body}</Text>
                       <Show when={m().hasAttachments}>
                         <View class="w-full gap-y-2 pt-sm" label={t("meta.inbox.attachments")}>
@@ -157,7 +157,7 @@ export function Inbox(props: InboxProps) {
                               </View>
                             </Show>
                           </View>
-                          <View class={`w-full @Surface.rule`} />
+                          <View class={`w-full @Surface.hairline`} />
                           <View class={`flex-row flex-wrap gap-md pt-xs ${packClass("List", "cascade")}`}>
                             <For each={attachmentsOf(m().id)} key={(a) => a.id}>
                               {(a) => (

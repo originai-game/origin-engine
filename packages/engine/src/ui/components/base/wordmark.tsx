@@ -9,7 +9,7 @@ export interface WordmarkProps {
   name?: string | undefined;
   /** The game's logo texture (`og.load.texture`); 0 or absent renders `name` as display type. */
   logo?: Texture | 0 | undefined;
-  /** Optional icon name placed in a hex crest above the wordmark (e.g. `"crown"`, `"sword"`). */
+  /** Optional icon name placed above the wordmark (e.g. `"crown"`, `"sword"`). */
   emblem?: string | undefined;
   /** Short subtitle or tagline shown under the wordmark between ruled diamonds. */
   tagline?: string | undefined;
@@ -44,8 +44,8 @@ export function Wordmark(props: WordmarkProps) {
   return (
     <View class={`max-w-full ${start() ? "items-start text-start" : "items-center text-center"} gap-y-md ${props.class ?? ""}`}>
       <Show when={props.emblem}>
-        <View class={`size-xxl clip-hex items-center justify-center transition duration-slow ease-out starting:opacity-0 starting:scale-50 ${packClass("Title", "crest")}`}>
-          <Icon class="size-icon-lg" name={props.emblem!} />
+        <View class={`items-center justify-center transition duration-slow ease-out starting:opacity-0 starting:scale-75 ${packClass("Title", "crest")}`}>
+          <Icon class="size-icon-xl" name={props.emblem!} />
         </View>
       </Show>
       <Show

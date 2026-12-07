@@ -1,8 +1,31 @@
 import type { Texture } from "@origingame/engine";
-import { Icon, Image, Show, Text, View, createEffect, createSignal, packClass, t, untrack, useClock, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Image, Show, Text, View, createEffect, createSignal, packClass, t, untrack, useClock, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Button } from "./button";
 import { IconButton } from "./icon-button";
 import { InputGlyph } from "./input-glyph";
 import "./viewport-3d.en.strings.ts";
+
+export interface Viewport3DHotspot {
+  /** Stable key passed to `onHotspot`. */
+  id: string;
+  /** Short callout label shown on the pin. */
+  label: string;
+  /** Normalized horizontal position across the viewport (0..1). */
+  x: number;
+  /** Normalized vertical position across the viewport (0..1). */
+  y: number;
+  /** Highlighted / inspected state. */
+  active?: boolean | undefined;
+}
+
+export interface Viewport3DLightingPreset {
+  /** Stable preset id passed to `onLightingPreset`. */
+  id: string;
+  /** Short preset label (e.g. "Studio", "Dusk", "Forge"). */
+  label: string;
+  /** Optional icon name. */
+  icon?: string | undefined;
+}
 
 export interface Viewport3DOrbitState {
   /** The horizontal orbit angle now, in degrees, wrapped to 0..360. */
@@ -44,6 +67,24 @@ export interface Viewport3DProps {
   onZoom?: ((zoom: number, event?: UiEvent) => void) | undefined;
   /** Fires when the reset camera button (shown once the view has moved) or `R` key resets the turntable to yaw 0, pitch 12, zoom 1; with the event. */
   onReset?: ((event?: UiEvent) => void) | undefined;
+  /** Fires whenever the viewport's layout box changes size so the game can match its `renderTarget` resolution. */
+  onResize?: ((size: { width: number; height: number }, event: UiEvent) => void) | undefined;
+  /** Live gamepad right-stick vector `[x, y]` (-1..1) for smooth continuous camera orbiting. */
+  stick?: readonly [number, number] | undefined;
+  /** Controlled 2D camera pan offset `[x, y]` (normalized or world units chosen by the game). */
+  pan?: readonly [number, number] | undefined;
+  /** Fires when camera pan changes (reset sets `{ x: 0, y: 0 }`). */
+  onPan?: ((pan: { x: number; y: number }, event?: UiEvent) => void) | undefined;
+  /** Optional studio lighting presets shown as quick-switch pills in the top-start corner. */
+  lightingPresets?: ReadonlyArray<Viewport3DLightingPreset> | undefined;
+  /** Currently active lighting preset id. */
+  lightingPreset?: string | undefined;
+  /** Fires when the player selects a lighting preset. */
+  onLightingPreset?: ((id: string, event: UiEvent) => void) | undefined;
+  /** Optional interactive callout hotspots projected onto the viewport (`0..1` coordinates). */
+  hotspots?: ReadonlyArray<Viewport3DHotspot> | undefined;
+  /** Fires when the player presses a hotspot pin. */
+  onHotspot?: ((id: string, event: UiEvent) => void) | undefined;
   /** Draw a studio vignette & floor pedestal halo around the stage (default `true`). */
   vignette?: boolean | undefined;
   /** Bottom turntable hint label (`false` hides the hint pill; default `"Drag to rotate"`). */
@@ -77,10 +118,12 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
   const internalYaw = createSignal(props.yaw ?? 0);
   const internalPitch = createSignal(props.pitch ?? 12);
   const internalZoom = createSignal(props.zoom ?? 1);
+  const internalPan = createSignal<{ x: number; y: number }>({ x: props.pan?.[0] ?? 0, y: props.pan?.[1] ?? 0 });
   const dragging = createSignal(false);
 
   let lastDrag: { x: number; y: number } | null = null;
   let pinchStartZoom: number | null = null;
+  let lastSize: { width: number; height: number } | null = null;
 
   const minPitch = () => props.minPitch ?? -35;
   const maxPitch = () => props.maxPitch ?? 55;
@@ -91,6 +134,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
   const currentYaw = () => (props.yaw !== undefined ? props.yaw : internalYaw());
   const currentPitch = () => (props.pitch !== undefined ? props.pitch : internalPitch());
   const currentZoom = () => (props.zoom !== undefined ? props.zoom : internalZoom());
+  const currentPan = () => (props.pan !== undefined ? { x: props.pan[0], y: props.pan[1] } : internalPan());
 
   const clampPitch = (p: number) => Math.min(maxPitch(), Math.max(minPitch(), p));
   const clampZoom = (z: number) => Math.min(maxZoom(), Math.max(minZoom(), z));
@@ -106,6 +150,13 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
     props.onOrbit?.({ yaw, pitch, zoom, deltaYaw: dYaw, deltaPitch: dPitch }, event);
   };
 
+  const applyPan = (dx: number, dy: number, event?: UiEvent) => {
+    const cur = untrack(currentPan);
+    const next = { x: cur.x + dx, y: cur.y + dy };
+    if (props.pan === undefined) internalPan.set(next);
+    props.onPan?.(next, event);
+  };
+
   const resetView = (e?: UiEvent) => {
     const yaw = 0;
     const pitch = 12;
@@ -113,21 +164,29 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
     if (props.yaw === undefined) internalYaw.set(yaw);
     if (props.pitch === undefined) internalPitch.set(pitch);
     if (props.zoom === undefined) internalZoom.set(zoom);
+    if (props.pan === undefined) internalPan.set({ x: 0, y: 0 });
+    props.onPan?.({ x: 0, y: 0 }, e);
     props.onReset?.(e);
     props.onOrbit?.({ yaw, pitch, zoom, deltaYaw: 0, deltaPitch: 0 }, e);
   };
 
   let lastAutoTick = -1;
   createEffect(() => {
+    const st = props.stick;
+    const stickActive = Boolean(st && Math.hypot(st[0], st[1]) > 0.15);
     const speed = props.autoRotate ?? 0;
-    if (!speed || !Number.isFinite(speed) || dragging()) {
+    if (!stickActive && (!speed || !Number.isFinite(speed) || dragging())) {
       lastAutoTick = -1;
       return;
     }
     const c = clock();
     if (c.tick === lastAutoTick || c.dt <= 0) return;
     lastAutoTick = c.tick;
-    untrack(() => applyOrbit(speed * c.dt, 0));
+    if (stickActive && st) {
+      untrack(() => applyOrbit(st[0] * 110 * c.dt, -st[1] * 65 * c.dt));
+    } else if (speed && Number.isFinite(speed) && !dragging()) {
+      untrack(() => applyOrbit(speed * c.dt, 0));
+    }
   });
 
   const yawDeltaFromZero = (deg: number) => {
@@ -135,7 +194,11 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
     return Math.min(w, 360 - w);
   };
   const isDirty = () =>
-    yawDeltaFromZero(currentYaw()) > 1 || Math.abs(currentPitch() - 12) > 1 || Math.abs(currentZoom() - 1) > 0.02;
+    yawDeltaFromZero(currentYaw()) > 1
+    || Math.abs(currentPitch() - 12) > 1
+    || Math.abs(currentZoom() - 1) > 0.02
+    || Math.abs(currentPan().x) > 0.01
+    || Math.abs(currentPan().y) > 0.01;
   const renderOverlay = () => (typeof props.overlay === "function" ? props.overlay() : props.overlay);
   const showHint = () => props.hint !== false;
   const hintLabel = () => (typeof props.hint === "string" ? props.hint : t("control.viewport3d.dragToRotate"));
@@ -145,9 +208,19 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
       role="group"
       label={props.label ?? t("control.viewport3d.label")}
       tabIndex={0}
-      keys="ArrowLeft ArrowRight ArrowUp ArrowDown Equal Minus NumpadAdd NumpadSubtract KeyR"
+      keys="ArrowLeft ArrowRight ArrowUp ArrowDown Equal Minus NumpadAdd NumpadSubtract KeyR KeyW KeyA KeyS KeyD"
       data-dragging={dragging() || undefined}
       class={`relative overflow-hidden focus-visible:@Focus.ring select-none ${packClass("Viewport3D", "frame")} ${props.class ?? "w-pane-sm h-6xl"}`}
+      onLayout={(e) => {
+        const b = e.bounds;
+        if (!b || b.width <= 0 || b.height <= 0) return;
+        const w = Math.round(b.width);
+        const h = Math.round(b.height);
+        if (!lastSize || lastSize.width !== w || lastSize.height !== h) {
+          lastSize = { width: w, height: h };
+          props.onResize?.({ width: w, height: h }, e);
+        }
+      }}
       onPointerDown={(e) => {
         dragging.set(true);
         lastDrag = { x: e.x, y: e.y };
@@ -193,6 +266,10 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
         else if (e.key === "ArrowDown") applyOrbit(0, -8, undefined, e);
         else if (e.key === "Equal" || e.key === "NumpadAdd") applyOrbit(0, 0, currentZoom() * 1.15, e);
         else if (e.key === "Minus" || e.key === "NumpadSubtract") applyOrbit(0, 0, currentZoom() / 1.15, e);
+        else if (e.key === "KeyW") applyPan(0, 0.1, e);
+        else if (e.key === "KeyS") applyPan(0, -0.1, e);
+        else if (e.key === "KeyA") applyPan(-0.1, 0, e);
+        else if (e.key === "KeyD") applyPan(0.1, 0, e);
         else if (e.key === "KeyR") resetView(e);
       }}
       onAction={{
@@ -221,6 +298,42 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
       <Show when={props.vignette !== false}>
         <View class="absolute inset-x-0 top-0 h-xl bg-linear-to-b from-stage/75 to-transparent pointer-events-none" />
         <View class="absolute inset-x-0 bottom-0 h-xxl bg-linear-to-t from-stage/85 to-transparent pointer-events-none" />
+      </Show>
+
+      <Show when={(props.hotspots ?? []).length > 0}>
+        <For each={props.hotspots ?? []} key={(h) => h.id}>
+          {(h) => (
+            <Button
+              variant={h().active ? "primary" : "neutral"}
+              size="sm"
+              class="absolute -translate-x-1/2 -translate-y-1/2 min-h-0 px-2 py-0.5 rounded-capsule gap-1 shadow-float"
+              style={{ left: `${Math.min(Math.max(h().x, 0.05), 0.95) * 100}%`, top: `${Math.min(Math.max(h().y, 0.05), 0.95) * 100}%` }}
+              onPress={(e) => props.onHotspot?.(h().id, e)}
+            >
+              <View class={`size-2 rounded-capsule ${h().active ? "bg-accent-fg" : "bg-accent animate-pulse"}`} />
+              <Text class="text-xs font-semibold whitespace-nowrap">{h().label}</Text>
+            </Button>
+          )}
+        </For>
+      </Show>
+
+      <Show when={(props.lightingPresets ?? []).length > 0}>
+        <View class="absolute top-sm start-sm flex-row items-center gap-xxs">
+          <For each={props.lightingPresets ?? []} key={(p) => p.id}>
+            {(p) => (
+              <Button
+                variant={p().id === props.lightingPreset ? "primary" : "ghost-muted"}
+                size="sm"
+                pressed={p().id === props.lightingPreset}
+                class="min-h-0 px-2 py-0.5 text-xs"
+                leadingIcon={p().icon}
+                onPress={(e) => props.onLightingPreset?.(p().id, e)}
+              >
+                <Text class="whitespace-nowrap">{p().label}</Text>
+              </Button>
+            )}
+          </For>
+        </View>
       </Show>
 
       <Show when={isDirty()}>

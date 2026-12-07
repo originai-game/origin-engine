@@ -18,7 +18,41 @@ export { useClock, useRead, useRecord, useResource, useWorld, type RecordTarget 
 export type { Accessor, Context, Signal } from "./signals.ts";
 import type { HostProps, PackComponent, PackSlot, PackVariant, UiChild, UiNode } from "./types.ts";
 export type { HostProps, PackComponent, PackSlot, PackVariant, UiChild, UiEvent, UiMaterialBinding, UiNode } from "./types.ts";
+export {
+  createUiTimeline,
+  type UiEaseFn,
+  type UiEaseName,
+  type UiStaggerFrom,
+  type UiStaggerOptions,
+  type UiTimeline,
+  type UiTimelineOptions,
+  type UiTimelinePosition,
+  type UiTimelineProps,
+  type UiTimelineTarget,
+  type UiTweenOptions,
+} from "./timeline.ts";
+export {
+  parseRichMarkup,
+  type ParsedRichMarkup,
+  type RichCharFx,
+  type RichPause,
+  type RichSpan,
+  type RichSpeed,
+  type RichTone,
+} from "./rich-markup.ts";
 export * from "./behaviors/index.ts";
+
+/** Adds deterministic UI-layer trauma shake (`0..1`), decaying smoothly over time (no-op under reduced motion). */
+export function shakeUi(trauma = 0.5): void {
+  const clamped = Number.isFinite(trauma) ? Math.max(0, Math.min(1, trauma)) : 0.5;
+  abi().og_ui_feedback("trauma", clamped);
+}
+
+/** Triggers a pack UI feedback event (`"tick"`, `"step"`, `"confirm"`, etc.) with optional `rise` (`0..1`). */
+export function playUiFeedback(event: string, rise = 0): void {
+  const clamped = Number.isFinite(rise) ? Math.max(0, Math.min(1, rise)) : 0;
+  abi().og_ui_feedback(event, clamped);
+}
 
 
 /** The id the host calls take: the runtime's world (WorldImpl) carries it. */
@@ -43,7 +77,7 @@ export const View = host<HostProps>("view");
  * middle. A span with `onPress` is pressed on its glyphs (a link). `select-text` lets the player select it and copy.
  * `ruby` on a span is its annotation (furigana), drawn at half its size centred over it; its line grows to hold it.
  */
-export const Text = host<HostProps & { ruby?: string | undefined }>("text");
+export const Text = host<HostProps & { ruby?: string | undefined; revealChars?: number | undefined; charFx?: "wave" | "shake" | "jitter" | "pop" | "rainbow" | undefined }>("text");
 /** A texture (`og.load.texture`; 0 none) drawn over its box, stretched; a class's `nine-<name>` slices a pack's. */
 export const Image = host<HostProps & { src?: Texture | 0 | undefined }>("image");
 /** One glyph of the pack's icon set by `name`, an em square in the ink of its `text-<colour>` class. */
@@ -60,6 +94,13 @@ export const Scroll = host<HostProps & { contentClass?: string | undefined }>("s
  * fill, curves or dashes: what can be an image is an `Image`.
  */
 export const Line = host<HostProps & { points: readonly number[]; closed?: boolean | undefined; viewBox?: readonly [number, number] | readonly [number, number, number, number] | undefined; fit?: "fill" | "contain" | undefined }>("line");
+/**
+ * A GPU-evaluated vector path (Slug quadratic/cubic Bézier SDF): `d` is SVG
+ * path data (`M L H V C S Q T A Z`), filled by `fill-*` or `bg-gradient-*`
+ * (using `fillRule`), stroked by `stroke-*` classes, and optionally mapped
+ * from `viewBox` (`[w, h]` or `[x, y, w, h]`) with `fit="fill" | "contain"`.
+ */
+export const Path = host<HostProps & { d: string; fillRule?: "nonzero" | "evenodd" | undefined; viewBox?: readonly [number, number] | readonly [number, number, number, number] | undefined; fit?: "fill" | "contain" | undefined }>("path");
 /**
  * An engine effect played in the UI: `effect` is an `og.load.emitter` handle
  * (the `type particles` asset `og.ParticleSystem` runs in the world) or an

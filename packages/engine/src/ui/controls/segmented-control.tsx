@@ -28,7 +28,7 @@ export interface SegmentedControlOptions {
  * (`createValueGroup` with `followFocus`): a view switch (Day, Week, All
  * time), a difficulty row, a map filter.
  */
-export const SegmentedControlPrimitive = definePrimitive({
+const SegmentedControlPrimitive = definePrimitive({
   name: "SegmentedControl",
   options: { value: "string", defaultValue: "string", disabled: "boolean", onValueChange: "callback" },
   state: (o: SegmentedControlOptions) => ({ value: o.value ?? o.defaultValue ?? null, disabled: o.disabled === true }),

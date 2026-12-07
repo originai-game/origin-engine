@@ -1,31 +1,44 @@
-import { For, Icon, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
+import {
+  For,
+  Icon,
+  Show,
+  Text,
+  View,
+  createMemo,
+  packClass,
+  parseRichMarkup,
+  type ParsedRichMarkup,
+  type RichCharFx,
+  type RichPause,
+  type RichSpan,
+  type RichSpeed,
+  type RichTone,
+  type UiEvent,
+} from "@origingame/engine/ui";
+import { InputGlyph } from "./input-glyph";
 import { Tooltip } from "./tooltip";
 
-export type RichTone = "fg" | "muted" | "accent" | "success" | "warn" | "danger" | "info" | "gold" | "common" | "uncommon" | "rare" | "epic" | "legendary" | "mythic";
-
-/** One run of a RichText: words in one style, an icon, or a glossary keyword. */
-export interface RichSpan {
-  /** Its words (empty with `icon` alone). */
-  text?: string | undefined;
-  /** Its colour: `fg`, `muted`, `accent`, `success`, `warn`, `danger`, `info`, `gold`, or a rarity (`common` … `mythic`); `fg` (the default) reads in the ground's ink, and a keyword defaults to `accent`. */
-  tone?: RichTone | undefined;
-  /** Its words in bold. Default false; a keyword is semi-bold unless this is `false`. */
-  bold?: boolean | undefined;
-  /** Its words in italics (not a keyword's). Default false. */
-  italic?: boolean | undefined;
-  /** An atlas icon drawn inline, one em square, before the words. */
-  icon?: string | undefined;
-  /** A keyword the game explains: underlined, focusable, and its `gloss` shown in a tooltip on hover or focus. Its words are `text` when given, else the keyword. */
-  keyword?: string | undefined;
-  /** What the keyword means (Burn: 4 damage a second for 3 s). */
-  gloss?: string | undefined;
-}
+export {
+  parseRichMarkup,
+  type ParsedRichMarkup,
+  type RichCharFx,
+  type RichPause,
+  type RichSpan,
+  type RichSpeed,
+  type RichTone,
+};
 
 export interface RichTextProps {
-  /** The runs in reading order. */
-  spans: ReadonlyArray<RichSpan>;
+  /** The runs in reading order (optional when `markup` is provided). */
+  spans?: ReadonlyArray<RichSpan> | undefined;
+  /** Optional inline markup string (`<b>`, `<c=gold>`, `<wave>`, `<icon=flame/>`, `<key=confirm/>`, `<kw=Burn gloss="...">`, etc.). */
+  markup?: string | undefined;
+  /** Native per-character typewriter reveal count (undefined shows all characters with zero line-wrap jump). */
+  revealChars?: number | undefined;
   /** Classes after its own (type size, alignment). */
   class?: string | undefined;
+  /** Accessible label override (defaults to full text). */
+  label?: string | undefined;
   /** A keyword was focused or pressed (the game may show a glossary page): the event and the span's `keyword`. */
   onKeyword?: ((e: UiEvent, keyword: string) => void) | undefined;
 }
@@ -58,11 +71,12 @@ function needsSeparator(spans: ReadonlyArray<RichSpan>, index: number): boolean 
   if (index <= 0) return false;
   const prev = spans[index - 1]!;
   const curr = spans[index]!;
+  if (prev.noSpace || curr.noSpace) return false;
   const prevText = spanWords(prev);
   const currText = spanWords(curr);
-  if (currText && !curr.icon && NO_SPACE_BEFORE.test(currText)) return false;
+  if (currText && !curr.icon && !curr.action && NO_SPACE_BEFORE.test(currText)) return false;
   if (prevText && NO_SPACE_AFTER.test(prevText)) return false;
-  return Boolean(prevText || prev.icon) && Boolean(currText || curr.icon);
+  return Boolean(prevText || prev.icon || prev.action) && Boolean(currText || curr.icon || curr.action);
 }
 
 /**
@@ -77,6 +91,17 @@ function needsSeparator(spans: ReadonlyArray<RichSpan>, index: number): boolean 
  * Also known as: formatted text, card text, item description, keyword text, tooltip text, styled text, glossary text.
  */
 export function RichText(props: RichTextProps) {
+  const resolvedSpans = createMemo<ReadonlyArray<RichSpan>>(() => {
+    if (props.spans && props.spans.length > 0) return props.spans;
+    if (props.markup) return parseRichMarkup(props.markup).spans;
+    return [];
+  });
+
+  const toneClass = (span: RichSpan) => {
+    if (span.color) return `text-[${span.color}]`;
+    return TONE[span.tone ?? (span.keyword ? "accent" : "fg")];
+  };
+
   const keywordChip = (span: () => RichSpan, tone: () => string) => (
     <View
       role="button"
@@ -90,19 +115,26 @@ export function RichText(props: RichTextProps) {
       <Show when={span().icon}>
         <Icon class={`size-icon-xs shrink-0 ${tone()}`} name={span().icon ?? ""} />
       </Show>
-      <Text class={`whitespace-nowrap ${tone()} ${span().bold === false ? "" : "font-semibold"}`}>
+      <Text
+        class={`whitespace-nowrap ${tone()} ${span().bold === false ? "" : "font-semibold"}`}
+        charFx={span().charFx}
+      >
         {span().text || span().keyword}
       </Text>
     </View>
   );
 
   return (
-    <Text class={`@Layout.text leading-normal ${props.class ?? ""}`}>
-      <For each={props.spans}>
+    <Text
+      class={`@Layout.text leading-normal ${props.class ?? ""}`}
+      revealChars={props.revealChars}
+      label={props.label}
+    >
+      <For each={resolvedSpans()}>
         {(s, idx) => {
-          const sep = () => (needsSeparator(props.spans, idx()) ? " " : "");
+          const sep = () => (needsSeparator(resolvedSpans(), idx()) ? " " : "");
           const words = () => spanWords(s());
-          const tone = () => TONE[s().tone ?? (s().keyword ? "accent" : "fg")];
+          const tone = () => toneClass(s());
           return (
             <>
               {sep()}
@@ -110,22 +142,25 @@ export function RichText(props: RichTextProps) {
                 when={s().keyword}
                 fallback={
                   <>
+                    <Show when={s().action}>
+                      <InputGlyph action={s().action ?? ""} size="sm" />
+                    </Show>
                     <Show when={s().icon}>
                       <Icon class={`size-icon-xs ${tone()}`} name={s().icon ?? ""} />
                       {words() ? "\u00A0" : ""}
                     </Show>
                     <Show when={s().text}>
-                      <Text class={`${tone()} ${s().bold ? "font-bold" : ""} ${s().italic ? "italic" : ""}`}>
+                      <Text
+                        class={`${tone()} ${s().bold ? "font-bold" : ""} ${s().italic ? "italic" : ""} ${s().underline ? "underline" : ""} ${s().strike ? "line-through" : ""}`}
+                        charFx={s().charFx}
+                      >
                         {s().text}
                       </Text>
                     </Show>
                   </>
                 }
               >
-                <Show
-                  when={s().gloss}
-                  fallback={keywordChip(s, tone)}
-                >
+                <Show when={s().gloss} fallback={keywordChip(s, tone)}>
                   <Tooltip
                     placement="top"
                     delay={0.2}

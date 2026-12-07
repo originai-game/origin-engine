@@ -68,7 +68,7 @@ function Band(props: { team: "a" | "b"; name: string; kda: boolean; rows: Readon
         </Show>
         <Text class={`min-w-3xl text-end whitespace-nowrap ${packClass("Scoreboard", "caption")}`} role="columnheader">{t("arena.score.score")}</Text>
       </View>
-      <View class={`w-full @Surface.rule`} aria-hidden="true" />
+      <View class={`w-full @Surface.hairline`} aria-hidden="true" />
       <View class={`flex-col gap-y-0.5 pt-1.5 ${packClass("List", "cascade")}`}>
         <For each={props.rows} key={(r) => r.id}>
           {(r, i) => (

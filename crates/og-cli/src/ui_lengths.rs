@@ -1,14 +1,18 @@
-//! Raw UI lengths. A component's sizes and offsets belong to the theme's
-//! named `theme.size` and `theme.space` steps, so packs and densities restyle
-//! them. `og check` reports error OG9119 at a class that fixes a numeric
-//! dimension or offset (`w-52`, `top-[13px]`, `h-px`) and at a constant
-//! px/rem/em or bare-number length in a `style` object.
+//! Oversized fixed container lengths. Major container sizes belong to the
+//! theme's named `theme.size` steps or intrinsic layout constraints, so packs
+//! and densities restyle them. `og check` reports error OG9119 at a sizing
+//! class (`w-`, `h-`, `min-w-`, `min-h-`, `size-`, `basis-`) that fixes a
+//! container dimension `>= 160px` (numeric scale `>= 40`, or bracket length
+//! `>= 160px` / `>= 10rem` / `>= 10em`), and at a matching constant length in
+//! an inline `style` object (`width`, `height`, `minWidth`, `minHeight`,
+//! `flexBasis`).
 //!
-//! Zero, `full`, fractions, intrinsic constraints and spacing-scale padding,
-//! margins and gaps stay valid; data-driven geometry stays in style
-//! expressions. It reads class-bearing JSX props (`class`, `classList`,
-//! `*Class`), the `const` string literals they name, and `definePrimitive`
-//! slot defaults (`crate::ui_slots`).
+//! Fine decorative geometry (`h-px`, `w-px`, offsets, spacing, `max-w-*`,
+//! `max-h-*`, small trims and pixel-grid integer multiples), zero, `full`,
+//! fractions, percentages and data-driven style expressions stay valid. It
+//! reads class-bearing JSX props (`class`, `classList`, `*Class`), the `const`
+//! string literals they name, and `definePrimitive` slot defaults
+//! (`crate::ui_slots`).
 
 use crate::commands::check::{Diagnostic, Report};
 use oxc_allocator::Allocator;
@@ -24,38 +28,30 @@ use std::path::Path;
 
 pub const CODE: u32 = 9119;
 
-/// Utilities whose numeric value is a length the theme owns.
-const SIZED: [&str; 21] = [
-    "min-h-",
-    "max-h-",
-    "min-w-",
-    "max-w-",
-    "size-",
-    "h-",
-    "w-",
-    "basis-",
-    "inset-x-",
-    "inset-y-",
-    "inset-s-",
-    "inset-e-",
-    "inset-",
-    "top-",
-    "bottom-",
-    "left-",
-    "right-",
-    "start-",
-    "end-",
-    "translate-x-",
-    "translate-y-",
-];
+/// Container sizing utilities whose oversized fixed values belong to the theme.
+const SIZED: [&str; 6] = ["min-h-", "min-w-", "size-", "h-", "w-", "basis-"];
 
-/// Spacing utilities: numeric scale steps are valid, arbitrary brackets are not.
-const SPACED: [&str; 21] = [
-    "p", "px", "py", "pt", "pr", "pb", "pl", "ps", "pe", "m", "mx", "my", "mt", "mr", "mb", "ml",
-    "ms", "me", "gap", "gap-x", "gap-y",
-];
+/// Oversized container thresholds: 40 Tailwind scale units = 160px = 10rem.
+const MAX_SCALE: f32 = 40.0;
+const MAX_PX: f64 = 160.0;
+const MAX_REM: f64 = 10.0;
 
-/// Whether `class` fixes a length outside the theme.
+/// Whether a length token (`160px`, `10rem`, `12em`) meets or exceeds the
+/// oversized container threshold.
+fn oversized_unit(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.'))
+        .any(|t| {
+            if let Some(n) = t.strip_suffix("px") {
+                n.parse::<f64>().is_ok_and(|v| v >= MAX_PX)
+            } else if let Some(n) = t.strip_suffix("rem").or_else(|| t.strip_suffix("em")) {
+                n.parse::<f64>().is_ok_and(|v| v >= MAX_REM)
+            } else {
+                false
+            }
+        })
+}
+
+/// Whether `class` fixes an oversized container length outside the theme.
 pub fn raw_length(class: &str) -> bool {
     let mut depth = 0i32;
     let mut start = 0;
@@ -68,19 +64,14 @@ pub fn raw_length(class: &str) -> bool {
         }
     }
     let utility = class[start..].trim_start_matches(['!', '-']);
-    if let Some((prefix, value)) = utility.split_once("-[")
-        && (SPACED.contains(&prefix)
-            || value.contains("px")
-            || value.contains("rem")
-            || value.contains("em"))
-    {
-        return true;
-    }
     let Some(value) = SIZED.iter().find_map(|p| utility.strip_prefix(p)) else {
         return false;
     };
-    if value == "px" || value.starts_with('[') {
-        return true;
+    if value == "px" {
+        return false;
+    }
+    if let Some(inner) = value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+        return oversized_unit(inner);
     }
     if let Some((n, d)) = value.split_once('/')
         && n.parse::<u32>().is_ok()
@@ -88,51 +79,27 @@ pub fn raw_length(class: &str) -> bool {
     {
         return false;
     }
-    value.parse::<f32>().is_ok_and(|n| n != 0.0)
+    value.parse::<f32>().is_ok_and(|n| n >= MAX_SCALE)
 }
 
-/// A style property (camelCase or kebab-case) that sets a box length or offset.
+/// A style property (camelCase or kebab-case) that fixes a container dimension.
 fn length_property(key: &str) -> bool {
     let key = key.to_ascii_lowercase().replace('-', "");
     matches!(
         key.as_str(),
-        "width"
-            | "height"
-            | "minwidth"
-            | "minheight"
-            | "maxwidth"
-            | "maxheight"
-            | "flexbasis"
-            | "inset"
-            | "left"
-            | "right"
-            | "top"
-            | "bottom"
-            | "insetinlinestart"
-            | "insetinlineend"
-            | "translate"
-            | "gap"
-            | "rowgap"
-            | "columngap"
-    ) || key.starts_with("padding")
-        || key.starts_with("margin")
+        "width" | "height" | "minwidth" | "minheight" | "flexbasis"
+    )
 }
 
-/// A constant style length: a non-zero number or a px/rem/em unit.
-/// Percentages are geometry relative to the parent.
+/// A constant style length that meets or exceeds the oversized container
+/// threshold (`>= 160px`, `>= 10rem`/`10em`, or bare number `>= 160`).
+/// Percentages and fine decorative dimensions stay valid.
 fn raw_style_length(value: &str) -> bool {
     let value = value.trim();
     if let Ok(n) = value.parse::<f64>() {
-        return n != 0.0;
+        return n >= MAX_PX;
     }
-    value
-        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '.'))
-        .any(|t| {
-            ["px", "rem", "em"].iter().any(|u| {
-                t.strip_suffix(u)
-                    .is_some_and(|n| n.parse::<f64>().is_ok_and(|n| n != 0.0))
-            })
-        })
+    oversized_unit(value)
 }
 
 /// One raw length: byte offset and message.
@@ -140,7 +107,7 @@ type Found = (u32, String);
 
 fn class_message(class: &str) -> String {
     format!(
-        "`{class}` fixes a component length outside the theme: use a named theme.size/theme.space step or an intrinsic layout constraint; only zero, full, fractions and spacing-scale padding, margins and gaps may be numeric"
+        "`{class}` fixes an oversized container length (>= 160px / scale 40 / 10rem) outside the theme: use a named theme.size step or an intrinsic layout constraint"
     )
 }
 
@@ -276,7 +243,7 @@ impl Scan<'_> {
                 self.found.push((
                     p.value.span().start,
                     format!(
-                        "style `{key}: {value}` fixes a component length outside the theme: use a named theme.size/theme.space class; style expressions are for data-driven geometry"
+                        "style `{key}: {value}` fixes an oversized container length (>= 160px / 10rem) outside the theme: use a named theme.size class; style expressions are for data-driven geometry"
                     ),
                 ));
             }

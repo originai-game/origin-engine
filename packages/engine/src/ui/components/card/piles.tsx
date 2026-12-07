@@ -1,5 +1,5 @@
 import {For, Icon, Show, Text, type UiEvent, View, formatNumber, t, packClass} from "@origingame/engine/ui";
-import { Button } from "../../controls/button";
+import { Pressable } from "../../controls/pressable";
 import { Toolbar } from "../../controls/toolbar";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudLabel } from "../hud/hud-plate";
@@ -34,7 +34,7 @@ export function CardPiles(props: CardPilesProps) {
     <Toolbar class={`@container/piles-body group/piles @Layout.content max-w-full flex-row flex-wrap items-end ${packClass("CardPiles", "frame")} w-full justify-between p-0 gap-2 ${props.class ?? ""}`} label={props.label || t("card.piles.name")} data-compact={slot?.().compact}>
       <For each={props.piles}>
         {(p) => (
-        <Button variant="ghost" class={`flex-row gap-1 group/pile min-w-control min-h-control h-auto items-center justify-center px-1 py-1.5`} disabled={!p().enabled} label={t("card.piles.count", { label: p().label, count: p().count })} onPress={(e) => props.onOpen?.(e, p().id)} data-kind-discard={(p().kind) === 'discard'} data-empty={p().count === 0}>
+        <Pressable class={`flex-row gap-1 group/pile min-w-control min-h-control h-auto items-center justify-center px-1 py-1.5`} disabled={!p().enabled} label={t("card.piles.count", { label: p().label, count: p().count })} onPress={(e) => props.onOpen?.(e, p().id)} data-kind-discard={(p().kind) === 'discard'} data-empty={p().count === 0}>
           <View class="items-center gap-0.5">
             <View class={`group/stack w-xl aspect-7/10 @max-reflow/piles-body:w-lg group-data-compact/piles:w-lg me-1 mt-1`}>
               <Show when={p().count > 1}>
@@ -54,7 +54,7 @@ export function CardPiles(props: CardPilesProps) {
               {p().label}
             </HudLabel>
           </View>
-        </Button>
+        </Pressable>
         )}
       </For>
     </Toolbar>

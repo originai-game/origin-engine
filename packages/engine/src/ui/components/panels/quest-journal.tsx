@@ -79,7 +79,7 @@ function detailSection(title: string) {
   return (
     <View class="flex-row items-center gap-3" role="heading" level={3}>
       <Text class="whitespace-nowrap @Type.kicker">{title}</Text>
-      <View class="@Layout.fill @Surface.rule" />
+      <View class="@Layout.fill @Surface.hairline" />
     </View>
   );
 }
@@ -113,7 +113,7 @@ function QuestListPane(props: {
                       <Text class={`whitespace-nowrap text-ellipsis overflow-hidden ${packClass("QuestJournal", "group")}`} data-done={g().done}>
                         {g().label}
                       </Text>
-                      <View class="@Layout.fill @Surface.rule" />
+                      <View class="@Layout.fill @Surface.hairline" />
                     </View>
                     <View class="w-full gap-0.5" role="listbox" focusGroup="stop" label={g().label}>
                       <For each={groupQuests()} key={(q) => q.id}>

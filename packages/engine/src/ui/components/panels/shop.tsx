@@ -223,7 +223,7 @@ function ShopOffer(props: {
             <Text class={`text-start ${featured() ? "line-clamp-3" : "line-clamp-2"} ${packClass("Shop", "detail")}`}>{o().detail}</Text>
           </Show>
         </View>
-        <View class={`w-full @Surface.rule`} />
+        <View class={`w-full @Surface.hairline`} />
         <View class="flex-row flex-wrap items-center justify-between w-full gap-xs" label={t("general.shop.price")}>
           <View class="flex-row flex-wrap items-center min-w-0 gap-x-sm gap-y-xxs">
             <For each={props.prices}>

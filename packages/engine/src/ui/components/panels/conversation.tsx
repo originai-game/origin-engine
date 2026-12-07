@@ -1,8 +1,27 @@
-import { For, Icon, Image, Show, Text, View, createEffect, createMemo, createSignal, packClass, t, untrack, useClock, useWorld, type UiEvent } from "@origingame/engine/ui";
+import {
+  For,
+  Icon,
+  Image,
+  Show,
+  Text,
+  View,
+  createEffect,
+  createMemo,
+  createSignal,
+  packClass,
+  parseRichMarkup,
+  playUiFeedback,
+  t,
+  untrack,
+  useClock,
+  useWorld,
+  type UiEvent,
+} from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import type { BadgeTone } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { InputGlyph } from "../../controls/input-glyph";
+import { RichText } from "../../controls/rich-text";
 import "./conversation.en.strings.ts";
 
 /** One reply the player can give. */
@@ -23,6 +42,20 @@ export interface ConversationReply {
   tagTone?: BadgeTone;
 }
 
+/** One character bust staged behind the dialogue plate in multi-speaker conversations. */
+export interface ConversationStageActor {
+  /** Stable key. */
+  id: string;
+  /** Actor name (used as accessible label). */
+  name: string;
+  /** Portrait/bust texture (`0` skips rendering). */
+  portrait: Texture | 0;
+  /** Stage placement behind the dialogue plate. */
+  side: "left" | "center" | "right";
+  /** Active speaker is lifted and fully lit; inactive speakers softly dim and recede. */
+  active?: boolean;
+}
+
 export interface ConversationProps {
   /** Caller classes, applied last to the root. */
   class?: string;
@@ -30,8 +63,12 @@ export interface ConversationProps {
   speaker: string;
   /** The speaker's portrait (og.load.texture); 0 hides it. Hidden on narrow screens. */
   portrait: Texture | 0;
+  /** Optional multi-speaker stage busts rendered behind the dialogue plate (left / center / right). */
+  stage?: ReadonlyArray<ConversationStageActor>;
   /** What is said now. */
   line: string;
+  /** Optional stable line identifier: change this when two consecutive lines have identical text so typewriter reveal resets cleanly. */
+  lineKey?: string | number;
   /** Characters of the line shown per second, by the world's tick, starting again with each new line; 0 (and when left out) shows the line at once, and setting 0 finishes a line early. A screen reader always reads the whole line. */
   rate?: number;
   /** The player's replies, keyed rows of { id, number, text, used, icon?, tag?, tagTone? }: number the figure before it; used greys a reply already chosen. Empty shows a Continue cue instead. */
@@ -78,54 +115,151 @@ export interface ConversationProps {
 export function Conversation(props: ConversationProps) {
   const clock = useClock();
   const world = useWorld();
-  const finishedLine = createSignal("");
+  const finishedLineKey = createSignal("");
+  const effectiveLineKey = () => (props.lineKey !== undefined ? `${String(props.lineKey)}::${props.line}` : props.line);
 
   let revealedStart = -1;
-  let revealedLine = "";
-  // The tick a line began: kept while the same text comes again (a store
+  let revealedLineKey = "";
+  // The tick a line began: kept while the same key comes again (a store
   // that rebuilds each tick re-reads it), so the reveal advances.
-  let startLine: string | null = null;
+  let startLineKey: string | null = null;
   let startTick = 0;
   const start = createMemo(() => {
-    const line = props.line;
-    if (line !== startLine) {
-      startLine = line;
+    const key = effectiveLineKey();
+    if (key !== startLineKey) {
+      startLineKey = key;
       startTick = untrack(clock).tick;
-      revealedLine = "";
+      revealedLineKey = "";
       revealedStart = -1;
     }
-    return { line, tick: startTick };
+    return { key, tick: startTick };
   });
 
-  const shown = createMemo(() => {
-    const rate = props.rate ?? 0;
-    const { line, tick } = start();
-    if (rate <= 0 || finishedLine() === line || (revealedLine === line && revealedStart === tick)) return line;
-    const chars = Array.from(line);
-    const c = clock();
-    const n = Math.floor((c.tick - tick) * c.dt * rate);
-    if (n >= chars.length) {
-      revealedLine = line;
-      revealedStart = tick;
-      return line;
+  const parsed = createMemo(() => {
+    const line = props.line;
+    if (/<[a-z/]/i.test(line)) {
+      return { hasMarkup: true as const, ...parseRichMarkup(line) };
     }
-    return chars.slice(0, Math.max(n, 0)).join("");
+    const chars = Array.from(line);
+    return {
+      hasMarkup: false as const,
+      spans: [],
+      pauses: [],
+      speeds: [],
+      totalChars: chars.length,
+      plainText: line,
+    };
   });
 
-  const isTyping = () => shown() !== props.line;
+  // Precompute cumulative reveal timestamp (seconds) per character honoring
+  // punctuation pauses (`. ! ?` ~240ms, `, ; :` ~110ms), `<pause=s/>`, and `<speed=k>`.
+  const schedule = createMemo(() => {
+    const p = parsed();
+    const rate = props.rate ?? 0;
+    const chars = Array.from(p.plainText);
+    const total = Math.max(p.totalChars, chars.length);
+    const times = new Float32Array(total + 1);
+    if (rate <= 0 || total === 0) {
+      return { times, chars, total };
+    }
+    let pauseIdx = 0;
+    let speedIdx = 0;
+    let speed = 1;
+    let tSec = 0;
+    for (let i = 0; i < total; i++) {
+      while (speedIdx < p.speeds.length && p.speeds[speedIdx]!.at <= i) {
+        speed = p.speeds[speedIdx]!.scale;
+        speedIdx++;
+      }
+      while (pauseIdx < p.pauses.length && p.pauses[pauseIdx]!.at <= i) {
+        tSec += p.pauses[pauseIdx]!.seconds;
+        pauseIdx++;
+      }
+      times[i] = tSec;
+      const ch = chars[i] ?? "";
+      tSec += 1 / Math.max(1e-3, rate * speed);
+      if (ch === "." || ch === "!" || ch === "?" || ch === "。" || ch === "！" || ch === "？") {
+        tSec += 0.24;
+      } else if (ch === "," || ch === ";" || ch === ":" || ch === "，" || ch === "；" || ch === "、") {
+        tSec += 0.11;
+      }
+    }
+    times[total] = tSec;
+    return { times, chars, total };
+  });
+
+  const reveal = createMemo<number | undefined>(() => {
+    const rate = props.rate ?? 0;
+    const { key, tick } = start();
+    const { times, total } = schedule();
+    if (
+      rate <= 0 ||
+      total === 0 ||
+      finishedLineKey() === key ||
+      (revealedLineKey === key && revealedStart === tick)
+    ) {
+      return undefined;
+    }
+    const c = clock();
+    const elapsed = Math.max(0, (c.tick - tick) * c.dt);
+    if (elapsed >= times[total]!) {
+      revealedLineKey = key;
+      revealedStart = tick;
+      return undefined;
+    }
+    let lo = 0;
+    let hi = total;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (times[mid]! <= elapsed) lo = mid;
+      else hi = mid - 1;
+    }
+    const t0 = times[lo]!;
+    const t1 = times[Math.min(lo + 1, total)]!;
+    const frac = t1 > t0 ? Math.max(0, Math.min(1, (elapsed - t0) / (t1 - t0))) : 1;
+    return lo + frac;
+  });
+
+  const isTyping = () => reveal() !== undefined;
+
+  let lastBlipChar = -1;
+  let lastBlipTime = -1;
+  let blipLineKey = "";
+  createEffect(() => {
+    const key = effectiveLineKey();
+    if (key !== blipLineKey) {
+      blipLineKey = key;
+      lastBlipChar = -1;
+      lastBlipTime = -1;
+    }
+    const rev = reveal();
+    if (rev === undefined) return;
+    const idx = Math.floor(rev);
+    if (idx <= lastBlipChar) return;
+    const { chars } = schedule();
+    const ch = chars[idx] ?? "";
+    lastBlipChar = idx;
+    if (!ch || /\s/.test(ch)) return;
+    const c = untrack(clock);
+    const now = c.tick * c.dt;
+    if (lastBlipTime < 0 || now - lastBlipTime >= 0.045) {
+      lastBlipTime = now;
+      playUiFeedback("tick", 0);
+    }
+  });
 
   let told = "";
   createEffect(() => {
-    const line = props.line;
-    if ((props.rate ?? 0) > 0 && shown() === line && told !== line) {
-      told = line;
+    const key = effectiveLineKey();
+    if ((props.rate ?? 0) > 0 && !isTyping() && told !== key) {
+      told = key;
       untrack(() => props.onRevealed?.({ world, type: "revealed", x: 0, y: 0, key: "", value: "", bounds: null, scroll: null }));
     }
   });
 
   const handleAdvance = (e: UiEvent) => {
     if (isTyping()) {
-      finishedLine.set(props.line);
+      finishedLineKey.set(effectiveLineKey());
       return;
     }
     if (props.replies.length === 0) {
@@ -138,9 +272,28 @@ export function Conversation(props: ConversationProps) {
       class={`@container/conversation-body relative mt-auto w-full @Layout.content flex-col overflow-visible px-xl pb-xl pt-3xl ${props.class ?? ""}`}
       label={props.speaker ? props.speaker : t("rpg.talk.narration")}
     >
-      <View class={`relative w-full overflow-visible flex-row items-stretch gap-xl px-xl pt-lg pb-md @Surface.plate`}>
+      <Show when={(props.stage ?? []).some((a) => a.portrait)}>
+        <View class="relative w-full h-5xl flex-row items-end justify-between px-xxl -mb-md pointer-events-none overflow-visible @max-reflow/conversation-body:hidden">
+          <For each={(props.stage ?? []).filter((a) => a.portrait)} key={(a) => a.id}>
+            {(a) => {
+              const sideCls = () =>
+                a().side === "center" ? "mx-auto" : a().side === "right" ? "ms-auto" : "me-auto";
+              return (
+                <View
+                  class={`relative w-5xl h-6xl overflow-hidden transition-all duration-200 ${sideCls()} ${a().active ? "-translate-y-2 scale-105 opacity-100" : "translate-y-1 scale-95 opacity-50"}`}
+                  role="image"
+                  label={a().name}
+                >
+                  <Image class="size-full object-contain object-bottom" src={a().portrait} />
+                </View>
+              );
+            }}
+          </For>
+        </View>
+      </Show>
+      <View class={`relative w-full overflow-visible flex-row items-stretch gap-xl px-xl pt-lg pb-md @Surface.window @Frame.window`}>
         <Show when={props.portrait}>
-          <View class={`relative w-4xl h-5xl -mt-3xl @Layout.content self-end overflow-hidden @max-reflow/conversation-body:hidden @Surface.slot`}>
+          <View class={`relative w-4xl h-5xl -mt-3xl @Layout.content self-end overflow-hidden @max-reflow/conversation-body:hidden @Surface.slot @Frame.slot`}>
             <Image class="size-full object-cover object-top" src={props.portrait} />
           </View>
         </Show>
@@ -149,7 +302,7 @@ export function Conversation(props: ConversationProps) {
           <View class="flex-col gap-sm overflow-visible" onPress={handleAdvance} onAction={{ confirm: handleAdvance }}>
             <View class="flex-row items-start justify-between gap-md overflow-visible">
               <Show when={props.speaker} fallback={<View class="@Layout.fill" />}>
-                <View class={`-mt-3xl self-start px-lg py-xs ${packClass("Conversation", "nameplate")}`}>
+                <View class={`-mt-xxl self-start px-lg py-xs ${packClass("Conversation", "nameplate")}`}>
                   <Text class={packClass("Conversation", "speaker")}>{props.speaker}</Text>
                 </View>
               </Show>
@@ -175,9 +328,26 @@ export function Conversation(props: ConversationProps) {
             </View>
 
             <View class="min-h-xxl justify-center">
-              <Text class={packClass("Conversation", "line")} data-narration={!props.speaker} label={props.line}>
-                {shown()}
-              </Text>
+              <Show
+                when={parsed().hasMarkup}
+                fallback={
+                  <Text
+                    class={packClass("Conversation", "line")}
+                    data-narration={!props.speaker}
+                    label={parsed().plainText}
+                    revealChars={reveal()}
+                  >
+                    {props.line}
+                  </Text>
+                }
+              >
+                <RichText
+                  class={packClass("Conversation", "line")}
+                  spans={parsed().spans}
+                  revealChars={reveal()}
+                  label={parsed().plainText}
+                />
+              </Show>
             </View>
 
             <Show when={props.replies.length === 0}>
@@ -198,7 +368,7 @@ export function Conversation(props: ConversationProps) {
           </View>
 
           <Show when={props.replies.length > 0}>
-            <View class={`w-full h-line @Surface.rule`} />
+            <View class={`w-full h-line @Surface.hairline`} />
             <View
               class={`w-full flex-col gap-0.5 ${packClass("List", "cascade")}`}
               role="listbox"

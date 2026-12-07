@@ -63,7 +63,7 @@ export function StarBar(props: StarBarProps) {
         <Text class={`${packClass("StarBar", "value")} whitespace-nowrap`}>{props.valueText || formatNumber(props.value ?? 0)}</Text>
       </View>
       <View class={`relative w-pane-xs min-w-0 max-w-full group-data-compact/starbar:w-xxl group-data-compact/starbar:h-icon-lg h-icon-xl`}>
-        <View class={`absolute inset-x-lg top-md h-dot-lg overflow-hidden @Surface.track group-data-compact/starbar:inset-x-md group-data-compact/starbar:top-panel-tight group-data-compact/starbar:h-meter-thin`}>
+        <View class={`absolute inset-x-lg top-md h-dot-lg overflow-hidden @Surface.meter group-data-compact/starbar:inset-x-md group-data-compact/starbar:top-panel-tight group-data-compact/starbar:h-meter-thin`}>
           <View class={`h-full ${packClass("StarBar", "fill")}`} style={{ width: `${fill() * 100}%` }} />
         </View>
         <For each={stars()} key={(star) => star.id}>

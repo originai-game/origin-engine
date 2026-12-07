@@ -23,7 +23,7 @@ export interface CheckboxOptions {
  * set in it while checked) and `Dash` (the indeterminate bar), built on
  * `createToggle`.
  */
-export const CheckboxPrimitive = definePrimitive({
+const CheckboxPrimitive = definePrimitive({
   name: "Checkbox",
   options: { checked: "boolean", defaultChecked: "boolean", indeterminate: "boolean", disabled: "boolean", readOnly: "boolean", onCheckedChange: "callback" },
   state: (o: CheckboxOptions) => ({

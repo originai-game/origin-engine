@@ -17,7 +17,7 @@ export interface MenuListOptions {
  * the pointer or the focus is on is the current one (`data-current`),
  * which the list's bar stands behind.
  */
-export const MenuListPrimitive = definePrimitive({
+const MenuListPrimitive = definePrimitive({
   name: "MenuList",
   options: { wrap: "boolean" },
   state: (_o: MenuListOptions) => ({ current: null as string | null }),

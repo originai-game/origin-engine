@@ -236,22 +236,26 @@ export function lowContrast(
     const ir = ink[0]!, ig = ink[1]!, ib = ink[2]!, ia = ink[3]!, invA = 1 - ia;
 
     const halo = e.halo;
-    if (halo && halo[3]! >= 0.5 && halo[4]! >= 1) {
+    let haloPasses = false;
+    let haloR = 0, haloG = 0, haloB = 0;
+    if (halo && halo[3]! >= 0.5 && halo[4]! >= 1.5) {
       const ha = halo[3]!;
-      const rr = halo[0]! * ha + (1 - ha) * 128;
-      const rg = halo[1]! * ha + (1 - ha) * 128;
-      const rb = halo[2]! * ha + (1 - ha) * 128;
-      const dr = ir * ia + rr * invA;
-      const dg = ig * ia + rg * invA;
-      const db = ib * ia + rb * invA;
+      haloR = halo[0]! * ha + (1 - ha) * 128;
+      haloG = halo[1]! * ha + (1 - ha) * 128;
+      haloB = halo[2]! * ha + (1 - ha) * 128;
+      const dr = ir * ia + haloR * invA;
+      const dg = ig * ia + haloG * invA;
+      const db = ib * ia + haloB * invA;
       const l1 = lumFloat(dr, dg, db);
-      const l2 = lumFloat(rr, rg, rb);
-      if ((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) >= bar) continue;
+      const l2 = lumFloat(haloR, haloG, haloB);
+      haloPasses = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) >= bar;
     }
 
     const fade = scrollMask(e);
     const ratios: number[] = [];
     let gr = 0, gg = 0, gb = 0;
+    let sawInkPixel = false;
+    let sawHaloPixel = false;
     const tf = e.textTransform;
     const a = tf ? tf[0]! : 1, b = tf ? tf[1]! : 0, c = tf ? tf[2]! : 0, d = tf ? tf[3]! : 1, tx = tf ? tf[4]! : 0, ty = tf ? tf[5]! : 0;
     const det = a * d - b * c;
@@ -341,6 +345,15 @@ export function lowContrast(
       const keep = Math.ceil(n * 0.4);
       const opaqueInk = ia >= 0.999;
       const inkLum = opaqueInk ? lumFloat(ir, ig, ib) : 0;
+      for (let k = 0; k < n; k++) {
+        const o = scratchOff[k]!;
+        const r = rgba[o]!, g = rgba[o + 1]!, bl = rgba[o + 2]!;
+        if (scratchDist[k]! <= 40 * 40 * 3) sawInkPixel = true;
+        if (haloPasses) {
+          const hr = r - haloR, hg = g - haloG, hb = bl - haloB;
+          if (hr * hr + hg * hg + hb * hb <= 48 * 48 * 3) sawHaloPixel = true;
+        }
+      }
       for (let k = 0; k < keep; k++) {
         const o = scratchOff[order[k]!]!;
         const r = rgba[o]!, g = rgba[o + 1]!, bl = rgba[o + 2]!;
@@ -355,6 +368,7 @@ export function lowContrast(
     }
 
     if (!ratios.length) continue;
+    if (haloPasses && sawInkPixel && sawHaloPixel) continue;
     ratios.sort((x, y) => x - y);
     const read = ratios[Math.floor(ratios.length * 0.2)]!;
     if (read < bar) {

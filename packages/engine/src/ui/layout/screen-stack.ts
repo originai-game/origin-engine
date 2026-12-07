@@ -16,6 +16,9 @@ export interface ScreenMix {
   lowpass?: readonly number[];
 }
 
+/** Visual transition played when entering/leaving a screen. */
+export type ScreenTransition = "none" | "fade" | "slide" | "scale";
+
 /** What holds while a screen is the top of the stack. A field left out is the nearest screen's under it that sets one. */
 export interface ScreenRule {
   /** The world's clock under the screen: `run` or `hold`. */
@@ -30,6 +33,8 @@ export interface ScreenRule {
   mix?: ScreenMix | null;
   /** The game may hold the pointer lock on it (mouse-look); never taken from under, so every other screen frees the pointer. */
   lock?: boolean;
+  /** Screen enter/exit transition (default `"fade"`). */
+  transition?: ScreenTransition;
 }
 
 export interface ScreenStackDesc<Name extends string> {
@@ -48,14 +53,25 @@ export interface ScreenStackDesc<Name extends string> {
 export interface ScreenStack<Name extends string> {
   /** The world state following the top screen, for GameDesc.states. */
   readonly states: readonly [{ name: string; values: string[]; initial: string }];
-  /** The stack's stores: the screens bottom to top (the last is the one shown) and the loaded music slots. */
-  stores(world: World): { scope: UiScope; stack: UiWritable<string[]>; music: UiWritable<Record<string, number>> };
+  /** The stack's stores: the screens bottom to top (the last is the one shown), the top screen's route params, and the loaded music slots. */
+  stores(world: World): {
+    scope: UiScope;
+    stack: UiWritable<string[]>;
+    params: UiWritable<Record<string, unknown>>;
+    music: UiWritable<Record<string, number>>;
+  };
   /** The top screen. */
   top(world: World): Name;
+  /** The route parameters attached to the top screen. */
+  params<T extends Record<string, unknown> = Record<string, unknown>>(world: World): T;
+  /** Rule declared for `screen`. */
+  rule(screen: Name): ScreenRule;
   /** Leaves every screen and shows `screen` alone. */
-  go(world: World, screen: Name): void;
+  go(world: World, screen: Name, params?: Record<string, unknown>): void;
   /** Opens `screen` over the top one. */
-  push(world: World, screen: Name): void;
+  push(world: World, screen: Name, params?: Record<string, unknown>): void;
+  /** Replaces the top screen without growing the stack. */
+  replace(world: World, screen: Name, params?: Record<string, unknown>): void;
   /** Closes the top screen; at the bottom of the stack, goes to `home`. */
   back(world: World, home: Name): void;
   /** Gives a music slot its sound (og.load.sound); 0 empties it. */
@@ -75,9 +91,25 @@ function must<T>(result: Result<T>): T {
 export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Name>): ScreenStack<Name> {
   const names = Object.keys(desc.screens) as Name[];
   const fade = desc.musicFade ?? 0.8;
-  const stores = (world: World) => {
+  type StackStores = {
+    scope: UiScope;
+    stack: UiWritable<string[]>;
+    params: UiWritable<Record<string, unknown>>;
+    music: UiWritable<Record<string, number>>;
+  };
+  const cache = new WeakMap<World, StackStores>();
+  const stores = (world: World): StackStores => {
+    const existing = cache.get(world);
+    if (existing) return existing;
     const scope = og.ui.scope(world, desc.id);
-    return { scope, stack: scope.writable("stack", [desc.initial as string]), music: scope.writable("music", {} as Record<string, number>) };
+    const created: StackStores = {
+      scope,
+      stack: scope.writable("stack", [desc.initial as string]),
+      params: scope.writable("params", {} as Record<string, unknown>),
+      music: scope.writable("music", {} as Record<string, number>),
+    };
+    cache.set(world, created);
+    return created;
   };
   const rule = (name: string): ScreenRule => {
     const r = desc.screens[name as Name];
@@ -132,9 +164,10 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     }
   };
   // The world follows the stack as it changes: its state, its clock, its input maps, the pointer and the sounds.
-  const show = (world: World, stack: string[]) => {
+  const show = (world: World, stack: string[], nextParams?: Record<string, unknown>) => {
     const s = stores(world), top = stack.at(-1)!;
     must(s.stack.set(stack));
+    must(s.params.set(nextParams ?? {}));
     must(world.setState(desc.state, top));
     must(og.time.setScale(world, runs(stack) ? 1 : 0));
     const maps = held(stack, "maps");
@@ -153,11 +186,20 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     states: [{ name: desc.state, values: names, initial: desc.initial }],
     stores,
     top: (world) => (current(world).at(-1) ?? desc.initial) as Name,
-    go: (world, screen) => show(world, [screen]),
-    push: (world, screen) => show(world, [...current(world), screen]),
+    params: <T extends Record<string, unknown> = Record<string, unknown>>(world: World) => {
+      const s = stores(world);
+      return (s.scope.get(s.params) ?? {}) as T;
+    },
+    rule: (screen) => rule(screen),
+    go: (world, screen, params) => show(world, [screen], params),
+    push: (world, screen, params) => show(world, [...current(world), screen], params),
+    replace: (world, screen, params) => {
+      const stack = current(world);
+      show(world, stack.length > 0 ? [...stack.slice(0, -1), screen] : [screen], params);
+    },
     back: (world, home) => {
       const stack = current(world);
-      show(world, stack.length > 1 ? stack.slice(0, -1) : [home]);
+      show(world, stack.length > 1 ? stack.slice(0, -1) : [home], {});
     },
     setMusic: (world, slot, sound) => {
       const s = stores(world);

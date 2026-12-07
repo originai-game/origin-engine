@@ -22,7 +22,7 @@ export interface SwitchOptions {
  * `createToggle`.
  * Compose a switch of another shape from it; `Switch` is the built-in.
  */
-export const SwitchPrimitive = definePrimitive({
+const SwitchPrimitive = definePrimitive({
   name: "Switch",
   options: { checked: "boolean", defaultChecked: "boolean", disabled: "boolean", readOnly: "boolean", onCheckedChange: "callback" },
   state: (o: SwitchOptions) => ({ checked: o.checked ?? o.defaultChecked ?? false, disabled: o.disabled === true, readOnly: o.readOnly === true }),

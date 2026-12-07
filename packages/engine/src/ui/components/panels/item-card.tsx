@@ -90,7 +90,7 @@ export function ItemCard(props: ItemCardProps) {
           </View>
         </View>
         <Show when={props.lead.length || props.stats.length || props.lore}>
-        <View class={`w-full @Surface.rule`} role="separator" />
+        <View class={`w-full @Surface.hairline`} role="separator" />
         <View class="w-full px-5 py-3 gap-1 @max-reflow/item-card-body:px-4">
           <For each={props.lead}>
             {(s) => (
@@ -113,7 +113,7 @@ export function ItemCard(props: ItemCardProps) {
           </For>
           <Show when={props.stats.length}>
             <Show when={props.lead.length}>
-              <View class={`w-full @Surface.rule`} role="separator" />
+              <View class={`w-full @Surface.hairline`} role="separator" />
             </Show>
             <View class="w-full" role="list" label={props.name}>
               <For each={props.stats}>
@@ -124,7 +124,7 @@ export function ItemCard(props: ItemCardProps) {
             </View>
           </Show>
           <Show when={props.lore}>
-            <View class={`w-full my-1 @Surface.rule @max-reflow/item-card-body:hidden`} role="separator" />
+            <View class={`w-full my-1 @Surface.hairline @max-reflow/item-card-body:hidden`} role="separator" />
             <View class="flex-row w-full gap-2.5 @max-reflow/item-card-body:hidden">
               <View class={`@Layout.content w-line-thick ${packClass("ItemCard", "lore-bar", tier())}`} />
               <Text class={`@Layout.fill ${packClass("ItemCard", "lore")}`}>{props.lore}</Text>

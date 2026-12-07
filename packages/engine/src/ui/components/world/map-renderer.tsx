@@ -1,6 +1,7 @@
 import type { Texture } from "@origingame/engine";
 import { For, Image, Line, Show, Text, View, packClass, t, useHudSlot, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { Pressable } from "../../controls/pressable";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./minimap-view.en.strings.ts";
 
@@ -83,6 +84,14 @@ export interface MapRendererProps {
   onPick?: ((e: UiEvent, at: { x: number; y: number }) => void) | undefined;
   /** A racing track: `path` the course and `driven` the part already driven, as absolute M, L, C and Z paths. Racing paths remain in their author-supplied 260 by 220 coordinate box. */
   track?: { path: string; driven: string } | undefined;
+  /** Optional fog-of-war mask texture (`mix-blend-multiply` over the displayed terrain region). */
+  fogTexture?: Texture | 0 | undefined;
+  /** Optional dynamic GPS / navigation polyline points in normalized displayed-region coordinates (`0..1`). */
+  route?: ReadonlyArray<{ x: number; y: number }> | undefined;
+  /** Optional map filter toggle chips rendered beneath the map caption. */
+  filters?: ReadonlyArray<{ id: string; label: string; active: boolean }> | undefined;
+  /** Fires when a map filter chip is toggled. */
+  onToggleFilter?: ((e: UiEvent, id: string) => void) | undefined;
 }
 
 function clamp01(v: number): number {
@@ -136,6 +145,9 @@ function MapMarker(props: { marker: MapGlyph; round: boolean; rim: number; clipO
     <Show when={!props.clipOutside || m().pinned || distance() <= 0.5}>
     <View class={`absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none ${packClass("Map", "pin")} ${props.class ?? ""}`}
       style={{ left: `${at().x * 100}%`, top: `${at().y * 100}%` }} data-edge={edge()} role="image" label={m().label}>
+      <Show when={m().kind === "ping" || m().kind === "alert"}>
+        <View class="absolute -inset-1 rounded-capsule border-2 border-accent/80 animate-ping pointer-events-none" />
+      </Show>
       <View
         class={`relative size-dot data-boss:size-icon-xxs data-objective:size-icon-xxs data-base:size-dot-lg data-player:size-icon-xxs data-ping:size-icon-sm data-alert:size-icon-sm data-car:size-icon-xxs data-arrow:size-0 data-start:w-icon-xxs data-start:h-dot-xs ${packClass("Map", "glyph")} ${m().class ?? ""}`}
         style={{ backgroundColor: m().color || undefined, transform: m().heading === undefined ? undefined : `rotate(${m().heading}deg)` }}
@@ -190,7 +202,7 @@ export function MapRenderer(props: MapRendererProps) {
     <View class={`@container/map @Layout.content flex-col items-center gap-y-1 w-minimap max-w-full data-compact:w-minimap-compact ${props.class ?? ""}`}
       style={{ width: props.width === undefined ? undefined : `${props.width}px` }}
       role={props.label ? "group" : undefined} label={props.label || undefined} data-compact={slot().compact}>
-      <View class={`relative w-full ${props.track ? "aspect-13/11" : "aspect-square"} ${props.bezel ? `p-1.25 ${packClass("Map", "bezel")}` : ""} ${packClass("Map", "shape", props.round ? "round" : undefined)}`}>
+      <View class={`relative w-full ${props.track ? "aspect-13/11" : "aspect-square"} ${props.bezel ? packClass("Map", "bezel", props.round ? "round" : undefined) : ""} ${packClass("Map", "shape", props.round ? "round" : undefined)}`}>
         <View class={`relative size-full overflow-hidden ${packClass("Map", "glass")} ${packClass("Map", "shape", props.round ? "round" : undefined)}`}>
           <View class="absolute inset-0 pointer-events-none" style={{ transform: props.rotation ? `rotate(${props.rotation}deg)` : undefined }}>
             <Show when={(props.texture ?? 0) > 0} fallback={
@@ -214,6 +226,20 @@ export function MapRenderer(props: MapRendererProps) {
                 width: `${100 / region().width}%`, height: `${100 / region().height}%`,
                 left: `${-region().x / region().width * 100}%`, top: `${-region().y / region().height * 100}%`,
               }} />
+            </Show>
+            <Show when={(props.fogTexture ?? 0) > 0}>
+              <Image class="absolute mix-blend-multiply pointer-events-none" src={props.fogTexture ?? 0} style={{
+                width: `${100 / region().width}%`, height: `${100 / region().height}%`,
+                left: `${-region().x / region().width * 100}%`, top: `${-region().y / region().height * 100}%`,
+              }} />
+            </Show>
+            <Show when={(props.route ?? []).length >= 2}>
+              <Line
+                class="absolute inset-0 size-full stroke-accent/90 stroke-2 pointer-events-none"
+                points={(props.route ?? []).flatMap((pt) => [pt.x * 100, pt.y * 100])}
+                viewBox={[100, 100]}
+                fit="fill"
+              />
             </Show>
             <Show when={props.track?.path}>
               <Line class={`absolute inset-0 size-full ${packClass("Map", "track-edge")}`} points={track().points} closed={track().closed} viewBox={[260, 220]} fit="fill" />
@@ -252,7 +278,7 @@ export function MapRenderer(props: MapRendererProps) {
             <View class={`absolute inset-0 pointer-events-none ${packClass("Map", "glare")}`} />
           </Show>
           <Show when={props.onPick}>
-            <Button variant="ghost" label={props.pickLabel ?? props.label} onPointerDown={(e) => { pressBox = e.bounds; }} onPress={pick} class={`absolute inset-0 size-full ${packClass("Map", "hit")}`} />
+            <Pressable label={props.pickLabel ?? props.label} onPointerDown={(e) => { pressBox = e.bounds; }} onPress={pick} class={`absolute inset-0 size-full ${packClass("Map", "hit")}`} />
           </Show>
         </View>
         <Show when={props.north}>
@@ -267,6 +293,23 @@ export function MapRenderer(props: MapRendererProps) {
         <View class="flex-row flex-wrap items-center justify-center gap-1 max-w-full @Layout.text">
           <Show when={props.caption}><Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Map", "zone")}`}>{props.caption}</Text></Show>
           <Show when={props.detail}><Text class={`@Layout.content max-w-1/2 whitespace-nowrap truncate ${packClass("Map", "detail")}`} label={props.detailLabel}>{props.detail}</Text></Show>
+        </View>
+      </Show>
+      <Show when={(props.filters ?? []).length > 0}>
+        <View class="flex-row flex-wrap items-center justify-center gap-1 max-w-full pointer-events-auto">
+          <For each={props.filters ?? []} key={(f) => f.id}>
+            {(f) => (
+              <Button
+                size="sm"
+                variant={f().active ? "primary" : "ghost-muted"}
+                pressed={f().active}
+                class="min-h-0 px-2 py-0.5 text-xs"
+                onPress={(e) => props.onToggleFilter?.(e, f().id)}
+              >
+                <Text class="whitespace-nowrap">{f().label}</Text>
+              </Button>
+            )}
+          </For>
         </View>
       </Show>
     </View>

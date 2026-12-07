@@ -29,7 +29,7 @@ export interface FieldOptions {
  * A labelled text field's primitive (ui-sdk's `fieldPrimitive` and its
  * text field): `Root`, `Label`, `Control`, `Area`, `Description`, `Error`, and `Count`.
  */
-export const FieldPrimitive = definePrimitive({
+const FieldPrimitive = definePrimitive({
   name: "Field",
   options: { value: "string", defaultValue: "string", error: "string", invalid: "boolean", maxLength: "number", disabled: "boolean", readOnly: "boolean", required: "boolean", onValueChange: "callback", onSubmit: "callback" },
   state: (o: FieldOptions) => ({ value: o.value ?? o.defaultValue ?? "", disabled: o.disabled === true, readOnly: o.readOnly === true, required: o.required === true }),

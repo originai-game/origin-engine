@@ -28,7 +28,7 @@ export interface TooltipOptions {
  * across placements, Escape dismissal, interactive/pinned inspection,
  * side-by-side comparison cards, rich TSX content, and an arrow slot.
  */
-export const TooltipPrimitive = definePrimitive({
+const TooltipPrimitive = definePrimitive({
   name: "Tooltip",
   options: { placement: "string", open: "boolean", defaultOpen: "boolean", delay: "number", closeDelay: "number", arrow: "boolean", interactive: "boolean", pinned: "boolean", onOpenChange: "callback" },
   state: (o: TooltipOptions) => ({ open: o.pinned === true || (o.open ?? o.defaultOpen ?? false) }),

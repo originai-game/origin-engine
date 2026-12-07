@@ -144,7 +144,7 @@ export function createPopup(options: PopupOptions) {
         exitSound: modal ? "close" : undefined,
         "data-placement": p,
         class: "pointer-events-auto",
-      } as unknown as Partial<HostProps>;
+      };
     },
     on: {
       pointerEnter: () => { if (options.hover) leaveAt = null; },

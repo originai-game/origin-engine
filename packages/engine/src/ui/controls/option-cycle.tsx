@@ -34,7 +34,7 @@ const MAX_PIPS = 12;
  * for up to twelve options, `Pips` with a `Pip` per option (`on` the
  * chosen one). `Detail` is the chosen option's line, when it has one.
  */
-export const OptionCyclePrimitive = definePrimitive({
+const OptionCyclePrimitive = definePrimitive({
   name: "OptionCycle",
   options: { value: "string", defaultValue: "string", options: "list", disabled: "boolean", onValueChange: "callback" },
   state: (o: OptionCycleOptions) => ({ value: o.value ?? o.defaultValue ?? o.options[0]?.value ?? "", disabled: o.disabled === true }),

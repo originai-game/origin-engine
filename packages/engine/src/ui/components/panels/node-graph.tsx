@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
 import { For, Icon, Line, Show, Text, View, ViewportPrimitive, createMemo, createSignal, packClass, t, type UiEvent, type UiNode, type ViewportValue } from "@origingame/engine/ui";
-import { Button } from "../../controls/button";
+import { Pressable } from "../../controls/pressable";
 import "./node-graph.en.strings.ts";
 
 export interface NodeGraphProps {
@@ -120,8 +120,8 @@ export function NodeGraph(props: NodeGraphProps) {
                 data-hex={n().shape === "hex"}
               >
                 <View class="size-art @max-reflow/node-graph-body:size-icon-art @Layout.content items-center justify-center" onLayout={(e) => { if (e.bounds) body.set(e.bounds.height); }}>
-                  <Button variant="ghost"
-                    class={`relative size-slot p-0 @max-reflow/node-graph-body:size-control @Layout.content items-center justify-center ${packClass("NodeGraph", "node")}`}
+                  <Pressable
+                    class={`relative size-slot p-0 @max-reflow/node-graph-body:size-control @Layout.content flex-row items-center justify-center ${packClass("NodeGraph", "node")}`}
                     label={n().label}
                     valueText={n().state}
                     selected={n().id === props.selected}
@@ -132,7 +132,7 @@ export function NodeGraph(props: NodeGraphProps) {
                       <Line class={`absolute inset-0 size-full ${packClass("NodeGraph", "hex-edge")}`} points={[50, 2, 92, 26, 92, 74, 50, 98, 8, 74, 8, 26]} closed viewBox={[100, 100]} />
                     </Show>
                     <Icon class={`size-icon-xl @max-reflow/node-graph-body:size-icon ${packClass("NodeGraph", "node-icon", n().team ? undefined : "locked")}`} name={n().icon} />
-                  </Button>
+                  </Pressable>
                 </View>
                 <Text class={`self-stretch text-center ${packClass("NodeGraph", "label")} break-words ${packClass("NodeGraph", "caption")}`}>
                   {n().label}
