@@ -1,0 +1,72 @@
+import { file, ref } from "@origingame/engine/author";
+
+export default file.look({
+  // Graphic ink-comic illustration: bold exterior contours, tonal ink lines,
+  // shade-region Ben-Day halftone dots, colour-preserving cross-hatching and
+  // paper tooth over punchy stepped cel contrast.
+  name: "Ink Comic",
+  mood: "high-contrast",
+  MaterialStyle: {
+    toon: true,
+    shadowTint: "#1c1a2e",
+    shadowTintAmount: 0.65,
+    shadowDarkness: 0.35,
+    rimColor: "#fff4d8",
+    rimIntensity: 0.35,
+    rimPower: 3.5,
+    outlineWidth: 2.8,
+    outlineDistance: 10,
+    outlineNearCap: 1.5,
+    outlinePlace: "outside",
+    outlineColor: "#141016",
+  },
+  Stylise: {
+    posterize: 6,
+    posterizeMode: "tone",
+    ink: true,
+    inkThreshold: 0.14,
+    inkWidth: 1.6,
+    inkColor: "#141016",
+    inkDepth: 0.85,
+    halftone: 0.35,
+    halftoneSize: 6,
+    halftoneMode: "ink",
+    halftoneRegion: "shade",
+    halftoneColor: "#141016",
+    hatching: 0.28,
+    hatchingScale: 6,
+    hatchingLevels: 4,
+    hatchingKeepColor: true,
+    hatchingColor: "#1a141c",
+    paintCanvas: ref("@canvas/paper.png"),
+    paintCanvasStrength: 0.22,
+    paintCanvasSpace: "screen",
+  },
+  RenderSettings: {
+    toneMapping: "agx",
+    autoExposure: true,
+    bloom: false,
+  },
+  PostEffects: {
+    ao: false,
+    contrast: 0.18,
+    saturation: 0.12,
+    vignette: true,
+    vignetteIntensity: 0.22,
+  },
+  ArtPalette: {
+    maxColors: 32,
+    rampSteps: 3,
+  },
+  ArtLine: {
+    width: 2.8,
+    color: "#141016",
+    place: "outside",
+    distanceFalloff: 10,
+  },
+  ArtShape: {
+    propFaces: 30000,
+    characterFaces: 35000,
+    normals: "smooth",
+  },
+});

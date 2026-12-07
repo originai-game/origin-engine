@@ -1,11 +1,17 @@
 {
-  "about": "Five optional stylised looks; Realistic is the engine default with no look and is offered by creation.json, not as a preset here. Each style has one plain slug, one preset, a UI pack, an art direction and frame checks. Views select how a look is drawn, never a variant or another style: cartoon covers 2D and cel-shaded 3D, anime covers side-view 2D and cel-shaded 3D, pixel covers side-view and top-down 2D. A game's file.look extends [\"<slug>\"]. No retired slugs or variants are aliases. preview is the engine-rendered 960x540 previews/<slug>.webp relative to knowledge/. look.layers names frame, conform, runtime and authored requirements; support is content when authored art is needed, full when all other layers are implemented, partial otherwise. look.views lists only views the style draws. look.mood is the preset's mood; games may select any of the six base moods. checks and intended are read by the critic; intended describes deliberate traits without naming the style. The descriptions are original, not imitations of games or studios.",
+  "about": "Eleven optional look presets spanning realistic, cinematic, painterly, graphic and retro styles; Lookless Realistic remains the engine default with no look and is offered by creation.json. Each style has one plain slug, one preset, a UI seed pair, an art direction and frame checks. Views select how a look is drawn, never a variant or another style. A game's file.look extends [\"<slug>\"]. No retired slugs or variants are aliases. preview is the engine-rendered 960x540 previews/<slug>.webp relative to knowledge/. look.layers names frame, conform, runtime and authored requirements; support is content when authored art is needed, full when all other layers are implemented, partial otherwise. look.views lists only views the style draws. look.mood is the preset's mood; games may select any of the six base moods. checks and intended are read by the critic; intended describes deliberate traits without naming the style. The descriptions are original, not imitations of games or studios.",
   "categories": {
     "low-poly": "Low-poly",
     "cartoon": "Cartoon",
     "anime": "Anime",
     "pixel": "Pixel",
-    "neon": "Neon"
+    "neon": "Neon",
+    "realistic-outdoor": "Realistic Outdoor",
+    "realistic-indoor": "Realistic Indoor",
+    "cinematic": "Cinematic",
+    "watercolor": "Watercolor",
+    "ink-comic": "Ink Comic",
+    "retro-handheld": "Retro Handheld"
   },
   "artBibleTemplate": "Art bible for {title}. Premise: {premise}. Camera: {camera}; platform and display size: {platform}. Style: {name} ({descriptor}) Direction: {direction} Palette: {palette}. Asset specs: {assets}. UI: project.ts's ui, not the look: og create writes the style's seed colours there, and the game may state other seeds or its own recipe; the look never changes the UI. Avoid: {avoid}. Proof: og-project.json selects the game's look as {look}, extending \"{slug}\"; capture the title, play and results screens with og run in the selected view and check each against: {checks}. Every later asset is made inside this bible; a request for one asset never redesigns the style.",
   "styles": [
@@ -142,6 +148,150 @@
       "palette": {"size": "black plus 2 to 4 saturated hues", "rules": "One meaning per hue; white only at the hottest tiny centres."},
       "assets": {"logicalResolution": "native output", "spriteScale": "line widths 1 to 3 px", "faceBudget": "line geometry", "outlinePx": "the line is the shape", "textureDensity": "none (emissive colour)"},
       "artBible": {"direction": "Luminous lines on black, grids for space, controlled particle accents and bloom that never obscures the line work.", "avoid": ["filled shaded surfaces", "grey backgrounds", "too many hues", "halos hiding the silhouette"]}
+    },
+    {
+      "slug": "realistic-outdoor",
+      "name": "Realistic Outdoor",
+      "category": "realistic-outdoor",
+      "descriptor": "Physically-based daylight and golden-hour outdoor PBR with atmospheric scattering, soft aerial mist, contact shadows and crisp AgX filmic tone mapping.",
+      "preview": "previews/realistic-outdoor.webp",
+      "checks": [
+        "Materials respond physically to direct sun and sky ambient without clipped highlights or crushed shadows.",
+        "Distant terrain and silhouettes soften naturally into atmospheric haze while foreground foliage and architecture stay crisp.",
+        "Contact shadows and GTAO anchor props and foliage cleanly to the terrain with no floating bases."
+      ],
+      "intended": "Natural golden-hour warmth, atmospheric depth haze and subtle AgX highlight roll-off are the style, not low contrast or washed-out distant textures.",
+      "premise": {"genre": "open-world, adventure, racing, survival, shooter", "mood": "expansive, grounded, sunlit", "era": "contemporary", "audience": "general and core players"},
+      "look": {
+        "preset": "templates/looks/realistic-outdoor.ts", "presetReady": true, "support": "full",
+        "layers": ["frame", "conform"], "profiles": ["3d"],
+        "views": ["isometric-2.5d", "third-person-3d", "first-person-3d"], "mood": "warm",
+        "primitives": ["Sky", "Fog", "RenderSettings.toneMapping", "RenderSettings.contactShadows", "RenderSettings.screenSpaceGi", "PostEffects.ao"], "missing": []
+      },
+      "uiSeeds": { "primary": "#d48a3c", "accent": "#3b82a6", "neutral": "#5a5c54" },
+      "palette": {"size": "natural full-spectrum PBR", "rules": "Physically plausible albedos (0.04 to 0.85 linear), warm sunlit highlights and cool sky-filled shadows."},
+      "assets": {"logicalResolution": "native output", "spriteScale": "real-world metres", "faceBudget": "props up to 40000 triangles, characters up to 60000", "outlinePx": "0", "textureDensity": "256 texels/m, up to 2048 px PBR maps"},
+      "artBible": {"direction": "Grounded outdoor realism anchored in physical sky light, natural surface roughness variation, soft contact shadows and crisp atmospheric depth.", "avoid": ["oversaturated cartoon albedos", "pure black shadows", "plastic uniform roughness", "artificial outlines"]}
+    },
+    {
+      "slug": "realistic-indoor",
+      "name": "Realistic Indoor",
+      "category": "realistic-indoor",
+      "descriptor": "Balanced architectural interior PBR with warm bounced GI mood, clean specular reflections, grounded contact occlusion and gentle highlight bloom.",
+      "preview": "previews/realistic-indoor.webp",
+      "checks": [
+        "Interior surfaces show readable bounced indirect illumination in shadowed corners with zero crushed black voids.",
+        "Metals, polished floors and glazed materials show clean specular reflections matching their roughness.",
+        "Exposure stays balanced between bright window shafts and warm practical lamps without blowing out nearby walls."
+      ],
+      "intended": "Controlled interior exposure, warm bounced fill light and crisp material specular contrast are the style, not flat ambient lighting or dimmed highlights.",
+      "premise": {"genre": "adventure, RPG, puzzle, shooter, interactive-film", "mood": "intimate, tactile, atmospheric", "era": "contemporary or architectural", "audience": "general and core players"},
+      "look": {
+        "preset": "templates/looks/realistic-indoor.ts", "presetReady": true, "support": "full",
+        "layers": ["frame", "conform"], "profiles": ["3d"],
+        "views": ["isometric-2.5d", "third-person-3d", "first-person-3d"], "mood": "warm",
+        "primitives": ["RenderSettings.bakedLighting", "RenderSettings.autoExposure", "PostEffects.ssr", "PostEffects.ao", "Environment"], "missing": []
+      },
+      "uiSeeds": { "primary": "#c4944e", "accent": "#6a8ea8", "neutral": "#4c4640" },
+      "palette": {"size": "natural full-spectrum PBR", "rules": "Warm architectural neutrals, calibrated wood/stone/metal roughness and focused practical light accents."},
+      "assets": {"logicalResolution": "native output", "spriteScale": "real-world architectural scale", "faceBudget": "props up to 50000 triangles, characters up to 60000", "outlinePx": "0", "textureDensity": "512 texels/m, up to 2048 px PBR maps"},
+      "artBible": {"direction": "Tactile interior realism driven by motivated light sources, rich indirect bounce, clear material roughness separation and disciplined interior exposure.", "avoid": ["unmotivated flat fill light", "light leaks through closed walls", "noisy blown-out bloom", "overly matte metals"]}
+    },
+    {
+      "slug": "cinematic",
+      "name": "Cinematic",
+      "category": "cinematic",
+      "descriptor": "Anamorphic filmic realism with ACES wide-contrast roll-off, cool shadow / warm highlight separation, shallow depth of field, subtle vignette and fine film grain.",
+      "preview": "previews/cinematic.webp",
+      "checks": [
+        "Key subjects separate cleanly from deep cool-tinted shadows with warm specular rim highlights.",
+        "ACES highlight roll-off and restrained bloom preserve detail in bright practical lights and skies.",
+        "Subtle depth of field, vignette and film grain guide focus toward the subject without obscuring readable gameplay silhouettes."
+      ],
+      "intended": "High dynamic contrast, cool-shadow/warm-highlight colour balance, subtle lens vignette and fine film grain are deliberate filmic traits, not noise or crushed detail.",
+      "premise": {"genre": "interactive-film, shooter, adventure, RPG, racing", "mood": "dramatic, intense, moody", "era": "contemporary cinema", "audience": "core and narrative players"},
+      "look": {
+        "preset": "templates/looks/cinematic.ts", "presetReady": true, "support": "full",
+        "layers": ["frame", "conform"], "profiles": ["3d"],
+        "views": ["third-person-3d", "first-person-3d", "isometric-2.5d"], "mood": "high-contrast",
+        "primitives": ["RenderSettings.toneMapping", "RenderSettings.bloom", "PostEffects.depthOfField", "PostEffects.vignette", "PostEffects.filmGrain", "PostEffects.chromaticAberration"], "missing": []
+      },
+      "uiSeeds": { "primary": "#e09f3e", "accent": "#387898", "neutral": "#2b303a" },
+      "palette": {"size": "cinematic full-spectrum PBR", "rules": "Restrained midtone saturation, cool deep shadows and warm amber key/highlight accents."},
+      "assets": {"logicalResolution": "native output", "spriteScale": "real-world metres", "faceBudget": "props up to 60000 triangles, characters up to 80000", "outlinePx": "0", "textureDensity": "512 texels/m, up to 2048 px PBR maps"},
+      "artBible": {"direction": "Feature-film staging with motivated key/rim separation, disciplined ACES contrast, gentle optical imperfections and tactile surface micro-detail.", "avoid": ["flat even illumination", "heavy neon oversaturation", "excessive blur hiding gameplay targets", "hard cartoon outlines"]}
+    },
+    {
+      "slug": "watercolor",
+      "name": "Watercolor",
+      "category": "watercolor",
+      "descriptor": "Soft painterly watercolour washes with anisotropic brush strokes, pooled pigment edges, cold-press paper granulation and warm atmospheric dilution.",
+      "preview": "previews/watercolor.webp",
+      "checks": [
+        "Broad regions read as luminous layered washes with subtle pigment pooling along colour boundaries.",
+        "Cold-press paper grain clings naturally to forms in object space without swimming across the frame.",
+        "Shadows lift gently toward warm paper tones instead of falling into muddy black."
+      ],
+      "intended": "Soft painterly brush clusters, slightly wavering edges, pooled pigment rims and visible cold-press paper texture are the style, not blur, compression artefacts or noise.",
+      "premise": {"genre": "adventure, RPG, puzzle, interactive-film, open-world", "mood": "lyrical, warm, storybook", "era": "hand-painted illustration", "audience": "all ages and art-driven players"},
+      "look": {
+        "preset": "templates/looks/watercolor.ts", "presetReady": true, "support": "full",
+        "layers": ["frame", "conform"], "profiles": ["2d", "3d"],
+        "views": ["side-2d", "top-down-2d", "isometric-2.5d", "third-person-3d", "first-person-3d"], "mood": "soft",
+        "primitives": ["Stylise.paintRadius", "Stylise.paintCanvas", "Stylise.watercolorEdgeDarkening", "Stylise.watercolorGranulation", "Stylise.watercolorDilution", "Stylise.paintCanvasSpace"], "missing": []
+      },
+      "uiSeeds": { "primary": "#c96f53", "accent": "#4d8b8c", "neutral": "#8c7f70" },
+      "palette": {"size": "24 to 48 colours", "rules": "Luminous midtones, warm cream paper highlights, translucent tinted shadows and restrained dark accents."},
+      "assets": {"logicalResolution": "native output", "spriteScale": "painterly illustration", "faceBudget": "props up to 25000 triangles, characters up to 30000", "outlinePx": "0 (pigment edge rims)", "textureDensity": "128 texels/m, soft painted colour maps"},
+      "artBible": {"direction": "Hand-painted watercolour illustration where pigment pools at wash edges, cold-press paper breathes through bright tones and dark shadows stay airy and warm.", "avoid": ["harsh black outlines", "photographic pore detail", "metallic chrome glare", "hard pixel edges"]}
+    },
+    {
+      "slug": "ink-comic",
+      "name": "Ink Comic",
+      "category": "ink-comic",
+      "descriptor": "Bold graphic-novel ink contours, punchy stepped cel contrast, shade-region Ben-Day halftone dots and colour-preserving cross-hatching on printed paper tooth.",
+      "preview": "previews/ink-comic.webp",
+      "checks": [
+        "Silhouettes and major tonal breaks carry bold, confident dark ink lines without muddying interior colours.",
+        "Shadow areas show crisp stepped cel bands accented by Ben-Day halftone dots and cross-hatching.",
+        "High-contrast key and rim separation keeps combatants and foreground props immediately legible."
+      ],
+      "intended": "Heavy black ink outlines, shadow halftone dots, cross-hatched shading and stepped posterised fills are deliberate graphic-novel conventions, not aliasing or print banding.",
+      "premise": {"genre": "action-platformer, arena, shooter, RPG, adventure", "mood": "punchy, bold, heroic", "era": "graphic novel and comic print", "audience": "general and action players"},
+      "look": {
+        "preset": "templates/looks/ink-comic.ts", "presetReady": true, "support": "full",
+        "layers": ["frame", "conform"], "profiles": ["2d", "3d"],
+        "views": ["side-2d", "top-down-2d", "isometric-2.5d", "third-person-3d", "first-person-3d"], "mood": "high-contrast",
+        "primitives": ["MaterialStyle.toon", "MaterialStyle.outlineWidth", "Stylise.ink", "Stylise.halftone", "Stylise.hatching", "Stylise.paintCanvas"], "missing": []
+      },
+      "uiSeeds": { "primary": "#e03c31", "accent": "#f2c12e", "neutral": "#1d1a24" },
+      "palette": {"size": "16 to 32 colours", "rules": "Deep ink shadows, bold primary accents, crisp warm rim highlights and toned paper whites."},
+      "assets": {"logicalResolution": "native output", "spriteScale": "bold comic silhouettes", "faceBudget": "props up to 30000 triangles, characters up to 35000", "outlinePx": "2.8 ink exterior + tonal crease lines", "textureDensity": "clean graphic fills, minimal noisy grain"},
+      "artBible": {"direction": "Punchy graphic-novel artwork combining bold ink linework, deep cel shadow shapes, Ben-Day halftone shadows and subtle printed paper grain.", "avoid": ["soft airbrushed gradients", "photographic noise", "washed-out low contrast", "thin barely visible lines"]}
+    },
+    {
+      "slug": "retro-handheld",
+      "name": "Retro Handheld",
+      "category": "retro-handheld",
+      "descriptor": "Crisp 180-line low-resolution handheld pixel grid quantised to a strict four-tone portable palette through ordered Bayer 4x4 dithering.",
+      "preview": "previews/retro-handheld.webp",
+      "checks": [
+        "Every pixel resolves strictly to the four-tone handheld palette with crisp ordered Bayer dithering between steps.",
+        "Sprites, tiles and camera motion snap cleanly to the 180-line logical pixel grid with zero anti-aliasing.",
+        "Foreground actors separate cleanly from background tiles by value contrast despite the limited palette."
+      ],
+      "intended": "Strict four-colour quantisation, visible ordered Bayer dithering and chunky low-resolution pixels are the style, not colour banding, posterisation errors or low-res bugs.",
+      "premise": {"genre": "action-platformer, rpg, puzzle-match, roguelike-card, runner", "mood": "nostalgic, crisp, portable", "era": "early 1990s portable handhelds", "audience": "retro and indie players"},
+      "look": {
+        "preset": "templates/looks/retro-handheld.ts", "presetReady": true, "support": "full",
+        "layers": ["frame", "conform", "runtime"], "profiles": ["2d"],
+        "views": ["side-2d", "top-down-2d"], "mood": "soft",
+        "primitives": ["Stylise.pixelHeight", "Stylise.palette", "Stylise.dither", "ArtPalette.strict", "Antialias off"], "missing": []
+      },
+      "uiSeeds": { "primary": "#3d6234", "accent": "#84a440", "neutral": "#14261b" },
+      "palette": {"size": "4 colours (handheld4 ramp)", "rules": "Strict four-tone value ramp from deep ink to lit LCD screen; ordered Bayer dithering for intermediate tones."},
+      "assets": {"logicalResolution": "320 x 180", "spriteScale": "16 x 16 tiles, 16 to 32 px characters", "faceBudget": "none (2D)", "outlinePx": "1 dark logical pixel inside", "textureDensity": "1 texel per logical pixel"},
+      "artBible": {"direction": "Authentic pocket-handheld pixel craft built on four clear value steps, clean 16x16 tile grammar, bold silhouettes and ordered dithering.", "avoid": ["anti-aliasing", "smooth gradients", "off-palette hues", "mixed pixel scales"]}
     }
   ]
 }

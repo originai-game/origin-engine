@@ -561,6 +561,8 @@ pub struct ParticleEmitter {
     /// Linear tint multiplied with the colour curve and the texture; above 1
     /// is emissive (blooms).
     pub color: [f32; 4],
+    /// Optional semantic Look / Mood colour binding; when set, resolves into `color`.
+    pub color_source: Option<crate::ColorSource>,
     pub rotation_degrees: [f32; 2],
     pub angular_velocity_degrees: [f32; 2],
     /// Acceleration in the simulation space (units per second²).
@@ -689,6 +691,7 @@ impl Default for ParticleEmitter {
             color_over_life: ColorCurve::default(),
             random_color_over_life: None,
             color: [1.0; 4],
+            color_source: None,
             rotation_degrees: [0.0, 0.0],
             angular_velocity_degrees: [0.0, 0.0],
             gravity: Vec3::new(0.0, -2.0, 0.0),

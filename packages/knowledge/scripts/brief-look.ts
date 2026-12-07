@@ -11,6 +11,21 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 /** The package root: packages/knowledge, or the engine package's knowledge/. */
 const PKG = join(HERE, "..");
 
+/** Built-in look preset slugs synced with `templates/looks/` and `looks/catalogue.json`. */
+export const BUILTIN_LOOK_SLUGS = [
+  "anime",
+  "cartoon",
+  "cinematic",
+  "ink-comic",
+  "low-poly",
+  "neon",
+  "pixel",
+  "realistic-indoor",
+  "realistic-outdoor",
+  "retro-handheld",
+  "watercolor",
+] as const;
+
 /**
  * The profile a creation form draws in (project.ts's `create.form`):
  * `2d` is the 2D profile; `2.5d`, `3d` or no form the 3D one.

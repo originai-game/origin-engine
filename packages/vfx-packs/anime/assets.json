@@ -1,0 +1,340 @@
+{
+  "engine": {
+    "version": "0.1.1"
+  },
+  "files": [
+    {
+      "path": "content/hit.ts",
+      "sha256": "493b3c3e9b863ad0694910504513cf0bafe0c3329a0346b326f7ad5dcaf19703",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/hit-heavy.ts",
+      "sha256": "8d897081e895d44dcdad3e54ce063c1beeb2aae3d79287fc4ae2ec854e84e9a6",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/slash.ts",
+      "sha256": "a109d030a7961b102a686338ec046854e583760ec8c37767ad1e00cf26ee0075",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/explosion.ts",
+      "sha256": "c49389dbe44f96f93bed40815e03c1f1ae45b52e7b6b9d01513470f5aa93c776",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/fire.ts",
+      "sha256": "61a7b1ad771fcbb868c5e82661ebcb3e73c49274aeba727564632d89dd12b709",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/smoke.ts",
+      "sha256": "cbe1d053733890d25016bd1567779903c122da910d80fe9dc54b53f8740da317",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/dust.ts",
+      "sha256": "e62873c17b6231be4a6ab8d38dede430c9ba9cc62ed6ab490d7cd858f2d2f738",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/dash.ts",
+      "sha256": "bc1d6dfa69de0b30708e65e5c7ee709cbb190ae1a56f1b9b87499ac2c06f2206",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/magic.ts",
+      "sha256": "55fce6299ac28cb33b1d8402a995d4a2167db0c45bc50ade0ab50b7f465046c0",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/beam.ts",
+      "sha256": "47021497c5551b039e02ab7e4ab44a8f7599eb4dd8020d75dfd3ee7e12873895",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/lightning.ts",
+      "sha256": "3c7ae42908881be1ec2b1d26a43a512e6c3943b42fa224566f5c9e169f00328d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/shield.ts",
+      "sha256": "7aa0097042fe2d6673ba2b09cbefb3302ebd47a3b5cc9fd1b7111ddcc20aaaad",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/heal.ts",
+      "sha256": "3c68303df556ba44c9b84f8ab1b44bd200e64ce977619a301e89d022055a415d",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    },
+    {
+      "path": "content/pickup.ts",
+      "sha256": "e99bd1ebbd0b22253de8c5424a20884f675bfb08e6a695ae07ac48e65173693c",
+      "licence": "MIT",
+      "source": {
+        "url": "https://github.com/originai-game/origin-engine"
+      },
+      "credit": "Origin Engine",
+      "derived": "Original anime VFX starter pack recipe for the engine vfx2d renderer."
+    }
+  ],
+  "effects": [
+    {
+      "path": "content/hit.ts",
+      "type": "vfx2d",
+      "title": "Impact Spark",
+      "loop": false,
+      "durationSeconds": 0.556,
+      "impact": true,
+      "category": "hit-spark",
+      "keywords": [
+        "anime",
+        "hit-spark"
+      ]
+    },
+    {
+      "path": "content/hit-heavy.ts",
+      "type": "vfx2d",
+      "title": "Critical Impact",
+      "loop": false,
+      "durationSeconds": 0.667,
+      "impact": true,
+      "category": "hit-spark",
+      "keywords": [
+        "anime",
+        "hit-spark"
+      ]
+    },
+    {
+      "path": "content/slash.ts",
+      "type": "vfx2d",
+      "title": "Blade Slash",
+      "loop": false,
+      "durationSeconds": 0.5,
+      "impact": true,
+      "category": "slash",
+      "keywords": [
+        "anime",
+        "slash"
+      ]
+    },
+    {
+      "path": "content/explosion.ts",
+      "type": "vfx2d",
+      "title": "Blast",
+      "loop": false,
+      "durationSeconds": 1.0,
+      "impact": true,
+      "category": "explosion",
+      "keywords": [
+        "anime",
+        "explosion"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/fire.ts",
+      "type": "vfx2d",
+      "title": "Flame Loop",
+      "loop": true,
+      "durationSeconds": 1.0,
+      "impact": true,
+      "category": "fire",
+      "keywords": [
+        "anime",
+        "fire"
+      ],
+      "element": "fire"
+    },
+    {
+      "path": "content/smoke.ts",
+      "type": "vfx2d",
+      "title": "Smoke Puff",
+      "loop": false,
+      "durationSeconds": 1.0,
+      "impact": true,
+      "category": "smoke",
+      "keywords": [
+        "anime",
+        "smoke"
+      ]
+    },
+    {
+      "path": "content/dust.ts",
+      "type": "vfx2d",
+      "title": "Step Dust",
+      "loop": false,
+      "durationSeconds": 0.625,
+      "impact": true,
+      "category": "movement",
+      "keywords": [
+        "anime",
+        "movement"
+      ],
+      "element": "earth"
+    },
+    {
+      "path": "content/dash.ts",
+      "type": "vfx2d",
+      "title": "Dash Burst",
+      "loop": false,
+      "durationSeconds": 0.556,
+      "impact": true,
+      "category": "movement",
+      "keywords": [
+        "anime",
+        "movement"
+      ],
+      "element": "wind"
+    },
+    {
+      "path": "content/magic.ts",
+      "type": "vfx2d",
+      "title": "Arcane Burst",
+      "loop": false,
+      "durationSeconds": 0.875,
+      "impact": true,
+      "category": "magic-impact",
+      "keywords": [
+        "anime",
+        "magic-impact"
+      ],
+      "element": "arcane"
+    },
+    {
+      "path": "content/beam.ts",
+      "type": "vfx2d",
+      "title": "Energy Beam",
+      "loop": true,
+      "durationSeconds": 0.571,
+      "impact": true,
+      "category": "beam",
+      "keywords": [
+        "anime",
+        "beam"
+      ],
+      "element": "lightning"
+    },
+    {
+      "path": "content/lightning.ts",
+      "type": "vfx2d",
+      "title": "Arc Discharge",
+      "loop": false,
+      "durationSeconds": 0.556,
+      "impact": true,
+      "category": "magic-impact",
+      "keywords": [
+        "anime",
+        "magic-impact"
+      ],
+      "element": "lightning"
+    },
+    {
+      "path": "content/shield.ts",
+      "type": "vfx2d",
+      "title": "Barrier Field",
+      "loop": true,
+      "durationSeconds": 1.0,
+      "impact": true,
+      "category": "shield",
+      "keywords": [
+        "anime",
+        "shield"
+      ],
+      "element": "arcane"
+    },
+    {
+      "path": "content/heal.ts",
+      "type": "vfx2d",
+      "title": "Recovery Aura",
+      "loop": false,
+      "durationSeconds": 1.067,
+      "impact": true,
+      "category": "heal",
+      "keywords": [
+        "anime",
+        "heal"
+      ],
+      "element": "nature"
+    },
+    {
+      "path": "content/pickup.ts",
+      "type": "vfx2d",
+      "title": "Reward Sparkle",
+      "loop": false,
+      "durationSeconds": 0.667,
+      "impact": true,
+      "category": "pickup",
+      "keywords": [
+        "anime",
+        "pickup"
+      ]
+    }
+  ]
+}

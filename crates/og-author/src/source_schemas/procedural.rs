@@ -697,6 +697,78 @@ input! {
 input! {
     FresnelInput { power: f32, strength: Option<f32>, invert: Option<bool> }
 }
+/// Explicit linear RGBA literal or semantic Look / Mood colour inheritance.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(untagged)]
+pub enum ColorInput {
+    Rgba([f32; 4]),
+    Source(ColorSourceInput),
+}
+
+/// Semantic VFX colour binding inherited from the active Look / Mood palette.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ColorSourceInput {
+    Literal {
+        rgba: [f32; 4],
+    },
+    LookOutline {
+        #[schemars(range(min = 0, max = 1))]
+        alpha: Option<f32>,
+    },
+    LookAccent {
+        index: Option<u8>,
+        #[schemars(range(min = 0, max = 1))]
+        alpha: Option<f32>,
+    },
+    MoodTinted {
+        base: [f32; 4],
+        #[serde(rename = "moodWeight")]
+        #[schemars(range(min = 0, max = 1))]
+        mood_weight: f32,
+    },
+}
+
+impl ColorInput {
+    /// Converts into an optional semantic [`og_render_data::ColorSource`] (None for plain literals).
+    pub fn source(&self) -> Option<og_render_data::ColorSource> {
+        match self {
+            ColorInput::Rgba(_) => None,
+            ColorInput::Source(src) => Some(match *src {
+                ColorSourceInput::Literal { rgba } => og_render_data::ColorSource::Literal { rgba },
+                ColorSourceInput::LookOutline { alpha } => {
+                    og_render_data::ColorSource::LookOutline {
+                        alpha: alpha.unwrap_or(1.0),
+                    }
+                }
+                ColorSourceInput::LookAccent { index, alpha } => {
+                    og_render_data::ColorSource::LookAccent {
+                        index: index.unwrap_or(0),
+                        alpha: alpha.unwrap_or(1.0),
+                    }
+                }
+                ColorSourceInput::MoodTinted { base, mood_weight } => {
+                    og_render_data::ColorSource::MoodTinted { base, mood_weight }
+                }
+            }),
+        }
+    }
+
+    /// Resolves to concrete linear RGBA using the default Look / Mood context.
+    pub fn resolve_default(&self) -> Result<[f32; 4], String> {
+        match self {
+            ColorInput::Rgba(rgba) => Ok(*rgba),
+            ColorInput::Source(_) => {
+                let src = self.source().unwrap();
+                src.validate()?;
+                Ok(src.resolve(&og_render_data::LookColorContext::default()))
+            }
+        }
+    }
+}
+
 input! {
     /// Effect material input, not text containing another author language.
     EffectInput {
@@ -714,7 +786,7 @@ input! {
         fresnel: Option<FresnelInput>,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         soft_depth: Option<f32>,
-        color: Option<[f32; 4]>,
+        color: Option<ColorInput>,
         intensity: Option<EffectValue>,
         alpha: Option<EffectValue>,
         offset_u: Option<EffectValue>,
@@ -770,7 +842,7 @@ input! {
         size_over_life: Option<Curve>,
         color_over_life: Option<ColorCurve>,
         random_color_over_life: Option<ColorCurve>,
-        color: Option<[f32; 4]>,
+        color: Option<ColorInput>,
         #[schemars(extend("x-og-unit" = "degrees"))]
         rotation: Option<[f32; 2]>,
         #[schemars(extend("x-og-unit" = "degrees/s"))]
@@ -1052,7 +1124,7 @@ pub enum VfxNode {
         scale: Option<EffectValue>,
         #[schemars(extend("x-og-unit" = "degrees/s"))]
         spin: Option<[f32; 3]>,
-        color: Option<[f32; 4]>,
+        color: Option<ColorInput>,
         look: Option<FxLookInput>,
         face_camera: Option<bool>,
         stretch: Option<String>,
@@ -1065,7 +1137,7 @@ pub enum VfxNode {
         width: Option<[f32; 2]>,
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         lifetime: Option<f32>,
-        color: Option<[f32; 4]>,
+        color: Option<ColorInput>,
         /// Radius in metres and turns per second about local Y.
         orbit: Option<[f32; 2]>,
         #[schemars(extend("x-og-unit" = "m/s"))]
@@ -1078,7 +1150,7 @@ pub enum VfxNode {
         to: Option<[f32; 3]>,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         width: Option<f32>,
-        color: Option<[f32; 4]>,
+        color: Option<ColorInput>,
         #[schemars(range(min = 1, max = 256))]
         segments: Option<u32>,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
@@ -1098,7 +1170,7 @@ pub enum VfxNode {
         size: Option<[f32; 3]>,
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         fade: Option<f32>,
-        color: Option<[f32; 4]>,
+        color: Option<ColorInput>,
         /// Omitted means a solid-colour decal.
         #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
         texture: Option<ContentRef>,
@@ -1126,7 +1198,7 @@ pub enum VfxNode {
     },
     Glow {
         size: Option<EffectValue>,
-        color: Option<[f32; 4]>,
+        color: Option<ColorInput>,
         stretch: Option<String>,
     },
     Shake {
@@ -1147,7 +1219,7 @@ pub enum VfxNode {
         asset: ContentRef,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         size: Option<f32>,
-        color: Option<[f32; 4]>,
+        color: Option<ColorInput>,
         /// alpha (the default) lays the drawing over the scene in the colours it was drawn in, outside exposure, bloom, fog and the tone curve; additive adds it as light, exposed and tone mapped with the scene.
         blend: Option<SpriteBlend>,
     },

@@ -1,11 +1,15 @@
 //! Native composed effects and deterministic timeline playback.
 
+pub mod compact;
 mod cooked;
 mod play;
 
+pub use compact::{
+    compact_f32, from_compact_json, to_compact_json, to_compact_json_minified, to_compact_value,
+};
 pub use play::{VfxCue, VfxDraw, VfxDrawKind, VfxInstance, element_id, hue_rotated, random};
 
-use og_render_data::{EffectValue, FxLook};
+use og_render_data::{ColorSource, EffectValue, FxLook, LookColorContext};
 
 /// The event an `impact` line sends.
 pub const IMPACT: &str = "impact";
@@ -68,6 +72,8 @@ pub struct VfxElement {
     /// The param that multiplies its length (`stretch`): a mesh's or a
     /// glow's along its y, a beam's `to`.
     pub stretch: Option<usize>,
+    /// Optional semantic Look / Mood colour binding resolved into the element's colour.
+    pub color_source: Option<ColorSource>,
     pub kind: VfxKind,
 }
 
@@ -256,5 +262,36 @@ impl Vfx {
             }
         }
         r
+    }
+
+    /// Resolves any element `color_source` bindings against the active Look / Mood context.
+    pub fn resolve_colors(&mut self, ctx: &LookColorContext) {
+        for el in &mut self.elements {
+            let Some(src) = el.color_source else {
+                continue;
+            };
+            let rgba = src.resolve(ctx);
+            let rgb = [rgba[0], rgba[1], rgba[2]];
+            match &mut el.kind {
+                VfxKind::Mesh { color, .. }
+                | VfxKind::Trail { color, .. }
+                | VfxKind::Beam { color, .. }
+                | VfxKind::Decal { color, .. }
+                | VfxKind::Glow { color, .. }
+                | VfxKind::Flipbook { color, .. } => *color = rgba,
+                VfxKind::Light { color, .. } => *color = rgb,
+                VfxKind::Emitter { .. } | VfxKind::Shake { .. } | VfxKind::Sound { .. } => {}
+            }
+        }
+    }
+
+    /// Serializes this effect as compact pretty JSON omitting default fields and float noise.
+    pub fn to_compact_json(&self) -> Result<String, serde_json::Error> {
+        compact::to_compact_json(self)
+    }
+
+    /// Parses compact JSON produced by [`Vfx::to_compact_json`].
+    pub fn from_compact_json(text: &str) -> Result<Self, String> {
+        compact::from_compact_json(text)
     }
 }

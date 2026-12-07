@@ -139,8 +139,9 @@ impl EffectInput {
         if let Some(v) = self.soft_depth {
             m.soft_depth = v;
         }
-        if let Some(v) = self.color {
-            m.color = v;
+        if let Some(v) = &self.color {
+            m.color = v.resolve_default()?;
+            m.color_source = v.source();
         }
         if let Some(v) = &self.intensity {
             m.intensity = value(v)?;
@@ -230,10 +231,14 @@ impl ParticlesInput {
         set!(max_particles => max_particles, spread => spread_degrees, rate => rate,
             rate_over_distance => rate_over_distance, duration => duration, looping => looping,
             prewarm => prewarm, pivot => pivot, lifetime => lifetime, speed => speed,
-            size => size, color => color, rotation => rotation_degrees,
+            size => size, rotation => rotation_degrees,
             angular_velocity => angular_velocity_degrees, drag => drag, wind => wind,
             force_fields => force_fields, soft_distance => soft_distance, round => round,
             inherit_velocity => inherit_velocity);
+        if let Some(v) = &self.color {
+            em.color = v.resolve_default()?;
+            em.color_source = v.source();
+        }
         if let Some(v) = self.gravity {
             em.gravity = v.into();
         }
@@ -520,6 +525,16 @@ impl VfxInput {
             use VfxNode as N;
             use native::VfxKind as K;
             let mut stretch = None;
+            let mut color_source = None;
+            let mut resolve_color = |c: &Option<ColorInput>| -> Result<[f32; 4], String> {
+                match c {
+                    None => Ok([1.0; 4]),
+                    Some(v) => {
+                        color_source = v.source();
+                        v.resolve_default()
+                    }
+                }
+            };
             let kind = match &input.node {
                 N::Emitter { asset, seed } => K::Emitter {
                     id: asset.id.clone(),
@@ -558,7 +573,7 @@ impl VfxInput {
                             .transpose()?
                             .unwrap_or(render::EffectValue::Constant(1.0)),
                         spin: spin.unwrap_or([0.0; 3]).into(),
-                        color: color.unwrap_or([1.0; 4]),
+                        color: resolve_color(color)?,
                         look: look
                             .as_ref()
                             .map_or(render::FxLook::EMISSIVE, FxLookInput::native),
@@ -576,7 +591,7 @@ impl VfxInput {
                     effect: effect.as_ref().map(|r| r.id.clone()),
                     width: width.unwrap_or([0.2, 0.0]),
                     lifetime: lifetime.unwrap_or(0.4),
-                    color: color.unwrap_or([1.0; 4]),
+                    color: resolve_color(color)?,
                     orbit: orbit.unwrap_or([0.0; 2]),
                     rise: rise.unwrap_or(0.0),
                 },
@@ -594,7 +609,7 @@ impl VfxInput {
                         effect: effect.as_ref().map(|r| r.id.clone()),
                         to: to.unwrap_or([0.0, 1.0, 0.0]).into(),
                         width: width.unwrap_or(0.2),
-                        color: color.unwrap_or([1.0; 4]),
+                        color: resolve_color(color)?,
                         segments: segments.unwrap_or(1),
                         jitter: jitter.unwrap_or(0.0),
                     }
@@ -630,7 +645,7 @@ impl VfxInput {
                     uv: uv.unwrap_or([0.0, 0.0, 1.0, 1.0]),
                     size: size.unwrap_or([1.0; 3]).into(),
                     fade: fade.unwrap_or(0.0),
-                    color: color.unwrap_or([1.0; 4]),
+                    color: resolve_color(color)?,
                     texture: texture.as_ref().map(|r| r.id.clone()),
                     normal: normal.as_ref().map(|r| r.id.clone()),
                     normal_scale: normal_scale.unwrap_or(1.0),
@@ -653,7 +668,7 @@ impl VfxInput {
                             .map(value)
                             .transpose()?
                             .unwrap_or(render::EffectValue::Constant(1.0)),
-                        color: color.unwrap_or([1.0; 4]),
+                        color: resolve_color(color)?,
                     }
                 }
                 N::Shake { trauma } => K::Shake {
@@ -676,7 +691,7 @@ impl VfxInput {
                 } => K::Flipbook {
                     id: asset.id.clone(),
                     size: size.unwrap_or(1.0),
-                    color: color.unwrap_or([1.0; 4]),
+                    color: resolve_color(color)?,
                     look: match blend {
                         Some(SpriteBlend::Additive) => render::FxLook::EMISSIVE,
                         _ => render::FxLook::Emissive {
@@ -722,6 +737,7 @@ impl VfxInput {
                 when: parameter(&input.when)?,
                 amount: parameter(&input.amount)?,
                 stretch,
+                color_source,
                 kind,
             });
         }

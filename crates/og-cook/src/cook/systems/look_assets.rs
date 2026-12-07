@@ -11,6 +11,14 @@ pub const PRESETS: &[(&str, &str)] = &[
         include_str!("../../../../../templates/looks/cartoon.ts"),
     ),
     (
+        "cinematic",
+        include_str!("../../../../../templates/looks/cinematic.ts"),
+    ),
+    (
+        "ink-comic",
+        include_str!("../../../../../templates/looks/ink-comic.ts"),
+    ),
+    (
         "low-poly",
         include_str!("../../../../../templates/looks/low-poly.ts"),
     ),
@@ -21,6 +29,22 @@ pub const PRESETS: &[(&str, &str)] = &[
     (
         "pixel",
         include_str!("../../../../../templates/looks/pixel.ts"),
+    ),
+    (
+        "realistic-indoor",
+        include_str!("../../../../../templates/looks/realistic-indoor.ts"),
+    ),
+    (
+        "realistic-outdoor",
+        include_str!("../../../../../templates/looks/realistic-outdoor.ts"),
+    ),
+    (
+        "retro-handheld",
+        include_str!("../../../../../templates/looks/retro-handheld.ts"),
+    ),
+    (
+        "watercolor",
+        include_str!("../../../../../templates/looks/watercolor.ts"),
     ),
 ];
 

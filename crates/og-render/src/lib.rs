@@ -369,8 +369,8 @@ pub use lines::{LineLayer, LineMode, Lines, wire_edges};
 pub use material::{PhysicalExtensions, Side, StandardMaterial, UvTransform};
 pub use metaballs::{FIELDS, MAX_FLUIDS, Metaballs};
 pub use og_render_data::{
-    FrameTelemetry, FrameTelemetryParams, FxBlend, FxLook, GpuTelemetryHeader, LumaPercentiles,
-    PassTimingFact,
+    ColorSource, FrameTelemetry, FrameTelemetryParams, FxBlend, FxLook, GpuTelemetryHeader,
+    LookColorContext, LumaPercentiles, PassTimingFact,
 };
 pub use particles::{
     Attractor, MAX_ATTRACTORS, MAX_FIELD_CELLS, MAX_SPLINE_POINTS, VectorField, shape_points,

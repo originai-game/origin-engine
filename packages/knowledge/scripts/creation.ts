@@ -91,6 +91,12 @@ export const LOOK_ZH: Readonly<Record<string, readonly [string, string]>> = {
   anime: ["二次元", "二维横版动画绘画与三维赛璐璐体积，冷紫阴影、细致轮廓与明亮天空。"],
   pixel: ["像素", "严格像素网格、阶梯色阶；横版视差与俯视瓦片地图直接由视角选择。"],
   neon: ["霓虹", "暗色背景上的发光细线、网格与明亮粒子；光晕不掩盖轮廓。"],
+  "realistic-outdoor": ["写实户外", "基于物理的户外日光与黄金时段 PBR，物理大气天空、柔和接触阴影与 AgX 电影级色调映射。"],
+  "realistic-indoor": ["写实室内", "均衡的室内曝光窗口、暖色间接弹射光、清晰镜面反射与柔和辉光。"],
+  cinematic: ["电影感", "变形宽银幕电影质感，ACES 宽容度对比、冷暗暖亮分离、浅景深与细腻胶片颗粒。"],
+  watercolor: ["水彩", "柔和手绘水彩晕染、颜料边缘沉淀、物体空间水彩纸纹理与温暖通透阴影。"],
+  "ink-comic": ["墨线漫画", "粗犷漫画外轮廓线、阶梯赛璐璐明暗、暗部网点排线与印刷纸面肌理。"],
+  "retro-handheld": ["复古掌机", "180 线低分辨率像素网格、经典四色掌机色板量化与有序 Bayer 抖动。"],
 };
 
 /** Chinese copy of the catalogue's variants, keyed `<look>.<variant>`; English titles and descriptors remain catalogue-owned. */

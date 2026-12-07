@@ -1,0 +1,39 @@
+{
+  "kind": "vfx",
+  "name": "anime",
+  "version": "1.0.0",
+  "description": "High-impact anime cel effects: crisp crescent slashes, radial speedlines, stepped cel fire and energy arcs with Look-inherited indigo contours.",
+  "minEngine": "0.1.0",
+  "tags": {
+    "style": "stylised",
+    "dim": "2d",
+    "category": [
+      "beam",
+      "explosion",
+      "fire",
+      "heal",
+      "hit-spark",
+      "magic-impact",
+      "movement",
+      "pickup",
+      "shield",
+      "slash",
+      "smoke"
+    ],
+    "element": [
+      "arcane",
+      "earth",
+      "fire",
+      "lightning",
+      "nature",
+      "wind"
+    ]
+  },
+  "keywords": [
+    "2d",
+    "anime",
+    "cel",
+    "slash",
+    "stylised"
+  ]
+}

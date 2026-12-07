@@ -181,6 +181,8 @@ pub struct EffectMaterial {
     pub soft_depth: f32,
     /// A linear tint; above 1 glows.
     pub color: [f32; 4],
+    /// Optional semantic Look / Mood colour binding; when set, resolves into `color`.
+    pub color_source: Option<crate::ColorSource>,
     pub intensity: EffectValue,
     pub alpha: EffectValue,
     /// Added to the main UV (after its scroll).
@@ -211,6 +213,7 @@ impl Default for EffectMaterial {
             fresnel: None,
             soft_depth: 0.0,
             color: [1.0; 4],
+            color_source: None,
             intensity: EffectValue::Constant(1.0),
             alpha: EffectValue::Constant(1.0),
             offset: [zero(), zero()],

@@ -1,0 +1,38 @@
+{
+  "kind": "vfx",
+  "name": "pixel",
+  "version": "1.0.0",
+  "description": "Crisp pixel-grid 2D effects: hard quantized colour bands, 1 px exterior outlines, Bayer dither ramps and pixel-snapped particle shapes.",
+  "minEngine": "0.1.0",
+  "tags": {
+    "style": "pixel",
+    "dim": "2d",
+    "category": [
+      "beam",
+      "explosion",
+      "fire",
+      "heal",
+      "hit-spark",
+      "magic-impact",
+      "movement",
+      "pickup",
+      "shield",
+      "slash",
+      "smoke"
+    ],
+    "element": [
+      "arcane",
+      "earth",
+      "fire",
+      "lightning",
+      "nature",
+      "wind"
+    ]
+  },
+  "keywords": [
+    "2d",
+    "pixel",
+    "retro",
+    "sprites"
+  ]
+}

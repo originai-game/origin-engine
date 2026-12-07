@@ -44,10 +44,27 @@ fn frame_at(t: f32, frames: usize, duration: f32, what: &str) -> Result<usize, S
 
 /// Build a schema-checked recipe with the existing native Forge renderer.
 pub fn build(rel: &str, data: &Value) -> Result<Built, String> {
+    build_with_look(rel, data, None)
+}
+
+/// Build a schema-checked recipe, resolving semantic colour tokens such as
+/// `outlineColor: "$lookOutline"` against the active Look / Mood colour context.
+pub fn build_with_look(
+    rel: &str,
+    data: &Value,
+    look: Option<&og_render_data::LookColorContext>,
+) -> Result<Built, String> {
     let fx = Vfx2d::schema()
         .decode(data.clone())
         .map_err(|e| e.to_string())?;
-    let r = engine::render(&value(&data["recipe"]));
+    let mut recipe_json = data["recipe"].clone();
+    if let Some(obj) = recipe_json.as_object_mut()
+        && obj.get("outlineColor").and_then(Value::as_str) == Some("$lookOutline")
+    {
+        let resolved = look.map_or_else(|| "#2a1a10".to_string(), |ctx| ctx.outline_srgb_hex());
+        obj.insert("outlineColor".into(), Value::String(resolved));
+    }
+    let r = engine::render(&value(&recipe_json));
     let n = r.frames.len();
     let (w, h) = (r.w, r.h);
     if n == 0 || w == 0 || h == 0 || r.fps == 0 {

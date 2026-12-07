@@ -1,0 +1,39 @@
+{
+  "kind": "vfx",
+  "name": "neon",
+  "version": "1.0.0",
+  "description": "Luminous neon vector effects: HDR-bloom-ready cyan, magenta and electric-lime arcs, pulse rings, glitch bursts and cyber hex shields on dark fields.",
+  "minEngine": "0.1.0",
+  "tags": {
+    "style": "stylised",
+    "dim": "2d",
+    "category": [
+      "beam",
+      "explosion",
+      "fire",
+      "heal",
+      "hit-spark",
+      "magic-impact",
+      "movement",
+      "pickup",
+      "shield",
+      "slash",
+      "smoke"
+    ],
+    "element": [
+      "arcane",
+      "earth",
+      "fire",
+      "lightning",
+      "nature",
+      "wind"
+    ]
+  },
+  "keywords": [
+    "2d",
+    "cyber",
+    "emissive",
+    "neon",
+    "vector"
+  ]
+}

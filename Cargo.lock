@@ -3954,6 +3954,7 @@ dependencies = [
  "og-draw",
  "og-env",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4000,6 +4001,7 @@ dependencies = [
  "og-ui",
  "og-ui-model",
  "og-video",
+ "og-worldgen",
  "pollster",
  "serde",
  "serde_json",

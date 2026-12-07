@@ -1,5 +1,4 @@
-//! Deterministic RGBA8 pixel canvas & palette helpers (migrated from
-//! `scripts/pixel-art.ts` into `og-generation`).
+//! Deterministic RGBA8 pixel canvas & palette helpers in `og-generation`.
 
 /// Parses `#RRGGBB` or `RRGGBB` hex colour into `[r, g, b]`.
 pub fn parse_hex_rgb(hex: &str) -> [u8; 3] {
