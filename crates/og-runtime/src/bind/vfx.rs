@@ -11,7 +11,7 @@
 //! og.Vfx and its records are lazy (`crate::engine::lazy`): a world that
 //! never names them keeps its type table and hash, and has no og.vfx system.
 
-use crate::host::codec::{Layout, Rec, RecordKind, Row, Slot};
+use crate::host::codec::{Layout, Rec, RecordKind, Row, RowMut, Slot};
 use glam::Vec3;
 use og_bundle::vfx::{Vfx, VfxCue, VfxKind, VfxShape};
 use og_core::{Error, ErrorKind, IdMap};
@@ -563,16 +563,33 @@ struct PartSlots {
     born: Slot,
 }
 
+struct TransformSlots {
+    position: Slot,
+    quaternion: Slot,
+}
+
+struct FlipbookSlots {
+    playing: Slot,
+    time: Slot,
+    frame: Slot,
+}
+
+struct EndedSlots {
+    entity: Slot,
+    asset: Slot,
+    template: Vec<u8>,
+}
+
 struct Records {
     vfx: (SchemaId, Layout, VfxSlots),
     event: (SchemaId, Layout),
-    ended: (SchemaId, Layout),
+    ended: (SchemaId, Layout, EndedSlots),
     part: (SchemaId, Layout, PartSlots),
     source: (SchemaId, Layout, Slot),
-    transform: (SchemaId, Layout),
+    transform: (SchemaId, Layout, TransformSlots),
     parent: (SchemaId, Layout, Slot),
     sprite: (SchemaId, Layout),
-    flipbook: (SchemaId, Layout),
+    flipbook: (SchemaId, Layout, FlipbookSlots),
 }
 
 fn layout(world: &World, name: &str, kind: RecordKind) -> og_core::Result<(SchemaId, Layout)> {
@@ -600,7 +617,12 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         return Ok(());
     }
     let event = layout(world, EVENT, RecordKind::Event)?;
-    let ended = spawned(world, ENDED)?;
+    let (ended_id, ended_l) = spawned(world, ENDED)?;
+    let ended_s = EndedSlots {
+        entity: Slot::of(&ended_l, "entity"),
+        asset: Slot::of(&ended_l, "asset"),
+        template: ended_l.encode(None, None).map_err(invalid)?,
+    };
     let (vfx_id, vfx_l) = layout(world, COMPONENT, RecordKind::Component)?;
     let vfx_s = VfxSlots {
         asset: Slot::of(&vfx_l, "asset"),
@@ -629,18 +651,29 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
     };
     let (src_id, src_l) = spawned(world, "og.AudioSource")?;
     let src_playing = Slot::of(&src_l, "playing");
+    let (xf_id, xf_l) = spawned(world, "og.Transform")?;
+    let xf_s = TransformSlots {
+        position: Slot::of(&xf_l, "position"),
+        quaternion: Slot::of(&xf_l, "quaternion"),
+    };
     let (par_id, par_l) = spawned(world, "og.Parent")?;
     let par_entity = Slot::of(&par_l, "entity");
+    let (fb_id, fb_l) = spawned(world, "og.Flipbook")?;
+    let fb_s = FlipbookSlots {
+        playing: Slot::of(&fb_l, "playing"),
+        time: Slot::of(&fb_l, "time"),
+        frame: Slot::of(&fb_l, "frame"),
+    };
     let r = Records {
         vfx: (vfx_id, vfx_l, vfx_s),
         event,
-        ended,
+        ended: (ended_id, ended_l, ended_s),
         part: (part_id, part_l, part_s),
         source: (src_id, src_l, src_playing),
-        transform: spawned(world, "og.Transform")?,
+        transform: (xf_id, xf_l, xf_s),
         parent: (par_id, par_l, par_entity),
         sprite: spawned(world, "og.Sprite")?,
-        flipbook: spawned(world, "og.Flipbook")?,
+        flipbook: (fb_id, fb_l, fb_s),
     };
     let camera_presentation = crate::engine::engine(mount.id)
         .ok()
@@ -715,12 +748,17 @@ fn time_group_decl() -> Option<&'static Layout> {
 
 /// Where element `el` is `te` seconds into its life, in the effect's
 /// space at size `scale`: its offset moved by its motion, and its turn.
-fn placed(el: &og_bundle::vfx::VfxElement, te: f32, scale: f32) -> Value {
+fn placed_pose(el: &og_bundle::vfx::VfxElement, te: f32, scale: f32) -> ([f32; 3], [f32; 4]) {
     let (_, q, p) = el.local_at(te).to_scale_rotation_translation();
     let p = p * scale;
+    ([p.x, p.y, p.z], [q.x, q.y, q.z, q.w])
+}
+
+fn placed(el: &og_bundle::vfx::VfxElement, te: f32, scale: f32) -> Value {
+    let (p, q) = placed_pose(el, te, scale);
     json!({
-        "position": { "x": p.x, "y": p.y, "z": p.z },
-        "quaternion": { "x": q.x, "y": q.y, "z": q.z, "w": q.w },
+        "position": { "x": p[0], "y": p[1], "z": p[2] },
+        "quaternion": { "x": q[0], "y": q[1], "z": q[2], "w": q[3] },
     })
 }
 
@@ -856,23 +894,43 @@ fn flipbook_life(el: &og_bundle::vfx::VfxElement, link: &Link) -> f32 {
     }
 }
 
-/// Writes `value`'s fields over component `id` of `e` (laid out as `l`).
-fn patch(
+/// Updates `e`'s `og.Transform` position and quaternion in place without JSON.
+fn patch_transform(
     ctx: &SystemContext<'_>,
     e: Entity,
-    (id, l): (SchemaId, &Layout),
-    value: &Value,
+    (id, l, s): &(SchemaId, Layout, TransformSlots),
+    el: &og_bundle::vfx::VfxElement,
+    te: f32,
+    scale: f32,
 ) -> og_core::Result<()> {
-    let b = ctx.get_bytes(e, id)?;
-    let mut v = l.decode(&b);
-    if let (Value::Object(v), Value::Object(new)) = (&mut v, value) {
-        for (k, x) in new {
-            v.insert(k.clone(), x.clone());
-        }
+    let orig = ctx.get_bytes(e, *id)?;
+    let mut out = orig.clone();
+    let (p, q) = placed_pose(el, te, scale);
+    let mut row = RowMut::new(l, &mut out);
+    row.set_vec3(&s.position, p);
+    row.set_quat(&s.quaternion, q);
+    if out != orig {
+        ctx.set_bytes(e, *id, &out)?;
     }
-    let out = l.encode(Some(&b), Some(&v)).map_err(invalid)?;
-    if out != b {
-        ctx.set_bytes(e, id, &out)?;
+    Ok(())
+}
+
+/// Updates `e`'s `og.Flipbook` playback state in place without JSON.
+fn patch_flipbook(
+    ctx: &SystemContext<'_>,
+    e: Entity,
+    (id, l, s): &(SchemaId, Layout, FlipbookSlots),
+    time: f32,
+    frame: u32,
+) -> og_core::Result<()> {
+    let orig = ctx.get_bytes(e, *id)?;
+    let mut out = orig.clone();
+    let mut row = RowMut::new(l, &mut out);
+    row.set_bool(&s.playing, false);
+    row.set_f32(&s.time, time);
+    row.set_u32(&s.frame, frame);
+    if out != orig {
+        ctx.set_bytes(e, *id, &out)?;
     }
     Ok(())
 }
@@ -923,7 +981,7 @@ fn system(
     let mut params_buf = Vec::new();
     let eps = 1e-4 / f64::from(rate);
     for &e in &rows {
-        let bytes = ctx.get_bytes(e, *vfx_id)?;
+        let mut bytes = ctx.get_bytes(e, *vfx_id)?;
         let row = Row::new(vfx_l, &bytes);
         let asset = row.uint(&vfx_s.asset).unwrap_or(0);
         let start = row.uint(&vfx_s.start_tick).unwrap_or(UNSET);
@@ -1082,12 +1140,7 @@ fn system(
                 (Some(true), _) if run != start => {}
                 (Some(true), _) => {
                     sounding = true;
-                    patch(
-                        ctx,
-                        c,
-                        (r.transform.0, &r.transform.1),
-                        &placed(el, te, look.scale),
-                    )?;
+                    patch_transform(ctx, c, &r.transform, el, te, look.scale)?;
                 }
                 (None, VfxKind::Flipbook { .. })
                     if run == start && !over && te < flipbook_life(el, link) =>
@@ -1098,18 +1151,8 @@ fn system(
                         } => clip.frame_at(te),
                         _ => 0,
                     };
-                    patch(
-                        ctx,
-                        c,
-                        (r.flipbook.0, &r.flipbook.1),
-                        &json!({ "playing": false, "time": te, "frame": frame }),
-                    )?;
-                    patch(
-                        ctx,
-                        c,
-                        (r.transform.0, &r.transform.1),
-                        &placed(el, te, look.scale),
-                    )?;
+                    patch_flipbook(ctx, c, &r.flipbook, te, frame)?;
+                    patch_transform(ctx, c, &r.transform, el, te, look.scale)?;
                 }
                 (None, _) => ctx.despawn(c)?,
             }
@@ -1134,17 +1177,22 @@ fn system(
                 .fold(s, f64::max);
             next + eps >= lived.max(cue_end)
         }) && !sounding;
-        let mut v = vfx_l.decode(&bytes);
-        v["ran"] = json!(tick);
-        v["ranFrom"] = json!(start);
-        v["elapsed"] = json!(next);
-        v["stoppedAt"] = json!(stopped_at);
-        v["ended"] = json!(done);
-        let out = vfx_l.encode(Some(&bytes), Some(&v)).map_err(invalid)?;
-        ctx.set_bytes(e, *vfx_id, &out)?;
+        {
+            let mut out = RowMut::new(vfx_l, &mut bytes);
+            out.set_u32(&vfx_s.ran, tick as u32);
+            out.set_u32(&vfx_s.ran_from, start as u32);
+            out.set_f64(&vfx_s.elapsed, next);
+            out.set_f64(&vfx_s.stopped_at, stopped_at);
+            out.set_bool(&vfx_s.ended, done);
+        }
+        ctx.set_bytes(e, *vfx_id, &bytes)?;
         if done {
-            let value = json!({ "entity": e.to_bits(), "asset": asset });
-            let b = r.ended.1.encode(None, Some(&value)).map_err(invalid)?;
+            let mut b = r.ended.2.template.clone();
+            {
+                let mut out = RowMut::new(&r.ended.1, &mut b);
+                out.set_u64(&r.ended.2.entity, e.to_bits());
+                out.set_u64(&r.ended.2.asset, asset);
+            }
             ctx.send_bytes(r.ended.0, &b)?;
             if despawn {
                 ctx.despawn(e)?;

@@ -618,3 +618,27 @@ fn an_effect_sends_its_own_events_and_ends_each_part_alone() {
     assert!((later[0].1 - 2.0).abs() < 1e-4, "the longer one: {later:?}");
     assert!(sprites(0.8).is_empty());
 }
+
+#[test]
+fn og_vfx_tick_throughput_benchmark() {
+    let (seen, drawn) = (Seen::default(), Drawn::default());
+    let engine = watched(&seen, &drawn);
+    let hum = og_load_vfx(engine, "base/fx/hum".into()).unwrap();
+    let strike = og_load_vfx(engine, "base/fx/strike".into()).unwrap();
+    for i in 0..200 {
+        let asset = if i % 4 == 0 { strike } else { hum };
+        let _ = og_vfx_spawn(
+            engine,
+            Some(&wire(json!({ "asset": asset, "seed": i + 1 }))),
+        )
+        .unwrap();
+    }
+    let t0 = std::time::Instant::now();
+    ticks(engine, 120);
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    eprintln!(
+        "og_vfx_tick_throughput_benchmark: 200 active VFX x 120 ticks = {:.2} ms ({:.3} ms/tick)",
+        elapsed_ms,
+        elapsed_ms / 120.0
+    );
+}

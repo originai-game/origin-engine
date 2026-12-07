@@ -206,6 +206,201 @@ impl Packed for Row<'_> {
     }
 }
 
+/// Mutable in-place writer over a single record's packed bytes, matching
+/// [`Layout::encode`]'s exact binary representation without JSON allocation.
+pub struct RowMut<'a> {
+    pub layout: &'a Layout,
+    pub bytes: &'a mut [u8],
+}
+
+impl<'a> RowMut<'a> {
+    pub fn new(layout: &'a Layout, bytes: &'a mut [u8]) -> RowMut<'a> {
+        RowMut { layout, bytes }
+    }
+
+    #[inline]
+    fn cell_mut<K: Key + ?Sized>(&mut self, key: &K) -> Option<(&'a FieldLayout, &mut [u8])> {
+        let (i, at) = key.index_in(self.layout)?;
+        let f = self.layout.fields.get(i)?;
+        if f.ty.is_list() {
+            return None;
+        }
+        self.bytes.get_mut(at..at + f.ty.size()).map(|b| (f, b))
+    }
+
+    #[inline]
+    pub fn set_u32<K: Key + ?Sized>(&mut self, key: &K, v: u32) -> bool {
+        let Some((f, b)) = self.cell_mut(key) else {
+            return false;
+        };
+        if f.kind != Kind::U32 {
+            return false;
+        }
+        b[..4].copy_from_slice(&v.to_le_bytes());
+        true
+    }
+
+    #[inline]
+    pub fn set_f32<K: Key + ?Sized>(&mut self, key: &K, v: f32) -> bool {
+        let Some((f, b)) = self.cell_mut(key) else {
+            return false;
+        };
+        if f.kind != Kind::F32 {
+            return false;
+        }
+        b[..4].copy_from_slice(&v.to_le_bytes());
+        true
+    }
+
+    #[inline]
+    pub fn set_f64<K: Key + ?Sized>(&mut self, key: &K, v: f64) -> bool {
+        let Some((f, b)) = self.cell_mut(key) else {
+            return false;
+        };
+        if f.kind != Kind::F64 {
+            return false;
+        }
+        b[..8].copy_from_slice(&v.to_le_bytes());
+        true
+    }
+
+    #[inline]
+    pub fn set_bool<K: Key + ?Sized>(&mut self, key: &K, v: bool) -> bool {
+        let Some((f, b)) = self.cell_mut(key) else {
+            return false;
+        };
+        if f.kind != Kind::Bool {
+            return false;
+        }
+        b[0] = u8::from(v);
+        true
+    }
+
+    #[inline]
+    pub fn set_u64<K: Key + ?Sized>(&mut self, key: &K, v: u64) -> bool {
+        let Some((f, b)) = self.cell_mut(key) else {
+            return false;
+        };
+        if !f.kind.is_handle() {
+            return false;
+        }
+        b[..8].copy_from_slice(&v.to_le_bytes());
+        true
+    }
+
+    #[inline]
+    pub fn set_vec3<K: Key + ?Sized>(&mut self, key: &K, v: [f32; 3]) -> bool {
+        let Some((f, b)) = self.cell_mut(key) else {
+            return false;
+        };
+        if !matches!(f.kind, Kind::Vector3 | Kind::Color) {
+            return false;
+        }
+        b[0..4].copy_from_slice(&v[0].to_le_bytes());
+        b[4..8].copy_from_slice(&v[1].to_le_bytes());
+        b[8..12].copy_from_slice(&v[2].to_le_bytes());
+        true
+    }
+
+    #[inline]
+    pub fn set_quat<K: Key + ?Sized>(&mut self, key: &K, v: [f32; 4]) -> bool {
+        let Some((f, b)) = self.cell_mut(key) else {
+            return false;
+        };
+        if f.kind != Kind::Quaternion {
+            return false;
+        }
+        b[0..4].copy_from_slice(&v[0].to_le_bytes());
+        b[4..8].copy_from_slice(&v[1].to_le_bytes());
+        b[8..12].copy_from_slice(&v[2].to_le_bytes());
+        b[12..16].copy_from_slice(&v[3].to_le_bytes());
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decl_layout(schema: &str) -> Layout {
+        let decl = og_api::host::RECORDS
+            .iter()
+            .find(|d| d.schema == schema)
+            .unwrap_or_else(|| panic!("missing IDL decl {schema}"));
+        Layout::from_decl(decl).expect("layout")
+    }
+
+    #[test]
+    fn row_mut_matches_layout_encode_bit_for_bit() {
+        // og.Vfx
+        let vfx = decl_layout("og.Vfx");
+        let base = vfx.encode(None, None).unwrap();
+        let mut via_mut = base.clone();
+        {
+            let mut r = RowMut::new(&vfx, &mut via_mut);
+            assert!(r.set_u32(&Slot::of(&vfx, "ran"), 42));
+            assert!(r.set_u32(&Slot::of(&vfx, "ranFrom"), 10));
+            assert!(r.set_f64(&Slot::of(&vfx, "elapsed"), 1.25));
+            assert!(r.set_f64(&Slot::of(&vfx, "stoppedAt"), 0.75));
+            assert!(r.set_bool(&Slot::of(&vfx, "ended"), true));
+        }
+        let mut j = vfx.decode(&base);
+        j["ran"] = json!(42);
+        j["ranFrom"] = json!(10);
+        j["elapsed"] = json!(1.25);
+        j["stoppedAt"] = json!(0.75);
+        j["ended"] = json!(true);
+        let via_json = vfx.encode(Some(&base), Some(&j)).unwrap();
+        assert_eq!(via_mut, via_json, "og.Vfx packed bytes differ");
+
+        // og.Transform
+        let xf = decl_layout("og.Transform");
+        let base = xf.encode(None, None).unwrap();
+        let mut via_mut = base.clone();
+        {
+            let mut r = RowMut::new(&xf, &mut via_mut);
+            assert!(r.set_vec3(&Slot::of(&xf, "position"), [1.5, -2.25, 3.0]));
+            assert!(r.set_quat(&Slot::of(&xf, "quaternion"), [0.0, 0.70710677, 0.0, 0.70710677]));
+        }
+        let mut j = xf.decode(&base);
+        j["position"] = json!({ "x": 1.5, "y": -2.25, "z": 3.0 });
+        j["quaternion"] = json!({ "x": 0.0, "y": 0.70710677_f32, "z": 0.0, "w": 0.70710677_f32 });
+        let via_json = xf.encode(Some(&base), Some(&j)).unwrap();
+        assert_eq!(via_mut, via_json, "og.Transform packed bytes differ");
+
+        // og.Flipbook
+        let fb = decl_layout("og.Flipbook");
+        let base = fb.encode(None, None).unwrap();
+        let mut via_mut = base.clone();
+        {
+            let mut r = RowMut::new(&fb, &mut via_mut);
+            assert!(r.set_bool(&Slot::of(&fb, "playing"), false));
+            assert!(r.set_f32(&Slot::of(&fb, "time"), 0.35));
+            assert!(r.set_u32(&Slot::of(&fb, "frame"), 4));
+        }
+        let mut j = fb.decode(&base);
+        j["playing"] = json!(false);
+        j["time"] = json!(0.35_f32);
+        j["frame"] = json!(4);
+        let via_json = fb.encode(Some(&base), Some(&j)).unwrap();
+        assert_eq!(via_mut, via_json, "og.Flipbook packed bytes differ");
+
+        // og.VfxEnded
+        let ended = decl_layout("og.VfxEnded");
+        let base = ended.encode(None, None).unwrap();
+        let mut via_mut = base.clone();
+        {
+            let mut r = RowMut::new(&ended, &mut via_mut);
+            assert!(r.set_u64(&Slot::of(&ended, "entity"), 12345));
+            assert!(r.set_u64(&Slot::of(&ended, "asset"), (0x7d_u64 << 32) | 3));
+        }
+        let via_json = ended
+            .encode(None, Some(&json!({ "entity": 12345, "asset": (0x7d_u64 << 32) | 3 })))
+            .unwrap();
+        assert_eq!(via_mut, via_json, "og.VfxEnded packed bytes differ");
+    }
+}
+
 /// One row of a component read in place from its archetype's columns
 /// ([`crate::present::extract::column_rows`]): each read answers what the same read
 /// of a [`Row`] over the row's packed bytes would, without packing them.
