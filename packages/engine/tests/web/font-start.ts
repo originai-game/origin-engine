@@ -109,7 +109,7 @@ try {
   if (publish) {
     const sw = JSON.parse(/^const OG_SW=(.*);$/m.exec(readFileSync(join(dist, "sw.js"), "utf8"))![1]!) as { files: string[]; lazy: string[] };
     check(sw.files.includes(latin.slice("/game/".length)) && sw.lazy.includes(arabic.slice("/game/".length)), "the service worker precaches the explicit face, not the optional one");
-    check(manifest.pruning?.omitted.some((o) => o.id === "base/fonts/latin/index") === true, "the start font works even when publish prunes its pack index");
+    check(!manifest.pruning?.omitted.some((o) => o.id === "base/fonts/latin/index"), "publish retains host-registered font-pack index while keeping unused faces lazy");
   }
   // Capture the Worker's rendered target, as reference.ts does, rather
   // than the headless compositor's OffscreenCanvas surface. No tick passes.

@@ -77,19 +77,34 @@ impl CodeGraph {
         let entry = entry
             .canonicalize()
             .map_err(|e| format!("{}: {e}", entry.display()))?;
+        let project_canon = project
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", project.display()))?;
         let engine_dir = engine
             .canonicalize()
             .map_err(|e| format!("{}: {e}", engine.display()))?;
+        let in_project = project_canon.starts_with(&engine_dir);
+        let is_engine_code = |file: &Path| {
+            file.starts_with(&engine_dir) && !(in_project && file.starts_with(&project_canon))
+        };
         let exports = EngineExports::load(&engine_dir);
         let mut visited: BTreeSet<PathBuf> = BTreeSet::new();
         let mut queue: std::collections::VecDeque<PathBuf> = std::collections::VecDeque::new();
         visited.insert(entry.clone());
         queue.push_back(entry);
         while let Some(file) = queue.pop_front() {
+            let ext = file.extension().and_then(|e| e.to_str());
             if !matches!(
-                file.extension().and_then(|e| e.to_str()),
+                ext,
                 Some("ts" | "tsx" | "js" | "jsx" | "mts" | "mjs" | "cts" | "cjs")
             ) {
+                continue;
+            }
+            // Match `packages/engine/src/node/build.ts` native bundling: non-TSX/JSX
+            // engine modules stay external so `import { og } from "@origingame/engine"`
+            // does not drag in internal `src/runtime/engine.ts` -> `src/ui/` hooks.
+            // Direct imports of `@origingame/engine/ui` remain recorded in `visited`.
+            if is_engine_code(&file) && !matches!(ext, Some("tsx" | "jsx")) {
                 continue;
             }
             let text = match std::fs::read_to_string(&file) {
@@ -212,6 +227,7 @@ impl CodeGraph {
             {
                 continue;
             }
+            graph.tsx |= matches!(file.extension().and_then(|e| e.to_str()), Some("tsx" | "jsx"));
             let text =
                 std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
             // Code that does not parse does not bundle either.
@@ -466,4 +482,73 @@ pub fn nine_names<'a>(texts: impl Iterator<Item = &'a str>) -> BTreeSet<String> 
 /// Whether the image `name` may be what one of `nine` names.
 pub fn names_image(nine: &BTreeSet<String>, name: &str) -> bool {
     nine.iter().any(|n| name.starts_with(n.as_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CodeGraph;
+    use std::path::PathBuf;
+
+    fn engine_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("packages")
+            .join("engine")
+    }
+
+    #[test]
+    fn scan_stops_at_non_tsx_engine_modules() {
+        let engine = engine_dir();
+        let tmp = std::env::temp_dir().join(format!(
+            "og-cook-graph-scan-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("og-project.json"), "{\"engine\":\"0.9.0\"}\n").unwrap();
+        std::fs::write(
+            tmp.join("project.ts"),
+            "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'t',id:'t',entry:'plain.ts'});\n",
+        )
+        .unwrap();
+
+        let plain_ts = tmp.join("plain.ts");
+        std::fs::write(
+            &plain_ts,
+            format!(
+                "import {{ og }} from '@origingame/engine';\nimport {{ calls }} from {:?};\nexport default og;\nvoid calls;\n",
+                engine.join("src/runtime.ts")
+            ),
+        )
+        .unwrap();
+        let g_plain = CodeGraph::scan(&plain_ts, &tmp, &engine).unwrap();
+        assert!(
+            !g_plain.tsx,
+            "plain .ts importing @origingame/engine and src/runtime.ts must not mark tsx"
+        );
+
+        let ui_ts = tmp.join("with-ui.ts");
+        std::fs::write(
+            &ui_ts,
+            "import { og } from '@origingame/engine';\nimport { mount } from '@origingame/engine/ui';\nexport default [og, mount];\n",
+        )
+        .unwrap();
+        let g_ui = CodeGraph::scan(&ui_ts, &tmp, &engine).unwrap();
+        assert!(
+            g_ui.tsx,
+            "importing @origingame/engine/ui must mark tsx"
+        );
+
+        let game_tsx = tmp.join("hud.tsx");
+        std::fs::write(
+            &game_tsx,
+            "import { og } from '@origingame/engine';\nexport default og;\n",
+        )
+        .unwrap();
+        let g_tsx = CodeGraph::scan(&game_tsx, &tmp, &engine).unwrap();
+        assert!(g_tsx.tsx, "a game .tsx file must mark tsx");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }
