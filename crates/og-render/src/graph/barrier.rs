@@ -142,6 +142,10 @@ pub(crate) fn synthesize(
 /// inside a raster pass was declared in the `RenderGraph` and had its
 /// `transition_resources` barrier emitted before opening the pass.
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(
+    not(any(debug_assertions, feature = "graph-validate")),
+    allow(dead_code)
+)]
 pub struct BarrierGuard {
     pass_label: &'static str,
     declared: HashSet<GraphBuffer>,

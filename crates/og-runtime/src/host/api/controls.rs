@@ -713,6 +713,7 @@ fn view_proj(eng: &Engine) -> Result<(glam::Mat4, glam::Mat4, f32, f32), String>
 
 /// [`camera_of`] of og.Camera's JSON (a value that is not one: the default
 /// camera).
+#[cfg(not(feature = "publish"))]
 pub(crate) fn camera_view(cam: &Value, w: f32, h: f32) -> og_ui::view::WorldView {
     let camera = (|| {
         let decl = og_api::host::RECORDS

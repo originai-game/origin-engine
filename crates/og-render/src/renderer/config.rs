@@ -155,6 +155,7 @@ impl Backend {
 }
 
 /// Parses `OG_GPU_VALIDATION` values (`1`, `true`, `yes`, case-insensitive).
+#[cfg(any(not(target_arch = "wasm32"), test))]
 pub(crate) fn parse_gpu_validation_flag(raw: Option<&str>) -> bool {
     raw.map(str::trim).is_some_and(|v| {
         v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes")

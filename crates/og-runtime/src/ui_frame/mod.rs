@@ -4,20 +4,26 @@
 //! `og probe ui_facts`, `og inspect ui`, and `ui-check.ts` v2) and the native wire
 //! snapshot (`legacy.rs`). Zero taste judgments and zero `fixHint` strings live here.
 
+#[cfg(not(feature = "publish"))]
 mod facts;
 mod snapshot;
 
+#[cfg(not(feature = "publish"))]
 pub use facts::ui_facts;
 pub use snapshot::ui_frame;
 
+#[cfg(not(feature = "publish"))]
 use serde::{Deserialize, Serialize};
+#[cfg(not(feature = "publish"))]
 use std::collections::BTreeMap;
 
+#[cfg(not(feature = "publish"))]
 fn default_true() -> bool {
     true
 }
 
 /// Shared query parameters for `og probe ui_facts` and `og inspect ui`.
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiFactsParams {
@@ -29,6 +35,7 @@ pub struct UiFactsParams {
     pub include_motion: bool,
 }
 
+#[cfg(not(feature = "publish"))]
 impl Default for UiFactsParams {
     fn default() -> Self {
         Self {
@@ -40,6 +47,7 @@ impl Default for UiFactsParams {
 }
 
 /// Authored text overflow policy on a retained UI text element.
+#[cfg(not(feature = "publish"))]
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +60,7 @@ pub enum UiTextOverflowPolicy {
 }
 
 /// Scroll container geometry and offset facts in CSS pixels.
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiScrollFact {
@@ -66,6 +75,7 @@ pub struct UiScrollFact {
 }
 
 /// Pure factual observation of one retained UI element.
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiElementFact {
@@ -101,6 +111,7 @@ pub struct UiElementFact {
 }
 
 /// Per-line text layout & truncation fact.
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiTextLineFact {
@@ -121,6 +132,7 @@ pub struct UiTextLineFact {
 }
 
 /// Real per-frame retained UI statistics.
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiFrameStats {
@@ -137,6 +149,7 @@ pub struct UiFrameStats {
 }
 
 /// Per-element state and transition presence facts.
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiMotionFact {
@@ -149,6 +162,7 @@ pub struct UiMotionFact {
 }
 
 /// Viewport facts in `UiFacts` (matching `NativeUiViewport` camelCase wire layout).
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiViewportFact {
@@ -164,6 +178,7 @@ pub struct UiViewportFact {
 }
 
 /// Overlap fact in `UiFacts`.
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiOverlapFact {
@@ -174,6 +189,7 @@ pub struct UiOverlapFact {
 }
 
 /// Fill fact in `UiFacts`.
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiFillFact {
@@ -182,6 +198,7 @@ pub struct UiFillFact {
 }
 
 /// Accessibility node fact in `UiFacts`.
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiA11yNodeFact {
@@ -192,6 +209,7 @@ pub struct UiA11yNodeFact {
 }
 
 /// Accessibility summary in `UiFacts`.
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiA11yFact {
@@ -201,6 +219,7 @@ pub struct UiA11yFact {
 }
 
 /// Unified pure-fact UI observation snapshot (`Seam 5` canonical contract).
+#[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiFacts {
@@ -222,6 +241,7 @@ pub struct UiFacts {
 }
 
 /// Resolves the active pack's accent/primary linear RGBA swatches from the compiled binary `PackBlob`.
+#[cfg(not(feature = "publish"))]
 pub(super) fn resolve_primary_swatches(high_contrast: bool) -> Vec<[f32; 4]> {
     let blob = og_ui::pack::PackBlob::default_cached();
     let mut out = Vec::new();
@@ -256,6 +276,7 @@ pub(super) fn resolve_primary_swatches(high_contrast: bool) -> Vec<[f32; 4]> {
     out
 }
 
+#[cfg(not(feature = "publish"))]
 pub(super) fn tracked_state_names(class: &str) -> Vec<String> {
     let mut out = Vec::new();
     for state in [
@@ -275,6 +296,7 @@ pub(super) fn tracked_state_names(class: &str) -> Vec<String> {
     out
 }
 
+#[cfg(not(feature = "publish"))]
 pub(super) fn collect_live_stats(
     engine: u32,
     element_count: u32,

@@ -177,6 +177,7 @@ enum PoolJob {
 
 struct QueueState {
     jobs: VecDeque<PoolJob>,
+    #[cfg(not(target_arch = "wasm32"))]
     closed: bool,
 }
 
@@ -206,6 +207,7 @@ impl ResidencyDecoder {
     pub fn with_options(worker_count: usize, mirror_header: bool) -> Self {
         let queue = Arc::new(Mutex::new(QueueState {
             jobs: VecDeque::new(),
+            #[cfg(not(target_arch = "wasm32"))]
             closed: false,
         }));
         let ready = Arc::new(Mutex::new(Vec::new()));

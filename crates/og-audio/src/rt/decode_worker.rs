@@ -25,6 +25,8 @@ pub struct AudioDecodeWorker {
 impl AudioDecodeWorker {
     /// Spawns a background worker servicing `bus.rt_to_decode`.
     pub fn spawn(bus: Arc<AudioRtBus>) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        let _ = bus;
         let stop = Arc::new(AtomicBool::new(false));
         #[cfg(not(target_arch = "wasm32"))]
         let handle = {

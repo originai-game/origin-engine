@@ -16,6 +16,7 @@ pub enum CompileState {
     Ready,
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 enum SlotOutcome<P> {
     Pending(CompileState),
     Ready(Arc<P>),
@@ -28,6 +29,7 @@ pub(crate) struct TicketSlot<P> {
     cached: OnceLock<Arc<P>>,
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 impl<P> TicketSlot<P> {
     pub(crate) fn new(initial: CompileState) -> Arc<Self> {
         Arc::new(Self {
@@ -264,6 +266,7 @@ impl<P> Drop for PipelineTicket<P> {
 
 /// Move-once compilation ticket for any `T: Send + 'static` (including `!Sync`
 /// values wrapped by [`crate::deferred::Deferred`]).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 enum OnceOutcome<T> {
     Pending(CompileState),
     Ready(Option<T>),
@@ -275,6 +278,7 @@ pub(crate) struct OnceSlot<T> {
     ready_cv: Condvar,
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 impl<T> OnceSlot<T> {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
@@ -311,6 +315,7 @@ pub struct OnceTicket<T> {
 }
 
 impl<T> OnceTicket<T> {
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn new(
         slot: Arc<OnceSlot<T>>,
         #[cfg(not(target_arch = "wasm32"))] promote: Option<PromoteFn>,

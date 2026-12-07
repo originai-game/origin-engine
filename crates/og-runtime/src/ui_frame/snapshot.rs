@@ -1,16 +1,23 @@
 //! Native wire snapshot (`ui_frame`) upgraded with live stats, PackBlob primary swatches, and motion.
 
+#[cfg(not(feature = "publish"))]
 use super::{collect_live_stats, resolve_primary_swatches, tracked_state_names};
+use og_api::wire::NativeUiFrame;
+#[cfg(not(feature = "publish"))]
 use og_api::wire::{
-    NativeUiA11y, NativeUiA11yNode, NativeUiElement, NativeUiFrame, NativeUiMotion, NativeUiStats,
+    NativeUiA11y, NativeUiA11yNode, NativeUiElement, NativeUiMotion, NativeUiStats,
     NativeUiViewport,
 };
 
 /// Native wire snapshot upgraded with real `stats`, `primary` swatches, and `motion`.
+#[cfg(feature = "publish")]
+pub fn ui_frame(_engine: u32) -> Result<NativeUiFrame, String> {
+    Err("UI inspection is unavailable in publish builds".into())
+}
+
+/// Native wire snapshot upgraded with real `stats`, `primary` swatches, and `motion`.
+#[cfg(not(feature = "publish"))]
 pub fn ui_frame(engine: u32) -> Result<NativeUiFrame, String> {
-    if cfg!(feature = "publish") {
-        return Err("UI inspection is unavailable in publish builds".into());
-    }
     let (vp, sounds) = crate::ui_surface(engine).ok_or("this engine has no UI")?;
     let theme = crate::og_ui_theme(engine);
     let sounds = [
