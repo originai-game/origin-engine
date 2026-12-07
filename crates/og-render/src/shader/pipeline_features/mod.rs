@@ -160,6 +160,9 @@ impl Features {
     /// [`Self::leave_out`] set false is not among them: it is out of every
     /// pipeline already.
     pub(crate) fn declared(source: &str) -> Features {
+        if !source.contains("override") {
+            return Features::NONE;
+        }
         let filter_on = og_gpu::shader_composer::has_override(source, "OG_SHADOW_FILTER");
         let name_list: [&str; 14] = NAMES.map(|(_, name)| name);
         let mask = og_gpu::shader_composer::scan_bool_overrides(source, &name_list);

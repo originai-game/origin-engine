@@ -164,7 +164,7 @@ impl Iterator for WgslLexer<'_> {
 /// Rewrites exact WGSL identifier tokens while leaving comments and partial
 /// substrings untouched.
 pub fn rewrite_idents(wgsl: &str, rewrites: &[(&str, &str)]) -> String {
-    if rewrites.is_empty() {
+    if rewrites.is_empty() || !rewrites.iter().any(|&(from, _)| wgsl.contains(from)) {
         return wgsl.to_string();
     }
     let mut out = String::with_capacity(wgsl.len());
@@ -184,6 +184,9 @@ pub fn rewrite_idents(wgsl: &str, rewrites: &[(&str, &str)]) -> String {
 /// WebGPU compatibility-mode derivative lowering: rewrites exact identifier
 /// tokens `dpdxFine` -> `dpdx`, `dpdyFine` -> `dpdy`, `fwidthFine` -> `fwidth`.
 pub fn lower_compat(wgsl: &str) -> String {
+    if !wgsl.contains("dpdxFine") && !wgsl.contains("dpdyFine") && !wgsl.contains("fwidthFine") {
+        return wgsl.to_string();
+    }
     const COMPAT_DERIVATIVES: [(&str, &str); 3] = [
         ("dpdxFine", "dpdx"),
         ("dpdyFine", "dpdy"),
@@ -192,83 +195,130 @@ pub fn lower_compat(wgsl: &str) -> String {
     rewrite_idents(wgsl, &COMPAT_DERIVATIVES)
 }
 
+#[inline]
+fn is_bool_override_true(wgsl: &str, win: &[Token; 6]) -> bool {
+    win[0].kind == TokenKind::Ident
+        && win[0].text(wgsl) == "override"
+        && win[1].kind == TokenKind::Ident
+        && win[2].text(wgsl) == ":"
+        && win[3].kind == TokenKind::Ident
+        && win[3].text(wgsl) == "bool"
+        && win[4].text(wgsl) == "="
+        && win[5].kind == TokenKind::Ident
+        && win[5].text(wgsl) == "true"
+}
+
 /// Returns a bitmask of `names` (up to 32) declared as
 /// `override <NAME>: bool = true;` in `wgsl` (insensitive to whitespace or
 /// comments between tokens).
 pub fn scan_bool_overrides(wgsl: &str, names: &[&str]) -> u32 {
     debug_assert!(names.len() <= 32);
+    if names.is_empty() || !wgsl.contains("override") {
+        return 0;
+    }
     let mut mask = 0u32;
-    let code: Vec<Token> = WgslLexer::new(wgsl)
-        .filter(|t| !matches!(t.kind, TokenKind::Whitespace | TokenKind::Comment))
-        .collect();
-    let mut i = 0;
-    while i + 5 < code.len() {
-        if code[i].kind == TokenKind::Ident
-            && code[i].text(wgsl) == "override"
-            && code[i + 1].kind == TokenKind::Ident
-            && code[i + 2].text(wgsl) == ":"
-            && code[i + 3].kind == TokenKind::Ident
-            && code[i + 3].text(wgsl) == "bool"
-            && code[i + 4].text(wgsl) == "="
-            && code[i + 5].kind == TokenKind::Ident
-            && code[i + 5].text(wgsl) == "true"
-        {
-            let name = code[i + 1].text(wgsl);
+    let mut win = [Token {
+        kind: TokenKind::Other,
+        start: 0,
+        end: 0,
+    }; 6];
+    let mut filled = 0usize;
+    for tok in WgslLexer::new(wgsl) {
+        if matches!(tok.kind, TokenKind::Whitespace | TokenKind::Comment) {
+            continue;
+        }
+        if filled < 6 {
+            win[filled] = tok;
+            filled += 1;
+            if filled < 6 {
+                continue;
+            }
+        } else {
+            win.rotate_left(1);
+            win[5] = tok;
+        }
+        if is_bool_override_true(wgsl, &win) {
+            let name = win[1].text(wgsl);
             if let Some(bit) = names.iter().position(|&n| n == name) {
                 mask |= 1u32 << bit;
             }
-            i += 6;
-            continue;
+            filled = 0;
         }
-        i += 1;
     }
     mask
 }
 
 /// Returns `true` if `wgsl` declares `override <name>: ...`.
 pub fn has_override(wgsl: &str, name: &str) -> bool {
-    let code: Vec<Token> = WgslLexer::new(wgsl)
-        .filter(|t| !matches!(t.kind, TokenKind::Whitespace | TokenKind::Comment))
-        .collect();
-    code.windows(3).any(|w| {
-        w[0].kind == TokenKind::Ident
-            && w[0].text(wgsl) == "override"
-            && w[1].kind == TokenKind::Ident
-            && w[1].text(wgsl) == name
-            && w[2].text(wgsl) == ":"
-    })
+    if !wgsl.contains("override") || !wgsl.contains(name) {
+        return false;
+    }
+    let mut win = [Token {
+        kind: TokenKind::Other,
+        start: 0,
+        end: 0,
+    }; 3];
+    let mut filled = 0usize;
+    for tok in WgslLexer::new(wgsl) {
+        if matches!(tok.kind, TokenKind::Whitespace | TokenKind::Comment) {
+            continue;
+        }
+        if filled < 3 {
+            win[filled] = tok;
+            filled += 1;
+            if filled < 3 {
+                continue;
+            }
+        } else {
+            win.rotate_left(1);
+            win[2] = tok;
+        }
+        if win[0].kind == TokenKind::Ident
+            && win[0].text(wgsl) == "override"
+            && win[1].kind == TokenKind::Ident
+            && win[1].text(wgsl) == name
+            && win[2].text(wgsl) == ":"
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Rewrites `override <NAME>: bool = true;` declarations whose `<NAME>` is in
 /// `disabled` to `false`, preserving all surrounding whitespace and comments.
 pub fn rewrite_bool_overrides(wgsl: &str, disabled: &[&str]) -> String {
-    if disabled.is_empty() {
+    if disabled.is_empty() || !wgsl.contains("override") {
         return wgsl.to_string();
     }
-    let code: Vec<Token> = WgslLexer::new(wgsl)
-        .filter(|t| !matches!(t.kind, TokenKind::Whitespace | TokenKind::Comment))
-        .collect();
     let mut edits: Vec<Range<usize>> = Vec::new();
-    let mut i = 0;
-    while i + 5 < code.len() {
-        if code[i].kind == TokenKind::Ident
-            && code[i].text(wgsl) == "override"
-            && code[i + 1].kind == TokenKind::Ident
-            && code[i + 2].text(wgsl) == ":"
-            && code[i + 3].kind == TokenKind::Ident
-            && code[i + 3].text(wgsl) == "bool"
-            && code[i + 4].text(wgsl) == "="
-            && code[i + 5].kind == TokenKind::Ident
-            && code[i + 5].text(wgsl) == "true"
-        {
-            let name = code[i + 1].text(wgsl);
-            if disabled.contains(&name) {
-                edits.push(code[i + 5].span());
-            }
-            i += 6;
+    let mut win = [Token {
+        kind: TokenKind::Other,
+        start: 0,
+        end: 0,
+    }; 6];
+    let mut filled = 0usize;
+    for tok in WgslLexer::new(wgsl) {
+        if matches!(tok.kind, TokenKind::Whitespace | TokenKind::Comment) {
             continue;
         }
-        i += 1;
+        if filled < 6 {
+            win[filled] = tok;
+            filled += 1;
+            if filled < 6 {
+                continue;
+            }
+        } else {
+            win.rotate_left(1);
+            win[5] = tok;
+        }
+        if is_bool_override_true(wgsl, &win) {
+            let name = win[1].text(wgsl);
+            if disabled.contains(&name) {
+                edits.push(win[5].span());
+            }
+            filled = 0;
+        }
     }
     if edits.is_empty() {
         return wgsl.to_string();

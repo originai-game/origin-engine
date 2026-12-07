@@ -339,6 +339,10 @@ opt-level = 3
 opt-level = 1
 [profile.dev.package.og-render]
 opt-level = 1
+[profile.dev.package.og-gpu]
+opt-level = 2
+[profile.dev.package.og-ui-paint]
+opt-level = 1
 [profile.dev.package.og-text]
 opt-level = 1
 [profile.dev.package.og-css]
