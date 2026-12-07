@@ -99,6 +99,7 @@ struct Queues {
     held: Vec<(u64, Job)>,
     next_id: u64,
     running: usize,
+    background_released: bool,
     shutting_down: bool,
 }
 
@@ -270,7 +271,14 @@ impl PipelinePool {
                     q.frame.push_back((id, job));
                     self.inner.work_cv.notify_one();
                 }
-                Priority::Background => q.held.push((id, job)),
+                Priority::Background => {
+                    if q.background_released {
+                        q.background.push_back((id, job));
+                        self.inner.work_cv.notify_one();
+                    } else {
+                        q.held.push((id, job));
+                    }
+                }
             }
             id
         };
@@ -321,7 +329,14 @@ impl PipelinePool {
                     q.frame.push_back((id, job));
                     self.inner.work_cv.notify_one();
                 }
-                Priority::Background => q.held.push((id, job)),
+                Priority::Background => {
+                    if q.background_released {
+                        q.background.push_back((id, job));
+                        self.inner.work_cv.notify_one();
+                    } else {
+                        q.held.push((id, job));
+                    }
+                }
             }
             id
         };
@@ -375,6 +390,7 @@ impl PipelinePool {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let mut q = self.inner.queues.lock().unwrap_or_else(|e| e.into_inner());
+            q.background_released = true;
             if q.held.is_empty() {
                 return;
             }

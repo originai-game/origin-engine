@@ -70,3 +70,22 @@ fn waiting_on_held_background_job_promotes_and_completes_once() {
     assert_eq!(ran.load(Ordering::SeqCst), 1);
     guard.shutdown();
 }
+
+#[test]
+fn background_jobs_submitted_after_release_run_without_stalling() {
+    let (pool, guard) = PipelinePool::new(1);
+    pool.release_background();
+
+    let ticket = pool.submit_fn(Priority::Background, || 77u32);
+    let mut got = None;
+    for _ in 0..200 {
+        if let Some(&v) = ticket.try_get() {
+            got = Some(v);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(got, Some(77));
+    assert_eq!(ticket.state(), CompileState::Ready);
+    guard.shutdown();
+}
