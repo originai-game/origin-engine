@@ -25,10 +25,10 @@ import {
   FRAME_HEADER_MAGIC_VERSION,
   SHARED_TOTAL_BYTES,
 } from "../src/runtime/frame-header.ts";
-import { bindHost, boundHost, type HostBinding } from "../src/runtime/host.ts";
+import { abi, bindHost, boundHost, registeringUi, type HostBinding } from "../src/runtime/host.ts";
 import { rt } from "../src/runtime/state.ts";
 import { encodeWire } from "../src/runtime/wire.ts";
-import { disposeRenderer, ErrorBoundary, mount, readUiState, rendererFor, renderers, Show } from "../src/ui/index.ts";
+import { disposeRenderer, ErrorBoundary, mount, readUiState, rendererFor, renderers, Show, useTexture } from "../src/ui/index.ts";
 import { UiReactor } from "../src/ui/reactive.ts";
 import { bindProp, element, insert, Renderer } from "../src/ui/rt.ts";
 import { batch, createMemo, createRenderEffect, createRoot, createSignal } from "../src/ui/signals.ts";
@@ -390,6 +390,61 @@ describe("Track 2D UI & Text v2 contracts", () => {
       unmount();
       disposeRenderer(worldId);
       restore();
+    }
+  });
+
+  it("allows og_load_texture during GameDesc.ui registration and resolves string src on Image and View.frame", () => {
+    const worldId = 9107;
+    const prevHost = boundHost();
+    const { world, restore } = installMockHost(worldId);
+    const loaded: string[] = [];
+    const current = boundHost()!;
+    const mockAbi = current.abi as unknown as Record<string, (...args: unknown[]) => unknown>;
+    mockAbi.og_load_texture = (_w: unknown, path: unknown) => {
+      loaded.push(String(path));
+      return encodeWire({ ok: true, value: loaded.length * 10 });
+    };
+    const patches: ReturnType<typeof decodeUiPatch>[] = [];
+    renderers.set(
+      worldId,
+      new Renderer((bytes) => {
+        patches.push(decodeUiPatch(bytes));
+        return EMPTY_REPLY;
+      }, world),
+    );
+    try {
+      const regErrors: string[] = [];
+      let unmount!: () => void;
+      registeringUi(regErrors, () => {
+        // Direct og_load_texture inside GameDesc.ui registration must be allowed.
+        const raw = abi().og_load_texture(worldId, "ui/direct");
+        expect(raw).toBeInstanceOf(Uint8Array);
+        unmount = mount(
+          world,
+          () => {
+            const directHandle = useTexture("ui/hook");
+            expect(directHandle).toBe(20);
+            const img = element("image");
+            bindProp(img, "src", () => "ui/badge");
+            const box = element("view");
+            bindProp(box, "frame", () => ({ src: "ui/panel", slice: 16 }));
+            return [img, box];
+          },
+          {},
+        );
+      });
+      expect(regErrors).toEqual([]);
+      expect(loaded).toEqual(["ui/direct", "ui/hook", "ui/badge", "ui/panel"]);
+      const setProps = patches.flatMap((p) => p.ops).filter((op) => op.op === "setProp");
+      expect(setProps).toContainEqual({ op: "setProp", id: expect.any(Number), name: "src", value: "30" });
+      const frameProp = setProps.find((op) => op.name === "frame");
+      expect(frameProp).toBeDefined();
+      expect(JSON.parse(frameProp!.value).src).toBe(40);
+      unmount();
+    } finally {
+      disposeRenderer(worldId);
+      if (prevHost) bindHost(prevHost);
+      else restore();
     }
   });
 });

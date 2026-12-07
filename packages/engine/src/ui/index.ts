@@ -9,7 +9,7 @@ import { abi } from "../runtime/host.ts";
 import { isFrameHeaderActive, readUiHeaderRevs } from "../runtime/ui-sync.ts";
 import { decodeWire, encodeWireOpt } from "../runtime/wire.ts";
 import { WorldContext, useClock, useRead, useRecord, useResource, useWorld, type RecordTarget } from "./reactive.ts";
-import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as RtUiNode, component, cond, each, element, insert, spread } from "./rt.ts";
+import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as RtUiNode, component, cond, each, element, insert, resolveTextureId, spread } from "./rt.ts";
 import { type Accessor, batch, catchError, createMemo, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
 
 export { batch, createContext, createEffect, createMemo, createRenderEffect, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
@@ -78,8 +78,8 @@ export const View = host<HostProps>("view");
  * `ruby` on a span is its annotation (furigana), drawn at half its size centred over it; its line grows to hold it.
  */
 export const Text = host<HostProps & { ruby?: string | undefined; revealChars?: number | undefined; charFx?: "wave" | "shake" | "jitter" | "pop" | "rainbow" | undefined }>("text");
-/** A texture (`og.load.texture`; 0 none) drawn over its box, stretched; a class's `nine-<name>` slices a pack's. */
-export const Image = host<HostProps & { src?: Texture | 0 | undefined }>("image");
+/** A texture (`og.load.texture` handle, canonical asset id string, or 0 for none) drawn over its box. */
+export const Image = host<HostProps & { src?: Texture | string | 0 | undefined }>("image");
 /** One glyph of the pack's icon set by `name`, an em square in the ink of its `text-<colour>` class. */
 export const Icon = host<HostProps & { name?: string | undefined }>("icon");
 /** A bounded viewport around an intrinsic document. `class` sizes the viewport; `contentClass` arranges its children. */
@@ -401,6 +401,11 @@ export function Portal(props: { layer: UiLayer; class?: string | undefined; chil
   ui.insert(0, root, null);
   onCleanup(() => ui.remove(0, root));
   return null;
+}
+
+/** Loads a texture by canonical asset id inside a mounted UI component (render-side, deterministic). */
+export function useTexture(id: string): Texture | 0 {
+  return resolveTextureId(useWorld(), id) as Texture | 0;
 }
 
 /**

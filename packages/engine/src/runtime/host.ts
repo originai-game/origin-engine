@@ -72,8 +72,8 @@ const uiRegistrationReads = new Set([
   "og_story_quest", "og_story_quests",
   // The surface and resolved layout ScreenStage and HudStage read as they mount.
   "og_ui_viewport", "og_ui_layout",
-  // A built-in's particles as it mounts (Celebration, Flourish): a render-side load, kept by path.
-  "og_load_emitter",
+  // Render-side asset loads during UI mount (particles, textures, frames): kept by path, never mutate simulation state.
+  "og_load_emitter", "og_load_texture", "og_load_texture_array",
 ]);
 const abiReturns = new Map(bindings.calls.filter(call => "symbol" in call)
   .map(call => [call.symbol, call.returns]));

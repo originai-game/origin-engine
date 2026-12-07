@@ -10,7 +10,9 @@
 import type { World, UiLayout, UiMaterialBinding, UiRect, UiScrollExtents, Viewport } from "@origingame/engine";
 import type { UiOp, UiHostTag, UiEventKind } from "../../types/internal.d.ts";
 import { decodeUiPatchReply, encodeUiPatch } from "../generated/ui-wire.ts";
+import { abi } from "../runtime/host.ts";
 import { hasPendingUiEvents, isFrameHeaderActive, pushUiPatchToCommandBuffer } from "../runtime/ui-sync.ts";
+import { decodeWire } from "../runtime/wire.ts";
 import {
   type Accessor,
   createMemo,
@@ -395,6 +397,16 @@ function scalar(value: unknown): string {
   return String(value);
 }
 
+/** Resolves a canonical texture asset id to its numeric handle on `world` (0 if missing). */
+export function resolveTextureId(world: World, id: string): number {
+  if (!id) return 0;
+  const wid = (world as unknown as { readonly id: number }).id;
+  const res = decodeWire<{ ok: true; value: number } | { ok: false; reason: string }>(
+    abi().og_load_texture(wid, id),
+  );
+  return res && res.ok ? res.value : 0;
+}
+
 /** Sets prop `name` of `node` once (a static value, or a handler). */
 export function prop(node: UiNode, name: string, value: unknown): void {
   const ui = node.ui;
@@ -407,8 +419,19 @@ export function prop(node: UiNode, name: string, value: unknown): void {
     return;
   }
   if (name === "style") { ui.setStyle(node, styleText(value)); return; }
+  if (name === "src" && typeof value === "string") {
+    const handle = resolveTextureId(ui.world, value);
+    ui.setProp(node, "src", handle ? String(handle) : "");
+    return;
+  }
   if (name === "frame") {
-    ui.setProp(node, "frame", value && typeof value === "object" ? JSON.stringify(value) : "");
+    if (value && typeof value === "object") {
+      const f = value as Record<string, unknown>;
+      const resolved = typeof f.src === "string" ? { ...f, src: resolveTextureId(ui.world, f.src) } : f;
+      ui.setProp(node, "frame", JSON.stringify(resolved));
+    } else {
+      ui.setProp(node, "frame", "");
+    }
     return;
   }
   if (name === "material") { ui.setMaterial(node, value as UiMaterialBinding | undefined); return; }
