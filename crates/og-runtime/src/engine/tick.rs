@@ -66,7 +66,9 @@ fn step_ms(eng: &Engine, t0: f64) -> f64 {
 /// Up to `steps` ticks through the probe (due command steps run on the
 /// way). `Err` names the tick and the failing system.
 pub(crate) fn advance_probe(eng: &Engine, steps: u64) -> Result<u64, String> {
-    og_lanes::with_enabled(eng.lanes.get(), || advance_here(eng, steps))
+    og_lanes::with_context(&eng.lane_ctx, || {
+        og_lanes::with_enabled(eng.lanes.get(), || advance_here(eng, steps))
+    })
 }
 
 fn advance_here(eng: &Engine, steps: u64) -> Result<u64, String> {
@@ -149,8 +151,10 @@ pub(crate) fn frame_value(id: u32, elapsed_ms: f64, interval_ms: Option<f64>) ->
         Ok(e) => e,
         Err(e) => return refused(e),
     };
-    og_lanes::with_enabled(eng.lanes.get(), || {
-        frame_here(id, &eng, elapsed_ms, interval_ms)
+    og_lanes::with_context(&eng.lane_ctx, || {
+        og_lanes::with_enabled(eng.lanes.get(), || {
+            frame_here(id, &eng, elapsed_ms, interval_ms)
+        })
     })
 }
 

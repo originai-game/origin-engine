@@ -116,7 +116,8 @@ fn sun_at(d: &record::DayNight, season: Option<&SeasonNow>, hours: f64) -> Vec3 
     match season {
         Some(s) => {
             let [east, up, south] = s.sun(hours);
-            let turn = glam::Quat::from_rotation_y((d.azimuth - 90.0).to_radians());
+            let turn =
+                og_core::math::quat_from_axis_angle(Vec3::Y, (d.azimuth - 90.0).to_radians());
             (turn * Vec3::new(east, up, -south)).normalize_or(Vec3::Y)
         }
         None => og_render::sun_at_hour(hours, d.tilt, d.azimuth),

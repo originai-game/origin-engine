@@ -10,7 +10,13 @@ use og_ecs::World;
 use serde_json::{Value, json};
 
 fn round(v: f32, digits: i32) -> f64 {
-    let k = 10f64.powi(digits);
+    let mut k = 1.0f64;
+    for _ in 0..digits.unsigned_abs() {
+        k *= 10.0;
+    }
+    if digits < 0 {
+        k = 1.0 / k;
+    }
     (f64::from(v) * k).round() / k
 }
 

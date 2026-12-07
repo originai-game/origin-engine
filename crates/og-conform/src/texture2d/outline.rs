@@ -59,7 +59,10 @@ fn contrary(
     while i <= reach {
         let offset = match brush {
             Brush::Diamond => width - i.abs(),
-            Brush::Circle => ((width + 0.5).powi(2) - i * i).sqrt().floor(),
+            Brush::Circle => {
+                let r = width + 0.5;
+                (r * r - i * i).sqrt().floor()
+            }
             Brush::Square => width,
         };
         let mut j = -offset.ceil();

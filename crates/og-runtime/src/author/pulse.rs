@@ -33,8 +33,8 @@ pub(crate) fn pulse(engine: u32, world: &World) -> Result<Value, String> {
             .unwrap_or_else(|e| e.into_inner());
         (cp.trauma, cp.punch, cp.kick)
     };
-    let kick_len =
-        (f64::from(kick.x).powi(2) + f64::from(kick.y).powi(2) + f64::from(kick.z).powi(2)).sqrt();
+    let (kx, ky, kz) = (f64::from(kick.x), f64::from(kick.y), f64::from(kick.z));
+    let kick_len = (kx * kx + ky * ky + kz * kz).sqrt();
     let (ghosts, tweens) = match st.feel.as_ref() {
         Some(f) => {
             let s = f.shared.lock().unwrap_or_else(|e| e.into_inner());

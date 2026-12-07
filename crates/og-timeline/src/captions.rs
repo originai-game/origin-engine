@@ -55,7 +55,8 @@ fn parse_time(s: &str, allow_mmss: bool) -> Option<f32> {
     let frac = if ms.is_empty() || !ms.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     } else {
-        ms.parse::<u32>().ok()? as f64 / 10f64.powi(ms.len() as i32)
+        let denom = (0..ms.len()).fold(1.0f64, |a, _| a * 10.0);
+        ms.parse::<u32>().ok()? as f64 / denom
     };
     Some((f64::from(h) * 3600.0 + f64::from(m) * 60.0 + f64::from(sec) + frac) as f32)
 }

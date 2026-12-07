@@ -211,9 +211,9 @@ fn quat_relative_tween_multiplies_rotations_instead_of_adding_components() {
     let tf_id = world.register::<RotTransform>().unwrap();
     let tweens = install(&mut world, &[]).unwrap();
 
-    let start_q = Quat::from_rotation_y(FRAC_PI_2);
-    let delta_q = Quat::from_rotation_y(FRAC_PI_2);
-    let expected_q = Quat::from_rotation_y(PI);
+    let start_q = og_core::math::quat_from_axis_angle(Vec3::Y, FRAC_PI_2);
+    let delta_q = og_core::math::quat_from_axis_angle(Vec3::Y, FRAC_PI_2);
+    let expected_q = og_core::math::quat_from_axis_angle(Vec3::Y, PI);
 
     let e = world.spawn((RotTransform { rotation: start_q },)).unwrap();
 

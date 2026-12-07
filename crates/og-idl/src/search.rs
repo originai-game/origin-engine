@@ -549,7 +549,7 @@ impl SearchIndex {
         for (w, weight) in &words {
             let posts = &self.terms[w];
             let df = posts.len() as f64;
-            let idf = ((n - df + 0.5) / (df + 0.5) + 1.0).ln();
+            let idf = og_core::math::double::ln((n - df + 0.5) / (df + 0.5) + 1.0);
             for (d, c) in posts {
                 let doc = &self.docs[*d as usize];
                 let mut tf = 0.0;

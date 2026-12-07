@@ -56,7 +56,6 @@ pub(crate) fn projection(c: &record::Camera, aspect: f32) -> Option<og_render::P
 
 /// The authored view, before display interpolation or the render-origin shift.
 /// Tick motion samples and scene extraction must resolve the same projection.
-#[allow(clippy::disallowed_methods)]
 pub(crate) fn view(c: &record::Camera, aspect: f32) -> og_render::Camera {
     let (position, rotation) = super::interpolate::camera_pose(c);
     let zoom = c.zoom.max(0.01);
@@ -67,9 +66,10 @@ pub(crate) fn view(c: &record::Camera, aspect: f32) -> og_render::Camera {
     } else if let Some(projection) = projection(c, aspect) {
         projection
     } else {
-        let half = (c.fov.to_radians() / 2.0).tan() / zoom;
+        let (s, cs) = og_core::math::sin_cos(c.fov.to_radians() * 0.5);
+        let half = (s / cs) / zoom;
         og_render::Projection::Perspective {
-            fov_y_degrees: (2.0 * half.atan()).to_degrees(),
+            fov_y_degrees: (2.0 * og_core::math::atan(half)).to_degrees(),
         }
     };
     og_render::Camera {

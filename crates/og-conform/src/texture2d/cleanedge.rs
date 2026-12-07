@@ -16,12 +16,13 @@ const HIGHEST: [f64; 3] = [1.0, 1.0, 1.0];
 const LINE_WIDTH: f64 = 1.0;
 
 fn dist4(a: V4, b: V4) -> f64 {
-    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2) + (a[3] - b[3]).powi(2))
-        .sqrt()
+    let (d0, d1, d2, d3) = (a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]);
+    (d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3).sqrt()
 }
 
 fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 {
-    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    let (d0, d1, d2) = (a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    (d0 * d0 + d1 * d1 + d2 * d2).sqrt()
 }
 
 /// `similar` with similarThreshold 0: equal, or both transparent.
@@ -465,7 +466,7 @@ pub fn rotate(
         90.0 => (1.0, 0.0),
         180.0 => (0.0, -1.0),
         270.0 => (-1.0, 0.0),
-        _ => (r.sin(), r.cos()),
+        _ => og_core::math::double::sin_cos(r),
     };
     let (cx, cy) = (f64::from(ow) / 2.0, f64::from(oh) / 2.0);
     let (sx, sy) = (f64::from(w) / 2.0, f64::from(h) / 2.0);

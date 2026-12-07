@@ -220,8 +220,10 @@ fn shoot(
     height: u32,
 ) -> Option<Frame> {
     let eng = engine(id).ok()?;
-    og_lanes::with_enabled(eng.lanes.get(), || {
-        shoot_here(&eng, world, view, width, height, None)
+    og_lanes::with_context(&eng.lane_ctx, || {
+        og_lanes::with_enabled(eng.lanes.get(), || {
+            shoot_here(&eng, world, view, width, height, None)
+        })
     })
 }
 
@@ -235,8 +237,10 @@ fn shoot_debug(
     debug_view: og_probe::DebugView,
 ) -> Option<Frame> {
     let eng = engine(id).ok()?;
-    og_lanes::with_enabled(eng.lanes.get(), || {
-        shoot_here(&eng, world, view, width, height, Some(debug_view))
+    og_lanes::with_context(&eng.lane_ctx, || {
+        og_lanes::with_enabled(eng.lanes.get(), || {
+            shoot_here(&eng, world, view, width, height, Some(debug_view))
+        })
     })
 }
 

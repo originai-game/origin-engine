@@ -621,7 +621,9 @@ mod tests {
             .map(|i| {
                 let (f, c) = ((i / channels) as f64, (i % channels) as f64);
                 let t = f / f64::from(RATE);
-                (12_000.0 * (std::f64::consts::TAU * (440.0 + 220.0 * c) * t).sin()) as i16
+                (12_000.0
+                    * og_core::math::double::sin(std::f64::consts::TAU * (440.0 + 220.0 * c) * t))
+                    as i16
             })
             .collect()
     }

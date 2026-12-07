@@ -681,7 +681,7 @@ mod tests {
             let rec = rec.as_ref().expect("a second frame was drawn");
             match rec.main {
                 Exposure::Auto { compensation, .. } => {
-                    assert!((compensation - 2.0f32.log2()).abs() < 1e-6);
+                    assert!((compensation - 1.0_f32).abs() < 1e-6);
                 }
                 other => panic!("expected Auto exposure on main camera, got {other:?}"),
             }

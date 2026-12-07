@@ -560,7 +560,13 @@ pub(crate) fn rmse(a: &Rgba, b: &Rgba) -> Option<f64> {
 }
 
 fn round(v: f64, digits: i32) -> f64 {
-    let k = 10f64.powi(digits);
+    let mut k = 1.0f64;
+    for _ in 0..digits.unsigned_abs() {
+        k *= 10.0;
+    }
+    if digits < 0 {
+        k = 1.0 / k;
+    }
     (v * k).round() / k
 }
 

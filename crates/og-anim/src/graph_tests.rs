@@ -486,7 +486,7 @@ fn anim_scratch_incremental_fk_matches_full_fk() {
     assert_eq!(scratch.ensure_matrices(&skel, &pose), full0.as_slice());
 
     // Mutate node 1 and mark only its subtree dirty.
-    pose[1].rotation = Quat::from_rotation_z(0.5);
+    pose[1].rotation = og_core::math::quat_from_axis_angle(Vec3::Z, 0.5);
     scratch.mark_dirty_subtree(&skel, 1);
     let inc = scratch.ensure_matrices(&skel, &pose).to_vec();
     let full1 = skel.model_matrices(&pose);

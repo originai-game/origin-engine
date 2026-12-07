@@ -72,7 +72,8 @@ impl Stagger {
                 let d: Vec<f64> = (0..n)
                     .map(|i| {
                         let (x, y) = cell(i);
-                        ((x - ox).powi(2) + (y - oy).powi(2)).sqrt()
+                        let (dx, dy) = (x - ox, y - oy);
+                        (dx * dx + dy * dy).sqrt()
                     })
                     .collect();
                 if from == StaggerFrom::Edges {

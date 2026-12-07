@@ -82,7 +82,7 @@ pub(crate) fn sun(
             format!("{id} is not loaded: its streaming group is not resident (og.stream.status)")
         })?;
     let mut sun = map.sun;
-    sun.direction = (og_core::glam::Quat::from_rotation_y(rotation)
+    sun.direction = (og_core::math::quat_from_axis_angle(og_core::glam::Vec3::Y, rotation)
         * og_core::glam::Vec3::from_array(sun.direction))
     .to_array();
     // In suns, as og.DirectionalLight.intensity counts them.

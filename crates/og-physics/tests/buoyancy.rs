@@ -203,7 +203,7 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
         shape: WaterShape::Plane {
             extent: Some((
                 Vec2::new(8.0, 2.0),
-                Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+                og_core::math::quat_from_axis_angle(Vec3::Y, std::f32::consts::FRAC_PI_2),
             )),
             shore: None,
         },
@@ -390,7 +390,11 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
         let single = pool_velocity(1, Quat::IDENTITY, substeps);
         assert!((single - 9.81 / 60.0).abs() < 1e-4, "{single}");
         assert_eq!(single, pool_velocity(2, Quat::IDENTITY, substeps));
-        let tilted = pool_velocity(1, Quat::from_rotation_z(0.7), substeps);
+        let tilted = pool_velocity(
+            1,
+            og_core::math::quat_from_axis_angle(Vec3::Z, 0.7),
+            substeps,
+        );
         assert!((tilted - single).abs() < 1e-4, "{single} {tilted}");
     }
 

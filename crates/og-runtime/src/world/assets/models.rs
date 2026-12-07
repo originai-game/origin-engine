@@ -313,10 +313,12 @@ pub(crate) fn scatter_picks(
     let tris =
         |m: og_render::MeshHandle| scene.mesh(m).map_or(1, |d| d.indices.len() / 3).max(1) as f64;
     let last = levels.len() - 1;
-    let mean = (tris(mesh).ln() + tris(levels[last].0).ln()) * 0.5;
+    let mean = (og_core::math::double::ln(tris(mesh))
+        + og_core::math::double::ln(tris(levels[last].0)))
+        * 0.5;
     let middle = (0..last)
         .min_by(|&a, &b| {
-            let off = |k: usize| (tris(levels[k].0).ln() - mean).abs();
+            let off = |k: usize| (og_core::math::double::ln(tris(levels[k].0)) - mean).abs();
             off(a).total_cmp(&off(b))
         })
         .unwrap_or(0);

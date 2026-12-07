@@ -118,11 +118,14 @@ pub fn euler_degrees(q: &[f64]) -> [f64; 3] {
     let m23 = 2.0 * (y * z - x * w);
     let m32 = 2.0 * (y * z + x * w);
     let m33 = 1.0 - 2.0 * (x * x + y * y);
-    let ey = m13.clamp(-1.0, 1.0).asin();
+    let ey = og_core::math::double::asin(m13.clamp(-1.0, 1.0));
     let (ex, ez) = if m13.abs() < 0.999_999_9 {
-        ((-m23).atan2(m33), (-m12).atan2(m11))
+        (
+            og_core::math::double::atan2(-m23, m33),
+            og_core::math::double::atan2(-m12, m11),
+        )
     } else {
-        (m32.atan2(m22), 0.0)
+        (og_core::math::double::atan2(m32, m22), 0.0)
     };
     [ex, ey, ez].map(f64::to_degrees)
 }
@@ -130,7 +133,8 @@ pub fn euler_degrees(q: &[f64]) -> [f64; 3] {
 /// Euler degrees in three.js's XYZ order as the quaternion `x, y, z, w`
 /// (`Quaternion.setFromEuler`).
 pub fn quaternion(degrees: [f64; 3]) -> [f64; 4] {
-    let [(s1, c1), (s2, c2), (s3, c3)] = degrees.map(|d| (d.to_radians() / 2.0).sin_cos());
+    let [(s1, c1), (s2, c2), (s3, c3)] =
+        degrees.map(|d| og_core::math::double::sin_cos(d.to_radians() / 2.0));
     [
         s1 * c2 * c3 + c1 * s2 * s3,
         c1 * s2 * c3 - s1 * c2 * s3,

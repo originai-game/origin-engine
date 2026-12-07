@@ -126,6 +126,7 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         world: RefCell::new(a.world),
         stepping: Cell::new(false),
         lanes: Cell::new(true),
+        lane_ctx: og_lanes::LaneContext::new(),
         time_read: Default::default(),
         state: RefCell::new(state),
         assertions: probe.assertions(),

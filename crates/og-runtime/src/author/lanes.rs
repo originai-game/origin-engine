@@ -34,7 +34,9 @@ pub(crate) fn register(probe: &mut og_probe::Probe, engine: u32) {
         move |_world, _args| {
             let eng = crate::engine::engine(engine)?;
             let st = eng.state.borrow();
-            let mut out = og_lanes::with_enabled(eng.lanes.get(), report);
+            let mut out = og_lanes::with_context(&eng.lane_ctx, || {
+                og_lanes::with_enabled(eng.lanes.get(), report)
+            });
             out["stepMs"] = json!((st.step_ms * 1000.0).round() / 1000.0);
             out["renderMs"] = json!((st.render_ms * 1000.0).round() / 1000.0);
             Ok(out)

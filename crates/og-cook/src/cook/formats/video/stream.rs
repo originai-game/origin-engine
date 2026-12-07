@@ -169,9 +169,11 @@ fn encode(path: &Path, plan: &VideoPlan) -> Result<Encoded, String> {
     // above, the alpha as limited-range luma with neutral chroma below.
     let (mut cmd, filter) = if plan.decl.alpha {
         let mut c = Command::new(ffmpeg_bin());
-        c.args(["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba"])
-            .args(["-s", &format!("{w}x{h}"), "-framerate", &fps.to_string()])
-            .args(["-i", "-"]);
+        c.args([
+            "-v", "error", "-y", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgba",
+        ])
+        .args(["-s", &format!("{w}x{h}"), "-framerate", &fps.to_string()])
+        .args(["-i", "-"]);
         (
             c,
             "split[c][m];[c]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[top];[m]alphaextract,scale=out_range=tv,format=yuv420p[bottom];[top][bottom]vstack,tpad=stop_mode=clone:stop=-1".to_string(),

@@ -11,25 +11,46 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 
-const SIMULATION = [
-  "og-core",
-  "og-ecs",
-  "og-lanes",
-  "og-physics",
-  "og-physics-data",
-  "og-anim",
-  "og-ai",
-  "og-input",
-  "og-play",
-  "og-story",
-  "og-tween",
-  "og-timeline",
-  "og-tilemap",
-  "og-net",
-  "og-shared",
-  "og-worldgen",
+// Derive simulation crates dynamically from crates/og-core/tests/layers.rs so
+// adding a new simulation crate to LAYERS automatically enters this gate.
+const PRESENTATION_OR_IO_DOMAINS = new Set([
+  "og-audio",
+  "og-bake",
+  "og-gpu",
+  "og-probe",
+  "og-render",
+  "og-text",
+  "og-ui",
+  "og-ui-paint",
+  "og-video",
+  "og-video-wasm",
+]);
+const SIM_DATA_CRATES = new Set([
+  "og-cover",
   "og-generation",
-];
+  "og-interop",
+  "og-physics-data",
+  "og-shape",
+  "og-tilemap",
+  "og-timeline",
+  "og-worldgen",
+]);
+
+function simulationCratesFromLayers(): string[] {
+  const src = readFileSync("crates/og-core/tests/layers.rs", "utf8");
+  const parseLayer = (labelPattern: string): string[] => {
+    const re = new RegExp(`\\(\\s*(?://[^\\n]*\\n\\s*)*${labelPattern}\\s*,\\s*&\\[([\\s\\S]*?)\\]\\s*,?\\s*\\)`);
+    const m = re.exec(src);
+    if (!m) throw new Error(`sim-deps: could not parse layer ${labelPattern} in crates/og-core/tests/layers.rs`);
+    return [...m[1]!.matchAll(/"(og-[a-z0-9-]+)"/g)].map(x => x[1]!);
+  };
+  const foundation = parseLayer(`"foundation"`).filter(c => c !== "og-core-derive");
+  const data = parseLayer(`"data"`).filter(c => SIM_DATA_CRATES.has(c));
+  const domain = parseLayer(`DOMAIN`).filter(c => !PRESENTATION_OR_IO_DOMAINS.has(c));
+  return [...new Set([...foundation, ...data, ...domain])];
+}
+
+const SIMULATION = simulationCratesFromLayers();
 const FORBIDDEN = new Set(["og-render", "og-gpu", "og-ui-paint", "og-ui", "wgpu", "wgpu-core", "wgpu-hal"]);
 // `crate feature`: an opt-in GPU path the simulation never reads. og-anim's
 // `motion` runs pose inference (presentation) on wgpu compute.

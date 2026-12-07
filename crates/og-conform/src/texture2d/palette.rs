@@ -415,8 +415,10 @@ pub fn hold_hue(pal: &Palette, c: [u8; 3]) -> [u8; 3] {
     let all: Vec<usize> = (0..pal.rgb.len()).collect();
     let (n, _, _) = two_nearest(pal, &all, lab);
     let q = pal.lab[n];
-    let qc = ((q[1] as f64).powi(2) + (q[2] as f64).powi(2)).sqrt();
-    let cc = ((lab[1] as f64).powi(2) + (lab[2] as f64).powi(2)).sqrt();
+    let (q1, q2) = (q[1] as f64, q[2] as f64);
+    let (l1, l2) = (lab[1] as f64, lab[2] as f64);
+    let qc = (q1 * q1 + q2 * q2).sqrt();
+    let cc = (l1 * l1 + l2 * l2).sqrt();
     if qc < colour::GREY * colour::ONE {
         return colour::lab_to_srgb8([lab[0], 0, 0]);
     }

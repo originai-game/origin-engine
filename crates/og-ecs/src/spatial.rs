@@ -84,7 +84,10 @@ impl SpatialHash {
                 1.0
             } else {
                 let volume: f64 = extents.iter().product();
-                let per = (volume * 2.0 / points.len() as f64).powf(1.0 / extents.len() as f64);
+                let per = og_core::math::double::pow(
+                    volume * 2.0 / points.len() as f64,
+                    1.0 / extents.len() as f64,
+                );
                 per.max(1e-3)
             }
         };

@@ -267,7 +267,8 @@ impl PredictionRing {
         let error_m = if has_ack {
             let p = self.predicted[ack_slot].position(cell_size);
             let s = server_state.position(cell_size);
-            ((p[0] - s[0]).powi(2) + (p[1] - s[1]).powi(2) + (p[2] - s[2]).powi(2)).sqrt()
+            let (dx, dy, dz) = (p[0] - s[0], p[1] - s[1], p[2] - s[2]);
+            (dx * dx + dy * dy + dz * dz).sqrt()
         } else {
             f64::INFINITY
         };

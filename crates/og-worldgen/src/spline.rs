@@ -533,7 +533,7 @@ pub fn along(line: &Line, a: &Along, ground: Option<Ground>) -> Result<Vec<Laid>
                 };
                 // Upright facing `face`, then leant to `up`.
                 let turn = basis(face, Vec3::Y);
-                let lean = Quat::from_rotation_arc(Vec3::Y, up);
+                let lean = og_core::math::quat_from_rotation_arc(Vec3::Y, up);
                 (at, lean * turn, Vec3::splat(scale as f32))
             };
             out.push(Laid {

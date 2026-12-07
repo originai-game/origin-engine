@@ -80,3 +80,28 @@ export const Clean = og.defineSystem({
     let findings = check_source(Path::new("src/clean.ts"), src);
     assert!(findings.is_empty(), "unexpected findings: {findings:?}");
 }
+
+#[test]
+fn detects_nondeterministic_rng_and_wall_clock_in_define_system() {
+    let src = r#"
+import { defineSystem, og } from "@origingame/engine";
+const outside = Math.random() + Date.now() + performance.now();
+export const bad = defineSystem({
+  name: "bad",
+  run() {
+    const a = Math.random();
+    const b = Date.now();
+    const c = performance.now();
+    const d = new Date();
+    void (a + b + c + d.getTime() + outside);
+  },
+});
+"#;
+    let findings = check_source(Path::new("src/nondet.ts"), src);
+    assert_eq!(
+        findings.len(),
+        4,
+        "expected 4 OG9121 findings: {findings:?}"
+    );
+    assert!(findings.iter().all(|f| f.code == DETERMINISM_CODE));
+}

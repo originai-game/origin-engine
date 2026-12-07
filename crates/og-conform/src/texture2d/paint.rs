@@ -86,7 +86,9 @@ pub fn tensor(x: i64, y: i64, src: &dyn Fn(i64, i64) -> [f64; 3]) -> [f64; 3] {
     let mut weight = 0.0;
     for j in -TENSOR_RADIUS..=TENSOR_RADIUS {
         for i in -TENSOR_RADIUS..=TENSOR_RADIUS {
-            let g = (-((i * i + j * j) as f64) / (2.0 * TENSOR_SIGMA * TENSOR_SIGMA)).exp();
+            let g = og_core::math::double::exp(
+                -((i * i + j * j) as f64) / (2.0 * TENSOR_SIGMA * TENSOR_SIGMA),
+            );
             let (mut e, mut f, mut gg) = (0.0, 0.0, 0.0);
             for k in 0..3 {
                 let c = |a: i64, b: i64| at(i + a, j + b)[k];
@@ -155,8 +157,8 @@ pub fn kuwahara(
     let max_x = (a * a * cos_phi * cos_phi + b * b * sin_phi * sin_phi).sqrt() as i64;
     let max_y = (a * a * sin_phi * sin_phi + b * b * cos_phi * cos_phi).sqrt() as i64;
     let zeta = 1.0 / radius.max(1.0);
-    let sin_zc = ZERO_CROSSING.sin();
-    let eta = (zeta + ZERO_CROSSING.cos()) / (sin_zc * sin_zc);
+    let (sin_zc, cos_zc) = og_core::math::double::sin_cos(ZERO_CROSSING);
+    let eta = (zeta + cos_zc) / (sin_zc * sin_zc);
     let mut m = [[0.0f64; 4]; 8];
     let mut s = [[0.0f64; 3]; 8];
     for y in -max_y..=max_y {
@@ -190,7 +192,8 @@ pub fn kuwahara(
                 let r = std::f64::consts::FRAC_1_SQRT_2;
                 v = [r * (v[0] - v[1]), r * (v[0] + v[1])];
             }
-            let g = (-3.125 * (v[0] * v[0] + v[1] * v[1])).exp() / sum.max(1e-12);
+            let g =
+                og_core::math::double::exp(-3.125 * (v[0] * v[0] + v[1] * v[1])) / sum.max(1e-12);
             for k in 0..8 {
                 let wk = w[k] * g;
                 for i in 0..3 {
@@ -210,7 +213,8 @@ pub fn kuwahara(
         let sigma2: f64 = (0..3)
             .map(|i| (s[k][i] / m[k][3] - mean[i] * mean[i]).abs())
             .sum();
-        let w = 1.0 / (1.0 + (HARDNESS * 1000.0 * sigma2).powf(0.5 * SHARPNESS));
+        let w =
+            1.0 / (1.0 + og_core::math::double::pow(HARDNESS * 1000.0 * sigma2, 0.5 * SHARPNESS));
         for i in 0..3 {
             out[i] += mean[i] * w;
         }
@@ -224,7 +228,7 @@ pub fn kuwahara(
 /// hue (MNPR's pigment density), 0 leaving it.
 pub fn pool(c: [f64; 3], darkening: f64, edge: f64) -> [f64; 3] {
     let density = darkening * (edge * 2.0).clamp(0.0, 1.0);
-    c.map(|v| v.max(0.0).powf(1.0 + density))
+    c.map(|v| og_core::math::double::pow(v.max(0.0), 1.0 + density))
 }
 
 /// The brush strokes' constants, as stylise.wgsl's `STROKE_*`: taps along
@@ -267,7 +271,8 @@ pub fn stroke_follow(aniso: f64, edge: f64) -> f64 {
 pub fn stroke_dir(p: [f64; 2], dir: [f64; 2], aniso: f64, edge: f64) -> [f64; 2] {
     let turn = STROKE_LAY
         + (value_noise2([p[0] / STROKE_LAY_CELL, p[1] / STROKE_LAY_CELL], 61) - 0.5) * STROKE_TURN;
-    let lay = [turn.cos(), turn.sin()];
+    let (sin_turn, cos_turn) = og_core::math::double::sin_cos(turn);
+    let lay = [cos_turn, sin_turn];
     let s = if dir[0] * lay[0] + dir[1] * lay[1] < 0.0 {
         -1.0
     } else {
@@ -645,7 +650,8 @@ impl Paint {
                 // the dilution (a layer 1 - dilution as dense), and its
                 // load.
                 let thin = 1.0 - ws.dilution.clamp(0.0, MAX_WASH_DILUTION);
-                let t = [0, 1, 2].map(|k| (c[k] / paper[k]).clamp(0.0, 1.0).powf(thin));
+                let t = [0, 1, 2]
+                    .map(|k| og_core::math::double::pow((c[k] / paper[k]).clamp(0.0, 1.0), thin));
                 let pig = 1.0 - t[0].min(t[1]).min(t[2]);
                 // The wash's edge, where pigment pools and the dry brush
                 // skips: the fine edge where the colour steps, and the
@@ -687,7 +693,7 @@ impl Paint {
                     // Pigment pools where there is pigment: the rim's
                     // side on the paper or a pale wash stays clean.
                     let pool = edge * smoothstep(WASH_POOL_LOAD.0, WASH_POOL_LOAD.1, pig);
-                    c = c.map(|v| v.max(0.0).powf(1.0 + ws.edge * pool));
+                    c = c.map(|v| og_core::math::double::pow(v.max(0.0), 1.0 + ws.edge * pool));
                 }
                 out[(y as u32 * w + x as u32) as usize] = c;
             }

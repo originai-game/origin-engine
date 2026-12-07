@@ -472,6 +472,27 @@ pub fn quat_from_axis_angle(axis: Vec3, angle: f32) -> Quat {
     Quat::from_xyzw(axis.x * s, axis.y * s, axis.z * s, c)
 }
 
+/// The shortest rotation taking unit vector `from` to unit vector `to`,
+/// computed purely algebraically with IEEE-754 `sqrt` (zero host `libm` calls,
+/// unlike `Quat::from_rotation_arc`).
+pub fn quat_from_rotation_arc(from: Vec3, to: Vec3) -> Quat {
+    let dot = from.dot(to);
+    if dot > 0.999_999 {
+        return Quat::IDENTITY;
+    }
+    if dot < -0.999_999 {
+        let mut axis = Vec3::X.cross(from);
+        if axis.length_squared() < 1e-6 {
+            axis = Vec3::Y.cross(from);
+        }
+        let axis = axis.normalize();
+        return Quat::from_xyzw(axis.x, axis.y, axis.z, 0.0);
+    }
+    let cross = from.cross(to);
+    let w = (from.length_squared() * to.length_squared()).sqrt() + dot;
+    Quat::from_xyzw(cross.x, cross.y, cross.z, w).normalize()
+}
+
 /// `p + offset`, and `p` bit for bit while `offset` is zero: a sum would
 /// turn a -0.0 lane into 0.0, so a frame offset that og.WorldOrigin never
 /// moved (R12) would change a world's bytes. (`p - offset` needs no such
@@ -1107,5 +1128,21 @@ mod glam_scalar_contracts {
                 "Mat4::transform_point3"
             );
         }
+    }
+
+    #[test]
+    fn quat_from_rotation_arc_rotates_aligned_orthogonal_and_opposite_vectors() {
+        let q_same = super::quat_from_rotation_arc(Vec3::Y, Vec3::Y);
+        assert!((q_same * Vec3::Y - Vec3::Y).length() < 1e-6);
+
+        let q_ortho = super::quat_from_rotation_arc(Vec3::Y, Vec3::X);
+        assert!((q_ortho * Vec3::Y - Vec3::X).length() < 1e-5);
+
+        let q_opp = super::quat_from_rotation_arc(Vec3::Y, -Vec3::Y);
+        assert!((q_opp * Vec3::Y + Vec3::Y).length() < 1e-5);
+
+        let diag = Vec3::new(1.0, 2.0, -3.0).normalize();
+        let q_diag = super::quat_from_rotation_arc(Vec3::Y, diag);
+        assert!((q_diag * Vec3::Y - diag).length() < 1e-5);
     }
 }

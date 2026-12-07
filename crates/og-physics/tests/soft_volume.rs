@@ -6,7 +6,7 @@
 
 use crate::support;
 
-use og_core::glam::{Quat, Vec3};
+use og_core::glam::Vec3;
 use og_ecs::{Entity, World};
 use og_physics::*;
 use support::*;
@@ -28,13 +28,19 @@ fn soft_volumes_are_world_state_identical_across_runs_and_after_a_restore() {
         floor(&mut w);
         spawn_static(
             &mut w,
-            rotated(at(0.0, 1.0, 0.0), Quat::from_rotation_z(0.4)),
+            rotated(
+                at(0.0, 1.0, 0.0),
+                og_core::math::quat_from_axis_angle(Vec3::Z, 0.4),
+            ),
             Collider::cuboid(Vec3::new(4.0, 0.2, 4.0)),
         );
         let a = ball(&mut w, 3.0, SoftBody::default());
         let b = w
             .spawn((
-                rotated(at(1024.4, 4.5, -2047.7), Quat::from_rotation_y(0.7)),
+                rotated(
+                    at(1024.4, 4.5, -2047.7),
+                    og_core::math::quat_from_axis_angle(Vec3::Y, 0.7),
+                ),
                 SoftBody {
                     shape: SOFT_BOX,
                     size: Vec3::new(0.8, 0.5, 0.6),

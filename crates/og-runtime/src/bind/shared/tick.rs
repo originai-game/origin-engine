@@ -71,12 +71,13 @@ fn short(s: &str) -> String {
 fn yaw_of(q: &Value) -> f32 {
     let g = |k: &str| q[k].as_f64().unwrap_or(0.0);
     let (x, y, z, w) = (g("x"), g("y"), g("z"), g("w"));
-    (2.0 * (w * y + x * z)).atan2(1.0 - 2.0 * (x * x + y * y)) as f32
+    og_core::math::double::atan2(2.0 * (w * y + x * z), 1.0 - 2.0 * (x * x + y * y)) as f32
 }
 
 fn quat_of(yaw: f32) -> Value {
     let h = f64::from(yaw) * 0.5;
-    json!({ "x": 0.0, "y": h.sin(), "z": 0.0, "w": h.cos() })
+    let (s, c) = og_core::math::double::sin_cos(h);
+    json!({ "x": 0.0, "y": s, "z": 0.0, "w": c })
 }
 
 fn vec3(v: &Value) -> [f64; 3] {

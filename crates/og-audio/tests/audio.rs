@@ -242,7 +242,8 @@ fn chunked_opus_stream_encoder_matches_whole_decode() {
             let f = (i / channels) as f64;
             let c = (i % channels) as f64;
             let t = f / f64::from(opus::RATE);
-            (10_000.0 * (std::f64::consts::TAU * (330.0 + 110.0 * c) * t).sin()) as i16
+            (10_000.0 * og_core::math::double::sin(std::f64::consts::TAU * (330.0 + 110.0 * c) * t))
+                as i16
         })
         .collect();
 
@@ -308,7 +309,7 @@ fn chunked_opus_decode_ahead_achieves_100_percent_hit_rate() {
         .map(|i| {
             let f = (i / channels) as f64;
             let t = f / f64::from(opus::RATE);
-            (8_000.0 * (std::f64::consts::TAU * 440.0 * t).sin()) as i16
+            (8_000.0 * og_core::math::double::sin(std::f64::consts::TAU * 440.0 * t)) as i16
         })
         .collect();
 

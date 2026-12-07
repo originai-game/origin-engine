@@ -354,7 +354,35 @@ pub fn og_render_update_material(
     })()
 }
 
+/// Hard determinism guard for `og.render.capabilities()`: GPU/viewport state
+/// depends on the host adapter and must never feed back into simulation ticks.
+pub fn check_render_capabilities_sim_guard(in_sim_tick: bool) -> og_core::Result<()> {
+    if in_sim_tick {
+        return Err(og_core::Error::with_code(
+            og_core::ErrorCode::DeterminismViolation,
+            "og.render.capabilities() reads host GPU/viewport state and must not feed back into a simulation tick",
+        ));
+    }
+    Ok(())
+}
+
 pub fn og_render_capabilities(world: u32) -> wire::RenderCapabilities {
+    let deterministic_default = || wire::RenderCapabilities {
+        backend: wire::RenderBackend::None,
+        tier: wire::RenderTier::Full,
+        antialias: wire::Antialias::Off,
+        volumetric_fog: wire::VolumetricFog::Raymarch,
+        transparency: wire::Transparency::Weighted,
+        world3d: true,
+        exr_decode: crate::world::uncooked::EXR_DECODE,
+        ..Default::default()
+    };
+    if let Err(err) = check_render_capabilities_sim_guard(crate::engine::running(world).is_some()) {
+        if let Ok(eng) = engine(world) {
+            eng.state.borrow_mut().warnings.push(err.to_string());
+        }
+        return deterministic_default();
+    }
     let caps = engine(world).ok().and_then(|eng| {
         let rs = eng.render.borrow();
         rs.backend.as_ref().map(|b| {
@@ -879,4 +907,18 @@ pub fn og_render_measure_text(
             lines: lines.max(1),
         })
     })()
+}
+
+#[cfg(test)]
+mod render_cap_guard_tests {
+    use super::check_render_capabilities_sim_guard;
+    use og_core::ErrorCode;
+
+    #[test]
+    fn render_capabilities_guarded_in_sim_tick() {
+        assert!(check_render_capabilities_sim_guard(false).is_ok());
+        let err = check_render_capabilities_sim_guard(true).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::DeterminismViolation);
+        assert!(err.reason().contains("og.render.capabilities()"));
+    }
 }

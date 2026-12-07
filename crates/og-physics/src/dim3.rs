@@ -666,7 +666,7 @@ mod tests {
     #[test]
     fn near_manifold_projects_compound_subshapes_with_deterministic_normals() {
         let mut w = rp::PhysicsWorld::new();
-        let tilt = Quat::from_rotation_z(0.5);
+        let tilt = og_core::math::quat_from_axis_angle(Vec3::Z, 0.5);
         let compound = rp::SharedShape::compound(vec![
             (
                 pose(Vec3::ZERO, tilt),

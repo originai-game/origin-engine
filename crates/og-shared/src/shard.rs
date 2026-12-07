@@ -374,7 +374,12 @@ fn splitmix(mut x: u64) -> u64 {
 }
 
 fn dist2(a: [f64; 3], b: [f64; 3]) -> f64 {
-    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum()
+    (0..3)
+        .map(|i| {
+            let d = a[i] - b[i];
+            d * d
+        })
+        .sum()
 }
 
 impl Shard {

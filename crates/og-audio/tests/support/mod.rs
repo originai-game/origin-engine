@@ -32,7 +32,7 @@ pub fn insert(bank: &SoundBank, id: &str, channels: usize, samples: &[i16]) -> u
 }
 
 pub fn sine(freq: f64, amp: f64) -> impl Fn(usize, usize) -> f64 {
-    move |i, _| amp * (TAU * freq * i as f64 / f64::from(RATE)).sin()
+    move |i, _| amp * og_core::math::double::sin(TAU * freq * i as f64 / f64::from(RATE))
 }
 
 /// A world with audio installed (after `systems`, which may add the game's own).
@@ -86,18 +86,20 @@ pub fn scene_sounds(bank: &SoundBank) -> SceneSounds {
         let detune = if c == 0 { 1.0 } else { 1.003 };
         let env = (t * 8.0).min(1.0);
         env * 0.18
-            * ((TAU * root * detune * t).sin()
-                + (TAU * root * 1.25 * t).sin()
-                + (TAU * root * 1.5 * detune * t).sin())
+            * (og_core::math::double::sin(TAU * root * detune * t)
+                + og_core::math::double::sin(TAU * root * 1.25 * t)
+                + og_core::math::double::sin(TAU * root * 1.5 * detune * t))
     });
     let blip = synth(6000, 1, |i, _| {
         let t = i as f64 / f64::from(RATE);
-        let env = (1.0 - t / 0.125).max(0.0).powi(2);
-        0.7 * env * (TAU * 880.0 * t).sin().signum() * 0.5
+        let env_base = (1.0 - t / 0.125).max(0.0);
+        let env = env_base * env_base;
+        0.7 * env * og_core::math::double::sin(TAU * 880.0 * t).signum() * 0.5
     });
     let drone = synth(RATE as usize, 1, |i, _| {
         let t = i as f64 / f64::from(RATE);
-        0.5 * (TAU * 110.0 * t).sin() + 0.2 * (TAU * 330.0 * t).sin()
+        0.5 * og_core::math::double::sin(TAU * 110.0 * t)
+            + 0.2 * og_core::math::double::sin(TAU * 330.0 * t)
     });
     SceneSounds {
         music: insert(bank, "music", 2, &music),

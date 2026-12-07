@@ -362,6 +362,22 @@ pub fn format_compact(value: f64, locale: &str) -> String {
     format_compact_with_precision(value, None, locale)
 }
 
+/// Exact integer power of ten for small exponents without host `libm::powi`.
+fn pow10(exp: i32) -> f64 {
+    let mut scale = 1.0_f64;
+    if exp >= 0 {
+        for _ in 0..exp {
+            scale *= 10.0;
+        }
+    } else {
+        for _ in 0..exp.unsigned_abs() {
+            scale *= 10.0;
+        }
+        scale = 1.0 / scale;
+    }
+    scale
+}
+
 /// Compact notation with optional fixed fractional digits (0..20).
 pub fn format_compact_with_precision(value: f64, decimals: Option<u8>, locale: &str) -> String {
     let d = data(locale);
@@ -372,7 +388,7 @@ pub fn format_compact_with_precision(value: f64, decimals: Option<u8>, locale: &
     let round = |x: f64| {
         if let Some(decimals) = decimals {
             let decimals = decimals.min(20);
-            let scale = 10f64.powi(decimals as i32);
+            let scale = pow10(decimals as i32);
             let scaled = x * scale;
             (
                 if scaled.is_finite() {
@@ -401,9 +417,9 @@ pub fn format_compact_with_precision(value: f64, decimals: Option<u8>, locale: &
         if zeros == 0 {
             break;
         }
-        let scale = 10f64.powi(e - zeros as i32 + 1);
+        let scale = pow10(e - zeros as i32 + 1);
         let (x, fraction) = round(n / scale);
-        if x >= 10f64.powi(zeros as i32) && e < 14 {
+        if x >= pow10(zeros as i32) && e < 14 {
             e += 1;
             continue;
         }

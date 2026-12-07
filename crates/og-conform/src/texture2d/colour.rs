@@ -3,6 +3,7 @@
 //! as fixed-point integers so every comparison the cook makes between two
 //! colours is exact and the same on every machine.
 
+use og_core::math::double;
 use std::sync::OnceLock;
 
 /// Oklab in fixed point: L, a, b times [`ONE`].
@@ -21,7 +22,7 @@ fn table() -> &'static [f64; 256] {
             *v = if c <= 0.04045 {
                 c / 12.92
             } else {
-                ((c + 0.055) / 1.055).powf(2.4)
+                double::pow((c + 0.055) / 1.055, 2.4)
             };
         }
         t
@@ -38,7 +39,7 @@ pub fn to_srgb8(x: f64) -> u8 {
     let e = if x <= 0.003_130_8 {
         x * 12.92
     } else {
-        1.055 * x.powf(1.0 / 2.4) - 0.055
+        1.055 * double::pow(x, 1.0 / 2.4) - 0.055
     };
     (e * 255.0).round().clamp(0.0, 255.0) as u8
 }
@@ -48,7 +49,11 @@ pub fn linear_to_lab(c: [f64; 3]) -> Lab {
     let l = 0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b;
     let m = 0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b;
     let s = 0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b;
-    let (l, m, s) = (l.max(0.0).cbrt(), m.max(0.0).cbrt(), s.max(0.0).cbrt());
+    let (l, m, s) = (
+        double::cbrt(l.max(0.0)),
+        double::cbrt(m.max(0.0)),
+        double::cbrt(s.max(0.0)),
+    );
     let q = |x: f64| (x * ONE).round() as i32;
     [
         q(0.210_454_255_3 * l + 0.793_617_785_0 * m - 0.004_072_046_8 * s),
@@ -108,8 +113,7 @@ fn wheel() -> &'static [f64; 12] {
         ];
         RGB.map(|rgb| {
             let c = lab(rgb);
-            (c[2] as f64)
-                .atan2(c[1] as f64)
+            double::atan2(c[2] as f64, c[1] as f64)
                 .to_degrees()
                 .rem_euclid(360.0)
         })
@@ -124,7 +128,7 @@ pub fn hue_family(c: Lab) -> u8 {
     if (a * a + b * b).sqrt() < GREY {
         return 0;
     }
-    let deg = b.atan2(a).to_degrees().rem_euclid(360.0);
+    let deg = double::atan2(b, a).to_degrees().rem_euclid(360.0);
     let gap = |h: f64| {
         let d = (deg - h).abs();
         d.min(360.0 - d)

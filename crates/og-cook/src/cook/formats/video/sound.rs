@@ -41,7 +41,7 @@ fn loudnorm_filter(path: &Path, seconds: f64, loudness: Option<f64>) -> Result<S
         return Ok("apad".into());
     };
     let pass1 = Command::new(ffmpeg_bin())
-        .args(["-v", "info", "-nostdin", "-i"])
+        .args(["-v", "info", "-nostdin", "-threads", "1", "-i"])
         .arg(path)
         .args([
             "-t",
@@ -103,7 +103,7 @@ pub fn audio_wav(path: &Path, plan: &VideoPlan) -> Result<Vec<u8>, CookError> {
     let seconds = f64::from(plan.frames) / f64::from(plan.decl.fps);
     let filter = loudnorm_filter(path, seconds, plan.decl.loudness)?;
     let out = Command::new(ffmpeg_bin())
-        .args(["-v", "error", "-nostdin", "-y", "-i"])
+        .args(["-v", "error", "-nostdin", "-y", "-threads", "1", "-i"])
         .arg(path)
         .args(["-t", &seconds.to_string(), "-vn", "-af", &filter])
         .args(["-ac", "2", "-ar", "48000"])
@@ -165,7 +165,7 @@ fn encode_stream_audio_pipe(
     let seconds = f64::from(plan.frames) / f64::from(plan.decl.fps);
     let filter = loudnorm_filter(path, seconds, plan.decl.loudness).map_err(|e| e.0)?;
     let mut child = Command::new(ffmpeg_bin())
-        .args(["-v", "error", "-nostdin", "-i"])
+        .args(["-v", "error", "-nostdin", "-threads", "1", "-i"])
         .arg(path)
         .args(["-t", &seconds.to_string(), "-vn", "-af", &filter])
         .args([

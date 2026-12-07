@@ -90,8 +90,8 @@ pub fn low_pass(data: &[f64], w: usize, h: usize, wave: [f64; 2]) -> Vec<f64> {
         let fy = freq(r, h);
         for q in 0..w {
             let fx = freq(q, w);
-            let g =
-                double::exp(-2.0 * PI * PI * ((sigma[0] * fx).powi(2) + (sigma[1] * fy).powi(2)));
+            let (sx, sy) = (sigma[0] * fx, sigma[1] * fy);
+            let g = double::exp(-2.0 * PI * PI * (sx * sx + sy * sy));
             let c = &mut v[r * w + q];
             c.re *= g;
             c.im *= g;

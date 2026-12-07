@@ -213,9 +213,10 @@ pub fn poisson_disk_in(
     };
     for &p in &input.points {
         if !accepted(p)
-            || points
-                .iter()
-                .any(|&q| distance2(p, q) < f64::from(separation(p).max(separation(q))).powi(2))
+            || points.iter().any(|&q| {
+                let r = f64::from(separation(p).max(separation(q)));
+                distance2(p, q) < r * r
+            })
         {
             return Err(invalid(
                 "Poisson retained points must lie in the allowed region and satisfy pairwise separation",
@@ -311,7 +312,8 @@ pub fn poisson_disk_in(
                     let q = grid[gy * gw + gx];
                     if q != u32::MAX {
                         let o = points[q as usize];
-                        if distance2(p, o) < f64::from(separation(p).max(separation(o))).powi(2) {
+                        let r = f64::from(separation(p).max(separation(o)));
+                        if distance2(p, o) < r * r {
                             clear = false;
                             break 'near;
                         }

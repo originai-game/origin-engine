@@ -1,11 +1,12 @@
 //! AST body walker for `OG9120` (`defineSystem` `run` body + 2-hop same-file helpers).
 
 use super::{
-    AccessFinding, DeclaredAccess, HelperFn, MAX_HELPER_HOPS, line_col, static_dotted_ident,
+    AccessFinding, CODE, DETERMINISM_CODE, DeclaredAccess, HelperFn, MAX_HELPER_HOPS, line_col,
+    static_dotted_ident,
 };
 use oxc_ast::ast::{
     AssignmentExpression, AssignmentTarget, BindingPattern, CallExpression, Expression,
-    VariableDeclarator,
+    NewExpression, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,15 +46,20 @@ impl<'a, 's> BodyChecker<'a, 's> {
     }
 
     fn emit(&mut self, offset: u32, message: String, fix: String) {
+        self.emit_code(CODE, offset, message, fix);
+    }
+
+    fn emit_code(&mut self, code: u32, offset: u32, message: String, fix: String) {
         let (line, col) = line_col(self.source, offset as usize);
         if self
             .findings
             .iter()
-            .any(|f| f.line == line && f.col == col && f.message == message)
+            .any(|f| f.code == code && f.line == line && f.col == col && f.message == message)
         {
             return;
         }
         self.findings.push(AccessFinding {
+            code,
             line,
             col,
             system: self.declared.system_name.clone(),
@@ -184,6 +190,24 @@ impl<'a> Visit<'a> for BodyChecker<'a, '_> {
         walk::walk_assignment_expression(self, expr);
     }
 
+    fn visit_new_expression(&mut self, expr: &NewExpression<'a>) {
+        if let Expression::Identifier(id) = expr.callee.get_inner_expression()
+            && id.name == "Date"
+            && expr.arguments.is_empty()
+        {
+            let sys = &self.declared.system_name;
+            self.emit_code(
+                DETERMINISM_CODE,
+                expr.span.start,
+                format!(
+                    "system '{sys}' calls new Date() which reads non-deterministic wall-clock time"
+                ),
+                "Read simulation time from world.resource(og.Time) instead".into(),
+            );
+        }
+        walk::walk_new_expression(self, expr);
+    }
+
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         match call.callee.get_inner_expression() {
             Expression::StaticMemberExpression(m) => {
@@ -192,6 +216,25 @@ impl<'a> Visit<'a> for BodyChecker<'a, '_> {
                         self.check_world_call(call, m.property.name.as_str());
                     } else if obj.name == "commands" {
                         self.check_commands_call(call, m.property.name.as_str());
+                    } else if obj.name == "Math" && m.property.name == "random" {
+                        let sys = &self.declared.system_name;
+                        self.emit_code(
+                            DETERMINISM_CODE,
+                            call.span.start,
+                            format!("system '{sys}' calls Math.random() which breaks simulation determinism"),
+                            "Use og.rng (seeded deterministic RNG) instead".into(),
+                        );
+                    } else if (obj.name == "Date" || obj.name == "performance")
+                        && m.property.name == "now"
+                    {
+                        let sys = &self.declared.system_name;
+                        let call_name = format!("{}.now()", obj.name);
+                        self.emit_code(
+                            DETERMINISM_CODE,
+                            call.span.start,
+                            format!("system '{sys}' calls {call_name} which reads non-deterministic wall-clock time"),
+                            "Read simulation time from world.resource(og.Time) instead".into(),
+                        );
                     }
                 }
             }

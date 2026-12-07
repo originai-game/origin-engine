@@ -59,10 +59,12 @@ impl Scene {
                 table.push(r);
                 table.len() as u32 - 1
             };
+        #[allow(clippy::disallowed_methods)] // synthetic test fixture terrain height/mask curves
         let height = raster(1.0, 0.0, 161, FORMAT_HEIGHT, &|x, z| {
             height_of((9.0 * (x / 13.0).sin() + 6.0 * (z / 9.0).cos() + 0.02 * x * z / 10.0) as f32)
                 as u32
         });
+        #[allow(clippy::disallowed_methods)]
         let controls: Vec<u32> = (0..3)
             .map(|k| {
                 raster(2.0, 0.5, 81, FORMAT_BYTE, &move |x, z| {
@@ -75,9 +77,11 @@ impl Scene {
                 })
             })
             .collect();
+        #[allow(clippy::disallowed_methods)]
         let density = raster(4.0, 0.0, 41, FORMAT_SHARE, &|x, _| {
             ((0.6 + 0.4 * (x / 31.0).sin()) * 65536.0) as u32
         });
+        #[allow(clippy::disallowed_methods)]
         let radius = raster(4.0, 0.0, 41, FORMAT_SHARE, &|_, z| {
             ((0.5 + 0.5 * (z / 27.0).sin()) * 65536.0) as u32
         });

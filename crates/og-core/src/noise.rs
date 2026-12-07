@@ -830,7 +830,12 @@ pub fn value_fbm2(seed: u32, p: glam::Vec2) -> f32 {
         let b = at(0, 1) + (at(1, 1) - at(0, 1)) * u.x;
         a + (b - a) * u.y
     };
-    let turn = Mat3::from_rotation_z(0.6);
+    let (s, c) = crate::math::sin_cos(0.6);
+    let turn = Mat3::from_cols(
+        glam::Vec3::new(c, s, 0.0),
+        glam::Vec3::new(-s, c, 0.0),
+        glam::Vec3::Z,
+    );
     let (mut q, mut amp, mut sum, mut total) = (p, 1.0, 0.0, 0.0);
     for octave in 0..3u32 {
         sum += amp * lattice(q, octave.wrapping_mul(0x632b_e5ab));

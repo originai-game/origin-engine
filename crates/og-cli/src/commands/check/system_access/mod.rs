@@ -26,13 +26,16 @@ use std::path::{Path, PathBuf};
 
 /// Diagnostic code for undeclared system component/resource/commands access.
 pub const CODE: u32 = 9120;
+/// Diagnostic code for non-deterministic host RNG / wall-clock calls inside `defineSystem`.
+pub const DETERMINISM_CODE: u32 = 9121;
 
 /// Maximum direct helper-function call depth walked inside the same module.
 pub(super) const MAX_HELPER_HOPS: usize = 2;
 
-/// One static `OG9120` violation with 1-based `(line, col)` and fix guidance.
+/// One static `OG9120` / `OG9121` violation with 1-based `(line, col)` and fix guidance.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccessFinding {
+    pub code: u32,
     pub line: u32,
     pub col: u32,
     pub system: String,
@@ -61,14 +64,14 @@ pub fn check(root: &Path, dirs: &[&Path], report: &mut Report) {
         for f in check_source(&path, &src) {
             let full_msg = format!("{} (fix: {})", f.message, f.fix);
             report.raw.push_str(&format!(
-                "{rel}({},{}): error OG{CODE}: {full_msg}\n",
-                f.line, f.col
+                "{rel}({},{}): error OG{}: {full_msg}\n",
+                f.line, f.col, f.code
             ));
             report.diagnostics.push(Diagnostic {
                 file: Some(rel.clone()),
                 line: Some(f.line),
                 col: Some(f.col),
-                code: CODE,
+                code: f.code,
                 message: full_msg,
             });
         }

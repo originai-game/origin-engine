@@ -29,7 +29,15 @@ fn decoded(path: &Path, hash: u64, plan: &VideoPlan) -> Result<Arc<Decoded>, Coo
 /// picture).
 pub(super) fn reading(path: &Path, plan: &VideoPlan) -> Command {
     let mut cmd = Command::new(ffmpeg_bin());
-    cmd.args(["-v", "error", "-nostdin", "-y"]);
+    cmd.args([
+        "-v",
+        "error",
+        "-nostdin",
+        "-y",
+        "-threads",
+        "1",
+        "-bitexact",
+    ]);
     if plan.decl.alpha {
         match plan.probe.codec.as_str() {
             "vp9" => {

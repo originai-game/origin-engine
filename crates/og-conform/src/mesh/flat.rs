@@ -173,7 +173,12 @@ fn merge_colours(
         let mut nearest = MERGE * MERGE;
         for (k, &a) in alive.iter().enumerate() {
             for &b in &alive[k + 1..] {
-                let d: f64 = (0..3).map(|c| (lab[a][c] - lab[b][c]).powi(2)).sum();
+                let d: f64 = (0..3)
+                    .map(|c| {
+                        let diff = lab[a][c] - lab[b][c];
+                        diff * diff
+                    })
+                    .sum();
                 if d < nearest {
                     nearest = d;
                     pair = Some((a, b));

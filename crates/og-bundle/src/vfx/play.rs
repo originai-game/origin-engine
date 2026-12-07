@@ -502,8 +502,11 @@ impl Vfx {
                     let turned = (turn[0] + (turn[1] - turn[0]) * rnd).to_radians();
                     VfxDrawKind::Decal {
                         transform: local
-                            * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
-                            * Mat4::from_rotation_z(turned)
+                            * Mat4::from_quat(og_core::math::quat_from_axis_angle(
+                                Vec3::X,
+                                -std::f32::consts::FRAC_PI_2,
+                            ))
+                            * Mat4::from_quat(og_core::math::quat_from_axis_angle(Vec3::Z, turned))
                             * Mat4::from_scale(Vec3::new(size.x * amount, size.z * amount, size.y)),
                         uv: *uv,
                         color: [c[0], c[1], c[2], c[3] * a],
