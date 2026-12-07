@@ -54,6 +54,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodeBundleManifest } from "../../packages/engine/src/bundle-manifest.ts";
+import { verifyOfflineWebTest, verifyStyledUiPaint } from "./checks.ts";
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
@@ -106,9 +107,9 @@ function env(): NodeJS.ProcessEnv {
   return e;
 }
 
-function run(step: Step, cmd: string[], cwd: string, opts: { allowFail?: boolean; timeoutMs?: number } = {}): SpawnSyncReturns<string> {
+function run(step: Step, cmd: string[], cwd: string, opts: { allowFail?: boolean; timeoutMs?: number; extraEnv?: Record<string, string> } = {}): SpawnSyncReturns<string> {
   log(`   $ ${cmd.join(" ")}`);
-  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd, env: env(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: opts.timeoutMs ?? 20 * 60_000, maxBuffer: 64 << 20 });
+  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd, env: opts.extraEnv ? { ...env(), ...opts.extraEnv } : env(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: opts.timeoutMs ?? 20 * 60_000, maxBuffer: 64 << 20 });
   if (r.error) step.fail(`${cmd[0]} did not start: ${r.error.message}`);
   if (r.status !== 0 && !opts.allowFail) {
     step.fail(`\`${cmd.join(" ")}\` exited ${r.status}\n--- stdout\n${r.stdout.slice(-4000)}\n--- stderr\n${r.stderr.slice(-4000)}`);
@@ -421,32 +422,7 @@ export default og.game({
       const styledUi = run(step, [...ogCmd, "inspect", "ui", "--project", ".", "--styles", "base/styles/install-check", "--breakpoints", "desktop", "--locales", "game", "--scales", "100", "--json"], styledGame, { allowFail: true });
       if (styledUi.status !== 0) step.fail(`og inspect ui --styles base/styles/install-check exited ${styledUi.status}\n${styledUi.stderr.slice(-2000)}`);
       const styledReport = (JSON.parse(styledUi.stdout.trim().split("\n").at(-1)!) as { report: string }).report;
-      const styledCells = (JSON.parse(readFileSync(styledReport, "utf8")) as { cellList: Array<{ cell: string; uiFrame: string }> }).cellList;
-      if (styledCells.length !== 1) step.fail(`og inspect ui --styles install-check laid out ${styledCells.length} cells`);
-      // Restore strict paint assertions when crates/og-host-node/src/ui_check.rs's paint-list reading lands; paint/GPU is unchecked here.
-      const frame = JSON.parse(readFileSync(join(dirname(styledReport), styledCells[0]!.uiFrame), "utf8")) as {
-        viewport: { width: number; height: number };
-        elements: Array<{ path: string; role: string; name: string; text: string; x: number; y: number; width: number; height: number; clipped: boolean; disabled: boolean; states: string[] }>;
-        a11y: { focused: string; focusOrder: string[] };
-      };
-      const labels = ["Resume", "Settings", "Controls", "Save", "Load", "Quit to menu", "Quit game"];
-      const controls = frame.elements.filter((e) => e.role === "button");
-      if (JSON.stringify(controls.map((e) => e.name)) !== JSON.stringify(labels)) step.fail("pause controls lack their localized labels or have the wrong order");
-      for (const label of ["Paused", ...labels]) {
-        const text = frame.elements.find((e) => e.text === label);
-        if (!text || text.clipped || !(text.width > 0 && text.height > 0)) step.fail(`pause text ${label} is missing or has no visible layout`);
-      }
-      for (const [i, control] of controls.entries()) {
-        const { x, y, width, height } = control;
-        if (![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0
-          || x + width > frame.viewport.width || y + height > frame.viewport.height || control.clipped || control.disabled
-          || (i > 0 && controls[i - 1]!.y + controls[i - 1]!.height > y)) step.fail(`pause control ${control.name} is clipped, disabled, outside the viewport or overlaps its predecessor`);
-      }
-      if (JSON.stringify(frame.a11y.focusOrder) !== JSON.stringify(controls.map((e) => e.path))
-        || frame.a11y.focused !== controls[0]!.path
-        || controls.filter((e) => e.states.includes("focused")).length !== 1
-        || !controls[0]!.states.includes("focused")) step.fail("pause focus must start on Resume and follow the visible control order");
-      log("   core default is asset-free; generated theme cooks only shared assets and CJK fallback; localized pause text, 7 controls, bounds and focus checked; paint/GPU UNCHECKED (L4 reference suites cover paint)");
+      verifyStyledUiPaint(step, styledReport, log);
 
       // 10. Effect packs ship apart from games (docs/art.md §3): a game with none installed cooks and
       // builds no file of a bundled vfx pack (the dist's engine/extensions/<pack> of kind vfx), of
@@ -486,7 +462,9 @@ export default og.game({
       if (!readManifest(runner).assets.some((a) => a.source === "base/vfx/spark-pack/burst")) step.fail("og add vfx of the fixture pack cooked no base/vfx/spark-pack/burst: the check above cannot see a pack");
       log(`   ${packDirs.length} pack(s) checked (${packNames.join(", ")}), ${packBytes.size} file(s): none in demo's cooked/ or dist/; spark-pack cooks once added`);
 
-    
+      // 11. Offline `og test --host web` with bundled Dawn WebGPU (zero `bun add webgpu` / network calls).
+      step = new Step("11 offline og test --host web (bundled Dawn WebGPU)");
+      verifyOfflineWebTest(step, run, ogCmd, demo, renderer?.[1], log);
     }
 
     log(`PASS on ${PLATFORM}${CORE ? " (core steps)" : ""}`);

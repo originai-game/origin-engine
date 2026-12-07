@@ -60,9 +60,16 @@ else
   cp "$module" "$work/bindgen/${name}_bg.wasm"
 fi
 bound="$work/bindgen/${name}_bg.wasm"
-budget="$(og_budget wasm_core_brotli_bytes)"
+warn_budget="$(og_budget wasm_core_brotli_warn_bytes)"
+hard_budget="$(og_budget wasm_core_brotli_hard_bytes)"
 br="$(brotli -q 11 -c "$bound" | wc -c | tr -d ' ')"
-printf '%s: %s B raw, %s B after bindgen, %s B brotli -q 11 (%s of wasm_core_brotli_bytes, %s B)\n\n' \
+printf '%s: %s B raw, %s B after bindgen, %s B brotli -q 11 (%s of wasm_core_brotli_hard_bytes, %s B; warn %s B)\n\n' \
   "$(basename "$module")" "$(og_bytes "$module")" "$(og_bytes "$bound")" "$br" \
-  "$(awk -v b="$br" -v t="$budget" 'BEGIN { printf "%.1f %%", 100 * b / t }')" "$budget"
+  "$(awk -v b="$br" -v t="$hard_budget" 'BEGIN { printf "%.1f %%", 100 * b / t }')" "$hard_budget" "$warn_budget"
 bun "$here/wasm-size-report.ts" -n "$top" "$bound"
+if [ "$br" -gt "$hard_budget" ]; then
+  og_err "wasm-size-report: $(basename "$module") ($br B brotli -q 11) exceeds wasm_core_brotli_hard_bytes ($hard_budget B)"
+  exit 1
+elif [ "$br" -gt "$warn_budget" ]; then
+  og_say "WARN wasm-size-report: $(basename "$module") ($br B brotli -q 11) exceeds wasm_core_brotli_warn_bytes ($warn_budget B)"
+fi

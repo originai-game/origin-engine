@@ -284,6 +284,16 @@ step_size_gate() {
   "$OG_ROOT/scripts/size-gate.sh"
 }
 
+# Enforce scripts/budgets.txt (MCP tools/list caps and WASM brotli report when present).
+step_budgets() {
+  require_ready budgets native-ready || return 1
+  local args=(--mcp "$OG_TARGET_DIR/debug/og")
+  if [ -f "$OG_EVIDENCE_DIR/size-gate.json" ]; then
+    args+=(--size-report "$OG_EVIDENCE_DIR/size-gate.json")
+  fi
+  bun "$OG_ROOT/scripts/gate/budgets.ts" "${args[@]}"
+}
+
 # tsrs (og check) against tsgo on the engine's configs, every template, the
 # test fixtures and scripts/tsrs-corpus (scripts/tsrs-diff.sh): a diagnostic tsgo
 # reports and tsrs does not fails; every other difference is logged, not
@@ -645,7 +655,7 @@ WEB_GROUPS="ui gfx vehicle-terrain lane-panic video"
 WEB_JOBS_DEFAULT=3
 
 # Each web_<group> runs in packages/engine; non-zero when any of its runs failed.
-# The same two fx-showcase representatives as its native smoke playtest.
+# Release smoke playtest, autoplay, and accessibility mirror checks.
 # The accessibility mirror over its settings screen, a
 # screen reader's click, the live region and the page's preferences; a
 # page scan's taps on the controls over the canvas.
@@ -680,7 +690,7 @@ web_video() { bun tests/web/video-alpha.ts; }
 # Runs on macOS with safaridriver enabled (`sudo safaridriver --enable`
 # once); anywhere else it fails, never passes.
 SAFARI_LANES="wire player export device motion-ticks"
-SAFARI_PROJECTS="showcase/the-last-light tests/fixtures/side-scroller"
+SAFARI_PROJECTS="showcase/open-world tests/fixtures/side-scroller"
 step_safari() {
   local dir="$GATE_LOGS/safari" failed="" name rc p
   if [ "$(uname -s)" != Darwin ] || [ ! -x /usr/bin/safaridriver ]; then
@@ -732,7 +742,7 @@ step_web_reference() {
   # The tests cook each project with packages/engine/native's og and serve
   # dist/web: this checkout's dev og and addon and the gate's wasm, never
   # what a release build or an older gate left there (the measure lane's
-  # 0.3.0 og refused fx-showcase's newer asset types, 2026-10-24).
+  # 0.3.0 og refused a showcase's newer asset types, 2026-10-24).
   require_web_ready web-reference || return 1
   rm -rf "$dir"; mkdir -p "$dir"
   og_say "web-reference: $(printf '%s' "$WEB_GROUPS" | og_words), $jobs at a time (OG_WEB_JOBS); logs in ${dir#"$OG_ROOT"/}/"

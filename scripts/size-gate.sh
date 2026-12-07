@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measure brotli -q 11 size of the shipped bindgen wasm; size is informational.
+# Measure brotli -q 11 size of the shipped bindgen wasm and enforce scripts/budgets.txt.
 #
 #   scripts/size-gate.sh [file.wasm ...]
 #
@@ -74,3 +74,4 @@ for f in "${files[@]}"; do
 done
 printf '%-28s %-11s %12s %12s  (the largest download)\n' "max" "" "" "$max"
 printf '{"total_brotli_bytes":%s,"max_brotli_bytes":%s,"files":[%s]}\n' "$total" "$max" "$entries" > "$report"
+bun "$OG_ROOT/scripts/gate/budgets.ts" --size-report "$report"

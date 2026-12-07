@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { ENGINE_BUILD } from "../src/build-identity.ts";
 import { bundleGame } from "../src/node/build.ts";
+import { DETERMINISM_DOMAINS, tsMathDigest } from "../src/node/determinism.ts";
 import type { WebReplay } from "../src/node/web-headless.ts";
 import { ogBin } from "./support/og-bin.ts";
 import { webBuildReason } from "./support/web-build.ts";
@@ -162,7 +163,7 @@ test.skipIf(STALE_WASM)("development digests agree across hosts and native lanes
     const [stdout, stderr, code] = await Promise.all([new Response(result.stdout).text(), new Response(result.stderr).text(), result.exited]);
     if (code !== 0) throw new Error(stderr);
     const value = JSON.parse(stdout.trim().split("\n").pop()!);
-    expect(Object.keys(value.digests).sort()).toEqual(["anim", "boxes", "math", "physics2d", "physics3d", "text"]);
+    expect(Object.keys(value.digests).sort()).toEqual([...DETERMINISM_DOMAINS]);
     for (const digest of Object.values(value.digests)) expect(digest).toMatch(/^[0-9a-f]{16}$/);
     return value;
   };
@@ -173,6 +174,22 @@ test.skipIf(STALE_WASM)("development digests agree across hosts and native lanes
   expect(web.digests).toEqual(serial.digests);
   expect(serial.parallelCalls).toBe(0);
   expect(parallel.parallelCalls).toBeGreaterThan(0);
+
+  // Verify the 11th domain (`tsMath`: 50,000-round sincos + sinCos64) matches across JSC (Bun) and V8 (Node).
+  const scratch = mkdtempSync(join(tmpdir(), "og-ts-math-"));
+  try {
+    const built = Bun.spawnSync(["bun", "build", join(pkg, "src/node/determinism.ts"), "--target=node", `--outfile=${join(scratch, "determinism.mjs")}`], { cwd: pkg });
+    expect(built.exitCode).toBe(0);
+    const v8 = Bun.spawnSync(["node", join(scratch, "determinism.mjs"), "--print"], { cwd: pkg });
+    expect(v8.exitCode).toBe(0);
+    const v8Digests = JSON.parse(new TextDecoder().decode(v8.stdout).trim().split("\n").pop()!);
+    const jscDigests = tsMathDigest();
+    expect(v8Digests).toEqual(jscDigests);
+    expect(v8Digests.tsMath).toBe(serial.digests.tsMath);
+    expect(v8Digests.sinCos64).toBe(serial.sinCos64Ref);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }, 180_000);
 
 function hello(host: string, ...extra: string[]): { engineBuild: string; tick: number; hash: string; hashAtLoad: string; entities: number } {

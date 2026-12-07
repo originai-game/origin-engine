@@ -1,54 +1,58 @@
 //! Development-only cross-host digests, using the engine's built modules.
 //!
+//! Covers all 10 Rust simulation/procgen domains (paired with TS `tsMath` in
+//! `packages/engine/src/node/determinism.ts` for the complete 11-domain
+//! Native-vs-WASM determinism matrix):
+//!
 //! - [`math_digest`]: FNV-1a over the bits of 1.4 million results of the
 //!   deterministic `og_core::math` functions and of glam vector, quaternion
-//!   and matrix arithmetic (the types whose lane order used to differ per
-//!   target), on inputs drawn from a fixed seed;
+//!   and matrix arithmetic on inputs drawn from a fixed seed;
 //! - [`bouncing_boxes_hash`]: `World::world_hash` of the bouncing-boxes
-//!   world (`crates/og-ecs/tests/support/bouncing_boxes.rs`, the same file the
-//!   og-ecs test runs), seed 42, after 3600 ticks;
-//! - [`physics3d_hash`]: the world hashes of og-physics' beyond-rigid-bodies
-//!   scenario (`crates/og-physics/tests/support/beyond.rs`: joints,
-//!   controllers, cars, ropes, cloth with self-collision, water, fluids and
-//!   a fluid group, ragdolls) in 3D after 600 ticks, and of a pen of 1,000
-//!   of the pile's bodies (`tests/support/pile.rs`) after 300, enough bodies
-//!   for the step to go to four lanes (og-physics's `pool_bodies`: 500 on
-//!   four), so the host's lanes run steps it on rapier's parallel build,
-//!   and of 60 compound bodies of convex hulls (`pile::compounds`, built as
-//!   destruction's loose islands are) after 300: a hull's and a compound's
-//!   mass properties are diagonalised by glamx's eigensolver, which went
-//!   through the host's libm until `third_party/glamx` and the two hosts
-//!   drifted apart;
-//! - [`physics2d_hash`]: the same scenario in 2D after 600 ticks;
-//! - [`anim_hash`]: the world hash of og-anim's walk scenario
-//!   (`crates/og-anim/tests/support/walk.rs`: graphs, players, root motion,
-//!   blendshapes, IK) after 600 ticks, with every sample of the walk
-//!   retargeted onto the tall Mixamo rig (`og_anim::retarget`).
+//!   world (`crates/og-ecs/tests/support/bouncing_boxes.rs`), seed 42, 3600 ticks;
+//! - [`physics3d_hash`]: beyond-rigid-bodies + 1,000-body pile + 60 compound hulls;
+//! - [`physics2d_hash`]: beyond-rigid-bodies in 2D after 600 ticks;
+//! - [`anim_hash`]: og-anim's walk scenario after 600 ticks + Mixamo retarget;
+//! - [`text_layout_hash`]: Parley shaping, line breaking and script fallback;
+//! - [`ai_hash`]: `og-ai` grid A*, `FlowField`, `NavMesh` pathing & 300-tick ORCA crowd;
+//! - [`worldgen_hash`]: `og-worldgen` terrain + `Step::Volumes` cave + `og.WorldSemantics`;
+//! - [`shape_hash`]: `og-shape` `ModelProgram` + SDF blend + `ConstraintGraph`;
+//! - [`story_hash`]: `og-story` Yarn 3 `when:` + saliency + save/restore consistency.
 //!
-//! `dump_determinism` returns hex digests without losing u64 bits through JSON.
+//! `dump_determinism` returns hex digests without losing u64 bits through JSON,
+//! plus `sinCos64Ref` (`og_core::math::double::sin_cos` over 50,000 fixed inputs)
+//! for bit-exact verification against `packages/engine/src/math.ts`'s `sinCos64`.
 //! Published modules exclude these scenarios and are compared through snapshots.
 
+mod procgen_domains;
+mod sim_domains;
+
+pub use procgen_domains::{shape_hash, worldgen_hash};
+pub use sim_domains::{ai_hash, story_hash};
+
 use og_core::Rng;
-use og_core::hash::StableHasher;
+use og_core::hash::{GOLDEN64, StableHasher, mix64};
 use og_core::math::{
-    Mat4, Quat, Vec3, Vec3A, Vec4, atan, atan2, cos, exp, ln, pow, quat_from_axis_angle, sin,
-    sin_cos,
+    Mat4, Quat, Vec3, Vec3A, Vec4, atan, atan2, cos, double, exp, ln, pow, quat_from_axis_angle,
+    sin, sin_cos,
 };
 
 #[allow(dead_code)] // `Stats` fields are read only by the og-ecs test
-#[path = "../../../og-ecs/tests/support/bouncing_boxes.rs"]
+#[path = "../../../../og-ecs/tests/support/bouncing_boxes.rs"]
 mod bouncing_boxes;
 
-#[path = "../../../og-physics/tests/support/mod.rs"]
+#[path = "../../../../og-physics/tests/support/mod.rs"]
 mod physics_support;
 use physics_support::beyond;
 use physics_support::pile;
 
-#[path = "../../../og-anim/tests/support/mod.rs"]
+#[path = "../../../../og-anim/tests/support/mod.rs"]
 mod anim_support;
 
-/// Rounds of [`math_digest`]; each hashes 28 results.
+/// Rounds of [`math_digest`] and [`sin_cos64_ref_digest`].
 pub const ROUNDS: u32 = 50_000;
+
+/// Shared seed for [`sin_cos64_ref_digest`] and TS `packages/engine/src/node/determinism.ts`.
+pub const SIN_COS64_SEED: u64 = 0x51a7_c056_4d61_7468;
 
 pub(crate) fn register(probe: &mut og_probe::Probe) {
     probe
@@ -56,7 +60,7 @@ pub(crate) fn register(probe: &mut og_probe::Probe) {
             "dump_determinism",
             og_probe::CommandDesc {
                 usage: "dump_determinism[:path]".into(),
-                doc: "cross-host math, ECS, physics, animation and text-layout digests; development builds only".into(),
+                doc: "cross-host 10-domain Rust digests (math, boxes, anim, text, physics3d, physics2d, ai, worldgen, shape, story) plus sinCos64Ref; development builds only".into(),
             },
             0,
             |_, _| {
@@ -66,18 +70,32 @@ pub(crate) fn register(probe: &mut og_probe::Probe) {
                     "boxes": format!("{:016x}", bouncing_boxes_hash()),
                     "anim": format!("{:016x}", anim_hash()),
                     "text": format!("{:016x}", text_layout_hash()),
+                    "ai": format!("{:016x}", ai_hash()),
+                    "worldgen": format!("{:016x}", worldgen_hash()),
+                    "shape": format!("{:016x}", shape_hash()),
+                    "story": format!("{:016x}", story_hash()),
                 });
                 digests["physics3d"] = format!("{:016x}", physics3d_hash()).into();
                 digests["physics2d"] = format!("{:016x}", physics2d_hash()).into();
-                Ok(serde_json::json!({ "digests": digests, "parallelCalls": og_lanes::calls_here() - before }))
+                Ok(serde_json::json!({
+                    "digests": digests,
+                    "sinCos64Ref": format!("{:016x}", sin_cos64_ref_digest()),
+                    "parallelCalls": og_lanes::calls_here() - before,
+                }))
             },
         )
         .expect("unique engine dump name");
 }
 
-fn put(h: &mut StableHasher, values: &[f32]) {
+pub(super) fn put(h: &mut StableHasher, values: &[f32]) {
     for v in values {
         h.write_u32(v.to_bits());
+    }
+}
+
+pub(super) fn put_f64(h: &mut StableHasher, values: &[f64]) {
+    for v in values {
+        h.write_u64(v.to_bits());
     }
 }
 
@@ -106,7 +124,34 @@ fn put_samples(h: &mut StableHasher, samples: &og_anim::Samples) {
     }
 }
 
-/// See the crate documentation.
+/// 50,000-round `og_core::math::double::sin_cos` digest using exact bit-identical
+/// inputs shared with `packages/engine/src/node/determinism.ts`'s `sinCos64` check.
+pub fn sin_cos64_ref_digest() -> u64 {
+    let mut state = SIN_COS64_SEED;
+    let mut h = StableHasher::new();
+    for i in 0..ROUNDS {
+        let x = if i == 0 {
+            -0.0_f64
+        } else if i == 1 {
+            0.0_f64
+        } else {
+            state = state.wrapping_add(GOLDEN64);
+            let z = mix64(state);
+            let sign = if (z & 1) == 1 { -1.0_f64 } else { 1.0_f64 };
+            // 52-bit exact mantissa fraction in [0, 1).
+            let frac = ((z >> 12) as f64) / 4_503_599_627_370_496.0_f64;
+            // Exact power-of-two scale 2^k, k in [-24, 21] (spans 2^-24 .. ~2.1e6 > MEDIUM).
+            let k = (i % 46) as i32 - 24;
+            let scale = f64::from_bits(((1023 + k) as u64) << 52);
+            sign * (1.0_f64 + frac) * scale
+        };
+        let (s, c) = double::sin_cos(x);
+        put_f64(&mut h, &[s, c]);
+    }
+    h.finish()
+}
+
+/// See the module documentation.
 pub fn math_digest() -> u64 {
     let mut rng = Rng::new(0x0d15_ea5e);
     let mut h = StableHasher::new();
@@ -179,7 +224,7 @@ pub fn math_digest() -> u64 {
     h.finish()
 }
 
-/// See the crate documentation.
+/// See the module documentation.
 pub fn bouncing_boxes_hash() -> u64 {
     let mut w = bouncing_boxes::build(42);
     bouncing_boxes::run(&mut w, 3600);
@@ -192,7 +237,7 @@ fn beyond_hash(profile: u32) -> u64 {
     w.world_hash()
 }
 
-/// See the crate documentation.
+/// See the module documentation.
 pub fn physics3d_hash() -> u64 {
     let mut h = StableHasher::new();
     h.write_u64(beyond_hash(og_physics::PROFILE_3D));
@@ -205,12 +250,12 @@ pub fn physics3d_hash() -> u64 {
     h.finish()
 }
 
-/// See the crate documentation.
+/// See the module documentation.
 pub fn physics2d_hash() -> u64 {
     beyond_hash(og_physics::PROFILE_2D)
 }
 
-/// See the crate documentation.
+/// See the module documentation.
 pub fn anim_hash() -> u64 {
     let mut h = StableHasher::new();
     let (mut w, _anim) = anim_support::walk::build(3);
@@ -253,10 +298,12 @@ pub fn text_layout_hash() -> u64 {
     use std::sync::Arc;
     let mut fonts = Collection::new();
     for bytes in [
-        &include_bytes!("../../../../tests/fixtures/ui-text/assets/fonts/Inter-Display.ttf")[..],
-        include_bytes!("../../../../tests/fixtures/ui-text/assets/fonts/NotoSansArabic-subset.ttf"),
+        &include_bytes!("../../../../../tests/fixtures/ui-text/assets/fonts/Inter-Display.ttf")[..],
         include_bytes!(
-            "../../../../tests/fixtures/ui-text/assets/fonts/NotoSansDevanagari-subset.ttf"
+            "../../../../../tests/fixtures/ui-text/assets/fonts/NotoSansArabic-subset.ttf"
+        ),
+        include_bytes!(
+            "../../../../../tests/fixtures/ui-text/assets/fonts/NotoSansDevanagari-subset.ttf"
         ),
     ] {
         fonts.add(Arc::new(bytes.to_vec())).expect("a fixture face");

@@ -139,7 +139,7 @@ through `og-repro-rustc`, so its bytes do not depend on the build host. The
    pack, and `og check` and `og cook` of every showcase/ project. On a
    [GPU host](ci.md#the-gpu-host), `bun tests/acceptance/frames.ts --from
    dist/release/<v> --version <v>` writes the platformer's and
-   the-last-light's gameplay frames, Vulkan (`og run`) and WebGPU (`og test
+   open-world's gameplay frames, Vulkan (`og run`) and WebGPU (`og test
    --host web --capture`), into `dist/release/<v>/acceptance-frames/`. Review
    them, then, with approval, `promote <v> --frames <https-evidence-url>`. The platform writes
    `verification.json` and points `latest` at the highest verified version.

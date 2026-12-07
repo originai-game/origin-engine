@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { og } from "../../src/index.ts";
+import { assertSinCos64Parity } from "../../src/node/determinism.ts";
 import { createEngine } from "../../src/runtime.ts";
 
 const host = process.argv[2];
@@ -23,7 +24,14 @@ try {
   const output = engine.takeOutputs().find(o => o.file === "digests.json");
   if (!output) throw new Error("development host omitted determinism digests");
   // One JSON line, as the other host probes print (hello-hash.ts).
-  console.log(JSON.stringify(JSON.parse(output.data)));
+  const payload = JSON.parse(output.data) as {
+    digests: Record<string, string>;
+    sinCos64Ref: string;
+    parallelCalls: number;
+  };
+  const ts = assertSinCos64Parity(payload.sinCos64Ref);
+  payload.digests.tsMath = ts.tsMath;
+  console.log(JSON.stringify(payload));
 } finally {
   engine.destroy();
 }

@@ -1,7 +1,7 @@
 // The release acceptance games' gameplay frames for the GPU review that
 // `scripts/release.sh promote --frames` attests (docs/release.md §3): on a
 // machine with a hardware GPU, the 2D platformer (tests/acceptance/platformer)
-// and the 3D showcase/the-last-light (sky, clouds, terrain and models: the
+// and the 3D showcase/open-world (sky, clouds, terrain and models: the
 // scene NVIDIA's depth bug flattened) drawn by the release's own og, natively
 // (Vulkan on Linux) and through the shipped web Worker on Dawn (WebGPU).
 //
@@ -11,8 +11,8 @@
 // Writes into --out (default dist/release/<v>/acceptance-frames/), with
 // frames.json naming the engine, the adapter `og doctor` reports and each file:
 //   platformer-vulkan-1.png, platformer-vulkan-3.png   og run --size 1280x720, 1 s and 3 s in
-//   last-light-vulkan.png                              og run --size 1280x720, 8 s in
-//   platformer-webgpu.png, last-light-webgpu.png       og test --host web --capture, 180 and 480 ticks in
+//   open-world-vulkan.png                              og run --size 1280x720, 8 s in
+//   platformer-webgpu.png, open-world-webgpu.png       og test --host web --capture, 180 and 480 ticks in
 // The platformer's glow must draw in front of the backdrop, the tiles and the
 // runner; the tiles fill their cells; the 3D scene shows terrain, models, sky
 // and clouds, not a flat sky colour. Judged by eye.
@@ -35,10 +35,10 @@ if (adapter?.[1] !== "ok") {
   process.exit(1);
 }
 
-run(engine, ["bun", join(REPO, "scripts", "assets.ts"), "ensure", join(REPO, "showcase", "the-last-light")], REPO);
+run(engine, ["bun", join(REPO, "scripts", "assets.ts"), "ensure", join(REPO, "showcase", "open-world")], REPO);
 const games = [
   { name: "platformer", dir: platformer(engine), shots: [1, 3], ticks: 180 },
-  { name: "last-light", dir: copyGame(engine, join(REPO, "showcase", "the-last-light")), shots: [8], ticks: 480 },
+  { name: "open-world", dir: copyGame(engine, join(REPO, "showcase", "open-world")), shots: [8], ticks: 480 },
 ];
 const files: string[] = [];
 for (const g of games) {

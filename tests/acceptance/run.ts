@@ -23,14 +23,25 @@
 //               manifest's downloadable packs (from the channel) or, with
 //               --og, packages/vfx-packs/, and every bundled pack of kind vfx;
 //               then og check and og cook of that game
-//   showcase    og check and og cook of every showcase/ project (its pinned
-//               assets ensured first), pinned to the engine
+//   showcase    og check, og cook, and og test --json --jobs auto of the 4
+//               redesigned flagship showcase projects (action-3d, open-world,
+//               pixel-2d, narrative-ui), pinned to the engine
+//   mcp-probe   end-to-end og mcp tools/list budget & daemon-exclusion check +
+//               og probe typed RPC handshake and read-only fact queries
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { copyGame, engineFromArgs, log, platformer, REPO, run, type Engine } from "./og.ts";
 
 const args = process.argv.slice(2);
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1]!.split(",") : null;
+
+/** The 4 redesigned flagship showcases verified on every release. */
+const FLAGSHIP_SHOWCASES = ["action-3d", "open-world", "pixel-2d", "narrative-ui"] as const;
+/** Compact MCP tool surface caps (aligned with scripts/budgets.txt & RFC-06 §3.1.2). */
+const MCP_MAX_TOOLS = 24;
+const MCP_MAX_BYTES = 49_152;
+const MCP_BLOCKED_DAEMONS = ["dev", "serve", "ui", "mcp"] as const;
 
 /** The single-threaded page's boot download, brotli -q 11 (og build --json's downloads.boot.single.compressed). */
 const BOOT_BUDGET = 10_000_000;
@@ -146,12 +157,27 @@ function vfxStep(e: Engine): void {
 function showcaseStep(e: Engine): void {
   run(e, ["bun", join(REPO, "scripts", "assets.ts"), "ensure", join(REPO, "showcase")], REPO);
   const failed: string[] = [];
-  for (const name of readdirSync(join(REPO, "showcase")).sort()) {
-    if (!existsSync(join(REPO, "showcase", name, "og-project.json"))) continue;
-    const game = copyGame(e, join(REPO, "showcase", name), `showcase-${name}`);
+  for (const name of FLAGSHIP_SHOWCASES) {
+    const src = join(REPO, "showcase", name);
+    if (!existsSync(join(src, "og-project.json"))) {
+      failed.push(`showcase/${name}: missing og-project.json`);
+      continue;
+    }
+    const game = copyGame(e, src, `showcase-${name}`);
     try {
       run(e, [...e.og, "check", "."], game);
       run(e, [...e.og, "cook", "."], game);
+      const tested = run(e, [...e.og, "test", ".", "--json", "--jobs", "auto"], game);
+      const lastLine = tested.stdout.trim().split("\n").filter(Boolean).at(-1);
+      if (!lastLine) throw new Error("og test --json emitted no JSON report");
+      const report = JSON.parse(lastLine) as {
+        ok?: boolean;
+        summary?: { suites?: number; cases?: number; passed?: number; failed?: number };
+      };
+      if (report.ok !== true || report.summary?.failed !== 0) {
+        throw new Error(`og test --json reported failure: ${lastLine}`);
+      }
+      log(`   showcase/${name}: check + cook + test passed (${report.summary.passed ?? 0} passed, 0 failed)`);
     } catch (err) {
       failed.push(`showcase/${name}: ${(err as Error).message}`);
     }
@@ -159,7 +185,139 @@ function showcaseStep(e: Engine): void {
   if (failed.length) throw new Error(failed.join("\n  "));
 }
 
-const steps: Array<[string, (e: Engine) => void]> = [["platformer", platformerStep], ["budgets", budgetsStep], ["vfx", vfxStep], ["showcase", showcaseStep]];
+async function mcpProbeStep(e: Engine): Promise<void> {
+  // 1. MCP stdio smoke: compact tool list (<= 24 tools, <= 48 KiB), zero blocking daemons.
+  const mcpRequests =
+    [
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+      JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "dev", arguments: {} } }),
+    ].join("\n") + "\n";
+  const mcp = spawnSync(e.og[0]!, [...e.og.slice(1), "mcp"], {
+    cwd: e.work,
+    env: e.env,
+    input: mcpRequests,
+    encoding: "utf8",
+    timeout: 60_000,
+    maxBuffer: 16 << 20,
+  });
+  if (mcp.error) throw new Error(`og mcp failed to start: ${mcp.error.message}`);
+  if (mcp.status !== 0) throw new Error(`og mcp exited ${mcp.status}\n${mcp.stderr.slice(-2000)}`);
+
+  const frames = mcp.stdout
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { id?: number; result?: Record<string, unknown>; error?: { code?: number; message?: string } });
+  const initResp = frames.find((f) => f.id === 1);
+  if (!initResp?.result || (initResp.result.serverInfo as { name?: string } | undefined)?.name !== "og") {
+    throw new Error(`og mcp initialize returned unexpected response: ${JSON.stringify(initResp)}`);
+  }
+  const listResp = frames.find((f) => f.id === 2);
+  const tools = (listResp?.result?.tools ?? null) as Array<{ name?: string }> | null;
+  if (!Array.isArray(tools) || tools.length === 0) {
+    throw new Error(`og mcp tools/list returned no tools: ${JSON.stringify(listResp)}`);
+  }
+  if (tools.length > MCP_MAX_TOOLS) {
+    throw new Error(`og mcp tools/list returned ${tools.length} tools (max ${MCP_MAX_TOOLS})`);
+  }
+  const payloadBytes = Buffer.byteLength(JSON.stringify({ tools }), "utf8");
+  if (payloadBytes > MCP_MAX_BYTES) {
+    throw new Error(`og mcp tools/list serialized to ${payloadBytes} B (max ${MCP_MAX_BYTES} B)`);
+  }
+  const toolNames = new Set(tools.map((t) => t.name ?? ""));
+  for (const blocked of MCP_BLOCKED_DAEMONS) {
+    if (toolNames.has(blocked)) {
+      throw new Error(`og mcp tools/list exposed blocking daemon '${blocked}'`);
+    }
+  }
+  const devCall = frames.find((f) => f.id === 3);
+  if (!devCall || (!devCall.error && devCall.result?.isError !== true)) {
+    throw new Error(`og mcp tools/call 'dev' was not rejected: ${JSON.stringify(devCall)}`);
+  }
+  log(`   og mcp: ${tools.length} tools, ${payloadBytes} B (<= ${MCP_MAX_BYTES} B), 0 blocking daemons`);
+
+  // 2. Typed og probe RPC smoke against a live headless game.
+  run(e, [...e.og, "create", "probe-smoke", "--name", "Probe Smoke", ...(e.release ? ["--engine", e.version] : []), "--no-prompt"], e.work);
+  const game = join(e.work, "probe-smoke");
+  run(e, [...e.og, "cook", "."], game);
+
+  const child = spawn(e.og[0]!, [...e.og.slice(1), "run", ".", "--headless", "--no-check", "--port", "0"], {
+    cwd: game,
+    env: { ...e.env, OG_RENDERER: "none" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdoutBuf = "";
+  let stderrBuf = "";
+  try {
+    const port = await new Promise<number>((resolvePort, rejectPort) => {
+      const timer = setTimeout(() => {
+        rejectPort(new Error(`timed out waiting for og run --port 0 probe URL\nstdout:\n${stdoutBuf}\nstderr:\n${stderrBuf}`));
+      }, 30_000);
+      child.stdout?.on("data", (chunk: Buffer) => {
+        stdoutBuf += chunk.toString("utf8");
+        const m = /probe:\s*ws:\/\/127\.0\.0\.1:(\d+)\/probe/.exec(stdoutBuf);
+        if (m) {
+          clearTimeout(timer);
+          resolvePort(Number(m[1]));
+        }
+      });
+      child.stderr?.on("data", (chunk: Buffer) => {
+        stderrBuf += chunk.toString("utf8");
+      });
+      child.once("error", (err) => {
+        clearTimeout(timer);
+        rejectPort(err);
+      });
+      child.once("exit", (code, signal) => {
+        clearTimeout(timer);
+        rejectPort(new Error(`og run exited early (${code ?? signal})\nstdout:\n${stdoutBuf}\nstderr:\n${stderrBuf}`));
+      });
+    });
+
+    const probeJson = (method: string, params?: Record<string, unknown>): Record<string, unknown> => {
+      const argv = [...e.og, "probe", method, ...(params ? [JSON.stringify(params)] : []), "--port", String(port), "--timeout", "15"];
+      const out = run(e, argv, game).stdout.trim().split("\n").filter(Boolean).at(-1);
+      if (!out) throw new Error(`og probe ${method} printed no JSON`);
+      return JSON.parse(out) as Record<string, unknown>;
+    };
+
+    const hello = probeJson("hello");
+    if (hello.protocolVersion !== 2 || typeof hello.hostBuildId !== "string" || typeof hello.simAbiId !== "string") {
+      throw new Error(`og probe hello expected protocolVersion 2 with hostBuildId/simAbiId, got ${JSON.stringify(hello)}`);
+    }
+    const query = probeJson("query", { limit: 16 });
+    if (!Array.isArray(query.rows) || typeof query.totalMatched !== "number") {
+      throw new Error(`og probe query returned invalid payload: ${JSON.stringify(query)}`);
+    }
+    const uiFacts = probeJson("ui_facts", {});
+    const vp = uiFacts.viewport as { width?: number } | undefined;
+    if (!Array.isArray(uiFacts.elements) || typeof vp?.width !== "number") {
+      throw new Error(`og probe ui_facts returned invalid payload: ${JSON.stringify(uiFacts)}`);
+    }
+    const traced = probeJson("trace_events", {});
+    if (!Array.isArray(traced.events)) {
+      throw new Error(`og probe trace_events returned invalid payload: ${JSON.stringify(traced)}`);
+    }
+    const diff = probeJson("diff", { sinceTick: 0 });
+    if (typeof diff.toTick !== "number" || !Array.isArray(diff.spawned)) {
+      throw new Error(`og probe diff returned invalid payload: ${JSON.stringify(diff)}`);
+    }
+    log(`   og probe: protocolVersion=${hello.protocolVersion}, query=${query.totalMatched} entities, ui_facts=${(uiFacts.elements as unknown[]).length} elements`);
+  } finally {
+    if (child.exitCode === null && !child.killed) {
+      child.kill("SIGTERM");
+    }
+  }
+}
+
+const steps: Array<[string, (e: Engine) => void | Promise<void>]> = [
+  ["platformer", platformerStep],
+  ["budgets", budgetsStep],
+  ["vfx", vfxStep],
+  ["showcase", showcaseStep],
+  ["mcp-probe", mcpProbeStep],
+];
 let engine: Engine;
 try {
   engine = engineFromArgs(args, "acceptance");
@@ -173,7 +331,7 @@ for (const [name, step] of steps) {
   if (only && !only.includes(name)) continue;
   log(`-- ${name}`);
   try {
-    step(engine);
+    await step(engine);
     log(`   ${name}: pass`);
   } catch (err) {
     failures.push(`${name}: ${(err as Error).message}`);

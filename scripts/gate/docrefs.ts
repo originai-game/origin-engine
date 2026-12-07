@@ -12,7 +12,7 @@ import { dirname, join, normalize } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 
 const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });
-const tracked = git("ls-files", "-z").split("\0").filter(Boolean);
+const tracked = git("ls-files", "-z").split("\0").filter(p => Boolean(p) && existsSync(p));
 const trackedSet = new Set(tracked);
 const topDirs = new Set(tracked.filter(p => p.includes("/")).map(p => p.split("/")[0]));
 const docs = tracked.filter(p => p === "packages/create/template/AGENTS.md" || /^docs\/[^/]+\.md$/.test(p) ||
