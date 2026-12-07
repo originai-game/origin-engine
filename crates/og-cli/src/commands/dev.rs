@@ -61,6 +61,29 @@ use std::time::{Duration, Instant, SystemTime};
 pub const BUDGET_MS: f64 = 300.0;
 /// `--web`'s port when none is given.
 const WEB_PORT: &str = "47810";
+
+/// Validates an opt-in `--host-origin` for `og dev --web`: must be a plain
+/// `http://` or `https://` origin with no path, query, fragment, or wildcard.
+pub(crate) fn validate_host_origin(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() || trimmed == "*" {
+        return None;
+    }
+    let rest = trimmed
+        .strip_prefix("http://")
+        .or_else(|| trimmed.strip_prefix("https://"))?;
+    if rest.is_empty()
+        || rest.contains('/')
+        || rest.contains('?')
+        || rest.contains('#')
+        || rest.contains('@')
+        || rest.contains('*')
+        || rest.chars().any(|c| c.is_whitespace())
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
 /// How often `--engine` looks at the engine's sources.
 const ENGINE_POLL: Duration = Duration::from_millis(250);
 
@@ -534,11 +557,13 @@ impl Drop for DevServer {
 /// bundle or type error is reported on the page and in `_dev/status`, never
 /// an exit. Signals reach the server's whole process group, as the native
 /// loop's do.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn web_dev(
     p: &Project,
     package: &Path,
     port: &str,
     host: &str,
+    host_origin: Option<&str>,
     reset_db: bool,
     allow_data_loss: bool,
     workbench: Option<bool>,
@@ -566,6 +591,9 @@ pub(crate) fn web_dev(
         .arg(&og)
         .env("OG_BIN", &og)
         .env("OG_ENGINE_PACKAGE", package);
+    if let Some(origin) = host_origin {
+        cmd.arg("--host-origin").arg(origin);
+    }
     if reset_db {
         cmd.arg("--reset-db");
     }
@@ -610,6 +638,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut allow_data_loss = false;
     let mut port_given = false;
     let mut host = "127.0.0.1".to_string();
+    let mut host_origin: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i] {
@@ -622,6 +651,20 @@ pub fn run(args: &[&str]) -> ExitCode {
                     return ExitCode::from(2);
                 };
                 host = v.to_string();
+                i += 1;
+            }
+            "--host-origin" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("og dev: --host-origin needs a value");
+                    return ExitCode::from(2);
+                };
+                let Some(valid) = validate_host_origin(v) else {
+                    eprintln!(
+                        "og dev: --host-origin must be a plain http:// or https:// origin (got `{v}`)"
+                    );
+                    return ExitCode::from(2);
+                };
+                host_origin = Some(valid);
                 i += 1;
             }
             "--port" | "--exit-after" => {
@@ -682,10 +725,15 @@ pub fn run(args: &[&str]) -> ExitCode {
             &package,
             if port_given { &port } else { WEB_PORT },
             &host,
+            host_origin.as_deref(),
             reset_db,
             allow_data_loss,
             None,
         );
+    }
+    if host_origin.is_some() {
+        eprintln!("og dev: --host-origin is only valid with --web");
+        return ExitCode::from(2);
     }
     let bundle = match crate::run::prepare(&p, &package, false, json) {
         Ok(b) => b,
@@ -1221,5 +1269,37 @@ pub fn run(args: &[&str]) -> ExitCode {
             Ok(_) => pending.push((saved, saved.elapsed().as_secs_f64() * 1000.0, source)),
             Err(e) => eprintln!("og dev: {e}; the game keeps running the last bundle"),
         }
+    }
+}
+
+#[cfg(test)]
+mod host_origin_tests {
+    use super::validate_host_origin;
+
+    #[test]
+    fn accepts_plain_http_and_https_origins() {
+        assert_eq!(
+            validate_host_origin("https://origin.origingame.ai").as_deref(),
+            Some("https://origin.origingame.ai")
+        );
+        assert_eq!(
+            validate_host_origin("http://127.0.0.1:5173/").as_deref(),
+            Some("http://127.0.0.1:5173")
+        );
+    }
+
+    #[test]
+    fn rejects_wildcard_paths_and_non_http_schemes() {
+        assert_eq!(validate_host_origin("*"), None);
+        assert_eq!(validate_host_origin(""), None);
+        assert_eq!(validate_host_origin("javascript:alert(1)"), None);
+        assert_eq!(
+            validate_host_origin("https://origin.origingame.ai/studio"),
+            None
+        );
+        assert_eq!(
+            validate_host_origin("https://user@origin.origingame.ai"),
+            None
+        );
     }
 }

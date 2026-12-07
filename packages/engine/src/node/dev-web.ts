@@ -63,6 +63,25 @@ let entry = resolve(project, arg("--entry") ?? "src/main.ts");
 const port = Number(arg("--port") ?? process.env.PORT ?? 47810);
 const host = arg("--host") ?? "127.0.0.1";
 const og = arg("--og") ?? "og";
+const hostOriginRaw = arg("--host-origin");
+let hostOrigin: string | null = null;
+if (hostOriginRaw !== undefined) {
+  const normalized = hostOriginRaw.trim().replace(/\/+$/, "");
+  if (!normalized || normalized === "*") {
+    console.error("og dev --web: --host-origin must be an http:// or https:// origin (never *)");
+    process.exit(2);
+  }
+  try {
+    const parsed = new URL(normalized);
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.origin !== normalized) {
+      throw new Error("not a plain origin");
+    }
+    hostOrigin = parsed.origin;
+  } catch {
+    console.error(`og dev --web: invalid --host-origin ${JSON.stringify(hostOriginRaw)}; expected http(s)://host[:port]`);
+    process.exit(2);
+  }
+}
 const resetDb = process.argv.includes("--reset-db");
 const allowDataLoss = process.argv.includes("--allow-data-loss");
 const workbench = process.argv.includes("--workbench");
@@ -271,7 +290,14 @@ async function coldBuild(): Promise<void> {
     // The page's live client and the gate: a development page plays at once.
     build = `${Date.now().toString(36)}`;
     const index = join(out, "index.html");
-    writeFileSync(index, readFileSync(index, "utf8").replace(/"gate":"tap"/, '"gate":"none"').replace("</body>", `<meta name="og-dev-build" content="${build}">\n<script type="module" src="./_dev/client.js"></script>\n</body>`));
+    const hostSnippet = hostOrigin ? `<script>window.__OG_STAGE_HOST__=${JSON.stringify(hostOrigin).replace(/</g, "\\u003c")};</script>\n` : "";
+    let indexHtml = readFileSync(index, "utf8").replace(/"gate":"tap"/, '"gate":"none"');
+    if (hostSnippet) {
+      indexHtml = /<\/head>/i.test(indexHtml)
+        ? indexHtml.replace(/<\/head>/i, `${hostSnippet}</head>`)
+        : `${hostSnippet}${indexHtml}`;
+    }
+    writeFileSync(index, indexHtml.replace("</body>", `<meta name="og-dev-build" content="${build}">\n<script type="module" src="./_dev/client.js"></script>\n</body>`));
     writeFileSync(join(codeDir, "client.js"), readFileSync(join(here, "dev-web-client.js"), "utf8"));
     if (workbench) {
       writeFileSync(join(out, "canvas.html"), readFileSync(index, "utf8"));
@@ -489,6 +515,41 @@ setInterval(() => {
 
 const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css", wasm: "application/wasm", json: "application/json", png: "image/png", svg: "image/svg+xml", map: "application/json", webmanifest: "application/manifest+json" };
 const NO_STORE = { "cache-control": "no-store" };
+function isAllowedOrigin(req: Request): boolean {
+  const origin = req.headers.get("origin");
+  if (!origin) return true;
+  if (hostOrigin && origin === hostOrigin) return true;
+  try {
+    return new URL(origin).host === req.headers.get("host");
+  } catch {
+    return false;
+  }
+}
+function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("origin");
+  if (hostOrigin && origin === hostOrigin) {
+    return {
+      "access-control-allow-origin": hostOrigin,
+      "access-control-allow-methods": "GET, OPTIONS",
+      "vary": "Origin",
+    };
+  }
+  return {};
+}
+function parseJsonOutput(text: string): unknown {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const start = trimmed.indexOf("{");
+    const end = trimmed.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try { return JSON.parse(trimmed.slice(start, end + 1)); } catch { return null; }
+    }
+    return null;
+  }
+}
 function file(path: string): Response {
   const s = stat(path);
   if (!s?.isFile()) return new Response("not found", { status: 404, headers: NO_STORE });
@@ -523,8 +584,7 @@ const server = Bun.serve({
       } catch (error) { return Response.json({ error: String(error) }, { status: 400, headers: NO_STORE }); }
     }
     if (/(?:^|\/)probe$/.test(path)) {
-      const origin = req.headers.get("origin");
-      if (origin && new URL(origin).host !== req.headers.get("host")) return new Response("same-origin probe required", { status: 403 });
+      if (!isAllowedOrigin(req)) return new Response("same-origin probe required", { status: 403 });
       if (srv.upgrade(req, { data: { kind: "probe" } })) return undefined;
       return new Response("expected a WebSocket", { status: 426 });
     }
@@ -554,13 +614,34 @@ const server = Bun.serve({
         return new Response(`game server proxy error: ${err instanceof Error ? err.message : String(err)}`, { status: 502, headers: NO_STORE });
       }
     }
-    const dev = path.match(/(?:^|\/)_dev\/(status|socket)$/);
+    const dev = path.match(/(?:^|\/)_dev\/(status|socket|project)$/);
+    if (dev && req.method === "OPTIONS") {
+      if (!isAllowedOrigin(req)) return new Response("forbidden origin", { status: 403, headers: NO_STORE });
+      return new Response(null, { status: 204, headers: { ...NO_STORE, ...corsHeaders(req) } });
+    }
     if (dev?.[1] === "socket") {
       // A foreign website must not acquire the source-writing dev socket.
-      const origin = req.headers.get("origin");
-      if (origin && new URL(origin).host !== req.headers.get("host")) return new Response("same-origin dev socket required", { status: 403 });
+      if (!isAllowedOrigin(req)) return new Response("same-origin dev socket required", { status: 403 });
       if (srv.upgrade(req, { data: { kind: "dev", seq: 0 } })) return undefined;
       return new Response("expected a WebSocket", { status: 426, headers: NO_STORE });
+    }
+    if (dev?.[1] === "project") {
+      if (!isAllowedOrigin(req)) return new Response("forbidden origin", { status: 403, headers: NO_STORE });
+      const [projRes, assetsRes] = await Promise.all([
+        runOg(["inspect", "project", "--json"]),
+        runOg(["inspect", "assets", "--no-cook", "--json"]),
+      ]);
+      return Response.json(
+        {
+          ok: projRes.ok,
+          project: projRes.ok ? parseJsonOutput(projRes.out) : null,
+          assets: assetsRes.ok ? parseJsonOutput(assetsRes.out) : null,
+          ready,
+          build,
+          error: errorText(),
+        },
+        { headers: { ...NO_STORE, ...corsHeaders(req) } },
+      );
     }
     // A change's cooked files in one response (the relay carries a few requests at a time, so
     // a pack's dozens of files fetched one by one took several round trips): `?f=cooked/<path>`
@@ -582,7 +663,10 @@ const server = Bun.serve({
       }
       return new Response(new Blob(parts), { headers: { "content-type": "application/octet-stream", ...NO_STORE } });
     }
-    if (dev?.[1] === "status") return Response.json({ ready, build, error: errorText(), ...(last ? { last } : {}) }, { headers: NO_STORE });
+    if (dev?.[1] === "status") {
+      if (!isAllowedOrigin(req)) return new Response("forbidden origin", { status: 403, headers: NO_STORE });
+      return Response.json({ ready, build, error: errorText(), ...(last ? { last } : {}) }, { headers: { ...NO_STORE, ...corsHeaders(req) } });
+    }
     if (!ready && !existsSync(join(out, "index.html"))) return new Response("og dev --web: building…", { status: 503, headers: { ...NO_STORE, "retry-after": "1" } });
     const rest = path.replace(/^\/+/, "");
     if (rest.split("/").includes("..")) return new Response("bad path", { status: 400, headers: NO_STORE });

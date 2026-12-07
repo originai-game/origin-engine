@@ -555,7 +555,7 @@ pub fn commands() -> Vec<CommandSpec> {
         blocking!(
             "dev",
             "input?",
-            "web port=integer host=string exit-after=integer engine reset-db allow-data-loss",
+            "web port=integer host=string host-origin=string exit-after=integer engine reset-db allow-data-loss",
             "Watch, rebuild and hot-reload the project",
             "session(action='start') + probe / test",
             dev::run
