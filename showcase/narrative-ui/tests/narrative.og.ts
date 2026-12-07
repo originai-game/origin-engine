@@ -29,7 +29,7 @@ describe("The Archivist's Study narrative UI showcase", () => {
       runs: 2,
       invariants: ["state:rapport>=0", "state:rapport<=100"],
       commands: [
-        "0.02:shell_show:playing",
+        "0.02:show:playing",
         // Opening segment opens choices at flow.open (0.05s) and holds at flow.hold (0.15s).
         "0.2:expect:state:flowNode==arrival",
         "0.2:expect:state:windowOpen==1",

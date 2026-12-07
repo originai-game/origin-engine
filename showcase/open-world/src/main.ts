@@ -1,10 +1,8 @@
 import { og, type World } from "@origingame/engine";
 import { WorldExploration, applyWeather } from "./discovery.ts";
-import { ExploreHud } from "./hud.tsx";
-import { Shell, shellCommands, shellStates, startShell } from "./shell-state.ts";
-import { mountShell } from "./shell.tsx";
 import { Expedition, Explorer } from "./state.ts";
 import { ExplorerTraversal } from "./traversal.ts";
+import { UiRouter, gameCommands, gameStates, mountUi, startUi } from "./ui.tsx";
 import { buildIslandWorld, defineExploreInputs } from "./world.ts";
 
 function exploreFacts(world: World) {
@@ -34,11 +32,11 @@ function exploreFacts(world: World) {
 }
 
 export default og.game({
-  states: shellStates,
+  states: gameStates,
   resources: [Expedition],
-  systems: [Shell, ExplorerTraversal, WorldExploration, ...og.systems.cameras],
+  systems: [UiRouter, ExplorerTraversal, WorldExploration, ...og.systems.cameras],
   commands: {
-    ...shellCommands,
+    ...gameCommands,
     weather_next(world: World) {
       const exp = world.resource(Expedition);
       applyWeather(world, exp.ok ? exp.value.weatherIndex + 1 : 1);
@@ -47,10 +45,8 @@ export default og.game({
   start(world) {
     defineExploreInputs(world);
     buildIslandWorld(world);
-    startShell(world);
+    startUi(world);
   },
-  ui(world) {
-    mountShell(world, ExploreHud);
-  },
+  ui: mountUi,
   facts: exploreFacts,
 });

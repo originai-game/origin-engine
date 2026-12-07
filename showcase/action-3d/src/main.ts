@@ -2,11 +2,9 @@ import { og, type World } from "@origingame/engine";
 import { buildCourtyard, buildFighters, defineCombatInputs } from "./arena.ts";
 import { OpponentAI } from "./foe.ts";
 import { HeroCombat } from "./hero.ts";
-import { CombatHud } from "./hud.tsx";
 import { CombatImpact } from "./impact.ts";
-import { Shell, shellCommands, shellStates, startShell } from "./shell-state.ts";
-import { mountShell } from "./shell.tsx";
 import { Arena, Hero, Opponent } from "./state.ts";
+import { UiRouter, gameCommands, gameStates, mountUi, startUi } from "./ui.tsx";
 
 function arenaFacts(world: World) {
   const k = world.find("knight");
@@ -38,19 +36,17 @@ function arenaFacts(world: World) {
 }
 
 export default og.game({
-  states: shellStates,
+  states: gameStates,
   resources: [Arena],
-  systems: [Shell, ...og.systems.combat, HeroCombat, OpponentAI, CombatImpact, ...og.systems.cameras],
-  commands: shellCommands,
+  systems: [UiRouter, ...og.systems.combat, HeroCombat, OpponentAI, CombatImpact, ...og.systems.cameras],
+  commands: gameCommands,
   start(world) {
     og.scene.preload(world, "base/scenes/keep");
     defineCombatInputs(world);
     buildCourtyard(world);
     buildFighters(world);
-    startShell(world);
+    startUi(world);
   },
-  ui(world) {
-    mountShell(world, CombatHud);
-  },
+  ui: mountUi,
   facts: arenaFacts,
 });

@@ -7,17 +7,17 @@ export default defineProject({
   tick: 60,
   seed: 1,
   screens: {
-    title: "0:shell_show:title",
-    menu: "0:shell_show:menu",
-    playing: "0:shell_show:playing",
-    paused: "0:shell_show:paused",
-    settings: "0:shell_show:settings",
+    title: "0:show:title",
+    playing: "0:show:playing",
+    paused: "0:show:paused",
   },
   look: ref("base/looks/realistic-indoor"),
   ui: {
+    pack: ref("@styles/cozy-wood"),
     seeds: {
       primary: "#c99244",
-      neutral: "#6f6862",
+      accent: "#8c4a2f",
+      neutral: "#3d2e24",
     },
   },
   publish: { probe: "player", out: "dist", gate: "none" },

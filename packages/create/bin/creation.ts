@@ -1,4 +1,4 @@
-import { CHOICE_LABELS, CREATION_CHOICES, CREATION_FIELDS, creationSchema, defaultView, FORM_VIEWS, formOf, GENRE_VIEWS, localized, LOOK_ZH, VARIANT_ZH } from "./knowledge.ts";
+import { CHOICE_LABELS, CREATION_CHOICES, CREATION_FIELDS, creationSchema, defaultView, FORM_VIEWS, formOf, GENRE_VIEWS, localized, LOOK_ZH, UI_STYLE_LABELS, VARIANT_ZH } from "./knowledge.ts";
 import type { Form, View } from "./knowledge.ts";
 import { catalogueFile, creationLooks, readCatalogue, resolveCreationChoices } from "./create.ts";
 import type { Style } from "./create.ts";
@@ -101,7 +101,7 @@ export function creationDocument(previews?: Readonly<Record<string, PreviewFile>
   return {
     /** The home page's questions, in order; `more` holds the rest behind "more settings". */
     order: ["form", "genre", "look", "variant"],
-    more: ["view", "platform", "input", "players", "lang", "music"],
+    more: ["view", "ui", "platform", "input", "players", "lang", "music"],
     schema: creationSchema(all.map(s => s.slug)),
     options: {
       form: enumOptions("form"),
@@ -129,6 +129,7 @@ export function creationDocument(previews?: Readonly<Record<string, PreviewFile>
       input: enumOptions("input"),
       players: enumOptions("players"),
       music: enumOptions("music"),
+      ui: Object.entries(UI_STYLE_LABELS).map(([id, copy]) => ({ id, ...localized(copy) })),
     },
     compat: creationCompat(catalogue),
     /**

@@ -306,13 +306,13 @@ fn source_commands_generate_and_edit_checked_declarations() {
     assert!(out.status.success(), "{}", text(&out));
     assert!(!root.join("server").exists());
     // Custom stages consume project ui.layout, not a nonexistent layout prop.
-    // The literal shell registry is the screen routing contract.
+    // The literal screen registry (`src/screens.tsx`) is the screen routing contract.
     write(
-        "src/shell-state.ts",
-        "const builtinViews = [] as const;\nexport const shellStates = builtinViews;\n",
+        "src/ui.tsx",
+        "import type { World } from '@origingame/engine';\nexport function showScreen(_w: World, _view: string) {}\n",
     );
     write(
-        "src/shell-routes.tsx",
+        "src/screens.tsx",
         "import type { UiChild } from '@origingame/engine/ui';\nexport default {} as Record<string, () => UiChild>;\n",
     );
     for (kind, name, layout) in [
@@ -333,7 +333,7 @@ fn source_commands_generate_and_edit_checked_declarations() {
     assert!(snapshot.status.success(), "{}", text(&snapshot));
     assert_eq!(
         terminal_json(&snapshot)["input"]["screens"]["custom-journal"],
-        "0:shell_show:custom-journal"
+        "0:show:custom-journal"
     );
     let out = call(&["set", "project", "/ui/layout", "--unset", "--json"]);
     assert!(out.status.success(), "{}", text(&out));
@@ -344,6 +344,23 @@ fn source_commands_generate_and_edit_checked_declarations() {
     assert_eq!(
         terminal_json(&snapshot)["input"]["ui"]["layout"],
         "@layouts/standard"
+    );
+    // Ejecting/wiring a built-in screen with onBack wires showScreen(world, 'playing').
+    let out = call(&[
+        "add",
+        "screen",
+        "settings-copy",
+        "--builtin",
+        "SettingsPanel",
+        "--json",
+    ]);
+    assert!(out.status.success(), "{}", text(&out));
+    let routes = std::fs::read_to_string(root.join("src/screens.tsx")).unwrap();
+    assert!(
+        routes.contains("showScreen as")
+            && routes.contains("'playing')")
+            && routes.contains("onBack="),
+        "expected showScreen + onBack wiring in screens.tsx, got:\n{routes}"
     );
     // Restore no explicit selection for the layout authoring checks below.
     let out = call(&["set", "project", "/ui/layout", "--unset", "--json"]);

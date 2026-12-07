@@ -27,7 +27,7 @@ describe("Emberwood Cavern 2D platformer", () => {
       runs: 2,
       invariants: ["entity:hero:og.Transform.position.y>-5"],
       commands: [
-        "0.05:shell_show:playing",
+        "0.05:show:playing",
         "0.25:expect:state:grounded==1",
         "0.25:get:hero.og.Transform:start-pos.json",
         "0.25:get:hero.Runner:start-hero.json",

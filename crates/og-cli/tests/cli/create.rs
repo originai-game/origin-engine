@@ -71,29 +71,37 @@ fn create_scaffolds_from_an_installed_distribution_and_new_is_rejected() {
     );
     let checked = og().arg("check").arg(dir.join(command)).output().unwrap();
     assert!(checked.status.success(), "{}", text(&checked));
-    // One public creation path exercises the connected shell, including
-    // repeated New game restores and the first pause after the rewind. A
+    // One public creation path exercises the starter UI flow, including
+    // repeated Start Game restores and the first pause after the rewind. A
     // pad sees no Pause button in play: Start pausing it shows play began,
     // and Back from the settings opened over the pause returns to it.
     let run = og()
                 .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
                 .env("OG_RENDERER", "none")
                 .args(["run", dir.join(command).to_str().unwrap(), "--headless", "--json", "--commands",
-                    "0.1:key_down:Enter;0.12:key_up:Enter;0.4:expect:ui:text:=New Game;0.5:gamepad:a;0.52:gamepad:-;0.8:expect:ui:text:=Now entering;1.7:intent:ShellAction:{\"action\":\"menu\"};1.8:intent:ShellAction:{\"action\":\"new\"};2.9:gamepad:start;2.93:gamepad:-;3.2:expect:ui:text:=Paused;3.3:gamepad:a;3.33:gamepad:-;3.7:gamepad:start;3.73:gamepad:-;4.1:gamepad:down;4.13:gamepad:-;4.3:gamepad:a;4.33:gamepad:-;4.6:expect:ui:text:=Settings;4.7:gamepad:b;4.73:gamepad:-;5:expect:ui:text:=Paused;5.1:quit"])
+                    "0.1:expect:ui:text:=Start Game;0.2:gamepad:a;0.25:gamepad:-;0.8:intent:GameCommand:{\"action\":\"show\",\"value\":\"title\"};1.0:intent:GameCommand:{\"action\":\"start\",\"value\":\"\"};1.6:gamepad:start;1.65:gamepad:-;1.9:expect:ui:text:=Paused;2.0:gamepad:a;2.05:gamepad:-;2.4:gamepad:start;2.45:gamepad:-;2.7:gamepad:down;2.75:gamepad:-;2.9:gamepad:a;2.95:gamepad:-;3.2:expect:ui:text:=Settings;3.3:gamepad:b;3.35:gamepad:-;3.6:expect:ui:text:=Paused;3.7:quit"])
                 .output()
                 .unwrap();
     assert!(run.status.success(), "{}", text(&run));
-    assert!(text(&run).contains("\"passed\":5"), "{}", text(&run));
+    assert!(text(&run).contains("\"passed\":4"), "{}", text(&run));
     // A local --ticks budget counts executed steps, not the restored
-    // world's clock. New game at 1s restores tick 0 in step 61;
+    // world's clock. Start Game at 1s restores tick 0 in step 61;
     // after 120 steps the world is at tick 59, not tick 120.
     let bounded = og()
-                .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
-                .env("OG_RENDERER", "none")
-                .args(["run", dir.join(command).to_str().unwrap(), "--headless", "--json", "--ticks", "120", "--commands",
-                    "0.5:intent:ShellAction:{\"action\":\"menu\"};1:intent:ShellAction:{\"action\":\"new\"};3:quit"])
-                .output()
-                .unwrap();
+        .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+        .env("OG_RENDERER", "none")
+        .args([
+            "run",
+            dir.join(command).to_str().unwrap(),
+            "--headless",
+            "--json",
+            "--ticks",
+            "120",
+            "--commands",
+            "1:intent:GameCommand:{\"action\":\"start\",\"value\":\"\"};3:quit",
+        ])
+        .output()
+        .unwrap();
     assert!(bounded.status.success(), "{}", text(&bounded));
     let stdout = String::from_utf8_lossy(&bounded.stdout);
     let summary: serde_json::Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
@@ -183,8 +191,8 @@ fn create_without_a_terminal_writes_the_chosen_look() {
     assert_eq!(manifest["input"]["id"], "neon-run");
     assert_eq!(manifest["startup"]["look"], "base/looks/neon-run");
     assert_eq!(manifest["input"]["create"]["look"], "neon");
-    // A look never brings a UI pack: the game is drawn in the default pack, in the look's seed colours.
-    assert!(manifest["startup"]["ui"].get("pack").is_none());
+    // At creation, a look pairs its default Style Kit (`@styles/<uiStyle>`) and seed colours in project.ts.
+    assert_eq!(manifest["startup"]["ui"]["pack"], "@styles/scifi-holo");
     assert_eq!(manifest["startup"]["ui"]["seeds"]["primary"], "#36f1ff");
     assert!(game.join("content/looks/neon-run.ts").is_file());
     assert_eq!(

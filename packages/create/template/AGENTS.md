@@ -12,7 +12,7 @@ Everything you edit is TypeScript; never write Rust.
 - **Tiered imports**: `@origingame/engine/ui` (core primitives, signals, hooks, behaviors), `@origingame/engine/ui/controls` (controls & layout), `@origingame/engine/ui/game` (cross-genre HUD/world/panels). Genre recipes (`LapHud`, `SkillTreePanel`, `FlowShell`, …) copy via `og add ui <recipe>`.
 - **State boundary**: read simulation state directly via `useRecord("player", og.Health)` / `useResource(Score)` (O(1) 0-FFI on idle ticks); keep `useStore` strictly for UI session state (`StateScope::Session`).
 - **Tokens**: use `bg`, `bg-subtle`, `layer-1`..`layer-4`, `hover`, `pressed`, and semantic roles; customize colours in `project.ts` `ui.seeds` or `file.theme`.
-- Optional menu slots: `content/ui/key-art.ts`, `content/ui/logo.ts`, `content/audio/menu-music.ts`. Open routes with `sendShell(world, ShellCmd.Show, name)`.
+- Optional screen routes register in `src/screens.tsx` via `og add screen <name>` and open with `showScreen(world, name)`.
 
 ## Commands & Rules
 

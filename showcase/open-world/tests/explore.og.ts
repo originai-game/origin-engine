@@ -22,7 +22,7 @@ describe("Vaelen Reach open micro-world", () => {
       runs: 2,
       invariants: ["entity:explorer:og.Transform.position.y>-15"],
       commands: [
-        "0.05:shell_show:playing",
+        "0.05:show:playing",
         "0.3:expect:state:semanticsQueried==1",
         "0.3:expect:state:grounded==1",
         "0.3:get:Expedition:start.json",

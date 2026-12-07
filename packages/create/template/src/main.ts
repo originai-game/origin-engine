@@ -1,14 +1,13 @@
 import { og } from "@origingame/engine";
-import { Shell, shellStates, shellCommands, startShell } from "./shell-state.ts";
-import { mountShell } from "./shell.tsx";
+import { UiRouter, gameCommands, gameStates, mountUi, startUi } from "./ui.tsx";
 
 export default og.game({
-  states: shellStates,
-  systems: [Shell],
-  commands: shellCommands,
+  states: gameStates,
+  systems: [UiRouter],
+  commands: gameCommands,
   start(world) {
-    // Initialize the game's world here, before startShell captures New game's reset point.
-    startShell(world);
+    // Initialize the game's world here, before startUi captures the reset point.
+    startUi(world);
   },
-  ui: mountShell,
+  ui: mountUi,
 });

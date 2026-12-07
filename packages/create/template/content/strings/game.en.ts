@@ -1,0 +1,28 @@
+import { file } from "@origingame/engine/author";
+export default file.strings({
+  base: false,
+  direction: "ltr",
+  fonts: [],
+  locale: "en",
+  entries: {
+    "game.start": "Start Game",
+    "game.paused": "Paused",
+    "game.resume": "Resume",
+    "game.settings": "Settings",
+    "game.back": "Back",
+    "game.quit": "Quit to Title",
+    "game.general": "General",
+    "game.volume": "Master volume",
+    "game.volume.about": "Overall game volume.",
+    "game.music": "Music volume",
+    "game.music.about": "Music loudness.",
+    "game.effects": "Effects volume",
+    "game.effects.about": "Effects and UI sounds.",
+    "game.textScale": "Text size",
+    "game.textScale.about": "Scales menus and captions.",
+    "game.reducedMotion": "Reduce motion",
+    "game.reducedMotion.about": "Shortens non-essential motion.",
+    "game.language": "Language",
+    "game.language.about": "Menu and text language.",
+  },
+});

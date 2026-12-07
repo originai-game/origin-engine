@@ -7,12 +7,10 @@ export default defineProject({
   tick: 60,
   seed: 1,
   screens: {
-    title: "0:shell_show:title",
-    menu: "0:shell_show:menu",
-    playing: "0:shell_show:playing",
-    paused: "0:shell_show:paused",
-    settings: "0:shell_show:settings",
+    title: "0:show:title",
+    playing: "0:show:playing",
+    paused: "0:show:paused",
+    settings: "0:show:settings",
   },
-  // The title screen is the game's own gate: its press starts play and unlocks the audio.
   publish: { probe: "player", out: "dist", gate: "none" },
 });

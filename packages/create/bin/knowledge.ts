@@ -24,5 +24,5 @@ export const { readOgJson } = output;
 export const { ART_KINDS, ART_RESOURCES, artBrief, audioBrief, authoredArt, colourName, MOODS, MUSIC_STYLES, parsePalette, presetLook, profileOf, readAudioChoices, readLook, RIG_TEMPLATES, rigParts, SFX_PRESETS } = brief;
 export type { ArtBlocks, ArtBrief, ArtKind, ArtResource, ArtValue, AudioBrief, AudioBriefInput, AudioFormat, AuthoredArt, BriefLook, BriefOptions, BriefPalette, BriefReference, BriefStyle, ImageParams, ModelParams, Mood, MusicCueBrief, MusicRole, MusicStyle, PaletteColour, ReadLookOptions, RigJoint, RigPart, RigTemplate, SfxBrief, SfxPreset, SfxPresetBrief } from "../../knowledge/scripts/brief.ts";
 
-export const { CHOICE_LABELS, CREATION_CHOICES, CREATION_FIELDS, creationSchema, defaultView, FILM_GENRE, FORM_VIEWS, formOf, GENRE_GUIDES, GENRE_VIEWS, genrePointers, inferCreationChoices, localized, LOOK_ZH, parseCreationInput, VARIANT_ZH } = creation;
-export type { CreationChoices, CreationInput, Form, Genre, GenreGuide, GenreNeed, GenrePointerNeed, GenrePointers, View } from "../../knowledge/scripts/creation.ts";
+export const { CHOICE_LABELS, CREATION_CHOICES, CREATION_FIELDS, creationSchema, defaultView, FILM_GENRE, FORM_VIEWS, formOf, GENRE_GUIDES, GENRE_VIEWS, genrePointers, inferCreationChoices, localized, LOOK_ZH, parseCreationInput, UI_STYLE_LABELS, UI_STYLES, VARIANT_ZH } = creation;
+export type { CreationChoices, CreationInput, Form, Genre, GenreGuide, GenreNeed, GenrePointerNeed, GenrePointers, UiStyle, View } from "../../knowledge/scripts/creation.ts";

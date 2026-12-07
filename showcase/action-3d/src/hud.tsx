@@ -1,7 +1,7 @@
 import { og } from "@origingame/engine";
-import { Show, Text, View, t, useRecord, useResource } from "@origingame/engine/ui";
-import { Badge, HudDock } from "@origingame/engine/ui/controls";
-import { ActionHints, BossBar, Combo, HudBar, HudLabel, HudPlate } from "@origingame/engine/ui/game";
+import { Show, Text, View, createEffect, createSignal, t, untrack, useRecord, useResource } from "@origingame/engine/ui";
+import { Badge, HudDock, Panel } from "@origingame/engine/ui/controls";
+import { ActionHints, BossBar, Combo, DamageNumbers, HitFeedback, HudBar, HudLabel, HudPlate, type DamageHit } from "@origingame/engine/ui/game";
 import { Arena, HERO_TUNING, Hero, Opponent } from "./state.ts";
 
 /**
@@ -12,8 +12,52 @@ export function CombatHud() {
   const heroHp = useRecord("knight", og.Health);
   const hero = useRecord("knight", Hero);
   const foeHp = useRecord("revenant-0", og.Health);
+  const foeTransform = useRecord("revenant-0", og.Transform);
   const foe = useRecord("revenant-0", Opponent);
   const arena = useResource(Arena);
+
+  // Reactive combat juice signals: screen damage flash, parry flash, and floating damage numbers.
+  const damageFlash = createSignal("");
+  const parryFlash = createSignal("");
+  const hits = createSignal<readonly DamageHit[]>([]);
+  let prevHeroHp: number = HERO_TUNING.health;
+  let prevFoeHp = 120;
+  let prevParry = 0;
+  let hitSeq = 0;
+
+  createEffect(() => {
+    const curHp = heroHp()?.value ?? HERO_TUNING.health;
+    if (curHp < prevHeroHp) {
+      damageFlash.set(`hit-${++hitSeq}`);
+    }
+    prevHeroHp = curHp;
+  });
+
+  createEffect(() => {
+    const parry = hero()?.parryTicks ?? 0;
+    if (parry > 0 && prevParry === 0) {
+      parryFlash.set(`parry-${++hitSeq}`);
+    }
+    prevParry = parry;
+  });
+
+  createEffect(() => {
+    const curFoe = foeHp()?.value ?? prevFoeHp;
+    if (curFoe < prevFoeHp) {
+      const delta = Math.round(prevFoeHp - curFoe);
+      const pos = untrack(foeTransform)?.position;
+      const at = pos ? { x: pos.x, y: pos.y + 1.8, z: pos.z } : { x: 0, y: 2, z: 0 };
+      const combo = untrack(hero)?.combo ?? 0;
+      const next: DamageHit = {
+        id: `dmg-${++hitSeq}`,
+        at,
+        amount: delta,
+        kind: delta >= 25 || combo >= 3 ? "crit" : "normal",
+      };
+      hits.set([...untrack(hits).slice(-15), next]);
+    }
+    prevFoeHp = curFoe;
+  });
 
   const foePhase = () => {
     const state = foe()?.aiState ?? "engage";
@@ -22,8 +66,17 @@ export function CombatHud() {
     return "engage";
   };
 
+  const heroLow = () => (heroHp()?.value ?? HERO_TUNING.health) <= HERO_TUNING.health * 0.25;
+
   return (
     <>
+      <HitFeedback
+        flash={damageFlash()}
+        parryFlash={parryFlash()}
+        critical={heroLow()}
+      />
+      <DamageNumbers hits={hits()} heavy={25} aggregate scaleAt={14} />
+
       <HudDock slot="boss" fallbackZone="top-center">
         <Show when={foeHp() !== undefined && foe() !== undefined}>
           <BossBar
@@ -37,6 +90,10 @@ export function CombatHud() {
               { id: "engage", label: t("arena.phase.engage") },
               { id: "telegraph", label: t("arena.phase.telegraph") },
               { id: "stagger", label: t("arena.phase.stagger") },
+            ]}
+            weaknesses={[
+              { id: "fire", name: "Fire", glyph: "fire" },
+              { id: "shock", name: "Light", glyph: "bolt" },
             ]}
             defeated={foe()?.dead ?? false}
           />
@@ -56,7 +113,7 @@ export function CombatHud() {
             name={t("arena.health")}
             value={Math.round(heroHp()?.value ?? HERO_TUNING.health)}
             max={Math.round(heroHp()?.max ?? HERO_TUNING.health)}
-            low={(heroHp()?.value ?? HERO_TUNING.health) <= HERO_TUNING.health * 0.25}
+            low={heroLow()}
             showValue
           />
           <HudBar
@@ -92,14 +149,24 @@ export function CombatHud() {
 
       <Show when={arena()?.victory || arena()?.defeat}>
         <View class="absolute inset-0 items-center justify-center pointer-events-none">
-          <View class="bg-layer-1 border border-border rounded-lg px-8 py-5 items-center gap-y-2">
-            <Text role="heading" level={1} class="text-2xl font-bold text-fg">
-              {arena()?.victory ? t("arena.victory") : t("arena.defeat")}
-            </Text>
-            <Text class="text-sm text-fg-muted">
-              {arena()?.victory ? t("arena.victory.sub") : t("arena.defeat.sub")}
-            </Text>
-          </View>
+          <Panel
+            title={arena()?.victory ? t("arena.victory") : t("arena.defeat")}
+            subtitle={arena()?.victory ? t("arena.victory.sub") : t("arena.defeat.sub")}
+            class="w-pane-sm max-w-full"
+          >
+            <View class="flex-col gap-y-2">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-sm text-fg-muted">{t("arena.health")}</Text>
+                <Text class="text-sm font-semibold text-fg tabular-nums">
+                  {`${Math.round(heroHp()?.value ?? 0)} / ${Math.round(heroHp()?.max ?? HERO_TUNING.health)}`}
+                </Text>
+              </View>
+              <View class="flex-row items-center justify-between">
+                <Text class="text-sm text-fg-muted">{t("arena.combo")}</Text>
+                <Text class="text-sm font-semibold text-accent tabular-nums">{`${hero()?.combo ?? 0}×`}</Text>
+              </View>
+            </View>
+          </Panel>
         </View>
       </Show>
     </>

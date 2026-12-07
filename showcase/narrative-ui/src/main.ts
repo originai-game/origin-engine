@@ -1,10 +1,8 @@
 import { og, type World } from "@origingame/engine";
-import { NarrativeHud } from "./hud.tsx";
-import { Shell, narrativeUiStores, shellCommands, shellStates, startShell } from "./shell-state.ts";
-import { mountShell } from "./shell.tsx";
 import { Investigation } from "./state.ts";
 import { StudyStory, defineStudyInputs, readFlowSnapshot, startStudyStory } from "./story.ts";
 import { StudyAmbience, buildStudy } from "./study.ts";
+import { UiRouter, gameCommands, gameStates, mountUi, narrativeUiStores, startUi } from "./ui.tsx";
 
 function studyFacts(world: World) {
   const inv = world.resource(Investigation);
@@ -34,18 +32,16 @@ function studyFacts(world: World) {
 }
 
 export default og.game({
-  states: shellStates,
+  states: gameStates,
   resources: [Investigation],
-  systems: [Shell, StudyStory, StudyAmbience],
-  commands: shellCommands,
+  systems: [UiRouter, StudyStory, StudyAmbience],
+  commands: gameCommands,
   start(world) {
     defineStudyInputs(world);
     buildStudy(world);
     startStudyStory(world);
-    startShell(world);
+    startUi(world);
   },
-  ui(world) {
-    mountShell(world, NarrativeHud);
-  },
+  ui: mountUi,
   facts: studyFacts,
 });

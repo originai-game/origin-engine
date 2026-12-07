@@ -1,10 +1,9 @@
 import { For, Scroll, Show, Text, View, t, useRead, useResource, useStore, useWorld } from "@origingame/engine/ui";
 import { Badge, Button, Divider, HudDock, Progress, Tab, Tabs } from "@origingame/engine/ui/controls";
-import { ActionHints, Conversation, HudLabel, HudPlate } from "@origingame/engine/ui/game";
-import { shellConfig } from "./shell-config.ts";
-import { applySettings, narrativeUiStores, shellStores } from "./shell-state.ts";
+import { ActionHints, Conversation, HudPlate } from "@origingame/engine/ui/game";
 import { ARTIFACT_ENTRIES, CLUE_ENTRIES, Investigation, NODE_CHOICES, NOTE_ENTRIES, STUDY_CONSTANTS, type JournalEntryDef } from "./state.ts";
 import { readFlowSnapshot, sendChoice } from "./story.ts";
+import { narrativeUiStores, setStudyLocale } from "./ui.tsx";
 
 const LOCALE_BUTTONS = [
   { tag: "en", label: "EN" },
@@ -37,12 +36,11 @@ export function NarrativeHud() {
   const inv = useResource(Investigation);
   const flow = useRead(readFlowSnapshot);
   const ui = narrativeUiStores(world);
-  const shell = shellStores(world);
 
   const drawerOpen = useStore(ui.drawerOpen);
   const activeTab = useStore(ui.activeTab);
   const selectedEntry = useStore(ui.selectedEntry);
-  const settings = useStore(shell.settings);
+  const language = useStore(ui.language);
 
   const currentNode = () => flow()?.node || inv()?.currentNode || "arrival";
   const rapport = () => inv()?.rapport ?? STUDY_CONSTANTS.initialRapport;
@@ -51,7 +49,7 @@ export function NarrativeHud() {
   const clueCount = () => inv()?.clueCount ?? 0;
   const artifactMask = () => inv()?.artifactMask ?? 1;
   const artifactCount = () => inv()?.artifactCount ?? 1;
-  const isRtl = () => settings().language === "ar";
+  const isRtl = () => language() === "ar";
 
   const replies = () => {
     const f = flow();
@@ -80,17 +78,14 @@ export function NarrativeHud() {
     return NOTE_ENTRIES;
   };
 
-  const setLocale = (lang: string) => {
-    if (!shellConfig.lang.includes(lang as (typeof shellConfig.lang)[number])) return;
-    applySettings(world, { ...settings(), language: lang });
-  };
+  const setLocale = (lang: string) => setStudyLocale(world, lang);
 
   return (
     <>
       <HudDock slot="objectives" fallbackZone="top-start">
-        <HudPlate variant="tactical" accent="start" class="w-pane-sm max-w-full bg-layer-1 border border-border gap-y-2">
+        <HudPlate variant="minimal" accent="start" class="w-pane-sm max-w-full @Surface.plate p-3 gap-y-2">
           <View class="flex-row flex-wrap items-center justify-between gap-2">
-            <HudLabel>{t("story.chapter.1")}</HudLabel>
+            <Text class="text-xs font-semibold tracking-wider uppercase text-fg-muted">{t("story.chapter.1")}</Text>
             <Badge tone="gold" variant="soft">
               {t("study.clues.count", { count: clueCount(), total: STUDY_CONSTANTS.totalClues })}
             </Badge>
@@ -111,13 +106,13 @@ export function NarrativeHud() {
       </HudDock>
 
       <HudDock slot="minimap" fallbackZone="top-end">
-        <View class="flex-row flex-wrap items-center gap-2 bg-layer-1 border border-border rounded-lg p-2">
+        <View class="flex-row flex-wrap items-center gap-2 @Surface.plate p-2">
           <View class="flex-row items-center gap-1" role="group" label={t("shell.language")}>
             {LOCALE_BUTTONS.map((loc) => (
               <Button
                 id={`locale-${loc.tag}`}
                 size="sm"
-                variant={settings().language === loc.tag ? "primary" : "ghost"}
+                variant={language() === loc.tag ? "primary" : "ghost"}
                 onPress={() => setLocale(loc.tag)}
                 label={loc.label}
               >
@@ -143,11 +138,11 @@ export function NarrativeHud() {
       <Show when={drawerOpen()}>
         <HudDock slot="drawer" zone="center-end">
           <View
-            class="w-pane-sm h-full max-w-full max-h-full flex-col bg-layer-1 border border-border rounded-lg overflow-hidden"
+            class="w-pane-sm h-full max-w-full max-h-full flex-col @Surface.window overflow-hidden"
             role="region"
             label={t("study.journal.title")}
           >
-            <View class="flex-row items-center justify-between bg-layer-2 px-4 py-3">
+            <View class="flex-row items-center justify-between @Surface.band px-4 py-3">
               <Text role="heading" level={2} class="text-base font-semibold text-fg">
                 {t("study.journal.title")}
               </Text>
@@ -217,6 +212,7 @@ export function NarrativeHud() {
           <Conversation
             speaker={t(speakerKeyFor(currentNode()))}
             portrait={0}
+            lineKey={currentNode()}
             line={t(lineKeyFor(currentNode(), rapport()))}
             replies={replies()}
             selected=""

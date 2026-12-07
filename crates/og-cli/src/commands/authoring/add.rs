@@ -707,7 +707,7 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                 wired.push(super::screen::install(&options, &mut plan, name)?);
                 config = Some((
                     format!("/screens/{}", name.replace('~', "~0").replace('/', "~1")),
-                    json!(format!("0:shell_show:{name}")),
+                    json!(format!("0:show:{name}")),
                 ));
             }
         }

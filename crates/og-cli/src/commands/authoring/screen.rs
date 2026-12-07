@@ -1,4 +1,4 @@
-//! Install a screen in the project's literal shell registry, never its UI root.
+//! Install a screen in the project's literal screen registry (`src/screens.tsx`).
 use super::{
     Options, paths,
     transaction::{self, Plan},
@@ -13,7 +13,8 @@ use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 use std::{collections::BTreeSet, path::Path};
 
-const REGISTRY: &str = "src/shell-routes.tsx";
+const REGISTRY: &str = "src/screens.tsx";
+const RESERVED: &[&str] = &["title", "playing", "paused", "settings"];
 
 #[derive(Default)]
 struct Names {
@@ -33,7 +34,10 @@ impl<'a> Visit<'a> for Names {
     fn visit_ts_property_signature(&mut self, property: &TSPropertySignature<'a>) {
         if !property.computed
             && let Some(name) = property.key.static_name()
-            && matches!(name.as_str(), Some("onBack" | "onCancel"))
+            && matches!(
+                name.as_str(),
+                Some("onBack" | "onCancel" | "onClose" | "onResume")
+            )
         {
             self.callbacks.insert(name.as_str().unwrap().to_owned());
         }
@@ -62,49 +66,14 @@ pub(super) fn install(options: &Options, plan: &mut Plan, name: &str) -> Result<
         return Err("screen route names use letters, digits, - and _ (not __proto__)".into());
     }
     let registry = transaction::text(plan, &options.root, REGISTRY).map_err(|e| {
-        format!("og add screen requires the project-owned {REGISTRY} literal shell registry: {e}; no files written")
+        format!("og add screen requires the project-owned {REGISTRY} literal screen registry: {e}; no files written")
     })?;
+    if RESERVED.contains(&name) {
+        return Err(format!(
+            "screen route {name:?} is a built-in screen state; choose a distinct name"
+        ));
+    }
     let allocator = Allocator::default();
-    // Read the shell's own reserved values rather than maintaining another
-    // list that could diverge from the session's actual navigation states.
-    let state = transaction::text(plan, &options.root, "src/shell-state.ts")?;
-    let parsed_state = Parser::new(&allocator, &state, SourceType::ts()).parse();
-    if parsed_state.diagnostics.has_errors() {
-        return Err("src/shell-state.ts: invalid TypeScript; no files written".into());
-    }
-    let views = parsed_state.program.body.iter().find_map(|s| {
-        let Statement::VariableDeclaration(d) = s else {
-            return None;
-        };
-        d.declarations.iter().find_map(|d| {
-            let BindingPattern::BindingIdentifier(id) = &d.id else {
-                return None;
-            };
-            (id.name == "builtinViews")
-                .then_some(d.init.as_ref())
-                .flatten()
-        })
-    });
-    let Some(Expression::ArrayExpression(views)) = views.map(Expression::get_inner_expression)
-    else {
-        return Err(
-            "src/shell-state.ts: expected literal builtinViews for shell routing; no files written"
-                .into(),
-        );
-    };
-    for view in &views.elements {
-        let Some(Expression::StringLiteral(view)) = view.as_expression() else {
-            return Err(
-                "src/shell-state.ts: builtinViews must contain literal names; no files written"
-                    .into(),
-            );
-        };
-        if view.value == name {
-            return Err(format!(
-                "screen route {name:?} is a built-in shell state; choose a distinct name"
-            ));
-        }
-    }
 
     // Ejection may have rewritten imports and renamed the copy. Read the
     // final planned destination, not the original package source.
@@ -227,14 +196,16 @@ pub(super) fn install(options: &Options, plan: &mut Plan, name: &str) -> Result<
             format!("() => <{alias} {spread} />")
         } else {
             let world = names.fresh("ogScreenWorld");
-            let send = names.fresh("ogScreenSend");
-            // Complete this import before adding the two static dependencies.
+            let show = names.fresh("ogShowScreen");
+            // Complete this import before adding the screen navigation dependencies.
             imports.push_str(&format!(" }} from {};\n", serde_json::json!(import)));
-            imports.push_str(&format!("import {{ useWorld as {world} }} from '@origingame/engine/ui';\nimport {{ sendShell as {send} }} from './shell-state.ts';\n"));
+            imports.push_str(&format!(
+                "import {{ useWorld as {world} }} from '@origingame/engine/ui';\nimport {{ showScreen as {show} }} from './ui.tsx';\n"
+            ));
             let callbacks = source_names
                 .callbacks
                 .iter()
-                .map(|key| format!("{key}={{() => {send}(world, 'back')}}"))
+                .map(|key| format!("{key}={{() => {show}(world, 'playing')}}"))
                 .collect::<Vec<_>>()
                 .join(" ");
             format!("() => {{ const world = {world}(); return <{alias} {spread} {callbacks} />; }}")

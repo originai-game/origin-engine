@@ -28,7 +28,7 @@ describe("Ashfall Keep combat arena", () => {
     const run = await runPlaytest({
       invariants: ["entity:knight:og.Transform.position.y>-1"],
       commands: [
-        "0.05:shell_show:playing",
+        "0.05:show:playing",
         "0.3:expect:state:heroGrounded==1",
         "0.3:get:knight.og.Transform:start.json",
         "0.35:key_down:KeyW",
@@ -55,7 +55,7 @@ describe("Ashfall Keep combat arena", () => {
 
   test("melee combo damages and defeats the keep revenant", async () => {
     const steps = [
-      "0.05:shell_show:playing",
+      "0.05:show:playing",
       "0.2:get:revenant-0.og.Health:before.json",
       "0.25:key_down:KeyW",
       "0.9:key_up:KeyW",

@@ -62,6 +62,27 @@ export function ExploreHud() {
     ];
   };
 
+  // Dynamic GPS route from explorer to the nearest undiscovered shrine.
+  const mapRoute = () => {
+    const px = transform()?.position.x ?? 0;
+    const pz = transform()?.position.z ?? 0;
+    const targets = (shrines() ?? []).filter((s) => !s.discovered);
+    if (targets.length === 0) return [];
+    let best = targets[0]!;
+    let bestD = Math.hypot(best.x - px, best.z - pz);
+    for (const s of targets.slice(1)) {
+      const d = Math.hypot(s.x - px, s.z - pz);
+      if (d < bestD) { best = s; bestD = d; }
+    }
+    const sx = toMapCoord(px), sy = toMapCoord(pz);
+    const tx = toMapCoord(best.x), ty = toMapCoord(best.z);
+    return [
+      { x: sx, y: sy },
+      { x: (sx + tx) * 0.5 + (ty - sy) * 0.08, y: (sy + ty) * 0.5 - (tx - sx) * 0.08 },
+      { x: tx, y: ty },
+    ];
+  };
+
   const weatherLabel = () => t(`world.weather.${expedition()?.weatherKind ?? "fair"}`);
 
   return (
@@ -96,7 +117,7 @@ export function ExploreHud() {
 
       <HudDock slot="minimap" fallbackZone="top-end">
         <View class="flex-col items-end gap-y-2">
-          <Minimap label={t("world.title")} size={144} markers={mapMarkers()} />
+          <Minimap label={t("world.title")} size={156} markers={mapMarkers()} route={mapRoute()} />
           <HudPlate variant="ribbon" class="gap-x-2">
             <Badge tone="info">{weatherLabel()}</Badge>
             <Text class="text-xs font-semibold text-fg tabular-nums">{formatClock(expedition()?.hour ?? 10.5)}</Text>

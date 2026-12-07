@@ -1,11 +1,9 @@
 import { og, type World } from "@origingame/engine";
 import { CavernFoes, CavernShards } from "./cavern.ts";
-import { PlatformerHud } from "./hud.tsx";
 import { buildCavernLevel, definePlatformerInputs } from "./level.ts";
 import { RunnerControl } from "./runner.ts";
-import { Shell, shellCommands, shellStates, startShell } from "./shell-state.ts";
-import { mountShell } from "./shell.tsx";
 import { CavernRun, Runner } from "./state.ts";
+import { UiRouter, gameCommands, gameStates, mountUi, startUi } from "./ui.tsx";
 
 function platformerFacts(world: World) {
   const hero = world.find("hero");
@@ -30,17 +28,15 @@ function platformerFacts(world: World) {
 }
 
 export default og.game({
-  states: shellStates,
+  states: gameStates,
   resources: [CavernRun],
-  systems: [Shell, RunnerControl, CavernShards, CavernFoes],
-  commands: shellCommands,
+  systems: [UiRouter, RunnerControl, CavernShards, CavernFoes],
+  commands: gameCommands,
   start(world) {
     definePlatformerInputs(world);
     buildCavernLevel(world);
-    startShell(world);
+    startUi(world);
   },
-  ui(world) {
-    mountShell(world, PlatformerHud);
-  },
+  ui: mountUi,
   facts: platformerFacts,
 });

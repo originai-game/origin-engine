@@ -2,8 +2,8 @@
 
 The platform mounts [`packages/create/template`](../../create/template/) at
 `game-scaffold/origin-engine-ts/`. It is one project structure, not a web-scaffold
-overlay or genre game. The raw payload includes the connected menu/navigation
-shell, checked `project.ts`, identity metadata and a smoke playtest.
+overlay or genre game. The raw payload includes the minimal starter UI entry, checked `project.ts`,
+identity metadata and a smoke playtest.
 
 `og create` fills identity and choices, optionally adds a look declaration and
 installs requested fonts/locales; mounting raw text alone does not do that.
