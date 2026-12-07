@@ -15,6 +15,7 @@ fn ensure_points(
     scene: &RenderScene,
     key: EmitterKey,
     e: &ParticleEmitter,
+    frame: u64,
 ) -> Result<(usize, f32, u32), RenderError> {
     let fresh = match points.get(&key) {
         Some(t) => t.shape != e.shape || t.field != e.field,
@@ -58,10 +59,12 @@ fn ensure_points(
                 shape_len,
                 shape_radius,
                 pool_offset,
+                seen: frame,
             },
         );
     }
-    let pt = &points[&key];
+    let pt = points.get_mut(&key).expect("inserted above");
+    pt.seen = frame;
     Ok((pt.shape_len, pt.shape_radius, pt.pool_offset))
 }
 
@@ -204,6 +207,11 @@ impl ParticleRenderer {
         for run in &runs {
             let (sys, key, e, layers, history) =
                 (&run.sys, run.key, run.emitter, run.layers, run.history);
+            // Duplicate system ids in one frame keep their first entry so the
+            // same GPU slab is never simulated twice in one wave.
+            if self.systems.get(&sys.id).is_some_and(|s| s.seen == self.frame) {
+                continue;
+            }
             e.validate()
                 .map_err(|m| RenderError::InvalidData(format!("{key}: {m}")))?;
             // A quality without distortion neither simulates nor draws it.
@@ -220,7 +228,7 @@ impl ParticleRenderer {
                 )));
             }
             let (shape_len, shape_radius, points_base) =
-                ensure_points(&mut self.points, &mut self.pool, scene, key, e)?;
+                ensure_points(&mut self.points, &mut self.pool, scene, key, e, self.frame)?;
             let grid_base = points_base + shape_len as u32;
 
             // Validate sub-emitters and meshes ahead of state mutation.
@@ -286,6 +294,7 @@ impl ParticleRenderer {
                         scene,
                         EmitterKey::Scene(c_idx),
                         ce,
+                        self.frame,
                     )?;
                     child_grid_bases.push((c_pbase, c_pbase + c_slen as u32));
                 } else {
@@ -457,7 +466,7 @@ impl ParticleRenderer {
             if !invisible_parent {
                 out.needs_depth |= soft != 0.0;
                 out.soft |= soft != 0.0;
-                out.distortion |= kind == DrawKind::Distort;
+                out.distortion |= kind == DrawKind::Distort && budget.distortion;
             }
             out.needs_depth |= collide_depth;
             let fx = fx_of(e, material);
@@ -593,6 +602,16 @@ impl ParticleRenderer {
             let keep = s.seen == frame;
             if !keep && let Some(g) = s.gpu.take() {
                 release_gpu_system(pool, g, s.max);
+            }
+            keep
+        });
+        // Retire unused internal emitter point tables so transient internal
+        // systems do not leak Mega-Pool points ranges.
+        self.points.retain(|key, pt| {
+            let keep = !matches!(key, EmitterKey::Internal(_)) || pt.seen == frame;
+            if !keep {
+                pool.points_ranges
+                    .release(pt.pool_offset, pt.table.len() as u32);
             }
             keep
         });

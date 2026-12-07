@@ -283,6 +283,14 @@ impl<K: Eq + Hash> Pipelines<K> {
             .get()
             .cloned()
     }
+
+    /// Retains only cached reactive pipelines matching `keep`.
+    pub fn retain(&self, mut keep: impl FnMut(&K) -> bool) {
+        self.made
+            .lock()
+            .expect("reactive pipelines")
+            .retain(|k, _| keep(k));
+    }
 }
 
 /// The order-independent pass's mark: one minus the revealages (the tail's
@@ -301,16 +309,28 @@ impl OitStamp {
     pub(crate) fn new(device: &wgpu::Device) -> OitStamp {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("oit reactive"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("oit reactive"),
@@ -348,13 +368,15 @@ impl OitStamp {
         OitStamp { layout, pipeline }
     }
 
-    /// Marks the coverage of the OIT pass's `reveal` (`oit.reveal`, one
-    /// sample) in the open reactive pass; its group 0 is left as this.
+    /// Marks the coverage and emitted light of the OIT pass's `reveal` and
+    /// `emit` (`oit.reveal`, `oit.emit`, one sample) in the open reactive pass;
+    /// its group 0 is left as this.
     pub(crate) fn draw(
         &self,
         device: &wgpu::Device,
         pass: &mut wgpu::RenderPass<'_>,
         reveal: &wgpu::TextureView,
+        emit: &wgpu::TextureView,
     ) -> u32 {
         let Some(pipeline) = self.pipeline.get() else {
             return 0;
@@ -362,14 +384,46 @@ impl OitStamp {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("oit reactive"),
             layout: &self.layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(reveal),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(reveal),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(emit),
+                },
+            ],
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
         1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::particles::blend::blend_state;
+    use og_render_data::FxBlend;
+
+    #[test]
+    fn marks_all_enables_rg_for_ordered_fx_without_changing_plain_blend() {
+        let ordered = Some(blend_state(FxBlend::Ordered));
+        let (s_plain, t_plain) = split(1 | MARKED, ordered);
+        assert_eq!(s_plain, 1);
+        assert_eq!(
+            t_plain.expect("marked").write_mask,
+            wgpu::ColorWrites::empty(),
+            "non-MARKS_ALL One/OneMinusSrcAlpha draws (text/lines/sprites) must keep empty write_mask"
+        );
+
+        let (s_fx, t_fx) = split(1 | MARKED | MARKS_ALL, ordered);
+        assert_eq!(s_fx, 1);
+        assert_eq!(
+            t_fx.expect("marked").write_mask,
+            wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN
+        );
     }
 }

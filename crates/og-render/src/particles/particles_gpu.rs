@@ -124,6 +124,8 @@ struct PointsTable {
     shape_radius: f32,
     /// Offset in vec4 elements inside `ParticlePool::points`.
     pool_offset: u32,
+    /// Last frame this entry was referenced (used to retire stale internal emitters).
+    seen: u64,
 }
 
 /// One GPU-simulated sub-emitter child's slab allocation in the Mega-Pool.

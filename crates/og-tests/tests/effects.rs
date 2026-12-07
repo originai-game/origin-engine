@@ -148,3 +148,163 @@ fn the_cpu_and_gpu_paths_simulate_alike() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires GPU"]
+fn hooked_vfx_survives_scene_switch_and_samples_toggle_and_non_uniform_effect_mesh() {
+    use glam::{Mat4, Vec3};
+    use og_render::{
+        Antialias, EffectMaterial, EffectMesh, FxLook, MaterialShader, ParticleEmitter,
+        ParticleSystem, ShaderMode, Trail, TrailStyle,
+    };
+
+    let make_scene = |hook_rgb: [f32; 3]| {
+        let mut scene = RenderScene::new();
+        og_tests::stage::light::dark(&mut scene, 0.0);
+        scene.frame.camera.position = Vec3::new(0.0, 0.0, 6.0);
+        scene.frame.camera.target = Vec3::ZERO;
+        scene.frame.camera.up = Vec3::Y;
+        let shader = scene.add_shader(MaterialShader {
+            name: "test-fx-hook".into(),
+            code: format!(
+                "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> {{
+                    let side = select(0.5, 1.0, h.front > 0.0);
+                    return vec4<f32>({:.2}, {:.2}, {:.2}, c.a * side);
+                }}",
+                hook_rgb[0], hook_rgb[1], hook_rgb[2]
+            ),
+            params: Vec::new(),
+            mode: ShaderMode::Hooks,
+        });
+        let mat = scene.add_effect_material(EffectMaterial {
+            shader: Some(shader),
+            look: Some(FxLook::Emissive {
+                opacity: 1.0,
+                exposure_weight: 0.0,
+            }),
+            double_sided: true,
+            ..Default::default()
+        });
+        let mesh = scene.add_mesh(og_render::shapes::sphere(12, 8));
+        scene.effects.effect_meshes.push(EffectMesh {
+            id: 1,
+            mesh,
+            material: mat,
+            transform: Mat4::from_scale(Vec3::new(2.5, 0.4, 1.0)),
+            life: 0.5,
+            seed: 1,
+            color: [1.0; 4],
+            look: FxLook::EMISSIVE,
+            layers: 1,
+            hue: 0.0,
+            billboard: false,
+            layer: None,
+            time: Some(0.25),
+        });
+        scene.effects.effect_meshes.push(EffectMesh {
+            id: 2,
+            mesh,
+            material: mat,
+            transform: Mat4::from_translation(Vec3::new(1.5, 0.0, 0.0))
+                * Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0)),
+            life: 0.5,
+            seed: 2,
+            color: [1.0; 4],
+            look: FxLook::EMISSIVE,
+            layers: 1,
+            hue: 0.0,
+            billboard: false,
+            layer: None,
+            time: Some(0.25),
+        });
+        let em = scene.add_emitter(ParticleEmitter {
+            effect: Some(mat),
+            max_particles: 32,
+            rate: 60.0,
+            ..Default::default()
+        });
+        // Submit duplicate ParticleSystem.id in the same frame to verify dedupe safety.
+        let sys = ParticleSystem::new(99, em, Mat4::IDENTITY, 7, 10);
+        scene.effects.particles.push(sys);
+        scene.effects.particles.push(sys);
+        let style = scene.add_trail_style(TrailStyle {
+            effect: Some(mat),
+            ..Default::default()
+        });
+        scene.effects.trails.push(Trail {
+            id: 77,
+            style,
+            position: Vec3::new(-1.0, 0.0, 0.0),
+            drawn: Vec3::ZERO,
+            tick: 10,
+        });
+        (scene, style)
+    };
+
+    let desc = RenderDesc {
+        antialias: Antialias::Msaa4,
+        ..small()
+    };
+    let mut renderer = Renderer::new_blocking(&desc).expect("renderer");
+    let (mut scene_a, _) = make_scene([2.0, 0.1, 0.1]);
+    let extra_style_from_a = scene_a.add_trail_style(TrailStyle::default());
+    renderer
+        .render_capture(&scene_a, &RenderTarget::Offscreen)
+        .expect("render scene A");
+    let img_a = renderer.read_offscreen().expect("capture A");
+    let red_a = img_a
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[0] > 180 && p[2] < 80)
+        .count();
+    assert!(red_a > 50, "expected red hooked effect in scene A, got {red_a}");
+
+    // Toggle MSAA samples 4 -> 1 -> 4 to exercise forget_lit_pipelines() hook invalidation.
+    scene_a.frame.quality.msaa_samples = 1;
+    renderer
+        .render_capture(&scene_a, &RenderTarget::Offscreen)
+        .expect("render scene A 1x");
+    scene_a.frame.quality.msaa_samples = 4;
+    renderer
+        .render_capture(&scene_a, &RenderTarget::Offscreen)
+        .expect("render scene A 4x");
+
+    // Switch to a new RenderScene whose shader slot 0 is bright blue instead of red.
+    let (mut scene_b, _) = make_scene([0.1, 0.1, 2.0]);
+    renderer
+        .render_capture(&scene_b, &RenderTarget::Offscreen)
+        .expect("render scene B");
+    let img_b = renderer.read_offscreen().expect("capture B");
+    let blue_b = img_b
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[2] > 180 && p[0] < 80)
+        .count();
+    assert!(
+        blue_b > 50,
+        "expected blue hooked effect after scene switch (not stale red cache), got {blue_b}"
+    );
+
+    // Invalid trail style handle (index 1, out of range for scene_b) returns Err without corrupting subsequent frames.
+    scene_b.effects.trails.push(Trail {
+        id: 88,
+        style: extra_style_from_a,
+        position: Vec3::ZERO,
+        drawn: Vec3::ZERO,
+        tick: 11,
+    });
+    assert!(
+        renderer
+            .render(&scene_b, &RenderTarget::Offscreen)
+            .is_err(),
+        "invalid trail style handle should return Err"
+    );
+    scene_b.effects.trails.pop();
+    renderer
+        .render(&scene_b, &RenderTarget::Offscreen)
+        .expect("frame recovers cleanly after invalid trail style error");
+}

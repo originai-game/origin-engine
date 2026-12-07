@@ -774,6 +774,11 @@ impl ParticleRenderer {
         };
         let (kind, double_sided) = (kind_of, look.double_sided);
         let filter = self.filter.filter_constant();
+        let pipeline_samples = if samples & crate::post::reactive::MARKED != 0 {
+            samples | crate::post::reactive::MARKS_ALL
+        } else {
+            samples
+        };
         let p = crate::deferred::Deferred::anywhere(move || {
             crate::hdr_pipeline_with(
                 &device,
@@ -799,7 +804,7 @@ impl ParticleRenderer {
                     depth_write: solid,
                     depth_compare: wgpu::CompareFunction::GreaterEqual,
                     blend: Some(blend),
-                    samples,
+                    samples: pipeline_samples,
                 },
             )
         });
@@ -1077,8 +1082,16 @@ impl ParticleRenderer {
         Some(slots)
     }
 
-    pub(crate) fn clear_hook_modules(&mut self) {
+    pub(crate) fn clear_hooked(&mut self) {
         self.hook_modules.clear();
-        self.effect_meshes.clear_hook_modules();
+        self.draw.retain(|k, _| k.3.hook.is_none());
+        self.reactive.retain(|k| k.1.hook.is_none());
+        self.effect_meshes.clear_hooked();
+    }
+
+    pub(crate) fn reset_scene(&mut self) {
+        self.clear_hooked();
+        self.reachable = (0, 0, Vec::new());
+        self.effect_meshes.reset_scene();
     }
 }

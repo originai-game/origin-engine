@@ -42,7 +42,7 @@ impl Renderer {
                 look.fs(),
                 crate::particles::blend::blend_state(look.blend()),
             );
-            deferred_hdr(
+            deferred_hdr_marks_all(
                 device,
                 ribbon_pl,
                 ribbon_shader.clone(),
@@ -85,7 +85,7 @@ impl Renderer {
                     look.fs(),
                     crate::particles::blend::blend_state(look.blend()),
                 );
-                deferred_hdr(
+                deferred_hdr_marks_all(
                     device,
                     &strip_pl,
                     ribbon_shader.clone(),

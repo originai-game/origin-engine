@@ -90,9 +90,15 @@ impl Renderer {
             multiview_mask: None,
         });
         if oit.is_some()
-            && let Some(reveal) = self.graph.try_view(GraphTarget::OitReveal)
+            && let (Some(reveal), Some(emit)) = (
+                self.graph.try_view(GraphTarget::OitReveal),
+                self.graph.try_view(GraphTarget::OitEmit),
+            )
         {
-            stats.draw_calls += self.post.oit_reactive.draw(&self.device, &mut pass, reveal);
+            stats.draw_calls += self
+                .post
+                .oit_reactive
+                .draw(&self.device, &mut pass, reveal, emit);
         }
         if half_ready
             && let (Some(full_depth), Some(half_view), Some(half_depth)) = (

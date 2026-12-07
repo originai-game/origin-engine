@@ -27,9 +27,9 @@ pub(crate) struct EffectMeshInstance {
     pub col2: [f32; 4],
     pub col3: [f32; 4],
     pub color: [f32; 4],
-    /// x: life (0..1), y: hue (rad), z: its look's kind, w: soft enabled (0 or 1).
+    /// x: life (0..1), y: hue (rad), z: its look's kind, w: instance clock seconds (<0 uses frame time).
     pub life_hue: [f32; 4],
-    /// x: hashed seed, y: flags (bit 0: billboard), z/w: its look's
+    /// x: hashed seed, y: flags (bit 0: billboard, bit 1: soft enabled), z/w: its look's
     /// parameters (f32 bits).
     pub seed_flags: [u32; 4],
 }
@@ -172,8 +172,15 @@ fn instance_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 }
 
 impl EffectMeshRenderer {
-    pub(crate) fn clear_hook_modules(&mut self) {
+    pub(crate) fn clear_hooked(&mut self) {
         self.hook_modules.clear();
+        self.pipelines.retain(|k, _| k.3.is_none());
+        self.reactive.retain(|k| k.1.is_none());
+    }
+
+    pub(crate) fn reset_scene(&mut self) {
+        self.clear_hooked();
+        self.reachable.clear();
     }
 
     pub(crate) fn new(device: &wgpu::Device) -> Self {
@@ -290,11 +297,11 @@ impl EffectMeshRenderer {
                     m.life.clamp(0.0, 1.0),
                     m.hue,
                     look[0],
-                    u32::from(soft) as f32,
+                    m.time.unwrap_or(-1.0),
                 ],
                 seed_flags: [
                     hash_seed(m.seed),
-                    u32::from(m.billboard),
+                    u32::from(m.billboard) | (u32::from(soft) << 1),
                     look[1].to_bits(),
                     look[2].to_bits(),
                 ],
@@ -448,6 +455,11 @@ impl EffectMeshRenderer {
         let blend = blend_state(blend_of);
         let (device, layout) = (device.clone(), layout.clone());
         let filter = self.filter.filter_constant();
+        let pipeline_samples = if samples & crate::post::reactive::MARKED != 0 {
+            samples | crate::post::reactive::MARKS_ALL
+        } else {
+            samples
+        };
         let p = Deferred::anywhere(move || {
             crate::hdr_pipeline_with(
                 &device,
@@ -464,7 +476,7 @@ impl EffectMeshRenderer {
                     depth_write: false,
                     depth_compare: wgpu::CompareFunction::GreaterEqual,
                     blend: Some(blend),
-                    samples,
+                    samples: pipeline_samples,
                 },
             )
         });

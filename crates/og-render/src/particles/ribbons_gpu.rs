@@ -369,6 +369,11 @@ impl GpuTrails {
             self.ranges = Ranges::default();
             self.style_cache.clear();
         }
+        // Validate every trail style up front so an Err never drops `self.shift`
+        // or leaves `self.slots` half-mutated.
+        for t in trails {
+            let _ = crate::ribbons::trail_style(styles, t)?;
+        }
         let tick_rate = tick_rate.max(1e-3);
         let shift = std::mem::take(&mut self.shift);
         // What each strip draws: a trail's job, or the points of a ribbon

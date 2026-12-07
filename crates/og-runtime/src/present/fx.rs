@@ -1012,6 +1012,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     hue: 0.0,
                     billboard: v.flag(&billboard_s).unwrap_or(false),
                     layer: None,
+                    time: None,
                 });
             }
         }

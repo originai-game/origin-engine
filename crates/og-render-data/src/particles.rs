@@ -1051,9 +1051,9 @@ impl ParticleEmitter {
         }
         match self.align {
             ParticleAlign::Camera => {}
-            ParticleAlign::Velocity { stretch } if !finite(stretch) => {
+            ParticleAlign::Velocity { stretch } if !size(stretch) => {
                 return Err(format!(
-                    "align velocity stretch {stretch}: write a finite stretch"
+                    "align velocity stretch {stretch}: write a finite stretch of 0 or more"
                 ));
             }
             ParticleAlign::Velocity { .. } => {}
@@ -1095,5 +1095,22 @@ pub struct EmitterHandle(pub u32);
 impl EmitterHandle {
     pub fn index(self) -> usize {
         self.0 as usize
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn negative_velocity_stretch_is_rejected() {
+        let e = ParticleEmitter {
+            align: ParticleAlign::Velocity { stretch: -0.5 },
+            ..Default::default()
+        };
+        assert!(
+            e.validate().is_err(),
+            "negative velocity stretch must be rejected by validate()"
+        );
     }
 }

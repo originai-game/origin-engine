@@ -42,6 +42,8 @@ struct Playing<'a> {
     lag: f32,
     /// Its seconds per world second (the global scale times its group's).
     scale: f32,
+    /// Effect-local elapsed seconds on its TimeGroup clock.
+    elapsed: f32,
     layers: u32,
     /// og.Vfx.layer when og.Vfx.layered: its nodes in the 2D sprite order.
     layer: Option<i32>,
@@ -273,6 +275,7 @@ fn collect_playing<'a>(
             clock: start + k,
             lag,
             scale: time_scale,
+            elapsed: elapsed_now as f32,
             layers,
             layer,
             tint,
@@ -413,6 +416,7 @@ pub(crate) fn extract(
         let Playing {
             l,
             clock,
+            elapsed,
             layers,
             layer,
             tint,
@@ -502,6 +506,7 @@ pub(crate) fn extract(
                         hue,
                         billboard,
                         layer,
+                        time: Some(elapsed),
                     });
                 }
                 (

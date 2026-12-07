@@ -209,6 +209,9 @@ impl Renderer {
             self.history.previous_wind = None;
             self.instances.previous_sway.clear();
             self.shadows.shadow_cache = Default::default();
+            self.particles.gpu.reset_scene();
+            self.strips.clear_hooked();
+            self.oit.clear_hooked();
         }
         for index in self.cache.shaders.len()..scene.shaders().len() {
             let (lit, shadow) = custom::module_sources(&scene.shaders()[index], self.planar_slot());

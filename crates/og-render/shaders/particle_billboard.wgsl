@@ -44,7 +44,7 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   var centered_offset = vec3<f32>(0.0);
   if (align == 1u && speed > 1e-4) {
     let axis = v2 / speed;
-    let len = size.y + speed * emitter.render.y;
+    let len = size.y + speed * max(emitter.render.y, 0.0);
     let along = right * axis.x + up * axis.y;
     let across = right * -axis.y + up * axis.x;
     // A streak narrower than a pixel (a raindrop, a far spark) is drawn a

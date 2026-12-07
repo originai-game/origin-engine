@@ -56,7 +56,7 @@ fn vs_mesh(p: ParticleIn, m: MeshIn) -> ParticleOut {
     if (dot(x, x) < 1e-6) { x = cross(y, vec3<f32>(1.0, 0.0, 0.0)); }
     x = normalize(x);
     let z = cross(x, y);
-    let stretch = 1.0 + speed * emitter.render.y / max(size.y, 1e-4);
+    let stretch = 1.0 + speed * max(emitter.render.y, 0.0) / max(size.y, 1e-4);
     pos = x * pos.x + y * (pos.y * stretch) + z * pos.z;
     nrm = x * nrm.x + y * (nrm.y / stretch) + z * nrm.z;
   } else {

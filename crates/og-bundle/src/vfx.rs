@@ -7,7 +7,9 @@ mod play;
 pub use compact::{
     compact_f32, from_compact_json, to_compact_json, to_compact_json_minified, to_compact_value,
 };
-pub use play::{VfxCue, VfxDraw, VfxDrawKind, VfxInstance, element_id, hue_rotated, random};
+pub use play::{
+    VfxCue, VfxDraw, VfxDrawKind, VfxInstance, element_id, element_id_pass, hue_rotated, random,
+};
 
 use og_render_data::{ColorSource, EffectValue, FxLook, LookColorContext};
 

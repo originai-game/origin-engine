@@ -178,6 +178,37 @@ pub(crate) fn deferred_hdr_with(
     + crate::deferred::Anywhere
     + 'static,
 ) -> Sampled<wgpu::RenderPipeline> {
+    deferred_hdr_marked(device, layout, module, samples, filtered, false, extra, state)
+}
+
+/// [`deferred_hdr`] for `Marked`-returning VFX pipelines whose marked variant
+/// writes both reactive channels (`MARKS_ALL`) regardless of HDR blend.
+pub(crate) fn deferred_hdr_marks_all(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: impl AsModule + crate::deferred::Anywhere + 'static,
+    samples: u32,
+    filtered: bool,
+    state: impl for<'a> Fn(&'a wgpu::PipelineLayout, &'a wgpu::ShaderModule) -> HdrPipeline<'a>
+    + crate::deferred::Anywhere
+    + 'static,
+) -> Sampled<wgpu::RenderPipeline> {
+    deferred_hdr_marked(device, layout, module, samples, filtered, true, &[], state)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn deferred_hdr_marked(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: impl AsModule + crate::deferred::Anywhere + 'static,
+    samples: u32,
+    filtered: bool,
+    marks_all: bool,
+    extra: &'static [(&'static str, f64)],
+    state: impl for<'a> Fn(&'a wgpu::PipelineLayout, &'a wgpu::ShaderModule) -> HdrPipeline<'a>
+    + crate::deferred::Anywhere
+    + 'static,
+) -> Sampled<wgpu::RenderPipeline> {
     let layout = layout.clone();
     Sampled::from_render_desc(
         device,
@@ -189,6 +220,11 @@ pub(crate) fn deferred_hdr_with(
                 constants.push(("OG_SHADOW_FILTER", index as f64));
             }
             constants.extend_from_slice(extra);
+            let samples = if marks_all && samples & crate::post::reactive::MARKED != 0 {
+                samples | crate::post::reactive::MARKS_ALL
+            } else {
+                samples
+            };
             hdr_pipeline_desc(
                 &constants,
                 wgpu::FrontFace::Ccw,

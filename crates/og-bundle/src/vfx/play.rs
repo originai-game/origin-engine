@@ -22,6 +22,20 @@ pub fn element_id(instance: u64, element: usize) -> u64 {
     splitmix(instance ^ ((element as u64 + 1) << 52)) & !(1 << 63)
 }
 
+/// The renderer id of an instance's element for a specific loop pass (`pass == 0`
+/// matches [`element_id`] verbatim).
+pub fn element_id_pass(instance: u64, element: usize, pass: u64) -> u64 {
+    if pass == 0 {
+        element_id(instance, element)
+    } else {
+        splitmix(
+            instance
+                ^ ((element as u64 + 1) << 52)
+                ^ pass.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+        ) & !(1 << 63)
+    }
+}
+
 fn ticks(seconds: f32, rate: f32) -> u64 {
     (f64::from(seconds) * f64::from(rate)).round().max(0.0) as u64
 }
@@ -349,19 +363,151 @@ impl Vfx {
         let (seed, scale, tint, hue, m) = (at.seed, at.scale, at.tint, at.hue, at.transform);
         let mut out = Vec::new();
         for (i, el) in self.elements.iter().enumerate() {
+            if !self.plays(i, &at.params) {
+                continue;
+            }
+            let amount = self.amount(i, &at.params);
+            let long = self.stretch(i, &at.params);
+            let rnd = random(seed, i);
+            // Looping emitters and trails need pass-aware ids and lifetimes so
+            // cycle wraps never wipe living particles or teleport trail ribbons.
+            if self.looping {
+                match &el.kind {
+                    VfxKind::Emitter { seed: s, .. } => {
+                        if el.at == 0.0
+                            && el.life == 0.0
+                            && el.velocity == Vec3::ZERO
+                            && el.acceleration == Vec3::ZERO
+                        {
+                            // Stationary continuous looping emitter: never reset start_tick across wraps.
+                            if stop_tick.is_some_and(|st| st <= start) {
+                                continue;
+                            }
+                            out.push(VfxDraw {
+                                element: i,
+                                id: element_id(at.id, i),
+                                kind: VfxDrawKind::Emitter {
+                                    transform: m * el.local(),
+                                    start_tick: start,
+                                    stop_tick,
+                                    seed: splitmix(
+                                        u64::from(seed.wrapping_add(*s)) ^ (i as u64 + 1) << 40,
+                                    ),
+                                    emission: amount.min(1.0),
+                                },
+                            });
+                            continue;
+                        }
+                        // Timed or delayed looping emitter: emit draining previous pass
+                        // alongside current pass with distinct pass-tagged ids.
+                        let first_pass = cycle_num.saturating_sub(1);
+                        for pass in first_pass..=cycle_num {
+                            let pass_t = (elapsed - pass as f64 * cycle_len) as f32;
+                            let pass_te = pass_t - el.at;
+                            if pass_te < 0.0 {
+                                continue;
+                            }
+                            let begin = start + pass * len + ticks(el.at, rate);
+                            let own = if el.life > 0.0 {
+                                Some(begin + ticks(el.life, rate).max(1))
+                            } else if pass < cycle_num {
+                                Some(start + (pass + 1) * len)
+                            } else {
+                                None
+                            };
+                            let pass_stop = match (own, stop_tick) {
+                                (Some(a), Some(b)) => Some(a.min(b)),
+                                (a, b) => a.or(b),
+                            };
+                            if pass_stop.is_some_and(|st| st <= begin) {
+                                continue;
+                            }
+                            let motion_t = match pass_stop {
+                                Some(st) => pass_te.min((st - begin) as f32 / rate),
+                                None => pass_te,
+                            };
+                            let pass_seed = if pass == 0 {
+                                splitmix(u64::from(seed.wrapping_add(*s)) ^ (i as u64 + 1) << 40)
+                            } else {
+                                splitmix(
+                                    u64::from(seed.wrapping_add(*s))
+                                        ^ (i as u64 + 1) << 40
+                                        ^ pass.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                                )
+                            };
+                            out.push(VfxDraw {
+                                element: i,
+                                id: element_id_pass(at.id, i, pass),
+                                kind: VfxDrawKind::Emitter {
+                                    transform: m * el.local_at(motion_t),
+                                    start_tick: begin,
+                                    stop_tick: pass_stop,
+                                    seed: pass_seed,
+                                    emission: amount.min(1.0),
+                                },
+                            });
+                        }
+                        continue;
+                    }
+                    VfxKind::Trail {
+                        width,
+                        lifetime,
+                        color,
+                        orbit,
+                        rise,
+                        ..
+                    } => {
+                        let first_pass = cycle_num.saturating_sub(1);
+                        for pass in first_pass..=cycle_num {
+                            let pass_t = (elapsed - pass as f64 * cycle_len) as f32;
+                            let pass_te = pass_t - el.at;
+                            if pass_te < 0.0 {
+                                continue;
+                            }
+                            let pass_stop_t = stop.map(|s| (s - pass as f64 * cycle_len) as f32);
+                            if pass_stop_t.is_some_and(|s| s <= el.at) {
+                                continue;
+                            }
+                            let pass_life = if el.life > 0.0 {
+                                el.life
+                            } else {
+                                (cycle_len as f32 - el.at).max(1e-4)
+                            };
+                            let tc = trail_head(pass_te, pass_life, el.at, pass_stop_t);
+                            if pass_te > tc + lifetime {
+                                continue;
+                            }
+                            let trail_local = m * el.local_at(tc);
+                            let a = orbit[1] * tc * std::f32::consts::TAU;
+                            let (sa, ca) = og_core::math::sin_cos(a);
+                            let p = Vec3::new(orbit[0] * ca, rise * tc, orbit[0] * sa);
+                            out.push(VfxDraw {
+                                element: i,
+                                id: element_id_pass(at.id, i, pass),
+                                kind: VfxDrawKind::Trail {
+                                    position: trail_local.transform_point3(p),
+                                    lifetime: *lifetime,
+                                    min_distance: 0.02 * scale,
+                                    width: [width[0] * scale * amount, width[1] * scale * amount],
+                                    color: shaded(*color, tint, hue),
+                                },
+                            });
+                        }
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             let te = t - el.at;
-            if te < 0.0 || !self.plays(i, &at.params) {
+            if te < 0.0 {
                 continue;
             }
             if over && !matches!(el.kind, VfxKind::Emitter { .. } | VfxKind::Trail { .. }) {
                 continue;
             }
-            let amount = self.amount(i, &at.params);
-            let long = self.stretch(i, &at.params);
             let local = m * el.local_at(te);
             let life = el.life.max(1e-4);
             let x = (te / life).clamp(0.0, 1.0);
-            let rnd = random(seed, i);
             let alive = te <= el.life;
             let kind = match &el.kind {
                 VfxKind::Emitter { seed: s, .. } => {
@@ -440,11 +586,12 @@ impl Vfx {
                     && stop_t.is_none_or(|s| s > el.at) =>
                 {
                     let tc = trail_head(te, el.life, el.at, stop_t);
+                    let trail_local = m * el.local_at(tc);
                     let a = orbit[1] * tc * std::f32::consts::TAU;
                     let (sa, ca) = og_core::math::sin_cos(a);
                     let p = Vec3::new(orbit[0] * ca, rise * tc, orbit[0] * sa);
                     VfxDrawKind::Trail {
-                        position: local.transform_point3(p),
+                        position: trail_local.transform_point3(p),
                         lifetime: *lifetime,
                         min_distance: 0.02 * scale,
                         width: [width[0] * scale * amount, width[1] * scale * amount],
@@ -536,4 +683,145 @@ impl Vfx {
 fn trail_head(te: f32, life: f32, at: f32, stop: Option<f32>) -> f32 {
     let head = te.min(life);
     stop.map_or(head, |s| head.min(s - at))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vfx::VfxElement;
+
+    fn inst() -> VfxInstance {
+        VfxInstance {
+            id: 42,
+            seed: 7,
+            transform: Mat4::IDENTITY,
+            scale: 1.0,
+            tint: Vec3::ONE,
+            hue: 0.0,
+            params: [0.0; MAX_PARAMS],
+        }
+    }
+
+    fn base_element(kind: VfxKind) -> VfxElement {
+        VfxElement {
+            at: 0.0,
+            life: 0.0,
+            offset: Vec3::ZERO,
+            rotate: Vec3::ZERO,
+            velocity: Vec3::ZERO,
+            acceleration: Vec3::ZERO,
+            when: None,
+            amount: None,
+            stretch: None,
+            color_source: None,
+            kind,
+        }
+    }
+
+    #[test]
+    fn looping_continuous_emitter_keeps_constant_start_tick() {
+        let vfx = Vfx {
+            duration: 1.0,
+            looping: true,
+            events: Vec::new(),
+            params: Vec::new(),
+            elements: vec![base_element(VfxKind::Emitter {
+                id: "fx/sparks".into(),
+                seed: 1,
+            })],
+        };
+        let d0 = vfx.draws_at(&inst(), 0.5, 100, 60.0, None);
+        let d1 = vfx.draws_at(&inst(), 1.5, 100, 60.0, None);
+        assert_eq!(d0.len(), 1);
+        assert_eq!(d1.len(), 1);
+        assert_eq!(d0[0].id, d1[0].id);
+        let (VfxDrawKind::Emitter { start_tick: s0, .. }, VfxDrawKind::Emitter { start_tick: s1, .. }) =
+            (d0[0].kind, d1[0].kind)
+        else {
+            panic!("expected emitter draws");
+        };
+        assert_eq!(s0, 100);
+        assert_eq!(s1, 100, "continuous looping emitter must not reset start_tick on wrap");
+    }
+
+    #[test]
+    fn looping_timed_emitter_keeps_previous_pass_alive_across_wrap() {
+        let mut el = base_element(VfxKind::Emitter {
+            id: "fx/burst".into(),
+            seed: 3,
+        });
+        el.at = 0.2;
+        el.life = 0.5;
+        let vfx = Vfx {
+            duration: 1.0,
+            looping: true,
+            events: Vec::new(),
+            params: Vec::new(),
+            elements: vec![el],
+        };
+        // Right after wrap (t=0.1 < at=0.2), previous pass (pass 0) must still be emitted so its particles live out.
+        let d_gap = vfx.draws_at(&inst(), 1.1, 100, 60.0, None);
+        assert_eq!(d_gap.len(), 1, "previous pass must not be evicted before particles die");
+        assert_eq!(d_gap[0].id, element_id(42, 0));
+
+        // Once new pass starts (t=0.25), both draining pass 0 and active pass 1 exist with distinct ids.
+        let d_both = vfx.draws_at(&inst(), 1.25, 100, 60.0, None);
+        assert_eq!(d_both.len(), 2, "draining pass 0 and new pass 1 should coexist");
+        assert_ne!(d_both[0].id, d_both[1].id);
+    }
+
+    #[test]
+    fn looping_trail_uses_distinct_ids_across_wrap() {
+        let mut el = base_element(VfxKind::Trail {
+            effect: None,
+            width: [0.2, 0.0],
+            lifetime: 0.5,
+            color: [1.0; 4],
+            orbit: [1.0, 1.0],
+            rise: 0.0,
+        });
+        el.life = 0.8;
+        let vfx = Vfx {
+            duration: 1.0,
+            looping: true,
+            events: Vec::new(),
+            params: Vec::new(),
+            elements: vec![el],
+        };
+        let d0 = vfx.draws_at(&inst(), 0.5, 100, 60.0, None);
+        let d1 = vfx.draws_at(&inst(), 1.1, 100, 60.0, None);
+        assert_eq!(d0.len(), 1);
+        assert_eq!(d1.len(), 2, "previous trail fades out while new cycle starts a fresh trail");
+        assert_ne!(d1[0].id, d1[1].id);
+    }
+
+    #[test]
+    fn stopped_trail_with_velocity_does_not_drift() {
+        let mut el = base_element(VfxKind::Trail {
+            effect: None,
+            width: [0.2, 0.0],
+            lifetime: 0.5,
+            color: [1.0; 4],
+            orbit: [0.0, 0.0],
+            rise: 0.0,
+        });
+        el.life = 0.5;
+        el.velocity = Vec3::new(10.0, 0.0, 0.0);
+        el.acceleration = Vec3::new(0.0, -4.0, 0.0);
+        let vfx = Vfx {
+            duration: 1.0,
+            looping: false,
+            events: Vec::new(),
+            params: Vec::new(),
+            elements: vec![el],
+        };
+        let at_end = vfx.draws_at(&inst(), 0.5, 100, 60.0, None);
+        let after_end = vfx.draws_at(&inst(), 0.8, 100, 60.0, None);
+        let (VfxDrawKind::Trail { position: p0, .. }, VfxDrawKind::Trail { position: p1, .. }) =
+            (at_end[0].kind, after_end[0].kind)
+        else {
+            panic!("expected trail draws");
+        };
+        assert!((p0 - p1).length() < 1e-5, "stopped trail drifted from {p0} to {p1}");
+    }
 }

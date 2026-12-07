@@ -150,7 +150,7 @@ fn vs_strip(@builtin(vertex_index) vi: u32) -> RibbonOut {
 
 // What a strip shows before its look: its colour times its texture or
 // effect material, else soft across its width.
-fn ribbon_color(in: RibbonOut) -> vec4<f32> {
+fn ribbon_color(in: RibbonOut, front: bool) -> vec4<f32> {
   let tex = textureSample(ribbon_tex, ribbon_sampler, in.uv);
   let e = 1.0 - abs(in.uv.y * 2.0 - 1.0);
   let soft = e * e * (3.0 - 2.0 * e);
@@ -171,6 +171,7 @@ fn ribbon_color(in: RibbonOut) -> vec4<f32> {
     f.shape = soft;
     f.profile = soft * soft;
     f.textured = in.textured;
+    f.front = select(-1.0, 1.0, front);
     f.world = in.world;
     // A strip faces the eye: across it the normal turns as a tube's, so
     // a fresnel fade softens or lights its edges.
@@ -202,9 +203,9 @@ const STRIP_MULTIPLY: vec4<f32> = vec4<f32>(4.0, 0.0, 0.0, 0.0);
 const STRIP_SUBTRACT: vec4<f32> = vec4<f32>(5.0, 0.0, 0.0, 0.0);
 
 // A strip's fragment as `look` draws it.
-fn ribbon_fx(in: RibbonOut, look: vec4<f32>) -> FxOut {
+fn ribbon_fx(in: RibbonOut, look: vec4<f32>, front: bool) -> FxOut {
   let kind = fx_kind(look);
-  let c = ribbon_color(in);
+  let c = ribbon_color(in, front);
   if (c.a <= 0.0) { discard; }
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_EMISSIVE) {
@@ -219,60 +220,60 @@ fn ribbon_fx(in: RibbonOut, look: vec4<f32>) -> FxOut {
 
 // Its mark in the reactive pass (post/reactive.rs) on a device without a
 // second colour target, cheaply: its colour and coverage; no light, no fog.
-fn ribbon_mark(in: RibbonOut, look: vec4<f32>) -> vec4<f32> {
+fn ribbon_mark(in: RibbonOut, look: vec4<f32>, front: bool) -> vec4<f32> {
   let kind = fx_kind(look);
-  let c = ribbon_color(in);
+  let c = ribbon_color(in, front);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_EMISSIVE) { o = fx_emissive(c, look); }
   o.emit = exposed(o.emit);
   return fx_reactive(o, kind);
 }
 
-fn ribbon_out(in: RibbonOut, look: vec4<f32>) -> Marked {
-  return fx_marked(ribbon_fx(in, look), fx_kind(look));
+fn ribbon_out(in: RibbonOut, look: vec4<f32>, front: bool) -> Marked {
+  return fx_marked(ribbon_fx(in, look, front), fx_kind(look));
 }
 
-fn ribbon_weighted(in: RibbonOut, look: vec4<f32>) -> OitOutput {
-  let o = ribbon_fx(in, look);
+fn ribbon_weighted(in: RibbonOut, look: vec4<f32>, front: bool) -> OitOutput {
+  let o = ribbon_fx(in, look, front);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
 }
 
-fn ribbon_listed(in: RibbonOut, look: vec4<f32>, mask: u32) -> OitOutput {
-  let o = ribbon_fx(in, look);
+fn ribbon_listed(in: RibbonOut, look: vec4<f32>, mask: u32, front: bool) -> OitOutput {
+  let o = ribbon_fx(in, look, front);
   oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
 }
 
-fn ribbon_hybrid(in: RibbonOut, look: vec4<f32>) -> OitOutput {
-  let o = ribbon_fx(in, look);
+fn ribbon_hybrid(in: RibbonOut, look: vec4<f32>, front: bool) -> OitOutput {
+  let o = ribbon_fx(in, look, front);
   return oit_hybrid_fx(o.over, o.emit, in.clip);
 }
 
-@fragment fn fs(in: RibbonOut) -> Marked { return ribbon_out(in, STRIP_GLOW); }
-@fragment fn fs_solid(in: RibbonOut) -> Marked { return ribbon_out(in, STRIP_SOLID); }
-@fragment fn fs_medium(in: RibbonOut) -> Marked { return ribbon_out(in, STRIP_MEDIUM); }
-@fragment fn fs_multiply(in: RibbonOut) -> Marked { return ribbon_out(in, STRIP_MULTIPLY); }
-@fragment fn fs_subtract(in: RibbonOut) -> Marked { return ribbon_out(in, STRIP_SUBTRACT); }
+@fragment fn fs(in: RibbonOut, @builtin(front_facing) front: bool) -> Marked { return ribbon_out(in, STRIP_GLOW, front); }
+@fragment fn fs_solid(in: RibbonOut, @builtin(front_facing) front: bool) -> Marked { return ribbon_out(in, STRIP_SOLID, front); }
+@fragment fn fs_medium(in: RibbonOut, @builtin(front_facing) front: bool) -> Marked { return ribbon_out(in, STRIP_MEDIUM, front); }
+@fragment fn fs_multiply(in: RibbonOut, @builtin(front_facing) front: bool) -> Marked { return ribbon_out(in, STRIP_MULTIPLY, front); }
+@fragment fn fs_subtract(in: RibbonOut, @builtin(front_facing) front: bool) -> Marked { return ribbon_out(in, STRIP_SUBTRACT, front); }
 
-@fragment fn fs_reactive(in: RibbonOut) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_GLOW); }
-@fragment fn fs_solid_reactive(in: RibbonOut) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_SOLID); }
-@fragment fn fs_medium_reactive(in: RibbonOut) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_MEDIUM); }
-@fragment fn fs_multiply_reactive(in: RibbonOut) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_MULTIPLY); }
-@fragment fn fs_subtract_reactive(in: RibbonOut) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_SUBTRACT); }
+@fragment fn fs_reactive(in: RibbonOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_GLOW, front); }
+@fragment fn fs_solid_reactive(in: RibbonOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_SOLID, front); }
+@fragment fn fs_medium_reactive(in: RibbonOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_MEDIUM, front); }
+@fragment fn fs_multiply_reactive(in: RibbonOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_MULTIPLY, front); }
+@fragment fn fs_subtract_reactive(in: RibbonOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_SUBTRACT, front); }
 
 // The ordered looks in the main camera's order-independent passes (oit.rs).
-@fragment fn fs_oit(in: RibbonOut) -> OitOutput { return ribbon_weighted(in, STRIP_GLOW); }
-@fragment fn fs_oit_list(in: RibbonOut, @builtin(sample_mask) mask: u32) -> OitOutput { return ribbon_listed(in, STRIP_GLOW, mask); }
-@fragment fn fs_oit_front(in: RibbonOut) -> OitOutput { return ribbon_hybrid(in, STRIP_GLOW); }
+@fragment fn fs_oit(in: RibbonOut, @builtin(front_facing) front: bool) -> OitOutput { return ribbon_weighted(in, STRIP_GLOW, front); }
+@fragment fn fs_oit_list(in: RibbonOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput { return ribbon_listed(in, STRIP_GLOW, mask, front); }
+@fragment fn fs_oit_front(in: RibbonOut, @builtin(front_facing) front: bool) -> OitOutput { return ribbon_hybrid(in, STRIP_GLOW, front); }
 // A glow hides nothing: it is never the front layer.
 @fragment fn fs_oit_mark(in: RibbonOut) {}
 
-@fragment fn fs_solid_oit(in: RibbonOut) -> OitOutput { return ribbon_weighted(in, STRIP_SOLID); }
-@fragment fn fs_solid_oit_list(in: RibbonOut, @builtin(sample_mask) mask: u32) -> OitOutput { return ribbon_listed(in, STRIP_SOLID, mask); }
-@fragment fn fs_solid_oit_front(in: RibbonOut) -> OitOutput { return ribbon_hybrid(in, STRIP_SOLID); }
-@fragment fn fs_solid_oit_mark(in: RibbonOut) { oit_front_mark(in.clip, ribbon_color(in).a); }
+@fragment fn fs_solid_oit(in: RibbonOut, @builtin(front_facing) front: bool) -> OitOutput { return ribbon_weighted(in, STRIP_SOLID, front); }
+@fragment fn fs_solid_oit_list(in: RibbonOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput { return ribbon_listed(in, STRIP_SOLID, mask, front); }
+@fragment fn fs_solid_oit_front(in: RibbonOut, @builtin(front_facing) front: bool) -> OitOutput { return ribbon_hybrid(in, STRIP_SOLID, front); }
+@fragment fn fs_solid_oit_mark(in: RibbonOut, @builtin(front_facing) front: bool) { oit_front_mark(in.clip, ribbon_color(in, front).a); }
 
-@fragment fn fs_medium_oit(in: RibbonOut) -> OitOutput { return ribbon_weighted(in, STRIP_MEDIUM); }
-@fragment fn fs_medium_oit_list(in: RibbonOut, @builtin(sample_mask) mask: u32) -> OitOutput { return ribbon_listed(in, STRIP_MEDIUM, mask); }
-@fragment fn fs_medium_oit_front(in: RibbonOut) -> OitOutput { return ribbon_hybrid(in, STRIP_MEDIUM); }
-@fragment fn fs_medium_oit_mark(in: RibbonOut) { oit_front_mark(in.clip, ribbon_color(in).a); }
+@fragment fn fs_medium_oit(in: RibbonOut, @builtin(front_facing) front: bool) -> OitOutput { return ribbon_weighted(in, STRIP_MEDIUM, front); }
+@fragment fn fs_medium_oit_list(in: RibbonOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput { return ribbon_listed(in, STRIP_MEDIUM, mask, front); }
+@fragment fn fs_medium_oit_front(in: RibbonOut, @builtin(front_facing) front: bool) -> OitOutput { return ribbon_hybrid(in, STRIP_MEDIUM, front); }
+@fragment fn fs_medium_oit_mark(in: RibbonOut, @builtin(front_facing) front: bool) { oit_front_mark(in.clip, ribbon_color(in, front).a); }

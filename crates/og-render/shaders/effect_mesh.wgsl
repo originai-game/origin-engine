@@ -19,9 +19,9 @@ struct EffectMeshInst {
   @location(2) col2: vec4<f32>,
   @location(3) col3: vec4<f32>,
   @location(4) color: vec4<f32>,
-  // x: life (0..1), y: hue turn (rad), z: its look's kind (fx_look.wgsl), w: soft enabled (0 or 1)
+  // x: life (0..1), y: hue turn (rad), z: its look's kind (fx_look.wgsl), w: instance clock seconds (<0 uses frame.time.x)
   @location(9) life_hue: vec4<f32>,
-  // x: hashed seed, y: flags (bit 0: billboard), zw: its look's parameters (f32 bits)
+  // x: hashed seed, y: flags (bit 0: billboard, bit 1: soft enabled), zw: its look's parameters (f32 bits)
   @location(10) seed_flags: vec4<u32>,
 };
 
@@ -55,7 +55,16 @@ fn vs_effect_mesh(inst: EffectMeshInst, m: EffectMeshVert) -> EffectMeshOut {
   var o: EffectMeshOut;
   let xform = mat4x4<f32>(inst.col0, inst.col1, inst.col2, inst.col3);
   var world = (xform * vec4<f32>(m.position, 1.0)).xyz;
-  var nrm = (xform * vec4<f32>(m.normal, 0.0)).xyz;
+  // Cofactor matrix of the upper 3x3 preserves normal orthogonality under
+  // non-uniform and mirrored scales.
+  let m3 = mat3x3<f32>(xform[0].xyz, xform[1].xyz, xform[2].xyz);
+  let cof = mat3x3<f32>(
+    cross(m3[1], m3[2]),
+    cross(m3[2], m3[0]),
+    cross(m3[0], m3[1]),
+  );
+  let sign_det = select(1.0, -1.0, determinant(m3) < 0.0);
+  var nrm = (cof * m.normal) * sign_det;
   if ((inst.seed_flags.y & 1u) != 0u) {
     let origin = xform[3].xyz;
     let l = world - origin;
@@ -85,11 +94,12 @@ fn vs_effect_mesh(inst: EffectMeshInst, m: EffectMeshVert) -> EffectMeshOut {
   if (effect_on()) {
     let d = effect_driven(life, u32(random * 16777216.0) ^ (seed * 2246822519u));
     o.fx_a = d.a;
-    o.fx_b = d.b;
+    o.fx_b = vec4<f32>(d.b.xyz, inst.life_hue.w);
     o.fx_c1 = d.c1;
     o.fx_c2 = d.c2;
   }
-  o.fx_meta = vec4<f32>(inst.life_hue.y, inst.life_hue.z, inst.life_hue.w, 0.0);
+  let soft_on = f32((inst.seed_flags.y >> 1u) & 1u);
+  o.fx_meta = vec4<f32>(inst.life_hue.y, inst.life_hue.z, soft_on, 0.0);
   o.fx_look = vec4<f32>(inst.life_hue.z, bitcast<f32>(inst.seed_flags.z), bitcast<f32>(inst.seed_flags.w), 0.0);
   return o;
 }
@@ -102,8 +112,7 @@ fn em_soft(in: EffectMeshOut) -> f32 {
   return clamp((scene - in.depth) / dist, 0.0, 1.0);
 }
 
-// The mesh's fragment as its look draws it.
-fn effect_mesh_fx(in: EffectMeshOut) -> FxOut {
+fn effect_mesh_surface(in: EffectMeshOut, front: bool) -> vec4<f32> {
   var c = in.color;
   if (effect_on()) {
     var f: EffectFragment;
@@ -113,6 +122,7 @@ fn effect_mesh_fx(in: EffectMeshOut) -> FxOut {
     f.shape = 1.0;
     f.profile = 1.0;
     f.textured = 0.0;
+    f.front = select(-1.0, 1.0, front);
     f.world = in.world;
     f.normal = normalize(in.normal);
     var d: EffectDriven;
@@ -127,6 +137,12 @@ fn effect_mesh_fx(in: EffectMeshOut) -> FxOut {
     c = vec4<f32>(hue_rotate(c.rgb, in.fx_meta.x), c.a);
   }
   c.a *= em_soft(in);
+  return c;
+}
+
+// The mesh's fragment as its look draws it.
+fn effect_mesh_fx(in: EffectMeshOut, front: bool) -> FxOut {
+  let c = effect_mesh_surface(in, front);
   if (c.a <= 0.0) { discard; }
   let kind = fx_kind(in.fx_look);
   var o = fx_covering(c.rgb, c.a);
@@ -141,8 +157,8 @@ fn effect_mesh_fx(in: EffectMeshOut) -> FxOut {
 }
 
 @fragment
-fn fs_effect_mesh(in: EffectMeshOut) -> Marked {
-  return fx_marked(effect_mesh_fx(in), fx_kind(in.fx_look));
+fn fs_effect_mesh(in: EffectMeshOut, @builtin(front_facing) front: bool) -> Marked {
+  return fx_marked(effect_mesh_fx(in, front), fx_kind(in.fx_look));
 }
 
 // Its mark in the reactive pass (post/reactive.rs) on a device without a
@@ -160,26 +176,30 @@ fn fs_effect_mesh_reactive(in: EffectMeshOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_effect_mesh_oit(in: EffectMeshOut) -> OitOutput {
-  let o = effect_mesh_fx(in);
+fn fs_effect_mesh_oit(in: EffectMeshOut, @builtin(front_facing) front: bool) -> OitOutput {
+  let o = effect_mesh_fx(in, front);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
 }
 
 @fragment
-fn fs_effect_mesh_oit_list(in: EffectMeshOut, @builtin(sample_mask) mask: u32) -> OitOutput {
-  let o = effect_mesh_fx(in);
+fn fs_effect_mesh_oit_list(in: EffectMeshOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput {
+  let o = effect_mesh_fx(in, front);
   oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
 }
 
 @fragment
-fn fs_effect_mesh_oit_front(in: EffectMeshOut) -> OitOutput {
-  let o = effect_mesh_fx(in);
+fn fs_effect_mesh_oit_front(in: EffectMeshOut, @builtin(front_facing) front: bool) -> OitOutput {
+  let o = effect_mesh_fx(in, front);
   return oit_hybrid_fx(o.over, o.emit, in.clip);
 }
 
+// Front-layer depth mark: alpha-only, skipping medium lighting, GI and fog.
 @fragment
-fn fs_effect_mesh_oit_mark(in: EffectMeshOut) {
-  let o = effect_mesh_fx(in);
-  oit_front_mark(in.clip, o.over.a);
+fn fs_effect_mesh_oit_mark(in: EffectMeshOut, @builtin(front_facing) front: bool) {
+  let c = effect_mesh_surface(in, front);
+  if (c.a <= 0.0) { discard; }
+  let kind = fx_kind(in.fx_look);
+  let cover = select(clamp(c.a, 0.0, 1.0), clamp(c.a, 0.0, 1.0) * clamp(in.fx_look.y, 0.0, 1.0), kind == FX_EMISSIVE);
+  oit_front_mark(in.clip, cover);
 }

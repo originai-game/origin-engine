@@ -285,6 +285,7 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
         hue: 0.0,
         billboard: false,
         layer: None,
+        time: None,
     });
     // 3. A shield dome: a fresnel rim over scrolling hex-ish noise.
     let shield = scene.add_effect_material(EffectMaterial {
@@ -313,6 +314,7 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
         hue: 0.0,
         billboard: false,
         layer: None,
+        time: None,
     });
     // 4. A slash: an open arc whose bar mask runs along it, its noise
     // scrolling with the swing and eroding the tail.
@@ -354,6 +356,7 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
         hue: 0.0,
         billboard: false,
         layer: None,
+        time: None,
     });
     // 5. A trail through scrolling noise, fading to its tail by a curve.
     let streak = scene.add_effect_material(EffectMaterial {

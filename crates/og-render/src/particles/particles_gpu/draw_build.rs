@@ -212,7 +212,13 @@ pub(super) fn soft_of(
     }
     let material = material.map_or(0.0, |m| m.soft_depth);
     let own = e.soft_distance.max(material);
-    if own > 0.0 { own } else { -1.0 }
+    if own > 0.0 {
+        own
+    } else if matches!(e.render, ParticleRender::Mesh { .. }) {
+        0.0
+    } else {
+        -1.0
+    }
 }
 
 /// Shared metadata needed to push a child [`FrameSystem`] for either the GPU or CPU path.
@@ -247,7 +253,8 @@ pub(super) fn push_child_draw(
 ) -> Result<(), RenderError> {
     let ce = args.ce;
     let ckind = draw_kind(ce);
-    out.distortion |= ckind == DrawKind::Distort;
+    let budget = crate::particles::budget::FxBudget::of(scene.frame.quality.effects);
+    out.distortion |= ckind == DrawKind::Distort && budget.distortion;
     let (ceffect, cmaterial) = effect_of(
         scene,
         ce,
@@ -309,4 +316,79 @@ pub(super) fn push_child_draw(
         ),
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mesh_emitter_without_soft_distance_does_not_force_depth() {
+        let scene = RenderScene::new();
+        let e = ParticleEmitter {
+            render: ParticleRender::Mesh {
+                mesh: crate::MeshHandle::from_index(0),
+            },
+            soft_distance: 0.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            soft_of(&scene, &e, None),
+            0.0,
+            "mesh emitter without explicit soft_distance should not return -1.0"
+        );
+    }
+
+    #[test]
+    fn child_distortion_respects_low_quality_budget() {
+        let mut scene = RenderScene::new();
+        scene.frame.quality.effects = crate::QualityPreset::Low;
+        let child = ParticleEmitter {
+            look: Some(FxLook::Distortion { strength: 0.05 }),
+            ..Default::default()
+        };
+        let child_h = scene.add_emitter(child.clone());
+        let parent = ParticleEmitter {
+            sub_emitters: vec![crate::particles::SubEmitter {
+                trigger: crate::particles::SubTrigger::Event(
+                    crate::particles::ParticleEventKind::Death,
+                ),
+                emitter: child_h,
+                count: 1,
+                inherit_velocity: 0.0,
+            }],
+            ..Default::default()
+        };
+        let parent_h = scene.add_emitter(parent.clone());
+        let sys = ParticleSystem::new(1, parent_h, Mat4::IDENTITY, 1, 1);
+        let mut entries = Vec::new();
+        let mut frame = ParticleFrame::default();
+        push_child_draw(
+            &scene,
+            ChildDrawArgs {
+                sys: &sys,
+                parent_emitter: &parent,
+                child_idx: 0,
+                ce: &child,
+                seed: 1,
+                present: 0.0,
+                depth: 5.0,
+                layers: 1,
+                slots: [0..1, 0..0],
+                count: 1,
+                source: VertexSource::Cpu(Packed::default()),
+                bound: None,
+                main_oit_capable: true,
+                thinning: 1.0,
+            },
+            &|_| FULL_UV,
+            &mut entries,
+            &mut frame,
+        )
+        .expect("push_child_draw");
+        assert!(
+            !frame.distortion,
+            "child distortion must respect FxBudget::distortion == false on Low quality"
+        );
+    }
 }

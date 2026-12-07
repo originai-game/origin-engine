@@ -88,23 +88,27 @@ fn effect_drive(k: u32, t: f32, seed: u32) -> f32 {
 }
 
 // `life` 0 to 1; `seed` the surface's random bits (its random value is
-// the unit float of them).
+// the unit float of them). `b.w` holds an optional instance-scaled clock
+// in seconds (<0 falls back to `frame.time.x`).
 fn effect_driven(life: f32, seed: u32) -> EffectDriven {
   var o: EffectDriven;
   let t = clamp(life, 0.0, 1.0);
   o.a = vec4<f32>(effect_drive(0u, t, seed), effect_drive(1u, t, seed), effect_drive(2u, t, seed), effect_drive(3u, t, seed));
-  o.b = vec4<f32>(effect_drive(4u, t, seed), t, hash_unit(seed), 0.0);
+  o.b = vec4<f32>(effect_drive(4u, t, seed), t, hash_unit(seed), -1.0);
   o.c1 = vec4<f32>(effect_drive(5u, t, seed), effect_drive(6u, t, seed), effect_drive(7u, t, seed), effect_drive(8u, t, seed));
   o.c2 = vec4<f32>(effect_drive(9u, t, seed), effect_drive(10u, t, seed), effect_drive(11u, t, seed), effect_drive(12u, t, seed));
   return o;
 }
 
+fn effect_time(d: EffectDriven) -> f32 {
+  return select(frame.time.x, d.b.w, d.b.w >= 0.0);
+}
+
 // Texture `k`'s coordinates (0 main, 1 mask, 2 noise, 3 flow) from the
 // surface's `uv`: turned, polar, then tiled, offset and scrolled.
-fn effect_uv(k: u32, uv: vec2<f32>) -> vec2<f32> {
+fn effect_uv(k: u32, uv: vec2<f32>, time: f32) -> vec2<f32> {
   let a = effect.uv[k * 2u];
   let b = effect.uv[k * 2u + 1u];
-  let time = frame.time.x;
   var p = uv;
   if (b.z != 0.0) {
     let r = b.z * time;
@@ -196,6 +200,8 @@ struct EffectFragment {
   profile: f32,
   // 1 when the surface has a texture of its own (group 1).
   textured: f32,
+  // +1 on front face, -1 on back face (`@builtin(front_facing)`).
+  front: f32,
   world: vec3<f32>,
   normal: vec3<f32>,
   driven: EffectDriven,
@@ -218,18 +224,18 @@ fn effect_in_frame(uv: vec2<f32>, frame: vec4<f32>, surface: texture_2d<f32>) ->
 fn effect_shade(f: EffectFragment, surface: texture_2d<f32>) -> vec4<f32> {
   let bits = effect.flags.x;
   let d = f.driven;
-  let time = frame.time.x;
+  let time = effect_time(d);
   // Flow: the map's red and green push the main UV in two crossfaded phases.
   var push = vec2<f32>(0.0);
   var phase = 0.0;
   if ((bits & FX_FLOW) != 0u) {
-    let uv_flow = effect_uv(3u, f.shape_uv);
+    let uv_flow = effect_uv(3u, f.shape_uv, time);
     let gf = effect_grads(3u, uv_flow);
     let flow_tex = textureSampleGrad(effect_flow, effect_sampler, uv_flow, gf[0], gf[1]);
     push = (flow_tex.rg * 2.0 - 1.0) * effect.erosion.z;
     phase = fract(time * effect.erosion.w);
   }
-  let uv_main = effect_uv(0u, f.uv) + d.a.xy;
+  let uv_main = effect_uv(0u, f.uv, time) + d.a.xy;
   let gm = effect_grads(0u, uv_main);
   let uv_a = effect_in_frame(uv_main + push * phase, f.frame, surface);
   var tex = vec4<f32>(1.0);
@@ -264,7 +270,7 @@ fn effect_shade(f: EffectFragment, surface: texture_2d<f32>) -> vec4<f32> {
   c = vec4<f32>(c.rgb * d.a.w, c.a * d.b.x);
   // The mask.
   if ((bits & FX_MASK) != 0u) {
-    let uv_mask = effect_uv(1u, f.shape_uv);
+    let uv_mask = effect_uv(1u, f.shape_uv, time);
     let gk = effect_grads(1u, uv_mask);
     let mask_tex = textureSampleGrad(effect_mask, effect_sampler, uv_mask, gk[0], gk[1]);
     c.a *= effect_scalar(mask_tex, effect.flags.z);
@@ -273,7 +279,7 @@ fn effect_shade(f: EffectFragment, surface: texture_2d<f32>) -> vec4<f32> {
   }
   // Erosion: cut under the amount, a soft border, a coloured edge.
   if ((bits & FX_EROSION) != 0u) {
-    let uv_noise = effect_uv(2u, f.shape_uv);
+    let uv_noise = effect_uv(2u, f.shape_uv, time);
     var n = 0.0;
     if ((bits & FX_NOISE) != 0u) {
       let gn = effect_grads(2u, uv_noise);
@@ -314,7 +320,7 @@ fn effect_shade(f: EffectFragment, surface: texture_2d<f32>) -> vec4<f32> {
   h.color = c;
   h.time = time;
   h.eye = frame.view_pos.xyz;
-  h.front = 1.0;
+  h.front = f.front;
   h.origin = frame.origin.xyz;
   h.wind = frame.foliage_wind[0][0];
   let p = shader_params();

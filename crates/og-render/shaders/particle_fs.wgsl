@@ -39,7 +39,7 @@ fn billboard_normal(facing: vec2<f32>) -> vec3<f32> {
 
 // The effect material's colour for a particle fragment (`shape` its
 // untextured falloff).
-fn particle_effect_color(in: ParticleOut, shape: f32, normal: vec3<f32>) -> vec4<f32> {
+fn particle_effect_color(in: ParticleOut, shape: f32, normal: vec3<f32>, front: bool) -> vec4<f32> {
   var f: EffectFragment;
   f.uv = in.uv;
   f.shape_uv = in.shape_uv;
@@ -48,6 +48,7 @@ fn particle_effect_color(in: ParticleOut, shape: f32, normal: vec3<f32>) -> vec4
   f.shape = shape;
   f.profile = 1.0;
   f.textured = emitter.sheet2.y;
+  f.front = select(-1.0, 1.0, front);
   f.world = in.world;
   f.normal = normal;
   f.driven = particle_driven(in);
@@ -63,12 +64,12 @@ fn particle_hue(c: vec4<f32>) -> vec4<f32> {
 
 // What a billboard or a trail shows before its light: its colour times
 // its texture or effect, else a soft round dot; its hue turned.
-fn board_color(in: ParticleOut) -> vec4<f32> {
+fn board_color(in: ParticleOut, front: bool) -> vec4<f32> {
   let tex = particle_tex(in);
   let dot_d = clamp(1.0 - length(in.local) * 2.0, 0.0, 1.0);
   var c = in.color;
   if (effect_on()) {
-    c = particle_effect_color(in, dot_d * dot_d, billboard_normal(in.facing));
+    c = particle_effect_color(in, dot_d * dot_d, billboard_normal(in.facing), front);
   } else if (emitter.sheet2.y > 0.5) {
     c *= tex;
   } else {
@@ -78,10 +79,10 @@ fn board_color(in: ParticleOut) -> vec4<f32> {
 }
 
 // What a mesh particle shows before its light.
-fn mesh_color(in: ParticleOut) -> vec4<f32> {
+fn mesh_color(in: ParticleOut, front: bool) -> vec4<f32> {
   let tex = particle_tex(in);
   if (effect_on()) {
-    return particle_hue(particle_effect_color(in, 1.0, normalize(in.normal)));
+    return particle_hue(particle_effect_color(in, 1.0, normalize(in.normal), front));
   }
   var c = in.color;
   if (emitter.sheet2.y > 0.5) { c *= tex; }
@@ -114,8 +115,8 @@ fn puff_chord(in: ParticleOut) -> f32 {
 
 // A billboard's or trail's fragment as its look draws it, lit at pixel
 // `light_frag` (`depth_tested`: as `particle_soft`).
-fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool) -> FxOut {
-  let c = particle_covered(in, board_color(in), depth_tested);
+fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool, front: bool) -> FxOut {
+  let c = particle_covered(in, board_color(in, front), depth_tested);
   let kind = fx_kind(emitter.look);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_MEDIUM) {
@@ -128,8 +129,8 @@ fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool) -> FxOut
 }
 
 // A mesh particle's fragment as its look draws it.
-fn mesh_fx(in: ParticleOut) -> FxOut {
-  let c = particle_covered(in, mesh_color(in), true);
+fn mesh_fx(in: ParticleOut, front: bool) -> FxOut {
+  let c = particle_covered(in, mesh_color(in, front), true);
   let n = normalize(in.normal);
   let kind = fx_kind(emitter.look);
   var o = fx_covering(c.rgb, c.a);
@@ -170,8 +171,8 @@ fn particle_mark(c: vec4<f32>) -> vec4<f32> {
 }
 
 @fragment
-fn fs(in: ParticleOut) -> Marked {
-  return fx_marked(board_fx(in, in.clip.xy, true), fx_kind(emitter.look));
+fn fs(in: ParticleOut, @builtin(front_facing) front: bool) -> Marked {
+  return fx_marked(board_fx(in, in.clip.xy, true, front), fx_kind(emitter.look));
 }
 
 // The half-resolution pass: scene_depth is bound at half resolution
@@ -179,71 +180,71 @@ fn fs(in: ParticleOut) -> Marked {
 // full-resolution pixels. No depth attachment: the scene hides a particle
 // through `particle_soft`.
 @fragment
-fn fs_half(in: ParticleOut) -> @location(0) vec4<f32> {
-  return fx_target(board_fx(in, in.clip.xy * 2.0, false), fx_kind(emitter.look));
+fn fs_half(in: ParticleOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  return fx_target(board_fx(in, in.clip.xy * 2.0, false, front), fx_kind(emitter.look));
 }
 
 @fragment
-fn fs_oit(in: ParticleOut) -> OitOutput {
-  let o = board_fx(in, in.clip.xy, true);
+fn fs_oit(in: ParticleOut, @builtin(front_facing) front: bool) -> OitOutput {
+  let o = board_fx(in, in.clip.xy, true, front);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
 }
 
 @fragment
-fn fs_oit_list(in: ParticleOut, @builtin(sample_mask) mask: u32) -> OitOutput {
-  let o = board_fx(in, in.clip.xy, true);
+fn fs_oit_list(in: ParticleOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput {
+  let o = board_fx(in, in.clip.xy, true, front);
   oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
 }
 
 @fragment
-fn fs_oit_front(in: ParticleOut) -> OitOutput {
-  let o = board_fx(in, in.clip.xy, true);
+fn fs_oit_front(in: ParticleOut, @builtin(front_facing) front: bool) -> OitOutput {
+  let o = board_fx(in, in.clip.xy, true, front);
   return oit_hybrid_fx(o.over, o.emit, in.clip);
 }
 
 @fragment
-fn fs_oit_mark(in: ParticleOut) {
-  oit_front_mark(in.clip, cover_of(particle_covered(in, board_color(in), true)));
+fn fs_oit_mark(in: ParticleOut, @builtin(front_facing) front: bool) {
+  oit_front_mark(in.clip, cover_of(particle_covered(in, board_color(in, front), true)));
 }
 
 @fragment
-fn fs_reactive(in: ParticleOut) -> @location(0) vec4<f32> {
-  let c = board_color(in);
+fn fs_reactive(in: ParticleOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  let c = board_color(in, front);
   return particle_mark(vec4<f32>(c.rgb, c.a * particle_soft(in, true)));
 }
 
 @fragment
-fn fs_mesh(in: ParticleOut) -> Marked {
-  return fx_marked(mesh_fx(in), fx_kind(emitter.look));
+fn fs_mesh(in: ParticleOut, @builtin(front_facing) front: bool) -> Marked {
+  return fx_marked(mesh_fx(in, front), fx_kind(emitter.look));
 }
 
 @fragment
-fn fs_mesh_oit(in: ParticleOut) -> OitOutput {
-  let o = mesh_fx(in);
+fn fs_mesh_oit(in: ParticleOut, @builtin(front_facing) front: bool) -> OitOutput {
+  let o = mesh_fx(in, front);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
 }
 
 @fragment
-fn fs_mesh_oit_list(in: ParticleOut, @builtin(sample_mask) mask: u32) -> OitOutput {
-  let o = mesh_fx(in);
+fn fs_mesh_oit_list(in: ParticleOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput {
+  let o = mesh_fx(in, front);
   oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
 }
 
 @fragment
-fn fs_mesh_oit_front(in: ParticleOut) -> OitOutput {
-  let o = mesh_fx(in);
+fn fs_mesh_oit_front(in: ParticleOut, @builtin(front_facing) front: bool) -> OitOutput {
+  let o = mesh_fx(in, front);
   return oit_hybrid_fx(o.over, o.emit, in.clip);
 }
 
 @fragment
-fn fs_mesh_oit_mark(in: ParticleOut) {
-  oit_front_mark(in.clip, cover_of(particle_covered(in, mesh_color(in), true)));
+fn fs_mesh_oit_mark(in: ParticleOut, @builtin(front_facing) front: bool) {
+  oit_front_mark(in.clip, cover_of(particle_covered(in, mesh_color(in, front), true)));
 }
 
 @fragment
-fn fs_mesh_reactive(in: ParticleOut) -> @location(0) vec4<f32> {
-  let c = mesh_color(in);
+fn fs_mesh_reactive(in: ParticleOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  let c = mesh_color(in, front);
   return particle_mark(vec4<f32>(c.rgb, c.a * particle_soft(in, true)));
 }

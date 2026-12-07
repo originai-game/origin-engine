@@ -393,6 +393,14 @@ impl StripState {
         }
     }
 
+    /// Drops all cached hook shader modules and pipelines (on scene switch or
+    /// pipeline reset so hooked runs recompile against the active scene).
+    pub(crate) fn clear_hooked(&mut self) {
+        self.hook_modules.clear();
+        self.hook_pipelines.clear();
+        self.reactive.retain(|k| k.2.is_none());
+    }
+
     /// Compiles (and caches) a strip shader module with `hook`'s effect hook.
     pub(crate) fn hook_module(
         &mut self,
@@ -452,6 +460,11 @@ impl StripState {
             };
             let module = self.hook_module(device, hook, shaders);
             let blend_state = crate::particles::blend::blend_state(look.blend());
+            let pipeline_samples = if samples & crate::post::reactive::MARKED != 0 {
+                samples | crate::post::reactive::MARKS_ALL
+            } else {
+                samples
+            };
             let p = Deferred::from_render_desc_lazy(device, move || {
                 hdr_pipeline_desc(
                     &[filter],
@@ -472,7 +485,7 @@ impl StripState {
                         depth_write: false,
                         depth_compare: wgpu::CompareFunction::GreaterEqual,
                         blend: Some(blend_state),
-                        samples,
+                        samples: pipeline_samples,
                     },
                 )
             });

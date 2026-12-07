@@ -186,6 +186,7 @@ impl HalfResFx {
     pub(crate) fn start(&self) {
         crate::deferred::Start::start(&self.downsample);
         crate::deferred::Start::start(&self.upsample);
+        crate::deferred::Start::start(&self.upsample_marked);
         crate::deferred::Start::start(&self.reactive);
     }
 

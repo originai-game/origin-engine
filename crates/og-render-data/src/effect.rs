@@ -387,6 +387,9 @@ pub struct EffectMesh {
     /// layer's sprites (as a layered trail, `effects.trail_layers`),
     /// instead of with the 3D scene's particles.
     pub layer: Option<i32>,
+    /// Instance-scaled effect clock in seconds (`og.Vfx.elapsed`); `None` uses
+    /// the frame clock (`frame.time.x`).
+    pub time: Option<f32>,
 }
 
 /// An effect ring with its own shape (a `type vfx` mesh element's `mesh

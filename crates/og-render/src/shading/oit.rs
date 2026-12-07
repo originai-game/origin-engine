@@ -641,7 +641,27 @@ pub(crate) struct OitState {
     layouts: std::collections::HashMap<(&'static str, bool), wgpu::PipelineLayout>,
 }
 
+impl Source {
+    /// Whether this OIT source compiles a per-scene material/effect shader hook.
+    pub(crate) fn is_hooked(self) -> bool {
+        matches!(
+            self,
+            Source::Lit(LitModule::Shader(_) | LitModule::PhysicalShader(_), _, _)
+                | Source::Lightmap(crate::lightmap::Family::Shader(_), _)
+                | Source::RibbonHook(_, _)
+                | Source::StripHook(_, _)
+                | Source::Particles(_, _, Some(_))
+                | Source::EffectMesh(_, Some(_))
+        )
+    }
+}
+
 impl OitState {
+    /// Drops cached OIT pipelines whose shader modules came from per-scene hooks.
+    pub(crate) fn clear_hooked(&mut self) {
+        self.pipelines.retain(|(src, _, _), _| !src.is_hooked());
+    }
+
     /// `requested` on a device with `flags` and `limits`: the linked lists
     /// only where it can keep them ([`supports_lists`]).
     pub fn new(
@@ -803,8 +823,12 @@ fn fs_resolve(@builtin(position) pos: vec4<f32>, @builtin(sample_index) s: u32) 
     } else {
         "@fragment
 fn fs_resolve(@builtin(position) pos: vec4<f32>) -> Resolved {
-  let c = oit_resolve(vec2<i32>(pos.xy), 0u);
-  return Resolved(c, vec4<f32>(c.a, 0.0, 0.0, 0.0));
+  let p = vec2<i32>(pos.xy);
+  let c = oit_resolve(p, 0u);
+  let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+  let emit = max(oit_emit_at(p, 0u), vec3<f32>(0.0));
+  let emit_luma = max(dot(emit, luma), select(0.0, dot(max(c.rgb, vec3<f32>(0.0)), luma), c.a <= 1e-4));
+  return Resolved(c, vec4<f32>(c.a, emit_luma, 0.0, 0.0));
 }
 "
     });
@@ -932,7 +956,9 @@ impl Resolver {
                                     write_mask: wgpu::ColorWrites::ALL,
                                 }),
                                 marked.then(|| {
-                                    crate::post::reactive::marked_as(wgpu::ColorWrites::RED)
+                                    crate::post::reactive::marked_as(
+                                        wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN,
+                                    )
                                 }),
                             ][..1 + usize::from(marked)],
                         }),

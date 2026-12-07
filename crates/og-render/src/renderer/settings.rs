@@ -240,8 +240,9 @@ impl Renderer {
         self.cache.hook_shadow_pipelines.clear();
         self.cache.hook_prepass_pipelines.clear();
         self.cache.physical_shaders.clear();
-        self.strips.hook_modules.clear();
-        self.particles.gpu.clear_hook_modules();
+        self.strips.clear_hooked();
+        self.particles.gpu.clear_hooked();
+        self.oit.clear_hooked();
         if let Some(s) = self.world.scatter.get_mut() {
             s.clear_hooked();
         }
