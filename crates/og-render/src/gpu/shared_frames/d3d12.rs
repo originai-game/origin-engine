@@ -148,6 +148,7 @@ pub fn export_slots(
                 hal_texture(resource, width, height),
                 &slot_desc(width, height),
                 wgpu::TextureUses::UNINITIALIZED,
+                false,
             )
         });
     }
@@ -197,6 +198,7 @@ pub fn import_slot(
             hal_texture(resource, width, height),
             &slot_desc(width, height),
             wgpu::TextureUses::RESOURCE,
+            true,
         )
     })
 }

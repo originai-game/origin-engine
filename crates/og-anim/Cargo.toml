@@ -47,7 +47,7 @@ motion = ["dep:wgpu", "dep:bytemuck", "dep:serde_json", "dep:wide"]
 
 [dev-dependencies]
 serde_json = "1"
-naga = { version = "30.0.1", features = ["wgsl-in", "msl-out", "spv-out", "hlsl-out"] }
+naga = { version = "31.0", features = ["wgsl-in", "msl-out", "spv-out", "hlsl-out"] }
 
 # The motion tests and examples block on the GPU; the library never does.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

@@ -217,7 +217,7 @@ impl Pass for OverlayPass {
                 .filter_map(|(i, r)| f.capture(r).map(|k| (i, k)))
                 .collect()
         });
-        let decode = !r.output_format.is_srgb() && r.output_format != HDR_FORMAT;
+        let decode = !r.output_format.has_srgb_suffix() && r.output_format != HDR_FORMAT;
         let mut rebuilds = Vec::new();
         let mut copies = Vec::new();
         let mut layered = None;
@@ -282,7 +282,7 @@ impl Pass for OverlayPass {
                     r.out_width,
                     r.out_height,
                     scene.frame.css_height,
-                    !srgb_view && !r.output_format.is_srgb() && r.output_format != HDR_FORMAT,
+                    !srgb_view && !r.output_format.has_srgb_suffix() && r.output_format != HDR_FORMAT,
                 ),
             );
             let target = layered.unwrap_or(overlay_view.unwrap_or(output));

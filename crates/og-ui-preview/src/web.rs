@@ -125,7 +125,6 @@ async fn attach(canvas: web_sys::OffscreenCanvas) -> Result<(), String> {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
-            feature_level: wgpu::FeatureLevel::Compatibility,
             ..Default::default()
         })
         .await

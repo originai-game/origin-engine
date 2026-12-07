@@ -35,7 +35,7 @@ impl Renderer {
                     &g.pyramid_view,
                     &g.behind_view,
                     &g.source_view,
-                    !self.output_format.is_srgb() && self.output_format != HDR_FORMAT,
+                    !self.output_format.has_srgb_suffix() && self.output_format != HDR_FORMAT,
                 )
             });
             let depth = self

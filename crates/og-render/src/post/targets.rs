@@ -70,8 +70,8 @@ impl Persistent {
         };
         // The output in its other encoding: sRGB of a plain one, plain of
         // an sRGB one.
-        let offscreen_linear = twin_format.filter(|f| f.is_srgb()).map(view_as);
-        let offscreen_encoded = twin_format.filter(|f| !f.is_srgb()).map(view_as);
+        let offscreen_linear = twin_format.filter(|f| f.has_srgb_suffix()).map(view_as);
+        let offscreen_encoded = twin_format.filter(|f| !f.has_srgb_suffix()).map(view_as);
         let history = make_taa_history(device, width, height, resolve, false);
         Persistent {
             offscreen,

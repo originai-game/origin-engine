@@ -11,7 +11,7 @@ license = "MIT"
 rust-version = "1.99"
 
 [workspace.dependencies]
-wgpu = { version = "30.0.1", default-features = false, features = ["wgsl"] }
+wgpu = { version = "31.0.1", default-features = false, features = ["wgsl"] }
 glam = { version = "0.34.1", features = ["bytemuck", "scalar-math"] }
 gltf = { version = "1.4.1", features = ["import", "utils", "KHR_materials_emissive_strength", "extensions", "extras"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
@@ -84,18 +84,9 @@ strip = "none"
 [profile.wasm-test.package.og-anim]
 opt-level = 3
 
-# Shipping bindgen wasm, measured directly by the size gate: release at
-# opt-level s, with the crates whose loops run every tick or frame at 3 and
-# the crates that run only while loading or when something changes (font
-# shaping, the cooked bundle's decoding and
-# decompression, snapshots' bincode, navmesh triangulation, locale tables)
-# at z. Load-time crates at z: -85 KB brotli (tests/evidence/E7/wasm-size.md,
-# with Chrome's frame times unchanged; z for every crate cost 25 % of a
-# frame). The s default (tests/evidence/r4/size-2/NOTES.md): physics
-# (rapier, parry, og-physics, the math), og-ecs, og-render, og-anim,
-# og-lanes, og-ui, wgpu's WebGPU front end and og-ai stay at 3;
-# og-runtime (the frame's extract and the bindings' glue) and the rest go
-# to s. Native builds never use it.
+# Shipping bindgen wasm: release at opt-level s, with tick/frame hot-loop crates
+# (physics, og-ecs, og-runtime, og-render, og-anim, og-lanes, og-ui, wgpu, og-ai,
+# og-bundle, og-blob, lz4_flex) at 3 and load-time crates at z. Native builds never use it.
 [profile.wasm]
 inherits = "release"
 opt-level = "s"
@@ -182,13 +173,7 @@ opt-level = "z"
 opt-level = "z"
 [profile.wasm.package.bincode]
 opt-level = "z"
-[profile.wasm.package.og-cook]
-opt-level = "z"
-# Fork s73: og-bundle's runtime (og-cook's before the split) decodes every
-# cooked model a game loads (meshopt vertex/index streams, octahedral
-# normals, LOD and BVH rows); at "z" a 1072-cell web boot spent 7-9 s of its
-# worker there (decode_deltas alone 3.3 s). The publish wasm grew 11.25 to
-# 11.33 MB on 0.7.7.
+# og-bundle decodes every cooked model a game loads (meshopt, octahedral normals, LOD/BVH).
 [profile.wasm.package.og-bundle]
 opt-level = 3
 [profile.wasm.package.og-blob]
@@ -374,48 +359,3 @@ parley_engine = { path = "third_party/parley_engine" }
 parley = { path = "third_party/parley" }
 # Layout, patched at the root (third_party/taffy/README.md).
 taffy = { path = "third_party/taffy" }
-# wgpu: wgpu-flash, origin-engine's own fork, built for speed
-# (github.com/originai-game/wgpu-flash, branch fix/pending-write-lifetimes-20261123): v30.0.2
-# plus WebGPU compatibility mode and asynchronous pipeline creation. Its
-# crates keep wgpu's names, which [patch.crates-io] needs. Its patches, with
-# the upstream work each came from:
-# - gfx-rs/wgpu#8764: the storage limits in the vertex and fragment stages;
-# - gfx-rs/wgpu#10293: `Features::CORE_FEATURES_AND_LIMITS` (at a free bit);
-# - `RequestAdapterOptions::feature_level` and `Limits::compatibility_defaults`,
-#   and the WebGPU backend's compatibility mode (featureLevel, the device
-#   given core-features-and-limits whenever the adapter has it, as
-#   gfx-rs/wgpu#11049 does in wgpu-core, and the mode's downlevel flags and
-#   format table): towards gfx-rs/wgpu#8124, not yet an upstream PR;
-# - `TextureDescriptor::texture_binding_view_dimension`, passed on by the
-#   WebGPU backend only: the subset of gfx-rs/wgpu#8014 the browser needs;
-# - `Device::create_{render,compute}_pipeline_async`, from gfx-rs/wgpu#10438
-#   (the browser's createRenderPipelineAsync; natively a ready future);
-# - wgpu-flash's own speed work, sent nowhere upstream: API and resource
-#   logging compiled out and hal labels discarded in release builds; one
-#   command buffer per encoder, with pass barriers recorded inline; buffers
-#   and textures zeroed when they are made instead of lazily on first use
-#   (a `StoreOp::Discard` now leaves an attachment's contents undefined);
-#   Vulkan samples textures that have a storage usage in GENERAL; render
-#   passes sent straight to wgpu-hal as they are called, with no recording or
-#   validation, every GPU write leaving its resource readable after it, and a
-#   storage write inside a render pass declared ahead of the pass with
-#   `CommandEncoder::transition_resources` (a no-op in the browser); no
-#   per-resource state tracking (each resource has a home state it returns
-#   to after every command); queue writes staged in a persistently mapped
-#   ring; no bind group validation; wgpu-hal's dynamic layer casting to the
-#   backend's types unchecked; per-command calls given wgpu-core objects
-#   directly instead of looking ids up in the registry.
-# - Pending-write lifetimes move to submissions and abandoned queue writes
-#   are released on teardown, breaking Device/resource reference cycles.
-# - Vulkan on NVIDIA's proprietary Linux driver aligns depth images to
-#   64 KiB: at offsets it reports valid but not 64 KiB aligned, depth writes
-#   are lost and the sky covers the scene.
-naga = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
-naga-types = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
-wgpu = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
-wgpu-core = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
-wgpu-core-deps-apple = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
-wgpu-core-deps-windows-linux-android = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
-wgpu-hal = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
-wgpu-naga-bridge = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
-wgpu-types = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }

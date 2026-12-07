@@ -206,14 +206,14 @@ impl Output {
         } else {
             1.0
         };
-        let encode = space != Space::ExtendedSrgbLinear && !format.is_srgb();
+        let encode = space != Space::ExtendedSrgbLinear && !format.has_srgb_suffix();
         let is_8bit = matches!(
             format.remove_srgb_suffix(),
             Format::Bgra8Unorm | Format::Rgba8Unorm
         );
         let transfer_mode = if encode {
             if is_8bit { 2.0 } else { 1.0 }
-        } else if format.is_srgb() && is_8bit {
+        } else if format.has_srgb_suffix() && is_8bit {
             -1.0
         } else {
             0.0

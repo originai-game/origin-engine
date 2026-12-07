@@ -300,8 +300,8 @@ impl GlassPasses {
                 ..Default::default()
             })
         };
-        let source_linear_view = twin.filter(|f| f.is_srgb()).map(view_as);
-        let source_encoded_view = twin.filter(|f| !f.is_srgb()).map(view_as);
+        let source_linear_view = twin.filter(|f| f.has_srgb_suffix()).map(view_as);
+        let source_encoded_view = twin.filter(|f| !f.has_srgb_suffix()).map(view_as);
         // Half the output, but never too small for LEVELS mips (an output
         // under 64 pixels on its longer side): the levels are sampled by uv,
         // so a larger pyramid only changes how much a tiny output blurs.

@@ -121,11 +121,7 @@ fn cap(module: &naga::Module, func: &naga::Function, e: Handle<Ex>, upper: bool)
             arg2: Some(high),
             ..
         } => cap(if upper { high } else { low }),
-        Ex::As {
-            expr,
-            convert: Some(_),
-            ..
-        } => cap(expr),
+        Ex::As { expr, .. } => cap(expr),
         _ => None,
     }
 }

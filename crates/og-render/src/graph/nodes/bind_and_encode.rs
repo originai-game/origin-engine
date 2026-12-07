@@ -126,7 +126,7 @@ impl Renderer {
             let output_texture = (composed || matches!(target, RenderTarget::Offscreen))
                 .then_some(&self.persistent.offscreen);
             let overlay_view = match target {
-                _ if self.output_format.is_srgb() || self.display.is_some() => None,
+                _ if self.output_format.has_srgb_suffix() || self.display.is_some() => None,
                 RenderTarget::Offscreen => self.persistent.offscreen_linear.as_ref(),
                 RenderTarget::Surface => ug.surface_frame.as_ref().and_then(|f| f.2.as_ref()),
                 RenderTarget::View(_) => None,

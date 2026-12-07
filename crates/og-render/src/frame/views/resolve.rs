@@ -165,7 +165,7 @@ impl Views {
                     crate::Tonemap::Neutral => 3.0,
                 },
                 plan.flip as u32 as f32,
-                (!format.is_srgb() && format != wgpu::TextureFormat::Rgba16Float) as u32 as f32,
+                (!format.has_srgb_suffix() && format != wgpu::TextureFormat::Rgba16Float) as u32 as f32,
             ],
             rect: [rect[0] as f32, rect[1] as f32, 1.0, 1.0],
             depth: [

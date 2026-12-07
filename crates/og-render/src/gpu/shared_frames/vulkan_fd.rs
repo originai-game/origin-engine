@@ -200,6 +200,7 @@ pub fn export_slots(
                 hal_texture,
                 &slot_desc(width, height),
                 wgpu::TextureUses::UNINITIALIZED,
+                false,
             )
         });
     }
@@ -273,8 +274,13 @@ pub fn import_slot(
             return Err(format!("vkAllocateMemory (import): {e}"));
         }
     };
-    unsafe { raw.bind_image_memory(image, memory, 0) }
-        .map_err(|e| format!("vkBindImageMemory: {e}"))?;
+    if let Err(e) = unsafe { raw.bind_image_memory(image, memory, 0) } {
+        unsafe {
+            raw.destroy_image(image, None);
+            raw.free_memory(memory, None);
+        }
+        return Err(format!("vkBindImageMemory: {e}"));
+    }
     let hal_texture = unsafe {
         hal.texture_from_raw(
             image,
@@ -289,6 +295,7 @@ pub fn import_slot(
             hal_texture,
             &slot_desc(width, height),
             wgpu::TextureUses::RESOURCE,
+            true,
         )
     })
 }

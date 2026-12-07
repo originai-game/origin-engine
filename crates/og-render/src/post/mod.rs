@@ -403,7 +403,7 @@ impl OutputEncode {
     /// any other 8-bit one encoded and dithered.
     pub fn of(format: wgpu::TextureFormat) -> OutputEncode {
         OutputEncode {
-            encode: !(format.is_srgb() || format == HDR_FORMAT),
+            encode: !(format.has_srgb_suffix() || format == HDR_FORMAT),
             dither: format != HDR_FORMAT,
         }
     }

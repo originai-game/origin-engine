@@ -106,7 +106,7 @@ pub struct CaptureRequest {
     read: bool,
     state: Arc<Mutex<MapState>>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    submission: wgpu::SubmissionIndex,
+    submission: Option<wgpu::SubmissionIndex>,
     width: u32,
     height: u32,
     padded_row: u32,
@@ -155,7 +155,7 @@ impl CaptureRequest {
         crate::traffic::poll(
             &renderer.device,
             wgpu::PollType::Wait {
-                submission_index: Some(self.submission.clone()),
+                submission_index: self.submission.clone(),
                 timeout: Some(timeout),
             },
         )

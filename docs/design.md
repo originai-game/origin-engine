@@ -43,7 +43,7 @@ stale blobs. Inspector and Tune edit memory; `og set` edits source.
 
 ### 2.6 Renderer
 
-[`wgpu-flash`](https://github.com/originai-game/wgpu-flash) fork; tiers are
+Upstream [`wgpu`](https://github.com/gfx-rs/wgpu); tiers are
 capability sets. GPU hosts are in [CI](ci.md#the-gpu-host).
 
 ### 2.7 Feature systems

@@ -33,7 +33,7 @@ glam = { workspace = true, features = ["serde"] }
 bytemuck = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 gltf = { workspace = true, optional = true }
-naga = { version = "30.0.1", optional = true, features = ["wgsl-in"] }
+naga = { version = "31.0", optional = true, features = ["wgsl-in"] }
 
 [dev-dependencies]
 serde_json = "1"

@@ -193,7 +193,7 @@ impl crate::Renderer {
     /// The format a viewport view resolves into (the output, or its sRGB
     /// view where the overlay blends).
     pub(crate) fn viewport_format(&self, target: &crate::RenderTarget) -> wgpu::TextureFormat {
-        if !self.output_format.is_srgb() && self.has_linear_view(target) {
+        if !self.output_format.has_srgb_suffix() && self.has_linear_view(target) {
             self.output_format.add_srgb_suffix()
         } else {
             self.output_format

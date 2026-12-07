@@ -121,8 +121,10 @@ impl Renderer {
             self.submitted.push_back(done);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if matches!(target, RenderTarget::Offscreen) {
-            self.offscreen_submissions.push_back(_submission);
+        if matches!(target, RenderTarget::Offscreen)
+            && let Some(submission) = _submission
+        {
+            self.offscreen_submissions.push_back(submission);
         }
         self.shadows.shadow_cache.submitted();
         // Layers drawn in a frame that skipped a draw for a pipeline not

@@ -25,14 +25,6 @@ mod shaders;
 
 mod state;
 use shaders::{ShadersAndLayoutsInputs, ShadersAndLayoutsOutputs};
-/// The feature level the adapter is asked for: compatibility, so a browser
-/// whose GPU runs only WebGPU's compatibility mode (GLES, D3D11) still gives
-/// one. A browser hands a core adapter wherever it has one, and wgpu gives the
-/// device `core-features-and-limits` whenever the adapter has it; without
-/// it the renderer is made for [`Tier::Compat`] (`init/adapter.rs`). The
-/// native backends ignore the feature level.
-const FEATURE_LEVEL: wgpu::FeatureLevel = wgpu::FeatureLevel::Compatibility;
-
 /// Cold browser GPU processes can initially report no adapter. Keep the
 /// retry here so the player and offscreen renderers use the same policy.
 pub async fn request_adapter(
@@ -41,7 +33,6 @@ pub async fn request_adapter(
     surface: Option<&wgpu::Surface<'_>>,
 ) -> Result<wgpu::Adapter, RenderError> {
     let options = wgpu::RequestAdapterOptions {
-        feature_level: FEATURE_LEVEL,
         power_preference: power_preference(desc),
         force_fallback_adapter: false,
         compatible_surface: surface,
@@ -306,7 +297,7 @@ impl Renderer {
         // hardware encodes and blends in linear light, as offscreen. A
         // WebGPU canvas offers none; its sRGB view (below) does the same.
         let eight_bit = |f: &wgpu::TextureFormat, srgb: bool| {
-            f.is_srgb() == srgb
+            f.has_srgb_suffix() == srgb
                 && matches!(
                     f.remove_srgb_suffix(),
                     wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
@@ -749,7 +740,7 @@ impl Renderer {
         let surface_linear = surface
             .as_ref()
             .and_then(|(_, config)| config.view_formats.first().copied())
-            .filter(|f| f.is_srgb());
+            .filter(|f| f.has_srgb_suffix());
         let overlay = overlay::OverlayRenderer::new(
             &device,
             output_format,

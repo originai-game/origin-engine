@@ -114,59 +114,23 @@ impl OwnedRenderPipelineDesc {
         crate::traffic::create_render_pipeline(device, &desc)
     }
 
-    /// Starts asynchronous browser pipeline compilation directly once (no
-    /// stand-ins, no double closure invocation).
+    /// Starts asynchronous browser pipeline compilation by yielding to the
+    /// browser task queue before compiling on `device`.
     #[cfg(target_arch = "wasm32")]
     pub fn start_async(
         &self,
         device: &wgpu::Device,
     ) -> impl std::future::Future<Output = Result<wgpu::RenderPipeline, wgpu::Error>> + 'static
     {
-        let buffers: Vec<Option<wgpu::VertexBufferLayout<'_>>> = self
-            .vertex_buffers
-            .iter()
-            .map(|b| b.as_ref().map(OwnedVertexBufferLayout::as_wgpu))
-            .collect();
-        let v_overrides: Vec<(&str, f64)> = self
-            .vertex_overrides
-            .iter()
-            .map(|(k, v)| (k.as_ref(), *v))
-            .collect();
-        let f_overrides: Vec<(&str, f64)> = self
-            .fragment
-            .as_ref()
-            .map(|f| f.overrides.iter().map(|(k, v)| (k.as_ref(), *v)).collect())
-            .unwrap_or_default();
-        let fragment = self.fragment.as_ref().map(|f| wgpu::FragmentState {
-            module: &f.module,
-            entry_point: Some(f.entry_point.as_ref()),
-            compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &f_overrides,
-                ..Default::default()
-            },
-            targets: &f.targets,
-        });
-        let desc = wgpu::RenderPipelineDescriptor {
-            label: Some(self.label.as_ref()),
-            layout: self.layout.as_ref(),
-            vertex: wgpu::VertexState {
-                module: &self.vertex_module,
-                entry_point: Some(self.vertex_entry.as_ref()),
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &v_overrides,
-                    ..Default::default()
-                },
-                buffers: &buffers,
-            },
-            primitive: self.primitive,
-            depth_stencil: self.depth_stencil.clone(),
-            multisample: self.multisample,
-            fragment,
-            multiview_mask: self.multiview_mask,
-            cache: None,
-        };
-        #[allow(clippy::disallowed_methods)]
-        device.create_render_pipeline_async(&desc)
+        let owned = self.clone();
+        let device = device.clone();
+        async move {
+            let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(
+                &wasm_bindgen::JsValue::UNDEFINED,
+            ))
+            .await;
+            Ok(owned.compile_sync(&device))
+        }
     }
 }
 
@@ -205,30 +169,22 @@ impl OwnedComputePipelineDesc {
         crate::traffic::create_compute_pipeline(device, &desc)
     }
 
-    /// Starts asynchronous browser compute pipeline compilation directly once.
+    /// Starts asynchronous browser compute pipeline compilation by yielding to
+    /// the browser task queue before compiling on `device`.
     #[cfg(target_arch = "wasm32")]
     pub fn start_async(
         &self,
         device: &wgpu::Device,
     ) -> impl std::future::Future<Output = Result<wgpu::ComputePipeline, wgpu::Error>> + 'static
     {
-        let overrides: Vec<(&str, f64)> = self
-            .overrides
-            .iter()
-            .map(|(k, v)| (k.as_ref(), *v))
-            .collect();
-        let desc = wgpu::ComputePipelineDescriptor {
-            label: Some(self.label.as_ref()),
-            layout: self.layout.as_ref(),
-            module: &self.module,
-            entry_point: Some(self.entry_point.as_ref()),
-            compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &overrides,
-                ..Default::default()
-            },
-            cache: None,
-        };
-        #[allow(clippy::disallowed_methods)]
-        device.create_compute_pipeline_async(&desc)
+        let owned = self.clone();
+        let device = device.clone();
+        async move {
+            let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(
+                &wasm_bindgen::JsValue::UNDEFINED,
+            ))
+            .await;
+            Ok(owned.compile_sync(&device))
+        }
     }
 }

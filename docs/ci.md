@@ -13,7 +13,7 @@ Run `.agents/setup` for checkout prerequisites and pinned assets;
 | bun-types (vendored) | 1.4.5 | `packages/engine/vendor/bun-types/test.d.ts` |
 | tsrs | 7.1.0-beta.tsrs5 | `scripts/install-tools.sh`, `packages/engine/package.json` |
 | tsgo fallback | 7.0.2 | `crates/og-cli/src/commands/check/mod.rs` |
-| wgpu / naga | pinned wgpu-flash commit | workspace `Cargo.toml` `[patch.crates-io]` |
+| wgpu / naga | 31.0.1 | workspace `Cargo.toml` `[workspace.dependencies]` |
 
 Other tool versions and digests are in `scripts/install-tools.sh` and crate
 manifests. Linux builds need ALSA and udev headers and mold. Windows uses the

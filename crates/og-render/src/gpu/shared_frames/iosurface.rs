@@ -135,7 +135,10 @@ fn wgpu_texture(
             None,
         )
     };
-    unsafe { device.create_texture_from_hal::<Metal>(hal, &slot_desc(width, height), initial) }
+    let cleared = initial != wgpu::TextureUses::UNINITIALIZED;
+    unsafe {
+        device.create_texture_from_hal::<Metal>(hal, &slot_desc(width, height), initial, cleared)
+    }
 }
 
 /// Engine: `slots` surfaces wrapped as textures on `device`, and the

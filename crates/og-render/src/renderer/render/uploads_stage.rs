@@ -111,7 +111,7 @@ impl Renderer {
                 self.out_width,
                 self.out_height,
                 o,
-                !self.output_format.is_srgb()
+                !self.output_format.has_srgb_suffix()
                     && self.output_format != HDR_FORMAT
                     && !self.has_linear_view(target),
                 self.output_format,

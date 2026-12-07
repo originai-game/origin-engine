@@ -326,7 +326,7 @@ impl Renderer {
             RenderTarget::Surface => self
                 .surface
                 .as_ref()
-                .is_some_and(|(_, config)| config.view_formats.iter().any(|f| f.is_srgb())),
+                .is_some_and(|(_, config)| config.view_formats.iter().any(|f| f.has_srgb_suffix())),
             RenderTarget::View(_) => false,
         }
     }

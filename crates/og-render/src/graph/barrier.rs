@@ -1,13 +1,11 @@
 //! Automatic barrier synthesis and debug/validation-mode barrier verification
-//! for `wgpu-flash`'s home-state discipline.
+//! for explicit `RenderGraph` storage-buffer transitions.
 //!
-//! `wgpu-flash` strips per-resource state tracking inside render passes for zero
-//! CPU overhead: compute passes return buffers to readable home state, while
-//! raster passes that write storage buffers (`BufferAccess::StorageWrite` or
-//! `BufferAccess::StorageReadWrite`) MUST issue `CommandEncoder::transition_resources`
-//! immediately before opening the pass. This module synthesizes those barriers
-//! automatically from `RenderGraph` declarations and verifies them in debug and
-//! `graph-validate` builds.
+//! Raster passes that write storage buffers (`BufferAccess::StorageWrite` or
+//! `BufferAccess::StorageReadWrite`) declare those buffers in the `RenderGraph`
+//! and emit `CommandEncoder::transition_resources` before opening the pass.
+//! This module synthesizes those barriers automatically from `RenderGraph`
+//! declarations and verifies them in debug and `graph-validate` builds.
 
 use crate::graph::{BufferAccess, GraphBuffer, PassKind};
 use std::collections::HashSet;

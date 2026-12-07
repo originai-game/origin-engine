@@ -374,30 +374,20 @@ impl Tier {
         if self != Tier::Compat {
             return limits;
         }
-        let mode = wgpu::Limits::compatibility_defaults();
+        // WebGPU Compatibility Mode spec defaults (4096 1D/2D textures, 4 colour
+        // attachments, 16 KiB uniform bindings, 15 inter-stage variables, 128
+        // compute invocations and 128 along x/y).
         wgpu::Limits {
-            max_texture_dimension_1d: limits
-                .max_texture_dimension_1d
-                .min(mode.max_texture_dimension_1d),
-            max_texture_dimension_2d: limits
-                .max_texture_dimension_2d
-                .min(mode.max_texture_dimension_2d),
-            max_color_attachments: limits.max_color_attachments.min(mode.max_color_attachments),
-            max_uniform_buffer_binding_size: limits
-                .max_uniform_buffer_binding_size
-                .min(mode.max_uniform_buffer_binding_size),
-            max_inter_stage_shader_variables: limits
-                .max_inter_stage_shader_variables
-                .min(mode.max_inter_stage_shader_variables),
+            max_texture_dimension_1d: limits.max_texture_dimension_1d.min(4096),
+            max_texture_dimension_2d: limits.max_texture_dimension_2d.min(4096),
+            max_color_attachments: limits.max_color_attachments.min(4),
+            max_uniform_buffer_binding_size: limits.max_uniform_buffer_binding_size.min(16384),
+            max_inter_stage_shader_variables: limits.max_inter_stage_shader_variables.min(15),
             max_compute_invocations_per_workgroup: limits
                 .max_compute_invocations_per_workgroup
-                .min(mode.max_compute_invocations_per_workgroup),
-            max_compute_workgroup_size_x: limits
-                .max_compute_workgroup_size_x
-                .min(mode.max_compute_workgroup_size_x),
-            max_compute_workgroup_size_y: limits
-                .max_compute_workgroup_size_y
-                .min(mode.max_compute_workgroup_size_y),
+                .min(128),
+            max_compute_workgroup_size_x: limits.max_compute_workgroup_size_x.min(128),
+            max_compute_workgroup_size_y: limits.max_compute_workgroup_size_y.min(128),
             ..limits
         }
     }
