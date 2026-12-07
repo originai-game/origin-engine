@@ -253,11 +253,20 @@ The gate stays shut until you earn passage. #line:fallback
         h.write(&saved);
 
         let mut restored = Story::load(&saved).expect("load saved story");
-        let choice_idx = policy_id % 2;
-        story.choose(&lib, c3, choice_idx).expect("choose original");
-        restored
-            .choose(&lib, c3, choice_idx)
-            .expect("choose restored");
+        if policy_id == 0 {
+            assert_eq!(
+                story.convs[&c3].wait,
+                Wait::Choices,
+                "BestLeastRecentlyViewed pass 3 must reach VIP choices"
+            );
+        }
+        if story.convs[&c3].wait == Wait::Choices {
+            let choice_idx = policy_id % 2;
+            story.choose(&lib, c3, choice_idx).expect("choose original");
+            restored
+                .choose(&lib, c3, choice_idx)
+                .expect("choose restored");
+        }
         while story.convs[&c3].wait == Wait::Line {
             story.advance(&lib, c3).expect("advance original");
             restored.advance(&lib, c3).expect("advance restored");

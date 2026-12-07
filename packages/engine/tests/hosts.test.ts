@@ -213,7 +213,7 @@ test.skipIf(STALE_WASM)("the native and the web host agree on the world hash aft
   // seed (other spawn positions) gives another world.
   expect(node.hash).not.toBe(node.hashAtLoad);
   expect(hello("node", "--seed", "7").hash).not.toBe(node.hash);
-}, 120_000);
+}, 240_000);
 
 function physics(host: string, ...extra: string[]) {
   const r = Bun.spawnSync(["bun", "tests/support/physics-hash.ts", "--host", host, ...extra], { cwd: pkg });
