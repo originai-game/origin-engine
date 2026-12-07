@@ -98,11 +98,7 @@ impl CookTimes {
 
     pub fn write(&self, root: &Path) -> Result<(), CookError> {
         let path = root.join(COOK_TIMES);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| CookError(format!("{}: {e}", parent.display())))?;
-        }
-        std::fs::write(&path, self.to_bytes())
+        og_author::cache::atomic_write(&path, &self.to_bytes())
             .map_err(|e| CookError(format!("{}: {e}", path.display())))
     }
 

@@ -826,7 +826,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         None => None,
     };
     let refresh_file = p.work_dir().join("refresh");
-    let _ = std::fs::write(&refresh_file, b"0\n");
+    let _ = og_cook::cook::atomic_write(&refresh_file, b"0\n");
     let handoff = engine.as_ref().map(|e| e.save.clone());
     let spawn = |root: &Path,
                  bundle: &Path,
@@ -1268,7 +1268,10 @@ pub fn run(args: &[&str]) -> ExitCode {
             }
             if !src_changed {
                 refresh_seq += 1;
-                if let Err(e) = std::fs::write(&refresh_file, format!("{refresh_seq}\n")) {
+                if let Err(e) = og_cook::cook::atomic_write(
+                    &refresh_file,
+                    format!("{refresh_seq}\n").as_bytes(),
+                ) {
                     eprintln!(
                         "og dev: cannot signal asset refresh ({e}); falling back to bundle reload"
                     );
@@ -1287,8 +1290,9 @@ pub fn run(args: &[&str]) -> ExitCode {
         let ui_only = changes.iter().all(|c| {
             c != &p.entry && matches!(c.extension().and_then(|e| e.to_str()), Some("tsx" | "jsx"))
         });
+        let ui_only_path = PathBuf::from(format!("{}.ui-only", bundle.display()));
         if let Err(error) =
-            std::fs::write(format!("{}.ui-only", bundle.display()), ui_only.to_string())
+            og_cook::cook::atomic_write(&ui_only_path, ui_only.to_string().as_bytes())
         {
             eprintln!("og dev: cannot classify UI replacement: {error}");
             continue;

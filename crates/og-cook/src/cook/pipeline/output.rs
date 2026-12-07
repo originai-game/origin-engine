@@ -429,11 +429,7 @@ pub(crate) fn write(
             if let Some(b) = bytes {
                 let path = cooked_dir.join(&m.file);
                 if std::fs::read(&path).ok().as_deref() != Some(&b[..]) {
-                    if let Some(dir) = path.parent() {
-                        std::fs::create_dir_all(dir)
-                            .map_err(|e| CookError(format!("{}: {e}", dir.display())))?;
-                    }
-                    std::fs::write(&path, &b)
+                    og_author::cache::atomic_write(&path, &b)
                         .map_err(|e| CookError(format!("{}: {e}", path.display())))?;
                     rep.written = true;
                 }
@@ -536,11 +532,7 @@ pub(crate) fn pack(
         let file = format!("stream/{name}.ogb");
         let path = cooked_dir.join(&file);
         if std::fs::read(&path).ok().as_deref() != Some(&pack[..]) {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)
-                    .map_err(|e| CookError(format!("{}: {e}", dir.display())))?;
-            }
-            std::fs::write(&path, &pack)
+            og_author::cache::atomic_write(&path, &pack)
                 .map_err(|e| CookError(format!("{}: {e}", path.display())))?;
         }
         keep.insert(file.clone());
@@ -606,25 +598,12 @@ pub(crate) fn finish(
     } else {
         manifest.motion = motion::cook(uses_motion, cooked_dir, &mut keep, &mut motion_warnings)?;
     }
-    let mut removed = Vec::new();
-    let old_files = old
-        .outputs()
-        .map(|o| &o.file)
-        .chain(old.streams.iter().map(|g| &g.file))
-        .chain(old.motion.iter().map(|m| &m.file));
-    for f in old_files {
-        if !keep.contains(f) && cooked_dir.join(f).exists() {
-            std::fs::remove_file(cooked_dir.join(f))
-                .map_err(|e| CookError(format!("cooked/{f}: {e}")))?;
-            removed.push(f.clone());
-        }
-    }
     std::fs::create_dir_all(cooked_dir)
         .map_err(|e| CookError(format!("{}: {e}", cooked_dir.display())))?;
     let bytes = manifest.to_bytes();
     let manifest_path = cooked_dir.join(MANIFEST);
     if std::fs::read(&manifest_path).ok().as_deref() != Some(bytes.as_slice()) {
-        std::fs::write(&manifest_path, &bytes)
+        og_author::cache::atomic_write(&manifest_path, &bytes)
             .map_err(|e| CookError(format!("{}: {e}", manifest_path.display())))?;
     }
     // Only decode selected payloads. Besides avoiding another whole-project
@@ -692,8 +671,24 @@ pub(crate) fn finish(
     manifest.preload.dedup();
     let bytes = manifest.to_bytes();
     if std::fs::read(&manifest_path).ok().as_deref() != Some(bytes.as_slice()) {
-        std::fs::write(&manifest_path, bytes)
+        og_author::cache::atomic_write(&manifest_path, &bytes)
             .map_err(|e| CookError(format!("{}: {e}", manifest_path.display())))?;
+    }
+    // Prune stale outputs only after the final `bundle.ogb` is atomically in
+    // place, so a crash or concurrent reader never sees a manifest referencing
+    // removed payloads.
+    let mut removed = Vec::new();
+    let old_files = old
+        .outputs()
+        .map(|o| &o.file)
+        .chain(old.streams.iter().map(|g| &g.file))
+        .chain(old.motion.iter().map(|m| &m.file));
+    for f in old_files {
+        if !keep.contains(f) && cooked_dir.join(f).exists() {
+            std::fs::remove_file(cooked_dir.join(f))
+                .map_err(|e| CookError(format!("cooked/{f}: {e}")))?;
+            removed.push(f.clone());
+        }
     }
     index.write(root)?;
     index.write_publish_plan(root, &manifest)?;
@@ -732,11 +727,7 @@ pub(crate) fn finish(
     } else {
         let bytes = conform_log_bytes(log);
         if std::fs::read(&log_path).ok().as_deref() != Some(bytes.as_slice()) {
-            if let Some(parent) = log_path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| CookError(format!("{}: {e}", parent.display())))?;
-            }
-            std::fs::write(&log_path, bytes)
+            og_author::cache::atomic_write(&log_path, &bytes)
                 .map_err(|e| CookError(format!("{}: {e}", log_path.display())))?;
         }
     }
@@ -805,7 +796,7 @@ pub(crate) fn cook_code(
     if manifest.preload != preload {
         manifest.preload = preload;
         let path = cooked_dir.join(MANIFEST);
-        std::fs::write(&path, manifest.to_bytes())
+        og_author::cache::atomic_write(&path, &manifest.to_bytes())
             .map_err(|e| CookError(format!("{}: {e}", path.display())))?;
     }
     index.write(root)?;

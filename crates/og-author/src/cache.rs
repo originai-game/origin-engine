@@ -389,6 +389,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .open(&temp)?;
     let result = (|| {
         file.write_all(bytes)?;
+        file.sync_all()?;
         drop(file);
         std::fs::rename(&temp, path)
     })();
@@ -443,6 +444,40 @@ mod tests {
         assert!(report.before > 3000);
         assert!(report.after <= 3000);
         assert!(report.removed > 0);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn atomic_write_replaces_without_tmp_residue() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!(
+            "og-author-atomic-write-{}-{unique}",
+            std::process::id()
+        ));
+        let target = root.join("nested").join("bundle.ogb");
+
+        atomic_write(&target, b"first payload").expect("initial atomic_write");
+        assert_eq!(
+            std::fs::read(&target).expect("read first"),
+            b"first payload"
+        );
+
+        atomic_write(&target, b"second payload").expect("overwrite atomic_write");
+        assert_eq!(
+            std::fs::read(&target).expect("read second"),
+            b"second payload"
+        );
+
+        let entries: Vec<_> = std::fs::read_dir(target.parent().unwrap())
+            .expect("read_dir")
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["bundle.ogb".to_string()]);
 
         let _ = std::fs::remove_dir_all(&root);
     }

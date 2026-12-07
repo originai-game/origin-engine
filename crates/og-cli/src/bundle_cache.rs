@@ -60,9 +60,9 @@ impl BundleCache {
         let (key, files) = cache.inputs()?;
         cache.key = key;
         let plan = serde_json::json!({ "files": files });
-        fs::write(
-            cache.directory.join("plan.json"),
-            serde_json::to_vec(&plan).ok()?,
+        og_cook::cook::atomic_write(
+            &cache.directory.join("plan.json"),
+            &serde_json::to_vec(&plan).ok()?,
         )
         .ok()?;
         Some(cache)

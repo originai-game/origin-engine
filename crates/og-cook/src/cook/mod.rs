@@ -48,6 +48,7 @@ pub use formats::{
     texture_array, timeline, video, vox,
 };
 use formats::{font, font_pack, model, motion, scene, texture};
+pub use og_author::cache::atomic_write;
 pub use og_author::{
     file_types, generator, schemas::engine_schemas, source_content, source_index, source_metadata,
     source_path, source_project, source_records, source_schemas, source_server, source_transaction,
@@ -388,6 +389,22 @@ pub fn cook_project_with_texture_cache(
     options: &CookOptions,
     texture_cache: Option<&Path>,
 ) -> Result<Report, CookError> {
+    let lock_dir = root.join(".og/cook");
+    std::fs::create_dir_all(&lock_dir)
+        .map_err(|e| CookError(format!("{}: {e}", lock_dir.display())))?;
+    let lock_path = lock_dir.join("cook.lock");
+    let cook_lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|e| CookError(format!("{}: {e}", lock_path.display())))?;
+    cook_lock
+        .lock()
+        .map_err(|e| CookError(format!("{}: {e}", lock_path.display())))?;
+    let _cook_lock = cook_lock;
+
     let started = Instant::now();
     let mut laps = Laps::new(started, options.progress);
     let cook_index = index::Index::open(root, options);
@@ -845,3 +862,67 @@ type OutputBytes = std::sync::Arc<[u8]>;
 
 /// A planned output's manifest entry, its new bytes (None: up to date) and report line.
 type NewOutput = (ManifestOutput, Option<OutputBytes>, OutputReport);
+
+#[cfg(test)]
+mod cook_persistence_tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_cooks_serialize_via_lockfile_without_tmp_residue() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root =
+            std::env::temp_dir().join(format!("og-cook-lock-test-{}-{unique}", std::process::id()));
+        std::fs::create_dir_all(root.join("src")).expect("create src");
+        std::fs::create_dir_all(root.join("assets")).expect("create assets");
+        std::fs::write(root.join("og-project.json"), r#"{"engine":"0.1.1"}"#)
+            .expect("write og-project.json");
+        std::fs::write(
+            root.join("project.ts"),
+            r#"import { defineProject } from "@origingame/engine/author";
+export default defineProject({ name: "Lock test", id: "lock-test", entry: "src/main.ts" });
+"#,
+        )
+        .expect("write project.ts");
+        std::fs::write(root.join("src/main.ts"), "export {};\n").expect("write src/main.ts");
+
+        // Run four concurrent cooks against the same project directory; the
+        // `.og/cook/cook.lock` exclusive advisory lock must serialize them so
+        // `cooked/bundle.ogb` is valid and zero `.tmp` staging files remain.
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let dir = root.clone();
+                std::thread::spawn(move || {
+                    cook_project_with_texture_cache(&dir, &CookOptions::default(), None)
+                })
+            })
+            .collect();
+
+        for h in handles {
+            let report = h.join().expect("cook thread panicked").expect("cook ok");
+            assert!(report.ok(), "unexpected cook errors: {:?}", report.errors());
+        }
+
+        assert!(
+            root.join(".og/cook/cook.lock").exists(),
+            "cook.lock must exist after cooking"
+        );
+        let manifest_bytes =
+            std::fs::read(root.join("cooked/bundle.ogb")).expect("read cooked/bundle.ogb");
+        let manifest = Manifest::from_bytes(&manifest_bytes).expect("valid bundle.ogb");
+        assert_eq!(manifest.assets.len(), 0);
+
+        for entry in std::fs::read_dir(root.join("cooked")).expect("read_dir cooked") {
+            let name = entry.expect("dir entry").file_name();
+            let name = name.to_string_lossy();
+            assert!(
+                !name.ends_with(".tmp"),
+                "stale temporary file left in cooked/: {name}"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

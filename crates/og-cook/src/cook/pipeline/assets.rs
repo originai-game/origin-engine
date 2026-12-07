@@ -196,11 +196,7 @@ impl Index {
         let bytes = self.to_bytes();
         let path = root.join(SIDECAR);
         if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| CookError(format!("{}: {e}", parent.display())))?;
-            }
-            std::fs::write(&path, bytes)
+            og_author::cache::atomic_write(&path, &bytes)
                 .map_err(|e| CookError(format!("{}: {e}", path.display())))?;
         }
         Ok(())
@@ -444,19 +440,14 @@ impl Index {
         let kept_bytes = kept.to_bytes();
         let kept_path = root.join(PUBLISH_MANIFEST);
         if std::fs::read(&kept_path).ok().as_deref() != Some(kept_bytes.as_slice()) {
-            if let Some(parent) = kept_path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| CookError(format!("{}: {e}", parent.display())))?;
-            }
-            std::fs::write(&kept_path, &kept_bytes)
+            og_author::cache::atomic_write(&kept_path, &kept_bytes)
                 .map_err(|e| CookError(format!("{}: {e}", kept_path.display())))?;
         }
         let dir = root.join(".og");
-        std::fs::create_dir_all(&dir).map_err(|e| CookError(e.to_string()))?;
         let path = dir.join("publish-assets.json");
         let bytes = serde_json::to_vec(&plan).map_err(|e| CookError(e.to_string()))?;
         if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
-            std::fs::write(&path, bytes)
+            og_author::cache::atomic_write(&path, &bytes)
                 .map_err(|e| CookError(format!("{}: {e}", path.display())))?;
         }
         Ok(())

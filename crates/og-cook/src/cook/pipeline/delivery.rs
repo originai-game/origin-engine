@@ -363,11 +363,8 @@ impl<'a> Delivery<'a> {
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), CookError> {
     if std::fs::read(path).ok().as_deref() != Some(bytes) {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| CookError(format!("{}: {e}", parent.display())))?;
-        }
-        std::fs::write(path, bytes).map_err(|e| CookError(format!("{}: {e}", path.display())))?;
+        og_author::cache::atomic_write(path, bytes)
+            .map_err(|e| CookError(format!("{}: {e}", path.display())))?;
     }
     Ok(())
 }
