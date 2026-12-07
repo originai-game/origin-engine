@@ -10,10 +10,13 @@ description = "Thin interop exporters (glTF/GLB, USD, URDF, OBJ, STL) and shared
 [dependencies]
 og-core = { path = "../og-core" }
 og-shape = { path = "../og-shape" }
-og-bundle = { path = "../og-bundle", features = ["transcode"] }
+og-bundle = { path = "../og-bundle" }
 image = { workspace = true, features = ["webp"] }
 serde_json = { version = "1.0.154", default-features = false, features = ["std", "float_roundtrip"] }
 draco-core = { version = "2.3.3", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+og-bundle = { path = "../og-bundle", features = ["transcode"] }
 
 # The determinism lint (clippy.toml beside this file).
 [lints.rust]
