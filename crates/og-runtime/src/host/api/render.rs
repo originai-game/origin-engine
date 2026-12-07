@@ -257,6 +257,26 @@ pub(crate) fn material(
     Ok(m)
 }
 
+fn normal_map_srgb_warning(
+    call: &str,
+    field: &str,
+    id: &str,
+    blob_srgb: Option<bool>,
+    in_stream_group: bool,
+    scene_is_srgb: bool,
+) -> Option<String> {
+    let srgb = match blob_srgb {
+        Some(v) => v,
+        None if in_stream_group => false,
+        None => scene_is_srgb,
+    };
+    srgb.then(|| {
+        format!(
+            "{call}: {field} '{id}' is cooked as a colour texture (sRGB), so its normals are read wrong and the surface is lit wrong; set `usage: \"normal\"` in `file.import({{ kind: \"texture\", ... }})` and cook again"
+        )
+    })
+}
+
 /// A warning in the engine log for each normal map the desc names that is a
 /// cooked colour texture: it is decoded as sRGB, so the normals read from
 /// it are bent and the surface is lit wrong, with nothing else to say why.
@@ -284,20 +304,28 @@ fn warn_color_normal_maps(
             continue;
         };
         // Judged by what the cook wrote, not by the scene texture: one the
-        // host is still transcoding is drawn as the sRGB placeholder.
-        let srgb = match eng.assets.borrow().blob(id) {
-            Ok((bytes, bundle)) => bundle
-                .texture(id, bytes.bytes())
-                .map(|t| t.meta.color_space == 0)
-                .unwrap_or(false),
-            Err(_) => rs.scene.texture_color_space(handle) == Some(og_render::ColorSpace::Srgb),
+        // host is still transcoding or whose streaming group is not yet
+        // resident is drawn as the 1x1 sRGB placeholder.
+        let blob_srgb = match eng.assets.borrow().blob(id) {
+            Ok((bytes, bundle)) => Some(
+                bundle
+                    .texture(id, bytes.bytes())
+                    .map(|t| t.meta.color_space == 0)
+                    .unwrap_or(false),
+            ),
+            Err(_) => None,
         };
-        if !srgb || !rs.decoded.color_normals.insert(handle) {
+        let in_stream_group = blob_srgb.is_none() && eng.assets.borrow().group_of(id).is_some();
+        let scene_is_srgb =
+            rs.scene.texture_color_space(handle) == Some(og_render::ColorSpace::Srgb);
+        let Some(text) =
+            normal_map_srgb_warning(call, field, id, blob_srgb, in_stream_group, scene_is_srgb)
+        else {
+            continue;
+        };
+        if !rs.decoded.color_normals.insert(handle) {
             continue;
         }
-        let text = format!(
-            "{call}: {field} '{id}' is cooked as a colour texture (sRGB), so its normals are read wrong and the surface is lit wrong; put `texture {{ kind normal }}` in its import settings (assets/{id}.ogt) and cook again"
-        );
         eng.state.borrow_mut().log.push(json!({
             "tick": og_ecs::last_tick(), "warning": true, "text": text,
         }));
@@ -928,5 +956,44 @@ mod render_cap_guard_tests {
         let err = check_render_capabilities_sim_guard(true).unwrap_err();
         assert_eq!(err.code(), ErrorCode::DeterminismViolation);
         assert!(err.reason().contains("og.render.capabilities()"));
+    }
+
+    #[test]
+    fn normal_map_warning_skips_unloaded_stream_placeholder_and_uses_file_import_wording() {
+        use super::normal_map_srgb_warning;
+        assert_eq!(
+            normal_map_srgb_warning(
+                "og.render.standardMaterial",
+                "normalMap",
+                "courtyard#tex1",
+                None,
+                true,
+                true
+            ),
+            None
+        );
+        let msg = normal_map_srgb_warning(
+            "og.render.standardMaterial",
+            "normalMap",
+            "brick_n",
+            Some(true),
+            false,
+            true,
+        )
+        .expect("expected warning for real sRGB normal map");
+        assert!(msg.contains("file.import"));
+        assert!(msg.contains("usage: \"normal\""));
+        assert!(!msg.contains(".ogt"));
+        assert_eq!(
+            normal_map_srgb_warning(
+                "og.render.standardMaterial",
+                "normalMap",
+                "brick_n",
+                Some(false),
+                false,
+                false
+            ),
+            None
+        );
     }
 }

@@ -1652,7 +1652,26 @@ fn gltf_image(
         }
         None => (img, k),
     };
-    if off || options.texture.fast {
+    if options.texture.fast {
+        // Fast dev cooks store uncompressed RGBA8 without mip-chain streaming splits;
+        // cap embedded model textures to 1024px so large 2K/4K PBR packs stay within
+        // the default 256 MiB streaming budget. Production cooks (`fast == false`)
+        // preserve full resolution with BC7/ASTC compression and streamed mip chains.
+        let max_edge = img.width.max(img.height);
+        if !off && k != kind::PIXEL && max_edge > 1024 {
+            let scale = 1024.0 / f64::from(max_edge);
+            let w = ((f64::from(img.width) * scale).round() as u32).max(4).next_multiple_of(4);
+            let h = ((f64::from(img.height) * scale).round() as u32).max(4).next_multiple_of(4);
+            notes.push(format!(
+                "{id}: {}x{} → {w}x{h} (fast dev cook 1024px VRAM cap)",
+                img.width, img.height
+            ));
+            let resized = conform::mesh::resample(&img, w, h, k);
+            return Ok((resized, k, mips, notes));
+        }
+        return Ok((img, k, mips, notes));
+    }
+    if off {
         return Ok((img, k, mips, notes));
     }
     let (img, note) = texture::whole_blocks(img, k);

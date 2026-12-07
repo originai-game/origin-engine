@@ -323,6 +323,7 @@ pub(super) fn texture_role(
         Some(_) => TextureRole::Sprite,
         None if used.iter().any(|u| matches!(u.kind, UseKind::Fixed(_))) => TextureRole::Fixed,
         None if !used.is_empty() => TextureRole::Sheet,
+        None if s.rel.starts_with("ui/") || s.rel.contains("/ui/") => TextureRole::Fixed,
         None if matches!(
             kind,
             crate::format::kind::NORMAL | crate::format::kind::LINEAR | crate::format::kind::SINGLE
@@ -830,4 +831,36 @@ fn rehash(s: &Source, more: &[&[u8]]) -> u64 {
         h.write(m);
     }
     h.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dummy_texture_source(rel: &str, pixel: bool) -> Source {
+        let mut s = Source::made(
+            Path::new("/tmp"),
+            rel.to_string(),
+            &crate::cook::texture::TEXTURE,
+            Vec::new(),
+        );
+        s.settings.pixel = pixel;
+        s
+    }
+
+    #[test]
+    fn ui_path_textures_auto_classify_as_fixed_under_2d_and_pixel() {
+        for rel in ["ui/key-art.png", "demo/ui/portrait.png", "assets/ui/frame.png"] {
+            let s = dummy_texture_source(rel, true);
+            let (role, _) = texture_role(&s, &[], true).expect("texture_role");
+            assert_eq!(
+                role,
+                TextureRole::Fixed,
+                "{rel} must auto-classify as TextureRole::Fixed even when two_d=true and kind=PIXEL"
+            );
+        }
+        let sprite = dummy_texture_source("sprites/hero.png", true);
+        let (role, _) = texture_role(&sprite, &[], true).expect("texture_role");
+        assert_eq!(role, TextureRole::Sprite);
+    }
 }

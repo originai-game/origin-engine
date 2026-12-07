@@ -56,6 +56,11 @@ input!(Model {
     /// Source forward axis rotated to +Z; must be perpendicular to up.
     front: Option<Axis>,
     up: Option<Axis>,
+    /// Pivot placement after orientation (`bottom` = center XZ on Y=0 floor, `center` = bounds center, `origin` = preserve).
+    pivot: Option<ModelPivot>,
+    /// Target model height in metres (uniform scale after orientation).
+    #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m"))]
+    height: Option<f32>,
     #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m/voxel"))]
     vox_scale: Option<f32>,
     vox_origin: Option<VoxOrigin>,
@@ -75,6 +80,7 @@ pub enum Collider {
 }
 vocabulary!(ColliderMethod { Convex => "convex", Vhacd => "vhacd" });
 vocabulary!(Axis { X => "+x", NegX => "-x", Y => "+y", NegY => "-y", Z => "+z", NegZ => "-z" });
+vocabulary!(ModelPivot { Bottom => "bottom", Center => "center", Origin => "origin" });
 vocabulary!(VoxOrigin { Center => "center", Bottom => "bottom" });
 input!(VoxClip {
     #[schemars(length(min = 1))]

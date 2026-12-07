@@ -79,6 +79,7 @@ pub(crate) fn update(eng: &Engine) {
         out
     };
     let mut unload = Vec::new();
+    let mut budget_warnings = Vec::new();
     {
         let mut a = eng.assets.borrow_mut();
         let s = &mut a.stream;
@@ -183,6 +184,10 @@ pub(crate) fn update(eng: &Engine) {
             };
             if need > budget {
                 let why = format!("needs {need} B, more than the budget of {budget} B");
+                budget_warnings.push(format!(
+                    "streaming group '{}' failed to load: {why} (raise og.stream.setBudget or reduce pack VRAM)",
+                    s.groups[i].desc.name
+                ));
                 set_state(s, &eng.modules.stream, i, State::Failed, tick, &why);
                 if !s.groups[i].files.is_empty() {
                     unload.push(s.groups[i].desc.name.clone());
@@ -227,6 +232,9 @@ pub(crate) fn update(eng: &Engine) {
             let used = s.used();
             s.peak = s.peak.max(used);
         }
+    }
+    for msg in budget_warnings {
+        warn_once(eng, msg);
     }
     for name in unload {
         downgrade(eng, &name);
@@ -613,5 +621,70 @@ fn warn_once(eng: &Engine, text: String) {
     if st.ui_warned.insert(text.clone()) {
         st.log
             .push(json!({ "tick": 0, "warning": true, "text": text }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stream_group_over_budget_emits_deduplicated_warning() {
+        let game = crate::og_game_game(None);
+        let world = crate::og_engine_create(game, &[]).expect("create engine");
+        let eng = crate::engine::engine(world).expect("engine");
+        {
+            let mut a = eng.assets.borrow_mut();
+            a.stream.budget = Some(1024);
+            a.stream.groups.push(Group {
+                desc: ManifestStream {
+                    name: "oversized-courtyard".into(),
+                    scene: String::new(),
+                    trigger: StreamTrigger::Manual,
+                    priority: 0,
+                    file: "stream/oversized-courtyard.ogb".into(),
+                    bytes: 4096,
+                    hash: 0,
+                    integrity: String::new(),
+                    memory: 4096,
+                    assets: Vec::new(),
+                    sounds: Vec::new(),
+                },
+                bundle: 0,
+                dir: String::new(),
+                state: State::Unloaded,
+                ready: false,
+                requested: true,
+                near: false,
+                wanted: false,
+                memory: Some(4096),
+                reserved: false,
+                files: BTreeMap::new(),
+                reason: String::new(),
+                since: 0,
+                loads: 0,
+            });
+        }
+        update(&eng);
+        update(&eng);
+        let warnings: Vec<String> = eng
+            .state
+            .borrow()
+            .log
+            .iter()
+            .filter(|e| e["warning"].as_bool() == Some(true))
+            .filter_map(|e| e["text"].as_str().map(str::to_owned))
+            .collect();
+        assert_eq!(
+            warnings.len(),
+            1,
+            "expected exactly 1 deduplicated over-budget warning, got: {warnings:?}"
+        );
+        assert!(warnings[0].contains("oversized-courtyard"));
+        assert!(warnings[0].contains("4096"));
+        assert!(warnings[0].contains("1024"));
+        assert_eq!(eng.assets.borrow().stream.groups[0].state, State::Failed);
+        drop(eng);
+        crate::og_engine_destroy(world);
     }
 }

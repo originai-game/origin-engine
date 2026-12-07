@@ -727,7 +727,7 @@ fn import_source(
         }
     }
     // Its stated front and up (`model { front "-x" up "+y" }`): turned
-    // to +Z and +Y before the fracture cut and the load read it
+    // to +Z and +Y before pivot/height normalization, fracture cut, and load
     // (`model/orient.rs`).
     if s.kind == &crate::cook::model::MODEL {
         match model::orient::from_input(imported_model).and_then(|o| {
@@ -739,6 +739,17 @@ fn import_source(
             Err(e) => {
                 s.error = Some(e);
                 return None;
+            }
+        }
+        if let Some(d) = imported_model
+            && (d.pivot.is_some() || d.height.is_some())
+        {
+            match model::orient::normalize(&s.bytes, d.pivot.as_ref(), d.height, &read) {
+                Ok(normalized) => s.bytes = normalized,
+                Err(e) => {
+                    s.error = Some(e);
+                    return None;
+                }
             }
         }
     }
