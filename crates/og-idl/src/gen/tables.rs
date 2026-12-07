@@ -192,6 +192,9 @@ pub fn bindings(ix: &Index<'_>) -> String {
                 o.set("type", Json::str(p.ty.to_string()));
             }
             o.set("publish", Json::Bool(b.publish));
+            if b.module.visibility == Visibility::Internal {
+                o.set("internal", Json::Bool(true));
+            }
             o
         })
         .collect();

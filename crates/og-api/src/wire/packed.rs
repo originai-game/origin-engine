@@ -109,7 +109,7 @@ impl<'a> PackedField<'a> {
             FieldType::F32 => Ok(f64::from(self.f32_at(0)?)),
             FieldType::F64 => self.f64_at(0),
             FieldType::I32 => Ok(f64::from(self.i32_at(0)?)),
-            FieldType::U32 => Ok(f64::from(self.u32_at(0)?)),
+            FieldType::U32 | FieldType::Enum => Ok(f64::from(self.u32_at(0)?)),
             FieldType::U64 => Ok(self.u64_at(0)? as f64),
             FieldType::I64 => {
                 let b: [u8; 8] = self
@@ -169,7 +169,7 @@ impl FromPackedValue for u32 {
     #[inline]
     fn from_packed(f: PackedField<'_>) -> Result<Self, String> {
         match f.ty {
-            FieldType::U32 => f.u32_at(0),
+            FieldType::U32 | FieldType::Enum => f.u32_at(0),
             FieldType::I32 => Ok(f.i32_at(0)? as u32),
             FieldType::U64 => Ok(f.u64_at(0)? as u32),
             _ => Ok(f.number_f64()? as u32),
@@ -182,7 +182,7 @@ impl FromPackedValue for i32 {
     fn from_packed(f: PackedField<'_>) -> Result<Self, String> {
         match f.ty {
             FieldType::I32 => f.i32_at(0),
-            FieldType::U32 => Ok(f.u32_at(0)? as i32),
+            FieldType::U32 | FieldType::Enum => Ok(f.u32_at(0)? as i32),
             _ => Ok(f.number_f64()? as i32),
         }
     }
@@ -193,7 +193,7 @@ impl FromPackedValue for u64 {
     fn from_packed(f: PackedField<'_>) -> Result<Self, String> {
         match f.ty {
             FieldType::U64 => f.u64_at(0),
-            FieldType::U32 => Ok(u64::from(f.u32_at(0)?)),
+            FieldType::U32 | FieldType::Enum => Ok(u64::from(f.u32_at(0)?)),
             _ => Ok(f.number_f64()? as u64),
         }
     }
@@ -216,7 +216,7 @@ impl FromPackedValue for String {
                 .map(|e| e.to_text())
                 .unwrap_or_default());
         }
-        if f.ty == FieldType::U32 && !f.variants.is_empty() {
+        if matches!(f.ty, FieldType::U32 | FieldType::Enum) && !f.variants.is_empty() {
             let i = f.u32_at(0)? as usize;
             if let Some(name) = f.variants.get(i) {
                 return Ok(name.clone());
@@ -348,7 +348,7 @@ pub fn packed_to_wire_value(f: PackedField<'_>) -> Result<WireValue, String> {
         FieldType::F32 => Ok(WireValue::Number(f64::from(f.f32_at(0)?))),
         FieldType::F64 => Ok(WireValue::Number(f.f64_at(0)?)),
         FieldType::I32 => Ok(WireValue::Number(f64::from(f.i32_at(0)?))),
-        FieldType::U32 => {
+        FieldType::U32 | FieldType::Enum => {
             let v = f.u32_at(0)?;
             if let Some(name) = f.variants.get(v as usize) {
                 Ok(WireValue::String(name.clone()))

@@ -26,6 +26,7 @@ interface Call {
   readonly kind: "fn" | "method" | "prop";
   readonly path: string;
   readonly symbol: string;
+  readonly internal?: boolean;
 }
 
 // A schema token is the runtime token, not a separate declaration or adapter.
@@ -127,6 +128,7 @@ test("every function, method and property the IDL declares exists on the runtime
   expect(calls.length).toBeGreaterThan(200);
   const missing: string[] = [];
   for (const call of calls) {
+    if (call.internal) continue;
     const where = resolve(call, byType);
     if (typeof where === "string") {
       missing.push(`${call.path}: ${where}`);
@@ -169,6 +171,7 @@ const UNDECLARED: Readonly<Record<string, string>> = {
   // (`og.render.text(world, …)` sends `world.id`); a game has no use for it
   // and no call takes it, so documenting it would invite one.
   "World.id": "the runtime's own plumbing: the engine id its free functions hand the host",
+  "exports.OgError": "structured runtime contract-violation Error subclass exported by @origingame/engine",
 };
 
 interface CatalogFn {

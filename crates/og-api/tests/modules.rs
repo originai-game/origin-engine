@@ -31,8 +31,8 @@ fn idl_schema(decl: &RecordDecl) -> Schema {
                         "Entity" | "Geometry" | "Material" | "Asset" | "Sound"
                         | "SkeletonAsset" | "ClipAsset" | "GraphAsset" | "FlipbookSheet"
                         | "Tween" | "TilemapAsset" | "Rig2D" | "InstanceSet" => FieldType::U64,
-                        // Event text: og-anim's marker names are str64.
-                        "String" => FieldType::Str(64),
+                        // Event text: og-anim's marker names and bone names are str64.
+                        "String" | "str" => FieldType::Str(64),
                         other => panic!(
                             "{}.{}: column {other} has no storage type here",
                             decl.schema, f.name
