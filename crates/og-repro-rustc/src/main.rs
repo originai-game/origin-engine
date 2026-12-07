@@ -154,7 +154,7 @@ fn reproducible(args: &mut Vec<OsString>, remaps: &std::ffi::OsStr) {
     ]
     .join("\n");
     // FNV-1a: stable across hosts and toolchains, unlike std's hashers.
-    let hash = og_core::hash::hash_bytes(identity.as_bytes());
+    let hash = fnv1a_64(identity.as_bytes());
     let metadata = format!("metadata={hash:016x}");
     let mut i = 1;
     while i < args.len() {
@@ -171,6 +171,17 @@ fn reproducible(args: &mut Vec<OsString>, remaps: &std::ffi::OsStr) {
     for remap in remaps.to_string_lossy().lines().filter(|l| !l.is_empty()) {
         args.push(format!("--remap-path-prefix={remap}").into());
     }
+}
+
+/// 64-bit FNV-1a hash (matches `og_core::hash::hash_bytes` bit for bit without
+/// pulling `og-core` into this release-only rustc wrapper).
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
 }
 
 #[cfg(test)]

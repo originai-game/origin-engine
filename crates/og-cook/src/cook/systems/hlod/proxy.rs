@@ -301,7 +301,7 @@ impl<'a> Shared<'a> {
                 }
             })
             .collect();
-        if !mikktspace::generate_tangents(&mut model::Tangents { v: &mut corners }) {
+        if !model::generate_tangents(&mut corners) {
             return Err("its page has no MikkTSpace tangent frame".into());
         }
         let flat: Vec<u32> = (0..corners.len() as u32).collect();

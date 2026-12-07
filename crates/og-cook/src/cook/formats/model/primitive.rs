@@ -49,33 +49,69 @@ fn unorm16(v: f32, lo: f32, scale: f32) -> u16 {
     }
 }
 
-pub(crate) struct Tangents<'a> {
-    pub(crate) v: &'a mut [FVertex],
-}
-
-impl mikktspace::Geometry for Tangents<'_> {
-    fn num_faces(&self) -> usize {
-        self.v.len() / 3
+/// Generates MikkTSpace tangent frames for flat triangle corners via
+/// `og_shape::tools::mikk::tangents` (deterministic f64 MikkTSpace without the
+/// `mikktspace` / `glam 0.15` dependency).
+pub(crate) fn generate_tangents(v: &mut [FVertex]) -> bool {
+    if v.is_empty() || !v.len().is_multiple_of(3) {
+        return false;
     }
-    fn num_vertices_of_face(&self, _: usize) -> usize {
-        3
+    let faces = v.len() / 3;
+    let mut positions = Vec::with_capacity(faces);
+    let mut normals = Vec::with_capacity(faces);
+    let mut uvs = Vec::with_capacity(faces);
+    for tri in v.as_chunks::<3>().0 {
+        positions.push([
+            og_core::glam::DVec3::new(
+                f64::from(tri[0].p[0]),
+                f64::from(tri[0].p[1]),
+                f64::from(tri[0].p[2]),
+            ),
+            og_core::glam::DVec3::new(
+                f64::from(tri[1].p[0]),
+                f64::from(tri[1].p[1]),
+                f64::from(tri[1].p[2]),
+            ),
+            og_core::glam::DVec3::new(
+                f64::from(tri[2].p[0]),
+                f64::from(tri[2].p[1]),
+                f64::from(tri[2].p[2]),
+            ),
+        ]);
+        normals.push([
+            og_core::glam::DVec3::new(
+                f64::from(tri[0].n[0]),
+                f64::from(tri[0].n[1]),
+                f64::from(tri[0].n[2]),
+            ),
+            og_core::glam::DVec3::new(
+                f64::from(tri[1].n[0]),
+                f64::from(tri[1].n[1]),
+                f64::from(tri[1].n[2]),
+            ),
+            og_core::glam::DVec3::new(
+                f64::from(tri[2].n[0]),
+                f64::from(tri[2].n[1]),
+                f64::from(tri[2].n[2]),
+            ),
+        ]);
+        // glTF's uvs run down the image, its normal maps' green up it: MikkTSpace
+        // sees v flipped so the bitangent (cross(normal, tangent) * w) points up
+        // the image, as exporters' tangents and the renderer's generated ones do.
+        uvs.push([
+            og_core::glam::DVec2::new(f64::from(tri[0].uv[0]), f64::from(1.0 - tri[0].uv[1])),
+            og_core::glam::DVec2::new(f64::from(tri[1].uv[0]), f64::from(1.0 - tri[1].uv[1])),
+            og_core::glam::DVec2::new(f64::from(tri[2].uv[0]), f64::from(1.0 - tri[2].uv[1])),
+        ]);
     }
-    fn position(&self, f: usize, i: usize) -> [f32; 3] {
-        self.v[f * 3 + i].p
+    let out = og_shape::tools::mikk::tangents(&positions, &normals, &uvs);
+    for (f, tri) in v.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+        for i in 0..3 {
+            let (t, w) = out[f][i];
+            tri[i].t = [t.x as f32, t.y as f32, t.z as f32, w as f32];
+        }
     }
-    fn normal(&self, f: usize, i: usize) -> [f32; 3] {
-        self.v[f * 3 + i].n
-    }
-    // glTF's uvs run down the image, its normal maps' green up it: MikkTSpace
-    // sees v flipped so the bitangent (cross(normal, tangent) × w) points up
-    // the image, as exporters' tangents and the renderer's generated ones do.
-    fn tex_coord(&self, f: usize, i: usize) -> [f32; 2] {
-        let [u, v] = self.v[f * 3 + i].uv;
-        [u, 1.0 - v]
-    }
-    fn set_tangent_encoded(&mut self, t: [f32; 4], f: usize, i: usize) {
-        self.v[f * 3 + i].t = t;
-    }
+    true
 }
 
 /// Welds identical vertices; `sources` (the source vertex of each input
@@ -889,8 +925,8 @@ pub(crate) fn cook_primitive(
                 tri.iter_mut().for_each(|v| v.n = n);
             }
         }
-        if generate_tangents && !mikktspace::generate_tangents(&mut Tangents { v: &mut corners }) {
-            return Err("mikktspace could not generate tangents".into());
+        if generate_tangents && !self::generate_tangents(&mut corners) {
+            return Err("MikkTSpace could not generate tangents".into());
         }
         let flat: Vec<u32> = (0..corners.len() as u32).collect();
         sources = indices.iter().map(|&i| sources[i as usize]).collect();
@@ -1541,4 +1577,49 @@ pub(crate) fn cook_primitive(
         hull,
         collider_mesh,
     }))
+}
+
+#[cfg(test)]
+mod tangent_tests {
+    use super::*;
+
+    fn mk(p: [f32; 3], uv: [f32; 2]) -> FVertex {
+        FVertex {
+            p,
+            n: [0.0, 0.0, 1.0],
+            uv,
+            c: [1.0; 4],
+            t: [0.0; 4],
+            key: [0; 2],
+        }
+    }
+
+    #[test]
+    fn generate_tangents_produces_orthogonal_frame_and_handedness_sign() {
+        // With glTF v-flip (`1 - v`), increasing +x maps to +u and +y maps to +v
+        // when uv.y decreases as y increases (standard right-handed +Z normal).
+        let mut right = [
+            mk([0.0, 0.0, 0.0], [0.0, 1.0]),
+            mk([1.0, 0.0, 0.0], [1.0, 1.0]),
+            mk([0.0, 1.0, 0.0], [0.0, 0.0]),
+        ];
+        assert!(generate_tangents(&mut right));
+        for v in &right {
+            assert!((v.t[0] - 1.0).abs() < 1e-5, "tangent={:?}", v.t);
+            assert!(v.t[1].abs() < 1e-5 && v.t[2].abs() < 1e-5);
+            assert_eq!(v.t[3], 1.0);
+        }
+
+        // Mirrored UV (flipping u) must invert handedness sign to -1.0.
+        let mut mirrored = [
+            mk([0.0, 0.0, 0.0], [1.0, 1.0]),
+            mk([1.0, 0.0, 0.0], [0.0, 1.0]),
+            mk([0.0, 1.0, 0.0], [1.0, 0.0]),
+        ];
+        assert!(generate_tangents(&mut mirrored));
+        for v in &mirrored {
+            assert!((v.t[0] + 1.0).abs() < 1e-5, "tangent={:?}", v.t);
+            assert_eq!(v.t[3], -1.0);
+        }
+    }
 }

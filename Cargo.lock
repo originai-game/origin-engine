@@ -2464,15 +2464,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a86d3146ed3995b5913c414f6664344b9617457320782e64f0bb44afd49d74"
 
 [[package]]
-name = "mikktspace"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d0b56b403871a8f992ca626d52cc0a690d4841baea8955dc4af6304ac62f8b0"
-dependencies = [
- "glam 0.15.2",
-]
-
-[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3333,7 +3324,6 @@ dependencies = [
  "og-core",
  "og-ecs",
  "og-lanes",
- "og-render",
  "pollster",
  "serde",
  "serde_json",
@@ -3557,7 +3547,6 @@ dependencies = [
  "blake3",
  "bytemuck",
  "draco-core",
- "fdsm",
  "glam 0.34.1",
  "gltf",
  "hound",
@@ -3566,10 +3555,8 @@ dependencies = [
  "image",
  "libm",
  "meshopt",
- "mikktspace",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "naga",
- "nalgebra 0.34.2",
  "og-ai",
  "og-anim",
  "og-api",
@@ -3580,7 +3567,6 @@ dependencies = [
  "og-bundle",
  "og-conform",
  "og-core",
- "og-css",
  "og-draw",
  "og-generation",
  "og-i18n",
@@ -3615,7 +3601,6 @@ dependencies = [
  "serde",
  "serde_json",
  "skera",
- "skrifa 0.44.0",
  "symphonia",
  "tempfile",
  "ttf-parser",
@@ -3757,7 +3742,6 @@ dependencies = [
  "og-render",
  "og-runtime",
  "og-shared",
- "pollster",
  "serde_json",
 ]
 
@@ -3903,7 +3887,7 @@ dependencies = [
 name = "og-probe"
 version = "0.1.1"
 dependencies = [
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "og-api",
  "og-core",
  "og-ecs",
@@ -3931,7 +3915,7 @@ dependencies = [
  "libc",
  "log",
  "mach2",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "naga",
  "objc2 0.6.5",
  "objc2-core-foundation",
@@ -3975,9 +3959,6 @@ dependencies = [
 [[package]]
 name = "og-repro-rustc"
 version = "0.1.1"
-dependencies = [
- "og-core",
-]
 
 [[package]]
 name = "og-runtime"
@@ -3986,7 +3967,7 @@ dependencies = [
  "bincode",
  "glam 0.34.1",
  "image",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "og-ai",
  "og-anim",
  "og-api",

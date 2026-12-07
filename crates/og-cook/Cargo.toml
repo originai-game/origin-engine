@@ -13,7 +13,7 @@ default = ["cook", "basis", "transcode"]
 # og-render (og-bundle's `transcode`).
 transcode = ["og-bundle/transcode"]
 # The cook itself (native only): importers, encoders, the incremental manifest.
-cook = ["og-bundle/source", "og-bundle/basis", "dep:og-author", "dep:og-conform", "dep:basis-universal", "dep:og-net", "og-core/source", "og-anim/source", "og-render-data/bake", "dep:og-generation", "dep:og-api", "dep:og-idl", "dep:og-worldgen", "dep:og-audio", "dep:resvg", "dep:blake3", "dep:og-story", "dep:og-i18n", "og-ai/bake", "og-ai/source", "dep:gltf", "og-render-data/gltf", "dep:image", "dep:draco-core", "dep:meshopt", "dep:mikktspace", "dep:fdsm", "dep:ttf-parser", "dep:skera", "dep:read-fonts", "dep:icu_locale", "dep:icu_properties", "dep:skrifa", "dep:hound", "dep:symphonia", "dep:opus-pure", "dep:ruzstd", "dep:serde", "dep:serde_json", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_parser", "dep:oxc_span", "dep:nalgebra", "dep:og-ui", "dep:og-text", "dep:og-css", "dep:naga", "dep:og-records", "og-timeline/import", "dep:og-shape", "dep:og-interop", "dep:og-video", "dep:libm", "dep:og-bake", "dep:oxc_codegen", "dep:oxc_semantic", "dep:oxc_transformer", "dep:rquickjs", "dep:tempfile"]
+cook = ["og-bundle/source", "og-bundle/basis", "dep:og-author", "dep:og-conform", "dep:basis-universal", "dep:og-net", "og-core/source", "og-anim/source", "og-render-data/bake", "dep:og-generation", "dep:og-api", "dep:og-idl", "dep:og-worldgen", "dep:og-audio", "dep:resvg", "dep:blake3", "dep:og-story", "dep:og-i18n", "og-ai/bake", "og-ai/source", "dep:gltf", "og-render-data/gltf", "dep:image", "dep:draco-core", "dep:meshopt", "dep:ttf-parser", "dep:skera", "dep:read-fonts", "dep:icu_locale", "dep:icu_properties", "dep:hound", "dep:symphonia", "dep:opus-pure", "dep:ruzstd", "dep:serde", "dep:serde_json", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_parser", "dep:oxc_span", "dep:og-ui", "dep:og-text", "dep:naga", "dep:og-records", "og-timeline/import", "dep:og-shape", "dep:og-interop", "dep:og-video", "dep:libm", "dep:og-bake", "dep:oxc_codegen", "dep:oxc_semantic", "dep:oxc_transformer", "dep:rquickjs", "dep:tempfile"]
 # Built-in Basis Universal texture encoder.
 basis = ["og-bundle/basis", "dep:basis-universal", "dep:ruzstd"]
 
@@ -50,9 +50,6 @@ og-audio = { path = "../og-audio", default-features = false, optional = true }
 og-ui = { path = "../og-ui", optional = true, features = ["source"] }
 # Font files and their glyphs.
 og-text = { path = "../og-text", default-features = false, optional = true }
-# What og-ui's theme generator (scripts/theme_codegen.rs) reads tokens with:
-# a development cook writes the default style from a checkout's tokens.
-og-css = { path = "../og-css", optional = true }
 og-tilemap = { path = "../og-tilemap" }
 # `model { collider true }`: each primitive's triangle-mesh collider baked
 # as the physics that loads it builds it (og-physics-data, below og-physics).
@@ -84,7 +81,7 @@ og-story = { path = "../og-story", optional = true }
 og-i18n = { path = "../og-i18n", optional = true }
 glam = { workspace = true }
 bytemuck = { workspace = true }
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 basis-universal = { version = "0.3.1", optional = true }
 ruzstd = { version = "0.9.1", optional = true }
 gltf = { workspace = true, optional = true }
@@ -96,16 +93,11 @@ image = { workspace = true, optional = true, features = ["exr", "hdr", "webp", "
 # compatible with Google's (draco 1.5.7); no `unsafe`. The cook only.
 draco-core = { version = "2.3.3", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"], optional = true }
 meshopt = { version = "0.6.2", optional = true }
-mikktspace = { version = "0.3.0", default-features = false, features = ["glam"], optional = true }
-fdsm = { version = "0.8.0", optional = true }
 ttf-parser = { version = "0.25.1", optional = true }
 skera = { version = "0.10", optional = true }
 read-fonts = { version = "0.47", optional = true }
 icu_locale = { version = "2.4", default-features = false, features = ["compiled_data"], optional = true }
 icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"], optional = true }
-# COLR v0 and v1 paint graphs of `font { color true }` (painted by og-ui's colr.rs),
-# the version og-ui paints with.
-skrifa = { version = "=0.44.0", default-features = false, features = ["libm"], optional = true }
 hound = { version = "3.5.1", optional = true }
 # Compressed sound sources (MP3, Ogg Vorbis, FLAC) decode to PCM at cook
 # time, pure Rust; the cook only, never the runtime or the wasm.
@@ -128,7 +120,6 @@ oxc_semantic = { version = "=0.157.0", optional = true }
 oxc_transformer = { version = "=0.157.0", optional = true }
 # An isolated ECMAScript realm, with no OS or network bindings, for cook generators.
 rquickjs = { version = "=0.14.0", features = ["loader"], optional = true }
-nalgebra = { version = "0.34.1", optional = true }
 # The cook compiles material shaders for every back end (WGSL in; SPIR-V
 # and MSL out), as wgpu would at load.
 naga = { version = "31.0", optional = true, features = ["wgsl-in", "msl-out", "spv-out", "hlsl-out"] }

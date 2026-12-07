@@ -236,9 +236,7 @@ pub(super) fn bake(
         .iter()
         .map(|&i| output[i as usize])
         .collect();
-    if !reuse_tangents
-        && !mikktspace::generate_tangents(&mut super::primitive::Tangents { v: &mut output })
-    {
+    if !reuse_tangents && !super::primitive::generate_tangents(&mut output) {
         return Err("LOD atlas has no valid MikkTSpace tangent frame".into());
     }
     let indices: Vec<_> = (0..output.len() as u32).collect();

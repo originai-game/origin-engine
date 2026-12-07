@@ -8,4 +8,3 @@ publish = false
 description = "Release-only rustc wrapper for host-independent wasm crate identities and paths"
 
 [dependencies]
-og-core = { path = "../og-core" }

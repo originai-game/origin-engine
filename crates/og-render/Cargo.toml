@@ -47,7 +47,7 @@ log = { workspace = true }
 # image rows.
 fdeflate = "0.3.7"
 # `png_best` (capture.rs), the references' encoder: zlib's level 9.
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 gltf = { workspace = true, optional = true }
 
 [dev-dependencies]
