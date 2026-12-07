@@ -572,6 +572,7 @@ pub fn og_i18n_load(world: u32, path: String) -> Result<crate::host::wire::Local
             s.l.catalog.insert(table);
         });
         apply(&eng)?;
+        crate::bind::modules::sync_frame_header_revs(world);
         Ok(info(world))
     })()
 }
@@ -583,6 +584,7 @@ pub fn og_i18n_set_locale(world: u32, locale: String) -> crate::host::wire::Loca
     {
         note(world, format!("og.i18n.setLocale: {e}"));
     }
+    crate::bind::modules::sync_frame_header_revs(world);
     info(world)
 }
 

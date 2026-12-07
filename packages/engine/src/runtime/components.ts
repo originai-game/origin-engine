@@ -65,8 +65,14 @@ export function componentRecord(engine: number, name: string): ComponentRecord |
     fields.length <= 64 &&
     fields.every((f) => f.kind !== "ease" && f.name !== "__proto__") &&
     size <= SCRATCH_LEN;
+  const byOffset = [...fields].sort((a, b) => a.offset - b.offset);
   const record = read
-    ? { id, epoch, fields, byName: new Map(fields.map((field, index) => [field.name, { index, field }])) }
+    ? {
+        id,
+        epoch,
+        fields,
+        byName: new Map(byOffset.map((field, index) => [field.name, { index, field }])),
+      }
     : null;
   byName.set(name, record);
   return record;

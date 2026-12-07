@@ -145,6 +145,7 @@ impl EffectSource {
                     when: None,
                     amount: None,
                     stretch: None,
+                    color_source: None,
                     kind: VfxKind::Emitter {
                         id: String::new(),
                         seed: 0,

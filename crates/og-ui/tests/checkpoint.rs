@@ -632,6 +632,7 @@ fn effect_plays_a_composed_effects_elements_and_what_it_cues() {
         when: None,
         amount: None,
         stretch: None,
+        color_source: None,
         kind,
     };
     let emitter = |seed| VfxKind::Emitter {

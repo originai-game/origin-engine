@@ -200,7 +200,7 @@ fn apply_ui_desc(eng: &Engine, u: wire::UiDesc) -> Result<(), String> {
         UiSettings::of(&u, String::new(), (false, false)).color_filter();
     let mut st = eng.state.borrow_mut();
     st.ui_desc = u.clone();
-    st.ui_answers = UiAnswers::default();
+    st.ui_answers.invalidate_cached();
     // i18n::apply draws a role nothing backs in the default face.
     let fontless = u.font.is_none()
         && u.display_font.is_none()
@@ -227,6 +227,7 @@ fn apply_ui_desc(eng: &Engine, u: wire::UiDesc) -> Result<(), String> {
         next.invalidate_resolver();
     }
     crate::bind::i18n::apply(eng)?;
+    crate::bind::modules::sync_frame_header_revs(eng.id);
     Ok(())
 }
 

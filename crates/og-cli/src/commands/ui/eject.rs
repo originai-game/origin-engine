@@ -24,7 +24,7 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
-const BARREL: &str = "@origingame/engine/ui/components";
+const BARREL: &str = "@origingame/engine/ui/game";
 const PACKAGE_UI: &str = "@origingame/engine/ui/";
 /// The prefix a copied table's keys take.
 const PREFIX: &str = "game.";
@@ -283,40 +283,42 @@ fn exported_symbols(text: &str, source: &Path) -> Result<BTreeSet<String>, Strin
     Ok(out)
 }
 
-/// Barrel aliases in `components/index.tsx` pointing to `entry_rel`
+/// Barrel aliases in `game/index.tsx` and `controls/index.tsx` pointing to `entry_rel`
 /// (e.g. `export { Menu as DropdownMenu } from "../controls/menu"` -> `DropdownMenu => Menu`).
 fn barrel_aliases(ui: &Path, entry_rel: &str) -> std::collections::BTreeMap<String, String> {
     let mut map = std::collections::BTreeMap::new();
-    let index = ui.join("components/index.tsx");
-    let Ok(text) = std::fs::read_to_string(&index) else {
-        return map;
-    };
-    let comp_dir = ui.join("components");
-    for line in text.lines() {
-        let t = line.trim();
-        let Some(rest) = t.strip_prefix("export {") else {
+    for barrel in ["game", "controls"] {
+        let index = ui.join(format!("{barrel}/index.tsx"));
+        let Ok(text) = std::fs::read_to_string(&index) else {
             continue;
         };
-        let Some((names, tail)) = rest.split_once('}') else {
-            continue;
-        };
-        let Some(from) = tail.trim().strip_prefix("from ").and_then(|s| {
-            let q = s.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-            s[1..].split(q).next()
-        }) else {
-            continue;
-        };
-        let resolved = normalize(&comp_dir.join(from));
-        let Ok(rel) = resolved.strip_prefix(ui) else {
-            continue;
-        };
-        if slash(rel) != entry_rel {
-            continue;
-        }
-        for item in names.split(',') {
-            let item = item.trim().trim_start_matches("type ").trim();
-            if let Some((orig, alias)) = item.split_once(" as ") {
-                map.insert(alias.trim().to_string(), orig.trim().to_string());
+        let comp_dir = ui.join(barrel);
+        for line in text.lines() {
+            let t = line.trim();
+            let Some(rest) = t.strip_prefix("export {") else {
+                continue;
+            };
+            let Some((names, tail)) = rest.split_once('}') else {
+                continue;
+            };
+            let Some(from) = tail.trim().strip_prefix("from ").and_then(|s| {
+                let q = s.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+                s[1..].split(q).next()
+            }) else {
+                continue;
+            };
+            let resolved = normalize(&comp_dir.join(from));
+            let Ok(rel) = resolved.strip_prefix(ui) else {
+                continue;
+            };
+            if slash(rel) != entry_rel {
+                continue;
+            }
+            for item in names.split(',') {
+                let item = item.trim().trim_start_matches("type ").trim();
+                if let Some((orig, alias)) = item.split_once(" as ") {
+                    map.insert(alias.trim().to_string(), orig.trim().to_string());
+                }
             }
         }
     }

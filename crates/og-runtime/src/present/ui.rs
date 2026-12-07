@@ -814,6 +814,14 @@ pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
     match crate::engine::engine(world) {
         // A world: the TS renderer's ops and the game's stores.
         Ok(eng) => {
+            // Drain any queued TickCommandBuffer ops first so synchronous UI patches
+            // never overtake buffered CMD_UI_PATCH_SLICE ops in FIFO order.
+            if let Err(err) = crate::data_plane::command_buffer::flush_commands_inner(world) {
+                return og_api::wire::encode_value(&og_api::wire::UiPatchReply {
+                    refusal: err.to_string(),
+                    ..Default::default()
+                });
+            }
             // Before the first tick og.ui.begin has recorded no frame: a
             // mount's batches resolve and measure on the surface as it is
             // now, in its unit, never on an empty frame.

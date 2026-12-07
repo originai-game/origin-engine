@@ -18,6 +18,7 @@ import {
   FH_UI_FLAGS,
   FH_VIEWPORT_REV,
   FRAME_FLAG_COMMANDS_ENABLED,
+  FRAME_FLAG_IN_SYSTEM,
   FRAME_HEADER_MAGIC_VERSION,
 } from "./frame-header.ts";
 import { words } from "./host.ts";
@@ -335,7 +336,8 @@ export function encodePatchOpSlice(ops: readonly UiOp[]): Uint8Array | null {
 export function pushUiPatchToCommandBuffer(ops: readonly UiOp[]): boolean {
   if (ops.length === 0 || !isFrameHeaderActive()) return false;
   const w = words();
-  if ((w[FH_FLAGS]! & FRAME_FLAG_COMMANDS_ENABLED) === 0) return false;
+  const mask = FRAME_FLAG_COMMANDS_ENABLED | FRAME_FLAG_IN_SYSTEM;
+  if ((w[FH_FLAGS]! & mask) !== mask) return false;
   const encoded = encodePatchOpSlice(ops);
   if (!encoded) return false;
   const payloadLen = 4 + encoded.byteLength;

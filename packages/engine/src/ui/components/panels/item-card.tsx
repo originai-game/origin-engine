@@ -158,7 +158,16 @@ export function ItemCard(props: ItemCardProps) {
 }
 
 /** A change against what is equipped: a triangle and the figure, in the better green going up, the worse red going down; no trend is plain muted type. */
-export function ItemDelta(props: { text: string; trend: string; size?: "lead" | undefined; class?: string | undefined }): UiChild {
+export function ItemDelta(props: {
+  /** Formatted change string (e.g. "+4" or "−5%"). */
+  text: string;
+  /** Direction of the change: "up", "down", or "none". */
+  trend: string;
+  /** Optional size preset ("lead" for the headline stat row). */
+  size?: "lead" | undefined;
+  /** Caller classes applied to the wrapper. */
+  class?: string | undefined;
+}): UiChild {
   const up = () => props.trend === "up";
   const down = () => props.trend === "down";
   return (

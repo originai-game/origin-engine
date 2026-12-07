@@ -87,6 +87,46 @@ mod tests {
     }
 
     #[test]
+    fn explicit_swing_id_is_preserved_with_auto_swing() {
+        let mut swings = Swings::default();
+        let hurts = vec![Hurt {
+            entity: 100,
+            owner: 10,
+            team: 2,
+            solid: Shape::Sphere { radius: 0.5 }
+                .place(&Pose::new(Vec3::new(0.0, 0.0, 0.0), Quat::IDENTITY)),
+        }];
+        let mut vol = Volume {
+            entity: 1,
+            owner: 42,
+            team: 1,
+            swing: 1,
+            active: false,
+            auto_swing: true,
+            shape: Shape::Sphere { radius: 0.5 },
+            from: None,
+            to: Pose::new(Vec3::new(0.0, 0.0, 0.0), Quat::IDENTITY),
+            colliders: 0,
+        };
+        assert!(swings.step(&[vol], &hurts, &NoColliders).is_empty());
+
+        // Transitioning false -> true with an explicit non-zero swing preserves `Hit.swing == 1`.
+        vol.active = true;
+        let hits1 = swings.step(&[vol], &hurts, &NoColliders);
+        assert_eq!(hits1.len(), 1);
+        assert_eq!(hits1[0].swing, 1);
+
+        // Staying on swing 1 must not double-hit.
+        assert!(swings.step(&[vol], &hurts, &NoColliders).is_empty());
+
+        // Advancing explicit swing to 2 strikes again with `Hit.swing == 2`.
+        vol.swing = 2;
+        let hits2 = swings.step(&[vol], &hurts, &NoColliders);
+        assert_eq!(hits2.len(), 1);
+        assert_eq!(hits2[0].swing, 2);
+    }
+
+    #[test]
     fn projectile_sweep_and_aoe_query_and_candidates_limit() {
         let hurts = vec![
             Hurt {

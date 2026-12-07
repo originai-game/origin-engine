@@ -34,6 +34,7 @@ interface WorkerSlot {
   ready: boolean;
   busy: boolean;
   exiting: boolean;
+  stderrTail: string;
 }
 
 interface QueuedClient {
@@ -70,6 +71,7 @@ export function startSessionPool(socketPath: string, build: string, workersSpec?
     slot.ready = false;
     slot.busy = false;
     slot.exiting = false;
+    slot.stderrTail = "";
     const child = spawn(process.execPath, [workerScript, sock, build], {
       stdio: ["ignore", "ignore", "pipe"],
       env: process.env,
@@ -81,6 +83,8 @@ export function startSessionPool(socketPath: string, build: string, workersSpec?
       if (text.includes("og session worker: ready at ")) {
         slot.ready = true;
         drainQueue();
+      } else {
+        slot.stderrTail = (slot.stderrTail + text).slice(-4096);
       }
     });
     child.on("exit", () => {
@@ -103,6 +107,7 @@ export function startSessionPool(socketPath: string, build: string, workersSpec?
       ready: false,
       busy: false,
       exiting: false,
+      stderrTail: "",
     };
     slots.push(slot);
     spawnSlot(slot);
@@ -114,7 +119,9 @@ export function startSessionPool(socketPath: string, build: string, workersSpec?
   const dispatchToWorker = (slot: WorkerSlot, client: QueuedClient) => {
     if (client.aborted || client.socket.destroyed) return;
     slot.busy = true;
+    slot.stderrTail = "";
     idleSince = performance.now();
+    let sawExit = false;
     const upstream = createConnection(slot.socketPath, () => {
       upstream.write(client.rawLine + "\n");
     });
@@ -124,9 +131,20 @@ export function startSessionPool(socketPath: string, build: string, workersSpec?
       drainQueue();
     };
     upstream.on("data", (chunk) => {
+      const text = typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
+      if (text.includes('"event":"exit"') || text.includes('"event":"rejected"') || text.includes('"event":"busy"')) {
+        sawExit = true;
+      }
       if (!client.socket.destroyed) client.socket.write(chunk);
     });
     upstream.on("end", () => {
+      if (!sawExit && !client.socket.destroyed && slot.stderrTail.trim().length > 0) {
+        const event: SessionEvent = {
+          event: "stderr",
+          text: `og session pool: worker ${slot.id} crashed:\n${slot.stderrTail}\n`,
+        };
+        client.socket.write(JSON.stringify(event) + "\n");
+      }
       if (!client.socket.destroyed) client.socket.end();
       finish();
     });

@@ -13,5 +13,6 @@ export default file.strings({
     "shell.textScale": "Text size", "shell.textScale.about": "Scales menus and captions.",
     "shell.reducedMotion": "Reduce motion", "shell.reducedMotion.about": "Shortens non-essential motion.",
     "shell.language": "Language", "shell.language.about": "Menu and text language.",
+    "shell.tip": "Change this tip in content/strings.",
   },
 });

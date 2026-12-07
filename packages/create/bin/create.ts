@@ -117,7 +117,13 @@ export function words(text: string): string[] {
 /** Only an explicitly named visual style suggests a preset; genre never chooses art direction. */
 export function pickStyle(premise: string, styles: readonly Style[], profile: Profile = "3d", view?: string): { style: Style; score: number } | null {
   const names: readonly [string, RegExp][] = [
+    ["retro-handheld", /\bretro[- ]handheld\b|\bhandheld\b|\bgameboy\b|\bgb[- ]?style\b|复古掌机|掌机像素/i],
     ["pixel", /\bpixel(?:[- ]art)?\b|\b(?:8|16)[- ]?bit\b|像素/i],
+    ["ink-comic", /\bink[- ]comic\b|\bgraphic[- ]novel\b|\bhalftone\b|墨线漫画|美漫|网点漫画/i],
+    ["watercolor", /\bwatercolou?r\b|\bpainterly\b|水彩|手绘水彩/i],
+    ["cinematic", /\bcinematic\b|\banamorphic\b|电影感|影视级/i],
+    ["realistic-indoor", /\brealistic[- ]indoor\b|\bphotorealistic[- ]interior\b|写实室内/i],
+    ["realistic-outdoor", /\brealistic[- ]outdoor\b|\bphotorealistic[- ]outdoor\b|写实户外/i],
     ["anime", /\banime\b|二次元|动漫/i],
     ["cartoon", /\bcartoon\b|\bcel[- ]shad(?:ing|ed)\b|\boutlines?\b|\bcomic\b|卡通|漫画|墨线|赛璐璐/i],
     ["low-poly", /\blow[- ]poly\b|\bfaceted\b|\btoy\b|低多边形|低模|切面|玩具/i],

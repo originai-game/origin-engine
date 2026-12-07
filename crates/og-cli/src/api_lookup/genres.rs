@@ -119,6 +119,20 @@ pub fn pages(
 ) -> Result<Vec<Generated>, String> {
     let guides = guides(root)?;
     let known = known(idl, files, components, behaviors);
+    let mut recipes: BTreeMap<String, String> = BTreeMap::new();
+    if let Ok(raw) = std::fs::read_to_string(root.join("templates/ui-recipes/recipes.json"))
+        && let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw)
+        && let Some(arr) = parsed.get("recipes").and_then(|v| v.as_array())
+    {
+        for item in arr {
+            if let (Some(name), Some(file)) = (
+                item.get("name").and_then(|v| v.as_str()),
+                item.get("file").and_then(|v| v.as_str()),
+            ) {
+                recipes.insert(name.to_string(), file.to_string());
+            }
+        }
+    }
     let mut groups: BTreeMap<&str, Vec<(&str, String)>> = BTreeMap::new();
     for (name, body) in components {
         if let Some(group) = group(body).filter(|g| *g != "controls") {
@@ -174,16 +188,24 @@ pub fn pages(
             }
         }
         body.push_str(
-            "\n**UI components**\n\nWhat its screens usually show, each from `import { Name } from \"@origingame/engine/ui/components\"`; `og add ui <Name>` copies one into the game, the game's own to change.\n\n",
+            "\n**UI components**\n\nWhat its screens usually show, each from `import { Name } from \"@origingame/engine/ui/game\"` (or `@origingame/engine/ui/controls`); `og add ui <Name>` copies one into the game, the game's own to change.\n\n",
         );
         for name in strings(&guide["ui"], "ui")? {
-            let (kind, summary) = known
+            if let Some((kind, summary)) = known
                 .get(name)
                 .filter(|(kind, _)| matches!(kind.as_str(), "component" | "control"))
-                .ok_or(format!(
+            {
+                let _ = writeln!(body, "- `{name}` ({kind}) — {summary}");
+            } else if let Some(file) = recipes.get(name) {
+                let _ = writeln!(
+                    body,
+                    "- `{name}` (recipe) — Genre UI recipe (`templates/ui-recipes/{file}`); install with `og add ui {name}`."
+                );
+            } else {
+                return Err(format!(
                     "genre catalogue: {id} names the UI component `{name}`, which the engine does not have"
-                ))?;
-            let _ = writeln!(body, "- `{name}` ({kind}) — {summary}");
+                ));
+            }
         }
         let _ = write!(
             body,

@@ -26,7 +26,7 @@ pub(crate) use ui_config::{LoadedLayout, LoadedStyle, UiSettings, configure_proj
 pub use ui_config::{og_load_layout, og_load_style, og_ui_configure};
 mod ui_desc;
 mod ui_frame;
-pub(crate) use ui_desc::{UiAnswers, srgb8};
+pub(crate) use ui_desc::{UiAnswers, srgb8, sync_frame_header_revs};
 pub use ui_desc::{
     og_ui_frame_cursor, og_ui_frame_direction, og_ui_frame_layout, og_ui_frame_pointer,
     og_ui_frame_theme, og_ui_frame_viewport, og_ui_has_icon, og_ui_layout, og_ui_node_rect,

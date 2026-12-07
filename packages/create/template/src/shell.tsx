@@ -2,29 +2,29 @@
 import { og, type Texture, type World } from "@origingame/engine";
 import { Show, Text, View, formatDuration, mount, packClass, t, useResource, useStore, type UiChild } from "@origingame/engine/ui";
 import { Button, Dialog, HudDock, HudStage, MenuEntry, MenuList, ScreenFooter, ScreenHold, ScreenStage } from "@origingame/engine/ui/controls";
-import { SettingsPanel, Wordmark } from "@origingame/engine/ui/game";
+import { LoadingPanel, SettingsPanel, Wordmark } from "@origingame/engine/ui/game";
 import { shellConfig } from "./shell-config.ts";
-import { ShellCmd, applySettings, defaultSettings, sendShell, shellReset, shellStores } from "./shell-state.ts";
+import { applySettings, defaultSettings, sendShell, shellReset, shellStores } from "./shell-state.ts";
 import screenRoutes from "./shell-routes.tsx";
 import "./shell-locales.ts";
 
 export function mountShell(world: World, playingHud?: () => UiChild, playingTouch?: () => UiChild) {
   const stores = shellStores(world); shellReset(world);
   mount(world, () => <Show when={useStore(stores.stack)().at(-1) === "playing"}><HudStage touch={playingTouch}>
-    <HudDock slot="pause" fallbackZone="top-end" order={-10}><Button class="hidden pointer-coarse:flex" onPress={() => sendShell(world, ShellCmd.Pause)} label={t("shell.pause")}><Text>{t("shell.pause")}</Text></Button></HudDock>
+    <HudDock slot="pause" fallbackZone="top-end" order={-10}><Button class="hidden pointer-coarse:flex" onPress={() => sendShell(world, "pause")} label={t("shell.pause")}><Text>{t("shell.pause")}</Text></Button></HudDock>
     {playingHud?.()}
   </HudStage></Show>, {}, { layer: "hud" });
   mount(world, () => {
-    const stack = useStore(stores.stack), settings = useStore(stores.settings), art = useStore(stores.art), confirm = useStore(stores.confirm);
+    const stack = useStore(stores.stack), settings = useStore(stores.settings), art = useStore(stores.art), confirm = useStore(stores.confirm), loading = useStore(stores.loading);
     const simTime = useResource(og.Time);
     const view = () => stack().at(-1)!, open = (n: string) => stack().includes(n), layer = (n: string) => (view() === n ? "absolute inset-0" : "hidden");
     const names = shellConfig.languageNames as Record<string, string>;
     const tagOf = (label: string) => shellConfig.lang.find((l) => names[l] === label) ?? label;
-    const backdrop = () => (art().keyArt === 0 ? "scene" as const : art().keyArt as Texture), logo = () => art().logo as Texture | 0;
-    const toMenu = () => sendShell(world, ShellCmd.Menu), resume = () => sendShell(world, ShellCmd.Resume);
+    const keyArt = () => art().keyArt as Texture | 0, backdrop = () => (art().keyArt === 0 ? "scene" as const : art().keyArt as Texture), logo = () => art().logo as Texture | 0;
+    const toMenu = () => sendShell(world, "menu"), resume = () => sendShell(world, "resume");
     return <View class="absolute inset-0 overflow-hidden" focusGroup="wrap" focusMemory label={shellConfig.name}>
       <Show when={stack().includes("playing") && view() !== "playing"}><ScreenHold /></Show>
-      {Object.entries(screenRoutes).map(([name, Screen]) => <Show when={open(name)}><View class={layer(name)} modal focusGroup="stop" focusMemory onAction={{ back: () => sendShell(world, ShellCmd.Back) }}><Screen /></View></Show>)}
+      {Object.entries(screenRoutes).map(([name, Screen]) => <Show when={open(name)}><View class={layer(name)} modal focusGroup="stop" focusMemory onAction={{ back: () => sendShell(world, "back") }}><Screen /></View></Show>)}
       <Show when={open("title")}><View class={layer("title")} modal focusGroup="stop" focusMemory>
         <ScreenStage stageClass="@container/stage" screen="title" arrangement="center" keyArt={backdrop()} onPress={toMenu} onAction={{ confirm: toMenu, start: toMenu }}>
           <View class="@Layout.fill items-center justify-center gap-y-3xl">
@@ -40,10 +40,13 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
         <ScreenStage stageClass="@container/stage" screen="menu" keyArt={backdrop()} veil="side" mainClass="items-start justify-center gap-y-2xl" footer={() => <ScreenFooter hints={[{ action: "confirm", label: t("shell.select") }]} />}>
           <Wordmark name={shellConfig.name} logo={logo()} align="start" size="menu" />
           <MenuList label={shellConfig.name}>
-            <MenuEntry id="new" label={t("shell.newGame")} autofocus onPress={() => sendShell(world, ShellCmd.New)} />
-            <MenuEntry id="settings" label={t("shell.settings")} onPress={() => sendShell(world, ShellCmd.Show, "settings")} />
+            <MenuEntry id="new" label={t("shell.newGame")} autofocus onPress={() => sendShell(world, "new")} />
+            <MenuEntry id="settings" label={t("shell.settings")} onPress={() => sendShell(world, "show", "settings")} />
           </MenuList>
         </ScreenStage>
+      </View></Show>
+      <Show when={open("loading")}><View class={layer("loading")} modal focusGroup="stop" focusMemory>
+        <LoadingPanel keyArt={keyArt()} place={shellConfig.name} tip={t("shell.tip")} progress={loading().progress} ready={loading().progress >= 1} />
       </View></Show>
       <Show when={open("paused")}><View class={layer("paused")} modal focusGroup="stop" focusMemory>
         <ScreenStage stageClass="@container/stage" screen="paused" veil="side" mainClass="items-start justify-center gap-y-xl" onAction={{ back: resume, start: resume }}
@@ -54,7 +57,7 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
           </View>
           <MenuList wrap label={t("shell.paused")}>
             <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={resume} />
-            <MenuEntry id="settings" label={t("shell.settings")} size="md" onPress={() => sendShell(world, ShellCmd.Show, "settings")} />
+            <MenuEntry id="settings" label={t("shell.settings")} size="md" onPress={() => sendShell(world, "show", "settings")} />
             <MenuEntry id="quit-to-menu" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={() => stores.confirm.set("quit-to-menu")} />
           </MenuList>
         </ScreenStage>
@@ -70,7 +73,7 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
             { id: "language", page: "general", name: t("shell.language"), description: t("shell.language.about"), kind: "select", value: names[settings().language] ?? settings().language, options: shellConfig.lang.map((l) => names[l] ?? l) },
           ]}
           onChange={(_, id, val) => applySettings(world, { ...settings(), [id]: id === "language" ? tagOf(String(val)) : val })}
-          onDefaults={() => applySettings(world, defaultSettings())} onBack={() => sendShell(world, ShellCmd.Back)} />
+          onDefaults={() => applySettings(world, defaultSettings())} onBack={() => sendShell(world, "back")} />
       </View></Show>
     </View>;
   }, {}, { layer: "menu" });

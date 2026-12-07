@@ -555,3 +555,55 @@ fn exec_tag_op(eng: &Engine, in_sys: Option<&crate::engine::Frame>, payload: &[u
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::codec::{Layout, RecordKind};
+    use og_core::reflect::{FieldDecl, FieldType, Schema};
+
+    const fn f32_decl(name: &'static str) -> FieldDecl {
+        FieldDecl {
+            name,
+            ty: FieldType::F32,
+            doc: "",
+            label: None,
+            unit: None,
+            worldspace: None,
+            min: None,
+            max: None,
+            tunable: false,
+            default: None,
+            variants: &[],
+        }
+    }
+
+    #[test]
+    fn apply_masked_fields_respects_declaration_order() {
+        let schema = Schema::declared(
+            "TestComp",
+            "",
+            &[f32_decl("zeta"), f32_decl("alpha"), f32_decl("beta")],
+        );
+        let layout = Layout::from_schema(&schema, RecordKind::Component);
+        let mut dst = Vec::new();
+        dst.extend_from_slice(&1.0f32.to_le_bytes());
+        dst.extend_from_slice(&2.0f32.to_le_bytes());
+        dst.extend_from_slice(&3.0f32.to_le_bytes());
+
+        let mut src = Vec::new();
+        src.extend_from_slice(&10.0f32.to_le_bytes());
+        src.extend_from_slice(&99.0f32.to_le_bytes());
+        src.extend_from_slice(&30.0f32.to_le_bytes());
+
+        // Set only bit 2 (`beta` in declaration order), leaving bits 0 (`zeta`) and 1 (`alpha`) unset.
+        apply_masked_fields(&layout, &mut dst, &src, 1 << 2).unwrap();
+
+        let z = f32::from_le_bytes(dst[0..4].try_into().unwrap());
+        let a = f32::from_le_bytes(dst[4..8].try_into().unwrap());
+        let b = f32::from_le_bytes(dst[8..12].try_into().unwrap());
+        assert_eq!(z, 1.0, "unset bit 0 must stay untouched");
+        assert_eq!(a, 2.0, "unset bit 1 must stay untouched");
+        assert_eq!(b, 30.0, "set bit 2 must update");
+    }
+}

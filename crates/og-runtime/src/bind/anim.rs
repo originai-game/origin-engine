@@ -897,7 +897,12 @@ pub fn og_anim_set_params(world: u32, entity: f64, params: Option<&[u8]>) -> Res
     let wire::WireValue::Object(map) = raw else {
         return Err("og.anim.setParams: params must be an object mapping names to values".into());
     };
-    let mut comp = {
+    let mut comp = if let Some(f) = crate::engine::running(world) {
+        // SAFETY: the frame is published while its system runs.
+        unsafe { f.ctx() }
+            .get::<og_anim::AnimationGraph>(e)
+            .map_err(|err| format!("og.anim.setParams: {}", err.reason()))?
+    } else {
         let w = eng.world()?;
         w.get::<og_anim::AnimationGraph>(e)
             .map_err(|err| format!("og.anim.setParams: {}", err.reason()))?
@@ -924,9 +929,16 @@ pub fn og_anim_set_params(world: u32, entity: f64, params: Option<&[u8]>) -> Res
     }
     og_anim::apply_named_params(&graph, &mut comp, updates)
         .map_err(|err| format!("og.anim.setParams: {}", err.reason()))?;
-    let w = eng.world()?;
-    w.insert(e, comp)
-        .map_err(|err| format!("og.anim.setParams: {}", err.reason()))
+    if let Some(f) = crate::engine::running(world) {
+        // SAFETY: the frame is published while its system runs.
+        unsafe { f.ctx() }
+            .set(e, comp)
+            .map_err(|err| format!("og.anim.setParams: {}", err.reason()))
+    } else {
+        let w = eng.world()?;
+        w.insert(e, comp)
+            .map_err(|err| format!("og.anim.setParams: {}", err.reason()))
+    }
 }
 
 /// `og.anim.stateName`: returns the current base-layer state name of the
@@ -934,7 +946,12 @@ pub fn og_anim_set_params(world: u32, entity: f64, params: Option<&[u8]>) -> Res
 pub fn og_anim_state_name(world: u32, entity: f64) -> Result<Option<String>, String> {
     let eng = engine(world)?;
     let e = og_ecs::Entity::from_bits(entity as u64);
-    let comp = {
+    let comp = if let Some(f) = crate::engine::running(world) {
+        // SAFETY: the frame is published while its system runs.
+        unsafe { f.ctx() }
+            .get::<og_anim::AnimationGraph>(e)
+            .map_err(|err| format!("og.anim.stateName: {}", err.reason()))?
+    } else {
         let w = eng.world()?;
         w.get::<og_anim::AnimationGraph>(e)
             .map_err(|err| format!("og.anim.stateName: {}", err.reason()))?

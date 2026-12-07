@@ -13,9 +13,14 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 
-/// The components' directory and the module a game imports them from.
-const DIR: &str = "packages/engine/src/ui/components";
-const IMPORT: &str = "@origingame/engine/ui/components";
+/// Tiered built-in component barrels: `(barrel_dir, import_specifier)`.
+const BARRELS: &[(&str, &str)] = &[
+    (
+        "packages/engine/src/ui/controls",
+        "@origingame/engine/ui/controls",
+    ),
+    ("packages/engine/src/ui/game", "@origingame/engine/ui/game"),
+];
 
 /// One prop or field: its name, whether it may be left out, its type as
 /// written and its doc comment.
@@ -33,6 +38,8 @@ struct Component {
     name: String,
     /// Its file, from the repository root.
     file: String,
+    /// Its public package import path (`@origingame/engine/ui/controls` or `@origingame/engine/ui/game`).
+    import: String,
     /// Where it is filed: the components' kit (`hud`), `controls` or `screens`.
     kit: String,
     doc: String,
@@ -162,18 +169,38 @@ fn exported_const<'p, 'a>(program: &'p Program<'a>, name: &str) -> Option<&'p Ex
     })
 }
 
-/// An export's file, from the repository root.
-fn file_of(rel: &str) -> String {
-    format!("{DIR}/{rel}.tsx")
-        .replace("/./", "/")
-        .replace("components/../", "")
+/// An export's file, from the repository root, resolved relative to `barrel_dir`.
+fn file_of(root: &Path, barrel_dir: &str, rel: &str) -> String {
+    let base = format!("{barrel_dir}/{rel}").replace("/./", "/");
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in base.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    let stem = parts.join("/");
+    let tsx = format!("{stem}.tsx");
+    if root.join(&tsx).is_file() {
+        tsx
+    } else {
+        format!("{stem}.ts")
+    }
 }
 
 /// An exported function that is not a component (its name is not
 /// capitalized): its signature after the name (`(text: string): T[]`) and
 /// its doc comment; none when the file exports no function `local`.
-fn helper(root: &Path, local: &str, rel: &str) -> Result<Option<(String, String)>, String> {
-    let file = file_of(rel);
+fn helper(
+    root: &Path,
+    barrel_dir: &str,
+    local: &str,
+    rel: &str,
+) -> Result<Option<(String, String)>, String> {
+    let file = file_of(root, barrel_dir, rel);
     let src = std::fs::read_to_string(root.join(&file)).map_err(|e| format!("{file}: {e}"))?;
     let alloc = Allocator::default();
     let parsed = Parser::new(&alloc, &src, SourceType::tsx()).parse();
@@ -196,10 +223,21 @@ fn helper(root: &Path, local: &str, rel: &str) -> Result<Option<(String, String)
     }))
 }
 
-fn read(root: &Path, name: &str, local: &str, rel: &str) -> Result<Option<Component>, String> {
-    let file = file_of(rel);
+fn read(
+    root: &Path,
+    barrel_dir: &str,
+    import: &str,
+    name: &str,
+    local: &str,
+    rel: &str,
+) -> Result<Option<Component>, String> {
+    let file = file_of(root, barrel_dir, rel);
     let src = std::fs::read_to_string(root.join(&file)).map_err(|e| format!("{file}: {e}"))?;
-    parse_component(name, local, file, &src)
+    let mut comp = parse_component(name, local, file, &src)?;
+    if let Some(c) = comp.as_mut() {
+        c.import = import.to_string();
+    }
+    Ok(comp)
 }
 
 fn parse_component(
@@ -348,6 +386,7 @@ fn parse_component(
     Ok(Some(Component {
         name: name.to_string(),
         file,
+        import: "@origingame/engine/ui/game".into(),
         kit,
         doc,
         props,
@@ -449,28 +488,35 @@ pub fn workbench(root: &Path, builtins: Option<&Path>) -> Result<serde_json::Val
     serde_json::to_value(out).map_err(|e| e.to_string())
 }
 
-/// The value exports of `index.tsx`, as (exported name, local name, path from
-/// the components' directory); type-only re-exports are skipped.
-fn exports(root: &Path) -> Result<Vec<(String, String, String)>, String> {
-    let index = format!("{DIR}/index.tsx");
-    let src = std::fs::read_to_string(root.join(&index)).map_err(|e| format!("{index}: {e}"))?;
-    let alloc = Allocator::default();
-    let parsed = Parser::new(&alloc, &src, SourceType::tsx()).parse();
+type BarrelExport = (&'static str, &'static str, String, String, String);
+
+/// The value exports of each tiered barrel (`controls/index.tsx`, `game/index.tsx`),
+/// as `(barrel_dir, import, exported name, local name, relative source)`.
+fn exports(root: &Path) -> Result<Vec<BarrelExport>, String> {
     let mut out = Vec::new();
-    for s in &parsed.program.body {
-        if let Statement::ExportFromDeclaration(e) = s {
-            if e.export_kind.is_type() {
-                continue;
-            }
-            for sp in &e.specifiers {
-                if sp.export_kind.is_type() {
+    for &(dir, import) in BARRELS {
+        let index = format!("{dir}/index.tsx");
+        let src =
+            std::fs::read_to_string(root.join(&index)).map_err(|e| format!("{index}: {e}"))?;
+        let alloc = Allocator::default();
+        let parsed = Parser::new(&alloc, &src, SourceType::tsx()).parse();
+        for s in &parsed.program.body {
+            if let Statement::ExportFromDeclaration(e) = s {
+                if e.export_kind.is_type() {
                     continue;
                 }
-                out.push((
-                    sp.exported.name().to_string(),
-                    sp.local.name().to_string(),
-                    e.source.value.display().to_string(),
-                ));
+                for sp in &e.specifiers {
+                    if sp.export_kind.is_type() {
+                        continue;
+                    }
+                    out.push((
+                        dir,
+                        import,
+                        sp.exported.name().to_string(),
+                        sp.local.name().to_string(),
+                        e.source.value.display().to_string(),
+                    ));
+                }
             }
         }
     }
@@ -485,23 +531,28 @@ fn cell(s: &str) -> String {
 pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
     let list = exports(root)?;
     let mut comps: Vec<Component> = Vec::new();
-    let mut helpers = Vec::new();
-    for (name, local, rel) in &list {
+    let mut helpers: Vec<(&String, &str, String, String, String)> = Vec::new();
+    for (dir, import, name, local, rel) in &list {
         // A component is capitalized; a function beside one (a layout's
         // save and restore) is listed on its file's component.
         let got = if name.starts_with(|c: char| c.is_ascii_uppercase()) {
-            read(root, name, local, rel).map(|c| c.map(|c| comps.push(c)))
+            read(root, dir, import, name, local, rel).map(|c| c.map(|c| comps.push(c)))
         } else {
-            helper(root, local, rel)
-                .map(|h| h.map(|(sig, doc)| helpers.push((name, file_of(rel), sig, doc))))
+            helper(root, dir, local, rel).map(|h| {
+                h.map(|(sig, doc)| helpers.push((name, import, file_of(root, dir, rel), sig, doc)))
+            })
         };
         got.map_err(|e| format!("{name}: {e}"))?;
     }
-    for (name, file, sig, doc) in helpers {
+    let mut standalone_helpers: Vec<(String, String)> = Vec::new();
+    for (name, import, file, sig, doc) in helpers {
         match comps.iter_mut().find(|c| c.file == file) {
             Some(c) => c.helpers.push((name.clone(), sig, doc)),
             None => {
-                return Err(format!("{name}: {file} exports no component to list it on"));
+                let body = format!(
+                    "{doc}\n\n`import {{ {name} }} from \"{import}\"` (function, `{file}`).\n\n```ts\n{name}{sig}\n```\n"
+                );
+                standalone_helpers.push((name.clone(), body));
             }
         }
     }
@@ -534,8 +585,8 @@ pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
         let _ = writeln!(out, "{}", c.doc);
         let _ = writeln!(
             out,
-            "\n`import {{ {} }} from \"{IMPORT}\"` (kit `{}`, `{}`). `og add ui {}` copies its source into the game's `src/ui/`, the game's own to change.",
-            c.name, c.kit, c.file, c.name
+            "\n`import {{ {} }} from \"{}\"` (kit `{}`, `{}`). `og add ui {}` copies its source into the game's `src/ui/`, the game's own to change.",
+            c.name, c.import, c.kit, c.file, c.name
         );
         if !c.props.is_empty() {
             out.push_str("\n| Prop | Type | What |\n|---|---|---|\n");
@@ -594,7 +645,8 @@ pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
         if !c.helpers.is_empty() {
             let _ = writeln!(
                 out,
-                "\nFunctions beside it, imported by name from `{IMPORT}`:\n"
+                "\nFunctions beside it, imported by name from `{}`:\n",
+                c.import
             );
             for (name, sig, doc) in &c.helpers {
                 let _ = writeln!(out, "- `{name}{sig}`: {}", doc.replace('\n', " "));
@@ -602,6 +654,7 @@ pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
         }
         entries.push((c.name.clone(), out));
     }
+    entries.extend(standalone_helpers);
     Ok(entries)
 }
 
@@ -723,7 +776,13 @@ pub fn runtime(root: &Path) -> Result<Vec<(String, String)>, String> {
             continue;
         };
         let file = format!("{dir}/{}", from.trim_end().trim_end_matches([';', '"']));
-        let names = names.split(',').map(|n| n.trim().to_string());
+        let names = names.split(',').map(|n| {
+            let trimmed = n.trim();
+            trimmed
+                .strip_prefix("type ")
+                .map_or(trimmed, str::trim)
+                .to_string()
+        });
         match sources.iter_mut().find(|(f, _)| *f == file) {
             Some((_, Some(wanted))) => wanted.extend(names),
             _ => sources.push((file, Some(names.collect()))),

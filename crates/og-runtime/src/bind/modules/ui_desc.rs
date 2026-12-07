@@ -80,14 +80,20 @@ pub fn og_ui_layout(world: u32) -> crate::host::wire::UiLayout {
     let ultrawide = og_ui::classes::is_ultrawide(v.width, v.height);
     let style_key = crate::present::ui::style_id(world);
     let layout_key = crate::present::ui::layout_id(world);
+    if let Some(hit) = answered_for(world, |a| {
+        a.and_then(|a| a.layout_hit(&style_key, &layout_key, bp, ultrawide))
+            .map(|c| c.typed.clone())
+    }) {
+        return hit;
+    }
+    let (active_id, layout) = crate::present::ui::active_layout(world);
+    let typed = layout_wire(&layout.resolve(active_id, bp, ultrawide));
     answered_for(world, |a| {
         if let Some(a) = a {
-            a.layout_typed(world, style_key, layout_key, bp, ultrawide)
-        } else {
-            let (id, layout) = crate::present::ui::active_layout(world);
-            layout_wire(&layout.resolve(id, bp, ultrawide))
+            a.store_layout(style_key, layout_key, bp, ultrawide, typed.clone());
         }
-    })
+    });
+    typed
 }
 
 pub fn og_ui_frame_viewport() -> Vec<u8> {
@@ -114,14 +120,27 @@ pub fn og_ui_frame_layout() -> Vec<u8> {
     let ultrawide = og_ui::classes::is_ultrawide(v.width, v.height);
     let style_key = crate::present::ui::style_id(id);
     let layout_key = crate::present::ui::layout_id(id);
+    if let Some(hit) = answered(|a| {
+        a.and_then(|a| a.layout_hit_mut(&style_key, &layout_key, bp, ultrawide))
+            .map(|entry| {
+                entry
+                    .bytes
+                    .get_or_insert_with(|| wire::encode_value(&entry.typed))
+                    .clone()
+            })
+    }) {
+        return hit;
+    }
+    let (active_id, layout) = crate::present::ui::active_layout(id);
+    let typed = layout_wire(&layout.resolve(active_id, bp, ultrawide));
+    let bytes = wire::encode_value(&typed);
     answered(|a| {
         if let Some(a) = a {
-            a.layout_bytes(id, style_key, layout_key, bp, ultrawide)
-        } else {
-            let (active_id, layout) = crate::present::ui::active_layout(id);
-            wire::encode_value(&layout_wire(&layout.resolve(active_id, bp, ultrawide)))
+            let entry = a.store_layout(style_key, layout_key, bp, ultrawide, typed);
+            entry.bytes = Some(bytes.clone());
         }
-    })
+    });
+    bytes
 }
 
 struct CachedViewport {
@@ -155,6 +174,27 @@ pub(crate) struct UiAnswers {
 }
 
 impl UiAnswers {
+    /// Clears cached wire answers while keeping monotonic `FrameHeader` revision
+    /// counters (`viewport_rev`, `layout_rev`, `locale_rev`) strictly increasing.
+    pub(crate) fn invalidate_cached(&mut self) {
+        self.viewport = None;
+        self.theme = None;
+        self.layout = None;
+        self.locale_tag = None;
+    }
+
+    fn sync_locale(&mut self, active: String, direction: String, generation: u32) -> u32 {
+        let same_locale = self
+            .locale_tag
+            .as_ref()
+            .is_some_and(|(a, d, g)| *a == active && *d == direction && *g == generation);
+        if !same_locale {
+            self.locale_rev = self.locale_rev.wrapping_add(1).max(1);
+            self.locale_tag = Some((active, direction, generation));
+        }
+        self.locale_rev
+    }
+
     fn ensure_viewport(&mut self, v: Viewport, max_aspect: f32) -> &mut CachedViewport {
         let same = self
             .viewport
@@ -184,62 +224,54 @@ impl UiAnswers {
             .clone()
     }
 
-    fn ensure_layout(
-        &mut self,
-        engine_id: u32,
-        style: Option<String>,
-        layout_key: Option<String>,
+    fn layout_hit(
+        &self,
+        style: &Option<String>,
+        layout_key: &Option<String>,
         breakpoint: og_ui_model::Breakpoint,
         ultrawide: bool,
-    ) -> &mut CachedLayout {
-        let same = self.layout.as_ref().is_some_and(|c| {
-            c.style == style
-                && c.layout == layout_key
+    ) -> Option<&CachedLayout> {
+        self.layout.as_ref().filter(|c| {
+            c.style == *style
+                && c.layout == *layout_key
                 && c.breakpoint == breakpoint
                 && c.ultrawide == ultrawide
+        })
+    }
+
+    fn layout_hit_mut(
+        &mut self,
+        style: &Option<String>,
+        layout_key: &Option<String>,
+        breakpoint: og_ui_model::Breakpoint,
+        ultrawide: bool,
+    ) -> Option<&mut CachedLayout> {
+        self.layout.as_mut().filter(|c| {
+            c.style == *style
+                && c.layout == *layout_key
+                && c.breakpoint == breakpoint
+                && c.ultrawide == ultrawide
+        })
+    }
+
+    fn store_layout(
+        &mut self,
+        style: Option<String>,
+        layout_key: Option<String>,
+        breakpoint: og_ui_model::Breakpoint,
+        ultrawide: bool,
+        typed: wire::UiLayout,
+    ) -> &mut CachedLayout {
+        self.layout_rev = self.layout_rev.wrapping_add(1).max(1);
+        self.layout = Some(CachedLayout {
+            style,
+            layout: layout_key,
+            breakpoint,
+            ultrawide,
+            typed,
+            bytes: None,
         });
-        if !same {
-            self.layout_rev = self.layout_rev.wrapping_add(1).max(1);
-            let (active_id, layout) = crate::present::ui::active_layout(engine_id);
-            let typed = layout_wire(&layout.resolve(active_id, breakpoint, ultrawide));
-            self.layout = Some(CachedLayout {
-                style,
-                layout: layout_key,
-                breakpoint,
-                ultrawide,
-                typed,
-                bytes: None,
-            });
-        }
         self.layout.as_mut().unwrap()
-    }
-
-    fn layout_typed(
-        &mut self,
-        engine_id: u32,
-        style: Option<String>,
-        layout_key: Option<String>,
-        breakpoint: og_ui_model::Breakpoint,
-        ultrawide: bool,
-    ) -> wire::UiLayout {
-        self.ensure_layout(engine_id, style, layout_key, breakpoint, ultrawide)
-            .typed
-            .clone()
-    }
-
-    fn layout_bytes(
-        &mut self,
-        engine_id: u32,
-        style: Option<String>,
-        layout_key: Option<String>,
-        breakpoint: og_ui_model::Breakpoint,
-        ultrawide: bool,
-    ) -> Vec<u8> {
-        let entry = self.ensure_layout(engine_id, style, layout_key, breakpoint, ultrawide);
-        entry
-            .bytes
-            .get_or_insert_with(|| wire::encode_value(&entry.typed))
-            .clone()
     }
 }
 
@@ -252,8 +284,8 @@ pub(crate) fn sync_frame_header_revs(engine_id: u32) {
     let css = viewport_of(engine_id);
     let unit = unit_of(&eng, &css);
     let v = css.zoomed(unit);
-    let max_aspect = crate::present::ui::active_layout(engine_id)
-        .1
+    let (active_id, active_layout) = crate::present::ui::active_layout(engine_id);
+    let max_aspect = active_layout
         .hud
         .max_aspect
         .unwrap_or(og_ui_model::HUD_MAX_ASPECT);
@@ -267,20 +299,14 @@ pub(crate) fn sync_frame_header_revs(engine_id: u32) {
         Ok(mut st) => {
             let a = &mut st.ui_answers;
             let _ = a.ensure_viewport(v, max_aspect);
-            let _ = a.ensure_layout(engine_id, style_key, layout_key, bp, ultrawide);
-            let same_locale = a
-                .locale_tag
-                .as_ref()
-                .is_some_and(|(active, dir, generation)| {
-                    *active == locale.active
-                        && *dir == locale.direction
-                        && *generation == locale.generation
-                });
-            if !same_locale {
-                a.locale_rev = a.locale_rev.wrapping_add(1).max(1);
-                a.locale_tag = Some((locale.active, locale.direction, locale.generation));
+            if a.layout_hit(&style_key, &layout_key, bp, ultrawide)
+                .is_none()
+            {
+                let typed = layout_wire(&active_layout.resolve(active_id, bp, ultrawide));
+                let _ = a.store_layout(style_key, layout_key, bp, ultrawide, typed);
             }
-            (a.locale_rev, a.viewport_rev, a.layout_rev)
+            let locale_rev = a.sync_locale(locale.active, locale.direction, locale.generation);
+            (locale_rev, a.viewport_rev, a.layout_rev)
         }
         Err(_) => return,
     };
@@ -372,20 +398,20 @@ pub fn og_ui_frame_theme() -> Vec<u8> {
     // answer is kept with the settings (the style among them) and the seeds
     // it was made from.
     let seeds = crate::present::ui::configured_seeds(id.unwrap_or(u32::MAX));
+    if let Some(hit) = answered(|a| {
+        a.and_then(|a| a.theme.as_ref())
+            .filter(|(s, k, _)| *s == settings && *k == seeds)
+            .map(|(_, _, bytes)| bytes.clone())
+    }) {
+        return hit;
+    }
+    let bytes = wire::encode_value(&theme_wire(id.unwrap_or(u32::MAX), &settings));
     answered(|a| {
-        let last = a.map(|a| &mut a.theme);
-        if let Some(Some((s, k, bytes))) = last.as_deref()
-            && *s == settings
-            && *k == seeds
-        {
-            return bytes.clone();
+        if let Some(a) = a {
+            a.theme = Some((settings, seeds, bytes.clone()));
         }
-        let bytes = wire::encode_value(&theme_wire(id.unwrap_or(u32::MAX), &settings));
-        if let Some(last) = last {
-            *last = Some((settings, seeds, bytes.clone()));
-        }
-        bytes
-    })
+    });
+    bytes
 }
 
 /// og.ui.theme's answer: reads directly from the compiled theme tables
@@ -445,4 +471,50 @@ fn theme_wire(engine: u32, s: &super::UiSettings) -> crate::host::wire::UiTheme 
 /// The engine whose UI frame is open, else the one opened last.
 pub(crate) fn ui_engine() -> Option<u32> {
     BUILDING.with(Cell::get).or_else(|| LAST.with(Cell::get))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalidate_cached_preserves_monotonic_revs() {
+        let mut answers = UiAnswers::default();
+        let vp = Viewport::default();
+        let _ = answers.ensure_viewport(vp, og_ui_model::HUD_MAX_ASPECT);
+        let bp = vp.breakpoint();
+        let typed = layout_wire(&og_ui::layout::Layout::builtin_default().resolve(
+            String::new(),
+            bp,
+            false,
+        ));
+        let _ = answers.store_layout(None, None, bp, false, typed.clone());
+        let loc1 = answers.sync_locale("en".into(), "ltr".into(), 0);
+        let vp1 = answers.viewport_rev;
+        let lay1 = answers.layout_rev;
+        assert_eq!((loc1, vp1, lay1), (1, 1, 1));
+
+        // Simulates `og.ui.configure(...)` invalidating cached answers.
+        answers.invalidate_cached();
+        assert_eq!(answers.locale_rev, 1);
+        assert_eq!(answers.viewport_rev, 1);
+        assert_eq!(answers.layout_rev, 1);
+
+        // Subsequent updates must strictly advance past (1, 1, 1).
+        let _ = answers.ensure_viewport(vp, og_ui_model::HUD_MAX_ASPECT);
+        let _ = answers.store_layout(None, None, bp, false, typed);
+        let loc2 = answers.sync_locale("ar".into(), "rtl".into(), 0);
+        assert!(
+            loc2 > loc1,
+            "locale_rev must strictly increase after invalidate_cached"
+        );
+        assert!(
+            answers.viewport_rev > vp1,
+            "viewport_rev must strictly increase after invalidate_cached"
+        );
+        assert!(
+            answers.layout_rev > lay1,
+            "layout_rev must strictly increase after invalidate_cached"
+        );
+    }
 }

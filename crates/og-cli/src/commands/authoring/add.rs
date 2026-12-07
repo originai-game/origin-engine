@@ -633,10 +633,10 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                 let export = if kind == "screen" { "Screen" } else { "Hud" };
                 let file = format!("src/ui/{family}/{name}.tsx");
                 let text = if kind == "hud" {
-                    "import type { World } from '@origingame/engine';\nimport { mount } from '@origingame/engine/ui';\nimport { HudStage } from '@origingame/engine/ui/components';\n\nexport function Hud() {\n  return <HudStage />;\n}\n\nexport function mountHud(world: World) {\n  return mount(world, Hud, {}, { layer: 'hud' });\n}\n".into()
+                    "import type { World } from '@origingame/engine';\nimport { mount } from '@origingame/engine/ui';\nimport { HudStage } from '@origingame/engine/ui/game';\n\nexport function Hud() {\n  return <HudStage />;\n}\n\nexport function mountHud(world: World) {\n  return mount(world, Hud, {}, { layer: 'hud' });\n}\n".into()
                 } else {
                     format!(
-                        "import {{ ScreenStage }} from '@origingame/engine/ui/components';\n\nexport function {export}() {{\n  return <ScreenStage screen={name:?} />;\n}}\n"
+                        "import {{ ScreenStage }} from '@origingame/engine/ui/game';\n\nexport function {export}() {{\n  return <ScreenStage screen={name:?} />;\n}}\n"
                     )
                 };
                 transaction::put(
