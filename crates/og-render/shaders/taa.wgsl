@@ -80,21 +80,6 @@ fn untonemap_ycocg(yc: vec3<f32>) -> vec3<f32> {
   return from_ycocg(yc * inv);
 }
 
-// Ray-AABB clip from `hist` towards `center` onto `[lo, hi]` (Pedersen,
-// "Temporal Reprojection Anti-Aliasing in INSIDE", GDC 2016), avoiding the
-// corner-sliding hue shift of axis-aligned clamp.
-fn clip_aabb(lo: vec3<f32>, hi: vec3<f32>, center: vec3<f32>, hist: vec3<f32>) -> vec3<f32> {
-  let p = 0.5 * (hi + lo);
-  let e = 0.5 * (hi - lo) + vec3<f32>(1e-5);
-  let v = hist - p;
-  let u = abs(v / e);
-  let m = max(u.x, max(u.y, u.z));
-  if (m > 1.0) {
-    return p + v / m;
-  }
-  return hist;
-}
-
 // 5-tap Catmull-Rom over the 4x4 texels around `uv` (Jimenez, "Filmic SMAA",
 // 2016): drops the four outer corners (weight <= 1/64) and renormalises the
 // five cross bilinear taps, returning RGB and alpha together.
@@ -352,7 +337,10 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   let box_max = min(hi, mean + gamma * sigma);
 
   let hist_tm = tonemap_ycocg(hist4.rgb);
-  let clipped_tm = clip_aabb(box_min, box_max, mean, hist_tm);
+  // Component-wise YCoCg variance clamp (Salvi 2016): strictly 1-Lipschitz on
+  // each channel so 1-ULP FP16 chroma drift on low-chroma surfaces never
+  // collapses luminance Y in TAA/SSR feedback loops.
+  let clipped_tm = clamp(hist_tm, box_min, box_max);
   // Under static TAAU, ease clipping far from this frame's jitter sample so
   // subpixel thin geometry survives between jitter hits; disable relaxation
   // whenever the pixel or dilated foreground moves.

@@ -406,3 +406,22 @@ fn fsr_accumulate_does_not_sample_history_with_linear_sampler() {
         "fsr_accumulate.wgsl must use explicit textureLoad on previous_output_tex, not textureSampleLevel"
     );
 }
+
+/// `taa.wgsl` must clamp history against the YCoCg variance box component-wise
+/// (`clamp(hist_tm, box_min, box_max)`) rather than ray-AABB clipping through
+/// `max(|v / e|)`: on low-chroma surfaces where `box_max - box_min ≈ 0`, a
+/// 1-ULP FP16 chroma drift divides by the epsilon and collapses luminance Y,
+/// causing exponential divergence in TAA/SSR feedback loops.
+#[test]
+fn taa_clamps_ycocg_variance_box_component_wise() {
+    let built = std::path::Path::new(env!("OG_RENDER_SHADERS"));
+    let text = std::fs::read_to_string(built.join("taa.wgsl")).expect("taa.wgsl");
+    assert!(
+        text.contains("clamp(hist_tm, box_min, box_max)"),
+        "taa.wgsl must clamp history component-wise to [box_min, box_max]"
+    );
+    assert!(
+        !text.contains("fn clip_aabb("),
+        "taa.wgsl must not reintroduce singular cross-channel ray-AABB clipping in YCoCg"
+    );
+}
