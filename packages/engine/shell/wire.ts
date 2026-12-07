@@ -138,7 +138,7 @@ export function createWire(options: WireOptions) {
   /** One engine member; a member this build does not serve is `unsupported`, any other error `failed`. */
   const member = async (method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
     try {
-      return await need()(method, method === "hello" ? { ...params, engineBuild: ENGINE_BUILD } : params);
+      return await need()(method, method === "hello" ? { ...params, hostBuildId: ENGINE_BUILD } : params);
     } catch (e) {
       if (e instanceof WireError) throw e;
       const code = (e as { code?: unknown }).code;

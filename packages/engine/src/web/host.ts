@@ -117,13 +117,18 @@ async function startPool(start: () => Promise<unknown>, deadlineMs: number): Pro
   let fail: (e: Error) => void = () => {};
   const failure = new Promise<never>((_, reject) => (fail = reject));
   failure.catch(() => {});
+  const isPoolWorker = (arg: unknown): boolean => {
+    const url = String(arg ?? "");
+    return url.includes("workerHelpers") || url.startsWith("blob:");
+  };
   scope.Worker = new Proxy(Original, {
     construct(target, args, newTarget) {
       const w = Reflect.construct(target, args, newTarget) as Worker;
       if (abandoned) {
-        w.terminate();
+        if (isPoolWorker(args[0])) w.terminate();
         return w;
       }
+      if (!isPoolWorker(args[0])) return w;
       workers.push(w);
       w.addEventListener("error", (e) => {
         const message = (e as ErrorEvent).message;

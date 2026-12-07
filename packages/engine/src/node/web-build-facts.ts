@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { availableParallelism } from "node:os";
 import { ENGINE_ROOT } from "./build.ts";
+import { HOST_BUILD_ID } from "../build-identity.ts";
 import type { SizeRow } from "./web-build-downloads.ts";
 
 declare const Bun: {
@@ -216,7 +217,7 @@ async function probeOfUncached(glue: string, wasm: string, profile: "2d" | "3d")
     await loadWebHost(glue, readFileSync(${JSON.stringify(wasm)}), undefined, fileCapabilityHost(${JSON.stringify(dirname(wasm))}));
     const e = createEngine(og.game({}), {project: {profile: ${JSON.stringify(profile)}}});
     if (!e.ok) throw new Error(e.reason);
-    const hello = JSON.parse(e.value.call(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params: {} }))).result;
+    const hello = JSON.parse(e.value.call(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params: { hostBuildId: ${JSON.stringify(HOST_BUILD_ID)} } }))).result;
     console.log(JSON.stringify({ build: hello.build, members: hello.members }));
   `;
   const r = Bun.spawnSync(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });

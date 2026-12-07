@@ -169,7 +169,7 @@ const NATIVE: Readonly<Record<string, string>> = { uiAct: "ui_act" };
 
 /** The og-probe JSON-RPC method and params a call to the page's probe global member makes. */
 export function probeRequest(member: string, args: unknown[]): [method: string, params: Record<string, unknown>] {
-  return [NATIVE[member] ?? member, member === "hello" ? { engineBuild: ENGINE_BUILD } : probeParams(member, args)];
+  return [NATIVE[member] ?? member, member === "hello" ? { hostBuildId: ENGINE_BUILD } : probeParams(member, args)];
 }
 
 /** Positional probe arguments to JSON-RPC params, as og-probe reads them. */
