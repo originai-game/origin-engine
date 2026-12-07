@@ -347,6 +347,22 @@ mod web {
         })
     }
 
+    /// Draws a deterministic converged capture frame of the open scene
+    /// (`Renderer::render_capture`, resetting temporal TAA/GI/exposure history)
+    /// so repeated captures of the same scene with different post filters share
+    /// identical base pixels.
+    #[wasm_bindgen]
+    pub fn og_gfx_render_reference() -> Result<(), JsValue> {
+        OPEN.with(|o| {
+            let mut o = o.borrow_mut();
+            let open = o.as_mut().ok_or_else(|| err("no scene open"))?;
+            open.renderer
+                .render_capture(&open.built.scene, &RenderTarget::Offscreen)
+                .map(|_| ())
+                .map_err(err)
+        })
+    }
+
     /// The open scene's last frame as RGBA8, rows top to bottom; resolves
     /// when the GPU has finished every frame submitted before it.
     #[wasm_bindgen]

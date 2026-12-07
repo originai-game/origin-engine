@@ -342,7 +342,6 @@ pub fn run_flights(
                 let finished = now_ms();
                 let wall_ms = (finished - flight.started).max(0.0);
                 ring.record_completion(flight.estimated_flops, wall_ms);
-                gpu.record_wall_throughput(flight.estimated_flops, wall_ms);
                 r.rate = gpu.rate();
                 if r.startup.first_inference_wall_ms.is_none() {
                     r.startup.first_inference_wall_ms = Some(wall_ms);

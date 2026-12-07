@@ -598,17 +598,6 @@ impl Gpu {
         self.timer.is_some()
     }
 
-    /// Rolling wall-clock throughput calibration (EMA) for backends without
-    /// hardware `TIMESTAMP_QUERY` (such as WebGPU).
-    pub fn record_wall_throughput(&self, flops: f64, wall_ms: f64) {
-        if self.timer.is_some() || !(flops > 0.0 && wall_ms > 0.25) {
-            return;
-        }
-        let sample = (flops / wall_ms).clamp(1.0e7, 1.0e11);
-        let mut r = self.rate.lock().unwrap_or_else(|e| e.into_inner());
-        *r = 0.7 * *r + 0.3 * sample;
-    }
-
     /// Rough estimated FLOPs for one student + decoder batch of `n` characters
     /// (bucketed via [`batch_bucket`]), used for rolling throughput calibration.
     pub fn estimated_batch_flops(&self, n: usize) -> f64 {

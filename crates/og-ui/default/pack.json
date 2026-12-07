@@ -1,6 +1,20 @@
 {
   "about": "The engine's default pack, generated from packages/design/tokens/*.css by crates/og-ui/scripts/gen-pack.sh; never edit it by hand. Theme names are the tokens' without their prefix: --color-fg-muted is the colour fg-muted, --radius-card the radius card, --font-scale-body-size the font size body.",
-  "contrast": {},
+  "contrast": {
+    "colors": {
+      "border": "#7c7c8a",
+      "border-muted": "#5a5a68",
+      "common": "#f4efe3",
+      "fg-muted": "#f4efe3",
+      "fg-subtle": "#dcd6c7",
+      "fill": "#aaa8a057",
+      "fill-strong": "#5a5a68",
+      "stage-common": "#f4efe3",
+      "stage-muted": "#f6f1e6",
+      "stick": "#ffffff",
+      "tile": "#2e2e38"
+    }
+  },
   "effects": {
     "ambience": "@styles/shared/fx/ambience.particles.ts",
     "bolt": "@styles/shared/fx/bolt.vfx.ts",

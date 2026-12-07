@@ -245,3 +245,19 @@
   --color-hud-fade: rgb(14 14 18 / 0);
   --color-hud-edge: rgb(14 14 18 / 0.5);
 }
+
+/* High contrast (`prefers-contrast: more`, or a game's own setting): the
+   inks step up (muted reads as the body ink, subtle as muted), fills and
+   control grounds step up to stronger contrast, and borders rise to the
+   well rim. Only lightness and alpha move; hue and chroma stay the scheme's. */
+:root[data-contrast=more] {
+  --color-fg-muted: #f4efe3;
+  --color-fg-subtle: #dcd6c7;
+  --color-stage-muted: #f6f1e6;
+  --color-fill: rgb(170 168 160 / 0.34);
+  --color-fill-strong: #5a5a68;
+  --color-border: #7c7c8a;
+  --color-border-muted: #5a5a68;
+  --color-tile: #2e2e38;
+  --color-stick: #ffffff;
+}
