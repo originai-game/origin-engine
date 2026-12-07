@@ -151,7 +151,7 @@ impl AudioLink {
         if self.bank.get(sound).is_none() {
             return Err("feedback sound is not loaded".into());
         }
-        let mut state = self.state.lock().expect("audio link");
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if !state.attached || state.replay.is_some() {
             return Ok(());
         }
@@ -169,7 +169,7 @@ impl AudioLink {
 
     /// Discard unheard presentation sounds on restore; never replay them.
     pub fn clear_feedback(&self) {
-        let mut state = self.state.lock().expect("audio link");
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.feedback.clear();
         for packet in &mut state.packets {
             packet.commands.retain(|c| c.flags & FLAG_PRESENTATION == 0);
@@ -216,7 +216,7 @@ impl AudioLink {
     }
 
     pub(crate) fn take_play_at(&self) -> Vec<PlayAtDesc> {
-        let mut s = self.state.lock().expect("audio link");
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut s.play_at_queue)
     }
 
@@ -255,7 +255,7 @@ impl AudioLink {
 
     /// Attaches a lock-free [`AudioRtBus`] for real-time audio hardware callbacks.
     pub fn attach_rt(&self, rt_bus: Arc<AudioRtBus>) {
-        let mut s = self.state.lock().expect("audio link");
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.attached = true;
         s.capture = false;
         s.resync = true;
@@ -275,7 +275,7 @@ impl AudioLink {
     /// Capture must retain all commands between pumps, including the first
     /// packet that anchors the driven mixer's clock.
     pub(crate) fn attach_sink(&self, capture: bool) {
-        let mut s = self.state.lock().expect("audio link");
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.attached = true;
         s.capture = capture;
         s.resync = true;
@@ -285,7 +285,7 @@ impl AudioLink {
 
     /// Stops queueing; the queue is dropped.
     pub fn detach(&self) {
-        let mut s = self.state.lock().expect("audio link");
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.attached = false;
         s.packets.clear();
         s.feedback.clear();
@@ -293,7 +293,10 @@ impl AudioLink {
     }
 
     pub fn attached(&self) -> bool {
-        self.state.lock().expect("audio link").attached
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .attached
     }
 
     /// Every packet queued since the last drain, oldest first.
@@ -308,7 +311,10 @@ impl AudioLink {
 
     /// The tick the world runs next: audio exists up to this tick's start.
     pub fn next_tick(&self) -> u64 {
-        self.state.lock().expect("audio link").next_tick
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .next_tick
     }
 
     /// A rollback put the world back to tick `to` and runs it forward again
@@ -322,7 +328,7 @@ impl AudioLink {
     /// sink has not drained yet are dropped first: it never heard them.
     /// This is presentation only; the world's audio is the world's.
     pub fn rewound(&self, to: u64, until: u64, late: u64) {
-        let mut s = self.state.lock().expect("audio link");
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if to >= until {
             return;
         }
@@ -343,12 +349,12 @@ impl AudioLink {
 
     /// Packets dropped because the sink did not drain.
     pub fn dropped(&self) -> u64 {
-        self.state.lock().expect("audio link").dropped
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).dropped
     }
 
     /// Whether this tick must resync the sink, and notes the tick.
     fn begin(&self, tick: u64) -> bool {
-        let mut s = self.state.lock().expect("audio link");
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let gap = s.last_tick.is_some_and(|t| t + 1 != tick);
         if gap {
             // A restore or a skipped tick: the mixer's voices are not the world's.
@@ -366,7 +372,7 @@ impl AudioLink {
         local_gains: [f32; BUS_COUNT],
         ramp: f64,
     ) {
-        let mut s = self.state.lock().expect("audio link");
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if !s.attached {
             s.last_live = live;
             return;
@@ -556,7 +562,7 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
         Some(l) if l.tick_rate == tick_rate => {
             // The new world's first tick resyncs the sink (a gap in ticks).
             l.clear_feedback();
-            l.state.lock().expect("audio link").resync = true;
+            l.state.lock().unwrap_or_else(|e| e.into_inner()).resync = true;
             l.clone()
         }
         _ => AudioLink {

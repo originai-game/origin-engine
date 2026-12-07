@@ -163,7 +163,7 @@ pub(crate) struct Head {
 
 impl Decoding {
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().expect("audio decoding")
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn missed(&self) {
@@ -359,7 +359,7 @@ impl Decoding {
     /// packets decoded. A block finished here answers its job as any
     /// helper's would.
     fn opus_step(&self, max_packets: usize) -> usize {
-        let mut stepping = self.stepping.lock().expect("audio decoding");
+        let mut stepping = self.stepping.lock().unwrap_or_else(|e| e.into_inner());
         let mut left = max_packets;
         while left > 0 {
             let mut p = match stepping.pending.take() {

@@ -9,6 +9,18 @@ use std::f32::consts::PI;
 pub const MIN_CUTOFF: f32 = 20.0;
 pub const MAX_CUTOFF: f32 = 20_000.0;
 
+/// Flushes non-finite values (`NaN`/`±Inf`) and subnormal floats (`|x| < 1e-20`)
+/// to `0.0` so IIR/reverb feedback loops neither latch permanently onto `NaN` nor
+/// trigger x86_64 denormal CPU spikes on decaying silence.
+#[inline]
+fn flush_denormal(x: f32) -> f32 {
+    if !x.is_finite() || x.abs() < 1e-20 {
+        0.0
+    } else {
+        x
+    }
+}
+
 fn clamp_cutoff(hz: f32, rate: f32) -> f32 {
     hz.clamp(MIN_CUTOFF, MAX_CUTOFF.min(rate * 0.45))
 }
@@ -75,8 +87,10 @@ impl OnePole {
                 self.a = self.target;
             }
         }
-        self.zl += self.a * (l - self.zl);
-        self.zr += self.a * (r - self.zr);
+        let l = flush_denormal(l);
+        let r = flush_denormal(r);
+        self.zl = flush_denormal(self.zl + self.a * (l - self.zl));
+        self.zr = flush_denormal(self.zr + self.a * (r - self.zr));
         (self.zl, self.zr)
     }
 }
@@ -118,7 +132,8 @@ impl Biquad {
     #[inline]
     fn run(b: &[f32; 3], a: &[f32; 2], z: &mut [f32; 4], x: f32) -> f32 {
         // z: x1, x2, y1, y2
-        let y = b[0] * x + b[1] * z[0] + b[2] * z[1] - a[0] * z[2] - a[1] * z[3];
+        let x = flush_denormal(x);
+        let y = flush_denormal(b[0] * x + b[1] * z[0] + b[2] * z[1] - a[0] * z[2] - a[1] * z[3]);
         z[1] = z[0];
         z[0] = x;
         z[3] = z[2];
@@ -455,9 +470,10 @@ struct Comb {
 impl Comb {
     #[inline]
     fn process(&mut self, x: f32, feedback: f32, damp: f32) -> f32 {
-        let y = self.buf[self.at];
-        self.store = y * (1.0 - damp) + self.store * damp;
-        self.buf[self.at] = x + self.store * feedback;
+        let x = flush_denormal(x);
+        let y = flush_denormal(self.buf[self.at]);
+        self.store = flush_denormal(y * (1.0 - damp) + self.store * damp);
+        self.buf[self.at] = flush_denormal(x + self.store * feedback);
         self.at += 1;
         if self.at == self.buf.len() {
             self.at = 0;
@@ -475,9 +491,10 @@ struct Allpass {
 impl Allpass {
     #[inline]
     fn process(&mut self, x: f32) -> f32 {
-        let b = self.buf[self.at];
-        let y = -x + b;
-        self.buf[self.at] = x + b * 0.5;
+        let x = flush_denormal(x);
+        let b = flush_denormal(self.buf[self.at]);
+        let y = flush_denormal(-x + b);
+        self.buf[self.at] = flush_denormal(x + b * 0.5);
         self.at += 1;
         if self.at == self.buf.len() {
             self.at = 0;
@@ -740,13 +757,51 @@ impl Hrtf {
             let f = d - i as f32;
             let s0 = self.line[(self.at + HRTF_LINE - i) & MASK];
             let s1 = self.line[(self.at + HRTF_LINE - i - 1) & MASK];
-            let delayed = s0 + (s1 - s0) * f;
-            let y = self.b0[e] * delayed + self.b1[e] * self.x1[e] - self.a1 * self.y1[e];
+            let delayed = flush_denormal(s0 + (s1 - s0) * f);
+            let y = flush_denormal(
+                self.b0[e] * delayed + self.b1[e] * self.x1[e] - self.a1 * self.y1[e],
+            );
             self.x1[e] = delayed;
             self.y1[e] = y;
             *o = y * std::f32::consts::FRAC_1_SQRT_2;
         }
         self.at = (self.at + 1) & MASK;
         (out[0], out[1])
+    }
+}
+
+#[cfg(test)]
+mod dsp_stability_tests {
+    use super::*;
+
+    #[test]
+    fn filters_and_reverb_recover_from_nan_inf_and_denormals() {
+        let mut op = OnePole::default();
+        op.set(1000.0, 48_000.0, 0);
+        assert_eq!(op.process(f32::NAN, f32::INFINITY), (0.0, 0.0));
+        assert_eq!(op.process(1e-39, -1e-40), (0.0, 0.0));
+        let (l, r) = op.process(1.0, 1.0);
+        assert!(l.is_finite() && l > 0.0 && r.is_finite() && r > 0.0);
+
+        let mut bq = Biquad::default();
+        bq.set(1000.0, false, 48_000.0);
+        assert_eq!(bq.process(f32::NAN, f32::NEG_INFINITY), (0.0, 0.0));
+        assert_eq!(bq.process(1e-39, 1e-41), (0.0, 0.0));
+        let (l, r) = bq.process(1.0, 1.0);
+        assert!(l.is_finite() && r.is_finite());
+
+        let mut rev = Reverb::new(48_000);
+        rev.set(0.8, 0.5);
+        let mut out = [0.0f32; 4096];
+        let mut bad_in = vec![0.0f32; 4096];
+        bad_in[0] = f32::NAN;
+        bad_in[1] = f32::INFINITY;
+        bad_in[2] = 1e-39;
+        bad_in[3] = -1e-40;
+        rev.process_add(&bad_in, &mut out);
+        for &s in &out {
+            assert!(s.is_finite());
+            assert!(s == 0.0 || s.abs() >= 1e-20);
+        }
     }
 }

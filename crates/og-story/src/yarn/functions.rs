@@ -319,8 +319,8 @@ fn numeric_format(value: f32, spec: &str) -> Result<String, String> {
                 .map_err(|_| format!("numeric format '{spec}' is not implemented"))?,
         )
     };
-    if precision.is_some_and(|p| p > 999_999_999) {
-        return Err("numeric format precision exceeds 999999999".into());
+    if precision.is_some_and(|p| p > 100) {
+        return Err("numeric format precision exceeds 100".into());
     }
     let fixed_precision = precision.unwrap_or(2);
     match kind {
@@ -685,4 +685,17 @@ fn custom_section(
         output.insert(0, '-');
     }
     Ok(output)
+}
+
+#[cfg(test)]
+mod format_precision_tests {
+    use super::numeric_format;
+
+    #[test]
+    fn numeric_format_caps_excessive_precision_against_oom() {
+        assert_eq!(numeric_format(1.5, "f2").unwrap(), "1.50");
+        assert_eq!(numeric_format(1.5, "f6").unwrap(), "1.500000");
+        let err = numeric_format(1.0, "f999999999").unwrap_err();
+        assert!(err.contains("precision exceeds 100"), "got: {err}");
+    }
 }

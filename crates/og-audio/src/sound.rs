@@ -176,14 +176,23 @@ impl FrameCache {
     }
 
     pub(crate) fn put(&self, k: usize, samples: Arc<[i16]>) {
-        if let Some(slot) = self.slots.lock().expect("frame cache").get_mut(k) {
+        if let Some(slot) = self
+            .slots
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_mut(k)
+        {
             *slot = Some(samples);
         }
     }
 
     pub(crate) fn evict(&self, k: usize) {
         if !self.pins(k)
-            && let Some(slot) = self.slots.lock().expect("frame cache").get_mut(k)
+            && let Some(slot) = self
+                .slots
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_mut(k)
         {
             *slot = None;
         }
@@ -506,9 +515,9 @@ impl SoundData {
 
     /// A missing chunk read through the sound's loader, and kept.
     fn load_chunk(&self, c: &Chunked, k: usize) -> Option<Arc<Chunk>> {
-        let loader = c.loader.read().expect("chunk lock").clone()?;
+        let loader = c.loader.read().unwrap_or_else(|e| e.into_inner()).clone()?;
         let made = self.make_chunk(c, k, loader(k as u32)?).ok()?;
-        c.slots.write().expect("chunk lock")[k] = Some(made.clone());
+        c.slots.write().unwrap_or_else(|e| e.into_inner())[k] = Some(made.clone());
         Some(made)
     }
 }
@@ -649,7 +658,11 @@ impl SoundBank {
 
     /// The bank's decoding: its queue, its in-flight jobs and counters.
     pub(crate) fn decoding(&self) -> Arc<Decoding> {
-        self.inner.read().expect("sound bank lock").decoding.clone()
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .decoding
+            .clone()
     }
 
     /// A frame cache for a sound of `frames` samples in blocks of `block`.
@@ -664,7 +677,7 @@ impl SoundBank {
     fn put(&self, data: SoundData) -> u64 {
         let data = Arc::new(data);
         let handle = {
-            let mut bank = self.inner.write().expect("sound bank lock");
+            let mut bank = self.inner.write().unwrap_or_else(|e| e.into_inner());
             bank.pool.insert(data.clone()).to_bits()
         };
         self.decoding().pin(&data);
@@ -757,7 +770,7 @@ impl SoundBank {
 
     fn swap(&self, handle: u64, data: Arc<SoundData>) -> bool {
         let swapped = {
-            let mut bank = self.inner.write().expect("sound bank lock");
+            let mut bank = self.inner.write().unwrap_or_else(|e| e.into_inner());
             match bank.pool.get_mut(Handle::from_bits(handle)) {
                 Ok(slot) => {
                     *slot = data.clone();
@@ -787,7 +800,11 @@ impl SoundBank {
         if sample_rate == 0 {
             return Err(invalid(id, "sample rate 0"));
         }
-        let resident_seconds = self.inner.read().expect("sound bank lock").resident_seconds;
+        let resident_seconds = self
+            .inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .resident_seconds;
         let pinned = frames as f64 <= resident_seconds * f64::from(sample_rate);
         Ok(SoundData {
             id: id.to_string(),
@@ -843,7 +860,11 @@ impl SoundBank {
 
     fn opus_data(&self, id: &str, bytes: &[u8]) -> Result<SoundData> {
         let ix = opus::index(bytes).map_err(|e| invalid(id, e))?;
-        let resident_seconds = self.inner.read().expect("sound bank lock").resident_seconds;
+        let resident_seconds = self
+            .inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .resident_seconds;
         let pinned = ix.frames as f64 <= resident_seconds * f64::from(opus::RATE);
         Ok(SoundData {
             id: id.to_string(),
@@ -1082,7 +1103,7 @@ impl SoundBank {
             _ => return Err(invalid(&s.id, "is not chunked")),
         };
         let made = s.make_chunk(c, chunk as usize, frames.to_vec())?;
-        c.slots.write().expect("chunk lock")[chunk as usize] = Some(made);
+        c.slots.write().unwrap_or_else(|e| e.into_inner())[chunk as usize] = Some(made);
         Ok(true)
     }
 
@@ -1093,7 +1114,7 @@ impl SoundBank {
     pub fn set_chunk_loader(&self, handle: u64, loader: ChunkLoader) -> bool {
         match self.get(handle).as_deref().map(|s| &s.storage) {
             Some(Storage::Chunked(c)) => {
-                *c.loader.write().expect("chunk lock") = Some(loader);
+                *c.loader.write().unwrap_or_else(|e| e.into_inner()) = Some(loader);
                 true
             }
             _ => false,
@@ -1107,7 +1128,7 @@ impl SoundBank {
     /// to read and [`SoundBank::put_chunk`].
     pub fn keep_chunks(&self, wanted: &IdMap<u64, BTreeSet<u32>>) -> Vec<(u64, String, u32)> {
         let sounds: Vec<(u64, Arc<SoundData>)> = {
-            let bank = self.inner.read().expect("sound bank lock");
+            let bank = self.inner.read().unwrap_or_else(|e| e.into_inner());
             bank.pool
                 .iter()
                 .filter(|(_, s)| matches!(s.storage, Storage::Chunked(_)))
@@ -1120,7 +1141,7 @@ impl SoundBank {
                 continue;
             };
             let want = wanted.get(&h);
-            let mut slots = c.slots.write().expect("chunk lock");
+            let mut slots = c.slots.write().unwrap_or_else(|e| e.into_inner());
             for (k, slot) in slots.iter_mut().enumerate().skip(1) {
                 let keep = want.is_some_and(|w| w.contains(&(k as u32)));
                 if !keep {
@@ -1144,7 +1165,7 @@ impl SoundBank {
     /// Bytes every sound's samples take in memory now
     /// ([`SoundData::resident_bytes`]).
     pub fn resident_bytes(&self) -> usize {
-        let bank = self.inner.read().expect("sound bank lock");
+        let bank = self.inner.read().unwrap_or_else(|e| e.into_inner());
         bank.pool.iter().map(|(_, s)| s.resident_bytes()).sum()
     }
 
@@ -1162,7 +1183,7 @@ impl SoundBank {
         if handle == 0 {
             return None;
         }
-        let bank = self.inner.read().expect("sound bank lock");
+        let bank = self.inner.read().unwrap_or_else(|e| e.into_inner());
         bank.pool.get(Handle::from_bits(handle)).ok().cloned()
     }
 
@@ -1173,12 +1194,16 @@ impl SoundBank {
 
     /// Drops a sound; voices playing it keep their reference until they end.
     pub fn remove(&self, handle: u64) -> bool {
-        let mut bank = self.inner.write().expect("sound bank lock");
+        let mut bank = self.inner.write().unwrap_or_else(|e| e.into_inner());
         bank.pool.remove(Handle::from_bits(handle)).is_ok()
     }
 
     pub fn len(&self) -> usize {
-        self.inner.read().expect("sound bank lock").pool.len()
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .pool
+            .len()
     }
 
     pub fn is_empty(&self) -> bool {

@@ -152,7 +152,12 @@ fn digits(n: f64, fraction: usize, trim: bool, grouping: (u8, u8), d: &LocaleDat
     } else {
         frac
     };
-    let (primary, secondary) = (grouping.0 as usize, grouping.1 as usize);
+    let primary = grouping.0 as usize;
+    let secondary = if grouping.1 == 0 {
+        primary
+    } else {
+        grouping.1 as usize
+    };
     let mut out = String::new();
     if primary == 0 || int.len() < primary + d.min_grouping as usize {
         out.push_str(int);
@@ -504,15 +509,20 @@ pub(crate) fn pattern_grouping(p: &str) -> (u8, u8) {
 /// `offset_minutes`: (year, month 1-12, day, weekday 0 Sunday, seconds of
 /// the day). Whole seconds, rounded down; integer arithmetic only.
 fn civil(seconds: f64, offset_minutes: i32) -> (i64, u32, u32, u32, u32) {
-    let t = if seconds.is_finite() {
-        seconds.floor() as i64
+    // Clamp to representable Gregorian years (0000..=9999) so extreme floats
+    // (1e20, -1e20, f64::MAX) never overflow i64 arithmetic.
+    const MIN_SECONDS: f64 = -62_167_219_200.0;
+    const MAX_SECONDS: f64 = 253_402_300_799.0;
+    let base = if seconds.is_finite() {
+        seconds.clamp(MIN_SECONDS, MAX_SECONDS).floor() as i64
     } else {
         0
-    } + offset_minutes as i64 * 60;
+    };
+    let t = base.saturating_add(i64::from(offset_minutes).saturating_mul(60));
     let days = t.div_euclid(86_400);
     let secs = t.rem_euclid(86_400) as u32;
     // Howard Hinnant's days_from_civil inverse.
-    let z = days + 719_468;
+    let z = days.saturating_add(719_468);
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
@@ -681,4 +691,28 @@ pub fn format_duration_short(seconds: f64, locale: &str) -> String {
     let sign = if seconds < 0.0 { d.minus } else { "" };
     let number = format!("{sign}{}", digits(value, 0, false, (0, 0), d));
     finish(native(pattern.replace("{0}", &number), d), locale)
+}
+
+#[cfg(test)]
+mod format_edge_tests {
+    use super::*;
+
+    #[test]
+    fn digits_with_zero_secondary_grouping_does_not_loop() {
+        let d = data("en");
+        let out = digits(1_234_567.0, 0, true, (3, 0), d);
+        assert_eq!(out, "1,234,567");
+    }
+
+    #[test]
+    fn civil_clamps_extreme_and_non_finite_timestamps_without_overflow() {
+        for s in [1e20, -1e20, f64::MAX, f64::MIN, f64::NAN, f64::INFINITY] {
+            let (year, month, day, weekday, secs) = civil(s, 720);
+            assert!((0..=10_000).contains(&year), "year={year} for {s}");
+            assert!((1..=12).contains(&month));
+            assert!((1..=31).contains(&day));
+            assert!(weekday < 7);
+            assert!(secs < 86_400);
+        }
+    }
 }
