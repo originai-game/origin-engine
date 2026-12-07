@@ -5,7 +5,7 @@ Everything you edit is TypeScript; never write Rust.
 ## Layout & API
 
 - `project.ts` (`defineProject`), `og-project.json` (engine pin), `content/**/*.ts` (`file.<type>`, referenced via `ref("base/...")`), `assets/`, `src/main.ts`, `tests/*.og.ts`. Never edit `.og/`, `cooked/`, `og-out/`, `dist/`.
-- Look up APIs via `og api find <words>`, `og api show <name>`, `og api show <genre> --kind genre`, and `og api list --kind <kind>`.
+- Look up APIs via `og api find <words>`, `og api show <name>` (e.g. `og api show physics`, `og api show file:terrain`, `og api show useRecord`), `og api show <genre> --kind genre`, and `og api list --kind <kind>`.
 
 ## UI & State
 

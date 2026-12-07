@@ -75,7 +75,7 @@ describe("Rule 1: CLI Spec <-> Implementation & Session Reject Parity", () => {
         "--watch",
       ];
     `,
-    "packages/engine/src/node/session.ts": `
+    "packages/engine/src/node/session-protocol.ts": `
       export const REJECTED_SESSION_FLAGS = [
         "--port",
         "--watch",
@@ -115,7 +115,7 @@ describe("Rule 1: CLI Spec <-> Implementation & Session Reject Parity", () => {
     withTempRepo(
       {
         ...validFixture,
-        "packages/engine/src/node/session.ts": `
+        "packages/engine/src/node/session-protocol.ts": `
           export const REJECTED_SESSION_FLAGS = [
             "--port",
             "--extra-ts-only",
@@ -124,7 +124,7 @@ describe("Rule 1: CLI Spec <-> Implementation & Session Reject Parity", () => {
       },
       (root) => {
         const failures = checkCliSpecAndSessionParity(root);
-        expect(failures.some((f) => f.includes("session.ts") && f.includes("--watch"))).toBe(true);
+        expect(failures.some((f) => f.includes("session-protocol.ts") && f.includes("--watch"))).toBe(true);
         expect(failures.some((f) => f.includes("session.rs") && f.includes("--extra-ts-only"))).toBe(true);
       },
     );

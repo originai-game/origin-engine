@@ -430,7 +430,7 @@ export function checkCliSpecAndSessionParity(root: string): string[] {
   if (!existsSync(rustSessionPath)) {
     failures.push(`crates/og-cli/src/commands/session.rs:1: missing Rust session command`);
   } else if (!existsSync(tsSessionPath)) {
-    failures.push(`packages/engine/src/node/session.ts:1: missing TS session host`);
+    failures.push(`packages/engine/src/node/session-protocol.ts:1: missing TS session host`);
   } else {
     const rustSrc = stripRustCfgTest(readFileSync(rustSessionPath, "utf8"));
     const tsSrc = readFileSync(tsSessionPath, "utf8");
@@ -446,7 +446,7 @@ export function checkCliSpecAndSessionParity(root: string): string[] {
       failures.push(`crates/og-cli/src/commands/session.rs:1: missing REJECTED_SESSION_FLAGS`);
     }
     if (!tsFlags || tsFlags.values.length === 0) {
-      failures.push(`packages/engine/src/node/session.ts:1: missing REJECTED_SESSION_FLAGS`);
+      failures.push(`packages/engine/src/node/session-protocol.ts:1: missing REJECTED_SESSION_FLAGS`);
     }
     if (rustFlags && tsFlags) {
       const rustSet = new Set(rustFlags.values);
@@ -454,14 +454,14 @@ export function checkCliSpecAndSessionParity(root: string): string[] {
       for (const f of rustSet) {
         if (!tsSet.has(f)) {
           failures.push(
-            `packages/engine/src/node/session.ts:${tsFlags.line}: REJECTED_SESSION_FLAGS missing '${f}' present in crates/og-cli/src/commands/session.rs:${rustFlags.line}`,
+            `packages/engine/src/node/session-protocol.ts:${tsFlags.line}: REJECTED_SESSION_FLAGS missing '${f}' present in crates/og-cli/src/commands/session.rs:${rustFlags.line}`,
           );
         }
       }
       for (const f of tsSet) {
         if (!rustSet.has(f)) {
           failures.push(
-            `crates/og-cli/src/commands/session.rs:${rustFlags.line}: REJECTED_SESSION_FLAGS missing '${f}' present in packages/engine/src/node/session.ts:${tsFlags.line}`,
+            `crates/og-cli/src/commands/session.rs:${rustFlags.line}: REJECTED_SESSION_FLAGS missing '${f}' present in packages/engine/src/node/session-protocol.ts:${tsFlags.line}`,
           );
         }
       }
