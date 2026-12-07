@@ -10,11 +10,13 @@ if (!target || !logs) throw new Error("Run Bun checks through scripts/check.sh")
 const mode = process.argv[2] ?? "quick";
 if (!["quick", "native", "web"].includes(mode)) throw new Error(`Unknown bun gate mode: ${mode}`);
 const engineMode = mode !== "quick";
-// Only these four engine test files load the wasm/web host.
+// Engine test files that require `dist/web/` from `web-ready` (wasm/web host
+// or `og build --json` web bundle export).
 const WASM_ENGINE_TESTS = new Set([
   "tests/core.test.ts",
   "tests/hosts.test.ts",
   "tests/net-cross-host.test.ts",
+  "tests/og-json.test.ts",
   "tests/save.test.ts",
 ]);
 const graph = new ImportGraph(root);

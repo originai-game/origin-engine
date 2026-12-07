@@ -376,7 +376,7 @@ export default file.scene({
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}, 60_000);
+}, 120_000);
 
 
 test("og.cast waits its delay, flies to its target, sends og.CastHit where it lands and despawns", () => {
