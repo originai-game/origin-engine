@@ -212,7 +212,7 @@ impl World {
                 if arch.ticks[position].is_some() {
                     let rows = arch.len();
                     let hashes: Vec<u64> = (0..rows)
-                        .map(|r| arch.compute_row_hash(position, r, false))
+                        .map(|r| arch.compute_row_hash(position, r))
                         .collect();
                     let last_written: Vec<u64> = arch
                         .columns_of(position)

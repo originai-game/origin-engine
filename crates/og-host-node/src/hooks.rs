@@ -13,6 +13,20 @@ pub(crate) struct NodeHooks {
     pub dispatcher: NodeFunction,
 }
 
+impl Drop for NodeHooks {
+    fn drop(&mut self) {
+        let env = env();
+        if !env.is_null() && !self.dispatcher.0.is_null() {
+            // SAFETY: `env` is the active napi_env on this thread and `dispatcher.0`
+            // was created with `napi_create_reference` with refcount 1.
+            unsafe {
+                sys::napi_delete_reference(env, self.dispatcher.0);
+            }
+            self.dispatcher.0 = ptr::null_mut();
+        }
+    }
+}
+
 unsafe fn js_string(env: sys::napi_env, value: sys::napi_value) -> String {
     unsafe {
         let mut s = ptr::null_mut();

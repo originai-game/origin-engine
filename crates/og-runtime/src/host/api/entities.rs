@@ -8,7 +8,7 @@ pub fn og_world_get_tick(world: u32) -> u32 {
         return unsafe { f.ctx() }.time().tick as u32;
     }
     engine(world)
-        .and_then(|e| e.world().map(|w| w.time().tick as u32))
+        .and_then(|e| e.world_ref().map(|w| w.time().tick as u32))
         .unwrap_or(0)
 }
 
@@ -230,7 +230,7 @@ pub fn og_world_despawn(world: u32, entity_id: f64) -> Result<(), String> {
         let e = live(&eng, "world.despawn", entity_id, |e| {
             Ok(eng.world()?.is_alive(e))
         })?;
-        let all = with_descendants(eng.world()?, e)?;
+        let all = with_descendants(&*eng.world_ref()?, e)?;
         before_structural(&eng);
         for d in all {
             eng.world()?.despawn(d).map_err(err)?;
@@ -250,7 +250,7 @@ pub fn og_world_alive(world: u32, entity_id: f64) -> bool {
         return unsafe { f.ctx() }.is_alive(e);
     }
     engine(world)
-        .and_then(|eng| eng.world().map(|w| w.is_alive(e)))
+        .and_then(|eng| eng.world_ref().map(|w| w.is_alive(e)))
         .unwrap_or(false)
 }
 
@@ -285,7 +285,7 @@ pub fn og_world_prefab_of(world: u32, entity_id: f64) -> Option<wire::record::Pr
         return read(&layout, &bytes);
     }
     let (layout, id) = component(&eng, crate::world::prefab::LINK).ok()?;
-    let bytes = eng.world().ok()?.get_bytes(entity, id).ok()?;
+    let bytes = eng.world_ref().ok()?.get_bytes(entity, id).ok()?;
     read(&layout, &bytes)
 }
 

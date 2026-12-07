@@ -108,11 +108,11 @@ pub fn warm_tick(id: u32) {
     }
     let physics = eng.state.borrow().physics.clone();
     crate::present::ui::pack_images(id);
-    if let (Some(physics), Ok(world)) = (physics, eng.world()) {
+    if let (Some(physics), Ok(world)) = (physics, eng.world_ref()) {
         // A world without the physics settings, or without a collider, has
         // nothing to build (and so never loads the physics engine module).
-        if crate::present::extract::any_rows(world, "og.Collider") {
-            let _ = physics.query(world);
+        if crate::present::extract::any_rows(&world, "og.Collider") {
+            let _ = physics.query(&world);
         }
     }
 }

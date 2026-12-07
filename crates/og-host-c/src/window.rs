@@ -883,7 +883,10 @@ pub extern "C" fn og_c_window_audio() -> crate::OgValue {
 /// `path` is a NUL-terminated UTF-8 string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn og_c_window_capture(path: *const c_char) -> bool {
-    // SAFETY: the caller's string.
+    if path.is_null() {
+        return false;
+    }
+    // SAFETY: the caller's non-null string.
     let path = unsafe { CStr::from_ptr(path) }
         .to_string_lossy()
         .into_owned();

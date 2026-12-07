@@ -196,9 +196,9 @@ pub fn og_atmosphere_season(world: u32) -> SeasonInfo {
             .and_then(|d| day_hours(&d, &time));
         return Now::of(&s, time.elapsed()).info(hours);
     }
-    let Ok(w) = eng.world() else {
+    let Ok(w) = eng.world_ref() else {
         return defaults();
     };
     let layouts = &eng.state.borrow().layouts;
-    of_world(w, layouts).unwrap_or_else(defaults)
+    of_world(&w, layouts).unwrap_or_else(defaults)
 }

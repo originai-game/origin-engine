@@ -70,7 +70,7 @@ pub const OG_FUNCTION: u32 = 7;
 pub const OG_SHARED: u32 = 8;
 
 impl OgValue {
-    const UNDEFINED: OgValue = OgValue {
+    pub const UNDEFINED: OgValue = OgValue {
         tag: OG_UNDEFINED,
         len: 0,
         num: 0.0,
@@ -200,6 +200,9 @@ struct CHooks {
 
 impl Hooks for CHooks {
     fn dispatch(&self, call: &Dispatch) -> Result<serde_json::Value, String> {
+        if self.dispatcher.is_null() {
+            return Err("no dispatcher is installed (og_host_set_dispatcher)".into());
+        }
         // SAFETY: the shell keeps its dispatcher alive while engines run.
         let d = unsafe { &*self.dispatcher };
         let mut answer = std::ptr::null();
@@ -236,6 +239,9 @@ impl Hooks for CHooks {
     fn invalidate_views(&self, moving: bool) {
         if moving {
             view_slots::invalidate_all_slots();
+        }
+        if self.dispatcher.is_null() {
+            return;
         }
         let d = unsafe { &*self.dispatcher };
         unsafe { (d.invalidate)(d.ctx, moving) };
@@ -313,8 +319,11 @@ impl<T: FromC> FromC for Option<T> {
 /// The `i`th argument.
 ///
 /// # Safety
-/// `args` holds at least `i + 1` values.
+/// `args` holds at least `i + 1` values (or is null, in which case `UNDEFINED` is read).
 pub unsafe fn arg<T: FromC>(args: *const OgValue, i: usize) -> T {
+    if args.is_null() {
+        return T::from_c(&OgValue::UNDEFINED);
+    }
     T::from_c(unsafe { &*args.add(i) })
 }
 
@@ -347,47 +356,59 @@ fn keep(k: Kept, tag: u32, len: usize, out: *mut OgValue) {
             Kept::Bytes(b) => b.as_ptr().cast(),
             Kept::None => std::ptr::null(),
         };
-        // SAFETY: the caller's `out`.
-        unsafe {
-            *out = OgValue {
-                tag,
-                len: len as u32,
-                num: 0.0,
-                ptr,
-            }
-        };
+        if !out.is_null() {
+            // SAFETY: the caller's non-null `out`.
+            unsafe {
+                *out = OgValue {
+                    tag,
+                    len: len as u32,
+                    num: 0.0,
+                    ptr,
+                }
+            };
+        }
     });
 }
 
 impl IntoC for () {
     unsafe fn into_c(self, out: *mut OgValue) {
-        unsafe { *out = OgValue::UNDEFINED };
+        if !out.is_null() {
+            unsafe { *out = OgValue::UNDEFINED };
+        }
     }
 }
 impl IntoC for bool {
     unsafe fn into_c(self, out: *mut OgValue) {
-        unsafe {
-            *out = OgValue {
-                tag: OG_BOOL,
-                num: f64::from(u8::from(self)),
-                ..OgValue::UNDEFINED
-            }
-        };
+        if !out.is_null() {
+            unsafe {
+                *out = OgValue {
+                    tag: OG_BOOL,
+                    num: f64::from(u8::from(self)),
+                    ..OgValue::UNDEFINED
+                }
+            };
+        }
     }
 }
 impl IntoC for u32 {
     unsafe fn into_c(self, out: *mut OgValue) {
-        unsafe { *out = OgValue::number(f64::from(self)) };
+        if !out.is_null() {
+            unsafe { *out = OgValue::number(f64::from(self)) };
+        }
     }
 }
 impl IntoC for i32 {
     unsafe fn into_c(self, out: *mut OgValue) {
-        unsafe { *out = OgValue::number(f64::from(self)) };
+        if !out.is_null() {
+            unsafe { *out = OgValue::number(f64::from(self)) };
+        }
     }
 }
 impl IntoC for f64 {
     unsafe fn into_c(self, out: *mut OgValue) {
-        unsafe { *out = OgValue::number(self) };
+        if !out.is_null() {
+            unsafe { *out = OgValue::number(self) };
+        }
     }
 }
 impl IntoC for String {
@@ -405,34 +426,50 @@ impl IntoC for CBytes {
 impl IntoC for CShared {
     unsafe fn into_c(self, out: *mut OgValue) {
         let ptr = rt::shared::address();
-        unsafe {
-            *out = OgValue {
-                tag: OG_SHARED,
-                len: rt::shared::SHARED_BYTES as u32,
-                num: 0.0,
-                ptr: ptr.cast(),
-            }
-        };
+        if !out.is_null() {
+            unsafe {
+                *out = OgValue {
+                    tag: OG_SHARED,
+                    len: rt::shared::SHARED_BYTES as u32,
+                    num: 0.0,
+                    ptr: ptr.cast(),
+                }
+            };
+        }
     }
 }
 
 // ── the table ─────────────────────────────────────────────────────────────
 
+struct SyncSymbols(Vec<OgSymbol>);
+// SAFETY: every `OgSymbol` holds only a `'static` NUL-terminated string pointer,
+// a `usize`, and a function pointer; none of them carry interior mutability.
+unsafe impl Send for SyncSymbols {}
+unsafe impl Sync for SyncSymbols {}
+
 /// The symbol table: `*count` entries, valid for the process's life.
 ///
 /// # Safety
-/// `count` is valid for one write.
+/// `count` is null or valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn og_c_symbols(count: *mut usize) -> *const OgSymbol {
     og_build_id::init();
-    thread_local! {
-        static TABLE: Vec<OgSymbol> = glue::SYMBOLS
-            .iter()
-            .map(|s| OgSymbol { name: s.name.as_ptr(), arity: s.arity, call: s.call })
-            .collect();
+    static TABLE: std::sync::OnceLock<SyncSymbols> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        SyncSymbols(
+            glue::SYMBOLS
+                .iter()
+                .map(|s| OgSymbol {
+                    name: s.name.as_ptr(),
+                    arity: s.arity,
+                    call: s.call,
+                })
+                .collect(),
+        )
+    });
+    if !count.is_null() {
+        // SAFETY: `count` is non-null per caller contract.
+        unsafe { *count = table.0.len() };
     }
-    TABLE.with(|t| {
-        unsafe { *count = t.len() };
-        t.as_ptr()
-    })
+    table.0.as_ptr()
 }

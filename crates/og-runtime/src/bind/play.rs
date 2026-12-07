@@ -460,7 +460,7 @@ impl StateBlock for Block {
 /// What og.play.candidates reads: the world (between ticks) or the
 /// running system's context.
 enum At<'a> {
-    World(&'a World),
+    World(crate::engine::WorldRef<'a>),
     System(&'a SystemContext<'a>),
 }
 
@@ -517,7 +517,7 @@ pub fn og_play_candidates(world: u32, desc: Option<&[u8]>) -> Result<Vec<wire::C
     // SAFETY: the frame is published while its system runs.
     let at = match running(world) {
         Some(f) => At::System(unsafe { f.ctx() }),
-        None => At::World(eng.world()?),
+        None => At::World(eng.world_ref()?),
     };
     let points = at
         .entities(&d.with)?

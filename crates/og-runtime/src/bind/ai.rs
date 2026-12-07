@@ -51,11 +51,10 @@ fn insert(
     if og_ai::has_actions(&b) {
         let eng = engine(world)?;
         for name in ["og.AiActionStarted", "og.AiActionStopped"] {
-            let world = match borrowed.as_deref_mut() {
-                Some(world) => world,
-                None => eng.world()?,
-            };
-            crate::engine::lazy::ensure(&eng, world, name)?;
+            match borrowed.as_deref_mut() {
+                Some(world) => crate::engine::lazy::ensure(&eng, world, name)?,
+                None => crate::engine::lazy::ensure(&eng, &mut *eng.world()?, name)?,
+            }
         }
     }
     let reg = crate::bind::agents::with(world, |m| m.behaviours.clone())
@@ -276,7 +275,7 @@ pub fn og_ai_describe(world: u32, entity: f64) -> Option<crate::host::wire::AiDe
         if crate::engine::running(world).is_some() {
             return None;
         }
-        eng.world().ok().and_then(|w| perception_of(w, e))
+        eng.world_ref().ok().and_then(|w| perception_of(&w, e))
     });
     describe_value(world, e, p)
 }

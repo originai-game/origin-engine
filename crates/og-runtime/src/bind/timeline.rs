@@ -807,7 +807,8 @@ pub(crate) fn refresh(eng: &Engine) -> Vec<String> {
         }
         match decode(eng, &id, &mut vec![id.clone()]) {
             Ok(fresh) => {
-                if let Err(e) = grant_loaded(eng, &fresh, eng.world().ok()) {
+                let mut world = eng.world().ok();
+                if let Err(e) = grant_loaded(eng, &fresh, world.as_deref_mut()) {
                     failed.push(format!("timeline {id}: {e}"));
                     continue;
                 }
@@ -829,7 +830,8 @@ fn clip_set(eng: &Engine, model: &str) -> Result<(u64, BTreeMap<String, u64>), S
 pub fn og_load_timeline(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| {
         let h = load(&eng, &path)?;
-        grant(&eng, h, eng.world().ok())?;
+        let mut w = eng.world().ok();
+        grant(&eng, h, w.as_deref_mut())?;
         Ok(h)
     })
 }

@@ -169,10 +169,10 @@ pub(super) fn refresh_scene(
                 .map(|(field, v)| (field.clone(), v.clone()))
                 .collect();
             if !selected.is_empty() {
-                super::bindings::apply(eng, eng.world()?, layout, &selected, &mut value)?;
+                super::bindings::apply(eng, &mut *eng.world()?, layout, &selected, &mut value)?;
             }
             let has_entity_bindings = selected.values().any(super::bindings::has_entity_ref);
-            let world = eng.world()?;
+            let mut world = eng.world()?;
             let sid = world
                 .id_by_name(&layout.schema)
                 .map_err(|e| e.reason().to_string())?;
@@ -208,7 +208,7 @@ pub(super) fn refresh_scene(
                             .is_some_and(|id| world.get_bytes(*root, id).is_ok())
                 });
                 let placed = cell.map(|cell| {
-                    let pose = crate::world::stream::cells::pose_of(world, layout, cell);
+                    let pose = crate::world::stream::cells::pose_of(&world, layout, cell);
                     let mut placed = crate::world::stream::cells::placed(pose, &instance_value);
                     placed
                         .as_object_mut()
@@ -345,7 +345,7 @@ pub(crate) fn spawn_part(
             Some(l) => {
                 // A lazy engine record (og.StreamCell, ...) is registered
                 // once a scene names it.
-                crate::engine::lazy::ensure(eng, eng.world()?, &l.schema)?;
+                crate::engine::lazy::ensure(eng, &mut *eng.world()?, &l.schema)?;
                 tables.push((t, l.clone()))
             }
             None => dropped.push(format!(
@@ -368,7 +368,7 @@ pub(crate) fn spawn_part(
     let link = if scene.prefabs.is_empty() {
         None
     } else {
-        let id = crate::world::prefab::register(eng, eng.world()?)?;
+        let id = crate::world::prefab::register(eng, &mut *eng.world()?)?;
         let layout = eng
             .state
             .borrow()
@@ -381,7 +381,7 @@ pub(crate) fn spawn_part(
     let member = match placement {
         Placement::Cell { cell, .. } => {
             let name = crate::world::stream::cells::MEMBER;
-            crate::engine::lazy::ensure(eng, eng.world()?, name)?;
+            crate::engine::lazy::ensure(eng, &mut *eng.world()?, name)?;
             let layout = layouts
                 .get(name)
                 .ok_or_else(|| format!("{name} has no layout"))?;
@@ -426,7 +426,7 @@ pub(crate) fn spawn_part(
                     .get(&i)
                     .and_then(|records| records.get(&t.name))
                 {
-                    super::bindings::apply(eng, eng.world()?, layout, fields, &mut value)?;
+                    super::bindings::apply(eng, &mut *eng.world()?, layout, fields, &mut value)?;
                 }
                 if let (Some(pose), Some(tl)) = (place, &transform)
                     && tl.schema == layout.schema
@@ -478,7 +478,7 @@ pub(crate) fn spawn_part(
                 .map_err(|r| format!("{}: entity '{}': {r}", scene.id, e.name))?;
             match &model_layout {
                 Some(ml) => {
-                    let world = eng.world()?;
+                    let world = eng.world_ref()?;
                     let id = world
                         .id_by_name(&ml.schema)
                         .map_err(|e| e.reason().to_string())?;
@@ -500,19 +500,25 @@ pub(crate) fn spawn_part(
                 None => dropped.push(format!("{}: og.Model is not registered", e.name)),
             }
         }
-        let world = eng.world()?;
-        let entity = world
-            .spawn_bytes(components)
-            .map_err(|e| e.reason().to_string())?;
-        if let Some((o, (id, layout))) = origin
-            && o.root == i
-        {
-            let value =
-                crate::world::prefab::link_value(prefab_assets[o.prefab], o.node, entity.to_bits());
-            eng.world()?
-                .insert_bytes(entity, *id, &layout.encode(None, Some(&value))?)
+        let entity = {
+            let mut world = eng.world()?;
+            let entity = world
+                .spawn_bytes(components)
                 .map_err(|e| e.reason().to_string())?;
-        }
+            if let Some((o, (id, layout))) = origin
+                && o.root == i
+            {
+                let value = crate::world::prefab::link_value(
+                    prefab_assets[o.prefab],
+                    o.node,
+                    entity.to_bits(),
+                );
+                world
+                    .insert_bytes(entity, *id, &layout.encode(None, Some(&value))?)
+                    .map_err(|e| e.reason().to_string())?;
+            }
+            entity
+        };
         if !e.name.is_empty() && !prefab {
             crate::host::api::set_name(eng, entity, &e.name);
         }
@@ -543,7 +549,7 @@ pub(crate) fn spawn_part(
             if !super::bindings::apply_entities(layout, fields, spawned, &mut patch)? {
                 continue;
             }
-            let world = eng.world()?;
+            let mut world = eng.world()?;
             let sid = world
                 .id_by_name(&layout.schema)
                 .map_err(|e| e.reason().to_string())?;
@@ -633,12 +639,12 @@ fn apply_resources(
         };
         let mut value = migrate(&r.schema, &r.bytes, layout, dropped);
         if let Some(fields) = scene.resource_bindings.get(&r.name) {
-            super::bindings::apply(eng, eng.world()?, layout, fields, &mut value)?;
+            super::bindings::apply(eng, &mut *eng.world()?, layout, fields, &mut value)?;
             super::bindings::apply_entities(layout, fields, spawned, &mut value)?;
         }
-        let world = eng.world()?;
+        let mut world = eng.world()?;
         // A lazy resource (og.Lighting2D) a scene sets is registered then.
-        crate::engine::lazy::ensure(eng, world, &layout.schema)?;
+        crate::engine::lazy::ensure(eng, &mut world, &layout.schema)?;
         let id = world
             .id_by_name(&layout.schema)
             .map_err(|e| e.reason().to_string())?;

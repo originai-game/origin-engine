@@ -557,13 +557,13 @@ impl<'w> SystemContext<'w> {
     pub fn spatial(&self, desc: &crate::SpatialDesc) -> Result<crate::SpatialHash> {
         self.world.registry.check(desc.field.component)?;
         self.require(desc.field.component, false)?;
-        crate::world::spatial_points(self.world, desc, false)
+        crate::world::spatial_points(self.world, desc)
     }
 
     /// [`World::referencing`] as this system sees the world: entity links
     /// are structure, readable by every system (as [`Self::components_of`]).
     pub fn referencing(&self, field: crate::FieldRef, target: Entity) -> Result<Vec<Entity>> {
-        crate::world::referencing(self.world, field, target, false)
+        crate::world::referencing(self.world, field, target)
     }
 
     /// A state machine's current value (any system may read it).

@@ -163,7 +163,7 @@ fn has_grant(ids: &[u32], key: [u32; 2]) -> bool {
 fn read_grants(world: u32) -> Result<Vec<u32>, String> {
     let eng = engine(world)?;
     if running(world).is_none() {
-        crate::engine::lazy::ensure(&eng, eng.world()?, GRANTS)?;
+        crate::engine::lazy::ensure(&eng, &mut *eng.world()?, GRANTS)?;
     }
     crate::host::api::resource_value(&eng, GRANTS).map(|v| grant_ids(&v))
 }

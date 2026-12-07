@@ -74,7 +74,7 @@ pub trait Capture {
     /// sweep's start) as its presentation checkpoint; the answer comes back
     /// to [`Capture::restore_state`] when that snapshot is restored, so the
     /// frames after it are the snapshot's. 0 keeps nothing.
-    fn save_state(&mut self) -> u64 {
+    fn save_state(&mut self, _world: &World) -> u64 {
         0
     }
     /// Refuse an incompatible presentation checkpoint before the world changes.
@@ -89,7 +89,7 @@ pub trait Capture {
     /// The presentation hash of the state [`Capture::save_state`] keeps, as
     /// it is now: equal on one host and backend for the same frames
     /// (`snapshot`'s `presentation`); `None` without one.
-    fn presentation_hash(&self) -> Option<u64> {
+    fn presentation_hash(&self, _world: &World) -> Option<u64> {
         None
     }
     /// [`Capture::capture`] from another camera (`capture_views`): the

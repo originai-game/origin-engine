@@ -7,7 +7,7 @@ pub(super) fn insert(engine_id: u32, data: &[u8]) -> Result<StoryAsset, String> 
     // The first load registers og.Story and the events (outside a system).
     let eng = engine(engine_id)?;
     match eng.world() {
-        Ok(world) => crate::engine::lazy::ensure(&eng, world, STORY)?,
+        Ok(mut world) => crate::engine::lazy::ensure(&eng, &mut world, STORY)?,
         Err(e) => {
             if !with(engine_id, |rt| rt.story.is_some()) {
                 return Err(format!(
@@ -28,7 +28,8 @@ pub(super) fn insert(engine_id: u32, data: &[u8]) -> Result<StoryAsset, String> 
         let old = with(engine_id, |rt| {
             rt.lib.quests.insert(id.clone(), Arc::new(q))
         });
-        if let Err(e) = grant(engine_id, eng.world().ok()) {
+        let mut w = eng.world().ok();
+        if let Err(e) = grant(engine_id, w.as_deref_mut()) {
             with(engine_id, |rt| match old {
                 Some(o) => rt.lib.quests.insert(id, o),
                 None => rt.lib.quests.remove(&id),
@@ -58,7 +59,8 @@ pub(super) fn insert(engine_id: u32, data: &[u8]) -> Result<StoryAsset, String> 
         let old = with(engine_id, |rt| {
             rt.lib.dialogues.insert(name.clone(), Arc::new(d))
         });
-        if let Err(e) = grant(engine_id, eng.world().ok()) {
+        let mut w = eng.world().ok();
+        if let Err(e) = grant(engine_id, w.as_deref_mut()) {
             with(engine_id, |rt| match old {
                 Some(o) => rt.lib.dialogues.insert(name, o),
                 None => rt.lib.dialogues.remove(&name),

@@ -9,6 +9,7 @@
 // napi registers the exports outside `cfg(test)` only.
 #![cfg_attr(test, allow(dead_code))]
 
+use crate::wire::EnvScope;
 use napi::Env;
 use napi::bindgen_prelude::BufferSlice;
 use napi_derive::napi;
@@ -18,6 +19,7 @@ use og_api::wire::{self, NativeRenderFrame};
 /// the first frame. The size includes a resize during the run.
 #[napi(js_name = "og_node_render_frame")]
 pub fn og_node_render_frame(env: &Env, engine: u32) -> napi::Result<BufferSlice<'_>> {
+    let _env = EnvScope::enter(env);
     let bytes = wire::encode_result(og_runtime::render_frame(engine).map(|f| NativeRenderFrame {
         width: f.width,
         height: f.height,

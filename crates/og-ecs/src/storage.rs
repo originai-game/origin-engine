@@ -8,7 +8,7 @@
 //! Change tracking uses [`DirtyBitset`] + per-world [`WriteClock`] (no global
 //! `AtomicU64` and no full-column `shadow` byte mirrors).
 
-use crate::dirty::{ChangeTick, DirtyBitset, RowTicks, hash_row_slices};
+use crate::dirty::{ChangeTick, DirtyBitset, RowTicks};
 use crate::edges::ArchetypeEdges;
 use crate::entity::Entity;
 use crate::registry::{Registry, SchemaId};
@@ -148,29 +148,23 @@ impl Archetype {
     }
 
     /// Computes the 64-bit row hash across all field columns of `position` at `row`.
-    pub(crate) fn compute_row_hash(&self, position: usize, row: usize, unguarded: bool) -> u64 {
+    pub(crate) fn compute_row_hash(&self, position: usize, row: usize) -> u64 {
         let mut h = og_core::hash::StableHasher::new();
         for c in self.columns_of(position) {
-            match self.columns[c].try_borrow() {
-                Ok(col) => h.write(col.row(row)),
-                Err(_) if unguarded => {
-                    // SAFETY: only the running system holds a column mutably while
-                    // blocked in a host call on this thread.
-                    h.write(unsafe { &*self.columns[c].as_ptr() }.row(row));
-                }
-                Err(_) => panic!("a column is borrowed outside a system"),
-            }
+            let col = self.columns[c]
+                .try_borrow()
+                .expect("a column is mutably borrowed; drop active column borrows first");
+            h.write(col.row(row));
         }
         h.finish()
     }
 
     fn compute_row_hash_mut(&mut self, position: usize, row: usize) -> u64 {
-        let range = self.columns_of(position);
-        let cols = &self.columns;
-        hash_row_slices(range.map(|c| {
-            // SAFETY: `&mut self` guarantees exclusive access to all columns.
-            unsafe { &*cols[c].as_ptr() }.row(row)
-        }))
+        let mut h = og_core::hash::StableHasher::new();
+        for c in self.columns_of(position) {
+            h.write(self.columns[c].get_mut().row(row));
+        }
+        h.finish()
     }
 
     /// Starts tracking the type at `position`: every row present counts as
@@ -251,13 +245,14 @@ impl Archetype {
         }
         let rows = self.entities.len();
         let mut changed = 0;
-        let cols = &self.columns;
+        let cols = &mut self.columns;
         let tick = ChangeTick(stamp);
         for row in 0..rows {
-            let now_hash = hash_row_slices(range.clone().map(|c| {
-                // SAFETY: `&mut self` guarantees exclusive access to all columns.
-                unsafe { &*cols[c].as_ptr() }.row(row)
-            }));
+            let mut h = og_core::hash::StableHasher::new();
+            for c in range.clone() {
+                h.write(cols[c].get_mut().row(row));
+            }
+            let now_hash = h.finish();
             if now_hash != t.row_hashes[row] {
                 t.row_hashes[row] = now_hash;
                 if t.changed[row] != stamp {
@@ -288,11 +283,11 @@ impl Archetype {
 
     /// Whether `row` of the tracked type at `position` currently differs from
     /// its last reconciled fingerprint.
-    pub fn dirty(&self, position: usize, row: usize, unguarded: bool) -> bool {
+    pub fn dirty(&self, position: usize, row: usize) -> bool {
         let Some(t) = &self.ticks[position] else {
             return false;
         };
-        self.compute_row_hash(position, row, unguarded) != t.row_hashes[row]
+        self.compute_row_hash(position, row) != t.row_hashes[row]
     }
 
     /// Last reconciled 64-bit fingerprint of `row` at `position`.

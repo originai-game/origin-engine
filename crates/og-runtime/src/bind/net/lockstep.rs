@@ -85,15 +85,12 @@ pub(super) fn fingerprint(parts: &[&crate::host::codec::Layout], max: u32) -> u6
 pub fn og_net_shape(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     let d: crate::host::wire::NetShapeDesc = crate::host::wire::decode(desc, "desc")?;
     let eng = engine_of(world)?;
-    let w = match eng.world() {
-        Ok(w) => w,
-        Err(_) => {
-            return Err(
-                "og.net.shape is called outside a system (setup or start), before the room starts"
-                    .into(),
-            );
-        }
-    };
+    if eng.stepping.get() {
+        return Err(
+            "og.net.shape is called outside a system (setup or start), before the room starts"
+                .into(),
+        );
+    }
     if with(world, |n| n.ls.running()) {
         return Err("og.net.shape: lockstep runs; set the shape before the room starts".into());
     }
@@ -124,10 +121,14 @@ pub fn og_net_shape(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
             Some(l)
         }
     };
-    if !input.is_empty()
-        && let Err(e) = w.grant(NET_SYSTEM, &[input.as_str()])
-    {
-        return Err(e.reason().into());
+    if !input.is_empty() {
+        let mut w = eng.world().map_err(|_| {
+            "og.net.shape is called outside a system (setup or start), before the room starts"
+                .to_string()
+        })?;
+        if let Err(e) = w.grant(NET_SYSTEM, &[input.as_str()]) {
+            return Err(e.reason().into());
+        }
     }
     let shape = Shape {
         fingerprint: if input.is_empty() && command.is_empty() {

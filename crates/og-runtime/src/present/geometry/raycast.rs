@@ -227,7 +227,13 @@ pub fn og_render_raycast(
             let mut rs = eng.render.borrow_mut();
             let mut h = std::mem::take(&mut rs.geo.now);
             let mut rows = Vec::new();
-            let meshes = drawn(eng.world()?, &rs, &mut h, &mut Meshes::default(), &mut rows);
+            let meshes = drawn(
+                &*eng.world_ref()?,
+                &rs,
+                &mut h,
+                &mut Meshes::default(),
+                &mut rows,
+            );
             let mut targets = compose(&mut h, &meshes);
             targets.extend(compose(&mut h, &parts(&rs.models, &rs.geometries, &rows)));
             rs.geo.now = h;

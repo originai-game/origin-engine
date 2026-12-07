@@ -2,7 +2,6 @@
 //! tracking (replacing full-column `shadow` byte copies and process-global
 //! `static WRITES: AtomicU64`).
 
-use og_core::hash::StableHasher;
 use std::cell::Cell;
 
 /// Monotonic per-world change tick (never a wall clock).
@@ -164,16 +163,6 @@ impl Iterator for BitIter {
         self.0 &= self.0 - 1;
         Some(tz)
     }
-}
-
-/// Computes the deterministic 64-bit FNV-1a fingerprint of a single row's field slices.
-#[inline]
-pub(crate) fn hash_row_slices<'a>(slices: impl Iterator<Item = &'a [u8]>) -> u64 {
-    let mut h = StableHasher::new();
-    for s in slices {
-        h.write(s);
-    }
-    h.finish()
 }
 
 #[cfg(test)]

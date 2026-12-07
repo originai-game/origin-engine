@@ -87,11 +87,31 @@ jsi::Value typed(jsi::Runtime &rt, const char *ctor, jsi::ArrayBuffer buffer) {
   return rt.global().getPropertyAsFunction(rt, ctor).callAsConstructor(rt, buffer);
 }
 
-/// A typed array's bytes: its buffer's data at its offset.
+/// A typed array's bytes: its buffer's data at its validated offset.
 std::pair<const uint8_t *, size_t> bytesOf(jsi::Runtime &rt, const jsi::Object &array) {
-  auto buffer = array.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
-  size_t offset = (size_t)array.getProperty(rt, "byteOffset").asNumber();
-  size_t length = (size_t)array.getProperty(rt, "byteLength").asNumber();
+  jsi::Value bufVal = array.getProperty(rt, "buffer");
+  if (!bufVal.isObject() || !bufVal.getObject(rt).isArrayBuffer(rt)) {
+    throw jsi::JSError(rt, "expected a TypedArray backed by an ArrayBuffer");
+  }
+  auto buffer = bufVal.getObject(rt).getArrayBuffer(rt);
+  jsi::Value offVal = array.getProperty(rt, "byteOffset");
+  jsi::Value lenVal = array.getProperty(rt, "byteLength");
+  if (!offVal.isNumber() || !lenVal.isNumber()) {
+    throw jsi::JSError(rt, "TypedArray byteOffset/byteLength must be numbers");
+  }
+  double rawOff = offVal.asNumber();
+  double rawLen = lenVal.asNumber();
+  if (!std::isfinite(rawOff) || !std::isfinite(rawLen) || rawOff < 0.0 || rawLen < 0.0 ||
+      rawOff > (double)std::numeric_limits<size_t>::max() ||
+      rawLen > (double)std::numeric_limits<size_t>::max()) {
+    throw jsi::JSError(rt, "TypedArray byteOffset/byteLength out of range");
+  }
+  size_t offset = (size_t)rawOff;
+  size_t length = (size_t)rawLen;
+  size_t bufSize = buffer.size(rt);
+  if (offset > bufSize || length > bufSize - offset) {
+    throw jsi::JSError(rt, "TypedArray slice exceeds backing ArrayBuffer bounds");
+  }
   return {buffer.data(rt) + offset, length};
 }
 
@@ -112,6 +132,12 @@ void dispatchCall(
     // A failure outside it is a host failure, never UTF-8 posing as OGWire.
     fprintf(stderr, "dispatcher host failure: %s\n%s\n", e.getMessage().c_str(), e.getStack().c_str());
     shell.answer.clear();
+  } catch (const std::exception &e) {
+    fprintf(stderr, "dispatcher host std::exception: %s\n", e.what());
+    shell.answer.clear();
+  } catch (...) {
+    fprintf(stderr, "dispatcher host unknown exception\n");
+    shell.answer.clear();
   }
   *answer = (const uint8_t *)shell.answer.data();
   *answerLen = shell.answer.size();
@@ -119,13 +145,23 @@ void dispatchCall(
 
 void invalidate(void *, bool moving) {
   if (!moving) return;
-  jsi::Runtime &rt = *shell.rt;
-  // A kept typed array reads as empty instead of reaching moved memory:
-  // the ArrayBuffers over columns are detached (third_party/hermes's
-  // IHermesArrayBufferDetach; the runtime's test methods stay off).
-  auto *detach = jsi::castInterface<facebook::hermes::IHermesArrayBufferDetach>(&rt);
-  for (auto &v : shell.views) detach->detachArrayBuffer(v.getObject(rt).getArrayBuffer(rt));
-  shell.views.clear();
+  try {
+    jsi::Runtime &rt = *shell.rt;
+    // A kept typed array reads as empty instead of reaching moved memory:
+    // the ArrayBuffers over columns are detached (third_party/hermes's
+    // IHermesArrayBufferDetach; the runtime's test methods stay off).
+    auto *detach = jsi::castInterface<facebook::hermes::IHermesArrayBufferDetach>(&rt);
+    if (detach) {
+      for (auto &v : shell.views) detach->detachArrayBuffer(v.getObject(rt).getArrayBuffer(rt));
+    }
+    shell.views.clear();
+  } catch (const std::exception &e) {
+    fprintf(stderr, "invalidate_views exception: %s\n", e.what());
+    shell.views.clear();
+  } catch (...) {
+    fprintf(stderr, "invalidate_views unknown exception\n");
+    shell.views.clear();
+  }
 }
 
 OgValue toC(jsi::Runtime &rt, const jsi::Value &v, std::vector<std::string> &keep) {

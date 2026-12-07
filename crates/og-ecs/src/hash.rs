@@ -25,16 +25,16 @@ impl World {
     }
 
     fn hash_sim_with(&self, w: &mut HashWriter, running: Option<&str>) {
-        let unguarded = running.is_some();
+        let in_system = running.is_some();
         w.0.write(HASH_MAGIC);
         self.hash_sim_types(w);
-        self.hash_sim_entities(w, unguarded);
-        self.hash_sim_archetypes(w, unguarded);
+        self.hash_sim_entities(w, in_system);
+        self.hash_sim_archetypes(w);
         self.hash_sim_resources(w);
         self.hash_sim_events(w);
         self.hash_sim_names(w);
         self.hash_sim_tags(w);
-        self.hash_sim_blocks(w, unguarded);
+        self.hash_sim_blocks(w);
         self.hash_sim_resume(w, running);
     }
 
@@ -95,10 +95,10 @@ impl World {
         }
     }
 
-    fn hash_sim_entities(&self, w: &mut HashWriter, unguarded: bool) {
+    fn hash_sim_entities(&self, w: &mut HashWriter, in_system: bool) {
         let entities = self.entities.borrow();
         let pending = |i: usize| {
-            unguarded
+            in_system
                 && entities
                     .locations
                     .get(i)
@@ -127,7 +127,7 @@ impl World {
         }
     }
 
-    fn hash_sim_archetypes(&self, w: &mut HashWriter, unguarded: bool) {
+    fn hash_sim_archetypes(&self, w: &mut HashWriter) {
         w.write_length(self.archetypes.len());
         for arch in &self.archetypes {
             let sim_count = arch
@@ -150,17 +150,10 @@ impl World {
                     continue;
                 }
                 for c in arch.columns_of(pos) {
-                    let cell = &arch.columns[c];
-                    match cell.try_borrow() {
-                        Ok(col) => w.0.write(col.bytes()),
-                        Err(_) if unguarded => {
-                            // SAFETY: only the running system holds a column
-                            // mutably (its typed views), and it is not running
-                            // while this does.
-                            w.0.write(unsafe { &*cell.as_ptr() }.bytes());
-                        }
-                        Err(_) => panic!("a column is borrowed outside a system"),
-                    }
+                    let col = arch.columns[c]
+                        .try_borrow()
+                        .expect("a column is mutably borrowed; drop active column borrows first");
+                    w.0.write(col.bytes());
                 }
             }
         }
@@ -283,7 +276,7 @@ impl World {
         }
     }
 
-    fn hash_sim_blocks(&self, w: &mut HashWriter, unguarded: bool) {
+    fn hash_sim_blocks(&self, w: &mut HashWriter) {
         let sim_blocks = self
             .blocks
             .iter()
@@ -305,7 +298,7 @@ impl World {
         }
         if reactive {
             w.write_str(crate::reactive::BLOCK);
-            self.hash_reactive_into(w, unguarded);
+            self.hash_reactive_into(w);
         }
     }
 

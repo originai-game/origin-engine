@@ -386,8 +386,8 @@ pub fn og_load_vfx(world: u32, path: String) -> Result<u64, String> {
         let i = load(&eng, &path)?;
         // Outside a system, og.Vfx registers (og.vfx with it), so what
         // plays it for the game (og.destruction's breakVfx) may write it.
-        if let Ok(w) = eng.world() {
-            crate::engine::lazy::ensure(&eng, w, COMPONENT)?;
+        if let Ok(mut w) = eng.world() {
+            crate::engine::lazy::ensure(&eng, &mut w, COMPONENT)?;
         }
         Ok(handle(i) as u64)
     })

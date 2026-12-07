@@ -320,10 +320,12 @@ fn grant_origin(w: &mut World) -> Result<(), String> {
 pub fn og_shared_shape(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     let d: wire::SharedShapeDesc = wire::decode(desc, "desc")?;
     let eng = engine_of(world)?;
-    let w = eng.world().map_err(|_| {
-        "og.shared.shape is called outside a system (setup or start), before og.shared.join"
-            .to_string()
-    })?;
+    if eng.stepping.get() {
+        return Err(
+            "og.shared.shape is called outside a system (setup or start), before og.shared.join"
+                .to_string(),
+        );
+    }
     if !with(world, |s| s.ended()) {
         return Err("og.shared.shape: a session is on; set the shape before og.shared.join".into());
     }
@@ -362,8 +364,12 @@ pub fn og_shared_shape(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     } else {
         Some(game_component(&eng, &event, "event", MAX_EVENT)?)
     };
-    ensure_records(&eng, w)?;
-    grant_origin(w)?;
+    let mut w = eng.world().map_err(|_| {
+        "og.shared.shape is called outside a system (setup or start), before og.shared.join"
+            .to_string()
+    })?;
+    ensure_records(&eng, &mut w)?;
+    grant_origin(&mut w)?;
     for c in [&avatar, &object] {
         if !c.is_empty() {
             w.grant(SYSTEM, &[c.as_str()])
@@ -413,9 +419,9 @@ pub fn og_shared_join(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
         return Err("og.shared.join: a session is on already; og.shared.leave first".into());
     }
     match eng.world() {
-        Ok(w) => {
-            ensure_records(&eng, w)?;
-            grant_origin(w)?;
+        Ok(mut w) => {
+            ensure_records(&eng, &mut w)?;
+            grant_origin(&mut w)?;
         }
         Err(_) => {
             if !RECORDS

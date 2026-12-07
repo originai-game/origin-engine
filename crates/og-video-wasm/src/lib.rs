@@ -122,6 +122,9 @@ pub extern "C" fn og_av1_alloc(len: usize) -> *mut u8 {
 /// `ptr` and `len` are an allocation of [`og_av1_alloc`], freed once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn og_av1_free(ptr: *mut u8, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
     // SAFETY: the caller's contract.
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
 }
@@ -144,8 +147,9 @@ pub extern "C" fn og_av1_close(h: u32) {
 /// Forgets the frames a decoder holds (before a key frame elsewhere).
 #[unsafe(no_mangle)]
 pub extern "C" fn og_av1_flush(h: u32) {
-    if let Some((d, _)) = slot(h) {
+    if let Some((d, out)) = slot(h) {
         d.flush();
+        *out = None;
     }
 }
 
@@ -157,8 +161,15 @@ pub extern "C" fn og_av1_flush(h: u32) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn og_av1_decode(h: u32, ptr: *const u8, len: usize) -> i32 {
     let Some((d, out)) = slot(h) else { return -1 };
-    // SAFETY: the caller's contract.
-    let unit = unsafe { std::slice::from_raw_parts(ptr, len) };
+    if ptr.is_null() && len > 0 {
+        return -1;
+    }
+    let unit = if len == 0 {
+        &[]
+    } else {
+        // SAFETY: the caller's contract (`ptr` is non-null and `len > 0`).
+        unsafe { std::slice::from_raw_parts(ptr, len) }
+    };
     match d.decode_planes(unit) {
         Ok(Some(p)) => {
             *out = Some(p);

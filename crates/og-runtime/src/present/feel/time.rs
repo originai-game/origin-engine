@@ -74,7 +74,7 @@ pub fn og_time_set_group_scale(world: u32, group: u32, scale: f64) -> Result<(),
         let s = scale as f32;
         let name = "og.TimeGroups";
         if running(eng.id).is_none() {
-            crate::engine::lazy::ensure(&eng, eng.world()?, name)?;
+            crate::engine::lazy::ensure(&eng, &mut *eng.world()?, name)?;
         }
         with_world(
             &eng,

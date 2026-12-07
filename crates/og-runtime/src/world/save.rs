@@ -298,10 +298,10 @@ pub fn og_world_restore(world: u32, save: String, desc: Option<&[u8]>) -> Result
             });
             return Ok(());
         }
-        let w = eng.world()?;
+        let mut w = eng.world()?;
         return match apply(
             &eng,
-            w,
+            &mut w,
             &Pending {
                 snapshot,
                 session,
@@ -335,8 +335,8 @@ pub fn og_world_restore(world: u32, save: String, desc: Option<&[u8]>) -> Result
         });
         return Ok(());
     }
-    let w = eng.world()?;
-    crate::engine::lazy::before_restore(&eng, w, &snapshot);
+    let mut w = eng.world()?;
+    crate::engine::lazy::before_restore(&eng, &mut w, &snapshot);
     w.check_snapshot(&snapshot, false).map_err(refusal)?;
     // A command runs while the probe is busy: the restore waits for the
     // tick's start (apply_pending).
@@ -351,7 +351,7 @@ pub fn og_world_restore(world: u32, save: String, desc: Option<&[u8]>) -> Result
     let from = w.time().tick;
     let result = apply(
         &eng,
-        w,
+        &mut w,
         &Pending {
             snapshot,
             session,

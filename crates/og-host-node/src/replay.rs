@@ -14,6 +14,8 @@
 // napi registers the exports outside `cfg(test)` only.
 #![cfg_attr(test, allow(dead_code))]
 
+use crate::wire::EnvScope;
+use napi::Env;
 use napi::bindgen_prelude::Uint8Array;
 use napi_derive::napi;
 use og_api::wire::{
@@ -43,7 +45,8 @@ fn hash(
 
 /// OGWire Result<NativeReplayHash>; `table` is an OGWire optional type/field map.
 #[napi(js_name = "og_node_replay_hash")]
-pub fn og_node_replay_hash(engine: u32, table: Uint8Array) -> Uint8Array {
+pub fn og_node_replay_hash(env: Env, engine: u32, table: Uint8Array) -> Uint8Array {
+    let _env = EnvScope::enter(&env);
     wire::encode_result(
         wire::decode(Some(table.as_ref()), "table").and_then(|table| hash(engine, table)),
     )
@@ -52,7 +55,8 @@ pub fn og_node_replay_hash(engine: u32, table: Uint8Array) -> Uint8Array {
 
 /// og-net's diff of a recorded save (local) against the world (remote).
 #[napi(js_name = "og_node_replay_diff")]
-pub fn og_node_replay_diff(engine: u32, save_text: String) -> Uint8Array {
+pub fn og_node_replay_diff(env: Env, engine: u32, save_text: String) -> Uint8Array {
+    let _env = EnvScope::enter(&env);
     let diffed = og_runtime::save_snapshot_bytes(&save_text)
         .and_then(|b| Snapshot::decode(&b))
         .and_then(|recorded| Ok(diff(&recorded, &world(engine)?)))
@@ -79,11 +83,13 @@ pub fn og_node_replay_diff(engine: u32, save_text: String) -> Uint8Array {
 /// field reported under `kept` with its start and restart values.
 #[napi(js_name = "og_node_restart_diff")]
 pub fn og_node_restart_diff(
+    env: Env,
     engine: u32,
     save_text: String,
     ignore: Uint8Array,
     keep: Uint8Array,
 ) -> Uint8Array {
+    let _env = EnvScope::enter(&env);
     let diffed = wire::decode::<Ignore>(Some(ignore.as_ref()), "ignore")
         .and_then(|ignore| {
             let keep = wire::decode::<Vec<String>>(Some(keep.as_ref()), "keep")?;

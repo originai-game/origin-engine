@@ -257,7 +257,7 @@ fn unpreload(eng: &Engine, id: &str) -> Result<(), String> {
 /// in another process asks for the same groups before the same update as
 /// the world it came from, and both send the same og.StreamEvent.
 pub(crate) fn before_boundary(eng: &Engine) {
-    let Some(s) = eng.world().ok().and_then(|w| state(eng, w)) else {
+    let Some(s) = eng.world_ref().ok().and_then(|w| state(eng, &w)) else {
         return;
     };
     for id in [&s.current, &s.pending] {
@@ -431,7 +431,7 @@ pub fn og_scene_change(world: u32, scene: String) -> Result<f64, String> {
         });
         return Ok(h as f64);
     }
-    ask(&eng, eng.world()?, &id)?;
+    ask(&eng, &mut *eng.world()?, &id)?;
     Ok(h as f64)
 }
 
@@ -441,9 +441,9 @@ fn current_id(eng: &Engine) -> Option<String> {
     let current = match running(eng.id) {
         Some(_) => eng.modules.scenes.1.borrow().clone(),
         None => eng
-            .world()
+            .world_ref()
             .ok()
-            .and_then(|w| state(eng, w))
+            .and_then(|w| state(eng, &w))
             .map(|s| s.current)
             .unwrap_or_default(),
     };

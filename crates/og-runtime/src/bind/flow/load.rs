@@ -169,7 +169,8 @@ pub(crate) fn refresh(eng: &Engine) -> Vec<String> {
     let names: Vec<String> = lock(&eng.modules.flow).flows.keys().cloned().collect();
     let mut failed = Vec::new();
     for name in names {
-        match prepare(eng, eng.world().ok(), &name) {
+        let mut w = eng.world().ok();
+        match prepare(eng, w.as_deref_mut(), &name) {
             Ok((p, _)) => {
                 lock(&eng.modules.flow).flows.insert(name, Arc::new(p));
             }
@@ -181,13 +182,13 @@ pub(crate) fn refresh(eng: &Engine) -> Vec<String> {
 
 pub fn og_flow_load(world: u32, dialogue: String) -> Result<FlowInfo, String> {
     let eng = engine(world)?;
-    let w = eng.world().map_err(|e| {
+    let mut w = eng.world().map_err(|e| {
         format!(
             "og.flow.load registers og.Flow, which a system cannot do: load flows in setup ({e})"
         )
     })?;
-    crate::engine::lazy::ensure(&eng, w, FLOW)?;
-    let (p, info) = prepare(&eng, Some(w), &dialogue)?;
+    crate::engine::lazy::ensure(&eng, &mut w, FLOW)?;
+    let (p, info) = prepare(&eng, Some(&mut w), &dialogue)?;
     lock(&eng.modules.flow).flows.insert(dialogue, Arc::new(p));
     Ok(info)
 }

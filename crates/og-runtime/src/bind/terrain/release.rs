@@ -31,7 +31,7 @@ pub(crate) fn free_released(eng: &Engine) {
     if candidates.is_empty() {
         return;
     }
-    let Ok(world) = eng.world() else {
+    let Ok(world) = eng.world_ref() else {
         return;
     };
     // The terrains an og.Terrain still draws: read as extraction reads them
@@ -39,7 +39,7 @@ pub(crate) fn free_released(eng: &Engine) {
     // every record each tick.
     let drawn: BTreeSet<u64> = {
         let layout = eng.render.borrow().draw.terrain.clone();
-        kept_rows(world, layout.as_ref())
+        kept_rows(&world, layout.as_ref())
             .iter()
             .filter_map(|(_, v)| v["data"].as_u64())
             .collect()
@@ -64,7 +64,7 @@ pub(crate) fn free_released(eng: &Engine) {
                     .map_or_else(|| is(value), |vs| vs.iter().any(is))
             })
         };
-        if naming(eng, world, &names).is_none() {
+        if naming(eng, &world, &names).is_none() {
             free(eng, i);
         }
     }

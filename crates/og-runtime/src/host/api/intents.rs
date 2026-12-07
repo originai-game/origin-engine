@@ -20,9 +20,9 @@ pub(crate) fn send_intent(
         ctx.note_input_event(id);
         ctx.time().tick + 1
     } else {
-        let world = eng.world()?;
+        let mut world = eng.world()?;
         og_input::InputLayer::new()
-            .inject_intent(world, name, hash, payload)
+            .inject_intent(&mut world, name, hash, payload)
             .map_err(err)?;
         world.time().tick
     };
@@ -91,8 +91,9 @@ pub fn og_input_replay_intent(world: u32, intent: &[u8]) -> Result<(), String> {
             .map(|b| u8::try_from(b).map_err(|_| invalid()))
             .collect::<Result<Vec<u8>, String>>()?;
         event_layout(&eng, &name)?;
+        let mut w = eng.world()?;
         og_input::InputLayer::new()
-            .inject_intent(eng.world()?, &name, layout_hash, &payload)
+            .inject_intent(&mut w, &name, layout_hash, &payload)
             .map_err(err)
     })()
 }

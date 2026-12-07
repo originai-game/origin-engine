@@ -76,9 +76,19 @@ export function readFrames(ring: SharedArrayBuffer): string[] {
   const ints = new Int32Array(ring, 0, 4);
   const write = Atomics.load(ints, 0) >>> 0;
   let read = Atomics.load(ints, 1) >>> 0;
+  const cap = capacity(ring);
   const out: string[] = [];
   while (read !== write) {
+    const avail = (write - read) >>> 0;
+    if (avail < 4 || avail > cap) {
+      read = write;
+      break;
+    }
     const length = new DataView(copyOut(ring, read, 4).buffer).getUint32(0, true);
+    if (length > avail - 4) {
+      read = write;
+      break;
+    }
     out.push(decoder.decode(copyOut(ring, (read + 4) >>> 0, length)));
     read = (read + 4 + length) >>> 0;
   }
@@ -99,11 +109,12 @@ type WaitAsync = (a: Int32Array, i: number, v: number, t?: number) => { async: b
  * Atomics.waitAsync where the platform has it (no polling), else a timer.
  */
 export function waitForFrames(ring: SharedArrayBuffer, timeoutMs = 50): Promise<void> {
-  if (hasFrames(ring)) return Promise.resolve();
   const ints = new Int32Array(ring, 0, 4);
+  const seq = Atomics.load(ints, 2);
+  if (hasFrames(ring)) return Promise.resolve();
   const waitAsync = (Atomics as unknown as { waitAsync?: WaitAsync }).waitAsync;
   if (waitAsync) {
-    const r = waitAsync(ints, 2, Atomics.load(ints, 2), timeoutMs);
+    const r = waitAsync(ints, 2, seq, timeoutMs);
     return r.async ? (r.value as Promise<string>).then(() => undefined) : Promise.resolve();
   }
   return new Promise((resolve) => setTimeout(resolve, Math.min(timeoutMs, 4)));

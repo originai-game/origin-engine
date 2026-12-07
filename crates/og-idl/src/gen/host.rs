@@ -1068,6 +1068,7 @@ fn glue_fn(
     }
     if target == Target::C {
         // Every argument converts from its `OgValue`, the answer into `out`.
+        // Catch panics at the `extern "C"` boundary so unwinding never causes UB.
         out.push_str(&format!(
             "unsafe extern \"C\" fn {symbol}(args: *const crate::OgValue, out: *mut crate::OgValue) {{\n"
         ));
@@ -1075,7 +1076,7 @@ fn glue_fn(
             .chain((0..params.len()).map(|i| format!("unsafe {{ crate::arg(args, {i}) }}")))
             .collect();
         out.push_str(&format!(
-            "    let r = <Host as {trait_name}>::{symbol}({});\n    unsafe {{ crate::IntoC::into_c(r, out) }}\n}}\n\n",
+            "    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{\n        let r = <Host as {trait_name}>::{symbol}({});\n        unsafe {{ crate::IntoC::into_c(r, out) }};\n    }})).is_err() && !out.is_null() {{\n        unsafe {{ *out = crate::OgValue::UNDEFINED }};\n    }}\n}}\n\n",
             call.join(", ")
         ));
         return;

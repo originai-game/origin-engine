@@ -399,7 +399,7 @@ pub(crate) fn wanted_chunks(eng: &Engine) -> Vec<crate::world::stream::VideoChun
     let Some(layout) = rs.video_player.clone() else {
         return Vec::new();
     };
-    let wants = wants(world, &layout);
+    let wants = wants(&world, &layout);
     // og.flow's cut targets: each one's first chunk, needed at the cut.
     let mut ahead: BTreeMap<usize, Vec<(f32, f64)>> = BTreeMap::new();
     for a in crate::bind::flow::prefetch(eng) {

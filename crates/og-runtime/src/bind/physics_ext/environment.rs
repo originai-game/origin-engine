@@ -9,6 +9,7 @@ use glam::Vec2;
 /// og.WorldOrigin when the world has one; og.Wind for a sea blowing with it).
 pub(crate) enum Reader<'a> {
     World(&'a World),
+    Owned(crate::engine::WorldRef<'a>),
     System(&'a og_ecs::SystemContext<'a>),
 }
 
@@ -17,14 +18,23 @@ impl<'a> Reader<'a> {
         Ok(match running(world) {
             // SAFETY: the frame is published while its system runs.
             Some(f) => Reader::System(unsafe { f.ctx() }),
-            None => Reader::World(eng.world()?),
+            None => Reader::Owned(eng.world_ref()?),
         })
     }
 
-    fn get<T: og_core::reflect::Reflect>(&self, e: Entity) -> Option<T> {
+    #[inline]
+    fn split(&self) -> Result<&World, &og_ecs::SystemContext<'a>> {
         match self {
-            Reader::World(w) => w.get::<T>(e).ok(),
-            Reader::System(c) => c.get::<T>(e).ok(),
+            Reader::World(w) => Ok(w),
+            Reader::Owned(w) => Ok(w),
+            Reader::System(c) => Err(c),
+        }
+    }
+
+    fn get<T: og_core::reflect::Reflect>(&self, e: Entity) -> Option<T> {
+        match self.split() {
+            Ok(w) => w.get::<T>(e).ok(),
+            Err(c) => c.get::<T>(e).ok(),
         }
     }
 
@@ -41,8 +51,8 @@ impl<'a> Reader<'a> {
             read: vec![layout.schema.clone()],
             ..og_ecs::QueryDesc::default()
         };
-        match self {
-            Reader::World(w) => {
+        match self.split() {
+            Ok(w) => {
                 let Ok(id) = w.id_by_name(&layout.schema) else {
                     return Ok(Vec::new());
                 };
@@ -54,7 +64,7 @@ impl<'a> Reader<'a> {
                     .filter_map(|e| Some((e.to_bits(), w.get_bytes(e, id).ok()?)))
                     .collect())
             }
-            Reader::System(c) => {
+            Err(c) => {
                 let Ok(id) = c.id_by_name(&layout.schema) else {
                     return Ok(Vec::new());
                 };
@@ -76,12 +86,12 @@ impl<'a> Reader<'a> {
         e: Entity,
     ) -> Option<Vec<u8>> {
         let layout = layout?;
-        match self {
-            Reader::World(w) => {
+        match self.split() {
+            Ok(w) => {
                 let id = w.id_by_name(&layout.schema).ok()?;
                 w.get_bytes(e, id).ok()
             }
-            Reader::System(c) => {
+            Err(c) => {
                 let id = c.id_by_name(&layout.schema).ok()?;
                 c.get_bytes(e, id).ok()
             }
@@ -109,8 +119,8 @@ impl<'a> Reader<'a> {
         let Some(layout) = layout else {
             return Ok(glam::DVec3::ZERO);
         };
-        let bytes = match self {
-            Reader::World(w) => {
+        let bytes = match self.split() {
+            Ok(w) => {
                 let Ok(id) = w.id_by_name(crate::world::origin::RESOURCE) else {
                     return Ok(glam::DVec3::ZERO);
                 };
@@ -119,7 +129,7 @@ impl<'a> Reader<'a> {
                 }
                 w.resource_bytes(id).map_err(|e| e.to_string())?
             }
-            Reader::System(c) => {
+            Err(c) => {
                 let Ok(id) = c.id_by_name(crate::world::origin::RESOURCE) else {
                     return Ok(glam::DVec3::ZERO);
                 };
@@ -143,12 +153,12 @@ impl<'a> Reader<'a> {
         layout: Option<&crate::host::codec::Layout>,
     ) -> Option<T> {
         let l = layout?;
-        let bytes = match self {
-            Reader::World(w) => {
+        let bytes = match self.split() {
+            Ok(w) => {
                 let id = w.id_by_name(&l.schema).ok()?;
                 w.resource_bytes(id).ok()?
             }
-            Reader::System(c) => {
+            Err(c) => {
                 let id = c.id_by_name(&l.schema).ok()?;
                 if !c.has_resource_id(id).unwrap_or(false) {
                     return None;
@@ -169,8 +179,8 @@ impl<'a> Reader<'a> {
         let Some(l) = layout else {
             return Ok(None);
         };
-        let bytes = match self {
-            Reader::World(w) => {
+        let bytes = match self.split() {
+            Ok(w) => {
                 let Ok(id) = w.id_by_name(&l.schema) else {
                     return Ok(None);
                 };
@@ -179,7 +189,7 @@ impl<'a> Reader<'a> {
                 }
                 w.resource_bytes(id).map_err(|e| e.to_string())?
             }
-            Reader::System(c) => {
+            Err(c) => {
                 let Ok(id) = c.id_by_name(&l.schema) else {
                     return Ok(None);
                 };
@@ -193,9 +203,9 @@ impl<'a> Reader<'a> {
     }
 
     fn time(&self) -> og_core::Time {
-        match self {
-            Reader::World(w) => w.time(),
-            Reader::System(c) => c.time(),
+        match self.split() {
+            Ok(w) => w.time(),
+            Err(c) => c.time(),
         }
     }
 
@@ -211,9 +221,9 @@ impl<'a> Reader<'a> {
         layout: Option<&crate::host::codec::Layout>,
         e: Entity,
     ) -> Option<og_env::volume::Volume> {
-        let c = match self {
-            Reader::World(w) => return crate::world::region::volume_of(w, layout, e),
-            Reader::System(c) => c,
+        let c = match self.split() {
+            Ok(w) => return crate::world::region::volume_of(w, layout, e),
+            Err(c) => c,
         };
         let l = layout?;
         let id = c.id_by_name(&l.schema).ok()?;

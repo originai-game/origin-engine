@@ -16,7 +16,7 @@ pub fn og_world_has(world: u32, entity_id: f64, comp: String) -> bool {
             .id_by_name(&comp)
             .is_ok_and(|id| ctx.components_of(e).is_ok_and(|c| c.contains(&id)));
     }
-    let Ok(w) = eng.world() else { return false };
+    let Ok(w) = eng.world_ref() else { return false };
     match w.id_by_name(&comp) {
         Ok(id) => w.components_of(e).is_ok_and(|c| c.contains(&id)),
         Err(_) => false,
@@ -54,7 +54,7 @@ pub fn og_world_insert(
         let value = wire::decode::<wire::WireValue>(value, "value")?.to_json();
         let bytes = layout.encode(None, Some(&value))?;
         layout.check_ranges(&value)?;
-        crate::bind::anim::validate_attachment_edit(&eng, eng.world()?, e, &comp, &bytes)?;
+        crate::bind::anim::validate_attachment_edit(&eng, &*eng.world_ref()?, e, &comp, &bytes)?;
         before_structural(&eng);
         eng.world()?.insert_bytes(e, id, &bytes).map_err(err)
     })()
@@ -112,8 +112,10 @@ fn component_read<T>(
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
             let (layout, id) = running_record(&eng, comp, RecordKind::Component)?;
+            // SAFETY: the frame is published while its system runs.
+            let ctx = unsafe { f.ctx() };
             if f.views.borrow().any_borrowed_component(id) {
-                let (entity, system) = conflict_names(&eng, f, e);
+                let (entity, system) = conflict_names(&eng, f, ctx, e);
                 return Err(held_by_view(
                     og_core::Error::with_code(
                         og_core::ErrorCode::ViewBorrowConflict,
@@ -125,9 +127,8 @@ fn component_read<T>(
                     &system,
                 ));
             }
-            // SAFETY: the frame is published while its system runs.
-            let bytes = unsafe { f.ctx() }.get_bytes(e, id).map_err(|err| {
-                let (entity, system) = conflict_names(&eng, f, e);
+            let bytes = ctx.get_bytes(e, id).map_err(|err| {
+                let (entity, system) = conflict_names(&eng, f, ctx, e);
                 held_by_view(err, comp, "world.get", &entity, &system)
             })?;
             read(&layout, &bytes)
@@ -136,10 +137,10 @@ fn component_read<T>(
     (|| {
         let eng = engine(world)?;
         let e = live(&eng, "world.get", entity_id, |e| {
-            Ok(eng.world()?.is_alive(e))
+            Ok(eng.world_ref()?.is_alive(e))
         })?;
         let (layout, id) = component(&eng, comp)?;
-        let bytes = eng.world()?.get_bytes(e, id).map_err(err)?;
+        let bytes = eng.world_ref()?.get_bytes(e, id).map_err(err)?;
         read(&layout, &bytes)
     })()
 }
@@ -155,7 +156,7 @@ pub fn og_transform_matrix_world(world: u32, entity_id: f64) -> Result<glam::Mat
         // SAFETY: the frame is published while its system runs.
         return unsafe { f.ctx() }.matrix_world(e).map_err(err);
     }
-    engine(world)?.world()?.matrix_world(e).map_err(err)
+    engine(world)?.world_ref()?.matrix_world(e).map_err(err)
 }
 
 /// `world.get`/`world.set` inside a system on an entity whose column of
@@ -182,10 +183,10 @@ pub(super) fn held_by_view(
 fn conflict_names(
     eng: &crate::engine::Engine,
     f: &crate::engine::Frame,
+    ctx: &og_ecs::SystemContext<'_>,
     e: og_ecs::Entity,
 ) -> (String, String) {
-    // SAFETY: the frame is published while its system runs.
-    let entity = match unsafe { f.ctx() }.name_of(e) {
+    let entity = match ctx.name_of(e) {
         Some(name) => name.to_owned(),
         None => format!("#{}.{}", e.index(), e.generation()),
     };
@@ -209,21 +210,36 @@ pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: &[u8]) -> R
             })?;
             let (layout, id) = running_record(&eng, &comp, RecordKind::Component)?;
             let value = wire::decode::<wire::WireValue>(Some(value), "value")?.to_json();
-            // SAFETY: the frame is published while its system runs.
+            // SAFETY: single `&mut SystemContext` borrow — `conflict_names` borrows
+            // `&*ctx` instead of re-deriving a second `&mut SystemContext` from `f.ctx()`.
             let ctx = unsafe { f.ctx() };
-            let (entity, system) = conflict_names(&eng, f, e);
-            let held = |err| held_by_view(err, &comp, "world.set", &entity, &system);
             if f.views.borrow().any_borrowed_component(id) {
-                return Err(held(og_core::Error::with_code(
-                    og_core::ErrorCode::ViewBorrowConflict,
-                    format!("'{comp}' is borrowed"),
-                )));
+                let (entity, system) = conflict_names(&eng, f, ctx, e);
+                return Err(held_by_view(
+                    og_core::Error::with_code(
+                        og_core::ErrorCode::ViewBorrowConflict,
+                        format!("'{comp}' is borrowed"),
+                    ),
+                    &comp,
+                    "world.set",
+                    &entity,
+                    &system,
+                ));
             }
-            let current = ctx.get_bytes(e, id).map_err(held)?;
+            let current = match ctx.get_bytes(e, id) {
+                Ok(bytes) => bytes,
+                Err(err) => {
+                    let (entity, system) = conflict_names(&eng, f, ctx, e);
+                    return Err(held_by_view(err, &comp, "world.set", &entity, &system));
+                }
+            };
             let bytes = layout.encode(Some(&current), Some(&value))?;
             crate::data_plane::command_buffer::validate_packed_ranges(&layout, &bytes, u64::MAX)
                 .map_err(err)?;
-            ctx.set_bytes(e, id, &bytes).map_err(held)
+            ctx.set_bytes(e, id, &bytes).map_err(|err| {
+                let (entity, system) = conflict_names(&eng, f, ctx, e);
+                held_by_view(err, &comp, "world.set", &entity, &system)
+            })
         })();
     }
     (|| {
@@ -238,12 +254,10 @@ pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: &[u8]) -> R
         let bytes = layout.encode(Some(&current), Some(&value))?;
         crate::data_plane::command_buffer::validate_packed_ranges(&layout, &bytes, u64::MAX)
             .map_err(err)?;
-        crate::bind::anim::validate_attachment_edit(&eng, w, e, &comp, &bytes)?;
+        crate::bind::anim::validate_attachment_edit(&eng, &w, e, &comp, &bytes)?;
         // In-place overwrite moves no archetype memory: use `set_bytes` without detaching views.
-        let res = eng.world()?.set_bytes(e, id, &bytes).map_err(err);
-        if res.is_ok()
-            && let Ok(w) = eng.world()
-        {
+        let res = w.set_bytes(e, id, &bytes).map_err(err);
+        if res.is_ok() {
             crate::data_plane::frame_header::bump_world_change_rev(w.change_tick_typed().0 as u32);
         }
         res
@@ -262,7 +276,7 @@ pub fn og_engine_read_component(world: u32, entity_id: f64, component: u32) -> u
         let bytes = match running(world) {
             // SAFETY: the frame is published while its system runs.
             Some(f) => unsafe { f.ctx() }.get_bytes(e, id).ok()?,
-            None => eng.world().ok()?.get_bytes(e, id).ok()?,
+            None => eng.world_ref().ok()?.get_bytes(e, id).ok()?,
         };
         let off = og_api::shared_layout::SCRATCH_OFFSET;
         if bytes.len() > og_api::shared_layout::SCRATCH_LEN {
@@ -319,9 +333,9 @@ pub fn og_engine_write_component(world: u32, entity_id: f64, component: u32, epo
             return ctx.set_bytes(e, id, &bytes).ok();
         }
         // In-place overwrite: moves no archetype rows, so NEVER calls `before_structural`!
-        let bytes = patch_bytes(eng.world().ok()?.get_bytes(e, id).ok()?)?;
+        let bytes = patch_bytes(eng.world_ref().ok()?.get_bytes(e, id).ok()?)?;
         let w = eng.world().ok()?;
-        crate::bind::anim::validate_attachment_edit(&eng, w, e, &layout.schema, &bytes).ok()?;
+        crate::bind::anim::validate_attachment_edit(&eng, &w, e, &layout.schema, &bytes).ok()?;
         w.set_bytes(e, id, &bytes).ok()?;
         crate::data_plane::frame_header::bump_world_change_rev(w.change_tick_typed().0 as u32);
         Some(())

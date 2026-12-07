@@ -231,18 +231,26 @@ fn planes(pic: &Dav1dPicture) -> Result<[Plane<'_>; 3], String> {
             pic.p.bpc, pic.p.layout
         ));
     }
-    let (ys, uvs) = (pic.stride[0] as usize, pic.stride[1] as usize);
     let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    if pic.stride[0] < w as isize || pic.stride[1] < cw as isize {
+        return Err(format!(
+            "invalid picture strides ({}, {}) for {}x{}",
+            pic.stride[0], pic.stride[1], w, h
+        ));
+    }
+    let (ys, uvs) = (pic.stride[0] as usize, pic.stride[1] as usize);
     let plane = |i: usize, stride: usize, rows: usize, cols: usize| -> Result<Plane<'_>, String> {
         let p = pic.data[i].ok_or("a picture without its planes")?;
         if rows == 0 || cols == 0 {
             return Err("a picture plane with zero rows or columns".into());
         }
+        let byte_len = stride
+            .checked_mul(rows - 1)
+            .and_then(|n| n.checked_add(cols))
+            .ok_or("picture plane size overflow")?;
         // SAFETY: rav1d allocates `stride` bytes for each of a plane's rows,
-        // alive as long as the picture.
-        let data = unsafe {
-            std::slice::from_raw_parts(p.as_ptr() as *const u8, stride * (rows - 1) + cols)
-        };
+        // alive as long as the picture, and `stride >= cols` was checked above.
+        let data = unsafe { std::slice::from_raw_parts(p.as_ptr() as *const u8, byte_len) };
         Ok(Plane { data, stride })
     };
     Ok([

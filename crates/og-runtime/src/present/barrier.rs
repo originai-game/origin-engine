@@ -88,8 +88,8 @@ pub(crate) fn motion(eng: &Engine) -> bool {
     };
     declared
         || eng
-            .world()
-            .is_ok_and(|w| crate::present::extract::any_rows(w, crate::bind::motion::AGENT))
+            .world_ref()
+            .is_ok_and(|w| crate::present::extract::any_rows(&w, crate::bind::motion::AGENT))
         || !eng.render.borrow().motion.behind.is_empty()
 }
 

@@ -81,7 +81,7 @@ fn build(
                     }
                     None => crate::world::assets::bind_fields(
                         eng,
-                        eng.world()?,
+                        &mut *eng.world()?,
                         &layout,
                         fields,
                         &mut value,

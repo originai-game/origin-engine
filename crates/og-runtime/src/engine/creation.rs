@@ -123,7 +123,7 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
     render.borrow_mut().fx.realistic = profile != og_physics::PROFILE_2D;
     let engine = Rc::new(Engine {
         id: engine_id,
-        world: UnsafeCell::new(a.world),
+        world: RefCell::new(a.world),
         stepping: Cell::new(false),
         lanes: Cell::new(true),
         time_read: Default::default(),

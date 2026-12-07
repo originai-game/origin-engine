@@ -418,7 +418,7 @@ fn links_used(world: u32) -> Result<(), String> {
     let eng = engine(world)?;
     crate::engine::lazy::ensure(
         &eng,
-        eng.world()?,
+        &mut *eng.world()?,
         <og_ai::nav::NavLinkReached as og_core::Reflect>::NAME,
     )
 }
@@ -685,7 +685,7 @@ pub fn og_nav_load(
         if !links.is_empty() {
             crate::engine::lazy::ensure(
                 &eng,
-                eng.world()?,
+                &mut *eng.world()?,
                 <og_ai::nav::NavLinkReached as og_core::Reflect>::NAME,
             )?;
         }

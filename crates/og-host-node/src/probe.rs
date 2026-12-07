@@ -57,6 +57,7 @@ pub fn og_node_probe_close(engine: u32) -> bool {
 /// Development build in-place asset/UI refresh without a bundle reload.
 #[cfg(not(feature = "publish"))]
 #[napi(js_name = "og_node_dev_refresh")]
-pub fn og_node_dev_refresh(engine: u32) -> Buffer {
+pub fn og_node_dev_refresh(env: Env, engine: u32) -> Buffer {
+    let _env = EnvScope::enter(&env);
     og_api::wire::encode_result(og_runtime::dev_refresh(engine)).into()
 }

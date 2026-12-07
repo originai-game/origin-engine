@@ -97,7 +97,7 @@ fn live(
             let tick = match frame {
                 // SAFETY: the frame is published while its system runs.
                 Some(f) => unsafe { f.ctx() }.time().tick,
-                None => eng.world().map(|w| w.time().tick).unwrap_or(0),
+                None => eng.world_ref().map(|w| w.time().tick).unwrap_or(0),
             };
             st.log
                 .push(json!({ "tick": tick, "warning": true, "text": format!("{who}{reason}") }));
@@ -108,7 +108,11 @@ fn live(
 
 /// A component layout by schema name, or why the token is not usable.
 pub(crate) fn component(eng: &Engine, name: &str) -> Result<(Layout, og_ecs::SchemaId), String> {
-    crate::engine::lazy::ensure(eng, eng.world()?, name)?;
+    if crate::engine::lazy::is_deferred(eng, name)
+        && eng.world_ref().is_ok_and(|w| w.id_by_name(name).is_err())
+    {
+        crate::engine::lazy::ensure(eng, &mut *eng.world()?, name)?;
+    }
     let st = eng.state.borrow();
     let layout = st.layouts.get(name).cloned();
     let warning = st
@@ -126,7 +130,7 @@ pub(crate) fn component(eng: &Engine, name: &str) -> Result<(Layout, og_ecs::Sch
             }));
         }
     };
-    let id = eng.world()?.id_by_name(name).map_err(err)?;
+    let id = eng.world_ref()?.id_by_name(name).map_err(err)?;
     Ok((layout, id))
 }
 

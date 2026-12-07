@@ -91,8 +91,8 @@ pub(super) fn ensure_tween_access(eng: &Engine, name: &str, index: u32) -> Resul
             .insert(name.to_string());
         return Ok(());
     }
-    let world = eng.world()?;
-    feel.tweens.grant(world, name).map_err(err)
+    let mut world = eng.world()?;
+    feel.tweens.grant(&mut world, name).map_err(err)
 }
 
 /// Applies tween component grants queued from inside running systems before
@@ -110,9 +110,9 @@ pub(crate) fn apply_pending_tween_grants(eng: &Engine) -> Result<(), String> {
             .into_iter()
             .collect()
     };
-    let world = eng.world()?;
+    let mut world = eng.world()?;
     for name in pending {
-        feel.tweens.grant(world, &name).map_err(err)?;
+        feel.tweens.grant(&mut world, &name).map_err(err)?;
     }
     Ok(())
 }

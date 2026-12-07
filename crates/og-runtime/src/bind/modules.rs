@@ -539,7 +539,7 @@ fn query(world: u32) -> Result<PhysicsQuery, String> {
     if running(world).is_some() {
         return physics.tick_query().map_err(err);
     }
-    physics.query(eng.world()?).map_err(err)
+    physics.query(&*eng.world_ref()?).map_err(err)
 }
 
 fn raycast_hit(h: og_physics::RaycastHit) -> wire::RaycastHit {

@@ -146,7 +146,12 @@ pub(crate) fn placed(cell: Pose, local: &Value) -> Value {
 /// Sets a cell's sub-scene handle (its scene's `scene` line), keeping its
 /// other fields.
 pub(crate) fn set_scene(eng: &Engine, cell: Entity, handle: u64) -> Result<(), String> {
-    write(eng, eng.world()?, cell, &json!({ "scene": handle as f64 }))
+    write(
+        eng,
+        &mut *eng.world()?,
+        cell,
+        &json!({ "scene": handle as f64 }),
+    )
 }
 
 fn write(eng: &Engine, world: &mut World, cell: Entity, fields: &Value) -> Result<(), String> {
@@ -443,10 +448,10 @@ pub(crate) fn waiting(eng: &Engine, world: &World) -> Option<(Entity, String)> {
 /// decides when packs are read, never what a tick does.
 pub(crate) fn wanted_groups(eng: &Engine, ahead: f32) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
-    let (Some(store), Ok(world)) = (store(eng), eng.world()) else {
+    let (Some(store), Ok(world)) = (store(eng), eng.world_ref()) else {
         return out;
     };
-    let Some(Ok(list)) = seen(eng, world, &store, ahead) else {
+    let Some(Ok(list)) = seen(eng, &world, &store, ahead) else {
         return out;
     };
     let a = eng.assets.borrow();
@@ -898,10 +903,10 @@ fn send(eng: &Engine, world: &mut World, cell: Entity, loaded: bool, entities: u
 /// `dump_stream`'s `cells`: every cell by entity, its sub-scene, whether
 /// it is loaded, and when it last loaded and unloaded.
 pub(crate) fn dump(eng: &Engine) -> Value {
-    let Ok(world) = eng.world() else {
+    let Ok(world) = eng.world_ref() else {
         return json!([]);
     };
-    let list = cells(eng, world);
+    let list = cells(eng, &world);
     let a = eng.assets.borrow();
     let out: Vec<Value> = list
         .iter()

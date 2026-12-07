@@ -282,7 +282,9 @@ impl Pass for OverlayPass {
                     r.out_width,
                     r.out_height,
                     scene.frame.css_height,
-                    !srgb_view && !r.output_format.has_srgb_suffix() && r.output_format != HDR_FORMAT,
+                    !srgb_view
+                        && !r.output_format.has_srgb_suffix()
+                        && r.output_format != HDR_FORMAT,
                 ),
             );
             let target = layered.unwrap_or(overlay_view.unwrap_or(output));

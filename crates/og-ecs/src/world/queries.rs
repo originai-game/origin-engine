@@ -48,24 +48,19 @@ impl World {
     /// The entities whose `field` (a `u64` entity link, such as a parent)
     /// holds `target`, in entity order (index, then generation).
     pub fn referencing(&self, field: FieldRef, target: Entity) -> Result<Vec<Entity>> {
-        referencing(self, field, target, true)
+        referencing(self, field, target)
     }
 
     /// A spatial index of the entities `desc` selects, placed at their
     /// `desc.field` value as it is now ([`crate::spatial`]). Refused for a
     /// field that is not a `vec3` or `vec2`, or an unknown type.
     pub fn spatial(&self, desc: &SpatialDesc) -> Result<SpatialHash> {
-        spatial_points(self, desc, true)
+        spatial_points(self, desc)
     }
 }
 
-/// The points of `desc` in `world` (`guarded`: refuse a borrowed column,
-/// else read it in place, as a running system's snapshot does).
-pub(crate) fn spatial_points(
-    world: &World,
-    desc: &SpatialDesc,
-    guarded: bool,
-) -> Result<SpatialHash> {
+/// The points of `desc` in `world`.
+pub(crate) fn spatial_points(world: &World, desc: &SpatialDesc) -> Result<SpatialHash> {
     let field = desc.field;
     world.registry.check_field(field)?;
     for id in desc.with.iter().chain(&desc.without) {
@@ -106,26 +101,16 @@ pub(crate) fn spatial_points(
                 }
             }
         };
-        match arch.columns[c].try_borrow() {
-            Ok(col) => read(col.bytes()),
-            Err(_) if !guarded => {
-                // SAFETY: as in `World::write_columns`: only the running
-                // system holds a column mutably, blocked in this call.
-                read(unsafe { &*arch.columns[c].as_ptr() }.bytes())
-            }
-            Err(_) => return Err(busy(&world.registry.field_name(field))),
-        }
+        let col = arch.columns[c]
+            .try_borrow()
+            .map_err(|_| busy(&world.registry.field_name(field)))?;
+        read(col.bytes());
     }
     SpatialHash::new(points, desc.cell)
 }
 
-/// [`World::referencing`] (`guarded` as in [`spatial_points`]).
-pub(crate) fn referencing(
-    world: &World,
-    field: FieldRef,
-    target: Entity,
-    guarded: bool,
-) -> Result<Vec<Entity>> {
+/// [`World::referencing`].
+pub(crate) fn referencing(world: &World, field: FieldRef, target: Entity) -> Result<Vec<Entity>> {
     world.registry.check_field(field)?;
     if field.ty != og_core::reflect::FieldType::U64 {
         return Err(Error::new(
@@ -146,12 +131,10 @@ pub(crate) fn referencing(
                 }
             }
         };
-        match arch.columns[c].try_borrow() {
-            Ok(col) => scan(col.bytes()),
-            // SAFETY: as in `World::write_columns`.
-            Err(_) if !guarded => scan(unsafe { &*arch.columns[c].as_ptr() }.bytes()),
-            Err(_) => return Err(busy(&world.registry.field_name(field))),
-        }
+        let col = arch.columns[c]
+            .try_borrow()
+            .map_err(|_| busy(&world.registry.field_name(field)))?;
+        scan(col.bytes());
     }
     og_core::sort::sort(&mut out);
     Ok(out)

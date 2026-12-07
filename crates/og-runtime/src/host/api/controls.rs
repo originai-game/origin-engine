@@ -127,9 +127,9 @@ fn with_rng<T>(world: u32, refused: T, f: impl FnOnce(&mut Rng) -> T) -> T {
         };
     }
     match engine(world).and_then(|e| {
-        e.world()
-            .and_then(|w| w.resource_mut::<Rng>().map_err(err))
-            .map(f)
+        let mut w = e.world()?;
+        let r = w.resource_mut::<Rng>().map_err(err)?;
+        Ok(f(r))
     }) {
         Ok(v) => v,
         Err(_) => refused,
@@ -155,9 +155,9 @@ pub(crate) fn read_rng<T>(world: u32, f: impl FnOnce(&Rng) -> T) -> Option<T> {
     }
     engine(world)
         .and_then(|e| {
-            e.world()
-                .and_then(|w| w.resource::<Rng>().map_err(err))
-                .map(|r| f(&r))
+            let w = e.world_ref()?;
+            let r = w.resource::<Rng>().map_err(err)?;
+            Ok(f(&r))
         })
         .ok()
 }

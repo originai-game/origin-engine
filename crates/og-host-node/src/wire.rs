@@ -162,19 +162,21 @@ impl FromNapiValue for NodeFunction {
 pub struct NodeShared;
 
 thread_local! {
-    static SHARED: Cell<sys::napi_ref> = const { Cell::new(ptr::null_mut()) };
+    static SHARED: Cell<(sys::napi_env, sys::napi_ref)> =
+        const { Cell::new((ptr::null_mut(), ptr::null_mut())) };
 }
 
 impl ToNapiValue for NodeShared {
     unsafe fn to_napi_value(env: sys::napi_env, _: Self) -> napi::Result<sys::napi_value> {
         unsafe {
             let mut buffer = ptr::null_mut();
-            let kept = SHARED.with(Cell::get);
-            if !kept.is_null() {
-                sys::napi_get_reference_value(env, kept, &mut buffer);
-                if !buffer.is_null() {
-                    return Ok(buffer);
-                }
+            let (kept_env, kept) = SHARED.with(Cell::get);
+            if kept_env == env
+                && !kept.is_null()
+                && ok(sys::napi_get_reference_value(env, kept, &mut buffer))
+                && !buffer.is_null()
+            {
+                return Ok(buffer);
             }
             let mut data = ptr::null_mut();
             let mut kept = ptr::null_mut();
@@ -191,9 +193,9 @@ impl ToNapiValue for NodeShared {
                 ));
             }
             // SAFETY: the reference keeps the buffer, and so its memory, for
-            // the thread's life; only this thread's JavaScript touches it.
+            // the env's life; only this thread's JavaScript touches it.
             og_runtime::shared::install(data.cast());
-            SHARED.with(|s| s.set(kept));
+            SHARED.with(|s| s.set((env, kept)));
             Ok(buffer)
         }
     }
@@ -287,7 +289,9 @@ unsafe fn buffer_for(env: sys::napi_env, col: &ColumnPtr) -> napi::Result<sys::n
             }
         }
         let mut r = ptr::null_mut();
-        sys::napi_create_reference(env, buffer, 1, &mut r);
+        if !ok(sys::napi_create_reference(env, buffer, 1, &mut r)) || r.is_null() {
+            return Err(napi::Error::from_reason("cannot pin a column buffer"));
+        }
         let replaced = LIVE.with(|l| {
             l.borrow_mut().insert(
                 key,

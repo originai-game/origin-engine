@@ -372,7 +372,7 @@ fn with_world<T>(
         let ctx = unsafe { fr.ctx() };
         return inside(ctx).map_err(err);
     }
-    outside(eng.world()?).map_err(err)
+    outside(&mut *eng.world()?).map_err(err)
 }
 
 // ── camera ─────────────────────────────────────────────────────────────────

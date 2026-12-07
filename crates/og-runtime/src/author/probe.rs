@@ -60,12 +60,14 @@ impl Capture for RuntimeCapture {
             .unwrap_or(false)
     }
 
-    fn save_state(&mut self) -> u64 {
+    fn save_state(&mut self, world: &World) -> u64 {
         // og.motion at the saved tick, as a frame there draws it.
-        if let Ok(eng) = engine(self.engine)
-            && crate::present::barrier::motion(&eng)
-        {
-            crate::bind::motion::present::step(&eng);
+        if let Ok(eng) = engine(self.engine) {
+            eng.with_world_ref(world, || {
+                if crate::present::barrier::motion(&eng) {
+                    crate::bind::motion::present::step(&eng);
+                }
+            });
         }
         self.render
             .try_borrow_mut()
@@ -90,10 +92,12 @@ impl Capture for RuntimeCapture {
         }
     }
 
-    fn presentation_hash(&self) -> Option<u64> {
+    fn presentation_hash(&self, world: &World) -> Option<u64> {
         // og.motion at this tick with every result due by it: None while
         // one has not come back (the web, which cannot wait): ask again.
-        if !engine(self.engine).is_ok_and(|eng| crate::bind::motion::present::settle(&eng)) {
+        if !engine(self.engine).is_ok_and(|eng| {
+            eng.with_world_ref(world, || crate::bind::motion::present::settle(&eng))
+        }) {
             return None;
         }
         let rs = self.render.try_borrow().ok()?;
@@ -483,21 +487,23 @@ pub(crate) fn with_probe<T>(
     }
     invalidate(moving);
     crate::engine::clear_world_queries();
-    let world = eng.world()?;
-    // state().timings.systems (the last tick, run order) and .passes.
-    {
-        // Names and times only: system_info copies every declaration, a
-        // tenth of a millisecond of every web frame.
-        let mut systems = world.system_ms();
-        // og-ui's new core: og.ui.next.build / frame / commit / layout.
-        if let Some(next) = &eng.render.borrow().ui {
-            systems.extend(next.timings());
+    let out = {
+        let mut world = eng.world()?;
+        // state().timings.systems (the last tick, run order) and .passes.
+        {
+            // Names and times only: system_info copies every declaration, a
+            // tenth of a millisecond of every web frame.
+            let mut systems = world.system_ms();
+            // og-ui's new core: og.ui.next.build / frame / commit / layout.
+            if let Some(next) = &eng.render.borrow().ui {
+                systems.extend(next.timings());
+            }
+            let st = eng.state.borrow();
+            let passes = st.pass_ms.iter().map(|p| (p.name.clone(), p.ms)).collect();
+            probe.set_timing_detail(systems, passes, st.gpu_ms.clone());
         }
-        let st = eng.state.borrow();
-        let passes = st.pass_ms.iter().map(|p| (p.name.clone(), p.ms)).collect();
-        probe.set_timing_detail(systems, passes, st.gpu_ms.clone());
-    }
-    let out = f(&mut probe, world);
+        f(&mut probe, &mut world)
+    };
     flush_names(eng);
     let log = probe.take_log();
     let outputs = probe.take_outputs();
@@ -516,7 +522,7 @@ pub(crate) fn with_probe<T>(
 
 pub(crate) fn flush_names(eng: &Engine) {
     let ops = std::mem::take(&mut eng.state.borrow_mut().name_ops);
-    let Ok(world) = eng.world() else {
+    let Ok(mut world) = eng.world() else {
         return;
     };
     for op in ops {
@@ -544,10 +550,10 @@ pub(crate) fn flush_names(eng: &Engine) {
 /// After a call that may have restored a snapshot, the runtime's names are
 /// the world's (a restore brings back the names of its world).
 pub(crate) fn resync_names(eng: &Engine) {
-    let (Ok(probe), Ok(world)) = (eng.probe.try_borrow(), eng.world()) else {
+    let (Ok(probe), Ok(world)) = (eng.probe.try_borrow(), eng.world_ref()) else {
         return;
     };
-    let live = probe.names().live(world);
+    let live = probe.names().live(&world);
     let mut st = eng.state.borrow_mut();
     st.names.clear();
     st.name_of.clear();
@@ -602,7 +608,7 @@ pub(crate) fn register_one(
     };
     let action = name.to_string();
     probe
-        .register_command(name, desc, move |_world, args| {
+        .register_command(name, desc, move |world, args| {
             let eng = engine(id)?;
             let handler = eng
                 .state
@@ -611,9 +617,11 @@ pub(crate) fn register_one(
                 .get(&action)
                 .map(|c| c.handler)
                 .ok_or_else(|| format!("'{action}' is no longer registered by the game"))?;
-            call(&eng, DISPATCH_COMMAND, handler, json!(args))
-                .map(|_| ())
-                .map_err(|e| format!("{action}: {e}"))
+            eng.with_world_mut(world, || {
+                call(&eng, DISPATCH_COMMAND, handler, json!(args))
+                    .map(|_| ())
+                    .map_err(|e| format!("{action}: {e}"))
+            })
         })
         .map_err(|e| format!("command '{name}': {}", e.reason()))
 }
@@ -689,7 +697,9 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
             return false;
         }
         engine(id).map_or(true, |eng| {
-            !crate::present::barrier::motion(&eng) || crate::bind::motion::present::step(&eng)
+            eng.with_world_mut(world, || {
+                !crate::present::barrier::motion(&eng) || crate::bind::motion::present::step(&eng)
+            })
         })
     }));
     // og.WorldRestored, the tick after a restore.
@@ -719,9 +729,11 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
             }
             // og.motion steps once a tick with the world the tick left,
             // whether or not a frame is drawn.
-            if crate::present::barrier::motion(&eng) {
-                crate::bind::motion::present::step(&eng);
-            }
+            eng.with_world_mut(world, || {
+                if crate::present::barrier::motion(&eng) {
+                    crate::bind::motion::present::step(&eng);
+                }
+            });
         }
     }));
     probe.set_ui(Box::new(crate::present::ui_draw::MaterialProbe {
@@ -786,14 +798,16 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
         }
     }));
     if facts.is_some() {
-        probe.set_facts(move |_world| {
+        probe.set_facts(move |world| {
             let Ok(eng) = engine(id) else {
                 return Value::Null;
             };
             let Some(facts) = eng.state.borrow().facts else {
                 return Value::Null;
             };
-            call(&eng, DISPATCH_FACTS, facts, Value::Null).unwrap_or(Value::Null)
+            eng.with_world_ref(world, || {
+                call(&eng, DISPATCH_FACTS, facts, Value::Null).unwrap_or(Value::Null)
+            })
         });
     }
     Ok(())

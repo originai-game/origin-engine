@@ -591,7 +591,7 @@ fn render(
         {
             eng.render.borrow_mut().drawn_frame = None;
         }
-        extract_frame(eng, eng.world()?, alpha, true)?;
+        extract_frame(eng, &*eng.world_ref()?, alpha, true)?;
         let mut rs = eng.render.borrow_mut();
         let rs = &mut *rs;
         rs.scene.frame.frame_dt_s = interval_ms.map_or(0.0, |ms| (ms / 1000.0) as f32);

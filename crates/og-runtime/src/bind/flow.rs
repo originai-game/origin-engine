@@ -346,9 +346,9 @@ pub fn og_flow_current(world: u32) -> Option<u64> {
 pub fn og_flow_start(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     let d: FlowStartDesc = crate::host::wire::decode(desc, "desc")?;
     let eng = engine(world)?;
-    let w = eng.world().map_err(|e| {
-        format!("og.flow.start spawns a flow's decks: call it outside a system ({e})")
-    })?;
+    if eng.stepping.get() {
+        return Err("og.flow.start spawns a flow's decks: call it outside a system".into());
+    }
     if !lock(&eng.modules.flow).flows.contains_key(&d.dialogue) {
         return Err(format!(
             "the dialogue '{}' is not prepared: og.flow.load it in setup",
@@ -367,28 +367,37 @@ pub fn og_flow_start(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         ..Default::default()
     });
     let conversation = og_story_start(world, Some(&story_desc))?;
+    let mut w = eng.world().map_err(|e| {
+        format!("og.flow.start spawns a flow's decks: call it outside a system ({e})")
+    })?;
     let spawn = |w: &mut World| w.spawn(()).map_err(|e| e.reason().to_string());
-    let flow = spawn(w)?;
+    let flow = spawn(&mut w)?;
     let mut first = 0u64;
     for _ in 0..decks {
-        let e = spawn(w)?;
+        let e = spawn(&mut w)?;
         if first == 0 {
             first = e.to_bits();
         }
-        insert(&eng, w, e, TIMELINE, json!({ "playing": false }))?;
+        insert(&eng, &mut w, e, TIMELINE, json!({ "playing": false }))?;
         insert(
             &eng,
-            w,
+            &mut w,
             e,
             PLAYER,
             json!({ "playing": false, "wait": true }),
         )?;
-        insert(&eng, w, e, AUDIO, json!({}))?;
-        insert(&eng, w, e, DECK, json!({ "flow": flow.to_bits() as f64 }))?;
+        insert(&eng, &mut w, e, AUDIO, json!({}))?;
+        insert(
+            &eng,
+            &mut w,
+            e,
+            DECK,
+            json!({ "flow": flow.to_bits() as f64 }),
+        )?;
     }
     insert(
         &eng,
-        w,
+        &mut w,
         flow,
         FLOW,
         json!({

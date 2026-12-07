@@ -361,9 +361,9 @@ pub fn og_atmosphere_time_of_day(world: u32) -> f64 {
         };
         return d.map_or(9.0, |d| hours(&d, &time));
     }
-    let Ok(w) = eng.world() else {
+    let Ok(w) = eng.world_ref() else {
         return 0.0;
     };
     let time = w.time();
-    read_resource::<record::DayNight>(w, Some(&layout)).map_or(9.0, |d| hours(&d, &time))
+    read_resource::<record::DayNight>(&w, Some(&layout)).map_or(9.0, |d| hours(&d, &time))
 }

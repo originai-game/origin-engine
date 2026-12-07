@@ -16,12 +16,12 @@ pub(crate) fn dump(engine_id: u32) -> Value {
     present::settle(&eng);
     let goals = lock(&shared(&eng)).clone();
     let entities = eng
-        .world()
+        .world_ref()
         .ok()
         .and_then(|world| {
             let state = eng.state.borrow();
             let layout = state.layouts.get(AGENT)?;
-            Some(crate::present::extract::rows(world, layout))
+            Some(crate::present::extract::rows(&world, layout))
         })
         .unwrap_or_default();
     let agents: Vec<Value> = entities

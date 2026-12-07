@@ -40,11 +40,12 @@ pub(crate) fn resource_value(eng: &Engine, name: &str) -> Result<Value, String> 
         let (layout, bytes) = resource_packed(eng, name)?;
         return Ok(layout.decode(&bytes));
     }
-    let w = eng.world()?;
     if name == Time::NAME {
+        let w = eng.world_ref()?;
         return Ok(time_json(w.time(), w.time_scale()));
     }
     if name == Rng::NAME {
+        let w = eng.world_ref()?;
         return w.resource::<Rng>().map(|r| rng_json(&r)).map_err(err);
     }
     let (layout, bytes) = resource_packed(eng, name)?;
@@ -74,7 +75,7 @@ fn resource_packed(eng: &Engine, name: &str) -> Result<(Layout, Vec<u8>), String
         let bytes = unsafe { f.ctx() }.resource_bytes(id).map_err(err)?;
         return Ok((layout, bytes));
     }
-    let w = eng.world()?;
+    let w = eng.world_ref()?;
     let layout = eng
         .state
         .borrow()
@@ -103,13 +104,17 @@ pub fn og_world_resource(world: u32, res: String) -> Result<wire::WireValue, Str
 }
 
 pub(super) fn event_layout(eng: &Engine, name: &str) -> Result<(Layout, og_ecs::SchemaId), String> {
-    crate::engine::lazy::ensure(eng, eng.world()?, name)?;
+    if crate::engine::lazy::is_deferred(eng, name)
+        && eng.world_ref().is_ok_and(|w| w.id_by_name(name).is_err())
+    {
+        crate::engine::lazy::ensure(eng, &mut *eng.world()?, name)?;
+    }
     let st = eng.state.borrow();
     match st.layouts.get(name) {
         Some(l) if l.kind == RecordKind::Event => {
             let l = l.clone();
             drop(st);
-            let id = eng.world()?.id_by_name(name).map_err(err)?;
+            let id = eng.world_ref()?.id_by_name(name).map_err(err)?;
             Ok((l, id))
         }
         _ => Err(st
@@ -142,7 +147,7 @@ pub fn og_world_events(world: u32, event: String) -> Vec<wire::WireValue> {
             (layout, all)
         } else {
             let (layout, id) = event_layout(&eng, &event)?;
-            let all = eng.world()?.pending_events_bytes(id).map_err(err)?;
+            let all = eng.world_ref()?.pending_events_bytes(id).map_err(err)?;
             (layout, all)
         };
         bytes.1.iter().map(|b| bytes.0.read(b)).collect()

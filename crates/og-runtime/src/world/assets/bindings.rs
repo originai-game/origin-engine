@@ -70,7 +70,7 @@ pub(super) fn preload(eng: &Engine, records: &[(String, Map<String, Value>)]) ->
             .or_else(|| layouts.get(&format!("og.{name}")))
             && let Err(e) = eng
                 .world()
-                .and_then(|world| apply(eng, world, layout, &fields, &mut json!({})))
+                .and_then(|mut world| apply(eng, &mut world, layout, &fields, &mut json!({})))
         {
             failed.push(e);
         }

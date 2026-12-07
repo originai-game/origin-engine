@@ -43,7 +43,7 @@ pub fn og_world_children(world: u32, entity_id: f64) -> Vec<u64> {
             return ctx.referencing(field, e).map_err(err);
         }
         let field = parent_field(&eng, false)?;
-        let w = eng.world()?;
+        let w = eng.world_ref()?;
         if !w.is_alive(e) {
             return Ok(Vec::new());
         }
@@ -64,7 +64,7 @@ pub fn og_world_removed(world: u32, comp: String) -> Result<Vec<u64>, String> {
             return Ok(entity_list(list));
         }
         let (_, id) = component(&eng, &comp)?;
-        let w = eng.world()?;
+        let w = eng.world_ref()?;
         if !w.is_tracked(id) {
             return Err(format!(
                 "world.removed: '{comp}' is not tracked: a system filtering on it (SystemDesc.changed, added or removed) tracks it"
@@ -120,7 +120,7 @@ pub fn og_world_spatial(world: u32, desc: Option<&[u8]>) -> Result<u32, String> 
                     err(e)
                 )
             })?,
-            None => eng.world()?.spatial(&spatial).map_err(err)?,
+            None => eng.world_ref()?.spatial(&spatial).map_err(err)?,
         };
         let h = HANDLES.with(|t| t.borrow_mut().spatial.push((world, index)));
         Ok(h)
@@ -172,7 +172,10 @@ pub fn og_world_state(world: u32, name: String) -> Option<String> {
                 .map_err(err);
         }
         let eng = engine(world)?;
-        eng.world()?.state(&name).map(str::to_string).map_err(err)
+        eng.world_ref()?
+            .state(&name)
+            .map(str::to_string)
+            .map_err(err)
     })()
     .ok()
 }

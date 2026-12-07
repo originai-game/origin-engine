@@ -359,7 +359,7 @@ fn exec_spawn(eng: &Engine, in_sys: Option<&crate::engine::Frame>, payload: &[u8
         return Ok(());
     }
     before_structural(eng);
-    let w = eng
+    let mut w = eng
         .world()
         .map_err(|m| Error::with_code(ErrorCode::AccessDenied, m))?;
     let e = w.spawn_bytes(comps)?;
@@ -385,7 +385,7 @@ fn exec_insert_comp(
         return unsafe { f.ctx() }.insert_bytes(e, id, data);
     }
     before_structural(eng);
-    let w = eng
+    let mut w = eng
         .world()
         .map_err(|m| Error::with_code(ErrorCode::AccessDenied, m))?;
     w.insert_bytes(e, id, data)
@@ -433,7 +433,7 @@ fn exec_remove_comp(
         return unsafe { f.ctx() }.remove_id(e, id);
     }
     before_structural(eng);
-    let w = eng
+    let mut w = eng
         .world()
         .map_err(|m| Error::with_code(ErrorCode::AccessDenied, m))?;
     w.remove_id(e, id)
@@ -460,7 +460,7 @@ fn exec_despawn_batch(
         return Ok(());
     }
     before_structural(eng);
-    let w = eng
+    let mut w = eng
         .world()
         .map_err(|m| Error::with_code(ErrorCode::AccessDenied, m))?;
     for &(e, recursive) in batch {
@@ -495,7 +495,7 @@ fn exec_emit_event(
     if let Some(f) = in_sys {
         return unsafe { f.ctx() }.send_bytes(id, data);
     }
-    let w = eng
+    let mut w = eng
         .world()
         .map_err(|m| Error::with_code(ErrorCode::AccessDenied, m))?;
     w.send_bytes(id, data)
@@ -519,7 +519,7 @@ fn exec_set_resource_mask(
         validate_packed_ranges(&layout, &current, mask)?;
         return ctx.set_resource_bytes(id, &current);
     }
-    let w = eng
+    let mut w = eng
         .world()
         .map_err(|m| Error::with_code(ErrorCode::AccessDenied, m))?;
     let mut current = w.resource_bytes(id)?;
@@ -545,7 +545,7 @@ fn exec_tag_op(eng: &Engine, in_sys: Option<&crate::engine::Frame>, payload: &[u
         });
         return Ok(());
     }
-    let w = eng
+    let mut w = eng
         .world()
         .map_err(|m| Error::with_code(ErrorCode::AccessDenied, m))?;
     if set {

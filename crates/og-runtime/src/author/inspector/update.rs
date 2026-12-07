@@ -61,27 +61,27 @@ pub(crate) fn frame(eng: &Engine) {
             let picked = eng
                 .probe
                 .borrow_mut()
-                .pick(world, x, y)
+                .pick(&world, x, y)
                 .and_then(|v| v["entity"].as_str().map(str::to_string));
             let probe = eng.probe.borrow();
-            match picked.and_then(|id| probe.names().resolve(world, &id)) {
+            match picked.and_then(|id| probe.names().resolve(&world, &id)) {
                 Some(e) => {
                     ins.selected = Some(e);
-                    ins.status = format!("Picked {}", probe.names().id_of(world, e));
+                    ins.status = format!("Picked {}", probe.names().id_of(&world, e));
                 }
                 None => ins.status = "Nothing under the pointer".into(),
             }
         }
         let probe = eng.probe.borrow();
-        watch(ins, world, &layouts, tick);
+        watch(ins, &world, &layouts, tick);
         if ins.prefab.as_ref().map(|(e, _)| *e) != ins.selected {
-            ins.prefab = ins.selected.map(|e| (e, probe.entity_prefab(world, e)));
+            ins.prefab = ins.selected.map(|e| (e, probe.entity_prefab(&world, e)));
         }
         let prefab = ins.prefab.take().filter(|(e, _)| Some(*e) == ins.selected);
         panel::build(
             ins,
             &panel::Ctx {
-                world,
+                world: &world,
                 names: probe.names(),
                 layouts: &layouts,
                 paused,
@@ -95,12 +95,12 @@ pub(crate) fn frame(eng: &Engine) {
             ins.prefab = prefab;
         }
         if let Some(id) = ins.pending_select.take() {
-            ins.selected = probe.names().resolve(world, &id).or(ins.selected);
+            ins.selected = probe.names().resolve(&world, &id).or(ins.selected);
             ins.tab = 0;
         }
         ins.tool.view = camera.map(|c| gizmo::view_of(&c, viewport.width, viewport.height));
-        place(ins, world);
-        drag(ins, world, probe.names());
+        place(ins, &world);
+        drag(ins, &world, probe.names());
         std::mem::take(&mut ins.requests)
     };
     for r in requests {

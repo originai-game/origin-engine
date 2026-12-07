@@ -43,7 +43,7 @@ pub(crate) struct Seen {
 }
 
 pub(crate) fn seen(eng: &Engine) -> Vec<Seen> {
-    let Ok(world) = eng.world() else {
+    let Ok(world) = eng.world_ref() else {
         return Vec::new();
     };
     let st = eng.state.borrow();
@@ -60,7 +60,7 @@ pub(crate) fn seen(eng: &Engine) -> Vec<Seen> {
     ) else {
         return Vec::new();
     };
-    crate::bind::physics_ext::Reader::World(world)
+    crate::bind::physics_ext::Reader::World(&world)
         .typed_rows::<record::MotionAgent>(Some(agent))
         .unwrap_or_default()
         .into_iter()

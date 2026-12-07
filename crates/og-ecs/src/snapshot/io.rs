@@ -14,7 +14,7 @@ impl World {
     /// read as it is, and the snapshot resumes after it. Otherwise a world
     /// restored mid-tick and not stepped since resumes where it would.
     fn write_columns(&self, running: Option<&str>, mode: SnapshotMode) -> Vec<u8> {
-        let unguarded = running.is_some();
+        let in_system = running.is_some();
         let sim_only = mode == SnapshotMode::SimOnly;
         let include_type =
             |id: SchemaId| -> bool { !sim_only || self.registry.info(id).scope == StateScope::Sim };
@@ -62,7 +62,7 @@ impl World {
 
         let entities = self.entities.borrow();
         let pending = |i: usize| {
-            unguarded
+            in_system
                 && entities
                     .locations
                     .get(i)
@@ -108,17 +108,10 @@ impl World {
                     continue;
                 }
                 for c_idx in arch.columns_of(pos) {
-                    let c = &arch.columns[c_idx];
-                    match c.try_borrow() {
-                        Ok(col) => w.bytes(col.bytes()),
-                        Err(_) if unguarded => {
-                            // SAFETY: only the running system holds a column
-                            // mutably (its typed views), and it is not running
-                            // while this does.
-                            w.bytes(unsafe { &*c.as_ptr() }.bytes());
-                        }
-                        Err(_) => panic!("a column is borrowed outside a system"),
-                    }
+                    let col = arch.columns[c_idx]
+                        .try_borrow()
+                        .expect("a column is mutably borrowed; drop active column borrows first");
+                    w.bytes(col.bytes());
                 }
             }
         }
@@ -134,7 +127,11 @@ impl World {
         w.length(present.len());
         for (i, mapped) in present {
             let id = SchemaId(i as u32);
-            let value = self.resources[i].as_ref().expect("present").borrow();
+            let value = self.resources[i]
+                .as_ref()
+                .expect("present")
+                .try_borrow()
+                .expect("a resource is mutably borrowed during snapshot");
             let bytes = resource_to_bytes(&self.registry, id, &value)
                 .expect("resources were validated against their layout on insert");
             w.length(mapped);
@@ -144,13 +141,17 @@ impl World {
         let queues: Vec<(usize, usize)> = (0..self.events.len())
             .filter_map(|i| {
                 let mapped = type_map[i]?;
-                let q = self.events[i].borrow();
+                let q = self.events[i]
+                    .try_borrow()
+                    .expect("an event queue is mutably borrowed during snapshot");
                 (!q.current.is_empty() || !q.pending.is_empty()).then_some((i, mapped))
             })
             .collect();
         w.length(queues.len());
         for (i, mapped) in queues {
-            let q = self.events[i].borrow();
+            let q = self.events[i]
+                .try_borrow()
+                .expect("an event queue is mutably borrowed during snapshot");
             w.length(mapped);
             for list in [&q.current, &q.pending] {
                 w.length(list.len());
@@ -210,7 +211,7 @@ impl World {
         if reactive {
             w.sized(crate::reactive::BLOCK.as_bytes());
             w.u8(StateScope::Sim as u8);
-            w.sized(&self.save_reactive(unguarded));
+            w.sized(&self.save_reactive());
         }
 
         w.sized(resume.unwrap_or_default().as_bytes());

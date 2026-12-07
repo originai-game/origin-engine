@@ -6,6 +6,8 @@
 // napi exports, called from JS only (as render.rs): unused in the lib test build.
 #![cfg_attr(test, allow(dead_code))]
 
+use crate::wire::EnvScope;
+use napi::Env;
 use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
 use og_api::wire::{
@@ -25,7 +27,8 @@ thread_local! {
 /// Connect an engine's rooms to a relay (`ws://host:port/<room>` joins that
 /// room at once; `wss://` reaches one behind TLS). A Result.
 #[napi(js_name = "og_node_room_connect")]
-pub fn og_node_room_connect(engine: u32, url: String) -> Buffer {
+pub fn og_node_room_connect(env: Env, engine: u32, url: String) -> Buffer {
+    let _env = EnvScope::enter(&env);
     let result = RelayClient::connect(&url).and_then(|client| {
         og_runtime::og_room_set_host(
             engine,
@@ -103,10 +106,7 @@ fn carry(engine: u32, client: &RelayClient) {
     }
 }
 
-/// Carry the engine's room ops to the relay and the relay's events to the
-/// engine. Returns the events delivered (0 without a link).
-#[napi(js_name = "og_node_room_pump")]
-pub fn og_node_room_pump(engine: u32) -> u32 {
+fn pump_room(engine: u32) -> u32 {
     LINKS.with(|l| {
         let links = l.borrow();
         let Some(client) = links.get(&engine) else {
@@ -127,10 +127,19 @@ pub fn og_node_room_pump(engine: u32) -> u32 {
     })
 }
 
+/// Carry the engine's room ops to the relay and the relay's events to the
+/// engine. Returns the events delivered (0 without a link).
+#[napi(js_name = "og_node_room_pump")]
+pub fn og_node_room_pump(env: Env, engine: u32) -> u32 {
+    let _env = EnvScope::enter(&env);
+    pump_room(engine)
+}
+
 /// Close an engine's relay link (its last ops are sent first).
 #[napi(js_name = "og_node_room_close")]
-pub fn og_node_room_close(engine: u32) -> bool {
-    og_node_room_pump(engine);
+pub fn og_node_room_close(env: Env, engine: u32) -> bool {
+    let _env = EnvScope::enter(&env);
+    pump_room(engine);
     LINKS.with(|l| l.borrow_mut().remove(&engine).is_some())
 }
 

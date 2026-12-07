@@ -241,7 +241,7 @@ pub(crate) struct State {
 
 pub(crate) struct Engine {
     pub id: u32,
-    pub(super) world: UnsafeCell<World>,
+    pub(super) world: RefCell<World>,
     pub stepping: Cell<bool>,
     /// The probe's `lanes:<on|off>` for this engine: off, its ticks and
     /// frames run their parallel systems on its own thread
@@ -262,18 +262,250 @@ pub(crate) struct Engine {
     pub modules: super::Modules,
 }
 
+/// Thread-local reborrow scope derived from a live `&mut World` or `&World`
+/// passed into a probe callback (command handler, facts, tick hooks), so
+/// re-entrant host calls derive valid provenance without aliasing `&mut World`.
+#[derive(Clone, Copy)]
+enum ActiveWorld {
+    None,
+    Mut {
+        engine: u32,
+        ptr: *mut World,
+        mut_in_use: bool,
+        shared_readers: u32,
+    },
+    Shared {
+        engine: u32,
+        ptr: *const World,
+    },
+}
+
+thread_local! {
+    static ACTIVE_WORLD: Cell<ActiveWorld> = const { Cell::new(ActiveWorld::None) };
+}
+
+/// Exclusive borrow of an engine's [`World`]: either a `RefMut` from
+/// `Engine::world` or a provenance-derived reborrow inside `with_world_mut`.
+pub(crate) enum WorldMut<'a> {
+    Cell(std::cell::RefMut<'a, World>),
+    Reborrowed {
+        ptr: *mut World,
+        _marker: std::marker::PhantomData<&'a mut World>,
+    },
+}
+
+impl std::ops::Deref for WorldMut<'_> {
+    type Target = World;
+    fn deref(&self) -> &World {
+        match self {
+            WorldMut::Cell(r) => r,
+            // SAFETY: `ptr` comes from `ActiveWorld::Mut` with `mut_in_use == true`,
+            // guaranteeing exclusive access for the lifetime of this guard.
+            WorldMut::Reborrowed { ptr, .. } => unsafe { &**ptr },
+        }
+    }
+}
+
+impl std::ops::DerefMut for WorldMut<'_> {
+    fn deref_mut(&mut self) -> &mut World {
+        match self {
+            WorldMut::Cell(r) => r,
+            // SAFETY: `ptr` comes from `ActiveWorld::Mut` with `mut_in_use == true`,
+            // guaranteeing exclusive access for the lifetime of this guard.
+            WorldMut::Reborrowed { ptr, .. } => unsafe { &mut **ptr },
+        }
+    }
+}
+
+impl Drop for WorldMut<'_> {
+    fn drop(&mut self) {
+        if matches!(self, WorldMut::Reborrowed { .. }) {
+            ACTIVE_WORLD.with(|slot| {
+                if let ActiveWorld::Mut {
+                    engine,
+                    ptr,
+                    shared_readers,
+                    ..
+                } = slot.get()
+                {
+                    slot.set(ActiveWorld::Mut {
+                        engine,
+                        ptr,
+                        mut_in_use: false,
+                        shared_readers,
+                    });
+                }
+            });
+        }
+    }
+}
+
+/// Shared borrow of an engine's [`World`]: either a `Ref` from `Engine::world`
+/// or a provenance-derived shared reborrow inside `with_world_mut` / `with_world_ref`.
+pub(crate) enum WorldRef<'a> {
+    Cell(std::cell::Ref<'a, World>),
+    Reborrowed {
+        ptr: *const World,
+        counted: bool,
+        _marker: std::marker::PhantomData<&'a World>,
+    },
+}
+
+impl std::ops::Deref for WorldRef<'_> {
+    type Target = World;
+    fn deref(&self) -> &World {
+        match self {
+            WorldRef::Cell(r) => r,
+            // SAFETY: `ptr` comes from `ActiveWorld::Shared` or `ActiveWorld::Mut`
+            // with `mut_in_use == false` and an active reader count.
+            WorldRef::Reborrowed { ptr, .. } => unsafe { &**ptr },
+        }
+    }
+}
+
+impl Drop for WorldRef<'_> {
+    fn drop(&mut self) {
+        if matches!(self, WorldRef::Reborrowed { counted: true, .. }) {
+            ACTIVE_WORLD.with(|slot| {
+                if let ActiveWorld::Mut {
+                    engine,
+                    ptr,
+                    mut_in_use,
+                    shared_readers,
+                } = slot.get()
+                {
+                    slot.set(ActiveWorld::Mut {
+                        engine,
+                        ptr,
+                        mut_in_use,
+                        shared_readers: shared_readers.saturating_sub(1),
+                    });
+                }
+            });
+        }
+    }
+}
+
+struct ActiveWorldGuard(ActiveWorld);
+
+impl Drop for ActiveWorldGuard {
+    fn drop(&mut self) {
+        ACTIVE_WORLD.with(|slot| slot.set(self.0));
+    }
+}
+
 impl Engine {
-    /// The world, outside a running system. The runtime never holds two of
-    /// these at once and never across a dispatch.
-    #[allow(clippy::mut_from_ref)]
-    pub fn world(&self) -> Result<&mut World, String> {
+    /// Publishes `world` as the provenance-derived mutable reborrow target for
+    /// re-entrant host calls during `f`, restoring the prior scope on unwind.
+    pub(crate) fn with_world_mut<R>(&self, world: &mut World, f: impl FnOnce() -> R) -> R {
+        let prev = ACTIVE_WORLD.with(|slot| {
+            slot.replace(ActiveWorld::Mut {
+                engine: self.id,
+                ptr: world as *mut World,
+                mut_in_use: false,
+                shared_readers: 0,
+            })
+        });
+        let _guard = ActiveWorldGuard(prev);
+        f()
+    }
+
+    /// Publishes `world` as a read-only provenance-derived reborrow target for
+    /// re-entrant host calls during `f`, restoring the prior scope on unwind.
+    pub(crate) fn with_world_ref<R>(&self, world: &World, f: impl FnOnce() -> R) -> R {
+        let prev = ACTIVE_WORLD.with(|slot| {
+            slot.replace(ActiveWorld::Shared {
+                engine: self.id,
+                ptr: world as *const World,
+            })
+        });
+        let _guard = ActiveWorldGuard(prev);
+        f()
+    }
+
+    /// Exclusive access to the world, outside a running system.
+    pub(crate) fn world(&self) -> Result<WorldMut<'_>, String> {
         if self.stepping.get() {
             return Err("not available while a system runs: inside a system, only its own views, Time, Rng, Input, alive, despawn, find and nameOf reach the world".into());
         }
-        // SAFETY: single-threaded; `stepping` is false, so `World::step` does
-        // not hold the world, and no caller keeps this borrow across a call
-        // that could reach the world again.
-        Ok(unsafe { &mut *self.world.get() })
+        if let Some(res) = ACTIVE_WORLD.with(|slot| match slot.get() {
+            ActiveWorld::Mut {
+                engine,
+                ptr,
+                mut_in_use,
+                shared_readers,
+            } if engine == self.id => {
+                if mut_in_use || shared_readers > 0 {
+                    Some(Err("world is already borrowed".into()))
+                } else {
+                    slot.set(ActiveWorld::Mut {
+                        engine,
+                        ptr,
+                        mut_in_use: true,
+                        shared_readers,
+                    });
+                    Some(Ok(WorldMut::Reborrowed {
+                        ptr,
+                        _marker: std::marker::PhantomData,
+                    }))
+                }
+            }
+            ActiveWorld::Shared { engine, .. } if engine == self.id => {
+                Some(Err("the world is read-only during this callback".into()))
+            }
+            _ => None,
+        }) {
+            return res;
+        }
+        self.world
+            .try_borrow_mut()
+            .map(WorldMut::Cell)
+            .map_err(|_| "world is already borrowed".into())
+    }
+
+    /// Shared read-only access to the world, outside a running system.
+    pub(crate) fn world_ref(&self) -> Result<WorldRef<'_>, String> {
+        if self.stepping.get() {
+            return Err("not available while a system runs: inside a system, only its own views, Time, Rng, Input, alive, despawn, find and nameOf reach the world".into());
+        }
+        if let Some(res) = ACTIVE_WORLD.with(|slot| match slot.get() {
+            ActiveWorld::Shared { engine, ptr } if engine == self.id => {
+                Some(Ok(WorldRef::Reborrowed {
+                    ptr,
+                    counted: false,
+                    _marker: std::marker::PhantomData,
+                }))
+            }
+            ActiveWorld::Mut {
+                engine,
+                ptr,
+                mut_in_use,
+                shared_readers,
+            } if engine == self.id => {
+                if mut_in_use {
+                    Some(Err("world is already mutably borrowed".into()))
+                } else {
+                    slot.set(ActiveWorld::Mut {
+                        engine,
+                        ptr,
+                        mut_in_use: false,
+                        shared_readers: shared_readers + 1,
+                    });
+                    Some(Ok(WorldRef::Reborrowed {
+                        ptr: ptr.cast_const(),
+                        counted: true,
+                        _marker: std::marker::PhantomData,
+                    }))
+                }
+            }
+            _ => None,
+        }) {
+            return res;
+        }
+        self.world
+            .try_borrow()
+            .map(WorldRef::Cell)
+            .map_err(|_| "world is already mutably borrowed".into())
     }
 }
 
@@ -463,8 +695,40 @@ pub(super) fn run_system(
         ctx: ctx as *mut SystemContext<'_> as *mut (),
         views: RefCell::new(active_views),
     };
+    struct FrameGuard<'a> {
+        frame: &'a Frame,
+        eng: &'a Engine,
+        prev: *const Frame,
+        was_stepping: bool,
+        clear_header: bool,
+        disarmed: bool,
+    }
+    impl Drop for FrameGuard<'_> {
+        fn drop(&mut self) {
+            if !self.disarmed {
+                FRAME.with(|f| f.set(self.prev));
+                self.eng.stepping.set(self.was_stepping);
+                if self.clear_header {
+                    crate::data_plane::frame_header::update(|h| {
+                        h.flags &= !(og_api::shared_layout::FRAME_FLAG_IN_SYSTEM
+                            | og_api::shared_layout::FRAME_FLAG_RNG_WRITABLE);
+                    });
+                }
+                invalidate(QUEUED.with(|q| q.replace(false)));
+                self.frame.views.borrow_mut().end_frame();
+            }
+        }
+    }
     let prev = FRAME.with(|f| f.replace(&frame));
     let was_stepping = eng.stepping.replace(true);
+    let mut guard = FrameGuard {
+        frame: &frame,
+        eng: &eng,
+        prev,
+        was_stepping,
+        clear_header: true,
+        disarmed: false,
+    };
     let hooks = hooks();
     let t0 = hooks.as_ref().map_or(0.0, |h| h.now_ms());
     let result = match &hooks {
@@ -492,6 +756,11 @@ pub(super) fn run_system(
             | og_api::shared_layout::FRAME_FLAG_RNG_WRITABLE);
     });
     invalidate(QUEUED.with(|q| q.replace(false)));
+    // The borrows end with the system call, after the host has copied
+    // writable views back (`invalidate`), even when `flush_res` errors.
+    frame.views.borrow_mut().end_frame();
+    guard.disarmed = true;
+    drop(guard);
     flush_res?;
     {
         let mut st = eng.state.borrow_mut();
@@ -500,9 +769,6 @@ pub(super) fn run_system(
         s.matched = matched;
         s.ms = ms;
     }
-    // The borrows end with the system call, after the host has copied
-    // writable views back (`invalidate`).
-    frame.views.borrow_mut().end_frame();
     result.map(|_| ()).map_err(fail)
 }
 
@@ -530,8 +796,28 @@ fn run_frame(
         ctx: ctx as *mut SystemContext<'_> as *mut (),
         views: RefCell::new(crate::data_plane::views::ActiveViewTable::new()),
     };
+    struct FrameGuard<'a> {
+        frame: &'a Frame,
+        eng: &'a Engine,
+        prev: *const Frame,
+        was_stepping: bool,
+    }
+    impl Drop for FrameGuard<'_> {
+        fn drop(&mut self) {
+            FRAME.with(|f| f.set(self.prev));
+            self.eng.stepping.set(self.was_stepping);
+            invalidate(QUEUED.with(|q| q.replace(false)));
+            self.frame.views.borrow_mut().end_frame();
+        }
+    }
     let prev = FRAME.with(|f| f.replace(&frame));
     let was_stepping = eng.stepping.replace(true);
+    let _guard = FrameGuard {
+        frame: &frame,
+        eng: &eng,
+        prev,
+        was_stepping,
+    };
     let result = match hooks() {
         Some(h) => h.dispatch(&Dispatch {
             kind,
@@ -545,10 +831,7 @@ fn run_frame(
         }),
         None => Err("no dispatcher is installed (og_host_set_dispatcher)".into()),
     };
-    FRAME.with(|f| f.set(prev));
-    eng.stepping.set(was_stepping);
-    invalidate(QUEUED.with(|q| q.replace(false)));
-    frame.views.borrow_mut().end_frame();
+    drop(_guard);
     result.map_err(fail)
 }
 
@@ -577,7 +860,7 @@ pub(super) fn run_hook(
 /// Calls a command handler (or the facts function) between ticks.
 pub(crate) fn call(eng: &Engine, kind: u32, id: u32, payload: Value) -> Result<Value, String> {
     let hooks = hooks().ok_or("no dispatcher is installed (og_host_set_dispatcher)")?;
-    let time = eng.world()?.time();
+    let time = eng.world_ref()?.time();
     let result = hooks.dispatch(&Dispatch {
         kind,
         engine: eng.id,
@@ -601,8 +884,8 @@ pub fn command(id: u32, action: &str, args: &[u8]) -> Result<(), String> {
     let Some(handler) = handler else {
         // Not the game's: a module's action registered with the probe
         // (locale, view, cover), run on the world now.
-        let world = eng.world()?;
-        let result = eng.probe.borrow_mut().act(world, action, &words);
+        let mut world = eng.world()?;
+        let result = eng.probe.borrow_mut().act(&mut world, action, &words);
         return match result {
             Some(Ok(())) => Ok(()),
             Some(Err(e)) => Err(format!("command '{action}': {e}")),

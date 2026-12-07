@@ -10,6 +10,8 @@
 // napi exports, called from JS only (as room.rs): unused in the lib test build.
 #![cfg_attr(test, allow(dead_code))]
 
+use crate::wire::EnvScope;
+use napi::Env;
 use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
 use og_api::wire::{
@@ -37,7 +39,14 @@ thread_local! {
 /// WebTransport the certificate's SHA-256 in hex (empty: the system's
 /// roots). The engine hears that sessions are carried.
 #[napi(js_name = "og_node_shared_attach")]
-pub fn og_node_shared_attach(engine: u32, url: String, token: String, cert_hash: String) -> Buffer {
+pub fn og_node_shared_attach(
+    env: Env,
+    engine: u32,
+    url: String,
+    token: String,
+    cert_hash: String,
+) -> Buffer {
+    let _env = EnvScope::enter(&env);
     wire::encode_result(attach(engine, url, token, cert_hash)).into()
 }
 
@@ -95,7 +104,8 @@ fn carry(engine: u32, link: &mut Link) {
 /// Carry the engine's ops to its connection and what the connection says
 /// back. Returns the events delivered (0 without a link).
 #[napi(js_name = "og_node_shared_pump")]
-pub fn og_node_shared_pump(engine: u32) -> u32 {
+pub fn og_node_shared_pump(env: Env, engine: u32) -> u32 {
+    let _env = EnvScope::enter(&env);
     LINKS.with(|l| {
         let mut links = l.borrow_mut();
         let Some(link) = links.get_mut(&engine) else {

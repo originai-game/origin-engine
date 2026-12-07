@@ -765,7 +765,11 @@ pub(crate) fn read_back(
         match mapped.lock().unwrap_or_else(|e| e.into_inner()).take() {
             Some(Ok(())) => {}
             Some(Err(e)) => return Some(Err(format!("reading the probe back: {e}"))),
-            None => return Some(Err("reading the probe back: map callback did not fire".into())),
+            None => {
+                return Some(Err(
+                    "reading the probe back: map callback did not fire".into()
+                ));
+            }
         }
         let data = match slice.get_mapped_range() {
             Ok(d) => d,

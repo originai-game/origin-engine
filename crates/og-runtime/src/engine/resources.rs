@@ -73,8 +73,8 @@ pub(crate) fn write_resource_value(
         {
             return Err(format!("{resource}.{} is read only", f.name));
         }
-        let w = eng.world()?;
-        crate::engine::lazy::ensure(&eng, w, resource)?;
+        let mut w = eng.world()?;
+        crate::engine::lazy::ensure(&eng, &mut w, resource)?;
         let id = w.id_by_name(resource).map_err(err)?;
         let current = w.resource_bytes(id).map_err(err)?;
         let bytes = layout.encode(Some(&current), Some(value))?;
@@ -219,9 +219,14 @@ fn resource_id(eng: &Engine, name: &str) -> Result<SchemaId, String> {
         // SAFETY: the frame is published while its system runs.
         return unsafe { f.ctx() }.id_by_name(name).map_err(err);
     }
-    let world = eng.world()?;
-    crate::engine::lazy::ensure(eng, world, name)?;
-    world.id_by_name(name).map_err(err)
+    if crate::engine::lazy::is_deferred(eng, name)
+        && eng.world_ref().is_ok_and(|w| w.id_by_name(name).is_err())
+    {
+        let mut world = eng.world()?;
+        crate::engine::lazy::ensure(eng, &mut world, name)?;
+        return world.id_by_name(name).map_err(err);
+    }
+    eng.world_ref()?.id_by_name(name).map_err(err)
 }
 
 /// A lazy resource no game has named yet, read outside systems: its
@@ -230,7 +235,7 @@ fn unregistered_default(eng: &Engine, name: &str) -> Option<Vec<u8>> {
     if running(eng.id).is_some() || !crate::engine::lazy::is_deferred(eng, name) {
         return None;
     }
-    if eng.world().ok()?.id_by_name(name).is_ok() {
+    if eng.world_ref().ok()?.id_by_name(name).is_ok() {
         return None;
     }
     let st = eng.state.borrow();
@@ -344,7 +349,7 @@ pub fn write_resource_bytes(world: u32, resource: &str, bytes: &[u8]) -> Result<
         };
         return ctx.set_resource_bytes(id, &b).map_err(err);
     }
-    let w = eng.world()?;
+    let mut w = eng.world()?;
     let b = if readonly.is_empty() {
         record.to_vec()
     } else {
@@ -453,20 +458,61 @@ pub fn view_add_scaled(
     if t.len != s.len {
         return Err("the target and source fields are of different widths".into());
     }
-    let (count, rows) = HANDLES
+    let (engine_id, count, rows) = HANDLES
         .with(|h| {
             h.borrow()
                 .views
                 .get(view)
-                .map(|(_, r)| (r.count as usize, r.rows.clone()))
+                .map(|(e, r)| (*e, r.count as usize, r.rows.clone()))
         })
         .ok_or("stale view")?;
+    {
+        let eng = engine(engine_id)?;
+        let st = eng.state.borrow();
+        let check_f32 = |component: u32, field: u32| -> Result<(), String> {
+            let name = st
+                .names_by_id
+                .get(component as usize)
+                .ok_or_else(|| format!("unregistered component {component}"))?;
+            let layout = st
+                .layouts
+                .get(name)
+                .ok_or_else(|| format!("missing layout for '{name}'"))?;
+            let f = layout
+                .fields
+                .get(field as usize)
+                .ok_or_else(|| format!("'{name}' has no field {field}"))?;
+            if !matches!(
+                f.ty,
+                og_core::reflect::FieldType::F32
+                    | og_core::reflect::FieldType::Vec2
+                    | og_core::reflect::FieldType::Vec3
+                    | og_core::reflect::FieldType::Vec4
+                    | og_core::reflect::FieldType::Quat
+                    | og_core::reflect::FieldType::Mat4
+            ) {
+                return Err(format!(
+                    "'{}.{}' has type {}, expected an f32-backed field",
+                    name,
+                    f.name,
+                    f.ty.name()
+                ));
+            }
+            Ok(())
+        };
+        check_f32(target, target_field)?;
+        check_f32(source, source_field)?;
+    }
     if count == 0 {
         return Ok(());
     }
     let width = t.len / 4 / count;
     if width == 0 || width * 4 * count != t.len {
         return Err("the fields are not f32 columns of this view".into());
+    }
+    let align = std::mem::align_of::<f32>();
+    if !(t.ptr as usize).is_multiple_of(align) || !(s.ptr as usize).is_multiple_of(align) {
+        return Err("column pointer is not aligned to f32".into());
     }
     // A host that copies views writes their copies back first, so this
     // sees what the system wrote through them.

@@ -671,7 +671,7 @@ impl Host {
             hash: world.world_hash(),
             world: bytes,
             tick: world.time().tick,
-            render: self.capture.as_mut().map_or(0, |c| c.save_state()),
+            render: self.capture.as_mut().map_or(0, |c| c.save_state(world)),
         }
     }
 
@@ -717,7 +717,7 @@ impl Saves {
         let presentation = host
             .capture
             .as_ref()
-            .and_then(|c| c.presentation_hash())
+            .and_then(|c| c.presentation_hash(world))
             .map_or_else(String::new, |h| format!("{h:016x}"));
         let info = json!({
             "id": id,

@@ -36,9 +36,12 @@ pub(crate) fn wire_answer(bytes: Vec<u8>) -> OgValue {
     out
 }
 
-/// SAFETY: `s` is a NUL-terminated string.
-unsafe fn text(s: *const c_char) -> String {
-    unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned()
+/// SAFETY: `s` is null or a NUL-terminated string.
+unsafe fn text(s: *const c_char) -> Option<String> {
+    if s.is_null() {
+        return None;
+    }
+    Some(unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned())
 }
 
 /// The game's directory in the player's data directory: `OG_DATA_DIR`, else
@@ -82,8 +85,10 @@ fn data_dir(game: &str) -> Option<PathBuf> {
 /// `game` is a NUL-terminated UTF-8 string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn og_c_data_load(game: *const c_char) -> *const c_char {
-    // SAFETY: the caller's string.
-    let game = unsafe { text(game) };
+    // SAFETY: the caller's string (or null).
+    let Some(game) = (unsafe { text(game) }) else {
+        return std::ptr::null();
+    };
     match data_dir(&game).and_then(|d| std::fs::read_to_string(d.join("platform.json")).ok()) {
         Some(t) => answer(t),
         None => std::ptr::null(),
@@ -97,8 +102,10 @@ pub unsafe extern "C" fn og_c_data_load(game: *const c_char) -> *const c_char {
 /// `game` and `document` are NUL-terminated UTF-8 strings.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn og_c_data_save(game: *const c_char, document: *const c_char) -> bool {
-    // SAFETY: the caller's strings.
-    let (game, document) = unsafe { (text(game), text(document)) };
+    // SAFETY: the caller's strings (or null).
+    let (Some(game), Some(document)) = (unsafe { text(game) }, unsafe { text(document) }) else {
+        return false;
+    };
     let Some(dir) = data_dir(&game) else {
         return false;
     };
@@ -115,8 +122,10 @@ pub unsafe extern "C" fn og_c_data_save(game: *const c_char, document: *const c_
 /// `path` is a NUL-terminated UTF-8 string; the library's initialisers run.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn og_c_provider_open(path: *const c_char) -> OgValue {
-    // SAFETY: the caller's string.
-    let path = unsafe { text(path) };
+    // SAFETY: the caller's string (or null).
+    let Some(path) = (unsafe { text(path) }) else {
+        return wire_answer(wire::encode_err("provider library path is null"));
+    };
     // SAFETY: loading runs the library's initialisers; the package chose it.
     let opened = unsafe { libloading::Library::new(&path) }.and_then(|lib| {
         // SAFETY: the provider contract's signature.

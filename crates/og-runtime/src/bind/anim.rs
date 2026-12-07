@@ -935,7 +935,7 @@ pub fn og_anim_set_params(world: u32, entity: f64, params: Option<&[u8]>) -> Res
             .set(e, comp)
             .map_err(|err| format!("og.anim.setParams: {}", err.reason()))
     } else {
-        let w = eng.world()?;
+        let mut w = eng.world()?;
         w.insert(e, comp)
             .map_err(|err| format!("og.anim.setParams: {}", err.reason()))
     }

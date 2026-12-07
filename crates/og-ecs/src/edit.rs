@@ -789,25 +789,19 @@ impl World {
     /// (see the module docs): its type table holds only the types
     /// those use. [`Self::restore_selection`] takes it back.
     pub fn snapshot_selection(&self, with: &[SchemaId], resources: &[SchemaId]) -> Result<Vec<u8>> {
-        self.selection(with, resources, false)
+        self.selection(with, resources)
     }
 
-    /// [`Self::snapshot_selection`] from inside a running system, whose
-    /// columns its host holds while it runs.
+    /// [`Self::snapshot_selection`] from inside a running system.
     pub(crate) fn selection_in_system(
         &self,
         with: &[SchemaId],
         resources: &[SchemaId],
     ) -> Result<Vec<u8>> {
-        self.selection(with, resources, true)
+        self.selection(with, resources)
     }
 
-    fn selection(
-        &self,
-        with: &[SchemaId],
-        resources: &[SchemaId],
-        unguarded: bool,
-    ) -> Result<Vec<u8>> {
+    fn selection(&self, with: &[SchemaId], resources: &[SchemaId]) -> Result<Vec<u8>> {
         for id in with.iter().chain(resources) {
             if id.0 as usize >= self.registry.len() {
                 return Err(Error::new(
@@ -838,18 +832,13 @@ impl World {
             for position in 0..arch.types.len() {
                 let mut fields = Vec::new();
                 for c in arch.columns_of(position) {
-                    let column = &arch.columns[c];
-                    let bytes = match column.try_borrow() {
-                        Ok(col) => col.bytes().to_vec(),
-                        Err(_) if unguarded => {
-                            // SAFETY: as in the snapshot's writer: only the
-                            // running system holds a column mutably, and it
-                            // is blocked in the call that asked for this.
-                            unsafe { &*column.as_ptr() }.bytes().to_vec()
-                        }
-                        Err(_) => panic!("a column is borrowed outside a system"),
-                    };
-                    fields.push(bytes);
+                    let col = arch.columns[c].try_borrow().map_err(|_| {
+                        Error::new(
+                            ErrorKind::Access,
+                            "a column is mutably borrowed; drop active column borrows first",
+                        )
+                    })?;
+                    fields.push(col.bytes().to_vec());
                 }
                 columns.push(fields);
             }
@@ -866,7 +855,13 @@ impl World {
             let Some(value) = self.resources[id.0 as usize].as_ref() else {
                 continue;
             };
-            let bytes = crate::world::resource_to_bytes(&self.registry, id, &value.borrow())
+            let val = value.try_borrow().map_err(|_| {
+                Error::new(
+                    ErrorKind::Access,
+                    format!("resource '{}' is mutably borrowed", self.registry.name(id)),
+                )
+            })?;
+            let bytes = crate::world::resource_to_bytes(&self.registry, id, &val)
                 .expect("resources were validated against their layout on insert");
             saved.push((index(id, &mut table), bytes));
         }

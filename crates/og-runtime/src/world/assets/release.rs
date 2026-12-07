@@ -732,7 +732,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
                 .map_or_else(|| contains(value), |vs| vs.iter().any(contains))
         })
     };
-    match naming(eng, world, &referenced) {
+    match naming(eng, &world, &referenced) {
         Some(Naming::Live(schema)) => {
             return Err(format!(
                 "{schema} still references this bundle; despawn its placements and clear its handles before releasing it"
@@ -745,7 +745,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         }
         None => {}
     }
-    if crate::present::hlod::bundle_in_use(world, &eng.render.borrow(), bundle) {
+    if crate::present::hlod::bundle_in_use(&world, &eng.render.borrow(), bundle) {
         return Err("an HLOD placement still references this bundle; despawn it before releasing the bundle".into());
     }
     {
@@ -792,7 +792,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             let formats = rs.backend.as_ref().and_then(|b| b.texture_formats());
             rs.decoded.forget_sources(&closed, &kept, formats.as_ref());
         }
-        crate::present::hlod::release_bundle(world, &mut rs, bundle);
+        crate::present::hlod::release_bundle(&world, &mut rs, bundle);
         let mut meshes = BTreeSet::new();
         let mut render_materials = BTreeSet::new();
         for &i in &indices {

@@ -461,7 +461,7 @@ pub fn og_engine_probe_observe(
                 continue;
             }
             if world.has_resource_id(sid)
-                && let Some(v) = og_probe::resource_json(world, &schema.name)
+                && let Some(v) = og_probe::resource_json(&world, &schema.name)
             {
                 resources.insert(schema.name.clone(), v);
             }

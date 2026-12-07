@@ -242,7 +242,7 @@ pub fn ui_a11y_action(engine: u32, request: serde_json::Value) -> bool {
     let Ok(eng) = engine::engine(engine) else {
         return false;
     };
-    let Ok(world) = eng.world() else {
+    let Ok(mut world) = eng.world() else {
         return false;
     };
     let event = og_input::InjectedInput::A11y {
@@ -251,7 +251,7 @@ pub fn ui_a11y_action(engine: u32, request: serde_json::Value) -> bool {
         name: String::new(),
         value: String::new(),
     };
-    og_input::InputSink::inject(&mut og_input::InputLayer::new(), world, &event)
+    og_input::InputSink::inject(&mut og_input::InputLayer::new(), &mut world, &event)
 }
 
 /// The new core's TSX nodes as the probe lists them, its focus order as

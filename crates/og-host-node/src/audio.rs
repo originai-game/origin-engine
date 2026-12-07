@@ -20,6 +20,8 @@
 // napi registers the exports outside `cfg(test)` only.
 #![cfg_attr(test, allow(dead_code))]
 
+use crate::wire::EnvScope;
+use napi::Env;
 use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
 use og_api::wire::{HostAudioStats, encode_result};
@@ -106,7 +108,8 @@ pub fn og_node_audio_open(engine: u32, mode: String, sample_rate: Option<u32>) -
 /// to the world's tick. Call after every advance/frame. A Result of the
 /// sink's stats.
 #[napi(js_name = "og_node_audio_pump")]
-pub fn og_node_audio_pump(engine: u32) -> Buffer {
+pub fn og_node_audio_pump(env: Env, engine: u32) -> Buffer {
+    let _env = EnvScope::enter(&env);
     encode_result(SINKS.with(|s| match s.borrow_mut().get_mut(&engine) {
         Some(Sink::Headless(h)) => {
             h.pump();

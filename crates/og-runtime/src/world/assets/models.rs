@@ -94,11 +94,10 @@ pub(crate) fn spawn_lights(eng: &Engine, index: usize, root: Entity) -> Result<(
         let mut desc = l.transform.clone();
         desc.parent = Some(root.to_bits());
         let e = crate::host::api::spawn_entity(eng, "a glTF's light", &desc)?;
-        let world = eng.world()?;
         let (layout, id) = crate::host::api::component(eng, l.component)?;
         let bytes = layout.encode(None, Some(&l.fields))?;
         before_structural(eng);
-        world
+        eng.world()?
             .insert_bytes(e, id, &bytes)
             .map_err(|e| e.reason().to_string())?;
     }

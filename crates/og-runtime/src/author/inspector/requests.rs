@@ -110,16 +110,16 @@ pub(super) fn apply(eng: &Engine, request: Request) {
 
 /// An edit that took: remembered for undo, marked unsaved and watched.
 pub(super) fn after_edit(eng: &Engine, edit: Edit, merge: bool) {
-    let Ok(world) = eng.world() else {
+    let Ok(world) = eng.world_ref() else {
         return;
     };
     let tick = world.time().tick;
     let layouts = eng.state.borrow().layouts.clone();
     let (entity, component, field) = {
         let probe = eng.probe.borrow();
-        split_target(world, probe.names(), &edit.target)
+        split_target(&world, probe.names(), &edit.target)
     };
-    let shown = panel::read_parts(world, &layouts, entity, &component, &field);
+    let shown = panel::read_parts(&world, &layouts, entity, &component, &field);
     let Ok(mut rs) = eng.render.try_borrow_mut() else {
         return;
     };

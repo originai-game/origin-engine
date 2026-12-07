@@ -102,10 +102,10 @@ pub fn memory_report(id: u32) -> Value {
     let Ok(eng) = engine(id) else {
         return Value::Null;
     };
-    let Ok(world) = eng.world() else {
+    let Ok(world) = eng.world_ref() else {
         return Value::Null;
     };
-    report(id, world)
+    report(id, &world)
 }
 
 /// The wasm linear memory, in bytes.

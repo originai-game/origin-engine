@@ -636,9 +636,8 @@ impl World {
 
     // ---- snapshot -----------------------------------------------------------
 
-    /// The reactive block's bytes (`unguarded`: taken by a running system,
-    /// whose columns are read in place).
-    pub(crate) fn save_reactive(&self, unguarded: bool) -> Vec<u8> {
+    /// The reactive block's bytes.
+    pub(crate) fn save_reactive(&self) -> Vec<u8> {
         let mut out = Vec::new();
         let mut w = ByteWriter::new(&mut out);
         let r = &self.reactive;
@@ -670,7 +669,7 @@ impl World {
                     w.u64(e.to_bits());
                     w.u64(added);
                     w.u64(changed);
-                    if arch.dirty(position, row, unguarded) {
+                    if arch.dirty(position, row) {
                         w.u8(1);
                         w.u64(arch.row_hash(position, row));
                     } else {
@@ -706,7 +705,7 @@ impl World {
 
     /// Streams reactive state directly into `w` with zero heap allocations
     /// (for [`World::world_hash`]).
-    pub(crate) fn hash_reactive_into(&self, w: &mut og_core::HashWriter, unguarded: bool) {
+    pub(crate) fn hash_reactive_into(&self, w: &mut og_core::HashWriter) {
         let r = &self.reactive;
         w.write_u64(r.change_tick);
         w.write_u64(r.step_start);
@@ -739,7 +738,7 @@ impl World {
                     w.write_u64(e.to_bits());
                     w.write_u64(added);
                     w.write_u64(changed);
-                    if arch.dirty(position, row, unguarded) {
+                    if arch.dirty(position, row) {
                         w.write_u8(1);
                         w.write_u64(arch.row_hash(position, row));
                     } else {

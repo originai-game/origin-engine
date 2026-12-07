@@ -158,7 +158,7 @@ pub fn og_physics_resize_character(
         ctx.set(e, c).map_err(|e| e.to_string())?;
         Ok(true)
     } else {
-        og_physics::resize_character(eng.world()?, &p, e, height as f32, radius as f32)
+        og_physics::resize_character(&mut *eng.world()?, &p, e, height as f32, radius as f32)
             .map_err(|e| e.to_string())
     }
 }

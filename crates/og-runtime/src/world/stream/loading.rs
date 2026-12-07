@@ -26,14 +26,14 @@ pub(crate) fn update(eng: &Engine) {
     let cam = camera(eng);
     // A distance group's anchor is cooked in the absolute world: the
     // camera's place there is its own plus og.WorldOrigin's zero (R12).
-    let zero = eng.world().map_or(glam::DVec3::ZERO, |w| {
+    let zero = eng.world_ref().map_or(glam::DVec3::ZERO, |w| {
         let l = eng
             .state
             .borrow()
             .layouts
             .get(crate::world::origin::RESOURCE)
             .cloned();
-        crate::world::origin::zero(w, l.as_ref())
+        crate::world::origin::zero(&w, l.as_ref())
     });
     let absolute = cam.map(|c| c.as_dvec3() + zero);
     // Cell groups: wanted with their cells, read ahead of the anchors.
@@ -64,9 +64,9 @@ pub(crate) fn update(eng: &Engine) {
         drop(a);
         let mut out = BTreeMap::new();
         if !names.is_empty()
-            && let (Some(c), Ok(world)) = (cam, eng.world())
+            && let (Some(c), Ok(world)) = (cam, eng.world_ref())
         {
-            let mut h = super::extract::Hierarchy::of(world);
+            let mut h = super::extract::Hierarchy::of(&world);
             for n in names {
                 let bits = eng.state.borrow().names.get(&n).copied();
                 let inside = bits.is_some_and(|b| {
@@ -315,11 +315,11 @@ fn wanted_chunks(eng: &Engine) -> Vec<Wanted> {
     if !eng.assets.borrow().sounds.iter().any(|s| s.chunked()) {
         return Vec::new();
     }
-    let Ok(world) = eng.world() else {
+    let Ok(world) = eng.world_ref() else {
         return Vec::new();
     };
     let bank = link.bank();
-    let distances = og_audio::chunk_distances(world, bank);
+    let distances = og_audio::chunk_distances(&world, bank);
     let sets: IdMap<u64, _> = distances
         .iter()
         .map(|(h, chunks)| (*h, og_core::sort::set(chunks.keys().copied())))
