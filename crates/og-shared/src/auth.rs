@@ -230,11 +230,16 @@ impl Verifier {
         let exp = c["exp"]
             .as_i64()
             .ok_or_else(|| bad("the token has no `exp`"))?;
-        if now > exp + SKEW_S {
+        if now > exp.saturating_add(SKEW_S) {
             return Err(bad("the token has expired"));
         }
-        if c["nbf"].as_i64().is_some_and(|nbf| now + SKEW_S < nbf) {
-            return Err(bad("the token is not valid yet"));
+        if !c["nbf"].is_null() {
+            let nbf = c["nbf"]
+                .as_i64()
+                .ok_or_else(|| bad("the token's `nbf` is not an integer"))?;
+            if now.saturating_add(SKEW_S) < nbf {
+                return Err(bad("the token is not valid yet"));
+            }
         }
         if let Some(iss) = &rules.issuer
             && c["iss"].as_str() != Some(iss.as_str())
@@ -245,13 +250,11 @@ impl Verifier {
             let iat = c["iat"]
                 .as_i64()
                 .ok_or_else(|| bad("the token has no `iat`"))?;
-            if exp - iat > max {
-                return Err(bad(format!(
-                    "the token lives {} s, over {max} s",
-                    exp - iat
-                )));
+            let life = exp.saturating_sub(iat);
+            if life > max {
+                return Err(bad(format!("the token lives {life} s, over {max} s")));
             }
-            if iat > now + SKEW_S {
+            if iat > now.saturating_add(SKEW_S) {
                 return Err(bad("the token is issued in the future"));
             }
         }
@@ -295,4 +298,49 @@ pub fn sign_hs256(secret: &[u8], claims: &Value) -> String {
         signed.as_bytes(),
     );
     format!("{signed}.{}", b64url(tag.as_ref()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn rejects_non_integer_nbf_and_handles_i64_max_exp_without_overflow() {
+        let secret = b"0123456789abcdef0123456789abcdef";
+        let rules = Rules {
+            audience: "demo".into(),
+            issuer: None,
+            max_lifetime_s: Some(3600),
+        };
+        let auth = Verifier::hs256(secret, rules);
+        let now = 1_700_000_000i64;
+
+        let bad_nbf = sign_hs256(
+            secret,
+            &json!({ "aud": "demo", "sub": "p1", "exp": now + 60, "iat": now, "nbf": "tomorrow" }),
+        );
+        assert!(
+            auth.verify(&bad_nbf, now).is_err(),
+            "non-integer nbf must be rejected"
+        );
+
+        let max_exp = sign_hs256(
+            secret,
+            &json!({ "aud": "demo", "sub": "p1", "exp": i64::MAX, "iat": now }),
+        );
+        assert!(
+            auth.verify(&max_exp, now).is_err(),
+            "i64::MAX exp exceeding max_lifetime_s must be rejected without panic"
+        );
+
+        let min_iat = sign_hs256(
+            secret,
+            &json!({ "aud": "demo", "sub": "p1", "exp": now + 60, "iat": i64::MIN }),
+        );
+        assert!(
+            auth.verify(&min_iat, now).is_err(),
+            "i64::MIN iat must not overflow exp - iat"
+        );
+    }
 }

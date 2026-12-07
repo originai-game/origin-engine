@@ -10,7 +10,7 @@ description = "Origin Engine networking: the room protocol, deterministic lockst
 default = []
 # The native relay (`og relay`) and its client (`og run --room`, which also
 # reaches a relay behind TLS: `wss://`). Ignored on wasm32.
-ws = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots"]
+ws = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:ring"]
 # The native HTTP client (src/http.rs) for remote url() images and packages
 # served from an asset base, with the browser's CORS, referrer policy and
 # integrity rules. Ignored on wasm32, where the engine Worker fetches.

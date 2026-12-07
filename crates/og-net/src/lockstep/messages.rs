@@ -3,7 +3,9 @@ use super::*;
 impl Lockstep {
     pub(super) fn message(&mut self, from: u32, d: &Value) {
         if self.handover.is_some() && d["k"] != "start" {
-            self.deferred.push((from, d.clone()));
+            if self.deferred.len() < MAX_DEFERRED {
+                self.deferred.push((from, d.clone()));
+            }
             return;
         }
         match d["k"].as_str().unwrap_or_default() {
@@ -11,10 +13,23 @@ impl Lockstep {
                 if self.run.is_some() {
                     return;
                 }
+                let allowed = if self.rejoining {
+                    self.me != Some(from) && self.peers.contains_key(&from)
+                } else {
+                    self.authority() == Some(from)
+                };
+                if !allowed {
+                    self.notes.push(format!(
+                        "lockstep: ignored start from non-authority peer {from}"
+                    ));
+                    return;
+                }
                 match parse_start(d) {
                     Ok((run, tick, snapshot, inputs, last)) => {
-                        for (t, s, b) in inputs {
-                            self.inputs.entry(t).or_default().insert(s, b);
+                        for (t, s, b) in inputs.into_iter().take(MAX_KEPT) {
+                            if self.inputs.len() < MAX_KEPT || self.inputs.contains_key(&t) {
+                                self.inputs.entry(t).or_default().insert(s, b);
+                            }
                         }
                         for (s, t) in last {
                             let e = self.seat_last.entry(s).or_insert(t);
@@ -28,6 +43,9 @@ impl Lockstep {
                 }
             }
             "admit" => {
+                if !self.is_acting_authority(from) {
+                    return;
+                }
                 let (Some(peer), Some(tick), Some(since)) =
                     (u32_of(&d["peer"]), u64_of(&d["tick"]), u64_of(&d["since"]))
                 else {
@@ -84,8 +102,17 @@ impl Lockstep {
                     return;
                 }
                 let list = d["i"].as_array().cloned().unwrap_or_default();
-                for (i, b) in list.iter().enumerate() {
-                    let t = t0 + i as u64;
+                let max_tick = self.frontier.saturating_add(CONFIRM_AHEAD);
+                for (i, b) in list.iter().take(MAX_RESEND as usize).enumerate() {
+                    let Some(t) = t0.checked_add(i as u64) else {
+                        break;
+                    };
+                    if t > max_tick {
+                        break;
+                    }
+                    if self.inputs.len() >= MAX_KEPT && !self.inputs.contains_key(&t) {
+                        break;
+                    }
                     // Only the seat's holder at t, in the hold it sent for:
                     // never a dropped peer's inputs from before its drop.
                     let holds = self.run.as_ref().and_then(|r| {
@@ -120,10 +147,19 @@ impl Lockstep {
                 }
                 p.last = p.last.max(last);
                 p.low = p.low.min(last);
-                for (i, b) in d["i"].as_array().into_iter().flatten().enumerate() {
-                    let t = t0 + i as u64;
+                for (i, b) in d["i"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .take(MAX_RESEND as usize)
+                    .enumerate()
+                {
+                    let Some(t) = t0.checked_add(i as u64) else {
+                        break;
+                    };
                     if t > p.from
                         && t <= last
+                        && p.inputs.len() < MAX_KEPT
                         && let Some(bytes) = b.as_str().and_then(base64::decode)
                     {
                         p.inputs.entry(t).or_insert(bytes);
@@ -131,10 +167,10 @@ impl Lockstep {
                 }
             }
             "drop" => {
-                // From a running peer, or a lower one: after a partition the
-                // higher side gives way and rejoins.
-                let trusted = self.run.as_ref().is_some_and(|r| r.running.contains(&from))
-                    || self.me.is_some_and(|me| from < me);
+                // Only the acting authority (or a lower peer resolving a
+                // partition) may issue drops.
+                let trusted = self.is_acting_authority(from)
+                    || (self.peers.contains_key(&from) && self.me.is_some_and(|me| from < me));
                 if trusted {
                     self.apply_drop(d);
                 }
@@ -146,15 +182,26 @@ impl Lockstep {
                 };
                 let list = d["h"].as_array().cloned().unwrap_or_default();
                 let theirs = self.theirs.entry(from).or_default();
-                for (i, h) in list.iter().enumerate() {
+                for (i, h) in list.iter().take(MAX_KEPT).enumerate() {
+                    let Some(t) = first.checked_add(i as u64) else {
+                        break;
+                    };
+                    if theirs.len() >= MAX_KEPT && !theirs.contains_key(&t) {
+                        break;
+                    }
                     if let Some(h) = unhex(h) {
-                        theirs.insert(first + i as u64, h);
+                        theirs.insert(t, h);
                     }
                 }
                 self.compare(from);
             }
             "snap?" => {
                 let Some(t) = u64_of(&d["t"]) else { return };
+                let sent = self.snap_sent.entry(from).or_insert(0);
+                if *sent >= MAX_SNAP_REPLIES {
+                    return;
+                }
+                *sent += 1;
                 let answer = match self.mine.get(&t) {
                     Some((_, Some(s))) => json!({ "k": "snap", "t": t, "s": base64::encode(s) }),
                     _ => json!({ "k": "snap", "t": t, "missing": true }),
@@ -252,9 +299,12 @@ impl Lockstep {
     }
 
     pub(super) fn advance_confirmed(&mut self) {
-        let limit = self.frontier + CONFIRM_AHEAD;
+        let limit = self.frontier.saturating_add(CONFIRM_AHEAD);
         while self.confirmed_next <= limit && self.known(self.confirmed_next) {
-            self.confirmed_next += 1;
+            let Some(next) = self.confirmed_next.checked_add(1) else {
+                break;
+            };
+            self.confirmed_next = next;
         }
     }
 

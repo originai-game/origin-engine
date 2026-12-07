@@ -103,8 +103,8 @@ export function relayRooms(url: string, options: { readonly WebSocket?: SocketFa
   let socket: InstanceType<SocketFactory> | null = null;
   /** The create, join or quick the relay has not answered yet (the path's room: the relay joined it as the socket opened). */
   let asked: Op | null = /^[A-Za-z0-9._-]{1,64}$/.test(parts[2]!) ? { op: "join", room: parts[2]!, name: "" } : null;
-  /** The room this peer is in, its number and name there and a quick play room's key. */
-  let room: { id: string; peer: number; name: string; key?: string } | null = null;
+  /** The room this peer is in, its number and name there, a quick play room's key, and its reconnect token. */
+  let room: { id: string; peer: number; name: string; key?: string; token?: string } | null = null;
   /** A leave is on its way: `left` answers. */
   let leaving = false;
   /** On a new connection, the join of `room` is on its way: until its `joined`, nothing is sent to it. */
@@ -150,7 +150,13 @@ export function relayRooms(url: string, options: { readonly WebSocket?: SocketFa
     const e = (event ?? {}) as Record<string, unknown>;
     if (e["type"] === "joined") {
       const name = asked && "name" in asked ? asked.name : (room?.name ?? "");
-      room = { id: String(e["room"] ?? ""), peer: Number(e["peer"] ?? 0), name, ...(typeof e["key"] === "string" ? { key: e["key"] } : {}) };
+      room = {
+        id: String(e["room"] ?? ""),
+        peer: Number(e["peer"] ?? 0),
+        name,
+        ...(typeof e["key"] === "string" ? { key: e["key"] } : {}),
+        ...(typeof e["token"] === "string" ? { token: e["token"] } : {}),
+      };
       asked = null;
       rejoining = false;
     } else if (e["type"] === "left") {
@@ -180,7 +186,14 @@ export function relayRooms(url: string, options: { readonly WebSocket?: SocketFa
         if (leaving) gone("left");
         else if (room) {
           rejoining = true;
-          s.send(JSON.stringify({ op: "join", room: room.id, name: room.name, was: room.peer, ...(room.key === undefined ? {} : { key: room.key }) }));
+          s.send(JSON.stringify({
+            op: "join",
+            room: room.id,
+            name: room.name,
+            was: room.peer,
+            ...(room.key === undefined ? {} : { key: room.key }),
+            ...(room.token === undefined ? {} : { token: room.token }),
+          }));
         } else if (asked) s.send(JSON.stringify(roomOpToJson(asked)));
       }
       if (closing) finish();

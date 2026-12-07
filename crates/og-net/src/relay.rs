@@ -48,7 +48,7 @@ use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -62,6 +62,12 @@ pub const DEFAULT_PORT: u16 = 47900;
 const JOIN_CAPACITY: u32 = MAX_CAPACITY;
 /// The capacity of a room `create` makes without one.
 const CREATE_CAPACITY: u32 = 8;
+/// Maximum concurrent rooms held by one relay instance.
+const MAX_ROOMS: usize = 1024;
+/// Maximum peers queued per quick-play `(mode, players)` key.
+const MAX_QUEUED_PER_MODE: usize = 256;
+/// Maximum queued outbound frames per peer connection (drops on slow peer).
+const MAX_OUTBOUND_PER_PEER: usize = 512;
 
 /// The network a relay plays (all zero: a good one).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -81,7 +87,7 @@ type Queued = (Instant, u64, String);
 
 struct PeerConn {
     name: String,
-    tx: Sender<Queued>,
+    tx: SyncSender<Queued>,
     /// The last reliable frame's due time: the next one is not earlier.
     last_due: Instant,
 }
@@ -115,7 +121,7 @@ fn post(rooms: &mut Rooms, to: u32, room: &str, frame: String, lossy: bool) {
     };
     if let Some(at) = due(rooms, &mut conn, lossy) {
         rooms.seq += 1;
-        let _ = conn.tx.send((at, rooms.seq, frame));
+        let _ = conn.tx.try_send((at, rooms.seq, frame));
     }
     if let Some(r) = rooms.rooms.get_mut(room) {
         r.peers.insert(to, conn);
@@ -129,22 +135,42 @@ struct Room {
     /// A quick play room's key (a join with it is one of its matched peers
     /// coming back); empty for a room anyone joins by id.
     key: String,
+    /// Per-peer one-time CSPRNG reconnect tokens authorizing `was` takeover.
+    reconnect_tokens: IdMap<u32, String>,
 }
 
-/// A key nobody guesses: the standard library's per-process random hasher
-/// keys, drawn anew for each.
+/// Cryptographically secure 128-bit random hex token from OS CSPRNG.
 fn new_key() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let draw = || {
-        std::collections::hash_map::RandomState::new()
-            .build_hasher()
-            .finish()
-    };
-    format!("{:016x}{:016x}", draw(), draw())
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut bytes = [0u8; 16];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .expect("OS CSPRNG unavailable");
+    let mut out = String::with_capacity(32);
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
 }
 
-/// The `joined` event, with the room's key when it has one.
-fn joined(room: &str, peer: u32, peers: Vec<(u32, String)>, key: &str) -> String {
+/// Constant-time secret token comparison (empty tokens never match).
+fn token_eq(expected: &str, supplied: &str) -> bool {
+    let a = expected.as_bytes();
+    let b = supplied.as_bytes();
+    if a.is_empty() || a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    std::hint::black_box(diff) == 0
+}
+
+/// The `joined` event, with the room's key (when it has one) and this peer's
+/// CSPRNG reconnect token.
+fn joined(room: &str, peer: u32, peers: Vec<(u32, String)>, key: &str, token: &str) -> String {
     let mut v = Event::Joined {
         room: room.to_string(),
         peer,
@@ -153,6 +179,9 @@ fn joined(room: &str, peer: u32, peers: Vec<(u32, String)>, key: &str) -> String
     .to_json();
     if !key.is_empty() {
         v["key"] = json!(key);
+    }
+    if !token.is_empty() {
+        v["token"] = json!(token);
     }
     v.to_string()
 }
@@ -170,7 +199,7 @@ type Placed = Arc<Mutex<Option<(String, u32)>>>;
 struct Waiting {
     conn: u64,
     name: String,
-    tx: Sender<Queued>,
+    tx: SyncSender<Queued>,
     placed: Placed,
 }
 
@@ -272,7 +301,7 @@ fn accept(listener: TcpListener, rooms: Shared, stop: Arc<AtomicBool>, log: Send
 
 /// One peer's connection: its room and number while it is in one.
 struct Peer {
-    tx: Sender<Queued>,
+    tx: SyncSender<Queued>,
     at: Option<(String, u32)>,
     rooms: Shared,
     log: Sender<String>,
@@ -308,7 +337,7 @@ impl Peer {
             return;
         }
         rooms.seq += 1;
-        let _ = self.tx.send((Instant::now(), rooms.seq, frame));
+        let _ = self.tx.try_send((Instant::now(), rooms.seq, frame));
     }
 
     /// Joins `room`, making it with capacity `make` (a create), or as a
@@ -321,7 +350,7 @@ impl Peer {
         name: &str,
         make: Option<u32>,
         key: &str,
-        was: Option<u32>,
+        reclaim: Option<(u32, &str)>,
     ) {
         if let Some((r, _)) = &self.at {
             return self.reply(error(
@@ -336,10 +365,7 @@ impl Peer {
         let mut rooms = self.rooms.lock().unwrap_or_else(|p| p.into_inner());
         if make.is_none()
             && room.starts_with(QUICK_PREFIX)
-            && !rooms
-                .rooms
-                .get(room)
-                .is_some_and(|r| !key.is_empty() && r.key == key)
+            && !rooms.rooms.get(room).is_some_and(|r| token_eq(&r.key, key))
         {
             drop(rooms);
             return self.reply(error(
@@ -348,11 +374,20 @@ impl Peer {
                 format!("room '{room}' is quick play's: only its matched peers are in it"),
             ));
         }
+        if !rooms.rooms.contains_key(room) && rooms.rooms.len() >= MAX_ROOMS {
+            drop(rooms);
+            return self.reply(error(
+                op,
+                "full",
+                format!("the relay holds its {MAX_ROOMS} rooms"),
+            ));
+        }
         let state = rooms.rooms.entry(room.to_string()).or_insert_with(|| Room {
             capacity: make.unwrap_or(JOIN_CAPACITY),
             next_peer: 0,
             peers: IdMap::new(),
             key: String::new(),
+            reconnect_tokens: IdMap::new(),
         });
         if state.peers.len() as u32 >= state.capacity {
             let cap = state.capacity;
@@ -365,8 +400,22 @@ impl Peer {
         }
         let peer = state.next_peer;
         state.next_peer += 1;
-        // A number this room gave, whose holder is gone: else it is not said.
-        let was = was.filter(|w| *w < peer && !state.peers.contains_key(w));
+        // `was` is honored only when the caller presents the matching CSPRNG
+        // reconnect token issued to that departed peer (one-time use).
+        let was = reclaim.and_then(|(w, reconnect_token)| {
+            (w < peer
+                && !state.peers.contains_key(&w)
+                && state
+                    .reconnect_tokens
+                    .get(&w)
+                    .is_some_and(|expected| token_eq(expected, reconnect_token)))
+            .then_some(w)
+        });
+        if let Some(w) = was {
+            state.reconnect_tokens.remove(&w);
+        }
+        let reconnect_token = new_key();
+        state.reconnect_tokens.insert(peer, reconnect_token.clone());
         let others: Vec<u32> = state.peers.keys().copied().collect();
         state.peers.insert(
             peer,
@@ -383,9 +432,9 @@ impl Peer {
             .collect();
         let count = peers.len();
         // Under the lock, so every peer hears joins and messages in one order.
-        let joined = joined(room, peer, peers, &state.key);
+        let joined = joined(room, peer, peers, &state.key, &reconnect_token);
         rooms.seq += 1;
-        let _ = self.tx.send((Instant::now(), rooms.seq, joined));
+        let _ = self.tx.try_send((Instant::now(), rooms.seq, joined));
         let joined = Event::PeerJoined {
             peer,
             name: name.to_string(),
@@ -474,7 +523,25 @@ impl Peer {
         let deadline = (timeout > 0).then(|| Instant::now() + Duration::from_millis(timeout));
         self.queued = Some((key.clone(), deadline));
         let mut rooms = self.rooms.lock().unwrap_or_else(|p| p.into_inner());
+        if rooms.rooms.len() >= MAX_ROOMS {
+            drop(rooms);
+            self.queued = None;
+            return self.reply(error(
+                "quick",
+                "full",
+                format!("the relay holds its {MAX_ROOMS} rooms"),
+            ));
+        }
         let queue = rooms.queues.entry(key.clone()).or_default();
+        if queue.len() >= MAX_QUEUED_PER_MODE {
+            drop(rooms);
+            self.queued = None;
+            return self.reply(error(
+                "quick",
+                "full",
+                format!("quick play queue for '{mode}' is full"),
+            ));
+        }
         queue.push(Waiting {
             conn: self.conn,
             name: name.to_string(),
@@ -511,13 +578,16 @@ impl Peer {
             next_peer: players,
             peers: IdMap::new(),
             key: new_key(),
+            reconnect_tokens: IdMap::new(),
         };
         for (i, w) in group.into_iter().enumerate() {
             let peer = i as u32;
+            let token = new_key();
+            room.reconnect_tokens.insert(peer, token.clone());
             *w.placed.lock().unwrap_or_else(|p| p.into_inner()) = Some((id.clone(), peer));
-            let joined = joined(&id, peer, peers.clone(), &room.key);
+            let joined = joined(&id, peer, peers.clone(), &room.key, &token);
             rooms.seq += 1;
-            let _ = w.tx.send((now, rooms.seq, joined));
+            let _ = w.tx.try_send((now, rooms.seq, joined));
             room.peers.insert(
                 peer,
                 PeerConn {
@@ -620,13 +690,17 @@ impl Peer {
                         format!("'{room}' is not a room id: 1 to 64 of letters, digits, '.', '_' and '-'"),
                     ));
                 }
+                let reclaim = v["was"]
+                    .as_u64()
+                    .and_then(|w| u32::try_from(w).ok())
+                    .map(|w| (w, v["token"].as_str().unwrap_or_default()));
                 self.join(
                     "join",
                     &room,
                     &name,
                     None,
                     v["key"].as_str().unwrap_or_default(),
-                    v["was"].as_u64().and_then(|w| u32::try_from(w).ok()),
+                    reclaim,
                 );
             }
             "leave" => {
@@ -726,7 +800,7 @@ fn connection(stream: TcpStream, rooms: Shared, stop: Arc<AtomicBool>, log: Send
     let _ = socket
         .get_ref()
         .set_read_timeout(Some(Duration::from_millis(1)));
-    let (tx, rx) = mpsc::channel::<Queued>();
+    let (tx, rx) = mpsc::sync_channel::<Queued>(MAX_OUTBOUND_PER_PEER);
     // Frames held until due (a shaped relay's latency), by due time.
     let mut held: Vec<Queued> = Vec::new();
     let conn = {
@@ -845,5 +919,107 @@ fn discard(stream: &mut TcpStream, stop: &AtomicBool) {
                 ) => {}
             Err(_) => return,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    fn make_peer(rooms: &Arc<Mutex<Rooms>>, conn: u64) -> (Peer, mpsc::Receiver<Queued>) {
+        let (tx, rx) = mpsc::sync_channel(MAX_OUTBOUND_PER_PEER);
+        let (log, _log_rx) = mpsc::channel();
+        let peer = Peer {
+            rooms: Arc::clone(rooms),
+            conn,
+            at: None,
+            queued: None,
+            placed: Arc::new(Mutex::new(None)),
+            tx,
+            log,
+        };
+        (peer, rx)
+    }
+
+    fn drain_json(rx: &mpsc::Receiver<Queued>) -> Vec<Value> {
+        let mut out = Vec::new();
+        while let Ok((_, _, text)) = rx.try_recv() {
+            out.push(serde_json::from_str(&text).expect("json"));
+        }
+        out
+    }
+
+    #[test]
+    fn reconnect_was_requires_matching_one_time_csprng_token() {
+        assert_ne!(new_key(), new_key());
+        assert!(token_eq("abcd", "abcd"));
+        assert!(!token_eq("abcd", "abce"));
+        assert!(!token_eq("", ""));
+
+        let rooms = Arc::new(Mutex::new(Rooms::default()));
+        let (mut p0, rx0) = make_peer(&rooms, 1);
+        let (mut p1, rx1) = make_peer(&rooms, 2);
+
+        p0.op(r#"{"op":"create","name":"alice"}"#);
+        let p0_msgs = drain_json(&rx0);
+        let room_id = p0_msgs[0]["room"]
+            .as_str()
+            .expect("joined must include room id")
+            .to_string();
+        let p0_token = p0_msgs[0]["token"]
+            .as_str()
+            .expect("joined must issue reconnect token")
+            .to_string();
+        assert_eq!(p0_token.len(), 32);
+
+        p1.op(&json!({"op":"join","room":room_id,"name":"bob"}).to_string());
+        let _ = drain_json(&rx0);
+        let _ = drain_json(&rx1);
+
+        // Peer 0 departs.
+        p0.leave("disconnected");
+        let _ = drain_json(&rx1);
+
+        // Attacker tries to claim `was: 0` without peer 0's reconnect token.
+        let (mut attacker, _rxa) = make_peer(&rooms, 3);
+        attacker.op(
+            &json!({"op":"join","room":room_id,"name":"eve","was":0,"token":"0000"}).to_string(),
+        );
+        let seen_by_p1 = drain_json(&rx1);
+        assert!(
+            seen_by_p1
+                .iter()
+                .any(|m| m["type"] == "peer_joined" && m["was"].is_null()),
+            "forged `was` without matching token must be stripped: {seen_by_p1:?}"
+        );
+
+        // Legitimate peer 0 rejoins with its issued one-time token: `was: 0` is honored.
+        let (mut p0_back, _rx0b) = make_peer(&rooms, 4);
+        p0_back.op(
+            &json!({"op":"join","room":room_id,"name":"alice","was":0,"token":p0_token})
+                .to_string(),
+        );
+        let seen_by_p1 = drain_json(&rx1);
+        assert!(
+            seen_by_p1
+                .iter()
+                .any(|m| m["type"] == "peer_joined" && m["was"] == json!(0)),
+            "valid reconnect token must authorize `was`: {seen_by_p1:?}"
+        );
+
+        // Replaying the same token a second time fails (one-time use).
+        let (mut replay, _rxr) = make_peer(&rooms, 5);
+        replay.op(
+            &json!({"op":"join","room":room_id,"name":"replay","was":0,"token":p0_token})
+                .to_string(),
+        );
+        let seen_by_p1 = drain_json(&rx1);
+        assert!(
+            seen_by_p1
+                .iter()
+                .any(|m| m["type"] == "peer_joined" && m["was"].is_null()),
+            "replayed reconnect token must not authorize `was`: {seen_by_p1:?}"
+        );
     }
 }

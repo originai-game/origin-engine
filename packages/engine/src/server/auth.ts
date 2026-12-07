@@ -6,7 +6,7 @@
 // Also provides `signWorldToken` compatible with `og world-server --auth hs256`.
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fromBase64Url, toBase64Url } from "./db/types.ts";
 import { generateId } from "./db/uuidv7.ts";
@@ -50,7 +50,12 @@ export function loadOrCreateSecret(secretFile?: string): Uint8Array {
   const secret = enc.encode(toBase64Url(randomBytes(36)));
   if (secretFile) {
     mkdirSync(dirname(secretFile), { recursive: true });
-    writeFileSync(secretFile, `${dec.decode(secret)}\n`);
+    writeFileSync(secretFile, `${dec.decode(secret)}\n`, { mode: 0o600 });
+    try {
+      chmodSync(secretFile, 0o600);
+    } catch {
+      // Best-effort on non-POSIX filesystems.
+    }
   }
   return secret;
 }
@@ -199,8 +204,21 @@ export class ServerAuthenticator {
     }
 
     const nowSec = Math.floor(this.#nowMs() / 1000);
-    if (typeof payload["exp"] === "number" && payload["exp"] < nowSec) {
+    const exp = payload["exp"];
+    if (typeof exp !== "number" || !Number.isFinite(exp)) {
+      throw new ServerError("unauthorized", "token missing valid numeric exp claim");
+    }
+    if (exp < nowSec) {
       throw new ServerError("unauthorized", "token expired");
+    }
+    const nbf = payload["nbf"];
+    if (nbf !== undefined) {
+      if (typeof nbf !== "number" || !Number.isFinite(nbf)) {
+        throw new ServerError("unauthorized", "token has invalid nbf claim");
+      }
+      if (nbf > nowSec) {
+        throw new ServerError("unauthorized", "token not yet valid");
+      }
     }
     if (this.#audience !== undefined && payload["aud"] !== this.#audience) {
       throw new ServerError("unauthorized", "token audience mismatch");

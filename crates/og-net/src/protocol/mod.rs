@@ -136,12 +136,16 @@ pub fn join(room: &str, name: &str) -> Value {
 }
 
 /// A join by the peer that was number `was` in `room` and lost its
-/// connection: with the room's `key` when its `joined` carried one.
-pub fn rejoin(room: &str, name: &str, key: Option<&str>, was: u32) -> Value {
+/// connection: with the room's `key` when its `joined` carried one and its
+/// per-peer reconnect `token`.
+pub fn rejoin(room: &str, name: &str, key: Option<&str>, was: u32, token: Option<&str>) -> Value {
     let mut v = join(room, name);
     v["was"] = json!(was);
     if let Some(k) = key {
         v["key"] = json!(k);
+    }
+    if let Some(t) = token {
+        v["token"] = json!(t);
     }
     v
 }

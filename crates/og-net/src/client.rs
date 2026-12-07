@@ -230,6 +230,8 @@ struct Room {
     name: String,
     /// A quick play room's key, from its `joined`.
     key: Option<String>,
+    /// One-time reconnect token authorizing `was` on rejoin.
+    token: Option<String>,
 }
 
 /// What this client asked of the relay and where it stands, kept to ask
@@ -318,6 +320,7 @@ impl Link {
                     peer: v["peer"].as_u64().unwrap_or_default() as u32,
                     name,
                     key: v["key"].as_str().map(str::to_string),
+                    token: v["token"].as_str().map(str::to_string),
                 });
                 self.rejoining = false;
             }
@@ -356,7 +359,7 @@ impl Link {
         let op = match (&self.room, &self.asked) {
             (Some(r), _) => {
                 self.rejoining = true;
-                protocol::rejoin(&r.id, &r.name, r.key.as_deref(), r.peer)
+                protocol::rejoin(&r.id, &r.name, r.key.as_deref(), r.peer, r.token.as_deref())
             }
             (None, Some(asked)) => asked.clone(),
             (None, None) => return,

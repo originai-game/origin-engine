@@ -250,6 +250,45 @@ export interface RunningGameServer {
   stop(): Promise<void>;
 }
 
+async function readBodyBounded(req: Request, maxBytes: number): Promise<Uint8Array> {
+  const cl = req.headers.get("content-length");
+  if (cl !== null) {
+    const parsed = Number(cl);
+    if (Number.isFinite(parsed) && parsed > maxBytes) {
+      throw new ServerError("too_large", `request exceeds ${maxBytes} bytes`);
+    }
+  }
+  const stream = req.body;
+  if (!stream) return new Uint8Array(0);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new ServerError("too_large", `request exceeds ${maxBytes} bytes`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (chunks.length === 0) return new Uint8Array(0);
+  if (chunks.length === 1) return chunks[0]!;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 function wireResponse(value: unknown, status = 200): Response {
   return new Response(encodeWire(value) as BodyInit, {
     status,
@@ -321,7 +360,7 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
     name: string,
     payload: unknown,
   ): OutboxNotice {
-    const spec = contract.notices[name];
+    const spec = Object.hasOwn(contract.notices, name) ? contract.notices[name] : undefined;
     if (!spec) {
       throw new ServerError("invalid", `unknown notice '${name}'`);
     }
@@ -386,8 +425,10 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
 
   async function executeQuery(player: ServerPlayer, method: string, rawArgs: unknown): Promise<unknown> {
     const current = active;
-    const spec = current.contract.queries[method];
-    const handler = current.queries[method] as ((ctx: unknown, input: unknown) => unknown) | undefined;
+    const spec = Object.hasOwn(current.contract.queries, method) ? current.contract.queries[method] : undefined;
+    const handler = Object.hasOwn(current.queries, method)
+      ? (current.queries[method] as ((ctx: unknown, input: unknown) => unknown) | undefined)
+      : undefined;
     if (!spec || !handler) throw new ServerError("not_found", `unknown query '${method}'`);
     const cleanInput = validateValue(spec.input, rawArgs ?? {}, `${method}.input`);
     const result = await driver.read(current.db, async (ops) => {
@@ -404,8 +445,10 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
     idempotencyKey?: string,
   ): Promise<{ readonly data: unknown; readonly cachedEnvelope?: Uint8Array }> {
     const current = active;
-    const spec = current.contract.mutations[method];
-    const handler = current.mutations[method] as ((ctx: unknown, input: unknown) => unknown) | undefined;
+    const spec = Object.hasOwn(current.contract.mutations, method) ? current.contract.mutations[method] : undefined;
+    const handler = Object.hasOwn(current.mutations, method)
+      ? (current.mutations[method] as ((ctx: unknown, input: unknown) => unknown) | undefined)
+      : undefined;
     if (!spec || !handler) throw new ServerError("not_found", `unknown mutation '${method}'`);
     const cleanInput = validateValue(spec.input, rawArgs ?? {}, `${method}.input`);
     const key = idempotencyKey && idempotencyKey.length > 0 && idempotencyKey.length <= 128 ? `${method}:${idempotencyKey}` : null;
@@ -443,8 +486,10 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
 
   async function executeAction(player: ServerPlayer, method: string, rawArgs: unknown): Promise<unknown> {
     const current = active;
-    const spec = current.contract.actions[method];
-    const handler = current.actions[method] as ((ctx: unknown, input: unknown) => unknown) | undefined;
+    const spec = Object.hasOwn(current.contract.actions, method) ? current.contract.actions[method] : undefined;
+    const handler = Object.hasOwn(current.actions, method)
+      ? (current.actions[method] as ((ctx: unknown, input: unknown) => unknown) | undefined)
+      : undefined;
     if (!spec || !handler) throw new ServerError("not_found", `unknown action '${method}'`);
     const cleanInput = validateValue(spec.input, rawArgs ?? {}, `${method}.input`);
     const outbox: OutboxNotice[] = [];
@@ -517,7 +562,7 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
 
   async function runCron(name: string): Promise<boolean> {
     const current = active;
-    const cron = current.crons[name];
+    const cron = Object.hasOwn(current.crons, name) ? current.crons[name] : undefined;
     if (!cron) return false;
     const now = nowFn();
     const leased = await driver.acquireLease(`cron:${name}`, holderId, Math.max(1000, Math.floor(cron.everyMs * 0.9)), now);
@@ -603,8 +648,7 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
 
       if (tail === "/session" && req.method === "POST") {
         try {
-          const buf = new Uint8Array(await req.arrayBuffer());
-          if (buf.byteLength > 8192) throw new ServerError("too_large", "session request too large");
+          const buf = await readBodyBounded(req, 8192);
           const body = buf.byteLength > 0 ? decodeWire<{ player?: string; name?: string }>(buf) : {};
           const issued = auth.issueSession(body);
           return wireResponse({
@@ -630,9 +674,12 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
           const env = errorToEnvelope(err, nowFn());
           return wireResponse(env, httpStatusForError(env.error.code));
         }
-        const buf = new Uint8Array(await req.arrayBuffer());
-        if (buf.byteLength > MAX_BODY_BYTES) {
-          return wireResponse(errorToEnvelope(new ServerError("too_large", `request exceeds ${MAX_BODY_BYTES} bytes`), nowFn()), 413);
+        let buf: Uint8Array;
+        try {
+          buf = await readBodyBounded(req, MAX_BODY_BYTES);
+        } catch (err) {
+          const env = errorToEnvelope(err, nowFn());
+          return wireResponse(env, httpStatusForError(env.error.code));
         }
         let decoded: { kind?: string; method?: string; args?: unknown; idempotencyKey?: string };
         try {

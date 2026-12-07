@@ -159,7 +159,7 @@ impl Lockstep {
         self.advance_confirmed();
         let run = self.run.as_ref().expect("running");
         let predict = run.max_prediction.min(u64::from(cfg.budget));
-        if tick >= self.confirmed_next + predict {
+        if tick >= self.confirmed_next.saturating_add(predict) {
             let next = self.confirmed_next;
             let have = self.inputs.get(&next);
             self.waiting_for = (0..run.seats.len())
@@ -196,7 +196,7 @@ impl Lockstep {
         for (s, p) in peers.iter().take(players as usize).enumerate() {
             seats[s].push(Hold {
                 peer: *p,
-                since: tick + delay,
+                since: tick.saturating_add(delay),
                 until: None,
                 left: false,
             });
@@ -255,7 +255,7 @@ impl Lockstep {
         // may be a re-simulated one, its inputs sent up to the frontier's):
         // a peer that confirms a tick from `since` needs one sent after
         // the admit.
-        let since = tick.max(self.frontier) + run.delay;
+        let since = tick.max(self.frontier).saturating_add(run.delay);
         if let Some(s) = free {
             run.seats[s].push(Hold {
                 peer,
@@ -320,7 +320,7 @@ impl Lockstep {
                 .take(MAX_RESEND as usize)
                 .enumerate()
                 .take_while(|(i, (t, _))| {
-                    **t == first + *i as u64 && run.seat_of(me, **t) == Some(seat)
+                    first.checked_add(*i as u64) == Some(**t) && run.seat_of(me, **t) == Some(seat)
                 })
                 .map(|(_, (_, b))| base64::encode(b))
                 .collect();
@@ -344,7 +344,7 @@ impl Lockstep {
         let (delay, every, rollback) = (run.delay, run.hash_every, run.max_prediction > 0);
         if tick_after > self.frontier {
             self.frontier = tick_after;
-            let target = ran + delay;
+            let target = ran.saturating_add(delay);
             if !self.own.contains_key(&target) {
                 let commands = std::mem::take(&mut self.commands);
                 if let Some(seat) = self.me.and_then(|me| run.seat_of(me, target)) {
@@ -355,7 +355,8 @@ impl Lockstep {
                 }
                 self.send_inputs(None);
             }
-            let keep_own = tick_after.saturating_sub(KEEP_OWN + 2 * delay);
+            let keep_own =
+                tick_after.saturating_sub(KEEP_OWN.saturating_add(delay.saturating_mul(2)));
             self.own.retain(|t, _| *t >= keep_own);
         }
         if rollback || (every > 0 && tick_after.is_multiple_of(every)) {
@@ -367,8 +368,7 @@ impl Lockstep {
         self.advance_confirmed();
         // Every tick whose world is final now: confirmed, run with its
         // real inputs, and not marked for a rollback.
-        loop {
-            let h = self.hashed + 1;
+        while let Some(h) = self.hashed.checked_add(1) {
             let ok = h <= tick_after
                 && h <= self.confirmed_next
                 && self.rewind_to.is_none_or(|m| m > h - 1);

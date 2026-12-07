@@ -25,6 +25,7 @@ import { createDbProxy } from "../src/server/db/types.ts";
 import { httpServerHost } from "../src/server-http.ts";
 import { defineSystem, og } from "../src/index.ts";
 import { server as serverClient } from "../src/server-client.ts";
+import { encodeWire } from "../src/runtime/wire.ts";
 import { createEngine, loadNativeHost } from "../src/node/index.ts";
 import { ogBin } from "./support/og-bin.ts";
 
@@ -894,5 +895,114 @@ test("server runtime: notice validation inside tx, Postgres retry outbox isolati
     }
   } finally {
     bunGlobal.serve = origServe;
+  }
+});
+
+test("security hardening: JWT exp/nbf enforcement, secret 0600 perms, streaming body cap, and Object.hasOwn RPC guard", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "og-server-sec-"));
+  const secretPath = join(dir, "server.secret");
+  const secret = new TextEncoder().encode("0123456789abcdef0123456789abcdef");
+  const now = 1_767_225_600_000;
+  try {
+    const srv = await startGameServer({
+      server: makeServer(),
+      port: 0,
+      host: "127.0.0.1",
+      dbPath: ":memory:",
+      clock: () => now,
+      auth: { mode: "hs256", secret },
+      startCrons: false,
+    });
+    try {
+      const { statSync } = await import("node:fs");
+      const { createHmac } = await import("node:crypto");
+      const b64u = (s: string) =>
+        btoa(String.fromCharCode(...new TextEncoder().encode(s)))
+          .replace(/\+/g, "-")
+          .replace(/\//g, "_")
+          .replace(/=+$/, "");
+      const signRaw = (payload: Record<string, unknown>) => {
+        const h = b64u(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+        const p = b64u(JSON.stringify(payload));
+        const sig = createHmac("sha256", secret).update(`${h}.${p}`).digest("base64url");
+        return `${h}.${p}.${sig}`;
+      };
+      const wireBody = (v: unknown): ArrayBuffer => {
+        const u = encodeWire(v);
+        return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
+      };
+
+      // 1. Token missing `exp` must be rejected.
+      const noExp = signRaw({ sub: "alice", name: "Alice" });
+      const resNoExp = await fetch(`${srv.url}/_server/rpc`, {
+        method: "POST",
+        headers: { "content-type": "application/x-ogwire", authorization: `Bearer ${noExp}` },
+        body: wireBody({ kind: "query", method: "profile.get", args: {} }),
+      });
+      expect(resNoExp.status).toBe(401);
+
+      // 2. Token with future `nbf` must be rejected.
+      const futureNbf = signRaw({
+        sub: "alice",
+        name: "Alice",
+        exp: Math.floor(now / 1000) + 600,
+        nbf: Math.floor(now / 1000) + 300,
+      });
+      const resNbf = await fetch(`${srv.url}/_server/rpc`, {
+        method: "POST",
+        headers: { "content-type": "application/x-ogwire", authorization: `Bearer ${futureNbf}` },
+        body: wireBody({ kind: "query", method: "profile.get", args: {} }),
+      });
+      expect(resNbf.status).toBe(401);
+
+      // 3. Valid token: prototype property names (`toString`, `__proto__`, `constructor`) must return 404.
+      const valid = signHs256Jwt(
+        { sub: "alice", name: "Alice", exp: Math.floor(now / 1000) + 600 },
+        secret,
+      );
+      for (const badMethod of ["toString", "__proto__", "constructor", "valueOf"]) {
+        const resProto = await fetch(`${srv.url}/_server/rpc`, {
+          method: "POST",
+          headers: { "content-type": "application/x-ogwire", authorization: `Bearer ${valid}` },
+          body: wireBody({ kind: "query", method: badMethod, args: {} }),
+        });
+        expect(resProto.status).toBe(404);
+      }
+
+      // 4. Streaming body exceeding 512 KiB without Content-Length must be rejected with 413.
+      const chunk = new Uint8Array(64 * 1024).fill(97);
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (let i = 0; i < 10; i++) controller.enqueue(chunk);
+          controller.close();
+        },
+      });
+      const resBig = await fetch(`${srv.url}/_server/rpc`, {
+        method: "POST",
+        headers: { "content-type": "application/x-ogwire", authorization: `Bearer ${valid}` },
+        body: stream,
+      });
+      expect(resBig.status).toBe(413);
+
+      // 5. Standalone mode writes `server.secret` with 0600 permissions.
+      const standalone = await startGameServer({
+        server: makeServer(),
+        port: 0,
+        host: "127.0.0.1",
+        dbPath: ":memory:",
+        clock: () => now,
+        auth: { mode: "standalone", secretFile: secretPath },
+        startCrons: false,
+      });
+      try {
+        expect(statSync(secretPath).mode & 0o777).toBe(0o600);
+      } finally {
+        await standalone.stop();
+      }
+    } finally {
+      await srv.stop();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

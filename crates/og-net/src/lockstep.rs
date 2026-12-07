@@ -291,9 +291,12 @@ const MAX_KEPT_SNAPSHOTS: usize = 64;
 const MAX_RESEND: u64 = 64;
 /// The final worlds' hashes kept for [`Lockstep::final_hash`].
 const KEEP_FINALS: usize = 1024;
-/// How far past the last tick run the confirmed tick is looked for (a room
-/// whose every seat is empty confirms every tick).
+/// How far past `confirmed_next` a peer's inputs and hashes are accepted.
 const CONFIRM_AHEAD: u64 = 4096;
+/// Maximum lockstep messages deferred while a start handover is pending.
+const MAX_DEFERRED: usize = 256;
+/// Maximum `"snap?"` replies sent to any one peer during a session.
+const MAX_SNAP_REPLIES: u32 = 8;
 
 /// A message to send: to one peer or all, its data, and whether the room
 /// may drop or reorder it (input messages, which the next one repeats).
@@ -397,6 +400,8 @@ pub struct Lockstep {
     /// The number a peer had before it lost its connection and came back
     /// under a new one (`peer_joined`'s `was`).
     was: IdMap<u32, u32>,
+    /// Rate-limit counter for `"snap?"` responses per requesting peer.
+    snap_sent: IdMap<u32, u32>,
 }
 
 /// A drop the authority is agreeing with the other peers: every running
@@ -1003,5 +1008,78 @@ mod tests {
                 assert!(p.ls.take_desync().is_none(), "reported once");
             }
         }
+    }
+
+    #[test]
+    fn non_authority_control_messages_and_u64_max_ticks_are_rejected_safely() {
+        let mut room = Room::new(None);
+        room.join(0, cfg(2, 2, 8));
+        room.join(1, cfg(2, 2, 8));
+        room.frame(0, 1);
+        room.frame(1, 1);
+        for _ in 0..5 {
+            room.frame(0, 1);
+            room.frame(1, 1);
+        }
+
+        // Peer 1 (non-authority) sends forged `admit`, `drop`, and `u64::MAX` inputs/hashes to peer 0.
+        let p0 = &mut room.peers[0];
+        let seats_before = p0.ls.status()["seats"].clone();
+        p0.ls.on_event(&Event::Message {
+            from: 1,
+            channel: Some(LOCKSTEP_CHANNEL.into()),
+            payload: Payload::Json(json!({
+                "k": "admit", "peer": 99, "seat": 0, "tick": 1, "since": 2
+            })),
+        });
+        p0.ls.on_event(&Event::Message {
+            from: 1,
+            channel: Some(LOCKSTEP_CHANNEL.into()),
+            payload: Payload::Json(json!({
+                "k": "drop", "peer": 0, "until": 1, "left": true
+            })),
+        });
+        assert_eq!(
+            p0.ls.status()["seats"],
+            seats_before,
+            "non-authority admit/drop must be ignored"
+        );
+
+        // Overflowing ticks in `inputs` and `hashes` must not panic or pollute state.
+        p0.ls.on_event(&Event::Message {
+            from: 1,
+            channel: Some(LOCKSTEP_CHANNEL.into()),
+            payload: Payload::Json(json!({
+                "k": "inputs", "a": u64::MAX, "e": 2, "t": u64::MAX, "s": 1, "i": ["AA==", "AA=="]
+            })),
+        });
+        p0.ls.on_event(&Event::Message {
+            from: 1,
+            channel: Some(LOCKSTEP_CHANNEL.into()),
+            payload: Payload::Json(json!({
+                "k": "hashes", "h": [[u64::MAX, 12345]]
+            })),
+        });
+        assert_eq!(p0.ls.dump()["desync"], json!(false));
+
+        // Spamming `snap?` is rate-limited to `MAX_SNAP_REPLIES`.
+        let _ = p0.ls.take_out();
+        for _ in 0..(MAX_SNAP_REPLIES + 10) {
+            p0.ls.on_event(&Event::Message {
+                from: 1,
+                channel: Some(LOCKSTEP_CHANNEL.into()),
+                payload: Payload::Json(json!({ "k": "snap?", "at": 0 })),
+            });
+        }
+        let replies = p0
+            .ls
+            .take_out()
+            .into_iter()
+            .filter(|(_, m, _)| m["k"] == "snap")
+            .count();
+        assert!(
+            replies <= MAX_SNAP_REPLIES as usize,
+            "expected at most {MAX_SNAP_REPLIES} snap replies, got {replies}"
+        );
     }
 }

@@ -81,7 +81,7 @@ impl Lockstep {
                         left: false,
                     });
                 }
-                if h.until.is_some_and(|u| u + 1 == tick) {
+                if h.until.is_some_and(|u| u.checked_add(1) == Some(tick)) {
                     out.push(SeatEvent {
                         seat: s as u32,
                         peer: h.peer,
@@ -170,6 +170,30 @@ impl Lockstep {
                 .find(|p| self.peers.contains_key(p)),
             None => self.peers.keys().next().copied(),
         }
+    }
+
+    /// Whether `from` is the current authority or acting authority (lowest
+    /// non-stalled running peer, so legitimate stall drops still succeed).
+    pub(super) fn is_acting_authority(&self, from: u32) -> bool {
+        let Some(run) = &self.run else {
+            return self.authority() == Some(from);
+        };
+        if !run.running.contains(&from) || !self.peers.contains_key(&from) {
+            return false;
+        }
+        if self.authority() == Some(from) {
+            return true;
+        }
+        let timeout = run.stall_timeout;
+        if timeout == 0 {
+            return false;
+        }
+        let now = self.now;
+        run.running
+            .iter()
+            .copied()
+            .filter(|&p| p < from && self.peers.contains_key(&p))
+            .all(|p| now.saturating_sub(self.heard.get(&p).copied().unwrap_or(now)) >= timeout)
     }
 
     pub(super) fn send(&mut self, to: Option<u32>, data: Value) {

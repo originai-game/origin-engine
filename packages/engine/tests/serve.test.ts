@@ -1,10 +1,11 @@
 // Contract tests for `og serve` static dist/ hosting, backend-only flag refusal,
 // and default db/secret resolution when `--dir` is omitted.
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveConfinedStaticPath } from "../src/node/serve.ts";
 
 declare const Bun: {
   spawn(
@@ -149,6 +150,57 @@ export default defineServer({
     } finally {
       proc.kill();
       await proc.exited;
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolveConfinedStaticPath blocks traversal, symlinks, prefix collisions, dotfiles, and server/db/secret artifacts", () => {
+  const dir = mkdtempSync(join(tmpdir(), "og-serve-confine-"));
+  try {
+    const dist = join(dir, "dist");
+    const distEvil = join(dir, "dist-evil");
+    mkdirSync(join(dist, "server"), { recursive: true });
+    mkdirSync(join(dist, "sourcemaps"), { recursive: true });
+    mkdirSync(distEvil, { recursive: true });
+    writeFileSync(join(dist, "index.html"), "ok");
+    writeFileSync(join(dist, "app.0123456789ab.js"), "ok");
+    writeFileSync(join(dist, ".env"), "SECRET=1");
+    writeFileSync(join(dist, "server.js"), "secret");
+    writeFileSync(join(dist, "server", "server.js"), "secret");
+    writeFileSync(join(dist, "sourcemaps", "app.js.map"), "secret");
+    writeFileSync(join(dist, "server.sqlite"), "db");
+    writeFileSync(join(dist, "server.sqlite-wal"), "wal");
+    writeFileSync(join(dist, "server.secret"), "key");
+    writeFileSync(join(dir, "outside.txt"), "outside");
+    writeFileSync(join(distEvil, "secret.txt"), "evil");
+    symlinkSync(join(dir, "outside.txt"), join(dist, "escape.txt"));
+    symlinkSync(join(distEvil, "secret.txt"), join(dist, "prefix-escape.txt"));
+
+    const rootReal = realpathSync(dist);
+    expect(resolveConfinedStaticPath(rootReal, "/").status).toBe(200);
+    expect(resolveConfinedStaticPath(rootReal, "/app.0123456789ab.js").status).toBe(200);
+
+    for (const bad of [
+      "/../outside.txt",
+      "/%2e%2e/outside.txt",
+      "/../dist-evil/secret.txt",
+      "/.env",
+      "/server/server.js",
+      "/server.js",
+      "/sourcemaps/app.js.map",
+      "/server.sqlite",
+      "/server.sqlite-wal",
+      "/server.secret",
+      "/escape.txt",
+      "/prefix-escape.txt",
+    ]) {
+      expect(resolveConfinedStaticPath(rootReal, bad).status, bad).toBe(404);
+    }
+
+    for (const malformed of ["/a%5cb", "/a%00b", "/%E0%A4%A"]) {
+      expect(resolveConfinedStaticPath(rootReal, malformed).status, malformed).toBe(400);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

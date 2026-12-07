@@ -104,10 +104,10 @@ impl Lockstep {
         ) else {
             return;
         };
-        let Some(run) = &self.run else { return };
-        if Some(p) == self.me || !run.running.contains(&from) {
+        if Some(p) == self.me || !self.is_acting_authority(from) {
             return;
         }
+        let Some(run) = &self.run else { return };
         let open = run
             .seats
             .get(s as usize)
@@ -118,10 +118,13 @@ impl Lockstep {
         }
         let last = self.contiguous(s);
         self.frozen.insert(s, last);
-        let list = self.seat_inputs(s, after + 1..=last);
+        let Some(start) = after.checked_add(1) else {
+            return;
+        };
+        let list = self.seat_inputs(s, start..=last);
         self.send(
             Some(from),
-            json!({ "k": "drop!", "s": s, "since": since, "last": last, "t": after + 1, "i": list }),
+            json!({ "k": "drop!", "s": s, "since": since, "last": last, "t": start, "i": list }),
         );
     }
 
@@ -167,28 +170,38 @@ impl Lockstep {
         if let Some(s) = seat {
             self.frozen.remove(&s);
             self.proposals.remove(&s);
-            let t0 = u64_of(&d["t"]).unwrap_or(until + 1);
-            for (i, b) in d["i"].as_array().into_iter().flatten().enumerate() {
-                let t = t0 + i as u64;
+            let next_after = until.saturating_add(1);
+            let t0 = u64_of(&d["t"]).unwrap_or(next_after);
+            for (i, b) in d["i"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(MAX_RESEND as usize)
+                .enumerate()
+            {
+                let Some(t) = t0.checked_add(i as u64) else {
+                    break;
+                };
                 if t <= until
                     && let Some(bytes) = b.as_str().and_then(base64::decode)
                 {
                     self.take_input(t, s, bytes);
                 }
             }
-            let later: Vec<u64> = self.inputs.range(until + 1..).map(|(t, _)| *t).collect();
-            for t in later {
-                if let Some(m) = self.inputs.get_mut(&t) {
-                    m.remove(&s);
+            if let Some(after_until) = until.checked_add(1) {
+                let later: Vec<u64> = self.inputs.range(after_until..).map(|(t, _)| *t).collect();
+                for t in later {
+                    if let Some(m) = self.inputs.get_mut(&t) {
+                        m.remove(&s);
+                    }
+                }
+                // A tick past it ran with the seat held (on a prediction).
+                if self.frontier > after_until {
+                    self.mark_wrong(after_until);
                 }
             }
-            // A tick past it ran with the seat held (on a prediction).
-            if self.frontier > until + 1 {
-                self.mark_wrong(until + 1);
-            }
             self.notes.push(format!(
-                "lockstep: seat {s} dropped from tick {} (peer {p} {}; its last input is for tick {until})",
-                until + 1,
+                "lockstep: seat {s} dropped from tick {next_after} (peer {p} {}; its last input is for tick {until})",
                 if left { "left" } else { "stalled" }
             ));
         } else {

@@ -254,10 +254,40 @@ pub(crate) fn index_of(handle: f64) -> Option<usize> {
 }
 
 pub(crate) fn join(root: &str, path: &str) -> String {
-    if root.is_empty() || path.starts_with('/') || path.contains("://") {
-        path.to_string()
+    if path.contains('\0') || path.contains('\\') {
+        return String::new();
+    }
+    if path.starts_with("http://") || path.starts_with("https://") {
+        return path.to_string();
+    }
+    if root.is_empty() {
+        if path.split('/').any(|seg| seg == "..") {
+            return String::new();
+        }
+        return path.to_string();
+    }
+    // Confine strictly beneath `root`: reject absolute paths, URI schemes,
+    // Windows drive prefixes (`C:...`), and any `..` traversal segments.
+    let has_drive =
+        path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic();
+    if path.starts_with('/') || path.contains("://") || has_drive {
+        return String::new();
+    }
+    let mut clean = Vec::new();
+    for seg in path.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            return String::new();
+        }
+        clean.push(seg);
+    }
+    let base = root.trim_end_matches('/');
+    if clean.is_empty() {
+        base.to_string()
     } else {
-        format!("{}/{}", root.trim_end_matches('/'), path)
+        format!("{base}/{}", clean.join("/"))
     }
 }
 
@@ -965,4 +995,42 @@ fn resample(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::join;
+
+    #[test]
+    fn join_confines_relative_paths_and_rejects_traversal() {
+        assert_eq!(
+            join("dist/bundle", "models/hero.glb"),
+            "dist/bundle/models/hero.glb"
+        );
+        assert_eq!(join("dist/bundle/", "./a/b/c.bin"), "dist/bundle/a/b/c.bin");
+        assert_eq!(join("dist/bundle/", ""), "dist/bundle");
+        assert_eq!(join("", "assets/a.bin"), "assets/a.bin");
+        assert_eq!(
+            join("dist", "https://cdn.example/a.glb"),
+            "https://cdn.example/a.glb"
+        );
+
+        for bad in [
+            "/etc/passwd",
+            "../secret.txt",
+            "a/b/../c.bin",
+            "a/../../secret.txt",
+            "file:///etc/passwd",
+            r"a\b.bin",
+            "C:/Windows/win.ini",
+            "a\0b",
+            "..",
+        ] {
+            assert_eq!(
+                join("dist/bundle", bad),
+                "",
+                "expected `{bad}` to be rejected"
+            );
+        }
+    }
 }

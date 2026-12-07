@@ -134,8 +134,20 @@ impl Objects {
     }
 }
 
+/// Maximum shared objects stored in a single world.
+const MAX_OBJECTS_PER_WORLD: usize = 4096;
+/// Maximum distinct worlds holding shared objects.
+const MAX_OBJECT_WORLDS: usize = 1024;
+/// Maximum queued outbound messages per connected viewer.
+const MAX_VIEWER_OUT: usize = 256;
+/// Maximum remembered disconnect positions for `TeleportPolicy::None`.
+const MAX_LAST_STATES: usize = 16_384;
+/// Maximum client pings answered per second per session.
+const PINGS_PER_SECOND: f32 = 4.0;
+
 fn near(a: [i32; 3], b: [i32; 3], r: i32) -> bool {
-    (a[0] - b[0]).abs() <= r && (a[2] - b[2]).abs() <= r
+    (i64::from(a[0]) - i64::from(b[0])).abs() <= i64::from(r)
+        && (i64::from(a[2]) - i64::from(b[2])).abs() <= i64::from(r)
 }
 
 struct Avatar {
@@ -155,6 +167,7 @@ struct Avatar {
     last_seq: u32,
     received: VecDeque<(u32, AvatarState)>,
     events: f32,
+    pings: f32,
     last_correct: Option<u32>,
     /// Its place in the tick's dense state ([`Cur`]).
     slot: u32,
@@ -297,6 +310,9 @@ pub struct Shard {
     object_holders: HashMap<String, HashMap<String, BTreeSet<u64>>>,
     /// Changes to them since the last [`Shard::take_changes`].
     changes: Vec<Change>,
+    /// Last accepted avatar state per `(world, player)` when `TeleportPolicy::None`
+    /// is active, so disconnect+reconnect with `resume: None` cannot bypass speed checks.
+    last_states: HashMap<(String, String), AvatarState>,
 }
 
 /// What a baseline needs of a past state: its motion. Whether its fields
@@ -385,6 +401,7 @@ impl Shard {
             objects: HashMap::new(),
             object_holders: HashMap::new(),
             changes: Vec::new(),
+            last_states: HashMap::new(),
         }
     }
 
@@ -409,7 +426,7 @@ impl Shard {
         }
         .to_bytes();
         for v in self.viewers.values_mut().filter(|v| v.connected) {
-            v.out.push(moving.clone());
+            v.push_out(moving.clone());
         }
     }
 
@@ -492,7 +509,7 @@ impl Shard {
             self.stats.joins += 1;
             let a = &self.avatars[&sid];
             let welcome = self.welcome(sid, a, true);
-            self.viewers.get_mut(&sid).unwrap().out.push(welcome);
+            self.viewers.get_mut(&sid).unwrap().push_out(welcome);
             return Ok(sid);
         }
         // A player joins once: a second join replaces the first.
@@ -553,6 +570,14 @@ impl Shard {
             (self.slot_gens.len() - 1) as u32
         });
         self.slot_gens[slot as usize] += 1;
+        let initial_state = if self.config.teleport == TeleportPolicy::None {
+            self.last_states
+                .get(&(h.world.clone(), c.player.clone()))
+                .copied()
+                .filter(|st| st.fields_len == h.fields_len)
+        } else {
+            None
+        };
         let a = Avatar {
             slot,
             world,
@@ -561,18 +586,19 @@ impl Shard {
             name,
             kind,
             fields_len: h.fields_len,
-            state: None,
+            state: initial_state,
             jumps: 0,
             fields_at: 0,
             credit: cap,
             last_seq: 0,
             received: VecDeque::new(),
             events: self.config.events_per_second as f32,
+            pings: PINGS_PER_SECOND,
             last_correct: None,
         };
         let welcome = self.welcome(sid, &a, false);
         let mut v = Viewer::new();
-        v.out.push(welcome);
+        v.push_out(welcome);
         self.avatars.insert(sid, a);
         self.viewers.insert(sid, v);
         self.stats.joins += 1;
@@ -599,9 +625,33 @@ impl Shard {
         self.config.rules(kind).max_speed * 0.5 + 1.0
     }
 
+    fn record_last_state(&mut self, world_name: &str, player: &str, state: Option<AvatarState>) {
+        if self.config.teleport != TeleportPolicy::None {
+            return;
+        }
+        let Some(st) = state else {
+            return;
+        };
+        let key = (world_name.to_string(), player.to_string());
+        if !self.last_states.contains_key(&key)
+            && self.last_states.len() >= MAX_LAST_STATES
+            && let Some(evict) = self.last_states.keys().next().cloned()
+        {
+            self.last_states.remove(&evict);
+        }
+        self.last_states.insert(key, st);
+    }
+
     /// The connection of `session` is gone: its avatar lingers for `lingerTicks`.
     pub fn disconnect(&mut self, session: u64) {
-        let world_name = self.avatars.get(&session).map(|a| a.world_name.clone());
+        let info = self
+            .avatars
+            .get(&session)
+            .map(|a| (a.world_name.clone(), a.player.clone(), a.state));
+        if let Some((ref world, ref player, state)) = info {
+            self.record_last_state(world, player, state);
+        }
+        let world_name = info.map(|(w, _, _)| w);
         if let Some(v) = self.viewers.get_mut(&session) {
             v.connected = false;
             v.lost_at = self.tick;
@@ -622,6 +672,7 @@ impl Shard {
 
     fn remove(&mut self, session: u64) {
         if let Some(a) = self.avatars.remove(&session) {
+            self.record_last_state(&a.world_name, &a.player, a.state);
             self.free_slots.push(a.slot);
             if let Some(v) = self.viewers.remove(&session)
                 && let Some(wh) = self.object_holders.get_mut(&a.world_name)
@@ -725,12 +776,16 @@ impl Shard {
                 self.deliver(session, channel, &data);
             }
             ClientMsg::Ping { time } => {
+                let a = self.avatars.get_mut(&session).unwrap();
+                if a.pings < 1.0 {
+                    return Ok(());
+                }
+                a.pings -= 1.0;
                 let tick = self.tick;
                 self.viewers
                     .get_mut(&session)
                     .unwrap()
-                    .out
-                    .push(ServerMsg::Pong { time, tick }.to_bytes());
+                    .push_out(ServerMsg::Pong { time, tick }.to_bytes());
             }
             ClientMsg::Leave => self.remove(session),
             ClientMsg::Object(op) => self.object_op(session, op),
@@ -787,7 +842,7 @@ impl Shard {
             a.last_correct = Some(tick);
             self.stats.corrections += 1;
             let m = ServerMsg::Correct { seq, state: prev }.to_bytes();
-            self.viewers.get_mut(&session).unwrap().out.push(m);
+            self.viewers.get_mut(&session).unwrap().push_out(m);
         }
     }
 
@@ -798,13 +853,14 @@ impl Shard {
         let (w, r) = (a.world, self.config.radius + 1);
         let (slot, generation) = (a.slot, self.slot_gens[a.slot as usize]);
         for dx in -r..=r {
+            let Some(cx) = s.cell[0].checked_add(dx) else {
+                continue;
+            };
             for dz in -r..=r {
-                for (sid, _, _) in self
-                    .grid
-                    .get(&(w, s.cell[0] + dx, s.cell[2] + dz))
-                    .into_iter()
-                    .flatten()
-                {
+                let Some(cz) = s.cell[2].checked_add(dz) else {
+                    continue;
+                };
+                for (sid, _, _) in self.grid.get(&(w, cx, cz)).into_iter().flatten() {
                     if let Some(v) = self.viewers.get_mut(sid)
                         && v.connected
                         && let Some(seen) = v
@@ -812,7 +868,7 @@ impl Shard {
                             .iter()
                             .find(|x| x.slot == slot && x.generation == generation)
                     {
-                        v.out.push(
+                        v.push_out(
                             ServerMsg::Event {
                                 from: seen.id,
                                 channel,
@@ -848,6 +904,7 @@ impl Shard {
             a.credit = (a.credit + rules.max_speed / hz).min(rules.max_speed * 0.5 + 1.0);
             a.events = (a.events + self.config.events_per_second as f32 / hz)
                 .min(self.config.events_per_second as f32);
+            a.pings = (a.pings + PINGS_PER_SECOND / hz).min(PINGS_PER_SECOND);
         }
         for cell in self.grid.values_mut() {
             cell.clear();
@@ -958,8 +1015,14 @@ impl Shard {
     fn sessions_near(&self, world_id: u32, cell: [i32; 3], radius: i32) -> Vec<u64> {
         let mut out = Vec::new();
         for dx in -radius..=radius {
+            let Some(cx) = cell[0].checked_add(dx) else {
+                continue;
+            };
             for dz in -radius..=radius {
-                if let Some(entries) = self.grid.get(&(world_id, cell[0] + dx, cell[2] + dz)) {
+                let Some(cz) = cell[2].checked_add(dz) else {
+                    continue;
+                };
+                if let Some(entries) = self.grid.get(&(world_id, cx, cz)) {
                     for &(sid, _, _) in entries {
                         out.push(sid);
                     }
@@ -979,14 +1042,22 @@ impl Shard {
         let a = self.avatars.get_mut(&session).expect("checked by receive");
         let world_id = a.world;
         let world = a.world_name.clone();
-        let current = self
-            .objects
-            .get(&world)
-            .and_then(|w| w.by_key.get(&op.key))
-            .cloned();
+        let world_objects = self.objects.get(&world);
+        let current = world_objects.and_then(|w| w.by_key.get(&op.key)).cloned();
         let have = current.as_ref().map_or(0, |o| o.version);
         let me = a.state.map(|s| s.cell);
+        let capacity_ok = if op.set.is_some() && current.is_none() {
+            match world_objects {
+                Some(w) => w.by_key.len() < MAX_OBJECTS_PER_WORLD,
+                None => self.objects.len() < MAX_OBJECT_WORLDS,
+            }
+        } else {
+            true
+        };
+        let next_version = have.checked_add(1);
         let fits = crate::protocol::object_key(&op.key)
+            && capacity_ok
+            && (op.set.is_none() || next_version.is_some())
             && op.expect.is_none_or(|v| v == have)
             && me.is_some_and(|me| {
                 current.as_ref().is_none_or(|o| near(me, o.place.cell, r))
@@ -1008,7 +1079,7 @@ impl Shard {
         if !fits {
             self.stats.ops_refused += 1;
             let m = answer(false, have);
-            self.viewers.get_mut(&session).unwrap().out.push(m);
+            self.viewers.get_mut(&session).unwrap().push_out(m);
             return;
         }
         a.events -= 1.0;
@@ -1018,7 +1089,7 @@ impl Shard {
             Some((place, data)) => {
                 let o = SharedObject {
                     key: op.key.clone(),
-                    version: have + 1,
+                    version: next_version.expect("checked above"),
                     place,
                     data,
                 };
@@ -1042,7 +1113,7 @@ impl Shard {
             }
         };
         let m = answer(true, version);
-        self.viewers.get_mut(&session).unwrap().out.push(m);
+        self.viewers.get_mut(&session).unwrap().push_out(m);
         // O(local_viewers): notify only viewers in grid neighborhood + prior holders.
         let (whole, gone) = (
             now.as_ref()
@@ -1079,7 +1150,7 @@ impl Shard {
                     && v.connected
                 {
                     v.objects.insert(op.key.clone(), o.version);
-                    v.out.push(msg.clone());
+                    v.push_out(msg.clone());
                     new_holders.insert(sid);
                 }
             }
@@ -1092,7 +1163,7 @@ impl Shard {
                 && v.connected
                 && v.objects.remove(&op.key).is_some()
             {
-                v.out.push(gone.clone());
+                v.push_out(gone.clone());
             }
         }
         if !new_holders.is_empty() {
@@ -1127,8 +1198,10 @@ impl Shard {
                     .is_some_and(|o| near(cell, o.place.cell, r + 1));
                 if !keep {
                     removed_keys.push(key.clone());
-                    v.out
-                        .push(ServerMsg::ObjectGone { key: key.clone() }.to_bytes());
+                    push_out(
+                        &mut v.out,
+                        ServerMsg::ObjectGone { key: key.clone() }.to_bytes(),
+                    );
                 }
                 keep
             });
@@ -1143,15 +1216,21 @@ impl Shard {
             }
             let Some(objects) = objects else { continue };
             for dx in -r..=r {
+                let Some(cx) = cell[0].checked_add(dx) else {
+                    continue;
+                };
                 for dz in -r..=r {
-                    let Some(keys) = objects.cells.get(&(cell[0] + dx, cell[2] + dz)) else {
+                    let Some(cz) = cell[2].checked_add(dz) else {
+                        continue;
+                    };
+                    let Some(keys) = objects.cells.get(&(cx, cz)) else {
                         continue;
                     };
                     for key in keys {
                         if !v.objects.contains_key(key) {
                             let o = &objects.by_key[key];
                             v.objects.insert(key.clone(), o.version);
-                            v.out.push(ServerMsg::Object(o.clone()).to_bytes());
+                            v.push_out(ServerMsg::Object(o.clone()).to_bytes());
                             self.object_holders
                                 .entry(a.world_name.clone())
                                 .or_default()
@@ -1265,10 +1344,15 @@ impl TickCtx<'_> {
             if let Some(s) = me.state {
                 let here = s.position(cs);
                 for dx in -(r + 1)..=(r + 1) {
+                    let Some(cx) = s.cell[0].checked_add(dx) else {
+                        continue;
+                    };
                     for dz in -(r + 1)..=(r + 1) {
+                        let Some(cz) = s.cell[2].checked_add(dz) else {
+                            continue;
+                        };
                         let ring = dx.abs().max(dz.abs());
-                        let Some(cell) = self.grid.get(&(me.world, s.cell[0] + dx, s.cell[2] + dz))
-                        else {
+                        let Some(cell) = self.grid.get(&(me.world, cx, cz)) else {
                             continue;
                         };
                         for &(other, slot, pos) in cell {
@@ -1308,7 +1392,7 @@ impl TickCtx<'_> {
                 }
             }
             for (seen, _) in old.iter().zip(keep.iter()).filter(|(_, k)| !**k) {
-                v.out.push(ServerMsg::Leave { id: seen.id }.to_bytes());
+                v.push_out(ServerMsg::Leave { id: seen.id }.to_bytes());
                 leaves += 1;
             }
             let mut set = std::mem::take(&mut scratch.spare);
@@ -1331,7 +1415,7 @@ impl TickCtx<'_> {
                     }
                 };
                 let a = &self.avatars[&s];
-                v.out.push(
+                v.push_out(
                     ServerMsg::Enter(Enter {
                         id,
                         tick,
@@ -1362,7 +1446,7 @@ impl TickCtx<'_> {
             v.set.retain(|x| {
                 let gone = self.alive[x.slot as usize] != (x.generation, world);
                 if gone {
-                    v.out.push(ServerMsg::Leave { id: x.id }.to_bytes());
+                    push_out(&mut v.out, ServerMsg::Leave { id: x.id }.to_bytes());
                     leaves += 1;
                 }
                 !gone
@@ -1452,7 +1536,7 @@ impl TickCtx<'_> {
         .write(count, &mut w);
         w.buf.extend_from_slice(&body.buf);
         scratch.body = body.buf;
-        v.out.push(w.buf);
+        v.push_out(w.buf);
         [enters, leaves, updates]
     }
 }
@@ -1470,6 +1554,16 @@ impl Viewer {
             cap: usize::MAX,
             objects: HashMap::new(),
         }
+    }
+
+    fn push_out(&mut self, msg: Vec<u8>) {
+        push_out(&mut self.out, msg);
+    }
+}
+
+fn push_out(out: &mut Vec<Vec<u8>>, msg: Vec<u8>) {
+    if out.len() < MAX_VIEWER_OUT {
+        out.push(msg);
     }
 }
 
@@ -1606,5 +1700,158 @@ mod tests {
             "prior holder must receive ObjectGone"
         );
         assert!(shard.take_out(far_c).is_empty());
+    }
+
+    #[test]
+    fn disconnect_reconnect_under_teleport_none_cannot_teleport() {
+        let cfg = Config {
+            cell_size: 100.0,
+            radius: 1,
+            teleport: TeleportPolicy::None,
+            bounds_min: [-10_000.0; 3],
+            bounds_max: [10_000.0; 3],
+            ..Config::default()
+        };
+        let mut shard = Shard::new(cfg, 7);
+        let sid1 = shard
+            .hello(
+                &make_hello("w"),
+                Claims {
+                    player: "alice".into(),
+                    ..Claims::default()
+                },
+            )
+            .unwrap();
+        let start = AvatarState::from_world(100.0, [0.0, 0.0, 0.0], [0.0; 3], 0.0);
+        shard
+            .receive(
+                sid1,
+                &ClientMsg::Propose(Propose {
+                    seq: 1,
+                    base: 0,
+                    ack_tick: 0,
+                    ack_bits: 0,
+                    teleport: false,
+                    state: start,
+                    sections: Vec::new(),
+                })
+                .to_bytes(),
+            )
+            .unwrap();
+        shard.disconnect(sid1);
+
+        // Reconnect with `resume: None` and try to jump 5000m away.
+        let sid2 = shard
+            .hello(
+                &make_hello("w"),
+                Claims {
+                    player: "alice".into(),
+                    ..Claims::default()
+                },
+            )
+            .unwrap();
+        let _ = shard.take_out(sid2);
+        let far = AvatarState::from_world(100.0, [5000.0, 0.0, 0.0], [0.0; 3], 0.0);
+        shard
+            .receive(
+                sid2,
+                &ClientMsg::Propose(Propose {
+                    seq: 1,
+                    base: 0,
+                    ack_tick: 0,
+                    ack_bits: 0,
+                    teleport: false,
+                    state: far,
+                    sections: Vec::new(),
+                })
+                .to_bytes(),
+            )
+            .unwrap();
+        assert_eq!(
+            shard.stats.rejected, 1,
+            "teleport across reconnect must be rejected"
+        );
+        let msgs: Vec<ServerMsg> = shard
+            .take_out(sid2)
+            .into_iter()
+            .map(|b| ServerMsg::decode(&b).unwrap())
+            .collect();
+        assert!(
+            msgs.iter().any(|m| matches!(m, ServerMsg::Correct { .. })),
+            "rejected jump must emit Correct: {msgs:?}"
+        );
+    }
+
+    #[test]
+    fn extreme_cells_and_ping_flood_do_not_overflow_or_unboundedly_queue() {
+        assert!(!near([i32::MAX, 0, 0], [i32::MIN, 0, 0], 1));
+        assert!(near(
+            [i32::MAX, 0, i32::MIN],
+            [i32::MAX - 1, 0, i32::MIN + 1],
+            1
+        ));
+
+        let cfg = Config {
+            cell_size: 1.0,
+            radius: 2,
+            bounds_min: [f64::NEG_INFINITY; 3],
+            bounds_max: [f64::INFINITY; 3],
+            ..Config::default()
+        };
+        let mut shard = Shard::new(cfg, 99);
+        let sid = shard
+            .hello(
+                &make_hello("w"),
+                Claims {
+                    player: "edge".into(),
+                    ..Claims::default()
+                },
+            )
+            .unwrap();
+        let _ = shard.take_out(sid);
+
+        // Place avatar at i32::MAX cell and step + deliver event: must not overflow.
+        let mut st = AvatarState::from_world(1.0, [0.0, 0.0, 0.0], [0.0; 3], 0.0);
+        st.cell = [i32::MAX, 0, i32::MIN];
+        shard
+            .receive(
+                sid,
+                &ClientMsg::Propose(Propose {
+                    seq: 1,
+                    base: 0,
+                    ack_tick: 0,
+                    ack_bits: 0,
+                    teleport: false,
+                    state: st,
+                    sections: Vec::new(),
+                })
+                .to_bytes(),
+            )
+            .unwrap();
+        shard.step();
+        shard
+            .receive(
+                sid,
+                &ClientMsg::Event {
+                    channel: 0,
+                    data: vec![1],
+                }
+                .to_bytes(),
+            )
+            .unwrap();
+        let _ = shard.take_out(sid);
+
+        // Flood 1000 pings in one tick: rate-limited to PINGS_PER_SECOND (4).
+        for i in 0..1000u32 {
+            shard
+                .receive(sid, &ClientMsg::Ping { time: i }.to_bytes())
+                .unwrap();
+        }
+        let pongs = shard.take_out(sid);
+        assert!(
+            pongs.len() <= PINGS_PER_SECOND as usize,
+            "ping flood must be rate-limited, got {}",
+            pongs.len()
+        );
     }
 }
