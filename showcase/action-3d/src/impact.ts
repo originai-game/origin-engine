@@ -1,124 +1,130 @@
-// What a blow feels like: the hit stop that holds the world on contact, the
-// camera's kick, blood and sparks where the steel met, the body's flash, the
-// sound of it. Heavier blows hold longer and shake harder; a killing blow
-// holds longest. Blows on crates and barrels knock them over.
-import { og, defineSystem, type Entity, type World } from "@origingame/engine";
-import { play } from "./sfx.ts";
-import { Fight, Revenant, Splint, Struck } from "./state.ts";
-import { must } from "./util.ts";
+import { defineSystem, og, type Entity, type World } from "@origingame/engine";
+import { triggerRagdoll } from "./arena.ts";
+import { Arena, DamageDealt, FOE_TUNING, HERO_TUNING, Hero, Opponent } from "./state.ts";
 
-const FX = { flesh: "impact-flesh", sparks: "impact", slash: "slash", wood: "impact-wood", dust: "dust" } as const;
-
-function fx(world: World, id: string, position: { x: number; y: number; z: number }, scale = 1): void {
-  must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, `base/vfx/cinematic-realism/${id}`)), position, scale }));
+function spawnImpactVfx(world: World, assetId: string, x: number, y: number, z: number): void {
+  const vfx = og.load.vfx(world, assetId);
+  if (vfx.ok) {
+    og.vfx.spawn(world, { asset: vfx.value, position: { x, y, z }, scale: 1.0, seed: world.tick });
+  }
 }
 
-/** The blow's weight: 0 light, 1 the backslash, 2 the charged slash, 3 a killing blow. */
-function weight(world: World, move: Entity, health: number): number {
-  if (health <= 0) return 3;
-  if (move === world.find("move/charged")) return 2;
-  if (move === world.find("move/backslash")) return 1;
-  return 0;
-}
+export const CombatImpact = defineSystem(
+  "CombatImpact",
+  {
+    reads: [og.HitEvent, og.Damaged, og.Died],
+    writes: [DamageDealt],
+    access: {
+      read: [og.Transform, og.AttackMove, og.Hurt],
+      write: [Hero, Opponent, og.Health, og.CharacterController, og.Ragdoll, og.Transform, og.Vfx, og.PointLight, og.HitVolume],
+      resourcesWrite: [Arena, og.Camera],
+    },
+    after: ["og.combat", "HeroCombat", "OpponentAI"],
+    state: "session",
+    value: "playing",
+  },
+  (_q, time, world) => {
+    const arenaRes = world.resource(Arena);
+    if (!arenaRes.ok) return;
+    const arena = arenaRes.value;
+    const knight = world.find("knight");
 
-export const Impact = defineSystem("Impact", {
-  reads: [og.HitEvent, og.Damaged, og.Hurt, og.Attack, og.Fractured, og.Destructible, og.Chunk, Revenant, og.Time],
-  writes: [og.Transform, og.Vfx, og.Model, og.AudioEvent, og.RigidBody, og.Velocity, Fight, Struck, Splint],
-  after: ["og.combat", "Revenants"],
-  state: "session",
-  value: "playing",
-}, (_q, time, world) => {
-  const fight = must(world.resource(Fight));
-  const knight = world.find("knight");
+    // 1. Resolve player swings that landed through og.combat (og.Damaged).
+    for (const dmg of world.events(og.Damaged)) {
+      if (dmg.target === knight) continue;
+      const oppRes = world.get(dmg.target, Opponent);
+      if (!oppRes.ok) continue;
 
-  // A blow that met the knight inside his i-frames (a roll's, or the moments after a blow) deals nothing.
-  const guard = knight === null ? 0 : must(world.get(knight, og.Hurt)).invulnerableUntil;
-  for (const hit of world.events(og.HitEvent)) {
-    // og.play reports a target once a swing of a blade, however many ticks the blade sweeps through it.
-    const last = world.get(hit.target, Struck);
-    if (last.ok && last.value.volume === hit.volume && last.value.swing === hit.swing + 1) fight.dups += 1;
-    if (last.ok) must(world.set(hit.target, Struck, { volume: hit.volume, swing: hit.swing + 1 }));
-    else must(world.insert(hit.target, Struck, { volume: hit.volume, swing: hit.swing + 1 }));
-    if (hit.target === knight && hit.hurt !== 0 && time.tick < fight.guardUntil) fight.shrugged += 1;
-  }
-  fight.guardUntil = guard;
+      const heavy = dmg.amount >= 35;
+      const opp = { ...oppRes.value };
+      const staggerGain = heavy ? 55 : 28;
+      opp.stagger = Math.min(opp.maxStagger, opp.stagger + staggerGain);
+      if (opp.stagger >= opp.maxStagger && opp.aiState !== "stagger" && !opp.dead) {
+        opp.aiState = "stagger";
+        opp.stateTicks = FOE_TUNING.staggerTicks;
+      }
+      world.set(dmg.target, Opponent, opp);
 
-  // Steel on wood: a crate splits where the blade met it (a charged slash harder), a barrel is knocked away.
-  for (const hit of world.events(og.HitEvent)) {
-    if (hit.hurt !== 0) continue;
-    const owner = world.get(hit.target, og.Chunk);
-    const prop = owner.ok ? owner.value.destructible : hit.target;
-    if (world.has(prop, og.Destructible)) {
-      // Its chunks are targets of their own: one blow a swing, wherever the blade meets it.
-      const last = world.get(prop, Splint);
-      if (last.ok && last.value.volume === hit.volume && last.value.swing === hit.swing + 1) continue;
-      if (last.ok) must(world.set(prop, Splint, { volume: hit.volume, swing: hit.swing + 1 }));
-      else must(world.insert(prop, Splint, { volume: hit.volume, swing: hit.swing + 1 }));
-      const heavy = knight !== null && must(world.get(knight, og.Attack)).move === world.find("move/charged");
-      must(og.destruction.damage(world, prop, { point: hit.point, radius: 0.6, innerRadius: 0.3, amount: heavy ? 9000 : 2500, impulse: { x: -hit.normal.x * 140, y: 60, z: -hit.normal.z * 140 } }));
-    } else if (world.has(hit.target, og.RigidBody)) {
-      must(og.physics.applyImpulse(world, hit.target, { x: -hit.normal.x * 160, y: 40, z: -hit.normal.z * 160 }, hit.point));
-    } else continue;
-    fx(world, FX.wood, hit.point, 0.8);
-    og.time.hitStop(world, 3);
-    og.camera.shake(world, 0.2);
-    fight.propHits += 1;
-  }
+      if (knight !== null) {
+        const hRes = world.get(knight, Hero);
+        if (hRes.ok) {
+          world.set(knight, Hero, {
+            ...hRes.value,
+            combo: hRes.value.combo + 1,
+            comboTimer: HERO_TUNING.comboWindow,
+          });
+        }
+      }
 
-  for (const f of world.events(og.Fractured)) {
-    if (f.chunks === 0) continue;
-    fight.chunks += f.chunks;
-    og.assert.reachable("a crate splits");
-  }
+      arena.lastDamage = dmg.amount;
+      world.emit(DamageDealt, { target: dmg.target, amount: dmg.amount, heavy, parried: false });
+      og.time.hitStop(world, heavy ? 5 : 3);
+      og.camera.shake(world, heavy ? 0.45 : 0.22);
 
-  for (const d of world.events(og.Damaged)) {
-    if (d.target === knight) {
-      // The knight is struck: a hard stop, a heavy shake, his own flash, the clang and the grunt.
-      must(og.time.hitStop(world, 7));
-      og.camera.shake(world, 0.55);
-      fx(world, FX.sparks, d.point, 0.9);
-      // The flash mixes towards an unlit colour: on dark armour a little goes far, so the body keeps its form.
-      must(og.tween.flash(world, { entity: d.target, color: { r: 0.7, g: 0.12, b: 0.06 }, amount: 0.045, duration: 0.12 }));
-      play(world, d.target, "hurt");
-      fight.playerHits += 1;
-      if (fight.firstStruck === 0) fight.firstStruck = time.tick;
-      fight.hitStops += 1;
-      continue;
+      const pos = world.get(dmg.target, og.Transform);
+      if (pos.ok) spawnImpactVfx(world, "base/vfx/cinematic-realism/impact", pos.value.position.x, pos.value.position.y + 1.15, pos.value.position.z);
+      const hitSfx = og.load.sound(world, heavy ? "base/sounds/hit-heavy" : "base/sounds/hit-flesh");
+      if (hitSfx.ok) og.audio.playFeedback(world, hitSfx.value, { volume: 0.95 });
     }
-    if (!world.has(d.target, Revenant)) continue;
-    const w = weight(world, d.move, d.health);
-    const stop = [5, 6, 11, 16][w]!;
-    const shake = [0.32, 0.4, 0.62, 0.8][w]!;
-    must(og.time.hitStop(world, stop));
-    og.camera.shake(world, shake);
-    fx(world, FX.flesh, d.point, w >= 2 ? 1.5 : 1.1);
-    fx(world, FX.sparks, d.point, w >= 2 ? 0.9 : 0.6);
-    if (w >= 2) fx(world, FX.slash, d.point, 1.2);
-    must(og.tween.flash(world, { entity: d.target, color: { r: 1, g: 0.55, b: 0.3 }, amount: w >= 2 ? 0.07 : 0.045, duration: 0.1 }));
-    play(world, d.target, "growl");
-    // The hit itself: flesh for the lights, the crunch for the heavy and the kill.
-    for (const sound of w >= 2 ? ["hit-heavy", "hit-flesh"] : ["hit-flesh"]) {
-      const ev = world.find(`impact/${sound}`)!;
-      must(world.set(ev, og.Transform, { position: d.point }));
-      must(world.set(ev, og.AudioEvent, { trigger: true }));
-    }
-    fight.hits += 1;
-    if (w >= 2) fight.heavyHits += 1;
-    if (fight.firstHit === 0) fight.firstHit = time.tick;
-    if (w === 2 && fight.firstHeavy === 0) fight.firstHeavy = time.tick;
-    if (w === 3 && fight.firstKill === 0) fight.firstKill = time.tick;
-    fight.hitStops += 1;
-    og.assert.reachable("the knight's blade lands");
-  }
-});
 
-/** The impact sounds, heard where each blow lands. */
-export function buildImpacts(world: World): void {
-  for (const [name, volume] of [["hit-flesh", 1], ["hit-heavy", 1.2]] as const) {
-    const e = must(world.spawn({ name: `impact/${name}` }));
-    must(world.insert(e, og.AudioEvent, {
-      sounds: [must(og.load.sound(world, `base/sounds/${name}`))],
-      volume, pitchJitter: 1.5, volumeJitter: 1, maxVoices: 4, spatial: true, refDistance: 3, maxDistance: 40,
-    }));
-  }
-}
+    // 2. Resolve revenant axe hits against the knight (checking dodge i-frames & parry window).
+    for (const hit of world.events(og.HitEvent)) {
+      if (knight === null || hit.target !== knight) continue;
+      const hRes = world.get(knight, Hero);
+      const hurtRes = world.get(knight, og.Hurt);
+      const hpRes = world.get(knight, og.Health);
+      if (!hRes.ok || !hurtRes.ok || !hpRes.ok || hpRes.value.dead) continue;
+
+      // Dodge-roll invulnerability avoids damage cleanly.
+      if (time.tick < hurtRes.value.invulnerableUntil) continue;
+
+      // Active parry staggers the attacker and emits a parried DamageDealt event.
+      if (hRes.value.parryTicks > 0) {
+        const oppRes = world.get(hit.owner, Opponent);
+        if (oppRes.ok) {
+          world.set(hit.owner, Opponent, {
+            ...oppRes.value,
+            aiState: "stagger",
+            stateTicks: FOE_TUNING.staggerTicks,
+            stagger: oppRes.value.maxStagger,
+          });
+        }
+        arena.parries += 1;
+        world.emit(DamageDealt, { target: hit.owner, amount: 0, heavy: false, parried: true });
+        og.time.hitStop(world, 6);
+        og.camera.shake(world, 0.35);
+        spawnImpactVfx(world, "base/vfx/cinematic-realism/impact", hit.point.x, hit.point.y, hit.point.z);
+        const parrySfx = og.load.sound(world, "base/sounds/hit-armor");
+        if (parrySfx.ok) og.audio.playFeedback(world, parrySfx.value, { volume: 1 });
+        continue;
+      }
+
+      const nextHp = Math.max(0, hpRes.value.value - FOE_TUNING.damage);
+      world.set(knight, og.Health, { value: nextHp, dead: nextHp <= 0 });
+      world.set(knight, Hero, { ...hRes.value, flinchTicks: 16, hurtFlash: 0.35, combo: 0, comboTimer: 0 });
+      og.camera.shake(world, 0.3);
+      if (nextHp <= 0) {
+        arena.defeat = true;
+        triggerRagdoll(world, knight, { x: hit.normal.x * 160, y: 60, z: hit.normal.z * 160 });
+      }
+    }
+
+    // 3. Resolve deaths (ragdoll + victory check).
+    for (const died of world.events(og.Died)) {
+      if (died.entity === knight) {
+        arena.defeat = true;
+        triggerRagdoll(world, knight, { x: 0, y: 40, z: 120 });
+        continue;
+      }
+      const oppRes = world.get(died.entity, Opponent);
+      if (!oppRes.ok || oppRes.value.dead) continue;
+      world.set(died.entity, Opponent, { ...oppRes.value, dead: true, aiState: "dead" });
+      if (oppRes.value.telegraphLight !== 0) world.set(oppRes.value.telegraphLight, og.PointLight, { intensity: 0 });
+      triggerRagdoll(world, died.entity, { x: 0, y: 90, z: -180 });
+      arena.foesAlive = Math.max(0, arena.foesAlive - 1);
+      if (arena.foesAlive === 0) arena.victory = true;
+      const deathSfx = og.load.sound(world, "base/sounds/revenant-death");
+      if (deathSfx.ok) og.audio.playFeedback(world, deathSfx.value, { volume: 0.95 });
+    }
+  },
+);

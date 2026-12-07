@@ -1,3 +1,0 @@
-import { file } from "@origingame/engine/author";
-
-export default file.import({ kind: "texture", source: "assets/ui/fx/ray.png", usage: "linear" });

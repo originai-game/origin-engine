@@ -14,5 +14,5 @@
     "noEmit": true,
     "jsx": "preserve"
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "assets/ui/**/*.tsx", "tests/**/*.ts", ".og/types/**/*.d.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", ".og/types/**/*.d.ts"]
 }

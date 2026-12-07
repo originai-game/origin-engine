@@ -1,0 +1,22 @@
+{
+  "files": [
+    {
+      "path": "assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf",
+      "sha256": "671bc639ada5e97c376490f374d49b1abe5409ecd1a80ab2881601593812bf3f",
+      "size": 2434928,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/NotoSans-Latin.ttf",
+      "sha256": "91bd512f081c1f8fdd094cc5d3ce5379d6588d663cd93056f5c209adbc3d2f41",
+      "size": 125928,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/latin/en.hyph",
+      "sha256": "be2bcb386cb777a191813f68b995d0c22fbf30783ac52a0ad2489c8ebd7fd354",
+      "size": 26947,
+      "visibility": "public"
+    }
+  ]
+}

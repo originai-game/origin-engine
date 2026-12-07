@@ -483,7 +483,7 @@ const PACKS: Record<string, Pack> = {
   "cartoon": {
     description: "Flat cartoon effects: clean shapes in two to four flat tones with a 2 px dark warm contour, drawn smooth.",
     looks: ["cartoon"],
-    style: { outline: "outside", outlineColor: "#3a2416", line: 2, innerLine: 1 },
+    style: { outline: "outside", outlineColor: "$lookOutline", line: 2, innerLine: 1 },
   },
 };
 

@@ -1,0 +1,11 @@
+cooked/
+dist/
+og-out/
+.og/
+node_modules/
+
+# og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
+/assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf
+/assets/fonts/latin/NotoSans-Latin.ttf
+/assets/fonts/latin/en.hyph
+# og-assets end

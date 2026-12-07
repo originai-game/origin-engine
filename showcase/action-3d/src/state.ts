@@ -1,110 +1,108 @@
-// The fight's record and each revenant's state: what the systems share, what
-// the playtests read as facts, and what the revenants' behaviour checks
-// (`Revenant.ready`, `Revenant.striking`).
-import { Entity, bool, defineComponent, defineResource, f32, u32 } from "@origingame/engine";
+import { bool, defineComponent, defineEvent, defineResource, Entity, f32, math, str, u32, type Quaternion, type Vector3 } from "@origingame/engine";
 
-/** The knight's moment-to-moment state and the fight's tallies. */
-export const Fight = defineResource("Fight", {
-  /** The `duel` command: the knight fights on his own (screens, the attract demo). */
-  autopilot: bool(false),
-  /** Ticks the autopilot waits before its next combo. */
-  autoWait: u32(),
-  // The knight.
-  rollTicks: u32(),
-  rollX: f32(),
-  rollZ: f32(),
-  flinchTicks: u32(),
+/** Collision layers for the courtyard arena. */
+export const LAYER_WORLD = 1;
+export const LAYER_BODIES = 2;
+export const LAYER_RAGDOLLS = 4;
+
+/** Tuned hero combat parameters. */
+export const HERO_TUNING = {
+  health: 150,
+  stamina: 100,
+  staminaRegen: 22,
+  dodgeCost: 24,
+  parryCost: 14,
+  runSpeed: 5.2,
+  rollSpeed: 7.8,
+  rollTicks: 34,
+  iframeTicks: 24,
+  parryTicks: 18,
+  parryCooldownTicks: 28,
+  comboWindow: 3.5,
+} as const;
+
+/** Frame data for the knight's 3-hit melee combo (60 Hz ticks). */
+export const MOVES = {
+  slash: { startup: 17, active: 11, recovery: 16, damage: 24, volumes: 1, cancelOpen: 30, cancelClose: 44 },
+  backslash: { startup: 21, active: 12, recovery: 18, damage: 30, volumes: 1, cancelOpen: 35, cancelClose: 51 },
+  heavy: { startup: 42, active: 11, recovery: 24, damage: 48, volumes: 1, cancelOpen: 58, cancelClose: 77 },
+} as const;
+
+/** Revenant AI tuning. */
+export const FOE_TUNING = {
+  health: 120,
+  maxStagger: 100,
+  walkSpeed: 2.6,
+  attackRange: 2.35,
+  telegraphTicks: 34,
+  attackTicks: 24,
+  recoverTicks: 32,
+  staggerTicks: 75,
+  damage: 18,
+} as const;
+
+/** Hero simulation state (read directly by HUD via useRecord). */
+export const Hero = defineComponent("Hero", {
+  stamina: f32(HERO_TUNING.stamina),
+  maxStamina: f32(HERO_TUNING.stamina),
+  combo: u32(0),
+  comboTimer: f32(0),
+  rollTicks: u32(0),
+  rollX: f32(0),
+  rollZ: f32(-1),
+  parryTicks: u32(0),
+  parryCooldown: u32(0),
+  flinchTicks: u32(0),
   facing: f32(Math.PI),
-  lastSwing: u32(),
-  lastPhase: u32(),
-  /** Seconds of red on the screen after the knight is hit. */
-  hurtFlash: f32(),
-  // Tallies.
-  swings: u32(),
-  hits: u32(),
-  heavyHits: u32(),
-  kills: u32(),
-  propHits: u32(),
-  playerHits: u32(),
-  dodges: u32(),
-  roars: u32(),
-  strikes: u32(),
-  /** Revenants that walked the navmesh to within striking reach of the knight. */
-  reached: u32(),
-  /** Bodies whose ragdoll came to rest. */
-  settled: u32(),
-  /** The highest a settled body's hips lie, cm: a body at rest lies on the cobbles. */
-  restHeight: u32(),
-  steps: u32(),
-  hitStops: u32(),
-  /** The ticks of the fight's first moments (0: not yet): what the screens' capture times are read from. */
-  firstHit: u32(),
-  firstHeavy: u32(),
-  firstKill: u32(),
-  firstStruck: u32(),
-  firstDodge: u32(),
-  // The combo: the moves started, two bits each from the low end (1 slash, 2 backslash, 3 charged).
-  seq: u32(),
-  starts: u32(),
-  /** Roll presses while the swing could not be cut. */
-  refused: u32(),
-  /** Rolls og.abilities.use refused: no charge, locked, or too little stamina. */
-  spent: u32(),
-  /** Blows that met the knight's body and dealt nothing (his i-frames). */
-  shrugged: u32(),
-  /** The knight's og.Hurt.invulnerableUntil as the last tick left it. */
-  guardUntil: u32(),
-  /** A target struck twice by one swing of one blade: og.play reports each once, so 0. */
-  dups: u32(),
-  /** The knight's footfall markers, and those of the clip that weighed most. */
-  markers: u32(),
-  dominantSteps: u32(),
-  /** The chunks broken crates fell into. */
-  chunks: u32(),
-  /** What the knight used (og.Interacted). */
-  used: u32(),
-  /** The scene the `drill` command set (0 the full yard). */
-  drill: u32(),
-  /** The bleed's og.Status on the knight once og.abilities has merged it (0: none), and whether a new stack waits to be found. */
-  bleedStatus: Entity(),
-  bleedScan: bool(),
+  lastSwing: u32(0),
+  hurtFlash: f32(0),
 });
 
-/** The last swing that struck it, by blade: a target struck twice in one swing is a duplicate. */
-export const Struck = defineComponent("Struck", {
-  volume: Entity(),
-  /** The swing plus one (0: never struck). */
-  swing: u32(),
-});
-
-/** The last swing that met a breakable prop (or any of its chunks): a blow splits it once a swing. */
-export const Splint = defineComponent("Splint", {
-  volume: Entity(),
-  swing: u32(),
-});
-
-/** A revenant's state beside its og.AiAgent, og.NavAgent and og.Attack. */
-export const Revenant = defineComponent("Revenant", {
-  /** Off cooldown: the behaviour may strike. */
-  ready: bool(true),
-  /** A strike is playing: the behaviour waits for it to end. */
-  striking: bool(false),
-  cooldown: u32(),
-  /** The graph's action and the ticks it holds. */
-  action: u32(),
-  actionTicks: u32(),
-  /** A blow's push, m/s, and the ticks it lasts. */
-  knockX: f32(),
-  knockZ: f32(),
-  knockTicks: u32(),
-  /** Which of its two moves it plays next. */
-  strikes: u32(),
-  reached: bool(false),
+/** Opponent combat AI state (read directly by BossBar via useRecord). */
+export const Opponent = defineComponent("Opponent", {
+  aiState: str(16, "engage"),
+  stateTicks: u32(0),
+  cooldownTicks: u32(36),
+  stagger: f32(0),
+  maxStagger: f32(FOE_TUNING.maxStagger),
+  facing: f32(0),
   dead: bool(false),
-  /** Ticks its hips have lain still, once dead. */
-  still: u32(),
-  settled: bool(false),
-  hipsX: f32(),
-  hipsY: f32(),
-  hipsZ: f32(),
+  telegraphLight: Entity(),
 });
+
+/** Arena match state (read directly by HUD via useResource). */
+export const Arena = defineResource("Arena", {
+  foesAlive: u32(1),
+  foesTotal: u32(1),
+  victory: bool(false),
+  defeat: bool(false),
+  lastDamage: f32(0),
+  parries: u32(0),
+});
+
+/** Emitted whenever a melee strike or parry resolves. */
+export const DamageDealt = defineEvent("DamageDealt", {
+  target: Entity(),
+  amount: f32(),
+  heavy: bool(),
+  parried: bool(),
+});
+
+export function flatDistance(a: Vector3, b: Vector3): number {
+  return math.sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
+}
+
+export function headingOf(dx: number, dz: number): number {
+  return math.atan2(dx, dz);
+}
+
+export function shortestTurn(from: number, to: number): number {
+  let d = (to - from) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+export function yawQuaternion(angle: number): Quaternion {
+  return { x: 0, y: math.sin(angle * 0.5), z: 0, w: math.cos(angle * 0.5) };
+}
