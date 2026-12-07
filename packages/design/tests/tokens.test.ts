@@ -62,7 +62,7 @@ test("every text pair reads 4.5:1 and every focus pair 3:1", () => {
   expect(low).toEqual([]);
 });
 
-const BANNED_ALIAS_PREFIXES = ["surface", "glass", "plate", "raised", "rim", "entry", "hud-accent", "select-"] as const;
+const BANNED_ALIAS_PREFIXES = ["surface", "glass", "plate", "raised", "rim", "entry", "select-"] as const;
 const BANNED_ALIAS_NAMES = new Set([
   "veil",
   "knob-on",
@@ -103,11 +103,13 @@ test("color palette has no historical surface/glass/plate aliases or unintended 
   }
 
   // No unintended duplicate values outside intentionally independent cross-tone `stage-*`,
+  // `hud-accent*` (independent `palette.hud` seed that falls back to `accent` by default),
   // `icon-*` icon palette, `fx-*` emitted lights, rarity semantic roles, and paired `*-fg` inks.
   const byValue = new Map<string, string[]>();
   for (const k of keys) {
     if (
       k.startsWith("stage-") ||
+      k.startsWith("hud-accent") ||
       k.startsWith("icon-") ||
       k.startsWith("fx-") ||
       k.endsWith("-fg") ||

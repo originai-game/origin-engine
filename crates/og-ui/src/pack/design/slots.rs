@@ -24,7 +24,7 @@ mod tools;
 mod world;
 
 /// The slots, by area.
-pub const SLOTS: &[&[(&str, &str, &str)]] = &[
+pub const SLOTS: &[&[(&str, &str)]] = &[
     grammar::SLOTS,
     controls::SLOTS,
     surfaces::SLOTS,

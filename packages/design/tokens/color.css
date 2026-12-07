@@ -87,7 +87,11 @@
   --color-scrim-heavy: rgb(6 6 9 / 0.78);
   /* Game resource & award roles */
   --color-health: #d1343c;
+  --color-health-hi: #f2555d;
+  --color-health-lo: #9f1b24;
   --color-mana: #1e64c8;
+  --color-mana-hi: #4b8ff2;
+  --color-mana-lo: #124494;
   --color-xp: #b77bf2;
   --color-gold: #f0c45e;
   --color-gold-fg: #1d1302;
@@ -109,6 +113,13 @@
   --color-bronze-surface: rgb(240 163 107 / 0.18);
   --color-bronze-border: rgb(240 163 107 / 0.40);
   --color-hud: rgb(14 14 18 / 0.84);
+  --color-hud-accent: #f2c24f;
+  --color-hud-accent-fg: #231402;
+  --color-hud-accent-hi: #ffe08a;
+  --color-hud-accent-lo: #d99b26;
+  --color-hud-accent-ink: #f7d27a;
+  --color-hud-accent-surface: rgb(242 194 79 / 0.18);
+  --color-hud-accent-border: rgb(242 194 79 / 0.45);
   --color-track: #0d0d10;
   --color-tile: #09090c;
   --color-tile-pressed: #060608;

@@ -1,6 +1,18 @@
 {
-  "about": "Tactical machined plate: crisp dark-steel rim and subtle bevel shade, zero cartoon sticker halo.",
+  "about": "Machined plate: crisp rimmed raster icon sheet with recessed inner fill, zero cartoon sticker halo.",
   "set": "@styles/shared/icons/game.ts",
+  "sheet": {
+    "src": "@styles/shared/plate-icons.png",
+    "columns": 8,
+    "rows": 4,
+    "pictures": false,
+    "names": [
+      "heart", "star", "coin", "lock", "pause", "gear", "sword", "shield",
+      "potion", "gem", "key", "map", "bolt", "clock", "trophy", "home",
+      "plus", "close", "check", "play", "back", "bag", "bomb", "crown",
+      "flag", "apple", "leaf", "fire", "drop", "skull", "music", "person"
+    ]
+  },
   "colors": {
     "icon-outline": "#0c1118cc",
     "icon-shadow": "#00000038",

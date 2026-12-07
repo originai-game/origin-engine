@@ -10,15 +10,16 @@ use serde_json::json;
 
 /// Surface grammar slots whose box corners follow the `shape` dimension.
 const PANEL_CORNER_SLOTS: [&str; 1] = ["Surface.window"];
-const BOX_CORNER_SLOTS: [&str; 6] = [
+const BOX_CORNER_SLOTS: [&str; 7] = [
     "Surface.plate",
     "Surface.well",
     "Surface.slot",
     "Surface.face",
+    "Surface.control",
     "Surface.key",
     "Surface.tag",
 ];
-const CAPSULE_TRACK_SLOTS: [&str; 2] = ["Surface.track", "Surface.fill"];
+const CAPSULE_TRACK_SLOTS: [&str; 3] = ["Surface.track", "Surface.meter", "Surface.fill"];
 
 fn default_variants() -> Map<String, Value> {
     crate::pack::PackBlob::default_cached()
@@ -382,6 +383,9 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         if let Some(set) = i.get("set") {
             pack.insert("iconSet".into(), set.clone());
         }
+        if let Some(sheet) = i.get("sheet") {
+            pack.insert("iconSheet".into(), sheet.clone());
+        }
         if let Some(Value::Object(cs)) = i.get("colors") {
             for (k, v) in cs {
                 let v = v.as_str().unwrap_or_default();
@@ -412,10 +416,31 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         }
     }
 
-    // 8. Effects dimension (text glow & elevation shadow personality, by tone)
+    // 8. Effects dimension (particle/effect textures, text glow & elevation shadow personality, by tone)
     // Surface presets that declared their own shadow tokens take precedence
     // over the generic effects shadow fallback.
     if let Some(ef) = &effects {
+        if let Some(textures) = ef.get("textures").and_then(Value::as_array) {
+            let mut fx_images = Map::new();
+            for (idx, tex) in textures.iter().enumerate() {
+                let Some(src) = tex.as_str() else {
+                    continue;
+                };
+                let entry = json!({ "src": src, "slice": 0, "tint": true });
+                fx_images.insert(format!("fx-preset-{idx}"), entry.clone());
+                if idx == 0 {
+                    fx_images.insert("fx-primary".into(), entry.clone());
+                } else if idx == 1 {
+                    fx_images.insert("fx-secondary".into(), entry);
+                }
+            }
+            if !fx_images.is_empty() {
+                deep(
+                    pack.entry("images").or_insert(json!({})),
+                    &Value::Object(fx_images),
+                );
+            }
+        }
         let is_pixel = ef.get("pixel").and_then(Value::as_bool).unwrap_or(false);
         let accent = palette
             .get("accent")

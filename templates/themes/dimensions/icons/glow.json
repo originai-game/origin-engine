@@ -1,6 +1,18 @@
 {
-  "about": "Sleek luminous: dark-ground precision edge with subtle specular sheen.",
+  "about": "Sleek luminous: glowing halo raster icon sheet over dark-ground precision edges.",
   "set": "@styles/shared/icons/game.ts",
+  "sheet": {
+    "src": "@styles/shared/glow-icons.png",
+    "columns": 8,
+    "rows": 4,
+    "pictures": false,
+    "names": [
+      "heart", "star", "coin", "lock", "pause", "gear", "sword", "shield",
+      "potion", "gem", "key", "map", "bolt", "clock", "trophy", "home",
+      "plus", "close", "check", "play", "back", "bag", "bomb", "crown",
+      "flag", "apple", "leaf", "fire", "drop", "skull", "music", "person"
+    ]
+  },
   "colors": {
     "icon-outline": "bg",
     "icon-shadow": "#00000045",
