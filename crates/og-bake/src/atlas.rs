@@ -244,16 +244,26 @@ pub fn repack(
         };
         for i in 0..a.mesh_count as usize {
             let m = &*a.meshes.add(i);
+            let verts = if m.vertex_count == 0 || m.vertex_array.is_null() {
+                &[]
+            } else {
+                std::slice::from_raw_parts(m.vertex_array, m.vertex_count as usize)
+            };
+            let indices = if m.index_count == 0 || m.index_array.is_null() {
+                &[]
+            } else {
+                std::slice::from_raw_parts(m.index_array, m.index_count as usize)
+            };
             out.meshes.push(AtlasMesh {
-                vertices: std::slice::from_raw_parts(m.vertex_array, m.vertex_count as usize)
+                vertices: verts
                     .iter()
                     .map(|v| AtlasVertex {
                         xref: v.xref,
-                        page: v.atlas_index as u32,
+                        page: v.atlas_index.max(0) as u32,
                         uv: v.uv,
                     })
                     .collect(),
-                indices: std::slice::from_raw_parts(m.index_array, m.index_count as usize).to_vec(),
+                indices: indices.to_vec(),
             });
         }
         xatlasDestroy(atlas);
@@ -354,8 +364,16 @@ fn generate(
         };
         for mi in 0..a.mesh_count as usize {
             let m = &*a.meshes.add(mi);
-            let verts = std::slice::from_raw_parts(m.vertex_array, m.vertex_count as usize);
-            let indices = std::slice::from_raw_parts(m.index_array, m.index_count as usize);
+            let verts = if m.vertex_count == 0 || m.vertex_array.is_null() {
+                &[]
+            } else {
+                std::slice::from_raw_parts(m.vertex_array, m.vertex_count as usize)
+            };
+            let indices = if m.index_count == 0 || m.index_array.is_null() {
+                &[]
+            } else {
+                std::slice::from_raw_parts(m.index_array, m.index_count as usize)
+            };
             out.meshes.push(AtlasMesh {
                 vertices: verts
                     .iter()

@@ -443,8 +443,12 @@ fn estimate_texel_size(positions: &[Vec3], charts: &[u32], w: usize, h: usize) -
 /// by ring, `rings` times; the filled ones keep alpha 1, the dilated ones
 /// get 0.5 (still lit, never traced).
 pub fn dilate(page: &mut [[f32; 4]], w: usize, h: usize, rings: u32) {
+    if rings == 0 || page.is_empty() {
+        return;
+    }
+    let mut src = vec![[0.0f32; 4]; page.len()];
     for _ in 0..rings {
-        let src = page.to_vec();
+        src.copy_from_slice(page);
         let mut grew = false;
         for y in 0..h {
             for x in 0..w {

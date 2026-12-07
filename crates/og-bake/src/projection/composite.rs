@@ -281,7 +281,7 @@ pub fn color_correct(
     (0..n)
         .map(|i| {
             let f = if m.geometry[i] != 0 {
-                (-to_known[i] / falloff).exp()
+                og_core::math::exp(-to_known[i] / falloff)
             } else {
                 0.0
             };

@@ -105,8 +105,12 @@ impl<'a> Tracer<'a> {
         let mut triangles = Vec::new();
         let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
         for (mi, m) in scene.meshes.iter().enumerate() {
+            let n_pos = m.positions.len();
             for t in m.indices.as_chunks::<3>().0 {
                 let [a, b, c] = [t[0], t[1], t[2]];
+                if (a as usize) >= n_pos || (b as usize) >= n_pos || (c as usize) >= n_pos {
+                    continue;
+                }
                 let p = [a, b, c].map(|i| m.positions[i as usize]);
                 for q in p {
                     min = min.min(q);
@@ -214,8 +218,13 @@ impl<'a> Tracer<'a> {
     fn surface(&self, h: &Hit, dir: Vec3) -> SurfacePoint {
         let (mi, [a, b, c]) = self.triangles[h.triangle as usize];
         let m = &self.scene.meshes[mi as usize];
-        let mat =
-            &self.scene.materials[m.material.min(self.scene.materials.len().saturating_sub(1))];
+        let fallback = crate::Material::default();
+        let mat = self
+            .scene
+            .materials
+            .get(m.material)
+            .or_else(|| self.scene.materials.last())
+            .unwrap_or(&fallback);
         let w = Vec3::new(1.0 - h.u - h.v, h.u, h.v);
         let lerp3 = |v: &[Vec3]| v[a as usize] * w.x + v[b as usize] * w.y + v[c as usize] * w.z;
         let position = lerp3(&m.positions);
@@ -453,5 +462,29 @@ impl<'a> Tracer<'a> {
             prev_bsdf_pdf = d.dot(s.normal).max(1e-5) / PI;
         }
         (out, false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tracer_handles_empty_materials_and_oob_indices_without_panic() {
+        let scene = Scene {
+            meshes: vec![crate::Mesh {
+                positions: vec![
+                    Vec3::new(-1.0, 0.0, 0.0),
+                    Vec3::new(1.0, 0.0, 0.0),
+                    Vec3::new(0.0, 0.0, 1.0),
+                ],
+                indices: vec![0, 1, 2, 0, 1, 999],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let tracer = Tracer::new(&scene, 1);
+        let hit = tracer.hit(Vec3::new(0.0, 1.0, 0.25), Vec3::NEG_Y);
+        assert!(hit.is_some());
     }
 }

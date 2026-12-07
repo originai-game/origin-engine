@@ -133,7 +133,8 @@ pub fn player_points(level: &Level, o: &PlanOptions) -> Vec<Vec3> {
             let (mut n, mut back) = (0, 0);
             for k in 0..8 {
                 let a = k as f32 / 8.0 * std::f32::consts::TAU;
-                let d = Vec3::new(a.sin(), 0.0, a.cos());
+                let (sa, ca) = og_core::math::sin_cos(a);
+                let d = Vec3::new(sa, 0.0, ca);
                 if let Some((t, face)) = hit_dist(level, p, d) {
                     if t >= 30.0 {
                         continue;
@@ -273,11 +274,8 @@ pub fn aerial_candidates(level: &Level, ring: usize, kind: ViewKind) -> Vec<View
     let mut out = Vec::new();
     for k in 0..ring {
         let a = std::f32::consts::TAU * k as f32 / ring as f32 + 0.3;
-        let eye = Vec3::new(
-            c.x + a.sin() * r * 0.9,
-            max.y + r * 0.55,
-            c.z + a.cos() * r * 0.9,
-        );
+        let (sa, ca) = og_core::math::sin_cos(a);
+        let eye = Vec3::new(c.x + sa * r * 0.9, max.y + r * 0.55, c.z + ca * r * 0.9);
         out.push(ViewSpec::looking(
             eye,
             Vec3::new(c.x, min.y, c.z),
@@ -288,7 +286,8 @@ pub fn aerial_candidates(level: &Level, ring: usize, kind: ViewKind) -> Vec<View
     let low = min.y + 12f32.min(0.45 * size.y);
     for k in 0..2 * ring {
         let a = std::f32::consts::TAU * k as f32 / (2 * ring) as f32;
-        let eye = Vec3::new(c.x + a.sin() * r * 1.05, low, c.z + a.cos() * r * 1.05);
+        let (sa, ca) = og_core::math::sin_cos(a);
+        let eye = Vec3::new(c.x + sa * r * 1.05, low, c.z + ca * r * 1.05);
         out.push(ViewSpec::looking(
             eye,
             Vec3::new(c.x, min.y + 3.0, c.z),
@@ -336,7 +335,7 @@ pub fn roof_candidates(level: &Level, o: &PlanOptions) -> Vec<ViewSpec> {
     let mut out = Vec::new();
     for (p, n) in pts {
         let h = (n.x * n.x + n.z * n.z).sqrt();
-        let base = n.x.atan2(n.z);
+        let base = og_core::math::atan2(n.x, n.z);
         let yaws: Vec<f32> = if h < 0.2 {
             [0.0, 0.5, 1.0, 1.5]
                 .iter()
@@ -346,11 +345,9 @@ pub fn roof_candidates(level: &Level, o: &PlanOptions) -> Vec<ViewSpec> {
             vec![base, base - 0.7, base + 0.7]
         };
         for yaw in yaws {
-            let dir = Vec3::new(
-                -yaw.sin() * pitch.cos(),
-                pitch.sin(),
-                -yaw.cos() * pitch.cos(),
-            );
+            let (sy, cy) = og_core::math::sin_cos(yaw);
+            let (sp, cp) = og_core::math::sin_cos(pitch);
+            let dir = Vec3::new(-sy * cp, sp, -cy * cp);
             if level.hit(p + n * 0.05, -dir, o.roof_distance).is_some() {
                 continue;
             }

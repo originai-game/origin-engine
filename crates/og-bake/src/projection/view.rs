@@ -56,10 +56,11 @@ impl ViewSpec {
     /// A camera at `eye` looking at `at`.
     pub fn looking(eye: Vec3, at: Vec3, fov: f32, kind: ViewKind) -> ViewSpec {
         let d = (at - eye).normalize_or(Vec3::NEG_Z);
+        let y = d.y.clamp(-1.0, 1.0);
         ViewSpec {
             position: eye,
-            yaw: (-d.x).atan2(-d.z),
-            pitch: d.y.clamp(-1.0, 1.0).asin(),
+            yaw: og_core::math::atan2(-d.x, -d.z),
+            pitch: og_core::math::atan2(y, (1.0 - y * y).max(0.0).sqrt()),
             fov,
             ortho: 0.0,
             kind,
@@ -67,8 +68,9 @@ impl ViewSpec {
     }
 
     pub fn forward(&self) -> Vec3 {
-        let cp = self.pitch.cos();
-        Vec3::new(-self.yaw.sin() * cp, self.pitch.sin(), -self.yaw.cos() * cp)
+        let (sp, cp) = og_core::math::sin_cos(self.pitch);
+        let (sy, cy) = og_core::math::sin_cos(self.yaw);
+        Vec3::new(-sy * cp, sp, -cy * cp)
     }
 
     /// Forward, right and up.
@@ -109,7 +111,8 @@ impl ViewSpec {
         if self.ortho > 0.0 {
             return f;
         }
-        let k = (self.fov.to_radians() * 0.5).tan();
+        let (st, ct) = og_core::math::sin_cos(self.fov.to_radians() * 0.5);
+        let k = st / ct;
         let nx = 2.0 * (x + 0.5) / size as f32 - 1.0;
         let ny = 1.0 - 2.0 * (y + 0.5) / size as f32;
         (f + r * (nx * k) + u * (ny * k)).normalize()
@@ -127,7 +130,8 @@ impl ViewSpec {
         let k = if self.ortho > 0.0 {
             self.ortho / z
         } else {
-            (self.fov.to_radians() * 0.5).tan()
+            let (st, ct) = og_core::math::sin_cos(self.fov.to_radians() * 0.5);
+            st / ct
         };
         let nx = v.dot(r) / (z * k);
         let ny = v.dot(u) / (z * k);
@@ -188,10 +192,8 @@ impl GBuffer {
         let offsets: Vec<(i32, i32)> = (0..8)
             .map(|k| {
                 let a = std::f32::consts::FRAC_PI_4 * k as f32;
-                (
-                    (a.cos() * radius).round() as i32,
-                    (a.sin() * radius).round() as i32,
-                )
+                let (sa, ca) = og_core::math::sin_cos(a);
+                ((ca * radius).round() as i32, (sa * radius).round() as i32)
             })
             .collect();
         (0..(s * s) as usize)

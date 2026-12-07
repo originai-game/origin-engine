@@ -184,8 +184,9 @@ pub fn bake(scene: &Scene, desc: &VolumeDesc, profile: &BakeProfile) -> Volume {
         }
     });
     // Probes inside geometry: the mean of their valid neighbours, ring by ring.
+    let mut src = vec![([Vec3::ZERO; 4], false); n];
     for _ in 0..8 {
-        let src = out.clone();
+        src.copy_from_slice(&out);
         let mut left = false;
         for i in 0..n {
             if !src[i].1 {
@@ -235,9 +236,14 @@ pub fn bake(scene: &Scene, desc: &VolumeDesc, profile: &BakeProfile) -> Volume {
         }
     }
     // The cosine convolution over π: c0 = L00 Y0, c1 = (2/3) Y1 (L11, L1-1, L10).
+    // Any probe still trapped inside geometry after dilation is zeroed so
+    // corrupted interior radiance never leaks.
     let probes = out
         .iter()
-        .map(|(sh, _)| {
+        .map(|(sh, still_inside)| {
+            if *still_inside {
+                return [[0.0; 4]; 3];
+            }
             [0, 1, 2].map(|ch| {
                 [
                     sh[3][ch] * Y1 * (2.0 / 3.0),

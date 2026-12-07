@@ -37,6 +37,50 @@ pub struct Bvh {
     order: Vec<u32>,
 }
 
+/// Small inline traversal stack (zero heap allocation up to depth 64) that
+/// spills seamlessly to a `Vec` on deep/skewed trees so subtrees are never dropped.
+struct TraversalStack {
+    inline: [u32; 64],
+    len: usize,
+    spill: Vec<u32>,
+}
+
+impl TraversalStack {
+    #[inline]
+    fn with_root(root: u32) -> Self {
+        let mut inline = [0u32; 64];
+        inline[0] = root;
+        Self {
+            inline,
+            len: 1,
+            spill: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, v: u32) {
+        if self.len < self.inline.len() {
+            self.inline[self.len] = v;
+            self.len += 1;
+        } else {
+            self.spill.push(v);
+        }
+    }
+
+    #[inline]
+    fn pop(&mut self) -> Option<u32> {
+        if let Some(v) = self.spill.pop() {
+            return Some(v);
+        }
+        if self.len > 0 {
+            self.len -= 1;
+            Some(self.inline[self.len])
+        } else {
+            None
+        }
+    }
+}
+
 impl Bvh {
     /// The tree over `corners` (one entry per triangle).
     pub fn new(corners: Vec<[Vec3; 3]>) -> Bvh {
@@ -81,11 +125,9 @@ impl Bvh {
         let inv = dir.recip();
         let mut best: Option<Hit> = None;
         let mut limit = t_max;
-        let mut stack = [0u32; 64];
-        let mut sp = 1;
-        while sp > 0 {
-            sp -= 1;
-            let node = &self.nodes[stack[sp] as usize];
+        let mut stack = TraversalStack::with_root(0);
+        while let Some(idx) = stack.pop() {
+            let node = &self.nodes[idx as usize];
             if Self::slab(node, origin, inv, limit).is_none() {
                 continue;
             }
@@ -99,7 +141,7 @@ impl Bvh {
                 continue;
             }
             // Nearer child last, so it is visited first.
-            let first = stack[sp] + 1;
+            let first = idx + 1;
             let second = node.first;
             let d1 = Self::slab(&self.nodes[first as usize], origin, inv, limit);
             let d2 = Self::slab(&self.nodes[second as usize], origin, inv, limit);
@@ -110,20 +152,11 @@ impl Bvh {
                     } else {
                         (second, first)
                     };
-                    if sp + 2 <= stack.len() {
-                        stack[sp] = far;
-                        stack[sp + 1] = near;
-                        sp += 2;
-                    }
+                    stack.push(far);
+                    stack.push(near);
                 }
-                (Some(_), None) => {
-                    stack[sp] = first;
-                    sp += 1;
-                }
-                (None, Some(_)) => {
-                    stack[sp] = second;
-                    sp += 1;
-                }
+                (Some(_), None) => stack.push(first),
+                (None, Some(_)) => stack.push(second),
                 (None, None) => {}
             }
         }
@@ -146,7 +179,7 @@ impl Bvh {
             |n: &BvhNode| (n.min - p).max(p - n.max).max(Vec3::ZERO).length_squared();
         let mut best: Option<Nearest> = None;
         let mut limit_sq = limit * limit;
-        let mut stack = vec![0u32];
+        let mut stack = TraversalStack::with_root(0);
         while let Some(i) = stack.pop() {
             let node = &self.nodes[i as usize];
             if box_distance(node) > limit_sq {
@@ -174,9 +207,11 @@ impl Bvh {
             }
             let (l, r) = (i + 1, node.first);
             if box_distance(&self.nodes[l as usize]) <= box_distance(&self.nodes[r as usize]) {
-                stack.extend([r, l]);
+                stack.push(r);
+                stack.push(l);
             } else {
-                stack.extend([l, r]);
+                stack.push(l);
+                stack.push(r);
             }
         }
         best
@@ -188,11 +223,8 @@ impl Bvh {
             return false;
         }
         let inv = dir.recip();
-        let mut stack = [0u32; 64];
-        let mut sp = 1;
-        while sp > 0 {
-            sp -= 1;
-            let i = stack[sp];
+        let mut stack = TraversalStack::with_root(0);
+        while let Some(i) = stack.pop() {
             let node = &self.nodes[i as usize];
             if Self::slab(node, origin, inv, t_max).is_none() {
                 continue;
@@ -205,11 +237,8 @@ impl Bvh {
                 }
                 continue;
             }
-            if sp + 2 <= stack.len() {
-                stack[sp] = i + 1;
-                stack[sp + 1] = node.first;
-                sp += 2;
-            }
+            stack.push(i + 1);
+            stack.push(node.first);
         }
         false
     }
@@ -257,4 +286,24 @@ fn closest_on_triangle(c: &[Vec3; 3], p: Vec3) -> (Vec3, f32, f32) {
     }
     let (u, v) = (vb / sum, vc / sum);
     (a + ab * u + ac * v, u, v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn traversal_stack_spills_past_64_without_dropping() {
+        let mut s = TraversalStack::with_root(0);
+        for i in 1..200u32 {
+            s.push(i);
+        }
+        let mut popped = Vec::new();
+        while let Some(v) = s.pop() {
+            popped.push(v);
+        }
+        assert_eq!(popped.len(), 200);
+        assert_eq!(popped[0], 199);
+        assert_eq!(popped[199], 0);
+    }
 }
