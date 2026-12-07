@@ -23,6 +23,7 @@ log = "0.4"
 opus-pure = "0.2.2"
 # Fast, pure-Rust safe LZ4 block codec for cooked .ogb compressed sections.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["alloc", "safe-encode", "safe-decode", "checked-decode"] }
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 # No debuginfo in dev. On macOS, debuginfo stays in the object files
 # (split-debuginfo unpacked) and rustc never removes an incremental unit's

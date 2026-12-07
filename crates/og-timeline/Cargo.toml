@@ -14,3 +14,6 @@ import = ["dep:serde_json"]
 [dependencies]
 og-core = { path = "../og-core" }
 serde_json = { version = "1", optional = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

@@ -35,3 +35,10 @@ icu_properties = { version = "2.4", default-features = false, features = ["compi
 icu_locale_core = "2.3"
 icu_plurals = "2.3"
 fixed_decimal = "0.7"
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[[test]]
+name = "proptest_hostile"
+path = "tests/proptest_hostile.rs"

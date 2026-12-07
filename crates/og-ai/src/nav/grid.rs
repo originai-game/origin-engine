@@ -255,20 +255,43 @@ impl Grid {
     /// then by distance to the point, then by index): where a query that
     /// starts or ends on a wall goes instead.
     pub fn nearest_walkable(&self, p: Vec2, radius: u32) -> Option<(u32, u32)> {
-        let local = (p - self.origin) / self.cell_size;
-        let cx = local.x.floor() as i32;
-        let cy = local.y.floor() as i32;
-        if self.walkable(cx, cy) {
-            return Some((cx as u32, cy as u32));
+        if !p.is_finite() {
+            return None;
         }
-        for r in 1..=radius as i32 {
+        let local = (p - self.origin) / self.cell_size;
+        if !local.is_finite() {
+            return None;
+        }
+        let fx = local.x.floor();
+        let fy = local.y.floor();
+        if fx.abs() > i32::MAX as f32 * 0.5 || fy.abs() > i32::MAX as f32 * 0.5 {
+            return None;
+        }
+        let cx = fx as i64;
+        let cy = fy as i64;
+        if let (Ok(ix), Ok(iy)) = (i32::try_from(cx), i32::try_from(cy))
+            && self.walkable(ix, iy)
+        {
+            return Some((ix as u32, iy as u32));
+        }
+        let r_max = i64::from(radius);
+        if cx + r_max < 0
+            || cy + r_max < 0
+            || cx - r_max >= i64::from(self.width)
+            || cy - r_max >= i64::from(self.height)
+        {
+            return None;
+        }
+        for r in 1..=r_max {
             let mut best: Option<(f32, i32, i32)> = None;
             for dy in -r..=r {
                 for dx in -r..=r {
                     if dx.abs() != r && dy.abs() != r {
                         continue;
                     }
-                    let (x, y) = (cx + dx, cy + dy);
+                    let (Ok(x), Ok(y)) = (i32::try_from(cx + dx), i32::try_from(cy + dy)) else {
+                        continue;
+                    };
                     if !self.walkable(x, y) {
                         continue;
                     }
@@ -578,6 +601,9 @@ impl Grid {
     /// move an agent of zero radius can make. `clearance` (in cells) also
     /// tests two lines offset to either side by it.
     pub fn line_of_sight(&self, a: Vec2, b: Vec2, clearance: f32) -> bool {
+        if !a.is_finite() || !b.is_finite() || !clearance.is_finite() {
+            return false;
+        }
         let to_local = |p: Vec2| (p - self.origin) / self.cell_size;
         let (la, lb) = (to_local(a), to_local(b));
         if !self.ray(la, lb) {
@@ -596,6 +622,9 @@ impl Grid {
 
     /// Amanatides–Woo traversal in cell units.
     fn ray(&self, a: Vec2, b: Vec2) -> bool {
+        if !a.is_finite() || !b.is_finite() {
+            return false;
+        }
         let (mut x, mut y) = (a.x.floor() as i32, a.y.floor() as i32);
         let (ex, ey) = (b.x.floor() as i32, b.y.floor() as i32);
         if !self.walkable(x, y) {

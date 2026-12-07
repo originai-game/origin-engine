@@ -240,13 +240,26 @@ pub struct Delay {
 impl Delay {
     /// `seconds` of delay (0: off; at most 2 s), its feedback and mix.
     pub fn set(&mut self, seconds: f32, feedback: f32, mix: f32, rate: f32) {
-        let frames = (seconds.clamp(0.0, 2.0) * rate).round() as usize;
+        let seconds = if seconds.is_finite() {
+            seconds.clamp(0.0, 2.0)
+        } else {
+            0.0
+        };
+        let frames = (seconds * rate).round() as usize;
         if frames != self.buf.len() {
             self.buf = vec![[0.0; 2]; frames];
             self.at = 0;
         }
-        self.feedback = feedback.clamp(0.0, 0.95);
-        self.mix = mix.clamp(0.0, 1.0);
+        self.feedback = if feedback.is_finite() {
+            feedback.clamp(0.0, 0.95)
+        } else {
+            0.0
+        };
+        self.mix = if mix.is_finite() {
+            mix.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
     }
 
     pub fn on(&self) -> bool {
@@ -258,13 +271,21 @@ impl Delay {
         if self.buf.is_empty() {
             return (l, r);
         }
+        let l = flush_denormal(l);
+        let r = flush_denormal(r);
         let [wl, wr] = self.buf[self.at];
-        self.buf[self.at] = [l + self.feedback * wl, r + self.feedback * wr];
+        self.buf[self.at] = [
+            flush_denormal(l + self.feedback * wl),
+            flush_denormal(r + self.feedback * wr),
+        ];
         self.at += 1;
         if self.at == self.buf.len() {
             self.at = 0;
         }
-        (l + self.mix * wl, r + self.mix * wr)
+        (
+            flush_denormal(l + self.mix * wl),
+            flush_denormal(r + self.mix * wr),
+        )
     }
 }
 
@@ -279,14 +300,22 @@ pub struct Drive {
 
 impl Drive {
     pub fn set(&mut self, amount: f32, mix: f32) {
-        let amount = amount.clamp(0.0, 1.0);
+        let amount = if amount.is_finite() {
+            amount.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         if amount <= 0.0 {
             self.k = 0.0;
             return;
         }
         self.k = 1.0 + 19.0 * amount;
         self.norm = 1.0 / self.k.tanh();
-        self.mix = mix.clamp(0.0, 1.0);
+        self.mix = if mix.is_finite() {
+            mix.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
     }
 
     pub fn on(&self) -> bool {
@@ -298,7 +327,10 @@ impl Drive {
         if self.k <= 0.0 {
             return (l, r);
         }
-        let shape = |x: f32| x + ((self.k * x).tanh() * self.norm - x) * self.mix;
+        let shape = |x: f32| {
+            let x = flush_denormal(x);
+            flush_denormal(x + ((self.k * x).tanh() * self.norm - x) * self.mix)
+        };
         (shape(l), shape(r))
     }
 }
@@ -361,11 +393,34 @@ impl Compressor {
         makeup: f32,
         rate: f32,
     ) {
-        self.on = threshold < 0.0;
-        self.threshold = threshold;
-        self.ratio = ratio.max(1.0);
-        self.attack = time_coefficient(attack.max(0.0005), rate);
-        self.release = time_coefficient(release.max(0.005), rate);
+        self.on = threshold.is_finite() && threshold < 0.0;
+        self.threshold = if threshold.is_finite() {
+            threshold.clamp(-120.0, 0.0)
+        } else {
+            0.0
+        };
+        self.ratio = if ratio.is_finite() {
+            ratio.clamp(1.0, 100.0)
+        } else {
+            1.0
+        };
+        let attack = if attack.is_finite() {
+            attack.clamp(0.0005, 10.0)
+        } else {
+            0.0005
+        };
+        let release = if release.is_finite() {
+            release.clamp(0.005, 10.0)
+        } else {
+            0.005
+        };
+        let makeup = if makeup.is_finite() {
+            makeup.clamp(-60.0, 60.0)
+        } else {
+            0.0
+        };
+        self.attack = time_coefficient(attack, rate);
+        self.release = time_coefficient(release, rate);
         self.makeup = db_to_gain(makeup);
     }
 
@@ -374,13 +429,15 @@ impl Compressor {
         if !self.on {
             return (l, r);
         }
+        let l = flush_denormal(l);
+        let r = flush_denormal(r);
         let peak = l.abs().max(r.abs());
         let k = if peak > self.env {
             self.attack
         } else {
             self.release
         };
-        self.env = peak + (self.env - peak) * k;
+        self.env = flush_denormal(peak + (self.env - peak) * k);
         let level = gain_to_db(self.env);
         let over = level - self.threshold;
         let reduction = if over > 0.0 {
@@ -388,9 +445,9 @@ impl Compressor {
         } else {
             0.0
         };
-        self.reduction = reduction;
-        let g = db_to_gain(reduction) * self.makeup;
-        (l * g, r * g)
+        self.reduction = flush_denormal(reduction);
+        let g = flush_denormal(db_to_gain(self.reduction) * self.makeup);
+        (flush_denormal(l * g), flush_denormal(r * g))
     }
 }
 

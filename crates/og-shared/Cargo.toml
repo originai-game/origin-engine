@@ -39,3 +39,7 @@ url = { version = "2", optional = true }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"], optional = true }
 # A JWKS document named by URL (`--jwks https://...`), on rustls as og-net's HTTP client.
 ureq = { version = "3.5", default-features = false, features = ["rustls"], optional = true }
+
+[dev-dependencies]
+og-shared = { path = ".", features = ["server"] }
+proptest = { workspace = true }

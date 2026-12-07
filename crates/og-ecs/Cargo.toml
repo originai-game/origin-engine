@@ -14,6 +14,13 @@ bytemuck = { workspace = true }
 glam = { workspace = true, features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 
+[dev-dependencies]
+proptest = { workspace = true }
+
 [[test]]
 name = "tests"
 path = "tests/it/main.rs"
+
+[[test]]
+name = "proptest_snapshot"
+path = "tests/proptest_snapshot.rs"

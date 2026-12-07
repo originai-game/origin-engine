@@ -29,7 +29,12 @@ source = ["og-core/source"]
 [dev-dependencies]
 # The nav_costs example bakes levels, so it builds the voxeliser.
 og-ai = { path = ".", features = ["bake"] }
+proptest = { workspace = true }
 
 [[test]]
 name = "tests"
 path = "tests/it/main.rs"
+
+[[test]]
+name = "proptest_ai"
+path = "tests/proptest_ai.rs"

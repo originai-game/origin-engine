@@ -39,6 +39,13 @@ rapier3d = { version = "0.36.1", optional = true, default-features = false, feat
 rapier2d = { version = "0.36.1", optional = true, default-features = false, features = ["parallel"] }
 rapier3d = { version = "0.36.1", optional = true, default-features = false, features = ["parallel"] }
 
+[dev-dependencies]
+proptest = { workspace = true }
+
 [[test]]
 name = "tests"
 path = "tests/it/main.rs"
+
+[[test]]
+name = "proptest_snapshot"
+path = "tests/proptest_snapshot.rs"
