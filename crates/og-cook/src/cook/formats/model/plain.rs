@@ -138,9 +138,17 @@ pub(crate) fn plain_with(
             .and_then(|e| e.get("fallback"))
             .and_then(Value::as_bool)
             == Some(true);
+        const MAX_FALLBACK_BYTES: usize = 256 * 1024 * 1024;
         let data = match b.get("uri").and_then(Value::as_str) {
             // Only views with the extension point at it: their decoded bytes fill it.
-            _ if fallback => vec![0; len],
+            _ if fallback => {
+                if len > MAX_FALLBACK_BYTES {
+                    return Err(format!(
+                        "glTF: fallback buffer {i} byteLength {len} exceeds limit ({MAX_FALLBACK_BYTES})"
+                    ));
+                }
+                vec![0; len]
+            }
             Some(uri) => super::read_uri(uri, read, &mut external)?,
             None => bin.take().ok_or("glTF: the BIN chunk is missing")?,
         };

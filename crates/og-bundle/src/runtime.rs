@@ -257,12 +257,32 @@ impl Bundle {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read(&self, id: &str) -> Result<og_blob::AlignedBytes, LoadError> {
         let out = self.output(id)?;
+        if !is_confined_relative_path(&out.file) {
+            return Err(LoadError::Invalid {
+                path: out.file.clone(),
+                reason: "output file path escapes bundle directory".into(),
+            });
+        }
         let dir = self.dir.as_ref().ok_or_else(|| LoadError::Io {
             path: out.file.clone(),
             reason: "the bundle was not opened from a directory".into(),
         })?;
         let path = dir.join(&out.file);
-        let bytes = std::fs::read(&path).map_err(|e| LoadError::Io {
+        let canon_dir = std::fs::canonicalize(dir).map_err(|e| LoadError::Io {
+            path: dir.display().to_string(),
+            reason: e.to_string(),
+        })?;
+        let canon_path = std::fs::canonicalize(&path).map_err(|e| LoadError::Io {
+            path: path.display().to_string(),
+            reason: e.to_string(),
+        })?;
+        if !canon_path.starts_with(&canon_dir) {
+            return Err(LoadError::Invalid {
+                path: out.file.clone(),
+                reason: "resolved output file escapes bundle directory".into(),
+            });
+        }
+        let bytes = std::fs::read(&canon_path).map_err(|e| LoadError::Io {
             path: path.display().to_string(),
             reason: e.to_string(),
         })?;
@@ -1130,5 +1150,81 @@ impl Bundle {
     pub fn word_dictionary<'b>(&self, id: &str, bytes: &'b [u8]) -> Result<&'b [u8], LoadError> {
         let blob = self.blob::<format::WordDictionary>(id, bytes)?;
         Ok(blob.raw("data")?)
+    }
+}
+
+/// Returns true iff `path` is a non-empty relative path confined beneath a root
+/// directory (no NUL, backslash, leading slash, URI scheme, Windows drive prefix,
+/// or `..` traversal component).
+pub(crate) fn is_confined_relative_path(path: &str) -> bool {
+    if path.is_empty() || path.contains('\0') || path.contains('\\') || path.starts_with('/') {
+        return false;
+    }
+    let has_drive =
+        path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic();
+    if has_drive || path.contains("://") {
+        return false;
+    }
+    let mut has_component = false;
+    for seg in path.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            return false;
+        }
+        has_component = true;
+    }
+    has_component
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_path_traversal_and_untrusted_oom_inputs() {
+        assert!(is_confined_relative_path("models/hero.ogb"));
+        assert!(is_confined_relative_path("./a/b.ogb"));
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../secret.ogb",
+            "a/../../secret.ogb",
+            r"a\b.ogb",
+            "C:/Windows/win.ini",
+            "file:///etc/passwd",
+            "a\0b.ogb",
+            ".",
+        ] {
+            assert!(!is_confined_relative_path(bad), "expected `{bad}` rejected");
+        }
+
+        // 36-byte HDR claiming width = 4_294_967_295 must be rejected without OOM.
+        let hdr_oom = b"#?RADIANCE\n\n-Y 1 +X 4294967295\n".to_vec();
+        assert!(hdr::HdrRows::new(hdr_oom).is_err());
+
+        // Old-RLE HDR with >4 repeated [1, 1, 1, 0] shift tokens must not shift-overflow.
+        let mut hdr_shift = b"#?RADIANCE\n\n-Y 1 +X 64\n".to_vec();
+        hdr_shift.extend_from_slice(&[10, 20, 30, 128]); // seed pixel
+        for _ in 0..10 {
+            hdr_shift.extend_from_slice(&[1, 1, 1, 0]);
+        }
+        let mut rows = hdr::HdrRows::new(hdr_shift).expect("small header ok");
+        let mut rgb = Vec::new();
+        assert!(rows.next_row(&mut rgb).is_err());
+
+        // 16-byte QOA claiming u32::MAX frames must fail cleanly without 68 GB OOM.
+        let mut qoa_oom = Vec::new();
+        qoa_oom.extend_from_slice(b"qoaf");
+        qoa_oom.extend_from_slice(&u32::MAX.to_be_bytes());
+        // Frame header: 2 ch, 48000 Hz, 256 len, 0 size (truncated)
+        let fh: u64 = (2u64 << 56) | (48_000u64 << 32) | (256u64 << 16) | 8u64;
+        qoa_oom.extend_from_slice(&fh.to_be_bytes());
+        assert!(crate::qoa::decode(&qoa_oom).is_err());
+
+        // Meshopt decode with huge vertex_count / index_count must fail without OOM.
+        assert!(crate::meshopt_codec::decode_vertex_buffer(&[0xa0; 16], 100_000_000, 64).is_err());
+        assert!(crate::meshopt_codec::decode_index_buffer(&[0xe1; 16], 100_000_000).is_err());
     }
 }

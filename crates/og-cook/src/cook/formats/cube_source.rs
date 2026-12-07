@@ -186,6 +186,14 @@ pub fn read_ktx2_cube_levels(bytes: &[u8]) -> Result<CubeLevels, String> {
 
 /// Level `k` of a KTX2 cube map as linear RGB, six faces in og-render's order.
 fn read_level(bytes: &[u8], h: &Header, k: u32) -> Result<Vec<f32>, String> {
+    const MAX_CUBE_DIM: u32 = 4096;
+    const MAX_CUBE_BYTES: usize = 256 * 1024 * 1024;
+    if h.size == 0 || h.size > MAX_CUBE_DIM {
+        return Err(format!(
+            "KTX2 cube size {} exceeds limit ({MAX_CUBE_DIM})",
+            h.size
+        ));
+    }
     let vk_format = h.vk_format;
     let format = h.format;
     let at = 80 + 24 * k as usize;
@@ -198,14 +206,20 @@ fn read_level(bytes: &[u8], h: &Header, k: u32) -> Result<Vec<f32>, String> {
         crate::ktx2::SS_NONE => stored.to_vec(),
         crate::ktx2::SS_ZSTD => {
             let mut out = Vec::new();
-            let mut decoder = ruzstd::decoding::StreamingDecoder::new(stored)
+            let decoder = ruzstd::decoding::StreamingDecoder::new(stored)
                 .map_err(|e| format!("KTX2 zstd level {k}: {e}"))?;
-            std::io::Read::read_to_end(&mut decoder, &mut out)
+            let mut limited = std::io::Read::take(decoder, (MAX_CUBE_BYTES + 1) as u64);
+            std::io::Read::read_to_end(&mut limited, &mut out)
                 .map_err(|e| format!("KTX2 zstd level {k}: {e}"))?;
+            if out.len() > MAX_CUBE_BYTES {
+                return Err(format!("KTX2 zstd level {k} exceeds uncompressed limit"));
+            }
             out
         }
-        crate::ktx2::SS_ZLIB => miniz_oxide::inflate::decompress_to_vec_zlib(stored)
-            .map_err(|e| format!("KTX2 zlib level {k}: {e:?}"))?,
+        crate::ktx2::SS_ZLIB => {
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(stored, MAX_CUBE_BYTES)
+                .map_err(|e| format!("KTX2 zlib level {k}: {e:?}"))?
+        }
         s => {
             return Err(format!(
                 "KTX2 supercompression {s}: an HDR cube map is stored plain, with Zstandard or with zlib"
@@ -213,20 +227,30 @@ fn read_level(bytes: &[u8], h: &Header, k: u32) -> Result<Vec<f32>, String> {
         }
     };
     let n = (h.size >> k).max(1) as usize;
-    let texels = n * n;
-    let mut rgb = vec![0f32; 6 * texels * 3];
-    let face_bytes = match vk_format {
-        VK_R16G16B16_SFLOAT => texels * 6,
-        VK_R16G16B16A16_SFLOAT => texels * 8,
-        VK_R32G32B32_SFLOAT => texels * 12,
-        VK_R32G32B32A32_SFLOAT => texels * 16,
-        _ => texels * 4,
+    let texels = n
+        .checked_mul(n)
+        .ok_or_else(|| format!("KTX2 level {k} dimensions overflow"))?;
+    let rgb_len = texels
+        .checked_mul(18)
+        .ok_or_else(|| format!("KTX2 level {k} output length overflow"))?;
+    let mut rgb = vec![0f32; rgb_len];
+    let bpp = match vk_format {
+        VK_R16G16B16_SFLOAT => 6usize,
+        VK_R16G16B16A16_SFLOAT => 8,
+        VK_R32G32B32_SFLOAT => 12,
+        VK_R32G32B32A32_SFLOAT => 16,
+        _ => 4,
     };
-    if data.len() < 6 * face_bytes {
+    let face_bytes = texels
+        .checked_mul(bpp)
+        .ok_or_else(|| format!("KTX2 level {k} face byte count overflow"))?;
+    let total_bytes = face_bytes
+        .checked_mul(6)
+        .ok_or_else(|| format!("KTX2 level {k} byte count overflow"))?;
+    if data.len() < total_bytes {
         return Err(format!(
-            "KTX2 level {k} holds {} bytes; six {n} x {n} {format} faces take {}",
+            "KTX2 level {k} holds {} bytes; six {n} x {n} {format} faces take {total_bytes}",
             data.len(),
-            6 * face_bytes
         ));
     }
     for face in 0..6 {

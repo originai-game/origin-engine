@@ -46,7 +46,11 @@ function die(why: string): never {
 const say = (s: string) => process.stdout.write(`release-publish: ${s}\n`);
 if (argv.includes("--frames") && !frames) die("--frames needs an evidence URL");
 if (!version || !VERSION_RE.test(version)) die("usage: bun scripts/release-publish.ts <dir> --version <x.y.z> [--dry-run] [--frames <evidence-url>]");
-const base = `${(process.env.OG_ENGINE_UPLOAD_URL ?? "https://origingame.ai/downloads/engine").replace(/\/+$/, "")}/${version}`;
+const rawBase = (process.env.OG_ENGINE_UPLOAD_URL ?? "https://origingame.ai/downloads/engine").replace(/\/+$/, "");
+if (!/^https:\/\//.test(rawBase) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(rawBase)) {
+  die(`OG_ENGINE_UPLOAD_URL must use https:// (got '${rawBase}')`);
+}
+const base = `${rawBase}/${version}`;
 const token = process.env.OG_PLATFORM_ENGINE_UPLOAD_TOKEN;
 if (!dry && !token) die("no OG_PLATFORM_ENGINE_UPLOAD_TOKEN (the project secret of origingame/origin-engine)");
 
@@ -63,6 +67,8 @@ async function call(method: "PUT" | "POST", path: string, body?: Uint8Array, typ
     method,
     headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": type } : {}) },
     body,
+    redirect: "error",
+    signal: AbortSignal.timeout(120_000),
   });
   return { status: r.status, text: (await r.text()).trim() };
 }
@@ -94,7 +100,10 @@ if (frames !== undefined) {
 
 // Published already? The site's SHA256SUMS is public: the same bytes are this version, published.
 if (!dry) {
-  const live = await fetch(`${base}/SHA256SUMS`);
+  const live = await fetch(`${base}/SHA256SUMS`, {
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+  });
   if (live.ok) {
     const there = new Uint8Array(await live.arrayBuffer());
     if (Buffer.from(there).equals(sums)) {

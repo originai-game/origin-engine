@@ -249,16 +249,21 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded, String> {
         if ch == 0 || ch > MAX_CHANNELS || len == 0 || len > FRAME_LEN {
             return Err(bad("invalid frame header"));
         }
+        let slices = len.div_ceil(SLICE_LEN);
+        let expected_size = 8 + LMS_LEN * 4 * ch + 8 * slices * ch;
+        if size != expected_size || pos.checked_add(size).is_none_or(|e| e > bytes.len()) {
+            return Err(bad("frame size does not match its header"));
+        }
         if channels == 0 {
             channels = ch;
             sample_rate = rate;
-            samples.reserve(frames * ch);
+            // Bound pre-allocation by what the input file can actually carry
+            // (each slice holds at most SLICE_LEN samples per channel and takes 8 * ch bytes).
+            let max_frames_in_file = (bytes.len() / (8 * ch).max(1)).saturating_mul(SLICE_LEN);
+            let reserve_samples = frames.min(max_frames_in_file).checked_mul(ch).unwrap_or(0);
+            samples.reserve(reserve_samples);
         } else if ch != channels || rate != sample_rate {
             return Err(bad("channel count or sample rate changes between frames"));
-        }
-        let slices = len.div_ceil(SLICE_LEN);
-        if size != 8 + LMS_LEN * 4 * ch + 8 * slices * ch || pos + size > bytes.len() {
-            return Err(bad("frame size does not match its header"));
         }
         pos += 8;
         let mut lms = vec![Lms::new(); ch];

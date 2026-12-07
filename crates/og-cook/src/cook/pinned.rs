@@ -68,11 +68,29 @@ impl Pin {
                     self.sha256
                 )
             });
-        let fetch = |from: &str| -> Result<(), String> {
-            if !from.starts_with("http://") && !from.starts_with("https://") {
+        let fetch = |from: &str, allow_local: bool| -> Result<(), String> {
+            let is_http = from.starts_with("http://");
+            let is_https = from.starts_with("https://");
+            if !is_http && !is_https {
+                if !allow_local {
+                    return Err(format!("{from}: pinned asset URL must use https://"));
+                }
                 return std::fs::copy(from, &temporary)
                     .map(|_| ())
                     .map_err(|e| format!("{from}: {e}"));
+            }
+            if is_http {
+                let host = from
+                    .strip_prefix("http://")
+                    .unwrap_or("")
+                    .split(['/', ':'])
+                    .next()
+                    .unwrap_or("");
+                if !matches!(host, "127.0.0.1" | "localhost") {
+                    return Err(format!(
+                        "{from}: plaintext http:// is refused for remote pinned assets (use https://)"
+                    ));
+                }
             }
             let bytes = og_net::http::get(&og_net::http::Request {
                 url: from,
@@ -82,11 +100,12 @@ impl Pin {
             std::fs::write(&temporary, bytes).map_err(|e| format!("{}: {e}", temporary.display()))
         };
         let download = || -> Result<(), String> {
-            if !mirror
-                .as_deref()
-                .is_some_and(|m| fetch(m).and_then(|()| self.verify(&temporary)).is_ok())
-            {
-                fetch(&self.url)?;
+            if !mirror.as_deref().is_some_and(|m| {
+                fetch(m, true)
+                    .and_then(|()| self.verify(&temporary))
+                    .is_ok()
+            }) {
+                fetch(&self.url, false)?;
                 self.verify(&temporary)?;
             }
             if self.verify(path).is_ok() {

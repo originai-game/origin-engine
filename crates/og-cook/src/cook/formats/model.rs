@@ -618,16 +618,46 @@ pub(crate) fn flat_size(bytes: &[u8]) -> Option<(u32, u32)> {
 /// Decodes a [`FLAT_PACK`].
 pub(crate) fn decode_flat(bytes: &[u8]) -> Result<texture::Image, String> {
     let (width, height) = flat_size(bytes).ok_or("a truncated flat roughness pack")?;
+    if width == 0 || height == 0 || width > 16_384 || height > 16_384 {
+        return Err(format!("flat roughness pack {width}x{height} out of range"));
+    }
+    let len = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+        .filter(|&n| n <= 256 * 1024 * 1024)
+        .ok_or("flat roughness pack size overflow")?;
     Ok(texture::Image {
         width,
         height,
-        rgba: vec![255; width as usize * height as usize * 4],
+        rgba: vec![255; len],
     })
+}
+
+fn is_confined_uri(file: &str) -> bool {
+    if file.is_empty() || file.contains('\0') || file.contains('\\') || file.starts_with('/') {
+        return false;
+    }
+    let has_drive =
+        file.as_bytes().get(1) == Some(&b':') && file.as_bytes()[0].is_ascii_alphabetic();
+    if has_drive || file.contains("://") {
+        return false;
+    }
+    !file.split('/').any(|s| s == "..")
 }
 
 pub fn load(bytes: &[u8], dir: &Path) -> Result<GltfSource, String> {
     load_with(bytes, &|file| {
-        std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))
+        if !is_confined_uri(file) {
+            return Err(format!("{file}: external URI escapes model directory"));
+        }
+        let canon_dir =
+            std::fs::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let target = dir.join(file);
+        let canon_target = std::fs::canonicalize(&target).map_err(|e| format!("{file}: {e}"))?;
+        if !canon_target.starts_with(&canon_dir) {
+            return Err(format!("{file}: resolved path escapes model directory"));
+        }
+        std::fs::read(&canon_target).map_err(|e| format!("{file}: {e}"))
     })
 }
 
@@ -1695,5 +1725,53 @@ impl Job for FractureJob<'_> {
 
     fn action(&self) -> ActionKey {
         ActionKey::source(self.0, false)
+    }
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_untrusted_vox_ldtk_gltf_oom_and_traversal() {
+        // 1. 40-byte VOX claiming u32::MAX voxels must fail cleanly without 17 GB OOM.
+        let mut vox = Vec::new();
+        vox.extend_from_slice(b"VOX ");
+        vox.extend_from_slice(&150u32.to_le_bytes());
+        vox.extend_from_slice(b"MAIN");
+        vox.extend_from_slice(&0u32.to_le_bytes());
+        vox.extend_from_slice(&40u32.to_le_bytes());
+        vox.extend_from_slice(b"SIZE");
+        vox.extend_from_slice(&12u32.to_le_bytes());
+        vox.extend_from_slice(&0u32.to_le_bytes());
+        for d in [4u32, 4, 4] {
+            vox.extend_from_slice(&d.to_le_bytes());
+        }
+        vox.extend_from_slice(b"XYZI");
+        vox.extend_from_slice(&4u32.to_le_bytes());
+        vox.extend_from_slice(&0u32.to_le_bytes());
+        vox.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert!(crate::cook::vox::parse(&vox).is_err());
+
+        // 2. LDtk with __gridSize: 0 must return Err, not panic on div_ceil(0).
+        let ldtk_zero = r#"{"levels":[{"identifier":"L0","pxWid":16,"pxHei":16,"layerInstances":[{"__identifier":"T","__type":"Tiles","__gridSize":0,"gridTiles":[]}]}]}"#;
+        let settings = crate::cook::systems::tilemap::MapSettings::default();
+        assert!(crate::cook::tilemap::import_ldtk(ldtk_zero, &settings, &|_| true).is_err());
+
+        // 3. LDtk huge grid (65536x65536 at gridSize 1) must be rejected without 16 GB OOM.
+        let ldtk_huge = r#"{"levels":[{"identifier":"L0","pxWid":65536,"pxHei":65536,"layerInstances":[{"__identifier":"T","__type":"Tiles","__gridSize":1,"gridTiles":[]}]}]}"#;
+        assert!(crate::cook::tilemap::import_ldtk(ldtk_huge, &settings, &|_| true).is_err());
+
+        // 4. glTF meshopt fallback claiming 100 GB must be rejected without OOM.
+        let gltf_oom = br#"{"asset":{"version":"2.0"},"buffers":[{"byteLength":100000000000,"extensions":{"EXT_meshopt_compression":{"fallback":true}}}]}"#;
+        assert!(plain::plain_with(gltf_oom, &|_| Err("no".into())).is_err());
+
+        // 5. External URI path traversal in model::load must be rejected.
+        assert!(!is_confined_uri("/etc/passwd"));
+        assert!(!is_confined_uri("../secret.bin"));
+        assert!(!is_confined_uri("a/../../secret.bin"));
+        assert!(!is_confined_uri(r"a\b.bin"));
+        assert!(!is_confined_uri("C:/Windows/win.ini"));
+        assert!(is_confined_uri("textures/albedo.png"));
     }
 }

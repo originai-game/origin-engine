@@ -471,18 +471,32 @@ impl CookedModel {
             let z = blob.raw(name)?;
             og_blob::lz4::decompress(z, len).map_err(|e| bad(format!("{name}: {e}")))
         };
-        let node_rows = prims
-            .iter()
-            .map(|p| (p.bvh_node_first + p.bvh_node_count) as usize)
-            .max()
-            .unwrap_or(0);
-        let tri_rows = prims
-            .iter()
-            .map(|p| (p.bvh_tri_first + p.bvh_tri_count) as usize)
-            .max()
-            .unwrap_or(0);
-        let node_bytes = inflate("bvh_nodes", node_rows * std::mem::size_of::<BvhNodeRow>())?;
-        let tri_bytes = inflate("bvh_tris", tri_rows * 4)?;
+        const MAX_BVH_BYTES: usize = 256 * 1024 * 1024;
+        const MAX_MESH_BYTES: usize = 256 * 1024 * 1024;
+        let mut node_rows = 0usize;
+        let mut tri_rows = 0usize;
+        for p in &prims {
+            let n_end =
+                p.bvh_node_first
+                    .checked_add(p.bvh_node_count)
+                    .ok_or_else(|| bad("BVH node range overflow".into()))? as usize;
+            let t_end =
+                p.bvh_tri_first
+                    .checked_add(p.bvh_tri_count)
+                    .ok_or_else(|| bad("BVH tri range overflow".into()))? as usize;
+            node_rows = node_rows.max(n_end);
+            tri_rows = tri_rows.max(t_end);
+        }
+        let node_len = node_rows
+            .checked_mul(std::mem::size_of::<BvhNodeRow>())
+            .filter(|&n| n <= MAX_BVH_BYTES)
+            .ok_or_else(|| bad("BVH nodes size overflow".into()))?;
+        let tri_len = tri_rows
+            .checked_mul(4)
+            .filter(|&n| n <= MAX_BVH_BYTES)
+            .ok_or_else(|| bad("BVH tris size overflow".into()))?;
+        let node_bytes = inflate("bvh_nodes", node_len)?;
+        let tri_bytes = inflate("bvh_tris", tri_len)?;
         let bvh_nodes: Vec<BvhNodeRow> = bytemuck::pod_collect_to_vec(&node_bytes);
         let bvh_tris: Vec<u32> = bytemuck::pod_collect_to_vec(&tri_bytes);
         // Baked colliders (optional): the count, each one's offset and
@@ -491,22 +505,40 @@ impl CookedModel {
             Err(_) => Vec::new(),
             Ok(c) => {
                 let word = |i: usize| -> Result<usize, LoadError> {
-                    c.get(i * 4..i * 4 + 4)
+                    let start = i
+                        .checked_mul(4)
+                        .ok_or_else(|| bad("colliders: header offset overflow".into()))?;
+                    let end = start
+                        .checked_add(4)
+                        .ok_or_else(|| bad("colliders: header offset overflow".into()))?;
+                    c.get(start..end)
                         .map(|b| u32::from_le_bytes(b.try_into().expect("4 bytes")) as usize)
                         .ok_or_else(|| bad("colliders: header out of range".into()))
                 };
                 let n = word(0)?;
-                let data = 4 + n * 8;
+                let data = n
+                    .checked_mul(8)
+                    .and_then(|b| b.checked_add(4))
+                    .filter(|&d| d <= c.len())
+                    .ok_or_else(|| bad("colliders: header out of range".into()))?;
                 let mut out = Vec::with_capacity(n);
                 for i in 0..n {
                     let (at, len) = (word(1 + 2 * i)?, word(2 + 2 * i)?);
                     out.push(match len {
                         0 => None,
-                        _ => Some(
-                            c.get(data + at..data + at + len)
-                                .ok_or_else(|| bad("colliders: bytes out of range".into()))?
-                                .to_vec(),
-                        ),
+                        _ => {
+                            let start = data
+                                .checked_add(at)
+                                .ok_or_else(|| bad("colliders: offset overflow".into()))?;
+                            let end = start
+                                .checked_add(len)
+                                .ok_or_else(|| bad("colliders: length overflow".into()))?;
+                            Some(
+                                c.get(start..end)
+                                    .ok_or_else(|| bad("colliders: bytes out of range".into()))?
+                                    .to_vec(),
+                            )
+                        }
                     });
                 }
                 out
@@ -523,9 +555,11 @@ impl CookedModel {
                      what: &str|
          -> Result<std::ops::Range<usize>, LoadError> {
             let (o, l) = (o as usize, l as usize);
-            (o + l <= data.len())
-                .then_some(o..o + l)
-                .ok_or_else(|| bad(format!("{what} out of range")))
+            let end = o
+                .checked_add(l)
+                .filter(|&e| e <= data.len())
+                .ok_or_else(|| bad(format!("{what} out of range")))?;
+            Ok(o..end)
         };
         let mut primitives = Vec::with_capacity(prims.len());
         let mut meshopt_scratch = meshopt_codec::MeshoptScratch::new();
@@ -547,7 +581,11 @@ impl CookedModel {
             } else {
                 (vb, p.vertex_count as usize, None)
             };
-            raw_buf.resize(base_count * p.vertex_stride as usize, 0);
+            let raw_len = base_count
+                .checked_mul(p.vertex_stride as usize)
+                .filter(|&n| n <= MAX_MESH_BYTES)
+                .ok_or_else(|| bad(format!("primitive {i}: vertex buffer size overflow")))?;
+            raw_buf.resize(raw_len, 0);
             meshopt_codec::decode_vertex_buffer_into(
                 vb,
                 base_count,
@@ -587,7 +625,11 @@ impl CookedModel {
             let (mut verts, mut tangents) = dequantize(p, raw);
             if let Some(refs) = uv_refs {
                 let ref_count = p.vertex_count as usize - base_count;
-                refs_buf.resize(ref_count * 8, 0);
+                let refs_len = ref_count
+                    .checked_mul(8)
+                    .filter(|&n| n <= MAX_MESH_BYTES)
+                    .ok_or_else(|| bad(format!("primitive {i}: UV reference size overflow")))?;
+                refs_buf.resize(refs_len, 0);
                 meshopt_codec::decode_vertex_buffer_into(
                     refs,
                     ref_count,
@@ -613,18 +655,33 @@ impl CookedModel {
                     verts.push(vertex);
                 }
             }
+            let lod_end = p
+                .lod_first
+                .checked_add(p.lod_count)
+                .ok_or_else(|| bad(format!("primitive {i}: LOD range overflow")))?
+                as usize;
             let lod_rows = lods
-                .get(p.lod_first as usize..(p.lod_first + p.lod_count) as usize)
+                .get(p.lod_first as usize..lod_end)
                 .ok_or_else(|| bad(format!("primitive {i}: LOD range out of range")))?;
             let mut prim_lods = Vec::new();
             let mut prim_clusters = Vec::new();
             for l in lod_rows {
-                if (l.index_first + l.index_count) as usize > idx.len() || l.index_count % 3 != 0 {
+                let idx_end = l
+                    .index_first
+                    .checked_add(l.index_count)
+                    .ok_or_else(|| bad(format!("primitive {i}: LOD index range overflow")))?
+                    as usize;
+                if idx_end > idx.len() || l.index_count % 3 != 0 {
                     return Err(bad(format!("primitive {i}: LOD indices out of range")));
                 }
-                if (l.cluster_first + l.cluster_count) as usize > cluster_rows.len() {
-                    return Err(bad(format!("primitive {i}: clusters out of range")));
-                }
+                let cluster_end = l
+                    .cluster_first
+                    .checked_add(l.cluster_count)
+                    .ok_or_else(|| bad(format!("primitive {i}: cluster range overflow")))?
+                    as usize;
+                let cluster_slice = cluster_rows
+                    .get(l.cluster_first as usize..cluster_end)
+                    .ok_or_else(|| bad(format!("primitive {i}: clusters out of range")))?;
                 if l.material != NONE && l.material as usize >= materials.len() {
                     return Err(bad(format!("primitive {i}: LOD material out of range")));
                 }
@@ -643,28 +700,25 @@ impl CookedModel {
                     material: opt(l.material),
                     leaf_scale: l.leaf_scale,
                 });
-                prim_clusters.extend(
-                    cluster_rows
-                        [l.cluster_first as usize..(l.cluster_first + l.cluster_count) as usize]
-                        .iter()
-                        .map(|c| og_render_data::meshlet::Cluster {
-                            first: c.index_first,
-                            triangles: c.triangle_count,
-                            center: Vec3::new(c.center_x, c.center_y, c.center_z),
-                            radius: c.radius,
-                            cone_axis: Vec3::new(c.cone_x, c.cone_y, c.cone_z),
-                            cone_cutoff: c.cone_cutoff,
-                            error: c.error,
-                            parent_error: c.parent_error,
-                            error_center: Vec3::new(
-                                c.error_center_x,
-                                c.error_center_y,
-                                c.error_center_z,
-                            ),
-                            error_radius: c.error_radius,
-                            group: c.group,
-                        }),
-                );
+                prim_clusters.extend(cluster_slice.iter().map(|c| {
+                    og_render_data::meshlet::Cluster {
+                        first: c.index_first,
+                        triangles: c.triangle_count,
+                        center: Vec3::new(c.center_x, c.center_y, c.center_z),
+                        radius: c.radius,
+                        cone_axis: Vec3::new(c.cone_x, c.cone_y, c.cone_z),
+                        cone_cutoff: c.cone_cutoff,
+                        error: c.error,
+                        parent_error: c.parent_error,
+                        error_center: Vec3::new(
+                            c.error_center_x,
+                            c.error_center_y,
+                            c.error_center_z,
+                        ),
+                        error_radius: c.error_radius,
+                        group: c.group,
+                    }
+                }));
             }
             if prim_lods.is_empty() {
                 return Err(bad(format!("primitive {i} has no LOD")));

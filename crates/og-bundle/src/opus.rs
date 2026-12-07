@@ -432,12 +432,17 @@ fn index_inner(bytes: &[u8], whole: bool) -> Result<Index, String> {
             "{count} head blocks out of {total_blocks} for {frames} samples"
         )));
     }
-    let table = HEADER + 4 * (count + 1);
+    let table = count
+        .checked_add(1)
+        .and_then(|n| n.checked_mul(4))
+        .and_then(|n| n.checked_add(HEADER))
+        .filter(|&t| t <= bytes.len())
+        .ok_or_else(|| bad("truncated block table"))?;
     let mut blocks = Vec::with_capacity(count);
     for k in 0..count {
         let a = u32_at(HEADER + 4 * k).ok_or_else(|| bad("truncated block table"))? as usize;
         let b = u32_at(HEADER + 4 * (k + 1)).ok_or_else(|| bad("truncated block table"))? as usize;
-        if a < table || b < a || b > bytes.len() {
+        if a < table || b <= a || b > bytes.len() {
             return Err(bad(&format!("block {k} lies outside the file")));
         }
         blocks.push((a, b));
@@ -480,12 +485,17 @@ pub fn index_chunk(bytes: &[u8], expected_blocks: usize) -> Result<Vec<(usize, u
             "has {count} blocks, expected {expected_blocks}"
         )));
     }
-    let table = 4 + 4 * (count + 1);
+    let table = count
+        .checked_add(1)
+        .and_then(|n| n.checked_mul(4))
+        .and_then(|n| n.checked_add(4))
+        .filter(|&t| t <= bytes.len())
+        .ok_or_else(|| bad("truncated block table"))?;
     let mut blocks = Vec::with_capacity(count);
     for k in 0..count {
         let a = u32_at(4 + 4 * k).ok_or_else(|| bad("truncated block table"))? as usize;
         let b = u32_at(4 + 4 * (k + 1)).ok_or_else(|| bad("truncated block table"))? as usize;
-        if a < table || b < a || b > bytes.len() {
+        if a < table || b <= a || b > bytes.len() {
             return Err(bad(&format!("block {k} lies outside the chunk")));
         }
         blocks.push((a, b));
@@ -587,7 +597,11 @@ pub struct Decoded {
 /// Decodes a whole Opus sound, block after block.
 pub fn decode(bytes: &[u8]) -> Result<Decoded, String> {
     let ix = index(bytes)?;
-    let mut samples = Vec::with_capacity(ix.frames as usize * ix.channels);
+    let total = usize::try_from(ix.frames)
+        .ok()
+        .and_then(|f| f.checked_mul(ix.channels))
+        .ok_or_else(|| "malformed Opus: decoded sample count overflow".to_string())?;
+    let mut samples = Vec::with_capacity(total.min(64 * 1024 * 1024));
     for (k, &(a, b)) in ix.blocks.iter().enumerate() {
         samples.extend(decode_block(&bytes[a..b], ix.channels, ix.block_len(k))?);
     }

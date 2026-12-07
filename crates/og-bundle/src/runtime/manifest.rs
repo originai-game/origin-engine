@@ -610,12 +610,21 @@ pub fn unpack(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, LoadError> {
     let data = blob.raw("data")?;
     let mut out = Vec::with_capacity(files.len());
     for f in &files {
+        let name_end = (f.name_at as usize)
+            .checked_add(f.name_len as usize)
+            .ok_or_else(|| invalid(&blob, "a file's name range overflows"))?;
         let name = names
-            .get(f.name_at as usize..(f.name_at + f.name_len) as usize)
+            .get(f.name_at as usize..name_end)
             .and_then(|b| std::str::from_utf8(b).ok())
             .ok_or_else(|| invalid(&blob, "a file's name is out of range"))?;
+        if !super::is_confined_relative_path(name) {
+            return Err(invalid(&blob, "a file's name escapes the bundle directory"));
+        }
+        let data_end = (f.data_at as usize)
+            .checked_add(f.data_len as usize)
+            .ok_or_else(|| invalid(&blob, "a file's data range overflows"))?;
         let bytes = data
-            .get(f.data_at as usize..f.data_at as usize + f.data_len as usize)
+            .get(f.data_at as usize..data_end)
             .ok_or_else(|| invalid(&blob, "a file's bytes are out of range"))?;
         out.push((name.to_string(), bytes.to_vec()));
     }

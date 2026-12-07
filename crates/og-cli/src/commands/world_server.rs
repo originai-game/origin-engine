@@ -230,8 +230,17 @@ fn serve(args: &[&str]) -> ExitCode {
         },
         "jwks" => match (get("--jwks"), audience) {
             (Some(j), Some(a)) => {
-                let src = if j.starts_with("https://") || j.starts_with("http://") {
+                let src = if j.starts_with("https://") {
                     KeySource::Url(j.into())
+                } else if let Some(rest) = j.strip_prefix("http://") {
+                    let host = rest.split(['/', ':']).next().unwrap_or("");
+                    if matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
+                        KeySource::Url(j.into())
+                    } else {
+                        return fail(
+                            "--jwks remote URL must use https:// (plaintext http:// is allowed only for localhost/127.0.0.1)",
+                        );
+                    }
                 } else {
                     KeySource::File(j.into())
                 };
@@ -724,8 +733,8 @@ fn cert(args: &[&str]) -> ExitCode {
         Ok(c) => c,
         Err(e) => return fail(e),
     };
-    if let Err(e) =
-        std::fs::write(out_cert, &c.cert_pem).and_then(|_| std::fs::write(out_key, &c.key_pem))
+    if let Err(e) = std::fs::write(out_cert, &c.cert_pem)
+        .and_then(|_| write_private_file(out_key, c.key_pem.as_bytes()))
     {
         return fail(e);
     }
@@ -738,6 +747,25 @@ fn cert(args: &[&str]) -> ExitCode {
             .collect::<String>()
     );
     ExitCode::SUCCESS
+}
+
+fn write_private_file(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path)?;
+    f.write_all(bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
 }
 
 fn token(args: &[&str]) -> ExitCode {

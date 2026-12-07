@@ -222,21 +222,30 @@ impl UncookedGltf {
                 ));
             }
             let length = (u32_at(bytes, 8) as usize).min(bytes.len());
-            let mut at = 12;
+            let mut at = 12usize;
             let (mut json, mut bin) = (None, None);
-            while at + 8 <= length {
+            while at.checked_add(8).is_some_and(|e| e <= length) {
                 let len = u32_at(bytes, at) as usize;
                 let kind = u32_at(bytes, at + 4);
+                let body_start = at + 8;
+                let body_end = body_start
+                    .checked_add(len)
+                    .filter(|&e| e <= length)
+                    .ok_or("the .glb is cut short (a chunk runs past its end)")?;
                 let body = bytes
-                    .get(at + 8..at + 8 + len)
-                    .filter(|_| at + 8 + len <= length)
+                    .get(body_start..body_end)
                     .ok_or("the .glb is cut short (a chunk runs past its end)")?;
                 match kind {
                     CHUNK_JSON if json.is_none() => json = Some(body),
                     CHUNK_BIN if bin.is_none() => bin = Some(body),
                     _ => {}
                 }
-                at += 8 + len.next_multiple_of(4);
+                let padded = len
+                    .checked_next_multiple_of(4)
+                    .ok_or("the .glb chunk length overflows")?;
+                at = body_start
+                    .checked_add(padded)
+                    .ok_or("the .glb chunk offset overflows")?;
             }
             let json = json.ok_or("a .glb without its JSON chunk")?;
             (json, bin)
@@ -676,9 +685,16 @@ impl UncookedGltf {
             .unwrap_or(elem)
             .max(elem);
         let offset = index(a, "byteOffset").unwrap_or(0);
+        if count > 16_777_216 {
+            return Err(format!("accessor {i} count {count} exceeds limit"));
+        }
         let need = match count {
             0 => offset,
-            n => offset + stride * (n - 1) + elem,
+            n => stride
+                .checked_mul(n - 1)
+                .and_then(|s| s.checked_add(elem))
+                .and_then(|s| offset.checked_add(s))
+                .ok_or_else(|| format!("accessor {i} byte range overflows"))?,
         };
         let data = data
             .get(offset..need.max(offset))

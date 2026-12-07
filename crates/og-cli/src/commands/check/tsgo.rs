@@ -89,8 +89,27 @@ pub(crate) fn settled_tsgo_fault(install: bool) -> Option<(PathBuf, String)> {
     if tsgo_install().is_some() && fault().is_none() {
         return None;
     }
-    let lock =
-        std::fs::File::create(std::env::temp_dir().join(format!("og-tsgo-{TSGO_VERSION}.lock")));
+    let lock_path = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            let uid = unsafe { libc::geteuid() };
+            let lock_dir = std::env::temp_dir().join(format!("og-uid-{uid}"));
+            let mut b = std::fs::DirBuilder::new();
+            b.recursive(true).mode(0o700);
+            let _ = b.create(&lock_dir);
+            lock_dir.join(format!("og-tsgo-{TSGO_VERSION}.lock"))
+        }
+        #[cfg(not(unix))]
+        {
+            std::env::temp_dir().join(format!("og-tsgo-{TSGO_VERSION}.lock"))
+        }
+    };
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path);
     let _held = lock.as_ref().ok().filter(|f| f.lock().is_ok());
     if install && tsgo_install().is_none() {
         let _ = Command::new("bun")

@@ -193,10 +193,11 @@ pub fn parse(bytes: &[u8]) -> Result<VoxFile, String> {
         let id = &bytes[at..at + 4];
         let content = u32_at(bytes, at + 4)? as usize;
         let _children = u32_at(bytes, at + 8)?;
-        let body_at = at + 12;
-        let body = bytes
-            .get(body_at..body_at + content)
-            .ok_or("vox: truncated chunk")?;
+        let body_at = at.checked_add(12).ok_or("vox: chunk offset overflow")?;
+        let body_end = body_at
+            .checked_add(content)
+            .ok_or("vox: chunk size overflow")?;
+        let body = bytes.get(body_at..body_end).ok_or("vox: truncated chunk")?;
         match id {
             b"MAIN" => {}
             b"SIZE" => {
@@ -205,6 +206,13 @@ pub fn parse(bytes: &[u8]) -> Result<VoxFile, String> {
             b"XYZI" => {
                 let n = u32_at(body, 0)? as usize;
                 let size = pending_size.take().ok_or("vox: XYZI without SIZE")?;
+                let need = n
+                    .checked_mul(4)
+                    .and_then(|b| b.checked_add(4))
+                    .ok_or("vox: XYZI voxel count overflow")?;
+                if need > body.len() {
+                    return Err("vox: truncated XYZI".into());
+                }
                 let mut voxels = Vec::with_capacity(n);
                 for i in 0..n {
                     let v = body

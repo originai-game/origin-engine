@@ -83,9 +83,22 @@ pub struct HdrRows {
 }
 
 impl HdrRows {
+    /// Maximum HDR image dimension accepted from untrusted input.
+    const MAX_DIM: u32 = 16_384;
+    /// Maximum total HDR pixels (`width * height`) accepted from untrusted input.
+    const MAX_PIXELS: u64 = 64 * 1024 * 1024;
+
     /// Reads the header ([`hdr_size`]).
     pub fn new(bytes: Vec<u8>) -> Result<HdrRows, String> {
         let (width, height, at) = header(&bytes)?;
+        if width > Self::MAX_DIM
+            || height > Self::MAX_DIM
+            || u64::from(width).saturating_mul(u64::from(height)) > Self::MAX_PIXELS
+        {
+            return Err(format!(
+                "a .hdr of {width}x{height} exceeds maximum dimensions"
+            ));
+        }
         Ok(HdrRows {
             bytes,
             at,
@@ -173,8 +186,14 @@ impl HdrRows {
             while x < w {
                 let p = [self.byte()?, self.byte()?, self.byte()?, self.byte()?];
                 if p[..3] == [1, 1, 1] && x > 0 {
+                    if shift >= 32 {
+                        return Err(format!(
+                            "a .hdr whose row {} has an invalid RLE shift",
+                            self.row
+                        ));
+                    }
                     let run = (p[3] as usize) << shift;
-                    if x + run > w {
+                    if x.checked_add(run).is_none_or(|e| e > w) {
                         return Err(format!("a .hdr whose row {} runs past its width", self.row));
                     }
                     let prev = self.line[x - 1];

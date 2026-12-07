@@ -108,8 +108,11 @@ pub fn parse(bytes: &[u8]) -> Result<Info, String> {
     if sgd.0.checked_add(sgd.1).is_none_or(|e| e > bytes.len()) {
         return Err("KTX2 supercompression global data runs past the end".into());
     }
+    let dfd_end = dfd_off
+        .checked_add(dfd_len)
+        .ok_or("KTX2 data format descriptor range overflows")?;
     let dfd = bytes
-        .get(dfd_off..dfd_off + dfd_len)
+        .get(dfd_off..dfd_end)
         .filter(|d| d.len() >= 44)
         .ok_or("KTX2 data format descriptor is missing or short")?;
     let word = |i: usize| u32::from_le_bytes(dfd[i * 4..i * 4 + 4].try_into().expect("4 bytes"));
@@ -149,15 +152,22 @@ pub fn parse(bytes: &[u8]) -> Result<Info, String> {
 /// value ends in NUL).
 pub fn metadata(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     let (off, len) = (u32_at(bytes, 56)? as usize, u32_at(bytes, 60)? as usize);
+    let end = off
+        .checked_add(len)
+        .ok_or("KTX2 key/value data range overflows")?;
     let block = bytes
-        .get(off..off + len)
+        .get(off..end)
         .ok_or("KTX2 key/value data runs past the end")?;
     let mut out = Vec::new();
-    let mut at = 0;
-    while at + 4 <= block.len() {
+    let mut at = 0usize;
+    while at.checked_add(4).is_some_and(|e| e <= block.len()) {
         let n = u32::from_le_bytes(block[at..at + 4].try_into().expect("4 bytes")) as usize;
+        let pair_start = at + 4;
+        let pair_end = pair_start
+            .checked_add(n)
+            .ok_or("KTX2 key/value pair range overflows")?;
         let pair = block
-            .get(at + 4..at + 4 + n)
+            .get(pair_start..pair_end)
             .ok_or("KTX2 key/value pair runs past its block")?;
         let k = pair
             .iter()
@@ -167,8 +177,11 @@ pub fn metadata(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
             String::from_utf8_lossy(&pair[..k]).into_owned(),
             pair[k + 1..].to_vec(),
         ));
-        at += 4 + n;
-        at += (4 - at % 4) % 4;
+        let pad = (4 - pair_end % 4) % 4;
+        at = match pair_end.checked_add(pad) {
+            Some(next) => next,
+            None => break,
+        };
     }
     Ok(out)
 }
@@ -740,12 +753,16 @@ pub fn from_basis(basis: &[u8], srgb: bool, zstd: bool, writer: &str) -> Result<
     let tex_format = get(basis, 20, 1);
     let uastc = tex_format == 1;
     let slice_desc = get(basis, 65, 4) as usize;
+    let table_end = total_slices
+        .checked_mul(SLICE)
+        .and_then(|n| slice_desc.checked_add(n))
+        .ok_or(".basis slice table overflows")?;
+    if table_end > basis.len() {
+        return Err(".basis slice table truncated".into());
+    }
     let mut slices = Vec::with_capacity(total_slices);
     for i in 0..total_slices {
         let at = slice_desc + i * SLICE;
-        if at + SLICE > basis.len() {
-            return Err(".basis slice table truncated".into());
-        }
         if get(basis, at, 3) != 0 {
             return Err("only single-image .basis files convert to KTX2 here".into());
         }
@@ -757,7 +774,7 @@ pub fn from_basis(basis: &[u8], srgb: bool, zstd: bool, writer: &str) -> Result<
             offset: get(basis, at + 13, 4) as usize,
             size: get(basis, at + 17, 4) as usize,
         };
-        if s.offset + s.size > basis.len() {
+        if s.offset.checked_add(s.size).is_none_or(|e| e > basis.len()) {
             return Err(".basis slice data truncated".into());
         }
         slices.push(s);
@@ -816,8 +833,11 @@ pub fn from_basis(basis: &[u8], srgb: bool, zstd: bool, writer: &str) -> Result<
         }
     } else {
         let range = |ofs: usize, size: usize| -> Result<&[u8], String> {
+            let end = ofs
+                .checked_add(size)
+                .ok_or_else(|| ".basis codebook range overflows".to_string())?;
             basis
-                .get(ofs..ofs + size)
+                .get(ofs..end)
                 .ok_or_else(|| ".basis codebook out of range".to_string())
         };
         let endpoints = range(get(basis, 41, 4) as usize, get(basis, 45, 3) as usize)?;
@@ -876,11 +896,22 @@ pub fn to_basis(ktx2: &[u8]) -> Result<Vec<u8>, String> {
         let stored = &ktx2[lv.offset..lv.offset + lv.length];
         match info.supercompression {
             SS_ZSTD => {
-                let mut out = Vec::with_capacity(lv.uncompressed_length);
-                let mut decoder = ruzstd::decoding::StreamingDecoder::new(stored)
+                const MAX_KTX2_LEVEL_BYTES: usize = 256 * 1024 * 1024;
+                if lv.uncompressed_length > MAX_KTX2_LEVEL_BYTES {
+                    return Err(format!(
+                        "KTX2 zstd level {l} uncompressed length {} exceeds limit",
+                        lv.uncompressed_length
+                    ));
+                }
+                let mut out = Vec::with_capacity(lv.uncompressed_length.min(16 * 1024 * 1024));
+                let decoder = ruzstd::decoding::StreamingDecoder::new(stored)
                     .map_err(|e| format!("KTX2 zstd level {l}: {e}"))?;
-                std::io::Read::read_to_end(&mut decoder, &mut out)
+                let mut limited = std::io::Read::take(decoder, (MAX_KTX2_LEVEL_BYTES + 1) as u64);
+                std::io::Read::read_to_end(&mut limited, &mut out)
                     .map_err(|e| format!("KTX2 zstd level {l}: {e}"))?;
+                if out.len() > MAX_KTX2_LEVEL_BYTES {
+                    return Err(format!("KTX2 zstd level {l} exceeds uncompressed limit"));
+                }
                 Ok(out)
             }
             SS_NONE | SS_BASISLZ => Ok(stored.to_vec()),
@@ -906,23 +937,27 @@ pub fn to_basis(ktx2: &[u8]) -> Result<Vec<u8>, String> {
     } else {
         let sgd = &ktx2[info.sgd.0..info.sgd.0 + info.sgd.1];
         let rd = |at: usize, n: usize| -> Result<u32, String> {
-            sgd.get(at..at + n)
+            let end = at
+                .checked_add(n)
+                .ok_or_else(|| "KTX2 BasisLZ global data offset overflows".to_string())?;
+            sgd.get(at..end)
                 .map(|_| get(sgd, at, n))
                 .ok_or_else(|| "KTX2 BasisLZ global data truncated".to_string())
         };
         endpoint_count = rd(0, 2)?;
         selector_count = rd(2, 2)?;
         let (el, sl, tl) = (rd(4, 4)? as usize, rd(8, 4)? as usize, rd(12, 4)? as usize);
-        let descs = 20;
+        let descs = 20usize;
         let n = info.levels.len();
-        let cb = descs + n * 20;
-        endpoints = sgd.get(cb..cb + el).ok_or("BasisLZ endpoints truncated")?;
-        selectors = sgd
-            .get(cb + el..cb + el + sl)
-            .ok_or("BasisLZ selectors truncated")?;
-        tables = sgd
-            .get(cb + el + sl..cb + el + sl + tl)
-            .ok_or("BasisLZ tables truncated")?;
+        let cb = descs
+            .checked_add(n.checked_mul(20).ok_or("BasisLZ descriptor overflow")?)
+            .ok_or("BasisLZ descriptor overflow")?;
+        let cb_e = cb.checked_add(el).ok_or("BasisLZ endpoints overflow")?;
+        let cb_s = cb_e.checked_add(sl).ok_or("BasisLZ selectors overflow")?;
+        let cb_t = cb_s.checked_add(tl).ok_or("BasisLZ tables overflow")?;
+        endpoints = sgd.get(cb..cb_e).ok_or("BasisLZ endpoints truncated")?;
+        selectors = sgd.get(cb_e..cb_s).ok_or("BasisLZ selectors truncated")?;
+        tables = sgd.get(cb_s..cb_t).ok_or("BasisLZ tables truncated")?;
         for l in 0..n {
             let (w, h) = level_dims(l);
             let data = level_bytes(l)?;
@@ -934,8 +969,11 @@ pub fn to_basis(ktx2: &[u8]) -> Result<Vec<u8>, String> {
                 if len == 0 {
                     continue;
                 }
+                let slice_end = (off as usize)
+                    .checked_add(len as usize)
+                    .ok_or("BasisLZ slice range overflow")?;
                 let bytes = data
-                    .get(off as usize..(off + len) as usize)
+                    .get(off as usize..slice_end)
                     .ok_or("BasisLZ slice out of range")?
                     .to_vec();
                 slices.push((

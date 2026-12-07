@@ -356,8 +356,9 @@ async function locked<T>(lock: string, f: () => Promise<T>): Promise<T> {
       if (Number.isInteger(owner) && owner > 0) {
         try {
           process.kill(owner, 0);
-        } catch {
-          alive = false;
+        } catch (err) {
+          // EPERM means the PID exists and belongs to another user: still alive.
+          alive = (err as { code?: string }).code === "EPERM";
         }
       } else {
         // A crash between mkdirSync and writeFileSync leaves an empty lock dir:
@@ -543,12 +544,24 @@ export function linkEngine(root: string, dist: string) {
   const link = join(root, "node_modules", "@origingame", "engine");
   const target = join(dist, "engine");
   try {
-    if (lstatSync(link).isSymbolicLink() && resolve(dirname(link), readlinkSync(link)) === resolve(target)) return;
-    if (!lstatSync(link).isSymbolicLink()) return; // a directory og dev made in an engine checkout: not ours
-    rmSync(link, { force: true });
+    const st = lstatSync(link);
+    if (st.isSymbolicLink() && resolve(dirname(link), readlinkSync(link)) === resolve(target)) return;
+    if (!st.isSymbolicLink()) return; // a directory og dev made in an engine checkout: not ours
   } catch {}
   mkdirSync(dirname(link), { recursive: true });
-  symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+  if (process.platform === "win32") {
+    try { rmSync(link, { force: true }); } catch {}
+    symlinkSync(target, link, "junction");
+    return;
+  }
+  const tmp = `${link}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    symlinkSync(target, tmp, "dir");
+    renameSync(tmp, link);
+  } catch (err) {
+    try { rmSync(tmp, { force: true }); } catch {}
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------- commands

@@ -324,7 +324,16 @@ fn walk_tiled(
             )?,
             "tilelayer" => {
                 let gids = tiled_data(l, &name)?;
-                let n = (map.width * map.height) as usize;
+                const MAX_MAP_CELLS: usize = 16_777_216;
+                let n = (map.width as usize)
+                    .checked_mul(map.height as usize)
+                    .filter(|&c| c <= MAX_MAP_CELLS)
+                    .ok_or_else(|| {
+                        format!(
+                            "layer '{name}': map {}x{} exceeds cell limit",
+                            map.width, map.height
+                        )
+                    })?;
                 if gids.len() != n {
                     return Err(format!(
                         "layer '{name}' has {} cells, the map {n}",

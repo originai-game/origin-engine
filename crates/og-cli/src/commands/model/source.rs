@@ -28,18 +28,131 @@ pub trait Files {
     fn write(&self, path: &Path, bytes: &[u8]) -> Result<(), Failure>;
 }
 
-/// Plain files, paths as given.
+/// Plain files, paths as given (or confined to the active MCP workspace root
+/// when running inside [`with_confined_root`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Local;
 
+thread_local! {
+    static CONFINED_ROOT: std::cell::RefCell<Option<ConfinedFiles>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with all [`Local`] model file reads and writes confined beneath `root`.
+pub(crate) fn with_confined_root<T>(root: &Path, f: impl FnOnce() -> T) -> T {
+    struct Guard(Option<ConfinedFiles>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            CONFINED_ROOT.with(|cell| *cell.borrow_mut() = self.0.take());
+        }
+    }
+    let confined = ConfinedFiles::new(root).ok();
+    let prev = CONFINED_ROOT.with(|cell| {
+        cell.borrow_mut()
+            .replace(confined.unwrap_or_else(|| ConfinedFiles {
+                root: root.to_path_buf(),
+            }))
+    });
+    let _guard = Guard(prev);
+    f()
+}
+
 impl Files for Local {
     fn read(&self, path: &Path) -> Result<Vec<u8>, Failure> {
-        std::fs::read(path).map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))
+        CONFINED_ROOT.with(|cell| {
+            if let Some(ref c) = *cell.borrow() {
+                return c.read(path);
+            }
+            std::fs::read(path).map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))
+        })
     }
 
     fn write(&self, path: &Path, bytes: &[u8]) -> Result<(), Failure> {
-        std::fs::write(path, bytes).map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))
+        CONFINED_ROOT.with(|cell| {
+            if let Some(ref c) = *cell.borrow() {
+                return c.write(path, bytes);
+            }
+            std::fs::write(path, bytes)
+                .map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))
+        })
     }
+}
+
+/// Workspace-confined files: every read and write must resolve beneath `root`.
+#[derive(Clone, Debug)]
+pub struct ConfinedFiles {
+    root: PathBuf,
+}
+
+impl ConfinedFiles {
+    pub fn new(root: &Path) -> Result<Self, Failure> {
+        let root = std::fs::canonicalize(root)
+            .map_err(|e| Failure::Failed(format!("{}: {e}", root.display())))?;
+        Ok(Self { root })
+    }
+
+    fn resolve_existing(&self, path: &Path) -> Result<PathBuf, Failure> {
+        let candidate = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.root.join(path)
+        };
+        let canon = std::fs::canonicalize(&candidate)
+            .map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))?;
+        if !canon.starts_with(&self.root) {
+            return Err(Failure::Failed(format!(
+                "{}: path escapes workspace root",
+                path.display()
+            )));
+        }
+        Ok(canon)
+    }
+
+    fn resolve_output(&self, path: &Path) -> Result<PathBuf, Failure> {
+        let candidate = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.root.join(path)
+        };
+        let parent = candidate.parent().ok_or_else(|| {
+            Failure::Failed(format!("{}: output path has no parent", path.display()))
+        })?;
+        let name = candidate.file_name().ok_or_else(|| {
+            Failure::Failed(format!("{}: output path has no file name", path.display()))
+        })?;
+        let canon_parent = std::fs::canonicalize(parent)
+            .map_err(|e| Failure::Failed(format!("{}: {e}", parent.display())))?;
+        if !canon_parent.starts_with(&self.root) {
+            return Err(Failure::Failed(format!(
+                "{}: output path escapes workspace root",
+                path.display()
+            )));
+        }
+        Ok(canon_parent.join(name))
+    }
+}
+
+impl Files for ConfinedFiles {
+    fn read(&self, path: &Path) -> Result<Vec<u8>, Failure> {
+        let target = self.resolve_existing(path)?;
+        std::fs::read(&target).map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8]) -> Result<(), Failure> {
+        let target = self.resolve_output(path)?;
+        std::fs::write(&target, bytes)
+            .map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))
+    }
+}
+
+fn is_confined_relative_uri(uri: &str) -> bool {
+    if uri.is_empty() || uri.contains('\0') || uri.contains('\\') || uri.starts_with('/') {
+        return false;
+    }
+    let has_drive = uri.as_bytes().get(1) == Some(&b':') && uri.as_bytes()[0].is_ascii_alphabetic();
+    if has_drive || uri.contains("://") {
+        return false;
+    }
+    !uri.split('/').any(|s| s == "..")
 }
 
 /// What to read. The zero value is no input, and an error.
@@ -231,8 +344,12 @@ pub fn program_of<'a>(
         return Ok(None);
     }
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let read: Beside<'a> =
-        Box::new(move |f: &str| files.read(&dir.join(f)).map_err(|e| e.to_string()));
+    let read: Beside<'a> = Box::new(move |f: &str| {
+        if !is_confined_relative_uri(f) {
+            return Err(format!("{f}: external path escapes model directory"));
+        }
+        files.read(&dir.join(f)).map_err(|e| e.to_string())
+    });
     let p = mp::parse(&rel, &files.read(path)?, &read)
         .map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))?;
     Ok(Some((p, read)))
@@ -251,6 +368,9 @@ pub(crate) fn mesh_bytes(
 ) -> Result<Mesh, Failure> {
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let resolve = |uri: &str| -> Result<Vec<u8>, String> {
+        if !is_confined_relative_uri(uri) {
+            return Err(format!("{uri}: external URI escapes model directory"));
+        }
         files.read(&dir.join(uri)).map_err(|e| e.to_string())
     };
     let imported = import(&bytes, d, &resolve)

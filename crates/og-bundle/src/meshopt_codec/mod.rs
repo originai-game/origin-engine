@@ -147,6 +147,11 @@ pub fn decode_vertex_buffer_into(
     decode_vertex_buffer_with(encoded, vertex_count, vertex_size, dst, scratch, use_simd)
 }
 
+/// Maximum decoded vertex buffer size accepted from untrusted meshopt streams.
+const MAX_VERTEX_BYTES: usize = 256 * 1024 * 1024;
+/// Maximum decoded index count accepted from untrusted meshopt streams.
+const MAX_INDEX_COUNT: usize = 64 * 1024 * 1024;
+
 /// Decodes `vertex_count` vertices of `vertex_size` bytes (a multiple of 4,
 /// at most 256) from a meshopt vertex stream.
 pub fn decode_vertex_buffer(
@@ -154,8 +159,12 @@ pub fn decode_vertex_buffer(
     vertex_count: usize,
     vertex_size: usize,
 ) -> Result<Vec<u8>, String> {
+    if vertex_count > 0 && encoded.is_empty() {
+        return Err("truncated meshopt vertex buffer".to_string());
+    }
     let expected = vertex_count
         .checked_mul(vertex_size)
+        .filter(|&n| n <= MAX_VERTEX_BYTES)
         .ok_or_else(|| "vertex buffer byte length overflow".to_string())?;
     let mut out = vec![0u8; expected];
     let mut scratch = MeshoptScratch::new();
@@ -170,6 +179,12 @@ pub fn decode_index_buffer_into(encoded: &[u8], dst: &mut [u32]) -> Result<(), S
 
 /// Decodes `index_count` (a multiple of 3) indices from a meshopt index buffer.
 pub fn decode_index_buffer(encoded: &[u8], index_count: usize) -> Result<Vec<u32>, String> {
+    if index_count > 0 && encoded.is_empty() {
+        return Err("truncated meshopt index buffer".to_string());
+    }
+    if index_count > MAX_INDEX_COUNT {
+        return Err("index buffer count exceeds limit".to_string());
+    }
     let mut out = vec![0u32; index_count];
     decode_index_buffer_into(encoded, &mut out)?;
     Ok(out)

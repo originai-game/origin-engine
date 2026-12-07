@@ -89,6 +89,20 @@ const ENGINE_POLL: Duration = Duration::from_millis(250);
 
 /// Every file's modification time under `dir` (dot files skipped).
 pub(crate) fn snapshot(dir: &Path, out: &mut BTreeMap<PathBuf, SystemTime>) {
+    let mut visited = std::collections::BTreeSet::new();
+    snapshot_inner(dir, out, &mut visited);
+}
+
+fn snapshot_inner(
+    dir: &Path,
+    out: &mut BTreeMap<PathBuf, SystemTime>,
+    visited: &mut std::collections::BTreeSet<PathBuf>,
+) {
+    if let Ok(canon) = std::fs::canonicalize(dir)
+        && !visited.insert(canon)
+    {
+        return;
+    }
     let Ok(read) = std::fs::read_dir(dir) else {
         return;
     };
@@ -99,7 +113,7 @@ pub(crate) fn snapshot(dir: &Path, out: &mut BTreeMap<PathBuf, SystemTime>) {
             continue;
         }
         if p.is_dir() {
-            snapshot(&p, out);
+            snapshot_inner(&p, out, visited);
         } else if let Ok(m) = e.metadata().and_then(|m| m.modified()) {
             out.insert(p, m);
         }
@@ -218,6 +232,20 @@ impl Checks {
     fn settled(&self) -> bool {
         self.landed
             .contains_key(&self.latest.load(Ordering::SeqCst))
+    }
+}
+
+impl Drop for Checks {
+    fn drop(&mut self) {
+        self.latest.fetch_add(1, Ordering::SeqCst);
+        if let Some(pid) = self
+            .running
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+        {
+            kill(pid);
+        }
     }
 }
 

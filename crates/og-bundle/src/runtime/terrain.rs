@@ -605,11 +605,21 @@ fn terrain_cliffs(blob: &Blob) -> Result<Vec<TerrainCliff>, LoadError> {
     cliffs
         .iter()
         .map(|c| {
+            let v_end = c
+                .vertex_start
+                .checked_add(c.vertex_count)
+                .ok_or_else(|| invalid(blob, "a cliff's vertex range overflows"))?
+                as usize;
             let v = vertices
-                .get(c.vertex_start as usize..(c.vertex_start + c.vertex_count) as usize)
+                .get(c.vertex_start as usize..v_end)
                 .ok_or_else(|| invalid(blob, "a cliff's vertices are out of range"))?;
+            let i_end = c
+                .index_start
+                .checked_add(c.index_count)
+                .ok_or_else(|| invalid(blob, "a cliff's index range overflows"))?
+                as usize;
             let i = indices
-                .get(c.index_start as usize..(c.index_start + c.index_count) as usize)
+                .get(c.index_start as usize..i_end)
                 .ok_or_else(|| invalid(blob, "a cliff's indices are out of range"))?;
             if i.iter().any(|&k| k >= c.vertex_count) {
                 return Err(invalid(blob, "a cliff's index is out of range"));
@@ -654,11 +664,21 @@ fn terrain_water(blob: &Blob, m: &format::TerrainMeta) -> Result<TerrainWater, L
     let lakes = lakes
         .iter()
         .map(|l| {
+            let v_end = l
+                .vertex_start
+                .checked_add(l.vertex_count)
+                .ok_or_else(|| invalid(blob, "a lake's vertex range overflows"))?
+                as usize;
             let v = vertices
-                .get(l.vertex_start as usize..(l.vertex_start + l.vertex_count) as usize)
+                .get(l.vertex_start as usize..v_end)
                 .ok_or_else(|| invalid(blob, "a lake's vertices are out of range"))?;
+            let i_end = l
+                .index_start
+                .checked_add(l.index_count)
+                .ok_or_else(|| invalid(blob, "a lake's index range overflows"))?
+                as usize;
             let i = indices
-                .get(l.index_start as usize..(l.index_start + l.index_count) as usize)
+                .get(l.index_start as usize..i_end)
                 .ok_or_else(|| invalid(blob, "a lake's indices are out of range"))?;
             if i.iter().any(|&k| k >= l.vertex_count) {
                 return Err(invalid(blob, "a lake's index is out of range"));
@@ -714,6 +734,9 @@ impl Bundle {
         )
         .map_err(|e| invalid(&blob, e))?;
         layout.holes = m.holes > 0;
+        if m.control_pages > 16 {
+            return Err(invalid(&blob, "control_pages exceeds limit (16)"));
+        }
         layout.pages = m.control_pages.max(1);
         if layout.control != m.control || layout.levels != m.levels {
             return Err(invalid(&blob, "the tile layout does not match its cook"));
@@ -722,8 +745,12 @@ impl Bundle {
             return Err(invalid(&blob, "the tiles do not cover the pyramid"));
         }
         for (i, t) in tiles.iter().enumerate() {
-            let inside = (t.offset as usize + t.bytes as usize) <= heights.len()
-                && (t.control_offset as usize + t.control_bytes as usize) <= control.len();
+            let inside = (t.offset as usize)
+                .checked_add(t.bytes as usize)
+                .is_some_and(|e| e <= heights.len())
+                && (t.control_offset as usize)
+                    .checked_add(t.control_bytes as usize)
+                    .is_some_and(|e| e <= control.len());
             if t.index != i as u32 || !inside {
                 return Err(invalid(&blob, format!("tile {i} is out of place or range")));
             }
@@ -732,8 +759,11 @@ impl Bundle {
             if at == format::NONE {
                 return Ok(None);
             }
+            let end = (at as usize)
+                .checked_add(len as usize)
+                .ok_or_else(|| invalid(&blob, "a layer's texture name range overflows"))?;
             strings
-                .get(at as usize..(at + len) as usize)
+                .get(at as usize..end)
                 .and_then(|b| std::str::from_utf8(b).ok())
                 .map(|s| Some(s.to_string()))
                 .ok_or_else(|| invalid(&blob, "a layer's texture name is out of range"))
@@ -818,6 +848,15 @@ impl Bundle {
                     meta.levels,
                     og_render_data::ENVIRONMENT_MAP_LEVELS
                 ),
+            ));
+        }
+        if !meta.size.is_power_of_two()
+            || meta.size < 16
+            || meta.size > og_render_data::ENVIRONMENT_MAP_MAX_SIZE
+        {
+            return Err(invalid(
+                &blob,
+                "environment map size must be a power of two between 16 and 2048",
             ));
         }
         let want = og_render_data::EnvironmentMapData::texel_count(meta.size);

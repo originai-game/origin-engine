@@ -147,7 +147,9 @@ cmd_archive() {
 # have filled, then archived here, where the signing key is.
 cmd_fetch() {
   local run="${1:?scripts/release.sh fetch <run-id>}" v out
-  v="$(checkout_version)"; out="$(out_dir "$v")"
+  v="$(checkout_version)" || return 1
+  [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { og_err "release: invalid checkout version '$v'"; return 1; }
+  out="$(out_dir "$v")"
   og_need gh || return 1
   rm -rf "$out"; mkdir -p "$out"
   gh run download "$run" -n "release-$v" -D "$out" || { og_err "release: gh run download $run -n release-$v failed (is the run a release.yml run of $v that finished?)"; return 1; }
@@ -214,7 +216,7 @@ cmd_publish() {
         try { git("merge-base", "--is-ancestor", m.revision, head); } catch { ancestor = false; }
         if (!ancestor) problems.push(`packed from ${m.revision.slice(0, 12)}, which is not an ancestor of HEAD ${head.slice(0, 12)}`);
         else {
-          const inputs = ["crates", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "packages", "templates", ".cargo", "scripts/wasm-crates.txt", "scripts/budgets.txt", "scripts/wasm-lanes.sh", "scripts/release-wasm.sh", "scripts/gate/commands.sh", "scripts/size-gate.sh", "scripts/install-tools.sh", "scripts/lib.sh", "scripts/lock.sh", "scripts/release-bump.ts", "scripts/release-dist.ts"];
+          const inputs = ["crates", "third_party", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "packages", "templates", ".cargo", "scripts/wasm-crates.txt", "scripts/budgets.txt", "scripts/wasm-lanes.sh", "scripts/release-wasm.sh", "scripts/gate/commands.sh", "scripts/size-gate.sh", "scripts/install-tools.sh", "scripts/lib.sh", "scripts/lock.sh", "scripts/release-bump.ts", "scripts/release-dist.ts"];
           const changed = git("diff", "--name-only", m.revision, head, "--", ...inputs);
           if (changed) problems.push(`packed from ${m.revision.slice(0, 12)}; since then these inputs changed (pack again):\n    ${changed.split("\n").join("\n    ")}`);
         }

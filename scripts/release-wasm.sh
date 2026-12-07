@@ -38,7 +38,7 @@ $OG_TARGET_DIR=/origin-engine/target"
     || { og_err "release wasm: og-repro-rustc is unavailable; run scripts/install-tools.sh"; exit 1; }
 fi
 skip_unchanged() { return 1; }
-rule_wasm() { echo crates Cargo.toml Cargo.lock rust-toolchain.toml .cargo scripts; }
+rule_wasm() { echo crates third_party Cargo.toml Cargo.lock rust-toolchain.toml .cargo scripts; }
 . "$OG_ROOT/scripts/gate/commands.sh"
 step_wasm_build && step_wasm_bindgen || exit 1
 [ "$OG_WASM_PROFILE" = wasm ] || exit 0

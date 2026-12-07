@@ -30,8 +30,16 @@ pub fn import_ldtk(
         .find_map(|l| u(l, "__gridSize"))
         .or_else(|| u(&j, "defaultGridSize"))
         .ok_or("the level's layers name no grid size")? as u32;
+    if grid == 0 {
+        return Err("the level's grid size must be greater than zero".into());
+    }
     let width = need_u(level, "pxWid", "the level")?.div_ceil(grid);
     let height = need_u(level, "pxHei", "the level")?.div_ceil(grid);
+    const MAX_MAP_CELLS: usize = 16_777_216;
+    let n = (width as usize)
+        .checked_mul(height as usize)
+        .filter(|&c| c <= MAX_MAP_CELLS)
+        .ok_or_else(|| format!("the level's {width}x{height} grid exceeds the cell limit"))?;
     let unit = settings.unit.unwrap_or(1.0);
     let px = unit / grid as f32;
     let solid = if settings.solid.is_empty() {
@@ -59,7 +67,6 @@ pub fn import_ldtk(
     // Tileset uid → (index in map.tilesets, columns, grid).
     let mut by_uid: BTreeMap<u64, (u32, u32, u32)> = BTreeMap::new();
     let mut collision_set: Option<u32> = None;
-    let n = (width * height) as usize;
     // LDtk lists the top layer first: draw them in reverse.
     for (z, l) in instances.iter().rev().enumerate() {
         let name = st(l, "__identifier").to_string();

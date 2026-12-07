@@ -102,7 +102,8 @@ og_admission_acquire() {
   if [ "$1" = shared ]; then
     mkdir "$og_admission_root/active/$$" || return 1
     og_owner_write "$og_admission_root/active/$$" "$2" || return 1
-    og_lock_dirs="$og_lock_dirs $og_admission_root/active/$$"
+    og_lock_dirs="${og_lock_dirs:-}${og_lock_dirs:+
+}$og_admission_root/active/$$"
     rm -rf "$og_admission_root/og-gate.lock"
   else
     # A drain that waits for busy lanes would hold every new gate out while
@@ -153,7 +154,8 @@ og_queue_join() {
   og_process_identity "$$" > "$og_queue_ticket.identity" || return 1
   printf '%s %s\n' "$$" "$2" > "$og_queue_ticket.$$"
   mv -f "$og_queue_ticket.$$" "$og_queue_ticket"
-  og_queue_files="${og_queue_files:-}${og_queue_files:+ }$og_queue_ticket"
+  og_queue_files="${og_queue_files:-}${og_queue_files:+
+}$og_queue_ticket"
   rm -rf "$1/og-gate.lock"
   og_queue_said=""
 }
@@ -195,7 +197,8 @@ og_lock_acquire() {
     if [ "${og_queue_internal:-0}" != 1 ] && ! og_queue_turn; then sleep 1; continue; fi
     if mkdir "$og_lock_dir" 2>/dev/null; then
       og_owner_write "$og_lock_dir" "$2" || return 1
-      og_lock_dirs="${og_lock_dirs:-}${og_lock_dirs:+ }$og_lock_dir"
+      og_lock_dirs="${og_lock_dirs:-}${og_lock_dirs:+
+}$og_lock_dir"
       OG_LOCK_OWNER=$$
       OG_LOCK_IDENTITIES="${OG_LOCK_IDENTITIES:-} $(cat "$og_lock_dir/identity")"
       export OG_LOCK_OWNER OG_LOCK_IDENTITIES
@@ -241,14 +244,20 @@ og_lock_steal() {
 }
 
 og_lock_release() {
-  for og_queue_file in ${og_queue_files:-}; do
+  while IFS= read -r og_queue_file; do
+    [ -n "$og_queue_file" ] || continue
     [ "$(cut -d' ' -f1 "$og_queue_file" 2>/dev/null)" != "$$" ] || rm -f "$og_queue_file" "$og_queue_file.identity"
-  done
+  done <<__OG_LOCK_EOF__
+${og_queue_files:-}
+__OG_LOCK_EOF__
   og_queue_files=""
-  for og_lock_held in ${og_lock_dirs:-}; do
+  while IFS= read -r og_lock_held; do
+    [ -n "$og_lock_held" ] || continue
     og_lock_holder="$(cat "$og_lock_held/owner" 2>/dev/null || true)"
     [ "${og_lock_holder%% *}" = "$$" ] && rm -rf "$og_lock_held"
-  done
+  done <<__OG_LOCK_EOF__
+${og_lock_dirs:-}
+__OG_LOCK_EOF__
   og_lock_dirs=""
   # Not exported: children must not delete a parent's scratch directory.
   if [ -n "${og_temp_dir:-}" ]; then
@@ -313,7 +322,8 @@ og_gpu_try() { # og_gpu_try N WHAT: take slot N now or fail
   og_gpu_slot="$og_gpu_root/gpu-slot-$1.lock"
   if mkdir "$og_gpu_slot" 2>/dev/null; then
     og_owner_write "$og_gpu_slot" "$2" || return 1
-    og_lock_dirs="${og_lock_dirs:-}${og_lock_dirs:+ }$og_gpu_slot"
+    og_lock_dirs="${og_lock_dirs:-}${og_lock_dirs:+
+}$og_gpu_slot"
     trap 'og_lock_release' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -383,7 +393,8 @@ og_gpu_acquire_all() {
   OG_GPU_OWNER=$$
   OG_LOCK_IDENTITIES="${OG_LOCK_IDENTITIES:-} $(cat "$og_gpu_root/gpu-all.lock/identity")"
   export OG_GPU_OWNER OG_LOCK_IDENTITIES
-  og_lock_dirs="${og_lock_dirs:-}${og_lock_dirs:+ }$og_gpu_root/gpu-all.lock"
+  og_lock_dirs="${og_lock_dirs:-}${og_lock_dirs:+
+}$og_gpu_root/gpu-all.lock"
   og_gpu_n=1
   while [ "$og_gpu_n" -le "$OG_GPU_CAPACITY" ]; do
     until og_gpu_try "$og_gpu_n" "$1"; do sleep 2; done

@@ -87,6 +87,20 @@ fn review(args: &[&str]) -> Result<ExitCode, String> {
             runs.push((name, code));
         }
     }
+    let escape_html = |s: &str| -> String {
+        let mut out = String::with_capacity(s.len());
+        for ch in s.chars() {
+            match ch {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"),
+                '\'' => out.push_str("&#39;"),
+                _ => out.push(ch),
+            }
+        }
+        out
+    };
     let links: String = runs
         .iter()
         .map(|(n, c)| {
@@ -95,7 +109,8 @@ fn review(args: &[&str]) -> Result<ExitCode, String> {
                 1 => "defects (defects.txt)",
                 _ => "did not run",
             };
-            format!("<li><a href=\"{n}/index.html\">{n}</a>: {state}</li>")
+            let safe = escape_html(n);
+            format!("<li><a href=\"{safe}/index.html\">{safe}</a>: {state}</li>")
         })
         .collect();
     let index = out.join("index.html");

@@ -78,7 +78,10 @@ pub(crate) fn handle(message: &Value) -> Result<Value, String> {
             let (command, values) = spec::resolve_mcp_call(name, raw_values)?;
             let args = command.arguments(&values)?;
             let args = args.iter().map(String::as_str).collect::<Vec<_>>();
-            let result = output::capture(|| spec::dispatch(&args))?;
+            let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+            let result = output::capture(|| {
+                crate::commands::model::source::with_confined_root(&cwd, || spec::dispatch(&args))
+            })?;
             let terminal = result.events.last().cloned().unwrap_or_else(|| {
                 json!({
                     "ok": false,
@@ -151,8 +154,12 @@ pub(crate) fn handle(message: &Value) -> Result<Value, String> {
 fn images(value: &Value, paths: &mut Vec<String>, base: &std::path::Path) {
     match value {
         Value::String(s) if s.ends_with(".png") => {
-            let path = base.join(s);
-            if let Ok(path) = path.canonicalize()
+            if s.contains('\0') || s.contains('\\') {
+                return;
+            }
+            if let Ok(canon_base) = base.canonicalize()
+                && let Ok(path) = base.join(s).canonicalize()
+                && path.starts_with(&canon_base)
                 && path.is_file()
             {
                 let path = path.to_string_lossy().into_owned();
@@ -259,5 +266,30 @@ mod tests {
         assert_eq!(cmd.path, "inspect compare");
         assert_eq!(mapped["reference"], json!("a.png"));
         assert_eq!(mapped["sheet"], json!("s.png"));
+    }
+
+    #[test]
+    fn images_confines_png_paths_to_workspace_base() {
+        let root = std::env::temp_dir().join(format!("og-mcp-img-{}", std::process::id()));
+        let ws = root.join("workspace");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&ws).unwrap();
+        let inside = ws.join("frame.png");
+        let outside = root.join("secret.png");
+        std::fs::write(&inside, b"ok").unwrap();
+        std::fs::write(&outside, b"secret").unwrap();
+        let mut out = Vec::new();
+        images(
+            &json!({
+                "ok": "frame.png",
+                "trav": "../secret.png",
+                "abs": outside.to_string_lossy()
+            }),
+            &mut out,
+            &ws,
+        );
+        assert_eq!(out.len(), 1, "only inside PNG should be collected: {out:?}");
+        assert!(out[0].ends_with("frame.png"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

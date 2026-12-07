@@ -206,6 +206,7 @@ impl<'a> Blob<'a> {
             })?;
         let names = &bytes[table_end..names_end];
         let mut sections = Vec::with_capacity(count);
+        let mut seen_names = std::collections::BTreeSet::new();
         let mut cursor = names_end as u64;
         let mut max_align = 1u32;
         for i in 0..count {
@@ -258,7 +259,7 @@ impl<'a> Blob<'a> {
                     s.size, s.stride
                 )));
             }
-            if sections.iter().any(|o: &Section| o.name == name) {
+            if !seen_names.insert(name) {
                 return Err(bad(format!("section '{name}' appears twice")));
             }
             max_align = max_align.max(s.align);

@@ -326,7 +326,32 @@ pub fn run(args: &[&str]) -> ExitCode {
             }
         };
         // Each playtest file's result line, for the frames it left unchecked.
-        let results = std::env::temp_dir().join(format!("og-test-{}", std::process::id()));
+        struct TempDirGuard(PathBuf);
+        impl Drop for TempDirGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        static TEST_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let results_dir = {
+            let seq = TEST_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                let uid = unsafe { libc::geteuid() };
+                let base = std::env::temp_dir().join(format!("og-uid-{uid}"));
+                let mut b = std::fs::DirBuilder::new();
+                b.recursive(true).mode(0o700);
+                let _ = b.create(&base);
+                base.join(format!("og-test-{}-{seq}", std::process::id()))
+            }
+            #[cfg(not(unix))]
+            {
+                std::env::temp_dir().join(format!("og-test-{}-{seq}", std::process::id()))
+            }
+        };
+        let _results_guard = TempDirGuard(results_dir.clone());
+        let results = results_dir;
         let session_args = match crate::session::playtest_args(&p.root, &package) {
             Ok(args) => args,
             Err(e) => {

@@ -352,13 +352,20 @@ pub fn decode_png(bytes: &[u8]) -> Result<Rgba, String> {
         }
         at += 12 + len;
     }
-    if width == 0 || height == 0 {
-        return Err("a PNG without an image".into());
+    if width == 0 || height == 0 || width > 16_384 || height > 16_384 {
+        return Err("a PNG with invalid dimensions".into());
     }
-    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&data)
+    let stride = (width as usize)
+        .checked_mul(channels)
+        .ok_or_else(|| "a PNG with overflowing stride".to_string())?;
+    let expected_raw = stride
+        .checked_add(1)
+        .and_then(|r| r.checked_mul(height as usize))
+        .filter(|&n| n <= 256 * 1024 * 1024)
+        .ok_or_else(|| "a PNG exceeding maximum decoded size".to_string())?;
+    let raw = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&data, expected_raw)
         .map_err(|e| format!("a PNG whose data does not inflate ({e:?})"))?;
-    let stride = width as usize * channels;
-    if raw.len() < (stride + 1) * height as usize {
+    if raw.len() < expected_raw {
         return Err("a PNG with too little data".into());
     }
     let mut out = vec![0u8; width as usize * height as usize * 4];

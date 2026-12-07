@@ -71,6 +71,7 @@ ZIG_SHA256=1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
 CARGO_ZIGBUILD_VERSION="${CARGO_ZIGBUILD_VERSION:-0.23.4}"
 CARGO_ZIGBUILD_SHA256=6b69963040818ca1ef573d8135a95aa902e17cf7f873c32c6426642dadfe7f59
 CARGO_SWEEP_VERSION="${CARGO_SWEEP_VERSION:-0.8.0}"
+CARGO_NEXTEST_VERSION="${CARGO_NEXTEST_VERSION:-0.9.148}"
 WASMTIME_VERSION="${WASMTIME_VERSION:-51.0.0}"
 BIN="${OG_TOOLS_BIN:-$HOME/.local/bin}"
 mkdir -p "$BIN"
@@ -288,8 +289,8 @@ fi
 if command -v cargo-nextest >/dev/null; then
   og_say "cargo-nextest: present ($(cargo nextest --version | head -1))"
 else
-  og_say "cargo-nextest: installing (cargo install --locked)"
-  cargo install --locked cargo-nextest >/dev/null
+  og_say "cargo-nextest $CARGO_NEXTEST_VERSION: installing (cargo install --locked)"
+  cargo install --locked --version "$CARGO_NEXTEST_VERSION" cargo-nextest >/dev/null
 fi
 
 # Available in every installation profile, including new orbs' --dev setup.

@@ -518,8 +518,7 @@ function sign(dir: string, version: string, revision: string): boolean {
   }
   const pub = process.env.OG_ENGINE_MINISIGN_PUBKEY ?? pinnedKey();
   if (!pub) {
-    say("signed SHA256SUMS; docs/release.md states no public key yet to check it against");
-    return true;
+    die("cannot verify SHA256SUMS.minisig: no pinned public key in docs/release.md or OG_ENGINE_MINISIGN_PUBKEY");
   }
   const v = spawnSync("minisign", ["-V", "-q", "-P", pub, "-m", join(dir, "SHA256SUMS"), "-x", join(dir, "SHA256SUMS.minisig")], { encoding: "utf8" });
   if (v.status !== 0) die(`SHA256SUMS.minisig does not verify with the public key ${pub}: ${v.stderr.trim()}`);

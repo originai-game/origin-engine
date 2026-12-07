@@ -1,4 +1,4 @@
-# Installs og, Origin Engine's launcher (docs/release.md §1), into
+﻿# Installs og, Origin Engine's launcher (docs/release.md §1), into
 # ~\.origin\bin\og.cmd ($env:ORIGIN_HOME\bin\og.cmd):
 #
 #   irm https://origingame.ai/downloads/engine/install.ps1 | iex
@@ -34,7 +34,7 @@ __OG_PROJECT__
 $shim = "@echo off`r`nsetlocal`r`n" +
   "set `"OG_BUN=bun`"`r`n" +
   "where bun >nul 2>nul || set `"OG_BUN=%USERPROFILE%\.bun\bin\bun.exe`"`r`n" +
-  "`"%OG_BUN%`" `"$dir\lib\launcher\og.ts`" %*`r`n"
+  "`"%OG_BUN%`" `"%~dp0..\lib\launcher\og.ts`" %*`r`n"
 [IO.File]::WriteAllText((Join-Path $dir 'bin\og.cmd'), $shim, $utf8)
 Say "installed og in $(Join-Path $dir 'bin\og.cmd')"
 

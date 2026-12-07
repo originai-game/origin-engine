@@ -32,13 +32,14 @@ __OG_PROJECT__
 __OG_PROJECT_END__
 mv "$dir/lib/engine/src/node/project-metadata.ts.new" "$dir/lib/engine/src/node/project-metadata.ts"
 
-cat > "$dir/bin/og.new" <<__OG_SHIM_END__
+cat > "$dir/bin/og.new" <<'__OG_SHIM_END__'
 #!/bin/sh
-# og, Origin Engine's launcher: $dir/lib/launcher/og.ts on bun.
-bun=\$(command -v bun 2>/dev/null || true)
-[ -n "\$bun" ] || bun="\$HOME/.bun/bin/bun"
-[ -x "\$bun" ] || { echo "og: bun is not installed; the engine runs on it: curl -fsSL https://bun.sh/install | bash" >&2; exit 1; }
-exec "\$bun" "$dir/lib/launcher/og.ts" "\$@"
+# og, Origin Engine's launcher: lib/launcher/og.ts on bun.
+dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+bun=$(command -v bun 2>/dev/null || true)
+[ -n "$bun" ] || bun="$HOME/.bun/bin/bun"
+[ -x "$bun" ] || { echo "og: bun is not installed; the engine runs on it: curl -fsSL https://bun.sh/install | bash" >&2; exit 1; }
+exec "$bun" "$dir/lib/launcher/og.ts" "$@"
 __OG_SHIM_END__
 chmod 755 "$dir/bin/og.new"
 mv "$dir/bin/og.new" "$dir/bin/og"
