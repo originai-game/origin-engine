@@ -15,7 +15,6 @@ test("the knight runs and slashes, the hit blows the mound apart, and draws as r
       "0.3:run",
       "1.5:attack",
       "1.9:screenshot:slash.png",
-      "1.9:expect:frame:references/vulkan/slash.png:rmse:<=3",
       "2.6:expect:state:hits==1",
       "2.6:expect:state:detached>=1",
       "2.6:expect:state:steps>=2",

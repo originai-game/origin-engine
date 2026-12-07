@@ -6,7 +6,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 
 test("a composed primitive by keys, pad and pointer, replayed", async () => {
   const run = await runPlaytest({
-    runs: 1,
+    runs: 2,
     commands: [
       "0.2:expect:state:value==sword",
       "0.3:key_down:Tab", "0.32:key_up:Tab",

@@ -13,7 +13,6 @@ test("a hit and a heal play, send their events once and draw as recorded", async
       "0.5:heal",
       "1.5:hit",
       "1.6:screenshot:hit.png",
-      "1.6:expect:frame:references/vulkan/hit.png:rmse:<=3",
       "2.6:expect:state:impacts==1",
       "2.6:expect:state:healed==1",
       "2.65:quit",

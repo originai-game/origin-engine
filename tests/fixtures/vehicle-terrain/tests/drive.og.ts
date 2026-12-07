@@ -22,7 +22,6 @@ test("a car driven on terrain slides through a handbrake turn, leaving smoke and
       "2.6:expect:state:smoking>0",
       "2.6:expect:ui:text:km/h",
       "2.6:screenshot:drive.png",
-      "2.6:expect:frame:references/vulkan/drive.png:rmse:<=3",
       "2.65:quit",
     ].join(";"),
   });

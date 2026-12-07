@@ -31,6 +31,7 @@ function build(world: World): void {
   const moon = must(world.spawn({ quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.3, y: -0.6, z: -0.6 }) }));
   must(world.insert(moon, og.DirectionalLight, { color: { r: 0.55, g: 0.6, b: 0.9 }, intensity: 0.08, castShadow: true }));
   const rs = must(world.resource(og.RenderSettings));
+  rs.sky = false;
   rs.bloom = true;
   must(world.resource(og.Environment)).intensity = 0.15;
   const cam = must(world.resource(og.Camera));

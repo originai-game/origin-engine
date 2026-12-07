@@ -11,7 +11,7 @@ const tap = (at: number, key: string) => `${at}:key_down:${key};${(at + 0.02).to
 
 test("charges return one by one, costs are paid, statuses stack by their rules", async () => {
   const run = await runPlaytest({
-    runs: 1,
+    runs: 2,
     require: ["both dashes spent"],
     commands: [
       "0.4:expect:state:dashCharges==2",

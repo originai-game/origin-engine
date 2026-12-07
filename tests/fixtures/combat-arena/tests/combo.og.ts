@@ -11,7 +11,7 @@ const tap = (at: number, key: string) => `${at}:key_down:${key};${(at + 0.02).to
 
 test("light-light-heavy chains, i-frames ignore a hit, Died once, dodge only in the cancel window", async () => {
   const run = await runPlaytest({
-    runs: 1,
+    runs: 2,
     require: ["the dummy takes damage"],
     invariants: ["state:died<=1", "state:damaged<=2", "state:health>=0"],
     commands: [

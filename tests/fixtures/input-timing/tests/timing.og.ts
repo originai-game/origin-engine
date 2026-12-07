@@ -8,7 +8,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 
 test("presses carry their time in the tick and a buffered press is taken once", async () => {
   const run = await runPlaytest({
-    runs: 1,
+    runs: 2,
     require: ["a buffered jump is taken"],
     commands: [
       // 30.2 and 59.7 ticks: the steps round to ticks 30 and 60.

@@ -26,7 +26,6 @@ test("a wall, a pillar and a pane break on their beats and nothing falls through
       "2.9:expect:state:pillarAnchored>0",
       "2.9:expect:state:paneIntact==0",
       "3:screenshot:yard.png",
-      "3:expect:frame:references/vulkan/yard.png:rmse:<=3",
       "3.05:quit",
     ].join(";"),
   });

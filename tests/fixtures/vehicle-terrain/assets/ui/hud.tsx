@@ -8,8 +8,8 @@ export interface HudProps {
 /** The speed, bottom right, 24 px inside the HUD insets, clear of the host's controls. */
 export function Hud(props: HudProps) {
   return (
-    <View class="absolute inset-0 justify-end items-end pr-[calc(env(hud-inset-right)+24px)] pb-[calc(env(hud-inset-bottom)+24px)] pointer-events-none">
-      <View class="gap-3 py-2.5 px-4 bg-surface rounded-panel border border-rim" role="status">
+    <View class="absolute inset-0 justify-end items-end pr-hud-6 pb-hud-6 pointer-events-none">
+      <View class="gap-3 py-2.5 px-4 bg-layer-1 rounded-panel border border-border" role="status">
         <Text class="text-display-sm font-mono text-fg whitespace-nowrap">{props.kmh}</Text>
         <Text class="text-meta text-fg-muted">km/h</Text>
       </View>

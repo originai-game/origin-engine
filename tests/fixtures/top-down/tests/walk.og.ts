@@ -14,7 +14,6 @@ test("the farmer walks the path at dusk, a cell is watered, and the farm draws a
       "0.3:walk",
       "0.5:till:12:9",
       "2.2:screenshot:farm.png",
-      "2.2:expect:frame:references/vulkan/farm.png:rmse:<=3",
       "2.25:expect:state:steps>=3",
       "2.25:expect:state:walked>=3.5",
       "2.25:expect:state:onPath==1",

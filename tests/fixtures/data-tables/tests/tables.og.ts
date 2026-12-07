@@ -7,7 +7,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 
 test("rows are read by handle across tables, reload keeps handles, a bad row is refused by field", async () => {
   const run = await runPlaytest({
-    runs: 1,
+    runs: 2,
     require: ["the tables were read"],
     commands: [
       // The cooked tables: the sword, the arrow, the bow's two salvage rows, iron's sword.
