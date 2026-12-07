@@ -17,7 +17,6 @@ ws = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:ring"]
 http = ["dep:ureq", "dep:ring"]
 
 [dependencies]
-lz4_flex = { workspace = true }
 og-core = { path = "../og-core" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 

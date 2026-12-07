@@ -3852,7 +3852,6 @@ dependencies = [
 name = "og-net"
 version = "0.1.1"
 dependencies = [
- "lz4_flex",
  "og-core",
  "proptest",
  "ring",

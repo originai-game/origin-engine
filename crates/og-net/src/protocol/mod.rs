@@ -55,8 +55,6 @@ use og_core::base64;
 use serde_json::{Value, json};
 
 pub mod diff;
-pub mod ognt;
-pub mod rollback_ring;
 
 /// Lockstep's channel.
 pub const LOCKSTEP_CHANNEL: &str = "og.lockstep";
