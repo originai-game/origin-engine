@@ -851,6 +851,14 @@ pub fn og_render_ribbon(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
                     .ok_or_else(|| format!("texture {t} is not alive"))?,
             ),
         };
+        let effect = match d.effect {
+            None | Some(0) => None,
+            Some(e) => Some(
+                index_of(e as f64)
+                    .and_then(|i| rs.effects.handles.get(i).copied())
+                    .ok_or_else(|| format!("effect material {e} is not alive"))?,
+            ),
+        };
         let tile = d.uv_tile;
         new_frame(&mut rs, tick);
         rs.fx.ribbons.push(og_render::Ribbon {
@@ -862,7 +870,7 @@ pub fn og_render_ribbon(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
                 og_render::RibbonUv::Stretch
             },
             look: crate::present::fx::fx_look(d.look as u64),
-            effect: None,
+            effect,
         });
         Ok(())
     })()

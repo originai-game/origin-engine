@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 mod fx;
+pub use fx::InlineVfxAsset;
 
 macro_rules! input {
     ($(#[$meta:meta])* $name:ident { $($(#[$field:meta])* $key:ident: $ty:ty),* $(,)? }) => {
@@ -566,6 +567,14 @@ pub enum ScatterTarget {
     },
 }
 
+words!(Ease {
+    Linear,
+    In,
+    Out,
+    InOut,
+    Hold
+});
+
 /// A scalar constant, per-instance range or ordered lifetime curve.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
@@ -585,6 +594,7 @@ pub enum ValueInput {
     Curve {
         #[schemars(length(min = 1, max = 8))]
         keys: Vec<[f32; 2]>,
+        ease: Option<Ease>,
     },
 }
 words!(Channel {
@@ -844,6 +854,24 @@ pub struct ShaderParam(#[schemars(length(min = 1, max = 4))] pub Vec<f32>);
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(transparent)]
 pub struct Curve(#[schemars(length(min = 1, max = 8))] pub Vec<[f32; 2]>);
+
+/// Scalar lifetime curve: either plain `[[t, v], ...]` keyframes or `{ keys, ease? }`
+/// resampled at cook time into at most 8 piecewise-linear keys.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(untagged)]
+pub enum CurveInput {
+    Keys(Curve),
+    Eased(EasedCurve),
+}
+
+input! {
+    EasedCurve {
+        keys: Curve,
+        ease: Option<Ease>,
+    }
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(transparent)]
@@ -874,7 +902,7 @@ input! {
         speed: Option<[f32; 2]>,
         #[schemars(extend("x-og-unit" = "m"))]
         size: Option<[f32; 2]>,
-        size_over_life: Option<Curve>,
+        size_over_life: Option<CurveInput>,
         color_over_life: Option<ColorCurve>,
         random_color_over_life: Option<ColorCurve>,
         color: Option<ColorInput>,
@@ -908,10 +936,10 @@ input! {
         round: Option<bool>,
         #[schemars(extend("x-og-ref-kinds" = ["effect"]))]
         effect: Option<ContentRef>,
-        height_over_life: Option<Curve>,
-        speed_over_life: Option<Curve>,
-        spin_over_life: Option<Curve>,
-        rate_over_time: Option<Curve>,
+        height_over_life: Option<CurveInput>,
+        speed_over_life: Option<CurveInput>,
+        spin_over_life: Option<CurveInput>,
+        rate_over_time: Option<CurveInput>,
         trail: Option<ParticleTrail>,
         inherit_velocity: Option<f32>,
         #[schemars(length(max = 4))]
@@ -1092,6 +1120,26 @@ pub enum ParticleField {
     },
 }
 
+/// Either a content reference to a `file.particles` emitter or an inline declaration
+/// lowered at cook time to `<vfx_id>#emitter-<index>`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(untagged)]
+pub enum EmitterInputOrRef {
+    Ref(#[schemars(extend("x-og-ref-kinds" = ["particles"]))] ContentRef),
+    Inline(Box<ParticlesInput>),
+}
+
+/// Either a content reference to a `file.effect` material or an inline declaration
+/// lowered at cook time to `<vfx_id>#effect-<index>`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(untagged)]
+pub enum EffectInputOrRef {
+    Ref(#[schemars(extend("x-og-ref-kinds" = ["effect"]))] ContentRef),
+    Inline(Box<EffectInput>),
+}
+
 input! {
     /// A composed effect timeline. Element end times, parameter identities and
     /// duplicate event names are checked by the domain validator.
@@ -1099,6 +1147,10 @@ input! {
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "s"))]
         duration: f32,
         looping: Option<bool>,
+        /// Optional `[start, end]` sustain loop window in seconds (`0 <= start < end <= duration`).
+        /// Mutually exclusive with `looping`.
+        #[schemars(extend("x-og-unit" = "s", "items" = {"type": "number", "format": "float", "minimum": 0}))]
+        sustain: Option<[f32; 2]>,
         #[schemars(length(max = 16))]
         events: Option<Vec<VfxEvent>>,
         #[schemars(length(max = 4))]
@@ -1148,14 +1200,12 @@ input! {
 )]
 pub enum VfxNode {
     Emitter {
-        #[schemars(extend("x-og-ref-kinds" = ["particles"]))]
-        asset: ContentRef,
+        asset: EmitterInputOrRef,
         seed: Option<u32>,
     },
     Mesh {
         shape: VfxShape,
-        #[schemars(extend("x-og-ref-kinds" = ["effect"]))]
-        effect: ContentRef,
+        effect: EffectInputOrRef,
         scale: Option<EffectValue>,
         #[schemars(extend("x-og-unit" = "degrees/s"))]
         spin: Option<[f32; 3]>,
@@ -1165,27 +1215,31 @@ pub enum VfxNode {
         stretch: Option<String>,
     },
     Trail {
-        #[schemars(extend("x-og-ref-kinds" = ["effect"]))]
-        effect: Option<ContentRef>,
+        effect: Option<EffectInputOrRef>,
         /// At its head and at its tail.
         #[schemars(extend("x-og-unit" = "m", "items" = {"type": "number", "format": "float", "minimum": 0}))]
         width: Option<[f32; 2]>,
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         lifetime: Option<f32>,
         color: Option<ColorInput>,
+        /// Optional colour at the trail's tail.
+        tail_color: Option<ColorInput>,
+        /// How the trail draws when its effect material names no look.
+        look: Option<FxLookInput>,
         /// Radius in metres and turns per second about local Y.
         orbit: Option<[f32; 2]>,
         #[schemars(extend("x-og-unit" = "m/s"))]
         rise: Option<f32>,
     },
     Beam {
-        #[schemars(extend("x-og-ref-kinds" = ["effect"]))]
-        effect: Option<ContentRef>,
+        effect: Option<EffectInputOrRef>,
         #[schemars(extend("x-og-unit" = "m"))]
         to: Option<[f32; 3]>,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         width: Option<f32>,
         color: Option<ColorInput>,
+        /// How the beam draws when its effect material names no look.
+        look: Option<FxLookInput>,
         #[schemars(range(min = 1, max = 256))]
         segments: Option<u32>,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]

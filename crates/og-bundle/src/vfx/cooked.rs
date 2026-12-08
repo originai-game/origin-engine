@@ -72,6 +72,7 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
             width,
             lifetime,
             color,
+            tail_color,
             orbit,
             rise,
             ..
@@ -80,7 +81,11 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
                 Some("a negative or non-finite width: write widths of 0 or more")
             } else if !lifetime.is_finite() || *lifetime < 0.0 {
                 Some("a negative lifetime: write 0 or more seconds")
-            } else if !finite(color) || !finite(orbit) || !rise.is_finite() {
+            } else if !finite(color)
+                || tail_color.is_some_and(|c| !finite(&c))
+                || !finite(orbit)
+                || !rise.is_finite()
+            {
                 Some("a non-finite color, orbit or rise: write numbers")
             } else {
                 None
@@ -192,6 +197,18 @@ impl Vfx {
             return Err(format!(
                 "a vfx's duration is {d}: write a duration above 0 seconds"
             ));
+        }
+        if let Some([s0, s1]) = self.sustain {
+            if self.looping {
+                return Err(
+                    "a vfx cannot set both `looping: true` and `sustain`: use `sustain` for intro/loop/outro or `looping` for full-timeline loops".into(),
+                );
+            }
+            if !s0.is_finite() || !s1.is_finite() || s0 < 0.0 || s1 <= s0 || s1 > d + END {
+                return Err(format!(
+                    "vfx sustain [{s0}, {s1}] is invalid for duration {d}: write 0 <= start < end <= duration"
+                ));
+            }
         }
         if self.elements.len() > MAX_ELEMENTS {
             return Err(format!(

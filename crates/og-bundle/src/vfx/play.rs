@@ -137,12 +137,15 @@ pub enum VfxDrawKind {
         /// At its head, at its tail.
         width: [f32; 2],
         color: [f32; 4],
+        tail_color: Option<[f32; 4]>,
+        look: FxLook,
     },
     Beam {
         start: Vec3,
         end: Vec3,
         width: f32,
         color: [f32; 4],
+        look: FxLook,
         segments: u32,
         jitter: f32,
         seed: u64,
@@ -232,10 +235,22 @@ impl Vfx {
 
     /// When an instance stops, in its seconds: `stopped` (when it was
     /// told to stop), or a non-looping effect's end if that is sooner;
-    /// None for a looping one playing on. From then it starts and cues
-    /// nothing, its emitters stop emitting and its trails stop moving,
-    /// both living out ([`Vfx::draws_at`]).
+    /// None for a looping or sustaining effect playing on. For a `sustain`
+    /// effect stopped at `s >= sustain[0]`, the outro `[sustain[1], duration]`
+    /// plays from `s` so the stop time is `s + (duration - sustain[1])`;
+    /// an early stop `s < sustain[0]` stops immediately at `s`.
     pub fn stops_at(&self, stopped: Option<f64>, rate: f32) -> Option<f64> {
+        if let Some([s0, s1]) = self.sustain {
+            let s = stopped?;
+            let s0_sec = ticks(s0, rate) as f64 / f64::from(rate);
+            let s1_sec = ticks(s1, rate) as f64 / f64::from(rate);
+            let eps = 1e-4 / f64::from(rate);
+            if s + eps < s0_sec {
+                return Some(s);
+            }
+            let outro = (self.cycle_seconds(rate) - s1_sec).max(0.0);
+            return Some(s + outro);
+        }
         let end = (!self.looping).then(|| self.cycle_seconds(rate));
         match (stopped, end) {
             (Some(s), Some(e)) => Some(s.min(e)),
@@ -252,9 +267,7 @@ impl Vfx {
     }
 
     /// What an instance cues while its time runs from `prev_elapsed` to
-    /// `next_elapsed` seconds: what lands on its ticks after the one
-    /// `prev_elapsed` reached, up to the one `next_elapsed` reaches (each
-    /// tick of its clock once, however its time is scaled).
+    /// `next_elapsed` seconds (without an external stop).
     pub fn cues_timed(
         &self,
         seed: u32,
@@ -262,6 +275,21 @@ impl Vfx {
         prev_elapsed: f64,
         next_elapsed: f64,
         rate: f32,
+    ) -> Vec<VfxCue<'_>> {
+        self.cues_timed_stopped(seed, values, prev_elapsed, next_elapsed, rate, None)
+    }
+
+    /// What an instance cues while its time runs from `prev_elapsed` to
+    /// `next_elapsed` seconds, accounting for `stopped` (needed for `sustain`
+    /// outro cues when released at `stopped >= sustain[0]`).
+    pub fn cues_timed_stopped(
+        &self,
+        seed: u32,
+        values: &[f32; MAX_PARAMS],
+        prev_elapsed: f64,
+        next_elapsed: f64,
+        rate: f32,
+        stopped: Option<f64>,
     ) -> Vec<VfxCue<'_>> {
         let lo = (prev_elapsed * f64::from(rate) - 1e-3).floor() as i64 + 1;
         let hi = (next_elapsed * f64::from(rate) - 1e-3).floor() as i64;
@@ -271,7 +299,70 @@ impl Vfx {
         }
         let len = self.length_ticks(rate);
         let lo = (lo as u64).max((hi as u64).saturating_sub(len));
+        if let Some(sustain) = self.sustain {
+            return self.cues_sustain(seed, values, lo..=(hi as u64), rate, sustain, stopped);
+        }
         self.cues(seed, values, lo..=(hi as u64), rate)
+    }
+
+    fn cues_sustain(
+        &self,
+        seed: u32,
+        values: &[f32; MAX_PARAMS],
+        run: std::ops::RangeInclusive<u64>,
+        rate: f32,
+        [s0, s1]: [f32; 2],
+        stopped: Option<f64>,
+    ) -> Vec<VfxCue<'_>> {
+        let len = self.length_ticks(rate);
+        let s0_t = ticks(s0, rate).min(len);
+        let s1_t = ticks(s1, rate).min(len).max(s0_t + 1);
+        let period = (s1_t - s0_t).max(1);
+        let release_t = stopped.map(|s| Self::clock_tick(s, rate));
+        let early_stop = release_t.is_some_and(|st| st < s0_t);
+        let due = |at: f32| -> Option<u64> {
+            let k = ticks(at, rate).min(len);
+            run.clone().rev().find(|&t| {
+                if early_stop {
+                    return t < release_t.unwrap() && k == t;
+                }
+                if let Some(st) = release_t
+                    && t >= st
+                {
+                    let outro_k = s1_t + (t - st);
+                    return outro_k <= len && k >= s1_t && k == outro_k;
+                }
+                if t < s0_t {
+                    k < s0_t && k == t
+                } else {
+                    k >= s0_t && k < s1_t && k == s0_t + (t - s0_t) % period
+                }
+            })
+        };
+        let mut out = Vec::new();
+        for ev in &self.events {
+            if due(ev.time).is_some() {
+                out.push(VfxCue::Event(ev));
+            }
+        }
+        for (i, el) in self.elements.iter().enumerate() {
+            let Some(tick) = due(el.at).filter(|_| self.plays(i, values)) else {
+                continue;
+            };
+            match &el.kind {
+                VfxKind::Shake { trauma } => out.push(VfxCue::Shake {
+                    trauma: (trauma * self.amount(i, values)).min(1.0),
+                }),
+                VfxKind::Sound { pitch, .. } => out.push(VfxCue::Sound {
+                    element: i,
+                    playback_rate: pitch[0] + (pitch[1] - pitch[0]) * random(seed, i),
+                    tick,
+                }),
+                VfxKind::Flipbook { .. } => out.push(VfxCue::Flipbook { element: i, tick }),
+                _ => {}
+            }
+        }
+        out
     }
 
     /// What an instance cues on its ticks `run` (counted from its start):
@@ -338,6 +429,9 @@ impl Vfx {
     ) -> Vec<VfxDraw> {
         if !elapsed.is_finite() || elapsed < 0.0 {
             return Vec::new();
+        }
+        if let Some(sustain) = self.sustain {
+            return self.draws_at_sustain(at, elapsed, start, rate, stopped, sustain);
         }
         let len = self.length_ticks(rate);
         let cycle_len = self.cycle_seconds(rate);
@@ -453,6 +547,8 @@ impl Vfx {
                         width,
                         lifetime,
                         color,
+                        tail_color,
+                        look,
                         orbit,
                         rise,
                         ..
@@ -490,6 +586,8 @@ impl Vfx {
                                     min_distance: 0.02 * scale,
                                     width: [width[0] * scale * amount, width[1] * scale * amount],
                                     color: shaded(*color, tint, hue),
+                                    tail_color: tail_color.map(|c| shaded(c, tint, hue)),
+                                    look: *look,
                                 },
                             });
                         }
@@ -579,6 +677,8 @@ impl Vfx {
                     width,
                     lifetime,
                     color,
+                    tail_color,
+                    look,
                     orbit,
                     rise,
                     ..
@@ -596,12 +696,15 @@ impl Vfx {
                         min_distance: 0.02 * scale,
                         width: [width[0] * scale * amount, width[1] * scale * amount],
                         color: shaded(*color, tint, hue),
+                        tail_color: tail_color.map(|c| shaded(c, tint, hue)),
+                        look: *look,
                     }
                 }
                 VfxKind::Beam {
                     to,
                     width,
                     color,
+                    look,
                     segments,
                     jitter,
                     ..
@@ -610,6 +713,7 @@ impl Vfx {
                     end: local.transform_point3(*to * long),
                     width: width * scale * amount,
                     color: shaded(*color, tint, hue),
+                    look: *look,
                     segments: *segments,
                     jitter: jitter * scale,
                     seed: u64::from(seed) ^ i as u64,
@@ -675,6 +779,496 @@ impl Vfx {
         }
         out
     }
+
+    /// Evaluates draws for a `sustain: Some([s0, s1])` timeline: intro `[0, s0)`,
+    /// looping sustain `[s0, s1)` until stopped, then outro `[s1, duration]` from
+    /// release (or immediate stop if released before `s0`).
+    fn draws_at_sustain(
+        &self,
+        at: &VfxInstance,
+        elapsed: f64,
+        start: u64,
+        rate: f32,
+        stopped: Option<f64>,
+        [s0, s1]: [f32; 2],
+    ) -> Vec<VfxDraw> {
+        let len = self.length_ticks(rate);
+        let s0_t = ticks(s0, rate).min(len);
+        let s1_t = ticks(s1, rate).min(len).max(s0_t + 1);
+        let p_t = (s1_t - s0_t).max(1);
+        let s0_sec = s0_t as f64 / f64::from(rate);
+        let s1_sec = s1_t as f64 / f64::from(rate);
+        let p_sec = p_t as f64 / f64::from(rate);
+        let eps = 1e-4 / f64::from(rate);
+        let early_stop = stopped.is_some_and(|s| s + eps < s0_sec);
+        let final_stop = self.stops_at(stopped, rate);
+        let final_stop_tick = final_stop.map(|s| start + Self::clock_tick(s, rate));
+        let release_tick = stopped.map(|s| start + Self::clock_tick(s, rate));
+        let in_outro = !early_stop && stopped.is_some_and(|s| elapsed + eps >= s);
+        let past_final = final_stop.is_some_and(|s| elapsed > s + eps);
+        let (seed, scale, tint, hue, m) = (at.seed, at.scale, at.tint, at.hue, at.transform);
+        let mut out = Vec::new();
+
+        for (i, el) in self.elements.iter().enumerate() {
+            if !self.plays(i, &at.params) {
+                continue;
+            }
+            let amount = self.amount(i, &at.params);
+            let long = self.stretch(i, &at.params);
+            let rnd = random(seed, i);
+            let el_end = if el.life > 0.0 {
+                el.at + el.life
+            } else {
+                self.duration
+            };
+
+            // 1. Stationary continuous emitter spanning the sustain window: keep constant start_tick across wraps.
+            if let VfxKind::Emitter { seed: s, .. } = &el.kind
+                && el.at <= s0 + 1e-4
+                && (el.life == 0.0 || el_end >= s1 - 1e-4)
+                && el.velocity == Vec3::ZERO
+                && el.acceleration == Vec3::ZERO
+            {
+                let te = elapsed as f32 - el.at;
+                if te < 0.0 {
+                    continue;
+                }
+                let begin = start + ticks(el.at, rate);
+                let elem_stop = if early_stop {
+                    release_tick
+                } else if el.life == 0.0 || el_end > s1 + 1e-4 {
+                    stopped.map(|rel| {
+                        let extra = if el.life == 0.0 {
+                            (self.cycle_seconds(rate) - s1_sec).max(0.0)
+                        } else {
+                            (f64::from(el_end) - s1_sec).max(0.0)
+                        };
+                        let end = start + Self::clock_tick(rel + extra, rate);
+                        final_stop_tick.map_or(end, |f| end.min(f))
+                    })
+                } else {
+                    release_tick
+                };
+                if elem_stop.is_some_and(|st| st <= begin) {
+                    continue;
+                }
+                out.push(VfxDraw {
+                    element: i,
+                    id: element_id(at.id, i),
+                    kind: VfxDrawKind::Emitter {
+                        transform: m * el.local(),
+                        start_tick: begin,
+                        stop_tick: elem_stop,
+                        seed: splitmix(u64::from(seed.wrapping_add(*s)) ^ (i as u64 + 1) << 40),
+                        emission: amount.min(1.0),
+                    },
+                });
+                continue;
+            }
+
+            // 2. Outro-only elements (at >= s1): play only after release >= s0.
+            if el.at >= s1 - 1e-4 {
+                if !in_outro {
+                    continue;
+                }
+                let rel = stopped.unwrap();
+                let outro_t = (s1_sec + (elapsed - rel)) as f32;
+                let te = outro_t - el.at;
+                if te < 0.0 {
+                    continue;
+                }
+                let rel_tick = release_tick.unwrap();
+                let begin = rel_tick + ticks((el.at - s1).max(0.0), rate);
+                let stop_t = final_stop.map(|fs| (s1_sec + (fs - rel)) as f32);
+                if let Some(kind) = self.eval_single_element(
+                    i,
+                    el,
+                    te,
+                    begin,
+                    final_stop_tick,
+                    stop_t,
+                    past_final,
+                    at,
+                    amount,
+                    long,
+                    rnd,
+                    rate,
+                ) {
+                    out.push(VfxDraw {
+                        element: i,
+                        id: element_id(at.id, i),
+                        kind,
+                    });
+                }
+                continue;
+            }
+
+            // 3. Intro-only elements (end <= s0) OR early-stopped playback: single non-looping timeline.
+            if early_stop || (el.life > 0.0 && el_end <= s0 + 1e-4) {
+                let te = elapsed as f32 - el.at;
+                if te < 0.0 {
+                    continue;
+                }
+                let begin = start + ticks(el.at, rate);
+                let elem_stop_t = early_stop.then(|| stopped.unwrap() as f32);
+                let elem_stop_tick = early_stop.then(|| release_tick.unwrap());
+                let over = early_stop && elapsed > stopped.unwrap() + eps;
+                if let Some(kind) = self.eval_single_element(
+                    i,
+                    el,
+                    te,
+                    begin,
+                    elem_stop_tick,
+                    elem_stop_t,
+                    over,
+                    at,
+                    amount,
+                    long,
+                    rnd,
+                    rate,
+                ) {
+                    out.push(VfxDraw {
+                        element: i,
+                        id: element_id(at.id, i),
+                        kind,
+                    });
+                }
+                continue;
+            }
+
+            // 4. Sustain-window elements (start < s1 and active during [s0, s1)).
+            let anchor = stopped.map_or(elapsed, |s| elapsed.min(s));
+            let pass_num = if anchor + eps < s0_sec {
+                0
+            } else {
+                ((anchor - s0_sec + eps) / p_sec).floor().max(0.0) as u64
+            };
+            match &el.kind {
+                VfxKind::Emitter { seed: s, .. } => {
+                    let first_pass = pass_num.saturating_sub(1);
+                    for pass in first_pass..=pass_num {
+                        let pass_start_sec = pass as f64 * p_sec;
+                        let pass_t = (elapsed - pass_start_sec) as f32;
+                        let pass_te = pass_t - el.at;
+                        if pass_te < 0.0 {
+                            continue;
+                        }
+                        let begin = start + ticks((pass_start_sec as f32 + el.at).max(0.0), rate);
+                        let own = if el.life > 0.0 {
+                            Some(begin + ticks(el.life, rate).max(1))
+                        } else if pass < pass_num {
+                            Some(start + s0_t + (pass + 1) * p_t)
+                        } else {
+                            None
+                        };
+                        let pass_stop = match (own, release_tick) {
+                            (Some(a), Some(b)) => Some(a.min(b)),
+                            (a, b) => a.or(b),
+                        };
+                        if pass_stop.is_some_and(|st| st <= begin) {
+                            continue;
+                        }
+                        let motion_t = match pass_stop {
+                            Some(st) => pass_te.min((st - begin) as f32 / rate),
+                            None => pass_te,
+                        };
+                        let pass_seed = if pass == 0 {
+                            splitmix(u64::from(seed.wrapping_add(*s)) ^ (i as u64 + 1) << 40)
+                        } else {
+                            splitmix(
+                                u64::from(seed.wrapping_add(*s))
+                                    ^ (i as u64 + 1) << 40
+                                    ^ pass.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                            )
+                        };
+                        out.push(VfxDraw {
+                            element: i,
+                            id: element_id_pass(at.id, i, pass),
+                            kind: VfxDrawKind::Emitter {
+                                transform: m * el.local_at(motion_t),
+                                start_tick: begin,
+                                stop_tick: pass_stop,
+                                seed: pass_seed,
+                                emission: amount.min(1.0),
+                            },
+                        });
+                    }
+                }
+                VfxKind::Trail {
+                    width,
+                    lifetime,
+                    color,
+                    tail_color,
+                    look,
+                    orbit,
+                    rise,
+                    ..
+                } => {
+                    let first_pass = pass_num.saturating_sub(1);
+                    for pass in first_pass..=pass_num {
+                        let pass_start_sec = pass as f64 * p_sec;
+                        let pass_t = (elapsed - pass_start_sec) as f32;
+                        let pass_te = pass_t - el.at;
+                        if pass_te < 0.0 {
+                            continue;
+                        }
+                        let pass_stop_t = stopped.map(|s| (s - pass_start_sec) as f32);
+                        if pass_stop_t.is_some_and(|s| s <= el.at) {
+                            continue;
+                        }
+                        let pass_life = if el.life > 0.0 {
+                            el.life
+                        } else {
+                            (s1_sec as f32 - el.at).max(1e-4)
+                        };
+                        let tc = trail_head(pass_te, pass_life, el.at, pass_stop_t);
+                        if pass_te > tc + lifetime {
+                            continue;
+                        }
+                        let trail_local = m * el.local_at(tc);
+                        let a = orbit[1] * tc * std::f32::consts::TAU;
+                        let (sa, ca) = og_core::math::sin_cos(a);
+                        let p = Vec3::new(orbit[0] * ca, rise * tc, orbit[0] * sa);
+                        out.push(VfxDraw {
+                            element: i,
+                            id: element_id_pass(at.id, i, pass),
+                            kind: VfxDrawKind::Trail {
+                                position: trail_local.transform_point3(p),
+                                lifetime: *lifetime,
+                                min_distance: 0.02 * scale,
+                                width: [width[0] * scale * amount, width[1] * scale * amount],
+                                color: shaded(*color, tint, hue),
+                                tail_color: tail_color.map(|c| shaded(c, tint, hue)),
+                                look: *look,
+                            },
+                        });
+                    }
+                }
+                _ => {
+                    // Non-stateful elements (mesh, glow, beam, light, decal) in sustain.
+                    let local_t = if in_outro {
+                        if el_end <= s1 + 1e-4 || past_final {
+                            continue;
+                        }
+                        (s1_sec + (elapsed - stopped.unwrap())) as f32
+                    } else if elapsed + eps < s0_sec {
+                        elapsed as f32
+                    } else {
+                        (s0_sec + (elapsed - s0_sec) - pass_num as f64 * p_sec) as f32
+                    };
+                    let te = local_t - el.at;
+                    if te < 0.0 {
+                        continue;
+                    }
+                    if let Some(kind) = self.eval_single_element(
+                        i,
+                        el,
+                        te,
+                        start,
+                        final_stop_tick,
+                        None,
+                        false,
+                        at,
+                        amount,
+                        long,
+                        rnd,
+                        rate,
+                    ) {
+                        out.push(VfxDraw {
+                            element: i,
+                            id: element_id(at.id, i),
+                            kind,
+                        });
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn eval_single_element(
+        &self,
+        i: usize,
+        el: &super::VfxElement,
+        te: f32,
+        begin: u64,
+        stop_tick: Option<u64>,
+        stop_t: Option<f32>,
+        over: bool,
+        at: &VfxInstance,
+        amount: f32,
+        long: f32,
+        rnd: f32,
+        rate: f32,
+    ) -> Option<VfxDrawKind> {
+        if over && !matches!(el.kind, VfxKind::Emitter { .. } | VfxKind::Trail { .. }) {
+            return None;
+        }
+        let (seed, scale, tint, hue, m) = (at.seed, at.scale, at.tint, at.hue, at.transform);
+        let local = m * el.local_at(te);
+        let life = el.life.max(1e-4);
+        let x = (te / life).clamp(0.0, 1.0);
+        let alive = te <= el.life;
+        Some(match &el.kind {
+            VfxKind::Emitter { seed: s, .. } => {
+                let own = (el.life > 0.0).then(|| begin + ticks(el.life, rate).max(1));
+                let stop_tick = match (own, stop_tick) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                };
+                if stop_tick.is_some_and(|st| st <= begin) {
+                    return None;
+                }
+                let motion_t = match stop_tick {
+                    Some(st) => te.min((st - begin) as f32 / rate),
+                    None => te,
+                };
+                VfxDrawKind::Emitter {
+                    transform: m * el.local_at(motion_t),
+                    start_tick: begin,
+                    stop_tick,
+                    seed: splitmix(u64::from(seed.wrapping_add(*s)) ^ (i as u64 + 1) << 40),
+                    emission: amount.min(1.0),
+                }
+            }
+            VfxKind::Mesh {
+                scale: size,
+                spin,
+                color,
+                look,
+                face_camera,
+                ..
+            } if alive => {
+                let k = size.eval(x, rnd) * amount;
+                let s = Mat4::from_scale(Vec3::new(k, k * long, k));
+                let placed = if *face_camera {
+                    let pos = local.w_axis.truncate();
+                    let avg = (local.x_axis.truncate().length()
+                        + local.y_axis.truncate().length()
+                        + local.z_axis.truncate().length())
+                        / 3.0;
+                    Mat4::from_translation(pos) * Mat4::from_scale(Vec3::splat(avg))
+                } else {
+                    local
+                };
+                VfxDrawKind::Mesh {
+                    transform: placed * Mat4::from_quat(euler(*spin * te)) * s,
+                    life: x,
+                    seed: u64::from(seed) ^ i as u64,
+                    color: tinted(*color, tint),
+                    look: *look,
+                    billboard: *face_camera,
+                }
+            }
+            VfxKind::Glow { size, color } if alive => VfxDrawKind::Mesh {
+                transform: local * {
+                    let k = size.eval(x, rnd) * amount;
+                    Mat4::from_scale(Vec3::new(k, k * long, k))
+                },
+                life: x,
+                seed: u64::from(seed) ^ i as u64,
+                color: tinted(*color, tint),
+                look: FxLook::EMISSIVE,
+                billboard: false,
+            },
+            VfxKind::Trail {
+                width,
+                lifetime,
+                color,
+                tail_color,
+                look,
+                orbit,
+                rise,
+                ..
+            } if te <= trail_head(te, el.life, el.at, stop_t) + lifetime
+                && stop_t.is_none_or(|s| s > el.at) =>
+            {
+                let tc = trail_head(te, el.life, el.at, stop_t);
+                let trail_local = m * el.local_at(tc);
+                let a = orbit[1] * tc * std::f32::consts::TAU;
+                let (sa, ca) = og_core::math::sin_cos(a);
+                let p = Vec3::new(orbit[0] * ca, rise * tc, orbit[0] * sa);
+                VfxDrawKind::Trail {
+                    position: trail_local.transform_point3(p),
+                    lifetime: *lifetime,
+                    min_distance: 0.02 * scale,
+                    width: [width[0] * scale * amount, width[1] * scale * amount],
+                    color: shaded(*color, tint, hue),
+                    tail_color: tail_color.map(|c| shaded(c, tint, hue)),
+                    look: *look,
+                }
+            }
+            VfxKind::Beam {
+                to,
+                width,
+                color,
+                look,
+                segments,
+                jitter,
+                ..
+            } if alive => VfxDrawKind::Beam {
+                start: local.transform_point3(Vec3::ZERO),
+                end: local.transform_point3(*to * long),
+                width: width * scale * amount,
+                color: shaded(*color, tint, hue),
+                look: *look,
+                segments: *segments,
+                jitter: jitter * scale,
+                seed: u64::from(seed) ^ i as u64,
+            },
+            VfxKind::Light {
+                color,
+                intensity,
+                distance,
+            } if alive => VfxDrawKind::Light {
+                position: local.transform_point3(Vec3::ZERO),
+                color: hue_rotated(Vec3::from_array(*color) * tint, hue),
+                intensity: intensity.eval(x, rnd).max(0.0) * amount,
+                range: distance * scale,
+            },
+            VfxKind::Decal {
+                uv,
+                size,
+                fade,
+                color,
+                emissive,
+                normal_scale,
+                roughness,
+                metallic,
+                wet,
+                angle_fade,
+                turn,
+                ..
+            } if alive => {
+                let a = if *fade > 0.0 {
+                    ((el.life - te) / fade).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                let c = shaded(*color, tint, hue);
+                let turned = (turn[0] + (turn[1] - turn[0]) * rnd).to_radians();
+                VfxDrawKind::Decal {
+                    transform: local
+                        * Mat4::from_quat(og_core::math::quat_from_axis_angle(
+                            Vec3::X,
+                            -std::f32::consts::FRAC_PI_2,
+                        ))
+                        * Mat4::from_quat(og_core::math::quat_from_axis_angle(Vec3::Z, turned))
+                        * Mat4::from_scale(Vec3::new(size.x * amount, size.z * amount, size.y)),
+                    uv: *uv,
+                    color: [c[0], c[1], c[2], c[3] * a],
+                    emissive: hue_rotated(Vec3::from_array(*emissive) * tint, hue),
+                    normal_scale: *normal_scale,
+                    roughness: *roughness,
+                    metallic: *metallic,
+                    wet: *wet,
+                    angle_fade: *angle_fade,
+                }
+            }
+            _ => return None,
+        })
+    }
 }
 
 /// How far into its life a trail's head has gone at `te` seconds into it:
@@ -723,6 +1317,7 @@ mod tests {
         let vfx = Vfx {
             duration: 1.0,
             looping: true,
+            sustain: None,
             events: Vec::new(),
             params: Vec::new(),
             elements: vec![base_element(VfxKind::Emitter {
@@ -755,6 +1350,7 @@ mod tests {
         let vfx = Vfx {
             duration: 1.0,
             looping: true,
+            sustain: None,
             events: Vec::new(),
             params: Vec::new(),
             elements: vec![el],
@@ -777,6 +1373,8 @@ mod tests {
             width: [0.2, 0.0],
             lifetime: 0.5,
             color: [1.0; 4],
+            tail_color: None,
+            look: FxLook::EMISSIVE,
             orbit: [1.0, 1.0],
             rise: 0.0,
         });
@@ -784,6 +1382,7 @@ mod tests {
         let vfx = Vfx {
             duration: 1.0,
             looping: true,
+            sustain: None,
             events: Vec::new(),
             params: Vec::new(),
             elements: vec![el],
@@ -802,6 +1401,8 @@ mod tests {
             width: [0.2, 0.0],
             lifetime: 0.5,
             color: [1.0; 4],
+            tail_color: None,
+            look: FxLook::EMISSIVE,
             orbit: [0.0, 0.0],
             rise: 0.0,
         });
@@ -811,6 +1412,7 @@ mod tests {
         let vfx = Vfx {
             duration: 1.0,
             looping: false,
+            sustain: None,
             events: Vec::new(),
             params: Vec::new(),
             elements: vec![el],
@@ -823,5 +1425,92 @@ mod tests {
             panic!("expected trail draws");
         };
         assert!((p0 - p1).length() < 1e-5, "stopped trail drifted from {p0} to {p1}");
+    }
+
+    #[test]
+    fn sustain_plays_intro_loops_sustain_without_wipe_and_releases_into_outro() {
+        let mut intro_glow = base_element(VfxKind::Glow {
+            size: og_render_data::EffectValue::Constant(1.0),
+            color: [1.0; 4],
+        });
+        intro_glow.at = 0.0;
+        intro_glow.life = 0.5;
+
+        let cont_emitter = base_element(VfxKind::Emitter {
+            id: "fx/beam".into(),
+            seed: 5,
+        });
+
+        let mut outro_glow = base_element(VfxKind::Glow {
+            size: og_render_data::EffectValue::Constant(2.0),
+            color: [0.2, 0.4, 1.0, 1.0],
+        });
+        outro_glow.at = 1.5;
+        outro_glow.life = 0.5;
+
+        let vfx = Vfx {
+            duration: 2.0,
+            looping: false,
+            sustain: Some([0.5, 1.5]),
+            events: vec![
+                VfxEventKey { time: 0.25, name: "intro".into() },
+                VfxEventKey { time: 1.0, name: "pulse".into() },
+                VfxEventKey { time: 1.75, name: "outro".into() },
+            ],
+            params: Vec::new(),
+            elements: vec![intro_glow, cont_emitter, outro_glow],
+        };
+        vfx.validate().unwrap();
+        assert_eq!(vfx.stops_at(None, 60.0), None);
+        assert!((vfx.stops_at(Some(2.7), 60.0).unwrap() - 3.2).abs() < 1e-4);
+        assert!((vfx.stops_at(Some(0.2), 60.0).unwrap() - 0.2).abs() < 1e-4);
+
+        // Continuous emitter across 3 sustain wraps keeps constant start_tick = 100.
+        for t in [0.25, 0.8, 1.8, 2.8] {
+            let draws = vfx.draws_at(&inst(), t, 100, 60.0, None);
+            let em = draws.iter().find(|d| d.element == 1).expect("emitter active");
+            assert!(matches!(em.kind, VfxDrawKind::Emitter { start_tick: 100, stop_tick: None, .. }));
+            assert!(!draws.iter().any(|d| d.element == 2), "outro must not draw while sustaining at t={t}");
+        }
+
+        // Step tick-by-tick through intro (0..0.5), 2 sustain wraps (0.5..2.7), release at 2.7, outro (2.7..3.3).
+        let mut fired = Vec::new();
+        let params = [0.0; MAX_PARAMS];
+        for k in 0..200 {
+            let prev = f64::from(k) / 60.0;
+            let next = f64::from(k + 1) / 60.0;
+            let stop = (next >= 2.7).then_some(2.7);
+            for c in vfx.cues_timed_stopped(7, &params, prev, next, 60.0, stop) {
+                if let VfxCue::Event(ev) = c {
+                    fired.push(ev.name.as_str());
+                }
+            }
+        }
+        assert_eq!(fired, vec!["intro", "pulse", "pulse", "outro"]);
+
+        // Release at 2.7: outro glow draws at t=2.95 (halfway through outro), gone after 3.25.
+        let mid_outro = vfx.draws_at(&inst(), 2.95, 100, 60.0, Some(2.7));
+        assert!(mid_outro.iter().any(|d| d.element == 2));
+        let post_outro = vfx.draws_at(&inst(), 3.25, 100, 60.0, Some(2.7));
+        assert!(!post_outro.iter().any(|d| d.element == 2));
+
+        // Early stop at 0.2 (< s0=0.5): never enters outro, never fires sustain/outro events.
+        let mut early = Vec::new();
+        for k in 0..120 {
+            let prev = f64::from(k) / 60.0;
+            let next = f64::from(k + 1) / 60.0;
+            let stop = (next >= 0.2).then_some(0.2);
+            let to = stop.map_or(next, |s| next.min(s));
+            if to > prev {
+                for c in vfx.cues_timed_stopped(7, &params, prev, to, 60.0, stop) {
+                    if let VfxCue::Event(ev) = c {
+                        early.push(ev.name.as_str());
+                    }
+                }
+            }
+        }
+        assert!(early.is_empty(), "early stop at 0.2 before intro event 0.25 should fire nothing, got {early:?}");
+        let after_early = vfx.draws_at(&inst(), 0.6, 100, 60.0, Some(0.2));
+        assert!(!after_early.iter().any(|d| d.element == 2), "early stop must never draw outro");
     }
 }

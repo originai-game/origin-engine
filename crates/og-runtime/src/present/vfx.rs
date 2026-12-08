@@ -76,7 +76,13 @@ fn kept(playing: &[Playing], q: &og_render::RenderQuality) -> Vec<f32> {
     let (mut count, mut slots) = (playing.len(), playing.iter().map(|p| p.slots).sum::<u64>());
     let budget = u64::from(q.max_vfx_particles);
     let mut order: Vec<usize> = (0..playing.len()).collect();
-    order.sort_by_key(|&k| (playing[k].l.vfx.looping, playing[k].start, k));
+    order.sort_by_key(|&k| {
+        (
+            playing[k].l.vfx.looping || playing[k].l.vfx.sustain.is_some(),
+            playing[k].start,
+            k,
+        )
+    });
     for k in order {
         let fits = count <= q.max_vfx as usize && slots <= budget;
         if fits || (count == 1 && q.max_vfx > 0) {
@@ -516,6 +522,8 @@ pub(crate) fn extract(
                         min_distance,
                         width,
                         color,
+                        tail_color,
+                        look,
                     },
                     Link::Effect(effect),
                 ) => {
@@ -523,8 +531,12 @@ pub(crate) fn extract(
                         lifetime,
                         min_distance,
                         width: Curve::linear(width[0], width[1]),
-                        color: ColorCurve::constant(color),
+                        color: match tail_color {
+                            Some(tc) => ColorCurve::new(&[(0.0, color), (1.0, tc)]),
+                            None => ColorCurve::constant(color),
+                        },
                         uv: RibbonUv::Stretch,
+                        look,
                         effect: *effect,
                         ..Default::default()
                     };
@@ -546,6 +558,7 @@ pub(crate) fn extract(
                         end,
                         width,
                         color,
+                        look,
                         segments,
                         jitter,
                         seed,
@@ -557,6 +570,7 @@ pub(crate) fn extract(
                         end,
                         width,
                         color,
+                        look,
                         segments,
                         jitter,
                         seed,

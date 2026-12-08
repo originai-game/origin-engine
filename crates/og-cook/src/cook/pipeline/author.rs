@@ -923,7 +923,7 @@ pub(crate) fn sources(
     rig2d::bind(sources, &graph)?;
     timeline::bind(sources, &graph)?;
     font_pack::bind(sources, &graph)?;
-    effect::prepare(sources, &graph).map_err(CookError)?;
+    effect::prepare(root, sources, &graph).map_err(CookError)?;
     // Layer textures name assets, known once the graph is finished.
     for p in prepared.values_mut() {
         let doc = &mut p.doc;

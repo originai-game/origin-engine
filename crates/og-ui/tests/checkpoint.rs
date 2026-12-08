@@ -643,6 +643,7 @@ fn effect_plays_a_composed_effects_elements_and_what_it_cues() {
         vfx: std::sync::Arc::new(Vfx {
             duration: 1.0,
             looping: false,
+            sustain: None,
             events: vec![VfxEventKey {
                 time: 0.25,
                 name: "impact".into(),

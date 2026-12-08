@@ -1221,6 +1221,24 @@ pub(crate) fn group(
 ) -> Grouped {
     // Streaming groups (phase 3): every scene's, read before anything cooks.
     let (mut groups, mut group_of) = plan_groups(sources, known, early_errors, threads, delivery);
+    // Inline emitters/effects derived from a `file.vfx` (`<vfx>#emitter-N`,
+    // `<vfx>#effect-N`) travel with their parent VFX's streaming group.
+    for s in sources
+        .iter()
+        .filter(|s| [&effect::EMITTER, &effect::EFFECT].contains(&s.kind))
+    {
+        if !group_of.contains_key(&s.rel)
+            && let Some((parent, _)) = s.rel.split_once('#')
+            && let Some(group) = group_of.get(parent).cloned()
+        {
+            group_of.insert(s.rel.clone(), group.clone());
+            groups
+                .get_mut(&group)
+                .expect("declared group")
+                .assets
+                .push(s.rel.clone());
+        }
+    }
     // A style's private resources travel with it. Shared resources remain
     // independent: putting one into an arbitrary group's pack would make
     // another style depend on that group's residency. Optional fallback

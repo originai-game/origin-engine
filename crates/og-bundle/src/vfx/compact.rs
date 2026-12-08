@@ -281,6 +281,8 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             width,
             lifetime,
             color,
+            tail_color,
+            look,
             orbit,
             rise,
         } => {
@@ -297,6 +299,12 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             if !is_one_rgba(*color) {
                 n.insert("color".into(), json_vec4(*color));
             }
+            if let Some(tc) = tail_color {
+                n.insert("tailColor".into(), json_vec4(*tc));
+            }
+            if *look != FxLook::EMISSIVE {
+                n.insert("look".into(), fx_look_to_json(*look));
+            }
             if *orbit != [0.0, 0.0] {
                 n.insert("orbit".into(), json_vec2(*orbit));
             }
@@ -309,6 +317,7 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             to,
             width,
             color,
+            look,
             segments,
             jitter,
         } => {
@@ -324,6 +333,9 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             }
             if !is_one_rgba(*color) {
                 n.insert("color".into(), json_vec4(*color));
+            }
+            if *look != FxLook::EMISSIVE {
+                n.insert("look".into(), fx_look_to_json(*look));
             }
             if *segments != 1 {
                 n.insert("segments".into(), Value::Number(Number::from(*segments)));
@@ -464,6 +476,9 @@ pub fn to_compact_value(vfx: &Vfx) -> Value {
     root.insert("duration".into(), json_num(vfx.duration));
     if vfx.looping {
         root.insert("looping".into(), Value::Bool(true));
+    }
+    if let Some(sustain) = vfx.sustain {
+        root.insert("sustain".into(), json_vec2(sustain));
     }
     if !vfx.events.is_empty() {
         root.insert(
@@ -704,6 +719,11 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
     let obj = root.as_object().ok_or("vfx root must be an object")?;
     let duration = opt_f32(obj, "duration", 0.0)?;
     let looping = obj.get("looping").and_then(Value::as_bool).unwrap_or(false);
+    let sustain = if obj.contains_key("sustain") {
+        Some(opt_vec2(obj, "sustain", [0.0, 0.0])?)
+    } else {
+        None
+    };
     let mut events = Vec::new();
     if let Some(arr) = obj.get("events").and_then(Value::as_array) {
         for item in arr {
@@ -847,6 +867,12 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                 width: opt_vec2(node, "width", [0.2, 0.0])?,
                 lifetime: opt_f32(node, "lifetime", 0.4)?,
                 color: opt_vec4(node, "color", [1.0; 4])?,
+                tail_color: if node.contains_key("tailColor") {
+                    Some(opt_vec4(node, "tailColor", [1.0; 4])?)
+                } else {
+                    None
+                },
+                look: parse_fx_look(node.get("look"))?,
                 orbit: opt_vec2(node, "orbit", [0.0; 2])?,
                 rise: opt_f32(node, "rise", 0.0)?,
             },
@@ -860,6 +886,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                     to: Vec3::from(opt_vec3(node, "to", [0.0, 1.0, 0.0])?),
                     width: opt_f32(node, "width", 0.2)?,
                     color: opt_vec4(node, "color", [1.0; 4])?,
+                    look: parse_fx_look(node.get("look"))?,
                     segments: node.get("segments").and_then(Value::as_u64).unwrap_or(1) as u32,
                     jitter: opt_f32(node, "jitter", 0.0)?,
                 }
@@ -944,6 +971,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
     let vfx = Vfx {
         duration,
         looping,
+        sustain,
         events,
         elements,
         params,
@@ -976,6 +1004,7 @@ mod tests {
         Vfx {
             duration: 14.0,
             looping: false,
+            sustain: None,
             events: vec![VfxEventKey {
                 time: 0.0,
                 name: "impact".into(),

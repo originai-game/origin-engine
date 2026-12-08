@@ -125,8 +125,10 @@ pub struct VfxSpawnDesc {
     pub quaternion: Quaternion,
     /// An entity to follow (a sword's tip, a character's chest): the effect's entity becomes its child, so it moves with it and despawns with it.
     pub parent: Option<Entity>,
-    /// With a parent that has og.Animation: the node it follows (og.BoneAttachment.node: a hand, a muzzle socket), position and quaternion then in the node's space.
+    /// With a parent that has og.Animation: the node it follows (og.BoneAttachment.node: a hand, a muzzle socket), position and quaternion then in the node's space. Mutually exclusive with `bone`.
     pub node: Option<u32>,
+    /// With a parent that has og.Animation: the bone or socket name it follows (og.BoneAttachment.bone), position and quaternion then in that bone's space. Mutually exclusive with `node`.
+    pub bone: Option<String>,
     /// Its time group (og.TimeGroup.group, 0 to 15): the effect plays at that group's scale, as its owner does.
     pub timeGroup: Option<u32>,
     /// Its size (og.Vfx.scale).

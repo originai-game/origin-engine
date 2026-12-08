@@ -134,6 +134,7 @@ impl EffectSource {
             vfx: Arc::new(Vfx {
                 duration: emitter.duration.max(1.0 / 60.0),
                 looping: false,
+                sustain: None,
                 events: Vec::new(),
                 elements: vec![VfxElement {
                     at: 0.0,
@@ -161,24 +162,39 @@ impl EffectSource {
     /// warning: an element's kind, or a line of one of its emitters;
     /// `None` when all of it plays.
     pub fn undrawn(&self) -> Option<&'static str> {
-        self.vfx
-            .elements
-            .iter()
-            .zip(&self.parts)
-            .find_map(|(el, part)| match (&el.kind, part) {
-                (VfxKind::Mesh { .. }, _) => Some("mesh"),
-                (VfxKind::Trail { .. }, _) => Some("trail"),
-                (VfxKind::Beam { .. }, _) => Some("beam"),
-                (VfxKind::Light { .. }, _) => Some("light"),
-                (VfxKind::Decal { .. }, _) => Some("decal"),
-                (_, EffectPart::Emitter(e)) => undrawn(e),
-                _ => None,
-            })
+        self.undrawn_all().into_iter().next()
+    }
+
+    /// Every element kind or emitter feature in this effect that the UI does
+    /// not draw, in deterministic order and deduplicated.
+    pub fn undrawn_all(&self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        let mut push = |label: &'static str| {
+            if !out.contains(&label) {
+                out.push(label);
+            }
+        };
+        for (el, part) in self.vfx.elements.iter().zip(&self.parts) {
+            match (&el.kind, part) {
+                (VfxKind::Mesh { .. }, _) => push("mesh"),
+                (VfxKind::Trail { .. }, _) => push("trail"),
+                (VfxKind::Beam { .. }, _) => push("beam"),
+                (VfxKind::Light { .. }, _) => push("light"),
+                (VfxKind::Decal { .. }, _) => push("decal"),
+                (_, EffectPart::Emitter(e)) => {
+                    for label in undrawn_emitter(e) {
+                        push(label);
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
     }
 }
 
-/// The first line of `e` the UI does not draw; `None` when all of it does.
-fn undrawn(e: &ParticleEmitter) -> Option<&'static str> {
+/// Every feature of `e` the UI does not draw, in deterministic order.
+pub fn undrawn_emitter(e: &ParticleEmitter) -> Vec<&'static str> {
     let checks: [(bool, &'static str); 13] = [
         (!matches!(e.render, ParticleRender::Billboard), "render"),
         (
@@ -209,7 +225,7 @@ fn undrawn(e: &ParticleEmitter) -> Option<&'static str> {
             "align upright or facing",
         ),
     ];
-    checks.iter().find(|c| c.0).map(|c| c.1)
+    checks.iter().filter(|c| c.0).map(|c| c.1).collect()
 }
 
 /// An `<Effect>` node's props and what it is playing.
@@ -448,7 +464,7 @@ impl Effect {
             *stepped = Some(tick);
         }
         let elapsed = seconds(tick - start);
-        let mut live = vfx.looping || elapsed < f64::from(vfx.duration);
+        let mut live = vfx.looping || vfx.sustain.is_some() || elapsed < f64::from(vfx.duration);
         // A flipbook shows for its element's life, else once through.
         sprites.retain(|&(element, born)| {
             let life = match (vfx.elements[element].life, parts.get(element)) {
@@ -851,7 +867,7 @@ impl Tree {
                 continue;
             };
             if let Some(found) = p.wants().and_then(effects) {
-                undrawn.extend(found.undrawn());
+                undrawn.extend(found.undrawn_all());
                 p.source = Some(found);
                 self.paint = true;
             }
@@ -949,5 +965,80 @@ impl Tree {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undrawn_all_reports_every_unsupported_element_and_emitter_feature() {
+        let mut em = ParticleEmitter::default();
+        em.wind = 0.5;
+        em.force_fields = 0.25;
+        em.look = Some(FxLook::Subtract);
+        let mk = |kind| VfxElement {
+            at: 0.0,
+            life: 0.5,
+            offset: Vec3::ZERO,
+            rotate: Vec3::ZERO,
+            velocity: Vec3::ZERO,
+            acceleration: Vec3::ZERO,
+            when: None,
+            amount: None,
+            stretch: None,
+            color_source: None,
+            kind,
+        };
+        let src = EffectSource {
+            vfx: Arc::new(Vfx {
+                duration: 1.0,
+                looping: false,
+                sustain: None,
+                events: Vec::new(),
+                params: Vec::new(),
+                elements: vec![
+                    mk(VfxKind::Mesh {
+                        shape: og_bundle::vfx::VfxShape::Sphere,
+                        effect: "fx/mat".into(),
+                        scale: og_render_data::EffectValue::Constant(1.0),
+                        spin: Vec3::ZERO,
+                        color: [1.0; 4],
+                        look: FxLook::EMISSIVE,
+                        face_camera: false,
+                    }),
+                    mk(VfxKind::Beam {
+                        effect: None,
+                        to: Vec3::Y,
+                        width: 0.2,
+                        color: [1.0; 4],
+                        look: FxLook::EMISSIVE,
+                        segments: 1,
+                        jitter: 0.0,
+                    }),
+                    mk(VfxKind::Emitter {
+                        id: "fx/em".into(),
+                        seed: 0,
+                    }),
+                    mk(VfxKind::Light {
+                        color: [1.0; 3],
+                        intensity: og_render_data::EffectValue::Constant(1.0),
+                        distance: 5.0,
+                    }),
+                ],
+            }),
+            parts: vec![
+                EffectPart::None,
+                EffectPart::None,
+                EffectPart::Emitter(Box::new(em)),
+                EffectPart::None,
+            ],
+        };
+        assert_eq!(src.undrawn(), Some("mesh"));
+        assert_eq!(
+            src.undrawn_all(),
+            vec!["mesh", "beam", "wind", "forceFields", "look subtract", "light"]
+        );
     }
 }

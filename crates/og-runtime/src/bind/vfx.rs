@@ -454,9 +454,12 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
                 ));
             }
         }
-        if d.node.is_some() && d.parent.is_none() {
+        if d.node.is_some() && d.bone.is_some() {
+            return Err("desc.node and desc.bone are mutually exclusive: give one".into());
+        }
+        if (d.node.is_some() || d.bone.is_some()) && d.parent.is_none() {
             return Err(
-                "desc.node names a node of the parent's og.Animation: give desc.parent too".into(),
+                "desc.node / desc.bone names a joint of the parent's og.Animation: give desc.parent too".into(),
             );
         }
         if let Some(g) = d.time_group.filter(|g| *g > 15) {
@@ -493,6 +496,20 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         };
         if let Some(node) = d.node {
             let b = crate::host::wire::encode_value(&WireValue::from(json!({ "node": node })));
+            crate::host::api::og_world_insert(
+                world,
+                bits as f64,
+                "og.BoneAttachment".into(),
+                Some(&b),
+            )?;
+        } else if let Some(bone) = d.bone.as_deref() {
+            if bone.is_empty() || bone.len() > 64 {
+                return Err(format!(
+                    "desc.bone '{}' must be 1..=64 UTF-8 bytes",
+                    bone
+                ));
+            }
+            let b = crate::host::wire::encode_value(&WireValue::from(json!({ "bone": bone })));
             crate::host::api::og_world_insert(
                 world,
                 bits as f64,
@@ -1028,11 +1045,20 @@ fn system(
         let stopped = (stopped_at >= 0.0).then_some(stopped_at);
         let stop = fx.stops_at(stopped, rate);
         // Cues run through a non-looping effect's last tick (its end's
-        // events), and to a stop.
-        let cue_end = match (stopped, fx.looping) {
-            (Some(s), _) => s,
-            (None, false) => fx.cycle_seconds(rate) + 1.0 / f64::from(rate),
-            (None, true) => f64::INFINITY,
+        // events), and to a stop. For `sustain` released at or past `sustain[0]`,
+        // cues continue through the outro up to `stop + 1 tick`.
+        let cue_end = if let Some([s0, _]) = fx.sustain {
+            match (stopped, stop) {
+                (Some(s), Some(end)) if s + eps >= f64::from(s0) => end + 1.0 / f64::from(rate),
+                (Some(s), _) => s,
+                (None, _) => f64::INFINITY,
+            }
+        } else {
+            match (stopped, fx.looping) {
+                (Some(s), _) => s,
+                (None, false) => fx.cycle_seconds(rate) + 1.0 / f64::from(rate),
+                (None, true) => f64::INFINITY,
+            }
         };
         let seed = row.uint(&vfx_s.seed).map_or(0, |x| x as u32);
         let hue = row.num(&vfx_s.hue).map_or(0.0, |x| x as f32);
@@ -1060,7 +1086,7 @@ fn system(
         let values = fx.values(&params_buf);
         let to = next.min(cue_end);
         let cues = if to > prev {
-            fx.cues_timed(seed, &values, prev, to, rate)
+            fx.cues_timed_stopped(seed, &values, prev, to, rate, stopped)
         } else {
             Vec::new()
         };
@@ -1172,7 +1198,26 @@ fn system(
                 .zip(&l.lives)
                 .filter(|(_, live)| **live > 0.0)
                 .map(|(el, live)| {
-                    let end = if fx.looping || el.life <= 0.0 {
+                    let end = if let Some([s0, s1]) = fx.sustain {
+                        let rel = stopped.unwrap_or(s);
+                        if rel + eps < f64::from(s0) {
+                            rel.min(if el.life > 0.0 {
+                                f64::from(el.at + el.life)
+                            } else {
+                                rel
+                            })
+                        } else if el.at >= s1 - 1e-4 {
+                            if el.life > 0.0 {
+                                s.min(rel + f64::from((el.at + el.life - s1).max(0.0)))
+                            } else {
+                                s
+                            }
+                        } else if el.life == 0.0 || el.at + el.life > s1 + 1e-4 {
+                            s
+                        } else {
+                            rel
+                        }
+                    } else if fx.looping || el.life <= 0.0 {
                         s
                     } else {
                         s.min(f64::from(el.at + el.life))

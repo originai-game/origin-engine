@@ -446,3 +446,217 @@ fn look_and_mood_colors_resolve_at_cook_and_recook_on_change() {
         mat2.data.color
     );
 }
+
+#[test]
+fn inline_vfx_nodes_curve_easing_and_effect_shader_validation() {
+    use og_bundle::runtime::Bundle;
+
+    let temp = crate::temp::TempDir::new("og-cook-vfx-inline");
+    let root = temp.as_path();
+    crate::init_project(root);
+    let write = |rel: &str, text: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    // External texture + valid effect hook shader referenced from inside inline nodes!
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 255, 255, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let tex_path = root.join("assets/fx/dot.png");
+    std::fs::create_dir_all(tex_path.parent().unwrap()).unwrap();
+    std::fs::write(tex_path, png).unwrap();
+    write(
+        "content/fx/dot.ts",
+        "import {file} from '@origingame/engine/author';\nexport default file.import({kind:'texture',source:'assets/fx/dot.png'});\n",
+    );
+    write(
+        "content/fx/hook.ts",
+        "import {file} from '@origingame/engine/author';\n\
+         export default file.shader({\n\
+           code: 'fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> { return vec4<f32>(c.rgb * (0.5 + 0.5 * h.front), c.a * (1.0 - effect_life())); }'\n\
+         });\n",
+    );
+    write(
+        "content/fx/single.ts",
+        "import {file,ref} from '@origingame/engine/author';\n\
+         export default file.vfx({\n\
+           duration: 1.5,\n\
+           sustain: [0.3, 1.0],\n\
+           elements: [\n\
+             {\n\
+               node: {\n\
+                 kind: 'emitter',\n\
+                 asset: {\n\
+                   rate: 25,\n\
+                   lifetime: [0.3, 0.3],\n\
+                   texture: ref('base/fx/dot'),\n\
+                   sizeOverLife: { keys: [[0, 0], [1, 1]], ease: 'in' },\n\
+                   speedOverLife: { keys: [[0, 0], [1, 1]], ease: 'out' },\n\
+                   spinOverLife: { keys: [[0, 0], [1, 1]], ease: 'in-out' },\n\
+                   rateOverTime: { keys: [[0, 1], [0.5, 0]], ease: 'hold' }\n\
+                 }\n\
+               }\n\
+             },\n\
+             {\n\
+               at: 0.3, life: 0.7,\n\
+               node: {\n\
+                 kind: 'mesh',\n\
+                 shape: { kind: 'ring' },\n\
+                 effect: {\n\
+                   shader: ref('base/fx/hook'),\n\
+                   alpha: { kind: 'curve', keys: [[0, 1], [1, 0]], ease: 'out' }\n\
+                 }\n\
+               }\n\
+             },\n\
+             {\n\
+               at: 0.0, life: 1.0,\n\
+               node: {\n\
+                 kind: 'trail',\n\
+                 color: [1, 0.5, 0, 1],\n\
+                 tailColor: [0, 0.2, 1, 0],\n\
+                 look: { kind: 'emissive', opacity: 0.5 }\n\
+               }\n\
+             },\n\
+             {\n\
+               at: 0.0, life: 1.0,\n\
+               node: {\n\
+                 kind: 'beam',\n\
+                 to: [0, 2, 0],\n\
+                 look: { kind: 'emissive', opacity: 0.25 }\n\
+               }\n\
+             }\n\
+           ]\n\
+         });\n",
+    );
+
+    let opts = og_cook::CookOptions::default();
+    let report = og_cook::cook_project(root, &opts).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let vfx = bundle
+        .vfx("base/fx/single", &bundle.read("base/fx/single").unwrap())
+        .unwrap();
+    assert_eq!(vfx.sustain, Some([0.3, 1.0]));
+    assert!(matches!(
+        &vfx.elements[0].kind,
+        og_bundle::vfx::VfxKind::Emitter { id, .. } if id == "base/fx/single#emitter-0"
+    ));
+    assert!(matches!(
+        &vfx.elements[1].kind,
+        og_bundle::vfx::VfxKind::Mesh { effect, .. } if effect == "base/fx/single#effect-1"
+    ));
+    assert!(matches!(
+        &vfx.elements[2].kind,
+        og_bundle::vfx::VfxKind::Trail {
+            tail_color: Some([0.0, 0.2, 1.0, 0.0]),
+            look: r::FxLook::Emissive { opacity, .. },
+            ..
+        } if (*opacity - 0.5).abs() < 1e-5
+    ));
+    assert!(matches!(
+        &vfx.elements[3].kind,
+        og_bundle::vfx::VfxKind::Beam {
+            look: r::FxLook::Emissive { opacity, .. },
+            ..
+        } if (*opacity - 0.25).abs() < 1e-5
+    ));
+
+    // Derived inline emitter & effect blobs exist in the bundle with eased curves baked <= 8 keys.
+    let em = bundle
+        .emitter(
+            "base/fx/single#emitter-0",
+            &bundle.read("base/fx/single#emitter-0").unwrap(),
+        )
+        .unwrap();
+    assert_eq!(em.data.size_over_life.keys.len(), r::MAX_CURVE_KEYS);
+    assert!(
+        (em.data.size_over_life.eval(0.5) - 0.25).abs() < 0.03,
+        "ease-in midpoint should be ~0.25, got {}",
+        em.data.size_over_life.eval(0.5)
+    );
+    assert!(
+        (em.data.speed_over_life.as_ref().unwrap().eval(0.5) - 0.75).abs() < 0.03,
+        "ease-out midpoint should be ~0.75, got {}",
+        em.data.speed_over_life.as_ref().unwrap().eval(0.5)
+    );
+    assert!(
+        (em.data.spin_over_life.as_ref().unwrap().eval(0.25) - 0.15625).abs() < 0.04,
+        "ease-in-out at 0.25 should be ~0.156"
+    );
+    let hold = em.data.rate_over_time.as_ref().unwrap();
+    assert!(
+        (hold.eval(0.49) - 1.0).abs() < 1e-4 && hold.eval(0.5).abs() < 1e-4,
+        "hold curve must hold 1.0 until 0.5 then step to 0.0: {:?}",
+        hold.keys
+    );
+
+    let ef = bundle
+        .effect(
+            "base/fx/single#effect-1",
+            &bundle.read("base/fx/single#effect-1").unwrap(),
+        )
+        .unwrap();
+    assert!(ef.data.shader.is_some());
+    assert!(
+        (ef.data.alpha.eval(0.5, 0.0) - 0.25).abs() < 0.03,
+        "ease-out alpha 1->0 at 0.5 should be ~0.25, got {}",
+        ef.data.alpha.eval(0.5, 0.0)
+    );
+
+    // Invalid effect shader (lit-only `material.base_color`) must fail cook via naga effect hook check.
+    write(
+        "content/fx/bad_lit_only.ts",
+        "import {file} from '@origingame/engine/author';\n\
+         export default file.shader({\n\
+           code: 'fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> { return material.base_color * c; }'\n\
+         });\n",
+    );
+    write(
+        "content/fx/bad_effect.ts",
+        "import {file,ref} from '@origingame/engine/author';\n\
+         export default file.effect({ shader: ref('base/fx/bad_lit_only') });\n",
+    );
+    let bad_lit = og_cook::cook_project(root, &opts);
+    let err = match bad_lit {
+        Ok(rep) => {
+            assert!(!rep.ok(), "lit-only shader attached to effect must fail cook");
+            format!("{:?}", rep.errors())
+        }
+        Err(e) => e.to_string(),
+    };
+    assert!(
+        err.contains("bad_lit_only") || err.contains("WGSL") || err.contains("validation"),
+        "expected effect shader validation error, got: {err}"
+    );
+
+    // Invalid effect shader (`mode: 'sprite'`) must fail cook.
+    let _ = std::fs::remove_file(root.join("content/fx/bad_lit_only.ts"));
+    write(
+        "content/fx/sprite_mode.ts",
+        "import {file} from '@origingame/engine/author';\n\
+         export default file.shader({\n\
+           mode: { kind: 'sprite' },\n\
+           code: 'fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> { return c; }'\n\
+         });\n",
+    );
+    write(
+        "content/fx/bad_effect.ts",
+        "import {file,ref} from '@origingame/engine/author';\n\
+         export default file.effect({ shader: ref('base/fx/sprite_mode') });\n",
+    );
+    let bad_mode = og_cook::cook_project(root, &opts);
+    let err2 = match bad_mode {
+        Ok(rep) => {
+            assert!(!rep.ok(), "sprite-mode shader attached to effect must fail cook");
+            format!("{:?}", rep.errors())
+        }
+        Err(e) => e.to_string(),
+    };
+    assert!(
+        err2.contains("hooks"),
+        "expected hooks-mode refusal error, got: {err2}"
+    );
+}

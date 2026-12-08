@@ -153,6 +153,62 @@ pub fn validate_ui_material(
     Ok(vec!["SPIR-V, MSL, HLSL".to_string()])
 }
 
+/// Validates a material shader attached to an effect material (`file.effect`):
+/// refuses non-hooks modes (`sprite`, `full`) and compiles the effect hook
+/// module (`og_render_data::effect_hook_module_source`) through naga for WGSL,
+/// and SPIR-V / MSL / HLSL when `!fast`.
+pub fn validate_effect_shader(shader: &MaterialShader, fast: bool) -> Result<Vec<String>, String> {
+    use naga::back::hlsl;
+    use naga::valid::{Capabilities, ValidationFlags, Validator};
+    if shader.mode != ShaderMode::Hooks {
+        return Err(format!(
+            "effect shader '{}' must use `hooks` mode (not {:?})",
+            shader.name, shader.mode
+        ));
+    }
+    let src = og_render_data::effect_hook_module_source(shader);
+    let first = src
+        .find(shader.code.as_str())
+        .map_or(0, |at| src[..at].lines().count());
+    let lines = shader.code.lines().count();
+    let module = naga::front::wgsl::parse_str(&src).map_err(|e| {
+        format!(
+            "effect shader '{}' WGSL: {}",
+            shader.name,
+            user_lines(&e.emit_to_string(&src), first, lines)
+        )
+    })?;
+    let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+        .validate(&module)
+        .map_err(|e| {
+            format!(
+                "effect shader '{}' validation: {}",
+                shader.name,
+                user_lines(&e.emit_to_string(&src), first, lines)
+            )
+        })?;
+    if fast {
+        return Ok(vec!["WGSL (fast)".to_string()]);
+    }
+    naga::back::spv::write_vec(&module, &info, &Default::default(), None)
+        .map_err(|e| format!("effect shader '{}' SPIR-V: {e}", shader.name))?;
+    let msl = naga::back::msl::Options {
+        lang_version: (2, 4),
+        ..Default::default()
+    };
+    naga::back::msl::write_string(&module, &info, &msl, &Default::default())
+        .map_err(|e| format!("effect shader '{}' MSL: {e}", shader.name))?;
+    let hlsl_opts = hlsl::Options {
+        shader_model: hlsl::ShaderModel::V6_0,
+        ..Default::default()
+    };
+    let mut out = String::new();
+    hlsl::Writer::new(&mut out, &hlsl_opts, &hlsl::PipelineOptions::default())
+        .write(&module, &info, None)
+        .map_err(|e| format!("effect shader '{}' HLSL: {e}", shader.name))?;
+    Ok(vec!["SPIR-V, MSL, HLSL".to_string()])
+}
+
 /// Compiles the lit shader with `shader`'s hooks for every back end (or WGSL
 /// parse+validate only in dev `fast` mode).
 pub fn validate_shader(shader: &MaterialShader, fast: bool) -> Result<Vec<String>, String> {

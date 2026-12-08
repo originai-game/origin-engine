@@ -73,9 +73,15 @@ impl Prepared {
 
 /// Build after the complete content graph and field snapshots are available.
 /// Imported FX already carry native fields and need no author evaluation.
+/// Inline emitter/effect nodes inside `file.vfx` are lowered into derived
+/// `<vfx_id>#emitter-N` / `<vfx_id>#effect-N` sources appended to `sources`.
 /// Every bad source is reported together, one line each.
-pub(crate) fn prepare(sources: &mut [Source], graph: &source_content::Graph) -> Result<(), String> {
-    use source_schemas::procedural::{EffectInput, ParticlesInput, VfxInput};
+pub(crate) fn prepare(
+    root: &Path,
+    sources: &mut Vec<Source>,
+    graph: &source_content::Graph,
+) -> Result<(), String> {
+    use source_schemas::procedural::{EffectInput, InlineVfxAsset, ParticlesInput, VfxInput};
     let builtins: BTreeSet<_> = sources
         .iter()
         .filter(|s| s.rel.starts_with('@'))
@@ -94,44 +100,91 @@ pub(crate) fn prepare(sources: &mut [Source], graph: &source_content::Graph) -> 
             .map(|o| o.asset.clone())
             .ok_or_else(|| format!("FX reference '{id}' has no checked output"))
     };
+    let build_emitter = |sources: &[Source],
+                         fields: &field::Fields,
+                         input: &ParticlesInput|
+     -> Result<Emitter, String> {
+        let mut em = Emitter::capture(|links| {
+            input.build(links, &|r, strength, size| {
+                let output = graph
+                    .outputs
+                    .get(&r.id)
+                    .ok_or_else(|| format!("field '{}' has no checked output", r.id))?;
+                fx_field::bake(sources, fields, output, strength, size)
+            })
+        })?;
+        bind_resources(&mut em.resources, &asset)?;
+        Ok(em)
+    };
+    let build_effect = |sources: &[Source], input: &EffectInput| -> Result<Effect, String> {
+        let mut ef = Effect::capture(|links| input.build(links), &|id| {
+            let id = asset(id)?;
+            let shader_src = sources
+                .iter()
+                .find(|s| s.rel == id)
+                .ok_or_else(|| format!("effect shader '{id}' has no checked declaration"))?;
+            let shader = shader_check::material_shader(&id, shader_src.input()?)?;
+            shader_check::validate_effect_shader(&shader, false)?;
+            Ok(shader.params)
+        })?;
+        bind_resources(&mut ef.resources, &asset)?;
+        Ok(ef)
+    };
     let mut errors = Vec::new();
-    for i in 0..sources.len() {
+    let mut derived_sources: Vec<Source> = Vec::new();
+    let count = sources.len();
+    for i in 0..count {
         let s = &sources[i];
         if s.fx.is_some() || ![&EMITTER, &EFFECT, &vfx::VFX].contains(&s.kind) {
             continue;
         }
-        let prepared: Result<Prepared, String> = (|| {
-            let mut value = if s.kind == &EMITTER {
+        let prepared: Result<(Prepared, Vec<Source>), String> = (|| {
+            if s.kind == &EMITTER {
                 let input: ParticlesInput = s.input()?;
-                Prepared::Emitter(Emitter::capture(|links| {
-                    input.build(links, &|r, strength, size| {
-                        let output = graph
-                            .outputs
-                            .get(&r.id)
-                            .ok_or_else(|| format!("field '{}' has no checked output", r.id))?;
-                        fx_field::bake(sources, &s.fields, output, strength, size)
-                    })
-                })?)
+                Ok((
+                    Prepared::Emitter(build_emitter(sources, &s.fields, &input)?),
+                    Vec::new(),
+                ))
             } else if s.kind == &EFFECT {
                 let input: EffectInput = s.input()?;
-                Prepared::Effect(Effect::capture(|links| input.build(links), &|id| {
-                    let id = asset(id)?;
-                    let shader = sources.iter().find(|s| s.rel == id).ok_or_else(|| {
-                        format!("effect shader '{id}' has no checked declaration")
-                    })?;
-                    Ok(shader_check::material_shader(&id, shader.input()?)?.params)
-                })?)
+                Ok((Prepared::Effect(build_effect(sources, &input)?), Vec::new()))
             } else {
-                Prepared::Vfx(s.input::<VfxInput>()?.build()?)
-            };
-            match &mut value {
-                Prepared::Emitter(v) => bind_resources(&mut v.resources, &asset)?,
-                Prepared::Effect(v) => bind_resources(&mut v.resources, &asset)?,
-                Prepared::Vfx(v) => {
-                    use og_bundle::vfx::{VfxKind as K, VfxShape};
-                    for (n, e) in v.elements.iter_mut().enumerate() {
-                        match &mut e.kind {
-                            K::Emitter { id, .. } => {
+                let input: VfxInput = s.input()?;
+                let (mut v, inlines) = input.build_with_inlines(&s.rel)?;
+                let mut local_derived = Vec::with_capacity(inlines.len());
+                let mut derived_ids = BTreeSet::new();
+                for inline in inlines {
+                    match inline {
+                        InlineVfxAsset::Emitter(id, em_input) => {
+                            let em = build_emitter(sources, &s.fields, em_input)?;
+                            if !em.data.events.is_empty() {
+                                return Err(format!(
+                                    "inline emitter '{id}' declares `events`, which an effect's emitter cannot send: play it as an og.ParticleSystem to read its events, or write it without `events`"
+                                ));
+                            }
+                            let bytes = em.to_bytes()?;
+                            let mut ds = Source::made(root, id.clone(), &EMITTER, bytes);
+                            ds.hash = hash_bytes(&ds.bytes);
+                            ds.fx = Some(Prepared::Emitter(em));
+                            derived_ids.insert(id);
+                            local_derived.push(ds);
+                        }
+                        InlineVfxAsset::Effect(id, ef_input) => {
+                            let ef = build_effect(sources, ef_input)?;
+                            let bytes = ef.to_bytes()?;
+                            let mut ds = Source::made(root, id.clone(), &EFFECT, bytes);
+                            ds.hash = hash_bytes(&ds.bytes);
+                            ds.fx = Some(Prepared::Effect(ef));
+                            derived_ids.insert(id);
+                            local_derived.push(ds);
+                        }
+                    }
+                }
+                use og_bundle::vfx::{VfxKind as K, VfxShape};
+                for (n, e) in v.elements.iter_mut().enumerate() {
+                    match &mut e.kind {
+                        K::Emitter { id, .. } => {
+                            if !derived_ids.contains(id.as_str()) {
                                 *id = asset(id)?;
                                 if sends_events(sources, id)? {
                                     return Err(format!(
@@ -139,37 +192,45 @@ pub(crate) fn prepare(sources: &mut [Source], graph: &source_content::Graph) -> 
                                     ));
                                 }
                             }
-                            K::Sound { id, .. } | K::Flipbook { id, .. } => *id = asset(id)?,
-                            K::Mesh { shape, effect, .. } => {
-                                *effect = asset(effect)?;
-                                if let VfxShape::Model(id) = shape {
-                                    *id = asset(id)?;
-                                }
-                            }
-                            K::Trail { effect, .. } | K::Beam { effect, .. } => {
-                                if let Some(id) = effect {
-                                    *id = asset(id)?;
-                                }
-                            }
-                            K::Decal {
-                                texture, normal, ..
-                            } => {
-                                for id in [texture, normal].into_iter().flatten() {
-                                    *id = asset(id)?;
-                                }
-                            }
-                            _ => {}
                         }
+                        K::Sound { id, .. } | K::Flipbook { id, .. } => *id = asset(id)?,
+                        K::Mesh { shape, effect, .. } => {
+                            if !derived_ids.contains(effect.as_str()) {
+                                *effect = asset(effect)?;
+                            }
+                            if let VfxShape::Model(id) = shape {
+                                *id = asset(id)?;
+                            }
+                        }
+                        K::Trail { effect, .. } | K::Beam { effect, .. } => {
+                            if let Some(id) = effect
+                                && !derived_ids.contains(id.as_str())
+                            {
+                                *id = asset(id)?;
+                            }
+                        }
+                        K::Decal {
+                            texture, normal, ..
+                        } => {
+                            for id in [texture, normal].into_iter().flatten() {
+                                *id = asset(id)?;
+                            }
+                        }
+                        _ => {}
                     }
                 }
+                Ok((Prepared::Vfx(v), local_derived))
             }
-            Ok(value)
         })();
         match prepared {
-            Ok(prepared) => sources[i].fx = Some(prepared),
+            Ok((prepared, extra)) => {
+                sources[i].fx = Some(prepared);
+                derived_sources.extend(extra);
+            }
             Err(e) => errors.push(format!("{}: {e}", s.path.display())),
         }
     }
+    sources.extend(derived_sources);
     match errors.len() {
         0 => Ok(()),
         1 => Err(errors.remove(0)),

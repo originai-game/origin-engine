@@ -4,11 +4,95 @@
 use super::*;
 use og_render_data as render;
 
-fn curve(keys: &[[f32; 2]]) -> Result<render::Curve, String> {
+fn curve_input(input: &CurveInput) -> Result<render::Curve, String> {
+    match input {
+        CurveInput::Keys(c) => curve_eased(&c.0, None),
+        CurveInput::Eased(e) => curve_eased(&e.keys.0, e.ease.as_ref()),
+    }
+}
+
+fn curve_eased(keys: &[[f32; 2]], ease: Option<&Ease>) -> Result<render::Curve, String> {
     ordered(keys.iter().map(|p| p[0]))?;
-    Ok(render::Curve::new(
-        &keys.iter().map(|p| (p[0], p[1])).collect::<Vec<_>>(),
-    ))
+    if keys.iter().any(|p| !p[1].is_finite()) {
+        return Err("curve values must be finite".into());
+    }
+    let Some(ease) = ease else {
+        return Ok(render::Curve::new(
+            &keys.iter().map(|p| (p[0], p[1])).collect::<Vec<_>>(),
+        ));
+    };
+    if matches!(ease, Ease::Linear) || keys.len() <= 1 {
+        return Ok(render::Curve::new(
+            &keys.iter().map(|p| (p[0], p[1])).collect::<Vec<_>>(),
+        ));
+    }
+    if matches!(ease, Ease::Hold) {
+        if keys.len() > 4 {
+            return Err("a `hold` curve accepts at most 4 keyframes (step edges fit within 8 keys)".into());
+        }
+        let mut baked = Vec::with_capacity(keys.len() * 2);
+        for (idx, &[t, v]) in keys.iter().enumerate() {
+            baked.push((t, v));
+            if let Some(&[next_t, _]) = keys.get(idx + 1)
+                && next_t > t + 1e-4
+            {
+                baked.push(((next_t - 1e-4).max(t), v));
+            }
+        }
+        return Ok(render::Curve::new(&baked));
+    }
+    let t0 = keys[0][0];
+    let t1 = keys[keys.len() - 1][0];
+    if (t1 - t0).abs() <= 1e-6 {
+        return Ok(render::Curve::new(
+            &keys.iter().map(|p| (p[0], p[1])).collect::<Vec<_>>(),
+        ));
+    }
+    let samples = render::MAX_CURVE_KEYS;
+    let mut baked = Vec::with_capacity(samples);
+    for i in 0..samples {
+        let f = i as f32 / (samples - 1) as f32;
+        let t = if i == 0 {
+            t0
+        } else if i == samples - 1 {
+            t1
+        } else {
+            t0 + (t1 - t0) * f
+        };
+        let v = eval_eased_piecewise(keys, t, ease);
+        baked.push((t, v));
+    }
+    Ok(render::Curve::new(&baked))
+}
+
+fn eval_eased_piecewise(keys: &[[f32; 2]], t: f32, ease: &Ease) -> f32 {
+    if t <= keys[0][0] {
+        return keys[0][1];
+    }
+    let last = keys[keys.len() - 1];
+    if t >= last[0] {
+        return last[1];
+    }
+    for w in keys.windows(2) {
+        let [t0, v0] = w[0];
+        let [t1, v1] = w[1];
+        if t <= t1 {
+            let span = t1 - t0;
+            if span <= 1e-6 {
+                return v1;
+            }
+            let u = ((t - t0) / span).clamp(0.0, 1.0);
+            let s = match ease {
+                Ease::Linear => u,
+                Ease::In => u * u,
+                Ease::Out => 1.0 - (1.0 - u) * (1.0 - u),
+                Ease::InOut => u * u * (3.0 - 2.0 * u),
+                Ease::Hold => 0.0,
+            };
+            return v0 + (v1 - v0) * s;
+        }
+    }
+    last[1]
 }
 
 fn ordered(times: impl Iterator<Item = f32>) -> Result<(), String> {
@@ -38,8 +122,8 @@ fn value(input: &EffectValue) -> Result<render::EffectValue, String> {
         EffectValue::Variable(ValueInput::Random { min, max }) => {
             render::EffectValue::Random([*min, *max])
         }
-        EffectValue::Variable(ValueInput::Curve { keys }) => {
-            render::EffectValue::Curve(curve(keys)?)
+        EffectValue::Variable(ValueInput::Curve { keys, ease }) => {
+            render::EffectValue::Curve(curve_eased(keys, ease.as_ref())?)
         }
     })
 }
@@ -290,7 +374,7 @@ impl ParticlesInput {
                 .collect();
         }
         if let Some(v) = &self.size_over_life {
-            em.size_over_life = curve(&v.0)?;
+            em.size_over_life = curve_input(v)?;
         }
         if let Some(v) = &self.color_over_life {
             em.color_over_life = color_curve(&v.0)?;
@@ -304,7 +388,7 @@ impl ParticlesInput {
             (&self.spin_over_life, &mut em.spin_over_life),
             (&self.rate_over_time, &mut em.rate_over_time),
         ] {
-            *target = input.as_ref().map(|v| curve(&v.0)).transpose()?;
+            *target = input.as_ref().map(curve_input).transpose()?;
         }
         if let Some(v) = &self.noise {
             em.noise.strength = v.strength;
@@ -495,10 +579,36 @@ impl ParticlesInput {
     }
 }
 
+/// An inline emitter or effect declared directly inside a `file.vfx` node,
+/// lowered at cook time to a derived asset (`<vfx_id>#emitter-N` or `<vfx_id>#effect-N`).
+pub enum InlineVfxAsset<'a> {
+    Emitter(String, &'a ParticlesInput),
+    Effect(String, &'a EffectInput),
+}
+
 impl VfxInput {
-    /// Resolve timeline parameters and native element fields. Resource IDs stay
-    /// canonical until the content graph binds them to actual cooked outputs.
+    /// Resolve timeline parameters and native element fields. Refuses inline
+    /// emitter/effect declarations when called without a parent VFX ID; use
+    /// [`Self::build_with_inlines`] in the cooker.
     pub fn build(&self) -> Result<og_bundle::vfx::Vfx, String> {
+        let (vfx, inlines) = self.build_inner(None)?;
+        debug_assert!(inlines.is_empty());
+        Ok(vfx)
+    }
+
+    /// Resolve timeline parameters and native element fields, lowering any
+    /// inline emitter/effect nodes to deterministic derived IDs under `vfx_id`.
+    pub fn build_with_inlines<'a>(
+        &'a self,
+        vfx_id: &str,
+    ) -> Result<(og_bundle::vfx::Vfx, Vec<InlineVfxAsset<'a>>), String> {
+        self.build_inner(Some(vfx_id))
+    }
+
+    fn build_inner<'a>(
+        &'a self,
+        vfx_id: Option<&str>,
+    ) -> Result<(og_bundle::vfx::Vfx, Vec<InlineVfxAsset<'a>>), String> {
         use og_bundle::vfx as native;
         let mut params = Vec::<native::VfxParam>::new();
         for p in self.params.iter().flatten() {
@@ -521,7 +631,8 @@ impl VfxInput {
                 .transpose()
         };
         let mut elements = Vec::new();
-        for input in &self.elements {
+        let mut inlines = Vec::new();
+        for (el_idx, input) in self.elements.iter().enumerate() {
             use VfxNode as N;
             use native::VfxKind as K;
             let mut stretch = None;
@@ -535,9 +646,41 @@ impl VfxInput {
                     }
                 }
             };
+            let resolve_emitter = |src: &'a EmitterInputOrRef,
+                                   inlines: &mut Vec<InlineVfxAsset<'a>>|
+             -> Result<String, String> {
+                match src {
+                    EmitterInputOrRef::Ref(r) => Ok(r.id.clone()),
+                    EmitterInputOrRef::Inline(em) => {
+                        let parent = vfx_id.ok_or_else(|| {
+                            format!(
+                                "element {el_idx} (emitter): inline emitter requires a parent VFX id"
+                            )
+                        })?;
+                        let derived = format!("{parent}#emitter-{el_idx}");
+                        inlines.push(InlineVfxAsset::Emitter(derived.clone(), em));
+                        Ok(derived)
+                    }
+                }
+            };
+            let resolve_effect = |src: &'a EffectInputOrRef,
+                                  inlines: &mut Vec<InlineVfxAsset<'a>>|
+             -> Result<String, String> {
+                match src {
+                    EffectInputOrRef::Ref(r) => Ok(r.id.clone()),
+                    EffectInputOrRef::Inline(ef) => {
+                        let parent = vfx_id.ok_or_else(|| {
+                            format!("element {el_idx}: inline effect requires a parent VFX id")
+                        })?;
+                        let derived = format!("{parent}#effect-{el_idx}");
+                        inlines.push(InlineVfxAsset::Effect(derived.clone(), ef));
+                        Ok(derived)
+                    }
+                }
+            };
             let kind = match &input.node {
                 N::Emitter { asset, seed } => K::Emitter {
-                    id: asset.id.clone(),
+                    id: resolve_emitter(asset, &mut inlines)?,
                     seed: seed.unwrap_or(0),
                 },
                 N::Mesh {
@@ -566,7 +709,7 @@ impl VfxInput {
                     };
                     K::Mesh {
                         shape,
-                        effect: effect.id.clone(),
+                        effect: resolve_effect(effect, &mut inlines)?,
                         scale: scale
                             .as_ref()
                             .map(value)
@@ -585,13 +728,25 @@ impl VfxInput {
                     width,
                     lifetime,
                     color,
+                    tail_color,
+                    look,
                     orbit,
                     rise,
                 } => K::Trail {
-                    effect: effect.as_ref().map(|r| r.id.clone()),
+                    effect: effect
+                        .as_ref()
+                        .map(|e| resolve_effect(e, &mut inlines))
+                        .transpose()?,
                     width: width.unwrap_or([0.2, 0.0]),
                     lifetime: lifetime.unwrap_or(0.4),
                     color: resolve_color(color)?,
+                    tail_color: tail_color
+                        .as_ref()
+                        .map(ColorInput::resolve_default)
+                        .transpose()?,
+                    look: look
+                        .as_ref()
+                        .map_or(render::FxLook::EMISSIVE, FxLookInput::native),
                     orbit: orbit.unwrap_or([0.0; 2]),
                     rise: rise.unwrap_or(0.0),
                 },
@@ -600,16 +755,23 @@ impl VfxInput {
                     to,
                     width,
                     color,
+                    look,
                     segments,
                     jitter,
                     stretch: s,
                 } => {
                     stretch = parameter(s)?;
                     K::Beam {
-                        effect: effect.as_ref().map(|r| r.id.clone()),
+                        effect: effect
+                            .as_ref()
+                            .map(|e| resolve_effect(e, &mut inlines))
+                            .transpose()?,
                         to: to.unwrap_or([0.0, 1.0, 0.0]).into(),
                         width: width.unwrap_or(0.2),
                         color: resolve_color(color)?,
+                        look: look
+                            .as_ref()
+                            .map_or(render::FxLook::EMISSIVE, FxLookInput::native),
                         segments: segments.unwrap_or(1),
                         jitter: jitter.unwrap_or(0.0),
                     }
@@ -761,11 +923,12 @@ impl VfxInput {
         let vfx = native::Vfx {
             duration: self.duration,
             looping: self.looping.unwrap_or(false),
+            sustain: self.sustain,
             events,
             elements,
             params,
         };
         vfx.validate()?;
-        Ok(vfx)
+        Ok((vfx, inlines))
     }
 }

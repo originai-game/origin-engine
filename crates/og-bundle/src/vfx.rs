@@ -29,6 +29,11 @@ pub const MAX_PARAMS: usize = 4;
 pub struct Vfx {
     pub duration: f32,
     pub looping: bool,
+    /// Optional `[start, end]` sustain loop window in seconds (`0 <= start < end <= duration`).
+    /// Intro plays `[0, start)`, sustain loops `[start, end)` until stopped, then outro plays
+    /// `[end, duration]` (an early stop before `start` stops immediately without playing outro).
+    /// Mutually exclusive with `looping`.
+    pub sustain: Option<[f32; 2]>,
     /// By time, then as written.
     pub events: Vec<VfxEventKey>,
     pub elements: Vec<VfxElement>,
@@ -135,6 +140,10 @@ pub enum VfxKind {
         width: [f32; 2],
         lifetime: f32,
         color: [f32; 4],
+        /// Optional colour at the trail's tail (fades linearly from `color` to `tail_color`).
+        tail_color: Option<[f32; 4]>,
+        /// How the trail draws when its effect material names no look.
+        look: FxLook,
         /// Radius and turns per second about the element's y.
         orbit: [f32; 2],
         /// Metres per second up the element's y.
@@ -145,6 +154,8 @@ pub enum VfxKind {
         to: glam::Vec3,
         width: f32,
         color: [f32; 4],
+        /// How the beam draws when its effect material names no look.
+        look: FxLook,
         segments: u32,
         jitter: f32,
     },

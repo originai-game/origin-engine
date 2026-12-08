@@ -946,6 +946,8 @@ pub struct RibbonDesc {
     /// How it draws: a glow (emissive, the default), solid, a lit medium, a multiply or a subtraction.
     #[og::default(emissive)]
     pub look: FxLook,
+    /// Optional effect material (og.load.effect) applied along the ribbon.
+    pub effect: Option<EffectMaterial>,
 }
 
 /// Draw a ribbon this frame. Systems and commands may call it; the list is cleared at every tick.

@@ -392,3 +392,46 @@ pub fn shadow_module_source(shader: &MaterialShader) -> String {
     }
     crate::shadow_source(&shader.hooks_wgsl())
 }
+
+/// Minimal WGSL module exercising an effect material's fragment hooks
+/// (`surface_color` and `surface_emissive`) under the effect hook contract
+/// (`Hook`, `Params` from `effect.params`, `effect_life()`, `effect_random()`,
+/// `effect_custom1()`, `effect_custom2()`, and `@builtin(front_facing)`).
+/// Used by `og-cook` to validate shaders attached to `file.effect` assets
+/// without pulling lit-material-only symbols into scope.
+pub fn effect_hook_module_source(shader: &MaterialShader) -> String {
+    let mut s = String::from(
+        "struct EffectStub {\n  params: array<vec4<f32>, 8>,\n};\n\
+         @group(0) @binding(0) var<uniform> effect: EffectStub;\n",
+    );
+    s.push_str(&hook_functions_from(
+        &shader.params,
+        &shader.code,
+        "effect.params",
+        None,
+    ));
+    s.push_str(
+        "\n@fragment fn fs_effect_hook_check(@builtin(front_facing) front: bool) -> @location(0) vec4<f32> {\n\
+           hook_front = select(-1.0, 1.0, front);\n\
+           hook_effect = vec2<f32>(0.5, 0.25);\n\
+           hook_custom1 = vec4<f32>(0.0);\n\
+           hook_custom2 = vec4<f32>(0.0);\n\
+           var h: Hook;\n\
+           h.world = vec3<f32>(0.0);\n\
+           h.local = vec3<f32>(0.0);\n\
+           h.normal = vec3<f32>(0.0, 1.0, 0.0);\n\
+           h.uv = vec2<f32>(0.5, 0.5);\n\
+           h.color = vec4<f32>(1.0);\n\
+           h.time = 0.0;\n\
+           h.eye = vec3<f32>(0.0, 0.0, 1.0);\n\
+           h.front = hook_front;\n\
+           h.origin = vec3<f32>(0.0);\n\
+           h.wind = vec4<f32>(0.0);\n\
+           let p = shader_params();\n\
+           let c = surface_color(h, p, h.color);\n\
+           let e = surface_emissive(h, p, vec3<f32>(0.0));\n\
+           return vec4<f32>(c.rgb + e, c.a);\n\
+         }\n",
+    );
+    s
+}

@@ -824,3 +824,175 @@ fn apply_look_updates_existing_and_newly_loaded_vfx_colors() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn sustain_inline_bone_and_ribbon_effect_parity() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("og-runtime-vfx-parity-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    crate::init_project(&root);
+    let write = |path: &str, body: &str| {
+        let p = root.join("content").join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(
+            p,
+            format!("import {{file,ref}} from '@origingame/engine/author';\nexport default {body};\n"),
+        )
+        .unwrap();
+    };
+    write(
+        "fx/mat.ts",
+        "file.effect({fresnel:{power:2},alpha:{kind:'curve',keys:[[0,1],[1,0]]}})",
+    );
+    write(
+        "fx/channel.ts",
+        "file.vfx({\n\
+           duration: 1.5,\n\
+           sustain: [0.3, 0.9],\n\
+           events: [\n\
+             { time: 0.1, name: 'intro' },\n\
+             { time: 0.6, name: 'pulse' },\n\
+             { time: 1.2, name: 'outro' }\n\
+           ],\n\
+           elements: [\n\
+             { node: { kind: 'emitter', asset: { rate: 30, lifetime: [0.1, 0.1] } } },\n\
+             { at: 0.0, life: 1.5, node: { kind: 'mesh', shape: { kind: 'ring' }, effect: { fresnel: { power: 2 } } } },\n\
+             { at: 0.0, life: 1.5, node: { kind: 'trail', color: [1, 0, 0, 1], tailColor: [0, 0, 1, 0], look: { kind: 'emissive', opacity: 0.5 } } },\n\
+             { at: 0.0, life: 1.5, node: { kind: 'beam', to: [0, 2, 0], look: { kind: 'emissive', opacity: 0.25 } } }\n\
+           ]\n\
+         })",
+    );
+    let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+
+    #[derive(Default)]
+    struct ParitySnap {
+        particles: usize,
+        meshes: usize,
+        ribbon_effects: Vec<bool>,
+        beam_looks: Vec<og_render::FxLook>,
+    }
+    struct ParityRecorder(Rc<RefCell<ParitySnap>>);
+    impl RenderBackend for ParityRecorder {
+        fn tier(&self) -> String {
+            "none".into()
+        }
+        fn size(&self) -> (u32, u32) {
+            (64, 64)
+        }
+        fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+            let mut s = self.0.borrow_mut();
+            s.particles = scene.effects.particles.len();
+            s.meshes = scene.effects.effect_meshes.len();
+            s.ribbon_effects = scene
+                .effects
+                .ribbons
+                .iter()
+                .map(|r| r.effect.is_some())
+                .collect();
+            s.beam_looks = scene.effects.beams.iter().map(|b| b.look).collect();
+            Ok(())
+        }
+        fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+            None
+        }
+    }
+
+    let seen = Seen::default();
+    set_hooks(Rc::new(Game(seen.clone())));
+    og_host_begin_bundle();
+    let watch = og_system_define_system(
+        "Watch".into(),
+        &wire(json!({ "reads": [{ "kind": "event", "name": "og.VfxEvent" }], "writes": [] })),
+        WATCH,
+    );
+    let ended = og_system_define_system(
+        "WatchEnd".into(),
+        &wire(json!({ "reads": [{ "kind": "event", "name": "og.VfxEnded" }], "writes": [] })),
+        WATCH_END,
+    );
+    let game = og_game_game(Some(&wire(json!({ "seed": 9, "systems": [watch, ended] }))));
+    let options = wire(json!({ "root": root.to_str().unwrap() }));
+    let engine = og_engine_create(game, &options).unwrap();
+    let snap = Rc::new(RefCell::new(ParitySnap::default()));
+    set_render_backend(engine, Some(Box::new(ParityRecorder(snap.clone())))).unwrap();
+    ticks(engine, 1);
+
+    let channel = og_load_vfx(engine, "base/fx/channel".into()).unwrap();
+    let mat = og_runtime::og_load_effect(engine, "base/fx/mat".into()).unwrap();
+
+    // 1. VfxSpawnDesc.bone validation: without parent -> refused; with both bone and node -> refused.
+    assert!(
+        og_vfx_spawn(
+            engine,
+            Some(&wire(json!({ "asset": channel, "bone": "Hand_R" }))),
+        )
+        .is_err()
+    );
+    let parent = og_runtime::og_world_spawn(engine, None).unwrap();
+    assert!(
+        og_vfx_spawn(
+            engine,
+            Some(&wire(json!({ "asset": channel, "parent": parent, "bone": "Hand_R", "node": 0 }))),
+        )
+        .is_err()
+    );
+
+    // 2. Sustain lifecycle + inline emitter/effect + trail/beam look parity.
+    let e = og_vfx_spawn(engine, Some(&wire(json!({ "asset": channel })))).unwrap() as f64;
+    // Play intro (0..0.3) + ~2 sustain passes (~1.5s = 90 ticks).
+    ticks(engine, 90);
+    assert!(og_world_alive(engine, e), "sustaining VFX must stay alive until stopped");
+    {
+        let s = snap.borrow();
+        assert_eq!(s.particles, 1, "inline emitter must run");
+        assert_eq!(s.meshes, 1, "inline effect mesh must draw");
+        assert!(
+            s.beam_looks.iter().any(|l| matches!(
+                l,
+                og_render::FxLook::Emissive { opacity, .. } if (*opacity - 0.25).abs() < 1e-5
+            )),
+            "beam look must reach RenderScene: {:?}",
+            s.beam_looks
+        );
+    }
+    // Release sustain into outro!
+    let stop_tick = og_world_get_tick(engine);
+    og_runtime::og_world_set(
+        engine,
+        e,
+        "og.Vfx".into(),
+        &wire(json!({ "stopTick": stop_tick })),
+    )
+    .unwrap();
+    // Run 65 more ticks: outro (0.6s = 36 ticks) + trail tail (0.4s = 24 ticks) + 1 tick for WatchEnd to read og.VfxEnded.
+    ticks(engine, 65);
+    assert!(!og_world_alive(engine, e), "released sustain VFX must end after outro");
+    let names: Vec<String> = seen.borrow().iter().map(|s| s.1.clone()).collect();
+    assert_eq!(
+        names,
+        vec!["intro", "pulse", "pulse", "outro", "ended"],
+        "sustain events must fire intro once, pulse per wrap, outro once, then ended: {names:?}"
+    );
+
+    // 3. og.render.ribbon forwards `effect` to RenderScene.
+    og_runtime::og_render_ribbon(
+        engine,
+        Some(&wire(json!({
+            "points": [
+                { "position": { "x": 0, "y": 0, "z": 0 }, "width": 0.2 },
+                { "position": { "x": 0, "y": 1, "z": 0 }, "width": 0.1 }
+            ],
+            "effect": mat
+        }))),
+    )
+    .unwrap();
+    ticks(engine, 1);
+    assert_eq!(
+        snap.borrow().ribbon_effects,
+        vec![true],
+        "RibbonDesc.effect must forward EffectMaterialHandle to RenderScene"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
