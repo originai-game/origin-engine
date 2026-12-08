@@ -829,7 +829,6 @@ fn project_bootstrap_checks_namespaces_without_running_game_or_content() {
     write("og-project.json", r#"{"engine":"0.9.0"}"#);
     let mut styled = small.clone();
     styled["look"] = json!({"$ogRef":"base/look"});
-    styled["ui"] = json!({"pack":{"$ogRef":"base/pack"},"layout":{"$ogRef":"base/layout"},"seeds":{"primary":"#12abCD"}});
     write("project.ts", &manifest(&styled));
     let styled = Project::open(&dir).unwrap();
     let refs = og_cook::cook::source_schemas::references::ReferenceSchema::new(
@@ -842,18 +841,6 @@ fn project_bootstrap_checks_namespaces_without_running_game_or_content() {
         refs.iter()
             .any(|r| r.path == "/look" && r.id == "base/look")
     );
-    assert!(
-        refs.iter()
-            .any(|r| r.path == "/ui/pack" && r.id == "base/pack")
-    );
-    assert!(
-        refs.iter()
-            .any(|r| r.path == "/ui/layout" && r.id == "base/layout")
-    );
-    let mut spatial = small.clone();
-    spatial["ui"] = json!({"layout":"@layouts/editorial"});
-    write("project.ts", &manifest(&spatial));
-    assert!(Project::open(&dir).is_ok());
 
     write(
         "modules/north/module.ts",
@@ -932,14 +919,7 @@ fn project_bootstrap_checks_namespaces_without_running_game_or_content() {
     for (key, value, path, message) in [
         ("name", json!(""), "/name", "shorter"),
         ("look", json!(""), "/look", "empty"),
-        ("ui", json!({}), "/ui", "neither"),
-        ("ui", json!({"layout":{"$ogRef":""}}), "/ui/layout", "anyOf"),
-        (
-            "ui",
-            json!({"seeds":{"unknown":"#123456"}}),
-            "/ui/seeds/unknown",
-            "not a seed",
-        ),
+        ("ui", json!({}), "", "Additional properties"),
         (
             "engine",
             json!("not-installed"),
@@ -1332,7 +1312,7 @@ valid.$ogRef = "north/model/other";
         .args(["--ignoreConfig", "--strict", "--noEmit", "ref.ts"])
         .current_dir(&dir)
         .output()
-        .expect("the pinned tsrs checker must be installed (docs/ci.md)");
+        .expect("the pinned tsrs checker must be installed");
     assert!(
         check.status.success(),
         "{}\n{}",
