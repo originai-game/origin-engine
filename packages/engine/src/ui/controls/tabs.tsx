@@ -184,26 +184,27 @@ export function Tabs(props: TabsProps): UiChild {
     }
   };
 
-  const tabList = (extraClass?: string) => (
-    <View
-      role="tablist"
-      agentId={props.id}
-      agentActions="select"
-      onAgent={onAgent}
-      label={props.label}
-      focusGroup="stop"
-      focusRoving
-      focusMemory
-      data-orientation={orientation()}
-      data-variant={variant()}
-      onAction={tabActions()}
-      class={`${
-        orientation() === "vertical" ? "flex-col items-stretch gap-1" : "flex-row flex-nowrap items-stretch gap-1"
-      } ${variant() === "underline" ? "border-b border-white/10" : ""} min-w-0 shrink ${extraClass ?? ""}`}
-    >
-      {props.children}
-    </View>
-  );
+  const tabList = (extraClass?: string) =>
+    provide(TabsContext, ctx, () => (
+      <View
+        role="tablist"
+        agentId={props.id}
+        agentActions="select"
+        onAgent={onAgent}
+        label={props.label}
+        focusGroup="stop"
+        focusRoving
+        focusMemory
+        data-orientation={orientation()}
+        data-variant={variant()}
+        onAction={tabActions()}
+        class={`${
+          orientation() === "vertical" ? "flex-col items-stretch gap-1" : "flex-row flex-nowrap items-stretch gap-1"
+        } ${variant() === "underline" ? "border-b border-white/10" : ""} min-w-0 shrink ${extraClass ?? ""}`}
+      >
+        {props.children}
+      </View>
+    ));
 
   const strip = (stripClass?: string) => (
     <Show when={isScrollable()} fallback={tabList(stripClass)}>
@@ -251,19 +252,21 @@ export function Tabs(props: TabsProps): UiChild {
     </Show>
   );
 
-  return provide(TabsContext, ctx, () => (
+  return (
     <Show when={hasPanels()} fallback={header(props.class)}>
       <View
         onAction={tabActions()}
         class={`${orientation() === "vertical" ? "flex-row" : "flex-col"} gap-3 max-w-full ${props.class ?? ""}`}
       >
         {header(props.listClass)}
-        <View role="tabpanel" class={`min-w-0 grow ${props.panelsClass ?? ""}`}>
-          {typeof props.panels === "function" ? props.panels() : props.panels}
-        </View>
+        {provide(TabsContext, ctx, () => (
+          <View role="tabpanel" class={`min-w-0 grow ${props.panelsClass ?? ""}`}>
+            {typeof props.panels === "function" ? props.panels() : props.panels}
+          </View>
+        ))}
       </View>
     </Show>
-  ));
+  );
 }
 
 /** Individual tab trigger inside a `Tabs` control. */
