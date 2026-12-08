@@ -325,10 +325,7 @@ impl Tree {
             let Some(m) = self.painted_transforms.get(xf as usize) else {
                 continue;
             };
-            let bx = self
-                .motion
-                .box_of(el.node)
-                .unwrap_or_else(|| self.arena.box_of(el.node));
+            let bx = self.arena.box_of(el.node);
             let Some([x0, y0, x1, y1]) =
                 og_draw::paint::transform_bounds(m, [x, y, x + bx.w, y + bx.h])
             else {

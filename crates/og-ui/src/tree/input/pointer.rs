@@ -267,8 +267,8 @@ impl Tree {
     }
 
     /// [`Self::inside`] with `e` painted under transform `xf`: a held press
-    /// keeps the transform it went down on, so its own squash (the pack's
-    /// press feedback scaling it about its centre) never shrinks the box
+    /// keeps the transform it went down on, so its own squash (its `active:`
+    /// classes scaling it about its centre) never shrinks the box
     /// it releases in and a tap presses the first time.
     pub(super) fn inside_as(&self, e: u32, x: f32, y: f32, xf: Option<[f32; 8]>) -> bool {
         let Some(&(bx, by, shown, _)) = self.abs.get(e as usize) else {
@@ -288,10 +288,7 @@ impl Tree {
             return false;
         };
         let node = self.els[e as usize].node;
-        let b = self
-            .motion
-            .box_of(node)
-            .unwrap_or_else(|| self.arena.box_of(node));
+        let b = self.arena.box_of(node);
         let local = nsh_input::Point {
             x: nsh_input::Points(ux - bx),
             y: nsh_input::Points(uy - by),

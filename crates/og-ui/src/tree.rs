@@ -79,8 +79,7 @@ struct El {
     disabled: bool,
     /// It answers a press: an element with a press or tap handler.
     clickable: bool,
-    /// A press moves it: its own classes under `active:`, or the pack's
-    /// `Press.feedback` (`restyle`).
+    /// A press moves it: its own `active:` classes transform it (`restyle`).
     squash: bool,
     /// Internal native child (e.g. `<Scroll>` built-in document/scrollbar) owned by Rust:
     /// styled like an op node without consuming a JS node id.

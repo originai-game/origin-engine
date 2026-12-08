@@ -1036,13 +1036,7 @@ impl Tree {
         {
             self.data_dirty = true;
         }
-        // Focus-visible restyles every element, and a press every control:
-        // the ring and the squash are the pack's when its own classes do
-        // not read them (`restyle`).
-        if bit == FOCUS_VISIBLE
-            || (bit == PRESSED && self.presses(e))
-            || self.classes.tracked(self.els[e as usize].class) & bit != 0
-        {
+        if self.classes.tracked(self.els[e as usize].class) & bit != 0 {
             self.restyle(e);
         }
     }

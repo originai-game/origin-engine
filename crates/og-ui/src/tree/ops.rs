@@ -288,7 +288,7 @@ impl Tree {
                             if zone {
                                 self.input.zone_els.push(e);
                             }
-                            // A touch button squashes by the pack's press, or no longer.
+                            // Answering a press decides whether it squashes.
                             self.restyle(e);
                         }
                         "value" | "placeholder" if self.input.per[e as usize].input => {
@@ -1047,7 +1047,7 @@ impl Tree {
                     let (node, pressable) = (el.node, el.clickable);
                     self.sem.pressable(node, pressable);
                     if was != pressable {
-                        // Its squash under a press is the pack's now, or no longer.
+                        // Answering a press decides whether it squashes.
                         self.restyle(e);
                     }
                 }

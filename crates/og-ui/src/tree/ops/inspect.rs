@@ -60,7 +60,7 @@ pub struct OpNode<'a> {
     /// through it.
     pub transform: Option<[f32; 6]>,
     /// A press squashes it: an enabled control a finger presses that its
-    /// own classes or the pack's `Press.feedback` move under a press.
+    /// own `active:` classes move.
     pub press: bool,
     /// Its classes give it a `starting:` record it enters from (0) and an
     /// `exit:` record it leaves to (1).

@@ -21,7 +21,7 @@
 
 use rune_motion::{
     Anim, AnimExt, Animatable, AnimationStore, Curve, Easing, NodeId, Prop, PropClass, Spring,
-    linear_to_oklab, oklab_to_linear, prop,
+    linear_to_oklab, oklab_to_linear,
 };
 use rune_taffy::BoxLayout;
 
@@ -80,11 +80,6 @@ pub struct Spec {
     pub delay: f32,
     pub ease: Ease,
     pub animate: Option<Loop>,
-    /// The transform's own curve and duration (seconds), over `props`,
-    /// `ease` and `duration`: the pack's press feedback (`Press.feedback`),
-    /// which the tree gives a control that answers a press, so its squash
-    /// releases on the pack's spring while its colours keep their own.
-    pub transform: Option<(Ease, f32)>,
 }
 
 impl Default for Spec {
@@ -96,7 +91,6 @@ impl Default for Spec {
             delay: 0.0,
             ease: Ease::EASE,
             animate: None,
-            transform: None,
         }
     }
 }
@@ -109,11 +103,7 @@ impl Spec {
 
     /// The animation channel group `group` runs on, or none when it jumps.
     fn anim_of(&self, group: u8) -> Option<Anim> {
-        match self.transform {
-            Some((ease, duration)) if group == TRANSFORM => Self::curve(ease, duration, self.delay),
-            _ if self.props & group != 0 => self.anim(),
-            _ => None,
-        }
+        self.anim().filter(|_| self.props & group != 0)
     }
 
     fn curve(ease: Ease, duration: f32, delay: f32) -> Option<Anim> {
@@ -150,12 +140,10 @@ struct Live {
     base: Skin,
     /// What paint draws this frame.
     shown: Skin,
-    /// Channels with a track, and [`FRAME_BIT`].
+    /// Channels with a track, and [`FLIP_BIT`].
     tracks: u32,
     /// Its last laid-out box, parent space.
     laid: Option<BoxLayout>,
-    /// The box paint draws while its layout moves.
-    frame: BoxLayout,
     /// Active GPU inverse FLIP transform `[dx, dy, sx, sy]` (identity `[0, 0, 1, 1]`).
     flip: [f32; 4],
     /// Its keyframes' start, NaN for none playing, or infinity for the
@@ -259,11 +247,11 @@ impl Motion {
         let mut i = 0;
         while i < self.live.len() {
             let l = &mut self.live[i];
-            let drawn = |l: &Live| match l.tracks & !(FRAME_BIT | FLIP_BIT) != 0 || l.posed {
+            let drawn = |l: &Live| match l.tracks & !FLIP_BIT != 0 || l.posed {
                 true => l.shown,
                 false => l.base,
             };
-            let (before, framed) = (drawn(l), l.tracks & FRAME_BIT != 0);
+            let before = drawn(l);
             if l.since == f64::INFINITY {
                 l.since = t;
             }
@@ -273,22 +261,13 @@ impl Motion {
             // What moved since the last tick moves this one, landing.
             let was = l.tracks != 0 || l.playing;
             let n = node(l.id);
-            let mut bits = l.tracks & !(FRAME_BIT | FLIP_BIT);
+            let mut bits = l.tracks & !FLIP_BIT;
             while bits != 0 {
                 let ch = bits.trailing_zeros() as usize;
                 bits &= bits - 1;
                 if !self.store.is_animating(n, PROPS[ch]) {
                     self.store.remove(n, PROPS[ch]);
                     l.tracks &= !(1 << ch);
-                }
-            }
-            if l.tracks & FRAME_BIT != 0 {
-                if let Some(r) = self.store.get(n, prop::FRAME) {
-                    (l.frame.x, l.frame.y, l.frame.w, l.frame.h) = (r.x, r.y, r.w, r.h);
-                }
-                if !self.store.is_animating(n, prop::FRAME) {
-                    self.store.remove(n, prop::FRAME);
-                    l.tracks &= !FRAME_BIT;
                 }
             }
             if l.tracks & FLIP_BIT != 0 {
@@ -304,16 +283,14 @@ impl Motion {
             let playing = self.present(i);
             let l = &self.live[i];
             moving |= was || l.tracks != 0 || playing;
-            // A box that slides, or a skin that moved in more than its
-            // transform and opacity, is drawn afresh.
+            // A skin that moved in more than its transform and opacity is
+            // drawn afresh.
             let after = drawn(l);
-            self.restyled |= framed
-                || l.tracks & FRAME_BIT != 0
-                || Skin {
-                    transform: after.transform,
-                    opacity: after.opacity,
-                    ..before
-                } != after;
+            self.restyled |= Skin {
+                transform: after.transform,
+                opacity: after.opacity,
+                ..before
+            } != after;
             if l.exiting && l.tracks == 0 && !playing {
                 self.exited.push(l.id);
                 self.drop_live(i);
@@ -393,14 +370,10 @@ impl Motion {
         let replay = spec.animate.is_some();
         self.go(id, &spec, &from.skin, &to.skin, replay);
         match self.find(id) {
-            Some(i)
-                if self.live[i].tracks & !(FRAME_BIT | FLIP_BIT) != 0 || spec.animate.is_some() =>
-            {
-                let end = [spec.anim(), spec.anim_of(TRANSFORM)]
-                    .into_iter()
-                    .flatten()
-                    .map(|a| a.delay + a.curve.logical_duration())
-                    .fold(0.0f32, f32::max);
+            Some(i) if self.live[i].tracks & !FLIP_BIT != 0 || spec.animate.is_some() => {
+                let end = spec
+                    .anim()
+                    .map_or(0.0, |a| a.delay + a.curve.logical_duration());
                 let end = spec.animate.map_or(end, |a| {
                     end.max(a.delay + a.duration * a.iterations.unwrap_or(1) as f32)
                 });
@@ -489,10 +462,8 @@ impl Motion {
             let l = &mut self.live[i];
             let b = box_of(l.id);
             let Some(was) = l.laid.replace(b) else {
-                l.frame = b;
                 continue;
             };
-            l.frame = b;
             if (was.x, was.y, was.w, was.h) == (b.x, b.y, b.w, b.h) {
                 continue;
             }
@@ -537,10 +508,6 @@ impl Motion {
                         l.tracks &= !FLIP_BIT;
                         l.flip = [0.0, 0.0, 1.0, 1.0];
                     }
-                    if l.tracks & FRAME_BIT != 0 {
-                        self.store.remove(n, prop::FRAME);
-                        l.tracks &= !FRAME_BIT;
-                    }
                 }
             }
         }
@@ -549,15 +516,9 @@ impl Motion {
     /// The skin paint draws for `id`: its record's `base`, or what moves it.
     pub fn skin<'a>(&'a self, id: Id, base: &'a Skin) -> &'a Skin {
         match self.find(id).map(|i| &self.live[i]) {
-            Some(l) if l.tracks & !(FRAME_BIT | FLIP_BIT) != 0 || l.posed => &l.shown,
+            Some(l) if l.tracks & !FLIP_BIT != 0 || l.posed => &l.shown,
             _ => base,
         }
-    }
-
-    /// The box paint draws for `id` while its layout moves (parent space).
-    pub fn box_of(&self, id: Id) -> Option<BoxLayout> {
-        let l = &self.live[self.find(id)?];
-        (l.tracks & FRAME_BIT != 0).then_some(l.frame)
     }
 
     /// Active GPU inverse FLIP offset `[dx, dy, sx, sy]` for `id`, or `None` when settled.
@@ -591,7 +552,6 @@ impl Motion {
             shown: *base,
             tracks: 0,
             laid: None,
-            frame: BoxLayout::ZERO,
             flip: [0.0, 0.0, 1.0, 1.0],
             since: f64::NAN,
             posed: false,
@@ -669,10 +629,6 @@ impl Motion {
         let Some(i) = at else { return };
         let l = &mut self.live[i];
         if spec.props & LAYOUT == 0 {
-            if l.tracks & FRAME_BIT != 0 {
-                self.store.remove(n, prop::FRAME);
-                l.tracks &= !FRAME_BIT;
-            }
             if l.tracks & FLIP_BIT != 0 {
                 self.store.remove(n, FLIP_PROP);
                 l.tracks &= !FLIP_BIT;
@@ -728,7 +684,7 @@ impl Motion {
         let l = &mut self.live[i];
         let mut s = l.base;
         let n = node(l.id);
-        let mut bits = l.tracks & !(FRAME_BIT | FLIP_BIT);
+        let mut bits = l.tracks & !FLIP_BIT;
         while bits != 0 {
             let ch = bits.trailing_zeros() as usize;
             bits &= bits - 1;

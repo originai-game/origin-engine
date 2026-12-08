@@ -45,10 +45,7 @@ impl Tree {
     fn drawn_rect(&self, e: u32) -> Option<[f32; 4]> {
         let a = self.abs.get(e as usize).filter(|a| a.2)?;
         let n = self.els[e as usize].node;
-        let b = self
-            .motion
-            .box_of(n)
-            .unwrap_or_else(|| self.arena.box_of(n));
+        let b = self.arena.box_of(n);
         Some([a.0, a.1, b.w, b.h])
     }
 

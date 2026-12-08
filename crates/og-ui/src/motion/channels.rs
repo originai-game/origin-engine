@@ -37,8 +37,8 @@ pub(super) const OUTLINE_GEOM_CH: usize = BORDER_WIDTH_CH + 1;
 pub(super) const GLOW_CH: usize = OUTLINE_GEOM_CH + 1;
 const _: () = assert!(GLOW_CH + 1 == CHANNELS);
 const _: () = assert!(
-    CHANNELS + 2 <= 32,
-    "tracks is a u32 with FRAME_BIT and FLIP_BIT above the channels"
+    CHANNELS < 32,
+    "tracks is a u32 with FLIP_BIT above the channels"
 );
 
 /// Each channel's transition group and settle class.
@@ -213,8 +213,7 @@ pub(super) fn node(id: Id) -> NodeId {
 }
 
 pub(super) const NONE: u32 = u32::MAX;
-pub(super) const FRAME_BIT: u32 = 1 << CHANNELS;
-pub(super) const FLIP_BIT: u32 = 1 << (CHANNELS + 1);
+pub(super) const FLIP_BIT: u32 = 1 << CHANNELS;
 /// 4-lane GPU inverse FLIP track `[dx, dy, sx, sy]` animating toward `[0, 0, 1, 1]`.
 pub(super) const FLIP_PROP: Prop<L> = Prop::custom(96, PropClass::Scale);
 pub(super) const FLIP_IDENTITY: L = L([0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]);

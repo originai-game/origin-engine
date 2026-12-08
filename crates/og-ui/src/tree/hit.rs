@@ -80,10 +80,7 @@ impl Tree {
             if x < cx0 || x >= cx1 || y < cy0 || y >= cy1 || !self.inside_rounds(e, x, y) {
                 continue;
             }
-            let b = self
-                .motion
-                .box_of(el.node)
-                .unwrap_or_else(|| self.arena.box_of(el.node));
+            let b = self.arena.box_of(el.node);
             let inside = match self.on_span(raw, x, y) {
                 Some(on) => on,
                 None => match self.untransform(raw, x, y) {
@@ -216,10 +213,7 @@ impl Tree {
             if !shown || self.in_hole(e as u32, x, y).is_some() || !self.reachable(e as u32) {
                 continue;
             }
-            let b = self
-                .motion
-                .box_of(el.node)
-                .unwrap_or_else(|| self.arena.box_of(el.node));
+            let b = self.arena.box_of(el.node);
             let [sx0, sy0, sx1, sy1] = self.screen_bounds(e as u32, bx, by, b.w, b.h);
             // What of it is drawn: a control scrolled out of view takes nothing.
             let [x0, y0, x1, y1] = [
@@ -288,10 +282,7 @@ impl Tree {
             if x < cx0 || x >= cx1 || y < cy0 || y >= cy1 {
                 continue;
             }
-            let b = self
-                .motion
-                .box_of(el.node)
-                .unwrap_or_else(|| self.arena.box_of(el.node));
+            let b = self.arena.box_of(el.node);
             // A span in a paragraph is where its glyphs are.
             let inside = match self.on_span(e as u32, x, y) {
                 Some(on) => on,

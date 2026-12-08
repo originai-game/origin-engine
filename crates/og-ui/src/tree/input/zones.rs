@@ -157,10 +157,7 @@ impl Tree {
             if !shown || !self.reachable(raw) {
                 continue;
             }
-            let b = self
-                .motion
-                .box_of(el.node)
-                .unwrap_or_else(|| self.arena.box_of(el.node));
+            let b = self.arena.box_of(el.node);
             if b.w <= 0.0 || b.h <= 0.0 {
                 continue;
             }

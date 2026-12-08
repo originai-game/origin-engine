@@ -332,10 +332,7 @@ impl Tree {
                 || s.blend == og_draw::paint::PaintBlend::Multiply as u8
                 || og_draw::paint::PaintBlend::is_programmable(s.blend);
             let backdrop = (s.backdrop_blur > 0.0 || r.backdrop_filter.is_some()) && {
-                let b = self
-                    .motion
-                    .box_of(el.node)
-                    .unwrap_or_else(|| self.arena.box_of(el.node));
+                let b = self.arena.box_of(el.node);
                 b.w > 0.0 && b.h > 0.0
             };
             if !(filter || backdrop) {
@@ -396,10 +393,7 @@ impl Tree {
         let el = &self.els[e];
         let r = &el.record;
         let s = self.motion.skin(el.node, &r.skin);
-        let b = self
-            .motion
-            .box_of(el.node)
-            .unwrap_or_else(|| self.arena.box_of(el.node));
+        let b = self.arena.box_of(el.node);
         let mut pad = reach + 1.0 + s.outline.width.max(0.0) + s.outline.offset.max(0.0);
         for sh in s.shadows[..usize::from(s.shadow_count)]
             .iter()
@@ -452,10 +446,7 @@ impl Tree {
             if !self.own_transform(c, cs).is_identity() {
                 return false;
             }
-            let cb = self
-                .motion
-                .box_of(ch.node)
-                .unwrap_or_else(|| self.arena.box_of(ch.node));
+            let cb = self.arena.box_of(ch.node);
             let [sx, sy] = self.moved_by(c);
             let [cx, cy] = self.sticky_at(c, [x - sx + cb.x, y - sy + cb.y], [cb.w, cb.h]);
             let cr = reach.max(reach_of(ch.record.effects()));
@@ -581,10 +572,7 @@ impl Tree {
             let el = &self.els[e];
             // What motion shows: the box a layout transition slides, the
             // skin a transition or keyframes move.
-            let b = self
-                .motion
-                .box_of(el.node)
-                .unwrap_or_else(|| self.arena.box_of(el.node));
+            let b = self.arena.box_of(el.node);
             let (px, py, pv, pclip) = if let Some(a) = el.anchored() {
                 // Its box's top left at its placed point, over the screen (or
                 // centered at local `(0, 0)` for a 3D diegetic world panel so
@@ -741,10 +729,7 @@ impl Tree {
                 let p_el = &self.els[el.arena_parent as usize];
                 let d = p_el.record.perspective;
                 if d > 0.0 {
-                    let pb = self
-                        .motion
-                        .box_of(p_el.node)
-                        .unwrap_or_else(|| self.arena.box_of(p_el.node));
+                    let pb = self.arena.box_of(p_el.node);
                     let (pax, pay, _, _) = self.abs[el.arena_parent as usize];
                     Some((d, [pax + 0.5 * pb.w, pay + 0.5 * pb.h]))
                 } else {
@@ -2414,8 +2399,7 @@ impl Tree {
                 // `text-overflow` cuts at the box that set it.
                 let mut width = lb.w;
                 if run.ellipsis
-                    && let Some(right) =
-                        overflow_edge(&self.els, &self.abs, &self.motion, &self.arena, e as u32)
+                    && let Some(right) = overflow_edge(&self.els, &self.abs, &self.arena, e as u32)
                 {
                     width = width.min(right - (x + lb.x)).max(0.0);
                 }

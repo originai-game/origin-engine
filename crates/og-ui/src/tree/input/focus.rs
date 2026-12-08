@@ -283,10 +283,7 @@ impl Tree {
     pub(super) fn rect(&self, e: u32) -> og_ui_model::Rect {
         let (x, y, _, _) = self.abs[e as usize];
         let node = self.els[e as usize].node;
-        let b = self
-            .motion
-            .box_of(node)
-            .unwrap_or_else(|| self.arena.box_of(node));
+        let b = self.arena.box_of(node);
         let [x0, y0, x1, y1] = self.screen_bounds(e, x, y, b.w, b.h);
         og_ui_model::Rect {
             x: x0,

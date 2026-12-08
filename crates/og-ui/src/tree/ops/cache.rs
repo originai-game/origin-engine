@@ -24,12 +24,6 @@ pub(in crate::tree) const INTERACTION: [u16; 13] = [
     INVALID,
 ];
 
-/// The states an element's classes read directly (without silently
-/// conflating keyboard `FOCUS_VISIBLE` with pointer `HOVERED`).
-pub(in crate::tree) fn lit(states: u16) -> u16 {
-    states
-}
-
 /// The states a group's descendants read (`group-hover:`,
 /// `group-checked:`): all of [`INTERACTION`].
 pub(in crate::tree) const GROUP_STATES: u16 = {
@@ -532,7 +526,7 @@ impl Tree {
 
     pub(in crate::tree) fn restyle(&mut self, e: u32) {
         let class = self.els[e as usize].class;
-        let states = lit(self.input.per(e).map_or(0, |p| p.states));
+        let states = self.input.per(e).map_or(0, |p| p.states);
         let data = self.els[e as usize].data;
         let mut record = self.classes.record(class, states, data).clone();
         if let Some(im) = self.els[e as usize].image.as_ref() {
@@ -543,9 +537,8 @@ impl Tree {
                 record.skin.image.wipe = w;
             }
         }
-        // Only treat the element as squashing under a press when its own
-        // `active:` classes explicitly transform it (no silent @Press.feedback
-        // or @Focus.ring auto-injection).
+        // It squashes under a press only when its own `active:` classes
+        // transform it.
         let mut squash = false;
         if self.presses(e) {
             let own_press = |c: &mut Classes, s: u16| c.record(class, s, data).skin.transform;
@@ -861,7 +854,7 @@ impl Tree {
             buf.push(' ');
         }
         for (g, p) in &ctx.groups {
-            let st = lit(self.input.per(*p).map_or(0, |pp| pp.states)) & GROUP_STATES;
+            let st = self.input.per(*p).map_or(0, |pp| pp.states) & GROUP_STATES;
             if st != 0 {
                 use std::fmt::Write;
                 let _ = write!(buf, "{g}/@{st} ");

@@ -711,7 +711,6 @@ pub(in crate::tree) fn radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
 pub(super) fn overflow_edge(
     els: &[El],
     abs: &[(f32, f32, bool, [f32; 4])],
-    motion: &crate::motion::Motion,
     arena: &Arena,
     e: u32,
 ) -> Option<f32> {
@@ -724,6 +723,6 @@ pub(super) fn overflow_edge(
     }
     let &(x, _, shown, _) = abs.get(a as usize)?;
     let node = els[a as usize].node;
-    let b = motion.box_of(node).unwrap_or_else(|| arena.box_of(node));
-    shown.then_some(x + b.w - arena.box_of(node).inset[2])
+    let b = arena.box_of(node);
+    shown.then_some(x + b.w - b.inset[2])
 }

@@ -462,10 +462,7 @@ impl Tree {
     /// height, CSS px.
     pub(super) fn anchor_box(&self, e: u32) -> [f32; 4] {
         let el = &self.els[e as usize];
-        let b = self
-            .motion
-            .box_of(el.node)
-            .unwrap_or_else(|| self.arena.box_of(el.node));
+        let b = self.arena.box_of(el.node);
         let mut t = self.motion.skin(el.node, &el.record.skin).transform;
         if let Some(a) = el.anchored() {
             let ds = a.dist_scale();
@@ -644,10 +641,7 @@ impl Tree {
                     (a.world_size, self.world_view, a.seen)
             {
                 let node = self.els[e as usize].node;
-                let b = self
-                    .motion
-                    .box_of(node)
-                    .unwrap_or_else(|| self.arena.box_of(node));
+                let b = self.arena.box_of(node);
                 if b.w > 0.0 && b.h > 0.0 {
                     let hm_eff = if hm > 0.0 { hm } else { wm * (b.h / b.w) };
                     let center =
@@ -1065,9 +1059,7 @@ impl Tree {
     pub(super) fn drawn_box(&self, e: u32) -> Option<[f32; 4]> {
         let size = |c: u32| {
             let n = self.els[c as usize].node;
-            self.motion
-                .box_of(n)
-                .unwrap_or_else(|| self.arena.box_of(n))
+            self.arena.box_of(n)
         };
         // Collect visible chain from root/anchor down to `e`.
         let mut chain: Vec<u32> = Vec::new();
