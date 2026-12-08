@@ -26,6 +26,10 @@ struct Saved {
     rows_down: Option<Vec<u64>>,
     /// Round-robin planning cursor.
     plan_cursor: u32,
+    /// Per navmesh whose tile salts moved from the initial `1`: its salt vector.
+    tile_salts: BTreeMap<u64, Vec<u16>>,
+    /// Active time-sliced navmesh A* queries per agent.
+    sliced: IdMap<u64, (u64, SlicedPathQuery)>,
 }
 
 /// The edit count each grid or navmesh had when its newest path was
@@ -60,6 +64,10 @@ mod tag {
     pub const ROWS_DOWN: u16 = 6;
     /// Round-robin planning cursor (`State::plan_cursor`), when non-zero.
     pub const PLAN_CURSOR: u16 = 7;
+    /// Per navmesh whose tile salts moved from 1: its salt vector.
+    pub const TILE_SALTS: u16 = 8;
+    /// Active time-sliced navmesh A* queries (`State::sliced`), when non-empty.
+    pub const SLICED_QUERIES: u16 = 9;
 }
 
 fn put_traverse(w: &mut ByteWriter<'_>, t: &Traverse) {
@@ -71,7 +79,7 @@ fn put_traverse(w: &mut ByteWriter<'_>, t: &Traverse) {
     w.f32(t.duration);
     w.u8(u8::from(t.game) | u8::from(t.finished) << 1);
     w.u32(t.corner);
-    w.u32(t.land);
+    w.u64(t.land);
 }
 
 fn get_traverse(r: &mut ByteReader<'_>) -> Result<Traverse> {
@@ -90,7 +98,7 @@ fn get_traverse(r: &mut ByteReader<'_>) -> Result<Traverse> {
         game: flags & 1 != 0,
         finished: flags & 2 != 0,
         corner: r.u32()?,
-        land: r.u32()?,
+        land: r.u64()?,
     })
 }
 
@@ -173,7 +181,7 @@ impl StateBlock for NavBlock {
                 w.u64(p.nav);
                 w.u64(p.version);
                 w.u32(p.age);
-                w.u32(p.poly);
+                w.u64(p.poly);
                 w.u32(p.status);
             }
             let grids: Vec<(&u64, &Grid)> = navs
@@ -365,6 +373,39 @@ impl StateBlock for NavBlock {
                 ByteWriter::new(&mut b).u32(st.plan_cursor);
                 sections.push((tag::PLAN_CURSOR, b));
             }
+            let salted: Vec<(u64, &[u16])> = meshes
+                .iter()
+                .filter_map(|(h, m)| {
+                    m.tile_salts
+                        .iter()
+                        .any(|&s| s != 1)
+                        .then_some((**h, m.tile_salts.as_slice()))
+                })
+                .collect();
+            if !salted.is_empty() {
+                let mut b = Vec::new();
+                let mut x = ByteWriter::new(&mut b);
+                x.u32(salted.len() as u32);
+                for (h, salts) in salted {
+                    x.u64(h);
+                    x.u32(salts.len() as u32);
+                    for &s in salts {
+                        x.u16(s);
+                    }
+                }
+                sections.push((tag::TILE_SALTS, b));
+            }
+            if !st.sliced.is_empty() {
+                let mut b = Vec::new();
+                let mut x = ByteWriter::new(&mut b);
+                x.u32(st.sliced.len() as u32);
+                for (&k, (h, q)) in &st.sliced {
+                    x.u64(k);
+                    x.u64(*h);
+                    q.write(&mut x);
+                }
+                sections.push((tag::SLICED_QUERIES, b));
+            }
             og_ecs::trailer::write(out, &sections);
         };
         write_into(&mut buf);
@@ -390,7 +431,7 @@ impl StateBlock for NavBlock {
                 nav: r.u64()?,
                 version: r.u64()?,
                 age: r.u32()?,
-                poly: r.u32()?,
+                poly: r.u64()?,
                 status: r.u32()?,
                 links: Vec::new(),
                 traverse: None,
@@ -434,6 +475,8 @@ impl StateBlock for NavBlock {
         let mut origin = Vec3::ZERO;
         let mut rows_down = None;
         let mut plan_cursor = 0u32;
+        let mut tile_salts = BTreeMap::new();
+        let mut sliced = IdMap::new();
         for (t, body) in og_ecs::trailer::read(SYSTEM_NAME, r.rest())? {
             let mut r = ByteReader::new(body, "the og.nav state block");
             if t == tag::ORIGIN {
@@ -441,6 +484,25 @@ impl StateBlock for NavBlock {
             }
             if t == tag::PLAN_CURSOR {
                 plan_cursor = r.u32()?;
+            }
+            if t == tag::TILE_SALTS {
+                for _ in 0..r.u32()? {
+                    let h = r.u64()?;
+                    let n = r.u32()? as usize;
+                    let mut salts = Vec::with_capacity(n.min(65536));
+                    for _ in 0..n {
+                        salts.push(r.u16()?);
+                    }
+                    tile_salts.insert(h, salts);
+                }
+            }
+            if t == tag::SLICED_QUERIES {
+                for _ in 0..r.u32()? {
+                    let k = r.u64()?;
+                    let h = r.u64()?;
+                    let q = SlicedPathQuery::read(&mut r)?;
+                    sliced.insert(k, (h, q));
+                }
             }
             if t == tag::ROWS_DOWN {
                 let mut list = Vec::new();
@@ -522,6 +584,8 @@ impl StateBlock for NavBlock {
             origin,
             rows_down,
             plan_cursor,
+            tile_salts,
+            sliced,
         }))
     }
 
@@ -529,6 +593,7 @@ impl StateBlock for NavBlock {
         let mut st = lock(&self.0.state);
         let Some(saved) = decoded.and_then(|d| d.downcast::<Saved>().ok()) else {
             st.paths.clear();
+            st.sliced.clear();
             st.origin = Vec3::ZERO;
             st.plan_cursor = 0;
             return;
@@ -538,6 +603,7 @@ impl StateBlock for NavBlock {
         let mut versions = path_versions(saved.paths.values());
         versions.extend(saved.versions);
         st.paths = saved.paths;
+        st.sliced = saved.sliced;
         for (k, (links, traverse)) in saved.crossing {
             if let Some(p) = st.paths.get_mut(&k) {
                 p.links = links;
@@ -576,6 +642,9 @@ impl StateBlock for NavBlock {
                     .map(|(k, s, a)| (k, (s, a)))
                     .collect();
                 m.apply_edits(want_obs, want_areas);
+                if let Some(salts) = saved.tile_salts.get(&h) {
+                    m.restore_salts(salts);
+                }
                 m.restore_links(saved_links.remove(&h));
             }
         }
@@ -707,6 +776,94 @@ impl StateBlock for NavBlock {
             .push(("versions".to_owned(), Field::of(&versions)));
         out.global
             .push(("origin".to_owned(), Field::of(&v3(saved.origin))));
+        if !saved.sliced.is_empty() {
+            out.global.push((
+                "slicedQueries".to_owned(),
+                Field::of(&(saved.sliced.len() as u32)),
+            ));
+        }
         Ok(BlockForm::Entities(out))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_ecs::WorldDesc;
+
+    #[test]
+    fn mid_slice_snapshot_restore_produces_bit_identical_world() {
+        let make_world = || -> (World, NavSystem, Entity) {
+            let mut w = World::new(&WorldDesc {
+                tick_rate: 60,
+                seed: 7,
+            })
+            .unwrap();
+            let params = crate::nav::NavParams {
+                tile_size: 8,
+                cell_size: 0.5,
+                agent_radius: 0.25,
+                ..Default::default()
+            };
+            let mesh = NavMesh::build_flat(params, Vec3::ZERO, 32, 32, |x, z| {
+                (x == 12 && z < 26) || (x == 22 && z > 6)
+            });
+            let mut navs = Navs::default();
+            let h = navs.insert(Nav::Mesh(Box::new(mesh)));
+            let sys = install(
+                &mut w,
+                Arc::new(Mutex::new(navs)),
+                NavDesc {
+                    plane: Plane::Xz,
+                    raycast: None,
+                    plans_per_tick: PLANS_PER_TICK,
+                },
+            )
+            .unwrap();
+            // Small per-tick node budget so the path spans multiple ticks.
+            lock(&sys.state).node_budget = 4;
+            let e = w
+                .spawn((
+                    Transform {
+                        position: Vec3::new(1.5, 0.0, 1.5),
+                        ..Default::default()
+                    },
+                    NavAgent {
+                        nav: h,
+                        target: Vec3::new(14.5, 0.0, 14.5),
+                        seeking: true,
+                        speed: 4.0,
+                        repath_ticks: 0,
+                        ..Default::default()
+                    },
+                ))
+                .unwrap();
+            (w, sys, e)
+        };
+
+        let (mut w_cont, sys_cont, e_cont) = make_world();
+        // Step 1 tick: sliced query must be in progress!
+        w_cont.step().unwrap();
+        assert!(
+            !lock(&sys_cont.state).sliced.is_empty(),
+            "expected active sliced A* query after tick 1 with node_budget=4"
+        );
+        let snap = w_cont.snapshot();
+
+        let (mut w_rest, _sys_rest, e_rest) = make_world();
+        w_rest.restore(&snap).unwrap();
+
+        for _ in 0..40 {
+            w_cont.step().unwrap();
+            w_rest.step().unwrap();
+        }
+        assert_eq!(w_cont.world_hash(), w_rest.world_hash());
+        let p_cont = w_cont.get::<Transform>(e_cont).unwrap().position;
+        let p_rest = w_rest.get::<Transform>(e_rest).unwrap().position;
+        assert_eq!(p_cont, p_rest);
+        assert!(
+            p_cont.distance(Vec3::new(1.5, 0.0, 1.5)) > 0.5,
+            "agent must finish sliced planning and move toward goal"
+        );
     }
 }

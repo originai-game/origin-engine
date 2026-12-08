@@ -20,7 +20,8 @@
 use crate::nav::flow::FlowField;
 use crate::nav::grid::{Algorithm, Grid, Scratch};
 use crate::nav::mesh::{
-    Filter, Link, LinkKind, NONE as NO_POLY, NavMesh, PathLink, PathScratch, PolyRef, Shape,
+    Filter, Link, LinkKind, NODE_BUDGET_PER_TICK, NONE as NO_POLY, NavMesh, PathLink, PathScratch,
+    PolyRef, Shape, SlicedPathQuery, SlicedStatus,
 };
 use crate::steer;
 use og_core::IdMap;
@@ -93,7 +94,7 @@ pub struct Traverse {
     /// The path corner the link starts at.
     pub corner: u32,
     /// The polygon it lands on.
-    pub land: u32,
+    pub land: PolyRef,
 }
 
 impl Traverse {
@@ -647,7 +648,7 @@ pub struct PathState {
     pub age: u32,
     /// The navmesh polygon the agent stands on; [`crate::nav::mesh::NONE`] until it is
     /// located (an agent that has never planned stands on none).
-    pub poly: u32,
+    pub poly: PolyRef,
     pub status: u32,
     /// The links the path crosses (G2-4).
     pub links: Vec<PathLink>,
@@ -677,10 +678,11 @@ impl Default for PathState {
 /// height), else the nearest within the agent's height and radius, else
 /// [`crate::nav::mesh::NONE`] (off the mesh). An agent that has never planned, or that the
 /// game teleported, is located here before the surface moves it.
-fn locate(mesh: &NavMesh, poly: u32, pos: Vec3, radius: f32) -> u32 {
-    let height = mesh.field.params.agent_height;
+fn locate(mesh: &NavMesh, poly: PolyRef, pos: Vec3, radius: f32) -> PolyRef {
+    let height = mesh.meta.params.agent_height;
     if let Some((tile, p)) = mesh.poly(poly) {
-        let on = NavMesh::closest_on(tile, p, pos);
+        let (_, _, pi) = crate::nav::mesh::split_ref(poly);
+        let on = NavMesh::closest_on_idx(tile, pi, p, pos);
         if Vec2::new(on.x - pos.x, on.z - pos.z).length_squared() < 1e-6
             && (on.y - pos.y).abs() <= height
         {
@@ -692,9 +694,13 @@ fn locate(mesh: &NavMesh, poly: u32, pos: Vec3, radius: f32) -> u32 {
         .map_or(NO_POLY, |n| n.0)
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct State {
     paths: IdMap<u64, PathState>,
+    /// Active time-sliced navmesh A* queries per agent (`entity_bits -> (nav_handle, query)`).
+    sliced: IdMap<u64, (u64, SlicedPathQuery)>,
+    /// Maximum A* polygon expansions budgeted per tick across all sliced navmesh queries.
+    node_budget: u32,
     /// How far og.WorldOrigin has moved the world's zero (R12, the sum of
     /// its shifts): an entry of [`Navs`] is read at
     /// [`Navs::offset`] of it.
@@ -707,6 +713,20 @@ struct State {
     scratch: Box<Scratch>,
     /// Persistent navmesh A* scratch reused across ticks.
     mesh_scratch: PathScratch,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            paths: IdMap::new(),
+            sliced: IdMap::new(),
+            node_budget: NODE_BUDGET_PER_TICK,
+            origin: Vec3::ZERO,
+            plan_cursor: 0,
+            scratch: Box::default(),
+            mesh_scratch: PathScratch::default(),
+        }
+    }
 }
 
 use og_core::lock;
@@ -797,12 +817,12 @@ fn noise(e: u64, tick: u64) -> f32 {
 pub struct Plan {
     pub corners: Vec<Vec3>,
     pub status: u32,
-    pub poly: u32,
+    pub poly: PolyRef,
     pub links: Vec<PathLink>,
 }
 
-impl From<(Vec<Vec3>, u32, u32)> for Plan {
-    fn from((corners, status, poly): (Vec<Vec3>, u32, u32)) -> Plan {
+impl From<(Vec<Vec3>, u32, PolyRef)> for Plan {
+    fn from((corners, status, poly): (Vec<Vec3>, u32, PolyRef)) -> Plan {
         Plan {
             corners,
             status,
@@ -881,7 +901,7 @@ pub fn plan_with_scratch(
                 .into()
         }
         Nav::Mesh(m) => {
-            let extent = Vec3::new(2.0, m.field.params.agent_height.max(2.0), 2.0);
+            let extent = Vec3::new(2.0, m.meta.params.agent_height.max(2.0), 2.0);
             match m.find_path_filtered_with_scratch(from, to, extent, filter, mesh_scratch) {
                 Some(p) => {
                     let status = if p.complete {

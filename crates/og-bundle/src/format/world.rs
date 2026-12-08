@@ -360,7 +360,7 @@ impl BlobKind for Palette {
 
 row!(
     /// The root of a navmesh blob (a checked `file.navmesh` declaration): the
-    /// heightfield's grid and the agent it was baked for.
+    /// Recast voxel grid, tile dimensions, border size and the agent it was baked for.
     NavMeshMeta, "og.NavMesh" {
         cell_size: f32,
         cell_height: f32,
@@ -375,73 +375,90 @@ row!(
         origin_z: f32,
         width: u32,
         depth: u32,
-        tiles: u32,
+        tiles_x: u32,
+        tiles_z: u32,
+        border_size: u32,
     }
 );
 
 row!(
-    /// One column of the heightfield (x fastest): how many spans it has.
-    /// Its spans follow the previous column's in `spans`.
-    NavColumnRow, "og.NavMesh.column" {
-        count: u32,
-    }
-);
-
-row!(
-    /// One walkable floor: its height and the headroom above it, in cell heights.
-    NavSpanRow, "og.NavMesh.span" {
-        floor: u32,
-        clear: u32,
-    }
-);
-
-row!(
-    /// One tile: its vertices and polygons, as ranges of `verts` and `polys`.
+    /// One Detour-grade navmesh tile: world bounds and ranges into `verts`,
+    /// `polys`, `detail_verts`, `detail_tris`, `bv_nodes` and `tile_layers_lz4`.
     NavTileRow, "og.NavMesh.tile" {
+        bmin_x: f32,
+        bmin_y: f32,
+        bmin_z: f32,
+        bmax_x: f32,
+        bmax_y: f32,
+        bmax_z: f32,
         vert_first: u32,
         vert_count: u32,
         poly_first: u32,
         poly_count: u32,
+        detail_vert_first: u32,
+        detail_vert_count: u32,
+        detail_tri_first: u32,
+        detail_tri_count: u32,
+        bv_first: u32,
+        bv_count: u32,
+        layer_offset: u32,
+        layer_len: u32,
     }
 );
 
 row!(
-    /// One tile vertex: world position and lattice coordinates.
+    /// One tile vertex in world space.
     NavVertRow, "og.NavMesh.vert" {
         x: f32,
         y: f32,
         z: f32,
-        lx: i32,
-        lz: i32,
     }
 );
 
 row!(
-    /// One polygon: its vertex indices as a range of `poly_verts` (u32,
-    /// into its tile's vertices), and its region.
+    /// One convex polygon (up to 6 vertices, packed 44-byte row): packed
+    /// vertex indices, packed intra-tile neighbors, vertex count / area / region,
+    /// and detail sub-mesh ranges.
     NavPolyRow, "og.NavMesh.poly" {
-        index_first: u32,
-        index_count: u32,
-        region: u32,
+        verts_01: u32,
+        verts_23: u32,
+        verts_45: u32,
+        neis_01: u32,
+        neis_23: u32,
+        neis_45: u32,
+        meta_packed: u32,
+        detail_vert_base: u32,
+        detail_counts: u32,
+        detail_tri_base: u32,
+        flags_pad: u32,
     }
 );
 
-/// The navmesh blob: `meta`, `columns` and `spans` (the walkable
-/// heightfield, so obstacles can rebuild tiles at runtime; each a meshopt
-/// vertex stream of its rows, one row a grid column in `columns`, and empty
-/// for no rows), and the tiles the cook built: `tiles`, `verts`, `polys`,
-/// `poly_verts` (u32). Links are made at load.
+row!(
+    /// One 16-bit quantized AABB node of a tile's spatial BVTree (16 bytes).
+    NavBvNodeRow, "og.NavMesh.bv" {
+        bmin_xy: u32,
+        bmin_z_bmax_x: u32,
+        bmax_yz: u32,
+        index: i32,
+    }
+);
+
+/// The navmesh blob: `meta`, `tiles`, `verts`, `polys`, `bv_nodes`, plus raw
+/// sections `detail_verts` (f32 triples), `detail_tris` (u8 triples) and
+/// `tile_layers_lz4` (LZ4-compressed per-tile eroded Recast compact heightfields
+/// for independent single-tile dynamic rebuilds). Cross-tile `ExtLink` portals
+/// are connected at load.
 pub struct NavMesh;
 impl BlobKind for NavMesh {
     const NAME: &'static str = "og.NavMesh";
     fn schemas() -> Vec<Schema> {
         vec![
             NavMeshMeta::schema(),
-            NavColumnRow::schema(),
-            NavSpanRow::schema(),
             NavTileRow::schema(),
             NavVertRow::schema(),
             NavPolyRow::schema(),
+            NavBvNodeRow::schema(),
         ]
     }
 }

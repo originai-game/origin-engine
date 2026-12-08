@@ -15,9 +15,7 @@ use std::sync::Arc;
 /// Deterministic `og-ai` grid A*, variable-cost `FlowField`, `NavMesh` pathing,
 /// and 300-tick ORCA crowd avoidance digest.
 pub fn ai_hash() -> u64 {
-    use og_ai::nav::{
-        Algorithm, BLOCKED, FlowField, Grid, Heightfield, NavMesh, NavParams, Scratch,
-    };
+    use og_ai::nav::{Algorithm, BLOCKED, FlowField, Grid, NavMesh, NavParams, Scratch};
     use og_ai::steer::orca;
 
     let mut h = StableHasher::new();
@@ -68,9 +66,9 @@ pub fn ai_hash() -> u64 {
     }
 
     // 3. NavMesh build + funnel path around a barrier.
-    let hf = Heightfield::flat(NavParams::default(), Vec3::ZERO, 32, 32)
-        .without(|x, z| x == 16 && (5..26).contains(&z));
-    let nav = NavMesh::build(hf);
+    let nav = NavMesh::build_flat(NavParams::default(), Vec3::ZERO, 32, 32, |x, z| {
+        x == 16 && (5..26).contains(&z)
+    });
     h.write_u64(nav.asset_hash());
     h.write_u32(nav.poly_count() as u32);
     let mpath = nav

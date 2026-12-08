@@ -198,7 +198,7 @@ impl NavMesh {
         if self.links.is_empty() {
             return;
         }
-        let ext = Vec3::new(1.0, self.field.params.agent_height.max(1.0), 1.0);
+        let ext = Vec3::new(1.0, self.meta.params.agent_height.max(1.0), 1.0);
         let mut ends = Vec::new();
         for (&id, l) in &self.links {
             if let (Some((s, _)), Some((e, _))) =
@@ -221,10 +221,13 @@ impl NavMesh {
         if self.links.is_empty() || dirty.is_empty() {
             return;
         }
-        let ext = Vec3::new(1.0, self.field.params.agent_height.max(1.0), 1.0);
-        let ts = self.field.params.tile_size.max(4) as i32;
+        let ext = Vec3::new(1.0, self.meta.params.agent_height.max(1.0), 1.0);
+        let ts = self.meta.params.tile_size.max(4) as i32;
         let touches_dirty = |p: Vec3| -> bool {
             let (x0, z0, x1, z1) = self.cells_of(p - ext, p + ext);
+            if x0 >= x1 || z0 >= z1 {
+                return false;
+            }
             for tz in (z0 / ts)..=((z1 - 1).max(0) / ts) {
                 for tx in (x0 / ts)..=((x1 - 1).max(0) / ts) {
                     if tx < 0 || tz < 0 || tx >= self.tiles_x as i32 || tz >= self.tiles_z as i32 {
@@ -241,8 +244,8 @@ impl NavMesh {
         let mut to_update = Vec::new();
         for (&id, l) in &self.links {
             let prev_in_dirty = self.link_ends.get(&id).is_some_and(|&(s, e)| {
-                dirty.binary_search(&split_ref(s).0).is_ok()
-                    || dirty.binary_search(&split_ref(e).0).is_ok()
+                dirty.binary_search(&split_ref(s).1).is_ok()
+                    || dirty.binary_search(&split_ref(e).1).is_ok()
             });
             if prev_in_dirty || touches_dirty(l.start) || touches_dirty(l.end) {
                 to_update.push(id);

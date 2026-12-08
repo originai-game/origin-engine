@@ -668,12 +668,12 @@ pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
             tile_size: input.tile_size.unwrap_or(32.0).clamp(8.0, 256.0) as u32,
             max_error: input.max_error.unwrap_or(1.3),
         };
-        let field = og_ai::nav::bake::bake(&tris, &params, bounds).map_err(CookError)?;
+        let baked_grid = og_ai::nav::bake::bake(&tris, &params, bounds).map_err(CookError)?;
         let mut own = Vec::new();
-        let (w, polys, tiles) = navmesh_blob(&field, &params, &areas, &links, stamp, &mut own)?;
-        baked.push((*name, field, w, polys, tiles, own));
+        let (w, polys, tiles) = navmesh_blob(&baked_grid, &params, &areas, &links, stamp, &mut own)?;
+        baked.push((*name, baked_grid.meta, w, polys, tiles, own));
     }
-    let (_, field, mut w, polys, tiles, own) = baked.remove(0);
+    let (_, meta, mut w, polys, tiles, own) = baked.remove(0);
     notes.extend(own);
     if profiles.len() > 1 || !profiles[0].0.is_empty() {
         let mut names = profiles[0].0.to_string();
@@ -696,23 +696,31 @@ pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
         format!(
             "navmesh: {} triangles into {} × {} cells, {polys} polygons in {tiles} tiles",
             tris.len(),
-            field.width,
-            field.depth
+            meta.width,
+            meta.depth
         ),
     );
     Ok((w.finish(), notes))
 }
 
-/// The existing native blob writer; profile, area and link layouts are unchanged.
+#[inline]
+fn pack_u16_pair(lo: u16, hi: u16) -> u32 {
+    u32::from(lo) | (u32::from(hi) << 16)
+}
+
+/// Writes a Detour-grade `og.NavMesh` blob: per-tile convex polygons (<= 6
+/// verts), `DetailMesh` heights, 16-bit quantized `BVTree`, and LZ4-compressed
+/// eroded Recast `CompactHeightfield` tile layers for independent dynamic edits.
 fn navmesh_blob(
-    field: &og_ai::nav::Heightfield,
+    baked: &og_ai::nav::BakedGrid,
     params: &og_ai::nav::NavParams,
     areas: &[(og_ai::nav::Shape, u8)],
     links: &[(u32, og_ai::nav::Link)],
     stamp: u64,
     notes: &mut Vec<String>,
 ) -> Result<(BlobWriter, usize, usize), CookError> {
-    let mesh = og_ai::nav::NavMesh::build_with_areas(field.clone(), areas.to_vec());
+    let mesh = og_ai::nav::NavMesh::build_with_areas(baked.clone(), areas.to_vec());
+    let gm = baked.meta;
     let meta = format::NavMeshMeta {
         cell_size: params.cell_size,
         cell_height: params.cell_height,
@@ -722,95 +730,120 @@ fn navmesh_blob(
         max_slope: params.max_slope,
         tile_size: params.tile_size,
         max_error: params.max_error,
-        origin_x: field.origin.x,
-        origin_y: field.origin.y,
-        origin_z: field.origin.z,
-        width: field.width,
-        depth: field.depth,
-        tiles: mesh.tiles.len() as u32,
+        origin_x: gm.origin.x,
+        origin_y: gm.origin.y,
+        origin_z: gm.origin.z,
+        width: gm.width,
+        depth: gm.depth,
+        tiles_x: gm.tiles_x,
+        tiles_z: gm.tiles_z,
+        border_size: u32::from(gm.border_size),
     };
-    // The heightfield as two meshopt vertex streams. A column's first span
-    // is where the previous column's end, so only its count is written.
-    let stream = |rows: Vec<u8>, stride: usize| -> Result<Vec<u8>, CookError> {
-        if rows.is_empty() {
-            return Ok(Vec::new());
-        }
-        super::model::encode_vertices(&rows, rows.len() / stride, stride)
-            .map_err(|e| CookError(format!("navmesh heightfield: {e}")))
-    };
-    let mut next = 0;
-    for &[first, count] in &field.columns {
-        if first != next {
-            return Err(CookError(
-                "navmesh heightfield: a column's spans do not follow the previous column's".into(),
-            ));
-        }
-        next += count;
-    }
-    let columns = stream(
-        field
-            .columns
-            .iter()
-            .flat_map(|c| c[1].to_le_bytes())
-            .collect(),
-        size_of::<format::NavColumnRow>(),
-    )?;
-    let spans = stream(
-        field
-            .spans
-            .iter()
-            .flat_map(|s| [s.floor.to_le_bytes(), s.clear.to_le_bytes()].concat())
-            .collect(),
-        size_of::<format::NavSpanRow>(),
-    )?;
-    let (mut tiles, mut verts, mut polys, mut indices) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut tiles = Vec::with_capacity(mesh.tiles.len());
+    let mut verts = Vec::new();
+    let mut polys = Vec::new();
+    let mut bv_nodes = Vec::new();
+    let mut detail_verts_bytes = Vec::new();
+    let mut detail_tris_bytes = Vec::new();
+    let mut layers_bytes = Vec::new();
+    let mut detail_vert_cursor = 0u32;
+    let mut detail_tri_cursor = 0u32;
+
     for t in &mesh.tiles {
-        tiles.push(format::NavTileRow {
-            vert_first: verts.len() as u32,
-            vert_count: t.verts.len() as u32,
-            poly_first: polys.len() as u32,
-            poly_count: t.polys.len() as u32,
-        });
-        for (v, l) in t.verts.iter().zip(&t.lattice) {
+        let vert_first = verts.len() as u32;
+        let poly_first = polys.len() as u32;
+        let bv_first = bv_nodes.len() as u32;
+        let detail_vert_first = detail_vert_cursor;
+        let detail_tri_first = detail_tri_cursor;
+        let layer_offset = layers_bytes.len() as u32;
+
+        for v in &t.verts {
             verts.push(format::NavVertRow {
                 x: v.x,
                 y: v.y,
                 z: v.z,
-                lx: l.0,
-                lz: l.1,
             });
         }
-        for p in &t.polys {
+        for (pi, p) in t.polys.iter().enumerate() {
+            let dm = t.detail_meshes.get(pi).copied().unwrap_or_default();
             polys.push(format::NavPolyRow {
-                index_first: indices.len() as u32,
-                index_count: p.verts.len() as u32,
-                region: p.region,
+                verts_01: pack_u16_pair(p.verts[0], p.verts[1]),
+                verts_23: pack_u16_pair(p.verts[2], p.verts[3]),
+                verts_45: pack_u16_pair(p.verts[4], p.verts[5]),
+                neis_01: pack_u16_pair(p.neighbors[0], p.neighbors[1]),
+                neis_23: pack_u16_pair(p.neighbors[2], p.neighbors[3]),
+                neis_45: pack_u16_pair(p.neighbors[4], p.neighbors[5]),
+                meta_packed: u32::from(p.vert_count)
+                    | (u32::from(p.area) << 8)
+                    | (u32::from(p.region) << 16),
+                detail_vert_base: dm.vert_base,
+                detail_counts: pack_u16_pair(dm.vert_count, dm.tri_count),
+                detail_tri_base: dm.tri_base,
+                flags_pad: 0,
             });
-            indices.extend(p.verts.iter().map(|&i| i as u32));
         }
+        for b in &t.bv_tree {
+            bv_nodes.push(format::NavBvNodeRow {
+                bmin_xy: pack_u16_pair(b.bmin[0], b.bmin[1]),
+                bmin_z_bmax_x: pack_u16_pair(b.bmin[2], b.bmax[0]),
+                bmax_yz: pack_u16_pair(b.bmax[1], b.bmax[2]),
+                index: b.i,
+            });
+        }
+        for v in &t.detail_verts {
+            detail_verts_bytes.extend_from_slice(&v.x.to_le_bytes());
+            detail_verts_bytes.extend_from_slice(&v.y.to_le_bytes());
+            detail_verts_bytes.extend_from_slice(&v.z.to_le_bytes());
+        }
+        detail_vert_cursor += t.detail_verts.len() as u32;
+        for tri in &t.detail_tris {
+            detail_tris_bytes.extend_from_slice(tri);
+        }
+        detail_tri_cursor += t.detail_tris.len() as u32;
+        layers_bytes.extend_from_slice(&t.layer_lz4);
+
+        tiles.push(format::NavTileRow {
+            bmin_x: t.bmin.x,
+            bmin_y: t.bmin.y,
+            bmin_z: t.bmin.z,
+            bmax_x: t.bmax.x,
+            bmax_y: t.bmax.y,
+            bmax_z: t.bmax.z,
+            vert_first,
+            vert_count: t.verts.len() as u32,
+            poly_first,
+            poly_count: t.polys.len() as u32,
+            detail_vert_first,
+            detail_vert_count: t.detail_verts.len() as u32,
+            detail_tri_first,
+            detail_tri_count: t.detail_tris.len() as u32,
+            bv_first,
+            bv_count: t.bv_tree.len() as u32,
+            layer_offset,
+            layer_len: t.layer_lz4.len() as u32,
+        });
     }
-    let index_bytes: Vec<u8> = indices.iter().flat_map(|i| i.to_le_bytes()).collect();
+
     let mut w = BlobWriter::new(format::NavMesh::type_hash(), stamp);
     w.table("meta", &[meta], format::row_hash::<format::NavMeshMeta>())
-        .raw("columns", columns, 16)
-        .raw("spans", spans, 16)
         .table("tiles", &tiles, format::row_hash::<format::NavTileRow>())
         .table("verts", &verts, format::row_hash::<format::NavVertRow>())
         .table("polys", &polys, format::row_hash::<format::NavPolyRow>())
-        .raw("poly_verts", index_bytes, 16);
+        .table(
+            "bv_nodes",
+            &bv_nodes,
+            format::row_hash::<format::NavBvNodeRow>(),
+        )
+        .raw("detail_verts", detail_verts_bytes, 4)
+        .raw("detail_tris", detail_tris_bytes, 1)
+        .raw("tile_layers_lz4", layers_bytes, 4);
     if !areas.is_empty() {
-        let poly_areas: Vec<u8> = mesh
-            .tiles
-            .iter()
-            .flat_map(|t| t.polys.iter().map(|p| p.area))
-            .collect();
         let mut shapes = Vec::new();
         for (shape, area) in areas {
             shapes.push(*area);
             shape.write(&mut shapes);
         }
-        w.raw("poly_areas", poly_areas, 1).raw("areas", shapes, 4);
+        w.raw("areas", shapes, 4);
         notes.push(format!(
             "areas: {} shapes, {} polygons off the ground area",
             areas.len(),
@@ -822,7 +855,7 @@ fn navmesh_blob(
         ));
     }
     if !links.is_empty() {
-        let linked = og_ai::nav::NavMesh::from_tiles(field.clone(), mesh.tiles.clone())
+        let linked = og_ai::nav::NavMesh::from_tiles(gm, mesh.tiles.clone())
             .map(|m| m.with_links(links.to_vec()));
         let mut bytes = Vec::new();
         for (id, l) in links {

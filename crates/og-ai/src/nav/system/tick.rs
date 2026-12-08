@@ -30,7 +30,7 @@ fn crowd_velocity(
     c: &Crowd,
     preferred: Vec2,
     speed: f32,
-    mesh: Option<(&NavMesh, u32, Vec3)>,
+    mesh: Option<(&NavMesh, PolyRef, Vec3)>,
     plane: Plane,
     dt: f32,
 ) -> Vec2 {
@@ -133,15 +133,18 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
     let mut state = lock(&sys.state);
     let State {
         ref mut paths,
+        ref mut sliced,
+        node_budget: tick_node_budget,
         origin,
         ref mut plan_cursor,
         ref mut scratch,
         ref mut mesh_scratch,
     } = *state;
-    // Drop the paths of agents that are gone.
+    // Drop the paths and sliced queries of agents that are gone.
     let alive: std::collections::BTreeSet<u64> =
         og_core::sort::set(rows.iter().map(|r| r.e.to_bits()));
     paths.retain(|k, _| alive.contains(k));
+    sliced.retain(|k, _| alive.contains(k));
     let positions: Vec<Vec2> = rows.iter().map(|r| plane.to_plane(r.pos)).collect();
     // Positions for separation, bucketed by 2 m cells only when at least one
     // agent uses separation steering.
@@ -185,6 +188,11 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
     } else {
         desc.plans_per_tick
     };
+    let mut node_budget = if tick_node_budget == 0 {
+        u32::MAX
+    } else {
+        tick_node_budget
+    };
     // Round-robin planning pass starting from `plan_cursor` so no agent is
     // starved when more than `plans_per_tick` agents request a repath at once.
     let n_rows = rows.len();
@@ -195,18 +203,21 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         let i = (start_cursor + step) % n_rows;
         let row = &rows[i];
         let agent = row.agent;
+        let key = row.e.to_bits();
         if !agent.seeking {
+            sliced.remove(&key);
             continue;
         }
-        let key = row.e.to_bits();
         let nav = navs.get(agent.nav);
         if matches!(nav, Some(Nav::Flow { .. })) {
+            sliced.remove(&key);
             continue;
         }
         let k = navs.offset(agent.nav, origin);
         let p2 = plane.to_plane(row.pos);
         let ps = paths.entry(key).or_default();
         if ps.traverse.is_some() {
+            sliced.remove(&key);
             continue;
         }
         let version = match nav {
@@ -214,6 +225,77 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             Some(Nav::Mesh(m)) => m.version(),
             _ => 0,
         };
+
+        // 1. Continue an in-flight sliced navmesh query if still valid for this target & version.
+        if let Some(Nav::Mesh(m)) = nav
+            && let Some((q_nav, mut q)) = sliced.remove(&key)
+        {
+            let target_local = agent.target - k;
+            let valid = q_nav == agent.nav
+                && q.mesh_version == version
+                && q.end.distance(target_local) <= agent.repath_distance.max(1e-4);
+            if valid {
+                if node_budget > 0 {
+                    let before = q.expanded;
+                    let st = m.update_sliced_find_path(&mut q, node_budget);
+                    node_budget = node_budget.saturating_sub(q.expanded.saturating_sub(before));
+                    match st {
+                        SlicedStatus::InProgress => {
+                            sliced.insert(key, (q_nav, q));
+                            ps.age += 1;
+                            next_cursor = (i + 1) % n_rows;
+                            continue;
+                        }
+                        SlicedStatus::Complete => {
+                            let Plan {
+                                corners,
+                                status: st_code,
+                                poly,
+                                links,
+                            } = match m.finalize_sliced_find_path(&q) {
+                                Some(mut p) => {
+                                    p.points
+                                        .iter_mut()
+                                        .for_each(|c| *c = og_core::math::offset(*c, k));
+                                    let status = if p.complete {
+                                        STATUS_MOVING
+                                    } else {
+                                        STATUS_PARTIAL
+                                    };
+                                    Plan {
+                                        corners: p.points,
+                                        status,
+                                        poly: p.polys.first().copied().unwrap_or(NO_POLY),
+                                        links: p.links,
+                                    }
+                                }
+                                None => (Vec::new(), STATUS_UNREACHABLE, NO_POLY).into(),
+                            };
+                            ps.corners = corners;
+                            ps.links = links;
+                            ps.next = 1.min(ps.corners.len().saturating_sub(1) as u32);
+                            ps.target = agent.target;
+                            ps.nav = agent.nav;
+                            ps.version = version;
+                            ps.age = 0;
+                            ps.status = st_code;
+                            if poly != NO_POLY || ps.poly == NO_POLY {
+                                ps.poly = poly;
+                            }
+                            planned_this_tick[i] = true;
+                            next_cursor = (i + 1) % n_rows;
+                            continue;
+                        }
+                        SlicedStatus::Failed => {}
+                    }
+                } else {
+                    sliced.insert(key, (q_nav, q));
+                    ps.age += 1;
+                    continue;
+                }
+            }
+        }
+
         let moved = ps.target.distance(agent.target) > agent.repath_distance.max(1e-4);
         let due = agent.repath_ticks > 0 && ps.age >= agent.repath_ticks;
         let off = ps.corners.len() >= 2 && {
@@ -228,8 +310,80 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         let stale = ps.nav != agent.nav || ps.version != version || ps.corners.is_empty() || off;
         if moved || due || stale {
             if budget > 0 {
-                budget -= 1;
                 let filter = row.filter.map(|f| f.filter()).unwrap_or_default();
+                if let Some(Nav::Mesh(m)) = nav {
+                    if node_budget == 0 {
+                        ps.age += 1;
+                        continue;
+                    }
+                    budget -= 1;
+                    let extent = Vec3::new(2.0, m.meta.params.agent_height.max(2.0), 2.0);
+                    let plan_res = match m.init_sliced_find_path(
+                        row.pos - k,
+                        agent.target - k,
+                        extent,
+                        filter,
+                    ) {
+                        Some(mut q) => {
+                            let before = q.expanded;
+                            let st = m.update_sliced_find_path(&mut q, node_budget);
+                            node_budget =
+                                node_budget.saturating_sub(q.expanded.saturating_sub(before));
+                            match st {
+                                SlicedStatus::InProgress => {
+                                    sliced.insert(key, (agent.nav, q));
+                                    ps.age += 1;
+                                    next_cursor = (i + 1) % n_rows;
+                                    continue;
+                                }
+                                SlicedStatus::Complete => match m.finalize_sliced_find_path(&q) {
+                                    Some(mut p) => {
+                                        p.points
+                                            .iter_mut()
+                                            .for_each(|c| *c = og_core::math::offset(*c, k));
+                                        let status = if p.complete {
+                                            STATUS_MOVING
+                                        } else {
+                                            STATUS_PARTIAL
+                                        };
+                                        Plan {
+                                            corners: p.points,
+                                            status,
+                                            poly: p.polys.first().copied().unwrap_or(NO_POLY),
+                                            links: p.links,
+                                        }
+                                    }
+                                    None => (Vec::new(), STATUS_UNREACHABLE, NO_POLY).into(),
+                                },
+                                SlicedStatus::Failed => {
+                                    (Vec::new(), STATUS_UNREACHABLE, NO_POLY).into()
+                                }
+                            }
+                        }
+                        None => (Vec::new(), STATUS_UNREACHABLE, NO_POLY).into(),
+                    };
+                    let Plan {
+                        corners,
+                        status: st,
+                        poly,
+                        links,
+                    } = plan_res;
+                    ps.corners = corners;
+                    ps.links = links;
+                    ps.next = 1.min(ps.corners.len().saturating_sub(1) as u32);
+                    ps.target = agent.target;
+                    ps.nav = agent.nav;
+                    ps.version = version;
+                    ps.age = 0;
+                    ps.status = st;
+                    if poly != NO_POLY || ps.poly == NO_POLY {
+                        ps.poly = poly;
+                    }
+                    planned_this_tick[i] = true;
+                    next_cursor = (i + 1) % n_rows;
+                    continue;
+                }
+                budget -= 1;
                 let Plan {
                     corners,
                     status: st,

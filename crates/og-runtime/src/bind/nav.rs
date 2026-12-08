@@ -11,7 +11,7 @@ use crate::host::wire::{
 };
 use og_ai::nav::cooked::BundleNav;
 use og_ai::nav::{
-    Algorithm, Filter, FlowField, Grid, Heightfield, Nav, NavMesh, NavParams, Obstacle, Plane,
+    Algorithm, Filter, FlowField, Grid, Nav, NavMesh, NavParams, Obstacle, Plane,
     Scratch, Shape,
 };
 use og_core::glam::{Vec2, Vec3};
@@ -533,7 +533,7 @@ pub fn og_nav_find_path(world: u32, desc: Option<&[u8]>) -> Result<NavPath, Stri
                 ))
             }
             Some(Nav::Mesh(m)) => {
-                let extent = Vec3::new(2.0, m.field.params.agent_height.max(2.0), 2.0);
+                let extent = Vec3::new(2.0, m.meta.params.agent_height.max(2.0), 2.0);
                 let p = m
                     .find_path_filtered(from, to, extent, &filter(&d))
                     .ok_or("the start is not on the navmesh (within 2 m)")?;
@@ -624,7 +624,7 @@ fn mesh_info(h: u64, m: &NavMesh) -> NavMeshInfo {
         tiles: m.tiles.len() as u32,
         min,
         max,
-        cell_size: m.field.params.cell_size,
+        cell_size: m.meta.params.cell_size,
         profile: String::new(),
     }
 }
@@ -784,7 +784,7 @@ pub fn og_nav_build(
         let r = params.agent_radius;
         let boxes: Vec<(Vec3, Vec3)> = d.blocked.iter().map(|b| (b.min, b.max)).collect();
         let rc = params.radius_cells();
-        let field = Heightfield::flat(params, origin, width, depth).without(|x, z| {
+        let mesh = NavMesh::build_flat(params, origin, width, depth, |x, z| {
             // The floor's edge and every box, grown by the agent radius.
             if x < rc || z < rc || x + rc >= width || z + rc >= depth {
                 return true;
@@ -798,7 +798,6 @@ pub fn og_nav_build(
                 c.x > lo.x - r && c.x < hi.x + r && c.z > lo.z - r && c.z < hi.z + r && hi.y > min.y
             })
         });
-        let mesh = NavMesh::build(field);
         let n = navs(world)?;
         let mut n = lock(&n);
         let mut info = mesh_info(0, &mesh);

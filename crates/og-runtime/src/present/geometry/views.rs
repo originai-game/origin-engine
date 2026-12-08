@@ -221,15 +221,8 @@ pub(super) fn nav_view(rs: &mut RenderState) {
                     }
                 }
                 og_ai::nav::Nav::Mesh(m) => {
-                    for tile in &m.tiles {
-                        for poly in &tile.polys {
-                            let n = poly.verts.len();
-                            for i in 0..n {
-                                let a = tile.verts[poly.verts[i] as usize];
-                                let b = tile.verts[poly.verts[(i + 1) % n] as usize];
-                                edges.extend([lift(a), lift(b)]);
-                            }
-                        }
+                    for (a, b) in m.debug_edges() {
+                        edges.extend([lift(a), lift(b)]);
                     }
                 }
                 og_ai::nav::Nav::Flow { .. } => {}

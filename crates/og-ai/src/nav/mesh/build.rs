@@ -1,332 +1,479 @@
-//! Building a tile: regions, contours, convex polygons and the links
-//! between them (steps 1 to 4 of the module's account).
+//! Per-tile Recast polygonization (`rerecast`), LZ4 `CompactHeightfield` tile
+//! layer codec, 16-bit quantized `BVTree` construction, and Detour-style
+//! cross-tile `ExtLink` portal linking with T-junction clipping.
 
 use super::*;
+use rerecast::{
+    Aabb3d, AreaType, BuildContoursFlags, CompactCell, CompactHeightfield, CompactSpan,
+    DetailNavmesh, PolygonNavmesh, RegionId,
+};
 
-/// What lies across a contour edge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Across {
-    Wall,
-    /// A region of a tile (this one or a neighbour).
-    Region(u32, u32),
+const CHF_MAGIC: u32 = 0x4648_4352; // "RCHF"
+
+/// Maps Origin area id (`0` = ground, `1..=63` = custom) to Recast `AreaType`
+/// (`255` = default walkable, `1..=63` = custom, `0` = not walkable).
+#[inline]
+fn origin_to_recast_area(area: u8) -> AreaType {
+    if area == 0 {
+        AreaType::DEFAULT_WALKABLE
+    } else {
+        AreaType(area)
+    }
+}
+
+/// Maps Recast `AreaType` back to Origin area id (`255` -> `0`, `1..=63` -> `a`).
+#[inline]
+fn recast_to_origin_area(area: AreaType) -> u8 {
+    if area == AreaType::DEFAULT_WALKABLE {
+        0
+    } else {
+        area.0
+    }
+}
+
+/// Encodes a bordered eroded [`CompactHeightfield`] into a compact LZ4 byte buffer.
+pub(crate) fn encode_chf_lz4(chf: &CompactHeightfield) -> Vec<u8> {
+    let cell_count = chf.cells.len();
+    let span_count = chf.spans.len();
+    let mut raw = Vec::with_capacity(50 + cell_count + span_count * 7);
+    raw.extend_from_slice(&CHF_MAGIC.to_le_bytes());
+    raw.extend_from_slice(&chf.width.to_le_bytes());
+    raw.extend_from_slice(&chf.height.to_le_bytes());
+    raw.extend_from_slice(&chf.walkable_height.to_le_bytes());
+    raw.extend_from_slice(&chf.walkable_climb.to_le_bytes());
+    raw.extend_from_slice(&chf.border_size.to_le_bytes());
+    for f in [
+        chf.aabb.min.x,
+        chf.aabb.min.y,
+        chf.aabb.min.z,
+        chf.aabb.max.x,
+        chf.aabb.max.y,
+        chf.aabb.max.z,
+        chf.cell_size,
+        chf.cell_height,
+    ] {
+        raw.extend_from_slice(&f.to_le_bytes());
+    }
+    raw.extend_from_slice(&(span_count as u32).to_le_bytes());
+    for c in &chf.cells {
+        raw.push(c.count());
+    }
+    for (s, a) in chf.spans.iter().zip(&chf.areas) {
+        raw.extend_from_slice(&s.y.to_le_bytes());
+        raw.extend_from_slice(&s.data.to_le_bytes());
+        raw.push(a.0);
+    }
+    lz4_flex::compress_prepend_size(&raw)
+}
+
+/// Decodes an LZ4-compressed [`CompactHeightfield`] tile layer.
+pub(in crate::nav::mesh) fn decode_chf_lz4(lz4: &[u8]) -> Option<CompactHeightfield> {
+    if lz4.is_empty() {
+        return None;
+    }
+    let raw = lz4_flex::decompress_size_prepended(lz4).ok()?;
+    if raw.len() < 50 {
+        return None;
+    }
+    let u16_at = |off: usize| u16::from_le_bytes(raw[off..off + 2].try_into().unwrap());
+    let u32_at = |off: usize| u32::from_le_bytes(raw[off..off + 4].try_into().unwrap());
+    let f32_at = |off: usize| f32::from_le_bytes(raw[off..off + 4].try_into().unwrap());
+    if u32_at(0) != CHF_MAGIC {
+        return None;
+    }
+    let width = u16_at(4);
+    let height = u16_at(6);
+    let walkable_height = u16_at(8);
+    let walkable_climb = u16_at(10);
+    let border_size = u16_at(12);
+    let aabb = Aabb3d {
+        min: glam_recast::Vec3::new(f32_at(14), f32_at(18), f32_at(22)),
+        max: glam_recast::Vec3::new(f32_at(26), f32_at(30), f32_at(34)),
+    };
+    let cell_size = f32_at(38);
+    let cell_height = f32_at(42);
+    let span_count = u32_at(46) as usize;
+    let cell_count = width as usize * height as usize;
+    let spans_off = 50 + cell_count;
+    if raw.len() != spans_off + span_count * 7 {
+        return None;
+    }
+    let mut cells = Vec::with_capacity(cell_count);
+    let mut cursor = 0u32;
+    for &cnt in &raw[50..spans_off] {
+        let mut cell = CompactCell::default();
+        cell.set_index(cursor);
+        cell.set_count(cnt);
+        cursor += u32::from(cnt);
+        cells.push(cell);
+    }
+    if cursor as usize != span_count {
+        return None;
+    }
+    let mut spans = Vec::with_capacity(span_count);
+    let mut areas = Vec::with_capacity(span_count);
+    for chunk in raw[spans_off..].chunks_exact(7) {
+        let y = u16::from_le_bytes([chunk[0], chunk[1]]);
+        let data = u32::from_le_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]);
+        spans.push(CompactSpan {
+            y,
+            region: RegionId::NONE,
+            data,
+        });
+        areas.push(AreaType(chunk[6]));
+    }
+    Some(CompactHeightfield {
+        width,
+        height,
+        walkable_height,
+        walkable_climb,
+        border_size,
+        max_distance: 0,
+        max_region: RegionId::NONE,
+        aabb,
+        cell_size,
+        cell_height,
+        cells,
+        spans,
+        dist: Vec::new(),
+        areas,
+    })
+}
+
+/// Builds a bordered [`CompactHeightfield`] for one tile of a flat procedural floor.
+pub(in crate::nav::mesh) fn build_flat_chf(
+    meta: &NavGridMeta,
+    tx: u32,
+    tz: u32,
+    blocked: &[bool],
+) -> CompactHeightfield {
+    let p = meta.params;
+    let ts = p.tile_size.max(4);
+    let border = meta.border_size as i32;
+    let x0 = (tx * ts) as i32;
+    let z0 = (tz * ts) as i32;
+    let tw = (meta.width - tx * ts).min(ts) as i32;
+    let td = (meta.depth - tz * ts).min(ts) as i32;
+    let w = (tw + 2 * border) as u16;
+    let h = (td + 2 * border) as u16;
+    let cs = p.cell_size;
+    let ch = p.cell_height;
+    let pad = border as f32 * cs;
+    let aabb = Aabb3d {
+        min: glam_recast::Vec3::new(
+            meta.origin.x + x0 as f32 * cs - pad,
+            meta.origin.y,
+            meta.origin.z + z0 as f32 * cs - pad,
+        ),
+        max: glam_recast::Vec3::new(
+            meta.origin.x + (x0 + tw) as f32 * cs + pad,
+            meta.origin.y + p.agent_height + ch * 2.0,
+            meta.origin.z + (z0 + td) as f32 * cs + pad,
+        ),
+    };
+    let mut cells = vec![CompactCell::default(); w as usize * h as usize];
+    let mut spans = Vec::new();
+    let mut areas = Vec::new();
+    for lz in 0..h as i32 {
+        let gz = z0 - border + lz;
+        for lx in 0..w as i32 {
+            let gx = x0 - border + lx;
+            let ci = (lz as usize) * (w as usize) + (lx as usize);
+            cells[ci].set_index(spans.len() as u32);
+            if gx >= 0
+                && gz >= 0
+                && gx < meta.width as i32
+                && gz < meta.depth as i32
+                && !blocked[(gz as u32 * meta.width + gx as u32) as usize]
+            {
+                let mut sp = CompactSpan {
+                    y: 0,
+                    region: RegionId::NONE,
+                    data: 0,
+                };
+                sp.set_height(u8::MAX);
+                for dir in 0..4u8 {
+                    sp.set_con(dir, None);
+                }
+                spans.push(sp);
+                areas.push(AreaType::DEFAULT_WALKABLE);
+                cells[ci].set_count(1);
+            }
+        }
+    }
+    // Wire 4-way cardinal connections (rerecast directions: 0=(-1,0), 1=(0,1), 2=(1,0), 3=(0,-1)).
+    const DIRS: [(i32, i32); 4] = [(-1, 0), (0, 1), (1, 0), (0, -1)];
+    for lz in 0..h as i32 {
+        for lx in 0..w as i32 {
+            let ci = (lz as usize) * (w as usize) + (lx as usize);
+            if cells[ci].count() == 0 {
+                continue;
+            }
+            let si = cells[ci].index() as usize;
+            for (dir, &(dx, dz)) in DIRS.iter().enumerate() {
+                let nx = lx + dx;
+                let nz = lz + dz;
+                if nx >= 0 && nz >= 0 && nx < w as i32 && nz < h as i32 {
+                    let nci = (nz as usize) * (w as usize) + (nx as usize);
+                    if cells[nci].count() > 0 {
+                        spans[si].set_con(dir as u8, Some(0));
+                    }
+                }
+            }
+        }
+    }
+    CompactHeightfield {
+        width: w,
+        height: h,
+        walkable_height: p.height_cells().clamp(1, 254) as u16,
+        walkable_climb: p.climb_cells().min(u16::MAX as u32) as u16,
+        border_size: meta.border_size,
+        max_distance: 0,
+        max_region: RegionId::NONE,
+        aabb,
+        cell_size: cs,
+        cell_height: ch,
+        cells,
+        spans,
+        dist: Vec::new(),
+        areas,
+    }
+}
+
+/// Builds a 16-bit quantized BVTree (Detour escape-index layout) for one tile.
+pub(in crate::nav::mesh) fn build_bv_tree(
+    verts: &[Vec3],
+    polys: &[Poly],
+    detail_meshes: &[DetailMesh],
+    detail_verts: &[Vec3],
+) -> (Vec3, Vec3, Vec<BvNode>) {
+    if polys.is_empty() {
+        return (Vec3::ZERO, Vec3::ZERO, Vec::new());
+    }
+    let mut bmin = Vec3::splat(f32::MAX);
+    let mut bmax = Vec3::splat(f32::MIN);
+    for &v in verts {
+        bmin = bmin.min(v);
+        bmax = bmax.max(v);
+    }
+    for &v in detail_verts {
+        bmin = bmin.min(v);
+        bmax = bmax.max(v);
+    }
+    let span = (bmax - bmin).max(Vec3::splat(1e-4));
+    let q = Vec3::splat(65535.0) / span;
+    let quant = |v: Vec3, ceil: bool| -> [u16; 3] {
+        let f = |a: f32, lo: f32, s: f32| {
+            let x = ((a - lo) * s).clamp(0.0, 65535.0);
+            if ceil { x.ceil() as u16 } else { x.floor() as u16 }
+        };
+        [
+            f(v.x, bmin.x, q.x),
+            f(v.y, bmin.y, q.y),
+            f(v.z, bmin.z, q.z),
+        ]
+    };
+
+    #[derive(Clone, Copy)]
+    struct Item {
+        bmin: [u16; 3],
+        bmax: [u16; 3],
+        poly: i32,
+    }
+
+    let mut items: Vec<Item> = Vec::with_capacity(polys.len());
+    for (pi, poly) in polys.iter().enumerate() {
+        let mut lo = Vec3::splat(f32::MAX);
+        let mut hi = Vec3::splat(f32::MIN);
+        for &vi in poly.vert_slice() {
+            let v = verts[vi as usize];
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        if let Some(dm) = detail_meshes.get(pi) {
+            let start = dm.vert_base as usize;
+            let end = start + dm.vert_count as usize;
+            if let Some(slice) = detail_verts.get(start..end) {
+                for &v in slice {
+                    lo = lo.min(v);
+                    hi = hi.max(v);
+                }
+            }
+        }
+        items.push(Item {
+            bmin: quant(lo, false),
+            bmax: quant(hi, true),
+            poly: pi as i32,
+        });
+    }
+
+    fn subdivide(items: &mut [Item], out: &mut Vec<BvNode>) {
+        let cur = out.len();
+        out.push(BvNode::default());
+        if items.len() == 1 {
+            out[cur] = BvNode {
+                bmin: items[0].bmin,
+                bmax: items[0].bmax,
+                i: items[0].poly,
+            };
+            return;
+        }
+        let mut lo = [u16::MAX; 3];
+        let mut hi = [0u16; 3];
+        for it in items.iter() {
+            for a in 0..3 {
+                lo[a] = lo[a].min(it.bmin[a]);
+                hi[a] = hi[a].max(it.bmax[a]);
+            }
+        }
+        let dx = hi[0] - lo[0];
+        let dy = hi[1] - lo[1];
+        let dz = hi[2] - lo[2];
+        let axis = if dx >= dy && dx >= dz {
+            0
+        } else if dy >= dz {
+            1
+        } else {
+            2
+        };
+        items.sort_unstable_by_key(|it| (it.bmin[axis], it.poly));
+        let mid = items.len() / 2;
+        let (left, right) = items.split_at_mut(mid);
+        subdivide(left, out);
+        subdivide(right, out);
+        let escape = (out.len() - cur) as i32;
+        out[cur] = BvNode {
+            bmin: lo,
+            bmax: hi,
+            i: -escape,
+        };
+    }
+
+    let mut nodes = Vec::with_capacity(polys.len() * 2);
+    subdivide(&mut items, &mut nodes);
+    (bmin, bmax, nodes)
 }
 
 impl NavMesh {
-    /// Monotone regions of one tile: a row sweep in which a run of
-    /// connected spans takes the region below it when it is the only run
-    /// touching that region, so every region is one run per row.
-    pub(in crate::nav::mesh) fn assign_regions(&mut self, t: usize) {
-        let (x0, z0, x1, z1) = self.tile_rect(t);
-        let mut region: IdMap<usize, u32> = IdMap::new();
-        let mut next_region = 1u32;
-        let mut rows = RegionRows::new();
-        for z in z0..z1 {
-            struct Sweep {
-                nei: u32,
-                ns: u32,
-                cells: Vec<(i32, usize)>,
-            }
-            const MIXED: u32 = u32::MAX;
-            let mut sweeps: Vec<Sweep> = Vec::new();
-            let mut run_of: IdMap<usize, usize> = IdMap::new();
-            let mut prev: IdMap<u32, u32> = IdMap::new();
-            for x in x0..x1 {
-                for s in self.field.column(x, z) {
-                    if !self.walkable(s) {
-                        continue;
-                    }
-                    let sp = self.field.spans[s];
-                    let area = self.span_area[s];
-                    let left = if x > x0 {
-                        self.step(sp, x - 1, z)
-                            .filter(|&l| self.span_area[l] == area)
-                            .and_then(|l| run_of.get(&l).copied())
-                    } else {
-                        None
-                    };
-                    let run = match left {
-                        Some(r) => r,
-                        None => {
-                            sweeps.push(Sweep {
-                                nei: 0,
-                                ns: 0,
-                                cells: Vec::new(),
-                            });
-                            sweeps.len() - 1
-                        }
-                    };
-                    if z > z0
-                        && let Some(d) = self.step(sp, x, z - 1)
-                        && self.span_area[d] == area
-                        && let Some(&nr) = region.get(&d)
-                    {
-                        let sw = &mut sweeps[run];
-                        if sw.nei == 0 || sw.nei == nr {
-                            sw.nei = nr;
-                            sw.ns += 1;
-                            *prev.entry(nr).or_insert(0) += 1;
-                        } else {
-                            sw.nei = MIXED;
-                        }
-                    }
-                    run_of.insert(s, run);
-                    sweeps[run].cells.push((x, s));
-                }
-            }
-            for sw in &mut sweeps {
-                let id = if sw.nei != 0
-                    && sw.nei != MIXED
-                    && prev.get(&sw.nei).copied() == Some(sw.ns)
-                {
-                    sw.nei
-                } else {
-                    next_region += 1;
-                    next_region - 1
-                };
-                for &(_, s) in &sw.cells {
-                    region.insert(s, id);
-                }
-                rows.entry(id)
-                    .or_default()
-                    .push((z, std::mem::take(&mut sw.cells)));
-            }
-        }
-        // Clear the tile's old regions, then set the new ones.
-        for z in z0..z1 {
-            for x in x0..x1 {
-                for s in self.field.column(x, z) {
-                    self.span_region[s] = 0;
-                }
-            }
-        }
-        for (s, r) in region {
-            self.span_region[s] = r;
-        }
-        self.rows[t] = rows;
-    }
-
-    /// Polygonises one tile from its regions.
-    pub fn build_tile(&self, t: usize) -> Tile {
-        let (x0, z0, x1, z1) = self.tile_rect(t);
-        let f = &self.field;
-        // 2.–3. Contours, triangles, polygons per region.
-        let mut tile = Tile::default();
-        let mut vert_index: BTreeMap<(i32, i32, u32), u16> = BTreeMap::new();
-        for (&rid, rws) in &self.rows[t] {
-            let Some(contour) = self.contour(t, rid, rws, (x0, z0, x1, z1)) else {
-                continue;
+    /// Decompresses `layer_lz4`, stamps baked/runtime areas and runtime
+    /// obstacles, and builds one tile independently via `rerecast`.
+    pub(in crate::nav::mesh) fn build_tile_from_lz4(&self, _t: usize, layer_lz4: Vec<u8>) -> Tile {
+        let Some(mut chf) = decode_chf_lz4(&layer_lz4) else {
+            return Tile {
+                layer_lz4,
+                ..Tile::default()
             };
-            let pts: Vec<(i64, i64)> = contour.iter().map(|c| (c.0 as i64, c.1 as i64)).collect();
-            let tris = triangulate(&pts);
-            let polys = merge(&pts, tris);
-            let area = rws
-                .first()
-                .and_then(|r| r.1.first())
-                .map_or(0, |&(_, s)| self.span_area[s]);
-            // Vertex heights: the highest floor of this region's cells around the vertex.
-            let height = |(ix, iz): (i32, i32)| -> u32 {
-                let mut best: Option<u32> = None;
-                for (cx, cz) in [(ix - 1, iz - 1), (ix, iz - 1), (ix - 1, iz), (ix, iz)] {
-                    if self.tile_of(cx.max(0), cz.max(0)) != t {
-                        continue;
-                    }
-                    for s in f.column(cx, cz) {
-                        if self.span_region[s] == rid {
-                            best = Some(
-                                best.map_or(f.spans[s].floor, |b: u32| b.max(f.spans[s].floor)),
-                            );
-                        }
-                    }
-                }
-                best.unwrap_or(0)
-            };
-            for poly in polys {
-                let mut verts = Vec::with_capacity(poly.len());
-                for &k in &poly {
-                    let (ix, iz) = contour[k];
-                    let h = height((ix, iz));
-                    let key = (ix, iz, h);
-                    let idx = *vert_index.entry(key).or_insert_with(|| {
-                        tile.verts.push(f.world(ix, iz, h));
-                        tile.lattice.push((ix, iz));
-                        (tile.verts.len() - 1) as u16
-                    });
-                    verts.push(idx);
-                }
-                let n = verts.len();
-                tile.polys.push(Poly {
-                    verts,
-                    links: vec![NONE; n],
-                    region: rid,
-                    area,
-                });
-            }
-        }
+        };
+        self.stamp_areas_and_obstacles(&mut chf);
+        let mut tile = build_tile_from_chf(&chf, &self.meta.params);
+        tile.layer_lz4 = layer_lz4;
         tile
     }
 
-    /// A region's outline on the lattice, simplified, counter-clockwise.
-    fn contour(
-        &self,
-        t: usize,
-        rid: u32,
-        rows: &[(i32, Vec<(i32, usize)>)],
-        rect: (i32, i32, i32, i32),
-    ) -> Option<Vec<(i32, i32)>> {
-        let f = &self.field;
-        let _ = rect;
-        let zmin = rows.first()?.0;
-        let zmax = rows.last()?.0;
-        let row = |z: i32| -> &Vec<(i32, usize)> { &rows[(z - zmin) as usize].1 };
-        let l = |z: i32| row(z).first().map_or(0, |c| c.0);
-        let r = |z: i32| row(z).last().map_or(0, |c| c.0 + 1);
-        let span_at = |z: i32, x: i32| -> usize {
-            row(z)
-                .iter()
-                .find(|c| c.0 == x)
-                .map_or(row(z)[0].1, |c| c.1)
-        };
-        // What lies across from the inside span `inside` in cell (ox, oz).
-        let across = |inside: usize, ox: i32, oz: i32| -> Across {
-            match self.step(f.spans[inside], ox, oz) {
-                Some(o) => {
-                    let g = self.span_region[o];
-                    let ot = self.tile_of(ox, oz) as u32;
-                    if g == 0 || (ot as usize == t && g == rid) {
-                        Across::Wall
-                    } else {
-                        Across::Region(ot, g)
-                    }
-                }
-                None => Across::Wall,
-            }
-        };
-        // Unit segments: (from vertex, what lies across).
-        let mut segs: Vec<((i32, i32), Across)> = Vec::new();
-        let (lb, rb) = (l(zmin), r(zmin));
-        for x in lb..rb {
-            segs.push(((x, zmin), across(span_at(zmin, x), x, zmin - 1)));
-        }
-        for z in zmin..=zmax {
-            let rz = r(z);
-            segs.push(((rz, z), across(span_at(z, rz - 1), rz, z)));
-            if z < zmax {
-                let rn = r(z + 1);
-                if rn > rz {
-                    for x in rz..rn {
-                        segs.push(((x, z + 1), across(span_at(z + 1, x), x, z)));
-                    }
-                } else if rn < rz {
-                    for x in (rn..rz).rev() {
-                        segs.push(((x + 1, z + 1), across(span_at(z, x), x, z + 1)));
-                    }
-                }
-            }
-        }
-        let (lt, rt) = (l(zmax), r(zmax));
-        for x in (lt..rt).rev() {
-            segs.push(((x + 1, zmax + 1), across(span_at(zmax, x), x, zmax + 1)));
-        }
-        for z in (zmin..=zmax).rev() {
-            let lz = l(z);
-            segs.push(((lz, z + 1), across(span_at(z, lz), lz - 1, z)));
-            if z > zmin {
-                let lp = l(z - 1);
-                if lp < lz {
-                    for x in (lp..lz).rev() {
-                        segs.push(((x + 1, z), across(span_at(z - 1, x), x, z)));
-                    }
-                } else if lp > lz {
-                    for x in lz..lp {
-                        segs.push(((x, z), across(span_at(z, x), x, z - 1)));
-                    }
-                }
-            }
-        }
-        let n = segs.len();
-        if n < 3 {
-            return None;
-        }
-        // Keep corners, changes of what lies across, and every tile-border vertex.
-        let dir = |i: usize| {
-            let a = segs[i].0;
-            let b = segs[(i + 1) % n].0;
-            (b.0 - a.0, b.1 - a.1)
-        };
-        let mut keep: Vec<usize> = Vec::new();
-        for i in 0..n {
-            let p = (i + n - 1) % n;
-            let corner = dir(p) != dir(i);
-            let change = segs[p].1 != segs[i].1;
-            if corner || change {
-                keep.push(i);
-            }
-        }
-        if keep.len() < 3 {
-            return None;
-        }
-        let pts: Vec<(i32, i32)> = keep.iter().map(|&i| segs[i].0).collect();
-        let tags: Vec<Across> = keep.iter().map(|&i| segs[i].1).collect();
-        Some(simplify_walls(&pts, &tags, self.field.params.max_error))
-    }
+    /// Stamps baked areas, runtime areas, and runtime obstacles onto a tile's
+    /// working copy of its bordered [`CompactHeightfield`].
+    fn stamp_areas_and_obstacles(&self, chf: &mut CompactHeightfield) {
+        let p = self.meta.params;
+        let cs = chf.cell_size;
+        let ch = chf.cell_height;
+        let orig = chf.aabb.min;
+        let w = chf.width as i32;
+        let h = chf.height as i32;
 
-    /// Links every polygon edge to the polygon sharing it.
-    pub(in crate::nav::mesh) fn link(&mut self) {
-        let climb = self.field.params.agent_climb + self.field.params.cell_height * 2.0;
-        // Directed lattice edge → (poly, edge, mid y).
-        let mut edges: EdgeMap = BTreeMap::new();
-        for (t, tile) in self.tiles.iter().enumerate() {
-            for (p, poly) in tile.polys.iter().enumerate() {
-                let n = poly.verts.len();
-                for e in 0..n {
-                    let (a, b) = (poly.verts[e] as usize, poly.verts[(e + 1) % n] as usize);
-                    let y = (tile.verts[a].y + tile.verts[b].y) * 0.5;
-                    edges
-                        .entry((tile.lattice[a], tile.lattice[b]))
-                        .or_default()
-                        .push((poly_ref(t, p), e, y));
-                }
+        // 1. Baked areas, then runtime areas (later wins).
+        for (shape, area) in self.base_areas.iter().chain(self.areas.values()) {
+            let (min, max) = shape.bounds();
+            let x0 = (((min.x - orig.x) / cs).floor() as i32).clamp(0, w);
+            let z0 = (((min.z - orig.z) / cs).floor() as i32).clamp(0, h);
+            let x1 = (((max.x - orig.x) / cs).ceil() as i32).clamp(0, w);
+            let z1 = (((max.z - orig.z) / cs).ceil() as i32).clamp(0, h);
+            if x0 >= x1 || z0 >= z1 {
+                continue;
             }
-        }
-        for t in 0..self.tiles.len() {
-            for p in 0..self.tiles[t].polys.len() {
-                let n = self.tiles[t].polys[p].verts.len();
-                for e in 0..n {
-                    let tile = &self.tiles[t];
-                    let poly = &tile.polys[p];
-                    let (a, b) = (poly.verts[e] as usize, poly.verts[(e + 1) % n] as usize);
-                    let y = (tile.verts[a].y + tile.verts[b].y) * 0.5;
-                    let mut best: Option<(f32, PolyRef)> = None;
-                    if let Some(list) = edges.get(&(tile.lattice[b], tile.lattice[a])) {
-                        for &(q, _, qy) in list {
-                            let d = (qy - y).abs();
-                            if q != poly_ref(t, p)
-                                && d <= climb
-                                && best.is_none_or(|(bd, br)| d < bd || (d == bd && q < br))
-                            {
-                                best = Some((d, q));
-                            }
+            let r_area = origin_to_recast_area(*area);
+            for lz in z0..z1 {
+                let cz = orig.z + (lz as f32 + 0.5) * cs;
+                for lx in x0..x1 {
+                    let cx = orig.x + (lx as f32 + 0.5) * cs;
+                    if !shape.covers(cx, cz, 0.0) {
+                        continue;
+                    }
+                    let cell = chf.cell_at(lx as u16, lz as u16);
+                    for si in cell.index_range() {
+                        if !chf.areas[si].is_walkable() {
+                            continue;
+                        }
+                        let y = orig.y + chf.spans[si].y as f32 * ch;
+                        if y >= min.y - p.agent_climb && y <= max.y {
+                            chf.areas[si] = r_area;
                         }
                     }
-                    self.tiles[t].polys[p].links[e] = best.map_or(NONE, |b| b.1);
+                }
+            }
+        }
+
+        // 2. Runtime obstacles (grown by agent_radius; marked NOT_WALKABLE).
+        let r = p.agent_radius;
+        let grow = Vec3::new(r, 0.0, r);
+        for o in self.obstacles.values() {
+            let (min, max) = o.bounds();
+            let gmin = min - grow;
+            let gmax = max + grow;
+            let x0 = (((gmin.x - orig.x) / cs).floor() as i32).clamp(0, w);
+            let z0 = (((gmin.z - orig.z) / cs).floor() as i32).clamp(0, h);
+            let x1 = (((gmax.x - orig.x) / cs).ceil() as i32).clamp(0, w);
+            let z1 = (((gmax.z - orig.z) / cs).ceil() as i32).clamp(0, h);
+            if x0 >= x1 || z0 >= z1 {
+                continue;
+            }
+            for lz in z0..z1 {
+                let cz = orig.z + (lz as f32 + 0.5) * cs;
+                for lx in x0..x1 {
+                    if !matches!(o, Shape::Box { .. }) {
+                        let cx = orig.x + (lx as f32 + 0.5) * cs;
+                        if !o.covers(cx, cz, r) {
+                            continue;
+                        }
+                    }
+                    let cell = chf.cell_at(lx as u16, lz as u16);
+                    for si in cell.index_range() {
+                        if !chf.areas[si].is_walkable() {
+                            continue;
+                        }
+                        let y = orig.y + chf.spans[si].y as f32 * ch;
+                        if y + p.agent_height >= min.y && y <= max.y + p.agent_climb {
+                            chf.areas[si] = AreaType::NOT_WALKABLE;
+                        }
+                    }
                 }
             }
         }
     }
 
-    /// Incrementally relinks polygon edges only for `dirty` tiles and their
-    /// 4-connected neighbour borders, producing results identical to [`Self::link`].
-    pub(in crate::nav::mesh) fn relink_tiles(&mut self, dirty: &[usize]) {
+    // ── Detour-style cross-tile ExtLink portal linking ───────────────────
+
+    /// Rebuilds all cross-tile `ExtLink`s across the entire navmesh.
+    pub(in crate::nav::mesh) fn link_all_tiles(&mut self) {
+        for tile in &mut self.tiles {
+            tile.links.clear();
+            for poly in &mut tile.polys {
+                poly.first_link = NO_LINK;
+            }
+        }
+        let n = self.tiles.len();
+        for t in 0..n {
+            self.connect_tile_to_neighbors(t);
+        }
+    }
+
+    /// Rebuilds cross-tile `ExtLink`s ONLY for `dirty` tiles and their 4 cardinal
+    /// neighbours, leaving all other tiles untouched.
+    pub(in crate::nav::mesh) fn relink_dirty_tiles(&mut self, dirty: &[usize]) {
         if dirty.is_empty() {
             return;
         }
-        let mut dirty_sorted = dirty.to_vec();
-        dirty_sorted.sort_unstable();
-        dirty_sorted.dedup();
-
-        // Affected = dirty U 4-neighbours of dirty.
-        let mut affected = dirty_sorted.clone();
-        for &t in &dirty_sorted {
+        let mut affected = dirty.to_vec();
+        for &t in dirty {
             let (tx, tz) = (
                 (t as u32 % self.tiles_x) as i32,
                 (t as u32 / self.tiles_x) as i32,
@@ -334,354 +481,330 @@ impl NavMesh {
             for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
                 let (nx, nz) = (tx + dx, tz + dz);
                 if nx >= 0 && nz >= 0 && nx < self.tiles_x as i32 && nz < self.tiles_z as i32 {
-                    let n = (nz as u32 * self.tiles_x + nx as u32) as usize;
-                    if affected.binary_search(&n).is_err() {
-                        affected.push(n);
-                        affected.sort_unstable();
+                    let nt = (nz as u32 * self.tiles_x + nx as u32) as usize;
+                    if !affected.contains(&nt) {
+                        affected.push(nt);
                     }
                 }
             }
         }
-
-        let climb = self.field.params.agent_climb + self.field.params.cell_height * 2.0;
-        let mut edges: EdgeMap = BTreeMap::new();
+        affected.sort_unstable();
         for &t in &affected {
-            let tile = &self.tiles[t];
-            for (p, poly) in tile.polys.iter().enumerate() {
-                let n = poly.verts.len();
-                for e in 0..n {
-                    let (a, b) = (poly.verts[e] as usize, poly.verts[(e + 1) % n] as usize);
-                    let y = (tile.verts[a].y + tile.verts[b].y) * 0.5;
-                    edges
-                        .entry((tile.lattice[a], tile.lattice[b]))
-                        .or_default()
-                        .push((poly_ref(t, p), e, y));
-                }
+            self.tiles[t].links.clear();
+            for poly in &mut self.tiles[t].polys {
+                poly.first_link = NO_LINK;
             }
         }
-
-        let ts = self.field.params.tile_size.max(4) as i32;
         for &t in &affected {
-            let is_dirty = dirty_sorted.binary_search(&t).is_ok();
-            let (tx, tz) = (
-                (t as u32 % self.tiles_x) as i32,
-                (t as u32 / self.tiles_x) as i32,
-            );
-            let x_lo = tx * ts;
-            let x_hi = ((tx + 1) * ts).min(self.field.width as i32);
-            let z_lo = tz * ts;
-            let z_hi = ((tz + 1) * ts).min(self.field.depth as i32);
-            let dirty_west = tx > 0
-                && dirty_sorted
-                    .binary_search(&((tz as u32 * self.tiles_x + (tx - 1) as u32) as usize))
-                    .is_ok();
-            let dirty_east = tx + 1 < self.tiles_x as i32
-                && dirty_sorted
-                    .binary_search(&((tz as u32 * self.tiles_x + (tx + 1) as u32) as usize))
-                    .is_ok();
-            let dirty_south = tz > 0
-                && dirty_sorted
-                    .binary_search(&(((tz - 1) as u32 * self.tiles_x + tx as u32) as usize))
-                    .is_ok();
-            let dirty_north = tz + 1 < self.tiles_z as i32
-                && dirty_sorted
-                    .binary_search(&(((tz + 1) as u32 * self.tiles_x + tx as u32) as usize))
-                    .is_ok();
+            self.connect_tile_to_neighbors(t);
+        }
+    }
 
-            let poly_count = self.tiles[t].polys.len();
-            for p in 0..poly_count {
-                let n = self.tiles[t].polys[p].verts.len();
+    /// Connects all border edges of tile `t` to its 4 cardinal neighbour tiles
+    /// using 1D slab overlap + quantized `[bmin, bmax]` (`0..=255`) T-junction clipping.
+    fn connect_tile_to_neighbors(&mut self, t: usize) {
+        if self.tiles[t].polys.is_empty() {
+            return;
+        }
+        let tx = (t as u32 % self.tiles_x) as i32;
+        let tz = (t as u32 / self.tiles_x) as i32;
+        let (x0, z0, x1, z1) = self.tile_rect(t);
+        let cs = self.meta.params.cell_size;
+        let ch = self.meta.params.cell_height;
+        let orig = self.meta.origin;
+        let b_x0 = orig.x + x0 as f32 * cs;
+        let b_x1 = orig.x + x1 as f32 * cs;
+        let b_z0 = orig.z + z0 as f32 * cs;
+        let b_z1 = orig.z + z1 as f32 * cs;
+        let eps = cs * 0.05;
+        let min_overlap = cs * 0.05;
+        let climb_tol = self.meta.params.agent_climb + ch * 2.0 + 1e-3;
+
+        // Sides: (dx, dz, is_x_border, border_coord, neighbor_border_coord)
+        let sides = [
+            (-1, 0, true, b_x0),
+            (1, 0, true, b_x1),
+            (0, -1, false, b_z0),
+            (0, 1, false, b_z1),
+        ];
+
+        let mut new_links: Vec<(usize, ExtLink)> = Vec::new();
+        for &(dx, dz, is_x, border_val) in &sides {
+            let (nx, nz) = (tx + dx, tz + dz);
+            if nx < 0 || nz < 0 || nx >= self.tiles_x as i32 || nz >= self.tiles_z as i32 {
+                continue;
+            }
+            let nt = (nz as u32 * self.tiles_x + nx as u32) as usize;
+            let ntile = &self.tiles[nt];
+            if ntile.polys.is_empty() {
+                continue;
+            }
+            let nsalt = self.tile_salts[nt];
+            let tile = &self.tiles[t];
+
+            // Collect neighbor border edges lying on the shared seam `border_val`.
+            struct SeamEdge {
+                poly: usize,
+                a: Vec3,
+                b: Vec3,
+                smin: f32,
+                smax: f32,
+            }
+            let coord = |v: Vec3| if is_x { v.z } else { v.x };
+            let perp = |v: Vec3| if is_x { v.x } else { v.z };
+            let mut n_edges: Vec<SeamEdge> = Vec::new();
+            for (npi, npoly) in ntile.polys.iter().enumerate() {
+                let nn = npoly.vert_count as usize;
+                for ne in 0..nn {
+                    if npoly.neighbors[ne] != NO_NEIGHBOR {
+                        continue;
+                    }
+                    let na = ntile.verts[npoly.verts[ne] as usize];
+                    let nb = ntile.verts[npoly.verts[(ne + 1) % nn] as usize];
+                    if (perp(na) - border_val).abs() <= eps && (perp(nb) - border_val).abs() <= eps
+                    {
+                        let ca = coord(na);
+                        let cb = coord(nb);
+                        let (smin, smax) = if ca <= cb { (ca, cb) } else { (cb, ca) };
+                        if smax - smin > min_overlap {
+                            n_edges.push(SeamEdge {
+                                poly: npi,
+                                a: na,
+                                b: nb,
+                                smin,
+                                smax,
+                            });
+                        }
+                    }
+                }
+            }
+            if n_edges.is_empty() {
+                continue;
+            }
+
+            // Match each border edge of tile `t` against overlapping neighbor seam edges.
+            for (pi, poly) in tile.polys.iter().enumerate() {
+                let n = poly.vert_count as usize;
                 for e in 0..n {
-                    let tile = &self.tiles[t];
-                    let poly = &tile.polys[p];
-                    let (a, b) = (poly.verts[e] as usize, poly.verts[(e + 1) % n] as usize);
-                    let la = tile.lattice[a];
-                    let lb = tile.lattice[b];
-                    if !is_dirty {
-                        let old = poly.links[e];
-                        let old_in_dirty =
-                            old != NONE && dirty_sorted.binary_search(&split_ref(old).0).is_ok();
-                        let on_dirty_border = (dirty_west && la.0 == x_lo && lb.0 == x_lo)
-                            || (dirty_east && la.0 == x_hi && lb.0 == x_hi)
-                            || (dirty_south && la.1 == z_lo && lb.1 == z_lo)
-                            || (dirty_north && la.1 == z_hi && lb.1 == z_hi);
-                        if !old_in_dirty && !on_dirty_border {
+                    if poly.neighbors[e] != NO_NEIGHBOR {
+                        continue;
+                    }
+                    let a = tile.verts[poly.verts[e] as usize];
+                    let b = tile.verts[poly.verts[(e + 1) % n] as usize];
+                    if (perp(a) - border_val).abs() > eps || (perp(b) - border_val).abs() > eps {
+                        continue;
+                    }
+                    let ca = coord(a);
+                    let cb = coord(b);
+                    let span = cb - ca;
+                    if span.abs() <= min_overlap {
+                        continue;
+                    }
+                    let (smin, smax) = if ca <= cb { (ca, cb) } else { (cb, ca) };
+                    for ne in &n_edges {
+                        let omin = smin.max(ne.smin);
+                        let omax = smax.min(ne.smax);
+                        if omax - omin <= min_overlap {
                             continue;
                         }
-                    }
-                    let y = (tile.verts[a].y + tile.verts[b].y) * 0.5;
-                    let mut best: Option<(f32, PolyRef)> = None;
-                    if let Some(list) = edges.get(&(lb, la)) {
-                        for &(q, _, qy) in list {
-                            let d = (qy - y).abs();
-                            if q != poly_ref(t, p)
-                                && d <= climb
-                                && best.is_none_or(|(bd, br)| d < bd || (d == bd && q < br))
-                            {
-                                best = Some((d, q));
-                            }
+                        // Compare heights at both overlap endpoints to handle ramps & multi-story decks.
+                        let y_on = |p0: Vec3, p1: Vec3, c0: f32, c1: f32, c: f32| -> f32 {
+                            let u = ((c - c0) / (c1 - c0)).clamp(0.0, 1.0);
+                            p0.y + (p1.y - p0.y) * u
+                        };
+                        let nca = coord(ne.a);
+                        let ncb = coord(ne.b);
+                        let y_a0 = y_on(a, b, ca, cb, omin);
+                        let y_b0 = y_on(ne.a, ne.b, nca, ncb, omin);
+                        let y_a1 = y_on(a, b, ca, cb, omax);
+                        let y_b1 = y_on(ne.a, ne.b, nca, ncb, omax);
+                        if (y_a0 - y_b0).abs() > climb_tol && (y_a1 - y_b1).abs() > climb_tol {
+                            continue;
                         }
+                        let t0 = ((omin - ca) / span).clamp(0.0, 1.0);
+                        let t1 = ((omax - ca) / span).clamp(0.0, 1.0);
+                        let (lo, hi) = if t0 <= t1 { (t0, t1) } else { (t1, t0) };
+                        let bmin = (lo * 255.0).round().clamp(0.0, 255.0) as u8;
+                        let bmax = (hi * 255.0).round().clamp(0.0, 255.0) as u8;
+                        if bmax <= bmin {
+                            continue;
+                        }
+                        new_links.push((
+                            pi,
+                            ExtLink {
+                                target: poly_ref_with_salt(nsalt, nt, ne.poly),
+                                next: NO_LINK,
+                                edge: e as u8,
+                                bmin,
+                                bmax,
+                            },
+                        ));
                     }
-                    self.tiles[t].polys[p].links[e] = best.map_or(NONE, |b| b.1);
                 }
             }
+        }
+
+        // Deterministic ascending order per polygon: (poly, edge, bmin, target).
+        // Insert in reverse so traversing `first_link -> next` visits in ascending order.
+        new_links.sort_unstable_by_key(|&(pi, l)| (pi, l.edge, l.bmin, l.target));
+        let tile = &mut self.tiles[t];
+        for (pi, mut link) in new_links.into_iter().rev() {
+            link.next = tile.polys[pi].first_link;
+            let idx = tile.links.len() as u32;
+            tile.links.push(link);
+            tile.polys[pi].first_link = idx;
         }
     }
 }
 
-/// Douglas–Peucker over each run of wall edges, keeping the outline simple.
-fn simplify_walls(pts: &[(i32, i32)], tags: &[Across], max_error: f32) -> Vec<(i32, i32)> {
-    let n = pts.len();
-    // Anchors: vertices where an edge that is not a wall starts or ends.
-    let anchor: Vec<bool> = (0..n)
-        .map(|i| tags[i] != Across::Wall || tags[(i + n - 1) % n] != Across::Wall)
-        .collect();
-    let mut keep = anchor.clone();
-    let anchors: Vec<usize> = (0..n).filter(|&i| anchor[i]).collect();
-    let chains: Vec<(usize, usize)> = if anchors.is_empty() {
-        // All walls: anchor at the lowest-left vertex and the one farthest from it.
-        let a = (0..n).min_by_key(|&i| (pts[i].0, pts[i].1)).unwrap_or(0);
-        let far = |i: usize| {
-            let (dx, dz) = ((pts[i].0 - pts[a].0) as i64, (pts[i].1 - pts[a].1) as i64);
-            dx * dx + dz * dz
-        };
-        let b = (0..n)
-            .max_by_key(|&i| (far(i), std::cmp::Reverse(i)))
-            .unwrap_or(0);
-        keep[a] = true;
-        keep[b] = true;
-        vec![(a, b), (b, a)]
-    } else {
-        let k = anchors.len();
-        (0..k).map(|i| (anchors[i], anchors[(i + 1) % k])).collect()
+/// Runs `rerecast`'s watershed region builder, contour simplifier, convex
+/// polygon mesh builder (`MAX_VERTS = 6`), and `DetailNavmesh` builder on one
+/// tile's [`CompactHeightfield`], converting to Origin's CCW winding and
+/// building the tile's 16-bit quantized `BVTree`.
+fn build_tile_from_chf(chf_in: &CompactHeightfield, params: &NavParams) -> Tile {
+    if chf_in.spans.is_empty() || !chf_in.areas.iter().any(AreaType::is_walkable) {
+        return Tile::default();
+    }
+    let mut chf = chf_in.clone();
+    let border_size = chf.border_size;
+    chf.build_distance_field();
+    if chf.build_regions(border_size, 4, 20).is_err() {
+        return Tile::default();
+    }
+    let max_edge_len = ((12.0 / params.cell_size).round().clamp(4.0, 64.0)) as u16;
+    let cset = chf.build_contours(
+        params.max_error,
+        max_edge_len,
+        BuildContoursFlags::TESSELLATE_SOLID_WALL_EDGES,
+    );
+    let Ok(pmesh) = cset.into_polygon_mesh(MAX_VERTS as u16) else {
+        return Tile::default();
     };
-    let err2 = (max_error * max_error) as f64;
-    for (s, e) in chains {
-        // The chain s → e (exclusive of both), walls only.
-        let mut idx = Vec::new();
-        let mut i = (s + 1) % n;
-        while i != e {
-            idx.push(i);
-            i = (i + 1) % n;
-        }
-        if idx.is_empty() {
+    let npolys = pmesh.polygon_count();
+    if npolys == 0 || pmesh.vertices.is_empty() {
+        return Tile::default();
+    }
+    let sample_dist = (params.cell_size * 6.0).max(0.9);
+    let sample_max_error = params.cell_height.max(0.05);
+    let dmesh = DetailNavmesh::new(&pmesh, &chf, sample_dist, sample_max_error).ok();
+
+    let cs = pmesh.cell_size;
+    let ch = pmesh.cell_height;
+    let orig = pmesh.aabb.min;
+    let verts: Vec<Vec3> = pmesh
+        .vertices
+        .iter()
+        .map(|v| {
+            Vec3::new(
+                orig.x + v.x as f32 * cs,
+                orig.y + v.y as f32 * ch,
+                orig.z + v.z as f32 * cs,
+            )
+        })
+        .collect();
+
+    let nvp = pmesh.max_vertices_per_polygon as usize;
+    let mut polys = Vec::with_capacity(npolys);
+    let mut detail_meshes = Vec::with_capacity(npolys);
+    let mut detail_verts = Vec::new();
+    let mut detail_tris = Vec::new();
+
+    for pi in 0..npolys {
+        let pv = &pmesh.polygons[pi * nvp..(pi + 1) * nvp];
+        let pn = &pmesh.polygon_neighbors[pi * nvp..(pi + 1) * nvp];
+        let n = pv
+            .iter()
+            .position(|&v| v == PolygonNavmesh::NO_INDEX)
+            .unwrap_or(nvp)
+            .min(MAX_VERTS);
+        if n < 3 {
             continue;
         }
-        let mut chain_keep = vec![false; idx.len()];
-        dp(pts, s, e, &idx, &mut chain_keep, err2);
-        let mut trial = keep.clone();
-        for (k, &j) in idx.iter().enumerate() {
-            trial[j] = chain_keep[k];
-        }
-        let candidate: Vec<(i32, i32)> = (0..n).filter(|&j| trial[j]).map(|j| pts[j]).collect();
-        if candidate.len() >= 3 && simple(&candidate) && area2(&candidate) > 0 {
-            keep = trial;
-        } else {
-            for &j in &idx {
-                keep[j] = true;
-            }
-        }
-    }
-    (0..n).filter(|&i| keep[i]).map(|i| pts[i]).collect()
-}
-
-fn dp(pts: &[(i32, i32)], a: usize, b: usize, idx: &[usize], keep: &mut [bool], err2: f64) {
-    if idx.is_empty() {
-        return;
-    }
-    let (ax, az) = (pts[a].0 as f64, pts[a].1 as f64);
-    let (bx, bz) = (pts[b].0 as f64, pts[b].1 as f64);
-    let (dx, dz) = (bx - ax, bz - az);
-    let len2 = dx * dx + dz * dz;
-    let mut far = (0.0f64, 0usize);
-    for (k, &i) in idx.iter().enumerate() {
-        let (px, pz) = (pts[i].0 as f64 - ax, pts[i].1 as f64 - az);
-        let d2 = if len2 > 0.0 {
-            let t = ((px * dx + pz * dz) / len2).clamp(0.0, 1.0);
-            let (qx, qz) = (px - dx * t, pz - dz * t);
-            qx * qx + qz * qz
-        } else {
-            px * px + pz * pz
-        };
-        if d2 > far.0 {
-            far = (d2, k);
-        }
-    }
-    if far.0 > err2 {
-        let k = far.1;
-        keep[k] = true;
-        let m = idx[k];
-        let (left, right) = idx.split_at(k);
-        let (lk, rk) = keep.split_at_mut(k);
-        dp(pts, a, m, left, lk, err2);
-        dp(pts, m, b, &right[1..], &mut rk[1..], err2);
-    }
-}
-
-fn area2(p: &[(i32, i32)]) -> i64 {
-    let n = p.len();
-    (0..n)
-        .map(|i| {
-            let (a, b) = (p[i], p[(i + 1) % n]);
-            a.0 as i64 * b.1 as i64 - b.0 as i64 * a.1 as i64
-        })
-        .sum()
-}
-
-/// No two non-adjacent edges touch, and no vertex repeats.
-fn simple(p: &[(i32, i32)]) -> bool {
-    let n = p.len();
-    let q: Vec<(i64, i64)> = p.iter().map(|v| (v.0 as i64, v.1 as i64)).collect();
-    for i in 0..n {
-        for j in i + 1..n {
-            if q[i] == q[j] {
-                return false;
-            }
-        }
-    }
-    for i in 0..n {
-        let (a, b) = (q[i], q[(i + 1) % n]);
-        for j in i + 1..n {
-            if j == i || (j + 1) % n == i || (i + 1) % n == j {
-                continue;
-            }
-            let (c, d) = (q[j], q[(j + 1) % n]);
-            if segments_touch(a, b, c, d) {
-                return false;
-            }
-        }
-    }
-    true
-}
-
-fn segments_touch(a: (i64, i64), b: (i64, i64), c: (i64, i64), d: (i64, i64)) -> bool {
-    let d1 = cross(c, d, a);
-    let d2 = cross(c, d, b);
-    let d3 = cross(a, b, c);
-    let d4 = cross(a, b, d);
-    if ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)) {
-        return true;
-    }
-    let on = |p: (i64, i64), q: (i64, i64), r: (i64, i64)| {
-        r.0 >= p.0.min(q.0) && r.0 <= p.0.max(q.0) && r.1 >= p.1.min(q.1) && r.1 <= p.1.max(q.1)
-    };
-    (d1 == 0 && on(c, d, a))
-        || (d2 == 0 && on(c, d, b))
-        || (d3 == 0 && on(a, b, c))
-        || (d4 == 0 && on(a, b, d))
-}
-
-/// Ear clipping of a simple counter-clockwise polygon: index triples.
-fn triangulate(p: &[(i64, i64)]) -> Vec<[usize; 3]> {
-    let mut idx: Vec<usize> = (0..p.len()).collect();
-    let mut tris = Vec::new();
-    let mut guard = p.len() * p.len() + 8;
-    while idx.len() > 3 && guard > 0 {
-        guard -= 1;
-        let n = idx.len();
-        let mut clipped = false;
+        // Reverse winding from rerecast (`area2 < 0` inside) to Origin's CCW
+        // convention (`(b - a).perp_dot(p - a) >= 0` inside):
+        //   new_v[k]  = old_v[n - 1 - k]
+        //   new_nb[k] = old_nb[(n - 2 - k + n) % n]
+        let mut v_arr = [0u16; MAX_VERTS];
+        let mut nb_arr = [NO_NEIGHBOR; MAX_VERTS];
         for k in 0..n {
-            let (a, b, c) = (idx[(k + n - 1) % n], idx[k], idx[(k + 1) % n]);
-            if cross(p[a], p[b], p[c]) <= 0 {
-                continue;
-            }
-            let blocked = idx.iter().any(|&v| {
-                if v == a || v == b || v == c || p[v] == p[a] || p[v] == p[b] || p[v] == p[c] {
-                    return false;
-                }
-                cross(p[a], p[b], p[v]) >= 0
-                    && cross(p[b], p[c], p[v]) >= 0
-                    && cross(p[c], p[a], p[v]) >= 0
-            });
-            if blocked {
-                continue;
-            }
-            tris.push([a, b, c]);
-            idx.remove(k);
-            clipped = true;
-            break;
-        }
-        if !clipped {
-            // Degenerate: drop the flattest vertex.
-            let n = idx.len();
-            let k = (0..n)
-                .min_by_key(|&k| {
-                    cross(p[idx[(k + n - 1) % n]], p[idx[k]], p[idx[(k + 1) % n]]).abs()
-                })
-                .unwrap_or(0);
-            let (a, b, c) = (idx[(k + n - 1) % n], idx[k], idx[(k + 1) % n]);
-            if cross(p[a], p[b], p[c]) > 0 {
-                tris.push([a, b, c]);
-            }
-            idx.remove(k);
-        }
-    }
-    if idx.len() == 3 && cross(p[idx[0]], p[idx[1]], p[idx[2]]) > 0 {
-        tris.push([idx[0], idx[1], idx[2]]);
-    }
-    tris
-}
-
-/// Merges triangles into convex polygons (collinear vertices allowed),
-/// longest shared edge first, at most [`MAX_VERTS`] vertices each.
-fn merge(p: &[(i64, i64)], tris: Vec<[usize; 3]>) -> Vec<Vec<usize>> {
-    let mut polys: Vec<Vec<usize>> = tris.into_iter().map(|t| t.to_vec()).collect();
-    loop {
-        let mut best: Option<(i64, usize, usize, Vec<usize>)> = None;
-        for i in 0..polys.len() {
-            for j in i + 1..polys.len() {
-                if let Some((len, merged)) = try_merge(p, &polys[i], &polys[j])
-                    && best.as_ref().is_none_or(|b| len > b.0)
+            v_arr[k] = pv[n - 1 - k];
+            let old_edge = (2 * n - 2 - k) % n;
+            let nb = pn[old_edge];
+            nb_arr[k] =
+                if nb == PolygonNavmesh::NO_CONNECTION || (nb & RegionId::BORDER_REGION.bits()) != 0
                 {
-                    best = Some((len, i, j, merged));
+                    NO_NEIGHBOR
+                } else {
+                    nb
+                };
+        }
+        let area = recast_to_origin_area(pmesh.areas[pi]);
+        let region = pmesh.regions[pi].bits();
+
+        // Extract DetailMesh sub-mesh, storing ONLY extra vertices beyond `n`
+        // and remapping polygon vertex indices `< n` via `n - 1 - idx`.
+        let mut dm = DetailMesh::default();
+        if let Some(ref d) = dmesh
+            && let Some(sub) = d.meshes.get(pi)
+        {
+            let vbase = sub.base_vertex_index as usize;
+            let vcnt = sub.vertex_count as usize;
+            let tbase = sub.base_triangle_index as usize;
+            let tcnt = sub.triangle_count as usize;
+            let extra_start = detail_verts.len() as u32;
+            let extra_count = vcnt.saturating_sub(n);
+            if extra_count > 0
+                && let Some(slice) = d.vertices.get(vbase + n..vbase + vcnt)
+            {
+                for v in slice {
+                    // Undo Recast's `+cell_height` debug-lift so detail vertices
+                    // sit in the exact same vertical frame as polygon vertices.
+                    detail_verts.push(Vec3::new(v.x, v.y - ch, v.z));
                 }
             }
-        }
-        match best {
-            Some((_, i, j, merged)) => {
-                polys[i] = merged;
-                polys.remove(j);
+            let tri_start = detail_tris.len() as u32;
+            let remap = |idx: u8| -> u8 {
+                if (idx as usize) < n {
+                    (n - 1 - idx as usize) as u8
+                } else {
+                    idx
+                }
+            };
+            if let Some(tslice) = d.triangles.get(tbase..tbase + tcnt) {
+                for &[a, b, c] in tslice {
+                    detail_tris.push([remap(a), remap(b), remap(c)]);
+                }
             }
-            None => break,
+            dm = DetailMesh {
+                vert_base: extra_start,
+                vert_count: extra_count as u16,
+                tri_base: tri_start,
+                tri_count: (detail_tris.len() as u32 - tri_start) as u16,
+            };
         }
-    }
-    polys
-}
 
-/// Two polygons sharing an edge, merged when the result is convex and small enough.
-fn try_merge(p: &[(i64, i64)], a: &[usize], b: &[usize]) -> Option<(i64, Vec<usize>)> {
-    let (na, nb) = (a.len(), b.len());
-    if na + nb - 2 > MAX_VERTS {
-        return None;
+        polys.push(Poly {
+            verts: v_arr,
+            neighbors: nb_arr,
+            vert_count: n as u8,
+            area,
+            region,
+            first_link: NO_LINK,
+        });
+        detail_meshes.push(dm);
     }
-    for i in 0..na {
-        let (a0, a1) = (a[i], a[(i + 1) % na]);
-        for j in 0..nb {
-            let (b0, b1) = (b[j], b[(j + 1) % nb]);
-            if !(p[a0] == p[b1] && p[a1] == p[b0]) {
-                continue;
-            }
-            let mut merged = Vec::with_capacity(na + nb - 2);
-            for k in 0..na - 1 {
-                merged.push(a[(i + 1 + k) % na]);
-            }
-            for k in 0..nb - 1 {
-                merged.push(b[(j + 1 + k) % nb]);
-            }
-            let m = merged.len();
-            let convex = (0..m).all(|k| {
-                cross(
-                    p[merged[(k + m - 1) % m]],
-                    p[merged[k]],
-                    p[merged[(k + 1) % m]],
-                ) >= 0
-            });
-            if !convex {
-                return None;
-            }
-            let (dx, dz) = (p[a1].0 - p[a0].0, p[a1].1 - p[a0].1);
-            return Some((dx * dx + dz * dz, merged));
-        }
+
+    let (bmin, bmax, bv_tree) = build_bv_tree(&verts, &polys, &detail_meshes, &detail_verts);
+    Tile {
+        verts,
+        polys,
+        detail_meshes,
+        detail_verts,
+        detail_tris,
+        bv_tree,
+        bmin,
+        bmax,
+        links: Vec::new(),
+        layer_lz4: Vec::new(),
     }
-    None
 }

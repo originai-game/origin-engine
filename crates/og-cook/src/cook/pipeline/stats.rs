@@ -518,18 +518,19 @@ fn other_stats(bundle: &Bundle, id: &str, ty: &str) -> Result<Option<(String, Va
             )
         }
         "og.NavMesh" => {
-            let (field, tiles) = bundle.navmesh(id, &bytes()?).map_err(e)?;
+            let (meta, tiles) = bundle.navmesh(id, &bytes()?).map_err(e)?;
             (
                 "navmesh",
                 json!({
                     "tiles": tiles.len(),
                     "polygons": tiles.iter().map(|t| t.polys.len()).sum::<usize>(),
                     "vertices": tiles.iter().map(|t| t.verts.len()).sum::<usize>(),
-                    "cells": [field.width, field.depth],
-                    "spans": field.spans.len(),
-                    "cellSize": milli(field.params.cell_size as f64),
-                    "agentRadius": milli(field.params.agent_radius as f64),
-                    "agentHeight": milli(field.params.agent_height as f64),
+                    "detailTris": tiles.iter().map(|t| t.detail_tris.len()).sum::<usize>(),
+                    "cells": [meta.width, meta.depth],
+                    "layerBytes": tiles.iter().map(|t| t.layer_lz4.len()).sum::<usize>(),
+                    "cellSize": milli(meta.params.cell_size as f64),
+                    "agentRadius": milli(meta.params.agent_radius as f64),
+                    "agentHeight": milli(meta.params.agent_height as f64),
                 }),
             )
         }

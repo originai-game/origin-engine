@@ -73,33 +73,36 @@ fn typed_navigation_bakes_captured_geometry_and_preserves_profiles_and_links() {
                 b.navmesh_profiles("north/navigation", &bytes).unwrap(),
                 ["", "large"]
             );
-            let (field, tiles) = b.navmesh("north/navigation", &bytes).unwrap();
-            let sample = |x: f32| {
-                let column = ((x - field.origin.x) / field.params.cell_size) as i32;
-                let row = ((0.0 - field.origin.z) / field.params.cell_size) as i32;
-                let spans: Vec<_> = field
-                    .column(column, row)
-                    .map(|i| {
-                        field.origin.y + field.spans[i].floor as f32 * field.params.cell_height
-                    })
-                    .collect();
-                assert_eq!(spans.len(), 1, "x={x}: {spans:?}");
-                spans[0]
-            };
-            assert!((sample(0.0) - height).abs() <= 0.25);
-            assert!((sample(-7.0) - height).abs() <= 0.25, "model scale missing");
-            assert!(
-                (sample(11.0) - height).abs() <= 0.25,
-                "model position missing"
-            );
-            assert!((sample(20.0) - 2.0).abs() <= 0.25, "scene geometry missing");
-            assert!((sample(-20.0) - 1.0).abs() <= 0.25, "explicit box missing");
+            let (meta, tiles) = b.navmesh("north/navigation", &bytes).unwrap();
             let areas = b.navmesh_areas("north/navigation", &bytes).unwrap();
             assert_eq!(
                 areas.iter().map(|(_, id)| *id).collect::<Vec<_>>(),
                 [3, 5, 7]
             );
-            let mesh = og_ai::nav::NavMesh::from_tiles_with_areas(field, tiles, areas).unwrap();
+            let mesh = og_ai::nav::NavMesh::from_tiles_with_areas(meta, tiles, areas).unwrap();
+            let sample = |x: f32, expected_y: f32| {
+                let (_, pt) = mesh
+                    .nearest(Vec3::new(x, expected_y, 0.0), Vec3::new(0.5, 2.0, 0.5))
+                    .unwrap_or_else(|| panic!("walkable surface at x={x}"));
+                pt.y
+            };
+            assert!((sample(0.0, height) - height).abs() <= 0.25);
+            assert!(
+                (sample(-7.0, height) - height).abs() <= 0.25,
+                "model scale missing"
+            );
+            assert!(
+                (sample(11.0, height) - height).abs() <= 0.25,
+                "model position missing"
+            );
+            assert!(
+                (sample(20.0, 2.0) - 2.0).abs() <= 0.25,
+                "scene geometry missing"
+            );
+            assert!(
+                (sample(-20.0, 1.0) - 1.0).abs() <= 0.25,
+                "explicit box missing"
+            );
             let (poly, _) = mesh
                 .nearest(Vec3::new(0.0, height, 0.0), Vec3::splat(0.5))
                 .expect("walkable model surface");

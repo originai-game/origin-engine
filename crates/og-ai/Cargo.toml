@@ -8,14 +8,18 @@ rust-version.workspace = true
 description = "Origin Engine navigation and AI: grid A* and jump point search, flow fields, tiled navmeshes, steering and the og.nav agent system; checked native behaviour trees and state machines, perception, blackboards and deterministic snapshot-covered AI."
 
 # Pure Rust over og-core and og-ecs; builds for wasm32-unknown-unknown.
-# `bake` adds the voxeliser (triangles to the walkable heightfield) that
-# og-cook runs at cook time; the runtime and the wasm never build it.
+# Uses `rerecast` (Recast port) for voxelization, watershed regions, contours,
+# convex polygons, and detail meshes; `glam_recast` unifies `scalar-math` onto
+# `rerecast`'s glam 0.33 for Native-vs-WASM bit-identical builds.
 [dependencies]
 og-core = { path = "../og-core" }
 og-ecs = { path = "../og-ecs" }
 # A cooked navmesh decodes into the nav types (`nav::cooked`); the blob
 # schema is og-bundle's.
 og-bundle = { path = "../og-bundle" }
+rerecast = { version = "1.0.0", default-features = false, features = ["libm"] }
+glam_recast = { package = "glam", version = "0.33", default-features = false, features = ["scalar-math", "libm"] }
+lz4_flex = { workspace = true }
 # The state blocks' per-entity forms (`StateBlock::form`) are JSON values.
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }

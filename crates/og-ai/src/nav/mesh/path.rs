@@ -1,7 +1,13 @@
-//! Paths: A* over polygons, the funnel through their shared edges, and
-//! walking the surface (`move_along`).
+//! Paths: synchronous and time-sliced A* over polygons (both intra-tile edges
+//! and cross-tile clipped `ExtLink` portals + off-mesh links), the funnel
+//! through shared portals, and walking the surface (`move_along`).
 
 use super::*;
+use og_core::bytes::{ByteReader, ByteWriter};
+
+/// Default total A* polygon expansions budgeted per tick across all sliced
+/// navmesh queries in `og.nav`.
+pub const NODE_BUDGET_PER_TICK: u32 = 4096;
 
 /// Reusable A* scratch buffers for [`NavMesh::find_path_filtered_with_scratch`],
 /// eliminating per-query `BTreeMap` and `BinaryHeap` allocations via generation stamps.
@@ -48,14 +54,230 @@ impl PathScratch {
 
     #[inline]
     fn idx(&self, r: PolyRef) -> usize {
-        let (t, p) = split_ref(r);
+        let (_, t, p) = split_ref(r);
         self.tile_offsets[t] + p
     }
 }
 
+/// Progress status of a time-sliced A* path query ([`SlicedPathQuery`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlicedStatus {
+    InProgress = 0,
+    Complete = 1,
+    Failed = 2,
+}
+
+impl SlicedStatus {
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => SlicedStatus::Complete,
+            2 => SlicedStatus::Failed,
+            _ => SlicedStatus::InProgress,
+        }
+    }
+}
+
+/// Persistent, deterministic time-sliced A* pathfinding state (Detour
+/// `initSlicedFindPath` / `updateSlicedFindPath` / `finalizeSlicedFindPath`).
+/// Produces bit-identical [`MeshPath`] results to un-sliced A*, and serializes
+/// cleanly into `og.nav` snapshots.
+#[derive(Clone, Debug)]
+pub struct SlicedPathQuery {
+    pub start: Vec3,
+    pub end: Vec3,
+    pub start_ref: PolyRef,
+    pub end_ref: PolyRef,
+    pub start_pt: Vec3,
+    pub end_pt: Vec3,
+    pub filter: Filter,
+    pub mesh_version: u64,
+    pub status: SlicedStatus,
+    pub seq: u32,
+    pub expanded: u32,
+    pub best_dist: f32,
+    pub best_ref: PolyRef,
+    pub found: bool,
+    pub any_via: bool,
+    open: BinaryHeap<Reverse<(u32, u32, PolyRef)>>,
+    g_cost: BTreeMap<PolyRef, f32>,
+    parent: BTreeMap<PolyRef, PolyRef>,
+    entry_pos: BTreeMap<PolyRef, Vec3>,
+    closed: BTreeSet<PolyRef>,
+    via: BTreeMap<PolyRef, (u32, bool)>,
+}
+
+impl SlicedPathQuery {
+    /// Serializes this sliced query deterministically into `w` (sorted heap).
+    pub(crate) fn write(&self, w: &mut ByteWriter<'_>) {
+        w.vec3(self.start);
+        w.vec3(self.end);
+        w.u64(self.start_ref);
+        w.u64(self.end_ref);
+        w.vec3(self.start_pt);
+        w.vec3(self.end_pt);
+        w.u32(self.filter.costs.len() as u32);
+        for &c in &self.filter.costs {
+            w.f32(c);
+        }
+        w.u64(self.filter.excluded);
+        w.u64(self.mesh_version);
+        w.u8(self.status as u8);
+        w.u32(self.seq);
+        w.u32(self.expanded);
+        w.f32(self.best_dist);
+        w.u64(self.best_ref);
+        w.u8(u8::from(self.found) | (u8::from(self.any_via) << 1));
+        let mut open_sorted: Vec<(u32, u32, PolyRef)> = self.open.iter().map(|r| r.0).collect();
+        open_sorted.sort_unstable();
+        w.u32(open_sorted.len() as u32);
+        for (f, seq, r) in open_sorted {
+            w.u32(f);
+            w.u32(seq);
+            w.u64(r);
+        }
+        w.u32(self.g_cost.len() as u32);
+        for (&r, &g) in &self.g_cost {
+            w.u64(r);
+            w.f32(g);
+        }
+        w.u32(self.parent.len() as u32);
+        for (&r, &p) in &self.parent {
+            w.u64(r);
+            w.u64(p);
+        }
+        w.u32(self.entry_pos.len() as u32);
+        for (&r, &pos) in &self.entry_pos {
+            w.u64(r);
+            w.vec3(pos);
+        }
+        w.u32(self.closed.len() as u32);
+        for &r in &self.closed {
+            w.u64(r);
+        }
+        w.u32(self.via.len() as u32);
+        for (&r, &(id, rev)) in &self.via {
+            w.u64(r);
+            w.u32(id);
+            w.u8(u8::from(rev));
+        }
+    }
+
+    /// Reads a serialized sliced query from `r`.
+    pub(crate) fn read(r: &mut ByteReader<'_>) -> og_core::Result<Self> {
+        let start = r.vec3()?;
+        let end = r.vec3()?;
+        let start_ref = r.u64()?;
+        let end_ref = r.u64()?;
+        let start_pt = r.vec3()?;
+        let end_pt = r.vec3()?;
+        let n_costs = r.u32()? as usize;
+        let mut costs = Vec::with_capacity(n_costs.min(256));
+        for _ in 0..n_costs {
+            costs.push(r.f32()?);
+        }
+        let excluded = r.u64()?;
+        let mesh_version = r.u64()?;
+        let status = SlicedStatus::from_u8(r.take(1)?[0]);
+        let seq = r.u32()?;
+        let expanded = r.u32()?;
+        let best_dist = r.f32()?;
+        let best_ref = r.u64()?;
+        let flags = r.take(1)?[0];
+        let found = flags & 1 != 0;
+        let any_via = flags & 2 != 0;
+        let n_open = r.u32()? as usize;
+        let mut open = BinaryHeap::with_capacity(n_open.min(4096));
+        for _ in 0..n_open {
+            open.push(Reverse((r.u32()?, r.u32()?, r.u64()?)));
+        }
+        let mut g_cost = BTreeMap::new();
+        for _ in 0..r.u32()? {
+            g_cost.insert(r.u64()?, r.f32()?);
+        }
+        let mut parent = BTreeMap::new();
+        for _ in 0..r.u32()? {
+            parent.insert(r.u64()?, r.u64()?);
+        }
+        let mut entry_pos = BTreeMap::new();
+        for _ in 0..r.u32()? {
+            entry_pos.insert(r.u64()?, r.vec3()?);
+        }
+        let mut closed = BTreeSet::new();
+        for _ in 0..r.u32()? {
+            closed.insert(r.u64()?);
+        }
+        let mut via = BTreeMap::new();
+        for _ in 0..r.u32()? {
+            let pr = r.u64()?;
+            let id = r.u32()?;
+            let rev = r.take(1)?[0] != 0;
+            via.insert(pr, (id, rev));
+        }
+        Ok(Self {
+            start,
+            end,
+            start_ref,
+            end_ref,
+            start_pt,
+            end_pt,
+            filter: Filter { costs, excluded },
+            mesh_version,
+            status,
+            seq,
+            expanded,
+            best_dist,
+            best_ref,
+            found,
+            any_via,
+            open,
+            g_cost,
+            parent,
+            entry_pos,
+            closed,
+            via,
+        })
+    }
+}
+
+#[inline]
+fn f_key(x: f32) -> u32 {
+    x.max(0.0).to_bits()
+}
+
 impl NavMesh {
+    /// Iterates every polygon neighbour of `cur` in canonical order:
+    /// 1. Intra-tile edges `0..poly.vert_count` (passing the full edge midpoint)
+    /// 2. Cross-tile `ExtLink` chain (passing the clipped portal midpoint)
+    fn for_each_poly_neighbor(&self, cur: PolyRef, mut f: impl FnMut(PolyRef, Vec3)) {
+        let Some((tile, poly)) = self.poly(cur) else {
+            return;
+        };
+        let (_, ti, _) = split_ref(cur);
+        let n = poly.vert_count as usize;
+        for e in 0..n {
+            let nb = poly.neighbors[e];
+            if nb != NO_NEIGHBOR {
+                let a = tile.verts[poly.verts[e] as usize];
+                let b = tile.verts[poly.verts[(e + 1) % n] as usize];
+                f(self.poly_ref(ti, nb as usize), (a + b) * 0.5);
+            }
+        }
+        let mut lidx = poly.first_link;
+        while lidx != NO_LINK {
+            let l = tile.links[lidx as usize];
+            let e = l.edge as usize;
+            let a = tile.verts[poly.verts[e] as usize];
+            let b = tile.verts[poly.verts[(e + 1) % n] as usize];
+            let s0 = l.bmin as f32 / 255.0;
+            let s1 = l.bmax as f32 / 255.0;
+            let mid = a.lerp(b, 0.5 * (s0 + s1));
+            f(l.target, mid);
+            lidx = l.next;
+        }
+    }
+
     /// The shortest polygon corridor from `start` to `end` (A* over
-    /// polygons through edge midpoints), then the funnel's corners.
+    /// polygons through portal midpoints), then the funnel's corners.
     /// `extent` is the search box for the end points' polygons.
     pub fn find_path(&self, start: Vec3, end: Vec3, extent: Vec3) -> Option<MeshPath> {
         self.find_path_filtered(start, end, extent, &Filter::default())
@@ -88,9 +310,6 @@ impl NavMesh {
         let (eref, ept) = self.nearest(end, extent)?;
         scratch.prepare(self);
         let epoch = scratch.epoch;
-        let key = |x: f32| x.max(0.0).to_bits();
-        // The heuristic at the cheapest area's cost, so it never overestimates
-        // (1 without a filter: the distance itself).
         let least = filter.least();
         let area_of = |r: PolyRef| self.poly(r).map_or(0, |(_, p)| p.area);
         let si = scratch.idx(sref);
@@ -100,11 +319,10 @@ impl NavMesh {
         scratch.entry_pos[si] = spt;
         scratch
             .open
-            .push(Reverse((key(spt.distance(ept) * least), 0, sref)));
+            .push(Reverse((f_key(spt.distance(ept) * least), 0, sref)));
         let mut seq = 0u32;
         let mut expanded = 0u32;
         let mut best_end = (spt.distance(ept), sref);
-        // Polygons last reached across a link: (link, reversed).
         let links = !self.link_from.is_empty();
         let mut any_via = false;
         let mut found = false;
@@ -125,22 +343,22 @@ impl NavMesh {
             if h < best_end.0 {
                 best_end = (h, cur);
             }
-            let (_, poly) = self.poly(cur).expect("a live polygon");
+            let Some((_, poly)) = self.poly(cur) else {
+                continue;
+            };
             let here = filter.cost(poly.area);
-            for (e, &nb) in poly.links.iter().enumerate() {
-                if nb == NONE {
-                    continue;
-                }
+            self.for_each_poly_neighbor(cur, |nb, mid| {
+                let Some((_, np)) = self.poly(nb) else {
+                    return;
+                };
                 let ni = scratch.idx(nb);
                 if scratch.closed_stamp[ni] == epoch {
-                    continue;
+                    return;
                 }
-                let there = area_of(nb);
+                let there = np.area;
                 if filter.excludes(there) {
-                    continue;
+                    return;
                 }
-                let (a, b) = self.edge(cur, e);
-                let mid = (a + b) * 0.5;
                 let ng = gc
                     + pos.distance(mid) * here
                     + if nb == eref {
@@ -159,14 +377,17 @@ impl NavMesh {
                     seq += 1;
                     scratch
                         .open
-                        .push(Reverse((key(ng + mid.distance(ept) * least), seq, nb)));
+                        .push(Reverse((f_key(ng + mid.distance(ept) * least), seq, nb)));
                 }
-            }
+            });
             if links && let Some(out) = self.link_from.get(&cur) {
                 for &(id, reverse) in out {
                     let l = &self.links[&id];
                     let (s, e) = self.link_ends[&id];
                     let nb = if reverse { s } else { e };
+                    if self.poly(nb).is_none() {
+                        continue;
+                    }
                     let there = area_of(nb);
                     if !l.open || nb == cur || filter.excludes(there) {
                         continue;
@@ -199,7 +420,7 @@ impl NavMesh {
                         seq += 1;
                         scratch
                             .open
-                            .push(Reverse((key(ng + b.distance(ept) * least), seq, nb)));
+                            .push(Reverse((f_key(ng + b.distance(ept) * least), seq, nb)));
                     }
                 }
             }
@@ -220,12 +441,12 @@ impl NavMesh {
             ept
         } else {
             let (tile, poly) = self.poly(last).expect("a live polygon");
-            Self::closest_on(tile, poly, ept)
+            let (_, _, pi) = split_ref(last);
+            Self::closest_on_idx(tile, pi, poly, ept)
         };
         let (points, crossed) = if !any_via {
             (self.funnel(&polys, spt, goal), Vec::new())
         } else {
-            // A stretch of surface per link, funnelled on its own.
             let mut points = Vec::new();
             let mut crossed = Vec::new();
             let (mut first, mut from) = (0usize, spt);
@@ -261,23 +482,263 @@ impl NavMesh {
         })
     }
 
-    /// The portal (left, right) from polygon `a` into its neighbour `b`.
-    fn portal(&self, a: PolyRef, b: PolyRef) -> Option<(Vec3, Vec3)> {
-        let (_, poly) = self.poly(a)?;
-        let n = poly.links.len();
-        // The run of edges into `b` (one run: the polygon is convex), from
-        // its first edge's start to its last edge's end.
-        let first = (0..n)
-            .find(|&e| poly.links[e] == b && poly.links[(e + n - 1) % n] != b)
-            .or_else(|| poly.links.iter().position(|&l| l == b))?;
-        let mut last = first;
-        while poly.links[(last + 1) % n] == b && (last + 1) % n != first {
-            last = (last + 1) % n;
+    // ── Time-sliced A* (Detour sliced findPath) ──────────────────────────
+
+    /// Initialises a time-sliced A* query across ticks.
+    pub fn init_sliced_find_path(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        extent: Vec3,
+        filter: Filter,
+    ) -> Option<SlicedPathQuery> {
+        let (sref, spt) = self.nearest(start, extent)?;
+        let (eref, ept) = self.nearest(end, extent)?;
+        let least = filter.least();
+        let mut open = BinaryHeap::new();
+        open.push(Reverse((f_key(spt.distance(ept) * least), 0, sref)));
+        let mut g_cost = BTreeMap::new();
+        g_cost.insert(sref, 0.0);
+        let mut parent = BTreeMap::new();
+        parent.insert(sref, NONE);
+        let mut entry_pos = BTreeMap::new();
+        entry_pos.insert(sref, spt);
+        Some(SlicedPathQuery {
+            start,
+            end,
+            start_ref: sref,
+            end_ref: eref,
+            start_pt: spt,
+            end_pt: ept,
+            filter,
+            mesh_version: self.version,
+            status: SlicedStatus::InProgress,
+            seq: 0,
+            expanded: 0,
+            best_dist: spt.distance(ept),
+            best_ref: sref,
+            found: false,
+            any_via: false,
+            open,
+            g_cost,
+            parent,
+            entry_pos,
+            closed: BTreeSet::new(),
+            via: BTreeMap::new(),
+        })
+    }
+
+    /// Advances a time-sliced A* query by at most `max_iters` polygon expansions.
+    /// Fails safely if the navmesh version changed since initialisation.
+    pub fn update_sliced_find_path(
+        &self,
+        q: &mut SlicedPathQuery,
+        max_iters: u32,
+    ) -> SlicedStatus {
+        if q.status != SlicedStatus::InProgress {
+            return q.status;
         }
-        let (p, _) = self.edge(a, first);
-        let (_, q) = self.edge(a, last);
-        // Counter-clockwise polygons: walking out through p → q, q is on the left.
-        Some((q, p))
+        if q.mesh_version != self.version {
+            q.status = SlicedStatus::Failed;
+            return q.status;
+        }
+        let least = q.filter.least();
+        let ept = q.end_pt;
+        let eref = q.end_ref;
+        let links = !self.link_from.is_empty();
+        let mut iters = 0u32;
+        while iters < max_iters {
+            let Some(Reverse((_, _, cur))) = q.open.pop() else {
+                q.status = SlicedStatus::Complete;
+                return q.status;
+            };
+            if q.closed.contains(&cur) {
+                continue;
+            }
+            q.closed.insert(cur);
+            q.expanded += 1;
+            iters += 1;
+            if cur == eref {
+                q.found = true;
+                q.status = SlicedStatus::Complete;
+                return q.status;
+            }
+            let gc = q.g_cost[&cur];
+            let pos = q.entry_pos[&cur];
+            let h = pos.distance(ept);
+            if h < q.best_dist {
+                q.best_dist = h;
+                q.best_ref = cur;
+            }
+            let Some((_, poly)) = self.poly(cur) else {
+                continue;
+            };
+            let here = q.filter.cost(poly.area);
+            self.for_each_poly_neighbor(cur, |nb, mid| {
+                let Some((_, np)) = self.poly(nb) else {
+                    return;
+                };
+                if q.closed.contains(&nb) {
+                    return;
+                }
+                let there = np.area;
+                if q.filter.excludes(there) {
+                    return;
+                }
+                let ng = gc
+                    + pos.distance(mid) * here
+                    + if nb == eref {
+                        mid.distance(ept) * q.filter.cost(there)
+                    } else {
+                        0.0
+                    };
+                if q.g_cost.get(&nb).is_none_or(|&old| ng < old) {
+                    q.g_cost.insert(nb, ng);
+                    q.parent.insert(nb, cur);
+                    q.entry_pos.insert(nb, mid);
+                    if links {
+                        q.via.remove(&nb);
+                    }
+                    q.seq += 1;
+                    q.open
+                        .push(Reverse((f_key(ng + mid.distance(ept) * least), q.seq, nb)));
+                }
+            });
+            if links && let Some(out) = self.link_from.get(&cur) {
+                for &(id, reverse) in out {
+                    let l = &self.links[&id];
+                    let (s, e) = self.link_ends[&id];
+                    let nb = if reverse { s } else { e };
+                    let Some((_, np)) = self.poly(nb) else {
+                        continue;
+                    };
+                    let there = np.area;
+                    if !l.open || nb == cur || q.filter.excludes(there) || q.closed.contains(&nb) {
+                        continue;
+                    }
+                    let (a, b) = if reverse {
+                        (l.end, l.start)
+                    } else {
+                        (l.start, l.end)
+                    };
+                    let ng = gc
+                        + pos.distance(a) * here
+                        + l.path_cost()
+                        + if nb == eref {
+                            b.distance(ept) * q.filter.cost(there)
+                        } else {
+                            0.0
+                        };
+                    if q.g_cost.get(&nb).is_none_or(|&old| ng < old) {
+                        q.g_cost.insert(nb, ng);
+                        q.parent.insert(nb, cur);
+                        q.entry_pos.insert(nb, b);
+                        q.via.insert(nb, (id, reverse));
+                        q.any_via = true;
+                        q.seq += 1;
+                        q.open
+                            .push(Reverse((f_key(ng + b.distance(ept) * least), q.seq, nb)));
+                    }
+                }
+            }
+        }
+        if q.open.is_empty() {
+            q.status = SlicedStatus::Complete;
+        }
+        q.status
+    }
+
+    /// Finalises a completed [`SlicedPathQuery`] into its funnelled [`MeshPath`].
+    pub fn finalize_sliced_find_path(&self, q: &SlicedPathQuery) -> Option<MeshPath> {
+        if q.status != SlicedStatus::Complete || q.mesh_version != self.version {
+            return None;
+        }
+        let last = if q.found { q.end_ref } else { q.best_ref };
+        let mut polys = vec![last];
+        let mut at = last;
+        while let Some(&p) = q.parent.get(&at) {
+            if p == NONE {
+                break;
+            }
+            at = p;
+            polys.push(at);
+        }
+        polys.reverse();
+        let goal = if q.found {
+            q.end_pt
+        } else {
+            let (tile, poly) = self.poly(last)?;
+            let (_, _, pi) = split_ref(last);
+            Self::closest_on_idx(tile, pi, poly, q.end_pt)
+        };
+        let (points, crossed) = if !q.any_via {
+            (self.funnel(&polys, q.start_pt, goal), Vec::new())
+        } else {
+            let mut points = Vec::new();
+            let mut crossed = Vec::new();
+            let (mut first, mut from) = (0usize, q.start_pt);
+            for i in 1..polys.len() {
+                let Some(&(id, reverse)) = q.via.get(&polys[i]) else {
+                    continue;
+                };
+                let l = &self.links[&id];
+                let (a, b) = if reverse {
+                    (l.end, l.start)
+                } else {
+                    (l.start, l.end)
+                };
+                points.extend(self.funnel(&polys[first..i], from, a));
+                crossed.push(PathLink {
+                    corner: points.len() as u32 - 1,
+                    link: id,
+                    reverse,
+                });
+                (first, from) = (i, b);
+            }
+            points.extend(self.funnel(&polys[first..], from, goal));
+            (points, crossed)
+        };
+        Some(MeshPath {
+            points,
+            links: crossed,
+            polys,
+            expanded: q.expanded,
+            complete: q.found,
+        })
+    }
+
+    /// The portal `(left, right)` from polygon `a` into its neighbour `b`,
+    /// clipping cross-tile T-junction portals via [`ExtLink::bmin`]/[`ExtLink::bmax`].
+    fn portal(&self, a: PolyRef, b: PolyRef) -> Option<(Vec3, Vec3)> {
+        let (tile, poly) = self.poly(a)?;
+        let (_, ta, _) = split_ref(a);
+        let (_, tb, pb) = split_ref(b);
+        let n = poly.vert_count as usize;
+        if ta == tb {
+            // Intra-tile neighbour: edge run (convex polygon => single edge).
+            let e = (0..n).find(|&i| poly.neighbors[i] == pb as u16)?;
+            let p = tile.verts[poly.verts[e] as usize];
+            let q = tile.verts[poly.verts[(e + 1) % n] as usize];
+            // Counter-clockwise polygons: walking out through p -> q, q is on the left.
+            return Some((q, p));
+        }
+        // Cross-tile neighbour via ExtLink (supports T-junction clipped portals).
+        let mut cur = poly.first_link;
+        while cur != NO_LINK {
+            let l = tile.links[cur as usize];
+            if l.target == b {
+                let e = l.edge as usize;
+                let p = tile.verts[poly.verts[e] as usize];
+                let q = tile.verts[poly.verts[(e + 1) % n] as usize];
+                let s0 = l.bmin as f32 / 255.0;
+                let s1 = l.bmax as f32 / 255.0;
+                let cp = p.lerp(q, s0);
+                let cq = p.lerp(q, s1);
+                return Some((cq, cp));
+            }
+            cur = l.next;
+        }
+        None
     }
 
     /// The simple stupid funnel algorithm over the corridor's portals.
@@ -347,27 +808,27 @@ impl NavMesh {
     }
 
     /// Moves from `start` (on polygon `from`) towards `end` along the
-    /// surface: across linked edges into neighbours, sliding along walls.
-    /// The polygon reached and the point, on its surface.
+    /// surface: across linked edges (intra-tile and cross-tile `ExtLink`) into
+    /// neighbours, sliding along walls. The polygon reached and the point, on
+    /// its `DetailMesh` surface.
     pub fn move_along(&self, from: PolyRef, start: Vec3, end: Vec3) -> (PolyRef, Vec3) {
         let mut cur = from;
         let mut a = Self::xz(start);
         let mut b = Self::xz(end);
         let mut slid = false;
+        let mut prev = NONE;
         for _ in 0..24 {
             let Some((tile, poly)) = self.poly(cur) else {
                 break;
             };
+            let (_, ti, pi) = split_ref(cur);
             if Self::inside(tile, poly, b) {
-                let y = Self::height_at(tile, poly, b);
+                let y = Self::height_at_idx(tile, pi, poly, b);
                 return (cur, Vec3::new(b.x, y, b.y));
             }
-            // The edge the segment leaves through first.
-            let n = poly.verts.len();
+            let n = poly.vert_count as usize;
             let d = b - a;
-            // Ranked by: the hit lies on the edge (collinear edges share a
-            // line, only one holds the point), then the smallest t.
-            let mut exit: Option<(bool, f32, usize)> = None;
+            let mut exit: Option<(bool, f32, f32, usize)> = None;
             for e in 0..n {
                 let p = Self::xz(tile.verts[poly.verts[e] as usize]);
                 let q = Self::xz(tile.verts[poly.verts[(e + 1) % n] as usize]);
@@ -393,23 +854,23 @@ impl NavMesh {
                 let on = (-1e-4..=1.0 + 1e-4).contains(&s);
                 let better = match exit {
                     None => true,
-                    Some((bon, bt, _)) => (on && !bon) || (on == bon && t < bt),
+                    Some((bon, bt, _, _)) => (on && !bon) || (on == bon && t < bt),
                 };
                 if better {
-                    exit = Some((on, t, e));
+                    exit = Some((on, t, s, e));
                 }
             }
-            let exit = exit.map(|(_, t, e)| (t, e));
-            let Some((t, e)) = exit else { break };
+            let Some((_, t, s, e)) = exit else { break };
             let hit = a + d * t;
-            let link = poly.links[e];
-            if link != NONE {
+            let link = self.edge_target(ti, tile, poly, e, s);
+            if link != NONE && link != prev {
+                prev = cur;
                 cur = link;
                 a = hit;
                 continue;
             }
             if slid {
-                let y = Self::height_at(tile, poly, hit);
+                let y = Self::height_at_idx(tile, pi, poly, hit);
                 return (cur, Vec3::new(hit.x, y, hit.y));
             }
             // A wall: keep the motion along it.
@@ -421,10 +882,14 @@ impl NavMesh {
             let inward = Vec2::new(-along.y, along.x) * 1e-4;
             a = hit + inward;
             b = hit + along * rest + inward;
+            prev = NONE;
             slid = true;
         }
-        let (tile, poly) = self.poly(cur).expect("a live polygon");
-        let c = Self::closest_on(tile, poly, Vec3::new(a.x, start.y, a.y));
+        let Some((tile, poly)) = self.poly(cur) else {
+            return (from, start);
+        };
+        let (_, _, pi) = split_ref(cur);
+        let c = Self::closest_on_idx(tile, pi, poly, Vec3::new(a.x, start.y, a.y));
         (cur, c)
     }
 }

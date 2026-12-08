@@ -152,6 +152,8 @@ opt-level = 3
 opt-level = 3
 [profile.wasm.package.og-ai]
 opt-level = 3
+[profile.wasm.package.rerecast]
+opt-level = "s"
 [profile.wasm.package.naga-types]
 opt-level = "z"
 [profile.wasm.package.harfrust]
@@ -191,6 +193,8 @@ opt-level = 3
 [profile.dev.package.meshopt]
 opt-level = 3
 [profile.dev.package.lz4_flex]
+opt-level = 3
+[profile.dev.package.rerecast]
 opt-level = 3
 # The Opus codec: the cook encodes every Opus sound and the mixer decodes
 # its blocks as voices reach them; at -O0 a packet costs about 20 times
