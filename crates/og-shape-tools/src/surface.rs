@@ -6,9 +6,9 @@
 
 use std::collections::BTreeMap;
 
+use og_core::math::crease::{crease_cos, crease_groups};
 use og_shape::math::{DVec2, DVec3};
 use og_shape::mesh::Solid;
-use og_core::math::crease::{crease_cos, crease_groups};
 
 /// The angle in radians past which two faces of one surface no longer
 /// shade as one: three.js `toCreasedNormals`' default (π/3). A cut, a

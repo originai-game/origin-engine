@@ -32,10 +32,10 @@ use core::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt;
 
+use og_core::math::double;
 use og_shape::math::predicates::orient2d;
 use og_shape::math::{DVec2, DVec3};
 use og_shape::mesh::{Solid, edge_key};
-use og_core::math::double;
 
 use crate::intersect::tris_overlap_2d;
 

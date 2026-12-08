@@ -3,7 +3,13 @@
 use super::*;
 
 /// A fill triangle: corners, surface, names, UVs.
-pub(crate) type Fill = ([u32; 3], u32, og_shape::mesh::Tags, [DVec2; 3], CornerColors);
+pub(crate) type Fill = (
+    [u32; 3],
+    u32,
+    og_shape::mesh::Tags,
+    [DVec2; 3],
+    CornerColors,
+);
 
 /// What [`close_holes`] did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -290,12 +290,7 @@ impl History {
 
     /// Restarts at source frame `i`: BACK frames behind (silence before
     /// the sound), then on.
-    fn restart(
-        &mut self,
-        reader: &mut Reader,
-        mut rt_decode: Option<&mut RtDecodeTx<'_>>,
-        i: u64,
-    ) {
+    fn restart(&mut self, reader: &mut Reader, mut rt_decode: Option<&mut RtDecodeTx<'_>>, i: u64) {
         self.vi = BACK + HISTORY as u64;
         self.i = i;
         self.end = self.vi - BACK;

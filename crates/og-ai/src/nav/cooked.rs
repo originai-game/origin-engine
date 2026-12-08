@@ -107,10 +107,15 @@ impl BundleNav for Bundle {
                 .get(t.bv_first as usize..(t.bv_first + t.bv_count) as usize)
                 .ok_or_else(|| invalid(&blob, "a tile's bv_nodes are out of range"))?;
             let dvs = all_detail_verts
-                .get(t.detail_vert_first as usize..(t.detail_vert_first + t.detail_vert_count) as usize)
+                .get(
+                    t.detail_vert_first as usize
+                        ..(t.detail_vert_first + t.detail_vert_count) as usize,
+                )
                 .ok_or_else(|| invalid(&blob, "a tile's detail_verts are out of range"))?;
             let dts = all_detail_tris
-                .get(t.detail_tri_first as usize..(t.detail_tri_first + t.detail_tri_count) as usize)
+                .get(
+                    t.detail_tri_first as usize..(t.detail_tri_first + t.detail_tri_count) as usize,
+                )
                 .ok_or_else(|| invalid(&blob, "a tile's detail_tris are out of range"))?;
             let layer_lz4 = layers_bytes
                 .get(t.layer_offset as usize..(t.layer_offset + t.layer_len) as usize)

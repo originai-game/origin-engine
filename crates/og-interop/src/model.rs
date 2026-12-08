@@ -190,7 +190,8 @@ pub fn pack(
             og_shape_tools::AtlasError::NoUvs.to_string(),
         ));
     }
-    let atlas = og_shape_tools::repack(&mut solids, d).map_err(|e| ModelError::Atlas(e.to_string()))?;
+    let atlas =
+        og_shape_tools::repack(&mut solids, d).map_err(|e| ModelError::Atlas(e.to_string()))?;
     // Materials alike (names aside) take the first one's name.
     let bare = |m: &Material| Material {
         name: String::new(),

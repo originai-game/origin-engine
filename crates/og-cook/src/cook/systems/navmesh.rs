@@ -670,7 +670,8 @@ pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
         };
         let baked_grid = og_ai::nav::bake::bake(&tris, &params, bounds).map_err(CookError)?;
         let mut own = Vec::new();
-        let (w, polys, tiles) = navmesh_blob(&baked_grid, &params, &areas, &links, stamp, &mut own)?;
+        let (w, polys, tiles) =
+            navmesh_blob(&baked_grid, &params, &areas, &links, stamp, &mut own)?;
         baked.push((*name, baked_grid.meta, w, polys, tiles, own));
     }
     let (_, meta, mut w, polys, tiles, own) = baked.remove(0);

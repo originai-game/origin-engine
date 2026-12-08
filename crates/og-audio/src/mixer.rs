@@ -376,7 +376,9 @@ impl Voice {
         } else {
             for (x, &(i, frac)) in input.iter_mut().zip(at) {
                 let (al, ar) = self.reader.frame(i, rt_decode.as_deref_mut());
-                let (bl, br) = self.reader.frame(self.next_index(i), rt_decode.as_deref_mut());
+                let (bl, br) = self
+                    .reader
+                    .frame(self.next_index(i), rt_decode.as_deref_mut());
                 *x = (al + (bl - al) * frac, ar + (br - ar) * frac);
             }
         }
@@ -731,12 +733,7 @@ impl Mixer {
 
     /// A strict RT-safe mixer bound to lock-free [`AudioRtEndpoints`]:
     /// `pump_rt` + `render` perform **0 blocking locks** and **0 heap allocations**.
-    pub fn for_rt(
-        link: &AudioLink,
-        sample_rate: u32,
-        clock: Clock,
-        rt: AudioRtEndpoints,
-    ) -> Mixer {
+    pub fn for_rt(link: &AudioLink, sample_rate: u32, clock: Clock, rt: AudioRtEndpoints) -> Mixer {
         let mut m = Self::for_link(link, sample_rate, clock);
         m.atomic_stats = Some(rt.telemetry.stats.clone());
         m.rt = Some(rt);

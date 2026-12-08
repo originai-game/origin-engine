@@ -621,8 +621,9 @@ fn tiled_data(l: &Value, name: &str) -> Result<Vec<u32>, String> {
             })
             .collect(),
         Some(Value::String(s)) if st(l, "encoding") == "base64" => {
-            let b = og_core::base64::decode(s)
-                .ok_or_else(|| "the layer's base64 data has a character outside base64".to_string())?;
+            let b = og_core::base64::decode(s).ok_or_else(|| {
+                "the layer's base64 data has a character outside base64".to_string()
+            })?;
             if b.len() % 4 != 0 {
                 return Err(format!(
                     "layer '{name}': base64 data is not whole u32 cells"

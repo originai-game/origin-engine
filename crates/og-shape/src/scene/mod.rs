@@ -10,9 +10,9 @@ pub mod surface;
 pub mod uv;
 
 pub use export::{
-    Checked, Clip, ClipKey, ColorSpace, ExportError, Joint, JointKind, MAP_KINDS, METRES,
-    Material, Metres, Mimic, Part, Placement, Rigid, Scene, check, check_joints, meshes, motions,
-    posed, y_up,
+    Checked, Clip, ClipKey, ColorSpace, ExportError, Joint, JointKind, MAP_KINDS, METRES, Material,
+    Metres, Mimic, Part, Placement, Rigid, Scene, check, check_joints, meshes, motions, posed,
+    y_up,
 };
 pub use image::{ImageInfo, Texture};
 pub use interference::{Interfering, interference};

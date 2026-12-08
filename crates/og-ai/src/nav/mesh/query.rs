@@ -369,9 +369,9 @@ impl NavMesh {
                                 {
                                     let score = d.length_squared();
                                     let r = poly_ref_with_salt(salt, t, pi);
-                                    if best
-                                        .is_none_or(|(bs, br, _)| score < bs || (score == bs && r < br))
-                                    {
+                                    if best.is_none_or(|(bs, br, _)| {
+                                        score < bs || (score == bs && r < br)
+                                    }) {
                                         best = Some((score, r, c));
                                     }
                                 }

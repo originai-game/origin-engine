@@ -34,9 +34,6 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use og_shape::edit::displace::{corner, craters, gradient, unit as hash_unit};
-use og_shape::math::{DVec2, DVec3};
-use og_shape::mesh::Solid;
 use crate::bake::{BakedMap, data_byte, dilate, dilation, frame_at, rasterize, srgb_byte};
 use crate::export::{ColorSpace, Material, Scene};
 use crate::image::{Codec, Texture};
@@ -44,6 +41,9 @@ use crate::preview::Image;
 use crate::sampler::{linear_table, to_linear};
 use crate::surface::{CornerFrame, corner_frames};
 use crate::{Atlas, Unwrap};
+use og_shape::edit::displace::{corner, craters, gradient, unit as hash_unit};
+use og_shape::math::{DVec2, DVec3};
+use og_shape::mesh::Solid;
 
 pub use og_shape::scene::{Layer, Pattern, Surface};
 

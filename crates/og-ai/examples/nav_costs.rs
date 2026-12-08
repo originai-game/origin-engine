@@ -200,7 +200,10 @@ fn main() {
     let hf = bake(&tris, &params, None).unwrap();
     out.num("navmesh64.bake.ms", ms(t));
     out.num("navmesh64.bake.triangles", tris.len() as f64);
-    out.num("navmesh64.bake.columns", (hf.meta.width * hf.meta.depth) as f64);
+    out.num(
+        "navmesh64.bake.columns",
+        (hf.meta.width * hf.meta.depth) as f64,
+    );
     let t = Instant::now();
     let mesh = NavMesh::build(hf);
     out.num("navmesh64.build.ms", ms(t));

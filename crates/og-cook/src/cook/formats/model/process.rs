@@ -2,7 +2,9 @@
 //! topology edits) and `og-conform` (skinned + static normalization).
 //! The file owns the choices; processing never guesses a budget or a rig.
 use crate::cook::source_schemas::world::model::process as input;
-use og_shape_tools::{self as tools, Atlas, Bake, BakeSource, Decimate, Part, Repair, Scene, Unwrap};
+use og_shape_tools::{
+    self as tools, Atlas, Bake, BakeSource, Decimate, Part, Repair, Scene, Unwrap,
+};
 use std::{cell::RefCell, path::Path};
 
 pub(crate) mod projection;

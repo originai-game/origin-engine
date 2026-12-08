@@ -33,10 +33,10 @@
 
 use core::fmt;
 
+use og_core::math::double;
 use og_shape::math::{DVec3, Frame};
 use og_shape::mesh::skin::Mat4;
 use og_shape::mesh::{Bone, Skin, Solid, edge_key};
-use og_core::math::double;
 use std::collections::BTreeMap;
 
 use crate::import::Affine;

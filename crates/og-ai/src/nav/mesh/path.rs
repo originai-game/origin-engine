@@ -530,11 +530,7 @@ impl NavMesh {
 
     /// Advances a time-sliced A* query by at most `max_iters` polygon expansions.
     /// Fails safely if the navmesh version changed since initialisation.
-    pub fn update_sliced_find_path(
-        &self,
-        q: &mut SlicedPathQuery,
-        max_iters: u32,
-    ) -> SlicedStatus {
+    pub fn update_sliced_find_path(&self, q: &mut SlicedPathQuery, max_iters: u32) -> SlicedStatus {
         if q.status != SlicedStatus::InProgress {
             return q.status;
         }

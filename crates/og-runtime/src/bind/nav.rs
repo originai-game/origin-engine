@@ -11,8 +11,7 @@ use crate::host::wire::{
 };
 use og_ai::nav::cooked::BundleNav;
 use og_ai::nav::{
-    Algorithm, Filter, FlowField, Grid, Nav, NavMesh, NavParams, Obstacle, Plane,
-    Scratch, Shape,
+    Algorithm, Filter, FlowField, Grid, Nav, NavMesh, NavParams, Obstacle, Plane, Scratch, Shape,
 };
 use og_core::glam::{Vec2, Vec3};
 use og_ecs::{Entity, World};
