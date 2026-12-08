@@ -503,9 +503,41 @@ impl Tree {
                 let [il, it, ir, ib] = sb.inset;
                 let inner_w = (sb.w - il - ir).max(0.0);
                 let inner_h = (sb.h - it - ib).max(0.0);
+                // Keep focused items clear of sticky headers and give a small
+                // breathing margin at the scroll edges.
+                const REVEAL_PAD: f32 = 8.0;
+                let mut sticky_top = 0.0f32;
+                let mut stack = self.els[s as usize].children.clone();
+                while let Some(c) = stack.pop() {
+                    let cel = &self.els[c as usize];
+                    if cel.dead || cel.hidden > 0 || cel.record.hidden {
+                        continue;
+                    }
+                    if cel.record.sticky && !self.within(e, c) {
+                        let inset = taffy::Style::from(&cel.record.layout).inset;
+                        if let Some(top) = inset
+                            .top
+                            .resolve_to_option(sb.h, rune_taffy::calc::resolve)
+                        {
+                            let cb = self.arena.box_of(cel.node);
+                            sticky_top = sticky_top.max((top + cb.h).max(0.0));
+                        }
+                    } else if !self.scroller(c) {
+                        stack.extend_from_slice(&cel.children);
+                    }
+                }
+                let pad_x = REVEAL_PAD.min((inner_w - b.w).max(0.0) * 0.5);
+                let top_clear = (sticky_top + REVEAL_PAD).min((inner_h - b.h).max(0.0));
+                let bot_pad = REVEAL_PAD.min((inner_h - top_clear - b.h).max(0.0));
                 for (h, at, size, from, span) in [
-                    (true, ex, b.w, sx + il, inner_w),
-                    (false, ey, b.h, sy + it, inner_h),
+                    (true, ex, b.w, sx + il + pad_x, (inner_w - 2.0 * pad_x).max(0.0)),
+                    (
+                        false,
+                        ey,
+                        b.h,
+                        sy + it + top_clear,
+                        (inner_h - top_clear - bot_pad).max(0.0),
+                    ),
                 ] {
                     let by = if at < from {
                         at - from

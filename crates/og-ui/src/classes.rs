@@ -1381,17 +1381,15 @@ pub enum StyleProperty {
 /// The style properties NSH reads into a field this tree does not draw,
 /// with why: each is a field `every_nsh_style_field_is_read_or_named_not_drawn`
 /// names as not drawn.
-const NOT_DRAWN: [(&str, &str); 10] = [
+const NOT_DRAWN: [(&str, &str); 8] = [
     ("glassEffect", "a platform material"),
     ("glassTintColor", "a platform material"),
     ("tintColor", "a native image's tint"),
-    ("backfaceVisibility", "3D: the tree draws 2D transforms"),
     ("accentColor", "an accent colour is not drawn yet"),
     ("direction", "the tree takes the page's direction"),
     ("writingDirection", "the tree takes the page's direction"),
     ("textAlignVertical", "vertical alignment inside a text"),
     ("verticalAlign", "the tree lays out no inline boxes"),
-    ("strokeDasharray", "a line's dashes are not drawn"),
 ];
 
 /// What the inline style property `name` does, by the name the renderer's

@@ -93,6 +93,9 @@ pub(super) struct Per {
     /// `hold`: seconds a press or `confirm` is held on it before it
     /// presses (0: it presses on release).
     pub hold: f32,
+    /// `holdAction`: optional input action name whose hold drives this node's
+    /// timed hold progress without requiring `"confirm"`.
+    pub hold_action: Box<str>,
     /// `autofocus`: it takes the focus once it shows. 0 is off; else its
     /// value's hash, so the same ask set again is not a new one and
     /// another (a focus request's fresh value) is.
@@ -375,10 +378,12 @@ struct Finger {
 }
 
 /// What keeps a hold-to-confirm press alive.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum HoldSource {
     Pointer,
     Confirm,
+    Key(Box<str>),
+    Action(Box<str>),
     Assistive,
 }
 

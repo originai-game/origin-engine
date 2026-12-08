@@ -439,6 +439,7 @@ pub struct Slice {
     pub wipe: f32,
     pub wipe_start: f32,
     pub wipe_ccw: bool,
+    pub wipe_round: bool,
     /// Its texture's size in texels, as its source resolved; 0 unknown.
     pub size: [f32; 2],
     /// Mapping mode (`Nine`, `ThreeCenter`, or `Stretch`).
@@ -466,6 +467,7 @@ impl Default for Slice {
             wipe: 1.0,
             wipe_start: 0.0,
             wipe_ccw: false,
+            wipe_round: false,
             size: [0.0; 2],
             mode: crate::pack::FrameMode::Nine,
             layer: crate::pack::FrameLayer::Under,
@@ -715,6 +717,8 @@ pub struct Record {
     /// (`currentColor`, the default), and its width in CSS px.
     pub stroke: Option<Rgba>,
     pub stroke_width: f32,
+    /// Optional `<Line>` dash pattern (`stroke-dasharray`), CSS px.
+    pub stroke_dasharray: Option<Box<[f32]>>,
     /// The pointer over it (`cursor-*`); `Auto` takes its parent's.
     pub cursor: nsh_tailwind::effects::Cursor,
     /// Its `z-*`: `None` for `z-auto` (the default), which stacks nothing;
@@ -805,6 +809,9 @@ pub struct Record {
     pub edge_rotate: bool,
     /// CSS `perspective` property (`perspective-*`) in CSS px; `0.0` none.
     pub perspective: f32,
+    /// `backface-hidden`: skip painting this element and its subtree when 3D
+    /// transform flips its front face away from the viewer.
+    pub backface_hidden: bool,
     /// Optional layered raster surface texture (`bg-tex-<name>[/<alpha>]`).
     pub bg_tex: Option<BgTex>,
 }
@@ -915,6 +922,7 @@ impl Default for Record {
             motion: crate::motion::Spec::default(),
             stroke: None,
             stroke_width: 1.0,
+            stroke_dasharray: None,
             cursor: nsh_tailwind::effects::Cursor::Auto,
             z_index: None,
             mask: None,
@@ -938,6 +946,7 @@ impl Default for Record {
             mask_scroll: 0,
             edge_rotate: false,
             perspective: 0.0,
+            backface_hidden: false,
             bg_tex: None,
             stagger: None,
             flip_correct: false,

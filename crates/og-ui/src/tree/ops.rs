@@ -257,6 +257,9 @@ impl Tree {
                         "hold" => {
                             self.input.per[e as usize].hold = value.trim().parse().unwrap_or(0.0);
                         }
+                        "holdAction" => {
+                            self.input.per[e as usize].hold_action = value.trim().into();
+                        }
                         "touchStick" | "touchPad" | "touchButton" | "touchLook" | "touchCancel" => {
                             let kind = match name {
                                 "touchStick" => og_ui_model::UiZoneKind::Stick,
@@ -854,7 +857,7 @@ impl Tree {
                         // `src` a texture handle, the wipe a number per tick.
                         "src" => self.set_src(e, value),
                         "frame" => self.set_frame(e, value),
-                        "wipe" | "wipeStart" | "wipeCcw" => {
+                        "wipe" | "wipeStart" | "wipeCcw" | "wipeRound" => {
                             let props = self.els[e as usize].image.get_or_insert_with(|| {
                                 Box::new(super::ImageProps {
                                     handle: f64::NAN,
@@ -881,6 +884,10 @@ impl Tree {
                                     }
                                 }
                                 "wipeStart" => props.wipe_start = number,
+                                "wipeRound" => {
+                                    props.wipe_round = (!value.is_empty())
+                                        .then_some(!matches!(value, "false" | "0"))
+                                }
                                 _ => {
                                     props.wipe_ccw = (!value.is_empty())
                                         .then_some(!matches!(value, "false" | "0"))

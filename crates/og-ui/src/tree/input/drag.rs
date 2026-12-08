@@ -8,6 +8,8 @@ pub(super) struct Drag {
     pub(super) src: u32,
     /// Where the press went down.
     pub(super) from: (f32, f32),
+    /// UI clock time when the press went down (touch scroll vs drag disambiguation).
+    pub(super) down_at: f64,
     /// Picked up: past the slop, or by a key.
     pub(super) live: bool,
     /// Carried by the keys (or an assistive technology): focus moves it.
@@ -15,6 +17,10 @@ pub(super) struct Drag {
     /// Drop target currently under the carried node (`NONE` when none).
     pub(super) over: u32,
 }
+
+/// Minimum touch hold time (s) before a drag along an ancestor scroller's
+/// active scroll axis activates instead of scrolling.
+const TOUCH_DRAG_HOLD: f64 = 0.18;
 
 /// How far a mouse press moves before it drags (a finger's is the pan's).
 const DRAG_SLOP: f32 = 4.0;
@@ -219,6 +225,20 @@ impl Tree {
         }
     }
 
+    /// Which scroll axes (`[x, y]`) have a scrollable ancestor with overflow above `e`.
+    fn scrollable_ancestor_axes(&self, mut e: u32) -> [bool; 2] {
+        let mut axes = [false; 2];
+        while e != NONE {
+            e = self.els[e as usize].parent;
+            if e != NONE && self.scroller(e) {
+                let ext = self.extent(e);
+                axes[0] |= ext[0] > 0.0;
+                axes[1] |= ext[1] > 0.0;
+            }
+        }
+        axes
+    }
+
     /// The pointer moved while a press holds a `draggable`: past the slop
     /// it picks it up (the press then clicks nothing); once carried, each
     /// move reports the target under it and edge-scrolls enclosing scrollers.
@@ -228,6 +248,16 @@ impl Tree {
             return;
         }
         if !d.live {
+            if self.input.touch
+                && self
+                    .input
+                    .finger
+                    .as_ref()
+                    .is_some_and(|f| matches!(f.mode, Touch::Pan { .. }))
+            {
+                self.input.drag = None;
+                return;
+            }
             let slop = if self.input.touch {
                 TOUCH_SLOP
             } else {
@@ -236,6 +266,14 @@ impl Tree {
             let (dx, dy) = (x - d.from.0, y - d.from.1);
             if dx * dx + dy * dy <= slop * slop {
                 return;
+            }
+            if self.input.touch {
+                let [sx, sy] = self.scrollable_ancestor_axes(d.src);
+                let along_scroll =
+                    (dx.abs() >= dy.abs() && sx) || (dy.abs() > dx.abs() && sy);
+                if along_scroll && (self.time - d.down_at) < TOUCH_DRAG_HOLD {
+                    return;
+                }
             }
             self.cancel_press();
             if let Some(d) = &mut self.input.drag {
@@ -301,6 +339,7 @@ impl Tree {
                     self.input.drag = Some(Drag {
                         src,
                         from: self.centre(src),
+                        down_at: self.time,
                         live: true,
                         keys: true,
                         over: NONE,

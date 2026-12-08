@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 pub const PACK_BLOB_MAGIC: [u8; 4] = *b"OGPK";
 
 /// Binary format version for [`PackBlob`].
-pub const PACK_BLOB_VERSION: u32 = 6;
+pub const PACK_BLOB_VERSION: u32 = 7;
 
 /// Pre-compiled binary default pack, embedded directly in the binary.
 pub const DEFAULT_PACK_BLOB: &[u8] = include_bytes!("../../default/pack.ogp");
@@ -71,6 +71,7 @@ pub struct CompiledTheme {
     pub text_shadow: BTreeMap<String, String>,
     pub duration_ms: BTreeMap<String, f32>,
     pub ease: BTreeMap<String, [f32; 4]>,
+    pub spring: BTreeMap<String, [f32; 3]>,
     pub breakpoints: BTreeMap<String, f32>,
     pub container: BTreeMap<String, f32>,
     pub opacity: BTreeMap<String, f32>,
@@ -180,6 +181,7 @@ impl CompiledTheme {
             && self.text_shadow.is_empty()
             && self.duration_ms.is_empty()
             && self.ease.is_empty()
+            && self.spring.is_empty()
             && self.breakpoints.is_empty()
             && self.container.is_empty()
             && self.opacity.is_empty()
@@ -234,6 +236,8 @@ impl CompiledTheme {
             .extend(over.duration_ms.iter().map(|(k, v)| (k.clone(), *v)));
         self.ease
             .extend(over.ease.iter().map(|(k, v)| (k.clone(), *v)));
+        self.spring
+            .extend(over.spring.iter().map(|(k, v)| (k.clone(), *v)));
         self.breakpoints
             .extend(over.breakpoints.iter().map(|(k, v)| (k.clone(), *v)));
         self.container
@@ -392,6 +396,18 @@ impl CompiledTheme {
                 }
             }
         }
+        if let Some(Value::Object(obj)) = map.get("spring") {
+            for (k, v) in obj {
+                if let Some(arr) = v.as_array()
+                    && (arr.len() == 2 || arr.len() == 3)
+                    && let (Some(stiffness), Some(damping)) = (arr[0].as_f64(), arr[1].as_f64())
+                {
+                    let mass = arr.get(2).and_then(Value::as_f64).unwrap_or(1.0);
+                    out.spring
+                        .insert(k.clone(), [stiffness as f32, damping as f32, mass as f32]);
+                }
+            }
+        }
         out
     }
 
@@ -505,6 +521,16 @@ impl CompiledTheme {
             }
             map.insert("ease".into(), Value::Object(obj));
         }
+        if !self.spring.is_empty() {
+            let mut obj = Map::new();
+            for (k, &[stiffness, damping, mass]) in &self.spring {
+                obj.insert(
+                    k.clone(),
+                    Value::Array(vec![fnum(stiffness), fnum(damping), fnum(mass)]),
+                );
+            }
+            map.insert("spring".into(), Value::Object(obj));
+        }
         map
     }
 }
@@ -610,6 +636,13 @@ impl Writer {
         self.map_f32(&t.duration_ms);
         self.u32(t.ease.len() as u32);
         for (k, &arr) in &t.ease {
+            self.str(k);
+            for x in arr {
+                self.f32(x);
+            }
+        }
+        self.u32(t.spring.len() as u32);
+        for (k, &arr) in &t.spring {
             self.str(k);
             for x in arr {
                 self.f32(x);
@@ -746,6 +779,12 @@ impl<'a> Reader<'a> {
             let k = self.str()?;
             ease.insert(k, [self.f32()?, self.f32()?, self.f32()?, self.f32()?]);
         }
+        let n_spring = self.u32()? as usize;
+        let mut spring = BTreeMap::new();
+        for _ in 0..n_spring {
+            let k = self.str()?;
+            spring.insert(k, [self.f32()?, self.f32()?, self.f32()?]);
+        }
         let breakpoints = self.map_f32()?;
         let container = self.map_f32()?;
         let opacity = self.map_f32()?;
@@ -772,6 +811,7 @@ impl<'a> Reader<'a> {
             text_shadow,
             duration_ms,
             ease,
+            spring,
             breakpoints,
             container,
             opacity,

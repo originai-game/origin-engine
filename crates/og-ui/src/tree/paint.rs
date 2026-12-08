@@ -81,6 +81,7 @@ pub(crate) struct ImageProps {
     pub(crate) wipe: Option<f32>,
     pub(crate) wipe_start: Option<f32>,
     pub(crate) wipe_ccw: Option<bool>,
+    pub(crate) wipe_round: Option<bool>,
     /// Direct `<View frame={{ ... }} />` nine-slice / three-slice override.
     pub(crate) frame: Option<crate::record::Slice>,
 }
@@ -104,6 +105,7 @@ impl ImageProps {
         }
         im.wipe_start = self.wipe_start.unwrap_or(im.wipe_start);
         im.wipe_ccw = self.wipe_ccw.unwrap_or(im.wipe_ccw);
+        im.wipe_round = self.wipe_round.unwrap_or(im.wipe_round);
         im
     }
 }
@@ -774,6 +776,33 @@ impl Tree {
                 )
             };
             self.xfs[e] = xf;
+            if r.backface_hidden && xf != 0 {
+                let m = self.drawn.transforms[xf as usize];
+                let det = (m[0] * m[3] - m[1] * m[2])
+                    + m[6] * (m[2] * m[5] - m[3] * m[4])
+                    + m[7] * (m[1] * m[4] - m[0] * m[5]);
+                let w_center = m[6] * (x + 0.5 * b.w) + m[7] * (y + 0.5 * b.h) + 1.0;
+                if w_center <= 0.0 || det <= 0.0 {
+                    self.abs[e].2 = false;
+                    self.shown[e].out = true;
+                    let qn = self.drawn.quads.len();
+                    self.stacking.painted(e, qn..qn);
+                    continue;
+                }
+            }
+            // Radial wipe shared across solid fills, gradients, borders (arc gauges),
+            // shadows, groups, and images.
+            let wipe = [
+                if im.wipe < 1.0 { 1.0 - im.wipe } else { 0.0 },
+                im.wipe_start,
+                f32::from(u8::from(im.wipe_ccw)),
+                0.0,
+            ];
+            let wipe_round_flag = if im.wipe_round && wipe[0] > 0.0 {
+                og_draw::paint::BORDER_WIPE_ROUND
+            } else {
+                0
+            };
             let hole = self.hole(e as u32);
             // Its `blur-*`, `drop-shadow-*`, custom material, programmable blend
             // (`overlay`/`soft-light`/`color-dodge`), multi-child opacity, or
@@ -1225,6 +1254,7 @@ impl Tree {
                         surface & og_draw::paint::SURFACE_PIXELATED
                     };
                 p.quads.push(PaintQuad {
+                    wipe,
                     blend: og_draw::paint::pack_quad_flags(0, corner, backdrop_surf),
                     alpha: outer_slot,
                     ..quad(
@@ -1416,6 +1446,7 @@ impl Tree {
                 }
                 let p4 = [sh.offset[0], sh.offset[1], sh.blur, sh.spread];
                 p.quads.push(PaintQuad {
+                    wipe,
                     blend: corner_only,
                     ..quad(
                         PaintKind::Shadow,
@@ -1440,6 +1471,7 @@ impl Tree {
                 }
                 let p4 = [sh.offset[0], sh.offset[1], sh.blur, sh.spread];
                 p.quads.push(PaintQuad {
+                    wipe,
                     blend: corner_only,
                     ..quad(
                         PaintKind::Shadow,
@@ -1543,13 +1575,6 @@ impl Tree {
                     )
                 })
             });
-            // Radial wipe shared across solid fills, gradients, borders (arc gauges), and images.
-            let wipe = [
-                if im.wipe < 1.0 { 1.0 - im.wipe } else { 0.0 },
-                im.wipe_start,
-                f32::from(u8::from(im.wipe_ccw)),
-                0.0,
-            ];
             // Theme-aware tint for procedural surface marks (`surface-filigree`,
             // `surface-brackets`, `surface-ticks`), derived from the box's border colour
             // or border gradient when present.
@@ -1872,7 +1897,7 @@ impl Tree {
                             fill_radius,
                             border,
                             gi,
-                            og_draw::paint::BORDER_GRADIENT,
+                            og_draw::paint::BORDER_GRADIENT | wipe_round_flag,
                         )
                     });
                 } else if s.border_distinct {
@@ -1918,7 +1943,7 @@ impl Tree {
                                     fill_radius,
                                     border,
                                     first,
-                                    og_draw::paint::BORDER_FOUR_COLORS,
+                                    og_draw::paint::BORDER_FOUR_COLORS | wipe_round_flag,
                                 )
                             });
                         } else {
@@ -1937,7 +1962,7 @@ impl Tree {
                                     fill_radius,
                                     border,
                                     0,
-                                    u32::from(sides),
+                                    u32::from(sides) | wipe_round_flag,
                                 )
                             });
                         }
@@ -1954,7 +1979,7 @@ impl Tree {
                             fill_radius,
                             border,
                             0,
-                            0,
+                            wipe_round_flag,
                         )
                     });
                 }
@@ -2070,18 +2095,106 @@ impl Tree {
                 let stroke = r.stroke.unwrap_or(ink);
                 let n = line.points.len() / 2;
                 if r.stroke_width > 0.0 && n >= 2 && stroke[3] > 0.0 {
-                    let first = p.points.len() as u32;
-                    p.points.extend(line.mapped(b.w, b.h));
-                    p.quads.push(quad(
-                        PaintKind::Line,
-                        rect,
-                        clip,
-                        stroke,
-                        [0.0; 4],
-                        [r.stroke_width, f32::from(u8::from(line.closed)), 0.0, 0.0],
-                        first,
-                        n as u32,
-                    ));
+                    let dashes = r
+                        .stroke_dasharray
+                        .as_deref()
+                        .filter(|d| d.iter().any(|&v| v > 0.0));
+                    if let Some(raw_dash) = dashes {
+                        // CSS SVG stroke-dasharray: repeat an odd-length pattern once.
+                        let pattern: Vec<f32> = if raw_dash.len() % 2 == 1 {
+                            raw_dash
+                                .iter()
+                                .chain(raw_dash.iter())
+                                .map(|&v| v.max(0.0))
+                                .collect()
+                        } else {
+                            raw_dash.iter().map(|&v| v.max(0.0)).collect()
+                        };
+                        let mapped: Vec<[f32; 2]> = line.mapped(b.w, b.h).collect();
+                        let seg_count = if line.closed { n } else { n - 1 };
+                        let mut pat_idx = 0usize;
+                        let mut pat_rem = pattern[0];
+                        let mut on = true;
+                        let mut run_pts: Vec<[f32; 2]> = Vec::new();
+                        let flush = |pts: &mut Vec<[f32; 2]>, p: &mut Paint| {
+                            if pts.len() >= 2 {
+                                let first = p.points.len() as u32;
+                                let cnt = pts.len() as u32;
+                                p.points.extend(pts.drain(..));
+                                p.quads.push(quad(
+                                    PaintKind::Line,
+                                    rect,
+                                    clip,
+                                    stroke,
+                                    [0.0; 4],
+                                    [r.stroke_width, 0.0, 0.0, 0.0],
+                                    first,
+                                    cnt,
+                                ));
+                            } else {
+                                pts.clear();
+                            }
+                        };
+                        for si in 0..seg_count {
+                            let a = mapped[si];
+                            let b_pt = mapped[(si + 1) % n];
+                            let dx = b_pt[0] - a[0];
+                            let dy = b_pt[1] - a[1];
+                            let seg_len = (dx * dx + dy * dy).sqrt();
+                            if seg_len <= 1e-5 {
+                                continue;
+                            }
+                            let mut pos = 0.0f32;
+                            let mut guard = 0usize;
+                            while pos < seg_len - 1e-5 && guard < 4096 {
+                                guard += 1;
+                                if pat_rem <= 1e-5 {
+                                    if on {
+                                        flush(&mut run_pts, p);
+                                    }
+                                    pat_idx = (pat_idx + 1) % pattern.len();
+                                    pat_rem = pattern[pat_idx];
+                                    on = (pat_idx % 2) == 0;
+                                    continue;
+                                }
+                                let step = pat_rem.min(seg_len - pos);
+                                let t0 = pos / seg_len;
+                                let t1 = (pos + step) / seg_len;
+                                if on {
+                                    let p0 = [a[0] + dx * t0, a[1] + dy * t0];
+                                    let p1 = [a[0] + dx * t1, a[1] + dy * t1];
+                                    if run_pts.is_empty() {
+                                        run_pts.push(p0);
+                                    }
+                                    run_pts.push(p1);
+                                }
+                                pos += step;
+                                pat_rem -= step;
+                                if pat_rem <= 1e-5 {
+                                    if on {
+                                        flush(&mut run_pts, p);
+                                    }
+                                    pat_idx = (pat_idx + 1) % pattern.len();
+                                    pat_rem = pattern[pat_idx];
+                                    on = (pat_idx % 2) == 0;
+                                }
+                            }
+                        }
+                        flush(&mut run_pts, p);
+                    } else {
+                        let first = p.points.len() as u32;
+                        p.points.extend(line.mapped(b.w, b.h));
+                        p.quads.push(quad(
+                            PaintKind::Line,
+                            rect,
+                            clip,
+                            stroke,
+                            [0.0; 4],
+                            [r.stroke_width, f32::from(u8::from(line.closed)), 0.0, 0.0],
+                            first,
+                            n as u32,
+                        ));
+                    }
                 }
             }
             if let Some(path_props) = &el.path {
@@ -2339,14 +2452,41 @@ impl Tree {
                     ink: [text_ink[0], text_ink[1], text_ink[2]]
                         .map(og_core::color::linear_to_srgb),
                 };
+                let fit_h = if !run.vertical && run.fit_min > 0.0 {
+                    let parent_h = if el.kind == Kind::Label && el.arena_parent != NONE {
+                        let pel = &self.els[el.arena_parent as usize];
+                        let ps = taffy::Style::from(&pel.record.layout);
+                        if !ps.size.height.is_auto() || !ps.max_size.height.is_auto() {
+                            let pb = self.arena.box_of(pel.node);
+                            (pb.h - pb.inset[1] - pb.inset[3]).max(0.0)
+                        } else {
+                            0.0
+                        }
+                    } else {
+                        0.0
+                    };
+                    if parent_h > 0.0 {
+                        parent_h
+                    } else {
+                        lb.h
+                    }
+                } else {
+                    0.0
+                };
+                let text_avail = if run.vertical {
+                    crate::arena::Avail::Width(lb.h)
+                } else if fit_h > 0.0 {
+                    crate::arena::Avail::Box(width, fit_h)
+                } else {
+                    crate::arena::Avail::Width(width)
+                };
                 let g = self.texts.paint(
                     fonts,
                     atlas,
                     leaf,
                     drawn,
                     &run,
-                    // Columns break at the box's height.
-                    if run.vertical { lb.h } else { width },
+                    text_avail,
                     &look,
                     &mut self.missing,
                 );

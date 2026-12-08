@@ -265,17 +265,18 @@ fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
             if let Some(b) = bezier(v) {
                 put("ease", name, b);
             } else if v.starts_with("linear(") {
-                // Export spring/snappy/bounce overshoot curves as cubic-bezier
-                // approximations so `ease-spring`, `ease-snappy`, `ease-bounce`
-                // resolve cleanly in Tailwind utilities.
-                let approx = match name {
-                    "spring" => Some([0.34, 1.32, 0.64, 1.0]),
-                    "snappy" => Some([0.22, 1.24, 0.36, 1.0]),
-                    "bounce" => Some([0.34, 1.56, 0.64, 1.0]),
+                // Export spring/snappy/bounce presets as real damped harmonic
+                // springs `[stiffness, damping, mass]` so `ease-spring`,
+                // `ease-snappy`, `ease-bounce` use genuine velocity-preserving
+                // spring physics in `og-ui`'s motion solver.
+                let spring = match name {
+                    "spring" => Some([220.0, 22.0, 1.0]),
+                    "snappy" => Some([380.0, 30.0, 1.0]),
+                    "bounce" => Some([260.0, 14.0, 1.0]),
                     _ => None,
                 };
-                if let Some(b) = approx {
-                    put("ease", name, json!(b));
+                if let Some(s) = spring {
+                    put("spring", name, json!(s));
                 }
             }
         } else if let Some(name) = after("--motion-duration-") {

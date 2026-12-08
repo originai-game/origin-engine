@@ -59,7 +59,7 @@ impl Look {
 /// What a leaf's quads were made from.
 #[derive(Clone, Copy, PartialEq)]
 struct Painted {
-    width: u32,
+    width: u64,
     look: Look,
     /// The atlas.
     atlas: u64,
@@ -252,7 +252,7 @@ pub struct Leaf {
     layout: Text,
     /// The width the lines are broken at ([`Avail::key`]) and whether
     /// with the ellipsis; `None` after a shape.
-    broken: Option<(u32, bool)>,
+    broken: Option<(u64, bool)>,
     painted: Option<Painted>,
     /// Its styled runs and inline boxes, when it is a paragraph's.
     rich: Rich,
@@ -908,14 +908,21 @@ impl Texts {
                 && run.fit_min + 0.05 < run.size
                 && !run.vertical
                 && !drawn.is_empty();
-            let same_width = leaf.broken.is_some_and(|(w, _)| w == avail.key());
-            if same_width
+            let fit_bounds = match avail {
+                Avail::Width(w) if w > 0.0 => Some((w, 0.0)),
+                Avail::Box(w, h) if w > 0.0 => Some((w, h.max(0.0))),
+                _ => None,
+            };
+            let same_fit_box = leaf.broken.is_some_and(|(prev, _)| {
+                prev == avail.key()
+                    || matches!(fit_bounds, Some((w, h)) if (prev as u32) == w.to_bits() && (h <= 0.0 || layout.height() <= h + taffy::LAYOUT_SLACK))
+            });
+            if same_fit_box
                 && can_fit
-                && let Avail::Width(w) = avail
-                && w > 0.0
+                && let Some((w, _)) = fit_bounds
             {
-                // Width unchanged (e.g. `measure` -> `paint` flipping `ellipsis`):
-                // reuse the existing fitted shaping and only re-break lines.
+                // Width (and height ceiling, if any) unchanged (e.g. `measure` -> `paint`
+                // flipping `ellipsis`): reuse the existing fitted shaping and only re-break lines.
                 let ratio = leaf.fitted_scale.clamp(0.05, 1.0);
                 let sr = scaled_run(ratio);
                 let s = style(&sr, fam_str, features, direction, writing, ellipsis, is_cjk);
@@ -923,11 +930,8 @@ impl Texts {
                 with_rich(drawn, rich, map, ratio, |spans, boxes| {
                     layout.break_at(fonts, drawn, &Style { spans, boxes, ..s }, Some(target_w));
                 });
-            } else if can_fit
-                && let Avail::Width(w) = avail
-                && w > 0.0
-            {
-                // Restore unshrunk shaping before probing base size at a new width.
+            } else if can_fit && let Some((w, max_h)) = fit_bounds {
+                // Restore unshrunk shaping before probing base size at a new width/height.
                 if (leaf.fitted_scale - 1.0).abs() > 1e-4 {
                     let s0 = style(
                         &eff_run, fam_str, features, direction, writing, false, is_cjk,
@@ -940,8 +944,13 @@ impl Texts {
                     leaf.decorations = None;
                 }
                 let target_w = w + taffy::LAYOUT_SLACK;
+                let target_h = if max_h > 0.0 {
+                    max_h + taffy::LAYOUT_SLACK
+                } else {
+                    0.0
+                };
                 let mut shaped_ratio = 1.0f32;
-                let mut probe = |layout: &mut Text, ratio: f32| -> (bool, f32, u16) {
+                let mut probe = |layout: &mut Text, ratio: f32| -> (bool, f32, f32, u16) {
                     let sr = scaled_run(ratio);
                     let probe_run = Run { clamp: 0, ..sr };
                     let s = style(
@@ -959,14 +968,17 @@ impl Texts {
                         shaped_ratio = ratio;
                     }
                     let lw = layout.width();
+                    let lh = layout.height();
                     let mut lines = 0u16;
                     if eff_run.clamp > 0 {
                         layout.lines(|_, _| lines = lines.saturating_add(1));
                     }
-                    let fits = lw <= target_w && (eff_run.clamp == 0 || lines <= eff_run.clamp);
-                    (fits, lw, lines)
+                    let fits = lw <= target_w
+                        && (target_h <= 0.0 || lh <= target_h)
+                        && (eff_run.clamp == 0 || lines <= eff_run.clamp);
+                    (fits, lw, lh, lines)
                 };
-                let (fits0, w0, lines0) = probe(layout, 1.0);
+                let (fits0, w0, h0, lines0) = probe(layout, 1.0);
                 if fits0 {
                     // Base size already fits; apply caller's clamp/ellipsis settings cleanly.
                     if ellipsis || eff_run.clamp > 0 {
@@ -986,21 +998,29 @@ impl Texts {
                     let mut lo = run.fit_min.max(1.0);
                     let mut hi = run.size;
                     let w_ratio = if w0 > target_w { target_w / w0 } else { 1.0 };
+                    let h_ratio = if target_h > 0.0 && h0 > target_h {
+                        (target_h / h0).sqrt()
+                    } else {
+                        1.0
+                    };
                     let l_ratio = if eff_run.clamp > 0 && lines0 > eff_run.clamp {
                         (f32::from(eff_run.clamp) / f32::from(lines0)).sqrt()
                     } else {
                         1.0
                     };
-                    let est = (run.size * w_ratio.min(l_ratio)).clamp(lo, hi);
+                    let est = (run.size * w_ratio.min(h_ratio).min(l_ratio)).clamp(lo, hi);
                     let mut done = false;
+                    let width_tight = |lw: f32| {
+                        eff_run.clamp == 0 && target_h <= 0.0 && lw >= target_w * 0.97
+                    };
                     if est <= lo + 0.25 {
-                        let (fits, lw, _) = probe(layout, lo / run.size);
-                        if !fits || (eff_run.clamp == 0 && lw >= target_w * 0.97) {
+                        let (fits, lw, _, _) = probe(layout, lo / run.size);
+                        if !fits || width_tight(lw) {
                             done = true;
                         } else {
                             let up = (lo * 1.15).min(hi);
                             if up < hi - 0.25 {
-                                let (uf, _, _) = probe(layout, up / run.size);
+                                let (uf, _, _, _) = probe(layout, up / run.size);
                                 if uf {
                                     lo = up;
                                 } else {
@@ -1009,15 +1029,15 @@ impl Texts {
                             }
                         }
                     } else if est < hi - 0.25 {
-                        let (fits, lw, _) = probe(layout, est / run.size);
+                        let (fits, lw, _, _) = probe(layout, est / run.size);
                         if fits {
                             lo = est;
-                            if eff_run.clamp == 0 && lw >= target_w * 0.97 {
+                            if width_tight(lw) {
                                 done = true;
                             } else {
                                 let up = (est * 1.12).min(hi);
                                 if up < hi - 0.25 {
-                                    let (uf, _, _) = probe(layout, up / run.size);
+                                    let (uf, _, _, _) = probe(layout, up / run.size);
                                     if uf {
                                         lo = up;
                                     } else {
@@ -1027,10 +1047,10 @@ impl Texts {
                             }
                         } else {
                             hi = est;
-                            if eff_run.clamp == 0 && lw > target_w {
+                            if eff_run.clamp == 0 && target_h <= 0.0 && lw > target_w {
                                 let est2 = (est * (target_w / lw) * 0.99).clamp(lo, hi);
                                 if est2 > lo + 0.1 && est2 < hi - 0.25 {
-                                    let (f2, lw2, _) = probe(layout, est2 / run.size);
+                                    let (f2, lw2, _, _) = probe(layout, est2 / run.size);
                                     if f2 {
                                         lo = est2;
                                         if lw2 >= target_w * 0.97 {
@@ -1043,7 +1063,7 @@ impl Texts {
                             } else {
                                 let dn = (est * 0.88).max(lo);
                                 if dn > lo + 0.25 {
-                                    let (df, _, _) = probe(layout, dn / run.size);
+                                    let (df, _, _, _) = probe(layout, dn / run.size);
                                     if df {
                                         lo = dn;
                                     } else {
@@ -1059,10 +1079,10 @@ impl Texts {
                                 break;
                             }
                             let mid = 0.5 * (lo + hi);
-                            let (fits, mw, _) = probe(layout, mid / run.size);
+                            let (fits, mw, _, _) = probe(layout, mid / run.size);
                             if fits {
                                 lo = mid;
-                                if eff_run.clamp == 0 && mw >= target_w * 0.97 {
+                                if width_tight(mw) {
                                     break;
                                 }
                             } else {
@@ -1109,7 +1129,7 @@ impl Texts {
                     // A box is its text's measured width through layout's sums,
                     // which may lose a little: the text given that width back
                     // keeps its lines, as a flex line keeps its items.
-                    Avail::Width(w) => Some(w + taffy::LAYOUT_SLACK),
+                    Avail::Width(w) | Avail::Box(w, _) => Some(w + taffy::LAYOUT_SLACK),
                 };
                 with_rich(drawn, rich, map, 1.0, |spans, boxes| {
                     layout.break_at(fonts, drawn, &Style { spans, boxes, ..s }, width)
@@ -1364,11 +1384,10 @@ impl Texts {
         id: Id,
         text: &str,
         run: &Run,
-        width: f32,
+        avail: Avail,
         look: &Look,
         missing: &mut Vec<char>,
     ) -> &Leaf {
-        let avail = Avail::Width(width);
         self.broken(fonts, id, text, run, avail, run.ellipsis);
         let leaf = self.leaves[id as usize].as_deref_mut().expect("broken");
         let mut painted = Painted {

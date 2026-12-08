@@ -40,7 +40,7 @@ struct Node {
     /// first baseline (`f32::NAN` when none), by the width given
     /// ([`Avail::key`]; `EMPTY`: unused): layout asks the same sizes many
     /// times, and a measure breaks lines. Cleared when its text or run changes.
-    memo: std::cell::Cell<[(u32, f32, f32, f32); MEMO_SLOTS]>,
+    memo: std::cell::Cell<[(u64, f32, f32, f32); MEMO_SLOTS]>,
     slot: SlotId,
     /// Released back to [`Arena::free`], awaiting reuse.
     dead: bool,
@@ -63,9 +63,9 @@ fn measure_key(text: &str, run: &Run) -> u64 {
     h.finish()
 }
 
-const EMPTY: u32 = u32::MAX - 1;
+const EMPTY: u64 = u64::MAX - 2;
 const MEMO_SLOTS: usize = 8;
-const NO_MEMO: [(u32, f32, f32, f32); MEMO_SLOTS] = [(EMPTY, 0.0, 0.0, f32::NAN); MEMO_SLOTS];
+const NO_MEMO: [(u64, f32, f32, f32); MEMO_SLOTS] = [(EMPTY, 0.0, 0.0, f32::NAN); MEMO_SLOTS];
 
 /// How a text leaf's text runs: what its layout is made from, resolved
 /// from its element's record ([`crate::record::Text`]).
@@ -177,22 +177,36 @@ pub enum Avail {
     Max,
     /// Broken at this width, CSS px.
     Width(f32),
+    /// Broken at this width with a definite height ceiling (`text-fit`), CSS px.
+    Box(f32, f32),
 }
 
 impl Avail {
-    pub(crate) fn key(self) -> u32 {
+    pub(crate) fn key(self) -> u64 {
         match self {
-            Avail::Max => u32::MAX,
-            Avail::Min => EMPTY - 1,
-            Avail::Width(w) => w.to_bits().min(EMPTY - 2),
+            Avail::Max => u64::MAX,
+            Avail::Min => u64::MAX - 1,
+            Avail::Width(w) => u64::from(w.to_bits()),
+            Avail::Box(w, h) if h.is_finite() && h > 0.0 => {
+                u64::from(w.to_bits()) | (u64::from(h.to_bits()) << 32)
+            }
+            Avail::Box(w, _) => u64::from(w.to_bits()),
         }
     }
 
-    fn of(key: u32) -> Avail {
+    fn of(key: u64) -> Avail {
         match key {
-            u32::MAX => Avail::Max,
-            k if k == EMPTY - 1 => Avail::Min,
-            k => Avail::Width(f32::from_bits(k)),
+            u64::MAX => Avail::Max,
+            k if k == u64::MAX - 1 => Avail::Min,
+            k => {
+                let w = f32::from_bits(k as u32);
+                let hi = (k >> 32) as u32;
+                if hi == 0 {
+                    Avail::Width(w)
+                } else {
+                    Avail::Box(w, f32::from_bits(hi))
+                }
+            }
         }
     }
 }
@@ -651,7 +665,20 @@ impl Arena {
                                 (None, AvailableSpace::MinContent) => Avail::Min,
                                 (None, AvailableSpace::MaxContent) => Avail::Max,
                             },
-                            (Some(w), _) | (None, AvailableSpace::Definite(w)) => Avail::Width(w),
+                            (Some(w), _) | (None, AvailableSpace::Definite(w)) => {
+                                let max_h = if run.fit_min > 0.0 {
+                                    known.height.or_else(|| match avail.height {
+                                        AvailableSpace::Definite(h) if h > 0.0 => Some(h),
+                                        _ => None,
+                                    })
+                                } else {
+                                    None
+                                };
+                                match max_h {
+                                    Some(h) if h > 0.0 => Avail::Box(w, h),
+                                    _ => Avail::Width(w),
+                                }
+                            }
                             (None, AvailableSpace::MinContent) => Avail::Min,
                             (None, AvailableSpace::MaxContent) => Avail::Max,
                         };
@@ -683,7 +710,7 @@ impl Arena {
                         let w = match (run.field, avail) {
                             (false, _) | (true, Avail::Max) => w,
                             (true, Avail::Min) => 0.0,
-                            (true, Avail::Width(a)) => w.min(a),
+                            (true, Avail::Width(a)) | (true, Avail::Box(a, _)) => w.min(a),
                         };
                         Size {
                             width: known.width.unwrap_or(w),

@@ -781,6 +781,7 @@ impl Tree {
             wipe: 1.0,
             wipe_start: 0.0,
             wipe_ccw: false,
+            wipe_round: false,
             size: [0.0; 2],
             mode,
             layer,
@@ -1885,6 +1886,166 @@ mod tests {
         assert!(
             !tree.motion.settling(),
             "changing cue while cueKey is unchanged must not spuriously re-fire"
+        );
+    }
+
+    #[test]
+    fn phase_b2_mechanisms() {
+        use og_api::wire::{
+            UiCreateOp, UiInsertOp, UiListenOp, UiOp, UiPointsOp, UiPropOp, UiTextOp,
+        };
+        use og_draw::paint::{BORDER_WIPE_ROUND, PaintKind};
+
+        let mut tree = test_tree();
+        let mut fonts = test_fonts();
+        let mut atlas = Atlas::default();
+        let icons = IconAtlas::default();
+
+        // 1. Real physical spring presets (`ease-spring`, `ease-snappy`, `ease-bounce`).
+        let pack = crate::pack::Pack::new(&[crate::pack::Layer::default_pack()]);
+        let mut classes = crate::classes::Classes::from_compiled(&pack.compiled_theme(false));
+        let env = Env::default();
+        for cls in [
+            "transition ease-spring",
+            "transition ease-snappy",
+            "transition ease-bounce",
+        ] {
+            let r = classes.record(cls, &env);
+            assert!(
+                matches!(r.motion.ease, crate::motion::Ease::Spring { .. }),
+                "{cls} must resolve to a real physical Spring, got {:?}",
+                r.motion.ease
+            );
+        }
+
+        // 2. `translate-z-*` + `backface-hidden` culling + `wipeRound` + dashed `<Line>`.
+        tree.apply(&[
+            UiOp::Create(UiCreateOp { id: 1, tag: UiHostTag::View }),
+            UiOp::SetClass(UiTextOp {
+                id: 1,
+                text: "w-16 h-16 rounded-full border-4 border-white".into(),
+            }),
+            UiOp::SetProp(UiPropOp { id: 1, name: "wipe".into(), value: "0.5".into() }),
+            UiOp::SetProp(UiPropOp { id: 1, name: "wipeRound".into(), value: "true".into() }),
+            UiOp::Insert(UiInsertOp { parent: 0, child: 1, before: u32::MAX }),
+            UiOp::Create(UiCreateOp { id: 2, tag: UiHostTag::View }),
+            UiOp::SetClass(UiTextOp {
+                id: 2,
+                text: "w-20 h-20 bg-red-500 perspective-normal rotate-y-[180deg] translate-z-4 backface-hidden".into(),
+            }),
+            UiOp::Insert(UiInsertOp { parent: 0, child: 2, before: u32::MAX }),
+            UiOp::Create(UiCreateOp { id: 3, tag: UiHostTag::Line }),
+            UiOp::SetClass(UiTextOp { id: 3, text: "w-24 h-4 stroke-white stroke-2".into() }),
+            UiOp::SetPoints(UiPointsOp {
+                id: 3,
+                points: vec![og_core::glam::Vec2::new(0.0, 2.0), og_core::glam::Vec2::new(100.0, 2.0)],
+            }),
+            UiOp::SetStyle(UiTextOp {
+                id: 3,
+                text: "stroke-dasharray: 10 10".into(),
+            }),
+            UiOp::Insert(UiInsertOp { parent: 0, child: 3, before: u32::MAX }),
+        ])
+        .unwrap();
+
+        tree.present(&mut fonts, &mut atlas, &icons);
+        assert!(
+            tree.drawn
+                .quads
+                .iter()
+                .any(|q| q.kind == PaintKind::Border as u32 && (q.b & BORDER_WIPE_ROUND) != 0),
+            "wipeRound border must set BORDER_WIPE_ROUND"
+        );
+        // Backface-hidden 180° rotated red box must not emit any solid quad.
+        assert!(
+            !tree
+                .drawn
+                .quads
+                .iter()
+                .any(|q| q.kind == PaintKind::Solid as u32 && q.color[0] > 0.5 && q.color[1] < 0.2),
+            "backface-hidden rotated 180deg element must be culled"
+        );
+        assert!(
+            tree.els[tree.by_js[2] as usize].record.skin.transform.translate_z > 0.0,
+            "translate-z-4 must populate skin.transform.translate_z"
+        );
+        let line_quads = tree
+            .drawn
+            .quads
+            .iter()
+            .filter(|q| q.kind == PaintKind::Line as u32)
+            .count();
+        assert!(
+            line_quads >= 4,
+            "100px line with 10/10 dasharray must emit multiple dash quads, got {line_quads}"
+        );
+
+        // 3. Keyboard hold (`keys_held` without `"confirm"` action) & custom `holdAction`.
+        tree.apply(&[
+            UiOp::Create(UiCreateOp { id: 10, tag: UiHostTag::View }),
+            UiOp::SetClass(UiTextOp { id: 10, text: "w-24 h-10".into() }),
+            UiOp::SetProp(UiPropOp { id: 10, name: "hold".into(), value: "0.4".into() }),
+            UiOp::SetProp(UiPropOp { id: 10, name: "holdAction".into(), value: "salvage".into() }),
+            UiOp::Listen(UiListenOp { id: 10, event: OpEvent::Press, on: true }),
+            UiOp::Listen(UiListenOp { id: 10, event: OpEvent::Hold, on: true }),
+            UiOp::Insert(UiInsertOp { parent: 0, child: 10, before: u32::MAX }),
+        ])
+        .unwrap();
+        tree.present(&mut fonts, &mut atlas, &icons);
+        tree.set_time(1.0, false);
+        let node10 = tree.els[tree.by_js[10] as usize].node;
+        tree.a11y_focus(node10);
+        assert!(tree.key("Enter", false, false, false, false));
+        tree.set_time(1.2, false);
+        tree.input_done_with(&|_| false, Some(&["Enter"]));
+        let mid_events = tree.take_events();
+        assert!(
+            mid_events.iter().any(|ev| ev.event == OpEvent::Hold
+                && ev.value.parse::<f32>().unwrap_or(0.0) > 0.4),
+            "keyboard Enter hold must advance without confirm action: {mid_events:?}"
+        );
+        tree.set_time(1.45, false);
+        tree.input_done_with(&|_| false, Some(&["Enter"]));
+        let done_events = tree.take_events();
+        assert!(
+            done_events.iter().any(|ev| ev.event == OpEvent::Press),
+            "keyboard Enter hold must complete and fire Press: {done_events:?}"
+        );
+        tree.key_up("Enter");
+
+        // Trigger via custom `holdAction="salvage"`.
+        tree.set_time(2.0, false);
+        assert!(tree.action_from("salvage", true));
+        tree.set_time(2.45, false);
+        tree.input_done_with(&|a| a == "salvage", Some(&[]));
+        let act_events = tree.take_events();
+        assert!(
+            act_events.iter().any(|ev| ev.event == OpEvent::Press),
+            "custom holdAction must complete and fire Press: {act_events:?}"
+        );
+
+        // 4. `text-fit` shrinks wrapped text to fit a definite height box.
+        tree.apply(&[
+            UiOp::Create(UiCreateOp { id: 20, tag: UiHostTag::Text }),
+            UiOp::SetClass(UiTextOp {
+                id: 20,
+                text: "w-[120px] h-[28px] text-[20px] leading-[1.2] text-fit".into(),
+            }),
+            UiOp::CreateText(UiTextOp {
+                id: 21,
+                text: "A long title that wraps across lines and must shrink to fit 28px tall".into(),
+            }),
+            UiOp::Insert(UiInsertOp { parent: 20, child: 21, before: u32::MAX }),
+            UiOp::Insert(UiInsertOp { parent: 0, child: 20, before: u32::MAX }),
+        ])
+        .unwrap();
+        tree.present(&mut fonts, &mut atlas, &icons);
+        let leaf20 = tree.els[tree.by_js[21] as usize].leaf.unwrap();
+        let l20 = tree.texts.leaf(leaf20).unwrap();
+        assert!(
+            l20.size() < 20.0,
+            "text-fit inside definite 28px height must shrink below 20px, got {}",
+            l20.size()
         );
     }
 }

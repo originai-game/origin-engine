@@ -790,6 +790,27 @@ fn mark_ink(base_srgb: vec3<f32>, hint: vec4<f32>) -> vec3<f32> {
   return select(base_srgb * 0.24, warm_hi, luma < 0.52);
 }
 
+// Analytic circular arc SDF with semicircular endcaps (`BORDER_WIPE_ROUND`).
+// `start` is radians clockwise from up (0, -1); `sweep` is radians in [0, 2π].
+fn sd_arc_round(p: vec2<f32>, radius: f32, half_thick: f32, start: f32, sweep: f32, ccw: bool) -> f32 {
+  if (sweep <= 1e-5) {
+    return 1e6;
+  }
+  if (sweep >= 6.283185) {
+    return abs(length(p) - radius) - half_thick;
+  }
+  let half_a = 0.5 * sweep;
+  let mid = start + select(half_a, -half_a, ccw);
+  let u_up = vec2<f32>(sin(mid), -cos(mid));
+  let u_right = vec2<f32>(cos(mid), sin(mid));
+  let q = vec2<f32>(abs(dot(p, u_right)), dot(p, u_up));
+  let sc = vec2<f32>(sin(half_a), cos(half_a));
+  if (sc.y * q.x > sc.x * q.y) {
+    return length(q - radius * sc) - half_thick;
+  }
+  return abs(length(q) - radius) - half_thick;
+}
+
 // Analytic screen-space antialiased radial wedge coverage: `w.x` is the hidden
 // fraction (0 none, 1 fully hidden), `w.y` start angle in radians (0 up,
 // clockwise), `w.z > 0.5` sweeps counter-clockwise.
@@ -1138,12 +1159,22 @@ fn shade_paint(in: PaintOut, emissive: bool) -> vec4<f32> {
         let outer = edge_px(d_outer, scale, pix_edge);
         var inner = 0.0;
         let uniform_w = (w.x == w.y) && (w.y == w.z) && (w.z == w.w);
-        if (cshape >= 6u && uniform_w) {
-          inner = edge_px(d_outer + w.x, scale, pix_edge);
-        } else if (ihalf.x > 0.0 && ihalf.y > 0.0) {
-          inner = edge_px(sd_shaped_box(b_local - ic, ihalf, ir, corner_byte), scale, pix_edge);
+        let min_r = min(min(q.r.x, q.r.y), min(q.r.z, q.r.w));
+        let min_h = min(b_half.x, b_half.y);
+        var ring = 0.0;
+        if (q.w.x > 0.0 && (q.k.z & 64u) != 0u && uniform_w && cshape == 0u && min_r >= min_h - 1.0 && min_h > 0.0) {
+          let ht = 0.5 * min(w.x, min_h);
+          let arc_r = max(min_h - ht, 0.0);
+          let sweep = clamp(1.0 - q.w.x, 0.0, 1.0) * 6.2831853;
+          ring = edge_px(sd_arc_round(b_local, arc_r, ht, q.w.y, sweep, q.w.z > 0.5), scale, pix_edge);
+        } else {
+          if (cshape >= 6u && uniform_w) {
+            inner = edge_px(d_outer + w.x, scale, pix_edge);
+          } else if (ihalf.x > 0.0 && ihalf.y > 0.0) {
+            inner = edge_px(sd_shaped_box(b_local - ic, ihalf, ir, corner_byte), scale, pix_edge);
+          }
+          ring = clamp(outer - inner, 0.0, 1.0) * radial_wipe(b_local, q.w, scale);
         }
-        let ring = clamp(outer - inner, 0.0, 1.0) * radial_wipe(b_local, q.w, scale);
         if ((q.k.z & 32u) != 0u) {
           // Gradient border (`BORDER_GRADIENT`).
           let g = gradient_at(q.k.y, b_local, b_half);
@@ -1215,7 +1246,7 @@ fn shade_paint(in: PaintOut, emissive: bool) -> vec4<f32> {
         // Outer shadow: Evan Wallace separable 2D rounded-box shadow integral.
         let body = edge(sd_shaped_box(in.local, half, q.r, corner_byte), scale);
         let cov = box_shadow_cov(in.local - q.p.xy, half + vec2<f32>(q.p.w), grown(q.r, q.p.w), corner_byte, q.p.z, scale);
-        a *= cov * (1.0 - body);
+        a *= cov * (1.0 - body) * radial_wipe(in.local - q.p.xy, q.w, scale);
         dither = true;
       }
       case 6u: {
@@ -1288,6 +1319,7 @@ fn shade_paint(in: PaintOut, emissive: bool) -> vec4<f32> {
           } else if (q.k.w != 0u) {
             a *= edge(sd_box_2d(in.local, half), scale);
           }
+          a *= radial_wipe(in.local, q.w, scale);
         }
       }
       case 8u: {

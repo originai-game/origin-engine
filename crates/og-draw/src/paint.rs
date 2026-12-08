@@ -102,6 +102,9 @@ pub const BORDER_FOUR_COLORS: u32 = 16;
 /// [`PaintKind::Border`]'s flag in `b`: fill the border ring with gradient `a`
 /// of [`Paint::gradients`] instead of `color`.
 pub const BORDER_GRADIENT: u32 = 32;
+/// [`PaintKind::Border`]'s flag in `b`: draw a circular radial-wipe arc with
+/// analytic semicircular endcaps (`wipeRound`).
+pub const BORDER_WIPE_ROUND: u32 = 64;
 
 /// How a box's corners are shaped when its corner radii are non-zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

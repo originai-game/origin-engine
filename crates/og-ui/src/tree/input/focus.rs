@@ -635,7 +635,7 @@ impl Tree {
                 self.input.modality = Modality::Keyboard;
                 self.set_state(f, FOCUS_VISIBLE, true);
             }
-            self.press_or_hold(f, HoldSource::Confirm);
+            self.press_or_hold(f, HoldSource::Key(code.into()));
             self.input.keyed = true;
             return true;
         }
@@ -654,6 +654,23 @@ impl Tree {
         ev.key = code.into();
         self.events.push(ev);
         true
+    }
+
+    /// A key was released: ends any active keyboard hold started by `code`.
+    pub fn key_up(&mut self, code: &str) {
+        if let Some(h) = &self.input.holding
+            && matches!(&h.source, HoldSource::Key(k) if &**k == code)
+        {
+            let e = h.e;
+            let done = h.done;
+            self.input.holding = None;
+            if !self.els[e as usize].dead {
+                self.set_state(e, PRESSED, false);
+                if !done {
+                    self.fire_value(e, OpEvent::Hold, "0");
+                }
+            }
+        }
     }
 
     /// An input action fired (`confirm`, `back`, a game's own): the
@@ -694,6 +711,41 @@ impl Tree {
         }
         if name == "back" && self.input.drag.is_some_and(|d| d.live) {
             self.put_down(NONE, 0.0, 0.0);
+            return true;
+        }
+        // An element with `hold > 0` and matching `holdAction` claims the action
+        // and runs its timed hold progress (focus chain first, then visible tree).
+        let matches_hold = |p: Option<&Per>| {
+            p.is_some_and(|p| p.hold > 0.0 && !p.hold_action.is_empty() && &*p.hold_action == name)
+        };
+        let mut he = match self.input.focus {
+            NONE => self.input.modals.last().map_or(NONE, |m| m.0),
+            f => f,
+        };
+        while he != NONE {
+            let el = &self.els[he as usize];
+            if !el.dead
+                && el.js != NONE
+                && !self.disabled(he)
+                && self.reachable(he)
+                && matches_hold(self.input.per(he))
+            {
+                self.press_or_hold(he, HoldSource::Action(name.into()));
+                return true;
+            }
+            he = el.parent;
+        }
+        self.order();
+        if let Some(target) = self.order.iter().copied().find(|&e| {
+            let el = &self.els[e as usize];
+            !el.dead
+                && el.js != NONE
+                && !self.disabled(e)
+                && self.reachable(e)
+                && !self.shown.get(e as usize).is_some_and(|s| s.out)
+                && matches_hold(self.input.per(e))
+        }) {
+            self.press_or_hold(target, HoldSource::Action(name.into()));
             return true;
         }
         let lists = |p: Option<&Per>| p.is_some_and(|p| p.actions.split(' ').any(|a| a == name));
@@ -793,6 +845,17 @@ impl Tree {
     /// while it is). Here a still finger's long press comes due, a hold
     /// moves on, completes or lets go, and a fling coasts.
     pub fn input_done(&mut self, confirm: bool) {
+        self.input_done_with(&|a| a == "confirm" && confirm, None);
+    }
+
+    /// Like [`Tree::input_done`], with arbitrary held-action lookup and the
+    /// currently held keyboard key codes so keyboard holds (`Enter`/`Space`)
+    /// and custom `holdAction` controls stay alive without requiring `"confirm"`.
+    pub fn input_done_with(
+        &mut self,
+        action_down: &dyn Fn(&str) -> bool,
+        keys_held: Option<&[&str]>,
+    ) {
         self.input.keyed = false;
         let now = self.time;
         self.settle_autofocus();
@@ -820,15 +883,27 @@ impl Tree {
         // All input sources use the same hold timer. Assistive activation
         // keeps it alive until release, focus loss or completion.
         if let Some(h) = &self.input.holding {
-            let (e, start, source, done) = (h.e, h.start, h.source, h.done);
-            let held = match source {
-                HoldSource::Confirm => confirm && self.input.focus == e,
+            let (e, start, source, done) = (h.e, h.start, h.source.clone(), h.done);
+            let held = match &source {
+                HoldSource::Confirm => action_down("confirm") && self.input.focus == e,
+                HoldSource::Key(code) => {
+                    self.input.focus == e
+                        && match keys_held {
+                            Some(held) => held.iter().any(|&k| k == &**code),
+                            None => action_down("confirm"),
+                        }
+                }
+                HoldSource::Action(act) => action_down(act),
                 HoldSource::Pointer => {
                     self.input.held.as_ref().is_some_and(|p| p.e == e)
                         && self.input.per(e).is_some_and(|p| p.states & PRESSED != 0)
                 }
                 HoldSource::Assistive => self.input.focus == e && self.focusable(e),
             };
+            let owns_pressed = matches!(
+                source,
+                HoldSource::Key(_) | HoldSource::Action(_) | HoldSource::Assistive
+            );
             let dur = self.input.per(e).map_or(0.0, |p| p.hold);
             if !held
                 || self.els[e as usize].dead
@@ -837,7 +912,7 @@ impl Tree {
                 || dur <= 0.0
             {
                 self.input.holding = None;
-                if source == HoldSource::Assistive {
+                if owns_pressed && !self.els[e as usize].dead {
                     self.set_state(e, PRESSED, false);
                 }
                 if !done && !self.els[e as usize].dead {
@@ -853,6 +928,9 @@ impl Tree {
                         self.set_state(e, PRESSED, false);
                     } else if let Some(h) = &mut self.input.holding {
                         h.done = true;
+                        if owns_pressed {
+                            self.set_state(e, PRESSED, false);
+                        }
                     }
                 } else {
                     let mut buf = [0u8; 8];

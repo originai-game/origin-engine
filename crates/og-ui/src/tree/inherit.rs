@@ -160,6 +160,17 @@ impl Tree {
             floor_pad(&mut s.padding.left, ci[3]);
             layout = rune_taffy::CompactStyle::from(&s);
         }
+        // A `#text` child under a height-constrained `text-fit` parent inherits
+        // `max-height: 100%` so Taffy passes the definite height ceiling to
+        // `text-fit` during layout measurement.
+        if el.kind == Kind::Label && eff.text.fit_min > 0.0 && el.parent != NONE {
+            let p_style = taffy::Style::from(&self.els[el.parent as usize].record.layout);
+            if !p_style.size.height.is_auto() || !p_style.max_size.height.is_auto() {
+                let mut s = taffy::Style::from(&layout);
+                s.max_size.height = taffy::LengthPercentageAuto::percent(1.0);
+                layout = rune_taffy::CompactStyle::from(&s);
+            }
+        }
         let in_para = el.inline != NONE || el.para.is_some();
         let (node, leaf, space) = (el.node, el.leaf, r.space);
         // An orbit's radius past its hub is the element's own gap, a theme

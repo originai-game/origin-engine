@@ -34,6 +34,7 @@ pub(crate) enum Len {
 pub(crate) enum Part {
     TranslateX(Len),
     TranslateY(Len),
+    TranslateZ(f32),
     /// The `rotate` property (`rotate-*`).
     Rotate(f32),
     /// `rotateX()` in the `transform` property (`rotate-x-*`).
@@ -423,6 +424,7 @@ pub(crate) struct Parts {
     /// The [`transform_part`]s pushed since this was last cleared.
     pub(crate) transform_parts: u8,
     translate: [Option<Len>; 2],
+    translate_z: Option<f32>,
     /// The `rotate` property.
     rotate: Option<f32>,
     /// The `transform` property's `rotateX()`, `rotateY()`, `rotateZ()`.
@@ -486,9 +488,9 @@ impl Parts {
     fn push(&mut self, part: Part) {
         use Part::*;
         self.touched |= match &part {
-            TranslateX(_) | TranslateY(_) | Rotate(_) | RotateX(_) | RotateY(_) | RotateZ(_)
-            | ScaleX(_) | ScaleY(_) | SkewX(_) | SkewY(_) | Perspective(_) | TransformNone
-            | TranslateNone | ScaleNone | RotateNone => touched::TRANSFORM,
+            TranslateX(_) | TranslateY(_) | TranslateZ(_) | Rotate(_) | RotateX(_) | RotateY(_)
+            | RotateZ(_) | ScaleX(_) | ScaleY(_) | SkewX(_) | SkewY(_) | Perspective(_)
+            | TransformNone | TranslateNone | ScaleNone | RotateNone => touched::TRANSFORM,
             Shadow(_) | ShadowColor(_) | ShadowAlpha(_) | InsetShadow(_) | InsetShadowColor(_)
             | InsetShadowAlpha(_) | Ring(_) | RingInset | RingColor(_) | RingOffset(_)
             | RingOffsetColor(_) | InsetRing(_) | InsetRingColor(_) => touched::SHADOWS,
@@ -510,7 +512,9 @@ impl Parts {
             TextShadow(_) | TextShadowColor(_) | TextShadowAlpha(_) => touched::TEXT_SHADOW,
         };
         self.transform_parts |= match &part {
-            TranslateX(_) | TranslateY(_) | TranslateNone => transform_part::TRANSLATE,
+            TranslateX(_) | TranslateY(_) | TranslateZ(_) | TranslateNone => {
+                transform_part::TRANSLATE
+            }
             Rotate(_) | RotateNone => transform_part::ROTATE,
             ScaleX(_) | ScaleY(_) | ScaleNone => transform_part::SCALE,
             RotateX(_) | RotateY(_) | RotateZ(_) | SkewX(_) | SkewY(_) | TransformNone => {
@@ -521,6 +525,7 @@ impl Parts {
         match part {
             TranslateX(l) => (self.translate[0], self.transform_set) = (Some(l), true),
             TranslateY(l) => (self.translate[1], self.transform_set) = (Some(l), true),
+            TranslateZ(z) => (self.translate_z, self.transform_set) = (Some(z), true),
             Rotate(d) => (self.rotate, self.transform_set) = (Some(d), true),
             RotateX(d) => (self.rotate_3d[0], self.transform_set) = (Some(d), true),
             RotateY(d) => (self.rotate_3d[1], self.transform_set) = (Some(d), true),
@@ -537,7 +542,11 @@ impl Parts {
                 self.skew = [None; 2];
                 self.transform_set = true;
             }
-            TranslateNone => (self.translate, self.transform_set) = ([None; 2], true),
+            TranslateNone => {
+                self.translate = [None; 2];
+                self.translate_z = None;
+                self.transform_set = true;
+            }
             ScaleNone => (self.scale, self.transform_set) = ([None; 2], true),
             RotateNone => (self.rotate, self.transform_set) = (None, true),
             Shadow(s) => (self.shadow, self.shadows_set) = (Some(s), true),
@@ -671,6 +680,9 @@ impl Parts {
                         }
                         _ => None,
                     });
+                }
+                if let Some(z) = self.translate_z {
+                    steps.push(step(TransformKind::TranslateZ, z));
                 }
                 let _ = style.set_transform(TransformProperty::Translate, &steps);
             }
@@ -3217,6 +3229,12 @@ static PREFIXES: &[(&str, Handler)] = &[
     ("translate-y", |t, v, n| {
         part(Part::TranslateY(translate(t, v, n)?))
     }),
+    ("translate-z", |t, v, n| {
+        let Len::Points(p) = translate(t, v, n)? else {
+            return None;
+        };
+        part(Part::TranslateZ(p))
+    }),
     ("translate", |t, v, n| {
         let l = translate(t, v, n)?;
         Some(vec![
@@ -3327,6 +3345,9 @@ static PREFIXES: &[(&str, Handler)] = &[
         ))
     }),
     ("ease", |t, v, _| {
+        if let Some(s) = t.spring.get(v) {
+            return part(Part::Spring(*s));
+        }
         let e = match t.ease.get(v) {
             Some(e) => *e,
             // NSH's spring: `ease-spring-[stiffness,damping]` or

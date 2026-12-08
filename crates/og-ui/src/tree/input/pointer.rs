@@ -362,8 +362,10 @@ impl Tree {
             return true;
         }
         if moved && !pressed {
-            self.drag_moved(x, y);
+            // On touch screens, let scroll panning claim the gesture before
+            // a pending `draggable` inside a scroller steals vertical drags.
             self.finger_moved(x, y);
+            self.drag_moved(x, y);
             self.field_drag(x, y);
         }
         let mut took = false;
@@ -409,6 +411,7 @@ impl Tree {
                 self.input.drag = Some(Drag {
                     src,
                     from: (x, y),
+                    down_at: self.time,
                     live: false,
                     keys: false,
                     over: NONE,
@@ -537,13 +540,17 @@ impl Tree {
     pub(super) fn press_or_hold(&mut self, e: u32, source: HoldSource) {
         if self.input.per(e).is_some_and(|p| p.hold > 0.0) {
             if self.input.holding.as_ref().is_none_or(|h| h.e != e) {
+                let owns_pressed = matches!(
+                    source,
+                    HoldSource::Key(_) | HoldSource::Action(_) | HoldSource::Assistive
+                );
                 self.input.holding = Some(Holding {
                     e,
                     start: self.time,
                     source,
                     done: false,
                 });
-                if source == HoldSource::Assistive {
+                if owns_pressed {
                     self.set_state(e, PRESSED, true);
                 }
             }
@@ -644,6 +651,9 @@ impl Tree {
             };
             if matches!(mode, Touch::Pan { .. }) {
                 self.cancel_press();
+                if self.input.drag.is_some_and(|d| !d.live) {
+                    self.input.drag = None;
+                }
             }
             if let Some(f) = &mut self.input.finger {
                 f.mode = mode;

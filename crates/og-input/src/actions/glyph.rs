@@ -28,7 +28,9 @@ pub fn binding_glyphs(bindings: &[Binding], device: Device) -> Vec<(Glyph, Strin
 
 /// One glyph for a list of a binding's glyphs: a single control's own, a
 /// composite's texts together with a set's icon where one names them
-/// (`key.wasd`, `key.arrows`, `xbox.dpad`), else its first part's.
+/// (`key.wasd`, `key.arrows`, `xbox.dpad`), else an empty icon with `+`-joined
+/// chord text (e.g. `LB+RB`, `Ctrl+S`) so multi-key chords are never truncated
+/// to the first control's single icon.
 pub fn combined_glyph(parts: &[(Glyph, String)], device: Device) -> Option<Glyph> {
     match parts {
         [] => None,
@@ -36,25 +38,23 @@ pub fn combined_glyph(parts: &[(Glyph, String)], device: Device) -> Option<Glyph
         _ => {
             let names: Vec<&str> = parts.iter().map(|(_, n)| n.as_str()).collect();
             let texts: Vec<&str> = parts.iter().map(|(g, _)| g.text.as_str()).collect();
-            let icon = match names.as_slice() {
+            let (icon, sep) = match names.as_slice() {
                 // The set's WASD icon only where the layout prints W A S D
-                // there: AZERTY's Z Q S D draw as their first key's.
+                // there: AZERTY's Z Q S D draw as text chord.
                 ["KeyW", "KeyA", "KeyS", "KeyD"] if texts == ["W", "A", "S", "D"] => {
-                    "key.wasd".to_string()
+                    ("key.wasd".to_string(), " ")
                 }
-                ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"] => "key.arrows".to_string(),
+                ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"] => {
+                    ("key.arrows".to_string(), " ")
+                }
                 ["pad.up", "pad.left", "pad.down", "pad.right"] => {
-                    Control::Axis2(Axis2::Dpad).glyph(device).icon
+                    (Control::Axis2(Axis2::Dpad).glyph(device).icon, " ")
                 }
-                _ => parts[0].0.icon.clone(),
+                _ => (String::new(), "+"),
             };
             Some(Glyph {
                 icon,
-                text: parts
-                    .iter()
-                    .map(|(g, _)| g.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" "),
+                text: texts.join(sep),
             })
         }
     }

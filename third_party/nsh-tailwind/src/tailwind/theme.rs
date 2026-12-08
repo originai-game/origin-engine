@@ -64,6 +64,8 @@ pub struct Theme {
     pub(crate) aspect: FxHashMap<Box<str>, f32>,
     /// `ease-out`.
     pub(crate) ease: FxHashMap<Box<str>, [f32; 4]>,
+    /// `ease-spring`, `ease-snappy`, `ease-bounce`: named physical springs.
+    pub(crate) spring: FxHashMap<Box<str>, crate::element::Spring>,
     /// `duration-base`, `delay-fast`: named durations (ms).
     pub(crate) durations: FxHashMap<Box<str>, f32>,
     /// `opacity-dim`: named opacities (0 to 1).
@@ -472,6 +474,7 @@ impl Default for Theme {
                 ("out", [0.0, 0.0, 0.2, 1.0]),
                 ("in-out", [0.4, 0.0, 0.2, 1.0]),
             ]),
+            spring: FxHashMap::default(),
             durations: FxHashMap::default(),
             opacities: FxHashMap::default(),
             strokes: FxHashMap::default(),
@@ -517,6 +520,7 @@ impl Theme {
         let prefix = [
             "translate-x-",
             "translate-y-",
+            "translate-z-",
             "inset-x-",
             "inset-y-",
             "inset-s-",
@@ -843,6 +847,28 @@ impl Theme {
                     self.ease.insert(name.into(), [*x1, *y1, *x2, *y2]);
                     Ok(())
                 }),
+                "spring" => each(v, "spring", ignored, &mut |name, s| {
+                    let what = || {
+                        ThemeError(format!(
+                            "spring `{name}` must be [stiffness, damping] or [stiffness, damping, mass]"
+                        ))
+                    };
+                    let Value::Array(a) = s else {
+                        return Err(what());
+                    };
+                    let n: Vec<f32> = a
+                        .iter()
+                        .filter_map(|x| x.as_f64().map(|x| x as f32))
+                        .collect();
+                    let physics = match *n.as_slice() {
+                        [k, d] => (k, d, 1.0),
+                        [k, d, m] => (k, d, m),
+                        _ => return Err(what()),
+                    };
+                    let sp = crate::style::spring_of(physics).ok_or_else(what)?;
+                    self.spring.insert(name.into(), sp);
+                    Ok(())
+                }),
                 other => ignored.push(format!("unknown key `{other}`")),
             }
         }
@@ -876,6 +902,7 @@ impl Theme {
             self.perspective.keys().collect(),
             self.aspect.keys().collect(),
             self.ease.keys().collect(),
+            self.spring.keys().collect(),
             self.durations.keys().collect(),
             self.opacities.keys().collect(),
             self.strokes.keys().collect(),

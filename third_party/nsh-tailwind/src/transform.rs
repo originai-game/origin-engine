@@ -21,6 +21,8 @@ pub enum TransformKind {
     TranslateX,
     /// `translateY`, points.
     TranslateY,
+    /// `translateZ`, points.
+    TranslateZ,
     /// `scale`.
     Scale,
     /// `scaleX`.
@@ -54,6 +56,7 @@ impl TransformKind {
         Some(match key {
             "translateX" => TranslateX,
             "translateY" => TranslateY,
+            "translateZ" => TranslateZ,
             "scale" => Scale,
             "scaleX" => ScaleX,
             "scaleY" => ScaleY,
@@ -211,6 +214,7 @@ impl Matrix {
         match kind {
             TransformKind::TranslateX => a[12] = v,
             TransformKind::TranslateY => a[13] = v,
+            TransformKind::TranslateZ => a[14] = v,
             TransformKind::Scale => (a[0], a[5]) = (v, v),
             TransformKind::ScaleX => a[0] = v,
             TransformKind::ScaleY => a[5] = v,
@@ -475,6 +479,9 @@ fn function(name: &str, args: &[&str], out: &mut Vec<TransformOp>) -> Option<()>
         }
         "translateX" | "translateY" if args.len() == 1 => {
             out.push(translation(name == "translateY", args[0])?)
+        }
+        "translateZ" if args.len() == 1 => {
+            out.push(op(TranslateZ, crate::css::length(args[0])?));
         }
         "scale" if args.len() == 1 => out.push(op(Scale, crate::css::amount(args[0])?)),
         "scale" if args.len() == 2 => {

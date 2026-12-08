@@ -799,7 +799,10 @@ impl Ui {
                     tree.scroll_focused_or_top((rx / mag) * speed, (ry / mag) * speed);
                 }
             }
-            tree.input_done(state("confirm").down && !a_taken);
+            tree.input_done_with(
+                &|a| state(a).down && !(a_taken && a == "confirm"),
+                Some(&input.keys_held),
+            );
             // A rebind shows on the next frame, as a device change does:
             // og-input's bindings revision moves with every rebind.
             let shown = (device, rev);

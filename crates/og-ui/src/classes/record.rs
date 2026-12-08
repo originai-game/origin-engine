@@ -198,11 +198,18 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
     if let Some(w) = style.paint.stroke_width {
         r.stroke_width = w.0;
     }
+    r.stroke_dasharray = style
+        .paint
+        .stroke_dasharray
+        .as_deref()
+        .filter(|d| !d.is_empty())
+        .map(|d| d.iter().map(|p| p.0).collect());
     r.cursor = style.view.cursor;
     r.z_index = style.z_index;
     r.fixed = style.is_fixed();
     r.sticky = style.is_sticky();
     r.hidden = style.view.hidden;
+    r.backface_hidden = style.view.backface_hidden;
     r.object = style
         .object_fit()
         .map(|fit| (fit, style.view.object_position));
@@ -286,6 +293,7 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
         match op.kind {
             TransformKind::TranslateX => t.translate[0] += v,
             TransformKind::TranslateY => t.translate[1] += v,
+            TransformKind::TranslateZ => t.translate_z += v,
             TransformKind::TranslateXFraction => t.percent[0] += v,
             TransformKind::TranslateYFraction => t.percent[1] += v,
             TransformKind::Scale => t.scale = [t.scale[0] * v, t.scale[1] * v],

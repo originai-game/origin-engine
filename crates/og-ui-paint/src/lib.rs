@@ -1862,23 +1862,27 @@ impl PaintRenderer {
                 blend_raw.min(3)
             };
             self.used_blends[blend as usize] = true;
-            let has_wipe = q.kind == PaintKind::Solid as u32
+            let has_uv = q.kind == PaintKind::Solid as u32
                 || q.kind == PaintKind::Gradient as u32
                 || q.kind == PaintKind::Border as u32
                 || q.kind == PaintKind::InsetShadow as u32
                 || q.kind == PaintKind::Path as u32;
+            let has_wipe = has_uv
+                || q.kind == PaintKind::Shadow as u32
+                || (q.kind == PaintKind::Group as u32
+                    && (q.b & og_draw::paint::GROUP_SHAPED) != 0);
             let mut g = PaintGpu {
                 // Border secondary side colour, or solid/gradient surface-mark tint hint
                 // (images and rasters overwrite `uv` below).
-                uv: if has_wipe { q.uv } else { [0.0; 4] },
+                uv: if has_uv { q.uv } else { [0.0; 4] },
                 rect: q.rect,
                 clip: q.clip,
                 color: q.color,
                 r: q.radius,
                 p: q.p,
                 k: [q.kind, q.a, q.b, q.xf],
-                // Radial wipe (xyz) on solid/gradient/border/image quads, or bg-clip-text (x)
-                // on rasters; mask gradient index + 1 in w.
+                // Radial wipe (xyz) on solid/gradient/border/shadow/shaped-group/image quads,
+                // or bg-clip-text (x) on rasters; mask gradient index + 1 in w.
                 w: if has_wipe {
                     [q.wipe[0], q.wipe[1], q.wipe[2], q.mask as f32]
                 } else {
