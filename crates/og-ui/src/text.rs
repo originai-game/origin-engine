@@ -1010,9 +1010,8 @@ impl Texts {
                     };
                     let est = (run.size * w_ratio.min(h_ratio).min(l_ratio)).clamp(lo, hi);
                     let mut done = false;
-                    let width_tight = |lw: f32| {
-                        eff_run.clamp == 0 && target_h <= 0.0 && lw >= target_w * 0.97
-                    };
+                    let width_tight =
+                        |lw: f32| eff_run.clamp == 0 && target_h <= 0.0 && lw >= target_w * 0.97;
                     if est <= lo + 0.25 {
                         let (fits, lw, _, _) = probe(layout, lo / run.size);
                         if !fits || width_tight(lw) {

@@ -515,9 +515,8 @@ impl Tree {
                     }
                     if cel.record.sticky && !self.within(e, c) {
                         let inset = taffy::Style::from(&cel.record.layout).inset;
-                        if let Some(top) = inset
-                            .top
-                            .resolve_to_option(sb.h, rune_taffy::calc::resolve)
+                        if let Some(top) =
+                            inset.top.resolve_to_option(sb.h, rune_taffy::calc::resolve)
                         {
                             let cb = self.arena.box_of(cel.node);
                             sticky_top = sticky_top.max((top + cb.h).max(0.0));
@@ -530,7 +529,13 @@ impl Tree {
                 let top_clear = (sticky_top + REVEAL_PAD).min((inner_h - b.h).max(0.0));
                 let bot_pad = REVEAL_PAD.min((inner_h - top_clear - b.h).max(0.0));
                 for (h, at, size, from, span) in [
-                    (true, ex, b.w, sx + il + pad_x, (inner_w - 2.0 * pad_x).max(0.0)),
+                    (
+                        true,
+                        ex,
+                        b.w,
+                        sx + il + pad_x,
+                        (inner_w - 2.0 * pad_x).max(0.0),
+                    ),
                     (
                         false,
                         ey,

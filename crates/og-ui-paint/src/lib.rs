@@ -1869,8 +1869,7 @@ impl PaintRenderer {
                 || q.kind == PaintKind::Path as u32;
             let has_wipe = has_uv
                 || q.kind == PaintKind::Shadow as u32
-                || (q.kind == PaintKind::Group as u32
-                    && (q.b & og_draw::paint::GROUP_SHAPED) != 0);
+                || (q.kind == PaintKind::Group as u32 && (q.b & og_draw::paint::GROUP_SHAPED) != 0);
             let mut g = PaintGpu {
                 // Border secondary side colour, or solid/gradient surface-mark tint hint
                 // (images and rasters overwrite `uv` below).

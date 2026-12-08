@@ -1966,7 +1966,12 @@ mod tests {
             "backface-hidden rotated 180deg element must be culled"
         );
         assert!(
-            tree.els[tree.by_js[2] as usize].record.skin.transform.translate_z > 0.0,
+            tree.els[tree.by_js[2] as usize]
+                .record
+                .skin
+                .transform
+                .translate_z
+                > 0.0,
             "translate-z-4 must populate skin.transform.translate_z"
         );
         let line_quads = tree
@@ -1982,13 +1987,39 @@ mod tests {
 
         // 3. Keyboard hold (`keys_held` without `"confirm"` action) & custom `holdAction`.
         tree.apply(&[
-            UiOp::Create(UiCreateOp { id: 10, tag: UiHostTag::View }),
-            UiOp::SetClass(UiTextOp { id: 10, text: "w-24 h-10".into() }),
-            UiOp::SetProp(UiPropOp { id: 10, name: "hold".into(), value: "0.4".into() }),
-            UiOp::SetProp(UiPropOp { id: 10, name: "holdAction".into(), value: "salvage".into() }),
-            UiOp::Listen(UiListenOp { id: 10, event: OpEvent::Press, on: true }),
-            UiOp::Listen(UiListenOp { id: 10, event: OpEvent::Hold, on: true }),
-            UiOp::Insert(UiInsertOp { parent: 0, child: 10, before: u32::MAX }),
+            UiOp::Create(UiCreateOp {
+                id: 10,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 10,
+                text: "w-24 h-10".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 10,
+                name: "hold".into(),
+                value: "0.4".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 10,
+                name: "holdAction".into(),
+                value: "salvage".into(),
+            }),
+            UiOp::Listen(UiListenOp {
+                id: 10,
+                event: OpEvent::Press,
+                on: true,
+            }),
+            UiOp::Listen(UiListenOp {
+                id: 10,
+                event: OpEvent::Hold,
+                on: true,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 10,
+                before: u32::MAX,
+            }),
         ])
         .unwrap();
         tree.present(&mut fonts, &mut atlas, &icons);
@@ -2026,17 +2057,29 @@ mod tests {
 
         // 4. `text-fit` shrinks wrapped text to fit a definite height box.
         tree.apply(&[
-            UiOp::Create(UiCreateOp { id: 20, tag: UiHostTag::Text }),
+            UiOp::Create(UiCreateOp {
+                id: 20,
+                tag: UiHostTag::Text,
+            }),
             UiOp::SetClass(UiTextOp {
                 id: 20,
                 text: "w-[120px] h-[28px] text-[20px] leading-[1.2] text-fit".into(),
             }),
             UiOp::CreateText(UiTextOp {
                 id: 21,
-                text: "A long title that wraps across lines and must shrink to fit 28px tall".into(),
+                text: "A long title that wraps across lines and must shrink to fit 28px tall"
+                    .into(),
             }),
-            UiOp::Insert(UiInsertOp { parent: 20, child: 21, before: u32::MAX }),
-            UiOp::Insert(UiInsertOp { parent: 0, child: 20, before: u32::MAX }),
+            UiOp::Insert(UiInsertOp {
+                parent: 20,
+                child: 21,
+                before: u32::MAX,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 20,
+                before: u32::MAX,
+            }),
         ])
         .unwrap();
         tree.present(&mut fonts, &mut atlas, &icons);

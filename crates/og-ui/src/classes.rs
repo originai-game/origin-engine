@@ -1785,8 +1785,14 @@ mod tests {
         );
 
         // Per-corner and logical radii are cleared by later shorthand `rounded-none`.
-        assert_eq!(c.record("rounded-t-lg rounded-none", &env).skin.radius, [0.0; 4]);
-        assert_eq!(c.record("rounded-s-lg rounded-none", &env).skin.radius, [0.0; 4]);
+        assert_eq!(
+            c.record("rounded-t-lg rounded-none", &env).skin.radius,
+            [0.0; 4]
+        );
+        assert_eq!(
+            c.record("rounded-s-lg rounded-none", &env).skin.radius,
+            [0.0; 4]
+        );
 
         // Later physical padding/inset clears earlier logical padding/inset.
         let p = taffy::Style::from(&c.record("ps-4 p-0", &env).layout).padding;
@@ -1796,15 +1802,20 @@ mod tests {
 
         // Later non-interactive solid bg clears earlier gradient.
         assert!(
-            c.record("bg-linear-to-b from-zinc-800 to-zinc-900 bg-amber-600", &env)
-                .skin
-                .gradient
-                .is_none()
+            c.record(
+                "bg-linear-to-b from-zinc-800 to-zinc-900 bg-amber-600",
+                &env
+            )
+            .skin
+            .gradient
+            .is_none()
         );
 
         // CSS `border-none` hides borders until `border-solid` restores them.
         assert_eq!(
-            c.record("border-none border-solid border-2", &env).skin.border,
+            c.record("border-none border-solid border-2", &env)
+                .skin
+                .border,
             [2.0; 4]
         );
 
@@ -1816,8 +1827,12 @@ mod tests {
         );
 
         // `w-md` matches `max-w-md` container width (not hijacked by 32px icon size token).
-        let w = taffy::Style::from(&c.record("w-md", &env).layout).size.width;
-        let max_w = taffy::Style::from(&c.record("max-w-md", &env).layout).max_size.width;
+        let w = taffy::Style::from(&c.record("w-md", &env).layout)
+            .size
+            .width;
+        let max_w = taffy::Style::from(&c.record("max-w-md", &env).layout)
+            .max_size
+            .width;
         assert_eq!(w, taffy::Dimension::length(360.0));
         assert_eq!(max_w, taffy::LengthPercentageAuto::length(360.0));
     }

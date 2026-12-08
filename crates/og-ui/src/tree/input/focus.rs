@@ -889,7 +889,7 @@ impl Tree {
                 HoldSource::Key(code) => {
                     self.input.focus == e
                         && match keys_held {
-                            Some(held) => held.iter().any(|&k| k == &**code),
+                            Some(held) => held.contains(&&**code),
                             None => action_down("confirm"),
                         }
                 }

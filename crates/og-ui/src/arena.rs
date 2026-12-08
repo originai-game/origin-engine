@@ -667,7 +667,7 @@ impl Arena {
                             },
                             (Some(w), _) | (None, AvailableSpace::Definite(w)) => {
                                 let max_h = if run.fit_min > 0.0 {
-                                    known.height.or_else(|| match avail.height {
+                                    known.height.or(match avail.height {
                                         AvailableSpace::Definite(h) if h > 0.0 => Some(h),
                                         _ => None,
                                     })

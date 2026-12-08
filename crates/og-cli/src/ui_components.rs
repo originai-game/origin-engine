@@ -122,7 +122,9 @@ fn fields(sigs: &[TSSignature], comments: &[Comment], src: &str) -> Vec<Field> {
 }
 
 /// One heritage base: `(base_name, omitted_field_names)`.
-fn interface_bases(i: &TSInterfaceDeclaration<'_>, src: &str) -> Vec<(String, Vec<String>)> {
+type HeritageBase = (String, Vec<String>);
+
+fn interface_bases(i: &TSInterfaceDeclaration<'_>, src: &str) -> Vec<HeritageBase> {
     i.extends
         .iter()
         .filter_map(|h| {
@@ -166,7 +168,7 @@ fn interface_bases(i: &TSInterfaceDeclaration<'_>, src: &str) -> Vec<(String, Ve
 fn resolve_fields(
     name: &str,
     types: &[(String, Vec<Field>)],
-    bases: &[(String, Vec<(String, Vec<String>)>)],
+    bases: &[(String, Vec<HeritageBase>)],
     visiting: &mut Vec<String>,
 ) -> Vec<Field> {
     if visiting.iter().any(|v| v == name) {
@@ -306,7 +308,7 @@ fn parse_component(
     let mut doc = String::new();
     let mut props_type = String::new();
     let mut types: Vec<(String, Vec<Field>)> = Vec::new();
-    let mut bases: Vec<(String, Vec<(String, Vec<String>)>)> = Vec::new();
+    let mut bases: Vec<(String, Vec<HeritageBase>)> = Vec::new();
     for s in &program.body {
         let (decl, at) = match s {
             Statement::ExportDeclaration(e) => (&e.declaration, e.span.start),

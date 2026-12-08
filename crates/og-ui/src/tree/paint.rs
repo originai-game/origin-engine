@@ -2120,7 +2120,7 @@ impl Tree {
                             if pts.len() >= 2 {
                                 let first = p.points.len() as u32;
                                 let cnt = pts.len() as u32;
-                                p.points.extend(pts.drain(..));
+                                p.points.append(pts);
                                 p.quads.push(quad(
                                     PaintKind::Line,
                                     rect,
@@ -2465,11 +2465,7 @@ impl Tree {
                     } else {
                         0.0
                     };
-                    if parent_h > 0.0 {
-                        parent_h
-                    } else {
-                        lb.h
-                    }
+                    if parent_h > 0.0 { parent_h } else { lb.h }
                 } else {
                     0.0
                 };

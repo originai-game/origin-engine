@@ -269,8 +269,7 @@ impl Tree {
             }
             if self.input.touch {
                 let [sx, sy] = self.scrollable_ancestor_axes(d.src);
-                let along_scroll =
-                    (dx.abs() >= dy.abs() && sx) || (dy.abs() > dx.abs() && sy);
+                let along_scroll = (dx.abs() >= dy.abs() && sx) || (dy.abs() > dx.abs() && sy);
                 if along_scroll && (self.time - d.down_at) < TOUCH_DRAG_HOLD {
                     return;
                 }
