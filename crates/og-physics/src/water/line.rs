@@ -142,7 +142,7 @@ impl LineState {
         let mut remaining = dt;
         let mut flux = vec![(0.0, 0.0); n + 1];
         for _ in 0..MAX_CFL_STEPS {
-            if !(remaining > 0.0) {
+            if !remaining.is_finite() || remaining <= 0.0 {
                 break;
             }
             let speed = self

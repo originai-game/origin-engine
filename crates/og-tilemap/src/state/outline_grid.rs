@@ -156,7 +156,8 @@ pub fn polygon_outline(
         .collect();
 
     // Collect directed edges of halo shapes for exact sub-segment splitting.
-    let mut halo_edges: Vec<([f64; 2], [f64; 2], [f64; 2], [f64; 2])> = Vec::new();
+    type HaloEdge = ([f64; 2], [f64; 2], [f64; 2], [f64; 2]);
+    let mut halo_edges: Vec<HaloEdge> = Vec::new();
     for shape in &halo_shapes {
         for contour in shape {
             let n = contour.len();

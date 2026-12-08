@@ -311,13 +311,13 @@ impl TilemapAsset {
                     ),
                 ));
             }
-            if l.terrain.is_some() {
-                if let Some(c) = l.cells.iter().find(|&&c| c > 1) {
-                    return Err(err(
-                        0,
-                        format!("terrain layer '{}' holds {c}; its cells are 0 or 1", l.name),
-                    ));
-                }
+            if l.terrain.is_some()
+                && let Some(c) = l.cells.iter().find(|&&c| c > 1)
+            {
+                return Err(err(
+                    0,
+                    format!("terrain layer '{}' holds {c}; its cells are 0 or 1", l.name),
+                ));
             }
         }
         if self

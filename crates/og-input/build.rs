@@ -134,7 +134,9 @@ fn loose(mut g: [u8; 16]) -> [u8; 16] {
     g
 }
 
-fn parse_line(line: &str) -> Option<([u8; 16], u8, String, Vec<(Source, Target)>)> {
+type ParsedMapping = ([u8; 16], u8, String, Vec<(Source, Target)>);
+
+fn parse_line(line: &str) -> Option<ParsedMapping> {
     let mut fields = line.split(',');
     let guid_text = fields.next()?;
     if guid_text.len() != 32 {
