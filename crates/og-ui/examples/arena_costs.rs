@@ -26,9 +26,9 @@ fn measure(
     text: &str,
     run: &og_ui::arena::Run,
     _: og_ui::arena::Avail,
-) -> (f32, f32) {
+) -> (f32, f32, f32) {
     let size = run.size;
-    (text.chars().count() as f32 * size * 0.5, size * 1.25)
+    (text.chars().count() as f32 * size * 0.5, size * 1.25, size)
 }
 
 fn style(dir: FlexDirection, gap: f32, pad: f32) -> CompactStyle {

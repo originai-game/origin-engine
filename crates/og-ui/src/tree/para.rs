@@ -150,6 +150,11 @@ impl Tree {
     /// its content is one run (that run lays itself out) or holds a box
     /// that is not inline (it lays out as boxes, said once).
     fn make_para(&mut self, root: u32) {
+        // A `<Text glyph="..."/>` owns its own leaf & text (managed by
+        // `set_glyphs`), never composed from child runs.
+        if self.input.per(root).is_some_and(|p| !p.glyph.is_empty()) {
+            return;
+        }
         // A text of one run, as most are, stays as it is.
         let el = &self.els[root as usize];
         if el.para.is_none()
@@ -357,14 +362,67 @@ impl Tree {
                         ink,
                     });
                 }
-                Kind::Text => self.gather(
-                    el.node,
-                    para,
-                    text,
-                    rich,
-                    blocked,
-                    ruby || !el.ruby.is_empty(),
-                ),
+                Kind::Text => {
+                    if let Some(p) = self.input.per(e).filter(|p| !p.glyph.is_empty()) {
+                        if p.art != 0 {
+                            let em = el.eff.size * self.text_scale;
+                            rich.boxes.push(RichBox {
+                                at: start,
+                                w: em,
+                                h: em,
+                                id: e,
+                            });
+                        } else if let Some((drawn, run)) =
+                            el.leaf.and_then(|l| self.arena.text_run(l).as_ref())
+                        {
+                            let mut run = *run;
+                            let mut transformed = String::new();
+                            let span_text: &str = if crate::text::apply_transform(
+                                drawn,
+                                run.transform,
+                                &mut transformed,
+                            ) {
+                                &transformed
+                            } else {
+                                drawn
+                            };
+                            if run.nowrap {
+                                for ch in span_text.chars() {
+                                    match ch {
+                                        ' ' => text.push('\u{00A0}'),
+                                        '-' => text.push_str("-\u{2060}"),
+                                        c => text.push(c),
+                                    }
+                                }
+                            } else {
+                                text.push_str(span_text);
+                            }
+                            if ruby {
+                                let line = if run.line < 0.0 {
+                                    run.size * 1.2
+                                } else {
+                                    run.line
+                                };
+                                run.line = line + 2.0 * super::RUBY * run.size;
+                            }
+                            rich.spans.push(RichSpan {
+                                start,
+                                end: text.len() as u32,
+                                run,
+                                ink,
+                            });
+                        }
+                    } else {
+                        self.gather(
+                            el.node,
+                            para,
+                            text,
+                            rich,
+                            blocked,
+                            ruby || !el.ruby.is_empty(),
+                        );
+                    }
+                }
                 _ => {
                     let [w, h] = self.inline_size(el);
                     rich.boxes.push(RichBox {

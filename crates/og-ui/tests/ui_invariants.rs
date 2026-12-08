@@ -998,3 +998,86 @@ fn inv9_direct_view_frame_prop_emits_nine_slice_and_insets() {
         child_solid.0
     );
 }
+
+#[test]
+fn inv10_text_glyph_preserves_text_across_paragraph_composition() {
+    let pack = Pack::new(&[Layer::default_pack()]);
+    let classes = Classes::from_compiled(&pack.compiled_theme(false));
+    let mut tree = Tree::new();
+    tree.resize(400.0, 200.0);
+    tree.set_resolver(Box::new(ClassesResolver::new(
+        classes,
+        Env {
+            window: [400.0, 200.0],
+            ..Env::default()
+        },
+    )));
+    tree.apply(&[
+        UiOp::Create(UiCreateOp {
+            id: 1,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 1,
+            text: "flex items-center justify-center px-2 py-1 text-sm text-white".into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 2,
+            tag: UiHostTag::Text,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 2,
+            text: "leading-none text-current whitespace-nowrap".into(),
+        }),
+        UiOp::SetProp(og_api::wire::UiPropOp {
+            id: 2,
+            name: "glyph".into(),
+            value: "confirm".into(),
+        }),
+        UiOp::Insert(UiInsertOp {
+            parent: 1,
+            child: 2,
+            before: u32::MAX,
+        }),
+        UiOp::Insert(UiInsertOp {
+            parent: 0,
+            child: 1,
+            before: u32::MAX,
+        }),
+    ])
+    .unwrap();
+
+    assert!(tree.glyphs_wanted(), "glyph prop must mark glyphs_wanted");
+    tree.set_glyphs(&|action| (action == "confirm").then(|| ("Enter".to_owned(), 0)));
+
+    let mut fonts = Collection::new();
+    let font_path = repo_root().join("templates/styles/shared/InstrumentSans-Regular.ttf");
+    let face = fonts
+        .add(std::sync::Arc::new(
+            std::fs::read(&font_path).expect("read test font"),
+        ))
+        .expect("register test font");
+    let family = format!("\"{}\"", fonts.family_name(face).expect("font family"));
+    fonts.set_generic(og_text::fonts::GenericFamily::SansSerif, &family);
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    tree.present(&mut fonts, &mut atlas, &icons);
+
+    let text_box = tree.op_box(2).expect("glyph text bounds");
+    assert!(
+        text_box[2] > 10.0 && text_box[3] > 6.0,
+        "text-mode <Text glyph> must keep non-zero layout bounds across compose_paras, got {:?}",
+        text_box
+    );
+    let glyph_quads = tree
+        .drawn
+        .quads
+        .iter()
+        .filter(|q| q.kind == PaintKind::Raster as u32)
+        .count();
+    assert!(
+        glyph_quads >= 5,
+        "text-mode <Text glyph> ('Enter') must emit painted glyph quads, got {}",
+        glyph_quads
+    );
+}

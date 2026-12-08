@@ -17,6 +17,8 @@ export interface InputGlyphProps {
   disabled?: boolean | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Additional Tailwind classes for the inner key cap or badge chip. */
+  capClass?: string | undefined;
 }
 
 const CAP = {
@@ -41,7 +43,7 @@ export function InputGlyph(props: InputGlyphProps) {
       badge()
         ? `${BADGE[size()]} rounded bg-black/55 border border-white/15`
         : `${CAP[size()]} rounded bg-zinc-900/90 border border-white/20 surface-rim shadow-plate`
-    } ${props.pad ? (widePad() ? "w-auto px-2 rounded-full" : `${PAD[size()]} rounded-full`) : ""} group-data-pressed/glyph:bg-white/90 group-data-pressed/glyph:text-zinc-950`;
+    } ${props.pad ? (widePad() ? "w-auto px-2 rounded-full" : `${PAD[size()]} rounded-full`) : ""} group-data-pressed/glyph:bg-white/90 group-data-pressed/glyph:text-zinc-950 ${props.capClass ?? ""}`;
   return (
     <View
       class={`group/glyph flex-row items-center justify-center flex-none pointer-events-none disabled:opacity-40 ${props.class ?? ""}`}

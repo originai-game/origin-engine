@@ -16,7 +16,7 @@ export interface WorldAnchorProps extends Omit<HostProps, "anchor" | "lift"> {
  * distance scaling (`scaleAt`), and decluttering (`declutter`).
  */
 export function WorldAnchor(props: WorldAnchorProps): UiChild {
-  const hostProps = new Proxy(props as Record<string, unknown>, {
+  const hostProps = new Proxy(props as unknown as Record<string, unknown>, {
     ownKeys(t) {
       return Reflect.ownKeys(t).filter((k) => k !== "target" && k !== "offset" && k !== "class" && k !== "children");
     },
