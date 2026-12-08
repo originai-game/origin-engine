@@ -268,7 +268,10 @@ impl Features {
             }
         }
         let defines = ShaderDefines::NONE
-            .with(ShaderDefines::WEATHER_EXCLUDED, self.contains(Features::WEATHER))
+            .with(
+                ShaderDefines::WEATHER_EXCLUDED,
+                self.contains(Features::WEATHER),
+            )
             .with(ShaderDefines::SHADOW_PCSS, pcss);
         if !pcss && disabled.is_empty() && defines == ShaderDefines::NONE {
             return source;

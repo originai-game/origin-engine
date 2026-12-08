@@ -119,8 +119,8 @@ pub fn cook(
         skera::subset_font(&source, &plan).map_err(|e| CookError(format!("font subset: {e}")))?;
     use read_fonts::TableProvider;
     use skrifa::MetadataProvider;
-    let face = skrifa::FontRef::from_index(&subset, 0)
-        .map_err(|e| CookError(format!("font: {e}")))?;
+    let face =
+        skrifa::FontRef::from_index(&subset, 0).map_err(|e| CookError(format!("font: {e}")))?;
     let m = face.metrics(
         skrifa::instance::Size::unscaled(),
         skrifa::instance::LocationRef::default(),

@@ -371,40 +371,46 @@ pub(crate) fn step<V: Point>(
             omega[i] = curl;
         }
         if grouped {
-            crate::lanes::for_each_chunk(&mut velocities, &mut next_mix, V::grain(), |at, vs, ws| {
-                for (k, v) in vs.iter_mut().enumerate() {
-                    let i = at + k;
-                    let mut sum = V::ZERO;
-                    let mut eta = Vec3::ZERO;
-                    let mut mixed = [0.0; GROUP_SIZE];
-                    let mut mix_weight = 0.0;
-                    let visc_i = prop(i, |r| r.viscosity);
-                    let mix_i = prop(i, |r| r.mixing);
-                    for &j_u32 in neighbours.of(i) {
-                        let j = j_u32 as usize;
-                        let (w, grad) = kernel(positions[i] - positions[j], h, i, j);
-                        let s = 0.5 * (visc_i + prop(j, |r| r.viscosity)).max(0.0) * ds;
-                        sum += (before[j] - before[i])
-                            * (s * w * mass[j]
-                                / (1.0 + viscosity_weight[i].max(viscosity_weight[j])));
-                        eta += grad.world(0.0) * omega[j].length();
-                        let rate = 0.5 * (mix_i + prop(j, |r| r.mixing)).clamp(0.0, 1.0) * ds * w;
-                        mix_weight += rate;
-                        for (l, m) in mixed.iter_mut().enumerate() {
-                            *m += rate * mix[j][l];
+            crate::lanes::for_each_chunk(
+                &mut velocities,
+                &mut next_mix,
+                V::grain(),
+                |at, vs, ws| {
+                    for (k, v) in vs.iter_mut().enumerate() {
+                        let i = at + k;
+                        let mut sum = V::ZERO;
+                        let mut eta = Vec3::ZERO;
+                        let mut mixed = [0.0; GROUP_SIZE];
+                        let mut mix_weight = 0.0;
+                        let visc_i = prop(i, |r| r.viscosity);
+                        let mix_i = prop(i, |r| r.mixing);
+                        for &j_u32 in neighbours.of(i) {
+                            let j = j_u32 as usize;
+                            let (w, grad) = kernel(positions[i] - positions[j], h, i, j);
+                            let s = 0.5 * (visc_i + prop(j, |r| r.viscosity)).max(0.0) * ds;
+                            sum += (before[j] - before[i])
+                                * (s * w * mass[j]
+                                    / (1.0 + viscosity_weight[i].max(viscosity_weight[j])));
+                            eta += grad.world(0.0) * omega[j].length();
+                            let rate =
+                                0.5 * (mix_i + prop(j, |r| r.mixing)).clamp(0.0, 1.0) * ds * w;
+                            mix_weight += rate;
+                            for (l, m) in mixed.iter_mut().enumerate() {
+                                *m += rate * mix[j][l];
+                            }
+                        }
+                        *v = before[i] + sum;
+                        let len = eta.length();
+                        if len > 1e-9 {
+                            *v += V::of_world((eta / len).cross(omega[i]))
+                                * (ds * prop(i, |r| r.vorticity).max(0.0));
+                        }
+                        for (l, m) in ws[k].iter_mut().enumerate() {
+                            *m = (mix[i][l] + mixed[l]) / (1.0 + mix_weight);
                         }
                     }
-                    *v = before[i] + sum;
-                    let len = eta.length();
-                    if len > 1e-9 {
-                        *v += V::of_world((eta / len).cross(omega[i]))
-                            * (ds * prop(i, |r| r.vorticity).max(0.0));
-                    }
-                    for (l, m) in ws[k].iter_mut().enumerate() {
-                        *m = (mix[i][l] + mixed[l]) / (1.0 + mix_weight);
-                    }
-                }
-            });
+                },
+            );
             std::mem::swap(&mut mix, &mut next_mix);
         } else {
             let visc = bodies[0].rule.viscosity.max(0.0) * ds;

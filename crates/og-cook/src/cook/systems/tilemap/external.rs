@@ -104,7 +104,8 @@ pub fn references_with(
         match &data {
             Some(b) => {
                 let h = blake3::hash(b);
-                seen.borrow_mut().push(format!("file:{path}={}", h.to_hex()));
+                seen.borrow_mut()
+                    .push(format!("file:{path}={}", h.to_hex()));
             }
             None => {
                 seen.borrow_mut().push(format!("file:{path}=missing"));

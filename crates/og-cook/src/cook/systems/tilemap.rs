@@ -488,7 +488,11 @@ pub(crate) static TILEMAP: KindDef = KindDef {
     plan: plan_tilemap,
 };
 
-fn read_sibling(source_path: &std::path::Path, assets_dir: &std::path::Path, rel: &str) -> Option<Vec<u8>> {
+fn read_sibling(
+    source_path: &std::path::Path,
+    assets_dir: &std::path::Path,
+    rel: &str,
+) -> Option<Vec<u8>> {
     let rel_path = std::path::Path::new(rel);
     if rel_path.is_absolute() {
         return None;
@@ -524,13 +528,9 @@ fn plan_tilemap<'a>(
                     })
                     .collect()
             } else {
-                references_with(
-                    &s.rel,
-                    &s.bytes,
-                    &m,
-                    &|id| known.contains(id),
-                    &|rel| read_sibling(&s.path, assets_dir, rel),
-                )
+                references_with(&s.rel, &s.bytes, &m, &|id| known.contains(id), &|rel| {
+                    read_sibling(&s.path, assets_dir, rel)
+                })
             };
             let st = stamp(
                 &[Area::Data],
@@ -563,13 +563,9 @@ impl Job for TilemapJob<'_> {
         let map = if let Some(map) = &s.tilemap {
             map
         } else {
-            imported = import_with(
-                &s.rel,
-                &s.bytes,
-                m,
-                &|id| known.contains(id),
-                &|rel| read_sibling(&s.path, assets_dir, rel),
-            )
+            imported = import_with(&s.rel, &s.bytes, m, &|id| known.contains(id), &|rel| {
+                read_sibling(&s.path, assets_dir, rel)
+            })
             .map_err(CookError)?;
             &imported
         };

@@ -1,7 +1,9 @@
 //! A placed map's current cells: terrain resolution, deterministic edits,
 //! snapshots, collision rectangles and draw chunks.
 
-use crate::map::{FLIP_DIAGONAL, FLIP_X, FLIP_Y, Orientation, TILE_MASK, TilemapAsset, cell_center};
+use crate::map::{
+    FLIP_DIAGONAL, FLIP_X, FLIP_Y, Orientation, TILE_MASK, TilemapAsset, cell_center,
+};
 use crate::tileset::{Collision, Terrain, Tileset};
 use glam::Vec2;
 use og_core::{Error, ErrorKind, Result};

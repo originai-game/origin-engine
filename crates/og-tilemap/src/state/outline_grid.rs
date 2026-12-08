@@ -42,7 +42,10 @@ fn to_ccw_contour(poly: &[Vec2], eps2: f64) -> Option<Contour> {
     if area2.abs() <= eps2 {
         return None;
     }
-    let mut out: Contour = poly.iter().map(|p| [f64::from(p.x), f64::from(p.y)]).collect();
+    let mut out: Contour = poly
+        .iter()
+        .map(|p| [f64::from(p.x), f64::from(p.y)])
+        .collect();
     if area2 < 0.0 {
         out.reverse();
     }
@@ -147,8 +150,10 @@ pub fn polygon_outline(
     } else {
         halo_in.overlay(&empty, OverlayRule::Union, FillRule::NonZero)
     };
-    let halo_aabbs: Vec<([f64; 2], [f64; 2])> =
-        halo_shapes.iter().map(|s| shape_aabb(s, eps * 2.0)).collect();
+    let halo_aabbs: Vec<([f64; 2], [f64; 2])> = halo_shapes
+        .iter()
+        .map(|s| shape_aabb(s, eps * 2.0))
+        .collect();
 
     // Collect directed edges of halo shapes for exact sub-segment splitting.
     let mut halo_edges: Vec<([f64; 2], [f64; 2], [f64; 2], [f64; 2])> = Vec::new();

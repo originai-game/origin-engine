@@ -185,7 +185,9 @@ impl SurfaceState {
                     let edge = i.min(j).min(n - 1 - i).min(n - 1 - j) as f32 * cell;
                     let keep = if w.sponge_width > 0.0 && edge < w.sponge_width {
                         let sponge = 1.0 - edge / w.sponge_width;
-                        og_core::math::exp(-(base_damping + sponge_damping * sponge * sponge) * sub_dt)
+                        og_core::math::exp(
+                            -(base_damping + sponge_damping * sponge * sponge) * sub_dt,
+                        )
                     } else {
                         interior_keep
                     };
@@ -226,6 +228,11 @@ mod tests {
         let mut state = SurfaceState::new(&w_fast);
         state.heights[16 * 32 + 16] = 0.25;
         let _ = state.step(&w_fast, 1.0 / 60.0, Vec3::ZERO, &[]);
-        assert!(state.heights.iter().all(|h| h.is_finite() && h.abs() < 10.0));
+        assert!(
+            state
+                .heights
+                .iter()
+                .all(|h| h.is_finite() && h.abs() < 10.0)
+        );
     }
 }

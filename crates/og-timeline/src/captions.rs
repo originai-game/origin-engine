@@ -71,7 +71,9 @@ fn parse_font_color(tag: &str) -> Option<String> {
             i += 1;
         }
         let name_start = i;
-        while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'-' || bytes[i] == b'_') {
+        while i < bytes.len()
+            && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'-' || bytes[i] == b'_')
+        {
             i += 1;
         }
         let name = &tag[name_start..i];

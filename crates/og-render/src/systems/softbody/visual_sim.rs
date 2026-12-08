@@ -976,13 +976,9 @@ impl VisualPipelines {
                         }
                     }
                     crate::WaterForm::Lake(l) => match &l.outline {
-                        crate::LakeOutline::Rect(sz) => (
-                            origin_w.x,
-                            origin_w.y,
-                            origin_w.z,
-                            sz.x * 0.5,
-                            sz.y * 0.5,
-                        ),
+                        crate::LakeOutline::Rect(sz) => {
+                            (origin_w.x, origin_w.y, origin_w.z, sz.x * 0.5, sz.y * 0.5)
+                        }
                         crate::LakeOutline::Mesh { field, .. } => {
                             let (lo, hi) = field.bounds_xz();
                             let c = (lo + hi) * 0.5;

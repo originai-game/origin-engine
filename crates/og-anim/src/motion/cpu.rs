@@ -138,10 +138,12 @@ fn block<const R: usize, const O: usize>(x: [&[f32]; R], w: [&[f32]; O]) -> [[f3
 /// `_mm256_add_ps`, lane for lane identical to [`dot`]).
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx")]
-unsafe fn block_avx<const R: usize, const O: usize>(x: [&[f32]; R], w: [&[f32]; O]) -> [[f32; O]; R] {
+unsafe fn block_avx<const R: usize, const O: usize>(
+    x: [&[f32]; R],
+    w: [&[f32]; O],
+) -> [[f32; O]; R] {
     use std::arch::x86_64::{
-        __m256, _mm256_add_ps, _mm256_loadu_ps, _mm256_mul_ps, _mm256_setzero_ps,
-        _mm256_storeu_ps,
+        __m256, _mm256_add_ps, _mm256_loadu_ps, _mm256_mul_ps, _mm256_setzero_ps, _mm256_storeu_ps,
     };
     let k = w[0].len();
     let n = k / LANES;
@@ -175,7 +177,10 @@ unsafe fn block_avx<const R: usize, const O: usize>(x: [&[f32]; R], w: [&[f32]; 
 /// `_mm_add_ps`, lane for lane identical to [`dot`]).
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "sse2")]
-unsafe fn block_sse2<const R: usize, const O: usize>(x: [&[f32]; R], w: [&[f32]; O]) -> [[f32; O]; R] {
+unsafe fn block_sse2<const R: usize, const O: usize>(
+    x: [&[f32]; R],
+    w: [&[f32]; O],
+) -> [[f32; O]; R] {
     use std::arch::x86_64::{
         __m128, _mm_add_ps, _mm_loadu_ps, _mm_mul_ps, _mm_setzero_ps, _mm_storeu_ps,
     };

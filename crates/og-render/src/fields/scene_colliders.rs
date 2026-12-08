@@ -297,9 +297,7 @@ pub(crate) fn pack(
                         let a = positions[ia as usize];
                         let b = positions[ib as usize];
                         let c = positions[ic as usize];
-                        heights.extend_from_slice(&[
-                            a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z,
-                        ]);
+                        heights.extend_from_slice(&[a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z]);
                     }
                     r[0] = [
                         kind(7),

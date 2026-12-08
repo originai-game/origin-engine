@@ -303,18 +303,16 @@ impl Parser<'_> {
                             let sel = self.word();
                             if plural && let Some(o) = sel.strip_prefix("offset:") {
                                 if !cases.is_empty() || seen_offset {
-                                    return self.err(
-                                        "'offset:' must appear once before any plural cases",
-                                    );
+                                    return self
+                                        .err("'offset:' must appear once before any plural cases");
                                 }
                                 let parsed: f64 = o.parse().map_err(|_| MessageError {
                                     at: self.at,
                                     reason: format!("'offset:{o}' is not a number"),
                                 })?;
                                 if !parsed.is_finite() {
-                                    return self.err(format!(
-                                        "'offset:{o}' must be a finite number"
-                                    ));
+                                    return self
+                                        .err(format!("'offset:{o}' must be a finite number"));
                                 }
                                 offset = parsed;
                                 seen_offset = true;

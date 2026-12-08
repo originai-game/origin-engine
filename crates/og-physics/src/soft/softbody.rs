@@ -206,7 +206,13 @@ fn welded(mesh: &MeshDesc) -> (Vec<Vec3>, Vec<[u32; 3]>) {
         .iter()
         .map(|p| {
             *index
-                .entry(p.to_array().map(|x| if x == 0.0 { 0.0f32.to_bits() } else { x.to_bits() }))
+                .entry(p.to_array().map(|x| {
+                    if x == 0.0 {
+                        0.0f32.to_bits()
+                    } else {
+                        x.to_bits()
+                    }
+                }))
                 .or_insert_with(|| {
                     points.push(*p);
                     points.len() as u32 - 1

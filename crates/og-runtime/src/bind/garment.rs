@@ -506,11 +506,7 @@ fn visual_body(
     wind: Vec3,
     dt: f32,
 ) -> og_render::VisualBody {
-    let scale = world
-        .to_scale_rotation_translation()
-        .0
-        .abs()
-        .max_element();
+    let scale = world.to_scale_rotation_translation().0.abs().max_element();
     let top = w.rig.rest.iter().fold(f32::MIN, |m, p| m.max(p.y));
     let pin = g.pin_top.max(0.0);
     let max = g.max_distance.max(0.0);

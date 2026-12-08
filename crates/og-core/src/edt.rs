@@ -3,14 +3,7 @@
 
 /// Lower envelope of parabolas over `f` (squared distances along one line of
 /// samples `spacing` apart), written into `out` (reusing `v` and `z`).
-fn edt_1d(
-    f: &[f64],
-    spacing: f64,
-    far: f64,
-    v: &mut [usize],
-    z: &mut [f64],
-    out: &mut [f64],
-) {
+fn edt_1d(f: &[f64], spacing: f64, far: f64, v: &mut [usize], z: &mut [f64], out: &mut [f64]) {
     let n = f.len();
     if n == 0 {
         return;

@@ -248,7 +248,12 @@ const REGIONAL_OVERRIDES: &[RegionalOverride] = &[
         decimal: Some("."),
         group: Some(","),
         currency: Some("\u{200f}#,##0.00\u{a0}¤"),
-        date: Some(["EEEE، d MMMM y", "d MMMM y", "dd\u{200f}/MM\u{200f}/y", "d\u{200f}/M\u{200f}/y"]),
+        date: Some([
+            "EEEE، d MMMM y",
+            "d MMMM y",
+            "dd\u{200f}/MM\u{200f}/y",
+            "d\u{200f}/M\u{200f}/y",
+        ]),
         time: Some(["h:mm:ss a", "h:mm a"]),
     },
 ];
@@ -262,8 +267,8 @@ fn regional(locale: &str) -> Option<&'static RegionalOverride> {
 /// default 2).
 fn iso4217_digits(code: &str) -> usize {
     match code {
-        "BIF" | "CLP" | "COP" | "DJF" | "GNF" | "HUF" | "IDR" | "ISK" | "JPY" | "KMF"
-        | "KRW" | "PYG" | "RWF" | "UGX" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+        "BIF" | "CLP" | "COP" | "DJF" | "GNF" | "HUF" | "IDR" | "ISK" | "JPY" | "KMF" | "KRW"
+        | "PYG" | "RWF" | "UGX" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
         "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
         _ => crate::cldr::CURRENCIES
             .iter()

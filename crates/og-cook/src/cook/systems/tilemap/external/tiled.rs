@@ -262,7 +262,9 @@ fn xml_tileset_node(ts: roxmltree::Node<'_, '_>) -> Value {
     Value::Object(m)
 }
 
-fn xml_layer_data(data: roxmltree::Node<'_, '_>) -> Result<(Option<Value>, Option<Vec<Value>>), String> {
+fn xml_layer_data(
+    data: roxmltree::Node<'_, '_>,
+) -> Result<(Option<Value>, Option<Vec<Value>>), String> {
     let encoding = data.attribute("encoding").unwrap_or("");
     let chunks: Vec<roxmltree::Node<'_, '_>> = data
         .children()
@@ -399,7 +401,13 @@ fn tmx_to_json(text: &str) -> Result<Value, String> {
             m.insert(k.into(), Value::String(v.into()));
         }
     }
-    for k in ["width", "height", "tilewidth", "tileheight", "hexsidelength"] {
+    for k in [
+        "width",
+        "height",
+        "tilewidth",
+        "tileheight",
+        "hexsidelength",
+    ] {
         if let Some(v) = xml_attr_u64(map, k) {
             m.insert(k.into(), json!(v));
         }
@@ -611,8 +619,8 @@ pub fn import_tiled_with(
     let (width, height, chunk_origin) = if infinite {
         let mut bounds = None;
         collect_chunk_bounds(layers_slice, &mut bounds);
-        let (x0, y0, x1, y1) = bounds
-            .ok_or_else(|| "the infinite map has no tile chunks".to_string())?;
+        let (x0, y0, x1, y1) =
+            bounds.ok_or_else(|| "the infinite map has no tile chunks".to_string())?;
         let w = u32::try_from(x1 - x0).map_err(|_| "infinite map width overflow")?;
         let h = u32::try_from(y1 - y0).map_err(|_| "infinite map height overflow")?;
         (w, h, (x0, y0))
@@ -744,8 +752,10 @@ fn walk_tiled(
                     let enc = st(l, "encoding");
                     let comp = st(l, "compression");
                     for ch in chunks {
-                        let cx = i(ch, "x").ok_or_else(|| format!("layer '{name}': chunk missing x"))?;
-                        let cy = i(ch, "y").ok_or_else(|| format!("layer '{name}': chunk missing y"))?;
+                        let cx =
+                            i(ch, "x").ok_or_else(|| format!("layer '{name}': chunk missing x"))?;
+                        let cy =
+                            i(ch, "y").ok_or_else(|| format!("layer '{name}': chunk missing y"))?;
                         let cw = need_u(ch, "width", &format!("layer '{name}' chunk"))? as usize;
                         let ch_h = need_u(ch, "height", &format!("layer '{name}' chunk"))? as usize;
                         let data = ch
@@ -1151,13 +1161,13 @@ fn decode_tiled_payload(
             })?;
             let bytes = match compression {
                 "" => raw,
-                "zlib" => miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
-                    &raw,
-                    MAX_DATA_BYTES,
-                )
-                .map_err(|e| format!("layer '{name}': zlib decompression failed ({e:?})"))?,
-                "gzip" => gunzip(&raw, MAX_DATA_BYTES)
-                    .map_err(|e| format!("layer '{name}': {e}"))?,
+                "zlib" => {
+                    miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&raw, MAX_DATA_BYTES)
+                        .map_err(|e| format!("layer '{name}': zlib decompression failed ({e:?})"))?
+                }
+                "gzip" => {
+                    gunzip(&raw, MAX_DATA_BYTES).map_err(|e| format!("layer '{name}': {e}"))?
+                }
                 "zstd" => {
                     let mut dec = ruzstd::decoding::StreamingDecoder::new(&raw[..])
                         .map_err(|e| format!("layer '{name}': zstd init failed ({e})"))?;
@@ -1325,12 +1335,9 @@ mod tests {
 <tileset name="ground" tilewidth="16" tileheight="16" tilecount="4" columns="2">
   <image source="tiles.png" width="32" height="32"/>
 </tileset>"#;
-        let map = import_tiled_with(
-            tmx,
-            &base_settings(),
-            &|_| true,
-            &|rel| (rel == "ground.tsx").then(|| tsx.as_bytes().to_vec()),
-        )
+        let map = import_tiled_with(tmx, &base_settings(), &|_| true, &|rel| {
+            (rel == "ground.tsx").then(|| tsx.as_bytes().to_vec())
+        })
         .unwrap();
         assert_eq!((map.width, map.height), (2, 1));
         assert_eq!(map.layers[0].cells, vec![1, 2]);
@@ -1363,12 +1370,9 @@ mod tests {
             }]
         })
         .to_string();
-        let map = import_ldtk_with(
-            &ldtk,
-            &MapSettings::default(),
-            &|_| true,
-            &|rel| (rel == "levels/Level_0.ldtkl").then(|| ldtkl.as_bytes().to_vec()),
-        )
+        let map = import_ldtk_with(&ldtk, &MapSettings::default(), &|_| true, &|rel| {
+            (rel == "levels/Level_0.ldtkl").then(|| ldtkl.as_bytes().to_vec())
+        })
         .unwrap();
         assert_eq!((map.width, map.height), (2, 1));
         assert_eq!(map.layers[0].cells, vec![1, 0]);

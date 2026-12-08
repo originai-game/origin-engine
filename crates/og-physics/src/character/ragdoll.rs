@@ -330,8 +330,7 @@ pub(crate) fn ragdolls(
                 .map(|(_, &h)| sim.world.bodies[h].mass())
                 .sum()
         };
-        let impulse_already_dynamic =
-            activating_mass == 0.0 && r.impulse != Vec3::ZERO && dt > 0.0;
+        let impulse_already_dynamic = activating_mass == 0.0 && r.impulse != Vec3::ZERO && dt > 0.0;
         state.dynamic = false;
         for (i, &h) in state.bones.iter().enumerate() {
             let dynamic = active && r.bone_mask.as_slice().contains(&(i as u32));

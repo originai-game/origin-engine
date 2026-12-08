@@ -676,10 +676,11 @@ fn run(
                     p.target = te.to_bits();
                     p.last_seen = tp;
                     st.seen_tick.insert(key, tick);
-                    st.threats
-                        .entry(key)
-                        .or_default()
-                        .add_threat(te.to_bits(), 1.0 / rate.max(1.0), tick);
+                    st.threats.entry(key).or_default().add_threat(
+                        te.to_bits(),
+                        1.0 / rate.max(1.0),
+                        tick,
+                    );
                     st.squads
                         .set(p.team, "lastTarget", Value::Entity(te.to_bits()));
                     st.squads.set(p.team, "lastTargetPosition", Value::Vec(tp));
@@ -716,9 +717,9 @@ fn run(
                     // Select by perceived loudness (`loudness / max(d, 0.1)`), breaking
                     // ties by shorter distance.
                     let perceived = nz.loudness / d.max(0.1);
-                    if loudest.is_none_or(|(lp, ld, _)| {
-                        perceived > lp || (perceived == lp && d < ld)
-                    }) {
+                    if loudest
+                        .is_none_or(|(lp, ld, _)| perceived > lp || (perceived == lp && d < ld))
+                    {
                         loudest = Some((perceived, d, nz.position));
                     }
                 }

@@ -611,9 +611,7 @@ impl<'a> PreparedCollider<'a> {
                 }
             }
             PreparedCollider::Sphere {
-                center,
-                radius_sq,
-                ..
+                center, radius_sq, ..
             } => {
                 let oc = from - *center;
                 let a = d.length_squared();
@@ -725,9 +723,21 @@ impl<'a> PreparedCollider<'a> {
                 let ro = inv.transform_point3(from);
                 let rd = inv.transform_vector3(d);
                 let inv_rd = Vec3::new(
-                    if rd.x.abs() > 1e-12 { 1.0 / rd.x } else { f32::INFINITY },
-                    if rd.y.abs() > 1e-12 { 1.0 / rd.y } else { f32::INFINITY },
-                    if rd.z.abs() > 1e-12 { 1.0 / rd.z } else { f32::INFINITY },
+                    if rd.x.abs() > 1e-12 {
+                        1.0 / rd.x
+                    } else {
+                        f32::INFINITY
+                    },
+                    if rd.y.abs() > 1e-12 {
+                        1.0 / rd.y
+                    } else {
+                        f32::INFINITY
+                    },
+                    if rd.z.abs() > 1e-12 {
+                        1.0 / rd.z
+                    } else {
+                        f32::INFINITY
+                    },
                 );
                 let mut best_t = 1.0f32;
                 let mut best_n = None;
