@@ -365,7 +365,9 @@ impl Action for RunAction {
             Some(v) => {
                 let path = ctx.resolve_caller_path(v);
                 if path.file_name().is_none() {
-                    return Err(invalid(format!("--profile {v}: not a file's path. {USAGE}")));
+                    return Err(invalid(format!(
+                        "--profile {v}: not a file's path. {USAGE}"
+                    )));
                 }
                 native_flags.push("--profile");
                 Some(path)
@@ -375,10 +377,7 @@ impl Action for RunAction {
 
         let project_path = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let out_path = req.out.as_deref().map(|o| ctx.resolve_caller_path(o));
 
@@ -395,23 +394,28 @@ impl Action for RunAction {
             return crate::device::run_typed(&project_path, out_path, req.port, &d, ctx);
         }
         if let Some(f) = device_forward.iter().find(|f| {
-            f.starts_with("--")
-                && !matches!(f.as_str(), "--json" | "--size" | "--require-checked")
+            f.starts_with("--") && !matches!(f.as_str(), "--json" | "--size" | "--require-checked")
         }) {
             return Err(invalid(format!("{f} goes with --device. {USAGE}")));
         }
 
-        let p = Project::open(&project_path)
-            .map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+        let p =
+            Project::open(&project_path).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
         let package = project::engine_package(Some(&p.root))
             .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
         if let Some(n) = project::pin_notice(&p, &package) {
             eprintln!("og run: {n}");
         }
         let mut events = Vec::new();
-        let bundle =
-            prepare_traced_ctx(&p, &package, !req.no_check, ctx, &mut events, trace.as_deref())
-                .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+        let bundle = prepare_traced_ctx(
+            &p,
+            &package,
+            !req.no_check,
+            ctx,
+            &mut events,
+            trace.as_deref(),
+        )
+        .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
         let mut cmd = match &profile {
             Some(prof) => profiled(&package, prof),
             None => project::bun(&package, "src/node/run.ts"),

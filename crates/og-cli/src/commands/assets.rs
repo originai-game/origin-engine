@@ -101,7 +101,10 @@ impl Action for InspectAssetsAction {
             .iter()
             .filter(|a| {
                 req.kind.as_deref().is_none_or(|k| a.kind == k)
-                    && req.group.as_deref().is_none_or(|g| a.group.as_deref() == Some(g))
+                    && req
+                        .group
+                        .as_deref()
+                        .is_none_or(|g| a.group.as_deref() == Some(g))
                     && (!req.unused || !reachable.contains(&a.id))
                     && text.as_ref().is_none_or(|t| {
                         a.id.to_lowercase().contains(t) || a.source.to_lowercase().contains(t)
@@ -121,7 +124,8 @@ impl Action for InspectAssetsAction {
                     } else {
                         None
                     };
-                    if a.file == b.file || req.near.is_some_and(|n| distance.is_some_and(|d| d <= n))
+                    if a.file == b.file
+                        || req.near.is_some_and(|n| distance.is_some_and(|d| d <= n))
                     {
                         duplicates.push(json!({"left": a.id, "right": b.id, "exact": a.file == b.file, "distance": distance}));
                     }

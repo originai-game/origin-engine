@@ -136,7 +136,8 @@ impl crate::action::Action for InspectCompareAction {
         let reference_path = ctx.resolve_caller_path(&req.reference);
         let render_path = ctx.resolve_caller_path(&req.render);
         let mask_path = req.mask.as_deref().map(|p| ctx.resolve_caller_path(p));
-        let reference = load(&reference_path).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let reference =
+            load(&reference_path).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
         let render = load(&render_path).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
         let mask = mask_path
             .as_deref()
@@ -154,9 +155,9 @@ impl crate::action::Action for InspectCompareAction {
             },
             |p| ctx.resolve_caller_path(p),
         );
-        sheet(&reference, &c)
-            .save(&sheet_path)
-            .map_err(|e| OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", sheet_path.display())))?;
+        sheet(&reference, &c).save(&sheet_path).map_err(|e| {
+            OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", sheet_path.display()))
+        })?;
         let heat_path = req.flip.as_deref().map_or_else(
             || {
                 let stem = render_path

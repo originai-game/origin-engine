@@ -82,10 +82,7 @@ impl Action for ReplayRecordAction {
         }
         let dir = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let p = Project::open(&dir).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
         let package = project::engine_package(Some(&p.root))
@@ -202,10 +199,7 @@ impl Action for ReplayCompareAction {
         let trace = ctx.resolve_caller_path(&req.trace);
         let dir = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let mut p = Project::open(&dir).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
         let entry = trace_entry(&trace).map_err(|e| OgCliError::new("CLI_REPLAY_ERROR", e))?;
@@ -242,8 +236,7 @@ impl Action for ReplayCompareAction {
 /// The trace's entry, relative to its project.
 fn trace_entry(trace: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(trace).map_err(|e| format!("{}: {e}", trace.display()))?;
-    let v: Value =
-        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", trace.display()))?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", trace.display()))?;
     if v["kind"] != "og-replay" {
         return Err(format!("{} is not an og replay trace", trace.display()));
     }

@@ -116,10 +116,7 @@ impl Action for CostAction {
         };
         let project = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let a = Args {
             project,
@@ -141,8 +138,8 @@ impl Action for CostAction {
             if !ctx.json && ctx.stream_to_stdout {
                 eprintln!("og cost: {} run {} of {}", side(on), k + 1, a.runs);
             }
-            let r = one_run(&a, on, k, &dir)
-                .map_err(|e| OgCliError::new("CLI_COMMAND_FAILED", e))?;
+            let r =
+                one_run(&a, on, k, &dir).map_err(|e| OgCliError::new("CLI_COMMAND_FAILED", e))?;
             runs.push(r);
         }
         let rep = report(&runs, a.ticks);
@@ -292,7 +289,6 @@ fn order(runs: usize) -> Vec<bool> {
         })
         .collect()
 }
-
 
 fn report(runs: &[Run], ticks: Option<(u64, u64)>) -> Value {
     let of = |on: bool| {

@@ -76,8 +76,8 @@ impl Action for InspectSpriteAction {
         let file = ctx.resolve_caller_path(&req.input);
         let out_path = req.out.as_deref().map(|o| ctx.resolve_caller_path(o));
         let report = if file.extension().is_some_and(|e| e == "ts") {
-            let built = animated::build_file(&file)
-                .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+            let built =
+                animated::build_file(&file).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
             if let Some(ref out) = out_path {
                 std::fs::write(out, &built.png).map_err(|e| {
                     OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", out.display()))
@@ -85,11 +85,10 @@ impl Action for InspectSpriteAction {
             }
             animated::inspect_built(&built)
         } else {
-            let bytes = std::fs::read(&file).map_err(|e| {
-                OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", file.display()))
-            })?;
-            let anim = animated::decode(&bytes)
-                .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+            let bytes = std::fs::read(&file)
+                .map_err(|e| OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", file.display())))?;
+            let anim =
+                animated::decode(&bytes).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
             let key = key.unwrap_or(
                 match animated::border(&anim.frames[0].rgba, anim.width, anim.height) {
                     Border::Flat { share, .. } if share >= 0.5 => Key::Auto,
@@ -99,8 +98,14 @@ impl Action for InspectSpriteAction {
             let report = animated::inspect(&anim, key, tolerance, req.holes)
                 .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
             if let Some(ref out) = out_path {
-                strip(&anim, report.keyed, tolerance, req.holes, &out.to_string_lossy())
-                    .map_err(|e| OgCliError::new("CLI_IO_ERROR", e))?;
+                strip(
+                    &anim,
+                    report.keyed,
+                    tolerance,
+                    req.holes,
+                    &out.to_string_lossy(),
+                )
+                .map_err(|e| OgCliError::new("CLI_IO_ERROR", e))?;
             }
             report
         };

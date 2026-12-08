@@ -51,10 +51,9 @@ impl Action for InspectPrefabAction {
         let mut f = Flattener::new(&all, &schemas);
         let node = match (req.scene.as_deref(), req.instance.as_deref()) {
             (Some(scene), Some(instance)) => {
-                let doc = all
-                    .get(scene)
-                    .filter(|d| !d.prefab)
-                    .ok_or_else(|| OgCliError::new("CLI_NOT_FOUND", format!("no checked scene {scene}")))?;
+                let doc = all.get(scene).filter(|d| !d.prefab).ok_or_else(|| {
+                    OgCliError::new("CLI_NOT_FOUND", format!("no checked scene {scene}"))
+                })?;
                 f.scene(scene, doc)
                     .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e.0))?
                     .iter()
@@ -174,7 +173,11 @@ fn format_tree(node: &Node) -> String {
         for (component, fields) in &n.components {
             let _ = writeln!(out, "{pad}  {component} {{");
             for (field, value) in fields {
-                let _ = writeln!(out, "{pad}    {field}: {value} // {}", origin(component, field));
+                let _ = writeln!(
+                    out,
+                    "{pad}    {field}: {value} // {}",
+                    origin(component, field)
+                );
             }
             let _ = writeln!(out, "{pad}  }}");
         }

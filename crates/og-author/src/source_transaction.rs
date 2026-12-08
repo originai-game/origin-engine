@@ -685,10 +685,7 @@ fn execute_transaction<T, E>(
     directories: &BTreeSet<String>,
     finish: impl FnOnce(&Path) -> Result<T, E>,
 ) -> Result<(Vec<SavedFile>, T), ApplyError<E>> {
-    let mut changed: Vec<&PreparedEntry> = entries
-        .iter()
-        .filter(|e| e.before != e.after)
-        .collect();
+    let mut changed: Vec<&PreparedEntry> = entries.iter().filter(|e| e.before != e.after).collect();
     changed.sort_by(|a, b| a.file.cmp(&b.file));
 
     if changed.is_empty() && directories.is_empty() {
@@ -789,8 +786,12 @@ fn execute_transaction<T, E>(
         for (idx, entry) in changed.iter().enumerate() {
             let backup_name = if let Some(original) = &entry.before {
                 let name = format!("{idx}.old");
-                write_new(&backup_dir.join(&name), original, mode_to_permissions(entry.mode))
-                    .map_err(|e| io_error(&entry.file, e))?;
+                write_new(
+                    &backup_dir.join(&name),
+                    original,
+                    mode_to_permissions(entry.mode),
+                )
+                .map_err(|e| io_error(&entry.file, e))?;
                 Some(name)
             } else {
                 None

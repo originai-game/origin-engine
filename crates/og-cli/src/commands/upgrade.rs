@@ -63,10 +63,7 @@ impl Action for UpgradeAction {
     fn run(&self, ctx: &ProjectCtx, req: UpgradeReq) -> Result<ActionOutput<Value>, OgCliError> {
         let dir = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let dry = req.dry_run || ctx.dry_run;
         let report = upgrade(&dir, req.to.as_deref(), dry);

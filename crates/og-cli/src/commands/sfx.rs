@@ -48,11 +48,7 @@ impl Action for ExportSfxAction {
         variadic: false,
     }];
 
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: ExportSfxReq,
-    ) -> Result<ActionOutput<Value>, OgCliError> {
+    fn run(&self, ctx: &ProjectCtx, req: ExportSfxReq) -> Result<ActionOutput<Value>, OgCliError> {
         let invalid = |msg: String| OgCliError::new("CLI_INVALID_ARGS", msg);
         if !PRESETS.iter().any(|p| p.0 == req.preset) {
             return Err(invalid(format!(
@@ -78,7 +74,9 @@ impl Action for ExportSfxAction {
         }
         if let Some(volume) = req.volume {
             if !volume.is_finite() || volume < 0.0 {
-                return Err(invalid("--volume must be a finite nonnegative number".into()));
+                return Err(invalid(
+                    "--volume must be a finite nonnegative number".into(),
+                ));
             }
             v.volume = volume;
         }
@@ -88,8 +86,11 @@ impl Action for ExportSfxAction {
                 "--out must name a .wav; author `file.sfx(...)` TypeScript declarations directly via `og apply`. {USAGE}"
             )));
         }
-        write(&path, &wav(&render(&req.preset, v).expect("a listed preset")))
-            .map_err(|e| OgCliError::new("CLI_IO_ERROR", e))?;
+        write(
+            &path,
+            &wav(&render(&req.preset, v).expect("a listed preset")),
+        )
+        .map_err(|e| OgCliError::new("CLI_IO_ERROR", e))?;
         let bytes = std::fs::metadata(&path)
             .map_err(|e| OgCliError::new("CLI_IO_ERROR", e.to_string()))?
             .len();

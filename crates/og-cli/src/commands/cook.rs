@@ -547,10 +547,7 @@ impl crate::action::Action for CookAction {
         }
         let dir = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let p = Project::open(&dir).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
         if !p.has_assets() {
@@ -608,10 +605,12 @@ impl crate::action::Action for CookAction {
                         req.exit_after,
                     );
                     let ok = code == ExitCode::SUCCESS;
-                    return Ok(crate::action::ActionOutput::new(serde_json::json!({ "ok": ok }))
-                        .with_human("")
-                        .with_terminal_emitted(ctx.json)
-                        .with_exit_code(if ok { 0 } else { 1 }));
+                    return Ok(
+                        crate::action::ActionOutput::new(serde_json::json!({ "ok": ok }))
+                            .with_human("")
+                            .with_terminal_emitted(ctx.json)
+                            .with_exit_code(if ok { 0 } else { 1 }),
+                    );
                 }
                 let _ = writeln!(human, "{}", summary(&r));
                 if slowest {
@@ -622,8 +621,8 @@ impl crate::action::Action for CookAction {
                         let _ = writeln!(human, "{line}");
                     }
                 }
-                let val: serde_json::Value = serde_json::from_str(&r.to_json())
-                    .unwrap_or_else(|_| serde_json::json!({}));
+                let val: serde_json::Value =
+                    serde_json::from_str(&r.to_json()).unwrap_or_else(|_| serde_json::json!({}));
                 Ok(
                     crate::action::ActionOutput::new(crate::action::subprocess::stamp_ok(
                         val, true,
@@ -643,10 +642,12 @@ impl crate::action::Action for CookAction {
                     req.exit_after,
                 );
                 let ok = code == ExitCode::SUCCESS;
-                Ok(crate::action::ActionOutput::new(serde_json::json!({ "ok": ok }))
-                    .with_human("")
-                    .with_terminal_emitted(ctx.json)
-                    .with_exit_code(if ok { 0 } else { 1 }))
+                Ok(
+                    crate::action::ActionOutput::new(serde_json::json!({ "ok": ok }))
+                        .with_human("")
+                        .with_terminal_emitted(ctx.json)
+                        .with_exit_code(if ok { 0 } else { 1 }),
+                )
             }
             Err(e) => Err(OgCliError::new("CLI_COOK_ERROR", e)),
         }

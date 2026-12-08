@@ -160,9 +160,7 @@ impl Action for RenderAction {
                 std::fs::read_to_string(&path)
                     .map_err(|e| invalid(format!("--commands-file {file}: {e}")))?
                     .lines()
-                    .filter(|line| {
-                        !line.trim().is_empty() && !line.trim_start().starts_with('#')
-                    })
+                    .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
                     .collect::<Vec<_>>()
                     .join(";")
                     .trim()
@@ -194,9 +192,7 @@ impl Action for RenderAction {
             None => None,
             Some(s) if s.is_finite() && s >= 0.0 => Some(s),
             Some(s) => {
-                return Err(invalid(format!(
-                    "--to takes seconds, 0 or more, not `{s}`"
-                )));
+                return Err(invalid(format!("--to takes seconds, 0 or more, not `{s}`")));
             }
         };
         let size = match req.size.as_deref() {
@@ -235,7 +231,9 @@ impl Action for RenderAction {
                     "--keyframe-change takes a mean FLIP above 0 up to 1, such as 0.02, not `{c}`"
                 )));
             }
-            keyframes_cfg.get_or_insert_with(KeyframeArgs::default).change = c;
+            keyframes_cfg
+                .get_or_insert_with(KeyframeArgs::default)
+                .change = c;
         }
         if let Some(g) = req.keyframe_gap {
             if !(g.is_finite() && g >= 0.0) {
@@ -273,10 +271,7 @@ impl Action for RenderAction {
 
         let project_path = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let p = Project::open(&project_path).map_err(fail)?;
         let package = project::engine_package(Some(&p.root))
@@ -640,7 +635,10 @@ impl Action for RenderAction {
         if !complete {
             summary["error"] = OgCliError::new(
                 "CLI_COMMAND_FAILED",
-                format!("{} of {total} frames: the script quit before --to", frames.len()),
+                format!(
+                    "{} of {total} frames: the script quit before --to",
+                    frames.len()
+                ),
             )
             .to_value();
         }
@@ -1008,5 +1006,3 @@ fn run_job(mut p: JobPlan) -> Result<JobOut, String> {
     }
     Ok(out)
 }
-
-

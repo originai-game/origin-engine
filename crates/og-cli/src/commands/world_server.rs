@@ -252,9 +252,10 @@ impl Action for WorldServerAction {
             }
         };
         let metrics_addr = match req.metrics.as_deref() {
-            Some(a) => Some(a.parse::<SocketAddr>().map_err(|_| {
-                invalid("--metrics takes an address such as 127.0.0.1:9910")
-            })?),
+            Some(a) => Some(
+                a.parse::<SocketAddr>()
+                    .map_err(|_| invalid("--metrics takes an address such as 127.0.0.1:9910"))?,
+            ),
             None => None,
         };
         let quiet = req.quiet;
@@ -547,9 +548,7 @@ impl Action for WorldServerLoadAction {
             .into_iter()
             .collect();
         let mut desc = LoadDesc {
-            url: req
-                .url
-                .unwrap_or_else(|| "ws://127.0.0.1:47910/".into()),
+            url: req.url.unwrap_or_else(|| "ws://127.0.0.1:47910/".into()),
             bots: req.bots.unwrap_or(200),
             area: req.area.unwrap_or(640.0),
             centre,

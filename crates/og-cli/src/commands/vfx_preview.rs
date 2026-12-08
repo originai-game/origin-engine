@@ -144,11 +144,7 @@ impl Action for PreviewVfxAction {
         variadic: true,
     }];
 
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: PreviewVfxReq,
-    ) -> Result<ActionOutput<Value>, OgCliError> {
+    fn run(&self, ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<ActionOutput<Value>, OgCliError> {
         let a = args_from_req(ctx, req).map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e))?;
         let (records, human) = go_typed(&a).map_err(|(code, e)| {
             let err_code = if code == 2 {
@@ -1277,7 +1273,11 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 r["peakMs"], r["typicalMs"], r["emptyMs"]
             );
         }
-        let _ = writeln!(human, "  sheet {}", record["sheet"].as_str().unwrap_or_default());
+        let _ = writeln!(
+            human,
+            "  sheet {}",
+            record["sheet"].as_str().unwrap_or_default()
+        );
         return Ok((vec![record], human));
     }
     let mut records: Vec<Value> = Vec::new();

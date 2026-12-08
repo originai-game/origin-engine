@@ -715,9 +715,7 @@ impl Action for DevAction {
             Some(v) => Some(validate_host_origin(v).ok_or_else(|| {
                 OgCliError::new(
                     "CLI_INVALID_ARGS",
-                    format!(
-                        "--host-origin must be a plain http:// or https:// origin (got `{v}`)"
-                    ),
+                    format!("--host-origin must be a plain http:// or https:// origin (got `{v}`)"),
                 )
             })?),
         };
@@ -735,10 +733,7 @@ impl Action for DevAction {
         }
         let dir = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let code = run_dev_loop(
             ctx,

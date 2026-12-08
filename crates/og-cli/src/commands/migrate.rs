@@ -1121,9 +1121,8 @@ impl Action for MigrateThreeAction {
             ));
         }
         let file = ctx.resolve_caller_path(&req.file);
-        let src = std::fs::read_to_string(&file).map_err(|e| {
-            OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", file.display()))
-        })?;
+        let src = std::fs::read_to_string(&file)
+            .map_err(|e| OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", file.display())))?;
         let m = migrate(&src).ok_or_else(|| {
             OgCliError::new(
                 "CLI_MIGRATE_ERROR",
@@ -1139,9 +1138,8 @@ impl Action for MigrateThreeAction {
             req.out.as_deref().map(|p| ctx.resolve_caller_path(p))
         };
         if let Some(t) = &target {
-            std::fs::write(t, &m.output).map_err(|e| {
-                OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", t.display()))
-            })?;
+            std::fs::write(t, &m.output)
+                .map_err(|e| OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", t.display())))?;
         }
         let count = |k: Kind| m.items.iter().filter(|i| i.kind == k).count();
         let mut v = json!({

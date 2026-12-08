@@ -97,7 +97,9 @@ impl Action for ExportModelAction {
             let mut argv = vec![
                 resolved_in.to_string_lossy().into_owned(),
                 "--out".to_owned(),
-                ctx.resolve_caller_path(&req.out).to_string_lossy().into_owned(),
+                ctx.resolve_caller_path(&req.out)
+                    .to_string_lossy()
+                    .into_owned(),
             ];
             if let Some(v) = req.density {
                 argv.extend(["--density".into(), v.to_string()]);
@@ -129,10 +131,7 @@ impl Action for ExportModelAction {
             return super::model::run_typed(ctx, &argv, &[], super::model::export::run);
         }
 
-        let project = ctx
-            .root
-            .clone()
-            .unwrap_or_else(|| ctx.caller_cwd.clone());
+        let project = ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone());
         let out = ctx.resolve_caller_path(&req.out);
         let lod = req.lod.unwrap_or(0);
         let run_export = || export(&project, &req.input, &out, lod);

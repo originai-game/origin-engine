@@ -464,10 +464,7 @@ impl crate::action::Action for CheckAction {
         };
         let path = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let author_root = crate::author_types::root(&path);
         let as_config = author_root.is_none()
@@ -489,8 +486,7 @@ impl crate::action::Action for CheckAction {
             };
             let p = Project::open(path).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
             let package = project::engine_package(Some(&p.root));
-            let targets =
-                Target::all(&p).map_err(|e| OgCliError::new("CLI_CHECK_ERROR", e))?;
+            let targets = Target::all(&p).map_err(|e| OgCliError::new("CLI_CHECK_ERROR", e))?;
             project = Some(p);
             (targets, package)
         };
@@ -499,12 +495,11 @@ impl crate::action::Action for CheckAction {
         if let Some(n) = note {
             eprintln!("og check: {n}");
         }
-        let mut report = Report::combine(
-            targets
-                .iter()
-                .map(|target| checker.check(target, req.checkers.unwrap_or_else(default_checkers))),
-        )
-        .map_err(|e| OgCliError::new("CLI_CHECK_ERROR", e))?;
+        let mut report =
+            Report::combine(targets.iter().map(|target| {
+                checker.check(target, req.checkers.unwrap_or_else(default_checkers))
+            }))
+            .map_err(|e| OgCliError::new("CLI_CHECK_ERROR", e))?;
         let findings = if let Some(p) = &project {
             project_contracts(p, &mut report)
         } else {

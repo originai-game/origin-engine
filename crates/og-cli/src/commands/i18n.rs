@@ -36,7 +36,11 @@ impl Action for InspectI18nAction {
     const SUMMARY: &'static str = "Read string usage or checked string tables";
     const SCOPE: Scope = Scope::Author;
 
-    fn run(&self, ctx: &ProjectCtx, req: InspectI18nReq) -> Result<ActionOutput<Value>, OgCliError> {
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: InspectI18nReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
         let root = ctx.require_root()?;
         if req.tables {
             if req.builtins && req.index {

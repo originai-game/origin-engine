@@ -466,8 +466,7 @@ impl crate::action::Action for InspectFrameAction {
         let r = rect(req.region.as_deref())
             .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e))?
             .unwrap_or([0, 0, f.w, f.h]);
-        let a = rect(req.against.as_deref())
-            .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e))?;
+        let a = rect(req.against.as_deref()).map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e))?;
         let mut v = measure(&f, r, a, &metrics, rows);
         v["ok"] = json!(true);
         v["image"] = json!(req.png);

@@ -113,10 +113,7 @@ impl Action for BakeLightmapsAction {
     ) -> Result<ActionOutput<Value>, OgCliError> {
         let project = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let sky = match req.sky.as_deref() {
             None => Vec3::new(0.25, 0.3, 0.38),

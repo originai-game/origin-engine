@@ -199,9 +199,9 @@ impl crate::action::Action for PreviewTerrainAction {
                     OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", parent.display()))
                 })?;
             }
-            img.image.save(&path).map_err(|e| {
-                OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", path.display()))
-            })?;
+            img.image
+                .save(&path)
+                .map_err(|e| OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", path.display())))?;
             if path.extension().is_some_and(|e| e == "png") {
                 written_images.push(path);
             }

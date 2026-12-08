@@ -74,11 +74,9 @@ impl Action for InspectVideoAction {
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .ok_or_else(|| OgCliError::new("CLI_INVALID_ARGS", "the path has no name"))?;
-            let dir =
-                out.unwrap_or_else(|| media.parent().unwrap_or(Path::new(".")).to_path_buf());
-            std::fs::create_dir_all(&dir).map_err(|e| {
-                OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", dir.display()))
-            })?;
+            let dir = out.unwrap_or_else(|| media.parent().unwrap_or(Path::new(".")).to_path_buf());
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", dir.display())))?;
             let first = dir.join(format!("{stem}.first.png"));
             let last = dir.join(format!("{stem}.last.png"));
             write_frame(&media, Edge::First, max_seconds, &first)
@@ -116,7 +114,10 @@ impl Action for InspectVideoAction {
         if let Some(at_str) = &req.at {
             for t in at_str.split(',') {
                 let n: f64 = t.trim().parse().map_err(|_| {
-                    OgCliError::new("CLI_INVALID_ARGS", format!("--at expects a number, got '{t}'"))
+                    OgCliError::new(
+                        "CLI_INVALID_ARGS",
+                        format!("--at expects a number, got '{t}'"),
+                    )
                 })?;
                 if !n.is_finite() || n < 0.0 {
                     return Err(OgCliError::new(
@@ -130,9 +131,11 @@ impl Action for InspectVideoAction {
         let (doc, sheet) = study::run_typed(&path, out, interval, window, cut_change, &at)
             .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
         let human = doc.to_string();
-        Ok(ActionOutput::new(crate::action::subprocess::stamp_ok(doc, true))
-            .with_human(human)
-            .with_images([sheet]))
+        Ok(
+            ActionOutput::new(crate::action::subprocess::stamp_ok(doc, true))
+                .with_human(human)
+                .with_images([sheet]),
+        )
     }
 }
 

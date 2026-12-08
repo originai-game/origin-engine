@@ -378,8 +378,7 @@ static BAKE_PROJ_EXPORT_ACTION: TypedAction<bake_projection::BakeProjExportActio
     TypedAction(bake_projection::BakeProjExportAction);
 static EXPORT_MODEL_ACTION: TypedAction<export::ExportModelAction> =
     TypedAction(export::ExportModelAction);
-static EXPORT_SFX_ACTION: TypedAction<sfx::ExportSfxAction> =
-    TypedAction(sfx::ExportSfxAction);
+static EXPORT_SFX_ACTION: TypedAction<sfx::ExportSfxAction> = TypedAction(sfx::ExportSfxAction);
 static UPGRADE_ACTION: TypedAction<upgrade::UpgradeAction> = TypedAction(upgrade::UpgradeAction);
 static MIGRATE_THREE_ACTION: TypedAction<migrate::MigrateThreeAction> =
     TypedAction(migrate::MigrateThreeAction);

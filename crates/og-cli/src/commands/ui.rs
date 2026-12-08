@@ -174,13 +174,7 @@ impl Action for PreviewUiAction {
                     "preview ui --live starts a blocking workbench server and is not allowed here",
                 ));
             }
-            return run_live_typed(
-                ctx,
-                req.list,
-                req.builtin,
-                req.port,
-                req.host.as_deref(),
-            );
+            return run_live_typed(ctx, req.list, req.builtin, req.port, req.host.as_deref());
         }
         let mut forward = Vec::new();
         for s in &req.screen {
@@ -230,13 +224,14 @@ pub(crate) fn run_live_typed(
         .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
     if list {
         let ui = package.join("src/ui");
-        let catalogue =
-            crate::ui_components::workbench(&p.root, builtin.then_some(ui.as_path()))
-                .map_err(|e| OgCliError::new("CLI_UI_ERROR", e))?;
+        let catalogue = crate::ui_components::workbench(&p.root, builtin.then_some(ui.as_path()))
+            .map_err(|e| OgCliError::new("CLI_UI_ERROR", e))?;
         let val = serde_json::to_value(&catalogue)
             .map_err(|e| OgCliError::new("CLI_SERIALIZE_ERROR", e.to_string()))?;
         let human = val.to_string();
-        return Ok(ActionOutput::new(crate::action::subprocess::stamp_ok(val, true)).with_human(human));
+        return Ok(
+            ActionOutput::new(crate::action::subprocess::stamp_ok(val, true)).with_human(human),
+        );
     }
     let port_str = port.unwrap_or(47810).to_string();
     let host_str = host.unwrap_or("127.0.0.1");
@@ -357,7 +352,13 @@ impl Action for UiAction {
         if let Some(dir) = req.input.as_deref() {
             scoped.root = Some(ctx.resolve_caller_path(dir));
         }
-        run_live_typed(&scoped, req.list, req.builtin, req.port, req.host.as_deref())
+        run_live_typed(
+            &scoped,
+            req.list,
+            req.builtin,
+            req.port,
+            req.host.as_deref(),
+        )
     }
 }
 

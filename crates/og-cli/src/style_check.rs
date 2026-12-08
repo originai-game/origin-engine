@@ -678,8 +678,8 @@ impl crate::action::Action for InspectArtAction {
             }
             Err(e) => return Err(OgCliError::new("CLI_INSPECT_ERROR", e)),
         };
-        let cooked = crate::cook::cook_fast(&root, 0)
-            .map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
+        let cooked =
+            crate::cook::cook_fast(&root, 0).map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
         let measured = contract_of(&root, &look)
             .and_then(|c| measure(&root, c, opt_outs_of(&cooked)))
             .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
@@ -687,8 +687,9 @@ impl crate::action::Action for InspectArtAction {
         let mut frame_errors = Vec::new();
         let mut image_paths = Vec::new();
         let sizes = match (&req.sizes, &req.size) {
-            (Some(s), _) => viewports(s, portrait(&root))
-                .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e))?,
+            (Some(s), _) => {
+                viewports(s, portrait(&root)).map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e))?
+            }
             (None, Some(s)) => vec![(s.clone(), s.clone())],
             (None, None) => vec![("desktop".to_string(), "1280x720".to_string())],
         };
@@ -696,8 +697,8 @@ impl crate::action::Action for InspectArtAction {
             viewports: sizes.iter().map(|(n, _)| n.clone()).collect(),
             ..Coverage::default()
         };
-        let scripts = screens(&root, &flags)
-            .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let scripts =
+            screens(&root, &flags).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
         cov.screens = scripts.iter().map(|(n, _)| n.clone()).collect();
         cov.uncovered = uncovered_scenes(&root, &cov.screens)
             .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
@@ -728,8 +729,7 @@ impl crate::action::Action for InspectArtAction {
                                 {
                                     Ok(mut f) => {
                                         if let Some(cam) = &camera {
-                                            let (m, checks) =
-                                                judge_camera(&measured.contract, cam);
+                                            let (m, checks) = judge_camera(&measured.contract, cam);
                                             f.camera = m;
                                             f.camera_checks = checks;
                                         }

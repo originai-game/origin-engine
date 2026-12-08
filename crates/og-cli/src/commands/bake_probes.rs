@@ -61,17 +61,10 @@ impl Action for BakeProbesAction {
     }];
     const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
 
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: BakeProbesReq,
-    ) -> Result<ActionOutput<Value>, OgCliError> {
+    fn run(&self, ctx: &ProjectCtx, req: BakeProbesReq) -> Result<ActionOutput<Value>, OgCliError> {
         let project = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let commands = req
             .commands

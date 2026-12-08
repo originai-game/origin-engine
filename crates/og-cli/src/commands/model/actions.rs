@@ -364,7 +364,11 @@ impl Action for ProcessMeshAction {
         variadic: false,
     }];
 
-    fn run(&self, ctx: &ProjectCtx, req: ProcessMeshReq) -> Result<ActionOutput<Value>, OgCliError> {
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: ProcessMeshReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
         let mut argv = vec![resolve_str(ctx, &req.input)];
         push_resolved(&mut argv, ctx, "--out", req.out.as_deref());
         push_opt(&mut argv, "--budget", req.budget);

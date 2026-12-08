@@ -110,8 +110,11 @@ impl Action for BakeProjInitAction {
     ) -> Result<ActionOutput<Value>, OgCliError> {
         let dir = ctx.resolve_caller_path(&req.run);
         let mut a = Args::new();
-        a.positional
-            .push(ctx.resolve_caller_path(&req.level).to_string_lossy().into_owned());
+        a.positional.push(
+            ctx.resolve_caller_path(&req.level)
+                .to_string_lossy()
+                .into_owned(),
+        );
         a.push_opt("threads", req.threads);
         a.push_opt("size", req.size);
         a.push_opt("view-size", req.view_size);
@@ -222,7 +225,11 @@ impl Action for BakeProjProjectAction {
         a.push_opt("view", Some(req.view));
         a.push_opt(
             "image",
-            Some(ctx.resolve_caller_path(&req.image).to_string_lossy().into_owned()),
+            Some(
+                ctx.resolve_caller_path(&req.image)
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
         );
         finish_step(project_step(&dir, &a))
     }

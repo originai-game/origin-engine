@@ -122,16 +122,16 @@ impl Action for ServeAction {
             ("--world-secret-file", &req.world_secret_file),
         ] {
             if let Some(v) = val {
-                forward.extend([flag.into(), ctx.resolve_caller_path(v).display().to_string()]);
+                forward.extend([
+                    flag.into(),
+                    ctx.resolve_caller_path(v).display().to_string(),
+                ]);
             }
         }
         let explicit_server = req.server.as_deref().map(|s| ctx.resolve_caller_path(s));
         let raw_target = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
 
         let (dist_dir, project_root, fallback_server) =

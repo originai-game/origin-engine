@@ -52,8 +52,8 @@ pub fn run_typed(
         }
         Err(e) => return Err(OgCliError::new("CLI_PROJECT_ERROR", e)),
     };
-    let settings = crate::publish::settings(&p.root)
-        .map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+    let settings =
+        crate::publish::settings(&p.root).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
     let package = project::engine_package(Some(&p.root))
         .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
 
@@ -113,10 +113,7 @@ pub fn run_typed(
         Ok(s) => {
             return Err(OgCliError::new(
                 "CLI_BUILD_ERROR",
-                format!(
-                    "the publish build failed (exit {})",
-                    s.code().unwrap_or(1)
-                ),
+                format!("the publish build failed (exit {})", s.code().unwrap_or(1)),
             ));
         }
         Err(e) => {

@@ -67,10 +67,7 @@ impl Action for ExploreAction {
     fn run(&self, ctx: &ProjectCtx, req: ExploreReq) -> Result<ActionOutput<Value>, OgCliError> {
         let dir = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let p = Project::open(&dir).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
         let package = project::engine_package(Some(&p.root))
@@ -81,10 +78,10 @@ impl Action for ExploreAction {
         let mut events = Vec::new();
         let bundle = crate::run::prepare_with_ctx(&p, &package, true, ctx, &mut events)
             .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
-        let out = req
-            .out
-            .as_deref()
-            .map_or_else(|| p.root.join("og-out").join("explore"), |o| ctx.resolve_caller_path(o));
+        let out = req.out.as_deref().map_or_else(
+            || p.root.join("og-out").join("explore"),
+            |o| ctx.resolve_caller_path(o),
+        );
         let mut cmd = project::bun(&package, "src/node/explore.ts");
         cmd.current_dir(&p.root)
             .arg("--entry")

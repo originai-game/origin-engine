@@ -329,7 +329,11 @@ fn plan_apply_create_delete_remove_tree_and_rollback() {
 
     let root = project();
     fs::create_dir_all(root.join("content/pack/nested")).unwrap();
-    fs::write(root.join("content/pack/nested/item.ts"), "export default 1;\n").unwrap();
+    fs::write(
+        root.join("content/pack/nested/item.ts"),
+        "export default 1;\n",
+    )
+    .unwrap();
 
     // 1. Create new file in new nested directories + remove_tree, then reject in finish -> full rollback.
     let mut plan = Plan::new();

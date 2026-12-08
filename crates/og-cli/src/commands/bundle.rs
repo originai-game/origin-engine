@@ -75,20 +75,20 @@ impl Action for BuildAction {
                 "--publish builds what players get and is always type-checked; drop --no-check",
             ));
         }
-        let assets = match req.assets.as_deref() {
-            Some(a) => Some(
-                crate::publish::asset_base(a)
-                    .map_err(|why| OgCliError::new("CLI_INVALID_ARGS", format!("--assets {why}")))?,
-            ),
-            None => None,
-        };
-        let content = match req.content.as_deref() {
-            Some(c) => Some(
-                crate::publish::asset_base(c)
-                    .map_err(|why| OgCliError::new("CLI_INVALID_ARGS", format!("--content {why}")))?,
-            ),
-            None => None,
-        };
+        let assets =
+            match req.assets.as_deref() {
+                Some(a) => Some(crate::publish::asset_base(a).map_err(|why| {
+                    OgCliError::new("CLI_INVALID_ARGS", format!("--assets {why}"))
+                })?),
+                None => None,
+            };
+        let content =
+            match req.content.as_deref() {
+                Some(c) => Some(crate::publish::asset_base(c).map_err(|why| {
+                    OgCliError::new("CLI_INVALID_ARGS", format!("--content {why}"))
+                })?),
+                None => None,
+            };
         let modules = match req.modules.as_deref() {
             None => None,
             Some(m @ ("cdn" | "local")) => Some(m),
@@ -101,10 +101,7 @@ impl Action for BuildAction {
         };
         let dir = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
         let p = Project::open(&dir).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
         if !p.manifest {
@@ -116,8 +113,8 @@ impl Action for BuildAction {
                 ),
             ));
         }
-        let mut settings = crate::publish::settings(&p.root)
-            .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+        let mut settings =
+            crate::publish::settings(&p.root).map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
         if let Some(a) = assets {
             settings["publish"]["assets"] = serde_json::json!(a);
         }
@@ -130,8 +127,16 @@ impl Action for BuildAction {
         let package = project::engine_package(Some(&p.root))
             .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
         let mut events = Vec::new();
-        prepare_web_ctx(&p, &package, req.publish, check, ctx, &mut events, "og build")
-            .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+        prepare_web_ctx(
+            &p,
+            &package,
+            req.publish,
+            check,
+            ctx,
+            &mut events,
+            "og build",
+        )
+        .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
         let out = req
             .out
             .as_deref()

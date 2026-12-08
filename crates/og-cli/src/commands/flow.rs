@@ -40,7 +40,11 @@ impl Action for InspectFlowAction {
     const SUMMARY: &'static str = "Read story segments and reachable routes";
     const SCOPE: Scope = Scope::Author;
 
-    fn run(&self, ctx: &ProjectCtx, req: InspectFlowReq) -> Result<ActionOutput<Value>, OgCliError> {
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: InspectFlowReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
         let root = ctx.require_root()?;
         let p = Project::open(root).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
         let facts = if req.routes {

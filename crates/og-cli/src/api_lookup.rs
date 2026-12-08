@@ -382,7 +382,6 @@ pub const KINDS: [&str; 21] = [
 /// `og api show <name> [--all] [--json]`, or
 /// `og api list [--kind K] [--json]`.
 // ── Typed Actions: api.list, api.find, api.show ──────────────────────────────
-
 use crate::action::subprocess::stamp_ok;
 use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
 use crate::output_error::OgCliError;
@@ -401,8 +400,12 @@ fn open_wiki(ctx: &ProjectCtx) -> Result<(PathBuf, SearchIndex), OgCliError> {
             ),
         )
     })?;
-    let ix = index(&dir)
-        .map_err(|e| OgCliError::new("CLI_IO_ERROR", format!("cannot read {}: {e}", dir.display())))?;
+    let ix = index(&dir).map_err(|e| {
+        OgCliError::new(
+            "CLI_IO_ERROR",
+            format!("cannot read {}: {e}", dir.display()),
+        )
+    })?;
     Ok((dir, ix))
 }
 

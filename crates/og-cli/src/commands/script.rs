@@ -49,19 +49,16 @@ impl Action for ProcessScriptAction {
         ctx: &ProjectCtx,
         req: ProcessScriptReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
-        let root_raw = ctx
-            .root
-            .clone()
-            .unwrap_or_else(|| ctx.caller_cwd.clone());
+        let root_raw = ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone());
         let root = root_raw
             .canonicalize()
             .map_err(|e| OgCliError::new("CLI_IO_ERROR", e.to_string()))?;
 
         let mut inputs = BTreeMap::new();
         for binding in &req.input {
-            let (name, path) = binding.split_once('=').ok_or_else(|| {
-                OgCliError::new("CLI_INVALID_ARGS", "--input takes name=path")
-            })?;
+            let (name, path) = binding
+                .split_once('=')
+                .ok_or_else(|| OgCliError::new("CLI_INVALID_ARGS", "--input takes name=path"))?;
             if name.is_empty() || inputs.insert(name.to_owned(), path.to_owned()).is_some() {
                 return Err(OgCliError::new(
                     "CLI_INVALID_ARGS",
